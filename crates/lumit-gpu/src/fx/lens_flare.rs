@@ -356,6 +356,7 @@ impl LensFlareFx {
                 uniform_entry(2, c),
                 storage_entry(5, true, c),
                 storage_entry(6, true, c),
+                storage_entry(7, true, c),
             ],
         });
         let resolve_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -808,13 +809,7 @@ impl LensFlareFx {
     /// Take the pooled scratch if it is free and big enough, else build one.
     /// The lock covers the take and nothing else — never an allocation, never
     /// an encode (docs/14 §4).
-    fn take_scratch(
-        &self,
-        ctx: &GpuContext,
-        ray_bytes: u64,
-        window_bytes: u64,
-        accum_bytes: u64,
-    ) -> Scratch {
+    fn take_scratch(&self, ctx: &GpuContext, window_bytes: u64, accum_bytes: u64) -> Scratch {
         let held = self.scratch.lock().ok().and_then(|mut s| s.take());
         match held {
             // Big enough and not wildly oversized: reuse as is. The upper
@@ -822,21 +817,19 @@ impl LensFlareFx {
             // when the quality goes down again, instead of holding the
             // peak for the session.
             Some(s)
-                if s.ray_bytes >= ray_bytes
-                    && s.window_bytes >= window_bytes
+                if s.window_bytes >= window_bytes
                     && s.accum_bytes >= accum_bytes
-                    && s.ray_bytes <= ray_bytes.saturating_mul(4)
                     && s.accum_bytes <= accum_bytes.saturating_mul(4) =>
             {
                 s
             }
             _ => Scratch {
-                rays: scratch_buffer(ctx, "fx-lens-flare-rays", ray_bytes),
+                rays: scratch_buffer(ctx, "fx-lens-flare-rays", 16),
                 found: scratch_buffer(ctx, "fx-lens-flare-found", window_bytes),
                 windows: scratch_buffer(ctx, "fx-lens-flare-windows", window_bytes),
                 accum: accum_buffer(ctx, accum_bytes),
                 accum_bytes,
-                ray_bytes,
+                ray_bytes: 16,
                 window_bytes,
             },
         }

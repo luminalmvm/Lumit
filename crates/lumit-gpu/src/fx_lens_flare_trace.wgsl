@@ -126,8 +126,8 @@ struct TraceParams {
     target_px: f32,
     barrel_side: u32,
     rims: u32,
-    pad1: u32,
-    pad2: u32,
+    first: u32,
+    pad: u32,
 };
 
 @group(0) @binding(0) var<storage, read> surfaces: array<Surface>;
@@ -1047,10 +1047,14 @@ fn aim(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let combo = combos[(gid.x % tp.windows) * tp.bands];
     let light = gid.x / tp.windows;
-    let soft = !light_dead(lights[light]) && shape_of(light).soft;
+    var w: Window;
+    if (light_dead(lights[light])) {
+        windows[gid.x] = w;
+        return;
+    }
+    let soft = shape_of(light).soft;
     let g1 = f32(tp.grid - 1u);
     let mm = tp.pupil_mm * tp.screen_transform;
-    var w: Window;
     w.cells_x = 1u;
     w.cells_y = 1u;
     if (combo.bounce_b >= tp.surface_count) {
@@ -1202,17 +1206,26 @@ fn iris_room(u: vec2<f32>) -> f32 {
     return HOUSING_FADE * pupil_room(u.x, u.y);
 }
 
-fn ghosts_in_batch() -> u32 {
-    return (tp.combo_offset + tp.combo_count - 1u) / tp.bands - tp.combo_offset / tp.bands + 1u;
+struct Place {
+    window: u32,
+    light: u32,
+    first: u32,
+};
+
+fn place_of(k: u32) -> Place {
+    var p: Place;
+    p.window = atomicLoad(&found[tp.first + k]);
+    p.light = p.window / tp.windows;
+    p.first = p.window % tp.windows * tp.bands;
+    return p;
 }
 
-fn lean_slot(light: u32, ghost: u32, ray: u32) -> u32 {
-    return tp.rims + (light * ghosts_in_batch() + ghost) * tp.ray_stride + ray;
+fn lean_slot(k: u32, ray: u32) -> u32 {
+    return tp.rims + k * tp.ray_stride + ray;
 }
 
-fn lost(light: u32, combo: u32, ray: u32) -> bool {
-    let ghost = (tp.combo_offset + combo) / tp.bands - tp.combo_offset / tp.bands;
-    return rays[lean_slot(light, ghost, ray)].pos_x >= LOST;
+fn lost(k: u32, ray: u32) -> bool {
+    return rays[lean_slot(k, ray)].pos_x >= LOST;
 }
 
 struct Spot {
@@ -1222,14 +1235,14 @@ struct Spot {
     live: bool,
 };
 
-fn spot_of(wg: vec3<u32>, lid: vec2<u32>, combo: u32) -> Spot {
+fn spot_of(tile: u32, lid: vec2<u32>, window: u32) -> Spot {
     var s: Spot;
-    s.win = windows[window_of(wg.z, combo)];
+    s.win = windows[window];
     let tiles = (s.win.side + 7u) / 8u;
-    if (wg.x >= tiles * tiles) {
+    if (tile >= tiles * tiles) {
         return s;
     }
-    s.at = vec2<u32>(wg.x % tiles, wg.x / tiles) * 8u + lid;
+    s.at = vec2<u32>(tile % tiles, tile / tiles) * 8u + lid;
     s.live = all(s.at < vec2<u32>(s.win.side));
     s.slot = s.at.y * s.win.side + s.at.x;
     return s;
@@ -1243,17 +1256,18 @@ fn trace(
     if (wg.y >= tp.combo_count || wg.z >= tp.light_count) {
         return;
     }
-    let spot = spot_of(wg, lid.xy, wg.y);
+    let place = place_of(wg.z);
+    let spot = spot_of(wg.x, lid.xy, place.window);
     if (!spot.live) {
         return;
     }
     let slot = (wg.z * tp.combo_count + wg.y) * tp.ray_stride + spot.slot;
-    let light = lights[tp.light_offset + wg.z];
-    let shape = shape_of(tp.light_offset + wg.z);
-    let combo = combos[tp.combo_offset + wg.y];
+    let light = lights[place.light];
+    let shape = shape_of(place.light);
+    let combo = combos[place.first + tp.combo_offset + wg.y];
     let win = spot.win;
     let a = aimed(win, light, shape, spot.at.x, spot.at.y);
-    if (!a.live || (shape.soft && lost(wg.z, wg.y, spot.slot))) {
+    if (!a.live || (shape.soft && lost(wg.z, spot.slot))) {
         rays[slot] = dead_ray();
         return;
     }
@@ -1295,21 +1309,18 @@ fn lean(
     @builtin(workgroup_id) wg: vec3<u32>,
     @builtin(local_invocation_id) lid: vec3<u32>,
 ) {
-    if (wg.y >= ghosts_in_batch() || wg.z >= tp.light_count) {
+    if (wg.z >= tp.light_count) {
         return;
     }
-    let shape = shape_of(tp.light_offset + wg.z);
-    if (!shape.soft) {
+    let place = place_of(wg.z);
+    let shape = shape_of(place.light);
+    let spot = spot_of(wg.x, lid.xy, place.window);
+    if (!shape.soft || !spot.live) {
         return;
     }
-    let first = (tp.combo_offset / tp.bands + wg.y) * tp.bands;
-    let spot = spot_of(wg, lid.xy, first - tp.combo_offset);
-    if (!spot.live) {
-        return;
-    }
-    let slot = lean_slot(wg.z, wg.y, spot.slot);
+    let slot = lean_slot(wg.z, spot.slot);
     let win = spot.win;
-    let a = aimed(win, lights[tp.light_offset + wg.z], shape, spot.at.x, spot.at.y);
+    let a = aimed(win, lights[place.light], shape, spot.at.x, spot.at.y);
     if (!a.live) {
         rays[slot] = lost_ray();
         return;
@@ -1328,5 +1339,5 @@ fn lean(
     why.direct = true;
     why.limit = 1e9;
     let begin = lean_across(ray_from(a.u, dir_of(a.light.x, a.light.y)), shape, win.shear);
-    write_lean(slot, walk(combos[first + tp.bands / 2u], begin, why), a, iris);
+    write_lean(slot, walk(combos[place.first + tp.bands / 2u], begin, why), a, iris);
 }

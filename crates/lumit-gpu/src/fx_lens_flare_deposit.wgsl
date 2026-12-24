@@ -109,6 +109,7 @@ fn level_offset(level: u32) -> u32 {
 @group(0) @binding(4) var<storage, read> accum_in: array<u32>;
 @group(0) @binding(5) var<storage, read> windows: array<Window>;
 @group(0) @binding(6) var<storage, read> lights: array<Light>;
+@group(0) @binding(7) var<storage, read> order: array<u32>;
 
 // Fixed-point steps in one unit of radiance. Spelled in the Rust twin too and
 // pinned against this text by test.
@@ -396,7 +397,7 @@ fn footprint(
 
 fn drift_of(at: u32, combo: u32, here: vec2<f32>) -> vec2<f32> {
     let bands = dims.table.x;
-    let band = (dims.batch.y + combo) % bands;
+    let band = dims.batch.y + combo;
     var lo = vec3<f32>(0.0);
     var hi = vec3<f32>(0.0);
     if (band > 0u && combo > 0u) {
@@ -452,7 +453,9 @@ fn deposit(
     @builtin(local_invocation_id) lid: vec3<u32>,
     @builtin(local_invocation_index) li: u32,
 ) {
-    let window = (dims.batch.z + wg.z) * dims.table.y + (dims.batch.y + wg.y) / dims.table.x;
+    let window = order[dims.batch.z + wg.z];
+    let from_light = window / dims.table.y;
+    let band = window % dims.table.y * dims.table.x + dims.batch.y + wg.y;
     let win = windows[window];
     let tiles = (win.side + 7u) / 8u;
     let runs = wg.y < dims.batch.x && wg.z < dims.table.z && wg.x < tiles * tiles;
@@ -486,20 +489,15 @@ fn deposit(
         let me = vec2<u32>(corner) + lid.xy;
         let at = base + me.y * win.side + me.x;
         let ray = rays[at];
-        let light = lights[dims.batch.z + wg.z];
-        let shape = shape_of(dims.batch.z + wg.z);
+        let light = lights[from_light];
+        let shape = shape_of(from_light);
         let cells = max(vec2<u32>(win.cells_x, win.cells_y), vec2<u32>(1u));
         let run = max(vec2<u32>(win.side) / cells, vec2<u32>(1u));
         var colour = vec3<f32>(ray.r, ray.g, ray.b) * vec3<f32>(light.r, light.g, light.b);
         var more: Ray;
         if (shape.soft) {
             colour = colour * cell_of(shape, cells, me / run).rgb;
-            let bands = dims.table.x;
-            let first = dims.batch.y / bands;
-            let ghosts = (dims.batch.y + dims.batch.x - 1u) / bands - first + 1u;
-            let ghost = (dims.batch.y + wg.y) / bands - first;
-            more = rays[dims.table.w + (wg.z * ghosts + ghost) * dims.batch.w
-                + me.y * win.side + me.x];
+            more = rays[dims.table.w + wg.z * dims.batch.w + me.y * win.side + me.x];
         }
         s = footprint(
             lid.xy,
@@ -552,7 +550,7 @@ fn deposit(
         let off = level_offset(used) * 3u;
         let steps = level_scale(used);
         let me = vec2<u32>(corner) + lid.xy;
-        let own = scatter(base + me.y * win.side + me.x + dims.batch.y * 1048583u);
+        let own = scatter((from_light * 7919u + band) * 262147u + me.y * win.side + me.x);
         for (var y = b.y; y <= b.w; y = y + 1) {
             for (var x = b.x; x <= b.z; x = x + 1) {
                 let d = vec2<f32>(f32(x) + 0.5, f32(y) + 0.5) - c;

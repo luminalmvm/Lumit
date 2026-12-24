@@ -116,11 +116,12 @@ fn trace_barrel(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let slot = (gid.z * tp.combo_count + gid.y) * tp.ray_stride + gid.x;
-    let shape = shape_of(tp.light_offset + gid.z);
-    let combo = combos[tp.combo_offset + gid.y];
-    let win = windows[window_of(gid.z, gid.y)];
-    let a = aimed(win, lights[tp.light_offset + gid.z], shape, gid.x % tp.grid, gid.x / tp.grid);
-    if (!barrel_live(a, combo.bounce_a) || (shape.soft && lost(gid.z, gid.y, gid.x))) {
+    let place = place_of(gid.z);
+    let shape = shape_of(place.light);
+    let combo = combos[place.first + tp.combo_offset + gid.y];
+    let win = windows[place.window];
+    let a = aimed(win, lights[place.light], shape, gid.x % tp.grid, gid.x / tp.grid);
+    if (!barrel_live(a, combo.bounce_a) || (shape.soft && lost(gid.z, gid.x))) {
         rays[slot] = dead_ray();
         return;
     }
@@ -131,16 +132,15 @@ fn trace_barrel(@builtin(global_invocation_id) gid: vec3<u32>) {
 
 @compute @workgroup_size(64)
 fn lean_barrel(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let shape = shape_of(tp.light_offset + gid.z);
-    if (gid.x >= tp.grid * tp.grid || gid.y >= ghosts_in_batch() || gid.z >= tp.light_count
-        || !shape.soft) {
+    let place = place_of(gid.z);
+    let shape = shape_of(place.light);
+    if (gid.x >= tp.grid * tp.grid || gid.z >= tp.light_count || !shape.soft) {
         return;
     }
-    let ghost = tp.combo_offset / tp.bands + gid.y;
-    let combo = combos[ghost * tp.bands + tp.bands / 2u];
-    let win = windows[(tp.light_offset + gid.z) * tp.windows + ghost];
-    let a = aimed(win, lights[tp.light_offset + gid.z], shape, gid.x % tp.grid, gid.x / tp.grid);
-    let slot = lean_slot(gid.z, gid.y, gid.x);
+    let combo = combos[place.first + tp.bands / 2u];
+    let win = windows[place.window];
+    let a = aimed(win, lights[place.light], shape, gid.x % tp.grid, gid.x / tp.grid);
+    let slot = lean_slot(gid.z, gid.x);
     if (!barrel_live(a, combo.bounce_a)) {
         rays[slot] = lost_ray();
         return;

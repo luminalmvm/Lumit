@@ -59,15 +59,16 @@ pub(super) struct TraceParams {
     pub(super) target_px: f32,
     pub(super) barrel_side: u32,
     pub(super) rims: u32,
-    pub(super) pad: [u32; 2],
+    pub(super) first: u32,
+    pub(super) pad: u32,
 }
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct GpuWindow {
+pub(super) struct GpuWindow {
     origin: [f32; 2],
     step: [f32; 2],
-    side: u32,
+    pub(super) side: u32,
     cell_area_px: f32,
     cells: [u32; 2],
     shear: [f32; 4],
@@ -217,20 +218,33 @@ pub(super) fn frame_params(
         target_px: target_px_of(op.grid, base_w, base_h),
         barrel_side: barrel_grid_of(op.grid),
         rims: 0,
-        pad: [0; 2],
+        first: 0,
+        pad: 0,
     }
 }
 
-/// One dispatch of the trace and its deposit: a run of combos that
-/// share a pupil grid, and a chunk of the frame's lights.
+/// A ghost of one light as the aim left it: its place in the window table, the
+/// rays across its window, and the pixels one of its bands deposits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Seen {
+    pub(crate) window: u32,
+    pub(crate) side: u32,
+    pub(crate) barrel: bool,
+    pub(crate) px: u64,
+}
+
+/// One dispatch of the trace and its deposit: a run of [`Seen`] ghosts of
+/// about one size, and the bands of each it draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Batch {
-    pub(crate) grid: u32,
-    pub(crate) combo_offset: u32,
-    pub(crate) combos: u32,
-    pub(crate) light_offset: u32,
-    pub(crate) lights: u32,
+    pub(crate) side: u32,
+    pub(crate) first: u32,
+    pub(crate) windows: u32,
+    pub(crate) band: u32,
+    pub(crate) bands: u32,
+    pub(crate) barrel: bool,
     pub(crate) ray_bytes: u64,
+    pub(crate) px: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -274,39 +288,20 @@ pub(crate) fn plan_probes(windows: u32, light_count: u32, surface_count: u32) ->
 }
 
 impl Batch {
-    /// Ray–surface steps the batch asks the card for — the cost model the
-    /// submission split is paced by. One traced ray walks the prescription
-    /// about three times (forward to the far bounce, back to the near one,
-    /// forward to the sensor), which is where the 3 comes from; it only has
-    /// to be proportional.
+    /// What the batch asks the card for, which is what paces the submission
+    /// split: its ray and surface steps, and the pixels its splats touch. A
+    /// traced ray walks the prescription about three times (forward to the far
+    /// bounce, back to the near one, forward to the sensor), which is where
+    /// the 3 comes from; it only has to be proportional.
     pub(crate) fn steps(&self, surface_count: u32) -> u64 {
-        u64::from(self.grid)
-            * u64::from(self.grid)
-            * u64::from(self.combos)
-            * u64::from(self.lights)
+        u64::from(self.side)
+            * u64::from(self.side)
+            * u64::from(self.windows)
+            * u64::from(self.bands)
             * u64::from(surface_count.max(1))
             * 3
+            + self.px
     }
-
-    /// The deposit's cost for this batch, in the same step-shaped units:
-    /// the pixels its splats touch, summed from the per-combo
-    /// estimates. Independent of the ray count — the splats of a coarser
-    /// grid are individually larger, so a ghost's deposit always costs its
-    /// own image area times the kernel overlap, however it is sampled.
-    pub(crate) fn deposit_px(&self, combo_costs: &[u64]) -> u64 {
-        let from = self.combo_offset as usize;
-        let to = (self.combo_offset + self.combos) as usize;
-        let per_light: u64 = combo_costs
-            .get(from..to.min(combo_costs.len()))
-            .map(|c| c.iter().sum())
-            .unwrap_or(0);
-        per_light.saturating_mul(u64::from(self.lights))
-    }
-}
-
-pub(crate) fn leans_of(offset: u32, combos: u32, bands: u32) -> u32 {
-    let bands = bands.max(1);
-    (offset + combos.max(1) - 1) / bands - offset / bands + 1
 }
 
 /// One combo's deposit cost estimate: the pixels its splats will
@@ -337,17 +332,10 @@ pub(crate) fn combo_deposit_cost(spread: f32, diag_px: f32, grid: u32) -> u64 {
 /// unmetered, so a frame of big defocused ghosts packed *seconds* of scatter
 /// into one submission. That is the shape of submission the watchdog kills,
 /// and a killed submission takes the device (and the session) with it.
-pub(crate) fn plan_flushes(
-    plan: &[Batch],
-    surface_count: u32,
-    combo_costs: &[u64],
-    mut pending: u64,
-) -> Vec<bool> {
+pub(crate) fn plan_flushes(plan: &[Batch], surface_count: u32, mut pending: u64) -> Vec<bool> {
     let mut flushes = vec![false; plan.len()];
     for (i, batch) in plan.iter().enumerate() {
-        pending = pending
-            .saturating_add(batch.steps(surface_count))
-            .saturating_add(batch.deposit_px(combo_costs));
+        pending = pending.saturating_add(batch.steps(surface_count));
         if pending >= STEPS_PER_SUBMIT {
             flushes[i] = true;
             pending = 0;
@@ -356,93 +344,79 @@ pub(crate) fn plan_flushes(
     flushes
 }
 
-/// Cut the frame's grid-major combo table into [`Batch`]es that each fit
+/// The rays across each window, once the card has aimed them. The browser
+/// cannot wait for the card, so it is told nothing.
+pub(super) fn seen_windows(
+    ctx: &GpuContext,
+    staging: &wgpu::Buffer,
+    count: usize,
+) -> Option<Vec<u32>> {
+    if cfg!(target_arch = "wasm32") {
+        return None;
+    }
+    let windows = crate::device::read_buffer::<GpuWindow>(ctx, "lens-flare-windows", staging)?;
+    let sides = windows.get(..count)?.iter().map(|w| w.side);
+    Some(sides.collect())
+}
+
+/// Cut the frame's ghosts, widest first, into [`Batch`]es that each fit
 /// [`SCRATCH_BYTE_BUDGET`] and stay under one submission's worth of
-/// deposit work.
+/// deposit work. A ghost too big for either on its own is split by its bands.
 ///
-/// The combo table is sorted by grid, so equal grids are contiguous: each run
-/// becomes one or more batches, split by however many (light × combo) slots
-/// the budget affords at that grid. When even ONE combo across every light
-/// will not fit — an Ultra grid with eight matte sources — the lights split
-/// too, which is what makes the budget a real bound rather than a wish.
-/// Lights are chunked inside the combo batch so the drawn order stays
-/// light-major within a batch, exactly as it was.
-///
-/// `combo_costs` (parallel to `combo_grids`, [`combo_deposit_cost`] each) is
-/// the other half: a batch is the atomic unit of encoding, so a flush
-/// between batches cannot save a frame whose ONE batch holds sixty-four
-/// frame-filling deposits. The slot count is therefore also capped so a
-/// batch's deposit stays about one [`STEPS_PER_SUBMIT`] — a batch of one
-/// combo and one light is always allowed, and is itself about that size for
-/// the biggest ghost a padded 4K buffer can hold. When a light may be soft,
-/// each ghost has one more set of rays, shared by its bands ([`leans_of`]).
-pub(crate) fn plan_batches(
-    combo_grids: &[u32],
-    light_count: u32,
-    combo_costs: &[u64],
-    bands: u32,
-    soft: bool,
-) -> Vec<Batch> {
+/// When a light may be soft, each ghost has one more set of rays, shared by its
+/// bands.
+pub(crate) fn plan_batches(seen: &[Seen], bands: u32, soft: bool) -> Vec<Batch> {
+    let bands = bands.max(1);
+    let extra = u64::from(soft);
     let mut plan = Vec::new();
-    let lights_total = light_count.max(1);
-    let mut offset = 0usize;
-    while offset < combo_grids.len() {
-        let grid = combo_grids[offset].clamp(2, 512);
-        let run_end = combo_grids[offset..]
-            .iter()
-            .position(|&g| g != combo_grids[offset])
-            .map(|n| offset + n)
-            .unwrap_or(combo_grids.len());
-        let rays = u64::from(grid) * u64::from(grid);
-        let per_slot = rays * RAY_BYTES;
-        // At least one slot always runs: a single (light × combo) pair at the
-        // widest grid is 27 MB, inside the budget, so this floor is a
-        // formality that keeps the loop total rather than a silent overrun.
-        let mut slots = (SCRATCH_BYTE_BUDGET / per_slot.max(1)).max(1);
-        if soft {
-            let bands = u64::from(bands.max(1));
-            slots = (slots * bands / (bands + 1))
-                .min(slots.saturating_sub(2))
-                .max(1);
-        }
-        // The deposit cap: the run's worst deposit sets how many slots one
-        // submission can afford.
-        let worst_cost = combo_costs
-            .get(offset..run_end.min(combo_costs.len()))
-            .and_then(|c| c.iter().max().copied())
-            .unwrap_or(0);
-        let slots = slots.min((STEPS_PER_SUBMIT / worst_cost.max(1)).max(1));
-        let ghost = u64::from(bands.max(1)).min(slots);
-        let light_chunk = lights_total
-            .min((slots / ghost).min(u64::from(u32::MAX)) as u32)
-            .max(1);
-        let combo_cap = (slots / u64::from(light_chunk)).clamp(1, 64);
-        let combo_cap = (combo_cap - combo_cap % ghost.min(combo_cap)) as u32;
-        let mut at = offset;
-        while at < run_end {
-            let combos = combo_cap.min((run_end - at) as u32);
-            let mut light_at = 0u32;
-            while light_at < lights_total {
-                let lights = light_chunk.min(lights_total - light_at);
-                let leans = if soft {
-                    leans_of(at as u32, combos, bands)
-                } else {
-                    0
-                };
-                let slots_used = u64::from(lights) * u64::from(combos + leans);
-                plan.push(Batch {
-                    grid,
-                    combo_offset: at as u32,
-                    combos,
-                    light_offset: light_at,
-                    lights,
-                    ray_bytes: slots_used * per_slot,
-                });
-                light_at += lights;
+    let mut at = 0usize;
+    while let Some(widest) = seen.get(at) {
+        let slot = u64::from(widest.side).pow(2) * RAY_BYTES;
+        let slots = (SCRATCH_BYTE_BUDGET / slot.max(1)).max(1 + extra);
+        let whole = slots / (u64::from(bands) + extra);
+        let mut px = 0u64;
+        let mut windows = 0u32;
+        for next in seen.get(at..).unwrap_or_default() {
+            let more = px + next.px * u64::from(bands);
+            if u64::from(windows) >= whole.min(65_535)
+                || more > STEPS_PER_SUBMIT
+                || next.barrel != widest.barrel
+                || 2 * next.side <= widest.side
+            {
+                break;
             }
-            at += combos as usize;
+            px = more;
+            windows += 1;
         }
-        offset = run_end;
+        let batch = Batch {
+            side: widest.side,
+            first: at as u32,
+            windows,
+            band: 0,
+            bands,
+            barrel: widest.barrel,
+            ray_bytes: u64::from(windows) * (u64::from(bands) + extra) * slot,
+            px,
+        };
+        if windows > 0 {
+            plan.push(batch);
+        } else {
+            let most = (slots - extra)
+                .min(STEPS_PER_SUBMIT / widest.px.max(1))
+                .clamp(1, u64::from(bands)) as u32;
+            for band in (0..bands).step_by(most as usize) {
+                let bands = most.min(bands - band);
+                plan.push(Batch {
+                    windows: 1,
+                    band,
+                    bands,
+                    ray_bytes: (u64::from(bands) + extra) * slot,
+                    px: widest.px * u64::from(bands),
+                    ..batch
+                });
+            }
+        }
+        at += windows.max(1) as usize;
     }
     plan
 }
@@ -538,15 +512,15 @@ impl FxEngine {
                 contents: bytemuck::cast_slice(&light_rows),
                 usage: wgpu::BufferUsages::STORAGE,
             });
-        let rays_size = combos.len() as u64 * u64::from(ray_count) * RAY_BYTES;
+        let bands = op.bands.len().max(1) as u32;
+        let windows = (combos.len() as u32).div_ceil(bands);
+        let rays_size = u64::from(windows * bands) * u64::from(ray_count) * RAY_BYTES;
         let rays_buf = ctx.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("fx-lens-flare-dbg-rays"),
             size: rays_size,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: false,
         });
-        let bands = op.bands.len().max(1) as u32;
-        let windows = (combos.len() as u32).div_ceil(bands);
         let step = 2.0 / (grid - 1) as f32;
         let full = GpuWindow {
             origin: [-1.0 - 0.5 * step; 2],
@@ -563,21 +537,22 @@ impl FxEngine {
                 contents: bytemuck::cast_slice(&vec![full; windows as usize]),
                 usage: wgpu::BufferUsages::STORAGE,
             });
-        let found_buf = ctx.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("fx-lens-flare-dbg-found"),
-            size: u64::from(windows) * WINDOW_BYTES,
-            usage: wgpu::BufferUsages::STORAGE,
-            mapped_at_creation: false,
-        });
+        let found_buf = ctx
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("fx-lens-flare-dbg-found"),
+                contents: bytemuck::cast_slice(&(0..windows.max(16)).collect::<Vec<u32>>()),
+                usage: wgpu::BufferUsages::STORAGE,
+            });
         let reflectance = baked.reflectance_for(ctx, &op.bands);
         let params = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("fx-lens-flare-dbg-params"),
                 contents: bytemuck::bytes_of(&TraceParams {
-                    combo_count: combos.len() as u32,
+                    combo_count: bands,
                     grid,
-                    light_count: 1,
+                    light_count: windows,
                     ray_stride: ray_count,
                     windows,
                     ..frame_params(op, &baked, w, h, (w, h), 1)
@@ -644,7 +619,7 @@ impl FxEngine {
             });
             cpass.set_pipeline(&lf.trace[1]);
             cpass.set_bind_group(0, &bind, &[]);
-            cpass.dispatch_workgroups(grid.div_ceil(8).pow(2), combos.len() as u32, 1);
+            cpass.dispatch_workgroups(grid.div_ceil(8).pow(2), bands, windows);
         }
         enc.copy_buffer_to_buffer(&rays_buf, 0, &read_buf, 0, rays_size);
         ctx.submit([enc.finish()]);
@@ -659,6 +634,7 @@ impl FxEngine {
         }
         let data = slice.get_mapped_range();
         data.chunks_exact(RAY_BYTES as usize)
+            .take(combos.len() * ray_count as usize)
             .map(|row| {
                 let f = |i: usize| f32::from_le_bytes([row[i], row[i + 1], row[i + 2], row[i + 3]]);
                 [f(0), f(4), f(8), f(12), f(16), f(20), f(24), f(28)]

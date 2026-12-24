@@ -4586,78 +4586,61 @@ fn lens_flare_ray_budget_mirrors_lumit_core() {
 fn lens_flare_batches_cover_every_combo_within_the_scratch_budget() {
     use crate::fx::lens_flare::{
         deposit::SCRATCH_BYTE_BUDGET,
-        trace::{combo_deposit_cost, leans_of, plan_batches, RAY_BYTES, STEPS_PER_SUBMIT},
+        trace::{combo_deposit_cost, plan_batches, Seen, RAY_BYTES, STEPS_PER_SUBMIT},
     };
-    let tables: Vec<Vec<u32>> = vec![
-        vec![32; 480],
-        vec![64; 8],
-        {
-            let mut t = vec![32u32; 300];
-            t.extend(std::iter::repeat_n(64u32, 120));
-            t.extend(std::iter::repeat_n(160u32, 60));
-            t
-        },
-        vec![256; 40],
-        vec![8; 1],
+    let sizes: Vec<Vec<u32>> = vec![
+        vec![96; 480],
+        vec![216; 8],
+        [
+            vec![160; 5],
+            vec![96, 88, 80, 64],
+            vec![32; 30],
+            vec![16; 90],
+        ]
+        .concat(),
+        vec![512; 3],
+        vec![16; 1],
+        Vec::new(),
     ];
-    for (lights, bands, soft) in [
-        (1u32, 1, false),
-        (8, 1, false),
-        (16, 12, true),
-        (3, 1, true),
-    ] {
-        for table in &tables {
-            // A mix of compact and frame-filling ghosts on a padded 1080p
-            // buffer, so the deposit cap is exercised alongside the
-            // scratch budget; the coverage invariants must hold under both.
-            let costs: Vec<u64> = (0..table.len())
-                .map(|i| combo_deposit_cost(if i % 3 == 0 { 1.5 } else { 0.1 }, 2203.0, table[i]))
+    for (bands, soft) in [(1u32, false), (12, false), (12, true), (32, true)] {
+        for sides in &sizes {
+            // Compact and frame-filling ghosts on a padded 1080p buffer, so
+            // the deposit cap is exercised alongside the scratch budget.
+            let seen: Vec<Seen> = (0..)
+                .zip(sides)
+                .map(|(i, &side)| Seen {
+                    window: 1000 + i,
+                    side,
+                    barrel: i as usize + 3 > sides.len(),
+                    px: combo_deposit_cost(if i % 3 == 0 { 1.5 } else { 0.1 }, 2203.0, side),
+                })
                 .collect();
-            let plan = plan_batches(table, lights, &costs, bands, soft);
-            let mut seen = vec![0u32; table.len() * lights as usize];
-            for b in &plan {
-                assert_eq!(
-                    b.grid, table[b.combo_offset as usize],
-                    "a batch must dispatch at its combos' own grid"
-                );
-                let rays = u64::from(b.grid) * u64::from(b.grid);
-                let leans = if soft {
-                    leans_of(b.combo_offset, b.combos, bands)
-                } else {
-                    0
-                };
-                let slots = u64::from(b.lights) * u64::from(b.combos + leans);
-                assert_eq!(b.ray_bytes, slots * rays * RAY_BYTES);
+            let mut drawn = vec![0u32; seen.len() * bands as usize];
+            for b in plan_batches(&seen, bands, soft) {
+                let run = &seen[b.first as usize..(b.first + b.windows) as usize];
+                let slots = u64::from(b.windows) * u64::from(b.bands + u32::from(soft));
+                assert_eq!(b.ray_bytes, slots * u64::from(b.side).pow(2) * RAY_BYTES);
+                assert!(b.ray_bytes <= SCRATCH_BYTE_BUDGET, "{b:?} is too big");
+                let px = run.iter().map(|s| s.px).sum::<u64>() * u64::from(b.bands);
+                assert_eq!(b.px, px);
                 assert!(
-                    b.ray_bytes <= SCRATCH_BYTE_BUDGET,
-                    "batch at grid {} × {} combos × {} lights wants {} bytes",
-                    b.grid,
-                    b.combos,
-                    b.lights,
-                    b.ray_bytes
+                    px <= STEPS_PER_SUBMIT || (b.windows == 1 && b.bands == 1),
+                    "{b:?} deposits too much"
                 );
                 assert!(
-                    b.deposit_px(&costs) <= STEPS_PER_SUBMIT || (b.combos == 1 && b.lights == 1),
-                    "batch at grid {} × {} combos × {} lights deposits {} px",
-                    b.grid,
-                    b.combos,
-                    b.lights,
-                    b.deposit_px(&costs)
+                    b.windows == 1 || b.bands == bands,
+                    "{b:?} splits its ghosts"
                 );
-                for c in b.combo_offset..b.combo_offset + b.combos {
-                    assert_eq!(
-                        table[c as usize], b.grid,
-                        "a batch may not straddle two grids"
-                    );
-                    for l in b.light_offset..b.light_offset + b.lights {
-                        seen[c as usize * lights as usize + l as usize] += 1;
+                for (k, s) in run.iter().enumerate() {
+                    assert!(s.side <= b.side && s.barrel == b.barrel, "{s:?} in {b:?}");
+                    for band in b.band..b.band + b.bands {
+                        drawn[(b.first as usize + k) * bands as usize + band as usize] += 1;
                     }
                 }
             }
             assert!(
-                seen.iter().all(|&n| n == 1),
-                "every combo × light renders exactly once (lights {lights}, grids {:?}…)",
-                &table[..table.len().min(3)]
+                drawn.iter().all(|&n| n == 1),
+                "every ghost draws each of its {bands} bands once"
             );
         }
     }
@@ -4761,40 +4744,41 @@ fn wgsl_lens_flare_ghost_blur_matches_the_cpu_reference() {
 #[test]
 fn lens_flare_splits_a_heavy_frame_into_several_submissions() {
     use crate::fx::lens_flare::trace::{
-        combo_deposit_cost, plan_batches, plan_flushes, STEPS_PER_SUBMIT,
+        combo_deposit_cost, plan_batches, plan_flushes, Seen, STEPS_PER_SUBMIT,
+    };
+    let frame = |count: usize, side: u32, spread: f32, diag: f32| {
+        let ghost = Seen {
+            window: 0,
+            side,
+            barrel: false,
+            px: combo_deposit_cost(spread, diag, side),
+        };
+        plan_batches(&vec![ghost; count], 12, false)
     };
     let surfaces = 20u32;
-    let compact = vec![combo_deposit_cost(0.05, 2203.0, 64); 480];
-    let heavy = plan_batches(&vec![64u32; 480], 1, &compact, 1, false);
-    let flushes = plan_flushes(&heavy, surfaces, &compact, 0);
+    let heavy = frame(40, 96, 0.05, 2203.0);
+    let flushes = plan_flushes(&heavy, surfaces, 0);
     assert!(
         flushes.iter().filter(|f| **f).count() >= 2,
         "a default Normal frame must not be one giant submission"
     );
     // No submission holds more work than the budget plus the one batch that
     // crossed it — the bound the watchdog guard rests on.
-    let biggest_batch = heavy
-        .iter()
-        .map(|b| b.steps(surfaces) + b.deposit_px(&compact))
-        .max()
-        .unwrap_or_default();
+    let biggest_batch = heavy.iter().map(|b| b.steps(surfaces)).max();
     let mut run = 0u64;
     for (b, flush) in heavy.iter().zip(&flushes) {
-        run += b.steps(surfaces) + b.deposit_px(&compact);
+        run += b.steps(surfaces);
         assert!(
-            run <= STEPS_PER_SUBMIT + biggest_batch,
+            run <= STEPS_PER_SUBMIT + biggest_batch.unwrap_or_default(),
             "a submission grew to {run} steps"
         );
         if *flush {
             run = 0;
         }
     }
-    let light_costs = vec![combo_deposit_cost(0.05, 550.0, 32); 24];
-    let light = plan_batches(&[32u32; 24], 1, &light_costs, 1, false);
+    let light = frame(2, 32, 0.05, 550.0);
     assert!(
-        plan_flushes(&light, surfaces, &light_costs, 0)
-            .iter()
-            .all(|f| !f),
+        plan_flushes(&light, surfaces, 0).iter().all(|f| !f),
         "a light frame should submit once"
     );
 
@@ -4803,15 +4787,14 @@ fn lens_flare_splits_a_heavy_frame_into_several_submissions() {
     // 160² rays, but every ray deposits up to the pyramid's span squared,
     // and this shape of frame once froze the owner's machine and took the
     // device with it. It must flush, repeatedly.
-    let full_frame = vec![combo_deposit_cost(1.5, 2203.0, 160); 24];
-    let defocused = plan_batches(&[160u32; 24], 1, &full_frame, 1, false);
-    let flushes = plan_flushes(&defocused, surfaces, &full_frame, 0);
+    let defocused = frame(2, 160, 1.5, 2203.0);
+    let flushes = plan_flushes(&defocused, surfaces, 0);
     assert!(
         flushes.iter().filter(|f| **f).count() >= 2,
         "a frame of frame-filling ghosts must split by its deposit cost"
     );
     assert!(
-        plan_flushes(&light, surfaces, &light_costs, STEPS_PER_SUBMIT)[0],
+        plan_flushes(&light, surfaces, STEPS_PER_SUBMIT)[0],
         "work already encoded counts towards the first flush"
     );
 }
