@@ -300,7 +300,13 @@ class _RetimeRowState extends State<RetimeRow> {
     if (scalar is! BridgeScalar_Keyframed) return null;
     final fps = Provider.of<LumitUiState>(context, listen: false).model.fps;
     if (fps <= 0) return null;
-    final speed = evaluateKeysSpeed(scalar.field0, frame / fps) * 100;
+    final keys = scalar.field0;
+    if (keys.isEmpty) return null;
+    final first = rationalSeconds(keys.first.time);
+    final at = frame / fps;
+    final speed =
+        evaluateKeysSpeed(keys, (at - first).abs() < 1e-6 ? first + 1e-6 : at) *
+            100;
     return (speed - 100).abs() < 0.05 ? null : speed;
   }
 
