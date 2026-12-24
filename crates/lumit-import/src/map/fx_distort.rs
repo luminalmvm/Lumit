@@ -934,7 +934,6 @@ impl<'a, 'c> Fx<'a, 'c> {
             self.row(Outcome::Skipped, Reason::PropertyUnreadable { match_name });
             return;
         }
-        let mut handles_left_behind = false;
         let lanes = [0, 1, 2, 3].map(|axis| {
             let alpha = axis == 3;
             let p = from_node(
@@ -947,17 +946,8 @@ impl<'a, 'c> Fx<'a, 'c> {
             if alpha {
                 return p;
             }
-            let (p, adjusted) = super::fx_colour::map_values(p, |v| f64::from(srgb_to_linear(v)));
-            handles_left_behind |= adjusted;
-            p
+            super::fx_colour::map_values(p, |v| f64::from(srgb_to_linear(v)))
         });
-        if handles_left_behind {
-            let ae_name = self.ae_name(n);
-            self.approximated(
-                &ae_name,
-                "scene-linear light, with its keyframe handles still shaped for display values",
-            );
-        }
         self.set(id, EffectValue::Colour(lanes));
     }
 

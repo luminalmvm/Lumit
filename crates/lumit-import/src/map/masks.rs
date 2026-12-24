@@ -69,7 +69,7 @@ fn mask(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Mask> {
             keys.iter()
                 .enumerate()
                 .filter_map(|(at, key)| {
-                    let (interp_in, interp_out) = super::props::path_sides(keys, at);
+                    let (interp_in, interp_out) = super::keys::path_sides(keys, at);
                     let shape: Shape = serde_json::from_value(key.v.clone()?).ok()?;
                     let frame = PathKeyframe {
                         time: conv.layer_time(key.t?),

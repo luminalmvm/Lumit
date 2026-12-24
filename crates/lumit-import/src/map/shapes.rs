@@ -20,7 +20,7 @@ use lumit_core::shape::colour;
 use lumit_core::shape::ends::{StrokeEnds, MITRE_LIMIT};
 use lumit_core::shape::geometry::Affine;
 use lumit_core::shape::modifier::{
-    Deform, ModifierKind, Offset, Repeater, ShapeEntry, ShapeGroup, ShapeModifier, Trim,
+    ModifierKind, Offset, Repeater, ShapeEntry, ShapeGroup, ShapeModifier, Trim,
 };
 use lumit_core::shape::ShapeItem;
 use lumit_core::time::Rational;
@@ -344,7 +344,7 @@ fn walk(
                     .iter()
                     .enumerate()
                     .filter_map(|(at, key)| {
-                        let (interp_in, interp_out) = super::props::path_sides(ae_keys, at);
+                        let (interp_in, interp_out) = super::keys::path_sides(ae_keys, at);
                         let ae: crate::capture::Shape =
                             serde_json::from_value(key.v.clone()?).ok()?;
                         Some(PathKeyframe {

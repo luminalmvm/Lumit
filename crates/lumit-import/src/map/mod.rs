@@ -46,6 +46,7 @@ mod fx_luma_fade;
 mod fx_minimax;
 mod fx_stabilise;
 mod fx_timewarp;
+mod keys;
 mod layers;
 mod masks;
 mod mesh_shapes;
@@ -193,6 +194,8 @@ pub fn map_preset(
         masks: Vec::new(),
         self_index: 0,
     };
+    let mut effects = effects.to_vec();
+    keys::settle(&mut effects, 1.0);
     let mapped = effects
         .iter()
         .map(|node| effects::map_effect(&mut conv, &path, node).instance())

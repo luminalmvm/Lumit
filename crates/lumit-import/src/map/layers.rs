@@ -78,7 +78,7 @@ pub(crate) fn map_layer(
     };
     let index = ae.index.unwrap_or(0);
     let path = comp.layer(&name);
-    let ae = &*super::props::on_comp_clock(ae);
+    let ae = &super::keys::on_comp_clock(ae);
 
     // Every key time in this layer's properties is measured against the same
     // origin, so the offset is set once, here.
@@ -470,7 +470,7 @@ pub(super) fn cover(layer: &mut Layer, source: Option<(f64, f64)>, comp: (f64, f
 
 pub(crate) fn shift(property: &mut LumProperty, by: f64) {
     let moved = std::mem::replace(property, LumProperty::zero());
-    *property = super::fx_colour::map_values(moved, |v| v + by).0;
+    *property = super::fx_colour::map_values(moved, |v| v + by);
 }
 
 /// A Light layer's own properties, keyframes and all. AE's intensity and cone
@@ -499,7 +499,7 @@ fn light(conv: &mut Conv<'_>, path: &ItemPath, ae: &AeLayer, props: &[Property])
     let options = group(props, "ADBE Light Options Group");
     let mut colour_axis = |axis: usize| {
         let p = scalar(conv, path, options, "ADBE Light Color", axis, 1.0);
-        super::fx_colour::map_values(p, |v| f64::from(srgb_to_linear(v))).0
+        super::fx_colour::map_values(p, |v| f64::from(srgb_to_linear(v)))
     };
     let colour = [colour_axis(0), colour_axis(1), colour_axis(2)];
     let mut option = |name: &str, fallback: f64| scalar(conv, path, options, name, 0, fallback);

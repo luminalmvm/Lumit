@@ -132,7 +132,7 @@ pub(super) fn keyframes(
 }
 
 /// After Effects' default keyframe influence: a sixth of the segment.
-pub(super) const DEFAULT_INFLUENCE: f64 = 100.0 / 6.0;
+pub(crate) const DEFAULT_INFLUENCE: f64 = 100.0 / 6.0;
 
 /// Finish the ease the file only half-stores.
 ///

@@ -204,7 +204,7 @@ fn pseudo(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Effec
             ControlKind::Colour => {
                 let mut light = |axis| {
                     let p = from_node(conv, &here, leaf, axis, 0.0);
-                    super::fx_colour::map_values(p, |v| f64::from(super::srgb_to_linear(v))).0
+                    super::fx_colour::map_values(p, |v| f64::from(super::srgb_to_linear(v)))
                 };
                 EffectValue::Colour([
                     light(0),
@@ -485,7 +485,7 @@ fn dissolve_curve(percent: f64) -> f64 {
 /// approximation, rather than the one that hides it under keys of ours.
 fn curved(conv: &mut Conv<'_>, here: &ItemPath, effect: &str, p: LumProperty) -> LumProperty {
     let keyed = matches!(p.animation, Animation::Keyframed(_));
-    let (p, _) = super::fx_colour::map_values(p, dissolve_curve);
+    let p = super::fx_colour::map_values(p, dissolve_curve);
     conv.report.row(
         here.clone(),
         Outcome::Adjusted,

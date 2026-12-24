@@ -1097,6 +1097,63 @@ fn an_eased_position_keeps_to_its_path_and_feather_keeps_its_keys() {
 }
 
 #[test]
+fn a_run_of_roving_keys_is_eased_once() {
+    let key = |t: f64, x: f64, side: (&str, &str), roving: bool| {
+        serde_json::json!({
+            "t": t, "v": [x, 0.0, 0.0], "in_interp": side.0, "out_interp": side.1, "roving": roving,
+            "in_ease": [{ "speed": 0.0, "influence": 80.0 }], "out_ease": [{ "speed": 0.0, "influence": 80.0 }]
+        })
+    };
+    let one = |index: u32, name: &str, keys: serde_json::Value| {
+        serde_json::json!({
+            "index": index, "name": name, "kind": "null", "in_point": 0.0, "out_point": 2.0,
+            "properties": [{ "match_name": "ADBE Transform Group", "group": [
+                { "match_name": "ADBE Position", "dimensions": 3, "keyframes": keys }
+            ] }]
+        })
+    };
+    let ends = |roving: Option<serde_json::Value>| {
+        let mut keys = vec![key(0.0, 0.0, ("LINEAR", "BEZIER"), false)];
+        keys.extend(roving);
+        keys.push(key(2.0, 400.0, ("LINEAR", "LINEAR"), false));
+        serde_json::Value::Array(keys)
+    };
+    let main = |layers: serde_json::Value| {
+        let capture = serde_json::from_value(serde_json::json!({
+            "items": [{ "id": 1, "kind": "comp", "name": "Main" }],
+            "comps": [{ "id": 1, "name": "Main", "width": 640, "height": 360, "fps": 25.0, "duration": 2.0, "layers": layers }]
+        }));
+        map_capture(&capture.expect("the capture parses")).0
+    };
+    let x = |doc: &Document, name: &str, t: f64| {
+        layer(comp(doc, "Main"), name)
+            .transform
+            .position_x
+            .value_at(t)
+    };
+    let doc = main(serde_json::json!([one(1, "Whole", ends(None))]));
+    let middle = x(&doc, "Whole", 1.2);
+    assert!(
+        x(&doc, "Whole", 0.4) < 20.0,
+        "a straight end reaches a sixth of the way"
+    );
+    let doc = main(serde_json::json!([
+        one(1, "Whole", ends(None)),
+        one(
+            2,
+            "Roving",
+            ends(Some(key(1.2, middle, ("BEZIER", "BEZIER"), true)))
+        )
+    ]));
+    for t in [0.2, 0.7, 1.0, 1.2, 1.5, 1.9] {
+        assert!(
+            (x(&doc, "Whole", t) - x(&doc, "Roving", t)).abs() < 0.01,
+            "at {t}"
+        );
+    }
+}
+
+#[test]
 fn stretched_and_reversed_layers_play_the_same_animation() {
     let one = |index: u32, name: &str, stretch: f64, start: f64| {
         let ease = |speed: f64| serde_json::json!([{ "speed": speed, "influence": 60.0 }]);
@@ -1113,7 +1170,7 @@ fn stretched_and_reversed_layers_play_the_same_animation() {
             serde_json::json!([
                 key(0.0, a, ("LINEAR", "BEZIER"), (0.0, speeds[0])),
                 key(1.0, b, ("BEZIER", "HOLD"), (speeds[1], 0.0)),
-                key(2.0, c, ("HOLD", "LINEAR"), (0.0, speeds[2]))
+                key(2.0, c, ("LINEAR", "LINEAR"), (0.0, speeds[2]))
             ])
         };
         serde_json::json!({
