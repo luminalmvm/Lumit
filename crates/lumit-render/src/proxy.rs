@@ -21,7 +21,9 @@
 //! always did (`AudioJobsBuilder`), so a proxy carrying a re-encoded copy of the
 //! sound would be a second, worse answer to a question nobody asked.
 
+use lumit_media::decode::DecodedFrame;
 use lumit_media::encode::{ColourTags, Encoder, Metadata, VideoCodec, VideoSettings};
+use lumit_media::sequence::MediaSource;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -81,7 +83,8 @@ pub fn proxy_width(width: u32) -> u32 {
 /// half width. Progress streams back through the handle; cancelling removes the
 /// half-written file rather than leaving a trap that looks like a finished
 /// proxy.
-pub fn start(source: PathBuf, dest: PathBuf) -> ProxyHandle {
+pub fn start(source: impl Into<MediaSource>, dest: PathBuf) -> ProxyHandle {
+    let source = source.into().raw();
     let (tx, events) = channel();
     let cancel = Arc::new(AtomicBool::new(false));
     let flag = cancel.clone();
@@ -120,37 +123,45 @@ pub fn start(source: PathBuf, dest: PathBuf) -> ProxyHandle {
 /// safe failure, but a wasted wait. Reading sequentially is also what the
 /// decoder is fastest at: no seeks at all.
 pub fn transcode(
-    source: &Path,
+    source: impl Into<MediaSource>,
     dest: &Path,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<(), String> {
-    let probe = lumit_media::probe::probe(source).map_err(|e| e.to_string())?;
+    let source = source.into();
+    let probe = lumit_media::probe::probe(&source).map_err(|e| e.to_string())?;
     let video = probe
         .video
         .as_ref()
         .ok_or_else(|| "a proxy needs a video stream to stand in for".to_string())?;
     let fps = video.fps();
-    let index = crate::media_index::load_or_build_index(source).map_err(|e| e.to_string())?;
+    let index = crate::media_index::load_or_build_index(&source).map_err(|e| e.to_string())?;
     let total = index.frame_count();
     if total == 0 {
         return Err("the source decodes no frames".into());
     }
-    let mut decoder =
-        lumit_media::decode::VideoDecoder::open(source, index).map_err(|e| e.to_string())?;
+    let mut decoder = (!lumit_media::reads_own(&source))
+        .then(|| lumit_media::decode::VideoDecoder::open(&source, index))
+        .transpose()
+        .map_err(|e| e.to_string())?;
 
     let target_w = proxy_width(video.width);
     // The first frame decides the file's size rather than arithmetic doing it:
     // the scaler picks the height that keeps the aspect (and keeps it even), so
     // asking it is the only way to be sure the encoder is opened at the size the
     // frames actually arrive in.
-    let first = decoder
-        .frame_rgba(0, Some(target_w))
-        .map_err(|e| e.to_string())?
-        .narrowed();
+    let mut frame = |n: usize| {
+        let read = match &mut decoder {
+            Some(decoder) => decoder.frame_rgba(n, Some(target_w)),
+            None => lumit_media::read_own(&source, n, Some(target_w))
+                .unwrap_or(Err(lumit_media::MediaError::NoStreams)),
+        };
+        read.map(DecodedFrame::narrowed).map_err(|e| e.to_string())
+    };
+    let first = frame(0)?;
     let (fps_num, fps_den) = crate::export::fps_rational(fps);
     let settings = VideoSettings {
-        codec: if crate::standin::is_see_through(source) {
+        codec: if crate::standin::is_see_through(&source) {
             VideoCodec::ProRes4444
         } else {
             VideoCodec::H264
@@ -173,9 +184,8 @@ pub fn transcode(
     progress(1, total);
     let read = |before: usize| {
         let n = before + 1;
-        decoder
-            .frame_rgba(n, Some(target_w))
-            .map(|frame| frame.narrowed().rgba)
+        frame(n)
+            .map(|frame| frame.rgba)
             .map_err(|e| format!("proxy frame {n}: {e}"))
     };
     crate::made_ahead::made_ahead(total - 1, read, |frames| {
@@ -207,7 +217,7 @@ fn untaken(wanted: &Path) -> Result<PathBuf, String> {
 }
 
 fn run(
-    source: &Path,
+    source: &MediaSource,
     dest: &Path,
     tx: &Sender<ProxyEvent>,
     cancel: &AtomicBool,
@@ -314,6 +324,36 @@ mod tests {
             last_red(&dest).abs_diff(last_red(&source)) < 16,
             "the proxy's last frame is the original's last frame"
         );
+    }
+
+    #[test]
+    fn an_image_sequences_proxy_has_every_picture() {
+        let dir = tempfile::tempdir().unwrap();
+        for n in 0..6u8 {
+            let file = std::fs::File::create(dir.path().join(format!("shot_{n:04}.png"))).unwrap();
+            let mut png = png::Encoder::new(file, 64, 32);
+            png.set_color(png::ColorType::Rgb);
+            let picture = [n * 40, 60, 60].repeat(64 * 32);
+            let mut png = png.write_header().unwrap();
+            png.write_image_data(&picture).unwrap();
+        }
+        let source = MediaSource {
+            sequence_fps: Some((24, 1)),
+            ..MediaSource::file(dir.path().join("shot_0000.png"))
+        };
+        let dest = dir.path().join("shot_proxy.mov");
+        transcode(&source, &dest, &AtomicBool::new(false), &mut |_, _| {}).unwrap();
+
+        let video = lumit_media::probe::probe(&dest).unwrap().video.unwrap();
+        assert_eq!((video.width, video.height), (32, 16));
+        assert!((video.fps() - 24.0).abs() < 1e-3, "{}", video.fps());
+        let index = crate::media_index::load_or_build_index(&dest).unwrap();
+        assert_eq!(index.frame_count(), 6);
+        let mut decoder = lumit_media::decode::VideoDecoder::open(&dest, index).unwrap();
+        for n in 0..6u8 {
+            let red = decoder.frame_rgba(n.into(), None).unwrap().narrowed().rgba[0];
+            assert!(red.abs_diff(n * 40) < 12, "picture {n} reads {red}");
+        }
     }
 
     #[test]

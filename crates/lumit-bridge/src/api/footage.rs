@@ -168,11 +168,6 @@ impl FootageReference {
     /// than the bare path, because for an image sequence the two are different
     /// questions — the path is the file that gets stat-ed and relinked, the run
     /// is what actually plays.
-    ///
-    /// A build with no decoder has nothing that opens media and so no caller
-    /// for this; the questions that survive there are about the *file*, and
-    /// [`Self::resolve_path`] is the one that answers them.
-    #[cfg(feature = "media")]
     pub(crate) fn resolve_source(
         p: &LumitBridgeState,
         f: &FootageItem,
@@ -1087,8 +1082,8 @@ impl FootageReference {
     /// rather than silently overwritten.
     #[frb(sync)]
     pub fn proxy_path(&self) -> Result<String, BridgeError> {
-        let source = self.source_path()?;
-        Ok(lumit_render::proxy::proxy_path_for(&source)
+        let source = self.source()?.ok_or(BridgeError::MediaPathUnresolved)?;
+        Ok(lumit_render::proxy::proxy_path_for(&source.path)
             .to_string_lossy()
             .into_owned())
     }
@@ -1101,22 +1096,9 @@ impl FootageReference {
     /// transcodes share one disk, and starts when the one before it lands.
     #[frb(sync)]
     pub fn make_proxy(&self) -> Result<(), BridgeError> {
-        let source = self.source_path()?;
-        let dest = lumit_render::proxy::proxy_path_for(&source);
+        let source = self.source()?.ok_or(BridgeError::MediaPathUnresolved)?;
+        let dest = lumit_render::proxy::proxy_path_for(&source.path);
         crate::proxy::start(self.project, self.id, source, dest).map_err(BridgeError::ExportFailed)
-    }
-
-    /// The original's own file, which is what a proxy is made from and what the
-    /// proxy's name is derived from.
-    #[frb(ignore)]
-    fn source_path(&self) -> Result<PathBuf, BridgeError> {
-        let proj = self.project()?;
-        let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        let doc = proj.store.snapshot();
-        let Some(lumit_core::model::ProjectItem::Footage(footage)) = doc.item(self.id) else {
-            return Err(BridgeError::InvalidItem);
-        };
-        Self::resolve_path(&proj, footage).ok_or(BridgeError::MediaPathUnresolved)
     }
 }
 

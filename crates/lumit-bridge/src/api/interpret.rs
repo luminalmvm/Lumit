@@ -488,9 +488,8 @@ impl FootageReference {
     }
 
     /// Where this item's file is and how it is read, with the lock let go.
-    #[cfg(feature = "media")]
     #[frb(ignore)]
-    fn source(&self) -> Result<Option<lumit_media::sequence::MediaSource>, BridgeError> {
+    pub(crate) fn source(&self) -> Result<Option<lumit_media::sequence::MediaSource>, BridgeError> {
         let state = self.project()?;
         let proj = state.read().map_err(|_| BridgeError::ReadFailed)?;
         match proj.store.snapshot().item(self.id) {
