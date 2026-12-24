@@ -1620,7 +1620,7 @@
   "crates/lumit-render/src/realise/grow.rs": 11,
   "crates/lumit-render/src/realise/inputs.rs": 126,
   "crates/lumit-render/src/realise/lighting.rs": 40,
-  "crates/lumit-render/src/realise/mattes.rs": 96,
+  "crates/lumit-render/src/realise/mattes.rs": 94,
   "crates/lumit-render/src/realise/neighbour_textures.rs": 43,
   "crates/lumit-render/src/realise/order.rs": 14,
   "crates/lumit-render/src/realise/paint.rs": 4,

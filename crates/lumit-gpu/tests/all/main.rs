@@ -4,6 +4,7 @@ mod crop;
 mod custom_shader;
 mod exec_skeleton;
 mod flicker;
+mod holographic_foil;
 mod jolt;
 mod light_leak;
 mod lost_card;
