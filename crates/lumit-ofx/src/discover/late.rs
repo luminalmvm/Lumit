@@ -7,8 +7,9 @@ use std::time::Duration;
 use lumit_core::fx::registry::EffectDef;
 
 use super::{
-    cache::Cache, renote_paths, scan_through_broker, skip_line, KnownEmpty, ScanOptions,
-    ScanOutcome, SCAN_FRAME, SET_ASIDE_LINE,
+    cache::{Cache, LATE_CARD_WAIT},
+    renote_paths, scan_through_broker, skip_line, KnownEmpty, ScanOptions, ScanOutcome, SCAN_FRAME,
+    SET_ASIDE_LINE,
 };
 use crate::ipc::broker::{launch::Probe, Broker, BrokerConfig, BrokerError};
 
@@ -87,6 +88,13 @@ impl Late {
         let Some(options) = self.options.take() else {
             return outcome;
         };
+        if self
+            .cache
+            .as_mut()
+            .is_some_and(|cache| !cache.settle(LATE_CARD_WAIT))
+        {
+            super::follow_gpu_setting();
+        }
         let (tx, rx) = mpsc::channel();
         let mut vendors: BTreeMap<PathBuf, Vendor> = BTreeMap::new();
         let mut queue: VecDeque<usize> = VecDeque::new();

@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use bincode::Options;
 use rayon::prelude::*;
@@ -16,6 +17,8 @@ use crate::ipc::shm::hash_bytes;
 
 const FILE: &str = "ofx-descriptions-v2.bin";
 const OLD_FILE: &str = "ofx-descriptions-v1.bin";
+pub(super) const CARD_WAIT: Duration = Duration::from_secs(10);
+pub(super) const LATE_CARD_WAIT: Duration = Duration::from_secs(60);
 
 #[derive(Serialize, Deserialize)]
 struct Description {
@@ -38,6 +41,18 @@ pub(super) struct Cache {
     file: PathBuf,
     catalogue: Catalogue,
     changed: bool,
+    assumed: Option<String>,
+    settled: bool,
+}
+
+fn env_on(adapter: Option<&str>) -> Vec<(String, String)> {
+    let mut env = gpu::broker_env_on(adapter);
+    for key in [gpu::GPU_ENV, gpu::ADAPTER_ENV, "LUMIT_FLUTTER_ADAPTER"] {
+        if let Ok(value) = std::env::var(key) {
+            env.push((key.to_owned(), value));
+        }
+    }
+    env
 }
 
 fn read(file: &Path) -> Option<Catalogue> {
@@ -98,19 +113,18 @@ impl Cache {
         stamp(&broker_exe())?;
         let file = file.with_file_name(FILE);
         let saved = read(&file);
-        if saved
+        let settled = !gpu::adapter_is_coming();
+        let assumed = saved
             .as_ref()
-            .is_none_or(|saved| saved.env.iter().any(|(key, _)| key == gpu::ADAPTER_ENV))
-        {
-            gpu::await_adapter();
-        }
+            .filter(|_| !settled)
+            .and_then(|saved| saved.env.iter().find(|(key, _)| key == gpu::ADAPTER_ENV))
+            .map(|(_, adapter)| adapter.clone());
         let build = HOST.to_owned();
-        let mut env = gpu::broker_env();
-        for key in [gpu::GPU_ENV, gpu::ADAPTER_ENV, "LUMIT_FLUTTER_ADAPTER"] {
-            if let Ok(value) = std::env::var(key) {
-                env.push((key.to_owned(), value));
-            }
-        }
+        let env = match &assumed {
+            Some(adapter) => env_on(Some(adapter)),
+            None if settled => env_on(gpu::adapter()),
+            None => env_on(None),
+        };
         let rescan = SCANNED.swap(true, Ordering::Relaxed);
         let mut catalogue = saved
             .filter(|saved| saved.build == build && saved.env == env)
@@ -129,13 +143,55 @@ impl Cache {
             file,
             catalogue,
             changed,
+            assumed,
+            settled,
         })
+    }
+
+    pub(super) fn holds(&self, binary: &Path) -> bool {
+        self.catalogue.entries.contains_key(binary)
+    }
+
+    pub(super) fn settle(&mut self, most: Duration) -> bool {
+        if self.settled {
+            return true;
+        }
+        gpu::await_adapter(most);
+        self.assumed = None;
+        self.settled = true;
+        let env = env_on(gpu::adapter());
+        let same = env == self.catalogue.env;
+        if !same {
+            self.catalogue.env = env;
+            self.catalogue.entries.clear();
+            self.changed = true;
+        }
+        same
+    }
+
+    pub(super) fn settle_later(mut self) {
+        if self.settled {
+            return;
+        }
+        let _ = std::thread::Builder::new()
+            .name("ofx-card".to_owned())
+            .spawn(move || {
+                gpu::await_adapter(LATE_CARD_WAIT);
+                if gpu::adapter().is_some() && !self.settle(Duration::ZERO) {
+                    self.save();
+                    super::follow_gpu_setting();
+                }
+            });
     }
 
     pub(super) fn restore(&self, binary: &Path) -> Option<Broker> {
         let entry = self.catalogue.entries.get(binary)?;
+        let mut config = BrokerConfig::new(binary, SCAN_FRAME);
+        if let Some(adapter) = &self.assumed {
+            config.env = gpu::broker_env_on(Some(adapter));
+        }
         Broker::parked(
-            BrokerConfig::new(binary, SCAN_FRAME),
+            config,
             entry.plugins.clone(),
             entry.refused.clone(),
             entry.paths.clone(),
@@ -194,6 +250,8 @@ pub(super) fn forget(file: &Path, binary: &Path) {
             file,
             catalogue,
             changed: true,
+            assumed: None,
+            settled: true,
         }
         .save();
     }
@@ -248,6 +306,8 @@ mod tests {
                 entries: entries.map(|(path, entry)| (path.into(), entry)).into(),
             },
             changed: true,
+            assumed: None,
+            settled: true,
         }
         .save();
         assert!(!old.exists());
