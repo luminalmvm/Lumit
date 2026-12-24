@@ -1097,6 +1097,82 @@ fn an_eased_position_keeps_to_its_path_and_feather_keeps_its_keys() {
 }
 
 #[test]
+fn stretched_and_reversed_layers_play_the_same_animation() {
+    let one = |index: u32, name: &str, stretch: f64, start: f64| {
+        let ease = |speed: f64| serde_json::json!([{ "speed": speed, "influence": 60.0 }]);
+        let key = |t: f64, v: serde_json::Value, side: (&str, &str), speed: (f64, f64)| {
+            serde_json::json!({
+                "t": start + t * stretch / 100.0, "v": v,
+                "in_interp": side.0, "out_interp": side.1,
+                "in_ease": ease(speed.0), "out_ease": ease(speed.1)
+            })
+        };
+        let square = |s: f64| serde_json::json!({ "vertices": [[0.0, 0.0], [s, 0.0], [s, s]], "closed": true });
+        let keys = |values: [serde_json::Value; 3], speeds: [f64; 3]| {
+            let [a, b, c] = values;
+            serde_json::json!([
+                key(0.0, a, ("LINEAR", "BEZIER"), (0.0, speeds[0])),
+                key(1.0, b, ("BEZIER", "HOLD"), (speeds[1], 0.0)),
+                key(2.0, c, ("HOLD", "LINEAR"), (0.0, speeds[2]))
+            ])
+        };
+        serde_json::json!({
+            "index": index, "name": name, "kind": "null", "stretch": stretch,
+            "in_point": start, "out_point": start + 3.0 * stretch / 100.0, "start_time": start,
+            "properties": [
+                { "match_name": "ADBE Transform Group", "group": [
+                    { "match_name": "ADBE Rotate Z", "keyframes": keys([0.0.into(), 90.0.into(), 40.0.into()], [200.0, 30.0, 0.0]) },
+                    { "match_name": "ADBE Position", "dimensions": 3, "keyframes": keys(
+                        [serde_json::json!([0.0, 0.0, 0.0]), serde_json::json!([300.0, 400.0, 0.0]), serde_json::json!([9.0, 9.0, 0.0])], [900.0, 100.0, 0.0]) },
+                    { "match_name": "ADBE Orientation", "keyframes": keys(
+                        [serde_json::json!([0.0, 0.0, 10.0]), serde_json::json!([0.0, 0.0, 50.0]), serde_json::json!([0.0, 0.0, 70.0])], [2.0, 0.5, 0.0]) }
+                ] },
+                { "match_name": "ADBE Mask Parade", "group": [{ "match_name": "ADBE Mask Atom", "mask": { "mode": "ADD" }, "group": [
+                    { "match_name": "ADBE Mask Shape", "keyframes": keys([square(100.0), square(200.0), square(50.0)], [2.0, 0.5, 0.0]) }
+                ] }] }
+            ]
+        })
+    };
+    let capture = serde_json::from_value(serde_json::json!({
+        "items": [{ "id": 1, "kind": "comp", "name": "Main" }],
+        "comps": [{
+            "id": 1, "name": "Main", "width": 640, "height": 360, "fps": 25.0, "duration": 8.0,
+            "layers": [one(1, "Plain", 100.0, 0.0), one(2, "Slow", 200.0, 1.0), one(3, "Back", -100.0, 5.0)]
+        }]
+    }))
+    .expect("the capture parses");
+    let (doc, _) = map_capture(&capture);
+    let at = |name: &str, t: f64| {
+        let layer = layer(comp(&doc, "Main"), name);
+        let turned = &layer.transform;
+        let path = layer.masks[0].path_at(t);
+        [
+            turned.rotation.value_at(t),
+            turned.position_x.value_at(t),
+            turned.position_y.value_at(t),
+            turned.orientation[2].value_at(t),
+            path.vertices[1].pos[0] - path.vertices[0].pos[0],
+        ]
+    };
+    for t in [0.1, 0.3, 0.5, 0.8, 1.2, 1.7] {
+        let plain = at("Plain", t);
+        for (name, other) in [("Slow", at("Slow", t * 2.0)), ("Back", at("Back", -t))] {
+            for (a, b) in plain.iter().zip(other) {
+                assert!(
+                    (a - b).abs() < 1e-3,
+                    "{name} at {t}: {plain:?} and {other:?}"
+                );
+            }
+        }
+    }
+    let [turn, .., tilt, size] = at("Plain", 0.1);
+    assert!(
+        turn > 12.0 && tilt > 15.0 && size > 112.0,
+        "{turn} {tilt} {size}"
+    );
+}
+
+#[test]
 fn shapes_keep_their_holes_dashes_roundness_and_last_key() {
     let node = |name: &str, value: serde_json::Value| serde_json::json!({ "match_name": name, "value": value });
     let group = |name: &str, group: serde_json::Value| serde_json::json!({ "match_name": name, "group": group });

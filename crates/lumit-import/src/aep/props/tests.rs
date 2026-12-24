@@ -74,6 +74,7 @@ fn ctx() -> Ctx<'static> {
         params: None,
         effects: None,
         timebase: 25600.0,
+        stretch: 1.0,
         comp: (640.0, 360.0),
         layer: (640.0, 360.0),
         has_source: true,
@@ -278,4 +279,52 @@ fn an_effect_with_no_definitions_of_its_own_takes_the_projects() {
         controls(&layer.properties, &mut found);
     }
     assert_eq!(found, vec![Some("slider".to_string()); 2]);
+}
+
+#[test]
+fn automatic_keys_are_worked_out_on_the_layers_own_clock() {
+    let mut animation = lhd3_record(3, 48, 4);
+    let mut records = Vec::new();
+    for (second, value) in [(0, 0.0_f64), (1, 10.0), (2, 40.0)] {
+        records.extend_from_slice(&(second * 51_200_i32).to_be_bytes());
+        records.extend_from_slice(&[2, 2, 0, 0b0001_1000]);
+        records.extend_from_slice(&value.to_be_bytes());
+        records.extend_from_slice(&[0_u8; 32]);
+    }
+    animation.extend(chunk(b"ldat", &records));
+    let bytes = group(leaf(
+        "ADBE Rotate Z",
+        tdb4_record(1, false, true),
+        list(b"list", &animation),
+    ));
+    let chunk = Chunks::new(&bytes).ok().next().expect("the group parses");
+    let stretched = Ctx {
+        timebase: 51_200.0,
+        stretch: -2.0,
+        start: 4.0,
+        ..ctx()
+    };
+    let read = read_group(&chunk, stretched);
+    let keys = read.properties[0].keyframes.as_deref().expect("keys");
+    let ease = |side: &Option<Vec<crate::capture::Ease>>| {
+        side.as_deref()
+            .and_then(|e| Some((e.first()?.speed?, e.first()?.influence?)))
+    };
+    let of = |speed: f64| Some((speed, DEFAULT_INFLUENCE));
+    assert_eq!(
+        keys.iter().map(|k| k.t).collect::<Vec<_>>(),
+        [Some(4.0), Some(2.0), Some(0.0)]
+    );
+    assert_eq!(
+        (ease(&keys[0].in_ease), ease(&keys[0].out_ease)),
+        (of(0.0), of(10.0))
+    );
+    assert_eq!(
+        (ease(&keys[1].in_ease), ease(&keys[1].out_ease)),
+        (of(20.0), of(20.0))
+    );
+    assert_eq!(
+        (ease(&keys[2].in_ease), ease(&keys[2].out_ease)),
+        (of(30.0), of(0.0))
+    );
 }

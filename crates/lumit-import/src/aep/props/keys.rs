@@ -38,7 +38,7 @@ pub(super) fn time_of(record: &[u8], ctx: Ctx<'_>) -> f64 {
     } else {
         ctx.timebase
     };
-    ctx.start + units / base
+    ctx.start + units / base * ctx.stretch
 }
 
 /// Every keyframe of one property.
@@ -152,8 +152,11 @@ pub(super) const DEFAULT_INFLUENCE: f64 = 100.0 / 6.0;
 /// A spatial property's speed is the *length* of the velocity, one number for
 /// the whole property; every other multi-dimensional one gets a number per
 /// axis.
-pub(super) fn resolve_ease(keys: &mut [Keyframe], spatial: bool) {
-    let times: Vec<f64> = keys.iter().map(|key| key.t.unwrap_or_default()).collect();
+pub(super) fn resolve_ease(keys: &mut [Keyframe], stretch: f64, spatial: bool, whole: bool) {
+    follow_neighbours(keys);
+    let times: Vec<f64> = (keys.iter())
+        .map(|key| key.t.unwrap_or_default() / stretch)
+        .collect();
     let values: Vec<Vec<f64>> = keys.iter().map(|key| axes_of(key.v.as_ref())).collect();
     let interps: Vec<(String, String)> = keys
         .iter()
@@ -228,6 +231,34 @@ pub(super) fn resolve_ease(keys: &mut [Keyframe], spatial: bool) {
                     };
                     Some(default(speeds, width(&keys[index])))
                 }
+                "BEZIER" if keys[index].auto_bezier == Some(true) => {
+                    let (low, high) = (index.saturating_sub(1), (index + 1).min(keys.len() - 1));
+                    let speeds = if neighbour.is_none() {
+                        Vec::new()
+                    } else if whole {
+                        vec![1.0]
+                    } else {
+                        let axes = |at: usize| values[at].as_slice();
+                        let handle =
+                            |tangent: &'_ Option<Vec<f64>>| tangent.clone().unwrap_or_default();
+                        if spatial {
+                            let length: f64 = (low..high)
+                                .map(|at| {
+                                    let (out, into) = (
+                                        handle(&keys[at].out_tangent),
+                                        handle(&keys[at + 1].in_tangent),
+                                    );
+                                    path_length(axes(at), &out, axes(at + 1), &into)
+                                })
+                                .sum();
+                            vec![length / (times[high] - times[low]).max(f64::MIN_POSITIVE)]
+                        } else {
+                            let still = (axes(low), &[][..]);
+                            segment_speed(times[high] - times[low], still, (axes(high), &[]), false)
+                        }
+                    };
+                    Some(default(speeds, width(&keys[index])))
+                }
                 // A bezier key at either end of the run has no segment on its
                 // outward side, so the stored speed there is not a speed.
                 "BEZIER" if neighbour.is_none() => {
@@ -258,6 +289,19 @@ pub(super) fn resolve_ease(keys: &mut [Keyframe], spatial: bool) {
                 }
             }
         }
+    }
+}
+
+fn follow_neighbours(keys: &mut [Keyframe]) {
+    for index in 0..keys.len() {
+        if keys[index].spatial_auto_bezier != Some(true) {
+            continue;
+        }
+        let low = axes_of(keys[index.saturating_sub(1)].v.as_ref());
+        let high = axes_of(keys[(index + 1).min(keys.len() - 1)].v.as_ref());
+        let out: Vec<f64> = low.iter().zip(&high).map(|(a, b)| (b - a) / 6.0).collect();
+        keys[index].in_tangent = Some(out.iter().map(|c| -c).collect());
+        keys[index].out_tangent = Some(out);
     }
 }
 

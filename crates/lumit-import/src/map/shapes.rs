@@ -339,25 +339,19 @@ fn walk(
                         "The expression",
                     );
                 }
-                let keys: Vec<PathKeyframe> = shape
-                    .keyframes
-                    .as_deref()
-                    .unwrap_or_default()
+                let ae_keys = shape.keyframes.as_deref().unwrap_or_default();
+                let keys: Vec<PathKeyframe> = ae_keys
                     .iter()
-                    .filter_map(|key| {
+                    .enumerate()
+                    .filter_map(|(at, key)| {
+                        let (interp_in, interp_out) = super::props::path_sides(ae_keys, at);
                         let ae: crate::capture::Shape =
                             serde_json::from_value(key.v.clone()?).ok()?;
                         Some(PathKeyframe {
                             time: conv.layer_time(key.t?),
                             path: super::masks::bezier(&ae),
-                            interp_in: super::props::path_side(
-                                key.in_interp.as_deref(),
-                                key.in_ease.as_deref(),
-                            ),
-                            interp_out: super::props::path_side(
-                                key.out_interp.as_deref(),
-                                key.out_ease.as_deref(),
-                            ),
+                            interp_in,
+                            interp_out,
                         })
                     })
                     .collect();

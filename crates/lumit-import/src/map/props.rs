@@ -24,11 +24,13 @@
 //! numbers reproduces the curve exactly; copying the flag would ask Lumit to
 //! re-derive something it has no need to.
 
+use std::borrow::Cow;
+
 use lumit_core::anim::{Animation, Keyframe, Property as LumProperty, SideInterp};
 use lumit_core::time::Rational;
 
 use crate::aep::props::keys::{axes_of, path_length};
-use crate::capture::{Ease, Keyframe as AeKey, Property};
+use crate::capture::{Ease, Keyframe as AeKey, Layer as AeLayer, Property};
 use crate::report::{ItemPath, Outcome, Reason};
 
 use super::Conv;
@@ -109,17 +111,89 @@ pub(crate) fn still(props: &[Property], match_name: &str, axis: usize) -> Option
     }
 }
 
-/// A mask path key's side. A path has no value graph, so the ease shapes how
-/// fast the *shape* crosses to the next key rather than how fast a number
-/// does; hold and linear are the two that carry, and an eased path key is
-/// imported as the After Effects "easy ease" its influence describes.
-pub(crate) fn path_side(interp: Option<&str>, ease: Option<&[Ease]>) -> SideInterp {
-    match interp {
+/// A mask path key's two sides. A path has no value graph, so the ease shapes how
+/// fast the *shape* crosses to the next key: its speed is a multiple of an even
+/// crossing, where Lumit's is crossings a second.
+pub(crate) fn path_sides(keys: &[AeKey], at: usize) -> (SideInterp, SideInterp) {
+    let one = |interp: Option<&str>, ease: Option<&[Ease]>, other: Option<usize>| match interp {
         Some("HOLD") => SideInterp::Hold,
         Some("BEZIER") => {
-            lumit_core::anim::ae_ease(Some(0.0), ease.and_then(|e| e.first()?.influence))
+            let ease = ease.and_then(|e| e.first());
+            let seconds = other
+                .and_then(|n| Some((keys.get(n)?.t? - keys[at].t?).abs()))
+                .filter(|s| *s > 0.0);
+            lumit_core::anim::ae_ease(
+                ease.and_then(|e| Some(e.speed? / seconds?)).or(Some(0.0)),
+                ease.and_then(|e| e.influence),
+            )
         }
         _ => SideInterp::Linear,
+    };
+    let Some(key) = keys.get(at) else {
+        return (SideInterp::Linear, SideInterp::Linear);
+    };
+    (
+        one(
+            key.in_interp.as_deref(),
+            key.in_ease.as_deref(),
+            at.checked_sub(1),
+        ),
+        one(
+            key.out_interp.as_deref(),
+            key.out_ease.as_deref(),
+            Some(at + 1),
+        ),
+    )
+}
+
+/// After Effects keeps ease speeds per second of the layer's own time.
+pub(crate) fn on_comp_clock(ae: &AeLayer) -> Cow<'_, AeLayer> {
+    let stretch = ae.stretch.unwrap_or(100.0) / 100.0;
+    if !stretch.is_finite() || stretch == 0.0 || (stretch - 1.0).abs() < 1e-9 {
+        return Cow::Borrowed(ae);
+    }
+    let mut layer = ae.clone();
+    stretch_keys(&mut layer.properties, stretch);
+    Cow::Owned(layer)
+}
+
+fn stretch_keys(properties: &mut [Property], stretch: f64) {
+    for node in properties {
+        let whole = match_name_of(node) == "ADBE Orientation";
+        if let Some(keys) = node.keyframes.as_deref_mut() {
+            for key in keys.iter_mut() {
+                let axes = axes_of(key.v.as_ref()).len();
+                for ease in [&mut key.in_ease, &mut key.out_ease].into_iter().flatten() {
+                    let by = match (axes, ease.len()) {
+                        (0, _) => continue,
+                        _ if whole => continue,
+                        (2.., 1) => stretch.abs(),
+                        _ => stretch,
+                    };
+                    for speed in ease.iter_mut().filter_map(|e| e.speed.as_mut()) {
+                        *speed /= by;
+                    }
+                }
+            }
+            if stretch < 0.0 {
+                keys.sort_by(|a, b| a.t.unwrap_or(0.0).total_cmp(&b.t.unwrap_or(0.0)));
+                for key in keys.iter_mut() {
+                    std::mem::swap(&mut key.in_interp, &mut key.out_interp);
+                    std::mem::swap(&mut key.in_ease, &mut key.out_ease);
+                    std::mem::swap(&mut key.in_tangent, &mut key.out_tangent);
+                }
+                let held = |side: &Option<String>| side.as_deref() == Some("HOLD");
+                for at in 1..keys.len() {
+                    if held(&keys[at - 1].out_interp) && (at == 1 || held(&keys[at - 1].in_interp))
+                    {
+                        keys[at - 1].v = keys[at].v.clone();
+                    }
+                }
+            }
+        }
+        for inner in [&mut node.group, &mut node.separated].into_iter().flatten() {
+            stretch_keys(inner, stretch);
+        }
     }
 }
 

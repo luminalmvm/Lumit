@@ -88,6 +88,7 @@ pub fn parse_preset(bytes: &[u8]) -> Result<Preset, AepError> {
         params: None,
         effects: None,
         timebase: f64::from(u32_at(header, beso::TIMEBASE).unwrap_or_default()),
+        stretch: 1.0,
         comp,
         layer,
         has_source: true,

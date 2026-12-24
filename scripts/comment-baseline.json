@@ -1272,7 +1272,7 @@
   "crates/lumit-import/src/map/fx_luma_fade.rs": 6,
   "crates/lumit-import/src/map/fx_stabilise.rs": 26,
   "crates/lumit-import/src/map/fx_timewarp.rs": 10,
-  "crates/lumit-import/src/map/layers.rs": 161,
+  "crates/lumit-import/src/map/layers.rs": 160,
   "crates/lumit-import/src/map/masks.rs": 2,
   "crates/lumit-import/src/map/mesh_shapes.rs": 3,
   "crates/lumit-import/src/map/mod.rs": 148,

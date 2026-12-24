@@ -138,9 +138,10 @@ pub(crate) struct Ctx<'a> {
     /// from a topic heading, and they carry the plug-in's own parameter names.
     pub params: Option<&'a ParamTypes>,
     pub effects: Option<&'a Definitions>,
-    /// `cdta`'s internal timebase: keyframe times are a count of these per
-    /// second.
+    /// Keyframe times are a count of these per second of the layer's own time.
     pub timebase: f64,
+    /// Composition seconds for each second of the layer's own time.
+    pub stretch: f64,
     pub comp: (f64, f64),
     pub layer: (f64, f64),
     /// Whether the layer has a source item at all. A shape, text or null layer
@@ -166,6 +167,7 @@ impl Ctx<'_> {
             params: None,
             effects: None,
             timebase,
+            stretch: 1.0,
             comp: size,
             layer: size,
             has_source: false,
@@ -955,7 +957,12 @@ fn read_leaf(
     if animated {
         match keyframes(&inside, dimensions, colour, spatial, &scale, ctx) {
             Ok(mut keys) => {
-                resolve_ease(&mut keys, spatial);
+                resolve_ease(
+                    &mut keys,
+                    ctx.stretch,
+                    spatial,
+                    no_value || match_name == "ADBE Orientation",
+                );
                 node.keyframes = Some(keys);
                 return node;
             }

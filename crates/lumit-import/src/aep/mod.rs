@@ -945,6 +945,15 @@ fn read_settings(body: &[u8], comp: &mut Comp) {
     comp.preserve_nested_resolution = Some(bit(flags, 7));
 }
 
+fn layer_timebase(timebase: f64, stretch: f64) -> f64 {
+    let longer = (stretch.abs() * 65536.0).round() / 65536.0;
+    if longer > 1.0 {
+        (timebase * longer).floor().min(115_200.0)
+    } else {
+        timebase
+    }
+}
+
 /// One layer, out of its `ldta` record plus the name chunk beside it.
 ///
 /// Returns `None` only when the record is missing or too short to read at all,
@@ -1099,7 +1108,8 @@ fn read_layer(
     let ctx = props::Ctx {
         params: None,
         effects: Some(rasters.effects),
-        timebase: timebase / Some(stretch).filter(|s| *s != 0.0).unwrap_or(1.0),
+        timebase: layer_timebase(timebase, stretch),
+        stretch: Some(stretch).filter(|s| *s != 0.0).unwrap_or(1.0),
         comp: comp_size,
         layer: source_size,
         has_source: source.is_some(),

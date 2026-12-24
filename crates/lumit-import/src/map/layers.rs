@@ -78,6 +78,7 @@ pub(crate) fn map_layer(
     };
     let index = ae.index.unwrap_or(0);
     let path = comp.layer(&name);
+    let ae = &*super::props::on_comp_clock(ae);
 
     // Every key time in this layer's properties is measured against the same
     // origin, so the offset is set once, here.
@@ -687,9 +688,8 @@ fn transform(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> Transf
 }
 
 /// After Effects' Orientation, angles, keys and all. Its keys ease the turn as
-/// a whole, at a speed in degrees a second along it, so each angle is given
-/// its share of that speed, and the three move round together as they do
-/// there.
+/// a whole, at a multiple of an even turn, so each angle is given that multiple
+/// of its own, and the three move round together as they do there.
 fn orientation(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> [LumProperty; 3] {
     use lumit_core::anim::{Animation, SideInterp};
 
@@ -708,7 +708,7 @@ fn orientation(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> [Lum
     for i in 1..x.len() {
         let at = |n: usize| (x[n].value, y[n].value, z[n].value);
         let (a, b) = (at(i - 1), at(i));
-        let turn = lumit_core::camera::turn_between_deg(a, b);
+        let seconds = (x[i].time.to_f64() - x[i - 1].time.to_f64()).max(f64::MIN_POSITIVE);
         for (lane, moved) in [
             (&mut *x, b.0 - a.0),
             (&mut *y, b.1 - a.1),
@@ -716,11 +716,7 @@ fn orientation(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> [Lum
         ] {
             let share = |side: &mut SideInterp| {
                 if let SideInterp::Bezier { speed, .. } = side {
-                    *speed = if turn > 1e-9 {
-                        *speed * moved / turn
-                    } else {
-                        0.0
-                    };
+                    *speed *= moved / seconds;
                 }
             };
             share(&mut lane[i - 1].interp_out);
