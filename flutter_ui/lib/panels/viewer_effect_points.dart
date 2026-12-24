@@ -22,6 +22,7 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:uuid/uuid.dart';
 
@@ -29,6 +30,8 @@ import '../l10n/strings.dart';
 import '../state/comp_time.dart' show sampledExpression, timeOfFrame;
 import '../state/dock.dart' show Panel;
 import '../state/grade_target.dart' show correctionName;
+import '../state/os_keys.dart' show ctrlHeld;
+import '../state/staged_edit.dart';
 import '../widgets/controls.dart' show MenuDivider, ThemeScope, dragDevices;
 import '../widgets/drag_escape.dart';
 import 'effect_param_row_frb.dart'
@@ -41,13 +44,15 @@ import 'effect_param_row_frb.dart'
         seededStart;
 import 'graph_panel.dart' show drivenParamsOf;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
-import 'layer_fold_frb.dart' show effectPath;
+import 'layer_fold_frb.dart' show effectPath, shapeScalarOf;
 import 'timeline_extras_frb.dart' show showMenuAt;
+import 'timeline_snap.dart' show snapSuspended;
 import 'viewer_anchor.dart' show constrainToAxis;
 import 'viewer_gizmo.dart' show LayerBox, gizmoAnchorSlop;
 import 'viewer_layer_map.dart' show ViewerLayerMap;
 import 'viewer_menus.dart' show viewerRow;
 import 'viewer_noise_sample.dart' show denoiseMatchName, sampleX;
+import 'viewer_ramp_points.dart';
 import 'viewer_tool_cursor.dart' show paintAnchorMark;
 
 /// A point's row changed in Effect controls or the Timeline picks its effect,
@@ -84,8 +89,16 @@ class _Mark {
 
   final bool driven;
 
+  final RampPoint? ramp;
+
+  final Offset origin;
+  final bool locked;
+
+  final String? far;
+
   const _Mark(this.layer, this.effect, this.x, this.y, this.xWas, this.yWas,
-      this.span, this.size, this.map, this.at, this.driven);
+      this.span, this.size, this.map, this.at, this.driven,
+      {this.ramp, this.origin = Offset.zero, this.locked = false, this.far});
 
   String get key => '${layer.internallayerId}/$effect/$x';
 }
@@ -101,6 +114,9 @@ class ViewerEffectPoints extends StatefulWidget {
 
   final ToolMode tool;
 
+  final Rect picture;
+  final Size compSize;
+
   final VoidCallback onChanged;
 
   const ViewerEffectPoints({
@@ -110,6 +126,8 @@ class ViewerEffectPoints extends StatefulWidget {
     required this.boxes,
     required this.colour,
     required this.tool,
+    required this.picture,
+    required this.compSize,
     required this.onChanged,
   });
 
@@ -119,6 +137,7 @@ class ViewerEffectPoints extends StatefulWidget {
 
 class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
   final EffectStackEditor _editor = EffectStackEditor();
+  final StagedEdit _ramps = StagedEdit();
   final DragEscape _escape = DragEscape();
 
   String? _hover;
@@ -130,10 +149,12 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
   Offset _down = Offset.zero;
   Offset _from = Offset.zero;
   Offset? _to;
+  double? _caughtX, _caughtY;
 
   @override
   void dispose() {
     _escape.dispose();
+    _ramps.cancel();
     _editor.clear();
     super.dispose();
   }
@@ -171,7 +192,22 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
                           lit,
                           [for (final m in marks) m.driven],
                           widget.colour,
-                          ThemeScope.of(context).theme.port.number),
+                          ThemeScope.of(context).theme.port.number,
+                          lines: [
+                            for (final m in marks)
+                              if (_farOf(m, marks) case final end?)
+                                (m.at, end.at),
+                            if (_caughtX case final x?)
+                              (
+                                Offset(x, widget.picture.top),
+                                Offset(x, widget.picture.bottom)
+                              ),
+                            if (_caughtY case final y?)
+                              (
+                                Offset(widget.picture.left, y),
+                                Offset(widget.picture.right, y)
+                              ),
+                          ]),
                     ),
                   ),
                 ),
@@ -192,7 +228,7 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
         child: MouseRegion(
           cursor: m.key != _hover
               ? MouseCursor.defer
-              : _hoverDriven
+              : _hoverDriven || m.locked
                   ? SystemMouseCursors.forbidden
                   : SystemMouseCursors.move,
           onEnter: (_) => setState(() {
@@ -212,16 +248,31 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
         ),
       );
 
-  void _menu(_Mark m, Offset at) {
-    final fixed = m.driven || _wired(m);
+  static _Mark? _farOf(_Mark m, List<_Mark> marks) => m.far == null
+      ? null
+      : marks.where((o) => o.key == m.far).firstOrNull;
+
+  /// Both halves as one edit, so a point's move is one undo step.
+  void _write(_Mark m, Offset to) {
     final frame = _ui.playheadFrame.value;
-    void place(Offset to) {
+    if (m.ramp case final ramp?) {
+      try {
+        writeRampPoint(m.layer, ramp, to, widget.comp, frame);
+      } catch (_) {
+        return;
+      }
+    } else {
       _editor.writeAll(m.layer, m.effect, {
         m.x: _value(m.xWas, to.dx, frame),
         m.y: _value(m.yWas, to.dy, frame),
       });
-      widget.onChanged();
     }
+    widget.onChanged();
+  }
+
+  void _menu(_Mark m, Offset at) {
+    final fixed = m.driven || m.locked || _wired(m);
+    void place(Offset to) => _write(m, to);
 
     double? def(String id) => switch (cachedListParameters(_fxName(m))
             .where((p) => p.id == id)
@@ -247,21 +298,24 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
               l10n.viewerMenuCentrePoint,
               fixed
                   ? null
-                  : () => place(Offset(m.span.width / 2, m.span.height / 2)),
+                  : () => place(m.origin +
+                      Offset(m.span.width / 2, m.span.height / 2)),
               close,
               id: 'viewer-fx-point-centre'),
-          viewerRow(
-              l10n.viewerMenuResetPoint,
-              fixed || defX == null || defY == null
-                  ? null
-                  : () => place(Offset(start(m.x, defX), start(m.y, defY))),
-              close,
-              id: 'viewer-fx-point-reset'),
-          const MenuDivider(),
-          viewerRow(l10n.viewerMenuPointReveal, () {
-            _ui.setEffectSelection(m.layer, [m.effect]);
-            _ui.frontPanel(Panel.effectControls);
-          }, close, id: 'viewer-fx-point-reveal'),
+          if (m.ramp == null) ...[
+            viewerRow(
+                l10n.viewerMenuResetPoint,
+                fixed || defX == null || defY == null
+                    ? null
+                    : () => place(Offset(start(m.x, defX), start(m.y, defY))),
+                close,
+                id: 'viewer-fx-point-reset'),
+            const MenuDivider(),
+            viewerRow(l10n.viewerMenuPointReveal, () {
+              _ui.setEffectSelection(m.layer, [m.effect]);
+              _ui.frontPanel(Panel.effectControls);
+            }, close, id: 'viewer-fx-point-reveal'),
+          ],
         ];
       },
     );
@@ -280,6 +334,7 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
   /// Whether a wire drives either half. The graph is read here, on a hover or
   /// a press, never in a build.
   bool _wired(_Mark m) {
+    if (m.ramp != null) return false;
     final driven = drivenParamsOf(m.layer);
     return driven.containsKey('${m.effect}/${m.x}') ||
         driven.containsKey('${m.effect}/${m.y}');
@@ -287,7 +342,7 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
 
   void _start(_Mark m, Offset at) {
     _cancel();
-    if (_wired(m)) return;
+    if (m.locked || _wired(m)) return;
     final frame = _ui.playheadFrame.value;
     final x = scalarValueAt(m.xWas, widget.comp, frame);
     final y = scalarValueAt(m.yWas, widget.comp, frame);
@@ -307,14 +362,40 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
     final m = _held;
     if (m == null) return;
     var d = at - _down;
-    if (HardwareKeyboard.instance.isShiftPressed) d = constrainToAxis(d);
+    final axis = HardwareKeyboard.instance.isShiftPressed;
+    if (axis) d = constrainToAxis(d);
+    double? x, y;
+    if (m.far != null &&
+        _ui.tools.snapping &&
+        !snapSuspended(controlPressed: ctrlHeld())) {
+      (delta: d, :x, :y) = snapRampPoint(
+        ui: _ui,
+        boxes: widget.boxes(),
+        picture: widget.picture,
+        compSize: widget.compSize,
+        at: m.at,
+        delta: d,
+        locked: axis,
+        other: _farOf(m, _marks())?.at,
+      );
+    }
     final from = m.map.layerOf(_patch + _down);
     final now = m.map.layerOf(_patch + _down + d);
     final to = _from +
         Offset((now.dx - from.dx) / m.size.width * m.span.width,
             (now.dy - from.dy) / m.size.height * m.span.height);
-    _to = to;
     final frame = _ui.playheadFrame.value;
+    setState(() {
+      _to = to;
+      _caughtX = x;
+      _caughtY = y;
+    });
+    if (m.ramp case final ramp?) {
+      _ramps.tick(
+          ProjectReference(internalid: m.layer.internalprojectId),
+          () => writeRampPoint(m.layer, ramp, to, widget.comp, frame));
+      return;
+    }
     for (final (id, was, v) in [(m.x, m.xWas, to.dx), (m.y, m.yWas, to.dy)]) {
       _editor.live(widget.comp, m.layer, m.effect, id, _value(was, v, frame),
           frame: frame, scale: _ui.viewerScale);
@@ -331,19 +412,9 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
   void _end() {
     _escape.end();
     final m = _held, to = _to;
-    if (m != null && to != null) {
-      final frame = _ui.playheadFrame.value;
-      // Both halves as one op, so the drag is one undo step.
-      _editor.writeAll(m.layer, m.effect, {
-        m.x: _value(m.xWas, to.dx, frame),
-        m.y: _value(m.yWas, to.dy, frame),
-      });
-      widget.onChanged();
-    }
-    setState(() {
-      _held = null;
-      _to = null;
-    });
+    if (m != null && to != null) _write(m, to);
+    _ramps.cancel();
+    setState(_letGo);
   }
 
   void _cancel() {
@@ -354,10 +425,14 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
   void _drop() {
     if (_held == null) return;
     _editor.clear();
-    setState(() {
-      _held = null;
-      _to = null;
-    });
+    _ramps.cancel();
+    setState(_letGo);
+  }
+
+  void _letGo() {
+    _held = null;
+    _to = null;
+    _caughtX = _caughtY = null;
   }
 
   List<_Mark> _marks() {
@@ -371,6 +446,14 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
     final out = <_Mark>[];
     for (final entry in _ui.model.layers) {
       final layerId = entry.layer.internallayerId;
+      if (entry.info.kind == BridgeLayerKind.shape) {
+        final ramps = pickedRamps(entry.info.shapeContents, '$layerId', rows);
+        if (ramps.isNotEmpty) {
+          if (boxes[layerId] case final box? when !box.bounds.isEmpty) {
+            _rampMarks(out, entry, box, ramps, frame);
+          }
+        }
+      }
       for (final fx in entry.info.effects) {
         final path = effectPath('$layerId', '${fx.id}');
         final whole = (layerId == owner && picked.contains(fx.id)) ||
@@ -434,11 +517,57 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
             box.map.toScreen(lx, ly),
             held(pair.x) is BridgeScalar_Expression ||
                 held(pair.y) is BridgeScalar_Expression,
+            far: fx.name != 'gradient'
+                ? null
+                : switch (pair.x) {
+                    'start_x' => '$layerId/${fx.id}/end_x',
+                    'end_x' => '$layerId/${fx.id}/start_x',
+                    _ => null,
+                  },
           ));
         }
       }
     }
     return out;
+  }
+
+  void _rampMarks(
+      List<_Mark> out,
+      BridgeLayerEntry entry,
+      LayerBox box,
+      List<(BridgeShapeItem, RampPoint, RampPoint)> ramps,
+      int frame) {
+    final layer = '${entry.layer.internallayerId}';
+    for (final (item, start, end) in ramps) {
+      for (final (point, far) in [(start, end), (end, start)]) {
+        final key = '$layer/${item.id}/${point.x.name}';
+        final x = shapeScalarOf(item, point.x);
+        final y = shapeScalarOf(item, point.y);
+        final to = _held?.key == key ? _to : null;
+        final p = (to ??
+                Offset(rampValueAt(x, widget.comp, frame),
+                    rampValueAt(y, widget.comp, frame))) -
+            box.artOrigin;
+        if (!box.map.inFront(p.dx, p.dy)) continue;
+        out.add(_Mark(
+          entry.layer,
+          item.id,
+          point.x.name,
+          point.y.name,
+          x,
+          y,
+          box.bounds,
+          box.bounds,
+          box.map,
+          box.map.toScreen(p.dx, p.dy),
+          x is BridgeScalar_Expression || y is BridgeScalar_Expression,
+          ramp: point,
+          origin: box.artOrigin,
+          locked: entry.info.switches.locked,
+          far: '$layer/${item.id}/${far.x.name}',
+        ));
+      }
+    }
   }
 }
 
@@ -450,11 +579,20 @@ class _PointsPainter extends CustomPainter {
   final List<bool> driven;
   final Color colour, drivenColour;
 
+  final List<(Offset, Offset)> lines;
+
   const _PointsPainter(
-      this.points, this.lit, this.driven, this.colour, this.drivenColour);
+      this.points, this.lit, this.driven, this.colour, this.drivenColour,
+      {required this.lines});
 
   @override
   void paint(Canvas canvas, Size size) {
+    final line = Paint()
+      ..color = colour
+      ..strokeWidth = 1;
+    for (final (a, b) in lines) {
+      canvas.drawLine(a, b, line);
+    }
     for (var i = 0; i < points.length; i++) {
       paintAnchorMark(canvas, points[i], driven[i] ? drivenColour : colour);
     }
@@ -471,5 +609,6 @@ class _PointsPainter extends CustomPainter {
       old.drivenColour != drivenColour ||
       !listEquals(old.points, points) ||
       !listEquals(old.driven, driven) ||
+      !listEquals(old.lines, lines) ||
       !listEquals(old.lit, lit);
 }

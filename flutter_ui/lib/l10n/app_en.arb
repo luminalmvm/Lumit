@@ -2359,13 +2359,17 @@
   "@svgImportTitle": {
     "description": "Title of the question asked when an SVG file is imported."
   },
+  "epsImportTitle": "Import EPS",
+  "@epsImportTitle": {
+    "description": "Title of the question asked when an EPS file is imported. The answers are the same two as for an SVG."
+  },
   "svgImportParts": "Layer per group",
   "@svgImportParts": {
-    "description": "Button: one shape layer for each top-level part (group or layer) of the SVG drawing."
+    "description": "Button: one shape layer for each top-level part (group or layer) of the SVG or EPS drawing."
   },
   "svgImportPaths": "Layer per path",
   "@svgImportPaths": {
-    "description": "Button: one shape layer for each path of the SVG drawing."
+    "description": "Button: one shape layer for each path of the SVG or EPS drawing."
   },
   "fileTypeFootage": "Footage",
   "@fileTypeFootage": {
@@ -8968,6 +8972,31 @@
   "@graphFlattenHandle": {
     "description": "Graph editor, right-click on a tangent handle: lays the handle flat, so the curve comes to rest as it passes through the key."
   },
+  "graphFlipValues": "Flip values",
+  "@graphFlipValues": {
+    "description": "Graph editor, right-click on a selected keyframe or on the box round several: turns them upside down, so the highest value becomes the lowest."
+  },
+  "graphCentrePivot": "Centre pivot",
+  "@graphCentrePivot": {
+    "description": "Graph editor, right-click on the box round several selected keyframes: puts the box's pivot back in its middle."
+  },
+  "graphPivotTip": "Pivot",
+  "@graphPivotTip": {
+    "description": "Graph editor: tooltip on the small mark in the middle of the box round several selected keyframes. Dragging it sets the point the keyframes scale, skew, flip and reverse about."
+  },
+  "graphBoxCornerTip": "Scale time and value",
+  "@graphBoxCornerTip": {
+    "description": "Graph editor: tooltip on a corner of the box round several selected keyframes. Dragging it scales them in time and in value together."
+  },
+  "graphBoxSideTip": "Scale time, or skew with {key}",
+  "@graphBoxSideTip": {
+    "description": "Graph editor: tooltip on the left or right edge of the box round several selected keyframes. Dragging it scales them in time, and dragging it with the key held tilts them. {key} is a modifier key's name, Alt or Ctrl.",
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
   "graphHideCurve": "Hide",
   "@graphHideCurve": {
     "description": "Graph editor, right-click on a curve: takes the curve off the plot without changing it. Ticked while it is hidden."
@@ -9121,6 +9150,10 @@
   "keyReverseTheSelectedKeyframes": "Reverse the selected keyframes",
   "@keyReverseTheSelectedKeyframes": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column. Plays the selected keyframes backwards in time over the same stretch."
+  },
+  "keyFlipTheSelectedKeyframesValues": "Flip the selected keyframes' values",
+  "@keyFlipTheSelectedKeyframesValues": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. Turns the selected keyframes upside down in the graph editor, so the highest value becomes the lowest."
   },
   "keyEffectControls": "Effect controls",
   "@keyEffectControls": {
@@ -40083,5 +40116,41 @@
   "fxUpperBound": "Upper bound",
   "@fxUpperBound": {
     "description": "Effect controls — a slider on TV signal's pixel sort, in percent: cells above it stay out of the runs"
+  },
+  "fxKaleidoscope": "Kaleidoscope",
+  "@fxKaleidoscope": {
+    "description": "Effect name in the Add effect menu: a slice of the picture turned and mirrored round a centre."
+  },
+  "fxSliceAngle": "Slice angle",
+  "@fxSliceAngle": {
+    "description": "Effect controls: a dial on Kaleidoscope, which way round the centre the slice of the picture is taken from."
+  },
+  "fxGlowFrom": "Glow from",
+  "@fxGlowFrom": {
+    "description": "Effect controls: a menu on Glow, what in the picture gives off light."
+  },
+  "fxBrightAreas": "Bright areas",
+  "@fxBrightAreas": {
+    "description": "Effect controls: a Glow from choice on Glow, anything brighter than the Threshold glows."
+  },
+  "fxEdgeGlow": "Edge glow",
+  "@fxEdgeGlow": {
+    "description": "Effect presets: a Glow look where the outlines in the picture glow."
+  },
+  "fxColourTrails": "Colour trails",
+  "@fxColourTrails": {
+    "description": "Effect presets: an Echo look where red, green and blue come from different moments, so movement leaves coloured trails."
+  },
+  "fxFloorReflection": "Floor reflection",
+  "@fxFloorReflection": {
+    "description": "Effect presets: a Mirror look, the picture reflected below itself and fading away."
+  },
+  "fxPullIntoFocus": "Pull into focus",
+  "@fxPullIntoFocus": {
+    "description": "Effect presets: a Depth of field pro move from out of focus to sharp."
+  },
+  "fxPullOutOfFocus": "Pull out of focus",
+  "@fxPullOutOfFocus": {
+    "description": "Effect presets: a Depth of field pro move from sharp to out of focus."
   }
 }
