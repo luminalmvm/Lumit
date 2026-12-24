@@ -394,7 +394,7 @@ pub fn collect_comp_jobs(
         // Viewed on its own or placed as a Precomp layer, so a picture Input's
         // preview item is drawn and has to be decoded (§5.11).
         let drawn: Vec<f64> = ctx.filed.map(|_| t).into_iter().collect();
-        let moments = &[&drawn, moments].concat();
+        let moments = &[&drawn, moments].concat()[..];
         let t = ctx.filed.unwrap_or(t);
         let ctx = &PlanContext {
             filed: None,
