@@ -357,6 +357,7 @@ class _DragValueFieldState extends State<DragValueField>
   num _dragFrom = 0;
 
   void _cancelDrag() {
+    _hold.end();
     final moved = _lastDragValue != null;
     _lastDragValue = null;
     _hideLadder();
@@ -971,7 +972,6 @@ class _DragValueFieldState extends State<DragValueField>
           }
         },
         onHorizontalDragCancel: () {
-          _hold.end();
           _escape.end();
           _cancelDrag();
         },
