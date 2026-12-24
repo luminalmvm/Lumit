@@ -212,6 +212,19 @@ impl DofInputDraw {
         self.rgba.raster_name().filter(|_| plain)
     }
 
+    pub(crate) fn name_at(
+        &self,
+        working: wgpu::TextureFormat,
+        raster: (u32, u32),
+        of: (f32, f32),
+    ) -> Option<u128> {
+        let name = self.plain_name().filter(|_| self.colour_space.is_none())?;
+        let lie = (self.tex_w, self.tex_h, self.format, self.natural);
+        let place = self.place.as_ref().map(|p| (p.placed, p.ground, p.part));
+        let words = format!("{:?}", (lie, place, working, raster, of));
+        Some(crate::cache::folded(b"layerinput/", name, words.as_bytes()))
+    }
+
     pub(crate) fn lies_like(&self, other: &Self) -> bool {
         let lie = |d: &Self| (d.tex_w, d.tex_h, d.format, d.natural);
         lie(self) == lie(other)
