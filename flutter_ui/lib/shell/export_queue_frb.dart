@@ -1198,7 +1198,8 @@ class _ExportQueueState extends State<_ExportQueue> {
             if (seconds > 0) clockTime(seconds),
             if (bytes > 0) fileSize(bytes),
           ].join(' · '),
-        BridgeExportQueueState_Failed(:final error) => error,
+        BridgeExportQueueState_Failed(:final error) =>
+          error == 'cancelled' ? l10n.exportCancelled : error,
       };
 
   static String _leaf(String path) => path.split(RegExp(r'[/\\]')).last;
