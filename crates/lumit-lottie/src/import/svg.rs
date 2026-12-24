@@ -41,6 +41,37 @@ pub fn import(bytes: &[u8], source: &Path) -> Result<Imported, LottieError> {
 }
 
 pub fn import_as(bytes: &[u8], source: &Path, layers: SvgLayers) -> Result<Imported, LottieError> {
+    build(bytes, source, layers, None, &mut |_| true)
+}
+
+pub(super) struct Drawing {
+    pub text: String,
+    pub left_out: Vec<String>,
+    pub approximated: Vec<String>,
+}
+
+pub(super) fn import_drawing(
+    drawing: &Drawing,
+    source: &Path,
+    layers: SvgLayers,
+    carry_on: &mut dyn FnMut(f64) -> bool,
+) -> Result<Imported, LottieError> {
+    build(
+        drawing.text.as_bytes(),
+        source,
+        layers,
+        Some(drawing),
+        carry_on,
+    )
+}
+
+fn build(
+    bytes: &[u8],
+    source: &Path,
+    layers: SvgLayers,
+    drawing: Option<&Drawing>,
+    carry_on: &mut dyn FnMut(f64) -> bool,
+) -> Result<Imported, LottieError> {
     let mut budget = Budget::new(LIMITS);
     budget.take_bytes(u64::try_from(bytes.len()).map_err(|_| IngressError::Overflow)?)?;
 
@@ -88,7 +119,20 @@ pub fn import_as(bytes: &[u8], source: &Path, layers: SvgLayers) -> Result<Impor
         layers_per: layers,
         apart: None,
         part: String::new(),
+        done: 0.0,
+        carry_on,
     };
+    cx.go_on()?;
+
+    if let Some(drawing) = drawing {
+        let place = cx.comp.clone();
+        for name in &drawing.left_out {
+            cx.left_out(&place, name);
+        }
+        for name in &drawing.approximated {
+            cx.approximated(&place, name);
+        }
+    }
 
     for text in &cx.labels.texts.clone() {
         let place = cx.comp.layer(text);
@@ -103,7 +147,7 @@ pub fn import_as(bytes: &[u8], source: &Path, layers: SvgLayers) -> Result<Impor
 
     let mut parts: &[usvg::Node] = tree.root().children();
     while let [usvg::Node::Group(only)] = parts {
-        if !plain(only) {
+        if drawing.is_some() || !plain(only) {
             break;
         }
         parts = only.children();
@@ -111,6 +155,7 @@ pub fn import_as(bytes: &[u8], source: &Path, layers: SvgLayers) -> Result<Impor
 
     let mut bottom_first = Vec::new();
     for (n, node) in parts.iter().enumerate() {
+        cx.done = n as f64 / parts.len() as f64;
         part(&mut cx, node, n, &mut bottom_first)?;
     }
     let built: Vec<Layer> = bottom_first.into_iter().rev().collect();
@@ -276,7 +321,7 @@ fn in_defs(node: roxmltree::Node<'_, '_>) -> bool {
     })
 }
 
-struct Sx {
+struct Sx<'a> {
     budget: Budget,
     report: Vec<ReportRow>,
     once: BTreeSet<(String, String)>,
@@ -291,9 +336,19 @@ struct Sx {
     layers_per: SvgLayers,
     apart: Option<Vec<(String, Vec<ShapeEntry>)>>,
     part: String,
+    done: f64,
+    carry_on: &'a mut dyn FnMut(f64) -> bool,
 }
 
-impl Sx {
+impl Sx<'_> {
+    fn go_on(&mut self) -> Result<(), LottieError> {
+        if (self.carry_on)(self.done) {
+            Ok(())
+        } else {
+            Err(LottieError::Cancelled)
+        }
+    }
+
     fn row(&mut self, path: ItemPath, outcome: Outcome, reason: Reason) {
         self.report.push(ReportRow {
             path,
@@ -339,6 +394,7 @@ impl Sx {
 }
 
 fn part(cx: &mut Sx, node: &usvg::Node, n: usize, out: &mut Vec<Layer>) -> Result<(), LottieError> {
+    cx.go_on()?;
     cx.budget.take_items(1)?;
     match node {
         usvg::Node::Group(g) => {
@@ -447,6 +503,7 @@ fn walk(
     pictures: &mut Vec<Picture>,
 ) -> Result<(), LottieError> {
     for (n, node) in g.children().iter().enumerate() {
+        cx.go_on()?;
         cx.budget.take_items(1)?;
         match node {
             usvg::Node::Group(sub) => {
