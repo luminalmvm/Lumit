@@ -163,6 +163,8 @@ pub(crate) fn map_layer(
         }
         _ => lumit_core::orient::Orient::Off,
     };
+    transform.z_along_path =
+        transform.after_effects_order && transform.orient == lumit_core::orient::Orient::AlongPath;
     // Nothing lights a camera, a light or a null, so it keeps the material a
     // file leaves out.
     transform.material = Box::new(match kind {
@@ -683,6 +685,7 @@ fn transform(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> Transf
         },
         material: Box::default(),
         after_effects_order: false,
+        z_along_path: false,
         extra: serde_json::Map::new(),
     }
 }

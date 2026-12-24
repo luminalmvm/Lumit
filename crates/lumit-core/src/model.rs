@@ -611,6 +611,8 @@ pub struct TransformGroup {
     pub axis_modes: AxisModes,
     #[serde(default, skip_serializing_if = "crate::orient::Orient::is_off")]
     pub orient: crate::orient::Orient,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub z_along_path: bool,
     #[serde(
         default,
         skip_serializing_if = "crate::motion_path::MotionPath::is_straight"
@@ -777,6 +779,7 @@ impl Default for TransformGroup {
             anchor_z: Property::zero(),
             scale_z: Property::fixed(100.0),
             orient: crate::orient::Orient::Off,
+            z_along_path: false,
             motion_path: crate::motion_path::MotionPath::Straight,
             after_effects_order: false,
             opacity: Property::fixed(100.0),

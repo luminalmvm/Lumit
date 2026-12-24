@@ -21,7 +21,11 @@ pub(super) fn feed(
             h.update(b"orient-camera/");
         }
         Orient::AlongPath => {
-            h.update(b"orient-path/");
+            h.update(if tr.z_along_path {
+                b"orient-path-z/".as_slice()
+            } else {
+                b"orient-path/"
+            });
             let (x, y, z) = direction(tr, lt, false, read).unwrap_or((0.0, 0.0, 0.0));
             for v in [x, y, z] {
                 feed_f64(h, v);
