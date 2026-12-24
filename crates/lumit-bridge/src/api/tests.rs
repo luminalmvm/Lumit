@@ -30,6 +30,7 @@ use lumit_core::ops::Op;
 use uuid::Uuid;
 
 mod animator_tests;
+mod beat_tests;
 mod caption_tests;
 mod effect_duplicate_tests;
 mod held_keys_tests;
