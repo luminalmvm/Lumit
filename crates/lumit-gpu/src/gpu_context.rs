@@ -125,6 +125,13 @@ impl GpuContext {
         self.working.set(usable);
     }
 
+    pub fn working_in<T>(&self, format: wgpu::TextureFormat, draw: impl FnOnce() -> T) -> T {
+        let before = self.working.replace(format);
+        let drawn = draw();
+        self.working.set(before);
+        drawn
+    }
+
     /// A second handle on the same device and queue, keeping what the adapter
     /// reported. wgpu handles are internally reference-counted, so this shares
     /// the one device; unlike [`Self::from_parts`] it does not throw away

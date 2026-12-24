@@ -4,7 +4,27 @@ use crate::{GpuContext, GpuError};
 
 use super::new_work_texture;
 
+pub(super) fn own_depth(ctx: &GpuContext, tex: &wgpu::Texture) -> wgpu::TextureFormat {
+    match tex.format() {
+        own @ (wgpu::TextureFormat::Rgba16Float | wgpu::TextureFormat::Rgba32Float) => own,
+        _ => ctx.working(),
+    }
+}
+
 pub fn upload_linear_f32(ctx: &GpuContext, rgba: &[f32], w: u32, h: u32) -> wgpu::Texture {
+    let whole = |bytes: &[u8], per_texel: u32| {
+        let tex = new_work_texture(ctx, w, h, "fx-upload");
+        ctx.write_staged(&tex, bytes, w * per_texel);
+        tex
+    };
+    match ctx.working() {
+        wgpu::TextureFormat::Rgba8Unorm => {
+            let byte = |v: &f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+            return whole(&rgba.iter().map(byte).collect::<Vec<_>>(), 4);
+        }
+        wgpu::TextureFormat::Rgba32Float => return whole(bytemuck::cast_slice(rgba), 16),
+        _ => {}
+    }
     let line = w as usize * 4;
     if rgba.len() == line * h as usize {
         let tex = new_work_texture(ctx, w, h, "fx-upload");
@@ -46,7 +66,7 @@ fn convert_shared(halfs: &mut [half::f16], rgba: &[f32]) {
 /// can produce them without an f32 plane in between. `halfs` is RGBA, four
 /// per pixel.
 pub fn upload_linear_f16(ctx: &GpuContext, halfs: &[u16], w: u32, h: u32) -> wgpu::Texture {
-    let tex = new_work_texture(ctx, w, h, "fx-upload");
+    let tex = super::new_texture_as(ctx, w, h, crate::WORKING_FORMAT, "fx-upload");
     ctx.write_staged(&tex, bytemuck::cast_slice(halfs), w * 8);
     tex
 }
@@ -259,29 +279,10 @@ pub fn readback_linear_f32(
     w: u32,
     h: u32,
 ) -> Result<Vec<f32>, GpuError> {
-    readback_rows(ctx, tex, w, h, 4, |row, dst| row.convert_to_f32_slice(dst))
-}
-
-pub fn readback_measured(
-    ctx: &GpuContext,
-    tex: &wgpu::Texture,
-    w: u32,
-    h: u32,
-    measure: impl Fn(&[f32]) -> f32 + Sync,
-) -> Result<Vec<f32>, GpuError> {
-    #[cfg(target_arch = "wasm32")]
-    return readback_linear_f32(ctx, tex, w, h).map(|px| px.chunks_exact(4).map(measure).collect());
-    #[cfg(not(target_arch = "wasm32"))]
-    readback_rows(ctx, tex, w, h, 1, |row, dst| {
-        let mut wide = [0f32; 256];
-        for (part, dst) in row.chunks(wide.len()).zip(dst.chunks_mut(wide.len() / 4)) {
-            let wide = &mut wide[..part.len()];
-            part.convert_to_f32_slice(wide);
-            for (px, v) in wide.chunks_exact(4).zip(dst) {
-                *v = measure(px);
-            }
-        }
-    })
+    if tex.format() != wgpu::TextureFormat::Rgba16Float {
+        return crate::colour_readback::read_floats(ctx, tex);
+    }
+    readback_rows(ctx, tex, w, h)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -290,8 +291,6 @@ fn readback_rows(
     tex: &wgpu::Texture,
     w: u32,
     h: u32,
-    lanes: usize,
-    fill: impl Fn(&[half::f16], &mut [f32]) + Sync,
 ) -> Result<Vec<f32>, GpuError> {
     use half::slice::HalfBitsSliceExt;
     use rayon::prelude::*;
@@ -354,16 +353,16 @@ fn readback_rows(
         bytemuck::try_cast_slice(&data).map_err(|e| GpuError::Readback(e.to_string()))?;
     let halfs: &[half::f16] = bits.reinterpret_cast();
     let across = w as usize;
-    let mut out = vec![0f32; across * h as usize * lanes];
+    let mut out = vec![0f32; across * h as usize * 4];
     halfs
         .par_chunks((padded / 2) as usize)
-        .zip(out.par_chunks_mut((across * lanes).max(1)))
+        .zip(out.par_chunks_mut((across * 4).max(1)))
         .with_min_len(32)
         .try_for_each(|(row, dst)| {
             let row = row
                 .get(..across * 4)
                 .ok_or_else(|| GpuError::Readback("short readback row".into()))?;
-            fill(row, dst);
+            row.convert_to_f32_slice(dst);
             Ok(())
         })?;
     Ok(out)
@@ -381,10 +380,17 @@ pub fn readback_linear_f32(
 ) -> Result<Vec<f32>, GpuError> {
     let bytes = crate::device::read::texture(ctx, ("linear", w, h), tex)
         .ok_or_else(|| GpuError::Readback("nothing has landed yet".into()))?;
-    Ok(bytes
-        .chunks_exact(2)
-        .map(|b| f16_to_f32(u16::from_le_bytes([b[0], b[1]])))
-        .collect())
+    Ok(match tex.format() {
+        wgpu::TextureFormat::Rgba8Unorm => bytes.iter().map(|b| f32::from(*b) / 255.0).collect(),
+        wgpu::TextureFormat::Rgba32Float => bytes
+            .chunks_exact(4)
+            .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            .collect(),
+        _ => bytes
+            .chunks_exact(2)
+            .map(|b| f16_to_f32(u16::from_le_bytes([b[0], b[1]])))
+            .collect(),
+    })
 }
 
 pub fn readback_shrunk(
@@ -455,5 +461,32 @@ mod tests {
                 "channel {i}: {want}"
             );
         }
+    }
+
+    #[test]
+    fn a_picture_goes_up_and_comes_back_at_every_depth() {
+        let Some(ctx) = crate::test_support::lease() else {
+            crate::no_adapter();
+            return;
+        };
+        let (w, h) = (33u32, 5u32);
+        let src: Vec<f32> = (0..(w * h * 4) as usize)
+            .map(|i| (i % 256) as f32 / 255.0)
+            .collect();
+        let halfs: Vec<u16> = src.iter().map(|v| f16_bits(*v)).collect();
+        for bits in [8, 16, 32] {
+            ctx.set_working_bits(bits);
+            for tex in [
+                upload_linear_f32(&ctx, &src, w, h),
+                upload_linear_f16(&ctx, &halfs, w, h),
+            ] {
+                let out = readback_linear_f32(&ctx, &tex, w, h).unwrap();
+                assert_eq!(out.len(), src.len());
+                for (got, want) in out.iter().zip(&src) {
+                    assert!((got - want).abs() < 6e-4, "{bits} bits: {got} for {want}");
+                }
+            }
+        }
+        ctx.set_working_bits(16);
     }
 }

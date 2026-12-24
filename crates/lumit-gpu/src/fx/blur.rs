@@ -1,6 +1,6 @@
 use crate::GpuContext;
 
-use super::gaussian::{spread, Gauss};
+use super::gaussian::{spread, Gauss, WIDEST_PX};
 use super::{split::RgbSplitOp, split::SpectralSplitOp, work_texture, work_texture_as, FxEngine};
 
 /// One resolved blur, in raster pixels (the caller converts from the
@@ -226,6 +226,7 @@ pub struct GlowOp {
     pub rolloff: f32,
     pub halo_only: bool,
     pub whole_colour: bool,
+    pub edge: Option<(i32, f32)>,
 }
 
 #[repr(C)]
@@ -243,6 +244,9 @@ pub(super) struct GlowParams {
     pub(super) rolloff: f32,
     pub(super) halo_only: f32,
     pub(super) whole_colour: f32,
+    pub(super) edge_gain: f32,
+    pub(super) edge_step: i32,
+    pub(super) _pad: [i32; 2],
 }
 
 /// A glow's halo: the gaussian at Falloff 0, round exponentials above it.
@@ -323,13 +327,14 @@ impl FxEngine {
             };
             return self.gauss(ctx, src, w, h, &whole);
         };
-        let radii = [op.radius_px; 4];
+        let radius_px = op.radius_px.min(WIDEST_PX);
+        let radii = [radius_px; 4];
         if let Some(out) = self.gauss_varied(ctx, src, w, h, uneven, radii, op.edge, op.mix) {
             return out;
         }
         let tmp = work_texture(ctx, w, h, "fx-blur-tmp");
         let out = work_texture(ctx, w, h, "fx-blur-out");
-        let sigma = spread(op.radius_px).0;
+        let sigma = spread(radius_px).0;
         // The Matte scales the radius per pixel — see fx_blur.wgsl.
         // Both passes carry it, because each reads its DESTINATION pixel's
         // matte and the two halves must agree on this pixel's kernel width.
@@ -344,7 +349,7 @@ impl FxEngine {
             h,
             &BlurParams {
                 dir: [1.0, 0.0],
-                radius: op.radius_px,
+                radius: radius_px,
                 sigma,
                 edge: op.edge,
                 mix_amt: 1.0,
@@ -363,7 +368,7 @@ impl FxEngine {
             h,
             &BlurParams {
                 dir: [0.0, 1.0],
-                radius: op.radius_px,
+                radius: radius_px,
                 sigma,
                 edge: op.edge,
                 mix_amt: op.mix,

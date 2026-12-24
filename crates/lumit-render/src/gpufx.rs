@@ -417,6 +417,7 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &Tile,
     &Offset,
     &Mirror,
+    &crate::gpufx_kaleidoscope::KaleidoscopeFx,
     &crate::gpufx_lens::LensDistort,
     &crate::gpufx_lens::LensAberrations,
     &crate::gpufx_camera_sensor::CameraSensor,
@@ -1657,8 +1658,8 @@ impl GpuEffect for Mirror {
         p: Params<'_>,
         _aux: AuxSlot<'_>,
     ) -> Tex {
-        let (centre, normal, mix) = effects::mirror::Mirror::read(p).packed();
-        fx.mirror(ctx, tex, w, h, centre, normal, mix)
+        let (centre, normal, fade, mix) = effects::mirror::Mirror::read(p).packed();
+        fx.mirror(ctx, tex, w, h, centre, normal, fade, mix)
     }
 }
 
@@ -3301,6 +3302,7 @@ impl GpuEffect for Glow {
                 rolloff: halo.rolloff,
                 halo_only: halo.halo_only,
                 whole_colour: halo.whole_colour,
+                edge: halo.edge.map(|e| (e.step, e.gain)),
             },
         )
     }
@@ -5214,7 +5216,7 @@ impl GpuEffect for LabelPoints {
         ) else {
             return tex.clone();
         };
-        use lumit_core::fx::effects::label_drawing::{composite, LabelDrawing, Placed};
+        use lumit_core::fx::effects::label_drawing::{composite, Placed};
         let labels = inst.labels(stream, inst.template(&doc.text), px_scale, L::time_of(p));
         // Each label has its own size and turn. A wording is laid
         // out once per half octave of size, at or just above the sizes it is
@@ -5228,25 +5230,32 @@ impl GpuEffect for LabelPoints {
         let look = type_fill::Look::of(doc);
         // Labels that read the same at the same octave share one drawing.
         // Only ever looked up, so the map's order decides nothing.
-        let mut drawn: std::collections::HashMap<(&str, i32), std::sync::Arc<LabelDrawing>> =
+        let mut drawn: std::collections::HashMap<(&str, i32), usize> =
             std::collections::HashMap::new();
+        let mut set = Vec::new();
         for label in &labels {
             let Some(k) = octave(label.scale) else {
                 continue;
             };
-            drawn
-                .entry((label.text.as_str(), k))
-                .or_insert_with(|| look.label(px_scale * octave_size(k), &label.text));
+            drawn.entry((label.text.as_str(), k)).or_insert_with(|| {
+                let word = look.label(px_scale * octave_size(k), &label.text);
+                if word.drawing.px.is_empty() {
+                    return usize::MAX;
+                }
+                set.push(word);
+                set.len() - 1
+            });
         }
         let anchor = [inst.anchor_along(), inst.anchor_down()];
-        let placed: Vec<Placed<'_>> = labels
+        let (draws, placed): (Vec<_>, Vec<Placed<'_>>) = labels
             .iter()
             .filter_map(|label| {
                 let k = octave(label.scale)?;
-                let d = drawn.get(&(label.text.as_str(), k))?;
-                Placed::new(d, label, octave_size(k), anchor)
+                let at = *drawn.get(&(label.text.as_str(), k))?;
+                let p = Placed::new(&set.get(at)?.drawing, label, octave_size(k), anchor)?;
+                Some((type_fill::word_draw(at, &p), p))
             })
-            .collect();
+            .unzip();
         let (mut x0, mut y0, mut x1, mut y1) = (i64::from(w), i64::from(h), 0i64, 0i64);
         for l in &placed {
             x0 = x0.min(l.bounds[0]);
@@ -5260,8 +5269,15 @@ impl GpuEffect for LabelPoints {
             return tex.clone();
         }
         let (bw, bh) = (x1 - x0, y1 - y0);
-        let px = composite(&placed, [x0, y0], [bw, bh]);
-        stamp_box(fx, ctx, tex, w, h, &px, [x0, y0, x1, y1], mix)
+        let size = [bw as u32, bh as u32];
+        let pictures: Vec<_> = set.iter().map(type_fill::Word::picture).collect();
+        let sprite = fx
+            .words(ctx, &pictures, &draws, [x0, y0], size, None)
+            .unwrap_or_else(|| {
+                let px = composite(&placed, [x0, y0], [bw, bh]);
+                lumit_gpu::fx::common::upload_linear_f32(ctx, &px, size[0], size[1])
+            });
+        stamp_box(fx, ctx, tex, w, h, &sprite, [x0, y0, x1, y1], mix)
     }
 }
 
@@ -5275,12 +5291,11 @@ fn stamp_box(
     tex: &Tex,
     w: u32,
     h: u32,
-    px: &[f32],
+    sprite: &wgpu::Texture,
     [x0, y0, x1, y1]: [i64; 4],
     mix: f32,
 ) -> Tex {
     let (bw, bh) = (x1 - x0, y1 - y0);
-    let sprite = lumit_gpu::fx::common::upload_linear_f32(ctx, px, bw as u32, bh as u32);
     // One stamp, the size of the box and sitting exactly on it, so a pixel of
     // the picture lands on a pixel of the frame.
     let centre = [(x0 + x1) as f32 * 0.5, (y0 + y1) as f32 * 0.5, 0.0];
@@ -5311,7 +5326,7 @@ fn stamp_box(
                 field: lumit_gpu::fx::points_draw::FieldTest::None,
                 seed: 0,
                 mode: 1,
-                sprite: Some(&sprite),
+                sprite: Some(sprite),
             },
             lumit_gpu::fx::points_draw::SpriteFit {
                 unit: [1.0, bh as f32 / bw as f32],

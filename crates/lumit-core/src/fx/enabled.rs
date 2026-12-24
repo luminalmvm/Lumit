@@ -47,3 +47,29 @@ fn holds(inst: &EffectInstance, cond: EnabledCond, value: &EffectValue) -> bool 
         _ => true,
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::fx::builtins::instantiate;
+
+    #[test]
+    fn a_row_behind_a_switch_waits_for_it() {
+        for (effect, switch, row) in [
+            ("rgb_split", "wavelength", "samples"),
+            ("chromatic_aberration", "wavelength", "samples"),
+            ("glow", "chromatic_wavelength", "chromatic_samples"),
+            ("shake", "motion_blur", "mb_samples"),
+            ("timewarp", "motion_blur", "shutter_angle"),
+            ("jolt", "slide_on", "spread"),
+        ] {
+            let mut inst = instantiate(effect).unwrap();
+            for on in [false, true] {
+                let slot = inst.params.iter_mut().find(|p| p.id == switch).unwrap();
+                slot.value = EffectValue::Bool(on);
+                assert_eq!(param_enabled(&inst, row), on, "{effect} {row}");
+            }
+        }
+    }
+}

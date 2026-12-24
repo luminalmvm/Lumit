@@ -460,7 +460,7 @@ class LayerBox {
     ];
   }
 
-  Offset get anchorScreen => map.toScreen(map.ax, map.ay);
+  Offset get anchorScreen => map.parentToScreen(map.px, map.py);
 
   /// Whether [point] (screen space) is inside the layer's own rectangle.
   ///
@@ -4090,18 +4090,20 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       for (final box in _selected)
         if (!box.marker) box
     ];
-    final ready = boxes.where((box) => !panBehindHitsKeys(box)).toList();
+    final ready = boxes
+        .where((box) => !panBehindHitsKeys(box, deep: box.cube != null))
+        .toList();
     final app = Provider.of<LumitState>(context, listen: false);
     if (ready.length < boxes.length) app.postNotice(l10n.anchorKeyedRefused);
     if (ready.isEmpty) return;
     asOneUndoStep(ready.length > 1 ? app.project : null, () {
       for (final box in ready) {
         try {
-          setPannedBehind(
-              box,
-              Offset(at.dx * box.bounds.width, at.dy * box.bounds.height),
+          final (anchor, depth) = anchorIn(box, at);
+          setPannedBehind(box, anchor,
               comp: onClock(widget.comp, box.layer),
-              frame: widget.uiState.playheadFrame.value);
+              frame: widget.uiState.playheadFrame.value,
+              depth: depth);
         } catch (_) {
         }
       }
@@ -4931,7 +4933,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       // One op for all of it: half of this edit moves the picture, which is
       // the one thing panning behind promises not to do.
       final tf = setPannedBehind(box, anchor,
-          comp: onClock(widget.comp, box.layer), frame: widget.uiState.playheadFrame.value);
+          comp: onClock(widget.comp, box.layer),
+          frame: widget.uiState.playheadFrame.value);
       if (_staging) _echo[box.id] = tf;
       _changed();
     } catch (_) {

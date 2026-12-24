@@ -30,16 +30,12 @@ pub(super) fn of_nested(
     let nested_at = |tau: f64| nested_at_moment(&Moment::plain(tau));
     let own = lumit_core::fx::temporal::precomp_shutter(comp, layer, nested, clocks, t);
     let own = own.into_iter().flat_map(|(_, times)| times);
+    let open = shutter.iter().map(|off| held_in(comp, t + off * dt));
     let between: Vec<f64> = own
         .map(|(_, at)| at)
-        .chain(ctx.between.iter().map(|&tau| nested_at(tau)))
+        .chain(open.chain(ctx.between.iter().copied()).map(nested_at))
         .collect();
     let mut out: Vec<f64> = rebuilt.iter().map(nested_at_moment).collect();
-    out.extend(
-        shutter
-            .iter()
-            .map(|off| nested_at(held_in(comp, t + off * dt))),
-    );
     out.extend(&between);
     if !collapsed && !layer.is_adjustment() {
         let crosses = |o| {

@@ -532,9 +532,12 @@ fn resume_audio() {
 /// nothing moved.
 #[frb(ignore)]
 pub(super) fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Result<(), BridgeError> {
-    // One view plays and the others hold what they were last given
-    // (docs/impl/multi-viewer.md §2.5), so the run is named and looked at
-    // through the playing view from here.
+    // One view plays and the others are asked for as it goes, so the run is
+    // named and looked at through the playing view from here. The chip is the
+    // active view's, so another view plays without it.
+    if state.last_shown.as_ref().is_some_and(|s| s.0 != req.view) {
+        set_prefix(state, None);
+    }
     state.set_view_id(req.view);
     // The run's frames are presented on their own path, so the still last
     // shown says nothing about what is on screen from here.
@@ -697,6 +700,8 @@ pub(super) fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Resul
         turn_lined_to: None,
         audio_held_for_picture: false,
         on_time_run: 0,
+        catching_up: None,
+        held_up: false,
         audio_settles: None,
         skipped: 0,
         present_costs: crate::playback::CostWindow::default(),

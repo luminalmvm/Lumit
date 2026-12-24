@@ -17,7 +17,8 @@ and on the right either the **lanes** or the **graph**.
 The top line carries one tab per open composition and **Export**, which opens the export
 dialogue for the composition in front.
 
-- Click a tab to bring its composition to the front.
+- Click a tab to bring its composition to the front, or turn the wheel over the line to go
+  through them.
 - Drag a tab along the line to reorder the tabs.
 - A tab's close button shuts it. The tab to its left comes to the front, or the next one
   when the first tab shuts.
@@ -26,12 +27,33 @@ Under the tabs, above the outline:
 
 | Item | What it is |
 | --- | --- |
-| **Playhead time** | The playhead as a timecode, counted from the composition's start timecode. Click it and type a time to move the playhead. A time with fewer than four fields reads as seconds, minutes and seconds, or hours, minutes and seconds. |
+| **Playhead time** | The playhead as a timecode, counted from the composition's start timecode. Click it and type a time to move the playhead. See [Typing a time](#typing-a-time). |
 | **Frame number** | The same moment as a frame number, counted from the start timecode too, with the composition's length in frames after it. Click it and type a frame. |
 | **Search layers** | Lists only the layers whose name contains what is typed. `Ctrl+F` does not reach it. |
 | **Layers** and **Graph** | The two modes. `Shift+F3` switches between them. The Lantern shape draws the pair on the top line. |
 
 A typed time or frame outside the composition lands on its nearest end.
+
+### Typing a time
+
+Click the clock and type. The clock keeps its shape: digits go in from the right and push the
+others left, two for the frames, two for the seconds, two for the minutes and the rest for the
+hours. Above 100 fps the frames take three digits. At 30 fps:
+
+| Typed | Goes to |
+| --- | --- |
+| `20` | 20 frames |
+| `2000` | 20 seconds |
+| `30829` | 3 minutes, 8 seconds and 29 frames |
+
+The first digit replaces the time that was there. Click again to put the cursor between two
+digits: typing and `Backspace` then change only what is left of it. With nothing but zeros left
+of the cursor, `Backspace` clears the digit on its right and steps past it. The playhead
+moves only on `Enter`. `Escape`, or a click elsewhere, puts the old time back. A time
+can be pasted with or without its colons.
+
+The Viewer's clock and the clocks of the Audio and Cut timelines are typed into the same way.
+**Show the playhead in frames**, in [Settings](/use/settings/), makes all of them a frame number.
 
 ## Layers and Graph
 
@@ -213,8 +235,8 @@ A locked layer's property rows are dimmed and take no edits. Its headings still 
 Each layer has a bar showing when it draws. Drag the bar to move it, and either end to
 trim it. A trimmed layer keeps a faint outline of its full source extent. While the bar is
 moved or trimmed, a readout beside the pointer gives its in frame, its out frame and its
-length. A still placed in a composition lasts the whole composition, and both ends of its bar
-drag freely.
+length, and the Viewer shows the frame at the playhead as it will be. A still placed in a
+composition lasts the whole composition, and both ends of its bar drag freely.
 
 - Dragging a selected bar moves every selected layer with it. A locked layer stays where it
   is.

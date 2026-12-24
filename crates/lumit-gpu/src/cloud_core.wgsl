@@ -35,6 +35,7 @@ var<private> gas_sample: u32 = 0u;
 struct GasSeen {
   light: vec3<f32>,
   left: f32,
+  middle: f32,
 };
 
 const GAS_PI: f32 = 3.14159265;
@@ -292,9 +293,38 @@ fn gas_cached(i: u32, p: vec3<f32>, v: vec3<f32>) -> vec2<f32> {
   return max(vec2<f32>(sun, sky), vec2<f32>(0.0));
 }
 
-fn gas_light(i: u32, p: vec3<f32>, v: vec3<f32>, cs: f32, sky_up: vec3<f32>) -> vec3<f32> {
+fn gas_marked(i: u32, kind: u32) -> bool {
+  return ((u32(gas.shutter.z) >> (kind * 4u + i)) & 1u) == 1u;
+}
+
+fn gas_past(i: u32, count: u32, world: vec3<f32>) -> f32 {
+  if (gas.shutter.w <= 0.0 || (u32(gas.shutter.z) & 15u) == 0u || !gas_marked(i, 1u)) { return 1.0; }
+  var past = 1.0;
+  for (var j = 0u; j < count; j = j + 1u) {
+    if (j == i || !gas_marked(j, 0u)) { continue; }
+    let c = gas.clouds[j];
+    let a = gas_point(j, vec4<f32>(world, 1.0));
+    let safe = select(c.sun.xyz, vec3<f32>(1e-6), abs(c.sun.xyz) < vec3<f32>(1e-6));
+    let t0 = -a / safe;
+    let t1 = (c.extent.xyz - a) / safe;
+    let lo = min(t0, t1);
+    let hi = max(t0, t1);
+    var s = vec2<f32>(lo.y, hi.y);
+    if (c.extent.w < 0.5) {
+      s = vec2<f32>(max(s.x, max(lo.x, lo.z)), min(s.y, min(hi.x, hi.z)));
+    }
+    s.x = max(s.x, 0.0);
+    if (s.y <= s.x) { continue; }
+    let tau = gas_sun_tau(j, a + c.sun.xyz * s.x).x;
+    let direct = exp(-(1.0 - GAS_ALBEDO * GAS_PEAK) * tau);
+    past *= 1.0 - gas.shutter.w * (1.0 - direct) * (1.0 - 0.6 / (1.0 + 0.11 * tau));
+  }
+  return past;
+}
+
+fn gas_light(i: u32, p: vec3<f32>, v: vec3<f32>, cs: f32, sky_up: vec3<f32>, past: f32) -> vec3<f32> {
   let c = gas.clouds[i];
-  if (c.cache_size.w < 0.5) { return gas_light_fitted(i, p, cs, sky_up); }
+  if (c.cache_size.w < 0.5) { return gas_light_fitted(i, p, cs, sky_up, past); }
   let lit = gas_sun_tau(i, p);
   let tau = lit.x;
   let broad = 1.0 / (4.0 * GAS_PI);
@@ -307,10 +337,10 @@ fn gas_light(i: u32, p: vec3<f32>, v: vec3<f32>, cs: f32, sky_up: vec3<f32>) -> 
   let peak = (1.0 - min(s, 1.0)) * broad + min(s, 1.0) * sharp + max(s - 1.0, 0.0) * gas_hg(cs, 0.9);
   let j = gas_cached(i, p, v);
   let sun = first * single + c.sun_col.w * (peak * max(lit.w - single, 0.0) + j.x);
-  return (c.sun_col.rgb * sun + j.y * sky_up) * GAS_ALBEDO;
+  return (c.sun_col.rgb * (sun * past) + j.y * sky_up) * GAS_ALBEDO;
 }
 
-fn gas_light_fitted(i: u32, p: vec3<f32>, cs: f32, sky_up: vec3<f32>) -> vec3<f32> {
+fn gas_light_fitted(i: u32, p: vec3<f32>, cs: f32, sky_up: vec3<f32>, past: f32) -> vec3<f32> {
   let c = gas.clouds[i];
   let taus = gas_sun_tau(i, p);
   let tau = taus.x;
@@ -327,10 +357,11 @@ fn gas_light_fitted(i: u32, p: vec3<f32>, cs: f32, sky_up: vec3<f32>) -> vec3<f3
   let s = c.sun.w;
   let first = (1.0 - min(s, 1.0)) * broad + min(s, 1.0) * gas_mie(cs, 1.0) + max(s - 1.0, 0.0) * gas_hg(cs, 0.9);
   let sun = first * single + c.sun_col.w * ((1.0 - single) * scatter + diffuse);
-  return (c.sun_col.rgb * sun + 0.555026 * sky_up) * GAS_ALBEDO;
+  return (c.sun_col.rgb * (sun * past) + 0.555026 * sky_up) * GAS_ALBEDO;
 }
 
 fn gas_span(i: u32, o: vec3<f32>, d: vec3<f32>) -> vec2<f32> {
+  if (gas_marked(i, 2u)) { return vec2<f32>(1.0, 0.0); }
   let c = gas.clouds[i];
   let a = gas_point(i, vec4<f32>(o, 1.0));
   let b = gas_point(i, vec4<f32>(d, 0.0));
@@ -350,7 +381,8 @@ fn gas_span(i: u32, o: vec3<f32>, d: vec3<f32>) -> vec2<f32> {
 fn gas_room(i: u32, p: vec3<f32>, b: vec3<f32>, m: f32) -> vec3<f32> {
   let c = gas.clouds[i];
   let cell = floor((p.xz / c.scale.z + c.off_weather.xy) * 128.0);
-  let o = textureLoad(gas_room_map, vec2<i32>(cell - 128.0 * floor(cell / 128.0)), 0);
+  let pushed = select(select(select(3, 2, c.off_detail.w < 0.6001), 1, c.off_detail.w < 0.3001), 0, c.off_detail.w <= 0.0);
+  let o = textureLoad(gas_room_map, vec2<i32>(cell - 128.0 * floor(cell / 128.0)) + vec2<i32>(0, 128 * pushed), 0);
   let lo = (cell / 128.0 - c.off_weather.xy) * c.scale.z;
   let hi = ((cell + 1.0) / 128.0 - c.off_weather.xy) * c.scale.z;
   let safe = select(b.xz, vec2<f32>(1e-12), abs(b.xz) < vec2<f32>(1e-12));
@@ -366,6 +398,12 @@ fn gas_rise(h: f32, top: f32) -> f32 {
   return clamp(gas_remap(h, 0.0, 0.08, 0.0, 1.0), 0.0, 1.0) * clamp(gas_remap(h, top * 0.55, top, 1.0, 0.0), 0.0, 1.0);
 }
 
+fn gas_kept(i: u32, cover: f32, h: f32, top: f32) -> f32 {
+  let up = max(clamp(h / top, 0.0, 1.0) - 0.2, 0.0) / 0.8;
+  let need = min(gas.clouds[i].off_detail.w * 0.6 * up * up, 0.95);
+  return clamp((cover - need) / (1.0 - need), 0.0, 1.0);
+}
+
 fn gas_bare(i: u32, p: vec3<f32>, r: vec3<f32>, m: f32, dir: vec3<f32>) -> vec2<f32> {
   let c = gas.clouds[i];
   let h = p.y / c.extent.y;
@@ -373,8 +411,7 @@ fn gas_bare(i: u32, p: vec3<f32>, r: vec3<f32>, m: f32, dir: vec3<f32>) -> vec2<
   let cell = floor(at * 32.0);
   let s = textureLoad(gas_shape_room, vec3<i32>(cell - 32.0 * floor(cell / 32.0)), 0);
   let base = clamp(gas_remap(s.r + 1e-3, -(1.0 - (s.g - 1e-3)) * (c.shape.y / 0.6), 1.0, 0.0, 1.0), 0.0, 1.0);
-  let room = 1.0 - r.y - 1e-3;
-  if (base * (gas_rise(h, r.z) + 1e-3) > room) { return vec2<f32>(base, 0.0); }
+  if (base * (gas_rise(h, r.z) + 1e-3) > 1.0 - gas_kept(i, r.y, h, r.z) - 1e-3) { return vec2<f32>(base, 0.0); }
   let b = gas_point(i, vec4<f32>(dir, 0.0));
   let lo = (cell / 32.0 - c.off_shape.xyz) * c.scale.x;
   let hi = ((cell + 1.0) / 32.0 - c.off_shape.xyz) * c.scale.x;
@@ -384,7 +421,7 @@ fn gas_bare(i: u32, p: vec3<f32>, r: vec3<f32>, m: f32, dir: vec3<f32>) -> vec2<
   let h1 = (p.y + b.y * far) / c.extent.y;
   var most = max(gas_rise(min(h, h1), r.z), gas_rise(max(h, h1), r.z));
   if (max(h, h1) >= 0.08 && min(h, h1) <= 0.55 * r.z) { most = 1.0; }
-  return vec2<f32>(-1.0, select(0.0, far, base * (most + 1e-3) <= room));
+  return vec2<f32>(-1.0, select(0.0, far, base * (most + 1e-3) <= 1.0 - gas_kept(i, r.y, min(h, h1), r.z) - 1e-3));
 }
 
 fn gas_steps(s0: f32) -> vec3<f32> {
@@ -431,13 +468,13 @@ fn gas_seen(world: vec3<f32>, dir: vec3<f32>, m: f32, count: u32, spans: ptr<fun
     }
     if (e <= 0.0) { continue; }
     sigma += e;
-    light += e * gas_light(i, p, (*views)[i], (*cosines)[i], (*skies)[i]);
+    light += e * gas_light(i, p, (*views)[i], (*cosines)[i], (*skies)[i], gas_past(i, count, world));
   }
   return vec4<f32>(light, sigma);
 }
 
 fn gas_march(q: vec2<f32>, w_end: f32) -> GasSeen {
-  var out = GasSeen(vec3<f32>(0.0), 1.0);
+  var out = GasSeen(vec3<f32>(0.0), 1.0, 0.0);
   let eye = gas.views[gas_sample * 4u];
   let right = gas.views[gas_sample * 4u + 1u];
   let down = gas.views[gas_sample * 4u + 2u];
@@ -528,6 +565,7 @@ fn gas_march(q: vec2<f32>, w_end: f32) -> GasSeen {
         if (seen.w > 0.0) {
           let st = exp(-seen.w * ds);
           out.light += out.left * (1.0 - st) * seen.rgb / seen.w;
+          out.middle += out.left * (1.0 - st) * m / dl;
           out.left *= st;
         }
         part += 1u;

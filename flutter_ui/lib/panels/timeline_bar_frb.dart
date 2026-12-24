@@ -1163,12 +1163,12 @@ class _BarState extends State<Bar> {
                             _publishPreview();
                           });
                           final write = _writeFor(inFrame, outFrame);
-                          if (write != null) {
+                          if (write != null || _tick.active) {
                             _tick.tick(
                                 ProjectReference(
                                     internalid:
                                         widget.entry.layer.internalprojectId),
-                                write);
+                                write ?? () {});
                           }
                         },
                   onHorizontalDragEnd: widget.razor || held

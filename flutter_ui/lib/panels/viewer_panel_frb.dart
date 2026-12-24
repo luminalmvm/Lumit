@@ -281,8 +281,8 @@ class _ViewerPanelLayoutState extends State<ViewerPanelFrb>
     // dock already draws one round the active pane.
     // A wipe's second side lends its picture and takes no presses, so the
     // first view stays the one the app is working in.
-    if (alone || wipe != null) return surface;
-    if (!edge) {
+    if (wipe != null) return surface;
+    if (alone || !edge) {
       return Listener(
           onPointerDown: (_) => ui.frontView(view.id), child: surface);
     }
@@ -975,7 +975,9 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
                       event.scrollDelta.dy, constraints, size, fitted));
             }
           },
-          child: ViewerStage(
+          child: ValueListenableBuilder<bool>(
+          valueListenable: ui.playing,
+          builder: (context, playing, _) => ViewerStage(
             comp: comp,
             viewId: widget.view.engineId,
             uiState: ui,
@@ -992,7 +994,8 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
             snapshotFrom: _comparingSnapshot(ui) && !_showingSnapshot
                 ? ui.views.dividerOf(widget.pane)
                 : null,
-            wireframes: ui.viewerLayerControls,
+            wireframes: ui.viewerLayerControls &&
+                !(playing && ui.workspace.interface.hideControlsWhilePlaying),
             channel: _channel,
             compSize: size,
             footage: footage,
@@ -1025,6 +1028,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
               panel: _pictureArea(constraints),
             )),
             menus: _menus,
+          ),
           ),
         )),
         );

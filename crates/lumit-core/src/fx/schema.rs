@@ -486,9 +486,9 @@ impl ParamKind {
     /// The socket type a driver wire may land on, or `None` for a control no
     /// wire can drive.
     ///
-    /// Number accepts number and colour accepts colour; nothing else is
-    /// drivable in v1. A switch, a dropdown, a seed, a file, a layer, a clip,
-    /// a mask,
+    /// Number accepts number and colour accepts colour, and a seed takes a
+    /// number, rounded to a whole one. A switch, a dropdown, a file, a layer,
+    /// a clip, a mask,
     /// a curve and a button all answer `None` — deliberately, because a wire
     /// into one of them would be a wire whose meaning nobody has decided.
     #[must_use]
@@ -497,11 +497,11 @@ impl ParamKind {
             ParamKind::Float { .. }
             | ParamKind::Slider { .. }
             | ParamKind::Int { .. }
+            | ParamKind::Seed
             | ParamKind::Angle { .. } => Some(PortType::Number),
             ParamKind::Colour { .. } => Some(PortType::Colour),
             ParamKind::Bool { .. }
             | ParamKind::Choice { .. }
-            | ParamKind::Seed
             | ParamKind::File { .. }
             | ParamKind::Layer { .. }
             | ParamKind::Clip
@@ -628,6 +628,17 @@ pub struct EnabledWhen {
     pub param: &'static str,
     pub on: &'static str,
     pub cond: EnabledCond,
+}
+
+impl EnabledWhen {
+    #[must_use]
+    pub const fn switched(param: &'static str, on: &'static str) -> Self {
+        Self {
+            param,
+            on,
+            cond: EnabledCond::BoolIs(true),
+        }
+    }
 }
 
 /// The condition half of an [`EnabledWhen`].

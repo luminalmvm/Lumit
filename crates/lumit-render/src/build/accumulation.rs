@@ -2,14 +2,19 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use lumit_core::fx::schema::MATTE_PARAM;
-use lumit_core::fx::temporal::{held_in, stack_accumulation_mb, AccumulationMbParams};
+use lumit_core::fx::temporal::{
+    held_in, layer_shutter, stack_accumulation_mb, AccumulationMbParams,
+};
 use lumit_core::group::retime::{GroupClocks, On};
 use lumit_core::model::{
-    CameraPose, Composition, Document, EffectInstance, EffectNamespace, Layer, MotionBlur,
+    CameraPose, Composition, Document, EffectInstance, EffectNamespace, Layer, LayerKind,
+    MotionBlur,
 };
+use lumit_core::sequence::{shown_at, Clip, ClipSource, Shown};
 use uuid::Uuid;
 
-use super::below_draws_cloned;
+use super::{below_draws_cloned, repeats};
+use crate::cache::NestedKeyer;
 use crate::decode::CompLayerPixels;
 use crate::draw::{AccumulationBelow, CompLayerDraw, DofInputDraw, LayerInputDraw};
 
@@ -88,6 +93,58 @@ pub(super) fn precomp(
         .map(|(at, nt)| build(at, nt, force))
         .collect();
     Some(average(&p, samples))
+}
+
+type Shutter = (AccumulationMbParams, Vec<(f64, f64)>);
+
+pub(super) fn over_clips(
+    comp: &Composition,
+    layer: &Layer,
+    clocks: &GroupClocks<'_>,
+    t: f64,
+) -> Option<Shutter> {
+    let LayerKind::Sequence { clips } = &layer.kind else {
+        return None;
+    };
+    let (p, moments) = layer_shutter(comp, layer, clocks, t)?;
+    let local = |at| (at, clocks.local_time(layer, at));
+    let moments: Vec<_> = moments.into_iter().map(local).collect();
+    if let Shown::Two { incoming, .. } = shown_at(clips, clocks.local_time(layer, t)) {
+        incoming.drawn_transition().is_none().then_some(())?;
+    }
+    let mut seen = [false; 3];
+    for (_, lt) in moments.iter().copied().chain([local(t)]) {
+        let shown = match shown_at(clips, lt) {
+            Shown::Nothing => [None, None],
+            Shown::One { clip, .. } => [Some(clip), None],
+            Shown::Two {
+                outgoing, incoming, ..
+            } => [Some(outgoing), Some(incoming)],
+        };
+        for clip in shown.into_iter().flatten() {
+            seen[match clip.source {
+                ClipSource::Comp(_) => 0,
+                ClipSource::Footage(_) => 1,
+                ClipSource::Solid(_) => 2,
+            }] = true;
+        }
+    }
+    (seen[0] || seen[1] && seen[2]).then_some((p, moments))
+}
+
+pub(super) fn clips(
+    (doc, comp): (&Arc<Document>, &Composition),
+    (layer, clips, matte): (&Layer, &[Clip], LayerInputDraw),
+    (shutter, now): (Shutter, (f64, f64)),
+    keys: Option<&dyn NestedKeyer>,
+    mut build: impl FnMut((f64, f64), f64, Option<MotionBlur>) -> Sample,
+) -> Option<AccumulationBelow> {
+    let mut offsets = shutter.0.sample_offsets().into_iter();
+    let name = |at, lt| repeats::clip_name(keys?, (doc, comp), (layer, clips), (at, lt));
+    let below = precomp(shutter, now, name, |at, lt, force| {
+        build((lt, at), offsets.next().unwrap_or_default(), force)
+    })?;
+    Some(AccumulationBelow { matte, ..below })
 }
 
 fn average(p: &AccumulationMbParams, samples: Vec<Sample>) -> AccumulationBelow {
