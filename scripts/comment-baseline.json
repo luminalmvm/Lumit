@@ -1596,7 +1596,7 @@
   "crates/lumit-render/src/placed.rs": 24,
   "crates/lumit-render/src/placement.rs": 16,
   "crates/lumit-render/src/plan.rs": 228,
-  "crates/lumit-render/src/plan/collect.rs": 184,
+  "crates/lumit-render/src/plan/collect.rs": 182,
   "crates/lumit-render/src/plan/comp_clips.rs": 4,
   "crates/lumit-render/src/plan/media_source.rs": 9,
   "crates/lumit-render/src/plan/synthesis_key.rs": 6,
