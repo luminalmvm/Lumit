@@ -8,7 +8,7 @@
 use super::lighting::{air_params, map_layout, LightingLight, ShadowCasters};
 use super::{work_texture, FxEngine};
 use crate::mesh::shadow::ShadowMaps;
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 mod boxes;
 mod embers;
@@ -260,7 +260,7 @@ impl HazeFx {
                 tex(24, false, D::D2),
             ],
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-haze"),
             source: wgpu::ShaderSource::Wgsl(super::at_depth(
                 working,

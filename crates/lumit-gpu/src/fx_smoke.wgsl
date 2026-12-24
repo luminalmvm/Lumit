@@ -596,54 +596,66 @@ fn gas_carry(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id
     textureStore(wide_out, c, textureSampleLevel(gas_in, clamped, at - u, 0.0));
 }
 
-fn tell_rooms(c: vec3<i32>, f: vec4<f32>) {
-    let own = room_index(c / ROOM);
-    if (atomicLoad(&rooms[own]) == 0u) {
-        atomicStore(&rooms[own], 1u);
+const TOLD: u32 = 1u;
+var<workgroup> told_heat: array<atomic<u32>, 4>;
+var<workgroup> told_thick: array<atomic<u32>, 4>;
+
+fn tell_rooms(b: u32, lane: u32, upper: bool) {
+    let quarter = lane & 3u;
+    let k = vec3<i32>(vec3<u32>(lane >> 2u) >> vec3<u32>(0u, 1u, 2u)) & vec3<i32>(1);
+    let side = vec3<i32>(select(-1, 1, (quarter & 1u) != 0u), select(-1, 1, quarter > 1u), select(-1, 1, upper));
+    let heat = atomicLoad(&told_heat[quarter]);
+    let thick = atomicLoad(&told_thick[quarter]);
+    let room = vec3<i32>(vec3<u32>(b, b >> 10u, b >> 20u) & vec3<u32>(1023u));
+    let to = room + k * side;
+    if (heat == 0u || any(to < vec3<i32>(0)) || any(to >= rooms_each_way())) {
+        return;
     }
-    let all = arrayLength(&rooms) / 3u;
-    let heat = u32(max(f.g, f.b * 0.5) * 1000.0);
-    let thick = u32(min(f.r, 64.0) * 1000.0);
-    let l = c % ROOM;
-    let side = select(vec3<i32>(0), vec3<i32>(1), l >= vec3<i32>(ROOM - REACH))
-        - select(vec3<i32>(0), vec3<i32>(1), l < vec3<i32>(REACH));
-    let n = rooms_each_way();
-    for (var k = 0; k < 8; k = k + 1) {
-        let o = vec3<i32>(k & 1, (k >> 1u) & 1, k >> 2u);
-        if (any(o * abs(side) != o)) {
-            continue;
-        }
-        let to = c / ROOM + o * side;
-        if (any(to < vec3<i32>(0)) || any(to >= n)) {
-            continue;
-        }
-        let i = room_index(to);
-        if (atomicLoad(&rooms[all + i]) < heat) {
-            atomicMax(&rooms[all + i], heat);
-        }
-        if (atomicLoad(&rooms[all * 2u + i]) < thick) {
-            atomicMax(&rooms[all * 2u + i], thick);
-        }
+    let all_rooms = arrayLength(&rooms) / 3u;
+    let i = room_index(to);
+    if (all(k == vec3<i32>(0))) {
+        atomicStore(&rooms[i], 1u);
     }
+    atomicMax(&rooms[all_rooms + i], heat - TOLD);
+    atomicMax(&rooms[all_rooms * 2u + i], thick - TOLD);
 }
 
 @compute @workgroup_size(8, 8, 4)
-fn gas_react(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
+fn gas_react(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>,
+    @builtin(local_invocation_index) lane: u32) {
+    if (lane < 4u) {
+        atomicStore(&told_heat[lane], 0u);
+        atomicStore(&told_thick[lane], 0u);
+    }
+    workgroupBarrier();
+    let told = reacted(wid, lid);
+    if (told.x > 0u) {
+        let quarter = (lid.x >> 2u) + (lid.y >> 2u) * 2u;
+        atomicMax(&told_heat[quarter], told.x);
+        atomicMax(&told_thick[quarter], told.y);
+    }
+    workgroupBarrier();
+    if (lane < 32u) {
+        tell_rooms(listed[wid.x], lane, wid.z > 0u);
+    }
+}
+
+fn reacted(wid: vec3<u32>, lid: vec3<u32>) -> vec2<u32> {
     let b = listed[wid.x];
     let c = room_cell(b, wid, lid);
     let n = gas_cells();
     if (any(c >= n)) {
-        return;
+        return vec2<u32>(0u);
     }
     if ((b & DYING) != 0u) {
         textureStore(wide_out, c, vec4<f32>(0.0));
-        return;
+        return vec2<u32>(0u);
     }
     let dt = s.cells.w;
     let at = (vec3<f32>(c) + vec3<f32>(0.5)) / s.fine.xyz;
     if (has_solids() && solid_at(c / 2)) {
         textureStore(wide_out, c, vec4<f32>(0.0));
-        return;
+        return vec2<u32>(0u);
     }
     let u = full_speed(at) * dt / s.cells.xyz;
     let own = textureLoad(gas_was, c, 0);
@@ -709,8 +721,9 @@ fn gas_react(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id
     f = select(min(f, vec4<f32>(64.0)), vec4<f32>(0.0), f < vec4<f32>(2e-4));
     textureStore(wide_out, c, f);
     if (max(f.r, max(f.g - 0.02, f.b)) > 1e-3) {
-        tell_rooms(c, f);
+        return vec2<u32>(u32(max(f.g, f.b * 0.5) * 1000.0), u32(min(f.r, 64.0) * 1000.0)) + vec2<u32>(TOLD);
     }
+    return vec2<u32>(0u);
 }
 
 fn mixed(n: u32) -> u32 {

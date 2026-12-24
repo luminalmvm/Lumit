@@ -346,6 +346,7 @@ impl FxCache {
     /// which is exactly why it is worth saying so — a frame's own textures die
     /// with the frame, and these are kept so a *later* frame can read them.
     pub fn account_against(&mut self, ledger: std::sync::Arc<lumit_budget::Ledger>) {
+        self.ahead_meta.ledger = Some(std::sync::Arc::clone(&ledger));
         self.slice
             .account_against(std::sync::Arc::clone(&ledger), lumit_budget::Tier::Vram);
         self.lru.account_against(ledger, lumit_budget::Tier::Vram);
@@ -398,7 +399,7 @@ impl FxCache {
         self.pins.clear();
         self.carried.clear();
         self.ahead.clear();
-        self.ahead_meta.bytes = 0;
+        self.ahead_meta.empty();
         // The planes as well: a user who asked for an empty cache meant all of
         // it, and these are textures on the card like any other.
         self.planes.clear();
@@ -430,7 +431,7 @@ impl FxCache {
         let carried = !self.carried.is_empty() || !self.ahead.is_empty();
         self.carried.clear();
         self.ahead.clear();
-        self.ahead_meta.bytes = 0;
+        self.ahead_meta.empty();
         let sliced = self.slice.evict_cold_half();
         self.lru.evict_cold_half() || carried || sliced
     }
@@ -476,6 +477,7 @@ pub fn nested_texture_key(frame_key: u128, render_scale: f32, samples: u32) -> u
     u128::from_le_bytes(k)
 }
 
+#[derive(Clone)]
 pub enum LayerInput {
     /// Nothing to read: the effect degrades to its labelled no-op.
     Absent,
@@ -502,6 +504,7 @@ pub enum LayerInput {
     /// row. Each entry has the layer's own size beside it, px at composition
     /// size, where it is another layer's picture.
     Several(Vec<(LayerInput, Option<[f32; 2]>)>),
+    Part(Tex, layer_input::Part),
     /// A list that can only be made once the op's points stream exists
     /// ([`crate::draw::LayerInputDraw::Late`]). [`Side::late`] makes it when
     /// the op comes round.
@@ -521,7 +524,7 @@ impl LayerInput {
             | LayerInput::EffectOutput(_)
             | LayerInput::EffectKey(_) => None,
             LayerInput::ThisLayer => Some(current),
-            LayerInput::Texture(t) | LayerInput::Depth(t, _) => Some(t),
+            LayerInput::Texture(t) | LayerInput::Depth(t, _) | LayerInput::Part(t, _) => Some(t),
         }
     }
 
@@ -535,7 +538,10 @@ impl LayerInput {
             | LayerInput::EffectOutput(_)
             | LayerInput::EffectKey(_) => false,
             // A late list is pictures nothing names yet.
-            LayerInput::Texture(_) | LayerInput::Depth(..) | LayerInput::Late => true,
+            LayerInput::Texture(_)
+            | LayerInput::Depth(..)
+            | LayerInput::Part(..)
+            | LayerInput::Late => true,
             LayerInput::Several(list) => list.iter().any(|(l, _)| l.binds_a_picture()),
         }
     }
@@ -552,6 +558,7 @@ pub struct LayerPicture {
     pub depth: bool,
     pub scene: Option<std::sync::Arc<lumit_gpu::fx::lens_blur_rays::SceneLayers>>,
     pub name: Option<u128>,
+    pub part: Option<layer_input::Part>,
 }
 
 /// The pictures a **background analysis** baked, carried into the op walk
@@ -574,7 +581,7 @@ pub struct Side<'a> {
     /// points the op's stream holds. `None` leaves such a slot absent.
     pub late: Option<&'a dyn Fn(usize, usize) -> LayerInput>,
     pub neighbour: Option<&'a dyn Fn(i32) -> Option<Tex>>,
-    pub trimmed: bool,
+    pub most: Option<[u32; 2]>,
 }
 
 impl Side<'static> {
@@ -583,7 +590,7 @@ impl Side<'static> {
         planes: &[],
         late: None,
         neighbour: None,
-        trimmed: false,
+        most: None,
     };
 }
 
@@ -795,7 +802,9 @@ pub fn run_ops(
     let subs_before = fx.flare_substitutions();
     let missed_before = crate::gpufx::ofx::missed();
     let refused_before = ctx.frames_undrawable();
-    let trims = side.trimmed && ops.iter().last().is_some_and(|op| op.def.spills());
+    let most = side
+        .most
+        .filter(|_| ops.iter().last().is_some_and(|op| op.def.spills()));
     let mut keys: Vec<Option<u128>> = cache.map_or_else(
         || vec![None; ops.len()],
         |(_, input_key)| {
@@ -816,8 +825,9 @@ pub fn run_ops(
             )
         },
     );
-    if let Some(key) = keys.last_mut().filter(|_| trims) {
-        *key = key.map(|key| crate::cache::folded(b"trimmed/", key, &[]));
+    if let (Some(key), Some([across, down])) = (keys.last_mut(), most) {
+        let sides = [across.to_le_bytes(), down.to_le_bytes()].concat();
+        *key = key.map(|key| crate::cache::folded(b"trimmed/", key, &sides));
     }
     // The longest held prefix, found from the *last* op backwards.
     let mut start = 0usize;
@@ -1166,10 +1176,13 @@ pub fn run_ops(
         // is grown the way Tile grows it, so the ops after it run on the wider
         // one and the composite places it by its centre. Zero for every other
         // op, and nothing happens.
-        let [across, down] = if trims && i + 1 == ops.len() {
-            [0, 0]
-        } else {
-            spread_room(resolved.def, resolved.params, w, h, moved)
+        let [across, down] = match most.filter(|_| i + 1 == ops.len()) {
+            Some([0, 0]) => [0, 0],
+            Some(most) => {
+                let room = spread_room(resolved.def, resolved.params, w, h, moved);
+                [0, 1].map(|k| room[k].min(most[k].saturating_sub(moved[k])))
+            }
+            None => spread_room(resolved.def, resolved.params, w, h, moved),
         };
         if [across, down] != [0, 0] {
             w += across * 2;
@@ -1339,8 +1352,16 @@ pub fn run_ops(
                 _ => (w, h),
             };
             let fitted = |l: &LayerInput, size: Option<[f32; 2]>| {
+                let part = match l {
+                    LayerInput::Part(_, part) => Some(part.fitted(lw, lh)),
+                    _ => None,
+                };
                 l.texture(&tex).cloned().map(|t| LayerPicture {
-                    tex: lumit_gpu::fx::fit_centred(ctx, t, lw, lh),
+                    tex: match part {
+                        Some(_) => t,
+                        None => lumit_gpu::fx::fit_centred(ctx, t, lw, lh),
+                    },
+                    part,
                     size,
                     depth: matches!(l, LayerInput::Depth(..)),
                     scene: match l {

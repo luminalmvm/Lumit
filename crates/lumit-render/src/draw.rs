@@ -209,8 +209,23 @@ pub struct DofInputDraw {
     pub mask_paths: Vec<lumit_core::mask::MaskPolyline>,
 }
 
+impl DofInputDraw {
+    pub(crate) fn plain_name(&self) -> Option<u128> {
+        let plain = self.fx.is_empty() && self.nested.is_none();
+        self.rgba.raster_name().filter(|_| plain)
+    }
+
+    pub(crate) fn lies_like(&self, other: &Self) -> bool {
+        let lie = |d: &Self| (d.tex_w, d.tex_h, d.format, d.natural);
+        lie(self) == lie(other)
+            && self.colour_space == other.colour_space
+            && self.place == other.place
+    }
+}
+
 /// A layer picture read as a map, set down on the consuming layer rather than
 /// stretched over it.
+#[derive(PartialEq)]
 pub struct MapPlace {
     /// The referenced layer's own pixels to the consuming layer's, both px at
     /// comp size, as the two sit in the composition. `None` centres the
@@ -218,6 +233,7 @@ pub struct MapPlace {
     pub placed: Option<[[f32; 4]; 4]>,
     /// What the map reads where the layer's picture is not.
     pub ground: [f64; 4],
+    pub part: bool,
 }
 
 impl LayerInputDraw {
@@ -322,7 +338,7 @@ pub struct NestedInputDraw {
     pub trace_layers: bool,
     pub paint: Vec<lumit_core::paint::PaintStroke>,
     pub paint_time: f64,
-    pub mask_cov: Option<(Vec<u8>, u32, u32)>,
+    pub mask_cov: Option<(Bytes, u32, u32)>,
 }
 
 impl NestedInputDraw {
@@ -562,6 +578,7 @@ impl Bytes {
         self.0.raster
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn made_now(&self) -> &std::sync::Arc<Vec<u8>> {
         self
     }
@@ -591,6 +608,12 @@ impl From<std::sync::Arc<Vec<u8>>> for Bytes {
     fn from(rgba: std::sync::Arc<Vec<u8>>) -> Self {
         let (made, raster, make) = (rgba.into(), None, None);
         Self(std::sync::Arc::new(Later { made, raster, make }))
+    }
+}
+
+impl Default for Bytes {
+    fn default() -> Self {
+        std::sync::Arc::new(Vec::new()).into()
     }
 }
 
@@ -686,7 +709,7 @@ pub struct CompLayerDraw {
     pub display_blend: bool,
     /// Layer-space mask coverage (white RGBA, alpha = coverage) for
     /// GPU-sourced layers — Precomps, whose pixels never exist CPU-side.
-    pub mask_cov: Option<(Vec<u8>, u32, u32)>,
+    pub mask_cov: Option<(Bytes, u32, u32)>,
     /// Parent placement for layers spliced out of a collapsed Precomp
     /// (docs/06 §1.4): multiplied in front of this draw's own placement so
     /// content is resampled once, never twice. From lumit_gpu::composite::place_matrix.

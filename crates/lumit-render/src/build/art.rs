@@ -1,60 +1,50 @@
+use super::kept_raster::{file_later, kept, later_held, lent, moved_art};
 use lumit_core::model::Layer;
 use lumit_media::decode::PixelFormat;
 use std::sync::Arc;
 
 pub(super) fn stamped(
     layer: &Layer,
-    (lt, raster): (f64, Option<u128>),
+    lt: f64,
     origin: Option<(f32, f32)>,
     rgba: crate::draw::Bytes,
     (w, h, natural): (u32, u32, (f32, f32)),
     format: PixelFormat,
 ) -> crate::draw::Bytes {
-    let name = raster
-        .filter(|_| !super::outlines_only())
-        .and_then(|r| stamp_name(r, layer, lt, origin, (w, h, natural), format));
-    let Some(name) = name else {
+    let Some(raster) = rgba.raster_name() else {
         let mut made = rgba.into_arc();
         stamp(layer, lt, origin, &mut made, (w, h, natural), format);
         return made.into();
     };
-    if let Some(alive) = super::kept_raster::later_held(name) {
+    let (masks, paint) = moved_art(layer, origin);
+    let (nw, nh) = (f64::from(natural.0), f64::from(natural.1));
+    let coverage = lumit_core::mask::coverage_name(&masks, w, h, nw, nh, lt);
+    let mut hash = blake3::Hasher::new();
+    hash.update(b"stamp/2/");
+    hash.update(&raster.to_le_bytes());
+    hash.update(&coverage.to_le_bytes());
+    hash.update(&(format.bytes_per_px() as u64).to_le_bytes());
+    if !paint.is_empty() {
+        hash.update(&lt.to_bits().to_le_bytes());
+        lumit_core::naming::feed(&mut hash, &*paint);
+    }
+    let name = crate::extrude::name_of(&hash);
+    if let Some(alive) = later_held(name) {
         return alive;
     }
-    let (masks, paint) = super::kept_raster::moved_art(layer, origin);
     let (masks, paint) = (masks.into_owned(), paint.into_owned());
     let make = move || {
-        super::kept_raster::kept(name, || {
+        let stamp = || {
             let mut made = rgba.transient();
             stamp_art((&masks, &paint), lt, &mut made, (w, h, natural), format);
             made
-        })
+        };
+        match paint.is_empty() && lumit_core::mask::coverage_is_held(coverage) {
+            true => kept(name, stamp),
+            false => lent(name, stamp),
+        }
     };
-    super::kept_raster::file_later(name, crate::draw::Bytes::raster(name, None, Box::new(make)))
-}
-
-fn stamp_name(
-    raster: u128,
-    layer: &Layer,
-    lt: f64,
-    origin: Option<(f32, f32)>,
-    (w, h, natural): (u32, u32, (f32, f32)),
-    format: PixelFormat,
-) -> Option<u128> {
-    let mut hash = blake3::Hasher::new();
-    hash.update(b"stamp/1/");
-    hash.update(&raster.to_le_bytes());
-    hash.update(&lt.to_bits().to_le_bytes());
-    let (x, y) = origin.unwrap_or_default();
-    for v in [x, y, natural.0, natural.1] {
-        hash.update(&v.to_bits().to_le_bytes());
-    }
-    hash.update(&w.to_le_bytes());
-    hash.update(&h.to_le_bytes());
-    hash.update(format!("{format:?}").as_bytes());
-    hash.update(&serde_json::to_vec(&layer.masks).ok()?);
-    hash.update(&serde_json::to_vec(&layer.paint).ok()?);
-    Some(crate::extrude::name_of(&hash))
+    file_later(name, crate::draw::Bytes::raster(name, None, Box::new(make)))
 }
 
 pub(super) fn stamp(
@@ -65,7 +55,7 @@ pub(super) fn stamp(
     sizes: (u32, u32, (f32, f32)),
     format: PixelFormat,
 ) {
-    let (masks, paint) = super::kept_raster::moved_art(layer, origin);
+    let (masks, paint) = moved_art(layer, origin);
     stamp_art((&masks, &paint), lt, rgba, sizes, format);
 }
 

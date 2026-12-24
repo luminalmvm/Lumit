@@ -242,7 +242,13 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     // never delivers an FFI stream event.
     final state = Provider.of<LumitState>(context, listen: false);
     _changes = state.onChange.listen((event) {
-      if (event.items) _documentChanged();
+      if (!event.items) return;
+      // This panel's own edits are answered before the stream carries them back.
+      final own = event.local &&
+          event.converted == null &&
+          _answered != null &&
+          _answered == _revision();
+      if (!own) _documentChanged();
     });
     WidgetsBinding.instance.addObserver(this);
     _searchController.addListener(() {
@@ -1129,10 +1135,18 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     if (mounted) await runDroppedScripts(context, paths);
   }
 
+  List<ItemReference> _rootsOf(ProjectReference? project) {
+    try {
+      return project?.getItems() ?? const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
   Widget _build(BuildContext context, double width, double height) {
     final t = ThemeScope.of(context).theme;
     final state = Provider.of<LumitState>(context);
-    final roots = state.project?.getItems() ?? const <ItemReference>[];
+    final roots = _rootsOf(state.project);
     final cols = ProjectColumns.forWidth(width,
         widths: _columnWidths, hidden: _hiddenColumns);
     _thumbnails = Provider.of<LumitUiState>(context)
@@ -1256,16 +1270,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       }
       if (item case ItemReference_Footage(:final field0)) {
         _footageById[id] = field0;
-        // Decoded ahead of selection and held in RAM, so the preview card
-        // shows the picture and the facts the instant a row is clicked.
-        //
-        // For rows that are actually drawn, though: a filter hiding a folder's
-        // contents used to decode a poster frame for every clip inside it, and
-        // each answer landed as its own rebuild of the whole panel.
-        if (show) {
-          _refreshThumb(field0);
-          _refreshMediaInfo(field0);
-        }
+        if (show) _refreshMediaInfo(field0);
       }
       // A closed folder keeps its children to itself — unless a filter is
       // running, which has to be able to find what is inside one. A colour
@@ -1422,6 +1427,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   /// a click redraws the rows whose shading moved and leaves the rest alone.
   Widget _treeRow(_TreeRow row, ProjectColumns cols) {
     final item = row.item;
+    if (item case ItemReference_Footage(:final field0)) _refreshThumb(field0);
     final id = projectItemId(item);
     final missing = item is ItemReference_Footage && (_missing[id] ?? false);
     final audio = _mediaInfo[id] != null && _mediaInfo[id]!.videoCodec == null;
@@ -1677,6 +1683,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   Widget _previewCard(LumitTheme t, String? id) {
     final item = id == null ? null : _itemById[id];
     if (item == null) return const SizedBox.shrink();
+    if (item case ItemReference_Footage(:final field0)) _refreshThumb(field0);
     final info = _mediaInfo[id];
     final missing = item is ItemReference_Footage && (_missing[id] ?? false);
     final audio = info != null && info.videoCodec == null;
@@ -2072,7 +2079,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   bool _isNodeGraph(ItemReference item) {
     if (item case ItemReference_Composition(:final field0)) {
       try {
-        return field0.getModel().isNodeGraph;
+        return field0.isNodeGraph();
       } catch (_) {
         return false;
       }
@@ -2239,7 +2246,19 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     }
   }
 
+  (ProjectReference, int)? _answered;
+
+  (ProjectReference, int)? _revision() {
+    final project = Provider.of<LumitState>(context, listen: false).project;
+    try {
+      return project == null ? null : (project, project.revision());
+    } catch (_) {
+      return null;
+    }
+  }
+
   void _documentChanged() {
+    _answered = _revision();
     if (_watched.isNotEmpty) {
       Provider.of<LumitState>(context, listen: false)
           .project

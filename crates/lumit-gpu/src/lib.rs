@@ -3,6 +3,7 @@
 #[macro_use]
 mod note;
 
+pub use own_shader::OwnShaders;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -81,6 +82,7 @@ pub struct GpuContext {
     /// sample — so the batch is closed by the *outermost* caller, not the first
     /// one to finish.
     frame_depth: std::cell::Cell<u32>,
+    passes_held: std::cell::Cell<u32>,
     /// Work textures an earlier pass in this frame has finished with, waiting
     /// to be handed out again.
     ///
@@ -95,6 +97,7 @@ pub struct GpuContext {
     /// context is used by one thread at a time. What is left at the outermost
     /// [`Self::end_frame`] is kept briefly, charged, while the card is easy.
     pool: work_pool::WorkPool,
+    to_blank: std::cell::RefCell<Vec<wgpu::Texture>>,
     work_made: std::cell::Cell<u64>,
     unsent: std::cell::Cell<u64>,
     staging: std::sync::Arc<std::sync::Mutex<colour_upload::Ring>>,
@@ -614,6 +617,8 @@ pub struct ColourEngine {
     /// and every non-neutral pass in a frame wants the same value anyway.
     neutral_buf: wgpu::Buffer,
     view_buf: wgpu::Buffer,
+    packer: std::sync::OnceLock<frame_pack::FramePacker>,
+    yuv_packer: std::sync::OnceLock<yuv_pack::YuvPacker>,
 }
 
 /// The two viewer-only controls that live inside the display transform
@@ -864,6 +869,11 @@ pub struct PendingReadback {
     charge: Option<lumit_budget::Reservation>,
 }
 
+pub struct PendingWide {
+    read: PendingReadback,
+    bytes_per_px: u32,
+}
+
 /// A read-back buffer kept for the next read-back of the same size, with
 /// the ledger's charge for it ([`PendingReadback::into_spare`]).
 pub struct SpareReadback {
@@ -910,10 +920,12 @@ mod deep_source;
 pub mod device;
 pub mod drm;
 pub mod frame_budget;
+mod frame_pack;
 pub mod fx;
 mod gpu_context;
 pub mod lent;
 pub mod mesh;
+mod own_shader;
 mod pacing;
 mod pending_readback;
 pub mod pipeline_cache;
@@ -927,8 +939,11 @@ pub mod shared_linux;
 pub mod shared_metal;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod test_support;
+#[cfg(target_os = "macos")]
+mod unwritten;
 #[cfg(all(windows, feature = "vulkan-video"))]
 pub mod video;
 mod work_pool;
 pub mod yuv;
+pub mod yuv_pack;
 use composite::Compositor;

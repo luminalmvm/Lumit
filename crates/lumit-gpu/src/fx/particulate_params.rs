@@ -107,6 +107,10 @@ pub(super) struct ParticulateParams {
     pub(super) sprite_count: u32,
     pub(super) sprite_cols: u32,
     pub(super) sprite_rate: f32,
+    pub(super) part_x: i32,
+    pub(super) part_y: i32,
+    pub(super) part_w: u32,
+    pub(super) part_h: u32,
 }
 
 impl ParticulateParams {
@@ -200,6 +204,10 @@ impl ParticulateParams {
             sprite_count: op.sprite_frames.count,
             sprite_cols: op.sprite_frames.cols(),
             sprite_rate: op.sprite_frames.rate,
+            part_x: 0,
+            part_y: 0,
+            part_w: 0,
+            part_h: 0,
         }
     }
 }

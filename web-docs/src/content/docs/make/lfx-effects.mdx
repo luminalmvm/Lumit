@@ -147,7 +147,7 @@ mixed with its input by the **Mix** row. A channel that is not a number is drawn
 | `lumit_sample(uv)` | The effect's input. |
 | `lumit_sample2(uv)` | The second input. |
 | `lumit_orig(uv)` | The effect's input, the same picture `lumit_sample` reads. |
-| `lumit_read(pass_<name>, uv)` | A pass's picture, at any scale. Transparent until that pass has run. |
+| `lumit_read(pass_<name>, uv)` | A pass's picture, at any scale. Transparent until that pass has run. It holds 16 bits a channel or more, so a pass can keep numbers as well as colours. |
 | `lumit_load(xy)` | One pixel of the input, `xy` in the frame's pixels. |
 | `lumit_size()` | The frame's size in pixels. |
 | `lumit_px(uv)` | `uv` in composition pixels, the same at every preview resolution. |

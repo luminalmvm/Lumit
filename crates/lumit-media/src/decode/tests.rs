@@ -1,6 +1,6 @@
 use super::*;
 use crate::index::build_frame_index;
-use crate::index::tests_support::{exr_fixture, fixture, EXR_FIXTURE_VALUE};
+use crate::index::tests_support::{exr_fixture, fixture, fixture_as, EXR_FIXTURE_VALUE};
 
 mod decode_threads;
 
@@ -363,24 +363,26 @@ fn the_luma_tap_is_the_same_frame_as_the_rgba_decode() {
 
 #[test]
 fn seeked_frames_match_sequential_decode_exactly() {
-    let dir = tempfile::tempdir().unwrap();
-    let Some(file) = fixture(dir.path()) else {
-        eprintln!("skipping: no ffmpeg CLI available");
-        return;
-    };
-    let index = build_frame_index(&file).unwrap();
+    for format in ["yuv420p", "yuv420p10le"] {
+        let dir = tempfile::tempdir().unwrap();
+        let Some(file) = fixture_as(dir.path(), format) else {
+            eprintln!("skipping: no ffmpeg CLI available");
+            return;
+        };
+        let index = build_frame_index(&file).unwrap();
 
-    let mut sequential = VideoDecoder::open(&file, index.clone()).unwrap();
-    let mut truth = Vec::new();
-    for n in 0..sequential.frame_count() {
-        truth.push(frame_hash(&sequential.frame_rgba(n, None).unwrap()));
-    }
+        let mut sequential = VideoDecoder::open(&file, index.clone()).unwrap();
+        let mut truth = Vec::new();
+        for n in 0..sequential.frame_count() {
+            truth.push(frame_hash(&sequential.frame_rgba(n, None).unwrap()));
+        }
 
-    let mut seeker = VideoDecoder::open(&file, index).unwrap();
-    for n in [0usize, 31, 45, 90, 119, 30, 0, 119] {
-        let f = seeker.frame_rgba(n, None).unwrap();
-        assert_eq!(frame_hash(&f), truth[n], "frame {n} differs after seek");
-        assert_eq!((f.width, f.height), (320, 240));
+        let mut seeker = VideoDecoder::open(&file, index).unwrap();
+        for n in [0usize, 31, 45, 90, 119, 30, 0, 119] {
+            let f = seeker.frame_rgba(n, None).unwrap();
+            assert_eq!(frame_hash(&f), truth[n], "frame {n} differs after seek");
+            assert_eq!((f.width, f.height), (320, 240));
+        }
     }
 }
 

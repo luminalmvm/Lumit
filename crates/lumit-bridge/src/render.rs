@@ -38,7 +38,10 @@ enum Slot {
     /// A live renderer, holding its GPU context, engines and decoder pool.
     /// Boxed: the renderer is far larger than the empty variants, so the enum
     /// stays small and moving it between states is a pointer move.
-    Ready(Box<lumit_render::headless::HeadlessRenderer>),
+    Ready(
+        Box<lumit_render::headless::HeadlessRenderer>,
+        web_time::Instant,
+    ),
 }
 
 /// The renderer lives behind its OWN lock, distinct from the document lock, so a
@@ -137,25 +140,38 @@ pub(crate) fn with_ready<R>(
     // Without this, one driver reset would leave the export path holding a dead
     // renderer for the rest of the session, silently, while the Viewer beside
     // it recovered.
-    if matches!(&*guard, Slot::Ready(renderer) if renderer.device_lost())
+    if matches!(&*guard, Slot::Ready(renderer, _) if renderer.device_lost())
         || matches!(&*guard, Slot::Failed(at) if at.elapsed() >= HARDWARE_RETRY)
     {
         *guard = Slot::Uninit;
     }
     if matches!(*guard, Slot::Uninit) {
         *guard = match lumit_render::headless::HeadlessRenderer::new() {
-            Ok(renderer) => Slot::Ready(Box::new(renderer)),
+            Ok(renderer) => Slot::Ready(Box::new(renderer), web_time::Instant::now()),
             Err(_) => Slot::Failed(web_time::Instant::now()),
         };
     }
-    let Slot::Ready(renderer) = &mut *guard else {
+    let Slot::Ready(renderer, used) = &mut *guard else {
         return None;
     };
     if let Some((vram, ram)) = lumit_budget::process::process_budgets() {
         renderer.set_memory_budgets(vram, ram);
         renderer.ledger().join_process();
     }
-    Some(f(renderer))
+    let made = f(renderer);
+    *used = web_time::Instant::now();
+    Some(made)
+}
+
+const UNUSED_FOR: std::time::Duration = std::time::Duration::from_secs(30);
+
+pub(crate) fn let_go_if_unused() {
+    let Some(Ok(mut slot)) = RENDERER.get().map(Mutex::try_lock) else {
+        return;
+    };
+    if matches!(&*slot, Slot::Ready(_, used) if used.elapsed() >= UNUSED_FOR) {
+        *slot = Slot::Uninit;
+    }
 }
 /// One small still of `comp` at `frame`, composited at `scale` — the picture a
 /// project's welcome row carries.
@@ -483,6 +499,27 @@ mod tests {
             ),
             "a failure older than the retry is built again"
         );
+    }
+
+    #[test]
+    fn a_renderer_nobody_uses_is_let_go() {
+        if super::with_ready(|_| ()).is_none() {
+            return;
+        }
+        let slot = super::RENDERER.get().expect("made above");
+        let mut held = slot.lock().unwrap_or_else(|e| e.into_inner());
+        let super::Slot::Ready(_, used) = &mut *held else {
+            return;
+        };
+        *used = web_time::Instant::now()
+            .checked_sub(super::UNUSED_FOR)
+            .expect("the machine has been up half a minute");
+        super::let_go_if_unused();
+        assert!(matches!(&*held, super::Slot::Ready(..)), "still in use");
+        drop(held);
+        super::let_go_if_unused();
+        let held = slot.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(!matches!(&*held, super::Slot::Ready(_, at) if at.elapsed() >= super::UNUSED_FOR));
     }
 
     #[test]

@@ -873,6 +873,7 @@ pub struct Catalogue {
     /// everywhere else; a `RwLock` rather than a plain `Vec` because "scan
     /// time" is a moment in a running program, not a moment before `main`.
     extra: std::sync::RwLock<Vec<&'static dyn EffectDef>>,
+    named: std::sync::OnceLock<std::collections::HashMap<&'static str, &'static dyn EffectDef>>,
 }
 
 impl Catalogue {
@@ -880,6 +881,7 @@ impl Catalogue {
         Self {
             defs,
             extra: std::sync::RwLock::new(Vec::new()),
+            named: std::sync::OnceLock::new(),
         }
     }
 
@@ -917,10 +919,13 @@ impl Catalogue {
     /// not know — an unknown effect is preserved as an inert placeholder, never
     /// an error (docs/08 §5).
     pub fn get(&self, match_name: &str) -> Option<&'static dyn EffectDef> {
-        self.defs
-            .iter()
+        self.named
+            .get_or_init(|| {
+                let defs = self.defs.iter().rev();
+                defs.map(|d| (d.schema().match_name, *d)).collect()
+            })
+            .get(match_name)
             .copied()
-            .find(|d| d.schema().match_name == match_name)
             .or_else(|| {
                 self.registered()
                     .into_iter()

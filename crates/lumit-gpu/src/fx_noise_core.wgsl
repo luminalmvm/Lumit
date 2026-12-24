@@ -725,6 +725,11 @@ struct NcSum {
 
 fn nc_add(s: ptr<function, NcSum>, kind: u32, n: f32, amp: f32) {
     let t = abs(n);
+    if (kind < NC_TURBULENT_SMOOTH) {
+        (*s).sum = (*s).sum + select(t * 2.0 - 1.0, n, kind == NC_BASIC) * amp;
+        (*s).norm = (*s).norm + amp;
+        return;
+    }
     var shaped = t * 2.0 - 1.0;
     if (kind == NC_BASIC || kind == NC_DYNAMIC_TWIST) {
         shaped = n;

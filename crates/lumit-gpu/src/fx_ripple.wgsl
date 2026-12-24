@@ -5,8 +5,6 @@
 // rim, which removes the direction singularity at r = 0 exactly, and its
 // constant makes Wave height literally the farthest a pixel moves.
 //
-// One sine and cosine a pixel — §3.42's fourth note.
-//
 // Mix 0, Radius 0 and Wave height 0 are all the bit-exact identity.
 
 struct Params {
@@ -78,13 +76,85 @@ fn bilinear_edge(sx: f32, sy: f32, size: vec2<i32>) -> vec4<f32> {
     let ty = fy - y0;
     let x0i = i32(x0);
     let y0i = i32(y0);
-    let c00 = tap(x0i, y0i, size);
-    let c10 = tap(x0i + 1, y0i, size);
-    let c01 = tap(x0i, y0i + 1, size);
-    let c11 = tap(x0i + 1, y0i + 1, size);
+    var c00: vec4<f32>;
+    var c10: vec4<f32>;
+    var c01: vec4<f32>;
+    var c11: vec4<f32>;
+    if (x0i >= 0 && y0i >= 0 && x0i < size.x - 1 && y0i < size.y - 1) {
+        c00 = textureLoad(src, vec2<i32>(x0i, y0i), 0);
+        c10 = textureLoad(src, vec2<i32>(x0i + 1, y0i), 0);
+        c01 = textureLoad(src, vec2<i32>(x0i, y0i + 1), 0);
+        c11 = textureLoad(src, vec2<i32>(x0i + 1, y0i + 1), 0);
+    } else {
+        c00 = tap(x0i, y0i, size);
+        c10 = tap(x0i + 1, y0i, size);
+        c01 = tap(x0i, y0i + 1, size);
+        c11 = tap(x0i + 1, y0i + 1, size);
+    }
     let top = c00 * (1.0 - tx) + c10 * tx;
     let bottom = c01 * (1.0 - tx) + c11 * tx;
     return top * (1.0 - ty) + bottom * ty;
+}
+
+fn source(px: f32, py: f32, k: f32) -> vec2<f32> {
+    let dx = px - p.centre.x;
+    let dy = py - p.centre.y;
+    let r = sqrt(dx * dx + dy * dy);
+    // The matte scales Wave height per pixel (== cpu::ripple_matted).
+    let amount = p.amount * k;
+    if (r >= p.radius || r <= 0.0 || amount == 0.0) {
+        return vec2<f32>(px, py);
+    }
+    let rho = min(r * p.inv_radius, 1.0);
+    let one = 1.0 - rho;
+    let env = rho * one * one * amount;
+    let phase = TAU * (r * p.inv_width - p.turns);
+    let sn = sin(phase);
+    let cs = cos(phase);
+    let inv_r = 1.0 / r;
+    let nx = dx * inv_r;
+    let ny = dy * inv_r;
+    if (p.asymmetric != 0u) {
+        return vec2<f32>(px + (nx * sn - ny * cs) * env, py + (ny * sn + nx * cs) * env);
+    }
+    return vec2<f32>(px + nx * sn * env, py + ny * sn * env);
+}
+
+// == cpu::spread_tap.
+fn spread_tap(at: vec2<f32>, jx: vec2<f32>, jy: vec2<f32>, size: vec2<i32>) -> vec4<f32> {
+    let a = jx.x * jx.x + jy.x * jy.x;
+    let b = jx.x * jx.y + jy.x * jy.y;
+    let c = jx.y * jx.y + jy.y * jy.y;
+    let mid = (a + c) * 0.5;
+    let lean = (a - c) * 0.5;
+    let root = sqrt(lean * lean + b * b);
+    if (!(mid + root > 1.44 && mid <= 1e9)) {
+        return bilinear_edge(at.x, at.y, size);
+    }
+    var e = vec2<f32>(b, root - lean);
+    if (root < 0.02 * mid) {
+        e = jx;
+    } else if (lean >= 0.0) {
+        e = vec2<f32>(root + lean, b);
+    }
+    e = e / sqrt(e.x * e.x + e.y * e.y);
+    let long = sqrt(mid + root - 1.44);
+    let short = sqrt(max(mid - root - 1.44, 0.0));
+    let off = max(-at, at - vec2<f32>(size));
+    if (p.edge == 0u && max(off.x, off.y) > (long + short) * 0.5 + 1.0) {
+        return vec4<f32>(0.0);
+    }
+    let n = select(1.0, clamp(ceil(short / 1.2), 2.0, 4.0), short > 0.0);
+    let m = clamp(ceil(long / 1.2), 2.0, floor(16.0 / n));
+    var sum = vec4<f32>(0.0);
+    for (var j = 0.0; j < n; j = j + 1.0) {
+        let v = ((j + 0.5) / n - 0.5) * short;
+        for (var i = 0.0; i < m; i = i + 1.0) {
+            let u = ((i + 0.5) / m - 0.5) * long;
+            sum = sum + bilinear_edge(at.x + e.x * u - e.y * v, at.y + e.y * u + e.x * v, size);
+        }
+    }
+    return sum / (n * m);
 }
 
 @compute @workgroup_size(8, 8)
@@ -97,34 +167,11 @@ fn ripple(@builtin(global_invocation_id) gid: vec3<u32>) {
     let o = textureLoad(src, xy, 0);
     let px = f32(xy.x) + 0.5;
     let py = f32(xy.y) + 0.5;
-    let dx = px - p.centre.x;
-    let dy = py - p.centre.y;
-    let r = sqrt(dx * dx + dy * dy);
-    var sx = px;
-    var sy = py;
-    // The matte scales Wave height per pixel (== cpu::ripple_matted).
-    var amount = p.amount;
+    var k = 1.0;
     if (p.matte_on != 0.0) {
-        amount = amount * matte_k(xy);
+        k = matte_k(xy);
     }
-    if (r < p.radius && r > 0.0 && amount != 0.0) {
-        let rho = min(r * p.inv_radius, 1.0);
-        let one = 1.0 - rho;
-        let env = rho * one * one * amount;
-        let phase = TAU * (r * p.inv_width - p.turns);
-        let sn = sin(phase);
-        let cs = cos(phase);
-        let inv_r = 1.0 / r;
-        let nx = dx * inv_r;
-        let ny = dy * inv_r;
-        if (p.asymmetric != 0u) {
-            sx = px + (nx * sn - ny * cs) * env;
-            sy = py + (ny * sn + nx * cs) * env;
-        } else {
-            sx = px + nx * sn * env;
-            sy = py + ny * sn * env;
-        }
-    }
-    let v = bilinear_edge(sx, sy, size);
+    let at = source(px, py, k);
+    let v = spread_tap(at, source(px + 1.0, py, k) - at, source(px, py + 1.0, k) - at, size);
     textureStore(dst, xy, o * (1.0 - p.mix_amt) + v * p.mix_amt);
 }

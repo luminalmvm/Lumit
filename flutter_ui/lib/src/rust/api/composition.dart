@@ -2508,6 +2508,11 @@ class CompositionReference {
         that: this,
       );
 
+  bool isNodeGraph() =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceIsNodeGraph(
+        that: this,
+      );
+
   /// Whether the comp's lights fall as After Effects' do, lighting a layer
   /// from black, rather than adding to the picture.
   bool lightingLikeAfterEffects() => BridgeLib.instance.api

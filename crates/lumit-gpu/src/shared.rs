@@ -13,14 +13,14 @@
 //!
 //! # How it works, precisely
 //!
-//! wgpu draws with Vulkan and Flutter with D3D11, so a D3D11 device on the
-//! same card (the hop) makes a texture shared by NT handle, and wgpu-hal
-//! imports that handle into Vulkan (`shared/vulkan.rs`). We then wrap that
-//! same resource
-//! back up as a `wgpu::Texture` (`create_texture_from_hal`) so the normal render
-//! path can copy the finished, display-encoded frame into it. The handle is what
-//! Flutter's embedder opens as a `kFlutterDesktopGpuSurfaceTypeDxgiSharedHandle`
-//! surface (it re-opens the shared resource on its own D3D11/ANGLE device).
+//! wgpu draws with Vulkan and Flutter with D3D11, so a D3D11 device on the same
+//! card makes the texture Flutter opens, and wgpu-hal imports its handle into
+//! Vulkan (`shared/vulkan.rs`). The finished, display-encoded frame is copied
+//! straight into it. A driver that cannot import that kind of handle, or gets
+//! the test picture wrong, takes the hop instead: Vulkan copies into a texture
+//! shared by NT handle and D3D11 copies that one into Flutter's. Flutter opens
+//! its texture as a `kFlutterDesktopGpuSurfaceTypeDxgiSharedHandle` surface on
+//! its own D3D11/ANGLE device.
 //!
 //! The texture is `DXGI_FORMAT_B8G8R8A8_UNORM` and holds the *already sRGB-encoded*
 //! display bytes — byte-for-byte the same pixels the CPU read-back path produced,
@@ -31,16 +31,15 @@
 //!
 //! # Synchronisation
 //!
-//! Two waits, one per hop, both inside [`SharedTexture::present`], because
-//! *submitted* is not *finished*: both `Queue::submit` and D3D11's `Flush` hand
-//! work to the driver and return immediately, while the GPU is still executing.
+//! *Submitted* is not *finished*: both `Queue::submit` and D3D11's `Flush` hand
+//! work to the driver and return while the card is still working, and a reader on
+//! another device can win the race and see the previous picture. So nobody is
+//! told of a frame until its copy has finished.
 //!
-//! 1. `poll(Wait)` after the wgpu copy, so Vulkan has finished writing the shared
-//!    resource before D3D11 reads it.
-//! 2. A D3D11 **event query** after the D3D11 `CopyResource`, so that copy has
-//!    finished before we tell anyone the frame is ready. Without it a reader on
-//!    another device — Flutter's ANGLE device, or the test's — can win the race
-//!    and sample the previous (or cleared) contents.
+//! 1. [`SharedTexture::present`] waits for the Vulkan copy, and for a D3D11
+//!    **event query** after the hop's `CopyResource` when there is a hop.
+//! 2. [`SharedTexture::show`] waits for neither on the straight route. It runs
+//!    the caller's closure when the copy finishes.
 //!
 //! We render into the *same* texture each frame, so there is still a theoretical
 //! race if Flutter is mid-sample when the *next* frame's copy begins. A keyed
@@ -55,9 +54,9 @@
 //!
 //! # Through memory
 //!
-//! Two things can break the hop on the card, and both may scramble the picture
+//! Two things can break sharing on the card, and both may scramble the picture
 //! rather than fail: Flutter on one card and wgpu on another (a two-card
-//! laptop), and a driver that reads the Vulkan texture wrongly through D3D11
+//! laptop), and a driver that lays the texture out differently in Vulkan and D3D11
 //! (suspected on Polaris under Windows 10). So each new texture first sends a test picture
 //! through and reads it back the way ANGLE opens it. If the cards differ or the
 //! picture comes back wrong, the Viewer goes through memory for the rest of the
@@ -83,6 +82,7 @@ use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, IDXGIAdapter, IDXGIFactory1, IDXGIResource,
 };
 
+pub mod showing;
 pub(crate) mod vulkan;
 
 const NOT_ON_CARD: &str = "shared texture: no card to share it on";
@@ -97,21 +97,20 @@ const NOT_ON_CARD: &str = "shared texture: no card to share it on";
 /// copy-compatible.
 const SHARED_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
 
-/// A D3D11 texture imported into Vulkan, wrapped as a `wgpu::Texture`, plus the
-/// D3D11 hop that turns it into something Flutter can actually open.
+/// The D3D11 texture Flutter opens, and the way the engine's frames get into it.
 ///
-/// **Why the hop exists.** Flutter's `DxgiSharedHandle` external texture goes
-/// through ANGLE's `EGL_D3D_TEXTURE_2D_SHARE_HANDLE_ANGLE`, which takes a
-/// *legacy* DXGI share handle — the `IDXGIResource::GetSharedHandle` kind (the
-/// embedder header's own doc link says exactly this). An earlier version handed
-/// it an *NT* handle instead: ANGLE
-/// cannot open one of those, fails without a word, and composites a transparent
-/// quad — a Viewer showing its checkerboard while every counter says frames are
-/// flowing. Vulkan imports only the NT kind, so the engine bridges:
-/// the texture wgpu writes is made on a same-adapter D3D11 device with an NT handle,
-/// and each frame is GPU-copied into a D3D11 texture created with legacy
-/// `MISC_SHARED` sharing, whose legacy handle is what Flutter gets. The pixels
-/// never leave the card; the price is one extra on-GPU copy.
+/// **Why the handle is a legacy one.** Flutter's `DxgiSharedHandle` external
+/// texture goes through ANGLE's `EGL_D3D_TEXTURE_2D_SHARE_HANDLE_ANGLE`, which
+/// takes a *legacy* DXGI share handle, the `IDXGIResource::GetSharedHandle` kind
+/// (the embedder header's own doc link says exactly this). An earlier version
+/// handed it an *NT* handle instead: ANGLE cannot open one of those, fails
+/// without a word, and composites a transparent quad, so the Viewer shows its
+/// checkerboard while every counter says frames are flowing.
+///
+/// **Why there is still a hop.** Vulkan can import the legacy kind too, and does
+/// where the driver offers it. Where it doesn't, wgpu writes a texture made on a
+/// same-adapter D3D11 device with an NT handle, and each frame is copied on the
+/// card into the one Flutter opens.
 ///
 /// One is held for the whole Viewer session and re-created only when the comp's
 /// dimensions change (a new handle is reported then). The `wgpu::Texture` keeps
@@ -140,6 +139,7 @@ unsafe impl Send for SharedTexture {}
 unsafe impl Sync for SharedTexture {}
 
 enum Hop {
+    Straight(wgpu::Texture),
     Card {
         texture: wgpu::Texture,
         /// The NT handle for the imported texture (`HANDLE.0 as isize`). Held
@@ -156,6 +156,8 @@ enum Hop {
 /// Why the Viewer goes through memory, once it does. For the rest of the run:
 /// a card or driver that got one texture wrong is not trusted with the next.
 static THROUGH_MEMORY: OnceLock<String> = OnceLock::new();
+
+static THROUGH_D3D11: OnceLock<()> = OnceLock::new();
 
 /// Where that reason is written. The bridge sets it, so the line reaches the
 /// diagnostics file a bug report is asked for.
@@ -197,17 +199,62 @@ impl SharedTexture {
                         adapter_name(drawn),
                     )
                 },
-                _ => match Self::on_card(gpu, width, height) {
-                    Ok(card) => match unsafe { card.probe(gpu) } {
-                        Ok(()) => return Ok(card),
+                _ => {
+                    if let Some(straight) = Self::straight(gpu, width, height) {
+                        return Ok(straight);
+                    }
+                    match Self::on_card(gpu, width, height) {
+                        Ok(card) => match unsafe { card.probe(gpu) } {
+                            Ok(()) => return Ok(card),
+                            Err(why) => why,
+                        },
                         Err(why) => why,
-                    },
-                    Err(why) => why,
-                },
+                    }
+                }
             };
             go_through_memory(why);
         }
         Self::through_memory(gpu, target, width, height)
+    }
+
+    fn straight(gpu: &GpuContext, width: u32, height: u32) -> Option<Self> {
+        if THROUGH_D3D11.get().is_some() {
+            return None;
+        }
+        let made = Self::straight_to_flutter(gpu, width, height)
+            .and_then(|made| unsafe { made.probe(gpu) }.map(|()| made));
+        match made {
+            Ok(made) => Some(made),
+            Err(why) => {
+                let line = format!("the Viewer goes through D3D11: {why}");
+                note!("lumit-gpu: {line}");
+                if let Some(report) = REPORT.get() {
+                    report(&line);
+                }
+                let _ = THROUGH_D3D11.set(());
+                None
+            }
+        }
+    }
+
+    fn straight_to_flutter(gpu: &GpuContext, width: u32, height: u32) -> Result<Self, String> {
+        let luid = vulkan::luid(gpu).ok_or_else(|| NOT_ON_CARD.to_string())?;
+        let (d3d11_device, d3d11_context) = hop_device(luid)?;
+        let (d3d11_shared, legacy_handle, copy_done) =
+            unsafe { legacy_target(&d3d11_device, width, height) }?;
+        let handle = HANDLE(legacy_handle as *mut core::ffi::c_void);
+        let kind = vulkan::Kind::D3D11_TEXTURE_KMT;
+        let texture = unsafe { vulkan::import(gpu, handle, kind, width, height) }?;
+        Ok(Self {
+            hop: Hop::Straight(texture),
+            legacy_handle,
+            d3d11_context,
+            d3d11_shared,
+            copy_done,
+            d3d11_device,
+            width,
+            height,
+        })
     }
 
     fn on_card(gpu: &GpuContext, width: u32, height: u32) -> Result<Self, String> {
@@ -274,6 +321,11 @@ impl SharedTexture {
     /// before Flutter is told it is ready. `display` must match the shared
     /// texture's dimensions (the caller recreates on a size change).
     pub fn present(&self, gpu: &GpuContext, display: &wgpu::Texture) {
+        self.copy_to_shared(gpu, display);
+        self.finish(gpu);
+    }
+
+    fn copy_to_shared(&self, gpu: &GpuContext, display: &wgpu::Texture) -> wgpu::SubmissionIndex {
         // The frame that produced `display` may still be sitting in the
         // batch; a copy of work that has not been submitted copies nothing.
         gpu.flush();
@@ -288,7 +340,7 @@ impl SharedTexture {
                 label: Some("shared-present"),
             });
         match &self.hop {
-            Hop::Card { texture, .. } => encoder.copy_texture_to_texture(
+            Hop::Straight(texture) | Hop::Card { texture, .. } => encoder.copy_texture_to_texture(
                 display.as_image_copy(),
                 texture.as_image_copy(),
                 extent,
@@ -306,9 +358,15 @@ impl SharedTexture {
                 extent,
             ),
         }
-        gpu.submit([encoder.finish()]);
+        gpu.queue.submit([encoder.finish()])
+    }
 
+    fn finish(&self, gpu: &GpuContext) {
         match &self.hop {
+            Hop::Straight(_) => {
+                gpu.device.poll(wgpu::Maintain::Wait);
+                return;
+            }
             Hop::Card { view, .. } => {
                 // Wait for the Vulkan write to land before D3D11 reads it below:
                 // `submit` only queues the copy (see the module note on
@@ -364,8 +422,10 @@ impl SharedTexture {
     /// # Safety
     /// Calls D3D11 on the textures this owns.
     unsafe fn probe(&self, gpu: &GpuContext) -> Result<(), String> {
-        let Hop::Card { texture, view, .. } = &self.hop else {
-            return Ok(());
+        let (texture, hop) = match &self.hop {
+            Hop::Straight(texture) => (texture, None),
+            Hop::Card { texture, view, .. } => (texture, Some(view)),
+            Hop::Memory { .. } => return Ok(()),
         };
         let rows = self.height.min(PROBE_ROWS);
         let picture: Vec<u8> = (0..rows)
@@ -387,8 +447,10 @@ impl SharedTexture {
         );
         gpu.queue.submit([]);
         gpu.device.poll(wgpu::Maintain::Wait);
-        self.d3d11_context.CopyResource(&self.d3d11_shared, view);
-        self.finish_hop();
+        if let Some(view) = hop {
+            self.d3d11_context.CopyResource(&self.d3d11_shared, view);
+            self.finish_hop();
+        }
 
         let read = read_rows(
             &self.d3d11_device,
@@ -846,9 +908,13 @@ mod tests {
             extent,
         );
 
-        for made in [
-            SharedTexture::on_card(&gpu, w, h),
-            SharedTexture::through_memory(&gpu, luid, w, h),
+        for (made, waits) in [
+            (SharedTexture::straight_to_flutter(&gpu, w, h), true),
+            (SharedTexture::straight_to_flutter(&gpu, w, h), false),
+            (SharedTexture::on_card(&gpu, w, h), true),
+            (SharedTexture::on_card(&gpu, w, h), false),
+            (SharedTexture::through_memory(&gpu, luid, w, h), true),
+            (SharedTexture::through_memory(&gpu, luid, w, h), false),
         ] {
             let shared = match made {
                 Ok(shared) => shared,
@@ -858,7 +924,18 @@ mod tests {
                 }
             };
             unsafe { shared.probe(&gpu) }.unwrap();
-            shared.present(&gpu, &display);
+            if waits {
+                shared.present(&gpu, &display);
+            } else {
+                let told = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+                let tell = std::sync::Arc::clone(&told);
+                let showing = shared.show(&gpu, &display, move || {
+                    tell.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                });
+                showing.wait(&gpu);
+                assert!(showing.done(&gpu));
+                assert_eq!(told.load(std::sync::atomic::Ordering::Relaxed), 1);
+            }
             let bgra = unsafe {
                 let (device, context) = d3d11_device(luid).unwrap();
                 let mut opened: Option<ID3D11Texture2D> = None;

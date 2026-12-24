@@ -219,6 +219,7 @@ fn decode_still(
                     source: src.clone(),
                     frame: 0,
                     target_width,
+                    planes: None,
                 }),
             };
             if let Some(out) = out {
@@ -297,6 +298,7 @@ impl HeadlessRenderer {
             return;
         };
         let mut stills = self.stills_ahead.borrow_mut();
+        let shown_size = lumit_core::shown_size::ShownSize::new(doc);
         for (id, src, layer) in shown {
             let Some((
                 _,
@@ -312,7 +314,7 @@ impl HeadlessRenderer {
             };
             let shown = quality
                 .shown_size
-                .then(|| lumit_core::shown_size::largest_scale(doc, layer))
+                .then(|| shown_size.largest_scale(layer))
                 .flatten();
             let (natural, high) = (*width, *height);
             let width = quality.target_width_shown(natural, shown);

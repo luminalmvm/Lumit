@@ -59,7 +59,6 @@ impl Realiser<'_> {
         let cam_mat = camera.map(|pose| crate::export::camera_mat(width, height, pose));
         let lets_go = haze.is_none() && scene_depth.is_none() && capture.is_none();
         let mut averaged: Vec<Option<Smear>> = Vec::with_capacity(layers.len());
-        let crops = lets_go && below.is_none();
         for &i in &order {
             if region.is_none()
                 && self
@@ -93,7 +92,18 @@ impl Realiser<'_> {
                         each[i].0.and_then(|k| sets.get(k))
                     });
                     let shadows = (casters.flatten(), maps.as_ref(), environment);
-                    self.layer_picture(l, camera, (width, height), shadows, &mut fx_ms)
+                    let seen = (!shadowed).then(|| {
+                        let (w, h) = (width as f32, height as f32);
+                        region.map_or([0.0, 0.0, w, h], |r| {
+                            [
+                                r.x.min(0.0),
+                                r.y.min(0.0),
+                                (r.x + r.w).max(w),
+                                (r.y + r.h).max(h),
+                            ]
+                        })
+                    });
+                    self.layer_picture(l, camera, (width, height), shadows, &mut fx_ms, seen)
                 }
             };
             drop(entered);
@@ -141,10 +151,9 @@ impl Realiser<'_> {
                     sharp[linear_textures.len()] = blurred;
                 }
                 if lets_go && !joined && !l.mb.is_empty() && !(l.three_d && below.is_some()) {
-                    let crop = crops && !l.blend.uses_snapshot() && l.mask_cov.is_none();
-                    let at = (width, height);
-                    let smear =
-                        self.mb_average(l, &tex, grow, at, (cam_mat, None), (in_space, crop));
+                    let mask = l.mask_cov.as_ref().map(|c| self.mask_texture(c, grow));
+                    let (at, own) = ((width, height), (in_space, mask.as_ref()));
+                    let smear = self.mb_average(l, &tex, grow, at, (cam_mat, None), own);
                     tex = smear.0.clone();
                     average = Some(smear);
                 }
@@ -212,26 +221,6 @@ impl Realiser<'_> {
         let gas = haze
             .filter(|_| scene_depth.is_none())
             .and_then(|h| self.cloud_gas(h, camera, (width, height), region, environment));
-        // Per-layer motion blur (docs/06 §4): a blurring layer's
-        // fx-processed texture is drawn at each sub-frame placement and
-        // averaged into one comp-sized smear by the shared helper both preview
-        // and export call. The layer's real blend/opacity/matte/mask
-        // then apply once to the averaged image, at the 1:1 composite below.
-        let mb_textures: Vec<Option<Smear>> = linear_textures
-            .iter()
-            .zip(layers)
-            .zip(&grown)
-            .zip(averaged)
-            .map(|(((tex, l), g), average)| {
-                (!l.mb.is_empty()).then(|| {
-                    average.unwrap_or_else(|| {
-                        let at = (width, height);
-                        let seen = (cam_mat, gas.as_ref().filter(|_| l.three_d));
-                        self.mb_average(l, tex, *g, at, seen, (in_space, false))
-                    })
-                })
-            })
-            .collect();
         // Layer-space mask textures (Precomp masks — GPU mask pass). No colour
         // space is applied to one and none ever will be: this raster is a
         // shape's coverage, drawn here from the mask's own geometry, not image
@@ -239,7 +228,32 @@ impl Realiser<'_> {
         let mask_textures: Vec<Option<wgpu::Texture>> = layers
             .iter()
             .zip(&grown)
-            .map(|(l, g)| l.mask_cov.as_ref().map(|cov| self.mask_texture(cov, *g)))
+            .zip(&averaged)
+            .map(|((l, g), average)| {
+                let cov = l.mask_cov.as_ref().filter(|_| average.is_none())?;
+                Some(self.mask_texture(cov, *g))
+            })
+            .collect();
+        // Per-layer motion blur (docs/06 §4): a blurring layer's
+        // fx-processed texture is drawn at each sub-frame placement and
+        // averaged into one smear by the shared helper both preview and export
+        // call. The layer's real blend/opacity/matte then apply once to the
+        // averaged image, at the 1:1 composite below.
+        let mb_textures: Vec<Option<Smear>> = linear_textures
+            .iter()
+            .zip(layers)
+            .zip(&grown)
+            .zip(&mask_textures)
+            .zip(averaged)
+            .map(|((((tex, l), g), mask), average)| {
+                (!l.mb.is_empty()).then(|| {
+                    average.unwrap_or_else(|| {
+                        let (at, own) = ((width, height), (in_space, mask.as_ref()));
+                        let seen = (cam_mat, gas.as_ref().filter(|_| l.three_d));
+                        self.mb_average(l, tex, *g, at, seen, own)
+                    })
+                })
+            })
             .collect();
         let matte_textures: Vec<Option<wgpu::Texture>> = layers
             .iter()
@@ -265,13 +279,13 @@ impl Realiser<'_> {
                         inverted: l.matte.as_ref().is_some_and(|m| m.inverted),
                     });
                 match mb_tex {
-                    // Motion-blurred: composite the averaged comp-sized smear
-                    // 1:1 (identity placement), the layer's real blend, opacity,
-                    // matte and mask applied once to the averaged image.
-                    Some((avg, rect)) => lumit_gpu::composite::CompositeLayer {
+                    // Motion-blurred: composite the averaged smear 1:1 where it
+                    // was drawn, the layer's real blend, opacity and matte
+                    // applied once to the averaged image.
+                    Some((avg, at)) => lumit_gpu::composite::CompositeLayer {
                         texture: avg,
-                        size: smear_span((width, height), self.render_scale, *rect).1,
-                        position: smear_span((width, height), self.render_scale, *rect).0,
+                        size: (at.w, at.h),
+                        position: (at.x, at.y),
                         anchor: (0.0, 0.0),
                         scale: (100.0, 100.0),
                         rotation_deg: 0.0,
@@ -282,7 +296,7 @@ impl Realiser<'_> {
                         three_d: false,
                         matte,
                         blend: l.blend,
-                        layer_mask: mask_tex.as_ref(),
+                        layer_mask: None,
                         pre: None,
                         // An average of copies is premultiplied, whatever they were.
                         premultiplied: true,
@@ -385,6 +399,7 @@ impl Realiser<'_> {
                     three_d: true,
                     pre: l.pre,
                     premultiplied: l.picture_premultiplied(in_space),
+                    layer_mask: mask_textures[i].as_ref(),
                     ..c.clone()
                 }
             })
@@ -573,7 +588,7 @@ impl Realiser<'_> {
 
     pub(super) fn mask_texture(
         &self,
-        (rgba, w, h): &(Vec<u8>, u32, u32),
+        (rgba, w, h): &(crate::draw::Bytes, u32, u32),
         grow: (f32, f32),
     ) -> wgpu::Texture {
         // A grown picture is placed over a wider quad, and the mask is sampled
@@ -585,7 +600,7 @@ impl Realiser<'_> {
             ((*w as f32 * grow.0).round() as u32).max(*w),
             ((*h as f32 * grow.1).round() as u32).max(*h),
         );
-        let src = self.engine.upload_srgb8(&self.ctx, rgba, *w, *h);
+        let src = self.kept_codes(rgba, *w, *h);
         if (mw, mh) == (*w, *h) {
             return src;
         }
@@ -600,7 +615,7 @@ impl Realiser<'_> {
         g: (f32, f32),
         (width, height): (u32, u32),
         (cam_mat, gas): (Option<glam::Mat4>, Option<&lumit_gpu::fx::cloud::Gas>),
-        (in_space, crop): (bool, bool),
+        (in_space, mask): (bool, Option<&wgpu::Texture>),
     ) -> Smear {
         // A grown picture is placed by the grown transform at every
         // sub-frame too, or the smear would be of a layer
@@ -630,7 +645,7 @@ impl Realiser<'_> {
             self.render_scale,
             self.samples,
             gas,
-            crop,
+            mask,
         )
     }
 
@@ -669,14 +684,4 @@ impl Realiser<'_> {
     }
 }
 
-type Smear = (wgpu::Texture, [u32; 4]);
-
-fn smear_span((width, height): (u32, u32), scale: f32, rect: [u32; 4]) -> ((f32, f32), (f32, f32)) {
-    let (tw, th) = lumit_gpu::composite::scaled_size(width, height, scale);
-    if rect == [0, 0, tw, th] {
-        return ((0.0, 0.0), (width as f32, height as f32));
-    }
-    let (sx, sy) = (width as f32 / tw as f32, height as f32 / th as f32);
-    let [x, y, w, h] = rect.map(|v| v as f32);
-    ((x * sx, y * sy), (w * sx, h * sy))
-}
+type Smear = (wgpu::Texture, lumit_gpu::composite::Region);

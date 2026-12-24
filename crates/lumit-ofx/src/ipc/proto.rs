@@ -39,8 +39,8 @@ use crate::suites::message::Reply;
 /// 6 added `Settle`, and a press answers with the plugin's controls as well as
 /// its values. 7 added the generator and transition contexts. 8 added the
 /// ring's cancel word, `Cancelled`, and which graphics card path each plugin
-/// renders through. 9 hashes a slot eight bytes at a time. 10 asks questions.
-pub const PROTOCOL_VERSION: u32 = 10;
+/// renders through. 9 hashes a slot by eights, 10 asks, 11 recalls a bundle.
+pub const PROTOCOL_VERSION: u32 = 11;
 
 /// Which instance a message is about. The host mints these; the broker only
 /// ever quotes one back.
@@ -88,7 +88,13 @@ pub enum HostMessage {
     Open {
         ring: RingSpec,
     },
-    Describe,
+    Describe {
+        from: u32,
+        most: u32,
+    },
+    Recall {
+        plugins: Vec<(String, (u32, u32))>,
+    },
     CreateInstance {
         instance: InstanceId,
         /// Which plugin, by its index in [`BrokerMessage::Described`].
@@ -185,8 +191,14 @@ pub enum BrokerMessage {
         /// The graphics card path each of `plugins` renders through, `None`
         /// being the CPU.
         paths: Vec<Option<GpuApi>>,
+        left: u32,
     },
-    Created,
+    Recalled {
+        all: bool,
+    },
+    Created {
+        path: Option<GpuApi>,
+    },
     Done,
     Settled {
         /// Every control's value, the plugin's own writes included, and what
