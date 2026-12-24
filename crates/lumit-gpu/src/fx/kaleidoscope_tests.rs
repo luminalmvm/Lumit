@@ -89,7 +89,6 @@ fn wgsl_kaleidoscope_matches_the_cpu_oracle() {
         let out = fx.kaleidoscope(&ctx, &tex, W, H, &op_of(&p));
         let gpu = readback_linear_f32(&ctx, &out, W, H).unwrap();
         let worst = worst_diff(&cpu, &gpu);
-        eprintln!("kaleidoscope {name}: worst {worst}");
         assert!(worst < 4e-3, "{name}: worst diff {worst}");
     }
 }
