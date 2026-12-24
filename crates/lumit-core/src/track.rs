@@ -96,7 +96,7 @@ pub struct SolvedRange {
 pub trait CameraSolveStore {
     /// What has been solved for the footage item `media`, or `None` when
     /// nothing has (never analysed, media offline, sidecar rebuilt away).
-    fn solved_range(&self, media: Uuid) -> Option<SolvedRange>;
+    fn solved_range(&self, media: Uuid, at: f64) -> Option<SolvedRange>;
 
     /// The solved camera at source frame `frame` of `media`. `None` for a frame
     /// outside the solved range, which callers here never ask for — they clamp
@@ -167,7 +167,7 @@ pub(crate) fn solve_store() -> Option<&'static dyn CameraSolveStore> {
 pub(crate) struct Unsolved;
 
 impl CameraSolveStore for Unsolved {
-    fn solved_range(&self, _media: Uuid) -> Option<SolvedRange> {
+    fn solved_range(&self, _media: Uuid, _at: f64) -> Option<SolvedRange> {
         None
     }
     fn solved_pose(&self, _media: Uuid, _frame: i64) -> Option<CameraPose> {
@@ -401,7 +401,7 @@ fn solved_frame(
     if !st.is_finite() {
         return None;
     }
-    let range = store.solved_range(media)?;
+    let range = store.solved_range(media, st)?;
     if !range.fps.is_finite() || range.fps <= 0.0 || range.last_frame < range.first_frame {
         return None;
     }

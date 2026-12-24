@@ -1,3 +1,4 @@
+import '../state/os_keys.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -553,7 +554,7 @@ class _PortfolioWindowState extends State<PortfolioWindow> {
     }
     if (_typing || !_editable) return KeyEventResult.ignored;
     final keys = HardwareKeyboard.instance;
-    if (keys.isControlPressed) return KeyEventResult.ignored;
+    if (ctrlHeld()) return KeyEventResult.ignored;
     final k = event.logicalKey;
     final items = _p.items;
     final order = _readingOrder();

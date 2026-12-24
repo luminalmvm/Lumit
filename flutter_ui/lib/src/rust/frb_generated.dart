@@ -170,7 +170,7 @@ class BridgeLib
   String get codegenVersion => '2.12.0';
 
   @override
-  int get rustContentHash => -1105239870;
+  int get rustContentHash => -1879599561;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -1311,8 +1311,10 @@ abstract class BridgeLibApi extends BaseApi {
       required double x,
       required double y});
 
-  LayerReference crateApiCompositionCompositionReferencePasteLayer(
-      {required CompositionReference that, required String text, int? atFrame});
+  List<LayerReference> crateApiCompositionCompositionReferencePasteLayers(
+      {required CompositionReference that,
+      required List<String> texts,
+      int? atFrame});
 
   Future<BridgeCurvePick> crateApiCompositionCompositionReferencePickHueCurve(
       {required CompositionReference that,
@@ -12754,34 +12756,34 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
           );
 
   @override
-  LayerReference crateApiCompositionCompositionReferencePasteLayer(
+  List<LayerReference> crateApiCompositionCompositionReferencePasteLayers(
       {required CompositionReference that,
-      required String text,
+      required List<String> texts,
       int? atFrame}) {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_box_autoadd_composition_reference(that, serializer);
-        sse_encode_String(text, serializer);
+        sse_encode_list_String(texts, serializer);
         sse_encode_opt_CastedPrimitive_i_64(atFrame, serializer);
         return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 275)!;
       },
       codec: SseCodec(
-        decodeSuccessData: sse_decode_layer_reference,
+        decodeSuccessData: sse_decode_list_layer_reference,
         decodeErrorData:
             sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError,
       ),
-      constMeta: kCrateApiCompositionCompositionReferencePasteLayerConstMeta,
-      argValues: [that, text, atFrame],
+      constMeta: kCrateApiCompositionCompositionReferencePasteLayersConstMeta,
+      argValues: [that, texts, atFrame],
       apiImpl: this,
     ));
   }
 
   TaskConstMeta
-      get kCrateApiCompositionCompositionReferencePasteLayerConstMeta =>
+      get kCrateApiCompositionCompositionReferencePasteLayersConstMeta =>
           const TaskConstMeta(
-            debugName: "composition_reference_paste_layer",
-            argNames: ["that", "text", "atFrame"],
+            debugName: "composition_reference_paste_layers",
+            argNames: ["that", "texts", "atFrame"],
           );
 
   @override
@@ -39063,12 +39065,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeBeatGrid dco_decode_bridge_beat_grid(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return BridgeBeatGrid(
       bpm: dco_decode_f_64(arr[0]),
       phaseSeconds: dco_decode_f_64(arr[1]),
       beatsPerBar: dco_decode_u_32(arr[2]),
+      byHand: dco_decode_bool(arr[3]),
     );
   }
 
@@ -50384,10 +50387,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_bpm = sse_decode_f_64(deserializer);
     var var_phaseSeconds = sse_decode_f_64(deserializer);
     var var_beatsPerBar = sse_decode_u_32(deserializer);
+    var var_byHand = sse_decode_bool(deserializer);
     return BridgeBeatGrid(
         bpm: var_bpm,
         phaseSeconds: var_phaseSeconds,
-        beatsPerBar: var_beatsPerBar);
+        beatsPerBar: var_beatsPerBar,
+        byHand: var_byHand);
   }
 
   @protected
@@ -63969,6 +63974,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_f_64(self.bpm, serializer);
     sse_encode_f_64(self.phaseSeconds, serializer);
     sse_encode_u_32(self.beatsPerBar, serializer);
+    sse_encode_bool(self.byHand, serializer);
   }
 
   @protected

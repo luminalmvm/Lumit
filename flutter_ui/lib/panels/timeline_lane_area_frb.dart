@@ -1,4 +1,5 @@
 
+import '../state/os_keys.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -98,7 +99,11 @@ bool commitKeyGesture({
   asOneUndoStep(project, () {
     for (final (place, times) in byRow.values) {
       if (moveLaneKeys(
-          entry: place.entry, row: place.row, times: times, comp: comp)) {
+          entry: place.entry,
+          row: place.row,
+          times: times,
+          comp: comp,
+          alsoMoving: {...byRow.keys})) {
         changed = true;
       }
     }
@@ -123,6 +128,7 @@ List<SnapTarget> timelineSnapTargets({
   required ValueListenable<int> playhead,
   required ({int start, int end, bool whole}) work,
   required double fps,
+  required int frames,
 }) =>
     snapTargetsOf(
       layers: [for (final row in rows) if (row.bodyDrawn) row.entry],
@@ -151,6 +157,8 @@ List<SnapTarget> timelineSnapTargets({
       playhead: playhead,
       work: work,
       fps: fps,
+      grid: beatGridOf(comp),
+      frames: frames,
     );
 
 class LayerArea extends StatelessWidget {
@@ -503,7 +511,7 @@ class LayerArea extends StatelessWidget {
         moved: moved,
         whole: magnet &&
             !snapSuspended(
-                controlPressed: HardwareKeyboard.instance.isControlPressed),
+                controlPressed: ctrlHeld()),
         fpsNum: fpsNum,
         fpsDen: fpsDen,
         project: project,
@@ -609,7 +617,7 @@ class LayerArea extends StatelessWidget {
           perFrame: axis.perFrame,
           magnet: magnet &&
               !snapSuspended(
-                  controlPressed: HardwareKeyboard.instance.isControlPressed),
+                  controlPressed: ctrlHeld()),
         )
             // A cut is a clip boundary, and a clip boundary is a whole frame —
             // so even a snap onto a target that sits between frames (a keyframe
@@ -1241,6 +1249,7 @@ class LayerArea extends StatelessWidget {
         playhead: playhead,
         work: work,
         fps: fps,
+        frames: axis.frames,
       );
 
   Widget? _lane(LumitTheme t, BridgeLayerEntry entry, LayerFoldRow row,

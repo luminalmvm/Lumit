@@ -221,7 +221,7 @@ impl AudioJobsBuilder {
                     continue;
                 };
                 self.walk_layer(
-                    doc, comp, &read, false, base_s, window, carriers, strip, visited, jobs,
+                    doc, comp, &read, base_s, window, carriers, strip, visited, jobs,
                 );
             }
             return;
@@ -231,35 +231,23 @@ impl AudioJobsBuilder {
         if strip.is_none() && !self.fold {
             for layer in &comp.layers {
                 let (chain, span) = group_buses.for_layer(layer.id, carriers, window);
-                self.walk_layer(
-                    doc, comp, layer, false, base_s, span, &chain, strip, visited, jobs,
-                );
+                self.walk_layer(doc, comp, layer, base_s, span, &chain, strip, visited, jobs);
             }
             return;
         }
         // Only a soloed layer that makes a sound silences the rest: soloing a
         // title to look at it leaves the music playing.
-        let any_solo = comp
-            .layers
-            .iter()
-            .any(|l| l.switches.solo && (l.audio_only || self.layer_has_audio(doc, l)));
-        let buses = routes::buses(doc, comp, base_s);
-        for layer in &comp.layers {
+        let named = self.heard;
+        let routes = routes::Routes::new(doc, comp, base_s, named, &mut |l| {
+            self.layer_has_audio(doc, l)
+        });
+        for layer in comp.layers.iter().filter(|l| !routes.silences(l)) {
             let from = jobs.len();
-            let any_solo = any_solo && !routes::feeds_solo(&buses, layer);
             let (chain, span) = group_buses.for_layer(layer.id, carriers, window);
-            self.walk_layer(
-                doc, comp, layer, any_solo, base_s, span, &chain, strip, visited, jobs,
-            );
-            routes::route(
-                &buses,
-                layer,
-                base_s,
-                carriers.len(),
-                strip.is_none(),
-                from,
-                jobs,
-            );
+            self.walk_layer(doc, comp, layer, base_s, span, &chain, strip, visited, jobs);
+            let own = chain.len();
+            routes::strip(doc, comp, layer, base_s, own, &mut jobs[from..]);
+            routes.route(layer, carriers.len(), own, strip.is_none(), from, jobs);
         }
     }
 
@@ -275,7 +263,6 @@ impl AudioJobsBuilder {
         doc: &Arc<Document>,
         comp: &Composition,
         layer: &lumit_core::model::Layer,
-        any_solo: bool,
         base_s: f64,
         window: (f64, f64),
         carriers: &[crate::mix::jobs::Carrier],
@@ -283,11 +270,11 @@ impl AudioJobsBuilder {
         visited: &mut Vec<Uuid>,
         jobs: &mut Vec<AudioJob>,
     ) {
-        // A layer asked for by name is heard whatever its own switches or a
-        // solo elsewhere say (`layer_audio_jobs`). Ids are unique to
-        // a document, so this can only ever match the row that was named.
+        // A layer asked for by name is heard whatever its own switches say
+        // (`layer_audio_jobs`). Ids are unique to a document, so this can only
+        // ever match the row that was named.
         let named = self.heard == Some(layer.id);
-        if !named && (!layer.switches.audible || (any_solo && !layer.switches.solo)) {
+        if !named && !layer.switches.audible {
             return;
         }
         let in_s = (layer.in_point.0.to_f64() + base_s).max(window.0);
@@ -299,6 +286,7 @@ impl AudioJobsBuilder {
         let retime = layer.retime.as_ref().map(|map| crate::mix::jobs::Retimed {
             map: map.clone(),
             origin_s: offset_s,
+            comp_start_s: base_s,
             held: None,
             pitch_follows_speed: layer.pitch_follows_speed,
         });
@@ -485,16 +473,16 @@ impl AudioJobsBuilder {
 
         for (at, &i) in order.iter().enumerate() {
             let clip = &clips[i];
-            // A retimed clip's sound follows its map, held inside its trim:
+            // A retimed clip's sound follows its map, as its picture does:
             // a footage clip's file is read through it, and a comp clip's mix.
-            let retime = clip.retime.as_ref().map(|map| {
-                let (a, b) = (clip.source_in.to_f64(), clip.source_out.to_f64());
-                crate::mix::jobs::Retimed {
-                    map: map.clone(),
-                    origin_s: offset_s + clip.place_start.to_f64(),
-                    held: Some((a.min(b), a.max(b))),
-                    pitch_follows_speed: layer.pitch_follows_speed,
-                }
+            let retime = clip.retime.as_ref().map(|map| crate::mix::jobs::Retimed {
+                map: map.clone(),
+                origin_s: offset_s + clip.place_start.to_f64(),
+                comp_start_s: base_s,
+                held: clip
+                    .trim_window()
+                    .map(|(from, to)| (from.to_f64(), to.to_f64())),
+                pitch_follows_speed: layer.pitch_follows_speed,
             });
             // The file a footage clip sounds from. A clip whose source is a
             // composition has none, and its comp is walked further down.

@@ -63,8 +63,6 @@ pub enum RouteError {
     ToItself,
     #[error("two sends go to the same bus")]
     TwoSendsToOneBus,
-    #[error("the layer it lowers behind is not in this composition")]
-    UnknownKey,
     #[error("the sound would go round in a circle")]
     Cycle,
 }
@@ -74,25 +72,16 @@ pub enum RouteError {
 /// The output and every send must be a Bus layer of this comp, each bus sent
 /// to once, and nothing may come back round: a bus feeding a bus that feeds
 /// it, or a layer lowered behind something its own sound reaches, would never
-/// finish mixing. An id the layer already names is let through when its layer
-/// has since been deleted, since that reads as the master and must not stop
-/// every later edit to the routing.
+/// finish mixing. An id whose layer has been deleted is let through: it reads
+/// as the master, and undoing an edit has to be able to put it back.
 pub fn check_routes(
     comp: &Composition,
     layer: Uuid,
     routes: &AudioRoutes,
     duck: Option<&Duck>,
 ) -> Result<(), RouteError> {
-    let now = comp.layers.iter().find(|l| l.id == layer);
-    let named = |id: Uuid| {
-        now.is_some_and(|l| {
-            l.audio_routes.output == Some(id)
-                || l.audio_routes.sends.iter().any(|s| s.bus == id)
-                || l.duck.is_some_and(|d| d.behind == id)
-        })
-    };
     let found = |id: Uuid| comp.layers.iter().find(|l| l.id == id);
-    let is_bus = |id: Uuid| found(id).map_or_else(|| named(id), Layer::is_bus);
+    let is_bus = |id: Uuid| found(id).is_none_or(Layer::is_bus);
     if let Some(output) = routes.output {
         if output == layer {
             return Err(RouteError::ToItself);
@@ -115,9 +104,6 @@ pub fn check_routes(
     if let Some(duck) = duck {
         if duck.behind == layer {
             return Err(RouteError::ToItself);
-        }
-        if found(duck.behind).is_none() && !named(duck.behind) {
-            return Err(RouteError::UnknownKey);
         }
     }
     let edges = edges(comp, Some((layer, routes, duck)));

@@ -35,12 +35,16 @@ pub(crate) fn path_taken(
         || queue_list().iter().any(|row| {
             files
                 .iter()
-                .any(|(p, _)| row.out_path == *p || row.also.contains(p))
+                .any(|(p, _)| same(&row.out_path, p) || row.also.iter().any(|a| same(a, p)))
                 && matches!(
                     row.state,
                     QueueRowState::Waiting | QueueRowState::Running { .. }
                 )
         })
+}
+
+fn same(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
 }
 
 /// The first of `name_2.ext`, `name_3.ext`, … that writes over nothing, for

@@ -15,6 +15,7 @@ import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/state/dock.dart';
 
 import 'frb_test_support.dart';
 
@@ -80,6 +81,47 @@ void main() {
           reason: 'turning animation on must not move the picture');
       expect(p.comp.frameAtTime(time: keys.single.time), 24,
           reason: 'the key landed on the playhead');
+    });
+
+    testWidgets('a key picked on one layer is not picked on the next',
+        (tester) async {
+      final p = withLayer();
+      final other = p.comp.addSolidLayer();
+      final info = p.layer.getInfo();
+      final middle = (info.inFrame + info.outFrame) ~/ 2;
+      for (final layer in [p.layer, other]) {
+        layer.setTransform(
+          prop: BridgeTransformProp.opacity,
+          value: BridgeScalar.keyframed([
+            for (final frame in [info.inFrame, middle])
+              BridgeKeyframe(
+                time: p.comp.timeOfFrame(frame: frame),
+                value: 50,
+                interpIn: const BridgeSideInterp.linear(),
+                interpOut: const BridgeSideInterp.linear(),
+              ),
+          ]),
+        );
+      }
+      p.uiState.activePane.value = Panel.effectControls.pane();
+      await mount(tester, p);
+      await tester.tap(find.byKey(const ValueKey('fx-lane-tf-opacity')),
+          warnIfMissed: false);
+      await tester.pump();
+      p.uiState.selectedLayer.value = other;
+      await tester.pump();
+      p.uiState.deleteClaim?.call();
+      int keys(LayerReference layer) =>
+          (opacityOf(layer) as BridgeScalar_Keyframed).field0.length;
+      expect(keys(other), 2);
+
+      p.uiState.selectedLayer.value = p.layer;
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('fx-lane-tf-opacity')),
+          warnIfMissed: false);
+      await tester.pump();
+      p.uiState.deleteClaim?.call();
+      expect(keys(p.layer), 1);
     });
 
     testWidgets('the stopwatch off keeps the value the curve reads there',

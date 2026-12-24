@@ -11,10 +11,12 @@
 //! the kernel as plain numbers, exactly as the hand-written resolve arm handed
 //! them over before.
 
+use crate::anim::Animation;
 use crate::fx::{
     cpu, params::ParamId, params::Params, params::Value, registry::EffectDef,
     registry::EffectMetadata, registry::ResolveCx, schema::EffectSchema,
 };
+use crate::model::{EffectInstance, EffectValue};
 use lumit_fx_macros::Effect;
 
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
@@ -167,6 +169,13 @@ impl EffectDef for ScanlinesDef {
             Scanlines::DERIVED_ROLL_PX,
             Value::Float((roll_speed * lt * f64::from(period_px)) as f32),
         );
+    }
+
+    fn moves_with_time(&self, inst: &EffectInstance) -> bool {
+        match inst.param("scanline_roll") {
+            Some(EffectValue::Float(p)) => !matches!(p.animation, Animation::Static(v) if v == 0.0),
+            _ => false,
+        }
     }
 
     /// The roll offset is a raster-pixel length; the intensity is not.
