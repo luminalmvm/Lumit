@@ -222,8 +222,9 @@ pub(super) const OPS: &[(&str, Op)] = &[
         if let Some(pattern) = vm.gs.pattern {
             return vm.push(pattern);
         }
-        for n in vm.gs.colour.to_vec() {
-            vm.push_real(n)?;
+        let colour = vm.gs.colour.clone();
+        for n in colour.iter() {
+            vm.push_real(*n)?;
         }
         Ok(())
     }),
@@ -296,7 +297,7 @@ pub(super) const OPS: &[(&str, Op)] = &[
             return Err(Halt::Err("limitcheck"));
         }
         let dashes = vm.list(s)?;
-        if dashes.iter().any(|d| !(*d >= 0.0)) {
+        if dashes.iter().any(|d| d.is_nan() || *d < 0.0) {
             return Err(Halt::Err("rangecheck"));
         }
         vm.gs.dash = Rc::new((dashes, offset));

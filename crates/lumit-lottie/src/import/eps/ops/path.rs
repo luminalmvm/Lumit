@@ -500,7 +500,7 @@ pub(super) fn rectangles(vm: &mut Vm<'_>) -> Result<Path, Halt> {
             });
         }
     }
-    let far = bounds(&path).is_some_and(|b| b.iter().any(|n| !(n.abs() < 1e9)));
+    let far = bounds(&path).is_some_and(|b| b.iter().any(|n| n.is_nan() || n.abs() >= 1e9));
     if far {
         return Err(Halt::Err("limitcheck"));
     }
