@@ -103,6 +103,7 @@ pub mod volumetric;
 mod warm;
 pub mod words;
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod words_tests;
 
 #[cfg(test)]
