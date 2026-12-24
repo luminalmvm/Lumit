@@ -18323,6 +18323,11 @@
     "description": "Bake points status line when a bake is in hand. {frames} is a frame count.",
     "placeholders": { "frames": { "type": "int" } }
   },
+  "bakePartial": "{frames} of {total} frames baked",
+  "@bakePartial": {
+    "description": "Bake points status line when the bake reached its size limit before the end. {frames} is how many frames it holds and {total} how many it was asked for.",
+    "placeholders": { "frames": { "type": "int" }, "total": { "type": "int" } }
+  },
   "trackNotAnalysed": "Not analysed yet",
   "@trackNotAnalysed": {
     "description": "Camera track status line in Effect controls, before Analyse has ever been pressed. Also the Stabilise status line."
