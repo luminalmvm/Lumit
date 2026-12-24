@@ -9,6 +9,7 @@ import '../l10n/strings.dart';
 import '../state/timecode.dart';
 import '../state/timeline_columns.dart';
 import '../widgets/controls.dart';
+import '../widgets/playhead_clock.dart';
 import '../widgets/time_readout.dart';
 import 'timeline_extras_frb.dart' show layerSearchWellHeight;
 import 'timeline_toolbar_frb.dart' show timelineChromeControl;
@@ -79,32 +80,30 @@ class AudioChromeStrip extends StatelessWidget {
               // they can say and both can be typed into, as the Timeline's are.
               // Only they listen to the playhead: the rest of this half stands
               // still while it runs.
-              ValueListenableBuilder<int>(
-                valueListenable: ui.playheadFrame,
-                builder: (context, frame, _) => Row(
+              ListenableBuilder(
+                listenable: Listenable.merge([ui.playheadFrame, ui.workspace]),
+                builder: (context, _) {
+                  final frame = ui.playheadFrame.value;
+                  final inFrames = ui.workspace.interface.timeInFrames;
+                  return Row(
                   children: [
                     timelineChromeControl(
                         t,
-                        TimeReadout(
+                        playheadClock(
                           key: const ValueKey('atl-timecode'),
                           frame: frame,
-                          format: (f) => timecodeOfRate(
-                              f + ui.model.startFrame, fpsNum, fpsDen),
-                          widthChars: timecodeChars(fpsNum, fpsDen),
+                          startFrame: ui.model.startFrame,
+                          lastFrame: lastFrame,
+                          fpsNum: fpsNum,
+                          fpsDen: fpsDen,
+                          inFrames: inFrames,
                           style: clockFace,
-                          parse: (text) => switch (
-                              frameOfTypedTime(text, fpsNum, fpsDen)) {
-                            final f? => f - ui.model.startFrame,
-                            null => null,
-                          },
                           onCommit: ui.scrubTo,
-                          minFrame: 0,
-                          maxFrame: lastFrame,
                           tooltip: l10n.tipPlayheadTime,
                           well: true,
                         )),
-                    if (whole) const SizedBox(width: 4),
-                    if (whole)
+                    if (whole && !inFrames) const SizedBox(width: 4),
+                    if (whole && !inFrames)
                       timelineChromeControl(
                           t,
                           TimeReadout(
@@ -123,7 +122,8 @@ class AudioChromeStrip extends StatelessWidget {
                             editFormat: (f) => '$f',
                           )),
                   ],
-                ),
+                  );
+                },
               ),
               // How many frames there are in all, after the frame the playhead is
               // on. Outside the listener, because a comp's length does not move

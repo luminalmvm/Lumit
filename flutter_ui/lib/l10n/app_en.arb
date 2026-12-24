@@ -18688,6 +18688,10 @@
   "@settingsGroupSelection": {
     "description": "Settings window, Viewer: the heading over the setting for how a selection box drawn on the picture picks layers."
   },
+  "settingsTimeInFrames": "Show the playhead in frames",
+  "@settingsTimeInFrames": {
+    "description": "Settings window, Panels: a switch that makes the playhead clock of the Viewer and of every timeline show a frame number, such as 500, in place of a time, such as 00:00:20:00."
+  },
   "settingsHideControlsWhilePlaying": "Hide layer controls while playing",
   "@settingsHideControlsWhilePlaying": {
     "description": "Settings window, Viewer, under the Picture heading: a switch that takes the selected layers' boxes and handles off the picture during playback and brings them back when it stops. Layer controls is the Viewer's own name for them."

@@ -36,20 +36,24 @@ A typed time or frame outside the composition lands on its nearest end.
 
 ### Typing a time
 
-Digits fill the time from the right: two for the frames, two for the seconds, two for the
-minutes and the rest for the hours. At 30 fps:
+Click the clock and type. The clock keeps its shape: digits go in from the right and push the
+others left, two for the frames, two for the seconds, two for the minutes and the rest for the
+hours. Above 100 fps the frames take three digits. At 30 fps:
 
 | Typed | Goes to |
 | --- | --- |
 | `20` | 20 frames |
 | `2000` | 20 seconds |
 | `30829` | 3 minutes, 8 seconds and 29 frames |
-| `.200` | 200 frames, which is 6 seconds and 20 frames |
-| `300.` | 300 seconds, which is 5 minutes |
-| `5.12` | 5 seconds and 12 frames |
 
-`.` `,` `;` `:` `/` `\` and `|` all separate the fields. The Viewer's clock and the clocks of
-the Audio and Cut timelines read a time the same way.
+The first digit replaces the time that was there. Click again to put the cursor between two
+digits: typing and `Backspace` then change only what is left of it. With nothing but zeros left
+of the cursor, `Backspace` clears the digit on its right and steps past it. The playhead
+moves only on `Enter`. `Escape`, or a click elsewhere, puts the old time back. A time
+can be pasted with or without its colons.
+
+The Viewer's clock and the clocks of the Audio and Cut timelines are typed into the same way.
+**Show the playhead in frames**, in [Settings](/use/settings/), makes all of them a frame number.
 
 ## Layers and Graph
 

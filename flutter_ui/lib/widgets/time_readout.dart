@@ -26,6 +26,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../l10n/strings.dart';
+import 'clock_digits.dart';
 import 'controls.dart';
 
 /// The width of [characters] characters of [style], measured once per style
@@ -124,6 +125,10 @@ class TimeReadout extends StatefulWidget {
   /// Null means the editor starts from [format], which is every other readout.
   final String Function(int frame)? editFormat;
 
+  final bool clock;
+
+  final bool commitOnLeave;
+
   const TimeReadout({
     super.key,
     required this.frame,
@@ -141,6 +146,8 @@ class TimeReadout extends StatefulWidget {
     this.tooltip,
     this.well = false,
     this.editFormat,
+    this.clock = false,
+    this.commitOnLeave = true,
   });
 
   @override
@@ -149,7 +156,7 @@ class TimeReadout extends StatefulWidget {
 
 class _TimeReadoutState extends State<TimeReadout>
     implements TextSelectionGestureDetectorBuilderDelegate {
-  final TextEditingController _controller = TextEditingController();
+  final ClockController _controller = ClockController();
   final FocusNode _focus = FocusNode();
   bool _editing = false;
   bool _hovered = false;
@@ -217,9 +224,11 @@ class _TimeReadoutState extends State<TimeReadout>
   }
 
   void _beginEdit() {
-    final text = (widget.editFormat ?? widget.format)(widget.frame);
+    var text = (widget.editFormat ?? widget.format)(widget.frame);
+    if (widget.clock) text = _padded(text);
     setState(() {
       _editing = true;
+      _controller.clock = widget.clock;
       _controller.text = text;
       // Selected, not merely placed: a readout is retyped far more often than
       // it is amended, and a caret at the end would make every edit start with
@@ -237,7 +246,30 @@ class _TimeReadoutState extends State<TimeReadout>
     widget.onCommit(parsed.clamp(_low, _high));
   }
 
+  String _padded(String text) =>
+      text.padLeft(widget.format(_high).length, '0');
+
+  String? _wholeTime(String text) => switch (widget.parse(text)) {
+        final f? => _padded(widget.format(f.clamp(_low, _high))),
+        null => null,
+      };
+
   void _cancel() => setState(() => _editing = false);
+
+  Widget _clockKeys(Widget child) => !widget.clock
+      ? child
+      : Actions(
+          actions: {
+            DeleteCharacterIntent: CallbackAction<DeleteCharacterIntent>(
+              onInvoke: (intent) {
+                _controller.value = ClockDigits.delete(_controller.value,
+                    forward: intent.forward);
+                return null;
+              },
+            ),
+          },
+          child: child,
+        );
 
   @override
   Widget build(BuildContext context) {
@@ -269,25 +301,30 @@ class _TimeReadoutState extends State<TimeReadout>
               }
               return KeyEventResult.ignored;
             },
-            child: TextFieldGestures(delegate: this, context: context)
-                .buildGestureDetector(
-              child: EditableText(
-                key: textFieldKey,
-                controller: _controller,
-                focusNode: _focus,
-                autofocus: true,
-                style: widget.style.copyWith(color: t.textPrimary),
-                cursorColor: t.accent,
-                backgroundCursorColor: t.surface2,
-                selectionColor: t.accent.withValues(alpha: 0.5),
-                // The resting face's own anchor (see the `Text` below), so
-                // the reading does not jump across its slot on the click that
-                // opens the editor.
-                textAlign: TextAlign.right,
-                onSubmitted: (_) => _commitTyped(),
-                // Clicking away finishes the edit rather than throwing it
-                // away: people leave a field by looking at the next thing.
-                onTapOutside: (_) => _commitTyped(),
+            child: _clockKeys(
+              TextFieldGestures(delegate: this, context: context)
+                  .buildGestureDetector(
+                child: EditableText(
+                  key: textFieldKey,
+                  controller: _controller,
+                  focusNode: _focus,
+                  autofocus: true,
+                  inputFormatters:
+                      widget.clock ? [ClockDigits(_wholeTime)] : null,
+                  style: widget.style.copyWith(color: t.textPrimary),
+                  cursorColor: t.accent,
+                  backgroundCursorColor: t.surface2,
+                  selectionColor: t.accent.withValues(alpha: 0.5),
+                  // The resting face's own anchor (see the `Text` below), so
+                  // the reading does not jump across its slot on the click that
+                  // opens the editor.
+                  textAlign: TextAlign.right,
+                  onSubmitted: (_) => _commitTyped(),
+                  // Clicking away finishes the edit rather than throwing it
+                  // away: people leave a field by looking at the next thing.
+                  onTapOutside: (_) =>
+                      widget.commitOnLeave ? _commitTyped() : _cancel(),
+                ),
               ),
             ),
           )
@@ -365,9 +402,10 @@ class _TimeReadoutState extends State<TimeReadout>
         child: Container(
           width: width,
           height: widget.well ? widget.wellFaceHeight : null,
-          padding: widget.well
-              ? readoutPadding + const EdgeInsets.all(1)
-              : readoutPadding,
+          padding: (widget.well
+                  ? readoutPadding + const EdgeInsets.all(1)
+                  : readoutPadding) -
+              (_editing ? const EdgeInsets.only(right: 3) : EdgeInsets.zero),
           alignment: Alignment.centerRight,
           decoration: widget.well || _editing
               ? t.m.wellBox(context, states)

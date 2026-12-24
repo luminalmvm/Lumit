@@ -72,7 +72,6 @@ import '../state/keymap.dart';
 import '../state/settings.dart';
 import '../state/source_asks.dart';
 import '../state/staged_edit.dart';
-import '../state/timecode.dart';
 import '../state/timeline_columns.dart';
 import '../state/tools.dart';
 import '../theme/motion.dart';
@@ -84,7 +83,7 @@ import '../widgets/escape_ladder.dart';
 import '../widgets/marquee.dart' show MarqueeBox;
 import '../widgets/name_direction.dart';
 import '../widgets/smooth_zoom.dart';
-import '../widgets/time_readout.dart';
+import '../widgets/playhead_clock.dart';
 import '../widgets/zoom_anchored_scroll.dart';
 import '../widgets/swipe_zoom.dart';
 import 'audio_routes_frb.dart'
@@ -4274,28 +4273,27 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         padding: const EdgeInsets.symmetric(horizontal: 8),
         child: Row(
           children: [
-            ValueListenableBuilder<int>(
-              valueListenable: ui.playheadFrame,
-              builder: (context, frame, _) => timelineChromeControl(
+            ListenableBuilder(
+              listenable: Listenable.merge([ui.playheadFrame, ui.workspace]),
+              builder: (context, _) {
+                final frame = ui.playheadFrame.value;
+                return timelineChromeControl(
                   t,
-                  TimeReadout(
+                  playheadClock(
                     key: const ValueKey('ctl-timecode'),
                     frame: frame,
-                    format: (f) =>
-                        timecodeOfRate(f + ui.model.startFrame, fpsNum, fpsDen),
-                    widthChars: timecodeChars(fpsNum, fpsDen),
+                    startFrame: ui.model.startFrame,
+                    lastFrame: lastFrame,
+                    fpsNum: fpsNum,
+                    fpsDen: fpsDen,
+                    inFrames: ui.workspace.interface.timeInFrames,
                     style: clockFace,
-                    parse: (text) => switch (
-                        frameOfTypedTime(text, fpsNum, fpsDen)) {
-                      final f? => f - ui.model.startFrame,
-                      null => null,
-                    },
                     onCommit: ui.scrubTo,
-                    minFrame: 0,
-                    maxFrame: lastFrame,
                     tooltip: l10n.tipPlayheadTime,
                     well: true,
-                  )),
+                  ),
+                );
+              },
             ),
             const SizedBox(width: outlineGap),
             Expanded(
