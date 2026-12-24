@@ -566,8 +566,9 @@ impl Edit<'_> {
         };
         let picture = picture.or(start_picture);
         let sound = sound.or(start_sound).or(picture);
-        let at = self.time(at_frame.max(0))?;
+        let at = self.time_on(target, at_frame.max(0))?;
         let end = at.checked_add(length)?;
+        let on = target;
         let target = match target {
             Some(layer) => Some(self.row_of(layer).ok_or(BridgeError::NotSequence)?),
             None => None,
@@ -597,14 +598,17 @@ impl Edit<'_> {
                     .iter()
                     .any(|c| c.link.is_some_and(|l| links.contains(&l)))
             };
+            let clocks = GroupClocks::new(&self.comp);
             let free = |row: &&Row| {
-                !row.clips.iter().any(|c| {
-                    if insert {
-                        c.place_start < at && at < c.place_end()
-                    } else {
-                        covers(c, at, end)
-                    }
-                })
+                let there = clocks::share_clock(&clocks, on, row.id);
+                there
+                    && !row.clips.iter().any(|c| {
+                        if insert {
+                            c.place_start < at && at < c.place_end()
+                        } else {
+                            covers(c, at, end)
+                        }
+                    })
             };
             let found = self.rows.iter().filter(open).find(paired);
             let found = found.or_else(|| self.rows.iter().filter(open).find(free));
@@ -623,12 +627,13 @@ impl Edit<'_> {
         if rows.iter().any(|r| self.rows[*r].locked) {
             return Err(BridgeCutResult::Locked.into());
         }
+        let landing = self.on_rows(on, &rows, at)?;
         if insert {
-            self.razor(&rows, at, true)?;
-            self.ripple(at, length)?;
+            self.razor_each(landing.clone(), true)?;
+            self.ripple_from(on, at, length)?;
         }
         let link = (rows.len() > 1).then(Uuid::now_v7);
-        for r in rows {
+        for (r, at) in landing {
             let mut clip = Clip::new(ClipSource::Comp(comp), source_in, source_out, at, length);
             let is_picture = Some(r) == picture_row;
             clip.angle = if is_picture { picture } else { sound };

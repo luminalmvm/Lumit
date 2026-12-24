@@ -139,3 +139,73 @@ fn a_layer_in_a_slowed_group_tells_the_frame_it_shows() {
     assert!((cut(&title) - odd / 2.0).abs() < 1e-6);
     assert!((cut(&other) - odd).abs() < 1e-6);
 }
+
+#[test]
+fn closing_time_in_a_slowed_group_moves_the_other_tracks_by_what_is_seen() {
+    use crate::api::cut::BridgeCutResult::Done;
+    let (project, comp, slow, length) = cut_row(2);
+    let LayerKind::Sequence { clips } = slow.item().expect("row").kind else {
+        panic!("a Sequence layer");
+    };
+    let lumit_core::sequence::ClipSource::Footage(id) = clips[0].source else {
+        panic!("footage");
+    };
+    let shot = FootageReference {
+        project: comp.project,
+        id,
+    };
+    let place = |target: Option<LayerReference>, insert: bool| {
+        let second = |num| BridgeRational { num, den: 1 };
+        let done = comp.cut_place(
+            target,
+            &shot,
+            second(1),
+            second(3),
+            2 * length,
+            insert,
+            true,
+            false,
+            None,
+        );
+        assert_eq!(done.expect("placed"), Done);
+    };
+    place(None, false);
+    let plain = comp.get_layers().expect("layers").remove(0);
+    let group = comp.group_layers(vec![slow.layer_id], "Slow".into());
+    slow.commit(Op::SetGroupRetime {
+        comp: comp.id,
+        group: group.expect("grouped"),
+        retime: Some(keyed(SideInterp::Linear, [(0, 0.0), (10, 5.0)])),
+    })
+    .expect("slowed");
+    let starts = |row: &LayerReference| -> Vec<i64> {
+        row_frames(row)
+            .into_iter()
+            .map(|(start, _)| start)
+            .collect()
+    };
+    let first = clips[0].id;
+
+    let done = comp.cut_trim(first, 0, length - 6, true, false, false, None);
+    assert_eq!(done.expect("trimmed"), Done);
+    assert_eq!(starts(&slow), [0, length - 6]);
+    assert_eq!(starts(&plain), [2 * length - 12]);
+    project.undo().expect("undo");
+
+    let done = comp.cut_delete(vec![first], true, false);
+    assert_eq!(done.expect("deleted"), Done);
+    assert_eq!((starts(&slow), starts(&plain)), (vec![0], vec![0]));
+    project.undo().expect("undo");
+
+    let done = comp.cut_delete(vec![first], false, false);
+    assert_eq!(done.expect("lifted"), Done);
+    let done = comp.cut_close_gap(&plain, 0);
+    assert_eq!(done.expect("closed"), Done);
+    assert_eq!((starts(&slow), starts(&plain)), (vec![0], vec![0]));
+    project.undo().expect("undo");
+    project.undo().expect("undo");
+
+    place(Some(slow), true);
+    assert_eq!(starts(&slow), [0, length, 2 * length]);
+    assert_eq!(starts(&plain), [4 * length]);
+}
