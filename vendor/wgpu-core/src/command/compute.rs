@@ -422,10 +422,11 @@ impl Global {
 
         let encoder = &mut cmd_buf_data.encoder;
 
-        // Vulkan has no compute passes, only dispatches with barriers between them.
+        // Vulkan has no compute passes, only dispatches with barriers between them,
+        // and Metal needs no barriers.
         // A discarded texture may have to be cleared by a render pass first, so that
         // still goes in a command buffer of its own.
-        let in_place = device.backend() == wgt::Backend::Vulkan
+        let in_place = matches!(device.backend(), wgt::Backend::Vulkan | wgt::Backend::Metal)
             && cmd_buf_data.texture_memory_actions.has_no_discards();
 
         let raw_encoder = if in_place {
