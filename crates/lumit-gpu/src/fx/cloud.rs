@@ -536,14 +536,18 @@ impl FxEngine {
                 break;
             }
             let map = maps.get(k).and_then(Option::as_ref);
-            let Some((cloud, bake, n)) = gpu_cloud(c, map.is_some()) else {
+            let Some((mut cloud, bake, n)) = gpu_cloud(c, map.is_some()) else {
                 continue;
             };
             drawn.push(map);
             used.push(c);
             mapped.push(map.filter(|_| !c.endless));
             let sf = cloud.scale[0] / PROTOTYPE_SCALE as f32;
-            let q = STEP_SCALES[(c.quality as usize).min(STEP_SCALES.len() - 1)];
+            let mut q = STEP_SCALES[(c.quality as usize).min(STEP_SCALES.len() - 1)];
+            if matches!(light, CloudLight::Draft) {
+                q = STEP_SCALES[0];
+                cloud.look[3] = 0.0;
+            }
             steps = [steps[0].min(6.0 * sf * q), steps[1].min(0.004 * q)];
             gpu.clouds[count] = cloud;
             bakes.push(bake);
