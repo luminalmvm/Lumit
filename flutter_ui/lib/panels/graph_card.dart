@@ -247,7 +247,8 @@ bool _alwaysDrawn(BridgePortType type) =>
     type == BridgePortType.image ||
     type == BridgePortType.matte ||
     type == BridgePortType.audio ||
-    type == BridgePortType.points;
+    type == BridgePortType.points ||
+    type == BridgePortType.shape;
 
 /// One box on the canvas: a header strip carrying its enable tick, its twirl
 /// and its name, then the port rows with their sockets sitting on the border.
@@ -632,7 +633,9 @@ class GraphNodeCard extends StatelessWidget {
   Widget _socket(LumitTheme t, BridgePort port, {required bool isInput}) {
     final lit = snap?.isInput == isInput && snap?.port.id == port.id;
     return LumitTooltip(
-      message: graphPortWord(port.portType),
+      message: isInput || port.label.isEmpty
+          ? graphPortWord(port.portType)
+          : '${engineLabel(port.label)} · ${graphPortWord(port.portType)}',
       child: GraphSocketDot(
         key: ValueKey<String>('graph-socket-$_key-${port.id}'),
         colour: portColour(t, port.portType),

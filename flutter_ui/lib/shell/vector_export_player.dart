@@ -136,7 +136,7 @@ extension _PlayerColumn on _VectorWindowState {
     final p = _preview;
     if (p == null || p.frames == 0) return;
     final frame = _frame;
-    final path = await pickFrameSaveLocation('${_fileName(_compName)} $frame.png');
+    final path = await pickFrameSaveLocation('${_fileName(_compName)} $frame');
     if (path == null || !mounted) return;
     try {
       final png = await lottieFramePng(p.bytes,

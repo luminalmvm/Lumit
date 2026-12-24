@@ -82,11 +82,15 @@ impl Svg<'_> {
             return open + 1 + self.factor(out, "translate", &back, &px, &pair);
         }
 
-        let pad = active
-            .iter()
-            .map(|m| reach(&m.feather) * 2.0 + reach(&m.expansion))
-            .fold(0.0, f64::max)
-            + 4.0;
+        let mut pad = 0.0_f64;
+        for m in &active {
+            let mut most = |p| {
+                let value = self.value(scope, layer, &[p], &[tolerance::PIXELS]);
+                super::effects::most(&value, &self.span.grid)
+            };
+            pad = pad.max(most(&m.feather) * 2.0 + most(&m.expansion));
+        }
+        pad += 4.0;
         let (x0, y0, x1, y1) = self.content_box(scope, layer);
         let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
         for t in &self.span.grid {
@@ -371,27 +375,45 @@ impl Svg<'_> {
                 b.unwrap_or(comp)
             }
             LayerKind::Text { document } => {
-                let laid = lumit_text::layout(
-                    &lumit_text::TextBlock::of(document, &document.text),
-                    !document.animators.is_empty(),
-                );
-                let size = document.size;
-                (
-                    -size,
-                    -size,
-                    f64::from(laid.width) + size,
-                    f64::from(laid.height) + size,
-                )
+                let clock = Svg::layer_clock(scope, layer);
+                let n = self.span.grid.len();
+                let mut b = (0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64);
+                for i in (0..n).step_by((n / 64).max(1)).chain(n.checked_sub(1)) {
+                    let t = self.span.grid.get(i).copied().unwrap_or(0.0);
+                    let lt = clock.at(i, t);
+                    let context = self.context(scope, layer, scope.clock.at(i, t));
+                    let crate::letters::Said {
+                        text,
+                        moved: [dx, dy],
+                    } = crate::letters::said(document, context.clone());
+                    let block = lumit_text::TextBlock::of(document, &text);
+                    let laid = lumit_text::layout(&block, !document.animators.is_empty());
+                    let spine = document
+                        .path
+                        .map(|id| lumit_core::mask::mask_path_at(&layer.masks, Some(id), false, lt))
+                        .filter(|p| !p.is_empty());
+                    let along = document.path_offset.value_at(lt) as f32;
+                    let glyphs = lumit_text::shape_items(&block, spine.as_ref(), along);
+                    let art = lumit_core::shape::contents_bounds(&glyphs, lt);
+                    let moved = crate::letters::moved(&context, document, &text, lt)
+                        .iter()
+                        .map(|x| {
+                            let far = x.position[0].abs().max(x.position[1].abs());
+                            let grown = x.scale[0].abs().max(x.scale[1].abs());
+                            f64::from(far) + document.size * f64::from(grown)
+                        })
+                        .fold(document.size, f64::max);
+                    let whole = (0.0, 0.0, f64::from(laid.width), f64::from(laid.height));
+                    for (x0, y0, x1, y1) in std::iter::once(whole).chain(art) {
+                        b.0 = b.0.min(x0 + dx - moved);
+                        b.1 = b.1.min(y0 + dy - moved);
+                        b.2 = b.2.max(x1 + dx + moved);
+                        b.3 = b.3.max(y1 + dy + moved);
+                    }
+                }
+                b
             }
             _ => comp,
         }
-    }
-}
-
-fn reach(p: &lumit_core::anim::Property) -> f64 {
-    match &p.animation {
-        Animation::Static(v) => v.abs(),
-        Animation::Keyframed(keys) => keys.iter().map(|k| k.value.abs()).fold(0.0, f64::max),
-        Animation::Expression(_) => 0.0,
     }
 }

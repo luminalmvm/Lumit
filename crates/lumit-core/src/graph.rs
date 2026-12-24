@@ -328,6 +328,10 @@ pub fn truncated_effects(
     Some(std::sync::Arc::new(copy))
 }
 
+fn fits(from: PortType, to: PortType) -> bool {
+    from == to || (from == PortType::Image && to == PortType::Matte)
+}
+
 /// Whether `edge` obeys the **downstream-only** rule for a stack-to-stack data
 /// wire (points-stream.md §1.2): the producing effect must sit strictly
 /// earlier in `effects` than the consuming one.
@@ -371,6 +375,19 @@ fn flows_down_the_stack(edge: &Edge, effects: &[EffectInstance]) -> bool {
     }
 }
 
+fn lands_on_unread(edge: &Edge, effects: &[EffectInstance]) -> bool {
+    let InputRef::Param {
+        node: NodeRef::Effect(id),
+        ..
+    } = &edge.to
+    else {
+        return false;
+    };
+    effects
+        .iter()
+        .any(|e| e.id == *id && crate::fx::effects::custom_shader::unread(e))
+}
+
 impl LayerGraph {
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -381,6 +398,7 @@ impl LayerGraph {
             && self.exposed.is_empty()
             && self.groups.is_empty()
             && self.notes.is_empty()
+            && self.ties.is_empty()
             && self.looks.is_empty()
             && !self.out_unwired
     }
@@ -610,8 +628,11 @@ impl LayerGraph {
                 return Err(GraphError::Cycle);
             }
             let from = self.output_type(&edge.from, effects)?;
-            let to = self.input_type(&edge.to, effects)?;
-            if from != to && !(from == PortType::Image && to == PortType::Matte) {
+            let to = match self.input_type(&edge.to, effects) {
+                Err(_) if lands_on_unread(edge, effects) => continue,
+                to => to?,
+            };
+            if !fits(from, to) {
                 return Err(GraphError::PortTypeMismatch);
             }
         }
@@ -625,10 +646,14 @@ impl LayerGraph {
     pub fn prune_rows(&mut self, effects: &[EffectInstance]) -> bool {
         let before = self.edges.len();
         let edges = std::mem::take(&mut self.edges);
-        let gone = |r: Result<PortType, GraphError>| matches!(r, Err(GraphError::UnknownPort));
         self.edges = (edges.into_iter())
             .filter(|e| {
-                !gone(self.output_type(&e.from, effects)) && !gone(self.input_type(&e.to, effects))
+                let from = self.output_type(&e.from, effects);
+                match (from, self.input_type(&e.to, effects)) {
+                    (Err(GraphError::UnknownPort), _) | (_, Err(GraphError::UnknownPort)) => false,
+                    (Ok(from), Ok(to)) => fits(from, to),
+                    _ => true,
+                }
             })
             .collect();
         self.edges.len() != before
@@ -739,7 +764,11 @@ impl LayerGraph {
                     // back on, which is why `InputRef::Param` needs no new arm
                     // to reach it.
                     .or_else(|| def.signature().input(port))
-                    .ok_or(GraphError::UnknownPort)
+                    .ok_or(if crate::fx::effects::custom_shader::unread(inst) {
+                        GraphError::UnknownNode
+                    } else {
+                        GraphError::UnknownPort
+                    })
             }
         }
     }

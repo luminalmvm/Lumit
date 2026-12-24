@@ -5,10 +5,16 @@ import 'dart:typed_data';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/panels/audio_meters_feed.dart';
 import 'package:lumit_flutter/panels/audio_panel_frb.dart';
+import 'package:lumit_flutter/panels/effect_param_row_frb.dart'
+    show EffectParamRowExpression;
+import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
+import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/state/comp_time.dart';
 
 import 'frb_test_support.dart';
 
@@ -39,6 +45,60 @@ void main() {
   }
 
   group('Audio panel (frb)', () {
+    testWidgets('a tapped tempo stays with the comp it was tapped in',
+        (tester) async {
+      final p = freshProject();
+      final first = p.state.project!.newComposition(name: 'First');
+      final second = p.state.project!.newComposition(name: 'Second');
+      for (final comp in [first, second]) {
+        comp.addSolidLayer();
+      }
+      final feed = AudioMeterFeed()..read = () => const [];
+      addTearDown(feed.dispose);
+      Future<void> open(CompositionReference comp) async {
+        p.uiState.setSelectedComp(comp);
+        p.uiState.selectedLayer.value = comp.getLayers().first;
+        p.uiState.model.refresh();
+        await settleFrb(tester, minRounds: 4);
+      }
+
+      p.uiState.setSelectedComp(first);
+      await tester.pumpWidget(hostPanel(
+          state: p.state,
+          uiState: p.uiState,
+          child: AudioPanelFrb(feed: feed)));
+      final tap = find.byKey(const ValueKey('beats-tap'));
+      Future<void> beat() async {
+        await tester.ensureVisible(tap);
+        await tester.tap(tap);
+        sleep(const Duration(milliseconds: 50));
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+
+      await open(first);
+      await tester.tap(find.text(l10n.audioSectionBeats));
+      await tester.pump();
+      await beat();
+      await open(second);
+      await beat();
+      await tester.pump(const Duration(seconds: 3));
+      expect(beatGridOf(second), isNull);
+
+      await beat();
+      await beat();
+      await tester.pump(const Duration(seconds: 3));
+      expect(beatGridOf(second), isNotNull);
+      expect(beatGridOf(first), isNull);
+
+      await open(first);
+      await beat();
+      await beat();
+      sleep(const Duration(milliseconds: 2100));
+      await beat();
+      expect(beatGridOf(first), isNotNull);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
     testWidgets('Drive with audio stages the chain onto a picked parameter',
         (tester) async {
       final p = await mount(tester, withBlur: true);
@@ -111,6 +171,67 @@ void main() {
 
     /// The board's Pan row carries the Mixer's own pot beside the value well:
     /// turning it writes the same `Layer.pan` every other control writes.
+    testWidgets('a fade that meets the other end keeps the level',
+        (tester) async {
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(name: 'Cut');
+      comp.addFootageLayer(
+          footage: p.state.project!.importFootage(path: _toneWavFile()),
+          asSequence: false);
+      final layer = comp.getLayers().single;
+      layer.setSpan(
+          span: const BridgeSpan(
+        inPoint: BridgeRational(num: 0, den: 1),
+        outPoint: BridgeRational(num: 4, den: 1),
+        startOffset: BridgeRational(num: 0, den: 1),
+      ));
+      layer.fadeOut(seconds: 2.0, shape: BridgeFadeShape.linear);
+      layer.fadeIn(seconds: 2.0, shape: BridgeFadeShape.linear);
+      p.uiState
+        ..setSelectedComp(comp)
+        ..selectedLayer.value = layer;
+      p.uiState.model.refresh();
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        child: const AudioPanelFrb(),
+      ));
+      await settleFrb(tester, minRounds: 4);
+
+      final chip = find.byKey(const ValueKey('fade-in-ease'));
+      await tester.ensureVisible(chip);
+      await tester.tap(chip);
+      await tester.pump();
+
+      List<double> levels() => [
+            for (final k
+                in (layer.getInfo().volumeDb as BridgeScalar_Keyframed).field0)
+              k.value
+          ];
+      expect(levels(), [-100, 0, -100]);
+
+      BridgeKeyframe key(int second, double value) => BridgeKeyframe(
+          time: BridgeRational(num: second, den: 1),
+          value: value,
+          interpIn: const BridgeSideInterp.linear(),
+          interpOut: const BridgeSideInterp.linear());
+      layer.setVolumeDb(
+          value: BridgeScalar.keyframed([key(0, -100), key(1, 0), key(3, -6)]));
+      p.uiState.model.refresh();
+      await tester.pump();
+      await tester.tap(chip);
+      await tester.pump();
+      expect(levels(), [-100, 0, -6]);
+
+      layer.setPan(
+          value: const BridgeScalar.expression(
+              '12', BridgeExpressionLanguage.javaScript));
+      p.uiState.model.refresh();
+      await tester.pump();
+      expect(find.byKey(const ValueKey('audio-pan-value')), findsNothing);
+      expect(find.byType(EffectParamRowExpression), findsOneWidget);
+    });
+
     testWidgets('the pan pot turns the selected layer\'s balance',
         (tester) async {
       final p = freshProject();

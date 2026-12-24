@@ -68,7 +68,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
 cargo build -p lumit_bridge                 # the library the Flutter tests load
 .\scripts\check.ps1                         # CI's Rust checks, in CI's order
-.\scripts\check.ps1 -Crate lumit-core       # the same, one crate
+.\scripts\check.ps1 -Crate lumit-core       # workspace lint, one crate's tests
 ```
 
 From `flutter_ui/`:
@@ -82,8 +82,33 @@ flutter analyze
 - The crate folder is `crates/lumit-bridge`, the package is `lumit_bridge`. Cargo wants the
   package name.
 - `flutter run` builds the Rust side itself. A Rust change needs `q` and a fresh run.
-- The dev profile optimises (`opt-level` 1, deps 2, the four hot crates 3), so a
+- The dev profile optimises (`opt-level` 1, deps 2, hot crates 3), so a
   debugger steps unevenly. Use the tests.
+
+### Short test runs and disk space
+
+Reuse a warm build in the same checkout. For a cold build, the `quick` profile
+keeps debug assertions and skips optimisation, debug symbols and incremental data.
+Use it for focused correctness tests. Use the normal profiles for final checks,
+timing, playback, GPU budgets and the Flutter bridge.
+
+```powershell
+.\scripts\quick-test.ps1 -Crate lumit-keymap
+.\scripts\quick-test.ps1 -Crate lumit-keymap -Filter after_effects -Reuse
+.\scripts\quick-test.ps1 -Crate lumit-gpu -Test all -Filter wgsl_validates
+.\scripts\with-temp-target.ps1 { .\scripts\check.ps1 }
+```
+
+By default the Windows helper runs library tests and removes its temporary Cargo
+output and test profile even on failure. `-Test` selects an integration test.
+`-Reuse` keeps `target/quick` for repeated edits. On any platform use
+`cargo test --profile quick -p lumit-keymap --lib` for the same reusable build.
+When finished, if you own that build and it is idle, run
+`cargo clean --profile quick --target-dir target` from this checkout.
+
+The last example runs the full checks with disposable output. Allow space for the
+whole build. Keep anything you need outside the temporary directory. Never share
+a target directory between checkouts or run a blanket clean on a shared machine.
 
 ## 2. Making a change
 
@@ -108,7 +133,10 @@ flutter analyze
 - After changing a script command, run
   `cargo test -p lumit-script regenerate_scripting_reference -- --ignored` and commit the
   manual's `reference/scripting.md`.
-- `crates/lumit-gpu/tests/wgsl_validates.rs` checks every shader compiles. The CPU-oracle
+- `lumit-gpu` and `lumit-render` build their tests as one program each, since a program per file
+  costs CI a link and a start-up every time. A new file goes in `tests/all/` with a `mod` line in
+  its `main.rs`.
+- `crates/lumit-gpu/tests/all/wgsl_validates.rs` checks every shader compiles. The CPU-oracle
   tests check they're right, and those need a GPU.
 - GPU tests share one device per process and run one at a time. No adapter means a skip,
   unless `LUMIT_REQUIRE_GPU=1`.
@@ -126,24 +154,44 @@ flutter analyze
 everything else. Bug fixes go to `main`, which merges itself into `nightly`. New features go to
 `nightly`, which merges into `main` for the next minor release.
 
-A pull request into `nightly` skips `check` (macOS), `performance`, `ui-budget` and `ofx-conformance`.
-They run on every push and on pull requests into `main`. A change that only touches `web-docs/` skips CI.
+`scripts/ci/plan.py` picks the jobs. Each job lists the files it reads, and runs only when a pull
+request changes one of them. A job that has already passed on the same files is skipped, so merging a
+tested pull request doesn't test it twice. `python scripts/ci/plan.py --explain HEAD` prints what the
+last commit would run. A new job, or a test that reads a file somewhere new, goes in that script.
 
-| Job | Checks |
-|---|---|
-| `check` (macOS) | fmt, clippy `-D warnings`, the tests, a release compile |
-| `windows` | clippy and the tests with media, GPU tests on lavapipe with `LUMIT_REQUIRE_GPU=1`, in two parts |
-| `linux` | fmt, then the same on lavapipe with `LUMIT_REQUIRE_GPU=1` |
-| `performance` | `lumit-bench` against the runner's baseline, fails at 1.6x worse |
-| `flutter-linux` | analyze, the whole Flutter suite, a release build |
-| `flutter-macos` | a release build |
-| `codegen-fresh` | regenerates the bridge and fails on any diff |
-| `coverage` | engine line coverage, `--fail-under-lines 80`, only ever rises |
-| `no-hex-outside-theme` | colour literals outside `flutter_ui/lib/theme/` |
-| `comment-ratchet` | any file with more or fewer comment lines than its baseline |
-| `cargo-deny` | licences, advisories, sources |
-| `no-panics-in-frb-api` | `unwrap`, `expect`, `panic!` and friends in `lumit-bridge/src/api` |
-| `ofx-conformance`, `ofx-handle-fuzz` | the OFX host against real plugins, and under ASan |
+A job shown as skipped had nothing to do. A change to `web-docs/` alone skips CI.
+
+| Runs on | Job | Checks |
+|---|---|---|
+| Every pull request and push | `plan` | fmt, comment lines, colours outside the theme, panics in `lumit-bridge/src/api` |
+| | `linux` | the engine's tests, GPU tests on lavapipe with `LUMIT_REQUIRE_GPU=1` |
+| | `checks` | clippy `-D warnings`, the bridge without media, a release and a browser compile |
+| | `dart` | analyze, and the Flutter tests that need no engine |
+| | `app-linux` | the rest of the Flutter tests, an extension's page on a real window, a release build |
+| | `codegen` | regenerates the bridge and fails on any diff |
+| Files with `cfg` code for that system | `windows-lint`, `macos-lint` | clippy on Windows and on a Mac |
+| Pushes to `main` and `nightly` | `windows` | clippy, and the engine's tests but for `lumit-gpu` and `lumit-render` |
+| | `windows-render` | the `lumit-gpu` and `lumit-render` tests, on lavapipe |
+| | `macos` | the engine's tests, and the app with an extension's page |
+| | `web` | the browser build, which `main` deploys |
+| Once a day, and releases | `performance` | `lumit-bench` against the runner's baseline, fails at 1.6x worse |
+| | `coverage` | engine line coverage, `--fail-under-lines 80`, only ever rises |
+| | `ui-budget` | interface timings, recorded only |
+| | `no-media` | the bridge's tests without media |
+| | `ofx`, `ofx-fuzz` | the OFX host against real plugins, and under ASan |
+| | `deps` | licences, advisories, sources |
+
+A pull request that touches what a later job is about, such as `Cargo.lock` for `deps` or a file with
+`cfg(windows)` for `windows`, runs it early.
+
+When the checks after a merge or the daily ones fail, `report` opens an issue that names the jobs and the
+pull requests merged since they last passed. It closes the issue when they pass again. A job that GitHub
+finds no machine for, a Mac most often, is started again by `ci-retry.yml`.
+
+The daily run repeats the pull request jobs even if they passed. That finds tests that only fail
+sometimes, and saves the build caches when merges have skipped the jobs that save them.
+
+To run a tier by hand: `gh workflow run ci.yml --ref <branch> -f tier=merge`, or `full`.
 
 ## 3. Strings, design and the frontend
 
@@ -216,7 +264,7 @@ One Cargo workspace. Every `crates/lumit-*` folder is a member, one job each.
 | `lumit-roto` | The roto brush's maths |
 | `lumit-ml` | Installed addons: model packs and the model runtime |
 | `lumit-import` | After Effects import |
-| `lumit-lottie` | Vector export: Lottie, dotLottie and animated SVG, the check of what won't come across, and Lottie import |
+| `lumit-lottie` | Vector export: Lottie, dotLottie and animated SVG, the check of what won't come across, and Lottie, SVG and EPS import |
 | `lumit-keymap` | Shortcuts |
 | `lumit-surface` | Control surfaces: Tangent panels through Tangent's Hub, and MIDI controllers through MIDI learn |
 | `lumit-script` | Commands: the named edits scripts, the command line and MCP make, all through one `dispatch`, the JavaScript script runner with After Effects' scripting objects (`ae.js`), and the live endpoint other programs drive the open Lumit through (`live.rs`) |

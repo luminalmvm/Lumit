@@ -344,7 +344,7 @@ fn styled_text_runs_along_a_path_and_converts_to_outlines() {
         .sum();
     assert_eq!(top, 0);
 
-    assert_eq!(outlines(&b, None, 0.0).0.len(), 5);
+    assert_eq!(outlines(&b, None, 0.0, &[]).0.len(), 5);
     let groups = crate::shape_items(&b, None, 0.0);
     assert_eq!(groups.len(), 5, "a group for each letter");
     assert!(lumit_core::shape::modifier::items(&groups)
@@ -573,6 +573,44 @@ fn a_thrown_styled_letter_reaches_past_its_room() {
 }
 
 #[test]
+fn spaced_and_blurred_letters_are_not_cut_off() {
+    let drawn = |b: &TextBlock<'_>, xforms: &[GlyphXform], grow| match b.plain() {
+        true => crate::animated::rasterise_line_grown(b.text, b.size, b.fill, xforms, grow),
+        false => rasterise_zoomed(b, xforms, 1.0, None, grow),
+    };
+    let paragraph = ParagraphStyle::default();
+    let (styled, plain) = (kerned(), TextStyle::default());
+    for style in [&styled, &plain] {
+        for blur in [0.0, 60.0] {
+            let b = block("ABABAB", style, &paragraph);
+            let x = GlyphXform {
+                tracking: if blur > 0.0 { 0.0 } else { 900.0 },
+                blur,
+                ..GlyphXform::default()
+            };
+            let xforms = vec![x; 6];
+            let reach = crate::animated::overhang(&b, &xforms);
+            let wide = reach.map(|r| r + 400);
+            let ink = |grow| {
+                let r = drawn(&b, &xforms, grow);
+                r.rgba
+                    .iter()
+                    .skip(3)
+                    .step_by(4)
+                    .map(|a| u64::from(*a))
+                    .sum::<u64>()
+            };
+            let (near, far) = (ink(reach), ink(wide));
+            assert!(
+                far.abs_diff(near) < far / 10_000,
+                "{blur} {reach:?} {}: {near} of {far}",
+                b.plain()
+            );
+        }
+    }
+}
+
+#[test]
 fn right_to_left_words_wrap_and_keep_their_order_among_left_to_right_ones() {
     let style = kerned();
     let boxed = ParagraphStyle {
@@ -662,4 +700,135 @@ fn a_letter_on_a_rising_path_leans_with_it() {
     let ink: Vec<(i32, usize)> = rgba.chunks_exact(4).enumerate().filter_map(inked).collect();
     let (top, foot) = (ink.first().expect("ink"), ink.last().expect("ink"));
     assert!(foot.0 - top.0 > 20, "top {top:?}, foot {foot:?}");
+}
+
+#[test]
+fn an_accent_stays_over_its_letter_along_a_path() {
+    let (style, paragraph) = (kerned(), ParagraphStyle::default());
+    let path = MaskPolyline {
+        points: vec![[20.0, 150.0], [180.0, 150.0]],
+        arc: vec![0.0, 160.0],
+        ..MaskPolyline::default()
+    };
+    let window = crate::window::Window {
+        scale: 1.0,
+        corner: (0.0, 0.0),
+        size: (200, 200),
+    };
+    let accented = block("x\u{301}", &style, &paragraph);
+    let along = Some((&path, 40.0));
+    let rgba = crate::window::rasterise(&accented, &[], along, [0; 4], &window, false);
+    let inked = |(i, p): (usize, &[u8])| (p[3] > 128).then_some((i % 200, i / 200));
+    let ink: Vec<(usize, usize)> = rgba.chunks_exact(4).enumerate().filter_map(inked).collect();
+    let (top, foot) = (ink.first().expect("ink").1, ink.last().expect("ink").1);
+    let middle = |rows: std::ops::Range<usize>| {
+        let on: Vec<usize> = ink
+            .iter()
+            .filter(|p| rows.contains(&p.1))
+            .map(|p| p.0)
+            .collect();
+        on.iter().sum::<usize>() / on.len().max(1)
+    };
+    let sixth = (foot - top) / 6;
+    let apart = middle(top..top + sixth).abs_diff(middle(foot - sixth..foot));
+    assert!(apart < 12, "{apart} px apart");
+}
+
+#[test]
+fn letters_spread_from_the_side_they_line_up_on_and_their_box_goes_with_them() {
+    use lumit_core::text::TextAlign;
+    let style = TextStyle {
+        plate_on: true,
+        plate: LinearColour([1.0, 0.0, 0.0, 1.0]),
+        ..kerned()
+    };
+    let bounds = |align, tracking, red: bool| {
+        let paragraph = ParagraphStyle {
+            align,
+            ..ParagraphStyle::default()
+        };
+        let b = block("SPREAD", &style, &paragraph);
+        let x = GlyphXform {
+            tracking,
+            ..GlyphXform::default()
+        };
+        let grow = [600; 4];
+        let r = rasterise_zoomed(&b, &[x; 6], 1.0, None, grow);
+        let lit = |p: &[u8]| p[3] > 128 && ((p[1] < 128) == red);
+        let columns = (0..r.width).filter(|x| {
+            (0..r.height).any(|y| lit(&r.rgba[((y * r.width + x) * 4) as usize..][..4]))
+        });
+        let columns: Vec<u32> = columns.collect();
+        [columns[0], columns[columns.len() - 1]].map(|x| x as f32)
+    };
+    for (align, left, right) in [
+        (TextAlign::Left, 0.0, 1.0),
+        (TextAlign::Centre, -0.5, 0.5),
+        (TextAlign::Right, -1.0, 0.0),
+    ] {
+        let added = 5.0 * 72.0 * 0.4;
+        for red in [false, true] {
+            let (still, spread) = (bounds(align, 0.0, red), bounds(align, 400.0, red));
+            let moved = [spread[0] - still[0], spread[1] - still[1]];
+            let wanted = [added * left, added * right];
+            assert!(
+                (0..2).all(|i| (moved[i] - wanted[i]).abs() < 2.0),
+                "{align:?}, box {red}: moved {moved:?}, wanted {wanted:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_see_through_bold_letter_is_one_shade_all_through() {
+    let paragraph = ParagraphStyle::default();
+    let style = TextStyle {
+        faux_bold: true,
+        ..kerned()
+    };
+    let b = block("I", &style, &paragraph);
+    let half = GlyphXform {
+        opacity: 0.5,
+        ..GlyphXform::default()
+    };
+    let drawn = rasterise(&b, &[half]);
+    let window = crate::window::Window {
+        scale: 1.0,
+        corner: (0.0, 0.0),
+        size: (drawn.width, drawn.height),
+    };
+    let windowed = crate::window::rasterise(&b, &[half], None, [0; 4], &window, false);
+    for rgba in [&drawn.rgba, &windowed] {
+        let most = rgba.chunks_exact(4).map(|p| p[3]).max().unwrap();
+        assert!((126..=130).contains(&most), "{most}");
+    }
+}
+
+#[test]
+fn a_faux_bold_letters_outline_is_as_thick_as_the_letter() {
+    let paragraph = ParagraphStyle::default();
+    let bold = TextStyle {
+        faux_bold: true,
+        ..kerned()
+    };
+    let widths = |style: &TextStyle| -> Vec<f64> {
+        let items = crate::shape_items(&block("I", style, &paragraph), None, 0.0);
+        lumit_core::shape::modifier::items(&items)
+            .iter()
+            .filter(|i| i.stroke.is_some())
+            .map(|i| i.stroke_width.value_at(0.0))
+            .collect()
+    };
+    let near = |a: Vec<f64>, b: &[f64]| {
+        a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-3)
+    };
+    assert!(widths(&kerned()).is_empty());
+    assert!(near(widths(&bold), &[72.0 * 0.04]));
+    let outlined = TextStyle {
+        stroke_on: true,
+        stroke_over: true,
+        stroke_width: 9.0,
+        ..bold
+    };
+    assert!(near(widths(&outlined), &[72.0 * 0.04, 9.0]));
 }

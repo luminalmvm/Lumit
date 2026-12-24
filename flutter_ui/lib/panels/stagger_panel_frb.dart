@@ -135,7 +135,7 @@ class _StaggerPanelFrbState extends State<StaggerPanelFrb> {
         entry.info.kind == BridgeLayerKind.bus) {
       return;
     }
-    double frameOf(BridgeKeyframe key) => rationalSeconds(key.time) * fps;
+    double frameOf(BridgeKeyframe key) => laneKeyFrame(key, fps);
     final level = evaluateScalar(opacity, (rising ? to : from) / fps);
     BridgeKeyframe key(int frame, double value) => BridgeKeyframe(
           time: timeOfSubframe(frame.toDouble(), fpsNum, fpsDen),
@@ -295,14 +295,15 @@ class _StaggerPanelFrbState extends State<StaggerPanelFrb> {
               Padding(
                 padding:
                     const EdgeInsetsDirectional.fromSTEB(102, 8, 10, 8),
-                child: Row(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
                   children: [
                     HouseButton(
                       key: const ValueKey('stagger-apply'),
                       onPressed: live ? _apply : null,
                       child: Text(l10n.staggerApply),
                     ),
-                    const SizedBox(width: 8),
                     HouseButton(
                       key: const ValueKey('stagger-line-up'),
                       onPressed: live ? () => _apply(lineUp: true) : null,

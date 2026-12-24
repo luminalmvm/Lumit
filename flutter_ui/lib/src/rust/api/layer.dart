@@ -49,7 +49,7 @@ import 'transcript.dart';
 import 'wire_tie.dart';
 part 'layer.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `bands_of`, `bridge_clip`, `bridge_switches`, `clamped_property`, `clip_ops`, `clip_picture_size`, `clip_source_duration`, `clip_under`, `clips_and_index`, `commit_clips_with_offset`, `commit_clips`, `commit_masks`, `commit_paint`, `commit_puppet`, `commit_shape_items`, `commit`, `comp_time`, `composition`, `core`, `core`, `core`, `core`, `core`, `document`, `edit_shape_item`, `empty`, `empty`, `exr_path`, `instance_home`, `is_graph_inputs`, `item`, `layer_time_of_frame`, `leaving`, `migrate_in`, `of`, `of`, `of`, `of`, `placed_graph_of`, `placed`, `project`, `rational_of`, `read_at`, `read_at`, `read_at`, `read_layer_info`, `read_layer`, `read`, `read`, `reanchored_span`, `reload_extract_channels`, `retime_or_identity`, `seed_extract_channels`, `sequenced`, `shape_ops`, `source_length`, `stretch_by`, `transform_ops`, `trimmed`, `unretime_op`, `with_effects`, `with_instances`, `write_at`, `write_at`, `write_fade`, `write_layer`, `write_over`, `write`, `write`, `write`
+// These functions are ignored because they are not marked as `pub`: `bands_of`, `bridge_clip`, `bridge_switches`, `clamped_property`, `clip_ops`, `clip_picture_size`, `clip_source_duration`, `clip_under`, `clips_and_index`, `commit_clips_with_offset`, `commit_clips`, `commit_masks`, `commit_paint`, `commit_puppet`, `commit_shape_items`, `commit`, `comp_time`, `composition`, `core`, `core`, `core`, `core`, `core`, `document`, `duplicate_among`, `edit_shape_item`, `empty`, `empty`, `exr_path`, `group_stack_holding`, `instance_home`, `is_graph_inputs`, `item`, `keys_held`, `layer_time_of_frame`, `leaving_document`, `leaving`, `migrate_in`, `of`, `of`, `of`, `of`, `placed_graph_of`, `placed`, `project`, `rational_of`, `read_at`, `read_at`, `read_at`, `read_layer_info`, `read_layer`, `read`, `read`, `reanchored_span`, `reload_extract_channels`, `retime_or_identity`, `room_for`, `seed_extract_channels`, `sequenced`, `shape_ops_by`, `shape_ops`, `source_length`, `source_size`, `stretch_by`, `transform_ops`, `trimmed`, `unretime_op`, `with_effects`, `with_instances`, `write_at`, `write_at`, `write_fade`, `write_layer`, `write_over`, `write`, `write`, `write`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `InstanceHome`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `try_from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `comp_id`, `id`, `new`, `project_id`
@@ -3334,13 +3334,6 @@ class LayerReference {
         that: this,
       );
 
-  /// Whether this layer can take `item` as its source, so a menu offers only
-  /// what works: a picture layer wants a picture, a sound layer wants sound,
-  /// and a composition can't hold itself. Probes the file, so ask as a menu
-  /// opens.
-  bool canTakeSource({required ItemReference item}) => BridgeLib.instance.api
-      .crateApiLayerLayerReferenceCanTakeSource(that: this, item: item);
-
   /// This layer's captions, or `None` when it is not a caption layer.
   BridgeCaptions? captions() =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceCaptions(
@@ -3548,7 +3541,7 @@ class LayerReference {
           .crateApiLayerLayerReferenceCopyEffects(that: this, effects: effects);
 
   /// This layer as text, for [`crate::api::composition::CompositionReference::
-  /// paste_layer`] — the clipboard's payload.
+  /// paste_layers`] — the clipboard's payload.
   ///
   /// The whole layer: its kind and source, its transform with every keyframe,
   /// its masks, paint, effects, switches, markers and retime. It is the
@@ -3713,6 +3706,11 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceDuplicate(
         that: this,
       );
+
+  static List<LayerReference> duplicateAll(
+          {required List<LayerReference> layers}) =>
+      BridgeLib.instance.api
+          .crateApiLayerLayerReferenceDuplicateAll(layers: layers);
 
   /// Copy each of `effects` onto this layer, each copy right after its
   /// original, as one undo step. Answers the copies' ids, in stack order.
@@ -4300,8 +4298,8 @@ class LayerReference {
   /// [`Self::has_audio`], and what tells a matte or a layer-valued effect
   /// parameter which layers are worth offering.
   ///
-  /// Every synthetic kind draws except the two that carry no pixels at all: a
-  /// Camera (it *is* a viewpoint) and a Null (a transform and nothing else).
+  /// Every synthetic kind draws except the three that carry no pixels at all: a
+  /// Camera (it *is* a viewpoint), a Light and a Null (a transform).
   /// Footage draws only when its container carries a video stream, so an
   /// audio-only clip answers false. An Audio layer answers false
   /// whatever its file holds — that is what the flag means. Probing costs an
@@ -4355,7 +4353,7 @@ class LayerReference {
       );
 
   /// Append a `.lumfx` preset's effects to this layer's stack, or with
-  /// `clip` to that clip's own, as one op.
+  /// `clip` to that clip's own or with `group` to that group's, as one op.
   ///
   /// Each arrives with a **fresh** instance id: applying one preset to
   /// several layers must not give them effects that share an id, since an id
@@ -4364,9 +4362,13 @@ class LayerReference {
   /// A document written by a newer Lumit still loads — unknown fields ride
   /// along in each effect's `extra` map, exactly as the project file tolerates
   /// additions. Only text that is not a preset at all is refused.
-  void loadPreset({required String text, UuidValue? clip}) =>
+  void loadPreset(
+          {required String text,
+          UuidValue? clip,
+          int? atFrame,
+          UuidValue? group}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceLoadPreset(
-          that: this, text: text, clip: clip);
+          that: this, text: text, clip: clip, atFrame: atFrame, group: group);
 
   /// The gain line each of `clips` needs for the integrated loudness of the
   /// stretch of the file it plays to land at `target_lufs`. A clip that isn't
@@ -4803,8 +4805,8 @@ class LayerReference {
           that: this, name: name, colour: colour, nodes: nodes);
 
   /// Serialise this layer's effect stack to `.lumfx` JSON: the whole of it,
-  /// or with `only` the one effect of that id, which may be on the layer or
-  /// on one of its clips.
+  /// or with `only` the one effect of that id, which may be on the layer, on
+  /// one of its clips or on a group.
   ///
   /// Returns the text rather than writing a file: choosing where something
   /// goes is the file picker's job, and the engine has no business opening one.
@@ -4837,12 +4839,12 @@ class LayerReference {
         that: this,
       );
 
-  /// The rows a new `name` on this layer starts somewhere other than its
+  /// The rows a new effect like `effect` starts somewhere other than its
   /// schema says: the points it centres on the picture its stack runs on,
   /// as a Transform's anchor and position. Reset puts them back there.
-  List<BridgeParamValue> seededDefaults({required String name}) =>
-      BridgeLib.instance.api
-          .crateApiLayerLayerReferenceSeededDefaults(that: this, name: name);
+  List<BridgeParamValue> seededDefaults({required UuidValue effect}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceSeededDefaults(
+          that: this, effect: effect);
 
   /// The adjustment switch: set this layer's own picture aside and
   /// run its effect stack on the composite beneath it, or give it back.
@@ -5050,9 +5052,10 @@ class LayerReference {
   /// **Set as default**: write this copy's value for `control` into the
   /// template, for every copy that has not set its own, and let this copy
   /// follow the template again. One undo step.
-  void setCopyAsDefault({required String control, UuidValue? clip}) =>
+  void setCopyAsDefault(
+          {required String control, UuidValue? clip, required int atFrame}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceSetCopyAsDefault(
-          that: this, control: control, clip: clip);
+          that: this, control: control, clip: clip, atFrame: atFrame);
 
   /// Set one of a text control's further rows on this copy: its font.
   void setCopyFont(
@@ -5387,7 +5390,7 @@ class LayerReference {
   /// picture is its art's bounding box, and the layer's origin is that box's
   /// top-left corner — so growing the box leftwards, which is what dragging
   /// the left-most point left does, would slide every *other* point right by
-  /// the same amount. Position follows the corner to cancel that, in the same
+  /// the same amount. The anchor follows the corner to cancel that, in the same
   /// op, so one drag is still one undo step.
   ///
   /// **`at` is where the playhead is**, and it matters only for an item whose

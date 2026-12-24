@@ -172,8 +172,8 @@ fn the_hud_guard_fires_on_static_detail_and_not_on_moving_content() {
 fn the_fallback_knob_chooses_blend_or_nearest_where_both_are_occluded() {
     let (w, h) = (16, 16);
     let n = w * h;
-    let a = vec![0u8; n * 4];
-    let b = vec![200u8; n * 4];
+    let a = [0u8, 0, 0, 255].repeat(n);
+    let b = [200u8, 200, 200, 255].repeat(n);
     let dead = || FlowField {
         w,
         h,

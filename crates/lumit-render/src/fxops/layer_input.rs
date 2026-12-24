@@ -91,6 +91,8 @@ pub(crate) fn masked(
     compositor.composite_with_camera(ctx, w, h, [0.0; 4], &[layer], None)
 }
 
+pub use lumit_gpu::fx::points_draw::Part;
+
 /// [`render_layer_input`]'s sibling for a picture read as a map: set down on
 /// the consuming layer's raster `(w, h)` where the Map placement row says,
 /// rather than stretched over it. `size` is the referenced layer's own size
@@ -107,7 +109,7 @@ pub fn place_layer_input(
     size: [f32; 2],
     place: &crate::draw::MapPlace,
     of: (f32, f32),
-) -> Tex {
+) -> Option<(Tex, Option<Part>)> {
     let (sw, sh) = (size[0].max(1.0), size[1].max(1.0));
     let (ow, oh) = (of.0.max(1.0), of.1.max(1.0));
     // The consuming layer's pixels onto its raster, which is smaller under a
@@ -132,7 +134,26 @@ pub fn place_layer_input(
             0.0,
         )
     });
-    compositor.composite_with_camera(
+    let pre = lumit_gpu::composite::concat_place(raster, onto);
+    let part = match place.part && place.ground == [0.0; 4] {
+        true => covered(pre, (sw, sh), (w, h))?,
+        false => None,
+    };
+    let (pre, w, h) = part.map_or((pre, w, h), |part| {
+        let [x, y] = part.at.map(|v| -v as f32);
+        let moved = lumit_gpu::composite::place_matrix(
+            (x, y),
+            (0.0, 0.0),
+            (100.0, 100.0),
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        );
+        let pre = lumit_gpu::composite::concat_place(moved, pre);
+        (pre, part.size[0], part.size[1])
+    });
+    let made = compositor.composite_with_camera(
         ctx,
         w,
         h,
@@ -153,9 +174,73 @@ pub fn place_layer_input(
             rotation_y_deg: 0.0,
             three_d: false,
             layer_mask: None,
-            pre: Some(lumit_gpu::composite::concat_place(raster, onto)),
+            pre: Some(pre),
             premultiplied,
         }],
         None,
-    )
+    );
+    Some((made, part))
+}
+
+fn covered(m: [[f32; 4]; 4], size: (f32, f32), (w, h): (u32, u32)) -> Option<Option<Part>> {
+    let (mut low, mut high) = ([f32::MAX; 2], [f32::MIN; 2]);
+    for (x, y) in [(0.0, 0.0), (size.0, 0.0), (0.0, size.1), size] {
+        let at = |row: usize| m[0][row] * x + m[1][row] * y + m[3][row];
+        let depth = at(3);
+        if depth.is_nan() || depth <= 1e-6 {
+            return Some(None);
+        }
+        for (axis, v) in [at(0) / depth, at(1) / depth].into_iter().enumerate() {
+            if !v.is_finite() {
+                return Some(None);
+            }
+            low[axis] = low[axis].min(v);
+            high[axis] = high[axis].max(v);
+        }
+    }
+    let span = |axis: usize, n: u32| {
+        let from = (low[axis].floor() - 2.0).clamp(0.0, n as f32) as u32;
+        let to = (high[axis].ceil() + 2.0).clamp(0.0, n as f32) as u32;
+        (from, to.saturating_sub(from))
+    };
+    let ((x, pw), (y, ph)) = (span(0, w), span(1, h));
+    if pw == 0 || ph == 0 {
+        return None;
+    }
+    let small = u64::from(pw) * u64::from(ph) * 4 <= u64::from(w) * u64::from(h) * 3;
+    Some(small.then_some(Part {
+        at: [x as i32, y as i32],
+        size: [pw, ph],
+        of: [w, h],
+    }))
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod tests {
+    use super::covered;
+
+    fn at(x: f32, y: f32, turn: f32) -> [[f32; 4]; 4] {
+        let (by, flat) = ((200.0, 200.0), (0.0, 0.0));
+        lumit_gpu::composite::place_matrix((x, y), flat, by, turn, 0.0, 0.0, 0.0)
+    }
+
+    #[test]
+    fn a_picture_is_cut_to_what_it_covers() {
+        let part = |m| covered(m, (20.0, 10.0), (200, 100)).expect("on the raster");
+        let near = part(at(50.0, 30.0, 0.0)).expect("a part");
+        assert_eq!(
+            (near.at, near.size, near.of),
+            ([48, 28], [44, 24], [200, 100])
+        );
+        let edge = part(at(-30.0, 90.0, 0.0)).expect("a part");
+        assert_eq!((edge.at, edge.size), ([0, 88], [12, 12]));
+        let turned = part(at(100.0, 30.0, 90.0)).expect("a part");
+        assert!(turned.at[0] <= 80 && turned.size[0] >= 20 && turned.size[1] >= 40);
+        assert!(covered(at(300.0, 0.0, 0.0), (20.0, 10.0), (200, 100)).is_none());
+        assert_eq!(
+            covered(at(0.0, 0.0, 0.0), (100.0, 50.0), (200, 100)),
+            Some(None)
+        );
+    }
 }

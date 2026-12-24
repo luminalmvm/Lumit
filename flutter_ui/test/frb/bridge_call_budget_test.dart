@@ -33,7 +33,8 @@ import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/state.dart';
 import 'package:lumit_flutter/state/animated_mask_paths.dart';
 import 'package:lumit_flutter/state/comp_time.dart';
-import 'package:lumit_flutter/state/dock.dart' show Panel;
+import 'package:lumit_flutter/state/dock.dart';
+import 'package:lumit_flutter/state/viewer_views.dart' show ViewLayout;
 import 'package:lumit_flutter/state/dropper.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:lumit_flutter/state/viewer_view.dart';
@@ -1464,6 +1465,7 @@ void main() {
       // A window centred on a raster smaller than itself, so it answers for
       // anywhere the pointer can go and no read is due on any of the moves
       // below. The pixels do not matter; the covering does.
+      p.uiState.dropperRevision = p.uiState.model.heldRevision;
       p.uiState.dropperPatch.value = BridgeSampledPixels(
         window: dropperWindow,
         rgba: Uint8List(dropperWindow * dropperWindow * 4),
@@ -1691,6 +1693,29 @@ void main() {
       );
     });
 
+    testWidgets('two views of one comp share its exposure', (tester) async {
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(name: 'A')..addSolidLayer();
+      p.uiState.setSelectedComp(comp);
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(900, 600),
+        child: const ViewerPanelFrb(),
+      ));
+      p.uiState.views.setLayout(Panel.viewer.pane(), ViewLayout.twoAcross);
+      await settleFrb(tester, minRounds: 8);
+
+      counter
+        ..reset()
+        ..counting = true;
+      p.uiState.setViewerStops(1);
+      await tester.pump();
+      counter.counting = false;
+      expect(counter.calls['composition_reference_set_viewer_look'], 2,
+          reason: counter.ranking());
+    });
+
     /// **A path drag shows the picture it is making.**
     ///
     /// Dragging a point used to move the wireframe and leave the picture until
@@ -1818,6 +1843,65 @@ void main() {
         reason: 'a point drag asked the engine too often:\n'
             '${counter.ranking()}',
       );
+    });
+
+    testWidgets('a bar drag previews the picture whatever the layer count',
+        (tester) async {
+      Future<int> costOfDrag(int others) async {
+        final p = freshProject();
+        final comp = p.state.project!.newComposition(name: 'Scene');
+        for (var i = 0; i < others; i++) {
+          comp.addSolidLayer();
+        }
+        final layer = comp.addSolidLayer();
+        p.uiState.setSelectedComp(comp);
+        p.uiState.model.refresh();
+        await tester.pumpWidget(hostPanel(
+          state: p.state,
+          uiState: p.uiState,
+          size: const Size(1100, 600),
+          child: const TimelinePanelFrb(),
+        ));
+        await settleFrb(tester, minRounds: 8);
+
+        final bar = find.byKey(
+            ValueKey<String>('tl-bar-fill-${layer.internallayerId}'));
+        final was = layer.getInfo().inFrame;
+        final gesture = await tester.startGesture(tester.getCenter(bar),
+            kind: PointerDeviceKind.mouse);
+        counter
+          ..reset()
+          ..counting = true;
+        for (final (step, moves) in [(3.0, 20), (-3.0, 19)]) {
+          for (var i = 0; i < moves; i++) {
+            await gesture.moveBy(Offset(step, 0));
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+        }
+        await tester.pump(const Duration(milliseconds: 40));
+        counter.counting = false;
+        final cost = counter.total;
+        final shown = counter.calls['project_reference_stage_disarm'] ?? 0;
+        final written = counter.calls['staged:layer_reference_set_span'] ?? 0;
+        // ignore: avoid_print
+        print('BAR DRAG COST, $others others: $cost calls\n'
+            '${counter.ranking()}');
+        expect(written, greaterThan(0), reason: counter.ranking());
+        expect(shown, greaterThan(written),
+            reason: 'back where it started, the bar still shows the last move');
+        expect(counter.calls['layer_reference_set_span'] ?? 0, 0,
+            reason: 'the document learns once, on release');
+        await gesture.up();
+        await tester.pump();
+        expect(layer.getInfo().inFrame, was);
+        return cost;
+      }
+
+      final few = await costOfDrag(1);
+      final many = await costOfDrag(30);
+      expect(many, lessThanOrEqualTo(few + 8),
+          reason: 'a bar drag asked more with more layers');
+      expect(few, lessThan(260));
     });
 
     /// **An edit's follow-on is one wave** (WP-5, ui-performance §4.5).

@@ -17,6 +17,7 @@
 // Everything drawn rides in on the read model. The bridge is crossed from a
 // released gesture and from the claimed-key picture fetches.
 
+import '../state/os_keys.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -412,17 +413,19 @@ class _AudioClipStripState extends State<AudioClipStrip> {
         BarGrab.trimIn => [from.toDouble()],
         BarGrab.trimOut => [to.toDouble()],
       },
-      targets: [
-        // The dragged clip's own ends are dropped: a target standing where a
-        // source already is pins the drag where it started.
-        ...widget.snapTargets
-            .where((target) => target.frame != from && target.frame != to),
+      // The dragged clip's own ends are dropped: a target standing where a
+      // source already is pins the drag where it started.
+      targets: widget.snapTargets
+          .where((target) => target.frame != from && target.frame != to)
+          .followedBy([
         if (sound != null) SnapTarget(sound.toDouble(), SnapKind.editPoint),
-      ],
+      ]),
       magnet: !snapSuspended(
-          controlPressed: HardwareKeyboard.instance.isControlPressed),
+          controlPressed: ctrlHeld()),
     );
-    if (drag.grab != BarGrab.move) return (snapped.delta, 0);
+    final spare = math.max(0, to - from - 1);
+    if (drag.grab == BarGrab.trimIn) return (math.min(snapped.delta, spare), 0);
+    if (drag.grab == BarGrab.trimOut) return (math.max(snapped.delta, -spare), 0);
     if (!widget.quantise && snapped.caught == null) {
       return (raw.floor(), raw - raw.floor());
     }
@@ -530,8 +533,9 @@ class _AudioClipStripState extends State<AudioClipStrip> {
           grab: held.grab,
           from: held.from,
           at: event.position,
-          moved:
-              held.moved || (event.position - held.from).distance > _clickSlop,
+          moved: held.moved ||
+              (event.position - held.from).distance >
+                  (widget.razor ? kTouchSlop : _clickSlop),
           stretch: held.stretch,
         ));
     _publish();
@@ -553,12 +557,14 @@ class _AudioClipStripState extends State<AudioClipStrip> {
     // The header's own control answered this press; the clip is not also
     // picked by it, and the razor does not also cut through it.
     if (onControl) return;
-    if (!held.moved) {
-      if (widget.razor) {
-        widget.onRazor(widget.razorFrameAt(_localX(event.position)).round());
-      } else if (held.clip case final clip?) {
-        widget.onSelect(clip);
+    if (widget.razor) {
+      if (!held.moved) {
+        widget.onRazor(widget.razorFrameAt(_localX(held.from)).round());
       }
+      return;
+    }
+    if (!held.moved) {
+      if (held.clip case final clip?) widget.onSelect(clip);
       return;
     }
     // A trim that moved nothing is not an edit. A move that moved no frames
@@ -702,7 +708,8 @@ class _AudioClipStripState extends State<AudioClipStrip> {
     // Close in the bands are the filtered signal, so the full wave is asked.
     final bands = widget.style.needsBands && waveBandsResolve(secondsPerPixel);
     final key = '${widget.mode.name}|${request.key}|${clip.startFrame}'
-        '|${clip.endFrame}|${clip.retimed}|$bands';
+        '|${clip.endFrame}|$bands'
+        '|${waveSource(context, widget.track.entry, clip)}';
     if (_keys[id] == key) return;
     _keys[id] = key;
     final layer = widget.track.entry.layer;
@@ -963,6 +970,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
                   onPointerUp: (_) => _gainUp(clip),
                   onPointerCancel: (_) {
                     _escape.end();
+                    _gainTick.cancel();
                     setState(() => _gain = null);
                   },
                   child: line,

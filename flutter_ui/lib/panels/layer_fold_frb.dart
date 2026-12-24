@@ -25,6 +25,8 @@ import 'package:lumit_flutter/l10n/engine_labels.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/state/copies.dart' show copyRowsWithoutLane;
 import 'package:lumit_flutter/state/layer_bounds.dart' show isGeometryOptions, meshKindOf;
+import 'package:lumit_flutter/state/text_documents.dart'
+    show writeTextSourceScalar;
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
@@ -1249,7 +1251,7 @@ List<LayerFoldRow> withHeadingsShut(
   if (shut.isEmpty) return rows;
   final out = <LayerFoldRow>[];
   int? under;
-  for (final row in rows) {
+  for (final (index, row) in rows.indexed) {
     if (under != null && row.depth > under) continue;
     under = null;
     if (row is FoldGroupRow && shut.contains(row.path)) {
@@ -1261,6 +1263,9 @@ List<LayerFoldRow> withHeadingsShut(
         depth: row.depth,
         enabled: row.enabled,
         named: row.named,
+        inside: [
+          ...rows.skip(index + 1).takeWhile((r) => r.depth > row.depth),
+        ],
       ));
     } else if (row is FoldGroupRow &&
         row.waveform == true &&
@@ -1908,9 +1913,9 @@ BridgeShapeItem shapeWithColour(
 /// The first pair of an item's dash list, or a still zero where it has none —
 /// which is what a solid outline reads as.
 BridgeScalar _dashAt(BridgeShapeItem item, int index) =>
-    index < item.dashes.length
-        ? item.dashes[index]
-        : const BridgeScalar.static_(0);
+    item.dashes.isEmpty
+        ? const BridgeScalar.static_(0)
+        : item.dashes[index % item.dashes.length];
 
 BridgeScalar shapeScalarOf(BridgeShapeItem item, ShapeValue value,
         {int stop = 0}) =>
@@ -2159,8 +2164,8 @@ BridgeShapeItem shapeItemWith(
     // there is no separate "add dashes" gesture, and a list of one would only
     // be read as a pair anyway.
     dashes: switch (value) {
-      ShapeValue.dash => [to!, _dashAt(item, 1)],
-      ShapeValue.gap => [_dashAt(item, 0), to!],
+      ShapeValue.dash => [to!, _dashAt(item, 1), ...item.dashes.skip(2)],
+      ShapeValue.gap => [_dashAt(item, 0), to!, ...item.dashes.skip(2)],
       _ => item.dashes,
     },
     dashOffset: at(ShapeValue.dashOffset, item.dashOffset),
@@ -2378,7 +2383,9 @@ List<BridgeShapeEntry> shapeEntriesWithScalar(
 /// Fractional on purpose: with the magnet off a key may sit *between* frames
 /// (docs/07 §4.5), and it has to draw where it actually is.
 double laneKeyFrame(BridgeKeyframe key, double fps) =>
-    rationalSeconds(key.time) * fps;
+    onKeyGrid(rationalSeconds(key.time) * fps);
+
+double onKeyGrid(double frame) => (frame * 1000).round() / 1000;
 
 /// The exact time of a (possibly fractional) frame position — what a lane key
 /// drag commits.
@@ -2446,16 +2453,17 @@ void asOneUndoStep(ProjectReference? project, void Function() body,
 bool moveLaneKeys({
   required BridgeLayerEntry entry,
   required LayerFoldRow row,
-  required Map<int, BridgeRational> times,
+  required Map<int, BridgeRational?> times,
   // Only a **group header's** row reads it: its list lives on the
   // comp, not the layer. Optional so the layer arms stay callable from tests
   // that hold no composition.
   CompositionReference? comp,
+  Set<String> alsoMoving = const {},
 }) {
   if (times.isEmpty) return false;
 
   List<BridgeKeyframe>? movedBy(
-    Map<int, BridgeRational> times,
+    Map<int, BridgeRational?> times,
     List<BridgeKeyframe> keys,
   ) {
     if (times.keys.any((i) => i < 0 || i >= keys.length)) return null;
@@ -2468,7 +2476,7 @@ bool moveLaneKeys({
             interpIn: keys[i].interpIn,
             interpOut: keys[i].interpOut,
           )
-        else
+        else if (!times.containsKey(i))
           keys[i],
     ];
     // Strictly ascending, or nothing: the engine refuses a curve whose times
@@ -2555,7 +2563,7 @@ bool moveLaneKeys({
         };
         if (own.isEmpty) return s;
         final next = movedBy(own, keys);
-        return next == null ? null : withKeys(s, next, 0);
+        return next == null ? null : withKeys(s, next, keys.last.value);
       }
 
       for (final instance in stack) {
@@ -2594,9 +2602,25 @@ bool moveLaneKeys({
         if (keys == null) return false;
         final next = moved(keys);
         if (next == null) return false;
+        for (final pair in cachedListPairs(info.name)) {
+          if (pair.x != param.id && pair.y != param.id) continue;
+          if (!info.linkedPairs.contains(pair.stem)) continue;
+          final other = pair.x == param.id ? pair.y : pair.x;
+          final path = foldRowPath('${entry.layer.internallayerId}', row);
+          if (alsoMoving.contains(
+              '${path.substring(0, path.length - param.id.length)}$other')) {
+            continue;
+          }
+          if (instance.getValue(id: other)
+              case BridgeEffectValue_Float(:final field0)) {
+            final half = movedChannel(field0);
+            if (half == null) return false;
+            instance.setValue(id: other, value: BridgeEffectValue.float(half));
+          }
+        }
         instance.setValue(
           id: param.id,
-          value: wrap(withKeys(scalar, next, 0)),
+          value: wrap(withKeys(scalar, next, keys.last.value)),
         );
         entry.layer.setEffects(effects: stack);
         return true;
@@ -2645,7 +2669,7 @@ bool moveLaneKeys({
           return entry.layer.moveMaskPathKey(
             id: mask.id,
             from: mask.pathKeys[index].time,
-            to: times.values.first,
+            to: times.values.first!,
           );
         }
         final next = moved(mask.pathKeys);
@@ -2656,8 +2680,9 @@ bool moveLaneKeys({
       if (scalar is! BridgeScalar_Keyframed) return false;
       final next = moved(scalar.field0);
       if (next == null) return false;
+      final now = entry.layer.getMasks().firstWhere((m) => m.id == mask.id);
       entry.layer.setMask(
-        mask: maskWithScalar(mask, value, BridgeScalar.keyframed(next), vertex),
+        mask: maskWithScalar(now, value, BridgeScalar.keyframed(next), vertex),
         at: null,
       );
       return true;
@@ -2674,7 +2699,7 @@ bool moveLaneKeys({
           return entry.layer.moveShapePathKey(
             id: item.id,
             from: item.pathKeys[index].time,
-            to: times.values.first,
+            to: times.values.first!,
           );
         }
         final next = moved(item.pathKeys);
@@ -2695,22 +2720,24 @@ bool moveLaneKeys({
         );
         return true;
       }
-      var written = item!;
+      final edits = <(int, BridgeScalar)>[];
       final slots = isColourValue(value)
           ? [for (final channel in const [0, 1, 2]) shapeSlot(value, stop, channel)]
           : [stop];
       for (final channel in slots) {
-        final shapeScalar = shapeScalarOf(item, value, stop: channel);
+        final shapeScalar = shapeScalarOf(item!, value, stop: channel);
         if (shapeScalar is! BridgeScalar_Keyframed) return false;
         final shapeNext = moved(shapeScalar.field0);
         if (shapeNext == null) return false;
-        written = shapeWithScalar(
-            written, value, BridgeScalar.keyframed(shapeNext),
-            stop: channel);
+        edits.add((channel, BridgeScalar.keyframed(shapeNext)));
       }
       entry.layer.setShapeContents(
-        contents:
-            entry.layer.getShapeContents().withItem(item.id, (_) => written),
+        contents: entry.layer.getShapeContents().withItem(
+            item!.id,
+            (was) => edits.fold(
+                was,
+                (item, edit) =>
+                    shapeWithScalar(item, value, edit.$2, stop: edit.$1))),
         at: null,
       );
       return true;
@@ -2739,8 +2766,10 @@ bool moveLaneKeys({
       if (scalar is! BridgeScalar_Keyframed) return false;
       final next = moved(scalar.field0);
       if (next == null) return false;
+      final now =
+          entry.layer.getInfo().paint.firstWhere((s) => s.id == stroke.id);
       entry.layer.setStroke(
-        stroke: strokeWithScalar(stroke, value, BridgeScalar.keyframed(next)),
+        stroke: strokeWithScalar(now, value, BridgeScalar.keyframed(next)),
       );
       return true;
 
@@ -2749,9 +2778,25 @@ bool moveLaneKeys({
       if (scalar is! BridgeScalar_Keyframed) return false;
       final next = moved(scalar.field0);
       if (next == null) return false;
+      final now =
+          entry.layer.getPuppet()!.pins.firstWhere((p) => p.id == pin.id);
       entry.layer.setPuppetPin(
-        pin: puppetPinWithScalar(pin, value, BridgeScalar.keyframed(next)),
+        pin: puppetPinWithScalar(now, value, BridgeScalar.keyframed(next)),
       );
+      return true;
+
+    case FoldTextRow(:final source):
+      final keys = keysOfScalar(source.scalar);
+      final next = keys == null ? null : moved(keys);
+      if (next == null) return false;
+      writeTextSourceScalar(
+          entry.layer, source.counts, withKeys(source.scalar, next, 0));
+      return true;
+
+    case FoldFlowRow(rate: BridgeScalar_Keyframed(:final field0)):
+      final next = moved(field0);
+      if (next == null) return false;
+      entry.layer.setFlowInputRate(value: BridgeScalar.keyframed(next));
       return true;
 
     case _:
@@ -3424,7 +3469,7 @@ List<LayerFoldRow> layerFoldRows({
   // Contents first of the three: a shape layer's art *is* its picture, so it
   // comes before the masks that gate that picture and the effects that process
   // it (docs/06 render order).
-  if (info.shapeContents.isNotEmpty) {
+  if (info.kind == BridgeLayerKind.shape || info.shapeContents.isNotEmpty) {
     final contentsOpen = open.contains(contentsPath(id));
     rows.add(FoldGroupRow(
       path: contentsPath(id),
@@ -3475,12 +3520,19 @@ List<LayerFoldRow> layerFoldRows({
               rows.add(FoldShapePaintRow(item, ShapePaint.combine,
                   depth: depth + 1));
             }
-            // An item combined into the run in front of it lends its **path**
-            // and nothing else: the run is drawn once, with the paint of the
-            // item that starts it. Showing the rest of its rows would be a
-            // page of settings that change nothing, the same refusal a dash
-            // on a fill-only shape already gets.
-            if (item.combine != 0) continue;
+            // An item combined into the run in front of it lends its **path**,
+            // or the size of its drawn shape, and nothing else: the run is
+            // drawn once, with the paint of the item that starts it. Showing
+            // the rest of its rows would be a page of settings that change
+            // nothing, the same refusal a dash on a fill-only shape gets.
+            if (item.combine != 0) {
+              for (final value in item.primitive == null
+                  ? const [ShapeValue.path]
+                  : primitiveValues(item.primitive!.kind)) {
+                rows.add(FoldShapeValueRow(item, value, depth: depth + 1));
+              }
+              continue;
+            }
             // What the inside of the path is painted with comes first,
             // because it is what the rest of the rows modify. A shape with no
             // fill has no colour to show and nothing to ramp.

@@ -148,16 +148,28 @@ fn forget() {
 
 /// Throw away what an install that died halfway left behind.
 ///
-/// Only when nothing is installing: the slot is what tells a leftover from a
-/// job in progress, and the page lists while an install runs.
+/// Only when nothing is installing here, and only what is a day old: another
+/// Lumit may be halfway through an install of its own.
 fn sweep() {
     let Some(root) = dir() else {
         return;
     };
     if let Ok(_slot) = SLOT.try_lock() {
-        let _ = fs::remove_dir_all(root.join(STAGING));
+        let staging = root.join(STAGING);
+        for left in fs::read_dir(&staging).into_iter().flatten().flatten() {
+            let name = left.file_name();
+            let made = name
+                .to_str()
+                .and_then(|n| n.rsplit('-').next()?.parse().ok());
+            if nonce().saturating_sub(made.unwrap_or(0)) > A_DAY {
+                let _ = fs::remove_dir_all(left.path());
+            }
+        }
+        let _ = fs::remove_dir(staging);
     }
 }
+
+const A_DAY: u128 = 86_400_000_000_000;
 
 fn walk() -> Vec<Installed> {
     let Some(root) = dir() else {
@@ -217,6 +229,11 @@ pub fn find(task: Task) -> Option<Installed> {
 /// and a pack can change them without changing its version.
 #[must_use]
 pub fn identity(manifest: &Manifest) -> [u8; 32] {
+    identity_on(manifest, runtime::provider())
+}
+
+#[must_use]
+pub fn identity_on(manifest: &Manifest, provider: &str) -> [u8; 32] {
     let mut out = [0u8; 32];
     if let Some(platform) = manifest.platform() {
         for download in &platform.downloads {
@@ -227,7 +244,7 @@ pub fn identity(manifest: &Manifest) -> [u8; 32] {
     }
     let (provider, numbers) = match manifest.model.as_ref().map(|model| &model.arch) {
         Some(Arch::DeepFilter(names)) => (runtime::CPU, serde_json::to_string(names).ok()),
-        _ => (runtime::provider(), None),
+        _ => (provider, None),
     };
     let mut fold = 0xcbf2_9ce4_8422_2325_u64;
     let parts = [manifest.id.as_str(), manifest.version.as_str(), provider];
@@ -277,7 +294,7 @@ pub fn installed_identity(task: Task) -> Option<[u8; 32]> {
             }
         }
     }
-    let answer = named_pack(task);
+    let answer = installed_identity_on(task, provider);
     // Taken again rather than held across the reading above: the first reading
     // of a run walks the addons folder, and no other thread may be made to
     // wait on that (14-ENGINEERING-RULES §1.3).
@@ -303,7 +320,8 @@ type Known = Option<(u64, &'static str, Vec<(Task, Option<[u8; 32]>)>)>;
 
 static KNOWN: Mutex<Known> = Mutex::new(None);
 
-fn named_pack(task: Task) -> Option<[u8; 32]> {
+#[must_use]
+pub fn installed_identity_on(task: Task, provider: &str) -> Option<[u8; 32]> {
     // A pack with nothing to run it paints nothing, so those frames are the
     // built-in engine's and have to be named as the built-in engine's. The
     // moment the runtime arrives the folder's generation moves and the key
@@ -311,7 +329,7 @@ fn named_pack(task: Task) -> Option<[u8; 32]> {
     if matches!(runtime::status(), runtime::RuntimeStatus::Missing) {
         return None;
     }
-    find(task).map(|installed| identity(&installed.manifest))
+    find(task).map(|installed| identity_on(&installed.manifest, provider))
 }
 
 fn read(path: &Path) -> Option<Installed> {
@@ -416,13 +434,13 @@ pub fn install(manifest_text: &str, files: &[PathBuf]) -> Result<Installed, MlEr
             .join(format!("{}-old-{}", manifest.id, nonce()))
     });
     if let Some(aside) = &aside {
-        if let Err(e) = fs::rename(&home, aside) {
+        if let Err(e) = lumit_ingress::files::rename(&home, aside) {
             return Err(abandon(&staging, MlError::Invalid(e.to_string())));
         }
     }
-    if let Err(e) = fs::rename(&staging, &home) {
+    if let Err(e) = lumit_ingress::files::rename(&staging, &home) {
         if let Some(aside) = &aside {
-            let _ = fs::rename(aside, &home);
+            let _ = lumit_ingress::files::rename(aside, &home);
         }
         return Err(abandon(&staging, MlError::Invalid(e.to_string())));
     }
@@ -662,6 +680,23 @@ mod tests {
         assert!(scan().is_empty());
         assert_eq!(remove("twice").unwrap_err(), MlError::NotInstalled);
         assert_eq!(remove("no such addon").unwrap_err(), MlError::NotInstalled);
+        with_dir(None);
+    }
+
+    #[test]
+    fn a_scan_leaves_another_lumits_install_running() {
+        let _serial = serially();
+        let root = tempfile::tempdir().unwrap();
+        with_dir(Some(root.path().to_path_buf()));
+        let staging = root.path().join(STAGING);
+        let running = staging.join(format!("sam2-{}", nonce()));
+        let old = staging.join(format!("sam2-{}", nonce() - 2 * A_DAY));
+        for left in [&running, &old] {
+            fs::create_dir_all(left).unwrap();
+            fs::write(left.join("half.onnx"), b"half").unwrap();
+        }
+        assert!(scan().is_empty());
+        assert!(running.join("half.onnx").exists() && !old.exists());
         with_dir(None);
     }
 

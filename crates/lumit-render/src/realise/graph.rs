@@ -149,8 +149,8 @@ impl Realiser<'_> {
     ///
     /// **What the walk does not carry in v1** (§2.3), each the same boundary a
     /// group header takes: neighbour frames, flow fields, the below-stack,
-    /// paint, lighting and mask paths. Each is a carriage a step would grow,
-    /// and none blocks the compositing the graph is for.
+    /// paint, lighting and all but Audio spectrum's mask paths. Each is a
+    /// carriage a step would grow, and none blocks what the graph is for.
     ///
     /// Each step keeps its picture with its [`Bounds`], which can reach past
     /// the frame. Only the Output is cut back to it.
@@ -228,7 +228,7 @@ impl Realiser<'_> {
                             tex_h,
                             format,
                             colour_space,
-                        } => self.kept_input(rgba, *tex_w, *tex_h, *format, colour_space),
+                        } => self.kept_input(rgba, (*tex_w, *tex_h), *format, colour_space),
                         DrawSource::Nested {
                             width,
                             height,
@@ -321,6 +321,7 @@ impl Realiser<'_> {
                     plane,
                     baked_from,
                     points,
+                    mask_paths,
                     ..
                 } => {
                     let (tex, from) =
@@ -344,9 +345,17 @@ impl Realiser<'_> {
                         plan.room,
                     );
                     let room = from.union(want);
+                    let mut moved_paths = None;
                     if room != frame {
                         let (x, y) = (-room.x as f32, -room.y as f32);
                         ops.set_in([x, y], [x, y, w as f32, h as f32]);
+                        moved_paths = ops.get(0).filter(|_| !mask_paths.is_empty()).map(|op| {
+                            crate::build::audio_spectrum_levels::moved(
+                                mask_paths,
+                                op.params,
+                                [x, y],
+                            )
+                        });
                     }
                     let tex = place((tex, from), room);
                     let luts = self.load_tables(colour_tables);
@@ -388,10 +397,10 @@ impl Realiser<'_> {
                         }],
                         &flare_lens,
                         &[bind(matte)],
-                        // A graph has no masks and no graph of its own to run
-                        // here: a nested graph was lowered into these very
-                        // steps rather than left as an op.
-                        &[],
+                        // A graph has no graph of its own to run here: a
+                        // nested graph was lowered into these very steps
+                        // rather than left as an op.
+                        moved_paths.as_deref().unwrap_or(mask_paths),
                         points,
                         &crate::fxops::Side {
                             roto: &roto,
@@ -424,15 +433,14 @@ impl Realiser<'_> {
                 GraphStep::Dissolve {
                     input,
                     output,
+                    mode,
+                    mix,
                     matte,
                     channel,
                     invert,
                 } => {
-                    let pictures = [
-                        held(&made, input),
-                        held(&made, output),
-                        held(&made, &Some(*matte)),
-                    ];
+                    let masked = matte.is_some();
+                    let pictures = [held(&made, input), held(&made, output), held(&made, matte)];
                     let room = pictures
                         .iter()
                         .flatten()
@@ -441,6 +449,12 @@ impl Realiser<'_> {
                         Some(p) => place(p, room),
                         None => self.transparent(room.w, room.h),
                     });
+                    let output = if *mode == 0 && *mix >= 1.0 {
+                        output
+                    } else {
+                        self.fx
+                            .blend_mix(&self.ctx, &input, &output, room.w, room.h, *mode, *mix)
+                    };
                     let matte = match channel {
                         Some(c) if lumit_core::fx::cpu::matte_needs_prepare(*c, *invert) => self
                             .fx
@@ -448,11 +462,14 @@ impl Realiser<'_> {
                         _ => matte,
                     };
                     let invert = channel.is_none() && *invert;
-                    Some((
-                        self.fx
-                            .matte_mix(&self.ctx, &input, &output, &matte, room.w, room.h, invert),
-                        room,
-                    ))
+                    let (w, h) = (room.w, room.h);
+                    let fx = self.fx;
+                    let laid = if masked {
+                        fx.matte_mix(&self.ctx, &input, &output, &matte, w, h, invert)
+                    } else {
+                        output
+                    };
+                    Some((laid, room))
                 }
                 GraphStep::Merge {
                     a,

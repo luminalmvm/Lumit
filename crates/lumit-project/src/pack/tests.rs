@@ -1,7 +1,5 @@
 use super::*;
-use lumit_core::model::{
-    packed_file_id, packed_id, EffectValue, FileParam, FootageItem, ProjectItem, ProxyRef,
-};
+use lumit_core::model::{packed_file_id, EffectValue, FileParam, FootageItem, ProxyRef};
 
 fn project_with(dir: &Path, name: &str, bytes: &[u8]) -> (Document, Uuid, PathBuf) {
     let file = dir.join("footage").join(name);
@@ -116,6 +114,30 @@ fn packed_footage_outlives_its_original() {
     let mut written = opened.clone();
     keep_original_paths(&mut written, &cache);
     assert_eq!(written.packed_path(look_id), Some(look.as_str()));
+
+    let (mut copied, twin) = (opened.clone(), Uuid::now_v7());
+    let mut item = f.clone();
+    item.id = twin;
+    copied.items.push(ProjectItem::Footage(item));
+    let pasted = Uuid::now_v7();
+    for item in &mut copied.items {
+        if let ProjectItem::Composition(comp) = item {
+            let effects = std::sync::Arc::make_mut(comp).effects_mut();
+            effects
+                .filter(|e| e.effect.match_name == "lut")
+                .for_each(|e| e.id = pasted);
+        }
+    }
+    let pasted = packed_file_id(pasted, "file", 0);
+    let mut from_clipboard = look.clone();
+    read_copies(&opened, &cache, std::iter::once(&mut from_clipboard));
+    assert_eq!(Some(from_clipboard.as_str()), opened.packed_path(look_id));
+    pack_duplicates(&mut copied, &cache);
+    let sent = dir.path().join("sent.lum");
+    let saved = save_packed(&copied, &sent, Some(&lum), &[], &mut |_, _| true).unwrap();
+    assert_eq!(saved.files, 5);
+    assert_eq!(saved.packed[&twin].entry, saved.packed[&id].entry);
+    assert_eq!(saved.packed[&pasted].original.as_ref(), Some(&look));
 
     let again = save_packed(&opened, &lum, Some(&lum), &offered(&opened), &mut |_, _| {
         true
@@ -257,5 +279,82 @@ fn an_entry_that_points_outside_is_never_written() {
             restore_packed(&mut doc, archive, dir.path(), &cache, &mut |_, _| true).unwrap();
         assert_eq!(doc.packed.contains_key(&id), stays, "{folder}");
         assert_eq!(unplaced == [id], stays, "{folder}");
+    }
+}
+
+#[test]
+fn a_look_on_a_grade_group_or_a_stored_version_is_packed() {
+    use lumit_core::grade::{groups::GradeGroup, versions::*};
+    let dir = tempfile::tempdir().unwrap();
+    let look = |name: &str| {
+        let mut lut = lumit_core::fx::builtins::instantiate("lut").unwrap();
+        let slot = lut.params.iter_mut().find(|p| p.id == "file").unwrap();
+        let path = file_ref(dir.path(), name, name.as_bytes()).absolute_path;
+        slot.value = EffectValue::File(FileParam::single(path));
+        lut
+    };
+    let mut doc = crate::fixtures::stress_document(&crate::fixtures::StressParams::TINY);
+    let comp = doc.items.iter_mut().find_map(|item| match item {
+        ProjectItem::Composition(comp) => Some(std::sync::Arc::make_mut(comp)),
+        _ => None,
+    });
+    comp.unwrap().layers[0].grade_versions = Some(GradeVersions {
+        live: Uuid::now_v7(),
+        versions: vec![GradeVersion {
+            id: Uuid::now_v7(),
+            name: "Version 2".into(),
+            effects: vec![look("version.cube")],
+            places: Vec::new(),
+        }],
+    });
+    doc.grade_groups.push(GradeGroup {
+        id: Uuid::now_v7(),
+        name: "Night".into(),
+        pre: vec![look("pre.cube")],
+        post: vec![look("post.cube")],
+        shared: false,
+    });
+    let files: Vec<PackSource> = (doc.effect_files())
+        .map(|(id, path)| source(id, Path::new(path)))
+        .collect();
+    let lum = dir.path().join("scene.lum");
+    let saved = save_packed(&doc, &lum, None, &files, &mut |_, _| true).unwrap();
+    assert_eq!((saved.files, saved.packed.len()), (3, 3));
+    for id in saved.packed.keys() {
+        assert!(doc.packed_path_mut(*id).is_some());
+    }
+}
+
+#[test]
+fn two_runs_that_open_on_the_same_frame_unpack_apart() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut doc = Document::new();
+    let mut offered = Vec::new();
+    for take in ["take_a", "take_b"] {
+        let name = |n: u32| format!("{take}/shot_000{n}.png");
+        let (one, id, first) = project_with(dir.path(), &name(1), b"slate");
+        doc.items.extend(one.items);
+        let second = dir.path().join("footage").join(name(2));
+        fs::write(&second, take).unwrap();
+        offered.push(PackSource {
+            item: id,
+            files: vec![first, second],
+        });
+    }
+    let lum = dir.path().join("edit.lum");
+    let saved = save_packed(&doc, &lum, None, &offered, &mut |_, _| true).unwrap();
+    doc.packed = saved.packed;
+    fs::remove_dir_all(dir.path().join("footage")).unwrap();
+    let cache = dir.path().join("cache");
+    let unpacked = unpack(&doc, &[lum], dir.path(), &cache, &mut |_, _| true).unwrap();
+    assert_eq!(unpacked.moved.len(), 2);
+    for (id, media) in unpacked.moved {
+        let take = if id == offered[0].item {
+            "take_a"
+        } else {
+            "take_b"
+        };
+        let second = Path::new(&media.absolute_path).with_file_name("shot_0002.png");
+        assert_eq!(fs::read(second).unwrap(), take.as_bytes());
     }
 }

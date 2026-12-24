@@ -8,7 +8,7 @@ pub(super) fn feed_synthesis(h: &mut blake3::Hasher, flow: &lumit_core::retime::
     if flow.engine != lumit_core::retime::FlowEngineChoice::Rife {
         return;
     }
-    if let Some(identity) = lumit_ml::synthesis::installed_identity() {
+    if let Some(identity) = crate::decode::synthesis_identity() {
         h.update(b"synth/");
         h.update(&identity);
     }

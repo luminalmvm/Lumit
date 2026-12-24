@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -40,6 +41,13 @@ void main() {
     expect(tabs.active, 0,
         reason: 'the fronted tab had gone, so the group opens on what is left');
     expect(root.shares, [0.7, 0.3], reason: 'the shares stay with their panes');
+  });
+
+  test('closing a tab beside the front one leaves the front one there', () {
+    final root = defaultLayout();
+    final tabs = groupOf(root, Panel.project.pane())!..front(1);
+    closePane(root, Panel.project.pane());
+    expect(tabs.activePane.panel, Panel.effectControls);
   });
 
   test('serialisation round-trips the tree', () {
@@ -168,5 +176,69 @@ void main() {
           greaterThanOrEqualTo(panelMinWidth(Panel.project)),
           reason: 'the seam will not shrink a panel past its own minimum');
     });
+  });
+
+  testWidgets('a drag where seams meet moves them both ways', (tester) async {
+    final top = DockSplit(DockAxis.horizontal,
+        [DockPane(Panel.project), DockPane(Panel.viewer)], [0.5, 0.5]);
+    final root = DockSplit(
+        DockAxis.vertical, [top, DockPane(Panel.notes)], [0.5, 0.5]);
+    tester.view.physicalSize = const Size(1600, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    var saves = 0;
+    await tester.pumpWidget(Directionality(
+      textDirection: TextDirection.ltr,
+      child: ThemeScope(
+        theme: LumitTheme.dark(),
+        animationLevel: AnimationLevel.none,
+        showTooltips: false,
+        child: Overlay(initialEntries: [
+          OverlayEntry(
+            builder: (context) => DockWidget(
+              root: root,
+              buildPanel: (context, pane) => SizedBox.expand(
+                  key: ValueKey<String>('pane-${pane.panel.name}')),
+              onLayoutChanged: () => saves++,
+              activePanel: ValueNotifier<PaneId?>(null),
+              maximised: ValueNotifier<PaneId?>(null),
+            ),
+          ),
+        ]),
+      ),
+    ));
+    await tester.pump();
+
+    Rect project() =>
+        tester.getRect(find.byKey(const ValueKey<String>('pane-project')));
+    Future<Offset> drag(Offset from) async {
+      final was = project();
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: from);
+      await mouse.down(from);
+      for (var i = 0; i < 4; i++) {
+        await mouse.moveBy(const Offset(15, 20));
+        await tester.pump();
+      }
+      await mouse.up();
+      await mouse.removePointer();
+      await tester.pump();
+      return project().bottomRight - was.bottomRight;
+    }
+
+    void moved(Offset by, {required bool x, required bool y}) {
+      expect(by.dx, x ? greaterThan(30) : closeTo(0, 1));
+      expect(by.dy, y ? greaterThan(30) : closeTo(0, 1));
+    }
+
+    moved(await drag(project().bottomRight + const Offset(4, -3)),
+        x: true, y: true);
+    expect(saves, 1);
+    moved(await drag(project().bottomRight + const Offset(4, 4)),
+        x: true, y: true);
+    moved(await drag(project().centerRight + const Offset(4, 0)),
+        x: true, y: false);
+    moved(await drag(project().bottomCenter + const Offset(0, 4)),
+        x: false, y: true);
   });
 }

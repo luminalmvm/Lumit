@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import '../icons/icons.dart';
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
+import '../state/comp_model.dart';
 import '../state/ui_state.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -84,6 +85,17 @@ class LowerBehindFlyout extends StatefulWidget {
   State<LowerBehindFlyout> createState() => _LowerBehindFlyoutState();
 }
 
+BridgeDuck _duckFrom(BridgeDuck? was, UuidValue behind) => was == null
+    ? duckBehind(behind: behind)
+    : BridgeDuck(
+        behind: behind,
+        depthDb: was.depthDb,
+        thresholdDb: was.thresholdDb,
+        attackMs: was.attackMs,
+        holdMs: was.holdMs,
+        releaseMs: was.releaseMs,
+      );
+
 class _LowerBehindFlyoutState extends State<LowerBehindFlyout> {
   List<BridgeLayerEntry>? _sources;
 
@@ -106,7 +118,9 @@ class _LowerBehindFlyoutState extends State<LowerBehindFlyout> {
       for (final t in widget.targets) {
         if (t.layer.internallayerId == id) continue;
         try {
-          t.layer.setDuck(duck: duckBehind(behind: id));
+          final was = t.info.duck;
+          if (was?.behind == id) continue;
+          t.layer.setDuck(duck: _duckFrom(was, id));
         } catch (_) {
           if (!t.info.switches.locked) refused = true;
         }
@@ -197,6 +211,30 @@ class _LowerBehindPopoverState extends State<_LowerBehindPopover> {
 
   final Map<String, double> _staged = {};
 
+  late final CompModel _model =
+      Provider.of<LumitUiState>(context, listen: false).model;
+
+  @override
+  void initState() {
+    super.initState();
+    _model.addListener(_follow);
+  }
+
+  @override
+  void dispose() {
+    _model.removeListener(_follow);
+    super.dispose();
+  }
+
+  void _follow() {
+    final id = widget.entry.layer.internallayerId;
+    for (final e in _model.heldLayers) {
+      if (e.layer.internallayerId == id && e.info.duck != _duck) {
+        setState(() => _duck = e.info.duck);
+      }
+    }
+  }
+
   void _write(BridgeDuck? next) {
     final app = Provider.of<LumitState>(context, listen: false);
     if (writeDuck(app, widget.entry.layer, next)) {
@@ -281,16 +319,7 @@ class _LowerBehindPopoverState extends State<_LowerBehindPopover> {
                         onPressed: () {
                           final id = source.layer.internallayerId;
                           if (d?.behind == id) return;
-                          _write(d == null
-                              ? duckBehind(behind: id)
-                              : BridgeDuck(
-                                  behind: id,
-                                  depthDb: d.depthDb,
-                                  thresholdDb: d.thresholdDb,
-                                  attackMs: d.attackMs,
-                                  holdMs: d.holdMs,
-                                  releaseMs: d.releaseMs,
-                                ));
+                          _write(_duckFrom(d, id));
                         },
                         child: duckSourceLabel(t, source,
                             ticked: d?.behind == source.layer.internallayerId),

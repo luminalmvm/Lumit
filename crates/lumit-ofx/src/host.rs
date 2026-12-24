@@ -57,6 +57,7 @@ pub struct HostState {
     pub clips: HandleRegistry<ClipBinding>,
     pub host_props: Option<Handle>,
     pub mutexes: HandleRegistry<std::sync::Arc<suites::multi_thread::HostMutex>>,
+    pub image_memory: HandleRegistry<usize>,
     /// Live plugin allocations: address to size. Keeping the addresses means
     /// `memoryFree` can reject one we never handed out **without following
     /// it**, which is the only safe answer to a forged pointer.
@@ -88,6 +89,7 @@ impl HostState {
             clips: HandleRegistry::new(HandleKind::Clip),
             allocated_bytes: 0,
             mutexes: HandleRegistry::new(HandleKind::Mutex),
+            image_memory: HandleRegistry::new(HandleKind::ImageMemory),
             host_props,
             allocations: std::collections::BTreeMap::new(),
             messages: Vec::new(),

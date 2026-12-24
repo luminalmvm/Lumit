@@ -844,19 +844,18 @@ pub struct Repeat {
 }
 
 /// The numbers time `index` of `count` of the pair starting at `start` reads
-/// at layer time `lt`, with its point's or path's, by the Input ids
+/// with its Seed at `seed`, with its point's or path's, by the Input ids
 /// [`CompGraph::repeat_graph`] gave them.
 #[must_use]
 pub fn repeat_values(
-    start: &EffectInstance,
-    lt: f64,
+    start: Uuid,
+    seed: u32,
     index: u32,
     count: u32,
     element: &crate::fx::effects::repeat::Element,
 ) -> Vec<(String, EffectValue)> {
     use crate::anim::Property;
     use crate::fx::effects::repeat::{RepeatStart, PASS_PORTS};
-    let seed = start.seed_at("seed", lt).unwrap_or(0);
     let [i, n, u, r] = RepeatStart { seed }.pass(index, count);
     let numbers = [
         i,
@@ -877,7 +876,7 @@ pub fn repeat_values(
                 Some(v) => float(*v),
                 None => EffectValue::Colour(element.colour.map(|c| Property::fixed(f64::from(c)))),
             };
-            (repeat::repeat_value_id(start.id, port.id), value)
+            (repeat::repeat_value_id(start, port.id), value)
         })
         .collect()
 }
@@ -912,7 +911,8 @@ pub fn read_paths(
         let LayerKind::Shape { contents } = &layer.kind else {
             continue;
         };
-        if !layer.switches.visible {
+        let live = layer.in_point.0.to_f64() <= t && t < layer.out_point.0.to_f64();
+        if !layer.switches.visible || !live {
             continue;
         }
         let lt = crate::time::layer_time(t, layer.start_offset.0);

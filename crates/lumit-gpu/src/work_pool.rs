@@ -106,7 +106,12 @@ impl WorkPool {
         h: u32,
         format: wgpu::TextureFormat,
     ) -> Option<wgpu::Texture> {
-        self.take_as(ctx, w, h, format, 1, crate::WORK_USAGE)
+        if ctx.recording() {
+            return None;
+        }
+        let tex = self.take_as(ctx, w, h, format, 1, crate::WORK_USAGE)?;
+        ctx.blank_before_use(&tex);
+        Some(tex)
     }
 
     pub(crate) fn depth_attachment(
@@ -250,8 +255,12 @@ impl WorkPool {
     }
 
     pub(crate) fn let_go(&self) {
-        self.frame.borrow_mut().clear();
+        self.let_go_of_frame();
         self.let_go_of_spare();
+    }
+
+    pub(crate) fn let_go_of_frame(&self) {
+        self.frame.borrow_mut().clear();
     }
 
     fn let_go_of_spare(&self) {
@@ -320,5 +329,103 @@ mod tests {
         ctx.end_frame();
         assert_eq!(ctx.ledger().used(Tier::Vram), before);
         ctx.ledger().set_budget(Tier::Vram, was);
+    }
+
+    fn new_texture(ctx: &crate::GpuContext, side: u32) -> wgpu::Texture {
+        ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("reused"),
+            size: wgpu::Extent3d {
+                width: side,
+                height: side,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: crate::WORKING_FORMAT,
+            usage: crate::WORK_USAGE,
+            view_formats: &[],
+        })
+    }
+
+    fn white_texture(ctx: &crate::GpuContext, side: u32) -> wgpu::Texture {
+        let tex = new_texture(ctx, side);
+        let view = tex.create_view(&Default::default());
+        let mut enc = ctx.device.create_command_encoder(&Default::default());
+        drop(enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: None,
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        }));
+        ctx.submit([enc.finish()]);
+        tex
+    }
+
+    fn blank(ctx: &crate::GpuContext, tex: &wgpu::Texture) -> bool {
+        let colour = crate::ColourEngine::new(ctx);
+        let held = colour.readback_linear_f32(ctx, tex).unwrap();
+        held.iter().all(|v| *v == 0.0)
+    }
+
+    #[test]
+    fn a_new_texture_never_shows_what_its_memory_held() {
+        let Some(ctx) = crate::test_support::lease() else {
+            crate::no_adapter();
+            return;
+        };
+        drop(white_texture(&ctx, 97));
+        ctx.device.poll(wgpu::Maintain::Wait);
+        assert!(blank(&ctx, &new_texture(&ctx, 97)));
+    }
+
+    #[test]
+    fn a_reused_texture_is_blank_unless_the_next_pass_fills_it() {
+        let Some(ctx) = crate::test_support::lease() else {
+            crate::no_adapter();
+            return;
+        };
+        let small = white_texture(&ctx, 8);
+        let given = [16, 16, 16].map(|side| white_texture(&ctx, side));
+        ctx.begin_frame();
+        given.into_iter().for_each(|t| ctx.recycle(t));
+        let take = || ctx.pool.take(&ctx, 16, 16, ctx.working()).unwrap();
+        let (untouched, part_filled, filled) = (take(), take(), take());
+        ctx.fills(&part_filled, 16, 16, &[&small]);
+        ctx.fills(&filled, 16, 16, &[&untouched]);
+        ctx.end_frame();
+        assert!(blank(&ctx, &untouched));
+        assert!(blank(&ctx, &part_filled));
+        assert!(!blank(&ctx, &filled));
+    }
+
+    #[test]
+    fn a_long_frame_loses_no_upload() {
+        let Some(ctx) = crate::test_support::lease() else {
+            crate::no_adapter();
+            return;
+        };
+        let colour = crate::ColourEngine::new(&ctx);
+        ctx.begin_frame();
+        let pictures: Vec<_> = (0..80u16)
+            .map(|n| {
+                let level = f32::from(n) / 128.0;
+                let data = [level; 8 * 8 * 4].map(f32::to_le_bytes).concat();
+                (level, colour.upload_float_frame(&ctx, &data, 8, 8))
+            })
+            .collect();
+        ctx.end_frame();
+        for (level, picture) in pictures {
+            let read = colour.readback_linear_f32(&ctx, &picture).unwrap();
+            assert!(read.iter().all(|v| *v == level), "{level} was lost");
+        }
     }
 }

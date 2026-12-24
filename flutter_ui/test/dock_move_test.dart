@@ -48,6 +48,15 @@ void checkInvariants(DockSplit root) {
 }
 
 void main() {
+  test('the front tab leaves its group at the edge it is dropped on', () {
+    final root = threeAcross();
+    movePanel(root, Panel.scopes.pane(), Panel.viewer.pane(), DropPosition.stack);
+    movePanel(root, Panel.scopes.pane(), Panel.scopes.pane(), DropPosition.right);
+    expect([for (final c in root.children) (c as DockPane).panel],
+        [Panel.viewer, Panel.scopes, Panel.timeline]);
+    checkInvariants(root);
+  });
+
   test('stack onto a solo pane makes a two-tab group, dragged active', () {
     final root = threeAcross();
     movePanel(root, Panel.scopes.pane(), Panel.viewer.pane(), DropPosition.stack);
@@ -114,7 +123,6 @@ void main() {
         dockWindow(root, root.windows[rng.nextInt(root.windows.length)].id);
       } else {
         final target = panels[rng.nextInt(panels.length)];
-        if (dragged == target) continue;
         movePanel(root, dragged, target,
             positions[rng.nextInt(positions.length)]);
       }

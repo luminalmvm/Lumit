@@ -24,9 +24,12 @@ fn plain_row(layer: &Layer, comp: &Composition) -> bool {
         && layer.effects.is_empty()
         && layer.masks.is_empty()
         && layer.matte.is_none()
-        && layer.parent.is_none()
+        && comp.parent_of(layer).is_none()
         && layer.blend == lumit_core::model::BlendMode::Normal
         && !layer.switches.three_d
+        && layer.volume_db == lumit_core::anim::Property::zero()
+        && layer.pan == lumit_core::anim::Property::zero()
+        && layer.audio_gain_db == 0.0
 }
 
 impl Edit<'_> {
@@ -55,12 +58,8 @@ impl Edit<'_> {
                 continue;
             };
             let zero = row.offset.checked_sub(from)?;
-            let mut copy = layer.clone();
-            copy.id = Uuid::now_v7();
-            for effect in &mut copy.effects {
-                effect.id = Uuid::now_v7();
-            }
-            lumit_core::grade::versions::respawn(&mut copy.grade_versions);
+            let mut copy = lumit_core::edits::layer_copy(layer)
+                .ok_or(Stop::Failed(BridgeError::InvalidLayer))?;
             lumit_render::passes::follow_copy(doc, layer, &mut copy);
             copy.parent = None;
             copy.matte = None;
@@ -121,7 +120,12 @@ impl Edit<'_> {
             for op in &mut ops {
                 if let Op::AddItem { item, .. } = op {
                     if let ProjectItem::Composition(made) = item.as_mut() {
-                        std::sync::Arc::make_mut(made).layers.clone_from(&inner);
+                        let made = std::sync::Arc::make_mut(made);
+                        made.layers.clone_from(&inner);
+                        made.background = self.comp.background;
+                        made.motion_blur = self.comp.motion_blur;
+                        made.lighting = self.comp.lighting;
+                        made.blending = self.comp.blending;
                     }
                 }
             }
@@ -136,6 +140,29 @@ impl Edit<'_> {
             .rows
             .iter()
             .position(|row| holds(row) && row.audio_only == sound_only);
+        let from_layers: Vec<&Layer> = self
+            .rows
+            .iter()
+            .filter(|row| holds(row) && row.audio_only == sound_only)
+            .filter_map(|row| self.comp.layers.iter().find(|l| l.id == row.id))
+            .collect();
+        let above = from_layers.first().copied();
+        let at = self
+            .comp
+            .layers
+            .iter()
+            .position(|l| above.is_some_and(|above| above.id == l.id))
+            .unwrap_or(0);
+        let parent = above
+            .and_then(|above| above.parent)
+            .filter(|p| from_layers.iter().all(|l| l.parent == Some(*p)));
+        let matte = above
+            .and_then(|above| above.matte)
+            .filter(|m| from_layers.iter().all(|l| l.matte.as_ref() == Some(m)));
+        let routes = above
+            .map(|above| above.audio_routes.clone())
+            .filter(|r| from_layers.iter().all(|l| l.audio_routes == *r))
+            .unwrap_or_default();
         for row in &mut self.rows {
             row.clips.retain(|c| !chosen.contains(&c.id));
         }
@@ -155,7 +182,11 @@ impl Edit<'_> {
             None => {
                 let (w, h) = (f64::from(self.comp.width), f64::from(self.comp.height));
                 let row = self.add_row(None, sound_only, w, h);
-                self.rows[row].at = first.unwrap_or(0).min(self.comp.layers.len());
+                self.rows[row].at = at;
+                if let Some(layer) = &mut self.rows[row].fresh {
+                    (layer.parent, layer.matte) = (parent, matte);
+                    layer.audio_routes = routes;
+                }
                 row
             }
         };

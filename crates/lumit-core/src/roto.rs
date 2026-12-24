@@ -174,6 +174,11 @@ impl RotoBlock {
         self.base_frame.is_none() && self.strokes.is_empty() && self.prompts.is_empty()
     }
 
+    #[must_use]
+    pub fn is_marked(&self) -> bool {
+        self.base_frame.is_some() && !(self.strokes.is_empty() && self.prompts.is_empty())
+    }
+
     /// The frames propagation could reach, as `(first, last)` over the strokes
     /// and the base — what the panel calls the analysed span before a run has
     /// happened. `None` with no base frame.
@@ -444,7 +449,7 @@ pub fn brushes(effects: &[EffectInstance]) -> impl Iterator<Item = &EffectInstan
 /// move keeps the name its picture was banked under.
 #[must_use]
 pub fn frame_stamp(fx: &EffectInstance, frame: i64) -> Option<[u8; 32]> {
-    let block = fx.roto.as_ref()?;
+    let block = fx.roto.as_ref().filter(|b| b.is_marked())?;
     chain_hash(block, RotoSettings::of(fx), frame)
 }
 

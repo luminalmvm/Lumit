@@ -191,7 +191,8 @@ Future<LayerReference?> newLightFrb({
   );
   if (picked == null) return null;
   final (values, name) = picked;
-  _lastNew = values.copy();
+  _lastNew = values.copy()
+    ..settings = lightSettingsWith(values.settings, source: (null,));
   LayerReference? light;
   asOneUndoStep(project, () {
     final layer = light = comp.addLightLayer(
@@ -352,7 +353,7 @@ class _LightSettingsBodyState extends State<_LightSettingsBody> {
                 t,
                 l10n.lightShowInBackground,
                 Align(
-                  alignment: Alignment.centerLeft,
+                  alignment: AlignmentDirectional.centerStart,
                   child: HouseCheckbox(
                     key: const ValueKey('light-background'),
                     value: _s.background,

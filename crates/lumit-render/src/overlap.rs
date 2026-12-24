@@ -9,10 +9,9 @@
 
 use std::sync::Arc;
 
-use lumit_core::expression::ExpressionContext;
-use lumit_core::fx::markers::MarkerContext;
 use lumit_core::fx::temporal::FlowWant;
-use lumit_core::model::{Composition, Document, EffectInstance, Layer, LayerKind};
+use lumit_core::group::retime::GroupClocks;
+use lumit_core::model::{Document, EffectInstance, Layer, LayerKind};
 use lumit_core::sequence::transition::{self, Side, Sweep};
 use lumit_core::sequence::{Clip, ClipSource, Shown};
 use lumit_gpu::composite::Blend;
@@ -87,13 +86,14 @@ pub(crate) fn drawn(doc: &Document, layer: &Layer, shown: Shown<'_>) -> bool {
 pub(crate) fn neighbours(
     doc: &Document,
     layer: &Layer,
+    clocks: &GroupClocks<'_>,
     t: f64,
     dt: f64,
 ) -> Vec<(i32, Vec<(i32, FlowWant)>)> {
     let LayerKind::Sequence { clips } = &layer.kind else {
         return Vec::new();
     };
-    let lt = |o: i32| lumit_core::time::layer_time(t + f64::from(o) * dt, layer.start_offset.0);
+    let lt = |o: i32| clocks.local_time(layer, t + f64::from(o) * dt);
     let ids = |lt: f64| match lumit_core::sequence::shown_at(clips, lt) {
         Shown::Nothing => [None, None],
         Shown::One { clip, .. } => [Some(clip.id), None],
@@ -121,12 +121,13 @@ pub(crate) fn own_neighbours(
     doc: &Document,
     layer: &Layer,
     clip: &Clip,
+    clocks: &GroupClocks<'_>,
     t: f64,
     dt: f64,
 ) -> Vec<(i32, Vec<(i32, FlowWant)>)> {
     let mut own = layer.clone();
     (own.effects, own.switches.fx) = (transition::stack_of(doc, layer, clip), true);
-    let lt = |o: i32| lumit_core::time::layer_time(t + f64::from(o) * dt, layer.start_offset.0);
+    let lt = |o: i32| clocks.local_time(layer, t + f64::from(o) * dt);
     let crosses = |o| !clip.contains(lt(o)) || cut_inside(doc, clip, lt(0), lt(o));
     let mut offsets = crate::plan::rebuild_offsets(&own, lt(0), dt, crosses);
     offsets.retain(|(o, _)| clip.contains(lt(*o)));
@@ -268,24 +269,21 @@ fn whole(layer: &Layer, picture: Picture, lt: f64) -> Picture {
 }
 
 pub(crate) fn mixed(
-    (doc, comp, layer): (&Document, &Composition, &Layer),
+    (doc, layer): (&Document, &Layer),
     going: (Picture, f64),
     coming: (Picture, f64),
     apart: Option<(Option<&EffectInstance>, (&Clip, &Clip), f64)>,
-    (lt, frame_lt, context): (f64, f64, Arc<ExpressionContext>),
+    lt: f64,
     run: impl FnMut(&Layer, &Clip, &mut CompLayerDraw),
 ) -> Picture {
     match apart {
         Some((Some(effect), clips, gain)) => wiped(
-            layer,
-            comp,
-            going.0,
-            coming.0,
+            (doc, layer, lt),
+            (going.0, coming.0),
             effect,
             clips,
             gain,
-            (lt, frame_lt),
-            context,
+            run,
         ),
         _ => {
             let own = apart.map(|(_, clips, _)| clips);
@@ -335,33 +333,18 @@ fn dissolved(
     mix(vec![under, over], natural, lt)
 }
 
-/// A clip's own stack ready to run on its picture, on the layer's clock, as a
-/// clip's keys are stored from its own start.
-fn own_stack(clip: &Clip) -> Vec<EffectInstance> {
-    if !clip.fx {
-        return Vec::new();
-    }
-    let mut stack = clip.effects.clone();
-    lumit_core::preset::shift_keys(&mut stack, clip.place_start);
-    stack
-}
-
 /// A transition: the outgoing clip with the effect run on it after its own
 /// stack, swept to `u`, over the incoming clip whole. A kind that sweeps both
 /// clips runs it on the incoming clip too, and a Peak kind dissolves the two.
 /// Spatial rows are px@comp, and each stack runs on its clip's own picture, as
 /// a layer's does. The effect's keys are stored from the incoming clip's start.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn wiped(
-    layer: &Layer,
-    comp: &Composition,
-    going: Picture,
-    coming: Picture,
+fn wiped(
+    (doc, layer, lt): (&Document, &Layer, f64),
+    (going, coming): (Picture, Picture),
     effect: &EffectInstance,
     (outgoing, incoming): (&Clip, &Clip),
     u: f64,
-    (lt, frame_lt): (f64, f64),
-    context: Arc<ExpressionContext>,
+    mut run: impl FnMut(&Layer, &Clip, &mut CompLayerDraw),
 ) -> Picture {
     let (going, coming) = (whole(layer, going, lt), whole(layer, coming, lt));
     let natural = coming.1;
@@ -379,33 +362,27 @@ pub(crate) fn wiped(
         lumit_core::preset::shift_keys(&mut swept, incoming.place_start);
         swept
     };
-    let mut gone = own_stack(outgoing);
+    // The layer's fx switch stops the clips' effects and never the transition.
+    let worn = |clip| match layer.switches.fx {
+        true => transition::stack_of(doc, layer, clip),
+        false => Vec::new(),
+    };
+    let mut gone = worn(outgoing);
     gone.extend(swept(Side::Out, size));
-    let mut come = own_stack(incoming);
+    let mut come = worn(incoming);
     let sweep = transition::kind(&effect.effect.match_name).map(|k| k.sweep);
     if matches!(sweep, Some(Sweep::Both | Sweep::Peak { .. })) {
         come.extend(swept(Side::In, natural));
     }
-    let diag = ((comp.width as f32).powi(2) + (comp.height as f32).powi(2)).sqrt();
-    let markers = MarkerContext::for_layer(comp, layer);
-    let run = |draw: &mut CompLayerDraw, stack: &[EffectInstance]| {
-        let (fx_ids, fx) = lumit_core::fx::resolved::resolve_stack_temporal_named(
-            stack,
-            &Default::default(),
-            lt,
-            frame_lt,
-            diag,
-            1.0,
-            &markers,
-            context.clone(),
-        );
-        draw.fx = fx;
-        draw.fx_ids = fx_ids;
+    let mut run = |draw: &mut CompLayerDraw, clip: &Clip, stack: Vec<EffectInstance>| {
+        let mut own = layer.clone();
+        (own.effects, own.styles, own.switches.fx) = (stack, Vec::new(), true);
+        run(&own, clip, draw);
     };
     let mut coming = part(layer, coming, natural);
-    run(&mut coming, &come);
+    run(&mut coming, incoming, come);
     let mut going = part(layer, going, natural);
-    run(&mut going, &gone);
+    run(&mut going, outgoing, gone);
     let draws = match transition::share(effect, u) {
         Some(here) => {
             going.opacity = ((1.0 - here) * 100.0) as f32;

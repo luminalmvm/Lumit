@@ -19,6 +19,7 @@ use crate::api::composition::{colour_view_pair, CompositionReference};
 use crate::api::effect::BridgeEffectInstance;
 use crate::api::grade_shots::{shot_effects, shot_in, shot_name};
 use crate::api::layer::LayerReference;
+use crate::api::presets::same_file;
 use crate::api::BridgeError;
 
 /// The folder in the preset library the albums live in.
@@ -234,13 +235,8 @@ pub fn rename_still(path: String, name: String) -> Result<BridgeStill, BridgeErr
     if to == path {
         // Only the name inside changes. Written beside it and moved over it,
         // so a failed write leaves the old file whole.
-        let part = path.with_extension("part");
-        std::fs::write(&part, text)
-            .and_then(|()| std::fs::rename(&part, &path))
-            .map_err(|_| {
-                let _ = std::fs::remove_file(&part);
-                BridgeError::WriteFailed
-            })?;
+        lumit_ingress::files::write_whole(&path, text.as_bytes())
+            .map_err(|_| BridgeError::WriteFailed)?;
         return info_of(&path, still);
     }
     // The new file first, then the picture, and only then is the old file let
@@ -439,7 +435,13 @@ fn read_still(path: &Path) -> Result<StillFile, BridgeError> {
 #[frb(ignore)]
 fn info_of(path: &Path, still: StillFile) -> Result<BridgeStill, BridgeError> {
     let folder = path.parent().ok_or(BridgeError::InvalidItem)?;
-    let (_, png) = still_paths(folder, &stem_of(path)?);
+    let stem = stem_of(path)?;
+    let (_, png) = still_paths(folder, &stem);
+    let number = safe_name(&still.name)
+        .ok()
+        .and_then(|name| stem.strip_prefix(&name).map(str::to_owned))
+        .filter(|rest| rest.trim_start().parse::<u32>().is_ok())
+        .unwrap_or_default();
     Ok(BridgeStill {
         path: path.to_string_lossy().into_owned(),
         png_path: png.to_string_lossy().into_owned(),
@@ -447,7 +449,7 @@ fn info_of(path: &Path, still: StillFile) -> Result<BridgeStill, BridgeError> {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default(),
-        name: still.name,
+        name: still.name + number.as_str(),
         label: still.label,
         project: still.project,
         comp: still.comp,
@@ -512,7 +514,10 @@ fn free_stem(folder: &Path, base: &str, own: Option<&Path>) -> Result<String, Br
 
 /// `base`, or `base 2` and on, the first that is no other folder's in `root`.
 fn free_name(root: &Path, base: &str, own: Option<&str>) -> Result<String, BridgeError> {
-    numbered(base, |name| own == Some(name) || !root.join(name).exists())
+    numbered(base, |name| {
+        let there = root.join(name);
+        !there.exists() || own.is_some_and(|own| same_file(&root.join(own), &there))
+    })
 }
 
 fn numbered(base: &str, free: impl Fn(&str) -> bool) -> Result<String, BridgeError> {
@@ -534,7 +539,11 @@ fn write_new(path: &Path, bytes: &[u8]) -> Result<(), BridgeError> {
         .create_new(true)
         .open(path)
         .map_err(|_| BridgeError::WriteFailed)?;
-    if file.write_all(bytes).is_err() {
+    if file
+        .write_all(bytes)
+        .and_then(|()| file.sync_all())
+        .is_err()
+    {
         drop(file);
         let _ = std::fs::remove_file(path);
         return Err(BridgeError::WriteFailed);

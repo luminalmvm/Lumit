@@ -17,12 +17,10 @@ pub fn list_preset_groups() -> Vec<String> {
         return Vec::new();
     };
     // The stills' albums share the library and are no group of presets.
-    let stills = library.join(crate::api::stills::STILLS_FOLDER);
     let mut groups: Vec<String> = folders_under(&library)
         .iter()
-        .filter(|folder| !folder.starts_with(&stills))
         .filter_map(|folder| group_of(&library, folder))
-        .filter(|group| !group.is_empty())
+        .filter(|group| !group.is_empty() && !is_stills(group))
         .collect();
     if let Some(root) = shipped_dir() {
         for group in folders_under(&root)
@@ -39,7 +37,7 @@ pub fn list_preset_groups() -> Vec<String> {
 }
 
 /// The groups the presets that come with Lumit are listed under.
-const SHIPPED_GROUPS: [&str; 2] = ["Film", "Lens"];
+const SHIPPED_GROUPS: [&str; 4] = ["Film", "Lens", "Looks", "Stylise"];
 
 /// The presets that come with Lumit, written as files into the cache so the
 /// panel lists, drags and applies them as it does the user's own. Kept out of
@@ -58,7 +56,12 @@ fn write_shipped(root: &std::path::Path) {
         .into_iter()
         .map(|(name, inst)| (name, vec![inst]));
     let lens = lumit_core::fx::optics::stack::presets();
-    for (group, presets) in SHIPPED_GROUPS.into_iter().zip([film.collect(), lens]) {
+    let looks = lumit_core::fx::looks::looks();
+    let stylise = lumit_core::fx::looks::stylise();
+    for (group, presets) in SHIPPED_GROUPS
+        .into_iter()
+        .zip([film.collect(), lens, looks, stylise])
+    {
         let folder = root.join(group);
         if std::fs::create_dir_all(&folder).is_err() {
             continue;
@@ -131,7 +134,10 @@ pub fn move_preset(path: String, group: String) -> Result<(), BridgeError> {
     let name = name.ok_or(BridgeError::InvalidPreset)?;
     let folder = folder_of(&library, &group).ok_or(BridgeError::InvalidPreset)?;
     std::fs::create_dir_all(&folder).map_err(|_| BridgeError::WriteFailed)?;
-    move_to(from, &folder.join(name))
+    let to = folder.join(name);
+    move_to(from, &to)?;
+    let _ = move_to(&from.with_extension("jpg"), &to.with_extension("jpg"));
+    Ok(())
 }
 
 /// `root` and every folder inside it, however deep. A link to a folder is not
@@ -171,6 +177,9 @@ pub(crate) fn group_of(library: &Path, folder: &Path) -> Option<String> {
 /// The folder a group names in the library. None when a step is not a plain
 /// name, so no group reaches outside the library.
 fn folder_of(library: &Path, group: &str) -> Option<PathBuf> {
+    if is_stills(group) {
+        return None;
+    }
     let mut folder = library.to_path_buf();
     for step in group.split('/').filter(|step| !step.is_empty()) {
         if !is_plain_name(step) {
@@ -179,6 +188,11 @@ fn folder_of(library: &Path, group: &str) -> Option<PathBuf> {
         folder.push(step);
     }
     Some(folder)
+}
+
+fn is_stills(group: &str) -> bool {
+    let first = group.split('/').find(|step| !step.is_empty());
+    first.is_some_and(|step| step.eq_ignore_ascii_case(crate::api::stills::STILLS_FOLDER))
 }
 
 /// A group's folder in the user's library, never the library itself.
@@ -198,11 +212,19 @@ fn is_plain_name(name: &str) -> bool {
     )
 }
 
+#[frb(ignore)]
+pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
+    std::fs::canonicalize(a)
+        .ok()
+        .zip(std::fs::canonicalize(b).ok())
+        .is_some_and(|(a, b)| a == b)
+}
+
 /// Move a file or folder, never onto something else already there. The same
 /// thing under another spelling is not a clash, since a file system that
 /// ignores case finds the old one at the new name.
 fn move_to(from: &Path, to: &Path) -> Result<(), BridgeError> {
-    if to.exists() && std::fs::canonicalize(to).ok() != std::fs::canonicalize(from).ok() {
+    if to.exists() && !same_file(from, to) {
         return Err(BridgeError::InvalidPreset);
     }
     std::fs::rename(from, to).map_err(|_| BridgeError::WriteFailed)
@@ -294,4 +316,20 @@ fn same_effects(path: &Path, text: &str) -> bool {
     saved
         .and_then(|saved| plain(&saved))
         .is_some_and(|saved| plain(text) == Some(saved))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_stills_folder_is_no_preset_group() {
+        let library = Path::new("presets");
+        assert_eq!(folder_of(library, "stills"), None);
+        assert_eq!(folder_of(library, "Stills/One"), None);
+        assert_eq!(
+            folder_of(library, "Film/Stills"),
+            Some(library.join("Film/Stills"))
+        );
+    }
 }

@@ -80,6 +80,8 @@ extension _GraphMenus on GraphEditorFrbState {
         onSpeed: () => _openKeySpeed(channel, index, side: side),
         onCopy: widget.onCopyKeys,
         onPaste: widget.onPasteKeys,
+        onFlip: _canFlip ? flipValues : null,
+        reverseAbout: pivotFrame,
         onDelete: _deleteSelection,
       ),
     );
@@ -352,7 +354,7 @@ extension _GraphMenus on GraphEditorFrbState {
     final fresh = _defaultOf(channel);
     if (fresh == null) return null;
     return () {
-      commitChannelEdits({channel: BridgeScalar.static_(fresh)});
+      commitChannelEdits({channel: BridgeScalar.static_(fresh)}, replace: true);
       widget.onChanged();
     };
   }

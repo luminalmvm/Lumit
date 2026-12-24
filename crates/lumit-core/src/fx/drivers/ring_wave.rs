@@ -254,10 +254,14 @@ fn ring(
         2 => [w * 0.5, h * 0.5],
         3 => {
             let place = |t: u32| [roll(20 + 2 * t) * w, roll(21 + 2 * t) * h];
-            (0..AWAY_TRIES)
-                .map(place)
-                .find(|at| cloud.is_none_or(|c| !c.near(*at, p.clearance)))
-                .unwrap_or_else(|| place(AWAY_TRIES - 1))
+            let clear = |cloud: &points::schedule::Cloud| {
+                (0..AWAY_TRIES)
+                    .map(place)
+                    .find(|at| !cloud.near(*at, p.clearance))
+                    .unwrap_or_else(|| place(AWAY_TRIES - 1))
+            };
+            let name = (k, p.seed, [w, h, p.clearance].map(f32::to_bits));
+            cloud.map_or_else(|| place(0), |c| c.place(name, || clear(c)))
         }
         _ => [roll(0) * w, roll(1) * h],
     };

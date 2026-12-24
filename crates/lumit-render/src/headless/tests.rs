@@ -166,7 +166,7 @@ pub(crate) fn seed_has_audio(doc: &Document, item: Uuid) {
         AUDIO_STREAMS
             .lock()
             .unwrap()
-            .insert(item, (footage_path(f), 1));
+            .insert(item, (SoundSource::file(footage_path(f)), 1));
     }
 }
 
@@ -247,6 +247,7 @@ mod cache;
 mod edges;
 mod fixtures;
 mod graph_fixtures;
+mod graph_host;
 mod matrix;
 mod motion;
 mod neutral_export;

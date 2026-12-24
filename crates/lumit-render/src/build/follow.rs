@@ -17,12 +17,16 @@ use std::sync::Arc;
 
 use lumit_core::fx::follow::{self, Follow};
 use lumit_core::group::retime::{GroupClocks, Moment};
-use lumit_core::model::{BlendMode, Composition, Document, Layer, LayerKind};
+use lumit_core::model::{BlendMode, Composition, Document, EffectNamespace, Layer, LayerKind};
 use uuid::Uuid;
 
-use super::{blend_of, comp_walk, moments::picture_of, strip_temporal_inputs, Walk};
+use super::samples::pixels_at_moment;
+use super::{
+    analysed_frame, blend_of, comp_walk, moments, moments::picture_of, strip_temporal_inputs, Walk,
+};
 use crate::decode::CompLayerPixels;
-use crate::draw::{CompLayerDraw, DrawSource, GraphDraw, LayerInputDraw, PlaneDraw, RotoMatteDraw};
+use crate::draw::{CompLayerDraw, DrawSource, Extras, LayerInputDraw};
+use crate::placement::BakedPlace;
 
 pub(super) use follow::split;
 
@@ -35,18 +39,6 @@ pub(super) struct Frame<'a> {
     pub t: (f64, f64),
     /// The layer time, the time its effects resolve at, and the frame's own.
     pub lt: (f64, f64, f64),
-}
-
-pub(super) struct Extras {
-    pub colour_tables: Vec<Option<crate::colour::TableRequest>>,
-    pub dof_inputs: Vec<LayerInputDraw>,
-    pub mattes: Vec<LayerInputDraw>,
-    pub mask_paths: Vec<lumit_core::mask::MaskPolyline>,
-    pub roto_mattes: Vec<Option<RotoMatteDraw>>,
-    pub planes: Vec<Option<PlaneDraw>>,
-    pub points_schedules: Vec<lumit_core::fx::points::schedule::PointsSchedule>,
-    pub flare_lens_files: Vec<Option<lumit_core::fx::lens::LensSource>>,
-    pub graph_fx: Vec<GraphDraw>,
 }
 
 impl Extras {
@@ -84,6 +76,10 @@ fn inner(comp: &Composition, layer: &Layer, (at, how): (usize, Follow)) -> Compo
         l.switches.solo = false;
         if l.id == layer.id {
             *l = follow::inner(layer, at, how);
+            if how == Follow::Hold && matches!(l.kind, LayerKind::Precomp { .. }) {
+                l.effects
+                    .retain(|e| e.effect.match_name != "accumulation_mb");
+            }
             l.matte = None;
             l.blend = BlendMode::Normal;
             l.switches.solo = false;
@@ -93,6 +89,27 @@ fn inner(comp: &Composition, layer: &Layer, (at, how): (usize, Follow)) -> Compo
         }
     }
     inner
+}
+
+fn placed_in(
+    draws: &[CompLayerDraw],
+    layer: Uuid,
+    comp: &Composition,
+    camera: Option<lumit_core::model::CameraPose>,
+) -> Option<BakedPlace> {
+    match draws {
+        [d] if d.layer == layer => Some(BakedPlace::of(d, (comp.width, comp.height), camera)),
+        _ => None,
+    }
+}
+
+fn path_rows(tail: &Layer) -> impl Iterator<Item = &'static str> + '_ {
+    tail.effects
+        .iter()
+        .filter(|e| e.enabled && e.effect.namespace == EffectNamespace::Builtin)
+        .filter_map(|e| lumit_core::fx::catalogue::BUILTIN_DEFS.get(&e.effect.match_name))
+        .filter(|def| def.is_image_op())
+        .flat_map(|def| def.schema().mask_paths().map(|(row, _)| row))
 }
 
 /// The layer's draw as a comp-sized picture of the layer as the effects above
@@ -106,7 +123,7 @@ pub(super) fn wrap(
     visited: &mut Vec<Uuid>,
     with: &Walk<'_>,
     resolve: impl Fn(&Layer, f64) -> (Vec<Uuid>, lumit_core::fx::params::ResolvedStack),
-    extras: impl Fn(&Layer, f64) -> Extras,
+    extras: impl Fn(&Layer, f64, (i64, Option<(i64, f32)>), Option<BakedPlace>) -> Extras,
 ) -> Option<CompLayerDraw> {
     let Frame {
         doc,
@@ -126,9 +143,13 @@ pub(super) fn wrap(
         with.on.map_or(frame_t, |on| on.frame),
     );
     let mut walk = |tau: Moment, rebuild: bool| {
+        let mut within = clocks.on_clock(&inner, tau.on);
+        if how != Follow::Neighbours {
+            within = moments::reaching(within, layer.id, tau.time);
+        }
         comp_walk(
             doc,
-            &clocks.on_clock(&inner, tau.on),
+            &within,
             tau.time,
             frame_t,
             pixels_by_layer,
@@ -163,13 +184,14 @@ pub(super) fn wrap(
         draws
     };
     let flow_below: Vec<_> = if how == Follow::Neighbours {
-        follow::neighbour_times(&tail, t, lt, dt)
+        let frame = with.on.map_or(frame_t, |on| on.frame);
+        follow::neighbour_moments(&clocks, &tail, (t, frame), lt, dt)
             .into_iter()
             .map(|(offset, tau, measure)| {
                 (
                     offset,
-                    then(Moment::plain(tau)),
-                    Some(crate::track::camera_pose(doc, comp, tau)),
+                    then(tau),
+                    Some(crate::track::camera_pose(doc, comp, tau.beside(frame_t))),
                     measure.into_iter().collect(),
                 )
             })
@@ -187,20 +209,73 @@ pub(super) fn wrap(
     } else {
         Vec::new()
     };
+    let mut placed = placed_in(
+        &members,
+        layer.id,
+        comp,
+        Some(crate::track::camera_pose(doc, comp, t)),
+    );
+    let mut analysed = (lt, pixels_by_layer.get(&layer.id).copied());
+    let markers = lumit_core::fx::markers::MarkerContext::for_layer(comp, layer);
+    let nearer = (moments.len() > 1)
+        .then(|| {
+            let _on = lumit_core::expression::OnLayer::of(layer, lt);
+            lumit_core::fx::moments::stack_own_moments(layer.id, &tail.effects, true, lt, &markers)
+        })
+        .flatten()
+        .and_then(|(_, own)| own.b)
+        .map_or(0, |(_, weight)| usize::from(weight >= 0.5));
+    let moment = moments.get(nearer).copied();
+    let at_moment = moment.and_then(|tau| {
+        let on = tau.on.or(with.on);
+        let times = (tau.time, on.map_or(frame_t, |on| on.frame));
+        pixels_at_moment(doc, comp, times, pixels_by_layer, &clocks, on)
+    });
+    if let Some(tau) = moment {
+        let clocked = clocks.on_clock(comp, tau.on);
+        analysed.0 = GroupClocks::new(&clocked).local_time(layer, tau.time);
+        if let Some(pixels) = &at_moment {
+            analysed.1 = pixels.get(&layer.id).copied();
+        }
+    }
     let shown: Option<LayerInputDraw> = (!moments.is_empty()).then(|| {
         LayerInputDraw::Several(
             moments
                 .into_iter()
-                .map(|tau| {
-                    let at = tau.beside(t);
+                .enumerate()
+                .map(|(i, tau)| {
+                    let at = tau.beside(frame_t);
                     let camera = Some(crate::track::camera_pose(doc, comp, at));
-                    LayerInputDraw::Layer(picture_of(comp, then(tau), camera, at))
+                    let draws = then(tau);
+                    if i == nearer {
+                        placed = placed_in(&draws, layer.id, comp, camera);
+                    }
+                    LayerInputDraw::Layer(picture_of(comp, draws, camera, at))
                 })
                 .collect(),
         )
     });
     let (fx_ids, fx) = resolve(&tail, effect_lt);
-    let mut ex = extras(&tail, effect_lt);
+    let frame = analysed_frame(doc, layer, analysed.0, analysed.1);
+    let mut ex = extras(
+        &tail,
+        effect_lt,
+        (frame, analysed.1.and_then(|px| px.blend)),
+        placed,
+    );
+    if let Some(place) = &placed {
+        for (row, path) in path_rows(&tail).zip(&mut ex.mask_paths) {
+            if row != lumit_core::fx::effects::audio_spectrum::LEVELS_ROW {
+                place.carry(path);
+            }
+        }
+    }
+    for m in ex.roto_mattes.iter_mut().flatten() {
+        m.place = placed;
+    }
+    for p in ex.planes.iter_mut().flatten() {
+        p.place = placed;
+    }
     if let (Some(shown), Some(slot)) = (shown, ex.dof_inputs.first_mut()) {
         *slot = shown;
     }

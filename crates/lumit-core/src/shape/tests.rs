@@ -1,6 +1,6 @@
-use super::geometry::flatten_path;
+use super::geometry::{self, flatten_path};
 use super::modifier::{self, ModifierKind, Offset, Repeater, ShapeEntry, ShapeModifier, Trim};
-use super::raster::dashed;
+use super::raster::{dashed, Art};
 use super::*;
 use crate::mask::{Mask, Vertex};
 
@@ -685,6 +685,62 @@ fn a_run_folds_left_to_right_so_three_items_read_in_order() {
 }
 
 #[test]
+fn a_trimmed_outline_stays_open_through_a_combine_and_what_follows() {
+    let outlined = |mut it: ShapeItem| {
+        it.fill = None;
+        it.stroke = Some(colour::still(LinearColour([0.0, 1.0, 0.0, 1.0])));
+        it.stroke_width = Property::fixed(2.0);
+        it
+    };
+    let drawn = |mut contents: Vec<ShapeEntry>, kinds: Vec<ModifierKind>| {
+        contents.extend(kinds.into_iter().map(modifier));
+        let lines: Vec<Vec<(f64, f64)>> = {
+            let items = modifier::lowered(&contents);
+            let art = Art::at(&items, 0..items.len(), 0.0).unwrap();
+            let placed = art.placed(&Affine::IDENTITY);
+            let lines = art.stroked(&placed, 1.0, 0.0);
+            lines.into_iter().map(|l| l.0).collect()
+        };
+        assert_eq!(lines.len(), 1);
+        lines.into_iter().next().unwrap()
+    };
+    let run = || {
+        let mut b = item(square(10.0, 10.0, 20.0));
+        b.combine = 1;
+        entries(vec![outlined(item(square(0.0, 0.0, 20.0))), b])
+    };
+    let apart = |line: &[(f64, f64)]| geometry::dist(line[0], line[line.len() - 1]);
+    let length =
+        |line: &[(f64, f64)]| -> f64 { line.windows(2).map(|w| geometry::dist(w[0], w[1])).sum() };
+    assert!((length(&drawn(run(), vec![])) - 120.0).abs() < 1e-6);
+    let half = drawn(run(), vec![trim(0.0, 50.0)]);
+    assert!((length(&half) - 60.0).abs() < 1e-6 && apart(&half) > 1.0);
+    let ModifierKind::Trim(mut turned) = trim(0.0, 100.0) else {
+        unreachable!()
+    };
+    turned.offset = Property::fixed(90.0);
+    let whole = drawn(run(), vec![ModifierKind::Trim(turned)]);
+    assert!((length(&whole) - 120.0).abs() < 1e-6, "no corner is cut");
+
+    let mut back = square(10.0, 10.0, 20.0);
+    back.vertices.reverse();
+    for path in [square(10.0, 10.0, 20.0), back] {
+        let one = || entries(vec![outlined(item(path.clone()))]);
+        let pushed = drawn(one(), vec![trim(0.0, 50.0), offset(3.0)]);
+        assert!(apart(&pushed) > 20.0);
+        let (x0, y0) =
+            (pushed.iter()).fold((99.0f64, 99.0f64), |(x, y), p| (x.min(p.0), y.min(p.1)));
+        let (x1, y1) = (pushed.iter()).fold((0.0f64, 0.0f64), |(x, y), p| (x.max(p.0), y.max(p.1)));
+        assert!(x0 < 8.0 || y0 < 8.0 || x1 > 32.0 || y1 > 32.0, "outward");
+        let smooth = ModifierKind::Smooth(modifier::Smooth {
+            amount: Property::fixed(2.0),
+            extra: serde_json::Map::new(),
+        });
+        assert!(apart(&drawn(one(), vec![trim(0.0, 50.0), smooth])) > 20.0);
+    }
+}
+
+#[test]
 fn combining_a_shape_is_deterministic() {
     let mut b = item(square(3.0, 3.0, 9.0));
     b.combine = 2;
@@ -945,7 +1001,15 @@ fn expanding_a_repeater_keeps_the_picture() {
         crate::anim::Animation::Keyframed(vec![key(0, 2.0), key(1, 4.0)]);
     outlined.dashes = vec![Property::fixed(3.0)];
     outlined.dash_offset = Property::fixed(1.0);
+    let mut eased = outlined.clone();
+    if let crate::anim::Animation::Keyframed(keys) = &mut eased.stroke_width.animation {
+        keys[0].interp_out = crate::anim::SideInterp::Bezier {
+            speed: 12.0,
+            influence: 0.5,
+        };
+    }
     same(&with(outlined, vec![fading()]), "an outline and its dashes");
+    same(&with(eased, vec![fading()]), "an eased outline");
 
     let mut ramp = item(square(4.0, 4.0, 12.0));
     ramp.gradient = 1;
@@ -1040,4 +1104,67 @@ fn expanding_a_repeater_keeps_the_picture() {
         })
         .collect();
     assert_eq!(names, ["Rectangle", "Rectangle 2", "Rectangle 3"]);
+}
+
+#[test]
+fn an_expression_that_widens_a_shape_moves_its_corner_out() {
+    let mut it = item(square(200.0, 200.0, 100.0));
+    it.primitive = serde_json::from_value(serde_json::json!({
+        "kind": 0, "position_x": 250.0, "position_y": 250.0, "height": 100.0,
+        "width": { "animation": { "Expression": "100 + time * 40" } },
+    }))
+    .ok();
+    let layer = crate::edits::base_layer(
+        "Box".to_owned(),
+        crate::model::LayerKind::Shape {
+            contents: entries(vec![it]),
+        },
+        crate::time::Rational::new(2, 1).expect("two seconds"),
+        crate::model::TransformGroup::default(),
+    );
+    let context = std::sync::Arc::new(crate::expression::ExpressionContext {
+        comp_time: 2.0,
+        ..crate::expression::ExpressionContext::detached()
+    });
+    let _on = crate::expression::OnLayer::at(context, 2.0);
+    assert_eq!(crate::model::art_shift(&layer, 2.0), (-40.0, 0.0));
+}
+
+#[test]
+fn nothing_is_drawn_outside_the_drawn_box() {
+    let held = |kinds: Vec<ModifierKind>, change: &dyn Fn(&mut ShapeItem)| {
+        let mut holder = item(Mask::rectangle(0.0, 0.0, 200.0, 120.0).path);
+        holder.fill_hidden = true;
+        let mut art = item(Mask::ellipse(60.0, 50.0, 25.0, 18.0).path);
+        art.stroke = Some(colour::still(LinearColour([1.0; 4])));
+        art.stroke_width = Property::fixed(6.0);
+        change(&mut art);
+        let mut group = with(art, kinds);
+        group.insert(0, ShapeEntry::Item(holder));
+        group
+    };
+    let line = |i: &mut ShapeItem| i.fill = None;
+    let cases = [
+        held(vec![], &|_| {}),
+        held(vec![trim(10.0, 35.0)], &line),
+        held(vec![trim(5.0, 60.0), offset(7.0)], &|_| {}),
+        held(vec![ModifierKind::Repeat(repeater(3.0, 40.0))], &|_| {}),
+    ];
+    for (n, contents) in cases.iter().enumerate() {
+        let whole = contents_bounds(contents, 0.0).unwrap();
+        let (x0, y0, x1, y1) = drawn_bounds(contents, 0.0).unwrap();
+        assert!((x1 - x0) * (y1 - y0) < 0.7 * (whole.2 - whole.0) * (whole.3 - whole.1));
+        let rgba = rasterise_contents(contents, 200, 120, 0.0, 0.0, 200.0, 120.0, 0.0);
+        let mut lit = 0;
+        for (x, y) in (0..200).flat_map(|x| (0..120).map(move |y| (x, y))) {
+            let (px, py) = (f64::from(x), f64::from(y));
+            let inside = px + 1.0 > x0 && px < x1 && py + 1.0 > y0 && py < y1;
+            let alpha = alpha_at(&rgba, 200, x, y);
+            assert!(inside || alpha == 0, "case {n} draws at {x}, {y}");
+            lit += u32::from(alpha > 0);
+        }
+        assert!(lit > 100, "case {n} draws something");
+    }
+    let faded = held(vec![], &|i| i.opacity = Property::zero());
+    assert!(drawn_bounds(&faded, 0.0).is_none());
 }

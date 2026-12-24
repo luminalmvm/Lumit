@@ -177,9 +177,9 @@ struct Live {
 struct Session {
     bundle: Bundle,
     ring: Option<Ring>,
-    /// The plugins that described themselves, and where each sits in the
-    /// bundle. The index into this list is what the host names.
-    described: Vec<(usize, PluginDescriptor)>,
+    /// The plugins that described themselves or that the host recalled, and
+    /// where each sits in the bundle. The index into this list is what the host names.
+    described: Vec<(usize, Option<PluginDescriptor>)>,
     instances: BTreeMap<InstanceId, Live>,
     gpu_failures: BTreeMap<usize, u32>,
 }
@@ -226,8 +226,8 @@ impl Session {
                 })?;
                 Ok(())
             }
-            HostMessage::Describe => {
-                let (plugins, refused) = self.describe_all();
+            HostMessage::Describe { from, most } => {
+                let (plugins, refused, left) = self.describe_part(from, most);
                 let paths = plugins
                     .iter()
                     .map(|plugin| {
@@ -239,7 +239,12 @@ impl Session {
                     plugins,
                     refused,
                     paths,
+                    left,
                 })
+            }
+            HostMessage::Recall { plugins } => {
+                let all = self.recall(&plugins);
+                self.reply(&BrokerMessage::Recalled { all })
             }
             HostMessage::CreateInstance {
                 instance,
@@ -319,24 +324,48 @@ impl Session {
         }
     }
 
-    fn describe_all(&mut self) -> (Vec<PluginDescriptor>, Vec<String>) {
-        self.described.clear();
+    fn describe_part(&mut self, from: u32, most: u32) -> (Vec<PluginDescriptor>, Vec<String>, u32) {
+        if from == 0 {
+            self.described.clear();
+        }
+        let total = self.bundle.plugins().len();
+        let from = (from as usize).min(total);
+        let to = from.saturating_add(most as usize).min(total);
+        let mut plugins = Vec::new();
         let mut refused = Vec::new();
-        for (index, plugin) in self.bundle.plugins().iter().enumerate() {
+        for (index, plugin) in self.bundle.plugins().iter().enumerate().take(to).skip(from) {
             if !plugin.is_supported_image_effect() {
                 continue;
             }
             match describe(plugin) {
-                Ok(descriptor) => self.described.push((index, descriptor)),
+                Ok(descriptor) => {
+                    plugins.push(descriptor.clone());
+                    self.described.push((index, Some(descriptor)));
+                }
                 Err(reason) => refused.push(format!("{}: {reason}", plugin.identifier)),
             }
         }
-        let plugins = self
-            .described
+        (
+            plugins,
+            refused,
+            u32::try_from(total - to).unwrap_or(u32::MAX),
+        )
+    }
+
+    fn recall(&mut self, wanted: &[(String, (u32, u32))]) -> bool {
+        let mut held = self.bundle.plugins().iter().enumerate();
+        self.described = wanted
             .iter()
-            .map(|(_, descriptor)| descriptor.clone())
+            .map_while(|(identifier, version)| {
+                held.find(|(_, plugin)| {
+                    plugin.is_supported_image_effect()
+                        && plugin.identifier == *identifier
+                        && plugin.version == *version
+                })
+                .map(|(index, _)| (index, None))
+            })
             .collect();
-        (plugins, refused)
+        self.described.len() == wanted.len()
     }
 
     fn create(
@@ -347,23 +376,33 @@ impl Session {
         params: ParamSnapshot,
     ) -> Result<(), String> {
         let index = plugin as usize;
-        let Some((bundle_index, descriptor)) = self.described.get(index).cloned() else {
+        let Some((bundle_index, held)) = self.described.get(index).cloned() else {
             return self.failed("createInstance", "no such plugin in this bundle");
         };
         let Some(plugin_ref) = self.bundle.plugins().get(bundle_index) else {
             return self.failed("createInstance", "no such plugin in this bundle");
         };
+        let descriptor = match held.map_or_else(|| describe(plugin_ref), Ok) {
+            Ok(descriptor) => descriptor,
+            Err(reason) => return self.failed("createInstance", &reason.to_string()),
+        };
         match Instance::create(plugin_ref, &descriptor, context, &params) {
             Ok(created) => {
+                let gpu = lumit_ofx::gpu::path_for(&descriptor.identifier, descriptor.version);
                 self.instances.insert(
                     instance,
                     Live {
                         plugin: bundle_index,
                         instance: created,
-                        gpu: lumit_ofx::gpu::path_for(&descriptor.identifier, descriptor.version),
+                        gpu,
                     },
                 );
-                self.reply(&BrokerMessage::Created)
+                if let Some((_, held)) = self.described.get_mut(index) {
+                    *held = Some(descriptor);
+                }
+                self.reply(&BrokerMessage::Created {
+                    path: gpu.map(|gpu| gpu.api),
+                })
             }
             Err(status) => self.failed("createInstance", &format!("{status:?}")),
         }

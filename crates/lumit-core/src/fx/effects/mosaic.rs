@@ -80,7 +80,19 @@ impl Mosaic {
             ],
             sharp: self.sharp_colours,
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
+            frame: None,
         }
+    }
+
+    #[must_use]
+    pub fn packed_in(p: Params<'_>) -> cpu::MosaicParams {
+        let mut packed = Self::read(p).packed();
+        packed.frame = crate::fx::schema::frame_rect(p).map(|r| r.map(|v| v.round() as i32));
+        if let Some([_, _, across, down]) = packed.frame {
+            let [n, m] = packed.blocks;
+            packed.blocks = [n.min(across.max(1)), m.min(down.max(1))];
+        }
+        packed
     }
 }
 
@@ -92,6 +104,6 @@ impl EffectDef for MosaicDef {
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
-        cpu::mosaic(rgba, w, h, &Mosaic::read(p).packed());
+        cpu::mosaic(rgba, w, h, &Mosaic::packed_in(p));
     }
 }

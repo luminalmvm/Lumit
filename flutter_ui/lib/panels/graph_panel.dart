@@ -49,7 +49,6 @@ import 'package:lumit_flutter/src/rust/api/keymap.dart' show BridgeKeyContext;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
-import 'package:lumit_flutter/src/rust/api/track.dart' show fireEffectAction;
 import 'package:lumit_flutter/src/rust/api/wire_tie.dart' show BridgeWireTie;
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
@@ -76,6 +75,8 @@ import 'comp_graph_panel.dart' show CompBoxRows, CompGraphPanel, compBoxRows;
 import 'effect_commands.dart' show EffectCommands;
 import 'effect_param_row_frb.dart'
     show
+        effectHeading,
+        pressEffectAction,
         EffectParamRowFrb,
         EffectStackEditor,
         instanceParameters,
@@ -89,6 +90,7 @@ import 'graph_groups.dart';
 import 'node_menus.dart';
 import 'graph_ties.dart';
 import '../state/clipboard.dart' show ClipboardKind;
+import '../state/keymap.dart' show wheelDelta;
 import 'control_rows.dart' show paramControlRow;
 import 'layer_fold_frb.dart' show effectPath;
 import '../state/share.dart';
@@ -676,6 +678,7 @@ GraphLayout _layoutOf(
     // sockets already wired, which would leave nothing to wire to.
     final open = exposed.contains(key) ||
         isDriver ||
+        node.node is BridgeNodeRef_Out ||
         textSource;
     // Open, every row under its group's heading; shut, the rows that tell
     // something: a wire on them, a key, or a value off its default.
@@ -1144,6 +1147,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
 
   void _publishPick() {
     groupPick = null;
+    tieUnpick();
     _ui?.graphNode.value = _selected;
     final layer = _layer;
     if (layer == null) return;
@@ -1203,6 +1207,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   BridgeGraphEdge? _dropWire;
   Offset? _panFrom;
   Offset? _pressAt;
+  bool _past = false;
 
   /// Set by a control on a card on its way down, so the canvas behind it
   /// leaves the press alone: pressing a box's enable tick or its twirl is not
@@ -1350,6 +1355,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     if (!mounted ||
         ui == null ||
         ui.activePanel != Panel.graph ||
+        ui.inShaderGraph ||
         _showsCompGraph) {
       return _priorDeleteClaim?.call() ?? false;
     }
@@ -1465,6 +1471,10 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     if (!mounted) return;
     final layer = _ui?.selectedLayer.value;
     if (layer?.internallayerId != _layer?.internallayerId) {
+      if (_layer != null) {
+        Provider.of<LumitState>(context, listen: false).sendHeldTyping();
+      }
+      tieUnpick();
       _frameNext = true;
       _viewMoved = false;
     }
@@ -1674,6 +1684,10 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     if (ui == null || layer == null || comp == null) return;
     if (key.startsWith('driver:')) {
       setState(() => _driverDrag = (key: key, values: values));
+      EffectStackEditor.onAbandon = () {
+        _driverPreview.cancel();
+        if (mounted) setState(() => _driverDrag = null);
+      };
       _driverPreview.tick(
           ProjectReference(internalid: layer.internalprojectId),
           () => layer.setGraph(
@@ -1743,10 +1757,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       return;
     }
     if (driver) return;
-    try {
-      fireEffectAction(layer: layer, effect: effect, param: param, frame: frame);
-    } catch (_) {
-    }
+    pressEffectAction(context, layer, effect, param, frame);
   }
 
   /// The wiring as it stands, with the staged positions folded in. Every write
@@ -2774,7 +2785,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
             FxConsoleEntry(
               label: engineLabel(driver.label),
               kind: FxConsoleKind.effect,
-              group: engineLabel(driver.categoryLabel),
+              group: effectHeading(driver),
               run: () => _addDriver(driver, at, wire, feed: feed),
             ),
         // Then every effect: chosen, it joins the layer's stack,
@@ -2788,7 +2799,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
               FxConsoleEntry(
                 label: engineLabel(effect.label),
                 kind: FxConsoleKind.effect,
-                group: engineLabel(effect.categoryLabel),
+                group: effectHeading(effect),
                 run: () => chain
                     ? _addEffectBefore(effect.name, before)
                     : _addEffect(effect.name),
@@ -2870,9 +2881,18 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
 
   /// An effect dragged in from Effects & presets goes where the console puts
   /// it: a driver lands where it was let go, anything else joins the stack.
-  void _dropped(EffectDragData data, Offset global) {
+  Future<void> _dropped(EffectDragData data, Offset global) async {
     final box = _canvasKey.currentContext?.findRenderObject();
     if (box is! RenderBox || _graph == null) return;
+    if (data.presetPath != null) {
+      final layer = _layer;
+      if (layer == null) return;
+      await data.landOn(layer, atFrame: _ui?.playheadFrame.value ?? 0);
+      if (!mounted) return;
+      _ui?.model.refresh();
+      _reload();
+      return;
+    }
     final driver = (widget.driversLister ?? listDrivers)()
         .where((d) => d.name == data.name)
         .firstOrNull;
@@ -3216,6 +3236,8 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     // that means "never mind".
     final at = _toCanvas(event.localPosition);
     _pressAt = event.localPosition;
+    _past = false;
+    tieUnpick();
 
     final socket =
         layout.socketAt(tieWireFrom(event, at, _wiresOf(layout)) ?? at);
@@ -3423,9 +3445,46 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     return true;
   }
 
+  bool _wentPast(Offset at) => _past =
+      _past || _pressAt == null || (at - _pressAt!).distance > graphDragSlop;
+
+  void _dropDrag(Map<String, Offset> positions, Map<String, double> widths) {
+    _positions
+      ..clear()
+      ..addAll(positions);
+    _widths
+      ..clear()
+      ..addAll(widths);
+    _edgeDrag = null;
+    _flight = null;
+    _nodeDrag = null;
+    _dropWire = null;
+    _marqueeFrom = null;
+    _marqueeTo = null;
+    _menuPress = false;
+    _menuBox = null;
+    groupLit = null;
+  }
+
+  void _pressed(PointerDownEvent event, GraphLayout layout) {
+    _down(event, layout);
+    if (_edgeDrag == null &&
+        _flight == null &&
+        _nodeDrag == null &&
+        _marqueeFrom == null &&
+        !tieHeld) {
+      return;
+    }
+    final positions = Map.of(_positions), widths = Map.of(_widths);
+    canvasDragBegins(() => _dropDrag(positions, widths));
+  }
+
   void _move(PointerMoveEvent event, GraphLayout layout) {
+    if (canvasDropped) return;
     final at = _toCanvas(event.localPosition);
+    final past = _wentPast(event.localPosition);
     if (_edgeDrag case final edge?) {
+      if (!past) return;
       final next = edge.at(at.dx);
       setState(() {
         _widths[edge.key] = next.width;
@@ -3441,6 +3500,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       return;
     }
     if (_nodeDrag case final drag?) {
+      if (!past) return;
       setState(() {
         var delta = at - drag.grab;
         // The magnet: the grabbed box lands on the dot grid's pitch, and the
@@ -3475,9 +3535,9 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   }
 
   void _up(PointerUpEvent event, GraphLayout layout) {
+    if (canvasDragEnds()) return;
     final at = _toCanvas(event.localPosition);
-    final moved = _pressAt == null ||
-        (event.localPosition - _pressAt!).distance > graphDragSlop;
+    final moved = _wentPast(event.localPosition);
 
     if (_edgeDrag case final edge?) {
       setState(() => _edgeDrag = null);
@@ -3638,7 +3698,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   void _wheel(PointerSignalEvent event) {
     if (event is! PointerScrollEvent) return;
     final was = _zoom;
-    final next = (was * (event.scrollDelta.dy > 0 ? 0.9 : 1.1)).clamp(0.2, 2.0);
+    final next = (was * (wheelDelta(event) > 0 ? 0.9 : 1.1)).clamp(0.2, 2.0);
     if (next == was) return;
     final anchor = (event.localPosition - _pan) / was;
     _viewMoved = true;
@@ -3656,6 +3716,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     // layer's own graph back.
     if (_ui?.shaderGraphEntry.value case final entry?) {
       return ShaderGraphPanel(
+        key: ValueKey(entry.effect),
         entry: entry,
         onExit: () => _ui?.exitShaderGraph(),
       );
@@ -3848,8 +3909,9 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
         if (event is! KeyDownEvent) return KeyEventResult.ignored;
         // Ctrl+Space works with focus anywhere, through [_consoleClaim]. Tab
         // and Shift+A only while the canvas has focus.
-        if (event.logicalKey == LogicalKeyboardKey.delete ||
-            event.logicalKey == LogicalKeyboardKey.backspace) {
+        if (node.hasPrimaryFocus &&
+            (event.logicalKey == LogicalKeyboardKey.delete ||
+                event.logicalKey == LogicalKeyboardKey.backspace)) {
           _deleteSelected();
           return KeyEventResult.handled;
         }
@@ -3909,9 +3971,10 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
         children: [
           Positioned.fill(
             child: Listener(
-              onPointerDown: (e) => _down(e, layout),
+              onPointerDown: (e) => _pressed(e, layout),
               onPointerMove: (e) => _move(e, layout),
               onPointerUp: (e) => _up(e, layout),
+              onPointerCancel: (_) => canvasDragCancelled(),
               onPointerHover: (e) {
                 final at = _toCanvas(e.localPosition);
                 tieHover(at, _wiresOf(layout));
@@ -4462,7 +4525,9 @@ class _GraphNameFieldState extends State<GraphNameField> {
         multiline: widget.multiline,
         topAlign: widget.multiline,
         hint: widget.hint,
-        onSubmitted: widget.onDone,
+        onSubmitted: (text) => text == widget.initial
+            ? widget.onCancel()
+            : widget.onDone(text),
         onCancelled: widget.onCancel,
       );
 }

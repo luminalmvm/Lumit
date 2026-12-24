@@ -1,4 +1,5 @@
 
+import '../state/os_keys.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -225,7 +226,9 @@ class _KeyLaneState extends State<KeyLane> {
     _publish();
     final moved = widget.stretch.value;
     final stage = widget.onStageKeys;
-    if (stage != null && moved != null) {
+    if (moved == null) {
+      _tick.cancel();
+    } else if (stage != null) {
       _tick.tick(widget.project, () => stage(moved));
     }
     _pointer = Rect.fromCenter(center: d.globalPosition, width: 40, height: 0);
@@ -324,7 +327,7 @@ class _KeyLaneState extends State<KeyLane> {
         row: widget.rowId,
         whole: widget.magnet &&
             !snapSuspended(
-                controlPressed: HardwareKeyboard.instance.isControlPressed),
+                controlPressed: ctrlHeld()),
       );
     }
     return base;
@@ -358,7 +361,7 @@ class _KeyLaneState extends State<KeyLane> {
       // way out when the wanted place is exactly where a snap will not allow.
       magnet: widget.magnet &&
           !snapSuspended(
-              controlPressed: HardwareKeyboard.instance.isControlPressed),
+              controlPressed: ctrlHeld()),
     );
     _caught = snapped.caught;
     return snapped.frame;
@@ -930,6 +933,7 @@ List<Widget> keyMenuRows({
   VoidCallback? onJoinHandles,
   bool canJoinHandles = true,
   VoidCallback? onReverse,
+  VoidCallback? onFlip,
   VoidCallback? onCopy,
   VoidCallback? onPaste,
   required VoidCallback onCopyEase,
@@ -1006,6 +1010,8 @@ List<Widget> keyMenuRows({
     if (onReverse != null)
       row('reverse', l10n.easingReverse, many ? onReverse : null,
           action: 'graph.reverse'),
+    if (onFlip != null)
+      row('flip', l10n.graphFlipValues, onFlip, action: 'graph.flip'),
     const MenuDivider(),
     if (onCopy != null) row('copy', l10n.menuCopy, onCopy, action: 'edit.copy'),
     if (onPaste != null)
@@ -1039,6 +1045,8 @@ List<Widget> channelKeyMenuRows(
   VoidCallback? onSpeed,
   VoidCallback? onCopy,
   VoidCallback? onPaste,
+  VoidCallback? onFlip,
+  double? reverseAbout,
   required VoidCallback onDelete,
   String keyPrefix = 'key-menu',
 }) {
@@ -1091,7 +1099,9 @@ List<Widget> channelKeyMenuRows(
             selectedKeys: keys,
             fps: fps,
             fpsNum: fpsNum,
-            fpsDen: fpsDen))),
+            fpsDen: fpsDen,
+            about: reverseAbout))),
+    onFlip: onFlip,
     onCopy: onCopy,
     onPaste: onPaste,
     onCopyEase: () {

@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use lumit_core::grade::groups;
 use lumit_core::model::{Composition, Document, FootageItem, Layer, ProjectItem};
 use lumit_core::time::CompTime;
 use lumit_core::{ops::Op, store::DocumentStore};
@@ -88,6 +89,7 @@ impl Headless {
     /// footage items whose files could not be found.
     pub fn open(path: &Path) -> Result<(Self, Vec<String>), String> {
         let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+        let path = lumit_project::behind_link(path);
         library::register_fonts();
         let template = lumit_project::template_file::EXTENSION;
         if path
@@ -367,7 +369,7 @@ impl Headless {
     /// process for each plugin, which is seconds on a machine with many.
     fn load_plugins(&self, doc: &Document) {
         let unknown = doc.items.iter().any(|item| match item {
-            ProjectItem::Composition(c) => c.effects().any(|fx| {
+            ProjectItem::Composition(c) => groups::all_worn(doc, c).any(|fx| {
                 lumit_core::fx::catalogue::BUILTIN_DEFS
                     .get(&fx.effect.match_name)
                     .is_none()
@@ -378,7 +380,8 @@ impl Headless {
             return;
         }
         note!("Looking for plugins");
-        crate::api::effect::rescan_plugins(None);
+        crate::api::effect::rescan_plugins(None, false);
+        crate::api::effect::finish_plugin_scan();
     }
 
     fn bridge_state(&self) -> LumitBridgeState {
@@ -677,13 +680,16 @@ impl Host for Headless {
         }
         let settings = crate::export::from_export_spec(&spec)
             .ok_or_else(|| ScriptError::Failed("This build of Lumit cannot export.".into()))?;
-        let file = crate::export::with_format_extension(&path.to_string_lossy(), &settings.codec);
-        if crate::export::taken::path_taken(
-            &file,
+        let asked = path.to_string_lossy();
+        let free = crate::export::taken::untaken_path(
+            &asked,
             &settings.codec,
             settings.captions,
             &settings.also,
-        ) {
+        );
+        let file = crate::export::with_format_extension(&asked, &settings.codec);
+        let file = if out.is_none() { free.clone() } else { file };
+        if file != free {
             return Err(ScriptError::BadArgs(format!("{file} is already there.")));
         }
         self.start_export(comp, PathBuf::from(file), spec)
@@ -968,6 +974,10 @@ mod tests {
         let args = serde_json::json!({ "name": "Shot", "width": 64, "height": 32 });
         let made = lumit_script::dispatch(&host, "comp.new", args).unwrap();
         let comp = Uuid::try_parse(made["id"].as_str().unwrap()).unwrap();
+        let solid = serde_json::json!({
+            "comp": "Shot", "kind": "solid", "colour": [1.0, 0.5, 0.0], "width": 21, "height": 13
+        });
+        lumit_script::dispatch(&host, "layer.add", solid).unwrap();
         if crate::render::thumbnail(&host.store.snapshot(), comp, 0, 1.0).is_none() {
             eprintln!("no graphics adapter; skipping");
             return;
@@ -982,6 +992,11 @@ mod tests {
         let bytes = std::io::Cursor::new(std::fs::read(&out).unwrap());
         let png = png::Decoder::new(bytes).read_info().unwrap();
         assert_eq!((png.info().width, png.info().height), (32, 16));
-        assert!(lumit_script::dispatch(&host, "comp.frame", args).is_err());
+        assert!(lumit_script::dispatch(&host, "comp.frame", args.clone()).is_err());
+        let first = std::fs::read(&out).unwrap();
+        let mut over = args;
+        over["overwrite"] = true.into();
+        lumit_script::dispatch(&host, "comp.frame", over).unwrap();
+        assert_eq!(std::fs::read(&out).unwrap(), first);
     }
 }

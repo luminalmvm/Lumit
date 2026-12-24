@@ -36,12 +36,18 @@ pub fn pair(
         return None;
     }
     let at = crate::model::nested_source_time(layer, nested, lt).max(0.0) * rate;
+    // Within a ten-thousandth of a frame is that frame, which also keeps a
+    // float's last bit from making a frame on the grid an in-between.
+    let at = if (at - at.round()).abs() < 1e-4 {
+        at.round()
+    } else {
+        at
+    };
     let first = at.floor();
     let phase = (at - first) as f32;
     let last = ((nested.duration.0.to_f64() * native).ceil() - 1.0).max(0.0);
-    let on_frame = |v: f64| ((v / rate) * native).round().clamp(0.0, last) / native;
+    let on_frame =
+        |v: f64| crate::pixels::nearest_frame(v / rate, native).clamp(0.0, last) / native;
     let (a, b) = (on_frame(first), on_frame(first + 1.0));
-    // Within a ten-thousandth of a frame is that frame, which also keeps a
-    // float's last bit from making a frame on the grid an in-between.
-    (phase > 1e-4 && a < b).then_some((a, b, phase))
+    (phase > 0.0 && a < b).then_some((a, b, phase))
 }

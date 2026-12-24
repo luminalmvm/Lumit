@@ -341,4 +341,8 @@ impl EffectDef for HueSaturationDef {
         let (bands, mix) = HueSaturation::read(p).packed();
         cpu::hue_saturation(rgba, bands, mix);
     }
+
+    fn stays_on_art(&self) -> bool {
+        true
+    }
 }

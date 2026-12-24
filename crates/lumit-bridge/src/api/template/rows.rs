@@ -275,7 +275,9 @@ impl CompositionReference {
                 path = PathBuf::from(&folder).join(format!("{file}_{n}.png"));
                 n += 1;
             }
-            if crate::render::save_frame(&Arc::new(still), made.comp, frame, 1.0, &path).is_ok() {
+            let at =
+                version::frame_showing(&still, made.comp, self.id, host, frame).unwrap_or(frame);
+            if crate::render::save_frame(&Arc::new(still), made.comp, at, 1.0, &path).is_ok() {
                 written += 1;
             }
         }
@@ -301,6 +303,9 @@ impl CompositionReference {
         let (controls, data) = template.template_and_data(&doc)?;
         let outer = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
         let inner = doc.comp(template.id).ok_or(BridgeError::InvalidComp)?;
+        if lumit_core::edits::nests(&doc, inner, self.id) {
+            return Err(BridgeError::InvalidComp);
+        }
         let mut at = outer
             .frame_rate
             .time_of_frame(at_frame.max(0))

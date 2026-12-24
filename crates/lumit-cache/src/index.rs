@@ -81,11 +81,31 @@ pub fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
+pub(crate) fn is_ours(root: &Path) -> bool {
+    let read = |name: &str| {
+        let mut head = Vec::new();
+        File::open(root.join(name))
+            .and_then(|f| f.take(64 * RECORD_LEN as u64).read_to_end(&mut head))
+            .map(|_| head)
+    };
+    let logged = |log: Vec<u8>| {
+        let kinds = [KIND_PUT, KIND_REMOVE, KIND_TOUCH];
+        let mut records = log.chunks_exact(RECORD_LEN);
+        records.len() > 0 && records.all(|record| kinds.contains(&record[0]))
+    };
+    root.join("frames").is_dir()
+        && match read("index.bin") {
+            Ok(snapshot) => snapshot.starts_with(&SNAPSHOT_MAGIC),
+            Err(_) => read("index.log").is_ok_and(logged),
+        }
+}
+
 /// The disk tier's index. Held by [`crate::disk::DiskCache`] on its IO thread.
 pub struct FrameIndex {
     root: PathBuf,
     entries: HashMap<u128, IndexEntry>,
     logged: u64,
+    torn: bool,
     /// Total bytes across [`Self::entries`], maintained rather than summed.
     used_bytes: u64,
 }
@@ -99,11 +119,15 @@ impl FrameIndex {
             root,
             entries: HashMap::new(),
             logged: 0,
+            torn: false,
             used_bytes: 0,
         };
-        index.load_snapshot();
-        index.replay_log();
+        index.torn = !index.load_snapshot() | !index.replay_log();
         index
+    }
+
+    pub(crate) fn needs_scan(&self) -> bool {
+        self.torn || self.is_empty()
     }
 
     fn snapshot_path(&self) -> PathBuf {
@@ -114,39 +138,41 @@ impl FrameIndex {
         self.root.join("index.log")
     }
 
-    fn load_snapshot(&mut self) {
+    fn load_snapshot(&mut self) -> bool {
         let mut bytes = Vec::new();
         if File::open(self.snapshot_path())
             .and_then(|mut f| f.read_to_end(&mut bytes))
             .is_err()
         {
-            return;
+            return !self.snapshot_path().is_file();
         }
         if bytes.len() < 12 || bytes[..4] != SNAPSHOT_MAGIC {
-            return; // not ours, or truncated past use: rebuild by scan
+            return false; // not ours, or truncated past use: rebuild by scan
         }
         let count = u64::from_le_bytes(word8(&bytes[4..12]));
         let mut at = 12;
         for _ in 0..count {
             let Some(chunk) = bytes.get(at..at + ENTRY_LEN) else {
-                break; // truncated tail: keep what parsed, the scan fills the rest
+                return false; // truncated tail: keep what parsed, the scan fills the rest
             };
             let (hash, entry) = decode_entry(chunk);
             self.admit(hash, entry);
             at += ENTRY_LEN;
         }
+        true
     }
 
-    fn replay_log(&mut self) {
+    fn replay_log(&mut self) -> bool {
         let mut bytes = Vec::new();
         if File::open(self.log_path())
             .and_then(|mut f| f.read_to_end(&mut bytes))
             .is_err()
         {
-            return;
+            return !self.log_path().is_file();
         }
         // Whole records only: a record half-written when the process stopped is
         // the trailing remainder, and is dropped.
+        let mut whole = bytes.len().is_multiple_of(RECORD_LEN);
         for record in bytes.chunks_exact(RECORD_LEN) {
             let (hash, entry) = decode_entry(&record[1..]);
             match record[0] {
@@ -157,10 +183,11 @@ impl FrameIndex {
                         held.last_used = entry.last_used;
                     }
                 }
-                _ => {}
+                _ => whole = false,
             }
             self.logged += 1;
         }
+        whole
     }
 
     fn admit(&mut self, hash: u128, entry: IndexEntry) {
@@ -183,15 +210,18 @@ impl FrameIndex {
         let mut record = [0u8; RECORD_LEN];
         record[0] = kind;
         encode_entry(&mut record[1..], hash, &entry);
-        let appended = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(self.log_path())
-            .and_then(|mut f| f.write_all(&record));
-        if appended.is_ok() {
+        let appended = !self.torn
+            && OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(self.log_path())
+                .and_then(|mut f| f.write_all(&record))
+                .is_ok();
+        if appended {
             self.logged += 1;
         }
-        if self.logged >= LOG_COMPACT_AFTER {
+        self.torn = !appended;
+        if self.torn || self.logged >= LOG_COMPACT_AFTER {
             self.write_snapshot();
         }
     }
@@ -263,9 +293,8 @@ impl FrameIndex {
     /// [`crate::ByteLru`] uses for the tiers above, so the ladder evicts by one
     /// rule from top to bottom (docs/06 §5.3). Higher means evict sooner.
     ///
-    /// A full sort rather than a heap: this runs when the cache is over its cap,
-    /// which is once per store at worst and never on a render thread, and a sort
-    /// of a few tens of thousands of rows is microseconds.
+    /// A heap rather than a full sort: at the cap this runs once per store, over
+    /// tens of thousands of rows, to take one or two of them.
     #[must_use]
     pub fn victims(&self, cap: u64, now: u64) -> Vec<u128> {
         if self.used_bytes <= cap {
@@ -279,22 +308,19 @@ impl FrameIndex {
             // size and cost.
             (staleness + 1.0) * entry.bytes as f64 / f64::from(entry.cost_ms.max(1))
         };
-        let mut ranked: Vec<(f64, u128, u64)> = self
+        // Scores are never negative, so their bits sort as they do.
+        let mut ranked: std::collections::BinaryHeap<(u64, u128, u64)> = self
             .entries
             .iter()
-            .map(|(hash, entry)| (score(entry), *hash, entry.bytes))
+            .map(|(hash, entry)| (score(entry).to_bits(), *hash, entry.bytes))
             .collect();
-        // Worst (highest-scoring) first. `total_cmp` rather than `partial_cmp`:
-        // no NaN can reach here, and a comparator that cannot fail needs no
-        // fallback branch that tests would never cover.
-        ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
         let mut freed = 0u64;
         let over = self.used_bytes - cap;
         let mut out = Vec::new();
-        for (_, hash, bytes) in ranked {
-            if freed >= over {
+        while freed < over {
+            let Some((_, hash, bytes)) = ranked.pop() else {
                 break;
-            }
+            };
             freed = freed.saturating_add(bytes);
             out.push(hash);
         }
@@ -369,6 +395,7 @@ impl FrameIndex {
             Ok(()) => {
                 let _ = fs::remove_file(self.log_path());
                 self.logged = 0;
+                self.torn = false;
             }
             Err(_) => {
                 let _ = fs::remove_file(&tmp);

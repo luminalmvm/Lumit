@@ -67,7 +67,7 @@ pub(super) struct Live {
     _held: Option<Reservation>,
 }
 
-fn context(src: &Source<'_>, tc: f64) -> Arc<ExpressionContext> {
+pub(crate) fn context(src: &Source<'_>, tc: f64) -> Arc<ExpressionContext> {
     Arc::new(ExpressionContext {
         document: Arc::clone(src.doc),
         comp: Some(src.comp.id),
@@ -122,12 +122,12 @@ pub(crate) fn volumes(
     comp: &lumit_core::model::Composition,
     t: f64,
 ) -> Vec<VolumeDraw> {
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
     comp.layers
         .iter()
         .filter(|l| {
             l.switches.visible
-                && t >= l.in_point.0.to_f64()
-                && t < l.out_point.0.to_f64()
+                && clocks.in_span(l, t)
                 && smoke::on_layer(l).is_some()
                 && (!matches!(l.kind, LayerKind::Model { .. })
                     || super::volume_file_path(doc, l).is_some())
@@ -135,12 +135,17 @@ pub(crate) fn volumes(
         .filter_map(|l| {
             let inst = smoke::on_layer(l)?;
             let src = Source::find(doc, comp.id, l.id, inst.id, NO_CLONE)?;
+            let t = clocks.comp_time(l.id, t);
             let lt = t - l.start_offset.0.to_f64();
             let rows = rows_at(&src, lt)?;
             let place = box_place(&src, t);
             let size = [place.x_axis, place.y_axis, place.z_axis].map(|a| a.truncate().length());
             let longest = size[0].max(size[1]).max(size[2]);
-            let opacity = l.transform.opacity.value_at(lt) as f32 / 100.0;
+            let opacity = l
+                .transform
+                .opacity
+                .value_at_with_context(lt, context(&src, t)) as f32
+                / 100.0;
             let mut look = numbers::look(&rows, longest, opacity);
             // A file's density is the file's, and this row thins or thickens it.
             if super::volume_file_path(doc, l).is_some() {
@@ -294,7 +299,8 @@ pub(super) fn fresh(fx: &FxEngine, ctx: &GpuContext, src: &Source<'_>) -> Option
         models.push((l.id, d, at));
     }
     let bytes = lumit_gpu::fx::smoke::work_bytes(grid.cells);
-    let fits = lumit_gpu::fx::smoke::holds(&ctx.device.limits(), grid.cells);
+    let limits = ctx.device.limits();
+    let fits = lumit_gpu::fx::smoke::holds(&limits, grid.cells);
     let held = fits
         .then(|| {
             ctx.ledger().reserve(Tier::Vram, bytes).ok().or_else(|| {
@@ -305,6 +311,13 @@ pub(super) fn fresh(fx: &FxEngine, ctx: &GpuContext, src: &Source<'_>) -> Option
         .flatten();
     let Some(held) = held else {
         refused(src.inst.id);
+        match fits {
+            true => ctx.leave_out(bytes, ctx.ledger().free(Tier::Vram)),
+            false => ctx.leave_out(
+                lumit_gpu::fx::smoke::state_bytes(grid.cells),
+                limits.max_buffer_size,
+            ),
+        }
         return None;
     };
     let work = fx.smoke_work(
@@ -706,9 +719,13 @@ fn file_volume(
         return None;
     };
     let frame = (d.t / src.dt + 1e-6).floor() as i64;
-    let Ok((fields, bounds)) = super::volume_file::field(ctx, path, frame)? else {
-        refused(src.inst.id);
-        return None;
+    let (fields, bounds) = match super::volume_file::field(ctx, path, frame)? {
+        Ok(found) => found,
+        Err(wanted) => {
+            refused(src.inst.id);
+            ctx.leave_out(wanted, ctx.ledger().free(Tier::Vram));
+            return None;
+        }
     };
     accepted(src.inst.id);
     let scene = crate::model::scene(src.doc, *item)?;
@@ -716,11 +733,14 @@ fn file_volume(
     let world = crate::placement::world_placement(src.comp, src.layer, tc, context(src, tc));
     let size = (src.comp.width as f32, src.comp.height as f32);
     let (lo, hi) = (Vec3::from(bounds.min), Vec3::from(bounds.max));
-    let place = Mat4::from_cols_array_2d(&world)
-        * Mat4::from_cols_array_2d(&crate::model::model_to_comp(settings, &scene.bounds, size))
-        * Mat4::from_translation(lo)
-        * Mat4::from_scale((hi - lo).max(Vec3::splat(1e-6)));
-    let longest = [place.x_axis, place.y_axis, place.z_axis]
+    let to_comp = Mat4::from_cols_array_2d(&world)
+        * Mat4::from_cols_array_2d(&crate::model::model_to_comp(settings, &scene.bounds, size));
+    let boxed = |lo: Vec3, hi: Vec3| {
+        to_comp * Mat4::from_translation(lo) * Mat4::from_scale((hi - lo).max(Vec3::splat(1e-6)))
+    };
+    let place = boxed(lo, hi);
+    let whole = boxed(scene.bounds.min.into(), scene.bounds.max.into());
+    let longest = [whole.x_axis, whole.y_axis, whole.z_axis]
         .map(|a| a.truncate().length())
         .into_iter()
         .fold(0.0, f32::max);

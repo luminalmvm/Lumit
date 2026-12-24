@@ -88,11 +88,15 @@ class AudioChromeStrip extends StatelessWidget {
                         TimeReadout(
                           key: const ValueKey('atl-timecode'),
                           frame: frame,
-                          format: (f) => timecodeOfRate(f, fpsNum, fpsDen),
+                          format: (f) => timecodeOfRate(
+                              f + ui.model.startFrame, fpsNum, fpsDen),
                           widthChars: timecodeChars(fpsNum, fpsDen),
                           style: clockFace,
-                          parse: (text) =>
-                              frameOfTypedTime(text, fpsNum, fpsDen),
+                          parse: (text) => switch (
+                              frameOfTypedTime(text, fpsNum, fpsDen)) {
+                            final f? => f - ui.model.startFrame,
+                            null => null,
+                          },
                           onCommit: ui.scrubTo,
                           minFrame: 0,
                           maxFrame: lastFrame,

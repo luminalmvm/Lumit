@@ -1,4 +1,5 @@
 pub mod audio_chain;
+mod blend_over;
 pub mod bolt;
 pub mod builtins;
 pub mod catalogue;
@@ -25,6 +26,7 @@ pub mod lens_flare;
 /// embedded text, generated from the PhotonsToPhotos collection.
 pub mod lens_library;
 pub mod lfx;
+pub mod looks;
 pub mod markers;
 pub mod maths;
 pub mod moments;
@@ -40,6 +42,7 @@ pub mod reference;
 pub mod registry;
 pub mod resolved;
 pub mod room;
+mod rows;
 pub mod schema;
 pub mod settle;
 pub mod shader;

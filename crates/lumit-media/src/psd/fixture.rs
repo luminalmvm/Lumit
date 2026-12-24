@@ -18,6 +18,8 @@ pub struct Layer {
     pub section: Option<u32>,
     pub mask: Option<([i32; 4], u8, Vec<u8>)>,
     pub mask_flags: u8,
+    pub mask_params: Vec<u8>,
+    pub painted_mask: Option<([i32; 4], u8, Vec<u8>)>,
     pub packing: Packing,
     pub blocks: Vec<([u8; 4], Vec<u8>)>,
 }
@@ -114,6 +116,8 @@ impl Layer {
             section: None,
             mask: None,
             mask_flags: 0,
+            mask_params: Vec::new(),
+            painted_mask: None,
             packing: Packing::Raw,
             blocks: Vec::new(),
         }
@@ -201,9 +205,11 @@ fn layer_info(layers: &[Layer], depth: u16) -> Vec<u8> {
                 channels.push((id, pack(&plane, width, depth, layer.packing)));
             }
         }
-        if let Some((rect, _, samples)) = &layer.mask {
-            let width = (rect[3] - rect[1]).max(0) as usize;
-            channels.push((-2, pack(samples, width, depth, layer.packing)));
+        for (id, mask) in [(-2, &layer.mask), (-3, &layer.painted_mask)] {
+            if let Some((rect, _, samples)) = mask {
+                let width = (rect[3] - rect[1]).max(0) as usize;
+                channels.push((id, pack(samples, width, depth, layer.packing)));
+            }
         }
 
         for edge in layer.rect {
@@ -225,11 +231,21 @@ fn layer_info(layers: &[Layer], depth: u16) -> Vec<u8> {
         let mut extra = Vec::new();
         match &layer.mask {
             Some((rect, default, _)) => {
-                extra.extend_from_slice(&20u32.to_be_bytes());
+                let mut more = match layer.mask_params.as_slice() {
+                    [] => vec![0; 2],
+                    params => [&[0; 18], params].concat(),
+                };
+                if let Some((rect, default, _)) = &layer.painted_mask {
+                    more.resize(more.len().max(18), 0);
+                    more[1] = *default;
+                    more[2..18].copy_from_slice(&rect.map(i32::to_be_bytes).concat());
+                }
+                extra.extend_from_slice(&(18 + more.len() as u32).to_be_bytes());
                 for edge in rect {
                     extra.extend_from_slice(&edge.to_be_bytes());
                 }
-                extra.extend_from_slice(&[*default, layer.mask_flags, 0, 0]);
+                extra.extend_from_slice(&[*default, layer.mask_flags]);
+                extra.extend_from_slice(&more);
             }
             None => extra.extend_from_slice(&0u32.to_be_bytes()),
         }

@@ -5,20 +5,46 @@ use rsmpeg::avutil::{AVChannelLayout, AVFrame, AVSamples};
 use rsmpeg::ffi;
 use rsmpeg::swresample::SwrContext;
 
-/// A resampler from what `decoder` hands out to interleaved stereo f32 at
+pub(super) struct Layout {
+    channels: AVChannelLayout,
+    format: i32,
+    rate: i32,
+}
+
+impl Layout {
+    pub(super) fn of_decoder(decoder: &AVCodecContext) -> Self {
+        Self {
+            channels: AVChannelLayout::clone(&decoder.ch_layout()),
+            format: decoder.sample_fmt,
+            rate: decoder.sample_rate,
+        }
+    }
+
+    pub(super) fn of_frame(frame: &AVFrame) -> Self {
+        Self {
+            channels: AVChannelLayout::clone(&frame.ch_layout()),
+            format: frame.format,
+            rate: frame.sample_rate,
+        }
+    }
+
+    pub(super) fn is_of(&self, frame: &AVFrame) -> bool {
+        (self.format, self.rate) == (frame.format, frame.sample_rate)
+            && self.channels.equal(&frame.ch_layout()).unwrap_or(false)
+    }
+}
+
+/// A resampler from what `from` describes to interleaved stereo f32 at
 /// `target_rate`, fresh: no history, and in phase with its first sample.
-pub(super) fn resampler(
-    decoder: &AVCodecContext,
-    target_rate: u32,
-) -> Result<SwrContext, MediaError> {
+pub(super) fn resampler(from: &Layout, target_rate: u32) -> Result<SwrContext, MediaError> {
     let out_layout = AVChannelLayout::from_nb_channels(2);
     let mut swr = SwrContext::new(
         &out_layout,
         ffi::AV_SAMPLE_FMT_FLT,
         i32::try_from(target_rate).unwrap_or(48_000),
-        &decoder.ch_layout,
-        decoder.sample_fmt,
-        decoder.sample_rate,
+        &from.channels,
+        from.format,
+        from.rate,
     )
     .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
     cap_downmix(&mut swr)?;
@@ -120,6 +146,40 @@ fn index_entries(stream: &rsmpeg::avformat::AVStreamRef<'_>) -> Vec<(i64, i32)> 
             Some(unsafe { ((*entry).timestamp, (*entry).size()) })
         })
         .collect()
+}
+
+#[allow(unsafe_code)]
+pub(super) fn silent(
+    decoder: &AVCodecContext,
+    samples: i32,
+    pts: i64,
+) -> Result<AVFrame, MediaError> {
+    let layout = AVChannelLayout::clone(&decoder.ch_layout());
+    let channels = layout.nb_channels;
+    let mut frame = AVFrame::new();
+    frame.set_format(decoder.sample_fmt);
+    frame.set_sample_rate(decoder.sample_rate);
+    frame.set_ch_layout(layout.into_inner());
+    frame.set_nb_samples(samples);
+    frame.set_pts(pts);
+    frame
+        .alloc_buffer()
+        .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
+    // SAFETY: `alloc_buffer` made a plane per channel (or one, when packed)
+    // for exactly the samples, channels and format named here.
+    let set = unsafe {
+        ffi::av_samples_set_silence(
+            frame.extended_data.cast_const(),
+            0,
+            samples,
+            channels,
+            frame.format,
+        )
+    };
+    if set < 0 {
+        return Err(MediaError::Ffmpeg("a silent frame would not fill".into()));
+    }
+    Ok(frame)
 }
 
 /// The resampler call needs raw pointers on both sides; isolated here so the

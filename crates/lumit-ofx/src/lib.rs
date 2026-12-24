@@ -108,6 +108,8 @@ pub mod discover {
         pub disabled: BTreeSet<String>,
         pub hosting: Hosting,
         pub deadline: std::time::Duration,
+        pub idle: std::time::Duration,
+        pub again: bool,
     }
 
     impl ScanOptions {
@@ -118,6 +120,8 @@ pub mod discover {
                 disabled: BTreeSet::new(),
                 hosting: Hosting::Broker,
                 deadline: std::time::Duration::ZERO,
+                idle: std::time::Duration::ZERO,
+                again: false,
             }
         }
     }
@@ -133,6 +137,8 @@ pub mod discover {
 
     #[derive(Debug, Default)]
     pub struct ScanOutcome {
+        pub late: usize,
+        pub newly_silent: bool,
         pub registered: Vec<DiscoveredPlugin>,
         pub skipped: Vec<String>,
     }
@@ -150,6 +156,11 @@ pub mod discover {
 
     pub fn set_enabled(_identifier: &str, _enabled: bool) {}
 
+    #[must_use]
+    pub fn is_disabled(_identifier: &str) -> bool {
+        false
+    }
+
     pub fn set_disabled(_list: &BTreeSet<String>) {}
 
     pub fn remember_empty_bundles_in(_file: PathBuf) {}
@@ -161,12 +172,36 @@ pub mod discover {
         ScanOutcome::default()
     }
 
-    pub fn scan_reporting(
+    pub mod late {
+        use std::path::Path;
+
+        use lumit_core::fx::registry::EffectDef;
+
+        #[derive(Default)]
+        pub struct Late;
+
+        impl Late {
+            #[must_use]
+            pub fn is_empty(&self) -> bool {
+                true
+            }
+
+            pub fn finish(
+                self,
+                _register: &mut dyn FnMut(&'static dyn EffectDef) -> bool,
+                _bundle: &mut dyn FnMut(&Path, usize, usize),
+            ) -> super::ScanOutcome {
+                super::ScanOutcome::default()
+            }
+        }
+    }
+
+    pub fn start(
         _options: &ScanOptions,
         _register: &mut dyn FnMut(&'static dyn EffectDef) -> bool,
         _bundle: &mut dyn FnMut(&Path, usize, usize),
-    ) -> ScanOutcome {
-        ScanOutcome::default()
+    ) -> (ScanOutcome, late::Late) {
+        (ScanOutcome::default(), late::Late)
     }
 }
 

@@ -1,5 +1,6 @@
 use super::*;
-use crate::model::{EffectInstance, EffectNamespace, Layer};
+use crate::group::retime::GroupClocks;
+use crate::model::{Composition, EffectInstance, EffectNamespace, Layer};
 
 /// A Posterize Time effect resolved at a layer time (docs/08 §3.25,
 /// docs/impl/temporal-rerender.md): the coarse grid it snaps time to. Its
@@ -25,7 +26,7 @@ pub fn posterize_held_time(t: f64, rate: f64, phase: f64) -> f64 {
     if rate <= 0.0 {
         return t;
     }
-    ((t - phase) * rate).floor() / rate + phase
+    ((t - phase) * rate + 1e-6).floor() / rate + phase
 }
 
 /// The layer time a Posterize Time holds this layer's own effect stack at
@@ -54,6 +55,12 @@ pub fn this_layer_effect_time(
     }
 }
 
+#[must_use]
+pub fn effect_time_on(layer: &Layer, lt: f64) -> f64 {
+    let _on = crate::expression::OnLayer::of(layer, lt);
+    this_layer_effect_time(&layer.effects, layer.switches.fx, lt, layer.start_offset.0)
+}
+
 /// The first enabled built-in Posterize Time effect in a live stack, resolved
 /// at layer time `lt`. None when the stack is bypassed or carries none — so a
 /// layer with no Posterize pays nothing and renders normally. A stack with more
@@ -75,6 +82,21 @@ pub fn stack_posterize(
             let phase = e.float_at("phase", lt).unwrap_or(0.0);
             PosterizeParams { rate, phase }
         })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sampled {
+    pub time: f64,
+    pub held_on_group: Option<f64>,
+}
+
+impl Sampled {
+    pub fn local_near(&self, clocks: &GroupClocks<'_>, layer: &Layer, at: f64, off: f64) -> f64 {
+        match self.held_on_group.filter(|_| self.time == at) {
+            Some(held) => held + off,
+            None => clocks.local_time(layer, at + off),
+        }
+    }
 }
 
 /// The comp time each layer in a stack is *sampled* at — the time its source
@@ -100,17 +122,36 @@ pub fn stack_posterize(
 /// adjustments compose by snapping the already-held time again, so a coarser
 /// grid above dominates. Pure and deterministic, and shared by the preview
 /// decode planner and export so the two hold the identical frame.
-pub fn posterize_sample_times(layers: &[Layer], t_comp: f64) -> Vec<f64> {
+pub fn posterize_sample_times(
+    layers: &[Layer],
+    clocks: &GroupClocks<'_>,
+    t_comp: f64,
+) -> Vec<Sampled> {
     let mut below_hold = t_comp;
     let mut out = Vec::with_capacity(layers.len());
     for layer in layers {
-        let mut sample_t = below_hold;
-        let lt = crate::time::layer_time(below_hold, layer.start_offset.0);
+        let own = clocks.comp_time(layer.id, below_hold);
+        let lt = crate::time::layer_time(own, layer.start_offset.0);
+        let _on = crate::expression::OnLayer::of(layer, lt);
         let here = stack_posterize(&layer.effects, layer.switches.fx, lt);
-        if let Some(p) = &here {
-            sample_t = posterize_held_time(below_hold, p.rate, p.phase);
-        }
-        out.push(sample_t);
+        let grouped = !layer.is_adjustment() && !clocks.groups(layer.id).is_empty();
+        out.push(match &here {
+            None => Sampled {
+                time: below_hold,
+                held_on_group: None,
+            },
+            Some(p) if grouped => {
+                let held = posterize_held_time(own, p.rate, p.phase);
+                Sampled {
+                    time: below_hold + (held - own),
+                    held_on_group: Some(crate::time::layer_time(held, layer.start_offset.0)),
+                }
+            }
+            Some(p) => Sampled {
+                time: posterize_held_time(below_hold, p.rate, p.phase),
+                held_on_group: None,
+            },
+        });
         // A Posterize carried by an ADJUSTMENT layer holds every layer beneath
         // it too (the composite below is its effect input) — compose its
         // grid onto the running below-hold so nested holds snap the
@@ -133,6 +174,7 @@ pub struct AccumulationMbParams {
     pub shutter_phase: f64,
     /// Averaged-over-original blend, 0..1 (1 = full accumulation blur).
     pub mix: f64,
+    pub blend: u32,
     /// Force per-layer motion blur on every layer during the sub-frame
     /// sample renders (docs/08 §3.26): the effect's shutter stands in for the
     /// comp master and every layer's own switch, so one effect blurs every
@@ -244,6 +286,10 @@ pub fn stack_accumulation_mb(
                 shutter_angle,
                 shutter_phase,
                 mix,
+                blend: match e.param(crate::fx::schema::BLEND_PARAM) {
+                    Some(crate::model::EffectValue::Choice(c)) => *c,
+                    _ => 0,
+                },
                 force_all,
                 // The Matte's Channel and Invert. Read here rather than
                 // at the dispatch seam because this effect has no dispatch: it
@@ -260,6 +306,62 @@ pub fn stack_accumulation_mb(
                     .unwrap_or(false),
             }
         })
+}
+
+#[must_use]
+pub fn held_in(comp: &Composition, t: f64) -> f64 {
+    let end = comp.duration.0.to_f64();
+    if t < 0.0 {
+        0.0
+    } else if t >= end {
+        (end - 1.0 / comp.frame_rate.fps().max(1.0)).max(0.0)
+    } else {
+        t
+    }
+}
+
+#[must_use]
+pub fn motion_blur_forced(comp: &Composition, mb: crate::model::MotionBlur) -> Composition {
+    let mut comp = comp.clone();
+    comp.motion_blur = mb;
+    for l in &mut comp.layers {
+        l.switches.motion_blur = true;
+    }
+    comp
+}
+
+#[must_use]
+pub fn precomp_shutter(
+    comp: &Composition,
+    layer: &Layer,
+    nested: &Composition,
+    clocks: &GroupClocks<'_>,
+    t: f64,
+) -> Option<(AccumulationMbParams, Vec<(f64, f64)>)> {
+    if layer.is_adjustment() || t < 0.0 || t >= comp.duration.0.to_f64() {
+        return None;
+    }
+    let lt = clocks.local_time(layer, t);
+    let _on = crate::expression::OnLayer::of(layer, lt);
+    let (effects, on) = (&layer.effects, layer.switches.fx);
+    if stack_posterize(effects, on, lt).is_some() {
+        return None;
+    }
+    let p = stack_accumulation_mb(effects, on, lt)?;
+    let nested_at =
+        |at| crate::model::nested_source_time(layer, nested, clocks.local_time(layer, at));
+    let now = nested_at(t);
+    if now < 0.0 || now >= nested.duration.0.to_f64() {
+        return None;
+    }
+    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let moments: Vec<_> = p
+        .sample_offsets()
+        .into_iter()
+        .map(|off| held_in(comp, t + off * dt))
+        .map(|at| (at, held_in(nested, nested_at(at))))
+        .collect();
+    (!moments.is_empty()).then_some((p, moments))
 }
 
 /// The sub-frame offsets, in comp frames, each layer's **footage** is wanted at
@@ -284,14 +386,17 @@ pub fn stack_accumulation_mb(
 /// deduplicated on the exact value, since each consumer looks its offsets up
 /// by the same maths that made them. Visibility and span are read at `t_comp`,
 /// as the draw builder reads them for the draw itself.
-pub fn accumulation_shutter_offsets(layers: &[Layer], t_comp: f64) -> Vec<Vec<f64>> {
+pub fn accumulation_shutter_offsets(
+    layers: &[Layer],
+    clocks: &GroupClocks<'_>,
+    t_comp: f64,
+) -> Vec<Vec<f64>> {
     let mut above: Vec<f64> = Vec::new();
     let mut out = Vec::with_capacity(layers.len());
     for layer in layers {
-        let live = layer.switches.visible
-            && t_comp >= layer.in_point.0.to_f64()
-            && t_comp < layer.out_point.0.to_f64();
-        let lt = crate::time::layer_time(t_comp, layer.start_offset.0);
+        let live = layer.switches.visible && clocks.in_span(layer, t_comp);
+        let lt = clocks.local_time(layer, t_comp);
+        let _on = crate::expression::OnLayer::of(layer, lt);
         let own = live
             .then(|| stack_accumulation_mb(&layer.effects, layer.switches.fx, lt))
             .flatten()

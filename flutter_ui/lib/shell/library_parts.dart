@@ -574,10 +574,12 @@ class LibraryStorage extends StatelessWidget {
                 Positioned.fill(child: ColoredBox(color: t.hairline)),
                 FractionallySizedBox(
                   widthFactor: used,
+                  heightFactor: 1,
                   child: ColoredBox(color: t.hairlineStrong),
                 ),
                 FractionallySizedBox(
                   widthFactor: own,
+                  heightFactor: 1,
                   child: ColoredBox(color: t.m.inkAt(0.55)),
                 ),
               ],

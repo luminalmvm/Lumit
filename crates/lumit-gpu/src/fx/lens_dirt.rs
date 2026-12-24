@@ -1,7 +1,7 @@
 //! Lens dirt's passes (`fx_lens_dirt.wgsl`): the highlights at an eighth of the
 //! size and spread, the soft dirt at a quarter, the rest drawn and lit at full size.
 
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 use super::lens_blur::{bind_layout, scratch, Slot};
 use super::{work_texture, FxEngine};
@@ -43,6 +43,7 @@ pub struct LensDirtOp {
     pub curvature: f32,
     /// 0..1.
     pub mix: f32,
+    pub frame: [f32; 2],
 }
 
 #[repr(C)]
@@ -83,6 +84,7 @@ struct Params {
     listed: u32,
     soft_pattern: u32,
     norm: [f32; 4],
+    corner: [f32; 4],
 }
 
 pub(super) struct LensDirtFx {
@@ -134,7 +136,7 @@ fn lists(op: &LensDirtOp, k: f32) -> u32 {
 
 impl LensDirtFx {
     pub(super) fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-lens-dirt"),
             source: wgpu::ShaderSource::Wgsl(super::at_depth(
                 working,
@@ -248,7 +250,7 @@ impl FxEngine {
         };
         let (qw, qh) = (w.div_ceil(4), h.div_ceil(4));
         let (lw, lh) = (w.div_ceil(8), h.div_ceil(8));
-        let diag = (w as f32).hypot(h as f32);
+        let diag = op.frame[0].hypot(op.frame[1]);
         let k = diag / 1000.0;
         let sigma = op.spread * diag / 32.0;
         let ubuf = ctx
@@ -291,6 +293,7 @@ impl FxEngine {
                     listed: lists(op, k),
                     soft_pattern: u32::from(op.defocus * k >= 6.0),
                     norm: spread_norms(sigma),
+                    corner: [0.5 * op.frame[0] / k, 0.5 * op.frame[1] / k, 0.0, 0.0],
                 }),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
@@ -362,12 +365,12 @@ impl FxEngine {
             ],
         );
         let mut enc = ctx.encoder("fx-lens-dirt");
-        for (pipe, group, gw, gh) in [
-            (&fx.bright.1, &bright, lw, lh),
-            (&fx.across.1, &across, lw, lh),
-            (&fx.down.1, &down, lw, lh),
-            (&fx.film.1, &soft, qw, qh),
-            (&fx.dirt.1, &dirt, w, h),
+        for (pipe, group, gw, gh, tile) in [
+            (&fx.bright.1, &bright, lw, lh, 8),
+            (&fx.across.1, &across, lw, lh, 8),
+            (&fx.down.1, &down, lw, lh, 8),
+            (&fx.film.1, &soft, qw, qh, 8),
+            (&fx.dirt.1, &dirt, w, h, 16),
         ] {
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("fx-lens-dirt"),
@@ -375,7 +378,7 @@ impl FxEngine {
             });
             pass.set_pipeline(pipe);
             pass.set_bind_group(0, group, &[]);
-            pass.dispatch_workgroups(gw.div_ceil(8), gh.div_ceil(8), 1);
+            pass.dispatch_workgroups(gw.div_ceil(tile), gh.div_ceil(tile), 1);
         }
         drop(enc);
         for spent in [a, b, wide, mid, tight, film] {

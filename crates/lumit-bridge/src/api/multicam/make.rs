@@ -591,6 +591,7 @@ fn plan(files: &[File], found: &[Found], angles: BridgeMulticamAngles, starts: b
         let n = (t.to_f64() * fps).round() as i64;
         rate.time_of_frame(n).map_or(t, |c| c.0)
     };
+    let frame = rate.time_of_frame(1).map_or(Rational::ZERO, |c| c.0);
     // The shared clock from the earliest file lined up.
     let earliest = found
         .iter()
@@ -642,9 +643,11 @@ fn plan(files: &[File], found: &[Found], angles: BridgeMulticamAngles, starts: b
         // The row for this file: its group's first row with room for it.
         let fits = |row: &Row, start: Rational| {
             let end = start.checked_add(length).unwrap_or(start);
-            !row.clips
-                .iter()
-                .any(|c| c.place_start < end && start < c.place_end())
+            let after = start.checked_add(frame).unwrap_or(start);
+            !row.clips.iter().any(|c| {
+                let touches = c.place_start < start && c.place_end() < after;
+                c.place_start < end && start < c.place_end() && !touches
+            })
         };
         let free_at = |row: &Row| {
             row.clips
@@ -703,6 +706,11 @@ fn plan(files: &[File], found: &[Found], angles: BridgeMulticamAngles, starts: b
         if length != f.length {
             let end = start.checked_add(length).unwrap_or(start);
             clip = clip.stretched(start, end).unwrap_or(clip);
+        }
+        for before in &mut rows[r].clips {
+            if before.place_start < start {
+                *before = before.trim_end(start).unwrap_or_else(|| before.clone());
+            }
         }
         rows[r].clips.push(clip);
         if rows[r].size.is_none() {
@@ -834,10 +842,18 @@ impl ProjectReference {
             let c = clips
                 .iter()
                 .find(|c| c.source == ClipSource::Footage(item))?;
+            let before = match c.source_out.checked_sub(c.source_in).ok()? {
+                taken if taken == c.place_duration => c.source_in,
+                taken => Rational::from_f64_on_grid(
+                    c.source_in.to_f64() * c.place_duration.to_f64() / taken.to_f64(),
+                    Rational::FLICK_DEN,
+                )
+                .ok()?,
+            };
             c.place_start
                 .checked_add(offset)
                 .ok()?
-                .checked_sub(c.source_in)
+                .checked_sub(before)
                 .ok()
         };
         let (mine, refs) = (

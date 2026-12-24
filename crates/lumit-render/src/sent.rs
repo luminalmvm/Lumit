@@ -7,6 +7,7 @@
 //! card that made it, which another machine may not share, so it is filed
 //! again under this one's name rather than copied.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
@@ -19,18 +20,44 @@ use crate::{planes, roto, sidecar, track};
 pub fn files(doc: &Document) -> Vec<(Uuid, PathBuf)> {
     let mut out = Vec::new();
     if let Some(dir) = planes::cache_dir() {
-        let jobs = planes::warm_jobs(doc).into_iter();
-        out.extend(jobs.filter_map(|job| Some((job.instance, dir.join(job.key?.file_name())))));
+        out.extend(planes::warm_jobs(doc).into_iter().filter_map(|job| {
+            let key = planes::filed::filed(&dir, &job).or(job.key)?;
+            Some((job.instance, dir.join(key.file_name())))
+        }));
     }
     if let Some(dir) = roto::cache_dir() {
-        let jobs = roto::warm_jobs(doc).into_iter();
-        out.extend(jobs.filter_map(|job| Some((job.instance, dir.join(job.key?.file_name())))));
+        out.extend(roto::warm_jobs(doc).into_iter().filter_map(|job| {
+            let key = roto::filed::filed(&dir, &job).or(job.key)?;
+            Some((job.instance, dir.join(key.file_name())))
+        }));
     }
     if let Some(dir) = track::cache_dir() {
-        let jobs = track::warm_jobs(doc).into_iter();
-        out.extend(jobs.filter_map(|job| Some((job.media, dir.join(job.key?.file_name())))));
+        let jobs = tracks(doc).into_iter();
+        out.extend(jobs.filter_map(|(id, job)| Some((id, dir.join(job.key?.file_name())))));
     }
     out
+}
+
+fn tracks(doc: &Document) -> Vec<(Uuid, track::Job)> {
+    let mut seen = HashSet::new();
+    let filed = |job: track::Job| {
+        let first = seen.insert(job.media);
+        let id = if first { job.media } else { named(&job)? };
+        Some((id, job))
+    };
+    track::warm_jobs(doc)
+        .into_iter()
+        .filter_map(filed)
+        .collect()
+}
+
+fn named(job: &track::Job) -> Option<Uuid> {
+    let mut h = blake3::Hasher::new();
+    h.update(job.media.as_bytes());
+    h.update(job.key?.file_name().as_bytes());
+    let mut id = [0u8; 16];
+    id.copy_from_slice(h.finalize().as_bytes().get(..16)?);
+    Some(uuid::Builder::from_custom_bytes(id).into_uuid())
 }
 
 /// Keep `bytes`, another machine's file for the analysis filed under `id`,
@@ -87,13 +114,13 @@ fn keep(doc: &Document, id: Uuid, bytes: &[u8]) -> Option<Kept> {
         roto::write_sidecar(&dir, key, &run);
         return Some(Kept::Brush(job));
     }
-    let job = track::warm_jobs(doc)
-        .into_iter()
-        .find(|job| job.media == id)?;
-    let (dir, key) = (track::cache_dir()?, job.key?);
     // A track is named by the shot and its settings alone, the same on every
     // machine, so the file is kept as it came once it says it is that one.
-    track::decode(bytes, key)?;
+    let job = track::warm_jobs(doc).into_iter().find(|job| {
+        (job.media == id || named(job) == Some(id))
+            && job.key.is_some_and(|k| track::decode(bytes, k).is_some())
+    })?;
+    let (dir, key) = (track::cache_dir()?, job.key?);
     sidecar::write(&dir, &key.file_name(), bytes);
     Some(Kept::Track(job))
 }

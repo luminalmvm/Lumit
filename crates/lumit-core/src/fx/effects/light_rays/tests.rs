@@ -56,6 +56,15 @@ fn the_shimmer_wraps_round_the_circle_and_loops_in_phase() {
 }
 
 #[test]
+fn a_source_far_off_the_picture_is_where_it_was_put() {
+    let mut fx = LightRays::read(Params::EMPTY);
+    (fx.source_x, fx.source_y) = (-900.0, 700.0);
+    for (w, h) in [(64, 48), (640, 480)] {
+        assert_eq!(fx.packed(w, h).source, [-900.0, 700.0]);
+    }
+}
+
+#[test]
 fn no_ray_length_leaves_the_light_where_it_is() {
     let (w, h) = (8u32, 6u32);
     let img: Vec<f32> = (0..w * h * 4).map(|i| (i % 7) as f32 / 7.0).collect();

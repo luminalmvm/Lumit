@@ -36,6 +36,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart' show BridgeScalar;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/state/dock.dart' show Panel;
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:uuid/uuid.dart';
 
@@ -188,12 +189,16 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
 
   /// The clone stamp's source, in the *layer's* coordinates, so it stays put on
   /// the picture while the view is panned or zoomed.
-  Offset? _cloneSource;
+  (UuidValue, Offset)? _cloneFrom;
+  Offset? get _cloneSource {
+    final from = _cloneFrom;
+    return from == null || from.$1 != _target?.id ? null : from.$2;
+  }
 
   @override
   void initState() {
     super.initState();
-    HardwareKeyboard.instance.addHandler(_onKey);
+    widget.uiState.penKeys.add(_onKey);
     _escapeRelease = EscapeLadder.register(EscapeRung.gesture, _escape);
   }
 
@@ -209,10 +214,16 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
 
   @override
   void dispose() {
-    HardwareKeyboard.instance.removeHandler(_onKey);
+    widget.uiState.penKeys.remove(_onKey);
     _escapeRelease?.call();
     _escapeRelease = null;
     super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(ViewerPaintLayer old) {
+    super.didUpdateWidget(old);
+    if (!widget.active || widget.tool != old.tool) _clearStroke();
   }
 
   bool get _isClone => widget.tool == ToolMode.cloneStamp;
@@ -231,20 +242,22 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
   /// is never a trip to the Timeline. (Escape, which abandons the stroke still
   /// being drawn, is [_escape] on the ladder.)
   bool _onKey(KeyEvent event) {
-    if (!widget.active || event is! KeyDownEvent) return false;
-    if (event.logicalKey == LogicalKeyboardKey.backspace) {
-      final box = _target;
-      if (box == null) return false;
-      try {
-        box.layer.deleteLastStroke();
-        widget.onChanged();
-        return true;
-      } catch (_) {
-        // Nothing painted on it; the key belongs to whoever wants it next.
-        return false;
-      }
+    final box = _target;
+    if (!widget.active ||
+        event is! KeyDownEvent ||
+        box == null ||
+        event.logicalKey != LogicalKeyboardKey.backspace ||
+        widget.uiState.activePanel != Panel.viewer) {
+      return false;
     }
-    return false;
+    try {
+      box.layer.deleteLastStroke();
+      widget.onChanged();
+      return true;
+    } catch (_) {
+      // Nothing painted on it; the key belongs to whoever wants it next.
+      return false;
+    }
   }
 
   @override
@@ -253,6 +266,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
     final t = ThemeScope.of(context).theme;
     final tools = widget.uiState.tools;
     final box = _target;
+    final scale = box?.map.scaleAt(_pointer) ?? widget.viewScale;
     return Positioned.fill(
       // The hardware crosshair leads: the OS moves it at input rate
       // whatever the application's frame rate is doing, so it is the thing to
@@ -284,7 +298,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
                   child: CustomPaint(
                     painter: _StrokePainter(
                       stroke: _stroke,
-                      width: tools.brushSize * widget.viewScale,
+                      width: tools.brushSize * scale,
                       colour: colourOf(tools.fill,
                           opacity: tools.brushOpacity / 100),
                       erasing: widget.tool == ToolMode.eraser,
@@ -305,7 +319,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
                   mark: t.textPrimary,
                   outline: t.surface0,
                   ringRadius:
-                      brushRingRadius(tools.brushSize, widget.viewScale),
+                      brushRingRadius(tools.brushSize, scale),
                 ),
               ],
             ),
@@ -325,7 +339,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
     }
     if (_isClone && HardwareKeyboard.instance.isAltPressed) {
       final at = box.map.layerOf(details.localPosition);
-      setState(() => _cloneSource = at);
+      setState(() => _cloneFrom = (box.id, at));
       widget.state.postNotice(l10n.cloneSourceSet);
       return;
     }
@@ -346,6 +360,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
   }
 
   void _onPanUpdate(DragUpdateDetails details) {
+    if (_stroke.isEmpty) return;
     setState(() {
       _stroke.add(details.localPosition);
       _pressures.add(_pressure);
@@ -438,7 +453,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
   }
 
   void _sayNoLayer() => widget.state.postNotice(
-        l10n.selectALayerToPaint,
+        whyNotDrawnOn(widget.uiState) ?? l10n.selectALayerToPaint,
       );
 }
 

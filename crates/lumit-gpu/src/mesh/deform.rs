@@ -5,7 +5,7 @@
 //! draws at rest.
 
 use super::{GpuModel, MeshFx, Part, Vertex};
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 use glam::Mat4;
 use lumit_scene::pose::Pose;
 use lumit_scene::ModelScene;
@@ -294,7 +294,7 @@ impl MeshFx {
                     storage(6, false),
                 ],
             });
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            let module = device.own_shader(wgpu::ShaderModuleDescriptor {
                 label: Some("mesh-deform"),
                 source: wgpu::ShaderSource::Wgsl(include_str!("../mesh_deform.wgsl").into()),
             });

@@ -19,6 +19,7 @@ pub(super) type Mat = [[f64; 3]; 3];
 const DERIVED_TURN: ParamId = ParamId::new("derived.turn");
 /// How long the shutter is open, seconds. Absent or 0 is no blur.
 const DERIVED_SHUTTER: ParamId = ParamId::new("derived.shutter");
+const DERIVED_SWING: ParamId = ParamId::new("derived.swing");
 /// At the shutter's start: tilt x, tilt y, rig rotation, spin.
 const DERIVED_PREV_TILT: ParamId = ParamId::new("derived.prev_tilt");
 /// At the shutter's start: spot A and spot B's directions.
@@ -48,6 +49,13 @@ pub(crate) struct Motion {
 
 fn turn_of(v: [f32; 4]) -> Option<[f64; 3]> {
     (v[3] > 0.5).then(|| [f64::from(v[0]), f64::from(v[1]), f64::from(v[2])])
+}
+
+pub(crate) fn swung(f: HolographicFoil, p: Params<'_>) -> HolographicFoil {
+    HolographicFoil {
+        auto_tilt_speed: p.vec4(DERIVED_SWING, [f.auto_tilt_speed; 4])[0],
+        ..f
+    }
 }
 
 /// What the resolve pushed for `f`, read back from `p`.
@@ -80,6 +88,7 @@ pub(crate) fn read(f: &HolographicFoil, p: Params<'_>, time: f64) -> Motion {
             spot_c_y: cp[1],
             panel_x: cp[2],
             panel_y: cp[3],
+            auto_tilt_speed: p.vec4(DERIVED_SWING, [f.auto_tilt_speed; 4])[1],
             ..*f
         };
         Prev {
@@ -268,6 +277,15 @@ pub(crate) fn resolve(cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) 
         .and_then(|id| doc.comp(id))
         .map_or(24.0, |c| c.frame_rate.fps());
     let dt = share.clamp(0.0, 1.0) / fps.max(1.0);
+    if let Some(EffectValue::Float(p)) = cx.inst.param("auto_tilt_speed") {
+        if matches!(p.animation, Animation::Keyframed(_)) {
+            let rate = |to: f64| p.mean_rate(0.0, to, p.value_at(to)) as f32;
+            push(
+                DERIVED_SWING,
+                Value::Vec4([rate(cx.lt), rate(cx.lt - dt), 0.0, 0.0]),
+            );
+        }
+    }
     if dt <= 0.0 {
         return;
     }

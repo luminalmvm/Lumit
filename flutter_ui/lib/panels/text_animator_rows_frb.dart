@@ -28,6 +28,7 @@ import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
 import '../state/comp_time.dart';
 import '../widgets/controls.dart';
+import 'effect_param_row_frb.dart' show contentExpressionField;
 import 'fx_key_strip.dart';
 import 'fx_section.dart';
 import 'keyframe_controls_frb.dart';
@@ -716,7 +717,7 @@ class _AnimatorSection extends StatelessWidget {
     );
     return ParamRowMenu(
       menu: scalarRowMenu(context, keys,
-          defaults: List.filled(scalars.length, resetTo)),
+          defaults: List.filled(scalars.length, resetTo), scale: scale),
       child: fxTwoColumnRow(
         context: context,
         keyframeControls: keys,
@@ -734,7 +735,18 @@ class _AnimatorSection extends StatelessWidget {
               Flexible(
                 child: SizedBox(
                   width: _cellWidth,
-                  child: DragValueField(
+                  child: scalars[i] is BridgeScalar_Expression
+                      ? contentExpressionField(
+                          scalars[i] as BridgeScalar_Expression,
+                          layer: layer,
+                          comp: comp,
+                          frame: at,
+                          decimals: decimals,
+                          onWrite: (v) => write([
+                                for (final (j, s) in scalars.indexed)
+                                  j == i ? v : s,
+                              ]))
+                      : DragValueField(
                     key: ValueKey<String>('$keyName-$i'),
                     value: shown(scalars[i]) * scale,
                     min: min * scale,

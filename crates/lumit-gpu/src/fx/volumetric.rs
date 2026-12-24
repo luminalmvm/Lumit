@@ -5,10 +5,11 @@
 //! The maths lives in `lumit_core::haze`, the oracle this kernel is compared
 //! against.
 
-use super::lighting::{air_params, map_layout, LightingLight, ShadowCasters};
+use super::lighting::maps::map_layout;
+use super::lighting::{air_params, LightingLight, ShadowCasters};
 use super::{work_texture, FxEngine};
 use crate::mesh::shadow::ShadowMaps;
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 mod boxes;
 mod embers;
@@ -227,7 +228,7 @@ impl HazeFx {
             ),
             uniform(6),
         ];
-        entries.extend(map_layout(8, wgpu::ShaderStages::COMPUTE));
+        entries.extend(map_layout((8, 15), wgpu::ShaderStages::COMPUTE));
         let march_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fx-haze-march-layout"),
             entries: &entries,
@@ -260,7 +261,7 @@ impl HazeFx {
                 tex(24, false, D::D2),
             ],
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-haze"),
             source: wgpu::ShaderSource::Wgsl(super::at_depth(
                 working,
@@ -492,7 +493,7 @@ impl FxEngine {
             ..Default::default()
         });
         let v_depth = depth.create_view(&Default::default());
-        let v_maps = self.lighting.map_view(maps);
+        let v_maps = self.lighting.map_views(maps);
         let walk = |&to_sparks: &bool| {
             let out = if volumes.is_empty() {
                 work_texture(ctx, w, h, "fx-haze-scatter")
@@ -532,7 +533,7 @@ impl FxEngine {
                     resource: hbuf.as_entire_binding(),
                 },
             ];
-            entries.extend(self.lighting.map_entries(8, &v_maps, maps));
+            entries.extend(self.lighting.map_entries((8, 15), &v_maps, maps));
             if !volumes.is_empty() {
                 entries.push(view_entry(23, &v_middle));
             }

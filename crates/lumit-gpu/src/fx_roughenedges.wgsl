@@ -7,8 +7,7 @@
 // This is the SECOND pass. The first is the shipped §3.8 gaussian at a radius of
 // Border, run on the picture and bound here as `orig`: what it gives back is a
 // soft alpha whose half-way contour sits exactly where the original edge was and
-// whose slope is Border wide — the distance field the roughening needs, for
-// nothing. §3.43 reuses the same blur; this is the second time it has paid.
+// whose slope is Border wide — the distance field the roughening needs.
 //
 // Border 0 never reaches this kernel (the host short-circuits to the identity).
 
@@ -39,8 +38,7 @@ struct Params {
 @group(0) @binding(2) var dst: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(3) var<uniform> p: Params;
 
-// == cpu::smoothstep_between, written out rather than borrowed so the two paths
-// cannot differ on the clamp or the polynomial.
+// == cpu::smoothstep_between.
 fn smoothstep_between(lo: f32, hi: f32, x: f32) -> f32 {
     let t = clamp((x - lo) / (hi - lo), 0.0, 1.0);
     return t * t * (3.0 - 2.0 * t);
@@ -63,8 +61,14 @@ fn roughen_edges(@builtin(global_invocation_id) gid: vec3<u32>) {
     // band: deep inside the shape the shift is exactly zero, so no amount of
     // Fractal influence can punch a hole in the middle of a solid layer.
     let band = 1.0 - abs(2.0 * bar - 1.0);
+    let far = size - 1;
+    let dx = textureLoad(soft, vec2<i32>(min(xy.x + 1, far.x), xy.y), 0).a - bar;
+    let dy = textureLoad(soft, vec2<i32>(xy.x, min(xy.y + 1, far.y)), 0).a - bar;
+    let slope = 0.7 * sqrt(dx * dx + dy * dy);
     var n = 0.0;
-    if (band != 0.0) {
+    // Noise stays within 1.4: where that much cannot reach the cut it is not read.
+    let reach = max(p.half_width, slope * (1.0 + 1.4 * p.influence)) + 1e-4;
+    if (band != 0.0 && abs(bar - 0.5) - 0.7 * p.influence * band < reach) {
         let field = FractalField(p.seed, p.octaves, p.gain, p.lacunarity, p.flags, p.cycle);
         n = nc_fractal(field,
                        (px - p.offset.x) * p.inv_scale,
@@ -72,7 +76,9 @@ fn roughen_edges(@builtin(global_invocation_id) gid: vec3<u32>) {
                        p.z);
     }
     let t = bar + n * p.influence * 0.5 * band - 0.5;
-    let k = smoothstep_between(-p.half_width, p.half_width, t);
+    // The cut is never thinner than a pixel, which would leave steps.
+    let half = max(p.half_width, slope * abs(1.0 - select(-1.0, 1.0, bar > 0.5) * n * p.influence));
+    let k = smoothstep_between(-half, half, t);
     // The colour is carried STRAIGHT (§2.2): the pixel keeps its own colour and
     // gets a new coverage. A pixel the chewing GREW into has no colour of its
     // own — premultiplied black is what that looks like — so it borrows the

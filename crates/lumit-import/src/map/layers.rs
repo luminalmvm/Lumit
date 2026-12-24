@@ -186,6 +186,12 @@ pub(crate) fn map_layer(
     if let Some((x, y)) = origin {
         shift(&mut transform.anchor_x, x);
         shift(&mut transform.anchor_y, y);
+        if let Some(anchor) = child(
+            child(props, "ADBE Transform Group").map_or(&[][..], |g| g.children()),
+            "ADBE Anchor Point",
+        ) {
+            moved_origin(conv, &path, anchor, (x, y));
+        }
         for mask in &mut masks {
             let keyed = mask.path_keys.iter_mut().map(|key| &mut key.path);
             for vertex in std::iter::once(&mut mask.path)
@@ -199,6 +205,17 @@ pub(crate) fn map_layer(
         origins.insert(id, (x, y));
     }
     let styles = super::styles::styles(conv, &path, props, &transform);
+    let mut adjusts = ae.switches.as_ref().and_then(|s| s.adjustment) == Some(true);
+    if adjusts && matches!(kind, LayerKind::Text { .. }) {
+        conv.report.row(
+            path.clone(),
+            Outcome::Adjusted,
+            Reason::ShapeOperatorNotCarried {
+                name: "The adjustment layer switch".to_string(),
+            },
+        );
+    }
+    adjusts &= matches!(kind, LayerKind::Shape { .. });
     // After Effects' own label when the file has one (its None stays none),
     // else the colour Lumit gives a new layer of this kind.
     let label = ae.label.map_or_else(
@@ -217,12 +234,18 @@ pub(crate) fn map_layer(
         matte: matte(conv, &path, ae, index, ids),
         parent: parent(conv, &path, ae, ids),
         label,
-        markers: markers(conv, &ae.markers),
+        markers: markers(conv, &ae.markers)
+            .into_iter()
+            .map(|m| Marker {
+                time: CompTime(conv.offset_from(m.time.0)),
+                ..m
+            })
+            .collect(),
         volume_db: volume(conv, &path, props),
         pan: lumit_core::anim::Property::zero(),
         audio_only: false,
         audio_streams: Default::default(),
-        adjustment: false,
+        adjustment: adjusts,
         pitch_follows_speed: false,
         audio_routes: Default::default(),
         audio_gain_db: 0.0,
@@ -378,6 +401,68 @@ fn layer_kind(
                 );
             }
             LayerKind::Null
+        }
+    }
+}
+
+pub(super) fn moved_origin(
+    conv: &mut Conv<'_>,
+    layer: &ItemPath,
+    node: &Property,
+    (x, y): (f64, f64),
+) {
+    let written = std::iter::once(node)
+        .chain(node.separated.iter().flatten())
+        .filter(|p| super::props::expressed(p))
+        .filter_map(|p| p.expression.as_deref())
+        .any(|text| {
+            !["sourceRectAtTime", "fromComp", "fromWorld"]
+                .iter()
+                .any(|n| text.contains(n))
+        });
+    if written {
+        let whole = |n: f64| (n * 100.0).round() / 100.0;
+        conv.report.row(
+            layer.property(display_name(node, "Position")),
+            Outcome::Adjusted,
+            Reason::ExpressionOrigin {
+                x: whole(x),
+                y: whole(y),
+            },
+        );
+    }
+}
+
+pub(super) fn cover(layer: &mut Layer, source: Option<(f64, f64)>, comp: (f64, f64)) {
+    use super::fx_colour::affine;
+    let size = match &layer.kind {
+        LayerKind::Shape { contents } => lumit_core::shape::contents_bounds(contents, 0.0)
+            .map(|(x0, y0, x1, y1)| (x1 - x0, y1 - y0)),
+        _ => source,
+    };
+    let Some((w, h)) = size.filter(|(w, h)| layer.is_adjustment() && *w > 0.0 && *h > 0.0) else {
+        return;
+    };
+    let (kx, ky) = (comp.0 / w, comp.1 / h);
+    let tr = &mut layer.transform;
+    for (property, k) in [
+        (&mut tr.anchor_x, kx),
+        (&mut tr.anchor_y, ky),
+        (&mut tr.scale_x, 1.0 / kx),
+        (&mut tr.scale_y, 1.0 / ky),
+    ] {
+        *property = affine(std::mem::replace(property, LumProperty::zero()), k, 0.0);
+    }
+    for mask in &mut layer.masks {
+        let keyed = mask.path_keys.iter_mut().map(|key| &mut key.path);
+        for vertex in std::iter::once(&mut mask.path)
+            .chain(keyed)
+            .flat_map(|path| &mut path.vertices)
+        {
+            for point in [&mut vertex.pos, &mut vertex.tan_in, &mut vertex.tan_out] {
+                point.0 *= kx;
+                point.1 *= ky;
+            }
         }
     }
 }

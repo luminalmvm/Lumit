@@ -162,6 +162,7 @@ impl VideoDecoder {
         Ok(Some(YuvFrame {
             width: source.width,
             height: source.height,
+            natural: (source.width, source.height),
             across: 1,
             down: 1,
             wide,

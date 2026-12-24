@@ -388,8 +388,9 @@ fn decode_and_hear(
     cancel: &AtomicBool,
     report: &mut dyn FnMut(f64),
 ) -> Result<lumit_ml::speech::Heard, Stop> {
-    let mut reader = lumit_media::audio::AudioReader::open_stream(&plan.path, plan.stream, RATE)
-        .map_err(|_| Stop::Failed)?;
+    let sound = lumit_media::audio::SoundSource::streams_of(&plan.path, &[plan.stream]);
+    let mut reader =
+        lumit_media::audio::SoundReader::open(&sound, RATE).map_err(|_| Stop::Failed)?;
     let mut run = speech.start(options).map_err(|_| Stop::Failed)?;
     let mut at: u64 = 0;
     loop {

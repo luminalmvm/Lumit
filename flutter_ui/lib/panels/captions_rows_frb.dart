@@ -26,7 +26,10 @@ class CaptionRow {
   /// Its words as typed: lines on lines of their own, no speaker label.
   final String text;
 
-  CaptionRow._(this.cue, this.start, this.end, this.lines, this.text);
+  final List<bool> spaced;
+
+  CaptionRow._(
+      this.cue, this.start, this.end, this.lines, this.spaced, this.text);
 
   factory CaptionRow.of(BridgeCue cue, (int, int) fps) {
     final lines = <List<BridgeCueWord>>[];
@@ -41,11 +44,23 @@ class CaptionRow {
         lines.last.add(cue.words[i]);
       }
     }
-    final text = [
-      for (final line in lines) line.map((w) => w.text).join(' '),
-    ].join('\n');
+    final spaced = <bool>[];
+    final typed = StringBuffer();
+    final label = cue.label ?? '';
+    var at = label.isEmpty ? 0 : label.length + 1;
+    for (final (l, line) in lines.indexed) {
+      if (l > 0) typed.write('\n');
+      for (final (w, word) in line.indexed) {
+        final from = cue.text.indexOf(word.text, at);
+        final gap = w > 0 && (from < 0 || from > at);
+        if (from >= 0) at = from + word.text.length;
+        spaced.add(gap);
+        if (gap) typed.write(' ');
+        typed.write(word.text);
+      }
+    }
     return CaptionRow._(cue, captionFrame(cue.start!, fps),
-        captionFrame(cue.end!, fps), lines, text);
+        captionFrame(cue.end!, fps), lines, spaced, typed.toString());
   }
 
   int get index => cue.index;
@@ -114,11 +129,12 @@ TextSpan captionRowSpan(CaptionRow row, TextStyle style,
       TextSpan(text: '${row.cue.label} ', style: label),
   ];
   var offset = 0;
+  var index = 0;
   for (var i = 0; i < row.lines.length; i++) {
     if (i > 0) spans.add(TextSpan(text: '\n', style: style));
     for (var w = 0; w < row.lines[i].length; w++) {
       final word = row.lines[i][w];
-      if (w > 0) {
+      if (row.spaced[index++]) {
         spans.add(TextSpan(text: ' ', style: style));
         offset++;
       }
@@ -159,14 +175,16 @@ int? captionWordAt(RenderParagraph paragraph, CaptionRow row, Offset global) {
   var index = 0;
   for (final line in row.lines) {
     for (final word in line) {
+      if (row.spaced[index]) at++;
       final boxes = paragraph.getBoxesForSelection(
           TextSelection(baseOffset: at, extentOffset: at + word.text.length));
       if (boxes.any((b) => b.toRect().inflate(1).contains(local))) {
         return index;
       }
-      at += word.text.length + 1; // the space, or the line's end
+      at += word.text.length;
       index++;
     }
+    at++; // the line's end
   }
   return null;
 }
@@ -177,8 +195,10 @@ TextStyle captionTimeStyle(LumitTheme t) =>
 List<int> captionMatches(String text, String find,
     {required bool matchCase, required bool wholeWord}) {
   if (find.isEmpty) return const [];
-  final hay = matchCase ? text : text.toLowerCase();
-  final needle = matchCase ? find : find.toLowerCase();
+  String plain(String s) =>
+      (matchCase ? s : s.toLowerCase()).replaceAll('\n', ' ');
+  final hay = plain(text);
+  final needle = plain(find);
   bool letter(int at) =>
       at >= 0 &&
       at < text.length &&

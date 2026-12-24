@@ -776,11 +776,8 @@ fn composite(
             1.0,
         ];
         let b = crate::fx::cpu::blend_pixel(mode, d, src);
-        [
-            crate::pixels::srgb_encode(b[0]),
-            crate::pixels::srgb_encode(b[1]),
-            crate::pixels::srgb_encode(b[2]),
-        ]
+        let met = f32::from(px[3]) / 255.0;
+        std::array::from_fn(|c| crate::pixels::srgb_encode(src[c] * (1.0 - met) + b[c] * met))
     };
 
     for (y, x0, cov_row) in coverage.rows() {
@@ -859,7 +856,8 @@ fn composite_f32(
             [px[0], px[1], px[2], 1.0],
             [rgb[0], rgb[1], rgb[2], 1.0],
         );
-        [b[0], b[1], b[2]]
+        let met = px[3].clamp(0.0, 1.0);
+        std::array::from_fn(|c| rgb[c] * (1.0 - met) + b[c] * met)
     };
 
     for (y, x0, cov_row) in coverage.rows() {

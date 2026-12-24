@@ -321,6 +321,11 @@ fn layer_ops(comp: Uuid, settings: &[Setting], before: &Layer, after: &Layer, ma
             comp,
             layer,
             animation: after.volume_db.animation.clone(),
+            slot: after
+                .volume_db
+                .extra
+                .get(crate::expression::script::SLOT_KEY)
+                .cloned(),
         });
     }
     if before.graph_inputs != after.graph_inputs {

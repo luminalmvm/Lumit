@@ -160,8 +160,8 @@ impl ParamSnapshot {
     pub fn from_defaults(descriptor: &PluginDescriptor) -> Self {
         let mut values = BTreeMap::new();
         for param in &descriptor.params {
-            if let Ok(default) = param.props.get(keys::PARAM_DEFAULT) {
-                values.insert(param.name.clone(), default.clone());
+            if let Some(default) = crate::schema::default_of(&param.props) {
+                values.insert(param.name.clone(), default);
             }
         }
         Self {
@@ -317,7 +317,7 @@ impl Instance {
                 .unwrap_or(values::RENDER_THREAD_SAFETY_UNSAFE),
         );
 
-        let mut props = base_property_set(&descriptor.identifier);
+        let mut props = base_property_set(plugin);
         seed_instance_properties(&mut props, descriptor, context, thread_safety);
         let handle = new_descriptor(props)?;
 
@@ -794,6 +794,7 @@ fn seed_clip_instance_properties(props: &mut PropertySet, name: &str) {
     props.seed(keys::CLIP_CONTINUOUS_SAMPLES, PropValue::int(0));
     props.seed(keys::PIXEL_ASPECT_RATIO, PropValue::double(1.0));
     props.seed(keys::FRAME_RATE, PropValue::double(25.0));
+    props.seed(keys::CLIP_UNMAPPED_FRAME_RATE, PropValue::double(25.0));
     props.seed(keys::FRAME_RANGE, PropValue::Double(vec![0.0, 0.0]));
     props.seed(
         keys::CLIP_UNMAPPED_FRAME_RANGE,
@@ -801,7 +802,7 @@ fn seed_clip_instance_properties(props: &mut PropertySet, name: &str) {
     );
 }
 
-const DEFAULT_PROJECT: (f64, f64) = (1920.0, 1080.0);
+pub(crate) const DEFAULT_PROJECT: (f64, f64) = (1920.0, 1080.0);
 
 /// Tell an instance how big the picture it is about to be handed is.
 ///

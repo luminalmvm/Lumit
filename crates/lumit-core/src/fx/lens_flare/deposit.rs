@@ -1,3 +1,5 @@
+use super::trace::{housing, HOUSING_FADE, HOUSING_SPREAD};
+
 /// Floor on a ray's landed footprint as a fraction of its launch cell —
 /// which is really a **cap on caustic density**. At a fold the density
 /// `cell ÷ landed` genuinely diverges, but the *integral* over a pixel is
@@ -41,6 +43,8 @@ pub const DEPOSIT_THIN_PX: f32 = 4.0;
 /// fold stays at full size and walks a box thousands of pixels square.
 pub const DEPOSIT_SPAN_MAX_PX: f32 = 24.0;
 
+pub const DEPOSIT_FADE_PX: f32 = 4.0;
+
 /// Most accumulator levels a deposit pyramid holds — level 11 is a
 /// 2048-fold reduction, past any raster the engine renders. Pinned against
 /// the shader's array size by test.
@@ -75,6 +79,7 @@ pub fn deposit_level(
     a1: [f32; 2],
     a2: [f32; 2],
     det: f32,
+    fade: f32,
     level_count: u32,
 ) -> u32 {
     let mut span = 2.0 * ext_x.max(ext_y);
@@ -84,10 +89,13 @@ pub fn deposit_level(
     let long2 = (a1[0] * a1[0] + a1[1] * a1[1]).max(a2[0] * a2[0] + a2[1] * a2[1]);
     let mut floor2 = DEPOSIT_THIN_PX * DEPOSIT_THIN_PX * 4.0 * long2;
     let mut level = 0u32;
+    let mut texels = fade;
     while level + 1 < level_count
-        && (span > DEPOSIT_SPAN_MAX_PX || (span > DEPOSIT_SPAN_PX && thin2 >= floor2))
+        && (span > DEPOSIT_SPAN_MAX_PX
+            || (span > DEPOSIT_SPAN_PX && thin2 >= floor2 && texels >= DEPOSIT_FADE_PX))
     {
         span *= 0.5;
+        texels *= 0.5;
         floor2 *= 4.0;
         level += 1;
     }
@@ -143,6 +151,64 @@ impl DepositLevels {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Rim {
+    pub(crate) room: f32,
+    pub(crate) grid: [f32; 2],
+    pub(crate) light: [f32; 2],
+}
+
+impl Rim {
+    fn spread(&self) -> f32 {
+        let [a, b] = self.grid;
+        let [c, d] = self.light;
+        a * a + b * b + c * c + d * d
+    }
+
+    fn passes(&self) -> f32 {
+        housing(self.room, softened(self.spread()))
+    }
+}
+
+fn softened(spread: f32) -> f32 {
+    (1.0 + spread / (HOUSING_SPREAD * HOUSING_SPREAD)).sqrt()
+}
+
+pub(crate) fn rim_steps(
+    corners: &[Option<Corner>],
+    room: &[[f32; 2]],
+    which: usize,
+    side: usize,
+    rays: [usize; 2],
+    i: usize,
+    j: usize,
+) -> [f32; 2] {
+    let here = corners[j * side + i].map_or([0.0; 2], |c| c.0);
+    let step = |lo: Option<usize>, hi: Option<usize>| {
+        let far = |k: Option<usize>| {
+            k.and_then(|k| corners[k].map(|(p, _, _)| (k, (p[0] - here[0]).hypot(p[1] - here[1]))))
+        };
+        match (far(lo), far(hi)) {
+            (Some(l), Some(h)) if l.1 > h.1 => room[j * side + i][which] - room[l.0][which],
+            (_, Some(h)) => room[h.0][which] - room[j * side + i][which],
+            (Some(l), None) => room[j * side + i][which] - room[l.0][which],
+            (None, None) => 0.0,
+        }
+    };
+    let at = j * side + i;
+    [
+        step(
+            (!i.is_multiple_of(rays[0])).then(|| at - 1),
+            (!(i + 1).is_multiple_of(rays[0])).then_some(at + 1),
+        ),
+        step(
+            (!j.is_multiple_of(rays[1])).then(|| at - side),
+            (!(j + 1).is_multiple_of(rays[1])).then_some(at + side),
+        ),
+    ]
+    .map(|d| d / 2.0)
+}
+
 /// A ray's local footprint axes: the image of one
 /// pupil-grid step under the ghost map, read off the neighbouring rays'
 /// landings — one-sided at the grid edge or beside a dead ray, and the
@@ -161,6 +227,7 @@ impl DepositLevels {
 pub(crate) fn ray_axes(
     corners: &[Option<Corner>],
     side: usize,
+    rays: [usize; 2],
     i: usize,
     j: usize,
 ) -> ([f32; 2], [f32; 2]) {
@@ -181,14 +248,18 @@ pub(crate) fn ray_axes(
     };
     let here = at(i, j).unwrap_or([0.0, 0.0]);
     let ax = axis(
-        (i > 0).then(|| at(i - 1, j)).flatten(),
+        (!i.is_multiple_of(rays[0])).then(|| at(i - 1, j)).flatten(),
         here,
-        (i + 1 < side).then(|| at(i + 1, j)).flatten(),
+        (!(i + 1).is_multiple_of(rays[0]))
+            .then(|| at(i + 1, j))
+            .flatten(),
     );
     let ay = axis(
-        (j > 0).then(|| at(i, j - 1)).flatten(),
+        (!j.is_multiple_of(rays[1])).then(|| at(i, j - 1)).flatten(),
         here,
-        (j + 1 < side).then(|| at(i, j + 1)).flatten(),
+        (!(j + 1).is_multiple_of(rays[1]))
+            .then(|| at(i, j + 1))
+            .flatten(),
     );
     // Half-axes: the splat spans centre ± a, so a full grid step is 2a.
     let half = |v: [f32; 2]| [v[0] / 2.0, v[1] / 2.0];
@@ -300,8 +371,10 @@ pub(crate) fn splat_ray(
     a1_in: [f32; 2],
     a2_in: [f32; 2],
     drift: [f32; 2],
+    smear: [[f32; 2]; 2],
     flux_rgb: [f32; 3],
-    cell_area_px: f32,
+    cap_area_px: f32,
+    rims: Option<[Rim; 2]>,
 ) {
     let floor_axis = |a: [f32; 2], fallback: [f32; 2]| -> [f32; 2] {
         let len = (a[0] * a[0] + a[1] * a[1]).sqrt();
@@ -332,20 +405,61 @@ pub(crate) fn splat_ray(
         ];
         det = a1[0] * a2[1] - a1[1] * a2[0];
     }
-    let area = det.abs().max(1e-6);
+    let grid = [a1, a2];
+    let mut widen = |reach: [f32; 2]| -> f32 {
+        let along = [
+            (reach[0] * a2[1] - reach[1] * a2[0]) / det,
+            (reach[1] * a1[0] - reach[0] * a1[1]) / det,
+        ];
+        let grown = (1.0 + along[0] * along[0] + along[1] * along[1]).sqrt();
+        let (k1, k2) = (along[0] / (grown + 1.0), along[1] / (grown + 1.0));
+        a1 = [a1[0] + reach[0] * k1, a1[1] + reach[1] * k1];
+        a2 = [a2[0] + reach[0] * k2, a2[1] + reach[1] * k2];
+        det *= grown;
+        grown
+    };
+    let grown = widen([drift[0] * 0.5, drift[1] * 0.5]);
+    for reach in smear {
+        widen(reach);
+    }
+    let mut slope = [0.0_f32; 2];
+    let mut wide = 1.0_f32;
+    let mut room = f32::MAX;
+    let mut fade = f32::MAX;
+    let mut rest = 1.0_f32;
+    if let Some([a, b]) = rims {
+        let (pa, pb) = (a.passes(), b.passes());
+        let rim = if pa <= pb { a } else { b };
+        rest = pa.max(pb);
+        let ways = [
+            (rim.grid[0], grid[0]),
+            (rim.grid[1], grid[1]),
+            (rim.light[0], smear[0]),
+            (rim.light[1], smear[1]),
+        ];
+        let c = [0, 1].map(|k| ways.iter().map(|(m, v)| m * v[k]).sum::<f32>());
+        slope = [
+            (c[0] * a2[1] - c[1] * a2[0]) / det,
+            (c[1] * a1[0] - c[0] * a1[1]) / det,
+        ];
+        let left = (rim.spread() - slope[0] * slope[0] - slope[1] * slope[1]).max(0.0);
+        wide = softened(left);
+        room = rim.room;
+        if room + 3.0 * (slope[0].abs() + slope[1].abs()) + 0.5 * HOUSING_FADE * (wide - 1.0) <= 0.0
+        {
+            return;
+        }
+        if room - 3.0 * (slope[0].abs() + slope[1].abs()) < 0.5 * HOUSING_FADE * (wide + 1.0) {
+            let across = [
+                slope[0] * a2[1] - slope[1] * a1[1],
+                slope[1] * a1[0] - slope[0] * a2[0],
+            ];
+            fade = HOUSING_FADE * wide * det.abs() / across[0].hypot(across[1]).max(1e-9);
+        }
+    }
     // The density cap: the divisor never drops below the launch cell's
-    // capped fraction, so a fold brightens to 333× and stops.
-    let reach = [drift[0] * 0.5, drift[1] * 0.5];
-    let along = [
-        (reach[0] * a2[1] - reach[1] * a2[0]) / det,
-        (reach[1] * a1[0] - reach[0] * a1[1]) / det,
-    ];
-    let grown = (1.0 + along[0] * along[0] + along[1] * along[1]).sqrt();
-    let (k1, k2) = (along[0] / (grown + 1.0), along[1] / (grown + 1.0));
-    a1 = [a1[0] + reach[0] * k1, a1[1] + reach[1] * k1];
-    a2 = [a2[0] + reach[0] * k2, a2[1] + reach[1] * k2];
-    det *= grown;
-    let divisor = area.max(MIN_AREA_FRAC * cell_area_px) * grown;
+    // capped fraction. A soft light's spread counts towards the area.
+    let divisor = det.abs().max(1e-6).max(MIN_AREA_FRAC * cap_area_px * grown);
     // Divided by four beside the reach doubling above: the tent over ±2 in
     // each axis integrates to 4x the parallelogram's area, so the flux the
     // ray deposits is exactly what it was.
@@ -362,7 +476,7 @@ pub(crate) fn splat_ray(
     // (u, v) solve the same system whether both sides carry the 1/s, and
     // `peak` is a density per level-0 pixel, which the resolve's upsample
     // reads back out at level 0.
-    let level = deposit_level(ext_x, ext_y, a1, a2, det, levels.dims.len() as u32);
+    let level = deposit_level(ext_x, ext_y, a1, a2, det, fade, levels.dims.len() as u32);
     let s = (1u32 << level) as f32;
     let (lw, lh) = levels.dims[level as usize];
     let out = &mut levels.bufs[level as usize];
@@ -391,7 +505,10 @@ pub(crate) fn splat_ray(
             if u.abs() >= 3.0 || v.abs() >= 3.0 {
                 continue;
             }
-            let k = bspline_q(u * 0.5) * bspline_q(v * 0.5);
+            let mut k = bspline_q(u * 0.5) * bspline_q(v * 0.5);
+            if rims.is_some() {
+                k *= rest * housing(room + slope[0] * u + slope[1] * v, wide);
+            }
             let idx = ((py as u32 * lw + px as u32) * 3) as usize;
             if let Some(px3) = out.get_mut(idx..idx + 3) {
                 px3[0] += peak[0] * k;

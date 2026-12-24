@@ -86,13 +86,41 @@ impl HeadlessRenderer {
         frame: u64,
         quality: Quality,
     ) -> Result<lumit_gpu::PendingReadback, String> {
+        self.start_preview_as(doc, comp_id, frame, quality, None)
+            .map(|(pending, _)| pending)
+    }
+
+    pub fn start_preview_as(
+        &mut self,
+        doc: &Arc<Document>,
+        comp_id: Uuid,
+        frame: u64,
+        quality: Quality,
+        planes: Option<&lumit_gpu::yuv_pack::YuvWeights>,
+    ) -> Result<(lumit_gpu::PendingReadback, bool), String> {
         let (shown, cw, ch) = self.preview_display_texture(doc, comp_id, frame, quality)?;
         let Some(parts) = self.parts.as_ref() else {
             return Err("headless preview: renderer is unavailable after an earlier fault".into());
         };
         let spare = self.spare_readback.take();
+        let start = |picture: &wgpu::Texture| {
+            let spare = match planes {
+                Some(weights) => {
+                    let started = parts
+                        .colour
+                        .start_yuv_readback(&self.gpu, picture, weights, spare);
+                    match started {
+                        Ok(pending) => return (pending, true),
+                        Err(spare) => spare,
+                    }
+                }
+                None => spare,
+            };
+            let pending = parts.colour.start_readback8_into(&self.gpu, picture, spare);
+            (pending, false)
+        };
         if (cw, ch) == (shown.width(), shown.height()) {
-            return Ok(parts.colour.start_readback8_into(&self.gpu, &shown, spare));
+            return Ok(start(&shown));
         }
         // A coarse tier composited smaller: brought back up on the card, as
         // `render_preview` does at a scale of one.
@@ -103,7 +131,7 @@ impl HeadlessRenderer {
             ch,
             lumit_gpu::DisplayParams::NEUTRAL,
         );
-        Ok(parts.colour.start_readback8_into(&self.gpu, &full, spare))
+        Ok(start(&full))
     }
 
     /// The bytes of a read-back [`Self::start_preview`] started, waiting for
@@ -137,6 +165,20 @@ impl HeadlessRenderer {
         self.pool.hand_over_prefetched();
     }
 
+    pub fn read_ahead_with(&mut self, ahead: &mut crate::prefetch::Prefetcher) {
+        ahead.use_card(&self.gpu);
+        self.pool.read_from(ahead.coming());
+    }
+
+    pub fn read_ahead(
+        &mut self,
+        ahead: &mut crate::prefetch::Prefetcher,
+        wants: Vec<PrefetchWant>,
+    ) {
+        self.read_ahead_with(ahead);
+        ahead.request_from(wants, |want| self.pool.lend(want));
+    }
+
     pub fn keep_decoded(&mut self, item: Uuid, frame: usize, target_width: Option<u32>) {
         self.pool.keep(item, frame, target_width);
     }
@@ -144,6 +186,7 @@ impl HeadlessRenderer {
     pub fn drop_attachments(&mut self) {
         if let Some(parts) = &self.parts {
             parts.compositor.drop_attachment();
+            parts.colour.drop_pack_room();
         }
     }
 
@@ -162,7 +205,7 @@ impl HeadlessRenderer {
     /// Slated (missing) media wants nothing — there is nothing to decode.
     pub fn prefetch_wants(
         &mut self,
-        doc: &Document,
+        doc: &Arc<Document>,
         comp_id: Uuid,
         frame: u64,
         quality: Quality,
@@ -172,7 +215,7 @@ impl HeadlessRenderer {
         };
         let fps = comp.frame_rate.fps().max(1.0);
         let t = frame as f64 / fps;
-        let jobs = plan_comp_frame(
+        let jobs = plan_comp_frame_held(
             doc,
             comp,
             t,
@@ -181,7 +224,12 @@ impl HeadlessRenderer {
                 doc,
                 probes: &self.probes,
             },
+            None,
         );
+        #[cfg(not(target_arch = "wasm32"))]
+        let raw = self.video_layers(doc, comp, t, &jobs, quality, super::Present::Rgba8);
+        #[cfg(target_arch = "wasm32")]
+        let raw = std::collections::HashSet::<Uuid>::new();
         let mut wants = Vec::new();
         let mut seen = std::collections::HashSet::new();
         // A dissolve reads two files for one layer, so the clip under a job
@@ -204,6 +252,9 @@ impl HeadlessRenderer {
                     source: job.source.clone(),
                     frame,
                     target_width: job.target_width,
+                    planes: raw
+                        .contains(&job.layer)
+                        .then_some((job.natural_w, job.natural_h)),
                 });
             };
             want(job.source_frame);
@@ -213,13 +264,19 @@ impl HeadlessRenderer {
             for &(_, neighbour) in &job.temporal {
                 want(neighbour);
             }
+            for sample in &job.shutter {
+                want(sample.source_frame);
+                if let Some((ceil, _)) = sample.blend {
+                    want(ceil);
+                }
+            }
         }
         wants
     }
 
     pub fn cut_wants(
         &mut self,
-        doc: &Document,
+        doc: &Arc<Document>,
         comp_id: Uuid,
         after: u64,
         through: u64,
@@ -287,6 +344,10 @@ impl HeadlessRenderer {
 
     #[must_use]
     pub fn holds_decoded(&self, item: Uuid, frame: usize, target_width: Option<u32>) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.pool.holds_planes(item, frame, target_width) {
+            return true;
+        }
         self.pool.holds(item, frame, target_width)
     }
 
@@ -295,13 +356,7 @@ impl HeadlessRenderer {
     /// decodes nothing. The key is (item, source frame, decode width), and a
     /// frame read from a source the item no longer reads is let go.
     pub fn preload_decoded(&mut self, done: crate::prefetch::Prefetched) {
-        self.pool.preload(
-            done.item,
-            &done.source,
-            done.frame,
-            done.target_width,
-            done.decoded,
-        );
+        self.pool.file(done);
     }
 
     #[must_use]

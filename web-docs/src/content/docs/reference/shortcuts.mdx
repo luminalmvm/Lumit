@@ -167,7 +167,7 @@ No shortcut runs while a text field has the keyboard or a dialogue is open.
 | Add marker 0 to 9 at the playhead | `Shift+0` to `Shift+9` |
 | Go to marker 0 to 9 | `0` to `9` |
 | Stabilise the selected layers | Not set |
-| Open the Portfolio window | Not set |
+| Stop and keep the playhead there | Not set |
 
 ## Tools
 
@@ -248,6 +248,7 @@ The last three work in the Viewer, ahead of what the keys mean elsewhere. `F` an
 
 | Action | Shortcut |
 | --- | --- |
+| Duplicate the layer | `Ctrl+D` |
 | Fit the picture to the panel | `Shift+/` |
 | Zoom in | `Ctrl+=` |
 | Zoom out | `Ctrl+-` |
@@ -301,6 +302,7 @@ their markers when no multicam clip is under the playhead.
 | Easy ease in | `Shift+F9` |
 | Easy ease out | `Ctrl+Shift+F9` |
 | Reverse the selected keyframes | `Alt+R` |
+| Flip the selected keyframes' values | `Alt+F` |
 | Fit the curves to the pane | `F` |
 | Fit every curve to the pane | `Shift+F` |
 
@@ -532,6 +534,7 @@ can be `Ctrl`, `Alt`, `Shift` or **No key**.
 | Group | Action | Vegas preset |
 | --- | --- | --- |
 | Anywhere | Add a marker at the playhead | `M` |
+| Anywhere | Stop and keep the playhead there | `Enter` |
 | Anywhere | New Audio layer | `Ctrl+Q` |
 | Anywhere | New Sequence layer | `Ctrl+Shift+Q` |
 | Anywhere | New Adjustment layer | `Ctrl+Alt+Shift+Q` |
@@ -574,6 +577,9 @@ can be `Ctrl`, `Alt`, `Shift` or **No key**.
 | Cut timeline | Slide a clip | Not set |
 | Scroll wheel | Zoom the Timeline | **No key** |
 | Dragging | Clip drags in Cut | **Vegas** |
+
+While something plays, `Enter` stops it in every panel. With nothing playing it renames, as
+shipped.
 
 On macOS the three `Q` shortcuts for new layers are left as shipped.
 

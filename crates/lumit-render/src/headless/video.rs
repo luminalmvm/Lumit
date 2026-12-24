@@ -2,53 +2,103 @@ use super::{
     composite_scale, CompJob, Composition, DecodePool, Document, HeadlessRenderer, LayerKind,
     Present, Quality,
 };
+use lumit_core::fx::catalogue::BUILTIN_DEFS;
+use lumit_core::model::{EffectInstance, EffectNamespace, EffectValue, Layer};
+use lumit_core::sequence::{shown_at, ClipSource, Shown};
 use lumit_gpu::composite::{scaled_size, Compositor};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use uuid::Uuid;
 
-fn supported(layer: &lumit_core::model::Layer) -> bool {
-    matches!(layer.kind, LayerKind::Footage { .. })
-        && !layer.switches.three_d
+fn plain(effects: &[EffectInstance]) -> bool {
+    let from_the_picture = |e: &EffectInstance| {
+        let known = BUILTIN_DEFS.get(&e.effect.match_name);
+        e.effect.namespace == EffectNamespace::Builtin
+            && known.is_some_and(|def| {
+                def.schema().traits.temporal == [0] && !def.wants_own_moments(e, Uuid::nil())
+            })
+            && e.effect.match_name != lumit_core::roto::ROTO_BRUSH
+            && e.effect.match_name != lumit_core::comp_graph::NODE_GRAPH
+            && lumit_core::planes::task_of(e).is_none()
+            && !lumit_core::fx::effects::grade_group::is_reference(e)
+            && !e
+                .params
+                .iter()
+                .any(|p| matches!(p.value, EffectValue::Layer(Some(_))))
+    };
+    effects.iter().filter(|e| e.enabled).all(from_the_picture)
+        && lumit_core::fx::follow::stack_split(effects).is_none()
+}
+
+fn supported(layer: &Layer, item: Uuid, t: f64) -> bool {
+    let shows = match &layer.kind {
+        LayerKind::Footage { item: own } => *own == item,
+        LayerKind::Sequence { clips } => {
+            let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
+            match shown_at(clips, lt) {
+                Shown::One { clip, gain } => {
+                    clip.source == ClipSource::Footage(item)
+                        && gain == 1.0
+                        && clip.inputs.is_none()
+                        && clip.grade_versions.is_none()
+                        && plain(&clip.effects)
+                }
+                _ => false,
+            }
+        }
+        _ => false,
+    };
+    shows
+        && layer.switches.visible
         && !layer.switches.guide
         && !layer.audio_only
         && !layer.adjustment
-        && layer.parent.is_none()
-        && layer.matte.is_none()
         && layer.styles.is_empty()
         && layer.paint.is_empty()
         && layer.masks.is_empty()
         && layer.puppet.is_none()
+        && crate::puppet::previewing(layer.id).is_none()
         && layer.graph == Default::default()
         && layer.grade_versions.is_none()
-        && layer.effects.iter().all(|e| {
-            matches!(
-                e.effect.match_name.as_str(),
-                "blur"
-                    | "contrast"
-                    | "curves"
-                    | "exposure"
-                    | "invert"
-                    | "levels"
-                    | "offset"
-                    | "tint"
-            ) && !e
-                .params
-                .iter()
-                .any(|p| matches!(p.value, lumit_core::model::EffectValue::Layer(Some(_))))
-        })
+        && plain(&layer.effects)
+}
+
+fn read_by_others(comp: &Composition, t: f64) -> HashSet<Uuid> {
+    let mut read: HashSet<Uuid> = [comp.environment_source(t), comp.environment_backdrop(t)]
+        .into_iter()
+        .flatten()
+        .collect();
+    let named = |e: &EffectInstance| {
+        let layers = e.params.iter().filter_map(|p| match p.value {
+            EffectValue::Layer(id) => id,
+            _ => None,
+        });
+        layers.collect::<Vec<_>>()
+    };
+    for layer in &comp.layers {
+        read.extend(layer.matte.map(|m| m.layer));
+        read.extend(lumit_core::model_material::and_effects(layer).flat_map(named));
+        if let LayerKind::Sequence { clips } = &layer.kind {
+            read.extend(clips.iter().flat_map(|c| &c.effects).flat_map(named));
+        }
+    }
+    read
 }
 
 impl HeadlessRenderer {
-    pub(super) fn video_ready(
+    pub(super) fn video_layers(
         &self,
         doc: &Document,
         comp: &Composition,
+        t: f64,
         jobs: &[CompJob],
         quality: Quality,
         present: Present,
-    ) -> bool {
+    ) -> HashSet<Uuid> {
+        let none = HashSet::new();
         #[cfg(test)]
         if self.pool.skip_video() {
-            return false;
+            return none;
         }
         let (w, h) = (comp.width, comp.height);
         let (tw, th) = scaled_size(w, h, composite_scale(quality));
@@ -64,16 +114,27 @@ impl HeadlessRenderer {
             || crate::build::outlines_only()
             || crate::nearest::active()
             || crate::cancel::requested()
-            || comp
-                .layers
-                .iter()
-                .any(|l| !supported(l) || (comp.motion_blur.enabled && l.switches.motion_blur))
+            || [tw, th].iter().any(|&n| n == 0 || n > side)
         {
-            return false;
+            return none;
         }
-        let mut layers: std::collections::HashMap<_, _> =
-            comp.layers.iter().map(|l| (l.id, l)).collect();
-        jobs.iter().all(|job| {
+        let mut asked: HashMap<Uuid, usize> = HashMap::new();
+        for job in jobs {
+            *asked.entry(job.layer).or_default() += 1;
+        }
+        let held = lumit_core::fx::temporal::posterize_sample_times(
+            &comp.layers,
+            &lumit_core::group::retime::GroupClocks::default(),
+            t,
+        );
+        let layers: HashMap<Uuid, &Layer> = comp
+            .layers
+            .iter()
+            .zip(held)
+            .filter(|(_, at)| at.time == t)
+            .map(|(l, _)| (l.id, l))
+            .collect();
+        let fits = |job: &&CompJob| {
             !job.slate
                 && job.channels.is_none()
                 && job.blend.is_none()
@@ -82,19 +143,33 @@ impl HeadlessRenderer {
                 && job.flow_neighbours.is_empty()
                 && job.shutter.is_empty()
                 && job.cuts.is_empty()
-                && job.target_width.is_none_or(|w| w >= job.natural_w)
                 && job.source.sequence_fps.is_none()
                 && job.source.interpret.is_plain()
                 && !lumit_media::reads_own(&job.source)
-                && [tw, th, job.natural_w, job.natural_h]
+                && [job.natural_w, job.natural_h]
                     .iter()
                     .all(|&n| n > 0 && n <= side)
-                && layers.remove(&job.layer).is_some_and(|l| {
-                    l.switches.visible
-                        && matches!(l.kind, LayerKind::Footage {item} if item == job.item)
+                && asked.get(&job.layer) == Some(&1)
+                && layers.get(&job.layer).is_some_and(|l| {
+                    supported(l, job.item, t)
                         && crate::colour::footage_colour_space(doc, &l.kind).is_none()
                 })
-        })
+        };
+        let mut found: HashSet<Uuid> = jobs.iter().filter(fits).map(|j| j.layer).collect();
+        if !found.is_empty() {
+            let read = read_by_others(comp, t);
+            found.retain(|id| !read.contains(id));
+        }
+        let shared: HashSet<Uuid> = jobs
+            .iter()
+            .filter(|job| !found.contains(&job.layer))
+            .flat_map(|job| std::iter::once(job).chain(crate::overlap::under(job)))
+            .map(|job| job.item)
+            .collect();
+        for job in jobs.iter().filter(|job| shared.contains(&job.item)) {
+            found.remove(&job.layer);
+        }
+        found
     }
 }
 
@@ -102,6 +177,7 @@ pub(super) struct Batch<'a> {
     ctx: &'a lumit_gpu::GpuContext,
     compositor: &'a Compositor,
     pub(super) sources: crate::build::walk::Sources,
+    framed: bool,
     held: Vec<Arc<lumit_budget::Reservation>>,
 }
 
@@ -110,33 +186,45 @@ impl<'a> Batch<'a> {
         ctx: &'a lumit_gpu::GpuContext,
         compositor: &'a Compositor,
         pool: &mut DecodePool,
-        jobs: &[CompJob],
+        (jobs, raw): (&[CompJob], &HashSet<Uuid>),
         comp: &Composition,
         scale: f32,
         samples: u32,
     ) -> Option<Self> {
-        let (tw, th) = scaled_size(comp.width, comp.height, scale);
-        let one = lumit_gpu::texture_bytes(ctx.working(), tw, th);
-        ctx.try_begin_frame(one.saturating_mul(6 + u64::from(samples)))
-            .ok()?;
+        let framed = comp
+            .layers
+            .iter()
+            .all(|l| raw.contains(&l.id) || !l.switches.visible);
+        if framed {
+            let (tw, th) = scaled_size(comp.width, comp.height, scale);
+            let one = lumit_gpu::texture_bytes(ctx.working(), tw, th);
+            ctx.try_begin_frame(one.saturating_mul(6 + u64::from(samples)))
+                .ok()?;
+        }
         let mut batch = Self {
             ctx,
             compositor,
             sources: Default::default(),
+            framed,
             held: Vec::new(),
         };
-        pool.begin_video(jobs);
-        for job in jobs {
-            if crate::cancel::requested() {
-                break;
+        pool.begin_video(jobs, raw);
+        ctx.in_one_go(|| {
+            for job in jobs.iter().filter(|job| raw.contains(&job.layer)) {
+                if crate::cancel::requested() {
+                    break;
+                }
+                let Some((src, held)) = pool.video_source(ctx, job) else {
+                    break;
+                };
+                batch.held.push(held);
+                let natural = (job.natural_w, job.natural_h);
+                batch
+                    .sources
+                    .insert(job.layer, (src, job.source_key(), natural));
             }
-            let Some((src, held)) = pool.video_source(ctx, job) else {
-                break;
-            };
-            batch.held.push(held);
-            batch.sources.insert(job.layer, (src, job.source_key()));
-        }
-        if batch.sources.len() != jobs.len() {
+        });
+        if batch.sources.len() != raw.len() {
             batch.sources.clear();
         }
         Some(batch)
@@ -145,7 +233,9 @@ impl<'a> Batch<'a> {
 
 impl Drop for Batch<'_> {
     fn drop(&mut self) {
-        self.ctx.end_frame();
-        self.compositor.drop_unreserved();
+        if self.framed {
+            self.ctx.end_frame();
+            self.compositor.drop_unreserved();
+        }
     }
 }

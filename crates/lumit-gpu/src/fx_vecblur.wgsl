@@ -71,12 +71,15 @@ fn turned(v: vec2<f32>) -> vec3<f32> {
 }
 
 fn read(spot: vec2<f32>, n: vec2<f32>, inv: vec2<f32>) -> vec4<f32> {
-    var at = spot;
+    if (p.edge == 1u) {
+        return textureSampleLevel(src, smp, spot, 0.0);
+    }
+    var at = spot * n;
     var k = 1.0;
     if (p.edge == 0u) {
         let c = clamp(at + 0.5, vec2<f32>(0.0), vec2<f32>(1.0)) * clamp(n + 0.5 - at, vec2<f32>(0.0), vec2<f32>(1.0));
         k = c.x * c.y;
-    } else if (p.edge == 2u) {
+    } else {
         at = abs(at - 0.5);
         at = min(at, 2.0 * (n - 1.0) - at) + 0.5;
     }
@@ -99,8 +102,10 @@ fn vector_blur(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let n = vec2<f32>(size);
     let inv = 1.0 / n;
-    let taps = clamp(i32(ceil(max(len, min(2.0 * len, 128.0)))) + 1, 1, p.most);
+    let whole = max(floor(len + 0.5), 1.0);
+    let taps = clamp(i32(select(whole, 2.0 * whole, len < 12.0)), 1, p.most);
     let nf = f32(taps);
+    let step = inv * (len / nf);
     let mid = taps / 2;
     let both = p.direction == 0u;
     let fade = p.falloff * select(1.0, 2.0, both);
@@ -120,22 +125,22 @@ fn vector_blur(@builtin(global_invocation_id) gid: vec3<u32>) {
                 side = -1.0;
             }
         }
-        var at = vec2<f32>(xy) + 0.5;
         var d = v0.xy * side;
-        var ahead = u * len;
+        var at = (vec2<f32>(xy) + 0.5 + d * (u * len)) * inv;
+        var w = 1.0 - fade * u;
         for (var j = 0; j < count; j++) {
-            at += d * ahead;
-            ahead = len / nf;
-            let w = 1.0 - fade * u;
             acc += read(at, n, inv) * w;
             total += w;
-            u += 1.0 / nf;
+            w -= fade / nf;
             if (p.follow != 0u) {
-                let nv = turned(textureSampleLevel(field, smp, at * inv, 0.0).xy).xy;
-                if (nv.x != 0.0 || nv.y != 0.0) {
-                    d = select(nv, -nv, dot(nv, d) < 0.0);
+                let v = textureSampleLevel(field, smp, at, 0.0).xy;
+                let square = dot(v, v);
+                if (square >= 1e-10) {
+                    let nv = vec2<f32>(v.x * p.turn.x - v.y * p.turn.y, v.x * p.turn.y + v.y * p.turn.x);
+                    d = nv * (inverseSqrt(square) * select(1.0, -1.0, dot(nv, d) < 0.0));
                 }
             }
+            at += d * step;
         }
     }
     textureStore(dst, xy, o * (1.0 - p.mix_amt) + (acc / total) * p.mix_amt);

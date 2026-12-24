@@ -199,7 +199,7 @@ impl Quality {
     }
 
     /// [`Self::target_width`] for a layer shown no larger than `shown` of its
-    /// own size ([`lumit_core::shown_size::largest_scale`]), when
+    /// own size ([`lumit_core::shown_size::ShownSize::largest_scale`]), when
     /// [`Self::shown_size`] is on. The plan and the frame's name both come
     /// here, so the width in the name is the width decoded.
     #[must_use]
@@ -301,6 +301,7 @@ pub struct PlanContext<'a> {
     pub(crate) seen_through: Option<crate::build::raster_scale::Seen>,
     pub(crate) magnified: f32,
     pub(crate) chain: &'a [f32],
+    pub(crate) between: &'a [f64],
 }
 
 /// The neighbour frames a Precomp or adjustment layer's stack reads at layer
@@ -541,10 +542,14 @@ fn collect_graph_jobs(
                 // A Read plays its file at comp time, at every moment too.
                 let mut shutter = Vec::new();
                 let comp_dt = 1.0 / comp.frame_rate.fps().max(1.0);
-                let read = moments
-                    .iter()
-                    .map(|&tau| (moment_offset(tau, t, comp_dt), tau));
-                moments::push_moments(&mut shutter, read, fps, src_frames);
+                let read = moments.iter().map(|&tau| {
+                    (
+                        moment_offset(tau, t, comp_dt),
+                        tau,
+                        moments::has(ctx.between, tau),
+                    )
+                });
+                moments::push_moments(&mut shutter, read, (fps, None), src_frames);
                 jobs.push(CompJob {
                     channels: None,
                     layer: *id,
@@ -603,6 +608,10 @@ fn nested_graph_jobs(
     }
     let Some(nested) = ctx.doc.comp(named) else {
         return;
+    };
+    let ctx = &PlanContext {
+        between: &[],
+        ..*ctx
     };
     visited.push(named);
     match nested.graph.as_ref() {
@@ -663,6 +672,7 @@ pub(crate) fn planned(
         seen_through: None,
         magnified: 1.0,
         chain: &[],
+        between: &[],
     };
     let mut jobs = Vec::new();
     let mut visited = vec![comp.id];

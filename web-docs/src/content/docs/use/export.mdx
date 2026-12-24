@@ -32,6 +32,8 @@ When the file is already there, or the first frame of a sequence is, the dialogu
 first: **Overwrite**, **Keep both**, which writes `name_2`, `name_3` and so on, or
 **Cancel**. It asks too for a caption file or an **Also write** file that is already there.
 
+An export never writes over footage the composition uses. It stops and names the file.
+
 With [Lumit Pro](/use/profiles/#lumit-pro), the **Export on** row sends the export to
 another of your computers. See [Export on another computer](/use/remote-export/).
 
@@ -76,7 +78,7 @@ A **preset** fills in every section at once.
 | **YouTube 4K60** | 3840×2160, HEVC, 45 Mb/s target. |
 | **Vertical 1080×1920p60** | H.264 for shorts and reels. |
 
-Those five ship with Lumit and cannot be changed. **Save as…** stores the settings in
+These ship with Lumit and cannot be changed. **Save as…** stores the settings in
 force under a name of your own. The three dots beside it hold **Edit…**, **Set as default**
 and **Delete**. **Edit…** opens the preset's name with **Save**, **Delete** and **Cancel**:
 **Save** stores the settings in force under the name typed, over a preset of that name.
@@ -139,7 +141,7 @@ A GIF is written at no more than 50 frames a second.
 <Shot file="export-gif-picture-rows.webp" caption="Picture open on a GIF export, with Dither, Palette and Plays."/>
 
 A WebP keeps the whole of its alpha and plays forever. **WebP lossless** keeps every pixel
-exactly.
+exactly. A WebP is written at no more than 60 frames a second.
 
 An image sequence writes one numbered file per frame beside the name you chose:
 `name.00001.png`, `name.00002.png` and so on, counting from 1 whichever frame the span
@@ -226,7 +228,7 @@ timecode, counted from the composition's [**Start timecode**](/use/compositions/
 
 | Row | What it sets |
 | --- | --- |
-| **Channels** | *RGB*, or *RGB + alpha*. |
+| **Channels** | *RGB*, or *RGB + alpha*, which leaves the composition's background out. |
 | **Alpha** | *Premultiplied* or *Straight*, where alpha is written. |
 | **Depth** | The bits in each channel. |
 | **Bit rate** | **Auto** works one out from the size and the rate. Unticked, it takes a number up to 400 Mb/s. At 0 the encoder chooses. |
@@ -337,10 +339,14 @@ names the encoder, and pointing at a failure shows the whole of it. The footer c
 A frame the graphics card had no room to draw is drawn again, up to twice more, and the
 export carries on more slowly. If it still cannot be drawn the export fails, naming the
 frame. Where the frame needs more video memory than Lumit may use, the failure gives both
-sizes. A frame the card rejects for any other reason fails the export too.
+sizes, and so it does for smoke or a 3D model the card can't hold. A frame the card rejects for any other reason fails the export too.
+
+A frame a [plugin](/use/plugins/#when-something-goes-wrong) missed is drawn again the same way. If the
+plugin still misses it the export fails, naming the plugin.
 
 A cancelled or failed export removes what it wrote: its file, the frames of a sequence, its
-caption files and its **Also write** files.
+caption files and its **Also write** files. An earlier export it was to replace is put back, with
+its frames, stems and captions. That one waits beside the new one, with `.earlier1` on the end of its name, until the export is done.
 
 - **Start** sets the waiting rows running, and greys while the queue is running.
 - **Add compositions…** queues several compositions at once. See

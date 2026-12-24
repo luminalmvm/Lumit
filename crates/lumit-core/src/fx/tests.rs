@@ -10,6 +10,7 @@ use crate::expression::ExpressionContext;
 use crate::model::{Composition, EffectInstance, EffectNamespace, EffectValue, Layer};
 use crate::time::Rational;
 
+mod flash;
 mod point_generators;
 mod round_corners;
 
@@ -211,7 +212,7 @@ fn scanlines_packed(
     );
     let p = Params::new(&bag);
     let (i, r) = effects::scanlines::Scanlines::derived_of(p);
-    effects::scanlines::Scanlines::read(p).packed(i, r)
+    effects::scanlines::Scanlines::read(p).packed(i, r, [1.0, 0.0])
 }
 
 /// What a Depth of field instance hands its kernel: the [`cpu::DofParams`] the
@@ -255,6 +256,10 @@ fn posterize_held_time_snaps_to_the_grid() {
         posterize_held_time(0.40, 12.0, 0.0)
     );
     assert!((posterize_held_time(0.35, 10.0, 0.05) - 0.35).abs() < 1e-9);
+    for k in 0..2000 {
+        let t = f64::from(k) / 25.0;
+        assert_eq!(posterize_held_time(t, 25.0, 0.0), t, "frame {k}");
+    }
     assert_eq!(posterize_held_time(0.42, 0.0, 0.0), 0.42);
     assert_eq!(posterize_held_time(0.42, -5.0, 0.0), 0.42);
 }
@@ -321,7 +326,11 @@ fn posterize_sample_times_snap_covered_layers_to_the_grid() {
         footage(vec![]),
         footage(vec![]),
     ];
-    let st = posterize_sample_times(&layers, 0.37);
+    let sampled = |layers: &[Layer]| -> Vec<f64> {
+        let all = posterize_sample_times(layers, &Default::default(), 0.37);
+        all.iter().map(|s| s.time).collect()
+    };
+    let st = sampled(&layers);
     // Every layer below the adjustment snaps to the 10 fps grid. The adjustment's
     // own sample time snaps too, but that is unused (it has no source to decode).
     assert!((st[0] - 0.3).abs() < 1e-9);
@@ -332,14 +341,14 @@ fn posterize_sample_times_snap_covered_layers_to_the_grid() {
     assert!((st[2] - 0.3).abs() < 1e-9);
 
     let on_footage = vec![footage(vec![post.clone()]), footage(vec![])];
-    let stf = posterize_sample_times(&on_footage, 0.37);
+    let stf = sampled(&on_footage);
     assert!((stf[0] - 0.3).abs() < 1e-9, "the posterised footage snaps");
     assert!(
         (stf[1] - 0.37).abs() < 1e-9,
         "a layer below a plain-layer Posterize stays live"
     );
 
-    let st = posterize_sample_times(&[footage(vec![]), footage(vec![])], 0.37);
+    let st = sampled(&[footage(vec![]), footage(vec![])]);
     assert!(st.iter().all(|&s| (s - 0.37).abs() < 1e-9));
 }
 
@@ -347,6 +356,7 @@ fn posterize_sample_times_snap_covered_layers_to_the_grid() {
 fn accumulation_shutter_offsets_cover_the_layers_beneath() {
     use crate::model::{LayerKind, Switches, TransformGroup};
     use crate::time::{CompTime, Rational};
+    let shutters = |l: &[Layer], t| accumulation_shutter_offsets(l, &Default::default(), t);
     let secs = |n: i64, d: i64| CompTime(Rational::new(n, d).unwrap());
     let layer = |kind: LayerKind, effects: Vec<EffectInstance>| Layer {
         graph: Default::default(),
@@ -414,7 +424,7 @@ fn accumulation_shutter_offsets_cover_the_layers_beneath() {
         footage(),
         footage(),
     ];
-    let got = accumulation_shutter_offsets(&layers, 0.5);
+    let got = shutters(&layers, 0.5);
     assert!(got[0].is_empty(), "a layer above is not covered");
     assert!(got[1].is_empty(), "the adjustment does not cover itself");
     assert_eq!(got[2], offsets_of(4.0));
@@ -426,7 +436,7 @@ fn accumulation_shutter_offsets_cover_the_layers_beneath() {
         layer(LayerKind::Adjustment, vec![mb(2.0)]),
         footage(),
     ];
-    let got = accumulation_shutter_offsets(&layers, 0.5);
+    let got = shutters(&layers, 0.5);
     assert_eq!(got[1], offsets_of(4.0));
     let mut union = offsets_of(4.0);
     union.extend(offsets_of(2.0));
@@ -445,10 +455,10 @@ fn accumulation_shutter_offsets_cover_the_layers_beneath() {
     let mut bypassed = layer(LayerKind::Adjustment, vec![mb(4.0)]);
     bypassed.switches.fx = false;
     for off in [hidden, early, bypassed] {
-        let got = accumulation_shutter_offsets(&[off, footage()], 0.5);
+        let got = shutters(&[off, footage()], 0.5);
         assert!(got[1].is_empty());
     }
-    let got = accumulation_shutter_offsets(
+    let got = shutters(
         &[
             layer(
                 LayerKind::Solid {
@@ -2481,9 +2491,23 @@ fn marker_context_builds_layer_local_ordered_beats() {
     };
     let late = Marker::beat(uuid::Uuid::now_v7(), rat(2, 1), 0.9);
     let early = Marker::beat(uuid::Uuid::now_v7(), rat(1, 1), 0.5);
-    let (comp, layer) = marker_rig((30, 1), vec![user, late, chapter, early], (1, 4));
+    let (mut comp, layer) = marker_rig((30, 1), vec![user, late, chapter, early], (1, 4));
     let ctx = MarkerContext::for_layer(&comp, &layer);
     assert_eq!(ctx.beats, vec![0.75, 1.75]);
+
+    comp.duration = crate::time::Duration(rat(3600, 1));
+    let grid = crate::markers::BeatGrid::new(128.7, rat(1, 1));
+    comp.beat_grid = Some(grid);
+    assert_eq!(MarkerContext::for_layer(&comp, &layer), ctx);
+    comp.beat_grid = Some(crate::markers::BeatGrid {
+        by_hand: true,
+        ..grid
+    });
+    let typed = MarkerContext::for_comp(&comp).beats;
+    let hits = |at: f64| typed.iter().filter(|b| (**b - at).abs() < 1e-9).count();
+    assert_eq!((hits(1.0), hits(2.0)), (1, 1));
+    let last = 1.0 + 7719.0 * 60.0 / 128.7;
+    assert!((typed.last().unwrap() - last).abs() <= 0.5 / 30.0 + 1e-9);
     assert_eq!(ctx.fps, 30.0);
     let lt = crate::time::layer_time(1.0, layer.start_offset.0);
     assert_eq!(ctx.beats[0], lt);
@@ -3150,7 +3174,18 @@ fn splat_flat(
 ) {
     use crate::fx::lens_flare::deposit::{splat_ray, DepositLevels};
     let mut levels = DepositLevels::new(w, h);
-    splat_ray(&mut levels, centre, a1, a2, [0.0; 2], rgb, cell_area);
+    let still = [[0.0; 2]; 2];
+    splat_ray(
+        &mut levels,
+        centre,
+        a1,
+        a2,
+        [0.0; 2],
+        still,
+        rgb,
+        cell_area,
+        None,
+    );
     levels.resolve(out);
 }
 
@@ -4227,7 +4262,7 @@ fn lens_flare_windows_hold_the_light_that_lands() {
     let (mut kept, mut lost) = (0.0f32, 0.0f32);
     for &path in baked.pairs.iter().take(24) {
         let window = ghost_window(
-            |_, _, u, v| land(path, u, v).map(|(px, _)| px),
+            |u, v| land(path, u, v).map(|(px, _)| px),
             (w, h),
             target_px(64, w, h),
             ghost_grid(64),
@@ -4243,7 +4278,7 @@ fn lens_flare_windows_hold_the_light_that_lands() {
                 continue;
             }
             let inside = window.is_some_and(|win| {
-                let last = win.at(win.side as usize - 1, win.side as usize - 1);
+                let last = win.at(win.side as usize - 1, win.side as usize - 1, [0.0; 2]);
                 (win.origin[0]..=last.0).contains(&u) && (win.origin[1]..=last.1).contains(&v)
             });
             if inside {
@@ -4317,7 +4352,7 @@ fn lens_flare_detects_matte_sources_deterministically() {
     put(28, 24, [3.0, 3.0, 3.0]);
     put(100, 70, [1.5, 1.0, 0.5]);
 
-    let lights = detect_lights(&matte, w, h, 1.0, 0.0, true, [1.0; 3], false);
+    let lights = detect_lights(&matte, w, h, 1.0, 0.0, true, [1.0; 3], false, 1.0);
     assert_eq!(
         lights.len(),
         2,
@@ -4330,22 +4365,23 @@ fn lens_flare_detects_matte_sources_deterministically() {
         lights[0].pos[0] * 128.0 - 0.5
     );
     assert!((lights[0].pos[1] - 24.5 / 96.0).abs() < 1e-6);
-    assert_eq!(lights[0].rgb, [3.5, 3.5, 3.5]);
+    let half_apart = 1.5;
+    assert_eq!(lights[0].rgb, [3.5 * half_apart; 3]);
     assert!((lights[1].pos[0] - 100.5 / 128.0).abs() < 1e-6);
     assert_eq!(lights[1].rgb, [1.5, 1.0, 0.5]);
 
-    let gated = detect_lights(&matte, w, h, 3.0, 2.0, true, [1.0; 3], false);
+    let gated = detect_lights(&matte, w, h, 3.0, 2.0, true, [1.0; 3], false, 1.0);
     assert!(!gated.is_empty());
     assert!(gated[0].rgb[0] < 4.0, "the gate must attenuate: {gated:?}");
-    assert!(detect_lights(&matte, w, h, 10.0, 0.0, true, [1.0; 3], false).is_empty());
+    assert!(detect_lights(&matte, w, h, 10.0, 0.0, true, [1.0; 3], false, 1.0).is_empty());
     assert!(
-        detect_lights(&matte, w, h, 4.0, 0.0, true, [1.0; 3], false).is_empty(),
+        detect_lights(&matte, w, h, 4.0, 0.0, true, [1.0; 3], false, 1.0).is_empty(),
         "a threshold at the brightest source's own luma finds nothing:          the gate is 'brighter than', not 'at least'"
     );
 
     assert_eq!(
         lights,
-        detect_lights(&matte, w, h, 1.0, 0.0, true, [1.0; 3], false)
+        detect_lights(&matte, w, h, 1.0, 0.0, true, [1.0; 3], false, 1.0)
     );
 
     // **Separate lamps stay separate.** Twenty lamps a tile apart, each a
@@ -4354,13 +4390,13 @@ fn lens_flare_detects_matte_sources_deterministically() {
     // into the nearest bright one made a street of lamps flicker. The lamps
     // kept fade towards the strongest one dropped, so the brightest flares
     // whole and the last one kept is nearly dark.
-    let (sw, sh) = (32 * 40u32, 32u32);
+    let (sw, sh) = (32 * 40u32, 64u32);
     let mut street = vec![0.0f32; (sw * sh * 4) as usize];
     for k in 0..20u32 {
         let i = ((16 * sw + 64 * k + 16) * 4) as usize;
         street[i..i + 3].fill(2.0 + k as f32 * 0.2);
     }
-    let lamps = detect_lights(&street, sw, sh, 1.0, 0.0, true, [1.0; 3], false);
+    let lamps = detect_lights(&street, sw, sh, 1.0, 0.0, true, [1.0; 3], false, 1.0);
     assert_eq!(lamps.len(), MAX_SOURCES);
     assert_eq!(lamps[0].rgb, [5.8; 3], "far above the cut flares whole");
     assert!(
@@ -4385,7 +4421,7 @@ fn lens_flare_detects_matte_sources_deterministically() {
             let i = ((16 * sw + x) * 4) as usize;
             m[i..i + 3].fill(2.0);
         }
-        detect_lights(&m, sw, sh, 1.0, 0.0, true, [1.0; 3], false)
+        detect_lights(&m, sw, sh, 1.0, 0.0, true, [1.0; 3], false, 1.0)
     };
     assert_eq!(
         lamp_pair(&[10, 20]).len(),
@@ -4423,15 +4459,8 @@ fn lens_flare_detects_matte_sources_deterministically() {
 
 /// **An area source renders as a smooth shape, not a woven grid**.
 ///
-/// The per-ray source integration hops each ray's source point by more
-/// than the whole source between pupil neighbours — that is what
-/// equidistributes the samples — and three things in the reconstruction let
-/// that read as a quasi-periodic mesh stamped across every ghost, which is
-/// what the owner photographed: central-difference footprints cancelled
-/// toward zero wherever a ray's two neighbours hopped to the same side; the
-/// old `PHI_V` sits within 0.002 of 4/7, so its samples fell into seven
-/// slow-drifting combs that lined up into stripes; and every band re-traced
-/// the same source points, so the bands' summed ripple never averaged.
+/// An area light used to be sampled at one point a ray, which read as a mesh
+/// stamped across every ghost.
 ///
 /// The flux tests all passed throughout, exactly as the imprint test records
 /// for the kernel's own version of this lesson: they measure how much light
@@ -4496,6 +4525,227 @@ fn lens_flare_an_area_source_renders_without_stripes() {
          back (the earlier one measured ~13% here, and read as a \
          grid stamped across every ghost on screen)"
     );
+}
+
+/// A large light's flare is what the same light makes cut into many small
+/// ones: ghosts, starburst and veil, with no grid of copies in any of them.
+#[test]
+fn lens_flare_a_large_light_matches_many_small_ones() {
+    use crate::fx::lens_flare::{bake::*, cpu::*, params::*};
+    let p = LensFlareParams {
+        ghost_softness: 0.0,
+        max_ghosts: 6,
+        quality: 0,
+        extras: FlareExtras {
+            glare: 0.4,
+            rings: 0.3,
+            ..FlareExtras::OFF
+        },
+        ..default_flare_params()
+    };
+    let baked = bake(&p);
+    let (w, h) = (96u32, 54u32);
+    let area = FlareLight {
+        pos: [0.62, 0.4],
+        rgb: [1.0, 0.9, 0.7],
+        extent: [0.14, 0.16],
+    };
+    let render = |lights: &[FlareLight]| {
+        let flare = cpu_flare(&p, &baked, w, h, lights);
+        let mut glow = vec![0.0f32; (w * h * 4) as usize];
+        let dark = vec![0.0f32; flare.len()];
+        cpu_combine(&mut glow, w, h, &p, &baked, &dark, w, h, lights);
+        [flare, glow]
+    };
+    const N: usize = 12;
+    let many: Vec<FlareLight> = (0..N * N)
+        .map(|k| {
+            let at = |k: usize| (2 * k + 1) as f32 / N as f32 - 1.0;
+            FlareLight {
+                pos: [
+                    area.pos[0] + at(k % N) * area.extent[0],
+                    area.pos[1] + at(k / N) * area.extent[1],
+                ],
+                rgb: area.rgb.map(|c| c / (N * N) as f32),
+                extent: [0.0; 2],
+            }
+        })
+        .collect();
+    for ((name, bound), (one, many)) in [("ghosts", 0.12), ("glow", 0.08)]
+        .into_iter()
+        .zip(render(&[area]).iter().zip(&render(&many)))
+    {
+        let whole: f32 = many.iter().sum();
+        assert!(whole > 0.0, "{name}: nothing to compare");
+        let gap: f32 = one.iter().zip(many).map(|(a, b)| (a - b).abs()).sum();
+        let ratio = one.iter().sum::<f32>() / whole;
+        assert!(
+            gap / whole < bound && (ratio - 1.0).abs() < 0.03,
+            "{name}: off by {} of the light, {ratio} as bright",
+            gap / whole
+        );
+    }
+}
+
+#[test]
+fn lens_flare_a_ghost_in_focus_is_a_picture_of_its_light() {
+    use crate::fx::lens_flare::{bake::*, cpu::*, detect::*, params::*};
+    let p = LensFlareParams {
+        lens: 21,
+        ghost_softness: 0.0,
+        max_ghosts: 24,
+        quality: 1,
+        ..default_flare_params()
+    };
+    let mut baked = bake(&p);
+    let sharpest = (0..24)
+        .min_by(|&a, &b| baked.spreads[a].total_cmp(&baked.spreads[b]))
+        .unwrap();
+    baked.pairs = vec![baked.pairs[sharpest]];
+    baked.spreads = vec![baked.spreads[sharpest]];
+    let (w, h) = (240u32, 135u32);
+    let mut matte = vec![0.0f32; (w * h * 4) as usize];
+    for (i, px) in matte.chunks_exact_mut(4).enumerate() {
+        let (x, y) = ((i as u32 % w) as f32 + 0.5, (i as u32 / w) as f32 + 0.5);
+        px[..3].fill(4.0 * (24.5 - (x - 90.0).hypot(y - 56.0)).clamp(0.0, 1.0));
+    }
+    let lights = detect_shapes(&matte, w, h, 1.0, 0.25, true, [1.0; 3], false, 1.0);
+    let flare = cpu_flare(&p, &baked, w, h, &lights);
+    let lit: Vec<([f32; 2], f32)> = flare
+        .chunks_exact(3)
+        .enumerate()
+        .map(|(i, px)| ([(i as u32 % w) as f32, (i as u32 / w) as f32], px[1]))
+        .collect();
+    let whole: f32 = lit.iter().map(|(_, v)| v).sum();
+    assert!(whole > 0.0);
+    let mid = [0, 1].map(|k| lit.iter().map(|(at, v)| at[k] * v).sum::<f32>() / whole);
+    let from_mid = |at: &[f32; 2]| (at[0] - mid[0]).hypot(at[1] - mid[1]);
+    let var = lit
+        .iter()
+        .map(|(at, v)| from_mid(at).powi(2) * v)
+        .sum::<f32>()
+        / whole;
+    let r = (2.0 * var).sqrt();
+    let level = whole / (std::f32::consts::PI * r * r);
+    for (at, v) in &lit {
+        let share = v / level;
+        if from_mid(at) < 0.75 * r {
+            assert!(
+                (share - 1.0).abs() < 0.15,
+                "{share} at {at:?} of {mid:?}, {r}"
+            );
+        } else if from_mid(at) > 1.35 * r {
+            assert!(share < 0.03, "{share} at {at:?} of {mid:?}, {r}");
+        }
+    }
+}
+
+#[test]
+fn lens_flare_fades_in_as_two_dim_things_cross() {
+    use crate::fx::lens_flare::detect::*;
+    let (w, h) = (320u32, 192u32);
+    let strength = |gap: f32, level: f32, fade: f32| {
+        let mut m = vec![0.0f32; (w * h * 4) as usize];
+        for (i, px) in m.chunks_exact_mut(4).enumerate() {
+            let (x, y) = ((i as u32 % w) as f32 + 0.5, (i as u32 / w) as f32 + 0.5);
+            for side in [-0.5, 0.5] {
+                let edge = 40.5 - (x - 160.0 - side * gap).hypot(y - 96.0);
+                px.iter_mut()
+                    .take(3)
+                    .for_each(|v| *v += level * edge.clamp(0.0, 1.0));
+            }
+        }
+        let found = detect_lights(&m, w, h, 1.0, fade, true, [1.0; 3], false, 1.0);
+        found.iter().map(|l| l.rgb[1]).sum::<f32>()
+    };
+    let fade = threshold_fade(1.0, 0.25);
+    let clear = strength(0.0, 2.0, fade);
+    assert!((clear / strength(0.0, 2.0, 0.25) - 1.0).abs() < 0.02);
+    for step in 0..=10 {
+        let crossing = strength(80.0 - 8.0 * step as f32, 0.6, fade);
+        assert!(
+            crossing < 0.04 * clear,
+            "{crossing} against {clear} at {step}"
+        );
+    }
+
+    assert_eq!(threshold_fade(1.0, 0.0), 0.0);
+    assert_eq!(threshold_fade(3.0, 0.25), 3.0);
+    for threshold in [0.0, 0.3, 0.5, 0.7] {
+        assert!((threshold_fade(threshold, 0.25) - 0.25).abs() < 0.003);
+    }
+    assert!(threshold_gate(1.0, 0.8, threshold_fade(0.8, 0.25)) > 0.8);
+}
+
+/// A light found in a picture is as bright wherever it sits on the detection
+/// tiles, and a half-size preview finds it as bright as full size does.
+#[test]
+fn lens_flare_a_found_light_keeps_its_brightness_as_it_moves_and_shrinks() {
+    use crate::fx::lens_flare::detect::*;
+    let disc = |w: u32, h: u32, at: [f32; 2], r: f32| {
+        let mut m = vec![0.0f32; (w * h * 4) as usize];
+        for (i, px) in m.chunks_exact_mut(4).enumerate() {
+            let (x, y) = ((i as u32 % w) as f32 + 0.5, (i as u32 / w) as f32 + 0.5);
+            let edge = r - (x - at[0]).hypot(y - at[1]) + 0.5;
+            px[..3].fill(3.0 * edge.clamp(0.0, 1.0));
+        }
+        m
+    };
+    let light = |m: &[f32], w, h, scale| {
+        let found = detect_lights(m, w, h, 1.0, 0.25, true, [1.0; 3], false, scale);
+        assert_eq!(found.len(), 1);
+        found[0].rgb[0]
+    };
+    for (r, bound) in [(6.0f32, 0.08), (60.0, 0.02)] {
+        let seen: Vec<f32> = (0..8)
+            .map(|k| {
+                let at = [100.0 + 2.5 * k as f32, 90.0 + 1.5 * k as f32];
+                light(&disc(224, 192, at, r), 224, 192, 1.0)
+            })
+            .collect();
+        let (least, most) = seen
+            .iter()
+            .fold((f32::MAX, 0.0f32), |(a, b), &v| (a.min(v), b.max(v)));
+        assert!(most / least - 1.0 < bound, "r {r}: {seen:?}");
+        let half = light(&disc(112, 96, [50.0, 45.0], r / 2.0), 112, 96, 0.5);
+        assert!(
+            (half / seen[0] - 1.0).abs() < 2.0 * bound + 0.02,
+            "r {r}: {half} at half size, {} at full",
+            seen[0]
+        );
+    }
+}
+
+/// Every map of a light's shape holds the whole light, in the right place and
+/// as widely spread, however few cells it has.
+#[test]
+fn lens_flare_every_map_of_a_light_holds_the_whole_light() {
+    use crate::fx::lens_flare::shape::*;
+    let shape = LightShape::rectangle([0.5; 2], [0.1; 2]);
+    let mut across = 1;
+    while across <= SHAPE_SIDE {
+        for down in [1, SHAPE_SIDE] {
+            let (mut whole, mut mean, mut second) = (0.0f32, 0.0f32, 0.0f32);
+            for y in 0..down {
+                for x in 0..across {
+                    let c = shape.cell([across, down], x, y);
+                    let own = c.blur[0] * c.blur[0] + c.blur[1] * c.blur[1];
+                    whole += c.rgb[1];
+                    mean += c.rgb[1] * c.at[0];
+                    second += c.rgb[1] * (c.at[0] * c.at[0] + own);
+                }
+            }
+            assert!((whole - 1.0).abs() < 1e-3, "{across} x {down}: {whole}");
+            assert!(mean.abs() < 1e-3, "{across} x {down}: {mean}");
+            let second = second * (shape.half[0] / 0.1).powi(2);
+            let softer = if across == SHAPE_SIDE { 0.0102 } else { 0.0 };
+            assert!(
+                (second - 1.0 / 3.0 - softer).abs() < 2e-3,
+                "{across} x {down}: {second}"
+            );
+        }
+        across *= 2;
+    }
 }
 
 #[test]
@@ -5528,7 +5778,7 @@ fn a_derived_roll_moves_with_the_raster() {
     let packed = |ops: &ResolvedStack| {
         let p = ops.get(0).expect("the scanlines op").params;
         let (i, r) = effects::scanlines::Scanlines::derived_of(p);
-        effects::scanlines::Scanlines::read(p).packed(i, r)
+        effects::scanlines::Scanlines::read(p).packed(i, r, [1.0, 0.0])
     };
 
     let mut ops = resolve(1.0);
@@ -5604,7 +5854,7 @@ fn every_derived_spatial_id_is_one_the_effect_actually_derives() {
         ..ExpressionContext::detached()
     });
     let mut declaring = 0;
-    for def in BUILTIN_DEFS.iter() {
+    for def in BUILTIN_DEFS.builtins() {
         let name = def.schema().match_name;
         let spatial = def.derived_spatial();
         for p in def.schema().params {
@@ -5653,9 +5903,9 @@ fn every_derived_spatial_id_is_one_the_effect_actually_derives() {
         }
     }
     assert_eq!(
-        declaring, 7,
-        "Scanlines, the two flares, Transform points, Energy line, Audio spectrum and Depth \
-         points are the seven today"
+        declaring, 8,
+        "Scanlines, the two flares, Transform points, Energy line, Audio spectrum, Depth \
+         points and Custom shader are the eight today"
     );
 }
 
@@ -5913,6 +6163,7 @@ fn every_parameter_declares_a_unit() {
             ("transform", "position_y"),
             ("crop", "feather"),
             ("cinematic_bars", "feather"),
+            ("glow", "edge_width"),
             ("glow", "radius"),
             ("lens_scatter", "glow_size"),
             ("lens_scatter", "filter_size"),
@@ -5944,6 +6195,9 @@ fn every_parameter_declares_a_unit() {
             ("offset", "shift_y"),
             ("mirror", "centre_x"),
             ("mirror", "centre_y"),
+            ("mirror", "fade"),
+            ("kaleidoscope", "centre_x"),
+            ("kaleidoscope", "centre_y"),
             ("lens_distort", "centre_x"),
             ("lens_distort", "centre_y"),
             ("corner_pin", "upper_left_x"),
@@ -6893,6 +7147,7 @@ fn every_effect_carries_a_matte_row() {
         // **Remove background**: the Roto brush's answer.
         //
         // **Scene pass** is a reading, as Depth is, and **Part matte** a coverage.
+        // **Posterize time** and **Extract channels** have no amount.
         //
         // **Stabilise** moves the whole frame by the shot's measured motion. A
         // strength per pixel would tear the picture between where it was and
@@ -6913,7 +7168,12 @@ fn every_effect_carries_a_matte_row() {
         if takes_layer
             || matches!(
                 s.match_name,
-                "matte_key" | "roto_brush" | "depth" | "remove_background"
+                "matte_key"
+                    | "roto_brush"
+                    | "depth"
+                    | "remove_background"
+                    | "posterize_time"
+                    | "extract_channels"
             )
         {
             assert_eq!(
@@ -6965,8 +7225,7 @@ fn every_effect_carries_a_matte_row() {
         // Echo's Decay, both motion blurs' Shutter angle, and every
         // wipe's Completion — the Iris wipe scaling its radius instead, having
         // no Completion to scale (§3.71: the radius IS the transition).
-        // Posterize time keeps the dissolve, holding a time rather than drawing
-        // an amount, and so do Transform and Broadcast safe, because scaling
+        // Transform and Broadcast safe keep the dissolve, because scaling
         // their amount IS that dissolve.
         let claims = matches!(
             s.match_name,
@@ -10607,4 +10866,12 @@ fn every_fractal_type_is_distinct_bounded_and_loops() {
             );
         }
     }
+}
+
+#[test]
+fn a_lens_file_as_small_as_a_phones_bakes_a_flare() {
+    let phone = "name: phone\nfocal_length: 4.1\n\nsurfaces:\n\
+        2.1 0.6 1.54 56 0.8 0\nstop 0.2 1.0 0 0.7 0\n-2.1 3.0 1.0 0 0.8 0\n";
+    let baked = crate::fx::lens_flare::bake::bake_with(&default_flare_params(), Some(phone), None);
+    assert_eq!((baked.focal_mm, baked.pupil_mm), (4.1, 0.8));
 }

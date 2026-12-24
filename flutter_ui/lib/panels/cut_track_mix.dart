@@ -19,6 +19,7 @@ import '../l10n/strings.dart';
 import '../state/comp_time.dart';
 import '../state/ui_state.dart';
 import '../widgets/controls.dart';
+import '../widgets/drag_escape.dart';
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'mixer_panel_frb.dart' show mixValueRows, panLabel;
 import 'timeline_extras_frb.dart' show showMenuAt;
@@ -80,6 +81,8 @@ class CutTrackMix extends StatelessWidget {
     final info = entry.info;
     final layer = entry.layer;
     final id = layer.internallayerId;
+    final playhead =
+        Provider.of<LumitUiState>(context, listen: false).playheadFrame;
 
     double at(BridgeScalar s) => s is BridgeScalar_Static
         ? s.field0
@@ -87,7 +90,7 @@ class CutTrackMix extends StatelessWidget {
 
     void write(BridgeScalar was, double v, void Function(BridgeScalar) set) {
       try {
-        set(scalarWithValueAt(was, v, comp, frame));
+        set(scalarWithValueAt(was, v, comp, playhead.value));
       } catch (_) {
         // A locked layer refuses, and quietly.
         return;
@@ -111,7 +114,7 @@ class CutTrackMix extends StatelessWidget {
         (close, tickColumn) => mixValueRows(
               context: context,
               comp: comp,
-              frame: frame,
+              frame: playhead.value,
               scalar: scalar,
               write: set,
               onChanged: onChanged,
@@ -277,6 +280,13 @@ class _MixBar extends StatefulWidget {
 
 class _MixBarState extends State<_MixBar> {
   double? _live;
+  final DragEscape _escape = DragEscape();
+
+  @override
+  void dispose() {
+    _escape.dispose();
+    super.dispose();
+  }
 
   void _menu(Offset at) {
     final band = widget.band;
@@ -329,8 +339,12 @@ class _MixBarState extends State<_MixBar> {
           return GestureDetector(
           supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
-          onHorizontalDragStart: (_) => setState(() => _live = widget.value),
+          onHorizontalDragStart: (_) {
+            _escape.begin(() => setState(() => _live = null));
+            setState(() => _live = widget.value);
+          },
           onHorizontalDragUpdate: (d) {
+            if (!_escape.running) return;
             final keyboard = HardwareKeyboard.instance;
             final fine = keyboard.isControlPressed || keyboard.isMetaPressed;
             // The bar's width is its whole range; Ctrl is a tenth of that.
@@ -342,9 +356,12 @@ class _MixBarState extends State<_MixBar> {
           onHorizontalDragEnd: (_) {
             final v = _live;
             setState(() => _live = null);
-            if (v != null && v != widget.value) widget.onCommit(v);
+            if (_escape.end() && v != null && v != widget.value) widget.onCommit(v);
           },
-          onHorizontalDragCancel: () => setState(() => _live = null),
+          onHorizontalDragCancel: () {
+            _escape.end();
+            setState(() => _live = null);
+          },
           onDoubleTap: () {
             if (widget.value != widget.reset) widget.onCommit(widget.reset);
           },

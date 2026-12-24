@@ -291,7 +291,8 @@ class AccountSettings extends StatelessWidget {
         actions: [
           if (account.subscription != null && !account.onIphone)
             _button(t, 'manage', l10n.proManage,
-                () => unawaited(openSubscriptionPage(ui.account)))
+                () => unawaited(openSubscriptionPage(
+                    context.read<LumitState>(), ui.account)))
           else if (!(account.onIphone && account.pro))
             _button(t, 'pro', l10n.shareCloudSee,
                 () => unawaited(showProWindow(context))),
@@ -485,19 +486,8 @@ class _BackupRow extends StatelessWidget {
                   value: backup.on,
                   onChanged: backup.setOn,
                 )
-              : LumitTooltip(
-                  message: l10n.backupNeedsPro,
-                  child: IgnorePointer(
-                    child: Opacity(
-                      opacity: 0.4,
-                      child: HouseToggle(
-                        key: const ValueKey('settings-backup-on'),
-                        value: false,
-                        onChanged: backup.setOn,
-                      ),
-                    ),
-                  ),
-                ),
+              : const ProGate(ProFeature.backup,
+                  key: ValueKey('settings-backup-pro')),
         );
       },
     );

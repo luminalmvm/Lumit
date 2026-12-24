@@ -51,6 +51,7 @@ import 'api/keymap.dart';
 import 'api/layer.dart';
 import 'api/layer/clip_peaks.dart';
 import 'api/layer/puppet.dart';
+import 'api/layer_source.dart';
 import 'api/lens.dart';
 import 'api/library.dart';
 import 'api/mixer.dart';
@@ -447,6 +448,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeLightSettings dco_decode_box_autoadd_bridge_light_settings(dynamic raw);
+
+  @protected
+  BridgeLottieImport dco_decode_box_autoadd_bridge_lottie_import(dynamic raw);
 
   @protected
   BridgeLoudnessTarget dco_decode_box_autoadd_bridge_loudness_target(
@@ -2053,6 +2057,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeSolvedRow dco_decode_bridge_solved_row(dynamic raw);
 
   @protected
+  BridgeSourceChoice dco_decode_bridge_source_choice(dynamic raw);
+
+  @protected
   BridgeSourceSpan dco_decode_bridge_source_span(dynamic raw);
 
   @protected
@@ -2787,6 +2794,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   List<BridgeSolvedRow> dco_decode_list_bridge_solved_row(dynamic raw);
 
   @protected
+  List<BridgeSourceChoice> dco_decode_list_bridge_source_choice(dynamic raw);
+
+  @protected
   List<BridgeSourceSpan> dco_decode_list_bridge_source_span(dynamic raw);
 
   @protected
@@ -3117,6 +3127,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeLightSettings? dco_decode_opt_box_autoadd_bridge_light_settings(
+      dynamic raw);
+
+  @protected
+  BridgeLottieImport? dco_decode_opt_box_autoadd_bridge_lottie_import(
       dynamic raw);
 
   @protected
@@ -3773,6 +3787,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeLightSettings sse_decode_box_autoadd_bridge_light_settings(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeLottieImport sse_decode_box_autoadd_bridge_lottie_import(
       SseDeserializer deserializer);
 
   @protected
@@ -5659,6 +5677,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeSolvedRow sse_decode_bridge_solved_row(SseDeserializer deserializer);
 
   @protected
+  BridgeSourceChoice sse_decode_bridge_source_choice(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeSourceSpan sse_decode_bridge_source_span(SseDeserializer deserializer);
 
   @protected
@@ -6552,6 +6574,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<BridgeSourceChoice> sse_decode_list_bridge_source_choice(
+      SseDeserializer deserializer);
+
+  @protected
   List<BridgeSourceSpan> sse_decode_list_bridge_source_span(
       SseDeserializer deserializer);
 
@@ -6944,6 +6970,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeLightSettings? sse_decode_opt_box_autoadd_bridge_light_settings(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeLottieImport? sse_decode_opt_box_autoadd_bridge_lottie_import(
       SseDeserializer deserializer);
 
   @protected
@@ -7637,6 +7667,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_light_settings(
       BridgeLightSettings self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_lottie_import(
+      BridgeLottieImport self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_loudness_target(
@@ -9701,6 +9735,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeSolvedRow self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_source_choice(
+      BridgeSourceChoice self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_source_span(
       BridgeSourceSpan self, SseSerializer serializer);
 
@@ -10632,6 +10670,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       List<BridgeSolvedRow> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_bridge_source_choice(
+      List<BridgeSourceChoice> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_bridge_source_span(
       List<BridgeSourceSpan> self, SseSerializer serializer);
 
@@ -11027,6 +11069,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_light_settings(
       BridgeLightSettings? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_lottie_import(
+      BridgeLottieImport? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_loudness_target(

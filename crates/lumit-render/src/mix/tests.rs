@@ -72,6 +72,7 @@ fn volume_bake_static_gain_and_animated_envelope() {
         pan: Property::zero(),
         offset_s: 0.0,
         fade: None,
+        driven: None,
         chain: None,
         retime: None,
         scope: None,
@@ -88,6 +89,7 @@ fn volume_bake_static_gain_and_animated_envelope() {
         pan: Property::zero(),
         offset_s: 0.0,
         fade: None,
+        driven: None,
         chain: None,
         retime: None,
         scope: None,
@@ -109,6 +111,7 @@ fn volume_bake_static_gain_and_animated_envelope() {
         pan: Property::fixed(lumit_audio::mix::PAN_FULL),
         offset_s: 0.0,
         fade: None,
+        driven: None,
         chain: None,
         retime: None,
         scope: None,
@@ -370,6 +373,7 @@ fn rack_of(effects: Vec<lumit_core::model::EffectInstance>) -> Arc<AudioChain> {
         graph: lumit_core::graph::LayerGraph::default(),
         offset_s: 0.0,
         base_s: 0.0,
+        jobs: Default::default(),
     })
 }
 
@@ -679,4 +683,64 @@ fn a_click_through_the_distortion_lands_at_the_same_comp_time() {
         at as i64,
         "placed {latency} frames earlier the click is back where it started"
     );
+}
+
+#[test]
+fn a_retimed_layer_trimmed_later_is_heard_to_its_new_end() {
+    use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
+    let rate = 48_000u32;
+    let key = |at: i64| Keyframe {
+        time: lumit_core::time::Rational::new(at, 1).unwrap(),
+        value: at as f64,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    };
+    let mut job = racked_job(None, None);
+    job.retime = Some(Arc::new(super::jobs::Retimed {
+        map: Property {
+            animation: Animation::Keyframed(vec![key(0), key(4)]),
+            extra: Default::default(),
+        },
+        origin_s: 0.0,
+        comp_start_s: 0.0,
+        held: None,
+        pitch_follows_speed: true,
+    }));
+    let file = Source::whole(tone(rate, rate as usize * 4, 0.5));
+    let mut bakes = super::live::RackBakes::default();
+    let mut plays = |out_s: f64| {
+        job.out_s = out_s;
+        let clips = super::live::place_clips(
+            std::slice::from_ref(&job),
+            &|_| Some(Arc::clone(&file)),
+            &|_| 0,
+            rate,
+            false,
+            &mut bakes,
+            &std::sync::atomic::AtomicBool::new(false),
+        );
+        clips.unwrap_or_default().first().map(|clip| clip.len)
+    };
+    assert_eq!(plays(1.0), Some(rate as usize));
+    assert_eq!(plays(2.0), Some(rate as usize * 2));
+    assert_eq!(plays(0.5), Some(rate as usize / 2));
+}
+
+#[test]
+fn an_expression_on_a_sound_effect_follows_the_time() {
+    let rate = 48_000u32;
+    let mut gain = audio_effect("audio_gain", &[]);
+    for row in gain.params.iter_mut().filter(|p| p.id == "gain") {
+        row.value = lumit_core::model::EffectValue::Float(lumit_core::anim::Property {
+            animation: lumit_core::anim::Animation::Expression("time * -20.0".into()),
+            extra: Default::default(),
+        });
+    }
+    let dry = tone(rate, rate as usize, 0.5);
+    let (wet, _) =
+        super::bake::chain_bake(&rack_of(vec![gain]), &dry.samples, 0, rate, true).unwrap();
+    let tenth = rate as usize / 10 * 2;
+    let (first, last) = (loudest(&wet[..tenth]), loudest(&wet[wet.len() - tenth..]));
+    assert!((first - 0.5).abs() < 0.06, "starts at {first}");
+    assert!((last - 0.05).abs() < 0.02, "ends at {last}");
 }

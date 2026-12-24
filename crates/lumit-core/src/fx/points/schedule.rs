@@ -70,6 +70,15 @@ pub struct Schedule {
     bursts: Vec<(i64, u32)>,
 }
 
+#[must_use]
+pub fn frame_at(t: f64, dt: f64) -> (i64, f64) {
+    let near = (t / dt).round();
+    if (t / dt - near).abs() < 1e-6 {
+        return (near as i64, near * dt);
+    }
+    ((t / dt).floor() as i64, t)
+}
+
 impl Schedule {
     /// Walk the rate curve from the layer's in point to `upto_frame`
     /// inclusive, recording the births of the last `window_frames` frames.
@@ -355,10 +364,13 @@ impl Schedule {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+type Ring = (u64, u32, [u32; 3]);
+
+#[derive(Debug, Default)]
 pub struct Cloud {
     cell: f32,
     bins: std::collections::HashMap<(i32, i32), Vec<[f32; 2]>>,
+    places: std::sync::RwLock<std::collections::HashMap<Ring, [f32; 2]>>,
 }
 
 impl Cloud {
@@ -370,7 +382,7 @@ impl Cloud {
     pub fn new(positions: impl IntoIterator<Item = [f32; 2]>) -> Self {
         let mut cloud = Self {
             cell: Self::CELL,
-            bins: std::collections::HashMap::new(),
+            ..Self::default()
         };
         for p in positions {
             if p.iter().all(|v| v.is_finite()) {
@@ -386,6 +398,18 @@ impl Cloud {
             (p[0] / self.cell).floor().clamp(-1e6, 1e6) as i32,
             (p[1] / self.cell).floor().clamp(-1e6, 1e6) as i32,
         )
+    }
+
+    pub(crate) fn place(&self, ring: Ring, find: impl FnOnce() -> [f32; 2]) -> [f32; 2] {
+        let known = self.places.read().ok();
+        if let Some(at) = known.and_then(|places| places.get(&ring).copied()) {
+            return at;
+        }
+        let at = find();
+        if let Ok(mut places) = self.places.write() {
+            places.insert(ring, at);
+        }
+        at
     }
 
     #[must_use]
@@ -541,5 +565,28 @@ impl ScheduleCache {
             self.key = Some(key);
         }
         &self.schedule
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::frame_at;
+
+    #[test]
+    fn a_frames_own_time_is_in_that_frame_at_every_rate() {
+        for (num, den) in [
+            (24_000.0, 1001.0),
+            (30_000.0, 1001.0),
+            (60_000.0, 1001.0),
+            (24.0, 1.0),
+        ] {
+            let dt = 1.0 / (num / den);
+            for k in 0..20_000i64 {
+                let (frame, t) = frame_at(k as f64 * den / num, dt);
+                assert_eq!(frame, k, "{num}/{den}");
+                assert!(t >= frame as f64 * dt, "a burst on {k} is not yet born");
+            }
+            assert_eq!(frame_at(10.5 * dt, dt), (10, 10.5 * dt));
+        }
     }
 }

@@ -1,9 +1,10 @@
+use std::cell::{OnceCell, RefCell};
 use std::sync::Arc;
 
 use glam::{Mat4, Vec4};
 use lumit_core::expression::ExpressionContext;
 use lumit_core::group::retime::GroupClocks;
-use lumit_core::model::{CameraPose, Composition, Layer, MotionBlur};
+use lumit_core::model::{CameraPose, Composition, Document, Layer, MotionBlur};
 use lumit_gpu::composite::{camera_frame, concat_place, place_matrix, MbSample};
 
 type Place = [[f32; 4]; 4];
@@ -57,10 +58,13 @@ pub(super) fn swept(
     let (open, camera) = match (start, path.first()) {
         (Some(i), Some(shot)) => (
             (path[i].comp, path[i].t),
-            Camera::new(shot.comp, shot.t, shot.context),
+            Camera::new(shot.comp, shot.t, &shot.context.document),
         ),
-        (None, Some(shot)) => ((comp, t), Camera::new(shot.comp, shot.t, shot.context)),
-        _ => ((comp, t), Camera::new(comp, t, context)),
+        (None, Some(shot)) => (
+            (comp, t),
+            Camera::new(shot.comp, shot.t, &shot.context.document),
+        ),
+        _ => ((comp, t), Camera::new(comp, t, &context.document)),
     };
     let seen = path.is_empty() || start == Some(0);
     let stays = lumit_core::fx::effects::particulate::stays::layer_stays(layer);
@@ -141,7 +145,7 @@ impl Through<'_> {
             let seen = layer
                 .switches
                 .three_d
-                .then(|| Camera::new(comp, t, context));
+                .then(|| Camera::new(comp, t, &context.document));
             let mut copies = sample(comp, natural, |offset| {
                 let time = t + offset;
                 let ctx = timed(context, time);
@@ -164,7 +168,7 @@ impl Through<'_> {
         };
         let shot = path[0];
         let three_d = layer.switches.three_d || path.iter().any(|step| step.layer.switches.three_d);
-        let camera = three_d.then(|| Camera::new(shot.comp, shot.t, shot.context));
+        let camera = three_d.then(|| Camera::new(shot.comp, shot.t, &shot.context.document));
         let mut moving = false;
         let copies = sample(path[start].comp, natural, |offset| {
             let moment = path[start].t + offset;
@@ -225,20 +229,22 @@ fn eligible(layer: &Layer) -> bool {
         && crate::plan::draft_scale().is_none()
 }
 
-struct Camera<'a> {
+pub(super) struct Camera<'a> {
     comp: &'a Composition,
-    context: &'a ExpressionContext,
+    doc: &'a Arc<Document>,
+    poses: RefCell<Vec<(u64, CameraPose)>>,
     held: Option<&'a Layer>,
     frame: CameraPose,
     projection: Mat4,
 }
 
 impl<'a> Camera<'a> {
-    fn new(comp: &'a Composition, t: f64, context: &'a ExpressionContext) -> Self {
-        let frame = crate::track::camera_pose(&context.document, comp, t);
+    fn new(comp: &'a Composition, t: f64, doc: &'a Arc<Document>) -> Self {
+        let frame = crate::track::camera_pose(doc, comp, t);
         Self {
             comp,
-            context,
+            doc,
+            poses: RefCell::default(),
             held: comp.active_camera(t),
             frame,
             projection: crate::export::camera_mat(comp.width, comp.height, frame),
@@ -246,7 +252,22 @@ impl<'a> Camera<'a> {
     }
 
     fn now(&self, t: f64, collapsed: bool) -> CameraPose {
-        let doc = &self.context.document;
+        let asked = t.to_bits();
+        let found = self.poses.borrow().iter().find(|p| p.0 == asked).copied();
+        found.filter(|_| !collapsed).map_or_else(
+            || {
+                let pose = self.pose_at(t, collapsed);
+                if !collapsed {
+                    self.poses.borrow_mut().push((asked, pose));
+                }
+                pose
+            },
+            |(_, pose)| pose,
+        )
+    }
+
+    fn pose_at(&self, t: f64, collapsed: bool) -> CameraPose {
+        let doc = self.doc;
         self.held
             .and_then(|cam| {
                 lumit_core::track::camera_pose_of(doc, self.comp, cam, t, &crate::track::Store)
@@ -306,12 +327,14 @@ impl<'a> Camera<'a> {
 /// put the copies about a pixel apart, up to the comp's `limit`. Its parents
 /// and, for a 3D layer, the camera move the copies too. Shared by every caller
 /// of the one comp walk, so the Viewer and export smear alike.
-pub fn samples(
-    comp: &Composition,
+pub(super) fn samples<'a>(
+    comp: &'a Composition,
     layer: &Layer,
     t_comp: f64,
     natural: (f32, f32),
-    context: Arc<ExpressionContext>,
+    context: &Arc<ExpressionContext>,
+    clocks: &GroupClocks<'_>,
+    (doc, lens): (&'a Arc<Document>, &OnceCell<Camera<'a>>),
 ) -> Vec<MbSample> {
     if !eligible(layer) || !active(comp.motion_blur) {
         return Vec::new();
@@ -319,15 +342,14 @@ pub fn samples(
     let camera = layer
         .switches
         .three_d
-        .then(|| Camera::new(comp, t_comp, &context));
-    let clocks = GroupClocks::new(comp);
+        .then(|| lens.get_or_init(|| Camera::new(comp, t_comp, doc)));
     sample(comp, natural, |offset| {
         let t = t_comp + offset;
-        let context = timed(&context, t);
+        let context = timed(context, t);
         let lt = clocks.local_time(layer, t);
         let mut copy = super::drawn(layer, lt, &context);
         copy.pre = super::parent_world_placement(comp, layer, t, context);
-        let seen = camera.as_ref().map_or(Mat4::IDENTITY, |cam| {
+        let seen = camera.map_or(Mat4::IDENTITY, |cam| {
             cam.apply(&mut copy, t, false);
             cam.projection
         });
@@ -417,4 +439,16 @@ fn travel(copies: &[(MbSample, Mat4)], natural: (f32, f32)) -> f64 {
                 .fold(0.0, f64::max)
         })
         .sum()
+}
+
+#[cfg(test)]
+pub(crate) fn copies(
+    comp: &Composition,
+    layer: &Layer,
+    t: f64,
+    context: Arc<ExpressionContext>,
+) -> usize {
+    let lens = (&context.document, &OnceCell::new());
+    let clocks = GroupClocks::new(comp);
+    samples(comp, layer, t, (10.0, 10.0), &context, &clocks, lens).len()
 }

@@ -394,7 +394,7 @@ class ViewerViews extends ChangeNotifier {
   String? _activeId;
 
   /// The view the transport plays, when one has been named (docs/07, "always
-  /// preview this view"). Null means whichever view is active.
+  /// preview this view"). Null leaves it to [leading].
   String? alwaysPreviewId;
 
   /// Share view options across views, as After Effects has it. With it on,
@@ -430,13 +430,20 @@ class ViewerViews extends ChangeNotifier {
 
   String? get activeId => active?.id;
 
-  ViewerSurface? get previewing {
-    final named = byId(alwaysPreviewId) ?? active;
-    if (named == null || named.mode == ViewMode.composition) return named;
-    for (final view in views) {
-      if (view.mode == ViewMode.composition) return view;
-    }
-    return named;
+  ViewerSurface? leading(String? comp,
+      {bool Function(ViewerSurface view)? shown}) {
+    bool shows(ViewerSurface v) =>
+        v.mode == ViewMode.composition &&
+        (comp == null || v.compId == null || v.compId == comp);
+    final named = byId(alwaysPreviewId);
+    if (named != null && shows(named)) return named;
+    final now = active;
+    final works = now != null && shows(now);
+    if (works && (shown?.call(now) ?? true)) return now;
+    final open = views.where((v) => shows(v) && (shown?.call(v) ?? true));
+    return open.where((v) => !isViewport(v)).firstOrNull ??
+        open.firstOrNull ??
+        (works ? now : views.where(shows).firstOrNull ?? now);
   }
 
   List<int> takeClosed() {
@@ -478,6 +485,10 @@ class ViewerViews extends ChangeNotifier {
         ..addAll(footage);
     }
     paneLayouts[pane] = layout;
+    if (layout.views < 2 && compareOf(pane).pairsViews) {
+      paneCompare.remove(pane);
+      paneSwapped.remove(pane);
+    }
     // A layout picked during a compare is the one to keep after it.
     _beforeCompare.remove(pane);
     forPane(pane);
@@ -558,8 +569,10 @@ class ViewerViews extends ChangeNotifier {
   }
 
   bool front(String id) {
-    if (_activeId == id || byId(id) == null) return false;
+    if (byId(id) == null) return false;
+    final same = activeId == id;
     _activeId = id;
+    if (same) return false;
     notifyListeners();
     return true;
   }
@@ -719,7 +732,9 @@ class ViewerViews extends ChangeNotifier {
       for (final e in compare.entries) {
         final pane = _paneFromKey('${e.key}');
         final mode = CompareMode.values.asNameMap()['${e.value}'];
-        if (pane != null && mode != null) paneCompare[pane] = mode;
+        if (pane == null || mode == null) continue;
+        if (mode.pairsViews && layoutOf(pane).views < 2) continue;
+        paneCompare[pane] = mode;
       }
     }
     final dividers = workspace['dividers'];

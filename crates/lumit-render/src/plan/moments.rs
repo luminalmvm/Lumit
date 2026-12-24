@@ -1,7 +1,60 @@
-use lumit_core::model::{Composition, Document};
+use lumit_core::model::{Composition, Document, Layer};
 use uuid::Uuid;
 
+use lumit_core::fx::temporal::held_in;
 use lumit_core::group::retime::{GroupClocks, Moment};
+
+use super::PlanContext;
+
+pub(super) fn has(times: &[f64], tau: f64) -> bool {
+    times.iter().any(|at| at.to_bits() == tau.to_bits())
+}
+
+pub(super) fn mixes(times: &[f64], at: &Moment) -> bool {
+    at.on.is_none() && has(times, at.time)
+}
+
+pub(super) fn of_nested(
+    ctx: &PlanContext<'_>,
+    (comp, layer, nested): (&Composition, &Layer, &Composition),
+    clocks: &GroupClocks<'_>,
+    (t, lt, st): (f64, f64, f64),
+    (rebuilt, shutter): (&[Moment], &[f64]),
+    collapsed: bool,
+) -> (Vec<f64>, Vec<f64>) {
+    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let nested_at_moment = |at: &Moment| {
+        let lt = clocks.local_time_at(layer, at);
+        lumit_core::model::nested_source_time(layer, nested, lt)
+    };
+    let nested_at = |tau: f64| nested_at_moment(&Moment::plain(tau));
+    let own = lumit_core::fx::temporal::precomp_shutter(comp, layer, nested, clocks, t);
+    let own = own.into_iter().flat_map(|(_, times)| times);
+    let between: Vec<f64> = own
+        .map(|(_, at)| at)
+        .chain(ctx.between.iter().map(|&tau| nested_at(tau)))
+        .collect();
+    let mut out: Vec<f64> = rebuilt.iter().map(nested_at_moment).collect();
+    out.extend(
+        shutter
+            .iter()
+            .map(|off| nested_at(held_in(comp, t + off * dt))),
+    );
+    out.extend(&between);
+    if !collapsed && !layer.is_adjustment() {
+        let crosses = |o| {
+            let at = nested_at(t + f64::from(o) * dt);
+            lumit_core::fx::temporal::cut_between(&nested.layers, st, at)
+        };
+        let offsets = super::rebuild_offsets(layer, lt, dt, crosses);
+        out.extend(
+            offsets
+                .into_iter()
+                .map(|(o, _)| nested_at(t + f64::from(o) * dt)),
+        );
+    }
+    (out, between)
+}
 
 pub(super) fn shown_by(
     layer: &lumit_core::model::Layer,
@@ -11,6 +64,8 @@ pub(super) fn shown_by(
     t: f64,
 ) -> Vec<(Uuid, Moment)> {
     let lt = clocks.local_time(layer, t);
+    let layer = &*lumit_core::grade::groups::seen_at(doc, layer, lt);
+    let _on = lumit_core::expression::OnLayer::of(layer, lt);
     let effects = layer.effects.iter().filter(|e| e.enabled);
     let held = lumit_core::model_material::held_moments(layer, comp, lt);
     effects
@@ -55,11 +110,11 @@ fn clone_moments_of(
 
 pub(crate) fn push_moments(
     shutter: &mut Vec<crate::decode::ShutterSample>,
-    moments: impl IntoIterator<Item = (f64, f64)>,
-    fps: f64,
+    moments: impl IntoIterator<Item = (f64, f64, bool)>,
+    (fps, sample_fps): (f64, Option<f64>),
     src_frames: usize,
 ) {
-    for (offset, source_at) in moments {
+    for (offset, source_at, mixed) in moments {
         if offset == 0.0
             || shutter
                 .iter()
@@ -67,12 +122,12 @@ pub(crate) fn push_moments(
         {
             continue;
         }
-        let (source_frame, _) =
-            lumit_core::pixels::frame_pick(source_at, fps, src_frames, false, None);
+        let (source_frame, blend) =
+            lumit_core::pixels::frame_pick(source_at, fps, src_frames, mixed, sample_fps);
         shutter.push(crate::decode::ShutterSample {
             offset,
             source_frame,
-            blend: None,
+            blend,
         });
     }
 }

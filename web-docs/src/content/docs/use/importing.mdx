@@ -25,14 +25,30 @@ footage** beside **Open**.
 
 **File ▸ Import ▸ Folder…** imports the footage in a folder and every folder inside it. Each
 folder becomes a project folder of the same name. Files and folders whose names start with
-a dot are left out. Only the file types the **Footage** filter lists are taken, Lottie
-files aside, and a run of numbered stills comes in as one
+a dot are left out. Only the file types the **Footage** filter lists are taken, Lottie,
+SVG and EPS files aside, and a run of numbered stills comes in as one
 [image sequence](/use/image-sequences/). A folder dragged onto the window imports the same
 way.
 
 Everything picked at once is one undo step. While the files are read, a card shows how far
 the import has got, with **Cancel import**, which leaves the project as it was. One import
 runs at a time.
+
+## Insert footage
+
+**Insert footage…** imports files and places them in the open composition at the playhead,
+as one undo step. It is under **Layer ▸ New**, on the Viewer's and the Timeline's right-click
+menus, and on the [Cut timeline](/use/cutting/)'s.
+
+- In the Timeline each file becomes a layer above the selected one. One still ends where the
+  composition does. Several files lie end to end, stills at five seconds each. PSD, layered
+  AI and Lottie files come in as compositions, and each of those starts at the playhead.
+- In the Cut timeline each file becomes a clip. **Layer ▸ New** uses whichever of the two
+  timelines was active last.
+- A file already in the project is used again, not imported twice. PSD, AI and Lottie
+  files come in afresh each time, and so does every file in the browser.
+- A file that can't be read is imported but not placed, and the status line names it. The
+  rest are placed.
 
 ## Paste a picture
 
@@ -69,7 +85,7 @@ M4V, MPEG, TS, MTS, M2TS, WMV, FLV, 3GP, OGV, MXF and GIF; PNG, JPEG, TIFF, Open
 Targa, DPX, BMP, WebP, PSD, AI and the Netpbm family; WAV, MP3, FLAC, AAC, M4A, OGG, Opus, AIFF
 and WMA; and the 3D models glTF, GLB, FBX and OBJ, plus OpenVDB volumes, Blender, USD, Alembic, PLY, STL and
 Collada files. It also lists [Lottie](#lottie-files) `.json` and `.lottie` files, and
-[SVG](#svg-files) files.
+[SVG and EPS](#svg-and-eps-files) files.
 
 The dialogue has three more filters. **Lumit project** shows `.lum` files, see
 [Lumit projects](#lumit-projects). **Lumit graphics template** shows `.lumt` files. A
@@ -81,6 +97,10 @@ The filter is a convenience, not a limit. Switch it to **All files** and pick an
 Lumit reads the file rather than its extension, so a container or codec the list does not
 name opens if the build can decode it. A file the build cannot decode still imports as an
 item; it never gets a picture on its row, and the row wears an `unreadable` badge.
+
+In a video with damaged frames, the last good frame shows in place of each one that can't be
+read, and the row wears the same badge. A damaged stretch of sound plays as silence, and the
+rest stays in time.
 
 Integer files above 8 bits a channel keep their depth. Lumit reads 8-bit files at 8 bits.
 
@@ -96,15 +116,15 @@ footage item. See [Image sequences](/use/image-sequences/).
 
 ## Photoshop documents
 
-A `.psd` with two or more layers imports as a composition the size of the document, with
-one layer for each Photoshop layer. Each layer is also a footage item, filed in a folder
-named after the file.
+A `.psd` with two or more layers that hold a picture imports as a composition the size of
+the document, with one layer for each Photoshop layer. Each layer is also a footage item,
+filed in a folder called the file's name and `layers`.
 
 - Name, opacity, visibility and blend mode are kept.
 - A top-level group becomes a layer group. A group inside a group, or one with its own
   opacity, blend mode, mask, layer styles or clipping mask, becomes a composition of its own
   and a Precomp layer, which keeps the group's mask and layer styles.
-- A layer mask is applied to the layer's picture. A clipped layer takes its base as its
+- A layer mask is applied to the layer's picture, with its feather and density. A clipped layer takes its base as its
   matte. Over an adjustment layer, a layer with no picture or a layer with its fill below
   100%, and in layers imported by an earlier version, the clipping mask is applied to the
   picture.
@@ -113,7 +133,9 @@ named after the file.
 - A layer with no picture is left out, and a notice says how many were.
 - A solid colour fill layer becomes a Solid layer.
 - Drop shadow, inner shadow, outer glow, inner glow, satin, bevel and emboss, colour
-  overlay, gradient overlay and stroke become layer styles.
+  overlay, gradient overlay and stroke become layer styles. Satin and bevel and emboss
+  are kept but not drawn. A layer with a fill below 100% and any of the others keeps its
+  picture at full strength.
 - An Invert, Posterize, Threshold, Brightness/Contrast, Exposure, Hue/Saturation, Levels,
   Curves, Black and White, Vibrance, Colour Balance or Photo Filter adjustment layer
   becomes an Adjustment layer carrying the nearest effect. Where that effect gives
@@ -325,11 +347,12 @@ with glass in it.
 ## Interpretation
 
 Frame rate and alpha are read from the file itself, and so is the colour space.
+A photo or clip taken with the camera on its side is shown upright.
 
 A recording with a variable frame rate, as screen and game captures often are, is laid out
 at its average rate: each frame shows the picture that was on screen at that moment, so the
 picture stays with its sound. A stretch recorded slower repeats frames and one recorded
-faster skips some.
+faster skips some. A gap in its sound stays, as silence.
 
 **Interpret ▸ Interpret footage…** on a footage row's menu changes how the file is read. It
 opens on every selected footage item at once.
@@ -424,11 +447,12 @@ the file, and its pictures are written beside the file in a folder named after i
 `images` on the end. The **Import report** lists what didn't come across. A `.lottie` over
 256 MB is refused. See [Lottie and SVG](/use/lottie-and-svg/#import-a-lottie).
 
-## SVG files
+## SVG and EPS files
 
-An SVG (`.svg`) picked in the import dialogue, or dropped on the window, becomes a
-composition of Shape layers, one for each top-level part of the drawing or one for each
-path. The shapes stay vectors. See [Lottie and SVG](/use/lottie-and-svg/#import-an-svg).
+An SVG (`.svg`) or an EPS (`.eps`) picked in the import dialogue, or dropped on the window,
+becomes a composition of Shape layers, one for each top-level part of the drawing or one for
+each path. The shapes stay vectors. See [Import an SVG](/use/lottie-and-svg/#import-an-svg)
+and [Import an EPS](/use/lottie-and-svg/#import-an-eps).
 
 ## Cameras and lights from Blender
 
@@ -546,7 +570,13 @@ at the foot copies the whole report as text.
 | Twist, Wiggle Transform, a group's Skew, and any other shape operator the import does not know | Left out. The shape draws without it. |
 | A gradient stroke | A stroke in the gradient's first colour. |
 | Wiggle Paths, Offset Paths | The nearest Lumit modifier. |
-| A keyed fill or stroke colour, opacity, width or miter limit, or a keyed group opacity | Kept as it starts. |
+| A fill or stroke colour, opacity, width or miter limit with keys or an expression | Kept as it starts. |
+| An expression on a mask's path, or on a shape's path, size, position or group transform | Left out. The keyframes or the value under it stay. |
+| A blend mode on a fill, stroke or group inside a shape layer, a fill's, stroke's or repeater's Composite order, Trim Paths set to Individually | Left out. |
+| A repeater whose Scale differs across and down | Its horizontal scale, both ways. |
+| A composition's work area | The whole composition. |
+| A Shape layer used as an adjustment layer | An adjustment over the box its shapes fill. |
+| A Text layer used as an adjustment layer | A Text layer. |
 | A gradient's colours, from a Lumit Bridge bundle | White to black. |
 | A Text or Shape layer's extrusion depth and bevel | Geometry options. |
 | A 3D renderer other than Classic 3D | Not carried. |
@@ -567,6 +597,8 @@ at the foot copies the whole report as text.
 | Pixel aspect ratio other than square | Square pixels. |
 | A composition's start timecode | The composition starts at zero. |
 | Preserve frame rate, or resolution, when nested | Nested compositions follow the one they are in. |
+| An expression on a Text or Shape layer's Anchor Point, or on the Position of a layer parented to one | Runs as written, from the layer's top left corner. The report gives the numbers to add. |
+| A keyed checkbox or menu in a pseudo effect | Kept as it starts. |
 | An expression Lumit cannot run | Switched off, with its text kept. The keyframes under it drive the property. |
 | A built-in effect Lumit has no match for | A placeholder that keeps every parameter. |
 | A third-party effect | The same effect, when it is installed as an [OFX plugin](/use/plugins/). Otherwise the closest Lumit effect at its defaults, or a placeholder. |

@@ -1,0 +1,24 @@
+name: Record a pass
+description: >
+  Leaves the marker scripts/ci/plan.py looks for, so a later run with the same
+  files skips this job. The last step of a job, so it only runs when all passed.
+
+inputs:
+  job:
+    required: true
+    description: The job's name in scripts/ci/plan.py.
+  key:
+    required: true
+    description: Its key, from the plan.
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: echo "$GITHUB_RUN_ID" > "$RUNNER_TEMP/proven.txt"
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: proven-${{ inputs.job }}-${{ inputs.key }}
+        path: ${{ runner.temp }}/proven.txt
+        retention-days: 14
+        overwrite: true

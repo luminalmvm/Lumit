@@ -22,6 +22,7 @@ use super::*;
 /// How many banked frames count as a full pre-roll, and how long the sound is
 /// ever made to wait for them (docs/impl/playback-scheduler.md §5).
 const PRE_ROLL_FRAMES: usize = 3;
+const DRAWN_AT_ONCE: usize = 3;
 const PRE_ROLL_BUDGET: std::time::Duration = std::time::Duration::from_millis(150);
 
 impl Playback {
@@ -139,6 +140,10 @@ impl Playback {
         }
         queued >= PRE_ROLL_FRAMES.min(self.capacity()).max(1)
             || self.started.elapsed() >= PRE_ROLL_BUDGET
+    }
+
+    pub(super) fn may_draw_on(&self) -> bool {
+        self.ring.len() < DRAWN_AT_ONCE && self.has_more()
     }
 
     pub(super) fn present_choice(&self, queued: &[u64]) -> Option<usize> {
@@ -527,9 +532,12 @@ fn resume_audio() {
 /// nothing moved.
 #[frb(ignore)]
 pub(super) fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Result<(), BridgeError> {
-    // One view plays and the others hold what they were last given
-    // (docs/impl/multi-viewer.md §2.5), so the run is named and looked at
-    // through the playing view from here.
+    // One view plays and the others are asked for as it goes, so the run is
+    // named and looked at through the playing view from here. The chip is the
+    // active view's, so another view plays without it.
+    if state.last_shown.as_ref().is_some_and(|s| s.0 != req.view) {
+        set_prefix(state, None);
+    }
     state.set_view_id(req.view);
     // The run's frames are presented on their own path, so the still last
     // shown says nothing about what is on screen from here.
@@ -692,9 +700,13 @@ pub(super) fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Resul
         turn_lined_to: None,
         audio_held_for_picture: false,
         on_time_run: 0,
+        catching_up: None,
+        held_up: false,
         audio_settles: None,
         skipped: 0,
         present_costs: crate::playback::CostWindow::default(),
+        showing: None,
+        tracing: false,
         pace_reported: web_time::Instant::now(),
     });
     // A fresh run starts optimistic at Full and walks down to whatever this

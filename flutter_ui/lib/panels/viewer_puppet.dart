@@ -37,6 +37,7 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/layer/puppet.dart';
+import 'package:lumit_flutter/state/dock.dart' show Panel;
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:uuid/uuid.dart';
 
@@ -73,8 +74,6 @@ String puppetKindLabel(BridgePuppetPinKind kind) => switch (kind) {
       BridgePuppetPinKind.overlap => l10n.puppetPinOverlap,
       BridgePuppetPinKind.bend => l10n.puppetPinBend,
     };
-
-double? _still(BridgeScalar s) => s is BridgeScalar_Static ? s.field0 : null;
 
 /// Where a pin stands at the frame on screen, in layer pixels.
 Offset puppetPinAt(BridgePuppetPin pin, CompositionReference comp, int frame) =>
@@ -150,27 +149,33 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   ({UuidValue? layer, double density, double expansion}) _armed =
       (layer: null, density: 0, expansion: 0);
 
+  late (double, double) _options;
+
   VoidCallback? _escapeRelease;
 
   @override
   void initState() {
     super.initState();
-    HardwareKeyboard.instance.addHandler(_onKey);
+    widget.uiState.penKeys.add(_onKey);
     _escapeRelease = EscapeLadder.register(EscapeRung.gesture, _escape);
-    widget.uiState.tools.addListener(_onToolsChanged);
+    final tools = widget.uiState.tools..addListener(_onToolsChanged);
+    _options = (tools.puppetDensity, tools.puppetExpansion);
     WidgetsBinding.instance.addPostFrameCallback((_) => _syncPreview());
   }
 
   @override
   void didUpdateWidget(ViewerPuppetLayer old) {
     super.didUpdateWidget(old);
+    if (_dragging != null && (!widget.active || widget.tool != old.tool)) {
+      _clearDrag();
+    }
     _syncPreview();
   }
 
   @override
   void dispose() {
     widget.uiState.tools.removeListener(_onToolsChanged);
-    HardwareKeyboard.instance.removeHandler(_onKey);
+    widget.uiState.penKeys.remove(_onKey);
     _escapeRelease?.call();
     _escapeRelease = null;
     // The preview is one flag in the engine, and leaving it set would keep a
@@ -225,6 +230,10 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   /// thing Flutter will not have. A toolbar drag is never in a build.
   void _onToolsChanged() {
     _syncPreview();
+    final tools = widget.uiState.tools;
+    final was = _options;
+    _options = (tools.puppetDensity, tools.puppetExpansion);
+    if (_options == was) return;
     final box = widget.active ? _target : null;
     if (box == null) return;
     // The mesh a puppeted layer already has is built from the numbers on its own
@@ -232,23 +241,20 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     // "re-meshing on commit" rule. One-way: the block takes what the toolbar
     // says, and the toolbar never reads it back.
     try {
-      _pushMeshOptions(box, widget.uiState.tools);
+      _pushMeshOptions(box, was);
     } catch (_) {
     }
   }
 
-  void _pushMeshOptions(LayerBox box, ToolsState tools) {
+  void _pushMeshOptions(LayerBox box, (double, double) was) {
     final puppet = box.puppet;
     if (puppet == null) return;
-    if (puppet.density == tools.puppetDensity &&
-        puppet.expansion == tools.puppetExpansion) {
-      return;
-    }
+    final (density, expansion) = _options;
     box.layer.setPuppet(
       puppet: BridgePuppet(
         referenceTime: puppet.referenceTime,
-        density: tools.puppetDensity,
-        expansion: tools.puppetExpansion,
+        density: density == was.$1 ? puppet.density : density,
+        expansion: expansion == was.$2 ? puppet.expansion : expansion,
         pins: puppet.pins,
       ),
     );
@@ -279,8 +285,15 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   /// reason it is the pointer rather than a selection that decides: a pin is
   /// aimed at on the picture, and there is nowhere else to aim from.
   bool _onKey(KeyEvent event) {
-    if (!widget.active || event is! KeyDownEvent) return false;
-    if (event.logicalKey != LogicalKeyboardKey.delete) return false;
+    if (!widget.active ||
+        event is! KeyDownEvent ||
+        widget.uiState.activePanel != Panel.viewer) {
+      return false;
+    }
+    if (event.logicalKey != LogicalKeyboardKey.delete &&
+        event.logicalKey != LogicalKeyboardKey.backspace) {
+      return false;
+    }
     final box = _target;
     final at = _pointer;
     if (box == null || at == null) return false;
@@ -394,7 +407,8 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   void _onTapUp(TapUpDetails details) {
     final box = _target;
     if (box == null) {
-      widget.state.postNotice(l10n.selectALayerToPin);
+      widget.state.postNotice(
+          whyNotDrawnOn(widget.uiState) ?? l10n.selectALayerToPin);
       return;
     }
     // A click on a pin takes hold of it rather than stacking a second one on
@@ -470,10 +484,6 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     setState(() {
       _dragging = pin.id;
       _held = pin;
-      _dragTo =
-          puppetPinAt(pin, widget.comp, widget.uiState.playheadFrame.value);
-      _dragRotation = _still(pin.rotation);
-      _dragScale = _still(pin.scale);
     });
   }
 
@@ -500,6 +510,10 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     // turn for a size (docs/impl/puppet.md §5).
     if (widget.tool == ToolMode.puppetBend &&
         pin.kind == BridgePuppetPinKind.bend) {
+      double now(BridgeScalar s, double none) =>
+          scalarValueAt(s, widget.comp, widget.uiState.playheadFrame.value) ??
+          none;
+      final held = _held ?? pin;
       final at = box.map.layerOf(details.localPosition);
       final was = box.map.layerOf(details.localPosition - details.delta);
       if (HardwareKeyboard.instance.isAltPressed) {
@@ -507,7 +521,8 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
         final nowR = (at - centre).distance;
         if (wasR > 1e-6) {
           setState(() => _dragScale =
-              ((_dragScale ?? 100) * nowR / wasR).clamp(1.0, 1000.0));
+              ((_dragScale ?? now(held.scale, 100)) * nowR / wasR)
+                  .clamp(1.0, 1000.0));
         }
         return;
       }
@@ -515,7 +530,9 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
               math.atan2(was.dy - centre.dy, was.dx - centre.dx)) *
           180 /
           math.pi;
-      setState(() => _dragRotation = (_dragRotation ?? 0) + turn);
+      setState(() => _dragRotation =
+          (_dragRotation ?? now(held.rotation, 0)) +
+          turn - 360 * (turn / 360).roundToDouble());
       return;
     }
     setState(() => _dragTo = box.map.layerOf(details.localPosition));

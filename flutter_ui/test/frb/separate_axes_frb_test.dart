@@ -7,16 +7,23 @@
 // than the pair's two; Scale starts linked and draws one box; and the whole
 // thing survives the trip through the engine as the read model reports it.
 
+import 'package:flutter/gestures.dart' show kSecondaryButton;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, SystemChannels, TextInputAction;
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/panels/dynamic_ease.dart';
 import 'package:lumit_flutter/panels/easing_curve.dart';
+import 'package:lumit_flutter/panels/expression_editor.dart';
 import 'package:lumit_flutter/panels/graph_editor_frb.dart';
-import 'package:lumit_flutter/panels/graph_maths.dart' show evaluateScalar, rationalSeconds;
+import 'package:lumit_flutter/panels/graph_maths.dart' show envelopeToKeys, evaluateScalar, rationalSeconds;
 import 'package:lumit_flutter/panels/layer_fold_frb.dart';
 import 'package:lumit_flutter/panels/transform_rows_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/widgets/controls.dart' show DragValueField;
 
 import 'frb_test_support.dart';
 
@@ -188,6 +195,33 @@ void main() {
 
       deleteKeysFromChannels(channels: channels(), selectedKeys: picked());
       expect(layer.getTransform().scaleY, const BridgeScalar.static_(100));
+
+      final bounce = BridgeSideInterp.dynamic_(defaultDynamicSide(
+          BridgeDynamicKind.bounce, BridgeEaseDirection.out));
+      BridgeKeyframe eased(double value) => BridgeKeyframe(
+            time: const BridgeRational(num: 0, den: 1),
+            value: value,
+            interpIn: const BridgeSideInterp.linear(),
+            interpOut: bounce,
+          );
+      layer.setTransforms(props: [
+        BridgeTransformProp.scaleX,
+        BridgeTransformProp.scaleY,
+      ], values: [
+        BridgeScalar.keyframed([eased(80), key(1, 100)]),
+        BridgeScalar.keyframed([eased(60), key(1, 100)]),
+      ]);
+      reverseSelection(
+          channels: channels(),
+          selectedKeys: picked(),
+          fps: 30,
+          fpsNum: 30,
+          fpsDen: 1);
+      final x = (layer.getTransform().scaleX as BridgeScalar_Keyframed).field0;
+      for (final keys in [x, y()]) {
+        expect(keys.first.value, 100);
+        expect(keys.first.interpOut, isA<BridgeSideInterp_Dynamic>());
+      }
 
       layer.setTransforms(props: [
         BridgeTransformProp.scaleX,
@@ -438,6 +472,22 @@ void main() {
       expect([for (final k in keysOfRow('scale_y')) k.value], [50.0, 100.0],
           reason: 'the ratio held');
 
+      final row = layerFoldRows(
+        entry: entryOf(p),
+        open: {effectsPath(id), effectPath(id, fxId.toString())},
+        hasAudio: false,
+      ).whereType<FoldEffectParamRow>().firstWhere(
+          (r) => r.param.id == 'scale_x');
+      expect(
+          moveLaneKeys(
+              entry: entryOf(p),
+              row: row,
+              times: {1: const BridgeRational(num: 3, den: 1)}),
+          isTrue);
+      expect([for (final k in keysOfRow('scale_y')) rationalSeconds(k.time)],
+          [0.0, 3.0],
+          reason: 'a key dragged on one row takes the other row\'s along');
+
       final uneven = layer.getEffects();
       uneven.single.setValue(
           id: 'scale_y',
@@ -445,6 +495,8 @@ void main() {
               BridgeScalar.keyframed([key(0, 50), key(2, 80)])));
       layer.setEffects(effects: uneven);
       final pair = graphChannels(layers: [entryOf(p)], selected: [y]);
+      expect(pair.single.ownKeyIndex(1), isNull,
+          reason: 'the first row has no key where the second\'s last one is');
       deleteKeysFromChannels(
           channels: pair, selectedKeys: {'${pair.single.id}#1'});
       expect([for (final k in keysOfRow('scale_y')) k.value], [50.0],
@@ -593,6 +645,222 @@ void main() {
       expect(keys.last.interpIn, eased);
       expect(layer.getEffects(), isEmpty,
           reason: 'the driver stayed in the graph');
+    });
+
+    Future<void> mountRows(WidgetTester tester, dynamic p) async {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform, (call) async => null);
+      addTearDown(() => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null));
+      (p.uiState as LumitUiState).model.refresh();
+      final entry = entryOf(p);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(hostPanel(
+        child: SingleChildScrollView(
+          child: TransformRowsFrb(
+            comp: p.comp as CompositionReference,
+            layer: entry.layer,
+            transform: entry.layer.getTransform(),
+            threeD: entry.info.switches.threeD,
+            kind: entry.info.kind,
+            material: entry.info.material,
+            axisModes: entry.info.axisModes,
+            playheadFrame: 0,
+            onSeek: (_) {},
+            onChanged: () {},
+          ),
+        ),
+        state: p.state as LumitState,
+        uiState: p.uiState as LumitUiState,
+        size: const Size(480, 1400),
+      ));
+      await tester.pump();
+    }
+
+    Future<void> chooseOn(WidgetTester tester, String row, String item) async {
+      await tester.tap(find.text(row), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(item));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('an expression on a linked Scale goes on and off both axes',
+        (tester) async {
+      final p = withComp();
+      final layer = solid(p);
+      layer.setTransforms(props: [
+        BridgeTransformProp.scaleX,
+        BridgeTransformProp.scaleY,
+      ], values: const [
+        BridgeScalar.static_(100),
+        BridgeScalar.static_(50),
+      ]);
+      List<Object?> held() => [
+            for (final s in [
+              layer.getTransform().scaleX,
+              layer.getTransform().scaleY,
+            ])
+              switch (s) {
+                BridgeScalar_Expression(:final field0) => field0,
+                BridgeScalar_Static(:final field0) => field0,
+                _ => null,
+              },
+          ];
+
+      await mountRows(tester, p);
+      await chooseOn(tester, 'Scale', 'Add expression');
+      expect(held(), ['100.0', '50.0'],
+          reason: 'each axis starts from its own number');
+      await mountRows(tester, p);
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.control);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
+      await tester.pumpAndSettle();
+      expect(held(), ['100.0', '50.0']);
+      await mountRows(tester, p);
+      await chooseOn(tester, 'Scale', 'Remove expression');
+      expect(held(), [100, 50]);
+
+      p.uiState.model.refresh();
+      final path = '${layer.internallayerId}/transform/scaleX';
+      List<GraphChannel> lead() =>
+          graphChannels(layers: [entryOf(p)], selected: [path]);
+      commitChannelEdits({
+        lead().single: const BridgeScalar.expression(
+            'value / 2', BridgeExpressionLanguage.javaScript),
+      }, replace: true);
+      expect(held(), ['value / 2', 'value / 2']);
+      commitChannelEdits(
+          rowWithoutExpression(p.uiState, p.comp, lead().single),
+          replace: true);
+      expect(held(), [50, 25]);
+    });
+
+    testWidgets('a linked Scale with one axis keyed keeps the other curve',
+        (tester) async {
+      final p = withComp();
+      final layer = solid(p);
+      BridgeScalar keyed(List<double> values) => BridgeScalar.keyframed([
+            for (final (i, value) in values.indexed)
+              BridgeKeyframe(
+                time: BridgeRational(num: i, den: 1),
+                value: value,
+                interpIn: const BridgeSideInterp.linear(),
+                interpOut: const BridgeSideInterp.linear(),
+              ),
+          ]);
+      layer.setTransforms(props: [
+        BridgeTransformProp.scaleX,
+        BridgeTransformProp.scaleY,
+      ], values: [
+        const BridgeScalar.static_(100),
+        keyed([100, 200]),
+      ]);
+      await mountRows(tester, p);
+      await tester.tap(find.byWidgetPredicate((w) =>
+          w is DragValueField &&
+          w.key is ValueKey<String> &&
+          (w.key! as ValueKey<String>).value.endsWith('-scaleX')));
+      await tester.pump();
+      await tester.enterText(find.byType(EditableText).first, '50');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(layer.getTransform().scaleX, const BridgeScalar.static_(50));
+      expect(layer.getTransform().scaleY, keyed([50, 100]));
+    });
+
+    testWidgets('a speed point deleted evens out the speed', (tester) async {
+      final p = withComp();
+      p.comp.addPrecompLayer(
+          comp: p.state.project!.newComposition(name: 'Inner'));
+      final layer = p.comp.getLayers().single;
+      layer.toggleRetimeProperty();
+      BridgeKeyframe key(int at, double value) => BridgeKeyframe(
+            time: BridgeRational(num: at, den: 1),
+            value: value,
+            interpIn: const BridgeSideInterp.linear(),
+            interpOut: const BridgeSideInterp.linear(),
+          );
+      layer.setRetimeProperty(
+          value: BridgeScalar.keyframed(envelopeToKeys(
+              [key(0, 0), key(4, 0), key(8, 0)], [100, 40, 100])));
+      final channel = graphChannels(
+          layers: [entryOf(p)],
+          selected: ['${layer.internallayerId}/retime']).single;
+      deleteKeysFromChannels(
+          channels: [channel],
+          selectedKeys: {'${channel.id}#1'},
+          isEnvelope: (_) => true);
+      final keys =
+          (layer.getRetimeProperty()! as BridgeScalar_Keyframed).field0;
+      expect(keys, hasLength(2));
+      expect(keys.last.value - keys.first.value, closeTo(8, 1e-6));
+    });
+
+    testWidgets('a flipped Scale pastes flipped', (tester) async {
+      final p = withComp();
+      final from = solid(p);
+      final to = p.comp.addSolidLayer();
+      from.setTransforms(props: [
+        BridgeTransformProp.scaleX,
+        BridgeTransformProp.scaleY,
+      ], values: const [
+        BridgeScalar.static_(-100),
+        BridgeScalar.static_(100),
+      ]);
+      List<GraphChannel> scaleOf(LayerReference layer) => graphChannels(layers: [
+            for (final e in p.comp.getModel().layers)
+              if (e.layer.internallayerId == layer.internallayerId) e,
+          ], selected: [
+            '${layer.internallayerId}/transform/scaleX'
+          ]);
+      copyChannels(comp: p.comp, channels: scaleOf(from), fps: 30);
+      await pasteKeysAtPlayhead(
+          channels: scaleOf(to),
+          playheadFrame: 0,
+          fps: 30,
+          fpsNum: 30,
+          fpsDen: 1);
+      expect(to.getTransform().scaleX, const BridgeScalar.static_(-100));
+      expect(to.getTransform().scaleY, const BridgeScalar.static_(100));
+    });
+
+    testWidgets('Reset puts a material row back to what a new layer has',
+        (tester) async {
+      final p = withComp();
+      final layer = solid(p);
+      layer.setSwitch(switch_: BridgeLayerSwitch.threeD, on_: true);
+      const props = [
+        BridgeTransformProp.ambient,
+        BridgeTransformProp.diffuse,
+        BridgeTransformProp.specular,
+        BridgeTransformProp.shininess,
+        BridgeTransformProp.metal,
+        BridgeTransformProp.reflection,
+        BridgeTransformProp.grazing,
+      ];
+      List<BridgeScalar> held() => [
+            for (final prop in props) read(layer.getTransform(), prop),
+          ];
+      final fresh = held();
+      layer.setTransforms(
+          props: props,
+          values: [for (final _ in props) const BridgeScalar.static_(33)]);
+      await mountRows(tester, p);
+      for (final row in [
+        'Ambient',
+        'Diffuse',
+        'Specular intensity',
+        'Specular shininess',
+        'Metal',
+        'Reflection',
+        'Grazing',
+      ]) {
+        await chooseOn(tester, row, 'Reset');
+        await mountRows(tester, p);
+      }
+      expect(held(), fresh);
     });
   });
 }

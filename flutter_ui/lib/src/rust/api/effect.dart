@@ -17,7 +17,8 @@ import 'shader_fault.dart';
 import 'shape.dart';
 part 'effect.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `animation_at`, `animation_of`, `bridge_derived_param`, `bridge_param`, `bridge_shader_ty`, `bridge_unit`, `bundle_name`, `catalogue`, `clamp_animation`, `core_unit`, `core`, `derived_params_of`, `document_for`, `driven_value`, `drop_stale_offers`, `fill_derived`, `hard_bounds`, `is_audio_effect`, `is_audio_match_name`, `keys_of`, `keys_under_at`, `of`, `on_picture`, `own_slot`, `param`, `plugin_category_key`, `presets_in`, `put`, `read_at`, `read_at`, `read_at`, `read_instance_info`, `read`, `read`, `sample_at`, `scan_audio_plugins`, `seconds_of`, `shader_error`, `validated`, `with_live_inputs`, `write_at`, `write_at`, `write`
+// These functions are ignored because they are not marked as `pub`: `animation_at`, `animation_of`, `bridge_derived_param`, `bridge_param`, `bridge_shader_ty`, `bridge_unit`, `bundle_name`, `catalogue`, `clamp_animation`, `core_unit`, `core`, `derived_params_of`, `document_for`, `driven_value`, `drop_stale_offers`, `fill_derived`, `finish_audio_plugins`, `hard_bounds`, `is_audio_effect`, `is_audio_match_name`, `keep_audio_cache`, `keep_report`, `keys_of`, `keys_under_at`, `of`, `offer_audio`, `on_picture`, `own_slot`, `param`, `plugin_category_key`, `presets_in`, `property_at`, `property`, `put`, `read_at`, `read_at`, `read_at`, `read_instance_info`, `read`, `read`, `sample_at`, `scan_audio_plugins`, `seconds_of`, `shader_error`, `validated`, `with_live_inputs`, `write_at`, `write_at`, `write`, `written_on`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `LateScan`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `get_effects`, `new`
 
@@ -109,8 +110,12 @@ List<BridgeEffectInfo> listDrivers() =>
 ///
 /// `progress` hears about each bundle as it is opened and each effect it adds.
 Future<BridgePluginScan> rescanPlugins(
-        {RustStreamSink<BridgeScanProgress>? progress}) =>
-    BridgeLib.instance.api.crateApiEffectRescanPlugins(progress: progress);
+        {RustStreamSink<BridgeScanProgress>? progress, required bool again}) =>
+    BridgeLib.instance.api
+        .crateApiEffectRescanPlugins(progress: progress, again: again);
+
+Future<BridgePluginScan> finishPluginScan() =>
+    BridgeLib.instance.api.crateApiEffectFinishPluginScan();
 
 /// Switch a discovered plugin on or off, by the `match_name` the listing hands
 /// out (docs/12 §2.6).
@@ -1616,17 +1621,25 @@ class BridgePluginScan {
   /// context this host cannot drive, a plugin the user switched off. Shown as
   /// a report, never as a dialogue.
   final List<String> skipped;
+  final int late_;
+  final bool newlySilent;
 
   const BridgePluginScan({
     required this.registered,
     required this.skipped,
+    required this.late_,
+    required this.newlySilent,
   });
 
   static Future<BridgePluginScan> default_() =>
       BridgeLib.instance.api.crateApiEffectBridgePluginScanDefault();
 
   @override
-  int get hashCode => registered.hashCode ^ skipped.hashCode;
+  int get hashCode =>
+      registered.hashCode ^
+      skipped.hashCode ^
+      late_.hashCode ^
+      newlySilent.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1634,7 +1647,9 @@ class BridgePluginScan {
       other is BridgePluginScan &&
           runtimeType == other.runtimeType &&
           registered == other.registered &&
-          skipped == other.skipped;
+          skipped == other.skipped &&
+          late_ == other.late_ &&
+          newlySilent == other.newlySilent;
 }
 
 /// A point parameter: two independently animatable axes.

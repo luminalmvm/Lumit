@@ -49,6 +49,7 @@ class ViewerTextureController {
   /// channel with no handler on the other side will not grow one, and asking it
   /// again every frame buys nothing.
   bool _available = true;
+  bool _disposed = false;
 
   ViewerTextureController({MethodChannel? channel})
       : _channel = channel ?? const MethodChannel(channelName);
@@ -105,7 +106,7 @@ class ViewerTextureController {
     int? primaryMajor,
     int? primaryMinor,
   }) async {
-    if (!_available) return null;
+    if (!_available || _disposed) return null;
     if (_textureId != null &&
         _handle == handle &&
         _fd == fd &&
@@ -178,6 +179,12 @@ class ViewerTextureController {
               'height': height,
             };
       final id = await _channel.invokeMethod<int>('register', args);
+      if (_disposed) {
+        if (id != null) {
+          await _channel.invokeMethod<void>('unregister', {'textureId': id});
+        }
+        return null;
+      }
       // The texture on screen right now, read after the round trip since a
       // newer registration may have landed meanwhile. It stays registered, and
       // keeps drawing the last good frame, until a frame naming its replacement
@@ -328,6 +335,7 @@ class ViewerTextureController {
 
   /// Unregister the texture and forget it. Safe to call more than once.
   Future<void> dispose() async {
+    _disposed = true;
     final id = _textureId;
     _textureId = null;
     _handle = null;

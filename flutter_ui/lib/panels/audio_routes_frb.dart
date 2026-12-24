@@ -64,12 +64,28 @@ Widget muteSendRow(LayerReference layer, BridgeSend send,
 
 /// A picture layer's sound moved on to an Audio layer of its own, and the
 /// picture layer muted. A layer with no sound to move says so in the status line.
-Future<void> detachLayerAudio(LumitState app, BridgeLayerEntry entry) async {
+Future<void> detachLayerAudio(
+    LumitState app, List<BridgeLayerEntry> entries) async {
+  var refused = false;
+  final project = entries.length > 1 ? app.project : null;
+  project?.beginUndoGroup();
   try {
-    await entry.layer.detachAudio();
-  } catch (_) {
-    app.postNotice(l10n.detachAudioNoSound);
+    for (final e in entries) {
+      if (e.info.switches.locked ||
+          e.info.kind == BridgeLayerKind.audio ||
+          e.info.kind == BridgeLayerKind.bus) {
+        continue;
+      }
+      try {
+        await e.layer.detachAudio();
+      } catch (_) {
+        refused = true;
+      }
+    }
+  } finally {
+    project?.endUndoGroup();
   }
+  if (refused) app.postNotice(l10n.detachAudioNoSound);
 }
 
 /// The layers a menu opened on [clicked] acts on: everything picked when it is
@@ -90,6 +106,12 @@ bool levelMoved(BridgeScalar scalar, CompositionReference comp, int frame) =>
         ? scalar.field0
         : sampledScalar(scalar, timeOfFrame(comp, frame))) !=
     0;
+
+BridgeScalar levelReset(
+        BridgeScalar scalar, CompositionReference comp, int frame) =>
+    scalar is BridgeScalar_Expression
+        ? const BridgeScalar.static_(0)
+        : scalarWithValueAt(scalar, 0, comp, frame);
 
 Widget audioEffectFlyout(VoidCallback dismiss, ValueChanged<String> onAdd) {
   final effects = [
@@ -217,7 +239,10 @@ List<Widget> audioLayerRows({
     key: const ValueKey<String>('audio-menu-detach'),
     onPressed: () async {
       closeParent();
-      await detachLayerAudio(app, entry);
+      await detachLayerAudio(app, [
+        for (final t in targets)
+          if (t.info.switches.audible) t,
+      ]);
       onChanged();
     },
     child: MenuLabel(l10n.menuDetachAudio, ticked: false),
@@ -255,7 +280,7 @@ List<Widget> audioLayerRows({
       onPressed: () {
         closeParent();
         each((t) => t.layer.setVolumeDb(
-            value: scalarWithValueAt(t.info.volumeDb, 0, comp, frame)));
+            value: levelReset(t.info.volumeDb, comp, frame)));
       },
       child: MenuLabel(l10n.audioResetVolume, ticked: false, enabled: volumeOff),
     ),
@@ -265,7 +290,7 @@ List<Widget> audioLayerRows({
       onPressed: () {
         closeParent();
         each((t) => t.layer.setPan(
-            value: scalarWithValueAt(t.info.pan, 0, comp, frame)));
+            value: levelReset(t.info.pan, comp, frame)));
       },
       child: MenuLabel(l10n.audioResetPan, ticked: false, enabled: panOff),
     ),
@@ -392,7 +417,9 @@ List<Widget> audioLayerRows({
       enabled: !locked,
       onPressed: () {
         closeParent();
-        each((t) => t.layer.duplicate());
+        asOneUndoStep(app.project, () => LayerReference.duplicateAll(
+            layers: [for (final t in targets) t.layer]));
+        onChanged();
       },
       child: MenuLabel(l10n.menuDuplicate,
           action: duplicateAction, ticked: false, enabled: !locked),
@@ -663,8 +690,8 @@ List<Widget> audioRouteRows({
                             output: t.info.output,
                             sends: [
                               for (final s in t.info.sends)
-                                if (s.bus != id) s,
-                              if (!on)
+                                if (!on || s.bus != id) s,
+                              if (!on && !t.info.sends.any((s) => s.bus == id))
                                 BridgeSend(
                                     bus: id,
                                     level: const BridgeScalar.static_(0),

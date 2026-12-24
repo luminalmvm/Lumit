@@ -66,7 +66,7 @@ fn radio_waves(@builtin(global_invocation_id) gid: vec3<u32>) {
     let o = textureLoad(src, xy, 0);
     let rel = vec2<f32>(f32(xy.x) + 0.5, f32(xy.y) + 0.5) - p.centre_vertex.xy;
     let r = sqrt(dot(rel, rel));
-    let phi = atan2(rel.y, rel.x) + PI * 0.5;
+    let phi = atan2(rel.y, select(rel.x, 1.0, all(rel == vec2<f32>(0.0)))) + PI * 0.5;
     let period = p.normal_period_rot.z;
     let rotation = p.normal_period_rot.w;
     let spin = p.spin_time_step_exp.x;
@@ -77,6 +77,10 @@ fn radio_waves(@builtin(global_invocation_id) gid: vec3<u32>) {
     let half_w = p.life_half_fades.y;
     let fade_in = p.life_half_fades.z;
     let fade_out = p.life_half_fades.w;
+    let inside = dot(p.centre_vertex.zw, p.normal_period_rot.xy);
+    let turn = vec2<f32>(cos(0.5 * period), sin(0.5 * period));
+    let near = r * min(p.normal_period_rot.x, dot(turn, p.normal_period_rot.xy));
+    let reach = max(half_w, 0.5) + 1.0;
     var acc = 0.0;
     for (var j = 0; j < p.count; j = j + 1) {
         let k = p.newest - j;
@@ -88,6 +92,10 @@ fn radio_waves(@builtin(global_invocation_id) gid: vec3<u32>) {
             continue;
         }
         let rad = age * expansion;
+        let edge = rad * inside;
+        if (r + reach < edge || near - reach > edge) {
+            continue;
+        }
         let turned = phi - rotation - spin * age;
         let a = abs(turned - period * floor(turned / period + 0.5));
         let d = vec2<f32>(r * cos(a), r * sin(a)) - rad * p.centre_vertex.zw;

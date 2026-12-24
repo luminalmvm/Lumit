@@ -18,12 +18,16 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/denoise.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
+import '../state/comp_time.dart' show sampledScalar, timeOfFrame;
+import '../state/ui_state.dart' show LumitUiState;
 import '../widgets/controls.dart';
 import 'status_poller.dart' show statusPoll;
 import 'viewer_noise_sample.dart' show noiseMeasures;
@@ -50,6 +54,7 @@ const Set<String> repairEffects = {
 };
 
 class RepairDisplayFrb extends StatefulWidget {
+  final CompositionReference comp;
   final LayerReference layer;
   final UuidValue effectId;
   final String matchName;
@@ -63,6 +68,7 @@ class RepairDisplayFrb extends StatefulWidget {
 
   const RepairDisplayFrb({
     super.key,
+    required this.comp,
     required this.layer,
     required this.effectId,
     required this.matchName,
@@ -80,6 +86,7 @@ class _RepairDisplayFrbState extends State<RepairDisplayFrb> {
   bool _asking = false;
   bool _again = false;
   Timer? _settle;
+  int? _revision;
 
   /// Noise reduction's Learn, while it runs: read twice a second until it
   /// lands, as the trackers' cards read theirs.
@@ -120,7 +127,12 @@ class _RepairDisplayFrbState extends State<RepairDisplayFrb> {
   void didUpdateWidget(RepairDisplayFrb old) {
     super.didUpdateWidget(old);
     if (old.pressed != widget.pressed) _watchLearn();
-    if (old.playheadFrame != widget.playheadFrame ||
+    final revision =
+        Provider.of<LumitUiState?>(context, listen: false)?.model.revision;
+    final edited = revision != _revision;
+    _revision = revision;
+    if (edited ||
+        old.playheadFrame != widget.playheadFrame ||
         old.pressed != widget.pressed ||
         !_sameValues(old.values, widget.values)) {
       // A burst of moves (playback, a drag) asks once it settles a little,
@@ -196,7 +208,8 @@ class _RepairDisplayFrbState extends State<RepairDisplayFrb> {
     return switch (v) {
       BridgeEffectValue_Float(:final field0) => switch (field0) {
           BridgeScalar_Static(:final field0) => field0,
-          _ => null,
+          final moving => sampledScalar(
+              moving, timeOfFrame(widget.comp, widget.playheadFrame)),
         },
       _ => null,
     };

@@ -241,9 +241,8 @@ Future<TranscriptAssembleChoice?> askTranscriptAssemble(
     minSize: const Size(380, 320),
     builder: (close) => StatefulBuilder(builder: (context, set) {
       final t = ThemeScope.of(context).theme;
-      final ready = script.text.trim().isNotEmpty;
       void go() {
-        if (!ready) return;
+        if (script.text.trim().isEmpty) return;
         close(TranscriptAssembleChoice(
           script: script.text,
           allFootage: allFootage,

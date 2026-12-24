@@ -138,6 +138,13 @@ class _TemplatePanelFrbState extends State<TemplatePanelFrb> {
     var name = _compName;
     var texts = _texts;
     var ownMenus = _ownMenus;
+    if (comp?.internalid != _readComp) {
+      _picked.clear();
+      _openMenus.clear();
+      _anchor = _lead = _renaming = _renamingGroup = null;
+      _renamingOption = null;
+      _shutGroups.clear();
+    }
     if (moved) {
       _readComp = comp?.internalid;
       _readRevision = revision;
@@ -532,7 +539,9 @@ class _TemplatePanelFrbState extends State<TemplatePanelFrb> {
             LogicalKeyboardKey.f2:
         final first =
             _shown.where((c) => _picked.contains(c.id)).firstOrNull;
-        if (first == null || first.gone) return false;
+        if (first == null || first.gone || _ui.keymap.stops(event)) {
+          return false;
+        }
         if (event is KeyDownEvent) _startRename(first);
         return true;
     }
@@ -614,7 +623,7 @@ class _TemplatePanelFrbState extends State<TemplatePanelFrb> {
     if (control.options.length < 2) return;
     _setOptions(control, [
       for (var i = 0; i < control.options.length; i++)
-        if (i != option) control.options[i],
+        i == option ? '' : control.options[i],
     ]);
   }
 

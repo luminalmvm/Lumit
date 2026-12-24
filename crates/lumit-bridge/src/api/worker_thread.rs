@@ -16,7 +16,7 @@ use dropper::sample_layer_alone;
 use dropper::soloed;
 use frame_watch::{profile_of, watched};
 #[cfg(not(target_arch = "wasm32"))]
-use scope::trace_scope;
+use scope::{trace_scope, trace_shown};
 use uuid::Uuid;
 use views::{close_view, ground_of, set_view, viewed_kept, viewed_through, Viewed};
 #[cfg(target_arch = "wasm32")]
@@ -216,6 +216,7 @@ pub struct WorkerState {
     /// composition converges to per-frame truth instead of staying sampled.
     bar_strip: Vec<u8>,
     bar_refined_to: u64,
+    bar_anchor: u64,
     /// True when a frame was painted straight into the strip since the last
     /// publish ([`mark_banked`]) — what tells the publish to nudge the
     /// frontend even though the sweep itself wrote nothing new.
@@ -244,6 +245,7 @@ pub struct WorkerState {
     /// — and a landing is the moment the picture on screen stops being the
     /// right one, because the frame showing was drawn with the lens before it.
     bakes_seen: u64,
+    black: Option<(u32, web_time::Instant)>,
     /// The one soloed-layer render the dropper is reading, against the
     /// `(comp, frame, layer, generation)` it was made for — see
     /// [`sample_layer_alone`]. One entry, because the dropper only ever reads
@@ -536,9 +538,8 @@ pub struct RenderItemRequest {
 pub struct PlayRequest {
     pub comp: CompositionReference,
     pub from: u64,
-    /// Which Viewer view plays. Only this one's frames are published while the
-    /// transport runs; the others hold the picture they were last given
-    /// (docs/impl/multi-viewer.md §2.5).
+    /// Which Viewer view plays. Only this one's frames are published by the
+    /// transport; the frontend asks for the others' as it runs.
     pub view: u32,
     pub mode: BridgePlaybackMode,
     pub scale: f32,
@@ -649,6 +650,8 @@ struct Playback {
     /// included. Reset by one late picture. The sound needs
     /// [`AUDIO_REALTIME_FRAMES`] of these before it starts again.
     on_time_run: u32,
+    catching_up: Option<crate::playback::CatchUp>,
+    held_up: bool,
     /// Until when the audio clock is not to be believed, because the sound
     /// has just been moved and the move may not have landed yet.
     audio_settles: Option<web_time::Instant>,
@@ -667,6 +670,8 @@ struct Playback {
     /// [`present_ring_frame`] — beside `costs`' renders. The pace report's
     /// numbers (see [`Self::report_pace`]).
     present_costs: crate::playback::CostWindow,
+    showing: Option<lumit_render::headless::Showing>,
+    tracing: bool,
     /// When the pace was last printed, so the report stays sparse.
     pace_reported: web_time::Instant,
 }

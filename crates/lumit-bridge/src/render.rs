@@ -38,7 +38,10 @@ enum Slot {
     /// A live renderer, holding its GPU context, engines and decoder pool.
     /// Boxed: the renderer is far larger than the empty variants, so the enum
     /// stays small and moving it between states is a pointer move.
-    Ready(Box<lumit_render::headless::HeadlessRenderer>),
+    Ready(
+        Box<lumit_render::headless::HeadlessRenderer>,
+        web_time::Instant,
+    ),
 }
 
 /// The renderer lives behind its OWN lock, distinct from the document lock, so a
@@ -137,25 +140,38 @@ pub(crate) fn with_ready<R>(
     // Without this, one driver reset would leave the export path holding a dead
     // renderer for the rest of the session, silently, while the Viewer beside
     // it recovered.
-    if matches!(&*guard, Slot::Ready(renderer) if renderer.device_lost())
+    if matches!(&*guard, Slot::Ready(renderer, _) if renderer.device_lost())
         || matches!(&*guard, Slot::Failed(at) if at.elapsed() >= HARDWARE_RETRY)
     {
         *guard = Slot::Uninit;
     }
     if matches!(*guard, Slot::Uninit) {
         *guard = match lumit_render::headless::HeadlessRenderer::new() {
-            Ok(renderer) => Slot::Ready(Box::new(renderer)),
+            Ok(renderer) => Slot::Ready(Box::new(renderer), web_time::Instant::now()),
             Err(_) => Slot::Failed(web_time::Instant::now()),
         };
     }
-    let Slot::Ready(renderer) = &mut *guard else {
+    let Slot::Ready(renderer, used) = &mut *guard else {
         return None;
     };
     if let Some((vram, ram)) = lumit_budget::process::process_budgets() {
         renderer.set_memory_budgets(vram, ram);
         renderer.ledger().join_process();
     }
-    Some(f(renderer))
+    let made = f(renderer);
+    *used = web_time::Instant::now();
+    Some(made)
+}
+
+const UNUSED_FOR: std::time::Duration = std::time::Duration::from_secs(30);
+
+pub(crate) fn let_go_if_unused() {
+    let Some(Ok(mut slot)) = RENDERER.get().map(Mutex::try_lock) else {
+        return;
+    };
+    if matches!(&*slot, Slot::Ready(_, used) if used.elapsed() >= UNUSED_FOR) {
+        *slot = Slot::Uninit;
+    }
 }
 /// One small still of `comp` at `frame`, composited at `scale` — the picture a
 /// project's welcome row carries.
@@ -230,12 +246,37 @@ fn still(
     frame: u64,
     scale: f32,
 ) -> Result<(Vec<u8>, u32, u32), String> {
-    renderer.watch_faults();
-    let made = renderer.render_preview(doc, comp, frame, quality_for(scale), scale);
-    match renderer.faults() {
-        Some(lumit_gpu::device::Fault::Starved(why) | lumit_gpu::device::Fault::Refused(why)) => {
-            Err(why)
-        }
+    again_if_starved(
+        renderer,
+        |renderer| {
+            renderer.watch_faults();
+            let made = renderer.render_preview(doc, comp, frame, quality_for(scale), scale);
+            (made, renderer.faults())
+        },
+        |renderer| {
+            if renderer.device_lost() {
+                return false;
+            }
+            renderer.clear_frame_textures();
+            renderer.drop_attachments();
+            renderer.settle_gpu();
+            true
+        },
+    )
+}
+
+fn again_if_starved<R, T>(
+    renderer: &mut R,
+    draw: impl Fn(&mut R) -> (Result<T, String>, Option<lumit_gpu::device::Fault>),
+    let_go: impl Fn(&mut R) -> bool,
+) -> Result<T, String> {
+    use lumit_gpu::device::Fault;
+    let (made, fault) = match draw(renderer) {
+        (_, Some(Fault::Starved(_))) if let_go(renderer) => draw(renderer),
+        first => first,
+    };
+    match fault {
+        Some(Fault::Starved(why) | Fault::Refused(why)) => Err(why),
         None => made,
     }
 }
@@ -361,7 +402,37 @@ pub(crate) fn with_export_inputs(
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
-    use super::{preview_rung, quality_for};
+    use super::{again_if_starved, preview_rung, quality_for};
+    use lumit_gpu::device::Fault;
+
+    #[test]
+    fn a_still_the_card_had_no_room_for_is_drawn_once_more() {
+        let still = |faults: Vec<Option<Fault>>, lost: bool| {
+            let mut card = (faults, 0, 0);
+            let made = again_if_starved(
+                &mut card,
+                |card| {
+                    card.1 += 1;
+                    (Ok(card.1), card.0.remove(0))
+                },
+                |card| {
+                    card.2 += 1;
+                    !lost
+                },
+            );
+            (made, card.1, card.2)
+        };
+        let starved = || Some(Fault::Starved("no room".into()));
+        assert_eq!(still(vec![None], false), (Ok(1), 1, 0));
+        assert_eq!(still(vec![starved(), None], false), (Ok(2), 2, 1));
+        assert!(matches!(
+            still(vec![starved(), starved()], false),
+            (Err(_), 2, 1)
+        ));
+        assert!(matches!(still(vec![starved()], true), (Err(_), 1, 1)));
+        let refused = still(vec![Some(Fault::Refused("bad".into()))], false);
+        assert!(matches!(refused, (Err(_), 1, 0)));
+    }
 
     #[test]
     fn a_rung_is_never_below_the_scale_it_was_asked_for() {
@@ -428,6 +499,27 @@ mod tests {
             ),
             "a failure older than the retry is built again"
         );
+    }
+
+    #[test]
+    fn a_renderer_nobody_uses_is_let_go() {
+        if super::with_ready(|_| ()).is_none() {
+            return;
+        }
+        let slot = super::RENDERER.get().expect("made above");
+        let mut held = slot.lock().unwrap_or_else(|e| e.into_inner());
+        let super::Slot::Ready(_, used) = &mut *held else {
+            return;
+        };
+        *used = web_time::Instant::now()
+            .checked_sub(super::UNUSED_FOR)
+            .expect("the machine has been up half a minute");
+        super::let_go_if_unused();
+        assert!(matches!(&*held, super::Slot::Ready(..)), "still in use");
+        drop(held);
+        super::let_go_if_unused();
+        let held = slot.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(!matches!(&*held, super::Slot::Ready(_, at) if at.elapsed() >= super::UNUSED_FOR));
     }
 
     #[test]

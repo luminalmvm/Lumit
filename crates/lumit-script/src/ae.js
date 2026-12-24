@@ -644,8 +644,8 @@
                     out: comp._frame(seconds(info.out) + shift),
                 });
                 var moved = seconds(now.start_offset) - seconds(info.start_offset);
-                Object.keys(props).forEach(function (n) {
-                    (props[n]._keys || []).forEach(function (k) {
+                Object.keys(props).map(function (n) { return props[n]; }).concat(this._fx).forEach(function (prop) {
+                    (prop._keys || []).forEach(function (k) {
                         k.t += moved;
                         k.f = comp._frame(k.t);
                     });
@@ -812,6 +812,15 @@
 
     var T = KeyframeInterpolationType;
 
+    var newKey = null;
+    function typeOr(type) {
+        if (type !== undefined) return type;
+        if (newKey === null) {
+            newKey = { hold: T.HOLD, bezier: T.BEZIER, linear: T.LINEAR }[JSON.parse(N.newKey(''))];
+        }
+        return newKey;
+    }
+
     function Key(t, v, frame) {
         this.t = t;
         this.v = v;
@@ -826,10 +835,10 @@
     }
     // Held means held leaving the key, and Lumit then holds both sides.
     Object.defineProperty(Key.prototype, 'hold', {
-        get: function () { return this.outType === T.HOLD; },
+        get: function () { return typeOr(this.outType) === T.HOLD; },
         set: function (on) {
             if (on) this.inType = this.outType = T.HOLD;
-            else if (this.outType === T.HOLD) this.inType = this.outType = T.LINEAR;
+            else if (this.hold) this.inType = this.outType = T.LINEAR;
         },
     });
     // How `from` meets the curve, given to this key.
@@ -973,6 +982,9 @@
         lumitValue(this._name, value);
         return value;
     };
+    function lengthOf(v) {
+        return Math.sqrt(v.reduce(function (sum, x) { return sum + x * x; }, 0));
+    }
     // Put a key at `t`, over any already on that frame, and answer its index.
     Property.prototype._place = function (t, v) {
         this._load();
@@ -1085,8 +1097,8 @@
         if (!key.inEase && !key.outEase) key.auto = true;
         this._dirty();
     };
-    Property.prototype.keyInInterpolationType = function (k) { return this._key(k).inType || T.LINEAR; };
-    Property.prototype.keyOutInterpolationType = function (k) { return this._key(k).outType || T.LINEAR; };
+    Property.prototype.keyInInterpolationType = function (k) { return typeOr(this._key(k).inType); };
+    Property.prototype.keyOutInterpolationType = function (k) { return typeOr(this._key(k).outType); };
 
     // How many eases a key's side has: one for a point that moves along a
     // path, otherwise one for each value.
@@ -1120,6 +1132,10 @@
     Property.prototype._ease = function (k, out) {
         var key = this._key(k), list = out ? key.outEase : key.inEase;
         var n = this._eases();
+        if (n === 1 && list && list.length > 1) {
+            var led = list.reduce(function (a, b) { return Math.abs(b.speed) > Math.abs(a.speed) ? b : a; });
+            return [new KeyframeEase(lengthOf(list.map(function (e) { return e.speed; })), led.influence)];
+        }
         return Array.apply(null, Array(n)).map(function (_, i) {
             var e = list && (list[i] || list[0]);
             return e ? new KeyframeEase(e.speed, e.influence) : new KeyframeEase(0, 100 / 6);
@@ -1185,20 +1201,27 @@
     // ---- Writing the keys ----
 
     // One side of a key as Lumit's commands take it.
-    function sideOf(k, out) {
+    function sideOf(k, out, path) {
         var type = out ? k.outType : k.inType, ease = out ? k.outEase : k.inEase;
         if (type === undefined) return undefined;
         if (type === T.HOLD) return 'hold';
         if (type === T.LINEAR) return 'linear';
         if (k.auto || !ease) return 'auto';
+        if (path && ease.length === 1) {
+            var whole = lengthOf(path);
+            return path.map(function (d) { return { speed: whole ? ease[0].speed * d / whole : 0, influence: ease[0].influence }; });
+        }
         return ease.map(function (e) { return { speed: e.speed, influence: e.influence }; });
     }
 
     // `keys` as Lumit's commands take them, each value through `value`.
-    function keyList(layer, keys, value) {
+    function keyList(layer, keys, value, spatial) {
         var out = [];
-        keys.forEach(function (k) {
-            var key = { time: layer._comp._frame(k.t), value: value(k.v), 'in': sideOf(k, false), out: sideOf(k, true) };
+        function path(a, b) {
+            return spatial && a && b ? b.v.map(function (x, n) { return x - a.v[n]; }) : null;
+        }
+        keys.forEach(function (k, i) {
+            var key = { time: layer._comp._frame(k.t), value: value(k.v), 'in': sideOf(k, false, path(keys[i - 1], k)), out: sideOf(k, true, path(k, keys[i + 1])) };
             // Two keys on one frame: the later wins, as in After Effects.
             if (out.length && out[out.length - 1].time === key.time) out[out.length - 1] = key;
             else out.push(key);
@@ -1209,7 +1232,7 @@
     function write(layer, name, value, keys) {
         var args = { comp: layer._comp._id, layer: layer._id, property: name };
         if (keys && keys.length) {
-            args.keys = keyList(layer, keys, function (v) { return lumitValue(name, v); });
+            args.keys = keyList(layer, keys, function (v) { return lumitValue(name, v); }, SPATIAL.indexOf(name) >= 0);
         } else {
             args.value = lumitValue(name, value);
         }
@@ -1529,6 +1552,7 @@
     EffectProperty.prototype._load = function () {
         if (this._keys !== null) return;
         this._keys = [];
+        this._layer._fx.push(this);
         var own = this._own();
         if (!own) return;
         if (own.kind === 'float') fill(this, [own.value], function (values) { return values[0]; });
@@ -1538,10 +1562,6 @@
     EffectProperty.prototype._checked = function (v) {
         if (v instanceof Array) return Array.prototype.map.call(v, Number);
         return typeof v === 'boolean' ? (v ? 1 : 0) : Number(v);
-    };
-    EffectProperty.prototype._dirty = function () {
-        Property.prototype._dirty.call(this);
-        if (this._layer._fx.indexOf(this) < 0) this._layer._fx.push(this);
     };
     Object.defineProperties(EffectProperty.prototype, {
         name: {

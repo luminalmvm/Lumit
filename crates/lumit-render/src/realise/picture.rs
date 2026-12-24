@@ -13,6 +13,9 @@ impl Realiser<'_> {
         h: u32,
     ) -> wgpu::Texture {
         let uploaded = upload_roto_matte(&self.ctx, m);
+        if let Some(place) = &m.place {
+            return self.baked_texture(&uploaded, place, w, h);
+        }
         if (m.width, m.height) == (w, h) {
             return uploaded;
         }
@@ -31,12 +34,13 @@ impl Realiser<'_> {
     }
 
     /// A Precomp layer read as another's input: its comp with the strokes on
-    /// the layer itself over it, as the layer's own picture has them.
+    /// the layer itself over it and its masks cutting it.
     pub(super) fn painted_input(&self, n: &crate::draw::NestedInputDraw) -> wgpu::Texture {
         let nested =
             self.realise_nested(n.key, n.camera, n.width, n.height, n.background, &n.draws);
         let (w, h) = (f64::from(n.width), f64::from(n.height));
-        self.paint_over(nested, w, h, &n.paint, n.paint_time)
+        let painted = self.paint_over(nested, w, h, &n.paint, n.paint_time);
+        self.cut(painted, n.mask_cov.as_ref())
     }
 
     fn flow_between(
@@ -142,7 +146,7 @@ impl Realiser<'_> {
     /// `l`'s picture before it is lit or placed, how much its effects grew
     /// it, and the depth the mesh pass drew beside it when it is a model,
     /// which takes `shadows` and the comp's environment. `fx_ms` gathers each effect's own time when the
-    /// frame is profiled.
+    /// frame is profiled. `seen` is what of the comp can show it.
     pub(super) fn layer_picture(
         &self,
         l: &CompLayerDraw,
@@ -154,8 +158,10 @@ impl Realiser<'_> {
             Option<&lumit_gpu::fx::environment::EnvironmentLight>,
         ),
         fx_ms: &mut Option<Vec<f32>>,
+        seen: Option<[f32; 4]>,
     ) -> (wgpu::Texture, (f32, f32), Option<wgpu::Texture>) {
         let mut model_depth = None;
+        let stood_in = self.stood_in();
         let tex = match &l.source {
             DrawSource::Video(src, _) => {
                 if straight_to_composite(l, camera) && (shadows.2.is_none() || !l.three_d) {
@@ -213,6 +219,9 @@ impl Realiser<'_> {
                     let names = names.map(|(a, b)| [name(a), name(b)]);
                     nested =
                         self.flow_between(l.layer, (&nested, &then), names, f.phase, &f.params);
+                }
+                if let Some(ab) = &l.accumulation_below {
+                    nested = at.accumulate_below(*width, *height, *background, ab, &nested);
                 }
                 self.paint_over(
                     nested,
@@ -276,6 +285,7 @@ impl Realiser<'_> {
             // the pair is compared here. Every other kind takes the decoded
             // route below, unchanged.
             let one_by_one = super::neighbour_textures::one_at_a_time(l);
+            let cut = |picture| self.cut(picture, l.mask_cov.as_ref());
             let fetch = |offset: i32| match &l.source {
                 DrawSource::Nested {
                     width,
@@ -283,12 +293,10 @@ impl Realiser<'_> {
                     background,
                     scale,
                     ..
-                } => self.magnified(*scale).rebuilt_neighbour(
-                    l,
-                    offset,
-                    (*width, *height),
-                    *background,
-                ),
+                } => self
+                    .magnified(*scale)
+                    .rebuilt_neighbour(l, offset, (*width, *height), *background)
+                    .map(cut),
                 _ => self.decoded_neighbour(l, offset),
             };
             let (neighbours, flow) = match &l.source {
@@ -328,6 +336,9 @@ impl Realiser<'_> {
                     (neighbours, flow)
                 }
             };
+            let cut_too = neighbours.into_iter().map(|(offset, p)| (offset, cut(p)));
+            let neighbours: Vec<(i32, wgpu::Texture)> = cut_too.collect();
+            let tex = cut(tex);
             // The parsed-and-uploaded `.cube` LUTs, 1:1 with the stack's
             // `lut` ops (§3.11); the same load export uses.
             let tables = self.load_tables(&l.colour_tables);
@@ -381,7 +392,7 @@ impl Realiser<'_> {
                 planes: &planes,
                 late: Some(&late),
                 neighbour: one_by_one.then_some(&fetch as &dyn Fn(i32) -> Option<wgpu::Texture>),
-                trimmed: false,
+                most: seen.and_then(|seen| super::grow::shown_room(l, (w, h), seen)),
             };
             crate::fxops::run_ops(
                 self.fx,
@@ -404,6 +415,7 @@ impl Realiser<'_> {
                 // The per-effect cache, for a source the builder
                 // could name; one it could not runs as before.
                 l.fx_input_key
+                    .filter(|_| self.stood_in() == stood_in)
                     .map(|key| (self.fx_cache, self.fx_store_key(key, &l.source))),
             )
         };
@@ -416,7 +428,7 @@ impl Realiser<'_> {
         (tex, grow, model_depth)
     }
 
-    fn fx_store_key(&self, key: u128, source: &DrawSource) -> u128 {
+    pub(crate) fn fx_store_key(&self, key: u128, source: &DrawSource) -> u128 {
         let working = self.ctx.working();
         let key = if working == lumit_gpu::WORKING_FORMAT {
             key

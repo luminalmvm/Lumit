@@ -1,4 +1,5 @@
 
+import '../state/os_keys.dart';
 import 'dart:async';
 import 'dart:math';
 
@@ -35,6 +36,8 @@ import '../widgets/drag_escape.dart';
 import '../widgets/edge_fade.dart';
 import '../widgets/layer_picker.dart';
 import '../widgets/name_direction.dart';
+import 'timeline_beat_grid.dart';
+import '../widgets/tab_wheel.dart';
 import 'timeline_metrics_frb.dart'
     show TimelineMode, laneKeyHalf, positionOf;
 import 'layer_link.dart';
@@ -90,7 +93,7 @@ class CompTabsFrb extends StatelessWidget {
     final comps = _openComps(selected);
     if (comps.isEmpty) return const SizedBox.shrink();
 
-    return dockTopLine(context, (room) => Container(
+    return _wheeled(comps, dockTopLine(context, (room) => Container(
       height: t.density.headerStrip,
       color: t.m.panel,
       foregroundDecoration: BoxDecoration(
@@ -154,8 +157,17 @@ class CompTabsFrb extends StatelessWidget {
           ),
         ],
       ),
-    ));
+    )));
   }
+
+  Widget _wheeled(List<(CompositionReference, String)> comps, Widget line) =>
+      TabWheel(
+        count: comps.length,
+        front: () => comps.indexWhere(
+            (c) => c.$1.internalid == uiState.selectedComp?.internalid),
+        onFront: (i) => uiState.setSelectedComp(comps[i].$1),
+        child: line,
+      );
 
   /// The open comps in the strip's own order. Served from LumitState's cached
   /// walk: the item tree is only re-read when the engine says it changed
@@ -188,7 +200,7 @@ class CompTabsFrb extends StatelessWidget {
     if (comps.isEmpty) return const SizedBox.shrink();
     final mode = this.mode;
     final onMode = this.onMode;
-    return dockTopLine(context, (room) => Container(
+    return _wheeled(comps, dockTopLine(context, (room) => Container(
       height: lanternTimelineLine,
       color: t.m.panel,
       padding: const EdgeInsets.symmetric(horizontal: 10) + room,
@@ -309,7 +321,7 @@ class CompTabsFrb extends StatelessWidget {
           ),
         ],
       ),
-    ));
+    )));
   }
 
   Widget _strip(
@@ -318,10 +330,13 @@ class CompTabsFrb extends StatelessWidget {
     List<(CompositionReference, String)> comps,
     UuidValue? selected,
   ) {
-    return ListView(
+    return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       hitTestBehavior: HitTestBehavior.deferToChild,
-      children: _tabs(context, t, comps, selected),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: _tabs(context, t, comps, selected),
+      ),
     );
   }
 
@@ -868,7 +883,7 @@ Future<void> showCompTabMenuFrb({
 }) async {
   final app = Provider.of<LumitState>(context, listen: false);
   final ui = Provider.of<LumitUiState>(context, listen: false);
-  final trim = trimCompAction(app, comp);
+  final trim = trimCompAction(app, ui, comp);
   final picked = await showMenuAt<String>(
     context: context,
     position: position,
@@ -915,7 +930,7 @@ Future<void> showCompTabMenuFrb({
     case 'trim':
       trim?.call();
     case 'flowchart':
-      openFlowchartFrb(context, ui);
+      openFlowchartFrb(context, ui, comp: comp);
     case 'close':
       onClose?.call();
     case 'close-others':
@@ -1398,42 +1413,50 @@ class _MarkerEditorState extends State<_MarkerEditor> {
             padding: const EdgeInsets.all(8),
             child: Text(l10n.menuMarkers, style: t.bodyPrimary),
           ),
-          for (final marker in markers)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 44,
-                    child: Text(
-                      '${frameAtTime(widget.comp, marker.time)}',
-                      style: t.mono,
-                    ),
+          Flexible(
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: markers.length,
+              itemBuilder: (context, i) {
+                final marker = markers[i];
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 44,
+                        child: Text(
+                          '${frameAtTime(widget.comp, marker.time)}',
+                          style: t.mono,
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          marker.label.isEmpty ? l10n.markerNoLabel : marker.label,
+                          style: t.body,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      HouseButton(
+                        key: ValueKey<String>('marker-remove-${marker.id}'),
+                        small: true,
+                        frameless: true,
+                        onPressed: () {
+                          writeMarkers(widget.comp, [
+                            for (final m in markers)
+                              if (m.id != marker.id) m,
+                          ]);
+                          setState(() {});
+                        },
+                        child:
+                            Text('×', style: t.small.copyWith(color: t.textMuted)),
+                      ),
+                    ],
                   ),
-                  Expanded(
-                    child: Text(
-                      marker.label.isEmpty ? l10n.markerNoLabel : marker.label,
-                      style: t.body,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  HouseButton(
-                    key: ValueKey<String>('marker-remove-${marker.id}'),
-                    small: true,
-                    frameless: true,
-                    onPressed: () {
-                      writeMarkers(widget.comp, [
-                        for (final m in markers)
-                          if (m.id != marker.id) m,
-                      ]);
-                      setState(() {});
-                    },
-                    child:
-                        Text('×', style: t.small.copyWith(color: t.textMuted)),
-                  ),
-                ],
-              ),
+                );
+              },
             ),
+          ),
           if (markers.isEmpty)
             Padding(
               padding: const EdgeInsets.all(8),
@@ -1790,6 +1813,16 @@ class TimelineAxis implements CacheBarAxis {
   /// How many frames a *travel* of [dx] pixels is worth. Not [frameAtExact]:
   /// a distance has no origin, so the padding must not be taken off it.
   double framesOfPx(double dx) => perFrame <= 0 ? 0 : dx / perFrame;
+
+  @override
+  bool operator ==(Object other) =>
+      other is TimelineAxis &&
+      other.frames == frames &&
+      other.width == width &&
+      other.inset == inset;
+
+  @override
+  int get hashCode => Object.hash(frames, width, inset);
 }
 
 class TimelineRuler extends StatefulWidget {
@@ -2026,7 +2059,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
       perFrame: widget.axis.perFrame,
       magnet: widget.magnet &&
           !snapSuspended(
-              controlPressed: HardwareKeyboard.instance.isControlPressed),
+              controlPressed: ctrlHeld()),
     );
     _caught = result.caught;
     return result.frame.round();
@@ -2241,7 +2274,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
       _dragMarkerFrame = null;
       _caught = null;
     });
-    if (to != null) {
+    if (to != null && to != frameAtTime(widget.comp, marker.time)) {
       // The same placement rule adding a marker follows, so a flag dropped
       // onto another behaves exactly as `Ctrl`+digit aimed at an occupied
       // frame does.
@@ -2314,6 +2347,8 @@ class _TimelineRulerState extends State<TimelineRuler> {
     final markers = markersOf(comp);
     final look = t.m.timeline;
     final waist = (widget.height / 2).floorToDouble();
+    final scrolled =
+        Scrollable.maybeOf(context, axis: Axis.horizontal)?.position;
 
     return Listener(
       // Heard after a flag's own listener, which is nearer the pointer, so by
@@ -2487,16 +2522,23 @@ class _TimelineRulerState extends State<TimelineRuler> {
                 right: 0,
                 top: waist,
                 bottom: t.density.cacheBar,
-                child: IgnorePointer(
-                  child: CustomPaint(
-                    key: const ValueKey('tl-beat-bars'),
-                    painter: BeatBandPainter(
-                      grid: grid,
-                      axis: axis,
-                      fps: widget.fps,
-                      label: t.mono.copyWith(
-                        fontSize: 9,
-                        color: t.textMuted.withValues(alpha: 0.75),
+                child: RepaintBoundary(
+                  child: IgnorePointer(
+                    child: ListenableBuilder(
+                      listenable: Listenable.merge([scrolled]),
+                      builder: (context, _) => CustomPaint(
+                        key: const ValueKey('tl-beat-bars'),
+                        painter: BeatBandPainter(
+                          grid: grid,
+                          axis: axis,
+                          fps: widget.fps,
+                          tick: t.animated,
+                          window: beatWindowOf(scrolled),
+                          label: t.mono.copyWith(
+                            fontSize: 9,
+                            color: t.textMuted.withValues(alpha: 0.75),
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -2926,9 +2968,6 @@ const double beatLineAlpha = 0.3;
 /// under bars, so lighter than [markerRegionFillAlpha].
 const double markerRegionBandAlpha = 0.08;
 
-const double beatLineMinGap = 8;
-const double beatLineFullGap = 16;
-
 /// A comp's markers, each as a one-pixel line in its own colour from the
 /// ruler's floor down through every row: the exact frame, readable against
 /// the clips without looking up at the flag.
@@ -2997,6 +3036,9 @@ class MarkerLinesGround extends StatelessWidget {
             colour: t.animated.withValues(alpha: beatAlpha),
           ),
     ];
+    final grid = BeatGridLines.of(beatGridOf(comp),
+        fps: Provider.of<LumitUiState>(context, listen: false).model.fps,
+        frames: axis.frames);
     final spans = [
       if (regions)
         for (final m in markers)
@@ -3054,6 +3096,12 @@ class MarkerLinesGround extends StatelessWidget {
                     for (final (_, to, colour) in ends)
                       (to, colour.withValues(alpha: markerLineAlpha)),
                   ],
+                  grid: grid,
+                  axis: axis,
+                  beat: t.animated,
+                  window: hScroll == null
+                      ? wholeBeatWindow
+                      : beatWindowOf(positionOf(hScroll!)),
                   // Only the fraction: rounding is the same under a whole
                   // pixel of scroll, so one changes nothing and repaints
                   // nothing.
@@ -3080,10 +3128,18 @@ class _MarkerLinesPainter extends CustomPainter {
   /// Where this painter's left edge sits against the panel's pixel grid: the
   /// fraction of a pixel the lanes are scrolled by, negated.
   final double origin;
+  final BeatGridLines grid;
+  final TimelineAxis axis;
+  final Color beat;
+  final BeatWindow window;
 
   const _MarkerLinesPainter({
     required this.lines,
     required this.origin,
+    required this.grid,
+    required this.axis,
+    required this.beat,
+    required this.window,
     this.bands = const [],
   });
 
@@ -3096,6 +3152,7 @@ class _MarkerLinesPainter extends CustomPainter {
       canvas.drawRect(Rect.fromLTRB(left, 0, right, size.height),
           Paint()..color = colour);
     }
+    _paintGrid(canvas, size);
     for (final (x, colour) in lines) {
       if (x < 0 || x > size.width) continue;
       // A filled pixel column and not a stroke, put on the panel's grid: a
@@ -3108,9 +3165,38 @@ class _MarkerLinesPainter extends CustomPainter {
     }
   }
 
+  void _paintGrid(Canvas canvas, Size size) {
+    if (grid.length == 0) return;
+    final paths = [for (final _ in BeatLevel.values) Path()];
+    for (final line in grid.shownAt(axis.perFrame,
+        from: axis.frameAtExact(window.from),
+        to: axis.frameAtExact(window.to))) {
+      final left =
+          (axis.xOf(line.frame) - 0.5 + origin).roundToDouble() - origin;
+      paths[line.level.index].addRect(Rect.fromLTWH(left, 0, 1, size.height));
+    }
+    for (final level in BeatLevel.values) {
+      final part = level == BeatLevel.half || level == BeatLevel.quarter;
+      final strength =
+          ((grid.gapAt(level, axis.perFrame) - beatLineMinGap) /
+                  (beatLineFullGap - beatLineMinGap))
+              .clamp(0.0, 1.0);
+      canvas.drawPath(
+        paths[level.index],
+        Paint()
+          ..color = beat.withValues(
+              alpha: beatLineAlpha * strength * (part ? 0.5 : 1)),
+      );
+    }
+  }
+
   @override
   bool shouldRepaint(_MarkerLinesPainter old) =>
       old.origin != origin ||
+      old.grid != grid ||
+      old.axis != axis ||
+      old.beat != beat ||
+      (grid.length > 0 && old.window != window) ||
       !listEquals(old.lines, lines) ||
       !listEquals(old.bands, bands);
 
@@ -3459,25 +3545,41 @@ class BeatBandPainter extends CustomPainter {
   final BridgeBeatGrid grid;
   final TimelineAxis axis;
   final double fps;
+  final Color tick;
+  final BeatWindow window;
   final TextStyle label;
 
   const BeatBandPainter({
     required this.grid,
     required this.axis,
     required this.fps,
+    required this.tick,
+    this.window = wholeBeatWindow,
     required this.label,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
+    paintBeatTicks(
+      canvas,
+      size,
+      lines: BeatGridLines.of(grid, fps: fps, frames: axis.frames),
+      perFrame: axis.perFrame,
+      xOf: axis.xOf,
+      fill: tick,
+      pointHeight: BeatTick.pointHeight,
+      from: axis.frameAtExact(window.from),
+      to: axis.frameAtExact(window.to),
+    );
     for (final at in beatBarLabels(
       grid: grid,
       fps: fps,
       perFrame: axis.perFrame,
       untilFrame: axis.frames.toDouble(),
     )) {
-      final x = axis.xOf(at.frame);
+      final x = axis.xOf(grid.byHand ? at.frame.roundToDouble() : at.frame);
       if (x < -20 || x > size.width + 20) continue;
+      if (x < window.from || x > window.to) continue;
       final painter = TextPainter(
         text: TextSpan(text: '${at.bar}', style: label),
         textDirection: TextDirection.ltr,
@@ -3491,6 +3593,8 @@ class BeatBandPainter extends CustomPainter {
       old.grid != grid ||
       old.axis != axis ||
       old.fps != fps ||
+      old.tick != tick ||
+      old.window != window ||
       old.label != label;
 }
 
@@ -3733,7 +3837,8 @@ Future<void> showRulerMenu(
   if (setWork == null && addMarker == null) return;
   final trim = setWork == null
       ? null
-      : trimCompAction(Provider.of<LumitState>(context, listen: false), comp);
+      : trimCompAction(Provider.of<LumitState>(context, listen: false),
+          Provider.of<LumitUiState>(context, listen: false), comp);
   final picked = await showMenuAt<String>(
     context: context,
     position: at,
@@ -3745,7 +3850,8 @@ Future<void> showRulerMenu(
             child: MenuLabel(l10n.menuAddMarkerHere, action: 'marker.add')),
       if (onStep != null)
         ..._markerStepRows('tl-ruler', close,
-            enabled: markersOf(comp).isNotEmpty),
+            enabled: markersOf(comp).isNotEmpty ||
+                (beatGridOf(comp)?.byHand ?? false)),
       if (setWork != null) ...[
         if (addMarker != null) const MenuDivider(),
         MenuRow(
@@ -3825,7 +3931,7 @@ List<BridgeMarker> markersWithFrb(
     for (final m in markersOf(comp))
       if (m.id != id &&
           frameAtTime(comp, m.time) != frame &&
-          (label.isEmpty || m.label != label))
+          (id != null || label.isEmpty || m.label != label))
         m,
     BridgeMarker(
       id: id ?? UuidValue.fromString(const Uuid().v4()),
@@ -4457,7 +4563,10 @@ class _RulerTicksPainter extends CustomPainter {
         d += step) {
       final x = axis.xOf((d - start) * fps);
       canvas.drawLine(Offset(x, 5), Offset(x, mid), paint);
-      _labelAt(d, label).paint(canvas, Offset(x + inset, 4));
+      final words = _labelAt(d, label);
+      final fits = x + inset + words.width <= size.width;
+      words.paint(
+          canvas, Offset(fits ? x + inset : x - inset - words.width, 4));
     }
   }
 

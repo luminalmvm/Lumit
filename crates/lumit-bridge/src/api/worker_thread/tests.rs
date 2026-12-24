@@ -280,6 +280,34 @@ fn a_lost_device_is_rebuilt_and_the_worker_draws_again() {
     );
 }
 
+#[cfg(any(
+    feature = "shared-texture",
+    feature = "shared-texture-linux",
+    feature = "shared-texture-macos"
+))]
+#[test]
+fn a_paused_frame_the_card_had_no_room_for_is_drawn_again() {
+    let (project, comp) = project_with_solid();
+    let Some(mut state) = worker_state(project) else {
+        return;
+    };
+    let mut stream = crate::frb_generated::StreamSink::deserialize("0".into());
+    state.last_shown = Some((0, CompositionReference::new(state.project.id, comp), 0, 1.0));
+
+    super::drawn(&mut state, true);
+    super::republish_once_there_is_room(&mut state, &mut stream);
+    assert!(state.black.is_some(), "the card is given a moment first");
+
+    let long_ago = web_time::Instant::now() - std::time::Duration::from_secs(60);
+    state.black = Some((super::REDRAWS + 1, long_ago));
+    super::republish_once_there_is_room(&mut state, &mut stream);
+    assert!(state.black.is_some(), "and is not asked for ever");
+
+    state.black = Some((1, long_ago));
+    super::republish_once_there_is_room(&mut state, &mut stream);
+    assert!(state.black.is_none(), "drawn, and there was room");
+}
+
 /// A renderer left on the CPU rasteriser asks again for the card when its
 /// time comes, and goes back onto it once it answers.
 #[test]
@@ -436,6 +464,7 @@ pub(super) fn worker_state(
         published_bar: None,
         bar_strip: Vec::new(),
         bar_refined_to: 0,
+        bar_anchor: 0,
         bar_dirty: false,
         bar_published_at: std::time::Instant::now() - super::BAR_MIN_INTERVAL,
         fill_exhausted: true,
@@ -445,6 +474,7 @@ pub(super) fn worker_state(
         hardware_check: None,
         last_request: std::time::Instant::now(),
         bakes_seen: 0,
+        black: None,
         layer_sample: None,
         pending_measure: None,
         decoded_next: None,
@@ -602,15 +632,10 @@ fn a_shed_reads_back_every_frame_it_lets_go_of() {
     );
 }
 
-#[test]
-fn the_fill_keeps_going_into_memory_once_the_card_is_full() {
-    // "Held in memory" is a claim about the process-wide cache, and a test
-    // clearing it two threads over made frame 7 vanish between the fill
-    // and the assertion.
-    let _cache = crate::framecache::test_guard();
-    let (project, comp) = project_with_solid_of(50);
+fn project_with_turning_solid(frames: i64) -> (crate::api::project::ProjectReference, Uuid) {
+    let (project, comp) = project_with_solid_of(frames);
     // A still solid names every frame the same (content keying), so the
-    // solid turns: fifty frames, fifty names.
+    // solid turns.
     {
         let layer = {
             let state = project.state().expect("state");
@@ -629,6 +654,69 @@ fn the_fill_keeps_going_into_memory_once_the_card_is_full() {
             })
             .expect("animated");
     }
+    (project, comp)
+}
+
+#[test]
+fn a_frame_on_the_card_and_the_disk_is_not_held_in_memory_too() {
+    let _cache = crate::framecache::test_guard();
+    let (project, comp) = project_with_turning_solid(50);
+    let Some(mut state) = worker_state(project) else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("a folder for the disk tier");
+    let root = Some(dir.path().to_path_buf());
+    state.seen_disk_location.1 = root.clone();
+    state
+        .disk
+        .tx
+        .send(lumit_render::diskio::Cmd::SetRoot(root))
+        .expect("the disk thread");
+    let twenty = 64 * 32 * 4 * 20;
+    crate::framecache::clear();
+    crate::framecache::set_budget(twenty);
+    state.renderer.set_frame_texture_budget(twenty);
+    let mut stream = crate::frb_generated::StreamSink::deserialize("0".into());
+    state.last_shown = Some((0, CompositionReference::new(state.project.id, comp), 7, 1.0));
+    state.fill_exhausted = false;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let mut quiet = 0;
+    while quiet < 50 && std::time::Instant::now() < deadline {
+        super::idle_fill(&mut state, &mut stream);
+        state.backup_exhausted = false;
+        super::idle_backup(&mut state);
+        super::drain_demotions(&mut state);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        let settled = state.fill_exhausted && state.renderer.demotions_in_flight() == 0;
+        quiet = if settled { quiet + 1 } else { 0 };
+    }
+    let document = state.project.state().expect("state");
+    let document = document.read().expect("read").store.snapshot();
+    let held = (0..50u64)
+        .filter(|&frame| {
+            let key = state
+                .renderer
+                .frame_key(&document, comp, frame, still_quality(1.0))
+                .expect("nameable");
+            state
+                .renderer
+                .has_frame_texture(key, super::zero_copy_wants_bgra())
+                || crate::framecache::contains(key)
+        })
+        .count();
+    crate::framecache::clear();
+    crate::framecache::set_budget(crate::framecache::DEFAULT_BUDGET_BYTES);
+    let lost = state.renderer.demotions_failed() + state.renderer.demotions_dropped();
+    assert!(held as u64 + lost >= 38, "{held} of 50 held, {lost} let go");
+}
+
+#[test]
+fn the_fill_keeps_going_into_memory_once_the_card_is_full() {
+    // "Held in memory" is a claim about the process-wide cache, and a test
+    // clearing it two threads over made frame 7 vanish between the fill
+    // and the assertion.
+    let _cache = crate::framecache::test_guard();
+    let (project, comp) = project_with_turning_solid(50);
     let Some(mut state) = worker_state(project) else {
         return;
     };
@@ -767,8 +855,8 @@ fn the_fill_keeps_going_into_memory_once_the_card_is_full() {
         )))
         .expect("the disk thread");
     for &key in &below {
-        let (w, h, bytes) = crate::framecache::get(key).expect("its bytes");
-        let bytes = std::sync::Arc::new(bytes);
+        let held = crate::framecache::held(key).expect("its bytes");
+        let (w, h, bytes) = (held.width, held.height, held.bytes);
         // A refused park is "the queue is busy, offer it again", not a
         // failure: `park` declines while its own lock is contended and while
         // the write-behind queue is full.

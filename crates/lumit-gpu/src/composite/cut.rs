@@ -1,6 +1,6 @@
 use super::display::{display_colour, Seed};
 use super::{
-    scaled_size, Blend, CompositeLayer, Compositor, Cut, LayerUniform, Region, CUT_DEPTH,
+    edges, scaled_size, Blend, CompositeLayer, Compositor, Cut, LayerUniform, Region, CUT_DEPTH,
     PIECE_CORNERS,
 };
 use crate::fx::cloud::Gas;
@@ -437,6 +437,15 @@ impl Compositor {
         // A run cut by depth needs a depth texture at the same count.
         let samples = if cuts.iter().any(|c| matches!(c, Some(Cut::Depth(_)))) {
             ctx.cut_sample_count(samples)
+        } else if cuts.iter().all(Option::is_none)
+            && models.is_empty()
+            && gas.is_none()
+            && layers.iter().all(|l| {
+                let matrix = l.matrix(width as f32, height as f32, camera.as_ref(), region);
+                edges::meet_pixels(&matrix, (tw, th))
+            })
+        {
+            1
         } else {
             samples
         }
@@ -643,6 +652,11 @@ impl Compositor {
             })
             .collect();
 
+        let seen_at =
+            |l: &CompositeLayer<'_>| l.matrix(width as f32, height as f32, camera.as_ref(), region);
+        let placed = layers.iter().map(|l| (l, model_of(l), seen_at(l)));
+        let fronts = self.gas_fronts(ctx, gas, (tw, th), placed);
+        let front_of = |idx: usize| fronts.get(idx).and_then(Option::as_ref);
         let mut encoder = ctx.encoder("composite");
 
         // Draw in pass segments: shader-computed blends need the accumulated
@@ -848,7 +862,19 @@ impl Compositor {
                 }
                 _ => None,
             };
-            {
+            let marches = draws[k..end].iter().filter(|d| layers[d.0].three_d);
+            let tiles = self.gas_tiles((tw, th), gas, marches.count());
+            for (n, &[x, y, w, h]) in tiles.iter().enumerate() {
+                let mut depth = depth.clone();
+                if n > 0 {
+                    drop(encoder);
+                    ctx.flush();
+                    encoder = ctx.encoder("composite");
+                    if let Some(ops) = depth.as_mut().and_then(|d| d.depth_ops.as_mut()) {
+                        ops.load = wgpu::LoadOp::Load;
+                    }
+                }
+                let resolve = resolve && n + 1 == tiles.len();
                 // `LoadOp::Load` loads the MULTISAMPLE attachment, whose
                 // contents persist between passes — not the resolve target,
                 // which the API offers no way to load from and which is not
@@ -868,6 +894,7 @@ impl Compositor {
                     ..Default::default()
                 });
                 first_pass = false;
+                rpass.set_scissor_rect(x, y, w, h);
                 for &(idx, go, _) in &draws[k..end] {
                     if let (Some(Some(group)), Some(j)) = (joined.get(idx), &joins) {
                         let holdout = model_of(&layers[idx]).is_some_and(|m| m.holdout);
@@ -888,7 +915,7 @@ impl Compositor {
                         );
                         rpass.set_bind_group(0, group, &[]);
                         if let Some(g) = gas {
-                            rpass.set_bind_group(1, &g.group, &[]);
+                            rpass.set_bind_group(1, front_of(idx).unwrap_or(&g.group), &[]);
                         }
                         rpass.draw(0..6, 0..1);
                         continue;
@@ -930,9 +957,13 @@ impl Compositor {
                         &[(idx as u64 * stride) as u32],
                     );
                     if let Some((_, g)) = through {
-                        rpass.set_bind_group(1, &g.group, &[]);
+                        rpass.set_bind_group(1, front_of(idx).unwrap_or(&g.group), &[]);
                     }
                     rpass.draw(0..vertices, 0..1);
+                    if go != Go::Depth && layers[idx].blend == Blend::Multiply {
+                        rpass.set_pipeline(&set.uncovered);
+                        rpass.draw(0..vertices, 0..1);
+                    }
                 }
             }
             k = end;

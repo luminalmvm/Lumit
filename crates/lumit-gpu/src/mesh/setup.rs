@@ -1,6 +1,6 @@
 use super::{blur, look, samplers, shadow, MeshFx, COLOUR, INV_W};
 use crate::fx::environment;
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use wgpu::util::DeviceExt;
@@ -38,7 +38,7 @@ pub(super) fn uniform_entry(binding: u32, dynamic: bool) -> wgpu::BindGroupLayou
 impl MeshFx {
     pub(super) fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let shader = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("mesh"),
             source: wgpu::ShaderSource::Wgsl(
                 concat!(

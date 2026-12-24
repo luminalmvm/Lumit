@@ -19,9 +19,25 @@
 
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:uuid/uuid.dart';
 
+import '../panels/layer_fold_frb.dart' show shapeItemWith;
+import '../panels/shape_entries.dart';
+
 class AnimatedMaskPaths {
+  AnimatedMaskPaths();
+
+  AnimatedMaskPaths.at(CompositionReference comp, int frame,
+      Iterable<BridgeLayerEntry> layers) {
+    refresh(
+      comp: comp,
+      frame: frame,
+      revision: null,
+      anyAnimated: layers.any((e) => artMoves(e.info.shapeContents)),
+    );
+  }
+
   /// Vertices by layer id, then mask id — empty, which is the ordinary case,
   /// meaning no mask on the composition is animated.
   Map<UuidValue, Map<UuidValue, List<BridgeVertex>>> _byLayer = const {};
@@ -46,8 +62,29 @@ class AnimatedMaskPaths {
       _byLayer[layer]?[mask];
 
   /// How far [layer]'s picture has moved from where it is at the head of the
-  /// layer, px. Nought when none of its shapes is keyed.
+  /// layer, px. Nought when its art keeps still.
   (double, double) shiftOf(UuidValue layer) => _shifts[layer] ?? (0, 0);
+
+  double shiftIn(UuidValue layer, BridgeTransformProp prop) => switch (prop) {
+        BridgeTransformProp.anchorX => shiftOf(layer).$1,
+        BridgeTransformProp.anchorY => shiftOf(layer).$2,
+        _ => 0,
+      };
+
+  List<BridgeShapeEntry> artOf(BridgeLayerEntry entry) => [
+        for (final e in entry.info.shapeContents)
+          switch (e.kind) {
+            BridgeShapeEntryKind_Item(:final field0) => switch (
+                  pathOf(entry.layer.internallayerId, field0.id)) {
+                final keyed? => BridgeShapeEntry(
+                    depth: e.depth,
+                    kind: BridgeShapeEntryKind.item(
+                        shapeItemWith(field0, vertices: keyed))),
+                _ => e,
+              },
+            _ => e,
+          }
+      ];
 
   /// Bring the held answer up to date for [comp] at [frame] and document
   /// [revision]. Cheap and call-free when none of the three has moved.

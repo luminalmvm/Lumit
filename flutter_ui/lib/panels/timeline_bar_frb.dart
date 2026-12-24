@@ -1,4 +1,5 @@
 
+import '../state/os_keys.dart';
 import 'dart:math';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +9,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
+import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
 import '../state/staged_edit.dart';
@@ -136,7 +138,7 @@ Map<String, int> fanShares(SelectionMove move, UuidValue grabbed, int delta) {
           staggerShare(
                   rank: rank, held: held, count: order.length, delta: delta)
               .round(),
-          -(ins[id] ?? 0)),
+          -max(ins[id] ?? 0, 0)),
   };
 }
 
@@ -199,7 +201,32 @@ BarBounds barBounds({
 /// there is nothing to run out of and both ends drag freely, the way a Solid's
 /// do.
 int? footageSourceFrames(BridgeMediaInfo info, int fpsNum, int fpsDen) =>
-    info.isStill ? null : frameOfTime(info.duration, fpsNum, fpsDen);
+    info.isStill
+        ? null
+        : (info.duration.num / info.duration.den * fpsNum / fpsDen).round();
+
+const unseenLayerKinds = {
+  BridgeLayerKind.camera,
+  BridgeLayerKind.nullLayer,
+  BridgeLayerKind.audio,
+  BridgeLayerKind.bus,
+};
+
+const soundingLayerKinds = {
+  BridgeLayerKind.footage,
+  BridgeLayerKind.precomp,
+  BridgeLayerKind.sequence,
+  BridgeLayerKind.audio,
+  BridgeLayerKind.bus,
+};
+
+Future<BridgeMediaInfo?>? footageInfoOf(BridgeLayerEntry entry,
+        Map<UuidValue, Future<BridgeMediaInfo?>> asked) =>
+    switch (entry.info.source) {
+      ItemReference_Footage(:final field0) =>
+        asked[field0.internalid] ??= field0.mediaInfo(),
+      _ => null,
+    };
 
 /// How far a grab of [grab] may actually travel when the gesture has moved
 /// [delta] frames: inside the layer's source, and never far enough to turn the
@@ -609,7 +636,7 @@ class _BarState extends State<Bar> {
           .where((s) => s.frame != inFrame && s.frame != outFrame),
       magnet: widget.magnet &&
           !snapSuspended(
-              controlPressed: HardwareKeyboard.instance.isControlPressed),
+              controlPressed: ctrlHeld()),
     );
     _caught = result.caught;
     return result.delta;
@@ -648,7 +675,7 @@ class _BarState extends State<Bar> {
     // it is: the part of a frame its in point stands past the whole one.
     final past = info.kind == BridgeLayerKind.audio && widget.fps > 0
         ? (info.span.inPoint.num / info.span.inPoint.den * widget.fps - inFrame)
-            .clamp(0.0, 1.0)
+            .clamp(-1.0, 1.0)
         : 0.0;
     final left = widget.axis.xOf(drawIn + past);
     final width = (widget.axis.xOf(drawOut + past) - left).clamp(2.0, 1e6);
@@ -932,12 +959,12 @@ class _BarState extends State<Bar> {
                             _publishPreview();
                           });
                           final write = _writeFor(inFrame, outFrame);
-                          if (write != null) {
+                          if (write != null || _tick.active) {
                             _tick.tick(
                                 ProjectReference(
                                     internalid:
                                         widget.entry.layer.internalprojectId),
-                                write);
+                                write ?? () {});
                           }
                         },
                   onHorizontalDragEnd: widget.razor || held
@@ -1317,36 +1344,46 @@ class _BarState extends State<Bar> {
     }
 
     final span = widget.entry.info.span;
-    var newIn = inFrame;
-    var newOut = outFrame;
-    var offsetShift = 0;
-    switch (grab) {
-      case BarGrab.move:
-        newIn += delta;
-        newOut += delta;
-        offsetShift = delta;
-      case BarGrab.trimIn:
-        newIn += delta;
-      case BarGrab.trimOut:
-        newOut += delta;
+    if (grab == BarGrab.move) {
+      return () => widget.entry.layer.setSpan(
+            span: spanMoved(span,
+                from: widget.comp.timeOfFrame(frame: 0),
+                to: widget.comp.timeOfFrame(frame: delta)),
+          );
     }
+    final newIn = inFrame + (grab == BarGrab.trimIn ? delta : 0);
+    final newOut = outFrame + (grab == BarGrab.trimOut ? delta : 0);
     // A bar cannot be trimmed past itself; the op refuses it, and refusing here
     // first means the gesture simply stops rather than raising.
     if (newOut <= newIn) return null;
 
     return () => widget.entry.layer.setSpan(
           span: BridgeSpan(
-            inPoint: widget.comp.timeOfFrame(frame: newIn),
-            outPoint: widget.comp.timeOfFrame(frame: newOut),
-            startOffset: offsetShift == 0
-                ? span.startOffset
-                : widget.comp.timeOfFrame(
-                    frame: widget.comp.frameAtTime(time: span.startOffset) +
-                        offsetShift,
-                  ),
+            inPoint: grab == BarGrab.trimIn
+                ? widget.comp.timeOfFrame(frame: newIn)
+                : span.inPoint,
+            outPoint: grab == BarGrab.trimOut
+                ? widget.comp.timeOfFrame(frame: newOut)
+                : span.outPoint,
+            startOffset: span.startOffset,
           ),
         );
   }
+}
+
+BridgeSpan spanMoved(BridgeSpan span,
+    {required BridgeRational from, required BridgeRational to}) {
+  final common = [span.inPoint, span.outPoint, span.startOffset, from, to]
+      .map((t) => t.den.toInt())
+      .fold(1, (a, b) => a ~/ a.gcd(b) * b);
+  int on(BridgeRational t) => t.num.toInt() * (common ~/ t.den.toInt());
+  BridgeRational moved(BridgeRational t) =>
+      BridgeRational(num: on(t) + on(to) - on(from), den: common);
+  return BridgeSpan(
+    inPoint: moved(span.inPoint),
+    outPoint: moved(span.outPoint),
+    startOffset: moved(span.startOffset),
+  );
 }
 
 enum BarGrab { move, trimIn, trimOut }

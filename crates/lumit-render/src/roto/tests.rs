@@ -435,6 +435,37 @@ fn a_sidecar_whose_numbers_do_not_hold_together_is_refused() {
 }
 
 #[test]
+fn a_long_run_that_fills_the_frame_is_read_back() {
+    let (width, height, count) = (1_920_u32, 1_080_u32, 2_100_i64);
+    let lz4 = lz4_flex::compress_prepend_size(&vec![255_u8; 1_920 * 1_080]);
+    let run = record_to_run(Record {
+        key: [0_u8; 32],
+        width,
+        height,
+        fps: 60.0,
+        clip_frames: 2_100,
+        made_with: String::new(),
+        frames: (0..count)
+            .map(|frame| FrameRecord {
+                frame,
+                chain: [1_u8; 32],
+                bbox: [0, 0, width, height],
+                lz4: lz4.clone(),
+            })
+            .collect(),
+    })
+    .expect("a run");
+    let key = RotoKey {
+        media: [0_u8; 16],
+        run: [0_u8; 16],
+        rendered: false,
+    };
+    let bytes = encode(key, &run).expect("encodes");
+    let back = decode(&bytes, None).expect("a run Lumit wrote is one it reads");
+    assert_eq!(back.frames.len(), 2_100);
+}
+
+#[test]
 fn a_cancel_keeps_the_prefix_it_finished() {
     let _guard = serially();
     set_test_cache_dir(None);
@@ -503,6 +534,27 @@ fn a_propagate_resumes_from_its_own_partial_run() {
         partial.matte(0).expect("the solo base")[..],
         "the lent base is byte-identical to the one the solo filed"
     );
+}
+
+#[test]
+fn two_layers_of_one_clip_keep_each_others_mattes() {
+    let _guard = serially();
+    let dir = tempfile::tempdir().expect("a temp dir");
+    set_test_cache_dir(Some(dir.path().to_path_buf()));
+    let fingerprint = lumit_core::model::Fingerprint {
+        size: 1024,
+        head_tail_hash: "roto-halves".into(),
+        mtime_secs: 0,
+    };
+    let block = block_at(2);
+    let key = RotoKey::new(&fingerprint, &block, RotoSettings::default());
+    for range in [(0, 3), (3, 5)] {
+        let mut half = job(block.clone(), 9);
+        (half.key, half.range) = (Some(key), Some(range));
+        run(half, &never());
+    }
+    let kept = read_sidecar(dir.path(), key).expect("the file both halves share");
+    assert_eq!((kept.first_frame, kept.last_frame), (0, 5));
 }
 
 /// The store's own contract: a published run answers by frame, the warm cache

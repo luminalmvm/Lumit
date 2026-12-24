@@ -288,3 +288,20 @@ fn a_missing_block_is_silence_that_is_counted_and_then_filled() {
     );
     assert!((out[255 * 2] - whole.samples[30_255 * 2]).abs() < 1e-6);
 }
+
+#[test]
+fn a_resting_engine_sleeps_until_it_is_woken() {
+    let shared = Arc::new(Shared::new(None));
+    shared.resting.store(true, Ordering::Relaxed);
+    let (told, heard) = std::sync::mpsc::channel();
+    let napper = Arc::clone(&shared);
+    let thread = std::thread::spawn(move || {
+        napper.nap(std::time::Duration::from_millis(1));
+        let _ = told.send(());
+    });
+    let soon = std::time::Duration::from_millis(100);
+    assert!(heard.recv_timeout(soon).is_err());
+    shared.resting.store(false, Ordering::Relaxed);
+    thread.thread().unpark();
+    assert!(heard.recv_timeout(20 * soon).is_ok());
+}

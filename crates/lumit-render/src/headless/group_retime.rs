@@ -25,6 +25,7 @@ impl<'a> GroupBuses<'a> {
                 let retime = Retimed {
                     map: group.retime.clone()?,
                     origin_s: base_s,
+                    comp_start_s: base_s,
                     held: None,
                     pitch_follows_speed: true,
                 };
@@ -35,6 +36,7 @@ impl<'a> GroupBuses<'a> {
                         pan: Property::zero(),
                         offset_s: base_s,
                         fade: None,
+                        driven: None,
                         chain: None,
                         scope: None,
                         retime: Some(Arc::new(BusRetime {

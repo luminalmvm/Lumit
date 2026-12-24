@@ -1,11 +1,13 @@
 //! Per-layer motion blur: one layer drawn at its sub-frame placements and
 //! averaged (docs/06 §4).
 
+use super::gas_soft::Front;
+use super::pipelines::ATTACHMENTS_KEPT;
 use super::{
-    scaled_size, Blend, CompositeLayer, Compositor, LayerUniform, MbSample, PIECE_CORNERS,
+    scaled_size, Blend, CompositeLayer, Compositor, LayerUniform, MbSample, Region, PIECE_CORNERS,
 };
 use crate::GpuContext;
-use glam::Mat4;
+use glam::{vec4, Mat4};
 
 impl Compositor {
     /// The premultiplied average of one layer drawn at N sub-frame placements —
@@ -21,10 +23,10 @@ impl Compositor {
     ///
     /// `three_d`, `pre` and `camera` place every sub-copy exactly as the
     /// layer's own draw would be placed, a sample's own `pre` standing in for
-    /// the layer's when its parents or the camera move. The caller composites the returned comp-sized texture 1:1
-    /// (identity placement, `size = (width, height)`) carrying the layer's real
-    /// blend, opacity, matte and mask, so those apply once to the averaged
-    /// image, never per sub-copy.
+    /// the layer's when its parents or the camera move. `mask` is in the layer's
+    /// own space, so it moves with every sub-copy. The caller composites the
+    /// returned texture 1:1 over the [`Region`] it covers, carrying the layer's
+    /// real blend, opacity and matte, so those apply once to the averaged image.
     ///
     /// This is the single helper both the preview and the export path call, so
     /// per-layer motion blur is identical between them. An empty
@@ -34,7 +36,7 @@ impl Compositor {
     /// `render_scale` splits logical from actual exactly as
     /// [`Self::composite_seeded`] does: placements stay in LOGICAL comp
     /// pixels, the smear target and fp32 accumulators take the ACTUAL
-    /// [`scaled_size`] dims. Export passes 1.0.
+    /// pixels of the part of the comp the layer crosses. Export passes 1.0.
     ///
     /// `aa_samples` is the project's anti-aliasing count, and it must be the
     /// same one the composite is drawn at: each sub-frame placement is a quad
@@ -59,8 +61,43 @@ impl Compositor {
         render_scale: f32,
         aa_samples: u32,
         gas: Option<&crate::fx::cloud::Gas>,
-    ) -> wgpu::Texture {
-        let (tw, th) = scaled_size(width, height, render_scale);
+        mask: Option<&wgpu::Texture>,
+    ) -> (wgpu::Texture, Region) {
+        let full = scaled_size(width, height, render_scale);
+        let copy = |s: &MbSample| CompositeLayer {
+            texture,
+            size,
+            position: s.position,
+            anchor: s.anchor,
+            scale: s.scale,
+            rotation_deg: s.rotation_deg,
+            opacity: 100.0,
+            matte: None,
+            blend: Blend::Add,
+            z: s.z,
+            rotation_x_deg: s.rotation_x_deg,
+            rotation_y_deg: s.rotation_y_deg,
+            three_d,
+            layer_mask: None,
+            pre: s.pre.or(pre),
+            premultiplied,
+        };
+        let (width, height) = (width as f32, height as f32);
+        let places = samples
+            .iter()
+            .map(|s| copy(s).matrix(width, height, camera.as_ref(), None));
+        let [x0, y0, x1, y1] = match gas {
+            Some(_) => [0, 0, full.0, full.1],
+            None => crossed(places, full),
+        };
+        let (tw, th) = (x1 - x0, y1 - y0);
+        let (dx, dy) = (width / full.0 as f32, height / full.1 as f32);
+        let region = Region {
+            x: x0 as f32 * dx,
+            y: y0 as f32 * dy,
+            w: tw as f32 * dx,
+            h: th as f32 * dy,
+        };
         let target = ctx.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("mb-average"),
             size: wgpu::Extent3d {
@@ -90,6 +127,7 @@ impl Compositor {
         let src_view = texture.create_view(&Default::default());
         let white_view = self.white.create_view(&Default::default());
         let black_view = self.black.create_view(&Default::default());
+        let mask_view = mask.unwrap_or(&self.white).create_view(&Default::default());
         // Every copy's uniform in one buffer, each at its own offset, read
         // through one bind group. A bind group per copy held one of the
         // driver's few sampler slots each until the frame was done, and a
@@ -100,31 +138,11 @@ impl Compositor {
             u64::from(ctx.device.limits().min_uniform_buffer_offset_alignment),
         );
         let mut bytes = vec![0u8; (stride * samples.len().max(1) as u64) as usize];
+        let mut middle = None;
         for (i, s) in samples.iter().enumerate() {
-            let layer = CompositeLayer {
-                texture,
-                size,
-                position: s.position,
-                anchor: s.anchor,
-                scale: s.scale,
-                rotation_deg: s.rotation_deg,
-                opacity: 100.0,
-                matte: None,
-                blend: Blend::Add,
-                z: s.z,
-                rotation_x_deg: s.rotation_x_deg,
-                rotation_y_deg: s.rotation_y_deg,
-                three_d,
-                layer_mask: None,
-                pre: s.pre.or(pre),
-                premultiplied,
-            };
             let uniform = LayerUniform {
-                matrix: layer
-                    // No region: a motion-blur sub-copy is averaged into a
-                    // comp-sized texture and the caller composites THAT,
-                    // where the region applies once.
-                    .matrix(width as f32, height as f32, camera.as_ref(), None)
+                matrix: copy(s)
+                    .matrix(width, height, camera.as_ref(), Some(region))
                     .to_cols_array_2d(),
                 // No matte on a sub-copy: the layer's matte applies to the
                 // averaged result at the caller's 1:1 composite. Full alpha —
@@ -134,6 +152,9 @@ impl Compositor {
                 cut: [0.0; 4],
                 piece: [[0.0; 4]; PIECE_CORNERS / 2],
             };
+            if i == samples.len() / 2 {
+                middle = Some(uniform.matrix);
+            }
             bytes[i * stride as usize..][..one as usize]
                 .copy_from_slice(bytemuck::bytes_of(&uniform));
         }
@@ -171,7 +192,7 @@ impl Compositor {
                 },
                 wgpu::BindGroupEntry {
                     binding: 5,
-                    resource: wgpu::BindingResource::TextureView(&white_view),
+                    resource: wgpu::BindingResource::TextureView(&mask_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 4,
@@ -189,44 +210,58 @@ impl Compositor {
         // quad, so the accumulate() full-frame ping-pong can't apply. Instead:
         // render each placement into a cleared fp16 temp (0 outside its quad),
         // add that temp into an fp32 running sum full-frame, and resolve once.
-        let [accum_a, accum_b, temp] = self.mb_scratch(ctx, tw, th);
-        let temp_view = temp.create_view(&Default::default());
+        //
+        // A Mac adds into fp32 with the blend itself, so there every placement
+        // goes straight into the sum in one pass.
+        let one_pass = cfg!(target_os = "macos")
+            && ctx
+                .device
+                .features()
+                .contains(wgpu::Features::FLOAT32_FILTERABLE);
+        let format = if one_pass {
+            wgpu::TextureFormat::Rgba32Float
+        } else {
+            mb_temp_format(ctx)
+        };
         // Trap 4: the placement quads are geometry, so they get the same
         // multisample treatment the composite does, resolving into `temp` —
         // which is what the fp32 add pass then reads, single-sample as ever.
         let aa_samples = aa_samples.max(1);
         // The composite's kept attachment when the shapes agree: every
         // placement clears it before drawing.
+        let sum_desc = wgpu::TextureDescriptor {
+            label: Some("mb-sum"),
+            size: wgpu::Extent3d {
+                width: tw,
+                height: th,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        };
         let temp_msaa = (aa_samples > 1).then(|| {
             self.attachment(
                 ctx,
                 &wgpu::TextureDescriptor {
                     label: Some("mb-temp-msaa"),
-                    size: wgpu::Extent3d {
-                        width: tw,
-                        height: th,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
                     sample_count: aa_samples,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: mb_temp_format(ctx),
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                    view_formats: &[],
+                    ..sum_desc.clone()
                 },
             )
         });
         let temp_msaa_view = temp_msaa
             .as_ref()
             .map(|t| t.create_view(&Default::default()));
-        let format = mb_temp_format(ctx);
         let pipelines = self.pipelines_in(ctx, aa_samples, format, None);
         let gassed = gas.map(|g| (self.gas_set_in(ctx, aa_samples, format, None, g), g));
-        let a_view = accum_a.create_view(&Default::default());
-        let b_view = accum_b.create_view(&Default::default());
 
         // Identity full-frame placement for the add and resolve passes.
-        let ident_matrix = self.full_frame_matrix(width, height, None);
+        let ident_matrix = self.full_frame_matrix(tw, th, None);
         // Full-frame uniform for the add/resolve passes; `px` is the add weight
         // (1/N), applied in f32 by fs_add_f32 (fs_copy_f32 ignores it).
         let full_uniform = |px: f32| {
@@ -247,116 +282,147 @@ impl Compositor {
             )
         };
 
-        // The add pass reads the temp and one side of the running sum, so two
-        // bind groups serve every batch, one for each side.
-        let ubuf = full_uniform(weight_frac);
-        let add_bind = |prev_view: &wgpu::TextureView| {
-            ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("mb-add"),
-                layout: &self.accum_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&temp_view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&self.sampler),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: ubuf.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 6,
-                        resource: wgpu::BindingResource::TextureView(prev_view),
-                    },
-                ],
-            })
-        };
-        let (add_from_a, add_from_b) = (add_bind(&a_view), add_bind(&b_view));
-        let mut encoder = ctx.encoder("mb-average");
-        // The running sum starts at zero.
-        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("mb-accum-clear"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &a_view,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            ..Default::default()
-        });
-
-        let mut prev_is_a = true;
-        // A few placements are summed into the temp at a time, so a fast
-        // layer drawn a hundred times does not pay a full-frame add for each.
-        // Four keep the half-float sum within a tenth of a percent.
-        for batch in offsets.chunks(4) {
-            // Sum these placements into a cleared temp: premul(source) where
-            // each quad falls, 0 elsewhere.
-            {
-                let (draw_view, resolve) = match &temp_msaa_view {
-                    Some(ms) => (ms, Some(&temp_view)),
-                    None => (&temp_view, None),
+        let soft = gas.filter(|g| g.ahead()).zip(middle.as_ref());
+        let soft = soft.map(|(g, m)| self.gas_front(ctx, g, &g.whole, (tw, th), Front::Moving(m)));
+        let place = |mut encoder, into: &wgpu::TextureView, batch: &[u32]| {
+            let tiles = self.gas_tiles((tw, th), gas, batch.len());
+            for (n, &[x, y, w, h]) in tiles.iter().enumerate() {
+                if n > 0 {
+                    drop(encoder);
+                    ctx.flush();
+                    encoder = ctx.encoder("mb-average");
+                }
+                let last = n + 1 == tiles.len();
+                let (view, resolve_target) = match &temp_msaa_view {
+                    Some(ms) => (ms, last.then_some(into)),
+                    None => (into, None),
                 };
                 let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("mb-placement"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: draw_view,
-                        resolve_target: resolve,
+                        view,
+                        resolve_target,
                         ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            load: if n == 0 {
+                                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                            } else {
+                                wgpu::LoadOp::Load
+                            },
                             store: wgpu::StoreOp::Store,
                         },
                     })],
                     ..Default::default()
                 });
+                rp.set_scissor_rect(x, y, w, h);
                 rp.set_pipeline(
                     gassed
                         .as_ref()
                         .map_or(&pipelines.plus, |(set, _)| &set.plus),
                 );
                 if let Some((_, g)) = &gassed {
-                    rp.set_bind_group(1, &g.whole, &[]);
+                    rp.set_bind_group(1, soft.as_ref().unwrap_or(&g.whole), &[]);
                 }
                 for &offset in batch {
                     rp.set_bind_group(0, &bind, &[offset]);
                     rp.draw(0..6, 0..1);
                 }
             }
-            // Add the temp into the fp32 running sum (whole frame at once).
-            let (add_bind, next_view) = if prev_is_a {
-                (&add_from_a, &b_view)
-            } else {
-                (&add_from_b, &a_view)
-            };
-            {
-                let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            encoder
+        };
+        let mut encoder = ctx.encoder("mb-average");
+        let (sum, spare, weight) = if one_pass {
+            let sum = self.attachment(ctx, &sum_desc);
+            encoder = place(encoder, &sum.create_view(&Default::default()), &offsets);
+            (sum, None, weight_frac)
+        } else {
+            let [accum_a, accum_b, temp] = self.mb_scratch(ctx, tw, th);
+            let temp_view = temp.create_view(&Default::default());
+            let a_view = accum_a.create_view(&Default::default());
+            let b_view = accum_b.create_view(&Default::default());
+            // The add pass reads the temp and one side of the running sum, so two
+            // bind groups serve every batch, one for each side.
+            let ubuf = full_uniform(weight_frac);
+            let add_bind = |prev_view: &wgpu::TextureView| {
+                ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("mb-add"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: next_view,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                            store: wgpu::StoreOp::Store,
+                    layout: &self.accum_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&temp_view),
                         },
-                    })],
-                    ..Default::default()
-                });
-                rp.set_pipeline(&self.pipeline_add_f32);
-                rp.set_bind_group(0, add_bind, &[]);
-                rp.draw(0..6, 0..1);
-            }
-            prev_is_a = !prev_is_a;
-        }
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(&self.sampler),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: ubuf.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 6,
+                            resource: wgpu::BindingResource::TextureView(prev_view),
+                        },
+                    ],
+                })
+            };
+            let (add_from_a, add_from_b) = (add_bind(&a_view), add_bind(&b_view));
+            // The running sum starts at zero.
+            encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("mb-accum-clear"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &a_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
 
-        // Resolve the fp32 sum (in accum_a when the next write would target it)
-        // back to the working format.
-        let sum_view = if prev_is_a { &a_view } else { &b_view };
-        let rbuf = full_uniform(1.0);
+            let mut prev_is_a = true;
+            // A few placements are summed into the temp at a time, so a fast
+            // layer drawn a hundred times does not pay a full-frame add for each.
+            // Four keep the half-float sum within a tenth of a percent.
+            for batch in offsets.chunks(4) {
+                encoder = place(encoder, &temp_view, batch);
+                // Add the temp into the fp32 running sum (whole frame at once).
+                let (add_bind, next_view) = if prev_is_a {
+                    (&add_from_a, &b_view)
+                } else {
+                    (&add_from_b, &a_view)
+                };
+                {
+                    let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("mb-add"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: next_view,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                                store: wgpu::StoreOp::Store,
+                            },
+                        })],
+                        ..Default::default()
+                    });
+                    rp.set_pipeline(&self.pipeline_add_f32);
+                    rp.set_bind_group(0, add_bind, &[]);
+                    rp.draw(0..6, 0..1);
+                }
+                prev_is_a = !prev_is_a;
+            }
+
+            let (sum, other) = if prev_is_a {
+                (accum_a, accum_b)
+            } else {
+                (accum_b, accum_a)
+            };
+            (sum, Some([other, temp]), 1.0)
+        };
+        // Resolve the fp32 sum back to the working format.
+        let sum_view = sum.create_view(&Default::default());
+        let rbuf = full_uniform(weight);
         let copy_bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("mb-resolve"),
             layout: &self.accum_layout,
@@ -375,7 +441,7 @@ impl Compositor {
                 },
                 wgpu::BindGroupEntry {
                     binding: 6,
-                    resource: wgpu::BindingResource::TextureView(sum_view),
+                    resource: wgpu::BindingResource::TextureView(&sum_view),
                 },
             ],
         });
@@ -397,25 +463,29 @@ impl Compositor {
             rp.draw(0..6, 0..1);
         }
         drop(encoder);
-        drop((uniforms, ubuf, rbuf));
         if let Some(msaa) = temp_msaa {
             self.give_back(ctx, msaa);
         }
-        self.keep_mb_scratch(ctx, [accum_a, accum_b, temp]);
-        target
+        match spare {
+            Some([other, temp]) => self.keep_mb_scratch(ctx, [sum, other, temp]),
+            None => self.give_back(ctx, sum),
+        }
+        (target, region)
     }
 
-    /// The scratch kept by the last blurring layer when it has this size, or
-    /// a new set: the two halves of the fp32 running sum, and the temp each
-    /// batch of placements is drawn into. Each is cleared before it is read,
-    /// so what it held last time never shows.
+    /// The scratch kept by an earlier blurring layer of this size, or a new
+    /// set: the two halves of the fp32 running sum, and the temp each batch of
+    /// placements is drawn into. Each is cleared before it is read, so what it
+    /// held last time never shows.
     fn mb_scratch(&self, ctx: &GpuContext, tw: u32, th: u32) -> [wgpu::Texture; 3] {
-        let kept = self.mb_kept.lock().ok().and_then(|mut k| k.take());
-        if let Some((kept, _)) = kept {
-            let [a, _, temp] = &kept;
-            if (a.width(), a.height(), temp.format()) == (tw, th, mb_temp_format(ctx)) {
-                return kept;
-            }
+        let kept = self.mb_kept.lock().ok().and_then(|mut k| {
+            let at = k.iter().position(|([a, _, temp], _)| {
+                (a.width(), a.height(), temp.format()) == (tw, th, mb_temp_format(ctx))
+            })?;
+            Some(k.remove(at).0)
+        });
+        if let Some(kept) = kept {
+            return kept;
         }
         let make = |label: &str, format: wgpu::TextureFormat| {
             ctx.device.create_texture(&wgpu::TextureDescriptor {
@@ -450,12 +520,19 @@ impl Compositor {
             .iter()
             .map(|t| crate::texture_bytes(t.format(), t.width(), t.height()))
             .sum();
-        let held = ctx.ledger().reserve(lumit_budget::Tier::Vram, bytes).ok();
-        if held.is_none() && !ctx.in_frame() {
+        let Ok(mut kept) = self.mb_kept.lock() else {
             return;
+        };
+        while kept.len() >= ATTACHMENTS_KEPT {
+            kept.remove(0);
         }
-        if let Ok(mut k) = self.mb_kept.lock() {
-            *k = Some((scratch, held));
+        let mut held = ctx.ledger().reserve(lumit_budget::Tier::Vram, bytes).ok();
+        if held.is_none() && !kept.is_empty() {
+            kept.clear();
+            held = ctx.ledger().reserve(lumit_budget::Tier::Vram, bytes).ok();
+        }
+        if held.is_some() || ctx.in_frame() {
+            kept.push((scratch, held));
         }
     }
 }
@@ -464,5 +541,104 @@ fn mb_temp_format(ctx: &GpuContext) -> wgpu::TextureFormat {
     match ctx.working() {
         wgpu::TextureFormat::Rgba8Unorm => crate::WORKING_FORMAT,
         format => format,
+    }
+}
+
+const STEP: u32 = 128;
+
+/// The pixels of a `full` target that any of `places` draws in, out to the next
+/// [`STEP`] so a moving layer's targets keep their size from frame to frame.
+fn crossed(places: impl Iterator<Item = Mat4>, full: (u32, u32)) -> [u32; 4] {
+    let whole = [0, 0, full.0, full.1];
+    let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
+    for place in places {
+        for (x, y) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+            let p = place * vec4(x, y, 0.0, 1.0);
+            let at = [
+                (p.x / p.w + 1.0) * 0.5 * full.0 as f32,
+                (1.0 - p.y / p.w) * 0.5 * full.1 as f32,
+            ];
+            if p.w < 1e-3 || !at[0].is_finite() || !at[1].is_finite() {
+                return whole;
+            }
+            for i in 0..2 {
+                lo[i] = lo[i].min(at[i]);
+                hi[i] = hi[i].max(at[i]);
+            }
+        }
+    }
+    let span = |i: usize, most: u32| {
+        let from = (lo[i] - 2.0).clamp(0.0, (most - 1) as f32) as u32 / STEP * STEP;
+        let to = (hi[i] + 2.0).clamp(0.0, most as f32).ceil() as u32;
+        (from, to.max(from + 1).next_multiple_of(STEP).min(most))
+    };
+    let ((x0, x1), (y0, y1)) = (span(0, full.0), span(1, full.1));
+    [x0, y0, x1, y1]
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bright_moving_layer_keeps_its_light_and_coverage_at_every_depth() {
+        let Some(ctx) = crate::test_support::lease() else {
+            crate::no_adapter();
+            return;
+        };
+        let bright: Vec<u8> = [4.0f32, 4.0, 4.0, 1.0]
+            .repeat(16)
+            .into_iter()
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        let bright = ctx.colour().upload_float_frame(&ctx, &bright, 4, 4);
+        let smear = |step: f32| {
+            let samples: Vec<MbSample> = (0..8u8)
+                .map(|k| MbSample {
+                    position: (f32::from(k) * step, 0.0),
+                    anchor: (0.0, 0.0),
+                    scale: (100.0, 100.0),
+                    rotation_deg: 0.0,
+                    z: 0.0,
+                    rotation_x_deg: 0.0,
+                    rotation_y_deg: 0.0,
+                    pre: None,
+                })
+                .collect();
+            let (blurred, _) = ctx.compositor().motion_blur_average(
+                &ctx,
+                32,
+                4,
+                &bright,
+                false,
+                (4.0, 4.0),
+                &samples,
+                false,
+                None,
+                None,
+                1.0,
+                1,
+                None,
+                None,
+            );
+            let px = ctx.colour().readback_linear_f32(&ctx, &blurred).unwrap();
+            let at = (32 + 1) * 4;
+            (px[at].min(1.0), px[at + 3])
+        };
+        let near = |(light, alpha): (f32, f32), (l, a): (f32, f32)| {
+            (light - l).abs() < 0.01 && (alpha - a).abs() < 0.01
+        };
+        let mut wrong = Vec::new();
+        for bits in [16, 8, 32] {
+            ctx.set_working_bits(bits);
+            for (step, expected) in [(4.0, (0.5, 0.125)), (0.0, (1.0, 1.0))] {
+                let got = smear(step);
+                if !near(got, expected) {
+                    wrong.push((bits, step, got, expected));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "bits, step, got, expected: {wrong:?}");
     }
 }

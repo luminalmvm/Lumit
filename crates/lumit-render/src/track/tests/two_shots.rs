@@ -1,0 +1,124 @@
+use super::*;
+
+fn shot(from: i64) -> CameraSolve {
+    let mut solve = written_solve();
+    for pose in &mut solve.poses {
+        pose.frame += from;
+        pose.position[1] = from as f64;
+    }
+    solve
+}
+
+fn cut_up(media: Uuid) -> Document {
+    let (mut doc, mut comp) = linked_document(media);
+    let shot = comp.layers.pop().expect("the shot");
+    let placed = |from: i64, frames: u32, name: &str| {
+        let mut layer = shot.clone();
+        layer.id = Uuid::now_v7();
+        layer.start_offset = secs(-from, FPS as i64);
+        layer.effects = vec![lumit_core::fx::builtins::instantiate(name).expect("built in")];
+        let rows = layer.effects.iter_mut().flat_map(|e| &mut e.params);
+        for p in rows.filter(|p| p.id == "frames") {
+            p.value = EffectValue::Choice(frames);
+        }
+        layer
+    };
+    comp.layers = vec![
+        placed(0, 0, PLANAR_TRACK),
+        placed(0, 1, CAMERA_TRACK),
+        placed(240, 1, CAMERA_TRACK),
+        placed(5, 1, CAMERA_TRACK),
+    ];
+    doc.items
+        .retain(|i| !matches!(i, ProjectItem::Composition(_)));
+    doc.items.push(ProjectItem::Composition(comp.into()));
+    online(&mut doc, media, "cut-up");
+    doc
+}
+
+#[test]
+fn two_shots_of_one_file_each_keep_their_own_solve() {
+    let _serial = serially();
+    let dir = tempfile::tempdir().unwrap();
+    with_cache(dir.path());
+    let media = Uuid::now_v7();
+    let (doc, comp) = linked_document(media);
+
+    let started = |from: i64| {
+        let mut comp = comp.clone();
+        for layer in &mut comp.layers {
+            if matches!(layer.kind, LayerKind::Footage { .. }) {
+                layer.start_offset = secs(-from, FPS as i64);
+            }
+        }
+        comp
+    };
+    publish(media, FPS, 500, shot(0));
+    publish(media, FPS, 500, shot(240));
+
+    let doc = Arc::new(doc);
+    for from in [0, 240] {
+        let got = linked_pose(&doc, &started(from), 0.5).expect("a camera");
+        assert_eq!(got.state, lumit_core::track::LinkState::Derived);
+        assert_eq!(got.pose.position.1, from as f64, "the shot at {from}");
+    }
+
+    publish(media, FPS, 500, shot(10));
+    assert_eq!(solved(media, 0).map(|s| s.first_frame), Some(10));
+    assert_eq!(solved(media, 250).map(|s| s.first_frame), Some(240));
+    clear();
+}
+
+#[test]
+fn a_project_opened_again_asks_for_every_shot() {
+    let jobs = warm_jobs(&cut_up(Uuid::now_v7()));
+    let cameras: Vec<_> = jobs
+        .iter()
+        .filter(|job| job.kind == JobKind::Camera)
+        .filter_map(|job| job.range.map(|(a, _)| (a * FPS).round()))
+        .collect();
+    assert_eq!(cameras, [0.0, 240.0]);
+}
+
+#[test]
+fn every_shot_of_a_file_reaches_another_machine() {
+    let _serial = serially();
+    let (here, there) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let media = Uuid::now_v7();
+    let doc = cut_up(media);
+
+    with_cache(here.path());
+    let cameras = warm_jobs(&doc).into_iter();
+    for (job, from) in cameras
+        .filter(|job| job.kind == JobKind::Camera)
+        .zip([0, 240])
+    {
+        let answer = Answer::Camera(Box::new(shot(from)));
+        write_sidecar(here.path(), job.key.expect("a key"), FPS, 500, &answer);
+    }
+    let sent: Vec<_> = crate::sent::files(&doc)
+        .into_iter()
+        .filter_map(|(id, path)| Some((id, std::fs::read(path).ok()?)))
+        .collect();
+    assert_eq!(sent.len(), 2);
+
+    with_cache(there.path());
+    let mut turned = doc.clone();
+    for item in &mut turned.items {
+        if let ProjectItem::Composition(comp) = item {
+            Arc::make_mut(comp).layers.swap(1, 2);
+        }
+    }
+    for (id, bytes) in &sent {
+        assert!(crate::sent::adopt(&turned, *id, bytes));
+    }
+    assert_eq!(solved(media, 0).map(|s| s.first_frame), Some(0));
+    assert_eq!(solved(media, 250).map(|s| s.first_frame), Some(240));
+
+    let last = &warm_jobs(&doc)[2];
+    std::fs::remove_file(there.path().join(last.key.expect("a key").file_name())).unwrap();
+    clear();
+    crate::sent::warm(&doc);
+    assert_eq!(progress(media), Some(Progress::Done));
+    clear();
+}

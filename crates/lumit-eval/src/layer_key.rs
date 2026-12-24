@@ -111,7 +111,9 @@ pub(super) fn feed_layer_clocked(
     if !layer.switches.accepts_lights && comp.layers.iter().any(|l| l.is_light()) {
         h.update(b"unlit");
     }
-    material::feed(h, comp, layer, lt);
+    let context = lumit_core::model::comp_context(doc, comp, t);
+    let read = lumit_core::model::context_reader(&context, t);
+    material::feed(h, comp, layer, &|p| read(layer, p));
     // Collapse changes how a Precomp composites (docs/06 §1.4), so it is
     // content. Hashed only when set, so every pre-collapse key stays valid.
     if lumit_core::model::collapse_state(doc, comp, layer, lt)
@@ -190,7 +192,11 @@ pub(super) fn feed_layer_clocked(
         {
             let llt = clocks.local_time_at(layer, &m);
             h.update(&(i as u32).to_le_bytes());
+            h.update(&[u8::from(clocks.in_span_at(layer, &m))]);
+            let whole = comp;
             let comp = &*clocks.on_clock(comp, m.on);
+            let seen = (whole, m.beside(t));
+            crate::lights::feed_view_then(h, doc, seen, (comp, m.time), stamper);
             feed_layer(h, doc, comp, &above, m.time, llt, quality, stamper, visited)?;
         }
     }
@@ -264,6 +270,7 @@ pub(super) fn feed_layer_clocked(
             for o in window().chain(turned(&crosses)) {
                 let tau = lumit_core::time::frames_on(t, o, comp_dt);
                 h.update(&o.to_le_bytes());
+                crate::lights::feed_view_then(h, doc, (comp, tau), (comp, tau), stamper);
                 // The gates `feed_comp` puts in front of a layer, at `tau`.
                 for l in below.clone().filter(|l| {
                     !l.audio_only
@@ -274,6 +281,8 @@ pub(super) fn feed_layer_clocked(
                         && !matches!(l.kind, LayerKind::Camera { .. })
                 }) {
                     let llt = clocks.local_time(l, tau);
+                    let worn = lumit_core::sequence::transition::read_at(doc, l, llt);
+                    let l = worn.as_ref().unwrap_or(l);
                     feed_layer_clocked(
                         h, doc, comp, l, tau, llt, quality, stamper, visited, clocks,
                     )?;
@@ -389,13 +398,7 @@ pub(super) fn feed_layer_clocked(
     // which is nearly every layer in nearly every project — has to keep the
     // name it already had, or adding this would have thrown away every frame
     // banked by an earlier version.
-    if !layer.paint.is_empty() {
-        h.update(b"paint");
-        // Serialised straight into the hasher (it is an `io::Write`): the same
-        // bytes `to_string` built, with no intermediate String per layer per
-        // frame key. Serialising plain data cannot fail.
-        let _ = serde_json::to_writer(&mut *h, &layer.paint);
-    }
+    crate::paint_key::feed_painted(h, &layer.paint, lt);
 
     // Puppet: the block warps the layer's own pixels at the same seam paint and
     // masks act on, so it is content in exactly the way they are — unlike
@@ -429,11 +432,9 @@ pub(super) fn feed_layer_clocked(
             mr.source.key_byte(),
         ]);
         let mlt = clocks.local_time(src, t);
+        let src = &*lumit_core::grade::groups::seen_at(doc, src, mlt);
         feed_source(h, doc, comp, src, mlt, t, quality, stamper, visited)?;
-        if !src.paint.is_empty() {
-            h.update(b"paint");
-            let _ = serde_json::to_writer(&mut *h, &src.paint);
-        }
+        crate::paint_key::feed_painted(h, &src.paint, mlt);
         puppet_key::feed_puppet(h, src, mlt);
         if mr.source.applies_masks() {
             matte::feed_masks(h, src, mlt);
@@ -449,9 +450,6 @@ pub(super) fn feed_layer_clocked(
         // the same way the source's own draw would. None / Masks leave
         // the key untouched (a bypassed source stack too).
         if mr.source.folds_effects() {
-            // false: the matte render runs the source's stack with no
-            // layer-inputs (v1), so the source's own layer-input refs
-            // are passthrough — don't fold them, matching the render.
             for stack in [&src.effects, &src.styles] {
                 feed_effect_stack(
                     h,
@@ -465,7 +463,7 @@ pub(super) fn feed_layer_clocked(
                     quality,
                     stamper,
                     visited,
-                    false,
+                    true,
                 )?;
             }
         }

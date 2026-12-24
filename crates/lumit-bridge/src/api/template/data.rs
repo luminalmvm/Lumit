@@ -106,8 +106,9 @@ fn core_feeds(feeds: BridgeFeeds, control: Option<String>) -> Result<Feeds, Brid
 /// other ending as CSV.
 #[frb(ignore)]
 pub(crate) fn read_table(path: &Path) -> Result<Table, BridgeError> {
-    let text = lumit_ingress::read_to_string_capped(path, DATA_FILE_MAX_BYTES)
+    let text = lumit_ingress::read_capped(path, DATA_FILE_MAX_BYTES)
         .map_err(|e| BridgeError::ExportFailed(e.to_string()))?;
+    let text = lumit_core::text_file::text_of(&text);
     let format = path
         .file_name()
         .and_then(|n| Format::of_name(&n.to_string_lossy()))
@@ -241,27 +242,7 @@ impl CompositionReference {
         let doc = self.document()?;
         let comp = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
         let template = comp.template().ok_or(BridgeError::InvalidComp)?;
-        let mut feeds = feed::matched(&template, &table.columns);
-        // A column fed by hand before keeps what it fed, by its name.
-        if let Some(before) = comp.template_data() {
-            for (at, name) in table.columns.iter().enumerate() {
-                let was = before
-                    .table
-                    .columns
-                    .iter()
-                    .position(|c| c == name)
-                    .and_then(|i| before.feeds.get(i));
-                if let (Some(was), Some(slot)) = (was, feeds.get_mut(at)) {
-                    slot.clone_from(was);
-                }
-            }
-        }
-        let data = Data {
-            file: path,
-            table,
-            feeds,
-            extra: serde_json::Map::new(),
-        };
+        let data = feed::linked(&template, path, table, comp.template_data().as_ref());
         self.bring_data_files(&data, &folder)?;
         self.commit_data(Some(data))
     }
@@ -340,21 +321,10 @@ impl CompositionReference {
             .composition()?
             .template_data()
             .ok_or(BridgeError::InvalidComp)?;
-        let width = data.table.columns.len();
-        if column as usize >= width {
+        if column as usize >= data.table.columns.len() {
             return Err(BridgeError::InvalidParam);
         }
-        data.feeds.resize(width, Feeds::Nothing);
-        let next = core_feeds(feeds, control)?;
-        // One column feeds a thing, so another that fed it stops.
-        if next != Feeds::Nothing {
-            for other in &mut data.feeds {
-                if *other == next {
-                    *other = Feeds::Nothing;
-                }
-            }
-        }
-        data.feeds[column as usize] = next;
+        data.feed(column as usize, core_feeds(feeds, control)?);
         self.commit_data(Some(data))
     }
 
@@ -393,5 +363,22 @@ impl LayerReference {
             }
             Ok(())
         })
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    #[test]
+    fn a_csv_saved_by_excel_on_windows_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Names.csv");
+        std::fs::write(
+            &path,
+            b"Name;Role\r\nZo\xeb M\xfcller;Caf\xe9 \x96 owner\r\n",
+        )
+        .unwrap();
+        let table = super::read_table(&path).unwrap();
+        assert_eq!(table.rows[0], ["Zoë Müller", "Café – owner"]);
     }
 }

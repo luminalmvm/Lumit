@@ -80,6 +80,7 @@ impl HeadlessRenderer {
                 self.frame_texture_hits += 1;
                 return Ok(PreparedFrame {
                     texture: held.texture.clone(),
+                    handed: held.handed.clone(),
                     reach: self.reach_by_frame.get(&key.0).copied(),
                     cut: self.cut_frames.contains(&key.0),
                 });
@@ -94,6 +95,7 @@ impl HeadlessRenderer {
         // only the frames it actually happened to are dropped.
         let subs_before = self.flare_substitutions();
         let cuts_before = lumit_core::largest_picture::cuts();
+        let starved_before = self.gpu.starved();
         let (texture, _, _) = self.preview_display_texture_fmt(
             doc,
             comp_id,
@@ -101,8 +103,13 @@ impl HeadlessRenderer {
             quality,
             if bgra { Present::Bgra8 } else { Present::Rgba8 },
         )?;
-        let key = key.filter(|_| self.flare_substitutions() == subs_before);
+        let starved = self.gpu.starved() != starved_before || self.gpu.device_lost();
+        if let Some(parts) = self.parts.as_ref().filter(|_| starved) {
+            parts.fx_cache.borrow_mut().clear();
+        }
+        let key = key.filter(|_| !starved && self.flare_substitutions() == subs_before);
         let texture = std::sync::Arc::new(texture);
+        let handed = self.gpu.hand_over();
         let reach = self.reach_seen;
         let cut = lumit_core::largest_picture::cuts() != cuts_before;
         if let Some(key) = key.filter(|_| cut) {
@@ -128,6 +135,7 @@ impl HeadlessRenderer {
                 key,
                 FrameTexture {
                     texture: texture.clone(),
+                    handed: handed.clone(),
                     provenance,
                     from_lower_tier: false,
                     cost_ms,
@@ -144,6 +152,7 @@ impl HeadlessRenderer {
         }
         Ok(PreparedFrame {
             texture,
+            handed,
             reach,
             cut,
         })
@@ -225,7 +234,7 @@ impl HeadlessRenderer {
                 bgra,
                 cost_ms,
                 provenance,
-                pending: parts.colour.start_readback8(&self.gpu, texture),
+                pending: parts.colour.start_packed_readback8(&self.gpu, texture),
                 backup: false,
                 #[cfg(windows)]
                 copying: None,
@@ -299,7 +308,9 @@ impl HeadlessRenderer {
             bgra,
             cost_ms: held.cost_ms,
             provenance: held.provenance,
-            pending: parts.colour.start_readback8(&self.gpu, &held.texture),
+            pending: parts
+                .colour
+                .start_packed_readback8(&self.gpu, &held.texture),
             backup: true,
             #[cfg(windows)]
             copying: None,
@@ -383,6 +394,7 @@ impl HeadlessRenderer {
             .upload_display8(&self.gpu, &bytes, width, height, bgra)?;
         Some(PreparedFrame {
             texture: std::sync::Arc::new(texture),
+            handed: self.gpu.hand_over(),
             reach: None,
             cut: false,
         })
@@ -418,12 +430,14 @@ impl HeadlessRenderer {
                 frame.bgra,
             )?),
         };
+        let handed = self.gpu.hand_over();
         self.frame_textures.insert_with_cost(
             (frame.key, frame.bgra),
             FrameTexture {
                 texture: texture.clone(),
+                handed: handed.clone(),
                 provenance: frame.provenance,
-                from_lower_tier: true,
+                from_lower_tier: frame.kept_below,
                 cost_ms: frame.cost_ms.max(1),
             },
             frame.cost_ms.max(1),
@@ -434,6 +448,7 @@ impl HeadlessRenderer {
         self.start_demotions();
         Some(PreparedFrame {
             texture,
+            handed,
             reach: self.reach_by_frame.get(&frame.key).copied(),
             cut: self.cut_frames.contains(&frame.key),
         })

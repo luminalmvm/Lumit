@@ -148,134 +148,137 @@ fn cr_o(r: f32, g: f32, b: f32) -> vec4<f32> {
     return vec4<f32>(r, g, b, 1.0);
 }
 
-// Two colours met at `f`, or the first while Interpolate palette is off.
-fn cr_step(a: vec4<f32>, b: vec4<f32>, f: f32) -> vec4<f32> {
-    if (p.interpolate == 0u) {
-        return a;
+// The place of colour `i` on the wheel, 0 to 1 clockwise from the top.
+fn cr_place(i: i32) -> f32 {
+    var a = vec4<f32>(0.0, 1.0, 1.0, 1.0);
+    var b = vec4<f32>(1.0);
+    switch p.palette {
+        case 0u: {
+            a = vec4<f32>(p.position_1, p.position_2, p.position_3, p.position_4) / 100.0;
+            b = vec4<f32>(p.position_5, p.position_6, p.position_7, p.position_8) / 100.0;
+        }
+        case 2u: { a = vec4<f32>(0.0, 1.0 / 6.0, 2.0 / 6.0, 0.5); b = vec4<f32>(4.0 / 6.0, 5.0 / 6.0, 1.0, 1.0); }
+        case 5u: { a = vec4<f32>(0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0); }
+        case 7u, 10u: { a = vec4<f32>(0.0, 0.5, 1.0, 1.0); }
+        case 8u: { a = vec4<f32>(0.0, 0.25, 0.5, 0.75); }
+        case 9u: { a = vec4<f32>(0.0, 0.2, 0.4, 0.6); b = vec4<f32>(0.75, 0.9, 1.0, 1.0); }
+        case 11u: { a = vec4<f32>(0.0, 0.2, 0.33, 0.45); b = vec4<f32>(0.55, 0.7, 0.85, 1.0); }
+        case 12u: { a = vec4<f32>(0.0, 0.2, 0.35, 0.5); b = vec4<f32>(0.65, 0.8, 0.9, 1.0); }
+        case 13u: { a = vec4<f32>(0.0, 0.2, 0.45, 0.6); b = vec4<f32>(0.75, 0.9, 1.0, 1.0); }
+        case 14u: { a = vec4<f32>(0.0, 0.15, 0.35, 0.55); b = vec4<f32>(0.75, 0.9, 1.0, 1.0); }
+        default: {}
     }
-    return mix(a, b, clamp(f, 0.0, 1.0));
+    let four = select(b, a, i < 4);
+    let two = select(four.zw, four.xy, (i & 2) == 0);
+    return select(two.y, two.x, (i & 1) == 0);
 }
 
-// A wheel of the first `n` colours (display values, straight alpha), each at
-// a place 0 to 1 clockwise from the top, read at `x`. Between the last colour
-// and the first it wraps round through the top; a colour at the very end of
-// the wheel meets the first at a hard edge.
-fn cr_wheel(at_in: array<f32, 8>, col_in: array<vec4<f32>, 8>, n: i32, x: f32) -> vec4<f32> {
-    var at = at_in;
-    var col = col_in;
-    for (var i = 1; i < n; i += 1) {
-        var j = i;
-        loop {
-            if (j <= 0 || at[j - 1] <= at[j]) {
-                break;
-            }
-            let ta = at[j];
-            at[j] = at[j - 1];
-            at[j - 1] = ta;
-            let tc = col[j];
-            col[j] = col[j - 1];
-            col[j - 1] = tc;
-            j -= 1;
-        }
-    }
-    let last = n - 1;
-    if (x < at[0] || x >= at[last]) {
-        let span = max(1.0 - at[last] + at[0], 1e-6);
-        let f = fract(x - at[last] + 1.0) / span;
-        return cr_step(col[last], col[0], f);
-    }
-    for (var i = 1; i < n; i += 1) {
-        if (x < at[i]) {
-            let f = (x - at[i - 1]) / max(at[i] - at[i - 1], 1e-6);
-            return cr_step(col[i - 1], col[i], f);
-        }
-    }
-    return col[last];
+fn cr_pick(i: i32, a: vec4<f32>, b: vec4<f32>, c: vec4<f32>, d: vec4<f32>,
+           e: vec4<f32>, f: vec4<f32>, g: vec4<f32>, h: vec4<f32>) -> vec4<f32> {
+    let odd = (i & 1) == 1;
+    let low = select(select(a, b, odd), select(c, d, odd), (i & 2) == 2);
+    let high = select(select(e, f, odd), select(g, h, odd), (i & 2) == 2);
+    return select(low, high, i > 3);
 }
 
-// The output cycle read at `x`: None is the Colour and Position rows, the
-// rest are After Effects' presets as its wheel draws them.
-fn cr_palette(x: f32) -> vec4<f32> {
+// Colour `i` of the wheel: display values, straight alpha.
+fn cr_colour(i: i32) -> vec4<f32> {
     let k = cr_o(0.0, 0.0, 0.0);
     let w = cr_o(1.0, 1.0, 1.0);
-    let z = array<f32, 8>(0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0);
+    let red = cr_o(1.0, 0.0, 0.0);
     switch p.palette {
-        case 1u: {
-            return cr_wheel(z, array<vec4<f32>, 8>(vec4<f32>(1.0, 1.0, 1.0, 0.0), w, w, w, w, w, w, w), 2, x);
-        }
+        case 1u: { return vec4<f32>(1.0, 1.0, 1.0, f32(i)); }
         case 2u: {
-            return cr_wheel(array<f32, 8>(0.0, 1.0 / 6.0, 2.0 / 6.0, 0.5, 4.0 / 6.0, 5.0 / 6.0, 1.0, 1.0),
-                array<vec4<f32>, 8>(cr_o(1.0, 0.0, 0.0), cr_o(1.0, 1.0, 0.0), cr_o(0.0, 1.0, 0.0),
-                    cr_o(0.0, 1.0, 1.0), cr_o(0.0, 0.0, 1.0), cr_o(1.0, 0.0, 1.0), k, k), 6, x);
+            return cr_pick(i, red, cr_o(1.0, 1.0, 0.0), cr_o(0.0, 1.0, 0.0), cr_o(0.0, 1.0, 1.0),
+                cr_o(0.0, 0.0, 1.0), cr_o(1.0, 0.0, 1.0), k, k);
         }
-        case 3u: { return cr_wheel(z, array<vec4<f32>, 8>(w, k, k, k, k, k, k, k), 2, x); }
-        case 4u: {
-            return cr_wheel(z, array<vec4<f32>, 8>(k, cr_o(1.0, 0.0, 0.0), k, k, k, k, k, k), 2, x);
-        }
-        case 5u: {
-            return cr_wheel(array<f32, 8>(0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0, 1.0, 1.0, 1.0, 1.0),
-                array<vec4<f32>, 8>(cr_o(1.0, 0.0, 0.0), cr_o(0.0, 1.0, 0.0), cr_o(0.0, 0.0, 1.0),
-                    k, k, k, k, k), 3, x);
-        }
-        case 6u: {
-            return cr_wheel(z, array<vec4<f32>, 8>(cr_o(0.5, 0.5, 0.5), cr_o(0.0, 1.0, 1.0),
-                k, k, k, k, k, k), 2, x);
-        }
-        case 7u: {
-            return cr_wheel(array<f32, 8>(0.0, 0.5, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0),
-                array<vec4<f32>, 8>(k, cr_o(1.0, 0.0, 0.0), k, k, k, k, k, k), 3, x);
-        }
+        case 3u: { return select(k, w, i == 0); }
+        case 4u, 7u: { return select(k, red, i == 1); }
+        case 5u: { return cr_pick(i, red, cr_o(0.0, 1.0, 0.0), cr_o(0.0, 0.0, 1.0), k, k, k, k, k); }
+        case 6u: { return select(cr_o(0.0, 1.0, 1.0), cr_o(0.5, 0.5, 0.5), i == 0); }
         case 8u: {
-            return cr_wheel(array<f32, 8>(0.0, 0.25, 0.5, 0.75, 1.0, 1.0, 1.0, 1.0),
-                array<vec4<f32>, 8>(cr_o(0.45, 0.85, 0.95), cr_o(0.15, 0.6, 0.88),
-                    cr_o(0.08, 0.38, 0.72), cr_o(0.2, 0.68, 0.9), k, k, k, k), 4, fract(x * 4.0));
+            return cr_pick(i, cr_o(0.45, 0.85, 0.95), cr_o(0.15, 0.6, 0.88), cr_o(0.08, 0.38, 0.72),
+                cr_o(0.2, 0.68, 0.9), k, k, k, k);
         }
         case 9u: {
-            return cr_wheel(array<f32, 8>(0.0, 0.2, 0.4, 0.6, 0.75, 0.9, 1.0, 1.0),
-                array<vec4<f32>, 8>(cr_o(0.47, 0.44, 0.22), cr_o(0.5, 0.4, 0.2), cr_o(0.6, 0.33, 0.15),
-                    cr_o(0.66, 0.34, 0.14), cr_o(0.68, 0.36, 0.15), cr_o(0.55, 0.42, 0.2), k, k), 6, x);
+            return cr_pick(i, cr_o(0.47, 0.44, 0.22), cr_o(0.5, 0.4, 0.2), cr_o(0.6, 0.33, 0.15),
+                cr_o(0.66, 0.34, 0.14), cr_o(0.68, 0.36, 0.15), cr_o(0.55, 0.42, 0.2), k, k);
         }
-        case 10u: {
-            return cr_wheel(array<f32, 8>(0.0, 0.5, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0),
-                array<vec4<f32>, 8>(cr_o(0.93, 0.62, 0.5), cr_o(0.55, 0.3, 0.2), k, k, k, k, k, k),
-                2, fract(x * 8.0));
-        }
+        case 10u: { return select(cr_o(0.55, 0.3, 0.2), cr_o(0.93, 0.62, 0.5), i == 0); }
         case 11u: {
-            return cr_wheel(array<f32, 8>(0.0, 0.2, 0.33, 0.45, 0.55, 0.7, 0.85, 1.0),
-                array<vec4<f32>, 8>(cr_o(0.3, 0.65, 0.6), cr_o(0.05, 0.05, 0.45), cr_o(0.1, 0.1, 0.5),
-                    cr_o(0.35, 0.1, 0.45), cr_o(0.05, 0.4, 0.15), cr_o(0.1, 0.5, 0.5),
-                    cr_o(0.25, 0.65, 0.6), k), 7, x);
+            return cr_pick(i, cr_o(0.3, 0.65, 0.6), cr_o(0.05, 0.05, 0.45), cr_o(0.1, 0.1, 0.5),
+                cr_o(0.35, 0.1, 0.45), cr_o(0.05, 0.4, 0.15), cr_o(0.1, 0.5, 0.5),
+                cr_o(0.25, 0.65, 0.6), k);
         }
         case 12u: {
-            return cr_wheel(array<f32, 8>(0.0, 0.2, 0.35, 0.5, 0.65, 0.8, 0.9, 1.0),
-                array<vec4<f32>, 8>(cr_o(0.65, 0.55, 0.4), cr_o(0.85, 0.55, 0.25), cr_o(0.7, 0.45, 0.2),
-                    cr_o(0.2, 0.25, 0.2), cr_o(0.4, 0.3, 0.2), cr_o(0.35, 0.25, 0.4),
-                    cr_o(0.55, 0.5, 0.45), k), 7, x);
+            return cr_pick(i, cr_o(0.65, 0.55, 0.4), cr_o(0.85, 0.55, 0.25), cr_o(0.7, 0.45, 0.2),
+                cr_o(0.2, 0.25, 0.2), cr_o(0.4, 0.3, 0.2), cr_o(0.35, 0.25, 0.4),
+                cr_o(0.55, 0.5, 0.45), k);
         }
         case 13u: {
-            return cr_wheel(array<f32, 8>(0.0, 0.2, 0.45, 0.6, 0.75, 0.9, 1.0, 1.0),
-                array<vec4<f32>, 8>(k, cr_o(0.45, 0.0, 0.0), cr_o(0.8, 0.15, 0.0), cr_o(1.0, 0.5, 0.0),
-                    cr_o(1.0, 0.75, 0.2), cr_o(1.0, 0.93, 0.75), w, k), 7, x);
+            return cr_pick(i, k, cr_o(0.45, 0.0, 0.0), cr_o(0.8, 0.15, 0.0), cr_o(1.0, 0.5, 0.0),
+                cr_o(1.0, 0.75, 0.2), cr_o(1.0, 0.93, 0.75), w, k);
         }
         case 14u: {
-            return cr_wheel(array<f32, 8>(0.0, 0.15, 0.35, 0.55, 0.75, 0.9, 1.0, 1.0),
-                array<vec4<f32>, 8>(cr_o(0.4, 0.18, 0.08), cr_o(0.6, 0.32, 0.12), cr_o(0.85, 0.55, 0.25),
-                    cr_o(0.95, 0.72, 0.4), cr_o(0.85, 0.6, 0.3), cr_o(0.95, 0.75, 0.45),
-                    cr_o(0.97, 0.8, 0.5), k), 7, x);
+            return cr_pick(i, cr_o(0.4, 0.18, 0.08), cr_o(0.6, 0.32, 0.12), cr_o(0.85, 0.55, 0.25),
+                cr_o(0.95, 0.72, 0.4), cr_o(0.85, 0.6, 0.3), cr_o(0.95, 0.75, 0.45),
+                cr_o(0.97, 0.8, 0.5), k);
         }
         default: {
-            var shown = array<vec4<f32>, 8>(p.colour_1, p.colour_2, p.colour_3, p.colour_4,
-                                          p.colour_5, p.colour_6, p.colour_7, p.colour_8);
-            for (var i = 0; i < 8; i += 1) {
-                let c = shown[i];
-                shown[i] = vec4<f32>(cr_encode(c.rgb), clamp(c.a, 0.0, 1.0));
-            }
-            let at = array<f32, 8>(p.position_1 / 100.0, p.position_2 / 100.0,
-                p.position_3 / 100.0, p.position_4 / 100.0, p.position_5 / 100.0,
-                p.position_6 / 100.0, p.position_7 / 100.0, p.position_8 / 100.0);
-            return cr_wheel(at, shown, clamp(p.stops, 2, 8), x);
+            let c = cr_pick(i, p.colour_1, p.colour_2, p.colour_3, p.colour_4,
+                p.colour_5, p.colour_6, p.colour_7, p.colour_8);
+            return vec4<f32>(cr_encode(c.rgb), clamp(c.a, 0.0, 1.0));
         }
     }
+}
+
+fn cr_count() -> i32 {
+    switch p.palette {
+        case 0u: { return clamp(p.stops, 2, 8); }
+        case 2u, 9u: { return 6; }
+        case 5u, 7u: { return 3; }
+        case 8u: { return 4; }
+        case 11u, 12u, 13u, 14u: { return 7; }
+        default: { return 2; }
+    }
+}
+
+// The output cycle read at `turn`: None is the Colour and Position rows, the
+// rest are After Effects' presets as its wheel draws them. The colours either
+// side of it are met. Between the last and the first the wheel wraps round
+// through the top; a colour at its very end meets the first at a hard edge.
+fn cr_palette(turn: f32) -> vec4<f32> {
+    var x = turn;
+    if (p.palette == 8u) {
+        x = fract(turn * 4.0);
+    } else if (p.palette == 10u) {
+        x = fract(turn * 8.0);
+    }
+    var before = vec2<f32>(-1e9, 0.0);
+    var after = vec2<f32>(1e9, 0.0);
+    var first = after;
+    var last = before;
+    let n = cr_count();
+    for (var i = 0; i < n; i += 1) {
+        let at = vec2<f32>(cr_place(i), f32(i));
+        first = select(first, at, at.x < first.x);
+        last = select(last, at, at.x >= last.x);
+        before = select(before, at, at.x <= x && at.x >= before.x);
+        after = select(after, at, at.x > x && at.x < after.x);
+    }
+    var f = 0.0;
+    if (x < first.x || x >= last.x) {
+        before = last;
+        after = first;
+        f = fract(x - last.x + 1.0) / max(1.0 - last.x + first.x, 1e-6);
+    } else {
+        f = (x - before.x) / max(after.x - before.x, 1e-6);
+    }
+    let from_colour = cr_colour(i32(before.y));
+    if (p.interpolate == 0u) {
+        return from_colour;
+    }
+    return mix(from_colour, cr_colour(i32(after.y)), clamp(f, 0.0, 1.0));
 }
 
 // How much of the change a pixel takes under Pixel selection, 0 to 1.

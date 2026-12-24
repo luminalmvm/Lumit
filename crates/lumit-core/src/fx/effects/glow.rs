@@ -3,9 +3,11 @@
 //! gaussian, or round exponentials once Falloff is up), and an additive
 //! recombine.
 
+use crate::fx::presets::{EffectPreset, PresetValue};
 use crate::fx::{
     cpu, maths::normalise_tint_columns, params::Params, registry::EffectDef,
-    registry::EffectMetadata, schema::EffectSchema, schema::ParamGroup,
+    registry::EffectMetadata, schema::EffectSchema, schema::EnabledCond, schema::EnabledWhen,
+    schema::ParamGroup,
 };
 use crate::model::{EffectInstance, EffectParam, EffectValue};
 use lumit_fx_macros::Effect;
@@ -31,6 +33,12 @@ pub const GLOW_GROUPS: &[ParamGroup] = &[ParamGroup {
     visible_when_lens_elements: None,
 }];
 
+const GLOW_WHEN: &[EnabledWhen] = &[EnabledWhen {
+    param: "edge_width",
+    on: "glow_from",
+    cond: EnabledCond::ChoiceIs(1),
+}];
+
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "glow",
@@ -39,6 +47,7 @@ pub const GLOW_GROUPS: &[ParamGroup] = &[ParamGroup {
     category = Stylise,
     cost = Moderate,
     groups = GLOW_GROUPS,
+    enabled_when = GLOW_WHEN,
     // Radius is raw px@comp, unbounded above, so a tight %-diag padding
     // cannot be declared statically across every comp resolution — full-frame is
     // the safe static bound (mirroring Chromatic aberration's own px@comp
@@ -56,6 +65,12 @@ pub const GLOW_GROUPS: &[ParamGroup] = &[ParamGroup {
     ),
 )]
 pub struct Glow {
+    #[choice(label = "Glow from", options = ["Bright areas", "Edges"], default = 0)]
+    pub glow_from: u32,
+
+    #[slider(min = 0.0, max = 20.0, default = 2.0, hard_min = 0.0, hard_max = 100.0, unit = Px)]
+    pub edge_width: f32,
+
     /// Linear-light value above which pixels bloom. The one-sided hard range
     /// made concrete: clamped at zero below, unbounded above — HDR values
     /// beyond the slider are legal and glow harder (§2.1). Default 0.8 so
@@ -250,6 +265,8 @@ impl Glow {
                 fringe_samples: f64::from(self.chromatic_samples).round() as i32,
                 rolloff: self.rolloff.clamp(0.0, 1.0),
                 halo_only: self.halo_only,
+                edge: (self.glow_from == 1 && self.edge_width > 0.0)
+                    .then(|| cpu::glow::GlowEdge::of(self.edge_width)),
             },
             self.threshold.max(0.0),
             self.knee.clamp(0.0, 1.0),
@@ -263,7 +280,9 @@ impl Glow {
     pub fn reach_px(self) -> f32 {
         let (halo, ..) = self.packed();
         let ratio = 1.0 - 1.0 / (1.0 + halo.falloff);
-        halo.radius_px * (0.5 * cpu::glow::GLOW_GAUSS_REACH + 18.0 * ratio) + halo.chromatic_px
+        halo.radius_px * (0.5 * cpu::glow::GLOW_GAUSS_REACH + 18.0 * ratio)
+            + halo.chromatic_px
+            + halo.edge.map_or(0.0, |e| e.step as f32)
     }
 }
 
@@ -294,6 +313,21 @@ pub struct GlowDef;
 impl EffectDef for GlowDef {
     fn schema(&self) -> &'static EffectSchema {
         &<Glow as EffectMetadata>::SCHEMA
+    }
+
+    fn presets(&self) -> &'static [EffectPreset] {
+        use PresetValue::{Choice, Float};
+        &[EffectPreset {
+            name: "Edge glow",
+            values: &[
+                ("glow_from", Choice(1)),
+                ("threshold", Float(0.6)),
+                ("knee", Float(0.8)),
+                ("radius", Float(40.0)),
+                ("intensity", Float(1.5)),
+            ],
+            scope: None,
+        }]
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {

@@ -328,6 +328,7 @@ fn wgsl_matted_glow_seeds_only_inside_the_matte_and_spills_past_it() {
         rolloff: 0.0,
         halo_only: false,
         whole_colour: false,
+        edge: None,
     };
     for invert in [false, true] {
         let quantised: Vec<f32> = img.iter().map(|v| f16_to_f32(f16_bits(*v))).collect();
@@ -2194,6 +2195,7 @@ fn wgsl_glow_matches_the_cpu_oracle() {
             rolloff: 0.0,
             halo_only: false,
             whole_colour: false,
+            edge: None,
         };
         let out = fx.glow(&ctx, &tex, w, h, None, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
@@ -2271,6 +2273,8 @@ fn wgsl_glow_falloff_and_fringe_match_the_cpu_oracle() {
         ("core-alone", 60.0, 0.0, 0.0, 0.0, false, 16),
         ("core-tiny", 3.0, 2.0, 0.0, 0.0, false, 16),
         ("whole-colour", 8.0, 0.0, 0.0, 0.0, false, 16),
+        ("edges", 8.0, 0.0, 0.0, 0.0, false, 16),
+        ("edges-each", 8.0, 1.0, 0.0, 0.0, false, 16),
         ("wavelength", 8.0, 0.0, 3.0, 0.0, true, 16),
         ("wavelength-few", 8.0, 2.0, 4.0, -60.0, true, 5),
     ] {
@@ -2289,7 +2293,10 @@ fn wgsl_glow_falloff_and_fringe_match_the_cpu_oracle() {
             rolloff: if name == "both" { 0.6 } else { 0.0 },
             halo_only: name == "halo",
             core: if name.starts_with("core") { 0.5 } else { 0.0 },
-            whole_colour: name.starts_with("core") || name == "whole-colour",
+            whole_colour: name.starts_with("core") || matches!(name, "whole-colour" | "edges"),
+            edge: name
+                .starts_with("edges")
+                .then(|| lumit_core::fx::cpu::glow::GlowEdge::of(2.6)),
         };
         let mut cpu = img.clone();
         lumit_core::fx::cpu::glow_shaped(&mut cpu, w, h, &halo, 0.8, 0.5, 1.0, [1.0; 4], 1.0, &[]);
@@ -2331,6 +2338,7 @@ fn wgsl_glow_falloff_and_fringe_match_the_cpu_oracle() {
             rolloff: halo.rolloff,
             halo_only: halo.halo_only,
             whole_colour: halo.whole_colour,
+            edge: halo.edge.map(|e| (e.step, e.gain)),
         };
         let out = fx.glow(&ctx, &tex, w, h, None, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
@@ -2343,6 +2351,65 @@ fn wgsl_glow_falloff_and_fringe_match_the_cpu_oracle() {
         let gpu2 = readback_linear_f32(&ctx, &out2, w, h).unwrap();
         assert_eq!(gpu, gpu2, "{name}: GPU glow must be bit-stable");
     }
+}
+
+#[test]
+fn a_glow_from_edges_lights_the_outline_and_not_the_middle() {
+    let Some(ctx) = crate::test_support::lease() else {
+        crate::no_adapter();
+        return;
+    };
+    let fx = ctx.fx();
+    let (w, h) = (48u32, 24u32);
+    let square = |rgb: [f32; 3]| -> Vec<f32> {
+        (0..w * h)
+            .flat_map(|i| {
+                let inside = (4..44).contains(&(i % w)) && (4..20).contains(&(i / w));
+                if inside {
+                    [rgb[0], rgb[1], rgb[2], 1.0]
+                } else {
+                    [0.0; 4]
+                }
+            })
+            .collect()
+    };
+    let half: Vec<f32> = (0..w * h)
+        .flat_map(|i| [f32::from(i % w < w / 2); 4])
+        .collect();
+    let halo = lumit_core::fx::cpu::GlowHalo {
+        radius_px: 1.0,
+        whole_colour: true,
+        edge: Some(lumit_core::fx::cpu::glow::GlowEdge::of(1.0)),
+        ..Default::default()
+    };
+    let op = GlowOp {
+        shape: glow_shape(1.0, 0.0, 0.0, w, h),
+        fringe: None,
+        threshold: 0.8,
+        knee: 0.25,
+        intensity: 1.0,
+        tint: [1.0; 4],
+        mix: 1.0,
+        rolloff: 0.0,
+        halo_only: false,
+        whole_colour: true,
+        edge: halo.edge.map(|e| (e.step, e.gain)),
+    };
+    let img = square([0.5, 0.25, 0.125]);
+    let mut cpu = img.clone();
+    lumit_core::fx::cpu::glow_shaped(&mut cpu, w, h, &halo, 0.8, 0.25, 1.0, [1.0; 4], 1.0, &half);
+    let tex = upload_linear_f32(&ctx, &img, w, h);
+    let matte = upload_linear_f32(&ctx, &half, w, h);
+    let out = fx.glow(&ctx, &tex, w, h, Some(&matte), &op);
+    let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
+    assert!(worst_diff(&cpu, &gpu) < 5e-3);
+    let at = |x: u32, y: u32| ((y * w + x) * 4) as usize;
+    assert_eq!(gpu[at(12, 12)], 0.5, "the flat middle must not glow");
+    assert!(
+        gpu[at(12, 3)] > 0.1,
+        "the outline must light what is beside it"
+    );
+    assert_eq!(gpu[at(36, 3)], 0.0, "a black matte must hold an edge dark");
 }
 
 /// The §1.6 oracle for Block glitch (docs/08 §3.12, split out of the old
@@ -2525,12 +2592,12 @@ fn wgsl_scanlines_matches_the_cpu_oracle() {
             roll_px: case.roll_px,
             interlace: case.interlace,
             mix: case.mix,
+            rows: [1.0, 0.0],
         };
         let out = fx.scanlines(&ctx, &tex, w, h, None, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
 
         let worst = worst_f16_ulp(&cpu, &gpu);
-        eprintln!("scanlines {}: worst {worst} ulp", case.name);
         assert!(worst <= 2, "{}: worst {worst} fp16 ULP", case.name);
         if case.name == "neutral-intensity0" {
             assert_eq!(gpu, img, "{}: must be the bit-exact passthrough", case.name);
@@ -2561,6 +2628,7 @@ fn wgsl_dir_blur_matches_the_cpu_oracle() {
             (0.0, 90.0, 1.0),
             (70.0, 25.0, 1.0),
             (130.0, 100.0, 0.7),
+            (130.0, 0.0, 1.0),
         ] {
             let mut cpu = img.clone();
             lumit_core::fx::cpu::blur_directional(&mut cpu, w, h, length, angle, edge, mix);
@@ -2618,6 +2686,8 @@ fn wgsl_radial_blur_matches_the_cpu_oracle() {
             ([75.0, 45.0], 0.0, 1, 1.0),
             ([40.0, 60.0], 9.5, 2, 0.6),
             ([75.0, 45.0], 40.0, 2, 1.0),
+            ([75.0, 45.0], 150.0, 1, 1.0),
+            ([75.0, 45.0], 150.0, 0, 1.0),
             ([75.0, 45.0], 400.0, 2, 1.0),
         ] {
             let mut cpu = img.clone();
@@ -2650,10 +2720,15 @@ fn wgsl_radial_blur_matches_the_cpu_oracle() {
 
             let worst = worst_diff(&cpu, &gpu);
             eprintln!("radial blur e={edge} c={centre:?} a={amount} kind={kind}: worst {worst}");
+            let limit = if edge == 0 && amount == 150.0 {
+                2.5e-2
+            } else {
+                1e-2
+            };
             assert!(
-                worst < 1e-2,
+                worst < limit,
                 "edge {edge} centre {centre:?} amount {amount} kind {kind} mix {mix}: \
-                     worst {worst}"
+                     worst {worst}, where a layer's hard edge may soften by one read"
             );
             if amount == 0.0 && mix == 1.0 {
                 assert_eq!(gpu, img, "amount 0 must be the bit-exact passthrough");
@@ -2704,7 +2779,7 @@ fn adjust_blend_lerps_by_coverage_times_opacity() {
     let tp = upload_linear_f32(&ctx, &processed, w, h);
     let tc = upload_linear_f32(&ctx, &cov, w, h);
     for opacity in [1.0f32, 0.35] {
-        let out = fx.adjust_blend(&ctx, &tb, &tp, &tc, w, h, opacity);
+        let out = fx.adjust_blend(&ctx, &tb, &tp, &tc, w, h, opacity, [0.0; 4]);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
         let want: Vec<f32> = below
             .iter()
@@ -2719,13 +2794,13 @@ fn adjust_blend_lerps_by_coverage_times_opacity() {
         eprintln!("adjust blend opacity={opacity}: worst {worst} ulp");
         assert!(worst <= 1, "opacity {opacity}: worst {worst} fp16 ULP");
 
-        let out2 = fx.adjust_blend(&ctx, &tb, &tp, &tc, w, h, opacity);
+        let out2 = fx.adjust_blend(&ctx, &tb, &tp, &tc, w, h, opacity, [0.0; 4]);
         let gpu2 = readback_linear_f32(&ctx, &out2, w, h).unwrap();
         assert_eq!(gpu, gpu2, "GPU adjust blend must be bit-stable");
     }
     let clear = vec![0.0f32; (w * h * 4) as usize];
     let t0 = upload_linear_f32(&ctx, &clear, w, h);
-    let out = fx.adjust_blend(&ctx, &tb, &tp, &t0, w, h, 1.0);
+    let out = fx.adjust_blend(&ctx, &tb, &tp, &t0, w, h, 1.0, [0.0; 4]);
     assert_eq!(
         readback_linear_f32(&ctx, &out, w, h).unwrap(),
         below,
@@ -2737,7 +2812,7 @@ fn adjust_blend_lerps_by_coverage_times_opacity() {
         .map(|(i, _)| if i % 4 == 3 { 1.0 } else { 0.0 })
         .collect();
     let t1 = upload_linear_f32(&ctx, &full, w, h);
-    let out = fx.adjust_blend(&ctx, &tb, &tp, &t1, w, h, 1.0);
+    let out = fx.adjust_blend(&ctx, &tb, &tp, &t1, w, h, 1.0, [0.0; 4]);
     assert_eq!(
         readback_linear_f32(&ctx, &out, w, h).unwrap(),
         processed,
@@ -3089,6 +3164,9 @@ fn wgsl_echo_matches_the_cpu_oracle() {
         (one_tap(0.7), 10, 1.0, 8),
         (one_tap(0.6), 11, 1.0, 8),
         (one_tap(0.5), 12, 1.0, 8),
+        (two_tap(1.0, 1.0), 15, 1.0, 2),
+        (two_tap(1.0, 1.0), 15, 0.6, 2),
+        (one_tap(1.0), 15, 1.0, 2),
     ] {
         let cpu = lumit_core::fx::cpu::echo(&current, &cpu_neighbours, weights, mode, mix);
         let op = EchoOp {
@@ -4218,6 +4296,8 @@ fn flare_op(
                 ]
             })
             .collect(),
+        even_area: lf::shape::LightShape::rectangle([0.0; 2], [0.0; 2]).rows(),
+        px_scale: 1.0,
         intensity: p.intensity,
         bands,
         max_ghosts: p.max_ghosts,
@@ -4232,7 +4312,7 @@ fn flare_op(
         ghost_softness: p.ghost_softness,
         grid,
         flare_div,
-        screen_transform: lf::spectral::screen_transform(w, p.extras.sensor_w_mm),
+        frame: [w as f32, h as f32],
         sensor_w_mm: p.extras.sensor_w_mm,
         starburst_intensity: p.starburst_intensity,
         scale: p.scale,
@@ -4363,6 +4443,7 @@ fn lens_flare_accumulator_scale_matches_the_shader_and_clears_any_real_frame() {
         ("DEPOSIT_SPAN_PX", lf::deposit::DEPOSIT_SPAN_PX),
         ("DEPOSIT_THIN_PX", lf::deposit::DEPOSIT_THIN_PX),
         ("DEPOSIT_SPAN_MAX_PX", lf::deposit::DEPOSIT_SPAN_MAX_PX),
+        ("DEPOSIT_FADE_PX", lf::deposit::DEPOSIT_FADE_PX),
     ] {
         assert!(
             src.contains(&format!("const {name}: f32 = {value:.1};")),
@@ -4433,30 +4514,54 @@ fn lens_flare_wgsl_spectral_constants_match_lumit_core() {
             "the deposit shader must declare `{want}`"
         );
     }
-    // The source-integration irrationals. These decide WHERE in a
-    // source each ray takes its light from, so a drift of one bit would give
-    // the GPU a different source integral from the CPU reference on every
-    // area light — parsed and compared as bits rather than as text, because
-    // the two languages print floats differently.
+    // How a soft light's window is found and split, and where its splats are
+    // cut, is spelled twice too.
     for (name, want) in [
-        ("PHI_U", lf::params::PHI_U),
-        ("PHI_V", lf::params::PHI_V),
-        ("PHI_BAND", lf::params::PHI_BAND),
+        ("GONE", lf::trace::GONE),
+        ("BENT_BACK", lf::trace::BENT_BACK),
+        ("HOUSING_FADE", lf::trace::HOUSING_FADE),
+        ("NEAR_FILL", lf::window::NEAR_FILL),
+        ("NEAR_SPREAD", lf::window::NEAR_SPREAD),
+        ("SOFT_GROW", lf::window::SOFT_GROW),
+        ("CELL_GAPS", lf::window::CELL_GAPS),
+        ("CELL_PX", lf::window::CELL_PX),
+        ("EDGE_RAYS", lf::window::EDGE_RAYS),
     ] {
-        let decl = format!("const {name}: f32 = ");
-        let at = src
-            .find(&decl)
-            .unwrap_or_else(|| panic!("the trace shader must declare `{decl}…`"));
-        let tail = &src[at + decl.len()..];
-        let end = tail.find(';').expect("a terminated constant declaration");
-        let got: f32 = tail[..end]
-            .trim()
-            .parse()
-            .expect("a parseable float literal");
-        assert_eq!(
-            got.to_bits(),
-            want.to_bits(),
-            "the trace shader's {name} ({got}) must be lumit-core's ({want})"
+        let want = format!("const {name}: f32 = {want:?};");
+        assert!(
+            src.contains(&want),
+            "the trace shader must declare `{want}`"
+        );
+    }
+    for (name, want) in [
+        ("BARREL_CELLS", lf::barrel::BARREL_CELLS),
+        ("LOOK_SIDE", lf::window::LOOK_SIDE),
+    ] {
+        let want = format!("const {name}: u32 = {want}u;");
+        assert!(
+            src.contains(&want),
+            "the trace shader must declare `{want}`"
+        );
+    }
+    let spare = "const SHAPE_SPARE: f32 = 8.0 / 7.0;";
+    assert!(include_str!("../fx_lens_flare_detect.wgsl").contains(spare));
+    assert_eq!(lf::shape::SHAPE_SPARE, 8.0 / 7.0);
+    assert_eq!(
+        crate::fx::lens_flare::tables::SHAPE_SPARE,
+        lf::shape::SHAPE_SPARE
+    );
+    let light = include_str!("../fx_lens_flare_light.wgsl");
+    for (name, want) in [
+        ("MAX_SOURCES", lf::params::MAX_SOURCES),
+        ("SHAPE_SIDE", lf::shape::SHAPE_SIDE),
+        ("SHAPE_ROW", lf::shape::SHAPE_ROW),
+        ("SHAPE_CELLS", lf::shape::SHAPE_CELLS),
+        ("SHAPE_CELLS", crate::fx::lens_flare::tables::SHAPE_CELLS),
+    ] {
+        let want = format!("const {name}: u32 = {want}u;");
+        assert!(
+            light.contains(&want),
+            "the light file must declare `{want}`"
         );
     }
 }
@@ -4469,26 +4574,17 @@ fn lens_flare_wgsl_spectral_constants_match_lumit_core() {
 #[test]
 fn lens_flare_wgsl_starburst_fields_match_lumit_core() {
     use lumit_core::fx::lens_flare as lf;
-    let src = include_str!("../fx_lens_flare_combine.wgsl");
-    let want = format!(
-        "const STARBURST_FIELDS: u32 = {}u;",
-        lf::params::STARBURST_FIELDS
-    );
-    assert!(
-        src.contains(&want),
-        "the combine shader must declare `{want}`"
-    );
-    // The starburst stamp grid: a drift would smear an area source's
-    // spike over a different span on the GPU than on the CPU reference, which
-    // only the combine oracle's mean would notice and only faintly.
+    let src = include_str!("../fx_lens_flare_glow.wgsl");
     for want in [
-        format!("const SB_MIN_EXTENT: f32 = {};", lf::params::SB_MIN_EXTENT),
-        format!("const SB_STAMPS: u32 = {}u;", lf::params::SB_STAMPS),
+        format!(
+            "const STARBURST_FIELDS: u32 = {}u;",
+            lf::params::STARBURST_FIELDS
+        ),
+        format!("const STARBURST_RES: i32 = {};", lf::params::STARBURST_RES),
+        format!("const STAR_LEVELS: u32 = {}u;", lf::glow::STAR_LEVELS),
+        format!("const GLOW_LEVELS: u32 = {}u;", lf::glow::GLOW_LEVELS),
     ] {
-        assert!(
-            src.contains(&want),
-            "the combine shader must declare `{want}`"
-        );
+        assert!(src.contains(&want), "the glow shader must declare `{want}`");
     }
     let src = include_str!("../fx_lens_flare_iris.wgsl");
     assert_eq!(lf::params::APERTURE_RES, lf::params::STARBURST_RES);
@@ -4507,6 +4603,7 @@ fn lens_flare_wgsl_starburst_fields_match_lumit_core() {
 fn lens_flare_ray_budget_mirrors_lumit_core() {
     use lumit_core::fx::lens_flare::window;
     assert_eq!(crate::fx::lens_flare::trace::PROBE_SIDE, window::PROBE_SIDE);
+    assert_eq!(crate::fx::lens_flare::trace::LOOK_SIDE, window::LOOK_SIDE);
     for base in [8u32, 24, 32, 48, 64, 96, 144, 320, 576] {
         assert_eq!(
             crate::fx::lens_flare::trace::ghost_grid_of(base),
@@ -4567,68 +4664,61 @@ fn lens_flare_ray_budget_mirrors_lumit_core() {
 fn lens_flare_batches_cover_every_combo_within_the_scratch_budget() {
     use crate::fx::lens_flare::{
         deposit::SCRATCH_BYTE_BUDGET,
-        trace::{combo_deposit_cost, plan_batches, RAY_BYTES, STEPS_PER_SUBMIT},
+        trace::{combo_deposit_cost, plan_batches, Seen, RAY_BYTES, STEPS_PER_SUBMIT},
     };
-    let tables: Vec<Vec<u32>> = vec![
-        vec![32; 480],
-        vec![64; 8],
-        {
-            let mut t = vec![32u32; 300];
-            t.extend(std::iter::repeat_n(64u32, 120));
-            t.extend(std::iter::repeat_n(160u32, 60));
-            t
-        },
-        vec![256; 40],
-        vec![8; 1],
+    let sizes: Vec<Vec<u32>> = vec![
+        vec![96; 480],
+        vec![216; 8],
+        [
+            vec![160; 5],
+            vec![96, 88, 80, 64],
+            vec![32; 30],
+            vec![16; 90],
+        ]
+        .concat(),
+        vec![512; 3],
+        vec![16; 1],
+        Vec::new(),
     ];
-    for lights in [1u32, 8] {
-        for table in &tables {
-            // A mix of compact and frame-filling ghosts on a padded 1080p
-            // buffer, so the deposit cap is exercised alongside the
-            // scratch budget; the coverage invariants must hold under both.
-            let costs: Vec<u64> = (0..table.len())
-                .map(|i| combo_deposit_cost(if i % 3 == 0 { 1.5 } else { 0.1 }, 2203.0, table[i]))
+    for (bands, soft) in [(1u32, false), (12, false), (12, true), (32, true)] {
+        for sides in &sizes {
+            // Compact and frame-filling ghosts on a padded 1080p buffer, so
+            // the deposit cap is exercised alongside the scratch budget.
+            let seen: Vec<Seen> = (0..)
+                .zip(sides)
+                .map(|(i, &side)| Seen {
+                    window: 1000 + i,
+                    side,
+                    barrel: i as usize + 3 > sides.len(),
+                    px: combo_deposit_cost(if i % 3 == 0 { 1.5 } else { 0.1 }, 2203.0, side),
+                })
                 .collect();
-            let plan = plan_batches(table, lights, &costs, 1);
-            let mut seen = vec![0u32; table.len() * lights as usize];
-            for b in &plan {
-                assert_eq!(
-                    b.grid, table[b.combo_offset as usize],
-                    "a batch must dispatch at its combos' own grid"
-                );
-                let rays = u64::from(b.grid) * u64::from(b.grid);
-                let slots = u64::from(b.lights) * u64::from(b.combos);
-                assert_eq!(b.ray_bytes, slots * rays * RAY_BYTES);
+            let mut drawn = vec![0u32; seen.len() * bands as usize];
+            for b in plan_batches(&seen, bands, soft) {
+                let run = &seen[b.first as usize..(b.first + b.windows) as usize];
+                let slots = u64::from(b.windows) * u64::from(b.bands + u32::from(soft));
+                assert_eq!(b.ray_bytes, slots * u64::from(b.side).pow(2) * RAY_BYTES);
+                assert!(b.ray_bytes <= SCRATCH_BYTE_BUDGET, "{b:?} is too big");
+                let px = run.iter().map(|s| s.px).sum::<u64>() * u64::from(b.bands);
+                assert_eq!(b.px, px);
                 assert!(
-                    b.ray_bytes <= SCRATCH_BYTE_BUDGET,
-                    "batch at grid {} × {} combos × {} lights wants {} bytes",
-                    b.grid,
-                    b.combos,
-                    b.lights,
-                    b.ray_bytes
+                    px <= STEPS_PER_SUBMIT || (b.windows == 1 && b.bands == 1),
+                    "{b:?} deposits too much"
                 );
                 assert!(
-                    b.deposit_px(&costs) <= STEPS_PER_SUBMIT || (b.combos == 1 && b.lights == 1),
-                    "batch at grid {} × {} combos × {} lights deposits {} px",
-                    b.grid,
-                    b.combos,
-                    b.lights,
-                    b.deposit_px(&costs)
+                    b.windows == 1 || b.bands == bands,
+                    "{b:?} splits its ghosts"
                 );
-                for c in b.combo_offset..b.combo_offset + b.combos {
-                    assert_eq!(
-                        table[c as usize], b.grid,
-                        "a batch may not straddle two grids"
-                    );
-                    for l in b.light_offset..b.light_offset + b.lights {
-                        seen[c as usize * lights as usize + l as usize] += 1;
+                for (k, s) in run.iter().enumerate() {
+                    assert!(s.side <= b.side && s.barrel == b.barrel, "{s:?} in {b:?}");
+                    for band in b.band..b.band + b.bands {
+                        drawn[(b.first as usize + k) * bands as usize + band as usize] += 1;
                     }
                 }
             }
             assert!(
-                seen.iter().all(|&n| n == 1),
-                "every combo × light renders exactly once (lights {lights}, grids {:?}…)",
-                &table[..table.len().min(3)]
+                drawn.iter().all(|&n| n == 1),
+                "every ghost draws each of its {bands} bands once"
             );
         }
     }
@@ -4732,40 +4822,41 @@ fn wgsl_lens_flare_ghost_blur_matches_the_cpu_reference() {
 #[test]
 fn lens_flare_splits_a_heavy_frame_into_several_submissions() {
     use crate::fx::lens_flare::trace::{
-        combo_deposit_cost, plan_batches, plan_flushes, STEPS_PER_SUBMIT,
+        combo_deposit_cost, plan_batches, plan_flushes, Seen, STEPS_PER_SUBMIT,
+    };
+    let frame = |count: usize, side: u32, spread: f32, diag: f32| {
+        let ghost = Seen {
+            window: 0,
+            side,
+            barrel: false,
+            px: combo_deposit_cost(spread, diag, side),
+        };
+        plan_batches(&vec![ghost; count], 12, false)
     };
     let surfaces = 20u32;
-    let compact = vec![combo_deposit_cost(0.05, 2203.0, 64); 480];
-    let heavy = plan_batches(&vec![64u32; 480], 1, &compact, 1);
-    let flushes = plan_flushes(&heavy, surfaces, &compact, 0);
+    let heavy = frame(40, 96, 0.05, 2203.0);
+    let flushes = plan_flushes(&heavy, surfaces, 0);
     assert!(
         flushes.iter().filter(|f| **f).count() >= 2,
         "a default Normal frame must not be one giant submission"
     );
     // No submission holds more work than the budget plus the one batch that
     // crossed it — the bound the watchdog guard rests on.
-    let biggest_batch = heavy
-        .iter()
-        .map(|b| b.steps(surfaces) + b.deposit_px(&compact))
-        .max()
-        .unwrap_or_default();
+    let biggest_batch = heavy.iter().map(|b| b.steps(surfaces)).max();
     let mut run = 0u64;
     for (b, flush) in heavy.iter().zip(&flushes) {
-        run += b.steps(surfaces) + b.deposit_px(&compact);
+        run += b.steps(surfaces);
         assert!(
-            run <= STEPS_PER_SUBMIT + biggest_batch,
+            run <= STEPS_PER_SUBMIT + biggest_batch.unwrap_or_default(),
             "a submission grew to {run} steps"
         );
         if *flush {
             run = 0;
         }
     }
-    let light_costs = vec![combo_deposit_cost(0.05, 550.0, 32); 24];
-    let light = plan_batches(&[32u32; 24], 1, &light_costs, 1);
+    let light = frame(2, 32, 0.05, 550.0);
     assert!(
-        plan_flushes(&light, surfaces, &light_costs, 0)
-            .iter()
-            .all(|f| !f),
+        plan_flushes(&light, surfaces, 0).iter().all(|f| !f),
         "a light frame should submit once"
     );
 
@@ -4774,15 +4865,14 @@ fn lens_flare_splits_a_heavy_frame_into_several_submissions() {
     // 160² rays, but every ray deposits up to the pyramid's span squared,
     // and this shape of frame once froze the owner's machine and took the
     // device with it. It must flush, repeatedly.
-    let full_frame = vec![combo_deposit_cost(1.5, 2203.0, 160); 24];
-    let defocused = plan_batches(&[160u32; 24], 1, &full_frame, 1);
-    let flushes = plan_flushes(&defocused, surfaces, &full_frame, 0);
+    let defocused = frame(2, 160, 1.5, 2203.0);
+    let flushes = plan_flushes(&defocused, surfaces, 0);
     assert!(
         flushes.iter().filter(|f| **f).count() >= 2,
         "a frame of frame-filling ghosts must split by its deposit cost"
     );
     assert!(
-        plan_flushes(&light, surfaces, &light_costs, STEPS_PER_SUBMIT)[0],
+        plan_flushes(&light, surfaces, STEPS_PER_SUBMIT)[0],
         "work already encoded counts towards the first flush"
     );
 }
@@ -5552,7 +5642,7 @@ fn wgsl_sprite_flare_matches_the_cpu_oracle_and_never_pops() {
     let lamps_tex = upload_linear_f32(&ctx, &lamps, w, h);
     let mut spotted = frame(24.0);
     let found = lumit_core::fx::lens_flare::detect::detect_lights(
-        &lamps, w, h, 0.3, 0.1, true, [1.0; 3], false,
+        &lamps, w, h, 0.3, 0.1, true, [1.0; 3], false, 1.0,
     );
     assert_eq!(found.len(), 3);
     spotted.lights = raster::spots(&found, w, h, true, [1.0, 0.9, 0.8], 0.7);
@@ -5575,6 +5665,7 @@ fn wgsl_sprite_flare_matches_the_cpu_oracle_and_never_pops() {
             use_colour: true,
             colour: [1.0, 0.9, 0.8],
             gain: 0.7,
+            px_scale: 1.0,
         }),
         hide: None,
         depth: None,
@@ -5934,12 +6025,7 @@ fn wgsl_lens_flare_matches_the_cpu_frame_reference_and_neutrals() {
         assert_eq!(ngpu, img, "neutral point must be bit-exact");
     }
 
-    // The same bound with a real Source size. An area source is no
-    // longer a list of point lights both twins can be handed: each ray works
-    // out its own point of the emitting rectangle, on the CPU in
-    // `source_jitter` and in the shader's own copy of it. If those two ever
-    // drift the pictures diverge for area sources ALONE, which no point-source
-    // oracle would see.
+    // The same bound with a real Source size, which is flared cell by cell.
     let area = lf::params::LensFlareParams {
         source_size: [18.0, 4.0],
         lens: 12,
@@ -6047,6 +6133,7 @@ fn wgsl_lens_flare_matte_mode_matches_the_cpu_reference() {
         p.use_source_colour,
         p.light_tint,
         p.matte_invert,
+        1.0,
     );
     assert_eq!(lights.len(), 2, "both sources must be found: {lights:?}");
     let (_, _, div) = lf::params::quality_ladder(p.quality);
@@ -6118,6 +6205,7 @@ fn wgsl_lens_flare_matte_mode_matches_the_cpu_reference() {
         tinted.use_source_colour,
         tinted.light_tint,
         tinted.matte_invert,
+        1.0,
     );
     assert_eq!(t_lights.len(), 2);
     for l in &t_lights {
@@ -6180,6 +6268,106 @@ fn wgsl_lens_flare_matte_mode_matches_the_cpu_reference() {
         i_gpu, gpu,
         "the complement read inverted must be the matte read straight"
     );
+}
+
+/// Large lights found in a picture: their shape, brightness, ghosts and glow
+/// all agree with the CPU reference.
+#[test]
+fn wgsl_lens_flare_large_found_lights_match_the_cpu_reference() {
+    let Some(ctx) = crate::test_support::lease() else {
+        crate::no_adapter();
+        return;
+    };
+    let fx = ctx.fx();
+    use lumit_core::fx::lens_flare as lf;
+    let (w, h) = (256u32, 144u32);
+    let img = vec![0.0f32; (w * h * 4) as usize];
+    let mut matte = img.clone();
+    for (i, px) in matte.chunks_exact_mut(4).enumerate() {
+        let (x, y) = ((i as u32 % w) as f32 + 0.5, (i as u32 / w) as f32 + 0.5);
+        let disc = (40.0 - (x - 90.0).hypot(y - 62.0)).clamp(0.0, 1.0);
+        let hole = (30.0 - (x - 104.0).hypot(y - 62.0)).clamp(0.0, 1.0);
+        let bar = f32::from(u8::from(x > 200.0 && x < 206.0 && y > 30.0 && y < 120.0));
+        let lit = disc - hole.min(disc) + bar;
+        px.copy_from_slice(&[3.0 * lit, 2.5 * lit, 2.0 * lit, 1.0]);
+    }
+    let matte: Vec<f32> = matte.iter().map(|v| f16_to_f32(f16_bits(*v))).collect();
+    let p = lf::params::LensFlareParams {
+        source: 1,
+        max_ghosts: 6,
+        extras: lf::params::FlareExtras {
+            glare: 0.5,
+            rings: 0.5,
+            edge_bloom: 0.5,
+            barrel: 1.0,
+            barrel_type: lf::barrel::BARREL_TRACED,
+            ..lf::params::FlareExtras::OFF
+        },
+        ..flare_params()
+    };
+    let baked = lf::bake::bake(&p);
+    let lights = lf::detect::detect_shapes(
+        &matte,
+        w,
+        h,
+        p.threshold,
+        p.threshold_softness,
+        p.use_source_colour,
+        p.light_tint,
+        p.matte_invert,
+        1.0,
+    );
+    assert_eq!(lights.len(), 2);
+    let (_, _, div) = lf::params::quality_ladder(p.quality);
+    let (fw, fh) = ((w / div).max(1), (h / div).max(1));
+    let tex = upload_linear_f32(&ctx, &img, w, h);
+    let matte_tex = upload_linear_f32(&ctx, &matte, w, h);
+    for (name, p) in [
+        (
+            "ghosts",
+            lf::params::LensFlareParams {
+                starburst_intensity: 0.0,
+                extras: lf::params::FlareExtras {
+                    barrel: 1.0,
+                    barrel_type: lf::barrel::BARREL_TRACED,
+                    ..lf::params::FlareExtras::OFF
+                },
+                ..p
+            },
+        ),
+        (
+            "glow",
+            lf::params::LensFlareParams {
+                ghost_intensity: 0.0,
+                ..p
+            },
+        ),
+    ] {
+        let flare = lf::cpu::cpu_flare(&p, &baked, fw, fh, &lights);
+        let mut cpu = img.clone();
+        lf::cpu::cpu_combine(&mut cpu, w, h, &p, &baked, &flare, fw, fh, &lights);
+        let out = fx.lens_flare(
+            &ctx,
+            &tex,
+            w,
+            h,
+            &flare_op(&p, w, h),
+            Some(&matte_tex),
+            &flare_bake(&p),
+            &flare_probe(&p, w, h),
+        );
+        let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
+        let whole: f32 = cpu.iter().sum();
+        assert!(whole > 1.0, "{name}: nothing to compare");
+        let gap: f32 = cpu.iter().zip(&gpu).map(|(a, b)| (a - b).abs()).sum();
+        let ratio = gpu.iter().sum::<f32>() / whole;
+        eprintln!("{name}: off by {:.5}, ratio {ratio:.5}", gap / whole);
+        assert!(
+            gap / whole < 0.02 && (ratio - 1.0).abs() < 0.01,
+            "{name}: off by {} of the light, ratio {ratio}",
+            gap / whole
+        );
+    }
 }
 
 /// The §1.6 oracle rule applied to the lighting pass (docs/06), which
@@ -8170,6 +8358,8 @@ fn wgsl_mirror_matches_the_cpu_oracle() {
     diagonal.angle = 45.0;
     let mut back = base;
     back.angle = 180.0;
+    let mut fading = base;
+    fading.fade = 9.0;
     let mut off_centre = base;
     off_centre.centre_x = 6.0;
     let mut faded = base;
@@ -8183,13 +8373,14 @@ fn wgsl_mirror_matches_the_cpu_oracle() {
         ("diagonal", diagonal),
         ("reversed", back),
         ("off-centre", off_centre),
+        ("fading", fading),
         ("mixed", faded),
         ("mix-zero", none),
     ] {
-        let (centre, normal, mix) = m.packed();
+        let (centre, normal, fade, mix) = m.packed();
         let mut cpu = img.clone();
-        lumit_core::fx::cpu::mirror(&mut cpu, w, h, centre, normal, mix);
-        let out = fx.mirror(&ctx, &tex, w, h, centre, normal, mix);
+        lumit_core::fx::cpu::mirror(&mut cpu, w, h, centre, normal, fade, mix);
+        let out = fx.mirror(&ctx, &tex, w, h, centre, normal, fade, mix);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
         let worst = worst_diff(&cpu, &gpu);
         eprintln!("mirror {name}: worst {worst}");
@@ -8201,9 +8392,9 @@ fn wgsl_mirror_matches_the_cpu_oracle() {
         }
     }
 
-    let (centre, normal, mix) = base.packed();
+    let (centre, normal, fade, mix) = base.packed();
     let mut done = img.clone();
-    lumit_core::fx::cpu::mirror(&mut done, w, h, centre, normal, mix);
+    lumit_core::fx::cpu::mirror(&mut done, w, h, centre, normal, fade, mix);
     for y in 0..h {
         for x in 0..w {
             let a = ((y * w + x) * 4) as usize;
@@ -8217,15 +8408,19 @@ fn wgsl_mirror_matches_the_cpu_oracle() {
 fn every_tap_outside_the_frame_reads_transparent() {
     // Not every driver shows the hoisted fetch, so each tap is also held to the
     // clamp-and-select form in its source.
-    for (name, wgsl) in [
-        ("mirror", include_str!("../fx_mirror.wgsl")),
-        ("lensdistort", include_str!("../fx_lensdistort.wgsl")),
-        ("dropshadow", include_str!("../fx_dropshadow.wgsl")),
-        ("transform", include_str!("../fx_transform.wgsl")),
-        ("shake_mb", include_str!("../fx_shake_mb.wgsl")),
+    for (name, tap, wgsl) in [
+        ("mirror", "tap", include_str!("../fx_mirror.wgsl")),
+        ("lensdistort", "tap", include_str!("../fx_lensdistort.wgsl")),
+        ("dropshadow", "tap", include_str!("../fx_dropshadow.wgsl")),
+        ("transform", "tap", include_str!("../fx_transform.wgsl")),
+        (
+            "shake_mb",
+            "bilinear_edge",
+            include_str!("../fx_shake_mb.wgsl"),
+        ),
     ] {
         let body = wgsl
-            .split("fn tap(")
+            .split(&format!("fn {tap}("))
             .nth(1)
             .and_then(|s| s.split("\n}").next());
         let body = body.unwrap_or_else(|| panic!("{name}: no tap function"));
@@ -8251,8 +8446,8 @@ fn every_tap_outside_the_frame_reads_transparent() {
         ([16.0, h as f32 + 4.25], [0.0, -1.0]),
     ] {
         let mut cpu = img.clone();
-        lumit_core::fx::cpu::mirror(&mut cpu, w, h, centre, normal, 1.0);
-        let out = fx.mirror(&ctx, &tex, w, h, centre, normal, 1.0);
+        lumit_core::fx::cpu::mirror(&mut cpu, w, h, centre, normal, 0.0, 1.0);
+        let out = fx.mirror(&ctx, &tex, w, h, centre, normal, 0.0, 1.0);
         assert_eq!(
             cpu, empty,
             "mirror {centre:?}: the CPU reference must be empty"
@@ -11579,13 +11774,11 @@ fn wgsl_mosaic_matches_the_cpu_oracle() {
         m.mix = mix;
         m
     };
-    let op_of = |m: Mosaic| {
-        let p = m.packed();
-        MosaicOp {
-            blocks: p.blocks,
-            sharp: f32::from(u8::from(p.sharp)),
-            mix: p.mix,
-        }
+    let op_of = |p: lumit_core::fx::cpu::MosaicParams| super::mosaic::MosaicOp {
+        blocks: p.blocks,
+        sharp: p.sharp,
+        mix: p.mix,
+        frame: p.frame,
     };
     for (name, m) in [
         ("coarse", of(4, 3, false, 100.0)),
@@ -11599,7 +11792,7 @@ fn wgsl_mosaic_matches_the_cpu_oracle() {
         let p = m.packed();
         let mut cpu = img.clone();
         lumit_core::fx::cpu::mosaic(&mut cpu, w, h, &p);
-        let op = op_of(m);
+        let op = op_of(m.packed());
         let out = fx.mosaic(&ctx, &tex, w, h, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
 
@@ -14256,6 +14449,7 @@ fn the_matte_widens_the_scanline_period() {
         roll_px: 2.5,
         interlace: true,
         mix: 1.0,
+        rows: [1.0, 0.0],
     };
     let run = |px: &mut [f32], m: &[f32]| {
         lumit_core::fx::cpu::scanlines_matted(
@@ -14268,6 +14462,7 @@ fn the_matte_widens_the_scanline_period() {
             op.interlace,
             op.mix,
             m,
+            op.rows,
         );
     };
     check_matte_claim(
@@ -15581,6 +15776,30 @@ fn the_matte_scales_the_echo_decay() {
             tol: 2e-2,
         },
     );
+
+    let ones = weights_for(1.0);
+    let op = EchoOp {
+        weights: ones,
+        mode: 15,
+        ..op
+    };
+    let ramp: Vec<f32> = (0..w * h)
+        .flat_map(|i| [(i % w) as f32 / (w - 1) as f32; 4])
+        .collect();
+    let now = upload_linear_f32(&ctx, &current, w, h);
+    let matte = upload_linear_f32(&ctx, &ramp, w, h);
+    let out = fx.echo(&ctx, &now, &gpu_neighbours, w, h, Some(&matte), &op);
+    let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
+    let cpu = lumit_core::fx::cpu::echo_matted(&current, &cpu_neighbours, ones, 15, 1.0, &ramp);
+    assert!(worst_diff(&cpu, &gpu) < 2e-2);
+    let split = lumit_core::fx::cpu::echo(&current, &cpu_neighbours, ones, 15, 1.0);
+    for (i, px) in split.chunks_exact(4).enumerate() {
+        assert_eq!(
+            px[..3],
+            [current[i * 4], n1[i * 4 + 1], n2[i * 4 + 2]],
+            "two echoes take red from now, green from one back, blue from two"
+        );
+    }
 
     // **A half matte IS the half-decay trail.** `(decay·k)^(i+1)` factorises as
     // `decay^(i+1) · k^(i+1)`, which is why this is exact rather than close.

@@ -11,6 +11,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../shell/dialog_frame.dart';
@@ -67,7 +68,7 @@ Future<bool> saveLayerPreset(
   if (path == null) return false;
   final name = path.split(RegExp(r'[/\\]')).last.replaceAll('.lumfx', '');
   try {
-    File(path).writeAsStringSync(layer.savePresetParts(
+    writeWhole(File(path), layer.savePresetParts(
       name: name,
       effects: effects ? ids : const [],
       transformKeys: keys,
@@ -76,6 +77,10 @@ Future<bool> saveLayerPreset(
   } catch (_) {
     // A folder that will not take the file, or a layer that went away under the
     // open dialogue. The document is untouched either way.
+    if (context.mounted) {
+      Provider.of<LumitState>(context, listen: false)
+          .postNotice(l10n.particleSaveFailed, error: true);
+    }
     return false;
   }
   ui.presetsChanged.value++;
@@ -97,9 +102,13 @@ Future<void> renamePreset(
   if (name == null || name == preset.name || !context.mounted) return;
   final from = File(preset.path);
   final stem = name.replaceAll(RegExp(r'[/\\:*?"<>|]'), '-');
-  await renamePresetFile(ui.workspace, preset.path,
+  final app = Provider.of<LumitState>(context, listen: false);
+  final renamed = await renamePresetFile(ui.workspace, preset.path,
       '${from.parent.path}${Platform.pathSeparator}$stem.lumfx',
       from: preset.name, to: name);
+  if (!renamed) {
+    app.postNotice(l10n.libraryNotRenamed(preset.name), error: true);
+  }
   ui.presetsChanged.value++;
 }
 
@@ -119,12 +128,14 @@ Future<bool> renamePresetFile(Workspace workspace, String path, String target,
     document['name'] = to;
     final text = const JsonEncoder.withIndent('  ').convert(document);
     if (sameFile) {
-      await File(path).writeAsString(text);
+      writeWhole(File(path), text);
       await File(path).rename(target);
     } else {
       await File(target).writeAsString(text);
       await File(path).delete();
     }
+    final picture = _pictureOf(path);
+    if (picture.existsSync()) await picture.rename(_pictureOf(target).path);
   } catch (_) {
     return false;
   }
@@ -134,6 +145,9 @@ Future<bool> renamePresetFile(Workspace workspace, String path, String target,
   }
   return true;
 }
+
+File _pictureOf(String preset) =>
+    File(preset.replaceFirst(RegExp(r'\.[^.\\/]*$'), '.jpg'));
 
 Future<void> deletePreset(
     BuildContext context, LumitUiState ui, BridgePresetInfo preset) async {
@@ -146,6 +160,8 @@ Future<void> deletePreset(
   }
   try {
     File(preset.path).deleteSync();
+    final picture = _pictureOf(preset.path);
+    if (picture.existsSync()) picture.deleteSync();
   } catch (_) {}
   ui.presetsChanged.value++;
 }

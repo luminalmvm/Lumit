@@ -25,8 +25,11 @@ impl GpuContext {
             depth_sample_flags: wgpu::TextureFormatFeatureFlags::empty(),
             frame: std::cell::RefCell::new(None),
             frame_depth: std::cell::Cell::new(0),
+            passes_held: std::cell::Cell::new(0),
             pool: work_pool::WorkPool::default(),
+            to_blank: Default::default(),
             work_made: std::cell::Cell::new(0),
+            unsent: std::cell::Cell::new(0),
             staging: Default::default(),
             staged: Default::default(),
             lending: Default::default(),
@@ -141,8 +144,11 @@ impl GpuContext {
             depth_sample_flags: self.depth_sample_flags,
             frame: std::cell::RefCell::new(None),
             frame_depth: std::cell::Cell::new(0),
+            passes_held: std::cell::Cell::new(0),
             pool: self.pool.handle(),
+            to_blank: Default::default(),
             work_made: std::cell::Cell::new(0),
+            unsent: std::cell::Cell::new(0),
             staging: std::sync::Arc::clone(&self.staging),
             staged: Default::default(),
             lending: Default::default(),
@@ -316,15 +322,12 @@ impl GpuContext {
         // failed render as a dropped frame. So the deliberate behaviour is to
         // report and carry on, in the same shape as the rest of the workspace's
         // diagnostics, rather than to take the process down mid-edit.
-        device.on_uncaptured_error(Box::new(|e| {
-            let said = format!("lumit-gpu: uncaptured wgpu error: {}", error_chain(&e));
-            note!("{said}");
-            let seen = ERRORS_SEEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            if seen < ERRORS_RECORDED {
-                diagnose(&said);
-            } else if seen == ERRORS_RECORDED {
-                diagnose("lumit-gpu: further wgpu errors this session are not recorded");
-            }
+        let over_budget = std::sync::Arc::<frame_budget::Gate>::default();
+        let gate = std::sync::Arc::clone(&over_budget);
+        device.on_uncaptured_error(Box::new(move |e| {
+            let error = error_chain(&e);
+            gate.note_error(&error);
+            report(&error);
         }));
         // A lost device is survivable, but only if somebody hears about it. The
         // driver calls this on a thread and at a moment of its own choosing, so
@@ -397,8 +400,11 @@ impl GpuContext {
             depth_sample_flags,
             frame: std::cell::RefCell::new(None),
             frame_depth: std::cell::Cell::new(0),
+            passes_held: std::cell::Cell::new(0),
             pool: work_pool::WorkPool::default(),
+            to_blank: Default::default(),
             work_made: std::cell::Cell::new(0),
+            unsent: std::cell::Cell::new(0),
             staging: Default::default(),
             staged: Default::default(),
             lending: Default::default(),
@@ -414,7 +420,7 @@ impl GpuContext {
             last_submission: std::cell::RefCell::new(None),
             frames_in_flight: Default::default(),
             submitted: Default::default(),
-            over_budget: Default::default(),
+            over_budget,
             pipeline_cache,
         })
     }

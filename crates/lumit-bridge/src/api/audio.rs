@@ -186,6 +186,7 @@ impl CompositionReference {
             ),
         );
         layer.audio_only = true;
+        layer.label = 1;
         crate::edits::solo_on_arrival(&mut layer, comp.layers.iter());
         let id = layer.id;
         let state = self.project()?;
@@ -283,10 +284,14 @@ impl LayerReference {
             let lumit_core::sequence::ClipSource::Footage(item) = clip.source else {
                 continue;
             };
-            let a = clip.source_time(clip.place_start.to_f64());
-            let b = clip.source_time(clip.place_end().to_f64());
-            let lufs =
-                self.source_loudness(item, clip.audio_streams.places(), a.min(b), a.max(b))?;
+            let start = clip.place_start.to_f64();
+            let step = clip.place_duration.to_f64() / PEAK_STEPS as f64;
+            let (low, high) = (0..=PEAK_STEPS)
+                .map(|i| clip.source_time(start + step * i as f64))
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), s| {
+                    (low.min(s), high.max(s))
+                });
+            let lufs = self.source_loudness(item, clip.audio_streams.places(), low, high)?;
             if let Some(lufs) = lufs {
                 levels.push(BridgeClipLevel {
                     clip: clip.id,

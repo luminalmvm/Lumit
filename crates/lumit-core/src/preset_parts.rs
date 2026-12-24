@@ -67,6 +67,7 @@ pub fn keyed_rows(group: &TransformGroup) -> Vec<KeyedRow> {
 fn animator_rows(animator: &mut TextAnimator) -> Vec<&mut Property> {
     let TextAnimator {
         selector,
+        selectors,
         position_x,
         position_y,
         rotation,
@@ -84,17 +85,15 @@ fn animator_rows(animator: &mut TextAnimator) -> Vec<&mut Property> {
         box_g,
         box_b,
         axes,
+        amount,
+        skew,
+        skew_axis,
+        tracking,
+        blur,
+        character_offset,
         ..
     } = animator;
     let mut rows = vec![
-        &mut selector.start,
-        &mut selector.end,
-        &mut selector.offset,
-        &mut selector.radius,
-        &mut selector.min_amount,
-        &mut selector.max_amount,
-        &mut selector.wiggles,
-        &mut selector.correlation,
         position_x,
         position_y,
         rotation,
@@ -111,22 +110,40 @@ fn animator_rows(animator: &mut TextAnimator) -> Vec<&mut Property> {
         box_r,
         box_g,
         box_b,
+        amount,
+        skew,
+        skew_axis,
+        tracking,
+        blur,
+        character_offset,
     ];
     rows.extend(axes.iter_mut().map(|a| &mut a.value));
+    for s in std::iter::once(selector).chain(selectors) {
+        rows.extend([
+            &mut s.start,
+            &mut s.end,
+            &mut s.offset,
+            &mut s.radius,
+            &mut s.min_amount,
+            &mut s.max_amount,
+            &mut s.wiggles,
+            &mut s.correlation,
+            &mut s.amount,
+            &mut s.delay,
+            &mut s.delay_ease,
+            &mut s.bounce_amplitude,
+            &mut s.bounce_frequency,
+            &mut s.bounce_decay,
+            &mut s.ease_high,
+            &mut s.ease_low,
+        ]);
+    }
     rows
 }
 
 #[must_use]
 pub fn animator_values(a: &TextAnimator) -> Vec<&Property> {
     let mut rows = vec![
-        &a.selector.start,
-        &a.selector.end,
-        &a.selector.offset,
-        &a.selector.radius,
-        &a.selector.min_amount,
-        &a.selector.max_amount,
-        &a.selector.wiggles,
-        &a.selector.correlation,
         &a.position_x,
         &a.position_y,
         &a.rotation,
@@ -143,8 +160,34 @@ pub fn animator_values(a: &TextAnimator) -> Vec<&Property> {
         &a.box_r,
         &a.box_g,
         &a.box_b,
+        &a.amount,
+        &a.skew,
+        &a.skew_axis,
+        &a.tracking,
+        &a.blur,
+        &a.character_offset,
     ];
     rows.extend(a.axes.iter().map(|a| &a.value));
+    for s in std::iter::once(&a.selector).chain(&a.selectors) {
+        rows.extend([
+            &s.start,
+            &s.end,
+            &s.offset,
+            &s.radius,
+            &s.min_amount,
+            &s.max_amount,
+            &s.wiggles,
+            &s.correlation,
+            &s.amount,
+            &s.delay,
+            &s.delay_ease,
+            &s.bounce_amplitude,
+            &s.bounce_frequency,
+            &s.bounce_decay,
+            &s.ease_high,
+            &s.ease_low,
+        ]);
+    }
     rows
 }
 
@@ -209,6 +252,9 @@ impl PresetParts {
             for row in animator_rows(animator) {
                 if let Animation::Keyframed(keys) = &mut row.animation {
                     visit(keys);
+                } else if let Some(mut keys) = row.keys_under_expression() {
+                    visit(&mut keys);
+                    row.set_keys_under_expression(&keys);
                 }
             }
         }
@@ -237,5 +283,35 @@ mod tests {
         let written = parts.written_into(&plain).unwrap();
         assert_eq!(PresetParts::from_json(&written), parts);
         assert_eq!(crate::preset::from_json(&written).unwrap().name, "look");
+    }
+    #[test]
+    fn every_keyed_number_of_an_animator_moves_with_the_preset() {
+        let key = |at: i64| crate::anim::Keyframe {
+            time: Rational::new(at, 1).unwrap(),
+            value: 1.0,
+            interp_in: crate::anim::SideInterp::Linear,
+            interp_out: crate::anim::SideInterp::Linear,
+        };
+        let mut animator = TextAnimator::new("Fade");
+        animator.tracking.animation = Animation::Keyframed(vec![key(0)]);
+        animator.selector.amount.animation = Animation::Keyframed(vec![key(0)]);
+        animator.rotation.animation = Animation::Keyframed(vec![key(0)]);
+        animator
+            .rotation
+            .set_animation(Animation::Expression("value".into()));
+        let mut second = animator.selector.clone();
+        second.start.animation = Animation::Keyframed(vec![key(0)]);
+        animator.selectors.push(second);
+        let mut parts = PresetParts {
+            transform: Vec::new(),
+            animators: vec![animator],
+        };
+        parts.shift_keys(Rational::new(2, 1).unwrap());
+        let moved = |p: &Property| matches!(&p.animation, Animation::Keyframed(k) if k[0].time == Rational::new(2, 1).unwrap());
+        assert!(moved(&parts.animators[0].tracking));
+        assert!(moved(&parts.animators[0].selector.amount));
+        let under = parts.animators[0].rotation.keys_under_expression().unwrap();
+        assert_eq!(under[0].time, Rational::new(2, 1).unwrap());
+        assert!(moved(&parts.animators[0].selectors[0].start));
     }
 }

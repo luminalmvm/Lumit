@@ -88,6 +88,7 @@ impl ActionId {
             "playback.toggle" => "Play or pause",
             "playback.shuttle.reverse" => "Shuttle backwards",
             "playback.shuttle.pause" => "Shuttle pause",
+            "playback.stop" => "Stop and keep the playhead there",
             "playback.shuttle.forward" => "Shuttle forwards",
             "playback.frame.next" => "Next frame",
             "playback.frame.prev" => "Previous frame",
@@ -341,6 +342,7 @@ impl ActionId {
             "graph.ease.in" => "Easy ease in",
             "graph.ease.out" => "Easy ease out",
             "graph.reverse" => "Reverse the selected keyframes",
+            "graph.flip" => "Flip the selected keyframes' values",
             "graph.fit" => "Fit the curves to the pane",
             "graph.frame.all" => "Fit every curve to the pane",
             "nodes.frame.selected" => "Frame the picked boxes",
@@ -682,12 +684,18 @@ impl WheelKeys {
     /// takes the old one, so the two swap and the wheel never means two things.
     pub fn set(&mut self, action: WheelAction, modifier: WheelModifier) {
         let old = self.modifier(action);
+        *self.slot(action) = modifier;
         for other in WheelAction::ALL {
             if action.shares_a_panel_with(other) && self.modifier(other) == modifier {
-                *self.slot(other) = old;
+                let taken = |m: &WheelModifier| {
+                    let mut beside = WheelAction::ALL.into_iter();
+                    beside.any(|a| a.shares_a_panel_with(other) && self.modifier(a) == *m)
+                };
+                let keys = [old, WheelModifier::Ctrl, WheelModifier::Alt];
+                let free = keys.into_iter().find(|m| !taken(m));
+                *self.slot(other) = free.unwrap_or(WheelModifier::Shift);
             }
         }
-        *self.slot(action) = modifier;
     }
 }
 

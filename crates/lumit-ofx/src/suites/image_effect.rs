@@ -40,7 +40,7 @@ use crate::host::state;
 use crate::image::Image;
 use crate::props::{PropValue, PropertySet};
 use crate::status::Status;
-use crate::suites::{cstr, guard, out_handle};
+use crate::suites::{cstr, guard, memory, out_handle};
 
 pub static SUITE: OfxImageEffectSuiteV1 = OfxImageEffectSuiteV1 {
     get_property_set,
@@ -363,28 +363,79 @@ unsafe extern "C" fn abort(image_effect: OfxImageEffectHandle) -> c_int {
 }
 
 unsafe extern "C" fn image_memory_alloc(
-    instance_handle: OfxImageEffectHandle,
+    _instance_handle: OfxImageEffectHandle,
     n_bytes: usize,
     memory_handle: *mut OfxImageMemoryHandle,
 ) -> c_int {
-    let _ = (instance_handle, n_bytes, memory_handle);
-    Status::ErrUnsupported.code()
+    guard(|| {
+        if memory_handle.is_null() {
+            return Err(Status::ErrValue);
+        }
+        let address = memory::allocate(n_bytes)?;
+        let handle = state().image_memory.insert(address);
+        if handle.is_err() {
+            memory::release(address)?;
+        }
+        // SAFETY: the plugin's out-parameter, checked non-null above.
+        unsafe { *memory_handle = handle?.as_ptr() };
+        Ok(())
+    })
 }
 
 unsafe extern "C" fn image_memory_free(memory_handle: OfxImageMemoryHandle) -> c_int {
-    let _ = memory_handle;
-    Status::ErrUnsupported.code()
+    guard(|| {
+        let handle = Handle::from_ptr(memory_handle);
+        let address = state().image_memory.remove(handle)?;
+        memory::release(address)
+    })
 }
 
 unsafe extern "C" fn image_memory_lock(
     memory_handle: OfxImageMemoryHandle,
     returned_ptr: *mut *mut c_void,
 ) -> c_int {
-    let _ = (memory_handle, returned_ptr);
-    Status::ErrUnsupported.code()
+    guard(|| {
+        if returned_ptr.is_null() {
+            return Err(Status::ErrValue);
+        }
+        let handle = Handle::from_ptr(memory_handle);
+        let address = *state().image_memory.get(handle)?;
+        // SAFETY: the plugin's out-parameter, checked non-null above.
+        unsafe { *returned_ptr = address as *mut c_void };
+        Ok(())
+    })
 }
 
 unsafe extern "C" fn image_memory_unlock(memory_handle: OfxImageMemoryHandle) -> c_int {
-    let _ = memory_handle;
-    Status::ErrUnsupported.code()
+    guard(|| {
+        let handle = Handle::from_ptr(memory_handle);
+        state().image_memory.get(handle).map(|_| ())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_plugin_gets_the_image_memory_it_asks_for_and_a_freed_handle_is_dead() {
+        let ok = Status::Ok.code();
+        let mut handle: OfxImageMemoryHandle = std::ptr::null_mut();
+        let mut at: *mut c_void = std::ptr::null_mut();
+        // SAFETY: the suite's own functions, with valid out-parameters, and
+        // writes inside the block it gave.
+        unsafe {
+            let made = (SUITE.image_memory_alloc)(std::ptr::null_mut(), 4096, &raw mut handle);
+            assert_eq!(made, ok);
+            assert_eq!((SUITE.image_memory_lock)(handle, &raw mut at), ok);
+            assert_eq!(at as usize % 16, 0);
+            std::ptr::write_bytes(at.cast::<u8>(), 7, 4096);
+            assert_eq!(*at.cast::<u8>().add(4095), 7);
+            assert_eq!((SUITE.image_memory_unlock)(handle), ok);
+            assert_eq!((SUITE.image_memory_free)(handle), ok);
+            let dead = Status::ErrBadHandle.code();
+            assert_eq!((SUITE.image_memory_lock)(handle, &raw mut at), dead);
+            assert_eq!((SUITE.image_memory_free)(handle), dead);
+        }
+    }
 }

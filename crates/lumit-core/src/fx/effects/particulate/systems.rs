@@ -7,7 +7,7 @@ use crate::model::{EffectInstance, EffectParam, EffectValue};
 pub const MOST: usize = 8;
 
 const NAME: &str = "particulate";
-const PART_OF: &str = "part_of";
+pub(super) const PART_OF: &str = "part_of";
 const IN_AIR: &str = "atmosphere_shared";
 
 const SCENE: &[&str] = &[

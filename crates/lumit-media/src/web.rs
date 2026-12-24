@@ -192,14 +192,27 @@ impl Encoder {
         Err(no_ffmpeg())
     }
 
-    pub fn open_with_subtitles(
+    pub fn open_picked(
         _path: &Path,
-        _video: Option<&VideoSettings>,
+        _video: &VideoSettings,
+        _ahead: Option<crate::encode::ahead::Ahead>,
         _audio: Option<&AudioSettings>,
         _languages: &[String],
         _metadata: &Metadata,
     ) -> Result<Self, MediaError> {
         Err(no_ffmpeg())
+    }
+
+    pub fn plane_weights(&self) -> Option<[[i32; 3]; 3]> {
+        match self.0 {}
+    }
+
+    pub fn write_planes(
+        &mut self,
+        _planes: &[u8],
+        _rows: (usize, usize),
+    ) -> Result<(), MediaError> {
+        match self.0 {}
     }
 
     pub fn write_subtitle(

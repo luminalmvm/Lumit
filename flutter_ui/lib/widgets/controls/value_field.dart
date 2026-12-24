@@ -1,7 +1,9 @@
 
+import '../../state/os_keys.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -12,6 +14,8 @@ import '../../state/app_state.dart' show LumitState;
 import '../../state/staged_edit.dart';
 import '../../theme/theme.dart';
 import '../../theme/style_sheet.dart';
+import '../pointer_hold.dart';
+import '../drag_escape.dart';
 import '../time_readout.dart' show monoSlotWidth;
 import 'base.dart';
 import 'digits.dart';
@@ -43,7 +47,7 @@ double scrubFactor() => HardwareKeyboard.instance.isShiftPressed
     ? 10
     : HardwareKeyboard.instance.isAltPressed
         ? 0.01
-        : HardwareKeyboard.instance.isControlPressed
+        : ctrlHeld()
             ? 0.1
             : 1;
 
@@ -329,6 +333,8 @@ class _DragValueFieldState extends State<DragValueField>
 
   bool _dragging = false;
   double _dragAccum = 0;
+  final PointerHold _hold = PointerHold();
+  PointerDeviceKind? _pressKind;
 
   /// The last value ticked this drag (shown, or sent to [onChangeLive]), or
   /// null before the first tick / after a commit or cancel. Distinguishes "a
@@ -347,9 +353,32 @@ class _DragValueFieldState extends State<DragValueField>
       ? _lastDragValue ?? widget.value
       : widget.value;
 
+  final DragEscape _escape = DragEscape();
+  num _dragFrom = 0;
+
+  void _cancelDrag() {
+    _hold.end();
+    final moved = _lastDragValue != null;
+    _lastDragValue = null;
+    _hideLadder();
+    setState(() => _dragging = false);
+    _staged.cancel();
+    if (widget.onDragCancel case final cancel?) {
+      cancel();
+    } else if (moved) {
+      _edit(false, () => widget.onChangeLive?.call(_dragFrom));
+    }
+    _closeGroup();
+  }
+
   void _closeGroup() {
-    _group?.endUndoGroup();
+    final group = _group;
     _group = null;
+    try {
+      group?.endUndoGroup();
+    } catch (_) {
+      return;
+    }
   }
 
   late TextEditingController _controller;
@@ -513,6 +542,8 @@ class _DragValueFieldState extends State<DragValueField>
     // disposed mid-drag would leave it on screen over whatever came next.
     _held?.remove(_flushOpen);
     _hideLadder();
+    _hold.end();
+    _escape.dispose();
     _staged.cancel();
     _closeGroup();
     _refusal?.cancel();
@@ -593,7 +624,7 @@ class _DragValueFieldState extends State<DragValueField>
       setState(() => _editing = false);
       return;
     }
-    final raw = _controller.text.replaceAll(widget.suffix ?? '', '').trim();
+    final raw = _controller.text.replaceAll((widget.suffix ?? '').trim(), '').trim();
     final parsed = parseNumberField(raw);
     if (parsed != null) {
       _edit(true, () => widget.onChanged(parsed.clamp(widget.min, widget.max)));
@@ -865,7 +896,9 @@ class _DragValueFieldState extends State<DragValueField>
         behavior: HitTestBehavior.opaque,
         onTap: _beginEdit,
         onSecondaryTapDown: (d) => _contextMenu(context, d.globalPosition),
+        onHorizontalDragDown: (d) => _hold.begin(d.localPosition, _pressKind),
         onHorizontalDragStart: (_) {
+          _hold.start(rootOverlayOf(context));
           _dragAccum = 0;
           _lastDragValue = null;
           setState(() => _dragging = true);
@@ -874,12 +907,16 @@ class _DragValueFieldState extends State<DragValueField>
           // Null in a bare widget test, where there is no history to group.
           _group = Provider.of<LumitState?>(context, listen: false)?.project
             ?..beginUndoGroup();
-          _edit(false, () => widget.onChangeStart?.call());
+          _dragFrom = widget.value;
+          _escape.begin(_cancelDrag);
         },
         onHorizontalDragUpdate: (d) {
+          if (!_escape.running) return;
           final factor = scrubFactor();
           _factor.value = factor;
-          _dragAccum += d.delta.dx * widget.speed * factor;
+          _dragAccum += _hold.moved(d.localPosition, d.delta).dx *
+              widget.speed *
+              factor;
           if (_dragAccum.abs() >= widget.speed * factor) {
             // The drag runs from its own last tick, not from `widget.value`:
             // pointer events arrive faster than rebuilds, and a base read
@@ -888,6 +925,9 @@ class _DragValueFieldState extends State<DragValueField>
             final next = ((_lastDragValue ?? widget.value) + _dragAccum)
                 .clamp(widget.min, widget.max);
             _dragAccum = 0;
+            if (_lastDragValue == null) {
+              _edit(false, () => widget.onChangeStart?.call());
+            }
             _lastDragValue = next;
             final live = widget.onChangeLive;
             setState(() {});
@@ -905,6 +945,8 @@ class _DragValueFieldState extends State<DragValueField>
           }
         },
         onHorizontalDragEnd: (_) {
+          _hold.end();
+          if (!_escape.end()) return;
           final v = _lastDragValue;
           _lastDragValue = null;
           _hideLadder();
@@ -930,14 +972,13 @@ class _DragValueFieldState extends State<DragValueField>
           }
         },
         onHorizontalDragCancel: () {
-          _lastDragValue = null;
-          _hideLadder();
-          setState(() => _dragging = false);
-          _staged.cancel();
-          widget.onDragCancel?.call();
-          _closeGroup();
+          _escape.end();
+          _cancelDrag();
         },
-        child: AnimatedContainer(
+        child: Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: (event) => _pressKind = event.kind,
+          child: AnimatedContainer(
           duration: _dragging
               ? Duration.zero
               : (_hover || _focused ? motion.hoverIn : motion.hoverOut)
@@ -980,6 +1021,7 @@ class _DragValueFieldState extends State<DragValueField>
               ),
             ),
           ),
+        ),
         ),
       ),
     );

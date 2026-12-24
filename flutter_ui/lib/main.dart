@@ -72,6 +72,12 @@ Future<void> main(List<String> args) async {
 }
 
 BootSplash? _splash;
+({String step, String detail, double fraction})? _said;
+
+void _say(String step, {String detail = '', required double fraction}) {
+  _said = (step: step, detail: detail, fraction: fraction);
+  _splash?.say(step, detail: detail, fraction: fraction);
+}
 
 Future<void> _start(List<String> args) async {
   // Sweep up after an update before anything else happens: delete the
@@ -111,32 +117,41 @@ Future<void> _start(List<String> args) async {
   // An invite link clicked in a browser starts Lumit with the link, and the
   // Shared project window opens on it once there is a window to open it in.
   state.launchInvite = inviteFromArgs(args);
-  state.launchPackage = packagePathFromArgs(args);
-  state.launchStyle = stylePathFromArgs(args);
-  state.launchTemplate = templatePathFromArgs(args);
+  state.launchFiles = [
+    for (final ending in ['.lfx', '.lumstyle', '.lumt'])
+      ...filesFromArgs(args, ending),
+  ];
   final ui = LumitUiState(state);
   faultTheme = () => ui.workspace.theme;
   // A double-clicked theme is in use before anything is drawn.
   await openPresetOrTheme(state, ui, args);
   // Up once the settings are read, so it speaks the person's language.
+  var loaded = false;
   Future<void> showSplash() async {
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    if (loaded) return;
     _splash = await BootSplash.open(
         version: versionFromBootLine(lumitVersion()) ?? '',
-        step: l10n.bootLoadingExtensions,
+        step: _said?.step ?? l10n.bootLoadingExtensions,
         theme: ui.workspace.themedSplash ? ui.workspace.theme : null,
         still: ui.workspace.animationLevel != AnimationLevel.all,
         pro: ui.profiles.current.account?.pro ?? false);
+    if (_said case final said?) {
+      _splash?.say(said.step, detail: said.detail, fraction: said.fraction);
+    }
   }
 
   // Every plugin is in before anything opens, so a project never draws one as
   // missing because the scan had not reached it yet.
+  final scan = _scanPlugins();
+  unawaited(showSplash());
   await Future.wait([
-    showSplash(),
-    _scanPlugins(),
+    scan,
     ExpressionsMetadata.load(),
     ExpressionTextEditingController.initSyntaxHighlighting(),
   ]);
-  _splash?.say(l10n.bootStartingUp, fraction: 1);
+  loaded = true;
+  _say(l10n.bootStartingUp, fraction: 1);
   // A document on the command line opens over the empty project. On failure
   // openProject posts its notice and the empty project stands — the same
   // degraded-but-alive behaviour as a failed File → Open.
@@ -180,15 +195,14 @@ Future<void> _start(List<String> args) async {
   });
   unawaited(applyBackground(ui.workspace));
   WidgetsBinding.instance.addPostFrameCallback((_) => BootSplash.handOver());
+  if (await scan) unawaited(ui.extensions.finishPlugins());
   // Somebody who double-clicked a `.lum` has already answered the welcome
   // screen's question, so it is not put to them.
   runApp(LumitAppNew(state, ui,
       welcome: fromArgs == null &&
           state.launchResolve == null &&
           state.launchInvite == null &&
-          state.launchPackage == null &&
-          state.launchStyle == null &&
-          state.launchTemplate == null));
+          state.launchFiles.isEmpty));
   // The probe drives the measured gestures and writes its table, only when
   // asked for by the define — an ordinary build compiles all of it out of reach.
   if (probeProjectPath.isNotEmpty) startPerfProbe(state, ui, probeBridge);
@@ -197,20 +211,21 @@ Future<void> _start(List<String> args) async {
 /// The one start-up plugin scan (docs/12 §2.6), saying on the splash which
 /// bundle it is opening. A bundle that would not load is a line in the report
 /// rather than anything the user is stopped by.
-Future<void> _scanPlugins() async {
+Future<bool> _scanPlugins() async {
   final progress = RustStreamSink<BridgeScanProgress>();
   StreamSubscription<BridgeScanProgress>? listening;
   try {
     // The sink has a stream only once the call has taken it.
-    final scan =
-        effectSchema.scanned(() => rescanPlugins(progress: progress));
+    final scan = effectSchema
+        .scanned(() => rescanPlugins(progress: progress, again: false));
     listening = progress.stream.listen(_sayScan, onError: (_) {});
-    await scan;
+    return (await scan).late_ > 0;
   } catch (_) {
     // A scan that failed found nothing, and Lumit runs without plugins.
   } finally {
     await listening?.cancel();
   }
+  return false;
 }
 
 /// One step of the scan, as a line on the splash. The OFX bundles are most
@@ -221,12 +236,12 @@ void _sayScan(BridgeScanProgress p) {
   final detail = p.effect.isEmpty ? p.bundle : '${p.bundle} · ${p.effect}';
   switch (p.stage) {
     case BridgeScanStage.extensions:
-      _splash?.say(l10n.bootLoadingExtensions, fraction: 0.05);
+      _say(l10n.bootLoadingExtensions, fraction: 0.05);
     case BridgeScanStage.effects:
-      _splash?.say(l10n.bootLoadingPlugins,
+      _say(l10n.bootLoadingPlugins,
           detail: detail, fraction: 0.1 + 0.75 * through);
     case BridgeScanStage.audio:
-      _splash?.say(l10n.bootLoadingAudioPlugins,
+      _say(l10n.bootLoadingAudioPlugins,
           detail: detail, fraction: 0.85 + 0.15 * through);
   }
 }

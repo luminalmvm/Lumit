@@ -63,6 +63,8 @@ class CloudPrice {
       : null;
 }
 
+bool get portfolioReady => false;
+
 /// What the server has switched on. The sign-in window only offers what is.
 class CloudConfig {
   final bool email, google, discord, apple;
@@ -97,7 +99,7 @@ class CloudConfig {
       billing: j['billing'] == true,
       monthly: prices is Map ? CloudPrice.from(prices['monthly']) : null,
       yearly: prices is Map ? CloudPrice.from(prices['yearly']) : null,
-      portfolio: j['portfolio'] == true,
+      portfolio: portfolioReady && j['portfolio'] == true,
     );
   }
 
@@ -184,7 +186,7 @@ class CloudAccount {
         ],
         store: j['store'] is String ? j['store'] as String : null,
         reviewMail: j['review_mail'] != false,
-        portfolio: switch (j['portfolio']) {
+        portfolio: switch (portfolioReady ? j['portfolio'] : null) {
           {'visible': final String visible} && final Map p => (
               visible: visible,
               address: p['address'] is String ? p['address'] as String : null,
@@ -280,7 +282,7 @@ class AccountState extends ChangeNotifier {
   /// used, so two requests refreshing at once would have the second present
   /// a token that had just been retired, which the server reads as theft and
   /// answers by ending the sign-in.
-  Future<bool>? _refreshing;
+  final Map<String, Future<bool>> _refreshing = {};
 
   /// Point this at the profile whose sign-in is kept under [slot], and pick
   /// up where that profile left off. [remembered] is the account it was
@@ -382,6 +384,7 @@ class AccountState extends ChangeNotifier {
       List<int>? bytes,
       String? contentType,
       Map<String, String>? headers}) async {
+    final slot = _slot;
     final token = await accessToken();
     if (token == null) throw const CloudError('signed_out', 401);
     try {
@@ -397,7 +400,7 @@ class AccountState extends ChangeNotifier {
       // again, so the rest of the interface stops saying otherwise.
       if (e.status == 402 && pro) unawaited(refreshAccount());
       // 402 and 409 answer with what is stored, which a caller may want.
-      if (e.status != 401) rethrow;
+      if (e.status != 401 || slot != _slot) rethrow;
     }
     _access = null;
     final again = await accessToken();
@@ -417,20 +420,20 @@ class AccountState extends ChangeNotifier {
     final good = _accessExpires
         .isAfter(DateTime.now().add(const Duration(minutes: 1)));
     if (_access != null && good) return _access;
-    if (_slot == null) return null;
-    final refreshed = await (_refreshing ??= _refresh().whenComplete(() {
-      _refreshing = null;
+    final slot = _slot;
+    if (slot == null) return null;
+    final refreshed =
+        await (_refreshing[slot] ??= _refresh(slot).whenComplete(() {
+      _refreshing.remove(slot);
     }));
-    return refreshed ? _access : null;
+    return refreshed && slot == _slot ? _access : null;
   }
 
-  Future<bool> _refresh() async {
-    final slot = _slot;
-    if (slot == null) return false;
+  Future<bool> _refresh(String slot) async {
     // Read from the store every time, never from memory: a second Lumit on
     // this machine may have used the token since, and left the next one.
     final refresh = await readSecret(slot);
-    if (refresh == null) return _signedOut();
+    if (refresh == null) return _signedOut(slot, forget: false);
     try {
       final (_, body) =
           await _send('POST', '/v1/auth/refresh', body: {'refresh': refresh});
@@ -438,7 +441,7 @@ class AccountState extends ChangeNotifier {
       return true;
     } on CloudError catch (e) {
       // Only the server saying no ends a sign-in. Being offline does not.
-      if (e.status == 401) return _signedOut();
+      if (e.status == 401) return _signedOut(slot);
       return false;
     }
   }
@@ -447,14 +450,15 @@ class AccountState extends ChangeNotifier {
     final refresh = tokens['refresh'];
     final expires = tokens['access_expires'];
     if (refresh is String) await writeSecret(slot, refresh);
+    if (slot != _slot) return;
     _access = tokens['access'] as String?;
     _accessExpires = DateTime.fromMillisecondsSinceEpoch(
         (expires is int ? expires : 0) * 1000);
   }
 
-  Future<bool> _signedOut() async {
-    final slot = _slot;
-    if (slot != null) await deleteSecret(slot);
+  Future<bool> _signedOut(String? slot, {bool forget = true}) async {
+    if (slot != null && forget) await deleteSecret(slot);
+    if (slot != _slot) return false;
     _access = null;
     friends = const Friends();
     if (account != null) {
@@ -468,6 +472,7 @@ class AccountState extends ChangeNotifier {
     final slot = _slot;
     if (slot == null) throw const CloudError('no_profile');
     await _keep(slot, signIn);
+    if (slot != _slot) return;
     final who = signIn['account'];
     if (who is Map<String, dynamic>) account = CloudAccount.from(who);
     notifyListeners();
@@ -626,39 +631,41 @@ class AccountState extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
-    final token = _access;
-    if (token != null) {
-      try {
+    final slot = _slot;
+    try {
+      final token = await accessToken();
+      if (token != null) {
         await _send('POST', '/v1/auth/signout', bearer: token);
-      } on CloudError {
-        // The token here is forgotten either way.
       }
+    } catch (_) {
+      // The token here is forgotten either way.
     }
-    await _signedOut();
+    await _signedOut(slot);
+  }
+
+  Future<void> _accountFrom(Future<Map<String, dynamic>> answer) async {
+    final slot = _slot;
+    final read = CloudAccount.from(await answer);
+    if (slot != _slot) return;
+    account = read;
+    notifyListeners();
   }
 
   Future<void> refreshAccount() async {
     try {
-      account = CloudAccount.from(await call('GET', '/v1/me'));
-      notifyListeners();
+      await _accountFrom(call('GET', '/v1/me'));
     } on CloudError {
       // Offline keeps what is known. Signed out has already been noted.
     }
   }
 
-  Future<void> rename(String name) async {
-    account = CloudAccount.from(
-        await call('PATCH', '/v1/me', body: {'name': name.trim()}));
-    notifyListeners();
-  }
+  Future<void> rename(String name) =>
+      _accountFrom(call('PATCH', '/v1/me', body: {'name': name.trim()}));
 
   /// Choose the username friends find the account by. The server tidies it
   /// (lower case, no leading @) and says `bad_username` or `username_taken`.
-  Future<void> setUsername(String username) async {
-    account = CloudAccount.from(
-        await call('PATCH', '/v1/me', body: {'username': username.trim()}));
-    notifyListeners();
-  }
+  Future<void> setUsername(String username) => _accountFrom(
+      call('PATCH', '/v1/me', body: {'username': username.trim()}));
 
   /// The friends last read, cleared with the account.
   Friends friends = const Friends();
@@ -696,16 +703,14 @@ class AccountState extends ChangeNotifier {
   Future<void> sendToFriend(String id, String username) =>
       call('POST', '/v1/shared', body: {'id': id, 'to': username});
 
-  Future<void> setReviewMail(bool on) async {
-    account = CloudAccount.from(
-        await call('PATCH', '/v1/me', body: {'review_mail': on}));
-    notifyListeners();
-  }
+  Future<void> setReviewMail(bool on) =>
+      _accountFrom(call('PATCH', '/v1/me', body: {'review_mail': on}));
 
   /// Delete the account, its subscription and everything kept for it.
   Future<void> deleteAccount() async {
+    final slot = _slot;
     await call('DELETE', '/v1/me');
-    await _signedOut();
+    await _signedOut(slot);
   }
 
   Future<String> checkoutUrl({required bool yearly}) async =>

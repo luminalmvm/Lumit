@@ -62,28 +62,28 @@ struct PresetParams {
 
 /// The parameters a preset stamps (`None` for Custom / an unknown name — the
 /// dialogue's own fields apply). A faithful copy of `ExportPreset::params`
-/// (docs/06 §7.5), keyed by the bridge's snake_case preset names.
+/// (docs/06 §7.5), keyed by the names the list shows.
 fn preset_params(name: &str) -> Option<PresetParams> {
     match name {
-        "youtube_1080p60" => Some(PresetParams {
+        "YouTube 1080p60" => Some(PresetParams {
             size: (1920, 1080),
             codec: "h264",
             target_bps: 16_000_000,
             peak_bps: 24_000_000,
         }),
-        "youtube_1440p60" => Some(PresetParams {
+        "YouTube 1440p60" => Some(PresetParams {
             size: (2560, 1440),
             codec: "hevc",
             target_bps: 25_000_000,
             peak_bps: 35_000_000,
         }),
-        "youtube_4k60" => Some(PresetParams {
+        "YouTube 4K60" => Some(PresetParams {
             size: (3840, 2160),
             codec: "hevc",
             target_bps: 45_000_000,
             peak_bps: 60_000_000,
         }),
-        "vertical_1080p60" => Some(PresetParams {
+        "Vertical 1080×1920p60" => Some(PresetParams {
             size: (1080, 1920),
             codec: "h264",
             target_bps: 16_000_000,
@@ -95,10 +95,10 @@ fn preset_params(name: &str) -> Option<PresetParams> {
 
 fn preset_default_file_name(name: &str) -> &'static str {
     match name {
-        "youtube_1080p60" => "youtube-1080p60.mp4",
-        "youtube_1440p60" => "youtube-1440p60.mp4",
-        "youtube_4k60" => "youtube-4k60.mp4",
-        "vertical_1080p60" => "vertical-1080x1920.mp4",
+        "YouTube 1080p60" => "youtube-1080p60.mp4",
+        "YouTube 1440p60" => "youtube-1440p60.mp4",
+        "YouTube 4K60" => "youtube-4k60.mp4",
+        "Vertical 1080×1920p60" => "vertical-1080x1920.mp4",
         _ => "export.mp4",
     }
 }
@@ -751,6 +751,27 @@ pub(crate) fn queue_group(name: String) -> u32 {
     driving::queue_group(name)
 }
 
+pub(crate) fn to_target(
+    doc: &lumit_core::model::Document,
+    comp: uuid::Uuid,
+    spec: &BridgeExportSpec,
+) -> BridgeExportSpec {
+    let mut spec = spec.clone();
+    if spec.loudness.is_none()
+        && preset_list()
+            .iter()
+            .any(|p| p.read_only && p.name == spec.preset)
+    {
+        spec.loudness = doc.comp(comp).and_then(|c| c.loudness_target).map(|t| {
+            crate::api::export::BridgeExportLoudness {
+                lufs: t.lufs,
+                true_peak_db: t.true_peak_db,
+            }
+        });
+    }
+    spec
+}
+
 /// Queue one row's version of a template: `version` is applied to the
 /// snapshot when the item starts, so a run of rows shares one snapshot.
 pub(crate) fn queue_add_version(
@@ -792,6 +813,7 @@ pub(crate) fn reveal_in_folder(path: &str) -> bool {
     if !path.exists() {
         return false;
     }
+    let folder = path.is_dir() && path.extension().is_none();
     // Quoted by hand. Explorer splits its switch on commas, and an argument is
     // only quoted for it when it holds a space, so a comma in a name with no
     // space in it opened the wrong folder. A Windows path cannot hold a quote.
@@ -799,19 +821,27 @@ pub(crate) fn reveal_in_folder(path: &str) -> bool {
     let launched = {
         use std::os::windows::process::CommandExt;
         std::process::Command::new("explorer")
-            .raw_arg(format!("/select,\"{}\"", path.display()))
+            .raw_arg(if folder {
+                format!("\"{}\"", path.display())
+            } else {
+                format!("/select,\"{}\"", path.display())
+            })
             .spawn()
     };
     #[cfg(target_os = "macos")]
     let launched = std::process::Command::new("open")
-        .arg("-R")
+        .args((!folder).then_some("-R"))
         .arg(path)
         .spawn();
     // Everything else opens the containing folder: `xdg-open` has no way to
     // ask for one file inside it, and an open folder is the point.
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let launched = std::process::Command::new("xdg-open")
-        .arg(path.parent().unwrap_or(path))
+        .arg(if folder {
+            path
+        } else {
+            path.parent().unwrap_or(path)
+        })
         .spawn();
     launched.is_ok()
 }
@@ -842,6 +872,10 @@ pub(crate) fn queue_cancel(id: u32) {
 /// is held is passed over until it is let go.
 pub(crate) fn queue_pause(id: u32, paused: bool) {
     driving::queue_pause(id, paused);
+}
+
+pub(crate) fn queue_still(id: u32) -> Option<lumit_render::export::still::Still> {
+    driving::queue_still(id)
 }
 
 pub(crate) fn queue_add_job(

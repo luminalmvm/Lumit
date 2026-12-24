@@ -31,7 +31,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/widgets.dart';
-import 'package:lumit_flutter/main.dart' show LumitUiState;
+import 'package:lumit_flutter/main.dart' show LumitState, LumitUiState;
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:lumit_flutter/src/rust/api/state.dart';
 import 'package:provider/provider.dart';
@@ -167,6 +167,7 @@ double linearOf(double screen) {
 abstract final class ColourClipboard {
   /// The last colour copied, exactly, over-range channels and all.
   static PickedColour? _copied;
+  static bool _copiedLinear = false;
 
   /// What it put on the system clipboard, to tell whether it is still there.
   static String? _text;
@@ -175,6 +176,7 @@ abstract final class ColourClipboard {
   /// as a screen shows it.
   static void copy(PickedColour colour, {bool linear = false}) {
     _copied = colour;
+    _copiedLinear = linear;
     _text = '#${formatHex((linear ? colour.onScreen : colour).clipped)}';
     Clipboard.setData(ClipboardData(text: _text!));
   }
@@ -194,7 +196,13 @@ abstract final class ColourClipboard {
   /// screen shows it, so it is carried back to linear for one.
   static PickedColour? from(String? clip, {bool linear = false}) {
     final copied = _copied;
-    if (copied != null && (clip == null || clip == _text)) return copied;
+    if (copied != null && (clip == null || clip == _text)) {
+      return switch ((_copiedLinear, linear)) {
+        (true, false) => copied.onScreen,
+        (false, true) => copied.inLinear,
+        _ => copied,
+      };
+    }
     if (clip == null) return null;
     if (parseHex(clip) case final hex?) {
       final c = PickedColour.of(hex);
@@ -421,9 +429,21 @@ Future<void> showColourPicker({
   List<Color> presets = const [],
   SwatchShelf? shelf,
   bool linear = false,
+  VoidCallback? onStart,
 }) async {
   shelf ??= SwatchShelf.open();
   PickedColour? unsettled;
+  ProjectReference? step;
+  LumitState? app;
+  try {
+    app = Provider.of<LumitState>(context, listen: false);
+  } catch (_) {}
+  void endStep() {
+    step?.endUndoGroup();
+    step = null;
+    if (app?.closeOpenStep == endStep) app?.closeOpenStep = null;
+  }
+
   final settle = onCommit;
   if (onPreview case final preview?) {
     onPreview = (p) {
@@ -434,18 +454,51 @@ Future<void> showColourPicker({
       unsettled = null;
       settle(p);
     };
+  } else {
+    PickedColour? written;
+    onPreview = (p) {
+      written = p;
+      if (step == null) {
+        try {
+          final project = LumitBridgeState.getCurrentProject();
+          project?.beginUndoGroup();
+          step = project;
+          app?.closeOpenStep = endStep;
+        } catch (_) {}
+      }
+      settle(p);
+    };
+    onCommit = (p) {
+      if (p != written) settle(p);
+      written = null;
+      endStep();
+    };
   }
   // A scene-linear colour is chosen as the Viewer shows it: the picker works
   // on the screen's values, and only what it hands back is carried to linear.
   // So a hex typed, or a colour taken with the eyedropper, is the colour seen.
   if (linear) {
-    final commit = onCommit, preview = onPreview ?? onCommit;
+    final commit = onCommit, preview = onPreview;
     initial = initial.onScreen;
     onCommit = (p) => commit(p.inLinear);
     onPreview = (p) => preview(p.inLinear);
     min = screenOf(min);
     max = screenOf(max);
   }
+  var last = initial, live = false;
+  final commit = onCommit, preview = onPreview;
+  onCommit = (p) {
+    if (!live && p == last) return;
+    if (!live) onStart?.call();
+    last = p;
+    live = false;
+    commit(p);
+  };
+  onPreview = (p) {
+    if (!live) onStart?.call();
+    live = true;
+    preview(p);
+  };
   // The workspace keeps the recent colours. A host with no workspace above
   // it, a bare test, has no row of them.
   Workspace? workspace;
@@ -477,7 +530,7 @@ Future<void> showColourPicker({
           min: min,
           max: max,
           linear: linear,
-          onPreview: onPreview ?? onCommit,
+          onPreview: onPreview!,
           onCommit: onCommit,
           onClose: () => close(null),
         ),
@@ -485,6 +538,61 @@ Future<void> showColourPicker({
     ),
   );
   if (unsettled case final p?) settle(p);
+  endStep();
+}
+
+class ColourPickerTap extends StatefulWidget {
+  final PickedColour initial;
+  final ValueChanged<PickedColour> onPicked;
+  final ValueChanged<PickedColour>? onPreview;
+  final ColourScale scale;
+  final double min;
+  final double max;
+  final bool linear;
+  final Widget child;
+
+  const ColourPickerTap({
+    super.key,
+    required this.initial,
+    required this.onPicked,
+    this.onPreview,
+    this.scale = ColourScale.bytes,
+    this.min = 0,
+    this.max = 1,
+    this.linear = false,
+    required this.child,
+  });
+
+  @override
+  State<ColourPickerTap> createState() => _ColourPickerTapState();
+}
+
+class _ColourPickerTapState extends State<ColourPickerTap> {
+  late ColourPickerTap _at = widget;
+
+  void _open() {
+    final box = context.findRenderObject();
+    if (box is! RenderBox) return;
+    showColourPicker(
+      context: context,
+      position: box.localToGlobal(Offset(0, box.size.height + 4)),
+      initial: widget.initial,
+      scale: widget.scale,
+      min: widget.min,
+      max: widget.max,
+      linear: widget.linear,
+      onStart: () => _at = widget,
+      onPreview: widget.onPreview == null ? null : (p) => _at.onPreview!(p),
+      onCommit: (p) => _at.onPicked(p),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _open,
+        child: widget.child,
+      );
 }
 
 /// A colour chip that opens the picker above.
@@ -554,31 +662,25 @@ class ColourSwatchButton extends StatelessWidget {
               onPicked: onPicked,
               resetTo: resetTo,
               linear: linear),
-      onTap: () async {
-        final box = context.findRenderObject();
-        if (box is! RenderBox) return;
-        await showColourPicker(
-          context: context,
-          position: box.localToGlobal(Offset(0, box.size.height + 4)),
-          initial: initial ?? PickedColour.of(colour),
-          scale: scale,
-          max: max,
-          linear: linear,
-          onPreview: onPreview,
-          onCommit: onPicked,
-        );
-      },
-      child: HoverMark(
-        swells: true,
-        builder: (context, lit) => Container(
-          width: size.width,
-          height: size.height,
-          decoration: BoxDecoration(
-            color: linear
-                ? (initial ?? PickedColour.of(colour)).onScreen.clipped
-                : colour,
-            borderRadius: BorderRadius.circular(t.tokens.rSm),
-            border: Border.all(color: swatchEdge(t, lit)),
+      child: ColourPickerTap(
+        initial: initial ?? PickedColour.of(colour),
+        scale: scale,
+        max: max,
+        linear: linear,
+        onPreview: onPreview,
+        onPicked: onPicked,
+        child: HoverMark(
+          swells: true,
+          builder: (context, lit) => Container(
+            width: size.width,
+            height: size.height,
+            decoration: BoxDecoration(
+              color: linear
+                  ? (initial ?? PickedColour.of(colour)).onScreen.clipped
+                  : colour,
+              borderRadius: BorderRadius.circular(t.tokens.rSm),
+              border: Border.all(color: swatchEdge(t, lit)),
+            ),
           ),
         ),
       ),
@@ -657,6 +759,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
   /// put. The hue is undefined for a grey and the saturation for black, so
   /// rebuilding them would throw the ring to red or to the left-hand corner.
   late Hsv _ring;
+  late double _gain;
 
   late final TextEditingController _hexController;
   final FocusNode _hexFocus = FocusNode();
@@ -672,6 +775,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
     _shelf = widget.shelf?.swatches ?? const [];
     _colour = widget.initial;
     _ring = _colour.hsv;
+    _gain = _colour.gain;
     _hexController = TextEditingController(text: formatHex(_colour.clipped));
     _hexFocus.addListener(() {
       if (!_hexFocus.hasFocus) _commitHex();
@@ -717,7 +821,7 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
   /// A colour chosen on the square or the strip, in 0–1, multiplied back up by
   /// whatever the colour was over-range by.
   void _fromHsv(double h, double s, double v, {required bool settled}) {
-    final gain = _colour.gain;
+    final gain = _gain;
     final (r, g, b) = hsvToChannels(h, s, v);
     _apply(
       PickedColour(r * gain, g * gain, b * gain),
@@ -746,8 +850,10 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
     );
   }
 
-  void _setColour(PickedColour colour, {required bool settled}) =>
-      _apply(colour, settled: settled, ring: _ringFor(colour));
+  void _setColour(PickedColour colour, {required bool settled}) {
+    _gain = colour.gain;
+    _apply(colour, settled: settled, ring: _ringFor(colour));
+  }
 
   void _setChannel(int index, double value, {required bool settled}) {
     final v = widget.scale == ColourScale.bytes
@@ -767,19 +873,29 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
 
   /// Live-parse while the user types: update the pick on a valid hex, leaving
   /// the field text alone so the caret does not jump.
+  bool _hexTyped = false;
+
   void _onHexTyped(String text) {
+    _hexTyped = true;
     final parsed = parseHex(text);
     if (parsed == null) return;
     setState(() {
       _colour = PickedColour.of(parsed);
+      _gain = 1;
       _ring = _ringFor(_colour);
     });
     widget.onPreview(_colour);
   }
 
   void _commitHex() {
-    final parsed = parseHex(_hexController.text);
-    if (parsed != null) _setColour(PickedColour.of(parsed), settled: true);
+    final typed = _hexTyped;
+    final parsed = typed ? parseHex(_hexController.text) : null;
+    _hexTyped = false;
+    if (parsed != null) {
+      _setColour(PickedColour.of(parsed), settled: true);
+    } else if (typed) {
+      widget.onCommit(_colour);
+    }
     _hexController.text = formatHex(_colour.clipped);
   }
 
@@ -812,7 +928,8 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
           supportedDevices: dragDevices,
           key: const Key('colour-picker-square'),
           behavior: HitTestBehavior.opaque,
-          onTapDown: (d) => _setSV(d.localPosition, settled: true),
+          onTapDown: (d) => _setSV(d.localPosition, settled: false),
+          onTapUp: (_) => widget.onCommit(_colour),
           onPanStart: (d) => _setSV(d.localPosition, settled: false),
           onPanUpdate: (d) => _setSV(d.localPosition, settled: false),
           onPanEnd: (_) => widget.onCommit(_colour),
@@ -829,7 +946,8 @@ class _ColourPickerBodyState extends State<_ColourPickerBody>
           supportedDevices: dragDevices,
           key: const Key('colour-picker-strip'),
           behavior: HitTestBehavior.opaque,
-          onTapDown: (d) => _setHue(d.localPosition, settled: true),
+          onTapDown: (d) => _setHue(d.localPosition, settled: false),
+          onTapUp: (_) => widget.onCommit(_colour),
           onPanStart: (d) => _setHue(d.localPosition, settled: false),
           onPanUpdate: (d) => _setHue(d.localPosition, settled: false),
           onPanEnd: (_) => widget.onCommit(_colour),

@@ -397,6 +397,8 @@ class _Exposure extends StatefulWidget {
 
 class _ExposureState extends State<_Exposure> {
   bool _hover = false;
+  bool _pressed = false;
+  bool _typing = false;
 
   @override
   Widget build(BuildContext context) {
@@ -421,15 +423,25 @@ class _ExposureState extends State<_Exposure> {
             tip: engaged ? l10n.tipViewerExposureReset : l10n.tipViewerExposure,
           ),
         ),
-        if (engaged || _hover || widget.always) ...[
+        if (engaged || _hover || _pressed || _typing || widget.always) ...[
           // One edge to allow for rather than two: the exposure is text.
           SizedBox(width: viewerBarGap - viewerMarkEdge),
           LumitTooltip(
             message: l10n.tipViewerExposure,
-            child: _ExposureField(
-                stops: widget.stops,
-                onStops: widget.onStops,
-                onLive: widget.onLive),
+            child: Listener(
+              onPointerDown: (_) => setState(() => _pressed = true),
+              onPointerUp: (_) => setState(() => _pressed = false),
+              onPointerCancel: (_) => setState(() => _pressed = false),
+              child: Focus(
+                canRequestFocus: false,
+                skipTraversal: true,
+                onFocusChange: (has) => setState(() => _typing = has),
+                child: _ExposureField(
+                    stops: widget.stops,
+                    onStops: widget.onStops,
+                    onLive: widget.onLive),
+              ),
+            ),
           ),
         ],
       ]),
@@ -775,8 +787,9 @@ class _ExposureFieldState extends State<_ExposureField> {
         },
         onChangeEnd: (v) => _commit(_snap(v)),
         onDragCancel: () {
-          final live = _live;
-          if (live != null) _commit(live);
+          if (_live == null) return;
+          setState(() => _live = null);
+          widget.onLive(widget.stops);
         },
       );
 }
@@ -786,9 +799,23 @@ class _ExposureFieldState extends State<_ExposureField> {
 /// It opens the **same widgets** in a floating strip — not a menu written out
 /// a second time, which is the version that goes stale. A control that works
 /// on the bar works here, including the ones that are themselves menus.
-class _LookingOverflow extends StatelessWidget {
+class _LookingOverflow extends StatefulWidget {
   final List<Widget> Function() marks;
   const _LookingOverflow({required this.marks});
+
+  @override
+  State<_LookingOverflow> createState() => _LookingOverflowState();
+}
+
+class _LookingOverflowState extends State<_LookingOverflow> {
+  VoidCallback? _again;
+
+  @override
+  void didUpdateWidget(_LookingOverflow old) {
+    super.didUpdateWidget(old);
+    if (_again == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _again?.call());
+  }
 
   @override
   Widget build(BuildContext context) => OverflowMark(
@@ -804,16 +831,22 @@ class _LookingOverflow extends StatelessWidget {
     // Above the mark: the bar is at the bottom of the panel, so a strip hung
     // under it would be off the window.
     final over = box.localToGlobal(Offset(0, -viewerStripHeight - 6));
+    var marks = widget.marks();
     showLumitPopup<void>(
       context: context,
       position: over,
       builder: (close) => FloatSurface(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-          child: Row(mainAxisSize: MainAxisSize.min, children: marks()),
+          child: StatefulBuilder(builder: (context, again) {
+            _again = () {
+              if (mounted && context.mounted) again(() => marks = widget.marks());
+            };
+            return Row(mainAxisSize: MainAxisSize.min, children: marks);
+          }),
         ),
       ),
-    );
+    ).whenComplete(() => _again = null);
   }
 }
 
@@ -1002,7 +1035,7 @@ class _ViewPicker extends StatelessWidget {
       // Asked as the menu opens, never on a rebuild.
       final models = ui.holdsModels(viewId);
       final camera =
-          activeCameraAt(ui, ui.playheadFrame.value / ui.model.fps)?.info.name;
+          activeCameraAt(ui, ui.playheadFrame.value)?.info.name;
       String title(ViewerView v) =>
           v == ViewerView.activeCamera && camera != null
               ? l10n.viewerViewActiveCameraNamed(camera)

@@ -139,9 +139,7 @@ fn wanted(
     frame: u64,
     quality: lumit_render::plan::Quality,
 ) -> Vec<PrefetchWant> {
-    state
-        .prefetcher
-        .account_against(Arc::clone(state.renderer.ledger()));
+    state.renderer.read_ahead_with(&mut state.prefetcher);
     take_decoded(state);
     state
         .renderer
@@ -205,6 +203,7 @@ fn copy(w: &PrefetchWant) -> PrefetchWant {
         source: w.source.clone(),
         frame: w.frame,
         target_width: w.target_width,
+        planes: w.planes,
     }
 }
 

@@ -34,6 +34,7 @@ struct P {
     listed: u32,
     soft_pattern: u32,
     norm: vec4<f32>,
+    corner: vec4<f32>,
 }
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -66,21 +67,37 @@ fn luma(c: vec3<f32>) -> f32 {
     return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
 }
 
+var<workgroup> parts: array<vec3<f32>, 256>;
+
 @compute @workgroup_size(8, 8)
-fn ld_bright(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn ld_bright(
+    @builtin(global_invocation_id) gid: vec3<u32>,
+    @builtin(workgroup_id) wid: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+    @builtin(local_invocation_index) li: u32,
+) {
+    let last = vec2<u32>(p.w - 1u, p.h - 1u);
+    for (var quarter = 0u; quarter < 4u; quarter++) {
+        let from_px = vec2<u32>(quarter & 1u, quarter >> 1u) * 32u + lid.xy * 4u;
+        var sum = vec3<f32>(0.0);
+        for (var i = 0u; i < 16u; i++) {
+            let at = wid.xy * 64u + from_px + vec2<u32>(i & 3u, i >> 2u);
+            let c = textureLoad(src, vec2<i32>(min(at, last)), 0).rgb;
+            let l = luma(c);
+            if (l > p.threshold) {
+                sum += c * ((l - p.threshold) / l);
+            }
+        }
+        let texel = from_px / 8u;
+        let part = (lid.x & 1u) + (lid.y & 1u) * 2u;
+        parts[(texel.y * 8u + texel.x) * 4u + part] = sum;
+    }
+    workgroupBarrier();
     let size = textureDimensions(bright_out);
     if (gid.x >= size.x || gid.y >= size.y) {
         return;
     }
-    let last = vec2<u32>(p.w - 1u, p.h - 1u);
-    var sum = vec3<f32>(0.0);
-    for (var i = 0u; i < 64u; i++) {
-        let c = textureLoad(src, vec2<i32>(min(gid.xy * 8u + vec2<u32>(i & 7u, i >> 3u), last)), 0).rgb;
-        let l = luma(c);
-        if (l > p.threshold) {
-            sum += c * ((l - p.threshold) / l);
-        }
-    }
+    let sum = parts[li * 4u] + parts[li * 4u + 1u] + parts[li * 4u + 2u] + parts[li * 4u + 3u];
     textureStore(bright_out, vec2<i32>(gid.xy), vec4<f32>(sum / 64.0, 1.0));
 }
 
@@ -232,11 +249,11 @@ fn half_frame() -> vec2<f32> {
 }
 
 fn glass_at(px: vec2<f32>) -> vec2<f32> {
-    return (on_glass((px - half_frame()) / p.k) + half_frame() / p.k) / p.scale;
+    return (on_glass((px - half_frame()) / p.k) + p.corner.xy) / p.scale;
 }
 
 fn frame_of(q: vec2<f32>) -> vec2<f32> {
-    return off_glass(q * p.scale - half_frame() / p.k);
+    return off_glass(q * p.scale - p.corner.xy);
 }
 
 fn light_at(px: vec2<f32>) -> vec3<f32> {
@@ -599,11 +616,13 @@ fn bilinear_src(at: vec2<f32>) -> vec4<f32> {
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
+const SIDE: u32 = 16u;
+const LANES: u32 = 256u;
 const SPECKS: u32 = 128u;
 const WORDS: u32 = 192u;
 const LIST_DUST: u32 = 1u;
 const LIST_REST: u32 = 2u;
-const GRAINS: u32 = 64u;
+const GRAINS: u32 = 128u;
 const HAIRS: u32 = 4u;
 const SCRATCHES: u32 = 32u;
 
@@ -611,12 +630,13 @@ var<workgroup> marks: array<atomic<u32>, WORDS>;
 var<workgroup> specks: array<Speck, SPECKS>;
 var<workgroup> speck_n: atomic<u32>;
 var<workgroup> grains: array<Grain, GRAINS>;
-var<workgroup> grain_marks: array<atomic<u32>, 2>;
+var<workgroup> grain_marks: array<atomic<u32>, 4>;
 var<workgroup> hair_at: array<array<vec2<f32>, 19>, HAIRS>;
 var<workgroup> hair_marks: array<u32, HAIRS>;
 var<workgroup> hair_look: array<vec4<f32>, HAIRS>;
 var<workgroup> marked: array<Scratch, SCRATCHES>;
 var<workgroup> scratch_marks: atomic<u32>;
+var<workgroup> corners: array<vec2<f32>, 4>;
 
 struct Cells {
     first: vec2<i32>,
@@ -667,13 +687,11 @@ fn outside(at: vec2<f32>, lo: vec2<f32>, hi: vec2<f32>) -> f32 {
 }
 
 fn clear(li: u32) {
-    atomicStore(&marks[li], 0u);
-    atomicStore(&marks[li + 64u], 0u);
-    atomicStore(&marks[li + 128u], 0u);
+    if (li < WORDS) {
+        atomicStore(&marks[li], 0u);
+    }
     if (li < 4u) {
         hair_marks[li] = 0u;
-    }
-    if (li < 2u) {
         atomicStore(&grain_marks[li], 0u);
     }
     if (li == 0u) {
@@ -686,7 +704,7 @@ fn collect(li: u32, lo: vec2<f32>, hi: vec2<f32>, listed: u32) {
     if (p.dust > 0.0 && (listed & LIST_DUST) != 0u) {
         let g = speck_cells(lo, hi);
         let total = u32(g.size.x * g.size.y) * 4u;
-        for (var n = li; n < total; n += 64u) {
+        for (var n = li; n < total; n += LANES) {
             let at = i32(n >> 2u);
             let c = g.first + vec2<i32>(at % g.size.x, at / g.size.x);
             let i = i32(n & 3u);
@@ -715,9 +733,9 @@ fn collect(li: u32, lo: vec2<f32>, hi: vec2<f32>, listed: u32) {
         let g = hair_cells(lo, hi);
         if (li < u32(g.size.x * g.size.y)) {
             let c = g.first + vec2<i32>(i32(li) % g.size.x, i32(li) / g.size.x);
-            if (hair_there(c)) {
-                let width = hair_width(c);
-                var a = hair_start(c);
+            let width = hair_width(c);
+            var a = hair_start(c);
+            if (hair_there(c) && outside(a, lo, hi) < f32(HAIR_STEPS) * 3.0 + 1.5 + width * 2.6) {
                 var turn = h01(c, 63u, 0) * TAU;
                 var bits = 0u;
                 hair_at[li][0] = a;
@@ -756,7 +774,7 @@ fn place_specks(li: u32, lo: vec2<f32>, hi: vec2<f32>) {
     for (var w = 0u; w < words; w++) {
         var bits = atomicLoad(&marks[w]);
         let n = countOneBits(bits);
-        for (var slot = li + (((before + 63u - li) / 64u) * 64u); slot < min(before + n, SPECKS); slot += 64u) {
+        for (var slot = li + (((before + LANES - 1u - li) / LANES) * LANES); slot < min(before + n, SPECKS); slot += LANES) {
             var left = bits;
             for (var skip = before; skip < slot; skip++) {
                 left &= left - 1u;
@@ -774,7 +792,7 @@ fn place_specks(li: u32, lo: vec2<f32>, hi: vec2<f32>) {
 
 fn listed_rest(q: vec2<f32>) -> vec3<f32> {
     var sum = vec3<f32>(0.0);
-    for (var i = 0u; i < 2u; i++) {
+    for (var i = 0u; i < 4u; i++) {
         for (var bits = atomicLoad(&grain_marks[i]); bits != 0u; bits &= bits - 1u) {
             sum += draw_grain(q, grains[i * 32u + firstTrailingBit(bits)]);
         }
@@ -857,20 +875,26 @@ fn searched_dust(q: vec2<f32>) -> vec3<f32> {
     return sum;
 }
 
-@compute @workgroup_size(8, 8)
+@compute @workgroup_size(16, 16)
 fn ld_dirt(
     @builtin(global_invocation_id) gid: vec3<u32>,
     @builtin(workgroup_id) wid: vec3<u32>,
     @builtin(local_invocation_index) li: u32,
 ) {
+    if (wid.x * SIDE >= p.w || wid.y * SIDE >= p.h) {
+        return;
+    }
     let painted = p.pattern == 1u;
     var listed = 0u;
     if (p.listed != 0u && !painted) {
-        let corner = vec2<f32>(wid.xy * 8u);
-        let a = glass_at(corner);
-        let b = glass_at(corner + vec2<f32>(8.0, 0.0));
-        let c = glass_at(corner + vec2<f32>(0.0, 8.0));
-        let d = glass_at(corner + 8.0);
+        if (li < 4u) {
+            corners[li] = glass_at(vec2<f32>((wid.xy + vec2<u32>(li & 1u, li >> 1u)) * SIDE));
+        }
+        workgroupBarrier();
+        let a = corners[0];
+        let b = corners[1];
+        let c = corners[2];
+        let d = corners[3];
         let pad = 0.25 * pixel_units();
         let lo = min(min(a, b), min(c, d)) - pad;
         let hi = max(max(a, b), max(c, d)) + pad;

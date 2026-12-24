@@ -29,7 +29,7 @@ fn code(v: i32) -> f32 {
     if (m.wide == 0u) {
         return f32(clamp(v >> 16u, 0, 255)) / 255.0;
     }
-    let c = f32(clamp((v + 4096) >> 13u, 0, 65535)) / 65535.0;
+    let c = clamp(f32(clamp((v + 4096) >> 13u, 0, 65535)) / 65535.0, 0.0, 1.0);
     if (c <= 0.04045) {
         return c / 12.92;
     }

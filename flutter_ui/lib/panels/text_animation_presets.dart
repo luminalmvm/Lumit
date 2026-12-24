@@ -16,7 +16,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import '../l10n/strings.dart';
 import '../shell/menu_bar_frb.dart' show MenuEntry;
 import '../shell/menu_layer_frb.dart' show onSelection;
-import 'graph_maths.dart' show easyEase;
+import 'graph_maths.dart' show easyEase, turnedSides;
 import '../state/font_axes.dart';
 import 'text_animator_rows_frb.dart';
 
@@ -408,11 +408,14 @@ BridgeScalar reversedScalar(BridgeScalar scalar) {
   final n = keys.length;
   return BridgeScalar.keyframed([
     for (var i = 0; i < n; i++)
+      if (turnedSides(keys[n - 1 - i], i < n - 1 ? keys[n - 2 - i] : null,
+              i > 0 ? keys[n - i] : null)
+          case (final into, final out))
       BridgeKeyframe(
         time: keys[i].time,
         value: keys[n - 1 - i].value,
-        interpIn: keys[n - 1 - i].interpOut,
-        interpOut: keys[n - 1 - i].interpIn,
+        interpIn: into,
+        interpOut: out,
       ),
   ]);
 }

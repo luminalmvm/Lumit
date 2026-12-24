@@ -33,6 +33,7 @@ import '../theme/theme.dart';
 import '../widgets/angle_dial.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
+import '../widgets/escape_ladder.dart';
 import 'shader_editor.dart' show InstanceHome, dropDrawnPreview;
 
 part 'flare_window_elements.dart';
@@ -278,10 +279,24 @@ class _FlareWindowState extends State<FlareWindow>
     super.initState();
     _syncName();
     if (_frame) unawaited(_askStill());
+    _escape = EscapeLadder.register(EscapeRung.popup, () {
+      if (_dragFrom != null) {
+        final (json, selected) = _undo.removeLast();
+        _endDrag();
+        _restore(json, selected);
+        return true;
+      }
+      if (_renaming == null) return false;
+      setState(() => _renaming = null);
+      return true;
+    });
   }
+
+  late final VoidCallback _escape;
 
   @override
   void dispose() {
+    _escape();
     _ticker.dispose();
     _name.dispose();
     _listName.dispose();
@@ -357,7 +372,7 @@ class _FlareWindowState extends State<FlareWindow>
 
   KeyEventResult _key(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
-    if (FocusManager.instance.primaryFocus?.context?.widget is EditableText) {
+    if (typingInField) {
       return KeyEventResult.ignored;
     }
     final keys = HardwareKeyboard.instance;
@@ -505,6 +520,7 @@ class _FlareWindowState extends State<FlareWindow>
     if (i >= _elements.length) return;
     _edit(() {
       _elements.removeAt(i);
+      if (i < _selected) _selected--;
       _selected = _selected.clamp(0, math.max(0, _elements.length - 1));
       _solo = null;
       _syncName();

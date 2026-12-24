@@ -25,6 +25,8 @@
 use crate::model::{Composition, EffectInstance, EffectValue, Layer};
 use crate::time::CompTime;
 
+pub mod sources;
+
 /// The `planes/` sidecar tier's version, fed into every hash here so a build
 /// that changes the meaning of a plane cannot read the old one back. Bumping it
 /// orphans every cached plane, which costs one Analyse.
@@ -76,13 +78,19 @@ pub fn source_span(
     let fps = comp.frame_rate.fps();
     let first = (from.0.to_f64() * fps - 1e-9).ceil() as i64;
     let last = ((to.0.to_f64() * fps - 1e-9).ceil() as i64 - 1).max(first);
-    let at = |frame: i64| {
-        let t = comp.frame_rate.time_of_frame(frame).ok()?.0.to_f64();
-        Some(layer.map_or(t, |l| {
-            l.source_time_at(crate::time::layer_time(t, l.start_offset.0))
-        }))
-    };
+    let at = |frame: i64| Some(comp.frame_rate.time_of_frame(frame).ok()?.0.to_f64());
     let (a, b) = (at(first)?, at(last)?);
+    let (a, b) = match layer {
+        Some(l) => {
+            let clocks = match fx.param("frames") {
+                Some(EffectValue::Choice(2)) => crate::group::retime::GroupClocks::new(comp),
+                _ => crate::group::retime::GroupClocks::default(),
+            };
+            let local = |t| clocks.local_time(l, t);
+            sources::shown_between(l, fx.id, (local(a), local(b)))?
+        }
+        None => (a, b),
+    };
     Some((a.min(b), a.max(b)))
 }
 

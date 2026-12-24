@@ -215,7 +215,7 @@ fn motion_tile_converts_its_four_sizes_and_carries_the_rest() {
         (f(&r, "output_width"), f(&r, "output_height")),
         (1.50 * W, 1.20 * H)
     );
-    assert!(boolean(&r, "mirror_edges") && boolean(&r, "horizontal_phase_shift"));
+    assert!(boolean(&r, "mirror_edges") && !boolean(&r, "horizontal_phase_shift"));
     assert_eq!(f(&r, "phase"), 180.0);
     for name in ["Tile Width", "Tile Height", "Output Width", "Output Height"] {
         assert!(rebased(&r, name), "{name} changed base and must say so");
@@ -389,6 +389,29 @@ fn the_expression_controls_carry_their_one_property() {
         vec![point("ADBE Point Control", 1, "Point", 640.0, 360.0)],
     ));
     assert_eq!((f(&r, "point_x"), f(&r, "point_y")), (640.0, 360.0));
+}
+
+#[test]
+fn a_keyed_colour_keeps_its_keys() {
+    let ae = "ADBE Drop Shadow";
+    let mut node = colour(ae, 1, "Shadow Color", [0.0, 0.0, 0.0, 1.0]);
+    node.value = None;
+    node.keyframes = Some(
+        [(0.0, [1.0, 0.0, 0.0, 1.0]), (1.0, [0.0, 0.5, 0.0, 1.0])]
+            .map(|(t, c)| AeKey {
+                t: Some(t),
+                v: Some(serde_json::json!(c)),
+                ..AeKey::default()
+            })
+            .to_vec(),
+    );
+    let r = run(&fx(ae, "Drop Shadow", vec![node]));
+    let Some(EffectValue::Colour(c)) = r.inst.param("shadow_colour") else {
+        panic!("a colour");
+    };
+    assert_eq!([c[0].value_at(0.0), c[0].value_at(1.0)], [1.0, 0.0]);
+    let green = f64::from(srgb_to_linear(0.5));
+    assert_eq!([c[1].value_at(0.0), c[1].value_at(1.0)], [0.0, green]);
 }
 
 #[test]

@@ -5,7 +5,7 @@
 use super::{ModelPicture, COLOUR, INV_W};
 use crate::fx::blur::BlurOp;
 use crate::fx::FxEngine;
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 use wgpu::util::DeviceExt;
 
 #[repr(C)]
@@ -31,7 +31,7 @@ pub(super) struct LensPasses {
 
 impl LensPasses {
     pub(super) fn new(device: &wgpu::Device) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let shader = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("mesh-lens"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../mesh_lens.wgsl").into()),
         });

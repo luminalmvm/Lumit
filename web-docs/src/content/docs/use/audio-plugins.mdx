@@ -12,7 +12,7 @@ found on start-up and offered beside the built-in [audio effects](/effects/#audi
 
 ## Where Lumit looks
 
-The standard folders of each format, read at start-up:
+The standard folders of each format and the folders inside them, read at start-up:
 
 | Platform | Directories |
 | --- | --- |
@@ -21,9 +21,6 @@ The standard folders of each format, read at start-up:
 | Linux | `/usr/lib/clap` and `~/.clap`<br/>`/usr/lib/vst3` and `~/.vst3` |
 
 Anything on the `CLAP_PATH` and `VST3_PATH` environment variables is read too.
-
-Only the folder itself is read. A plugin kept in a folder inside it, such as one named
-after its maker, is not found.
 
 A plugin installed while Lumit is running appears at the next launch.
 
@@ -58,10 +55,11 @@ A plugin that delays its output is lined up with the unprocessed sound.
 
 ## Tempo
 
-A plugin that follows tempo reads the tempo the composition's
+A plugin that follows tempo reads the tempo of the composition's
+[beat grid](/use/markers/#beat-grid), or the one its
 [beat detection](/use/audio/#beat-markers) found, the **Beats per bar** set in the
 [Beats](/panels/audio/#beats) section, and its position in the composition. A composition
-with no tempo found plays to plugins at 120 BPM in 4/4.
+with neither plays to plugins at 120 BPM in 4/4.
 
 ## Switch one off
 
@@ -77,6 +75,8 @@ the sound passes through it unchanged.
 Each plugin file runs in a **process of its own**. A plugin that crashes or hangs passes
 the sound through unprocessed for that moment and is started again. After three failures in
 a row every plugin in that file is left off until Lumit is restarted.
+
+An export waits up to ten seconds for a plugin before it does the same.
 
 The effect's card in Effect controls says why a plugin is not working:
 

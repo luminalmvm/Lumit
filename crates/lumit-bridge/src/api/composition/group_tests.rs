@@ -3,9 +3,10 @@
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
 use super::*;
-use crate::api::layer::LayerReference;
+use crate::api::layer::{BridgeSpan, LayerReference};
 use crate::api::project::ProjectReference;
 use crate::api::state::LumitBridgeState;
+use lumit_core::time::CompTime;
 
 /// A project with one comp holding four Nulls, top of the stack first.
 fn comp_with_four() -> (ProjectReference, CompositionReference, Vec<LayerReference>) {
@@ -147,6 +148,35 @@ fn a_headers_effects_cross_and_edit_through_the_shared_lookup() {
         .effects
         .is_empty());
     assert!(comp.get_group_effects(Uuid::now_v7()).is_err());
+}
+
+#[test]
+fn a_headers_effect_copies_saves_resets_and_takes_a_preset() {
+    let (_project, comp, layers) = comp_with_four();
+    let group = comp
+        .group_layers(ids(&layers)[1..3].to_vec(), "Titles".into())
+        .expect("a group");
+    comp.set_group_pass_through(group, false)
+        .expect("a picture of its own");
+    comp.add_group_effect(group, "lens_flare".into())
+        .expect("a flare");
+    let member = &layers[1];
+    let held = comp.get_group_effects(group).expect("handles");
+    let id = held[0].id();
+    let seeded = member.seeded_defaults(id).expect("where it starts");
+    assert!(!seeded.is_empty(), "the group's own picture has a middle");
+    for row in seeded {
+        assert_eq!(held[0].get_value(row.id).expect("a value"), row.value);
+    }
+
+    member.copy_effects(vec![id]).expect("copied");
+    let text = member.save_preset("Move".into(), Some(id)).expect("saved");
+    member
+        .load_preset(text, None, Some(0), Some(group))
+        .expect("loaded");
+    let model = comp.get_model().expect("model");
+    assert_eq!(model.groups[0].effects.len(), 2);
+    assert!(model.layers.iter().all(|e| e.info.effects.is_empty()));
 }
 
 /// A link that would cross the new comp's edge is kept by a hidden copy on
@@ -410,6 +440,24 @@ fn a_selection_slide_moves_every_layer_as_one_step_and_clamps_as_a_unit() {
     );
 }
 
+#[test]
+fn a_layer_between_frames_slides_right_to_the_start() {
+    let (_project, comp, layers) = comp_with_four();
+    let at = |num: i64| lumit_core::time::Rational::new(num, 1000).unwrap();
+    layers[0]
+        .commit(lumit_core::ops::Op::SetLayerSpan {
+            comp: comp.id(),
+            layer: layers[0].id(),
+            in_point: CompTime(at(173)),
+            out_point: CompTime(at(2173)),
+            start_offset: CompTime(at(173)),
+        })
+        .unwrap();
+    comp.slide_layers(vec![layers[0].id()], -100, 0).unwrap();
+    let moved = layers[0].item().unwrap();
+    assert_eq!((moved.in_point.0, moved.out_point.0), (at(0), at(2000)));
+}
+
 /// Staggering places each layer a step after the one before it, from the
 /// earliest in point, in one undo step; a step of 0 lines them up; and a
 /// fan holds each layer at comp zero on its own.
@@ -448,4 +496,42 @@ fn a_stagger_places_layers_in_order_and_a_fan_stops_each_at_the_wall() {
     let fanned = comp.get_model().expect("model");
     assert_eq!(span(&fanned, 0).0, 0, "already on the wall, it stays");
     assert_eq!(span(&fanned, 1).0, span(&lined, 1).0 + 4);
+}
+
+#[test]
+fn a_layer_that_starts_before_the_composition_moves_only_as_far_as_asked() {
+    let (_project, comp, layers) = comp_with_four();
+    let all = ids(&layers);
+    let at = |frame: i64| comp.time_of_frame(frame).expect("a time");
+    let length = span(&comp.get_model().expect("model"), 0).1;
+    layers[0]
+        .set_span(BridgeSpan {
+            in_point: at(-10),
+            out_point: at(length - 10),
+            start_offset: at(-10),
+        })
+        .expect("starts early");
+    let ins = || {
+        let model = comp.get_model().expect("model");
+        (span(&model, 0).0, span(&model, 1).0)
+    };
+    assert_eq!(ins(), (-10, 0));
+
+    comp.slide_layers(vec![all[0], all[1]], 3, 0)
+        .expect("right");
+    assert_eq!(ins(), (-7, 3));
+    comp.slide_layers(vec![all[0], all[1]], -2, 0)
+        .expect("held");
+    assert_eq!(ins(), (-7, 3));
+    comp.fan_layers(vec![all[0], all[1]], vec![0, 2])
+        .expect("fanned");
+    assert_eq!(ins(), (-7, 5));
+}
+
+#[test]
+fn a_new_audio_layer_starts_on_the_audio_label() {
+    let (_project, comp, _layers) = comp_with_four();
+    comp.add_empty_audio_layer(Some(0)).expect("an audio layer");
+    let model = comp.get_model().expect("the model");
+    assert_eq!(model.layers[0].info.label, 1);
 }

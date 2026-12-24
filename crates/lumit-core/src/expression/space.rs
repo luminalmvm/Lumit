@@ -14,8 +14,9 @@ use uuid::Uuid;
 
 use crate::anim::{Animation, Property};
 use crate::camera::{self, Place};
-use crate::expression::{ExpressionContext, Slot};
+use crate::expression::ExpressionContext;
 use crate::group::retime::GroupClocks;
+use crate::model::parent_placement::parent_placement;
 use crate::model::{CameraPose, Composition, Document, Layer};
 
 type P3 = (f64, f64, f64);
@@ -56,9 +57,10 @@ pub(crate) fn space(
     doc: &Arc<Document>,
     comp: &Composition,
     layer: &Layer,
-    t: f64,
+    at: &dyn Fn(&Layer) -> f64,
     read: &dyn Fn(&Layer, &Property) -> f64,
 ) -> Space {
+    let t = at(layer);
     let again = WALKING.with(|walking| {
         let mut walking = walking.borrow_mut();
         let again = walking.contains(&layer.id);
@@ -69,18 +71,21 @@ pub(crate) fn space(
     });
     let _walking = (!again).then_some(Walking);
     let plain =
-        |l: &Layer, p: &Property| underneath(p, crate::time::layer_time(t, l.start_offset.0));
+        |l: &Layer, p: &Property| underneath(p, crate::time::layer_time(at(l), l.start_offset.0));
     let read: &dyn Fn(&Layer, &Property) -> f64 = if again { &plain } else { read };
     // The compositor's own walk, so a point lands where the picture has it:
     // 2D parents flat, a camera or light parent aimed and with no anchor or
     // scale, a solved camera on its solve.
     let solves = crate::track::solve_store().map(|store| (doc, store));
     let mut world = crate::orient::placed_in(comp, layer, t, read, solves).place();
-    let parents = crate::model::parent_placements(comp, layer, t, read, solves);
-    for (_, parent) in parents.iter().rev() {
-        world = world.within(&parent.place());
+    let mut cost = 1u32;
+    for id in crate::model::layer_parent_chain(comp, layer.id) {
+        if let Some(parent) = comp.layers.iter().find(|l| l.id == id) {
+            let place = parent_placement(comp, parent, at(parent), read, solves).place();
+            world = world.within(&place);
+            cost = cost.saturating_add(1);
+        }
     }
-    let cost = 1 + u32::try_from(parents.len()).unwrap_or(u32::MAX);
     let three_d = layer.is_3d();
     let (width, height) = (f64::from(comp.width), f64::from(comp.height));
     let camera = three_d.then(|| {
@@ -99,20 +104,18 @@ pub(crate) fn space(
 /// What a property holds under any expression on it: the number the
 /// expression was put on, or its keys at layer time `lt`.
 fn underneath(property: &Property, lt: f64) -> f64 {
-    match &property.animation {
-        Animation::Expression(_) => Slot::read(&property.extra).own().unwrap_or(0.0),
-        _ => property.value_at(lt),
-    }
+    property.underneath(lt).unwrap_or(0.0)
 }
 
 /// Reads a property as the renderer does: at its layer's own time, with any
 /// expression on it run for that layer, in its comp, a level deeper.
-pub(crate) fn reader(
-    context: &ExpressionContext,
+pub(crate) fn reader<'a>(
+    context: &'a ExpressionContext,
     comp: Uuid,
-    t: f64,
-) -> impl Fn(&Layer, &Property) -> f64 + '_ {
+    at: impl Fn(&Layer) -> f64 + 'a,
+) -> impl Fn(&Layer, &Property) -> f64 + 'a {
     move |layer, property| {
+        let t = at(layer);
         let lt = crate::time::layer_time(t, layer.start_offset.0);
         match &property.animation {
             Animation::Expression(_) => property.value_at_with_context(
@@ -255,17 +258,16 @@ pub(crate) fn anchor_in(
         inputs: None,
     };
     let clocks = GroupClocks::new(comp);
-    let (there, here) = (clocks.comp_time(from.id, t), clocks.comp_time(into.id, t));
-    let read = reader(&context, comp.id, there);
+    let at = |l: &Layer| clocks.comp_time(l.id, t);
+    let read = reader(&context, comp.id, at);
     let tr = &from.transform;
     let anchor = (
         read(from, &tr.anchor_x),
         read(from, &tr.anchor_y),
         read(from, &tr.anchor_z),
     );
-    let world = space(doc, comp, from, there, &read).to_world(anchor);
-    let read = reader(&context, comp.id, here);
-    let p = space(doc, comp, into, here, &read).world_to_layer(world)?;
+    let world = space(doc, comp, from, &at, &read).to_world(anchor);
+    let p = space(doc, comp, into, &at, &read).world_to_layer(world)?;
     (p.0.is_finite() && p.1.is_finite()).then_some((p.0, p.1))
 }
 

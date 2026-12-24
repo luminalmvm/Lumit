@@ -23,8 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime};
 
-use lumit_core::model::Document;
-use lumit_core::model::{Fingerprint, MediaRef, PackedMedia};
+use lumit_core::model::{packed_id, Document, Fingerprint, MediaRef, PackedMedia, ProjectItem};
 use uuid::Uuid;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
@@ -493,17 +492,19 @@ pub(crate) fn save_packed_with(
         let mut written = doc.clone();
         written.packed.clone_from(&packed);
         zip.start_file("project.json", text)?;
-        zip.write_all(serde_json::to_string_pretty(&written)?.as_bytes())?;
+        zip.write_all(serde_json::to_string(&written)?.as_bytes())?;
         let mut file = zip.finish()?;
         // An entry given up part-way leaves its bytes past the end of the
         // archive when what followed was shorter. They are cut off here.
         let end = file.stream_position()?;
         file.set_len(end)?;
-        file.sync_all()?;
+        crate::on_disk::sync(&file)?;
+        #[cfg(unix)]
+        crate::on_disk::keep_marks(path, &tmp);
         // The old file may be the one being replaced, and Windows will not
         // rename over a file somebody has open.
         drop(zips);
-        fs::rename(&tmp, path)?;
+        lumit_ingress::files::rename(&tmp, path)?;
         Ok(Packed {
             packed,
             files: count,
@@ -558,14 +559,14 @@ fn write_out(
                     copy_chunks(&mut from, &mut to, file.size, done, total, progress)?;
                 }
             }
-            to.sync_all()?;
+            crate::on_disk::sync(&to)?;
             Ok(())
         })();
         if let Err(e) = copied {
             let _ = fs::remove_file(&part);
             return Err(e);
         }
-        fs::rename(&part, &out)?;
+        lumit_ingress::files::rename(&part, &out)?;
         written += 1;
     }
     Ok(written)
@@ -701,6 +702,57 @@ pub fn restore_packed(
     Ok((restored, unplaced))
 }
 
+fn read_out_to(media: &PackedMedia, dest_root: &Path) -> Option<PathBuf> {
+    split_entry(&media.entry).map(|(folder, name)| dest_root.join(folder).join(name))
+}
+
+pub(crate) fn pack_duplicates(doc: &mut Document, dest_root: &Path) {
+    let mut known: HashMap<PathBuf, PackedMedia> = HashMap::new();
+    for (id, media) in &doc.packed {
+        let now = doc.packed_path(*id).map(PathBuf::from);
+        for path in read_out_to(media, dest_root).into_iter().chain(now) {
+            known.insert(path, media.clone());
+        }
+    }
+    if known.is_empty() {
+        return;
+    }
+    let items = doc.items.iter().filter_map(|item| match item {
+        ProjectItem::Footage(f) => Some((f.id, f.media.absolute_path.as_str())),
+        _ => None,
+    });
+    let proxies = (doc.proxies.iter())
+        .map(|(item, proxy)| (packed_id(*item), proxy.media.absolute_path.as_str()));
+    let duplicates: Vec<(Uuid, PackedMedia)> = items
+        .chain(proxies)
+        .chain(doc.effect_files())
+        .filter(|(id, _)| !doc.packed.contains_key(id))
+        .filter_map(|(id, path)| {
+            let media = known.get(Path::new(path))?;
+            fingerprint_path(Path::new(path))
+                .is_ok_and(|fp| fp.likely_same_content(&media.fingerprint))
+                .then(|| (id, media.clone()))
+        })
+        .collect();
+    doc.packed.extend(duplicates);
+}
+
+pub fn read_copies<'a>(
+    doc: &Document,
+    dest_root: &Path,
+    paths: impl Iterator<Item = &'a mut String>,
+) {
+    for path in paths {
+        let copy = (doc.packed.values())
+            .find(|media| media.original.as_ref() == Some(path))
+            .and_then(|media| read_out_to(media, dest_root))
+            .filter(|copy| copy.is_file() && !Path::new(path.as_str()).is_file());
+        if let Some(copy) = copy {
+            *path = copy.to_string_lossy().into_owned();
+        }
+    }
+}
+
 /// Put back the path each effect's file had before an open pointed its
 /// parameter at a copy under `copies`. Every save does this to the document it
 /// writes, so a file never keeps a path inside one machine's cache.
@@ -746,6 +798,8 @@ pub fn unpack(
     dest_root: &Path,
     progress: Progress<'_>,
 ) -> Result<Unpacked, ProjectError> {
+    let mut doc = doc.clone();
+    pack_duplicates(&mut doc, dest_root);
     let (mut zips, mut held) = open_archives(archives);
     let mut out = Unpacked::default();
 
@@ -790,6 +844,7 @@ pub fn unpack(
         .sum();
     let mut done = 0u64;
     let media_dir = project_dir.join("media");
+    let mut runs = HashSet::new();
     for (folder, name, fingerprint, items) in &folders {
         let keep = |out: &mut Unpacked| {
             for id in items {
@@ -805,7 +860,7 @@ pub fn unpack(
             keep(&mut out);
             continue;
         };
-        let (dest_dir, as_name) = unpack_place(&media_dir, name, fingerprint, files);
+        let (dest_dir, as_name) = unpack_place(&media_dir, name, fingerprint, files, &mut runs);
         // A lone file may have had to take another name to sit beside one
         // already there.
         let renamed: Vec<HeldFile>;
@@ -894,6 +949,7 @@ fn unpack_place(
     name: &str,
     fingerprint: &Fingerprint,
     files: &[HeldFile],
+    runs: &mut HashSet<PathBuf>,
 ) -> (PathBuf, String) {
     let same =
         |path: &Path| fingerprint_path(path).is_ok_and(|fp| fp.likely_same_content(fingerprint));
@@ -912,7 +968,14 @@ fn unpack_place(
         if files.len() > 1 {
             // A run keeps its file names and gets a folder to itself.
             let dir = media_dir.join(&numbered);
-            if !dir.exists() || same(&dir.join(name)) {
+            let ours = || {
+                same(&dir.join(name))
+                    && files.iter().all(|f| {
+                        fs::metadata(dir.join(&f.name)).map_or(true, |m| m.len() == f.size)
+                    })
+            };
+            if !runs.contains(&dir) && (!dir.exists() || ours()) {
+                runs.insert(dir.clone());
                 return (dir, name.to_owned());
             }
         } else {

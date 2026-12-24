@@ -3,9 +3,9 @@
 //! Effects script writes for the same layer, so the mapping reads one shape
 //! whichever way the project came in.
 //!
-//! Only the keys the two ways in were checked against are read: the words, the
-//! font, its size and tracking, the fill and the outline, the alignment and a
-//! box's size and corner. Anything else keeps the script's own default.
+//! Only the keys whose meaning is known are read: the words, the font, its
+//! size, spacing, caps and script, the fill and the outline, the alignment and
+//! a box's size and corner. Anything else keeps the script's own default.
 
 use serde_json::{json, Map, Value};
 
@@ -84,6 +84,8 @@ fn document(bytes: &[u8]) -> Option<Value> {
         }
         for (key, name) in [
             ("1", "fontSize"),
+            ("5", "leading"),
+            ("9", "baselineShift"),
             ("6", "horizontalScale"),
             ("7", "verticalScale"),
             ("8", "tracking"),
@@ -96,11 +98,23 @@ fn document(bytes: &[u8]) -> Option<Value> {
         for (key, name) in [
             ("2", "fauxBold"),
             ("3", "fauxItalic"),
+            ("4", "autoLeading"),
             ("56", "applyFill"),
             ("57", "applyStroke"),
+            ("58", "strokeOverFill"),
         ] {
             if let Some(Cos::Bool(on)) = style.get(key) {
                 out.insert(name.into(), json!(on));
+            }
+        }
+        for (key, value, name) in [
+            ("12", 1.0, "smallCaps"),
+            ("12", 2.0, "allCaps"),
+            ("13", 1.0, "superscript"),
+            ("13", 2.0, "subscript"),
+        ] {
+            if style.number(key) == Some(value) {
+                out.insert(name.into(), json!(true));
             }
         }
         for (key, name) in [("53", "fillColor"), ("54", "strokeColor")] {
@@ -354,5 +368,27 @@ impl Parser<'_> {
             None => String::from_utf8_lossy(&raw).into_owned(),
         };
         Some(Cos::Text(text))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_styled_record_keeps_its_spacing_caps_and_stroke_order() {
+        let record = b"/0 << /1 << /0 [ << /0 << /0 << /0 (Inter) >> >> >> ] >> >> \
+            /1 << /1 [ << /0 << /0 (Hi) /6 << /0 [ << /0 << /0 << /6 << /0 0 /4 false \
+            /5 40.0 /9 3.0 /12 2 /13 1 /58 false >> >> >> >> ] >> >> >> ] >>";
+        let read = super::document(record).unwrap_or_default();
+        for (key, value) in [
+            ("leading", serde_json::json!(40.0)),
+            ("autoLeading", false.into()),
+            ("baselineShift", serde_json::json!(3.0)),
+            ("allCaps", true.into()),
+            ("superscript", true.into()),
+            ("strokeOverFill", false.into()),
+        ] {
+            assert_eq!(read[key], value, "{key}");
+        }
+        assert_eq!(read.get("smallCaps"), None);
     }
 }

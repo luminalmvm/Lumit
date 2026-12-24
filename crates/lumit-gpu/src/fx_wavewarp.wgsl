@@ -1,6 +1,5 @@
 // Wave warp (docs/08-EFFECTS.md §3.54): a travelling wave across the frame.
-// Mirrors lumit_core::fx::cpu::wave_warp op-for-op (§1.6: the CPU is the
-// oracle).
+// Mirrors lumit_core::fx::cpu::wave_warp op-for-op.
 //
 // The wave TRAVELS along Direction and the picture slides ACROSS it — the
 // transverse wave, which is the one a flag makes. Both unit vectors are
@@ -22,6 +21,7 @@ struct Params {
     shape: u32,            // 0 Sine .. 8 Smooth noise, as cpu::wave_shape
     matte_on: f32,         // 1 = the matte scales Wave height
     _pad1: u32,
+    frame: vec4<f32>,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -115,10 +115,21 @@ fn bilinear_repeat(sx: f32, sy: f32, size: vec2<i32>) -> vec4<f32> {
     let ty = fy - y0;
     let x0i = i32(x0);
     let y0i = i32(y0);
-    let c00 = tap(x0i, y0i, size);
-    let c10 = tap(x0i + 1, y0i, size);
-    let c01 = tap(x0i, y0i + 1, size);
-    let c11 = tap(x0i + 1, y0i + 1, size);
+    var c00: vec4<f32>;
+    var c10: vec4<f32>;
+    var c01: vec4<f32>;
+    var c11: vec4<f32>;
+    if (x0i >= 0 && y0i >= 0 && x0i < size.x - 1 && y0i < size.y - 1) {
+        c00 = textureLoad(src, vec2<i32>(x0i, y0i), 0);
+        c10 = textureLoad(src, vec2<i32>(x0i + 1, y0i), 0);
+        c01 = textureLoad(src, vec2<i32>(x0i, y0i + 1), 0);
+        c11 = textureLoad(src, vec2<i32>(x0i + 1, y0i + 1), 0);
+    } else {
+        c00 = tap(x0i, y0i, size);
+        c10 = tap(x0i + 1, y0i, size);
+        c01 = tap(x0i, y0i + 1, size);
+        c11 = tap(x0i + 1, y0i + 1, size);
+    }
     let top = c00 * (1.0 - tx) + c10 * tx;
     let bottom = c01 * (1.0 - tx) + c11 * tx;
     return top * (1.0 - ty) + bottom * ty;
@@ -126,6 +137,30 @@ fn bilinear_repeat(sx: f32, sy: f32, size: vec2<i32>) -> vec4<f32> {
 
 fn ramp(d: f32) -> f32 {
     return clamp(d * p.inv_pin_band, 0.0, 1.0);
+}
+
+fn wave_at(along: f32) -> f32 {
+    return wave_shape(p.shape, along * p.inv_width - p.turns);
+}
+
+// Several reads along the wave where the slide is steep, so a step is blended.
+fn wave_tap(px: f32, py: f32, along: f32, high: f32, size: vec2<i32>) -> vec4<f32> {
+    let steep = high * (wave_at(along + 0.49) - wave_at(along - 0.49)) / 0.98;
+    let over = steep * steep + 1.0 - 1.44;
+    if (over <= 0.0) {
+        let s = high * wave_at(along);
+        return bilinear_repeat(px + p.dir_perp.z * s, py + p.dir_perp.w * s, size);
+    }
+    let long = sqrt(over);
+    let wide = long / sqrt(steep * steep + 1.0);
+    let m = clamp(ceil(long / 1.2), 2.0, 16.0);
+    var sum = vec4<f32>(0.0);
+    for (var i = 0.0; i < m; i = i + 1.0) {
+        let u = ((i + 0.5) / m - 0.5) * wide;
+        let s = high * wave_at(along + u);
+        sum = sum + bilinear_repeat(px + p.dir_perp.x * u + p.dir_perp.z * s, py + p.dir_perp.y * u + p.dir_perp.w * s, size);
+    }
+    return sum / m;
 }
 
 @compute @workgroup_size(8, 8)
@@ -136,26 +171,26 @@ fn wave_warp(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let o = textureLoad(src, xy, 0);
-    let fw = f32(size.x);
-    let fh = f32(size.y);
+    let fw = p.frame.z;
+    let fh = p.frame.w;
     let px = f32(xy.x) + 0.5;
     let py = f32(xy.y) + 0.5;
-    let along = (px - fw * 0.5) * p.dir_perp.x + (py - fh * 0.5) * p.dir_perp.y;
-    let wave = wave_shape(p.shape, along * p.inv_width - p.turns);
+    let ix = px - p.frame.x;
+    let iy = py - p.frame.y;
+    let along = (ix - fw * 0.5) * p.dir_perp.x + (iy - fh * 0.5) * p.dir_perp.y;
     // Each pinned edge ramps the WHOLE slide to zero across the last
     // |Wave height| pixels before it, measured to the outermost pixel centre so
     // the border row is exactly still. A lerp toward 1 rather than a branch, so
     // the four factors simply multiply.
-    let pin = (1.0 + p.pin.x * (ramp(px - 0.5) - 1.0))
-            * (1.0 + p.pin.y * (ramp(fw - 0.5 - px) - 1.0))
-            * (1.0 + p.pin.z * (ramp(py - 0.5) - 1.0))
-            * (1.0 + p.pin.w * (ramp(fh - 0.5 - py) - 1.0));
+    let pin = (1.0 + p.pin.x * (ramp(ix - 0.5) - 1.0))
+            * (1.0 + p.pin.y * (ramp(fw - 0.5 - ix) - 1.0))
+            * (1.0 + p.pin.z * (ramp(iy - 0.5) - 1.0))
+            * (1.0 + p.pin.w * (ramp(fh - 0.5 - iy) - 1.0));
     // The matte scales Wave height per pixel (== cpu::wave_warp_matted).
     var height = p.height;
     if (p.matte_on != 0.0) {
         height = height * matte_k(xy);
     }
-    let s = height * wave * pin;
-    let v = bilinear_repeat(px + p.dir_perp.z * s, py + p.dir_perp.w * s, size);
+    let v = wave_tap(px, py, along, height * pin, size);
     textureStore(dst, xy, o * (1.0 - p.mix_amt) + v * p.mix_amt);
 }

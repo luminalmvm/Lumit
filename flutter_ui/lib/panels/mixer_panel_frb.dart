@@ -33,6 +33,7 @@ import '../shell/number_dialog_frb.dart';
 import '../state/app_state.dart';
 import '../state/comp_time.dart';
 import '../state/dock.dart' show Panel;
+import '../state/source_asks.dart';
 import '../state/ui_state.dart';
 import '../theme/motion.dart';
 import '../theme/theme.dart';
@@ -149,9 +150,12 @@ List<Widget> mixValueRows({
       : sampledScalar(scalar, timeOfFrame(comp, frame));
   final keyed = scalar is BridgeScalar_Keyframed &&
       scalar.field0.any((k) => comp.frameAtTime(time: k.time) == frame);
-  void put(double v) {
+  final driven = scalar is BridgeScalar_Expression;
+  void put(double v, {bool resets = false}) {
     try {
-      write(scalarWithValueAt(scalar, v, comp, frame));
+      write(driven && resets
+          ? BridgeScalar.static_(v)
+          : scalarWithValueAt(scalar, v, comp, frame));
     } catch (_) {
       return;
     }
@@ -161,15 +165,17 @@ List<Widget> mixValueRows({
   return [
     MenuRow(
       key: const ValueKey<String>('mixer-value-reset'),
-      enabled: value != reset,
+      enabled: driven || value != reset,
       onPressed: () {
         close();
-        put(reset);
+        put(reset, resets: true);
       },
-      child: MenuLabel(resetLabel, enabled: value != reset, ticked: tick),
+      child: MenuLabel(resetLabel,
+          enabled: driven || value != reset, ticked: tick),
     ),
     MenuRow(
       key: const ValueKey<String>('mixer-value-ask'),
+      enabled: !driven,
       onPressed: () async {
         close();
         final typed = await askNumberFrb(
@@ -182,18 +188,19 @@ List<Widget> mixValueRows({
             suffix: suffix);
         if (typed != null && context.mounted) put(typed);
       },
-      child: MenuLabel(askLabel, ticked: tick),
+      child: MenuLabel(askLabel, enabled: !driven, ticked: tick),
     ),
     for (final (label, side) in sides)
       MenuRow(
         key: ValueKey<String>('mixer-value-side-$side'),
+        enabled: !driven,
         onPressed: () {
           close();
           put(side);
         },
-        child: MenuLabel(label, ticked: tick),
+        child: MenuLabel(label, enabled: !driven, ticked: tick),
       ),
-    if (scalar is! BridgeScalar_Expression) ...[
+    if (!driven) ...[
       const MenuDivider(),
       MenuRow(
         key: const ValueKey<String>('mixer-value-key'),
@@ -241,11 +248,13 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
   /// Which layers can make a sound, probed once per layer and remembered,
   /// asked exactly as the Timeline asks it.
   final Map<String, bool> _hasAudio = {};
+  final SourceAsks _asks = SourceAsks();
 
   /// The layers the panel was opened on, and those added since. A strip for
   /// one added since comes up into its place; the desk the panel opened on is
   /// simply there.
   Set<String>? _opening;
+  UuidValue? _openingIn;
   final Set<String> _added = {};
 
   List<BridgeLayerEntry> _desk = const [];
@@ -301,8 +310,8 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
   void _refreshAudio(List<BridgeLayerEntry> layers) {
     for (final entry in layers) {
       final id = entry.layer.internallayerId.toString();
-      if (_hasAudio.containsKey(id)) continue;
-      _hasAudio[id] = false;
+      if (!_asks.due(context, entry, settled: _hasAudio[id] ?? false)) continue;
+      _hasAudio.putIfAbsent(id, () => false);
       entry.layer.hasAudio().then((has) {
         if (!mounted || _hasAudio[id] == has) return;
         setState(() => _hasAudio[id] = has);
@@ -421,8 +430,8 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
                   app,
                   raised,
                   (e) => e.layer.setVolumeDb(
-                      value: scalarWithValueAt(
-                          e.info.volumeDb, 0, comp, ui.playheadFrame.value)));
+                      value: levelReset(
+                          e.info.volumeDb, comp, ui.playheadFrame.value)));
               _changed();
             },
             child: MenuLabel(l10n.mixerResetFaders, enabled: raised.isNotEmpty),
@@ -491,6 +500,11 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
         final ids = {
           for (final entry in layers) entry.layer.internallayerId.toString(),
         };
+        if (_openingIn != comp.internalid) {
+          _openingIn = comp.internalid;
+          _opening = null;
+          _added.clear();
+        }
         final opening = _opening ??= ids;
         _added.addAll(ids.difference(opening));
         final sounding = [

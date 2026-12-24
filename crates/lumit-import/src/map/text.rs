@@ -6,9 +6,14 @@ use crate::report::{ItemPath, Outcome, Reason};
 use super::props::{axis_of, child, display_name, group, match_name_of, scalar, still};
 use super::{linear_colour, Conv};
 
+const SOFT_BREAK: char = '\u{3}';
+
 pub(super) fn source_text(props: &[Property]) -> &serde_json::Value {
     child(group(props, "ADBE Text Properties"), "ADBE Text Document")
-        .and_then(|node| node.value.as_ref())
+        .and_then(|node| {
+            let first = || node.keyframes.as_ref()?.first()?.v.as_ref();
+            node.value.as_ref().or_else(first)
+        })
         .unwrap_or(&serde_json::Value::Null)
 }
 
@@ -36,7 +41,7 @@ pub(super) fn text(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> 
         doc.get(key)
             .and_then(|v| v.as_str())
             .unwrap_or_default()
-            .to_string()
+            .replace(SOFT_BREAK, "\n")
     };
     let colour = |key: &str| {
         let c: Vec<f64> = (0..3).filter_map(|i| axis_of(doc.get(key)?, i)).collect();
@@ -64,13 +69,16 @@ pub(super) fn text(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> 
         .and_then(|node| node.keyframes.as_deref())
         .into_iter()
         .flatten()
-        .filter_map(|k| Some((conv.layer_time(k.t?), k.v.as_ref()?.get("text")?.as_str()?)))
+        .filter_map(|k| {
+            let words = k.v.as_ref()?.get("text")?.as_str()?;
+            Some((conv.layer_time(k.t?), words.replace(SOFT_BREAK, "\n")))
+        })
         .fold(
             None,
             |keys: Option<lumit_core::text::keys::TextKeys>, (t, w)| {
                 Some(match keys {
-                    Some(keys) => keys.with_word_at(t, w),
-                    None => lumit_core::text::keys::TextKeys::start(w, t),
+                    Some(keys) => keys.with_word_at(t, &w),
+                    None => lumit_core::text::keys::TextKeys::start(&w, t),
                 })
             },
         );

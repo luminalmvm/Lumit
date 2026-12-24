@@ -147,6 +147,7 @@ use super::effects::{
     invert::{Invert, InvertDef},
     iris_wipe::{IrisWipe, IrisWipeDef},
     jolt::{Jolt, JoltDef},
+    kaleidoscope::{Kaleidoscope, KaleidoscopeDef},
     label_points::{LabelPoints, LabelPointsDef},
     lens_aberrations::{LensAberrations, LensAberrationsDef},
     lens_dirt::{LensDirt, LensDirtDef},
@@ -254,6 +255,31 @@ use super::effects::{
     wave_warp::{WaveWarp, WaveWarpDef},
 };
 
+/// Build the built-in catalogue from a list of modules and their effect types.
+///
+/// The whole of registration: one line per effect, in menu order. Expands to the
+/// `BUILTIN_DEFS` catalogue and the `BUILTINS` schema slice that the Add-effect
+/// menu, the bridge and the preset paths have always read, so nothing downstream
+/// changes shape.
+#[macro_export]
+macro_rules! catalogue {
+    ($($def:expr => $decl:ty),* $(,)?) => {
+        pub static BUILTIN_DEFS: $crate::fx::registry::Catalogue =
+            $crate::fx::registry::Catalogue::new(&[$(&$def),*]);
+
+        /// Every built-in effect's declaration, in the same order — the list the
+        /// Add-effect menu, the command palette, the preset browser and the
+        /// bridge have always read.
+        ///
+        /// Generated from the same line as `BUILTIN_DEFS`, so the two cannot
+        /// disagree about which effects exist or about what order they come in;
+        /// until the last effect migrated this was a four-thousand-line literal
+        /// held against the generated declarations by a test.
+        pub const BUILTINS: &[$crate::fx::schema::EffectSchema] =
+            &[$(<$decl as $crate::fx::registry::EffectMetadata>::SCHEMA),*];
+    };
+}
+
 crate::catalogue![
     BlurDef => Blur,
     DirectionalBlurDef => DirectionalBlur,
@@ -304,6 +330,7 @@ crate::catalogue![
     TileDef => Tile,
     OffsetDef => Offset,
     MirrorDef => Mirror,
+    KaleidoscopeDef => Kaleidoscope,
     LensDistortDef => LensDistort,
     CornerPinDef => CornerPin,
     DisplacementMapDef => DisplacementMap,

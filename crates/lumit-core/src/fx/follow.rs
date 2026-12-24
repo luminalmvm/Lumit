@@ -141,12 +141,13 @@ pub fn neighbour_offsets(
 /// echo's place in the trail, which is what the kernel reads it by.
 #[must_use]
 #[allow(clippy::type_complexity)]
-pub fn neighbour_times(
+fn neighbour_times(
     tail: &Layer,
     t: f64,
     lt: f64,
     dt: f64,
 ) -> Vec<(i32, f64, Option<(i32, crate::fx::temporal::FlowWant)>)> {
+    let _on = crate::expression::OnLayer::of(tail, lt);
     let spacing = tail
         .effects
         .first()
@@ -161,6 +162,22 @@ pub fn neighbour_times(
             };
             (o, tau, measure)
         })
+        .collect()
+}
+
+#[must_use]
+#[allow(clippy::type_complexity)]
+pub fn neighbour_moments(
+    clocks: &GroupClocks<'_>,
+    tail: &Layer,
+    (t, frame): (f64, f64),
+    lt: f64,
+    dt: f64,
+) -> Vec<(i32, Moment, Option<(i32, crate::fx::temporal::FlowWant)>)> {
+    let on = clocks.on(tail.id, frame);
+    neighbour_times(tail, clocks.comp_time(tail.id, t), lt, dt)
+        .into_iter()
+        .map(|(o, time, measure)| (o, Moment { time, on }, measure))
         .collect()
 }
 
@@ -180,16 +197,20 @@ pub fn times(
     };
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
     let lt = clocks.local_time(layer, t);
+    let _on = crate::expression::OnLayer::of(layer, lt);
     let start = layer.start_offset.0.to_f64();
     let on_clock = |lt: f64| Moment {
         time: lt + start,
         on: clocks.on(layer.id, frame),
     };
     match follow {
-        Follow::Neighbours => neighbour_times(&tail(layer, at, follow), t, lt, dt)
-            .into_iter()
-            .map(|(_, tau, _)| Moment::plain(tau))
-            .collect(),
+        Follow::Neighbours => {
+            let tail = tail(layer, at, follow);
+            neighbour_moments(clocks, &tail, (t, frame), lt, dt)
+                .into_iter()
+                .map(|(_, tau, _)| tau)
+                .collect()
+        }
         Follow::Moments => {
             let markers = crate::fx::markers::MarkerContext::for_layer(comp, layer);
             crate::fx::moments::stack_own_moments(

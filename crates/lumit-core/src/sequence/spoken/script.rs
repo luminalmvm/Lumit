@@ -7,6 +7,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::fillers::fold;
+use crate::captions::cues::unspaced;
 use crate::model::Document;
 use uuid::Uuid;
 
@@ -117,16 +118,16 @@ fn is_direction(line: &str) -> bool {
 /// first: the later item in `items`, or later in the same one.
 #[must_use]
 pub fn find(doc: &Document, items: &[Uuid], lines: &[String]) -> Vec<Vec<Match>> {
+    let mut owners: HashMap<Uuid, Vec<usize>> = HashMap::new();
     let said: Vec<(Uuid, Vec<String>)> = items
         .iter()
         .filter_map(|item| {
-            let words = doc
-                .transcripts
-                .get(item)?
-                .words
-                .iter()
-                .map(|w| fold(&w.text));
-            Some((*item, words.collect()))
+            let words = doc.transcripts.get(item)?.words.iter().enumerate();
+            let (owner, parts) = words
+                .flat_map(|(at, w)| parts(&w.text).into_iter().map(move |part| (at, part)))
+                .unzip();
+            owners.insert(*item, owner);
+            Some((*item, parts))
         })
         .collect();
     let mut index: HashMap<&str, Vec<(usize, usize)>> = HashMap::new();
@@ -142,12 +143,40 @@ pub fn find(doc: &Document, items: &[Uuid], lines: &[String]) -> Vec<Vec<Match>>
         .map(|line| {
             let words: Vec<String> = line
                 .split_whitespace()
-                .map(fold)
+                .flat_map(parts)
                 .filter(|w| !w.is_empty())
                 .collect();
+            let word = |item: &Uuid, part: usize| owners.get(item)?.get(part).copied();
             find_line(&said, &index, &words)
+                .into_iter()
+                .filter_map(|m| {
+                    Some(Match {
+                        from: word(&m.item, m.from)?,
+                        to: word(&m.item, m.to.checked_sub(1)?)? + 1,
+                        ..m
+                    })
+                })
+                .collect()
         })
         .collect()
+}
+
+fn parts(text: &str) -> Vec<String> {
+    let folded = fold(text);
+    if !folded.chars().any(unspaced) {
+        return vec![folded];
+    }
+    let mut out: Vec<String> = Vec::new();
+    let mut joins = false;
+    for c in folded.chars() {
+        let alone = unspaced(c);
+        match out.last_mut().filter(|_| joins && !alone) {
+            Some(last) => last.push(c),
+            None => out.push(c.to_string()),
+        }
+        joins = !alone;
+    }
+    out
 }
 
 fn find_line(

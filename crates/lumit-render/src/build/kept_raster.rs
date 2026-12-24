@@ -42,6 +42,8 @@ pub(super) fn depth(deep: bool) -> PixelFormat {
 
 pub(crate) const RASTER_BYTES: usize = 256 << 20;
 
+pub(crate) const PLANNED_BYTES: u64 = 1 << 30;
+
 pub(crate) static RASTERS: Shelf<KeptRaster> = std::sync::Mutex::new(None);
 
 /// One kept raster. A mask or a stroke copies it before writing, so the kept
@@ -54,9 +56,57 @@ impl ByteSized for Kept<KeptRaster> {
     }
 }
 
+type Index<T> = std::sync::Mutex<Option<std::collections::HashMap<u128, T>>>;
+
+static HELD: Index<std::sync::Weak<Vec<u8>>> = std::sync::Mutex::new(None);
+
+static LATER: Index<std::sync::Weak<crate::draw::Later>> = std::sync::Mutex::new(None);
+
+const HELD_NAMES: usize = 4096;
+
+fn find<T, R>(index: &Index<T>, name: u128, read: impl FnOnce(&T) -> Option<R>) -> Option<R> {
+    index.lock().ok()?.as_ref()?.get(&name).and_then(read)
+}
+
+fn file<T>(index: &Index<T>, name: u128, entry: T, alive: impl Fn(&T) -> bool) {
+    let Ok(mut index) = index.lock() else {
+        return;
+    };
+    let index = index.get_or_insert_with(Default::default);
+    if index.len() >= HELD_NAMES {
+        index.retain(|_, entry| alive(entry));
+    }
+    if index.len() >= HELD_NAMES {
+        index.clear();
+    }
+    index.insert(name, entry);
+}
+
 pub(super) fn kept(name: u128, make: impl FnOnce() -> Arc<Vec<u8>>) -> Arc<Vec<u8>> {
-    let raster = crate::extrude::kept(&RASTERS, RASTER_BYTES, name, || KeptRaster(make()));
+    let raster = crate::extrude::kept(&RASTERS, RASTER_BYTES, name, || {
+        KeptRaster(live(name).unwrap_or_else(|| made(name, make)))
+    });
     Arc::clone(&raster.0)
+}
+
+pub(super) fn lent(name: u128, make: impl FnOnce() -> Arc<Vec<u8>>) -> Arc<Vec<u8>> {
+    held(name).unwrap_or_else(|| made(name, make))
+}
+
+fn made(name: u128, make: impl FnOnce() -> Arc<Vec<u8>>) -> Arc<Vec<u8>> {
+    let made = make();
+    remember(name, &made);
+    made
+}
+
+pub(super) fn later_held(name: u128) -> Option<crate::draw::Bytes> {
+    find(&LATER, name, crate::draw::Bytes::upgrade)
+}
+
+pub(super) fn file_later(name: u128, later: crate::draw::Bytes) -> crate::draw::Bytes {
+    let alive = |held: &std::sync::Weak<crate::draw::Later>| held.strong_count() > 0;
+    file(&LATER, name, later.downgrade(), alive);
+    later
 }
 
 pub(super) fn solid(colour: LinearColour, w: u32, h: u32, plain: bool) -> LayerRaster {
@@ -73,11 +123,37 @@ pub(super) fn solid(colour: LinearColour, w: u32, h: u32, plain: bool) -> LayerR
     }
     h.update(&tw.to_le_bytes());
     h.update(&th.to_le_bytes());
-    let rgba = kept(name_of(&h), || {
+    let name = name_of(&h);
+    let rgba = kept(name, || {
         let colour = lumit_core::pixels::solid_rgba(colour);
         Arc::new(lumit_core::pixels::px_tile(&colour, tw, th))
     });
-    (rgba.into(), tw, th, natural)
+    let again = Arc::clone(&rgba);
+    let make = Box::new(move || Arc::clone(&again));
+    let rgba = crate::draw::Bytes::raster(name, Some(rgba), make);
+    (rgba, tw, th, natural)
+}
+
+pub(super) fn coverage(
+    masks: &[Mask],
+    (w, h): (u32, u32),
+    lt: f64,
+) -> (crate::draw::Bytes, u32, u32) {
+    let (nw, nh) = (f64::from(w), f64::from(h));
+    let name = lumit_core::mask::coverage_name(masks, w, h, nw, nh, lt);
+    let make = || {
+        let total = lumit_core::mask::combined_coverage(masks, w, h, nw, nh, lt);
+        Arc::new(crate::export::mask_rgba(&total))
+    };
+    let rgba = if lumit_core::mask::coverage_is_held(name) {
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(b"coverage/1/");
+        hasher.update(&name.to_le_bytes());
+        kept(name_of(&hasher), make)
+    } else {
+        make()
+    };
+    (rgba.into(), w, h)
 }
 
 pub(super) fn clear(w: u32, h: u32) -> LayerRaster {
@@ -86,18 +162,14 @@ pub(super) fn clear(w: u32, h: u32) -> LayerRaster {
 
 /// The name of a Shape layer's raster: the art as it stands at this time, the
 /// raster size and the box it fills, the time `at` for art that still moves,
-/// and whether its gradients mix in display. `None` when the art will not
-/// serialise, and then nothing is kept.
+/// and whether its gradients mix in display.
 fn shape_name(
-    contents: &[u8],
+    mut hasher: blake3::Hasher,
     (w, h): (u32, u32),
     bounds: [f64; 4],
     at: Option<f64>,
     (display, project): (bool, u32),
 ) -> u128 {
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(b"shape/1/");
-    hasher.update(contents);
     if let Some(lt) = at {
         hasher.update(&lt.to_le_bytes());
     }
@@ -135,33 +207,13 @@ fn still_moves(contents: &[ShapeEntry]) -> bool {
         || serde_json::to_value(contents).map_or(true, |v| moves(&v))
 }
 
-thread_local! {
-    static LIVE: std::cell::RefCell<std::collections::HashMap<u128, std::sync::Weak<Vec<u8>>>> =
-        std::cell::RefCell::default();
-}
-
 fn live(name: u128) -> Option<Arc<Vec<u8>>> {
-    LIVE.with_borrow(|live| live.get(&name).and_then(std::sync::Weak::upgrade))
-}
-
-fn live_shape(name: u128, make: impl FnOnce() -> Vec<u8>) -> Arc<Vec<u8>> {
-    if let Some(rgba) = live(name) {
-        return rgba;
-    }
-    let rgba = Arc::new(make());
-    remember(name, &rgba);
-    rgba
+    find(&HELD, name, std::sync::Weak::upgrade)
 }
 
 pub(crate) fn remember(name: u128, rgba: &Arc<Vec<u8>>) {
-    LIVE.with_borrow_mut(|live| {
-        if live.len() >= 4096 {
-            live.retain(|_, rgba| rgba.strong_count() != 0);
-        }
-        if live.len() >= 4096 {
-            live.clear();
-        }
-        live.insert(name, Arc::downgrade(rgba));
+    file(&HELD, name, Arc::downgrade(rgba), |held| {
+        held.strong_count() > 0
     });
 }
 
@@ -193,7 +245,7 @@ impl ShapeArt<'_> {
     }
 
     fn kept(&self, name: u128) -> Arc<Vec<u8>> {
-        kept(name, || live_shape(name, || self.make()))
+        kept(name, || Arc::new(self.make()))
     }
 
     pub(crate) fn owned(self) -> Option<ShapeArt<'static>> {
@@ -214,6 +266,12 @@ impl ShapeArt<'_> {
         self.name
     }
 
+    pub(crate) fn cost(&self) -> u64 {
+        let made = self.ready.is_none();
+        let bytes = depth(self.deep).bytes_per_px() as u64;
+        u64::from(made) * u64::from(self.size.0) * u64::from(self.size.1) * bytes
+    }
+
     pub(crate) fn keep(&self) -> Option<(u128, Arc<Vec<u8>>)> {
         let name = self.name?;
         let rgba = match &self.ready {
@@ -227,11 +285,12 @@ impl ShapeArt<'_> {
 impl ShapeArt<'static> {
     fn later(self, name: u128) -> crate::draw::Bytes {
         let ready = self.ready.clone();
-        crate::draw::Bytes::raster(
+        let later = crate::draw::Bytes::raster(
             name,
             ready,
             Box::new(move || held(name).unwrap_or_else(|| self.kept(name))),
-        )
+        );
+        file_later(name, later)
     }
 }
 
@@ -293,8 +352,8 @@ pub(crate) fn shape_art<'c>(
     // the raster factor off the texture, so they keep their size.
     let size = (natural_w, natural_h);
     let sight = super::region::seen_part((comp, layer), t_comp, context, seen, (size, shift));
-    let region = super::region::reach((comp, layer), lt, context)
-        .and_then(|reach| super::region::frame(&sight, size, reach));
+    let reach = super::region::reach((comp, layer), lt, context);
+    let region = (reach.as_ref()).and_then(|reach| super::region::frame(&sight, size, reach));
     let k = super::region::whole_scale(sight.shown, size);
     let ((x0, y0, x1, y1), (w, h), natural, origin) = match region {
         Some(r) => {
@@ -316,18 +375,46 @@ pub(crate) fn shape_art<'c>(
             (0.0, 0.0),
         ),
     };
+    let part = reach.as_ref().and_then(|reach| {
+        let drawn = lumit_core::shape::drawn_bounds(&contents, lt);
+        let drawn = drawn.map(|(x0, y0, x1, y1)| [x0, y0, x1, y1]);
+        super::region::drawn_part([x0, y0, x1, y1], (w, h), drawn, reach)
+    });
+    let corner = region.map_or([0, 0], |r| r.corner);
+    let ((x0, y0, x1, y1), (w, h), natural, origin, corner) = match part {
+        Some([left, top, right, bottom]) => {
+            let (kx, ky) = ((x1 - x0) / f64::from(w), (y1 - y0) / f64::from(h));
+            let (dx, dy) = (f64::from(left) * kx, f64::from(top) * ky);
+            let (nw, nh) = (f64::from(right - left) * kx, f64::from(bottom - top) * ky);
+            (
+                (x0 + dx, y0 + dy, x0 + dx + nw, y0 + dy + nh),
+                (right - left, bottom - top),
+                (nw as f32, nh as f32),
+                (origin.0 - dx as f32, origin.1 - dy as f32),
+                [corner[0] + left, corner[1] + top],
+            )
+        }
+        None => ((x0, y0, x1, y1), (w, h), natural, origin, corner),
+    };
     let display = comp.blending == lumit_core::model::blending::CompBlending::Display;
     let mix = (display, doc.colour_mixing);
     // Art that came back unfrozen draws differently at each time, so its
     // name carries the time.
     let at = (json.is_none() && matches!(contents, Cow::Borrowed(_)) && still_moves(&contents))
         .then_some(lt);
-    let bytes = json
-        .as_deref()
-        .map(Cow::Borrowed)
-        .or_else(|| serde_json::to_vec(&contents).ok().map(Cow::Owned));
+    let mut hasher = blake3::Hasher::new();
+    match json.as_deref() {
+        Some(data) => {
+            hasher.update(b"shape/1/");
+            hasher.update(data);
+        }
+        None => {
+            hasher.update(b"shape/2/");
+            lumit_core::naming::feed(&mut hasher, &contents);
+        }
+    }
     let deep = lumit_core::shape::needs_depth(&contents, lt);
-    let name = bytes.map(|data| shape_name(&data, (w, h), [x0, y0, x1, y1], at, mix));
+    let name = Some(shape_name(hasher, (w, h), [x0, y0, x1, y1], at, mix));
     Some(ShapeArt {
         contents,
         ready: None,
@@ -335,7 +422,7 @@ pub(crate) fn shape_art<'c>(
         size: (w, h),
         natural,
         origin: (origin.0 + shift.0, origin.1 + shift.1),
-        corner: region.map_or([0, 0], |r| r.corner),
+        corner,
         lt,
         mix,
         deep,
@@ -357,7 +444,10 @@ pub(super) fn shape(
     let corner = art.corner;
     let format = depth(art.deep);
     let rgba = match named {
-        Some(name) => art.owned()?.later(name),
+        Some(name) => match later_held(name) {
+            Some(alive) => alive,
+            None => art.owned()?.later(name),
+        },
         None => Arc::new(art.make()).into(),
     };
     let raster = ((rgba, size.0, size.1, natural), named);

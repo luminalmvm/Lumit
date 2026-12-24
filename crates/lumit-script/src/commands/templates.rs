@@ -442,8 +442,9 @@ fn read_table(file: &Path) -> Result<Table, ScriptError> {
             file.display()
         ))
     };
-    let text = lumit_ingress::read_to_string_capped(file, DATA_FILE_MAX_BYTES)
+    let text = lumit_ingress::read_capped(file, DATA_FILE_MAX_BYTES)
         .map_err(|e| could_not(e.to_string()))?;
+    let text = lumit_core::text_file::text_of(&text);
     let format = file
         .file_name()
         .and_then(|n| data::Format::of_name(&n.to_string_lossy()))
@@ -537,23 +538,8 @@ pub(super) fn data_rows(
                     (file, None) => std::path::absolute(file).unwrap_or_else(|_| file.into()),
                 };
                 let table = read_table(&file)?;
-                let mut feeds = feed::matched(&template, &table.columns);
-                // A column fed by hand before keeps what it fed, by its name.
-                for (at, name) in table.columns.iter().enumerate() {
-                    let was = linked.as_ref().and_then(|before| {
-                        let i = before.table.columns.iter().position(|c| c == name)?;
-                        before.feeds.get(i)
-                    });
-                    if let (Some(was), Some(slot)) = (was, feeds.get_mut(at)) {
-                        slot.clone_from(was);
-                    }
-                }
-                Data {
-                    file: file.to_string_lossy().into_owned(),
-                    table,
-                    feeds,
-                    extra: serde_json::Map::new(),
-                }
+                let file = file.to_string_lossy().into_owned();
+                feed::linked(&template, file, table, linked.as_ref())
             }
             None => linked.ok_or_else(|| bad(format!("{} has no data linked.", comp.name)))?,
         };
@@ -571,13 +557,7 @@ pub(super) fn data_rows(
                 Some(what) => feeds_named(&template, comp, what)?,
                 None => Feeds::Nothing,
             };
-            // One column feeds a thing, so another that fed it stops.
-            for other in data.feeds.iter_mut().filter(|f| **f != Feeds::Nothing) {
-                if *other == next {
-                    *other = Feeds::Nothing;
-                }
-            }
-            data.feeds[at] = next;
+            data.feed(at, next);
         }
         // The footage brought in and the link are one undo step.
         store.begin_undo_group();

@@ -19,16 +19,21 @@ class BridgeBeatGrid {
   /// Where beat zero falls, in comp seconds.
   final double phaseSeconds;
   final int beatsPerBar;
+  final bool byHand;
 
   const BridgeBeatGrid({
     required this.bpm,
     required this.phaseSeconds,
     required this.beatsPerBar,
+    required this.byHand,
   });
 
   @override
   int get hashCode =>
-      bpm.hashCode ^ phaseSeconds.hashCode ^ beatsPerBar.hashCode;
+      bpm.hashCode ^
+      phaseSeconds.hashCode ^
+      beatsPerBar.hashCode ^
+      byHand.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -37,7 +42,8 @@ class BridgeBeatGrid {
           runtimeType == other.runtimeType &&
           bpm == other.bpm &&
           phaseSeconds == other.phaseSeconds &&
-          beatsPerBar == other.beatsPerBar;
+          beatsPerBar == other.beatsPerBar &&
+          byHand == other.byHand;
 }
 
 /// The Audio panel's Beats section, as one crossing (docs/09 §5, the approved

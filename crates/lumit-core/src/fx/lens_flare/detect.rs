@@ -1,19 +1,28 @@
 use super::params::{FlareLight, DETECT_TILE, MAX_SOURCES};
+use super::shape::{ShapeSums, ShapedLight, SHAPE_SPARE};
 
 /// The soft threshold gate: 0 at and below `threshold`, 1 at
-/// `threshold + softness`, smoothstep between. **One-sided by decision**: the
-/// threshold is the absolute scene-linear luma a pixel must EXCEED to flare
-/// at all. At 1.0 only over-range highlights flare; at 0.0 anything brighter
-/// than black does — and black itself never flares, which the earlier
-/// symmetric gate (open from `threshold - softness`) got wrong: at threshold
-/// 0 it let pure black through at half strength. Softness softens the onset
-/// *above* the line, never below it.
+/// `threshold + softness`, smoothstep between. Never open below the threshold,
+/// so black doesn't flare at a threshold of 0.
 pub fn threshold_gate(luma: f32, threshold: f32, softness: f32) -> f32 {
     if softness <= 0.0 {
         return f32::from(luma > threshold);
     }
     let t = ((luma - threshold) / softness).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
+}
+
+/// The [`threshold_gate`]'s width for a Threshold softness: the softness itself
+/// below white, where footage's clipped whites must flare in full, and the
+/// whole threshold at a quarter from white up. Two dim things crossing just
+/// past white would otherwise flash a whole flare on.
+pub fn threshold_fade(threshold: f32, softness: f32) -> f32 {
+    let wider = if threshold >= 1.0 {
+        4.0 * threshold
+    } else {
+        1.0 + 3.0 * threshold.max(0.0).powi(16)
+    };
+    softness.max(0.0) * wider
 }
 
 /// Matte-mode source detection (impl note §6), the CPU twin of the WGSL
@@ -28,7 +37,7 @@ pub fn threshold_gate(luma: f32, threshold: f32, softness: f32) -> f32 {
 /// depends on threading.
 ///
 /// Each light's colour is the summed flux of its patch's tiles —
-/// `(use_source ? tile rgb : white) × gate` per tile, times the tint — so the
+/// `(use_source ? tile rgb : white) × count` per tile ([`tile_counts`]), times the tint — so the
 /// same function serves "the practical's own colour flares", "this matte only
 /// says *where*", and area sources whose light is their whole lit extent
 /// rather than one pixel.
@@ -69,6 +78,8 @@ struct TileStat {
     /// top row and the bottom. Two tiles join only where these touch.
     edge_lr: u32,
     edge_tb: u32,
+    lo: [f32; 2],
+    hi: [f32; 2],
 }
 
 impl TileStat {
@@ -82,7 +93,80 @@ impl TileStat {
         fy: 0.0,
         edge_lr: 0,
         edge_tb: 0,
+        lo: [DETECT_TILE as f32; 2],
+        hi: [0.0; 2],
     };
+}
+
+fn tile_counts(tiles: &[TileStat], gates: &[f32], w: u32, h: u32, scale: f32) -> Vec<f32> {
+    let tx = w.div_ceil(DETECT_TILE) as usize;
+    let ty = h.div_ceil(DETECT_TILE) as usize;
+    let side = DETECT_TILE as f32;
+    let scale = scale.min(w.min(h) as f32 / 64.0).clamp(1.0 / 64.0, 1.0);
+    let reach = (side - 1.0) * scale;
+    let whole = (side * scale).powi(2);
+    let mut out = vec![0.0_f32; tiles.len()];
+    for y in 0..ty {
+        for x in 0..tx {
+            let last = [
+                w as f32 - reach - (x as f32) * side,
+                h as f32 - reach - (y as f32) * side,
+            ]
+            .map(|v| v.clamp(0.0, side));
+            // Where a cell may start and still touch each of the four tiles.
+            let near = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(i, j)| {
+                let t = (y + j) * tx + x + i;
+                if x + i >= tx || y + j >= ty || gates[t] <= 0.0 {
+                    return (t, 0.0, [0.0; 2], [0.0; 2]);
+                }
+                let off = [i as f32 * side, j as f32 * side];
+                let from = [0, 1].map(|k| (off[k] + tiles[t].lo[k] - reach).max(0.0));
+                let to = [0, 1].map(|k| (off[k] + tiles[t].hi[k]).min(last[k]));
+                (t, gates[t], from, to)
+            });
+            if near.iter().all(|n| n.1 <= 0.0) {
+                continue;
+            }
+            let next = |k: usize, at: f32| {
+                near.iter()
+                    .filter(|n| n.1 > 0.0)
+                    .flat_map(|n| [n.2[k], n.3[k]])
+                    .filter(|&v| v > at)
+                    .fold(last[k], f32::min)
+            };
+            let mut top = 0.0;
+            while top < last[1] {
+                let bottom = next(1, top);
+                let mut left = 0.0;
+                while left < last[0] {
+                    let right = next(0, left);
+                    let mid = [0.5 * (left + right), 0.5 * (top + bottom)];
+                    let held = near.map(|(t, gate, from, to)| {
+                        let inside =
+                            gate > 0.0 && (0..2).all(|k| mid[k] > from[k] && mid[k] < to[k]);
+                        (t, if inside { gate } else { 0.0 })
+                    });
+                    let strongest = held.iter().fold(0.0_f32, |m, n| m.max(n.1));
+                    if strongest > 0.0 {
+                        let lit: f32 = held
+                            .iter()
+                            .filter(|n| n.1 > 0.0)
+                            .map(|n| tiles[n.0].wsum)
+                            .sum();
+                        let area = (right - left) * (bottom - top) * strongest / (whole * lit);
+                        for (t, gate) in held {
+                            if gate > 0.0 {
+                                out[t] += area * tiles[t].wsum;
+                            }
+                        }
+                    }
+                    left = right;
+                }
+                top = bottom;
+            }
+        }
+    }
+    out
 }
 
 /// How much of a kept light's strength survives the cut: none at the light
@@ -106,9 +190,110 @@ pub fn detect_lights(
     use_source_colour: bool,
     tint: [f32; 3],
     invert: bool,
+    scale: f32,
 ) -> Vec<FlareLight> {
+    find_lights(
+        matte,
+        w,
+        h,
+        threshold,
+        softness,
+        use_source_colour,
+        tint,
+        invert,
+        scale,
+    )
+    .0
+}
+
+/// The bright patches of a picture, each with the shape of its lit area.
+#[allow(clippy::too_many_arguments)]
+pub fn detect_shapes(
+    matte: &[f32],
+    w: u32,
+    h: u32,
+    threshold: f32,
+    softness: f32,
+    use_source_colour: bool,
+    tint: [f32; 3],
+    invert: bool,
+    scale: f32,
+) -> Vec<ShapedLight> {
+    let (lights, patch, span) = find_lights(
+        matte,
+        w,
+        h,
+        threshold,
+        softness,
+        use_source_colour,
+        tint,
+        invert,
+        scale,
+    );
+    let tx = w.div_ceil(DETECT_TILE);
+    let lit = |x: u32, y: u32| -> Option<(usize, [f32; 3], f32)> {
+        let n = patch[(y / DETECT_TILE * tx + x / DETECT_TILE) as usize]?;
+        let i = ((y * w + x) * 4) as usize;
+        let c = [0, 1, 2].map(|k| {
+            if invert {
+                1.0 - matte[i + k]
+            } else {
+                matte[i + k]
+            }
+        });
+        let luma = crate::fx::cpu::LUMA[0] * c[0]
+            + crate::fx::cpu::LUMA[1] * c[1]
+            + crate::fx::cpu::LUMA[2] * c[2];
+        let g = threshold_gate(luma, threshold, softness);
+        let flux = luma * g;
+        let rgb = if use_source_colour {
+            c.map(|v| v.max(0.0) * g)
+        } else {
+            [flux; 3]
+        };
+        (g > 0.0).then_some((n, rgb, flux))
+    };
+    let mut sums: Vec<ShapeSums> = lights.iter().map(|_| ShapeSums::new()).collect();
+    for (x, y) in (0..h).flat_map(|y| (0..w).map(move |x| (x, y))) {
+        if let Some((n, rgb, flux)) = lit(x, y) {
+            let (mid, half) = span[n];
+            let at = [
+                (x as f32 + 0.5 - mid[0]) / half[0],
+                (y as f32 + 0.5 - mid[1]) / half[1],
+            ];
+            sums[n].add(at, rgb, flux);
+        }
+    }
+    let raster = [w as f32, h as f32];
+    lights
+        .into_iter()
+        .zip(sums.into_iter().zip(span))
+        .map(|(light, (sums, (mid, half)))| ShapedLight {
+            light,
+            shape: sums.finish(
+                [mid[0] / raster[0], mid[1] / raster[1]],
+                [half[0] / raster[0], half[1] / raster[1]],
+            ),
+        })
+        .collect()
+}
+
+type Span = ([f32; 2], [f32; 2]);
+
+#[allow(clippy::too_many_arguments)]
+fn find_lights(
+    matte: &[f32],
+    w: u32,
+    h: u32,
+    threshold: f32,
+    softness: f32,
+    use_source_colour: bool,
+    tint: [f32; 3],
+    invert: bool,
+    scale: f32,
+) -> (Vec<FlareLight>, Vec<Option<usize>>, Vec<Span>) {
     if w == 0 || h == 0 || matte.len() < (w * h * 4) as usize {
-        return Vec::new();
+        return (Vec::new(), Vec::new(), Vec::new());
     }
     let tx = w.div_ceil(DETECT_TILE) as usize;
     let ty = h.div_ceil(DETECT_TILE) as usize;
@@ -150,6 +335,10 @@ pub fn detect_lights(
                 tile.fx += x as f32 * f;
                 tile.fy += y as f32 * f;
                 let (ox, oy) = (x % DETECT_TILE, y % DETECT_TILE);
+                for (k, at) in [ox as f32, oy as f32].into_iter().enumerate() {
+                    tile.lo[k] = tile.lo[k].min(at + 1.0 - g);
+                    tile.hi[k] = tile.hi[k].max(at + g);
+                }
                 if ox == 0 {
                     tile.edge_lr |= 1 << oy;
                 }
@@ -165,10 +354,12 @@ pub fn detect_lights(
             }
         }
     }
-    let lit: Vec<bool> = tiles
+    let gates: Vec<f32> = tiles
         .iter()
-        .map(|s| s.luma_max > 0.0 && threshold_gate(s.luma_max, threshold, softness) > 0.0)
+        .map(|s| threshold_gate(s.luma_max, threshold, softness))
         .collect();
+    let lit: Vec<bool> = gates.iter().map(|&g| g > 0.0).collect();
+    let counts = tile_counts(&tiles, &gates, w, h, scale);
     // Patches: lit tiles whose lit pixels touch across the edge between
     // them, corners included, joined in reading order with each patch named
     // after its first tile. The shader runs the same loop, so both sides find
@@ -219,12 +410,12 @@ pub fn detect_lights(
     // light actually is, which is what an area source needs sampling across.
     let mut centroid = vec![[0.0_f32; 3]; tiles.len()];
     let mut spread = vec![[0.0_f32; 2]; tiles.len()];
+    let mut edges = vec![[f32::MAX, f32::MAX, f32::MIN, f32::MIN]; tiles.len()];
     for (t, stat) in tiles.iter().enumerate() {
         if !lit[t] {
             continue;
         }
         let root = find(&mut parent, t);
-        let weight = threshold_gate(stat.luma_max, threshold, softness);
         // The tile's MEAN colour over its lit pixels, not its brightest
         // pixel's. One sparkle among a thousand lit pixels now
         // shifts the colour by a thousandth instead of defining it.
@@ -241,7 +432,12 @@ pub fn detect_lights(
             [c[0].max(0.0), c[1].max(0.0), c[2].max(0.0)]
         };
         for c in 0..3 {
-            acc[root][c] += src[c] * weight;
+            acc[root][c] += src[c] * counts[t];
+        }
+        let from = [t % tx, t / tx].map(|k| k as f32 * DETECT_TILE as f32);
+        for k in 0..2 {
+            edges[root][k] = edges[root][k].min(from[k] + stat.lo[k]);
+            edges[root][2 + k] = edges[root][2 + k].max(from[k] + stat.hi[k]);
         }
         // The tile's own first moments carry straight over: summing them
         // across a patch's tiles gives that light's flux centroid, with no
@@ -270,6 +466,22 @@ pub fn detect_lights(
     // the cut are both dark at that moment and neither pops in or out.
     let cut = roots.get(MAX_SOURCES).map_or(0.0, |&r| centroid[r][2]);
     roots.truncate(MAX_SOURCES);
+    let patch = (0..tiles.len())
+        .map(|t| {
+            let root = find(&mut parent, t);
+            roots.iter().position(|&r| lit[t] && r == root)
+        })
+        .collect();
+    let spans = roots
+        .iter()
+        .map(|&r| {
+            let [x0, y0, x1, y1] = edges[r];
+            (
+                [0.5 * (x0 + x1), 0.5 * (y0 + y1)],
+                [0.5 * (x1 - x0), 0.5 * (y1 - y0)].map(|half| half.max(0.5) * SHAPE_SPARE),
+            )
+        })
+        .collect();
     let anchors: Vec<(usize, u32)> = roots.iter().map(|&r| (r, tiles[r].index)).collect();
     let acc: Vec<[f32; 3]> = roots
         .iter()
@@ -280,7 +492,7 @@ pub fn detect_lights(
         .collect();
     let centroid: Vec<[f32; 3]> = roots.iter().map(|&r| centroid[r]).collect();
     let spread: Vec<[f32; 2]> = roots.iter().map(|&r| spread[r]).collect();
-    anchors
+    let lights = anchors
         .iter()
         .zip(acc.iter().zip(centroid.iter().zip(&spread)))
         .map(|(&(_, idx), (rgb, (cen, spr)))| {
@@ -297,9 +509,7 @@ pub fn detect_lights(
             };
             // The source's half-extent, as the standard deviation of its flux
             // about that centre (√(E[x²] − E[x]²)). A point source measures
-            // zero and every ray takes it from the same place; a practical
-            // measures its real width and each ray integrates a different
-            // point of it (see [`source_jitter`]).
+            // zero; a practical measures its real width.
             let half = |m2: f32, mean: f32| {
                 if cen[2] <= 0.0 {
                     return 0.0;
@@ -312,5 +522,6 @@ pub fn detect_lights(
                 extent: [half(spr[0], px) / w as f32, half(spr[1], py) / h as f32],
             }
         })
-        .collect()
+        .collect();
+    (lights, patch, spans)
 }

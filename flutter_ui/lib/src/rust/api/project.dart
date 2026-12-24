@@ -20,6 +20,7 @@ import 'grade_memories.dart';
 import 'grade_shared.dart';
 import 'import.dart';
 import 'layer.dart';
+import 'layer_source.dart';
 import 'multicam/make.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
@@ -325,6 +326,11 @@ class ProjectReference {
     required this.internalid,
   });
 
+  void abandonUndoGroup() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceAbandonUndoGroup(
+        that: this,
+      );
+
   /// How hard the renderer works at the edges of transformed layers, as the
   /// number of coverage samples per pixel: 1, 2, 4 or 8, where 1 is off
   /// (docs/impl/anti-aliasing.md).
@@ -555,7 +561,7 @@ class ProjectReference {
   /// Correct words, across any number of items, as one undo step. Each
   /// edit puts `texts` where `remove` words from `at` were: the same number
   /// keep their times, speaker and paragraph, any other number is spread
-  /// over the old words' stretch, and no texts takes the words out of the
+  /// over the stretch of those that changed, and no texts takes them out of the
   /// transcript. The media is never touched. Several edits to one item are
   /// read against the transcript as it stands, so they must not overlap.
   void correctWords({required List<BridgeWordsEdit> edits}) => BridgeLib
@@ -670,6 +676,13 @@ class ProjectReference {
   Future<CompositionReference?> importBlender({required String path}) =>
       BridgeLib.instance.api
           .crateApiProjectProjectReferenceImportBlender(that: this, path: path);
+
+  Future<BridgeLottieImport?> importEps(
+          {required String path,
+          required bool perPath,
+          RustStreamSink<double>? onProgress}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceImportEps(
+          that: this, path: path, perPath: perPath, onProgress: onProgress);
 
   /// Import each of `paths`, as one undo step: a layered file as a
   /// composition ([`Self::import_layers`]) and any other as footage
@@ -989,6 +1002,11 @@ class ProjectReference {
           {required String projectPath, RustStreamSink<double>? onProgress}) =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceRestoreJournal(
           that: this, projectPath: projectPath, onProgress: onProgress);
+
+  int revision() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceRevision(
+        that: this,
+      );
 
   /// Run the script at `path` on this project, on a thread of its own.
   /// Answers at once, false when a script is running already. `comp` is
@@ -1583,6 +1601,11 @@ class ProjectReference {
       BridgeLib.instance.api.crateApiProjectProjectReferenceShareTransfers(
         that: this,
       );
+
+  List<BridgeSourceChoice> sourceChoices(
+          {required List<LayerReference> layers}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceSourceChoices(
+          that: this, layers: layers);
 
   void stageArm() =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceStageArm(

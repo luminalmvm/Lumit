@@ -126,7 +126,7 @@ pub(crate) fn spawn(shared: Arc<Shared>, rate: u32) -> std::io::Result<std::thre
             let mut racks = RackThread::new(rate);
             while !shared.closed.load(Ordering::Relaxed) {
                 if !rack_step(&shared, &mut racks) {
-                    std::thread::park_timeout(RACK_REST);
+                    shared.nap(RACK_REST);
                 }
             }
         })

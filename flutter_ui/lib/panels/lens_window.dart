@@ -18,6 +18,7 @@ import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../shell/dialog_frame.dart';
+import '../shell/settings_account.dart' show askBefore;
 import '../shell/theme_name_dialog.dart' show askThemeName;
 import '../state/file_dialogs.dart';
 import '../theme/theme.dart';
@@ -118,6 +119,12 @@ Future<bool> showLensWindow({
       instance.setValue(
           id: 'lens_model', value: BridgeEffectValue.choice(index));
       instance.setKeptLens(lens: null);
+      if (instance.name() == 'lens_flare') {
+        instance.setValue(
+            id: 'lens_file',
+            value: const BridgeEffectValue.file(
+                BridgeFileParam(paths: [], index: BridgeScalar.static_(0))));
+      }
     } else {
       instance.setKeptLens(lens: chosen.lens);
     }
@@ -220,9 +227,10 @@ class _LensWindowState extends State<_LensWindow> {
 
   Future<void> _openFile(String path) async {
     try {
-      _open('file:$path', await readLens(path: path));
+      final lens = await readLens(path: path);
+      if (mounted) _open('file:$path', lens);
     } catch (_) {
-      setState(() => _said = l10n.lensNotALens);
+      if (mounted) setState(() => _said = l10n.lensNotALens);
     }
   }
 
@@ -309,7 +317,13 @@ class _LensWindowState extends State<_LensWindow> {
           path: path);
       if (!mounted) return;
       setState(() => _yours = userLenses());
-      if (_source == 'file:$path') await _openFile(path);
+      final draft = _draft;
+      if (_source == 'file:$path' && draft != null) {
+        setState(() {
+          _name.text = name.trim();
+          _draft = _named(draft);
+        });
+      }
     } catch (_) {
       if (mounted) setState(() => _said = l10n.lensNotSaved);
     }
@@ -317,11 +331,15 @@ class _LensWindowState extends State<_LensWindow> {
 
   /// One of your lenses gone. If it was open, the first built-in takes its
   /// place.
-  Future<void> _deleteFile(String path) async {
+  Future<void> _deleteFile(String path, String name) async {
+    if (!await askBefore(
+        context, l10n.presetDeleteQuestion(name), l10n.delete)) {
+      return;
+    }
     try {
       await File(path).delete();
     } catch (_) {
-      if (mounted) setState(() => _said = l10n.lensNotSaved);
+      if (mounted) setState(() => _said = l10n.libraryNotDeleted(name));
       return;
     }
     if (!mounted) return;
@@ -417,9 +435,11 @@ class _LensWindowState extends State<_LensWindow> {
           // A row that takes this lens opens it first, so the rest of the
           // window is about the lens it's being done to.
           Future<void> opened(VoidCallback then) async {
-            onTap();
-            if (path != null) await _openFile(path);
-            if (mounted) then();
+            if (_source != source) {
+              onTap();
+              if (path != null) await _openFile(path);
+            }
+            if (mounted && _source == source) then();
           }
 
           return [
@@ -436,7 +456,7 @@ class _LensWindowState extends State<_LensWindow> {
                   () => revealInFolder(path: path!), close,
                   id: 'lens-menu-show'),
               const MenuDivider(),
-              viewerRow(l10n.delete, () => _deleteFile(path!), close,
+              viewerRow(l10n.delete, () => _deleteFile(path!, label), close,
                   id: 'lens-menu-delete'),
             ],
           ];

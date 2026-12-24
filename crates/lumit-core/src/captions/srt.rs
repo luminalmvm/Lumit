@@ -65,18 +65,14 @@ pub fn read(text: &str) -> Result<Vec<Cue>, CaptionsError> {
             i += 1;
             continue;
         }
-        let timing = if lines[i].contains("-->") {
-            i
-        } else if lines.get(i + 1).is_some_and(|l| l.contains("-->")) {
-            i + 1
-        } else {
-            return Err(CaptionsError::Unreadable { line: i + 1 });
-        };
+        let timing = begins(&lines, i)
+            .or_else(|| lines.get(i + 1)?.contains("-->").then_some(i + 1))
+            .ok_or(CaptionsError::Unreadable { line: i + 1 })?;
         let (start, end) =
             timings(lines[timing]).ok_or(CaptionsError::Unreadable { line: timing + 1 })?;
         let mut body = Vec::new();
         i = timing + 1;
-        while i < lines.len() && !lines[i].trim().is_empty() {
+        while i < lines.len() && begins(&lines, i).is_none() {
             body.push(clean(lines[i]));
             i += 1;
         }
@@ -89,6 +85,23 @@ pub fn read(text: &str) -> Result<Vec<Cue>, CaptionsError> {
     }
     cues.sort_by_key(|c| c.start);
     Ok(cues)
+}
+
+fn begins(lines: &[&str], i: usize) -> Option<usize> {
+    let blank = |i: usize| lines.get(i).is_some_and(|l| l.trim().is_empty());
+    let apart = i == 0 || blank(i - 1);
+    if timings(lines[i]).is_some() || (apart && lines[i].contains("-->")) {
+        return Some(i);
+    }
+    let number = lines[i].trim();
+    if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let mut next = i + 1;
+    while apart && blank(next) {
+        next += 1;
+    }
+    lines.get(next)?.contains("-->").then_some(next)
 }
 
 pub(super) fn timings(line: &str) -> Option<(Rational, Rational)> {

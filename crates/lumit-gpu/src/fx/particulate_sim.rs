@@ -11,7 +11,7 @@ use wgpu::util::DeviceExt;
 use super::particulate::{ParticulateOp, EVAL_WORKGROUP, SCAN_BLOCK};
 use super::particulate_params::ParticulateParams;
 use super::FxEngine;
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 const HEAD_BYTES: u64 = 16;
 pub const PART_BYTES: u64 = 48;
@@ -229,23 +229,21 @@ pub(super) struct SimPipelines {
 
 impl SimPipelines {
     fn new(fx: &FxEngine, ctx: &GpuContext) -> Self {
-        let module = ctx
-            .device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("fx-particulate-sim"),
-                source: wgpu::ShaderSource::Wgsl(
-                    [
-                        include_str!("../fx_noise_core.wgsl"),
-                        include_str!("../fx_blend_core.wgsl"),
-                        include_str!("../fx_particulate.wgsl"),
-                        include_str!("../fx_sim_flock.wgsl"),
-                        include_str!("../fx_sim_hits.wgsl"),
-                        include_str!("../fx_particulate_sim.wgsl"),
-                    ]
-                    .concat()
-                    .into(),
-                ),
-            });
+        let module = ctx.device.own_shader(wgpu::ShaderModuleDescriptor {
+            label: Some("fx-particulate-sim"),
+            source: wgpu::ShaderSource::Wgsl(
+                [
+                    include_str!("../fx_noise_core.wgsl"),
+                    include_str!("../fx_blend_core.wgsl"),
+                    include_str!("../fx_particulate.wgsl"),
+                    include_str!("../fx_sim_flock.wgsl"),
+                    include_str!("../fx_sim_hits.wgsl"),
+                    include_str!("../fx_particulate_sim.wgsl"),
+                ]
+                .concat()
+                .into(),
+            ),
+        });
         let buffer = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::COMPUTE,

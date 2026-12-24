@@ -3,7 +3,10 @@ use lumit_core::fx::effects::scene_pass::{
     parts_of as parts_of_text, PartMatte, PassKind, ScenePass, SceneRead,
 };
 use lumit_core::fx::{params::Params, registry::EffectMetadata};
-use lumit_core::model::{Composition, Document, EffectInstance, EffectValue, Layer, LayerKind};
+use lumit_core::model::{
+    Composition, Document, EffectInstance, EffectValue, Layer, LayerKind, ProjectItem,
+};
+use lumit_core::ops::Op;
 use lumit_gpu::fx::FxEngine;
 use lumit_gpu::GpuContext;
 
@@ -144,19 +147,91 @@ pub fn fresh_ids_keeping_parts(doc: &Document, comps: &mut [Composition]) -> Opt
 /// was copied from, names the copy instead, with its picks going by the copy's
 /// numbers. A row naming any other layer rightly keeps naming it.
 pub fn follow_copy(doc: &Document, old: &Layer, copy: &mut Layer) {
-    let follows = |e: &EffectInstance| {
-        matches!(e.effect.match_name.as_str(), "scene_pass" | "part_matte")
-            && e.layer_ref("source") == Some(old.id)
+    follow_copies(doc, std::slice::from_ref(old), std::slice::from_mut(copy));
+}
+
+pub fn follow_copies(doc: &Document, old: &[Layer], copies: &mut [Layer]) {
+    let ids: Vec<_> = old
+        .iter()
+        .zip(&*copies)
+        .map(|(o, c)| (o.id, c.id))
+        .collect();
+    let followed = |e: &EffectInstance| {
+        let source = matches!(e.effect.match_name.as_str(), "scene_pass" | "part_matte")
+            .then(|| e.layer_ref("source"))??;
+        ids.iter()
+            .find(|(old, new)| source == *old || source == *new)
+            .map(|(_, new)| *new)
     };
-    if !copy.effects.iter().any(follows) {
+    let mut effects = copies.iter().flat_map(|c| &c.effects);
+    if !effects.any(|e| followed(e).is_some()) {
         return;
     }
-    let numbers = numbers_between(doc, std::iter::once((old, &*copy)));
-    let id = copy.id;
-    for e in copy.effects.iter_mut().filter(|e| follows(e)) {
+    let numbers = numbers_between(doc, old.iter().zip(&*copies));
+    for e in copies.iter_mut().flat_map(|c| &mut c.effects) {
+        let Some(id) = followed(e) else {
+            continue;
+        };
         renumber(e, &numbers);
         for p in e.params.iter_mut().filter(|p| p.id == "source") {
             p.value = EffectValue::Layer(Some(id));
+        }
+    }
+}
+
+pub fn follow_link_copies(doc: &Document, comp: &Composition, ops: &mut [Op]) {
+    let mut effects = comp.layers.iter().flat_map(|l| &l.effects);
+    if !effects.any(|e| e.effect.match_name == "part_matte") {
+        return;
+    }
+    let mut made = Vec::new();
+    each_layer(ops, &mut |layer| made.push(layer.clone()));
+    let was = |e: &EffectInstance| {
+        let mut effects = comp.layers.iter().flat_map(|l| &l.effects);
+        effects.find(|o| o.id == e.id)?.layer_ref("source")
+    };
+    each_stack(ops, &mut |effects| {
+        for e in effects
+            .iter_mut()
+            .filter(|e| e.effect.match_name == "part_matte")
+        {
+            let (Some(old), Some(new)) = (was(e), e.layer_ref("source")) else {
+                continue;
+            };
+            let pair = (comp.layers.iter().find(|l| l.id == old))
+                .zip(made.iter().find(|l| l.id == new))
+                .filter(|_| old != new);
+            if let Some(pair) = pair {
+                renumber(e, &numbers_between(doc, std::iter::once(pair)));
+            }
+        }
+    });
+}
+
+fn each_layer(ops: &mut [Op], f: &mut dyn FnMut(&mut Layer)) {
+    for op in ops {
+        match op {
+            Op::Batch { ops } => each_layer(ops, f),
+            Op::AddLayer { layer, .. } => f(layer),
+            Op::AddItem { item, .. } => {
+                if let ProjectItem::Composition(comp) = &mut **item {
+                    std::sync::Arc::make_mut(comp)
+                        .layers
+                        .iter_mut()
+                        .for_each(&mut *f);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn each_stack(ops: &mut [Op], f: &mut dyn FnMut(&mut Vec<EffectInstance>)) {
+    for op in ops {
+        match op {
+            Op::Batch { ops } => each_stack(ops, f),
+            Op::SetLayerEffects { effects, .. } => f(effects),
+            op => each_layer(std::slice::from_mut(op), &mut |l| f(&mut l.effects)),
         }
     }
 }

@@ -3,7 +3,7 @@ use super::*;
 impl Hub {
     /// Send what is queued for a link: frames as they come, and a file a
     /// piece at a time with any frame that turns up let past between pieces.
-    pub(super) fn send_loop(&self, peer: u32, mut sender: Sender, outbox: &Queue<Out>) {
+    pub(super) fn send_loop(self: &Arc<Self>, peer: u32, mut sender: Sender, outbox: &Queue<Out>) {
         let mut files: VecDeque<(u64, Wanted, PathBuf, Resume)> = VecDeque::new();
         let mut said = Instant::now();
         'link: loop {
@@ -38,6 +38,7 @@ impl Hub {
                         break;
                     }
                     said = Instant::now();
+                    self.ask_more(peer);
                     continue;
                 }
                 None => {}

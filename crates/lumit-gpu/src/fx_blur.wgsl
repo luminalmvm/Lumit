@@ -109,6 +109,7 @@ const CHUNK: i32 = 192;
 var<workgroup> line: array<vec4<f32>, 768>; // LINES · CHUNK
 // The offsets one chunk can hand the tile's pixels: CHUNK + TILE − 1.
 var<workgroup> weight: array<f32, 319>;
+var<workgroup> widest: atomic<i32>;
 
 // One pixel's blur, blended against the unprocessed input. A radius under
 // zero is a pixel past the frame's edge.
@@ -124,8 +125,8 @@ fn finish(xy: vec2<i32>, r: i32, acc: vec4<f32>, wsum: f32) {
 }
 
 // **Each texel fetched once a tile, not once a tap.** The tile's pixels read
-// TILE + 2·reach texels a line between them, where reach is the uniform's
-// radius: the matte and the camera only ever narrow it. That window goes
+// TILE + 2·reach texels a line between them, where reach is the widest radius
+// the matte or the camera leaves any of them. That window goes
 // through workgroup memory a chunk at a time, each texel resolved under the
 // edge policy and fetched by one thread, and every pixel sums its own taps
 // out of it. A radius of 470 read 941 texels a pixel a pass; now it reads
@@ -175,9 +176,18 @@ fn blur_pass(
     let r_most = max(max(r.x, r.y), max(r.z, r.w));
 
     // The same for the whole workgroup, so every thread meets every barrier.
-    let reach = select(i32(ceil(p.radius)), blur_reach(p.radius), p.matte_on == 1.0);
-    let span = TILE + 2 * reach;
     let fixed = p.matte_on == 0.0;
+    var reach = i32(ceil(p.radius));
+    if (!fixed) {
+        if (t == 0) {
+            atomicStore(&widest, 0);
+        }
+        workgroupBarrier();
+        atomicMax(&widest, r_most);
+        workgroupBarrier();
+        reach = atomicLoad(&widest);
+    }
+    let span = TILE + 2 * reach;
     var acc0 = vec4<f32>(0.0);
     var acc1 = vec4<f32>(0.0);
     var acc2 = vec4<f32>(0.0);

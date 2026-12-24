@@ -11,6 +11,7 @@ publish = false
 # The resource governor's ledger: every frame-sized texture is charged to it
 # (docs/13 §3).
 lumit-budget = { path = "../lumit-budget" }
+lumit-cache = { path = "../lumit-cache" }
 # The checked size of a texture before it is charged.
 lumit-ingress = { path = "../lumit-ingress" }
 # A 3D model as plain data, which the mesh pass draws.

@@ -2,6 +2,7 @@
 // Aliased, and not as `ui`: this file already calls the session state `ui`, and
 // a local of that name would shadow the prefix where it is needed.
 import 'dart:async';
+import 'dart:collection';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as dartui;
@@ -17,13 +18,13 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/orient.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart'
     show ItemReference_Footage;
-import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:lumit_flutter/src/rust/api/wireframes.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../icons/icons.dart';
 import '../l10n/strings.dart';
+import '../state/animated_mask_paths.dart';
 import '../state/comp_time.dart'
     show sampledExpression, sampledOrientation, sampledScalar, timeOfFrame;
 import '../state/layer_bounds.dart'
@@ -41,7 +42,6 @@ import 'viewer_texture_controller.dart';
 import 'viewer_picture.dart'
     if (dart.library.js_interop) 'viewer_picture_web.dart';
 import '../widgets/controls.dart';
-import 'layer_fold_frb.dart' show shapeItemWith;
 import 'shape_entries.dart';
 import 'viewer_anchor.dart';
 import 'viewer_camera.dart';
@@ -92,6 +92,26 @@ import 'viewer_zoom.dart';
 // it; re-exported here because every panel that draws a picture imports this.
 export '../state/viewer_view.dart' show ViewerChannel;
 import '../state/viewer_view.dart' show ViewerChannel;
+
+class _BoxesWhenRead extends ListBase<LayerBox> {
+  final List<LayerBox> Function() _walk;
+  late final List<LayerBox> _held = _walk();
+
+  _BoxesWhenRead(this._walk);
+
+  @override
+  int get length => _held.length;
+
+  @override
+  set length(int _) => throw UnsupportedError('read only');
+
+  @override
+  LayerBox operator [](int index) => _held[index];
+
+  @override
+  void operator []=(int index, LayerBox value) =>
+      throw UnsupportedError('read only');
+}
 
 /// What is painted around the picture.
 ///
@@ -186,11 +206,14 @@ class ViewerStage extends StatelessWidget {
   /// The tracked layer whose solved point cloud is drawn, and whether it is
   /// also the one taking clicks (docs/07 §2.3.6).
   ///
-  /// Found in the read model the panel already holds: the first layer
-  /// carrying an **enabled** Camera track whose Show points is on. No bridge
-  /// call, and no per-paint walk of anything the engine owns.
+  /// Found in the read model the panel already holds: of the layers carrying
+  /// an **enabled** Camera track whose Show points is on, the first selected
+  /// one, else the first at the playhead. No bridge call, and no per-paint
+  /// walk of anything the engine owns.
   ({LayerReference layer, bool selecting})? _cloud() {
     final picked = uiState.selectedLayerIds;
+    final frame = uiState.playheadFrame.value;
+    ({LayerReference layer, bool selecting})? first;
     for (final entry in uiState.model.heldLayers) {
       for (final fx in entry.info.effects) {
         if (fx.name != 'camera_track' || !fx.enabled) continue;
@@ -200,13 +223,14 @@ class ViewerStage extends StatelessWidget {
           if (v.value case BridgeEffectValue_Bool(:final field0)) show = field0;
         }
         if (!show) continue;
-        return (
-          layer: entry.layer,
-          selecting: picked.contains(entry.layer.internallayerId),
-        );
+        if (picked.contains(entry.layer.internallayerId)) {
+          return (layer: entry.layer, selecting: true);
+        }
+        if (frame < entry.info.inFrame || frame >= entry.info.outFrame) continue;
+        first ??= (layer: entry.layer, selecting: false);
       }
     }
-    return null;
+    return first;
   }
 
   /// The Stabilise whose points are drawn, and whether its layer is the one
@@ -322,16 +346,17 @@ class ViewerStage extends StatelessWidget {
     // masks nothing on screen was going to draw (ui-performance §3.4, §4.5).
     // A keyed mask on an outlined layer is still asked per frame, because its
     // vertices genuinely differ frame by frame; that is the whole point. A
-    // keyed shape path comes back with them, for the same reason.
+    // keyed shape comes back with them, outlined or not: a click aims at it
+    // and its children sit on it.
     final outlined = uiState.outlinedLayerIds;
     uiState.animatedMaskPaths.refresh(
       comp: comp,
       frame: uiState.playheadFrame.value,
       revision: revision,
       anyAnimated: model.heldLayers.any((entry) =>
+          artMoves(entry.info.shapeContents) ||
           outlined.contains(entry.layer.internallayerId.toString()) &&
-          (entry.info.masks.any((mask) => mask.pathKeys.isNotEmpty) ||
-              entry.info.shapeContents.items.any(shapeMoves))),
+              entry.info.masks.any((mask) => mask.pathKeys.isNotEmpty)),
     );
     final viewScale = compSize.width == 0 ? 1.0 : fitted.width / compSize.width;
     // Where the playhead is in seconds, which is the clock a shape item's keys
@@ -368,17 +393,24 @@ class ViewerStage extends StatelessWidget {
       return i < path.depths.length ? path.depths[i] : null;
     }
 
+    Offset artShift(LayerReference layer) {
+      final (dx, dy) = uiState.animatedMaskPaths.shiftOf(layer.internallayerId);
+      return Offset(dx, dy);
+    }
+
     double read(BridgeScalar s, LayerReference layer,
             BridgeTransformProp prop) =>
-        onCurve(layer, prop) ??
-        switch (s) {
-          BridgeScalar_Static(:final field0) => field0,
-          // An expression needs the layer and the row it runs on, or the box
-          // stays behind while the picture moves.
-          BridgeScalar_Expression() => sampledExpression(s, at, layer, revision,
-              row: BridgeExpressionRow.transform(prop)),
-          _ => sampledScalar(s, at),
-        };
+        (onCurve(layer, prop) ??
+            switch (s) {
+              BridgeScalar_Static(:final field0) => field0,
+              // An expression needs the layer and the row it runs on, or the
+              // box stays behind while the picture moves.
+              BridgeScalar_Expression() => sampledExpression(
+                  s, at, layer, revision,
+                  row: BridgeExpressionRow.transform(prop)),
+              _ => sampledScalar(s, at),
+            }) -
+        uiState.animatedMaskPaths.shiftIn(layer.internallayerId, prop);
 
     // How the picture sees the comp's 3D space. Asked of the engine only once
     // a 3D box is drawn or aimed at, and held until the frame, the document
@@ -401,6 +433,11 @@ class ViewerStage extends StatelessWidget {
       for (final e in model.heldLayers)
         if (e.info.light?.kind == BridgeLightKind.environment) e.info.light?.source
     ];
+    final frame = uiState.playheadFrame.value;
+    final solo = model.heldLayers.any((e) =>
+        e.info.switches.solo &&
+        e.info.kind != BridgeLayerKind.audio &&
+        e.info.kind != BridgeLayerKind.bus);
     for (final entry in model.heldLayers) {
       if (entry.info.kind == BridgeLayerKind.camera) continue;
       if (entry.info.light?.kind == BridgeLightKind.environment) continue;
@@ -438,13 +475,6 @@ class ViewerStage extends StatelessWidget {
               frame: uiState.playheadFrame.value,
               revision: revision,
               generation: uiState.solveLanded.value));
-      // A caption raised off the layer's place is drawn moved, so its box and
-      // its click follow it there.
-      final raised = entry.info.kind == BridgeLayerKind.text
-          ? uiState.captionTracks.offsetAt(
-              entry.layer.internallayerId.toString(),
-              uiState.playheadFrame.value)
-          : null;
       final live = uiState.liveText.value[entry.layer.internallayerId];
       final id = entry.layer.internallayerId;
       final stored = entry.info.kind == BridgeLayerKind.text && live == null
@@ -454,28 +484,12 @@ class ViewerStage extends StatelessWidget {
               t: playheadSeconds,
               frame: uiState.playheadFrame.value)
           : null;
-      final moved = raised ??
-          (stored == null ? Offset.zero : uiState.layerBounds.textShiftOf(id));
-      final map = moved == Offset.zero
-          ? placed
-          : placed.pivotedAt(placed.ax - moved.dx, placed.ay - moved.dy,
-              position: Offset(placed.px, placed.py));
+      final moved = wordsMoved(uiState, entry, uiState.playheadFrame.value,
+          keyed: stored != null);
+      final map = mapMoved(placed, moved);
       final rotation =
           read(tf.rotation, entry.layer, BridgeTransformProp.rotation);
-      final art = [
-        for (final e in entry.info.shapeContents)
-          switch (e.kind) {
-            BridgeShapeEntryKind_Item(:final field0) => switch (
-                  uiState.animatedMaskPaths.pathOf(id, field0.id)) {
-                final keyed? => BridgeShapeEntry(
-                    depth: e.depth,
-                    kind: BridgeShapeEntryKind.item(
-                        shapeItemWith(field0, vertices: keyed))),
-                _ => e,
-              },
-            _ => e,
-          }
-      ];
+      final art = uiState.animatedMaskPaths.artOf(entry);
       out.add(LayerBox(
         layer: entry.layer,
         id: id,
@@ -524,6 +538,9 @@ class ViewerStage extends StatelessWidget {
         litOwners: uiState.pickedEffects.value.layer == id.toString()
             ? {...uiState.pickedEffects.value.effects}
             : const {},
+        shown: frame >= entry.info.inFrame &&
+            frame < entry.info.outFrame &&
+            (!solo || entry.info.switches.solo || light),
         transform: tf,
         // The path a keyed position follows, for the layers whose outline is
         // drawn: asked once per layer per document revision and held. A 3D
@@ -545,20 +562,13 @@ class ViewerStage extends StatelessWidget {
             }
         ],
         shapeContents: art,
+        isShape: entry.info.kind == BridgeLayerKind.shape,
         pickedItem: pickedShapeItem(uiState.selectedProperties.value, id),
         // Where the art's box starts, which is where the layer's pixels do.
-        // Without it every drawn point sat a box away from its art. A keyed
-        // path's picture is set down further on by the art's shift, which
-        // the engine adds to the layer's anchor, so the origin is read that
-        // much less.
-        artOrigin: switch ((
-          shapeContentsRect(art, t: playheadSeconds)?.topLeft,
-          uiState.animatedMaskPaths.shiftOf(id),
-        )) {
-          (final corner?, (final dx, final dy)) =>
-            Offset(corner.dx - dx, corner.dy - dy),
-          _ => Offset.zero,
-        },
+        // Without it every drawn point sat a box away from its art.
+        artOrigin:
+            shapeContentsRect(art, t: playheadSeconds)?.topLeft ?? Offset.zero,
+        anchorShift: moved + artShift(entry.layer),
         puppet: entry.info.puppet,
       ));
     }
@@ -997,7 +1007,9 @@ class ViewerStage extends StatelessWidget {
                   uiState.pickedEffects,
                 ]),
                 builder: (context, _) {
-                  final boxes = _boxes();
+                  final boxes = uiState.playing.value
+                      ? _BoxesWhenRead(_boxes)
+                      : _boxes();
                   final state = Provider.of<LumitState>(context, listen: false);
                   return Stack(
                     children: [
@@ -1156,7 +1168,8 @@ class ViewerStage extends StatelessWidget {
                         active: uiState.tools.tool.group == ToolGroup.rotate,
                         comp: comp,
                         uiState: uiState,
-                        boxes: [...boxes, ..._cameraBoxes()],
+                        boxes: _BoxesWhenRead(
+                            () => [...boxes, ..._cameraBoxes()]),
                         mark: t.textPrimary,
                         outline: t.surface0,
                         onChanged: onChanged,
@@ -1216,11 +1229,13 @@ class ViewerStage extends StatelessWidget {
             // solve arrived, in both cases until the frame happened to change.
             Positioned.fill(
               child: ListenableBuilder(
-                listenable: Listenable.merge(
-                  [uiState.model, uiState.solveLanded],
-                ),
+                listenable: Listenable.merge([
+                  uiState.model,
+                  uiState.solveLanded,
+                  uiState.playheadFrame,
+                ]),
                 builder: (context, _) {
-                  final cloud = _cloud();
+                  final cloud = _viewPose() == null ? _cloud() : null;
                   // An empty box takes no hit of its own, so the picture under
                   // it stays clickable.
                   if (cloud == null) return const SizedBox.shrink();
@@ -1299,6 +1314,9 @@ class ViewerStage extends StatelessWidget {
                 boxes: () => _boxes(locked: true),
                 colour: t.accent,
                 tool: uiState.tools.tool,
+                picture: fitted,
+                compSize: Size(
+                    compSize.width.toDouble(), compSize.height.toDouble()),
                 onChanged: onChanged,
               ),
             if (wireframes)
@@ -1588,6 +1606,33 @@ bool _seenInDepth(BridgeLayerEntry entry) =>
 /// [view], the engine's rows for whatever the picture is looked at through,
 /// asked for only when the map is first used. A 2D one is flat. [time] gives
 /// the comp time [read] reads at, which only a keyed Orientation asks for.
+double Function(BridgeScalar, LayerReference, BridgeTransformProp) readInComp(
+        AnimatedMaskPaths paths, BridgeRational at, int? revision) =>
+    (s, layer, prop) =>
+        switch (s) {
+          BridgeScalar_Static(:final field0) => field0,
+          BridgeScalar_Expression() => sampledExpression(s, at, layer, revision,
+              row: BridgeExpressionRow.transform(prop)),
+          _ => sampledScalar(s, at),
+        } -
+        paths.shiftIn(layer.internallayerId, prop);
+
+/// A caption raised off the layer's place is drawn moved, so its box and its
+/// click follow it there.
+Offset wordsMoved(LumitUiState ui, BridgeLayerEntry entry, int frame,
+    {bool keyed = true}) {
+  if (entry.info.kind != BridgeLayerKind.text) return Offset.zero;
+  final id = entry.layer.internallayerId;
+  return ui.captionTracks.offsetAt(id.toString(), frame) ??
+      (keyed ? ui.layerBounds.textShiftOf(id) : Offset.zero);
+}
+
+ViewerLayerMap mapMoved(ViewerLayerMap placed, Offset moved) =>
+    moved == Offset.zero
+        ? placed
+        : placed.pivotedAt(placed.ax - moved.dx, placed.ay - moved.dy,
+            position: Offset(placed.px, placed.py));
+
 ViewerLayerMap layerMapOf(
   BridgeLayerEntry entry,
   Map<UuidValue, BridgeLayerEntry> byId,
@@ -1844,13 +1889,8 @@ BridgeLayerEntry? layerAtCompPoint(
   final revision = comp.documentRevision();
   final time = timeOfFrame(comp, frame);
   final seconds = frame / (model.fps > 0 ? model.fps : 60.0);
-  double read(BridgeScalar s, LayerReference layer, BridgeTransformProp prop) =>
-      switch (s) {
-        BridgeScalar_Static(:final field0) => field0,
-        BridgeScalar_Expression() => sampledExpression(s, time, layer, revision,
-            row: BridgeExpressionRow.transform(prop)),
-        _ => sampledScalar(s, time),
-      };
+  final paths = AnimatedMaskPaths.at(comp, frame, model.layers);
+  final read = readInComp(paths, time, revision);
   const pictureless = {
     BridgeLayerKind.camera,
     BridgeLayerKind.adjustment,
@@ -1879,28 +1919,34 @@ BridgeLayerEntry? layerAtCompPoint(
     if (frame < info.inFrame || frame >= info.outFrame) continue;
     final id = entry.layer.internallayerId;
     entries[id] = entry;
+    final bounds = uiState.layerBounds.boundsOf(entry,
+        compSize: size,
+        revision: revision,
+        t: seconds,
+        frame: frame,
+        art: paths.artOf(entry));
+    final placed = layerMapOf(entry, byId, (a) => a.info.transform, read,
+        origin: Offset.zero,
+        viewScale: 1,
+        view: () => rows,
+        time: () => time,
+        orientTurn: (e) => uiState.orientTurns.of(e,
+            frame: frame,
+            revision: revision,
+            generation: uiState.solveLanded.value),
+        cameraPose: (camera) {
+          try {
+            return camera.layer.cameraOwnPoseAt(frame: frame);
+          } catch (_) {
+            return null;
+          }
+        });
     boxes.add(LayerBox(
       layer: entry.layer,
       id: id,
       // No fitting and no pan: a "screen" pixel here is a composition pixel.
-      map: layerMapOf(entry, byId, (a) => a.info.transform, read,
-          origin: Offset.zero,
-          viewScale: 1,
-          view: () => rows,
-          time: () => time,
-          orientTurn: (e) => uiState.orientTurns.of(e,
-              frame: frame,
-              revision: revision,
-              generation: uiState.solveLanded.value),
-          cameraPose: (camera) {
-            try {
-              return camera.layer.cameraOwnPoseAt(frame: frame);
-            } catch (_) {
-              return null;
-            }
-          }),
-      bounds: uiState.layerBounds.boundsOf(entry,
-          compSize: size, revision: revision, t: seconds),
+      map: mapMoved(placed, wordsMoved(uiState, entry, frame)),
+      bounds: bounds,
       draggable: false,
       scalable: false,
       rotationDegrees: read(info.transform.rotation, entry.layer,
@@ -1959,13 +2005,16 @@ class _MissingBadgeState extends State<_MissingBadge> {
   @override
   void didUpdateWidget(_MissingBadge old) {
     super.didUpdateWidget(old);
-    if (old.footage.length != widget.footage.length) _probe();
+    Set<UuidValue> ids(_MissingBadge of) =>
+        {for (final f in of.footage) f.internalid};
+    if (!setEquals(ids(old), ids(widget))) _probe();
   }
 
   Future<void> _probe() async {
     final round = ++_round;
     var count = 0;
-    for (final f in widget.footage) {
+    final each = {for (final f in widget.footage) f.internalid: f};
+    for (final f in each.values) {
       // A probe outlives the document it was started for: opening a project
       // clears the engine's registry, and every reference held from the
       // outgoing one throws from here on. There is no missing media in a

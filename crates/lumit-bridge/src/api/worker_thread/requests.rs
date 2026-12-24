@@ -39,6 +39,9 @@ pub(super) fn handle_requests(
         // A frame that cannot be rendered is dropped, not fatal: the worker has
         // to survive to serve the next request.
         for request in pictures.into_iter().chain(scopes).chain(sample) {
+            if !(matches!(request, WorkerRequest::TraceScope(_)) && state.playback.is_some()) {
+                finish_showing(state);
+            }
             let outcome = match request {
                 // A newer picture for the same view stops this one part way.
                 #[cfg(any(windows, target_os = "macos"))]
@@ -59,10 +62,17 @@ pub(super) fn handle_requests(
                         watch.push(state.epochs.lane(PREVIEW_LANE).token());
                     }
                     let epochs = state.epochs.clone();
-                    let turn =
-                        crate::lanes::Lanes::begin(&epochs.stops, req.view, watch, Vec::new());
+                    let mut at_once = Vec::new();
+                    if state.playback.is_some() {
+                        at_once.push(state.epochs.transport.token());
+                    }
+                    let turn = crate::lanes::Lanes::begin(&epochs.stops, req.view, watch, at_once);
                     let out = render_comp(req, state, stream);
                     crate::lanes::Lanes::end(&epochs.stops, turn);
+                    if let Some(playback) = &mut state.playback {
+                        playback.catching_up = Some(crate::playback::CatchUp::START);
+                        playback.held_up = true;
+                    }
                     out
                 }
                 WorkerRequest::SamplePixels(req) => sample_pixels(req, state, stream),
@@ -139,7 +149,8 @@ pub(super) fn handle_requests(
                             ..Default::default()
                         },
                     );
-                    look_at(state, view);
+                    let shown = state.playback.as_ref().map_or(view, |p| p.view);
+                    look_at(state, shown);
                     // The look is folded into every frame's name
                     // (`named_under_view`), so this message renames every
                     // frame without moving the document revision — the one

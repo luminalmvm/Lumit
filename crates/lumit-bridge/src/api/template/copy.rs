@@ -16,7 +16,7 @@ use lumit_core::fx::effects::template as values;
 use lumit_core::model::{Composition, Document, EffectInstance, Layer, LayerKind, ProjectItem};
 use lumit_core::ops::Op;
 use lumit_core::sequence::{Clip, ClipSource};
-use lumit_core::template::{author, rows, ControlKind, Setting, Template, Value};
+use lumit_core::template::{author, rows, ControlKind, Template, Value};
 use uuid::Uuid;
 
 use super::{BridgeControlKind, BridgeControlValue};
@@ -80,6 +80,11 @@ pub(crate) fn picture_size(
     item: Uuid,
 ) -> Result<(u32, u32), BridgeError> {
     match doc.item(item) {
+        Some(ProjectItem::Composition(c))
+            if c.id == comp.id || crate::edits::nests(doc, c, comp.id) =>
+        {
+            Err(BridgeError::InvalidComp)
+        }
         Some(ProjectItem::Composition(c)) => Ok((c.width, c.height)),
         Some(ProjectItem::Footage(footage)) => {
             let holder = CompositionReference {
@@ -444,6 +449,7 @@ impl LayerReference {
         &self,
         control: String,
         clip: Option<Uuid>,
+        at_frame: i64,
     ) -> Result<(), BridgeError> {
         let doc = self.document()?;
         let (comp, held) = self.copy_of(&doc, clip)?.ok_or(BridgeError::InvalidItem)?;
@@ -457,21 +463,33 @@ impl LayerReference {
         let Some(mut inst) = held else {
             return Ok(());
         };
+        let (offset, rate) = {
+            let layer = self.item()?;
+            let mut offset = layer.start_offset.0;
+            if let Some(clip) = clip {
+                let (clips, index) = self.clips_and_index(clip)?;
+                offset = offset
+                    .checked_add(clips[index].place_start)
+                    .map_err(|_| BridgeError::InvalidTime)?;
+            }
+            let host = doc.comp(self.comp_id).ok_or(BridgeError::InvalidComp)?;
+            (offset.to_f64(), host.frame_rate)
+        };
+        let at = rate
+            .time_of_frame(at_frame)
+            .map_err(|_| BridgeError::InvalidTime)?;
         // A picture is fitted inside a composition made for the copy, which
         // the template itself has no use for.
-        let Some(value) = values::value_of(&inst, named, 0.0, None)
-            .filter(|_| named.kind != ControlKind::Footage)
-        else {
+        if named.kind == ControlKind::Footage {
             return Ok(());
-        };
-        let mut ops = author::ops(
-            &doc,
-            comp,
-            &[Setting {
-                target: named.target.clone(),
-                value,
-            }],
-        );
+        }
+        let mut only = Template::clone(&template);
+        only.controls.retain(|c| c.id == control);
+        let settings = values::settings_at(&inst, &only, at.0.to_f64() - offset, None, None);
+        if settings.is_empty() {
+            return Ok(());
+        }
+        let mut ops = author::ops(&doc, comp, &settings);
         values::clear_rows(&mut inst, &values::row_ids(named));
         let keep = (!values::is_bare(&inst)).then_some(inst);
         match clip {

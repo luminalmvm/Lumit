@@ -39,7 +39,8 @@ mod layer;
 use layer::{feed_layer, feed_parents};
 mod source_key;
 use source_key::{
-    feed_depth, feed_graph_analyses, feed_placement, feed_solid, feed_source, wants_flow,
+    feed_depth, feed_graph_analyses, feed_interp, feed_placement, feed_planes, feed_roto,
+    feed_solid, feed_source, wants_flow,
 };
 pub mod algo;
 mod blend_tag;
@@ -48,15 +49,17 @@ pub mod epoch;
 pub mod exec;
 mod file_stamp;
 pub mod graph;
+mod graph_host_key;
 pub mod key_memo;
 mod lights;
 mod material;
 pub mod matte;
 mod model;
-mod moments;
+pub mod moments;
 mod motion_blur;
 mod orient;
 mod overlap_key;
+mod paint_key;
 pub mod pool;
 mod projection;
 mod puppet_key;
@@ -298,7 +301,7 @@ fn comp_key_visited(
     stamper: &dyn SourceStamper,
     visited: &mut Vec<Uuid>,
 ) -> Option<FrameKey> {
-    key_memo::memoised(doc, comp, t, quality.divisor, || {
+    key_memo::memoised(doc, comp, t, moments::memo_tag(quality, visited), || {
         comp_key_viewed(
             doc,
             comp,
@@ -347,6 +350,8 @@ fn feed_comp(
     stamper: &dyn SourceStamper,
     visited: &mut Vec<Uuid>,
 ) -> Option<()> {
+    let _on = lumit_core::expression::OnLayer::at(lumit_core::model::comp_context(doc, comp, t), t);
+    let comp = &*lumit_core::expression::content::settled(doc, comp, t);
     h.update(b"comp/");
     h.update(&ALGO_VERSION.to_le_bytes());
     h.update(&comp.width.to_le_bytes());
@@ -381,40 +386,7 @@ fn feed_comp(
     for c in comp.background.0 {
         h.update(&c.to_le_bytes());
     }
-    match stamper.camera(doc, comp, t) {
-        Some(pose) => {
-            h.update(b"cam");
-            for v in [
-                pose.zoom,
-                pose.position.0,
-                pose.position.1,
-                pose.position.2,
-                pose.rotation_deg.0,
-                pose.rotation_deg.1,
-                pose.rotation_deg.2,
-                // Scene depth's scale: a lens effect reading this comp's
-                // distance draws differently when it moves.
-                comp.px_per_metre(t),
-            ] {
-                feed_f64(h, v);
-            }
-            // Depth of field is drawn into the picture (docs/impl/camera.md
-            // §5), so it belongs in the frame's name. Fed only when the camera
-            // carries one, so a comp without it names its frames as it always
-            // did and nothing already banked is retired.
-            if let Some(dof) = pose.dof {
-                h.update(b"dof");
-                for v in [dof.focus_distance, dof.aperture, dof.blur_level] {
-                    feed_f64(h, v);
-                }
-            }
-        }
-        // No camera layer: the default camera, which the comp's size above
-        // already pins down.
-        None => {
-            h.update(b"flat");
-        }
-    }
+    feed_camera(h, doc, comp, t, stamper);
     // Comp-wide motion blur (docs/06 §4): the shutter shape is content
     // for every layer that blurs. Hashed only when the master is on AND at least
     // one layer actually has its motion-blur switch set — so toggling the master
@@ -503,6 +475,49 @@ fn feed_comp(
         )?;
     }
     Some(())
+}
+
+pub(crate) fn feed_camera(
+    h: &mut blake3::Hasher,
+    doc: &Arc<Document>,
+    comp: &Composition,
+    t: f64,
+    stamper: &dyn SourceStamper,
+) {
+    match stamper.camera(doc, comp, t) {
+        Some(pose) => {
+            h.update(b"cam");
+            for v in [
+                pose.zoom,
+                pose.position.0,
+                pose.position.1,
+                pose.position.2,
+                pose.rotation_deg.0,
+                pose.rotation_deg.1,
+                pose.rotation_deg.2,
+                // Scene depth's scale: a lens effect reading this comp's
+                // distance draws differently when it moves.
+                comp.px_per_metre(t),
+            ] {
+                feed_f64(h, v);
+            }
+            // Depth of field is drawn into the picture (docs/impl/camera.md
+            // §5), so it belongs in the frame's name. Fed only when the camera
+            // carries one, so a comp without it names its frames as it always
+            // did and nothing already banked is retired.
+            if let Some(dof) = pose.dof {
+                h.update(b"dof");
+                for v in [dof.focus_distance, dof.aperture, dof.blur_level] {
+                    feed_f64(h, v);
+                }
+            }
+        }
+        // No camera layer: the default camera, which the comp's size above
+        // already pins down.
+        None => {
+            h.update(b"flat");
+        }
+    }
 }
 
 /// Fold a **node graph composition** into the frame key (docs/impl/

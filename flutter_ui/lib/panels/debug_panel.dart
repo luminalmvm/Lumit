@@ -1,5 +1,6 @@
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -114,9 +115,12 @@ class _DebugPanelState extends State<DebugPanel> {
         .where((i) => now.difference(i.time).inMilliseconds < 1000)
         .length;
 
-    return Padding(
+    return LayoutBuilder(
+      builder: (context, box) => SingleChildScrollView(
       padding: const EdgeInsets.all(8),
-      child: Column(
+      child: SizedBox(
+        height: math.max(_least, box.maxHeight - 16),
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const PerformanceMonitor(),
@@ -260,8 +264,12 @@ class _DebugPanelState extends State<DebugPanel> {
           ),
         ],
       ),
+      ),
+      ),
     );
   }
+
+  static const double _least = 360;
 }
 
 class _TraceWindow extends StatefulWidget {

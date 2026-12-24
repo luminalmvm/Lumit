@@ -19,7 +19,8 @@ import 'audio_timeline_rows_frb.dart';
 import 'automation_lane.dart';
 import 'graph_channels.dart' show GraphChannel, keyFrame;
 import 'graph_clipboard.dart' show graphKeyClipboard;
-import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'graph_edits.dart' show keptUnderExpression;
+import 'keyframe_controls_frb.dart' show keysOfScalar, scalarWithValueAt;
 import 'layer_fold_frb.dart';
 import 'timeline_extras_frb.dart' show TimelineAxis;
 import 'timeline_lane_area_frb.dart' show SelectedKey;
@@ -272,10 +273,11 @@ bool pasteOnLanes({
       continue;
     } else {
       final merged = <double, BridgeKeyframe>{
-        for (final k in lane.keys) keyFrame(k, fps): k,
+        for (final k in keysOfScalar(lane.scalar) ?? const <BridgeKeyframe>[])
+          keyFrame(k, fps): k,
       };
       for (final k in clip.keys) {
-        final at = keyFrame(k, fps) + shift;
+        final at = onKeyGrid(keyFrame(k, fps) + shift);
         merged[at] = BridgeKeyframe(
           time: timeOfSubframe(at, fpsNum, fpsDen),
           value: k.value,
@@ -284,7 +286,8 @@ bool pasteOnLanes({
         );
       }
       final frames = merged.keys.toList()..sort();
-      next = BridgeScalar.keyframed([for (final f in frames) merged[f]!]);
+      next = keptUnderExpression(lane.scalar,
+          BridgeScalar.keyframed([for (final f in frames) merged[f]!]));
     }
     try {
       found.write(next);

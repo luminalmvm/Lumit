@@ -8,7 +8,6 @@ import 'package:lumit_flutter/src/rust/api/cache.dart';
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
 import '../widgets/controls.dart';
-import 'menu_bar_frb.dart' show undoFrb;
 import 'question_window.dart';
 import 'settings_rows.dart' show byteSize;
 
@@ -26,7 +25,8 @@ Future<void> showFrameOverBudget(
           over.undoable
               ? questionFilled('over-budget-undo', l10n.frameOverBudgetUndo,
                   () {
-                  undoFrb(app);
+                  if (app.historyHeld) return;
+                  app.undo();
                   close(null);
                 })
               : questionFilled(

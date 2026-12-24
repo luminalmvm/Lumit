@@ -706,6 +706,10 @@
       }
     }
   },
+  "projectTooNew": "Saved by a newer Lumit. Update Lumit to open it",
+  "@projectTooNew": {
+    "description": "Bottom-strip notice when a project file would not open because a newer version of Lumit saved it."
+  },
   "blenderNotFound": "No 3D app found",
   "@blenderNotFound": {
     "description": "Bottom-strip notice when File > Import .blend cameras and lights was given a .blend file and no copy of Blender, the separate 3D program that reads it, was found on this computer. The same wording as the no 3D app badge in the Project panel."
@@ -1943,6 +1947,15 @@
   "@unpackingProject": {
     "description": "Card shown over the interface while packed footage is being written back out as files."
   },
+  "autosaveFailed": "Autosave could not write to {folder}",
+  "@autosaveFailed": {
+    "description": "Bottom-strip notice, shown once, when the spare copies of the project cannot be written. {folder} is a folder's path.",
+    "placeholders": {
+      "folder": {
+        "type": "String"
+      }
+    }
+  },
   "couldNotSaveProject": "Could not save the project",
   "@couldNotSaveProject": {
     "description": "Bottom-strip notice when a save failed."
@@ -2059,7 +2072,7 @@
   "@easingNameYours": {
     "description": "Easing editor: the placeholder in the field that appears when a drawn shape is being saved, or one of the user's own is being renamed. The field is narrow — keep it to three or four words."
   },
-  "easingNeedsTheValueLens": "Value lens only",
+  "easingNeedsTheValueLens": "Value graph only",
   "@easingNeedsTheValueLens": {
     "description": "Easing panel: the tooltip on a greyed Apply button, saying why it cannot be pressed. The graph editor is showing its speed lens, and a shape is drawn against value travel. Keep it to one short sentence — it sits in a narrow panel."
   },
@@ -2346,13 +2359,17 @@
   "@svgImportTitle": {
     "description": "Title of the question asked when an SVG file is imported."
   },
+  "epsImportTitle": "Import EPS",
+  "@epsImportTitle": {
+    "description": "Title of the question asked when an EPS file is imported. The answers are the same two as for an SVG."
+  },
   "svgImportParts": "Layer per group",
   "@svgImportParts": {
-    "description": "Button: one shape layer for each top-level part (group or layer) of the SVG drawing."
+    "description": "Button: one shape layer for each top-level part (group or layer) of the SVG or EPS drawing."
   },
   "svgImportPaths": "Layer per path",
   "@svgImportPaths": {
-    "description": "Button: one shape layer for each path of the SVG drawing."
+    "description": "Button: one shape layer for each path of the SVG or EPS drawing."
   },
   "fileTypeFootage": "Footage",
   "@fileTypeFootage": {
@@ -6718,8 +6735,8 @@
   "@fxHorizontal": {
     "description": "Effect controls — a Displacement option on Turbulent displace, and an Orientation option on Lens distort."
   },
-  "fxHorizontalPhaseShift": "Horizontal phase shift",
-  "@fxHorizontalPhaseShift": {
+  "fxVerticalPhaseShift": "Vertical phase shift",
+  "@fxVerticalPhaseShift": {
     "description": "Effect controls — a control on Tile."
   },
   "fxHighlights": "Highlights",
@@ -8878,6 +8895,10 @@
   "@settingsAfterEffectsPresets": {
     "description": "Settings window, Workspace group: the name of the row whose button picks a folder of Adobe After Effects animation presets (.ffx) and turns them into Lumit presets. After Effects is a product name."
   },
+  "settingsAfterEffectsPresetsFailed": "Those presets could not be imported.",
+  "@settingsAfterEffectsPresetsFailed": {
+    "description": "Shown under the After Effects presets row in Settings when the import stopped before any preset was read."
+  },
   "settingsAfterEffectsPresetsImported": "{imported} imported, {skipped} skipped",
   "@settingsAfterEffectsPresetsImported": {
     "description": "Shown under the After Effects presets row in Settings once a folder has been read. {imported} is how many presets were added to the Effects & presets panel, {skipped} how many were left out because they could not be read, held no effects, or had the name of a preset already there.",
@@ -8950,6 +8971,31 @@
   "graphFlattenHandle": "Flatten",
   "@graphFlattenHandle": {
     "description": "Graph editor, right-click on a tangent handle: lays the handle flat, so the curve comes to rest as it passes through the key."
+  },
+  "graphFlipValues": "Flip values",
+  "@graphFlipValues": {
+    "description": "Graph editor, right-click on a selected keyframe or on the box round several: turns them upside down, so the highest value becomes the lowest."
+  },
+  "graphCentrePivot": "Centre pivot",
+  "@graphCentrePivot": {
+    "description": "Graph editor, right-click on the box round several selected keyframes: puts the box's pivot back in its middle."
+  },
+  "graphPivotTip": "Pivot",
+  "@graphPivotTip": {
+    "description": "Graph editor: tooltip on the small mark in the middle of the box round several selected keyframes. Dragging it sets the point the keyframes scale, skew, flip and reverse about."
+  },
+  "graphBoxCornerTip": "Scale time and value",
+  "@graphBoxCornerTip": {
+    "description": "Graph editor: tooltip on a corner of the box round several selected keyframes. Dragging it scales them in time and in value together."
+  },
+  "graphBoxSideTip": "Scale time, or skew with {key}",
+  "@graphBoxSideTip": {
+    "description": "Graph editor: tooltip on the left or right edge of the box round several selected keyframes. Dragging it scales them in time, and dragging it with the key held tilts them. {key} is a modifier key's name, Alt or Ctrl.",
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
   },
   "graphHideCurve": "Hide",
   "@graphHideCurve": {
@@ -9104,6 +9150,10 @@
   "keyReverseTheSelectedKeyframes": "Reverse the selected keyframes",
   "@keyReverseTheSelectedKeyframes": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column. Plays the selected keyframes backwards in time over the same stretch."
+  },
+  "keyFlipTheSelectedKeyframesValues": "Flip the selected keyframes' values",
+  "@keyFlipTheSelectedKeyframesValues": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. Turns the selected keyframes upside down in the graph editor, so the highest value becomes the lowest."
   },
   "keyEffectControls": "Effect controls",
   "@keyEffectControls": {
@@ -9996,6 +10046,10 @@
   "keyShuttlePause": "Shuttle pause",
   "@keyShuttlePause": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
+  },
+  "keyStopAndKeepThePlayheadThere": "Stop and keep the playhead there",
+  "@keyStopAndKeepThePlayheadThere": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. Stops playback and leaves the playhead where it stopped, rather than returning it to where playback started."
   },
   "keySplitTheLayerAtThePlayhead": "Split the layer at the playhead",
   "@keySplitTheLayerAtThePlayhead": {
@@ -12280,6 +12334,14 @@
   "@ramTier": {
     "description": "Bottom strip: the name of the memory cache tier, beside VRAM and Disk. An abbreviation most languages keep."
   },
+  "recoveryFailed": "The changes couldn't be restored.",
+  "@recoveryFailed": {
+    "description": "Status-line notice when Restore all changes in the recovery dialogue could not read the project or its changes. The question is then asked again."
+  },
+  "recoveryPartial": "Some of the last changes couldn't be restored.",
+  "@recoveryPartial": {
+    "description": "Status-line notice after Restore all changes when the later edits no longer fit the saved project."
+  },
   "recoveryQuestion": "Lumit crashed with unsaved changes. Restore them?",
   "@recoveryQuestion": {
     "description": "Recovery dialogue: the one sentence in the body, above the three buttons. It is asking a question, so it keeps its question mark."
@@ -12997,9 +13059,9 @@
   "@settingsRetimeValuesInSeconds": {
     "description": "Settings window: the name of one setting."
   },
-  "settingsShowTheToneMapButton": "Show the tone map button",
+  "settingsShowTheToneMapButton": "Show Tone mapping",
   "@settingsShowTheToneMapButton": {
-    "description": "Settings window: the name of one setting."
+    "description": "Settings window: the name of the setting that adds a Tone mapping row to the Viewer's colour pipeline menu."
   },
   "settingsSmoothThePictureWhenZoomed": "Smooth the picture when zoomed in",
   "@settingsSmoothThePictureWhenZoomed": {
@@ -13988,7 +14050,7 @@
   "@tipLabelNoColour": {
     "description": "Tooltip on the neutral colour chip in the Project panel's row menu, when no folder above the item has a colour: picking it leaves the item untagged. One or two words."
   },
-  "tipLaneView": "Lane view",
+  "tipLaneView": "Layer view",
   "@tipLaneView": {
     "description": "Tooltip: show layers as bars against time. One or two words."
   },
@@ -16275,6 +16337,10 @@
   "@insertTitle": {
     "description": "Cut timeline, right-click on the ground or a gap: adds a Text layer at that frame and opens it for typing."
   },
+  "insertFootage": "Insert footage…",
+  "@insertFootage": {
+    "description": "Layer ▸ New, the Timeline's New layer menu, and the Cut timeline's right-click menus: picks video, image or sound files, imports them and puts them in the composition at the playhead, or at the frame under the pointer on the Cut timeline's lanes."
+  },
   "insertSolid": "Insert solid",
   "@insertSolid": {
     "description": "Cut timeline, right-click on the ground or a gap: opens the Solid dialogue, then adds the solid at that frame."
@@ -18043,6 +18109,18 @@
   "@aeExpressionCarried": {
     "description": "Import report row reason. An expression is a small script that computes a property's value."
   },
+  "aeExpressionFromAnotherOrigin": "Add [{x}, {y}] to the expression to match After Effects",
+  "@aeExpressionFromAnotherOrigin": {
+    "description": "Import report row reason. Lumit measures a text or shape layer from its top left corner, so an imported Anchor Point or Position expression needs this many pixels added to its x and y.",
+    "placeholders": {
+      "x": {
+        "type": "String"
+      },
+      "y": {
+        "type": "String"
+      }
+    }
+  },
   "aeExpressionDisabledCarried": "The expression was imported switched off",
   "@aeExpressionDisabledCarried": {
     "description": "Import report row reason. After Effects keeps a disabled expression's text, and so does the import."
@@ -18609,6 +18687,10 @@
   "settingsGroupSelection": "Selection",
   "@settingsGroupSelection": {
     "description": "Settings window, Viewer: the heading over the setting for how a selection box drawn on the picture picks layers."
+  },
+  "settingsHideControlsWhilePlaying": "Hide layer controls while playing",
+  "@settingsHideControlsWhilePlaying": {
+    "description": "Settings window, Viewer, under the Picture heading: a switch that takes the selected layers' boxes and handles off the picture during playback and brings them back when it stops. Layer controls is the Viewer's own name for them."
   },
   "settingsBoxSelect": "Selection box",
   "@settingsBoxSelect": {
@@ -19641,6 +19723,39 @@
   "@compSamples": {
     "description": "New composition / Composition settings dialog: label beside the shutter angle: the fewest sub-frame samples a moving blurred layer is drawn at."
   },
+  "setComps": "Set compositions",
+  "@setComps": {
+    "description": "Title of the window that changes chosen settings on several compositions at once, and the undo step's name."
+  },
+  "setCompsEllipsis": "Set compositions…",
+  "@setCompsEllipsis": {
+    "description": "Composition menu and Project panel right-click menu: opens the Set compositions window."
+  },
+  "setCompsWidth": "Width",
+  "@setCompsWidth": {
+    "description": "Set compositions window: tick box for changing the width of every composition."
+  },
+  "setCompsHeight": "Height",
+  "@setCompsHeight": {
+    "description": "Set compositions window: tick box for changing the height of every composition."
+  },
+  "setCompsBefore": "Before",
+  "@setCompsBefore": {
+    "description": "Set compositions window: heading over the column that shows what each setting is now, before Apply."
+  },
+  "setCompsNested": "Include nested compositions",
+  "@setCompsNested": {
+    "description": "Set compositions window: tick box that also changes the compositions used inside the chosen ones, all the way down."
+  },
+  "setCompsCount": "{count, plural, =1{1 composition} other{{count} compositions}}",
+  "@setCompsCount": {
+    "description": "Set compositions window, bottom line: how many compositions Apply will change.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "compSamplesTo": "to",
   "@compSamplesTo": {
     "description": "New composition / Composition settings dialog: the word between the two sample counts, read as 'Samples 16 to 128': the fewest a moving blurred layer is drawn at, then the most a fast one is."
@@ -19825,6 +19940,10 @@
   "graphUngroup": "Ungroup",
   "@graphUngroup": {
     "description": "Graph panel: a row of the menu on a group's bar. Takes the frame away and leaves its boxes where they are."
+  },
+  "graphGroupNotSaved": "The group could not be saved",
+  "@graphGroupNotSaved": {
+    "description": "Notice: a node group's file could not be written to the library."
   },
   "graphSaveGroupTitle": "Save group",
   "@graphSaveGroupTitle": {
@@ -20626,6 +20745,10 @@
   "@beatsTap": {
     "description": "Audio panel, Beats section: the tap-tempo button - press it in time with the music and the BPM well takes the tapped tempo."
   },
+  "beatsStartAtPlayhead": "Beat 1 at playhead",
+  "@beatsStartAtPlayhead": {
+    "description": "Audio panel, Beats section: the button that moves the beat grid so its first beat falls on the playhead's frame."
+  },
   "beatsBpmAuto": "Auto",
   "@beatsBpmAuto": {
     "description": "Audio panel, Beats: shown beside the BPM well while no tempo is typed or tapped, so the next Generate works the tempo out from the sound."
@@ -20789,7 +20912,7 @@
       }
     }
   },
-  "graphKeyHint": "f{frame} · {value} · {inPct} / {outPct} %",
+  "graphKeyHint": "F{frame} · {value} · {inPct} / {outPct} %",
   "@graphKeyHint": {
     "description": "Graph editor: the small readout pill beside the one selected keyframe, saying which frame it sits on, the value it holds, and the influence of its incoming and outgoing eases in per cent. Very small mono type; the middle dots separate the parts.",
     "placeholders": {
@@ -21375,6 +21498,10 @@
   "@settingsQuantiseSound": {
     "description": "Settings window, Timeline page: the name of one setting. On, a sound clip dragged in the Cut or Audio timeline lands on a whole frame. Off, it goes where the pointer puts it, between frames. On by default."
   },
+  "settingsWheelLoopsTabs": "Scroll wheel loops through tabs",
+  "@settingsWheelLoopsTabs": {
+    "description": "A setting: the scroll wheel over a row of panel or composition tabs goes from the last tab to the first and back, rather than stopping at the ends."
+  },
   "settingsMarkerLines": "Marker lines",
   "@settingsMarkerLines": {
     "description": "Settings window, Appearance page, Panels group: the name of one setting - whether each composition marker draws a thin line down through the rows of the Timeline, the Cut timeline and the Audio timeline. On by default."
@@ -21635,6 +21762,24 @@
       }
     }
   },
+  "workspaceShortcutTaken": "{chord} switches to {workspace}. {command} has no shortcut now.",
+  "@workspaceShortcutTaken": {
+    "description": "Status-line notice after a workspace shortcut is assigned that another command had. {chord} is the key combination as it reads on this platform, {workspace} the arrangement's name, {command} the command that lost it.",
+    "placeholders": {
+      "chord": {
+        "type": "String",
+        "example": "Alt+Shift+3"
+      },
+      "workspace": {
+        "type": "String",
+        "example": "Grading"
+      },
+      "command": {
+        "type": "String",
+        "example": "Save"
+      }
+    }
+  },
   "workspaceSaved": "{name} saved.",
   "@workspaceSaved": {
     "description": "Status-line notice after saving a workspace. {name} is its name.",
@@ -21854,6 +21999,10 @@
   "@badgePluginDisabled": {
     "description": "Calm badge at the top of an effect's card in the Effect controls panel, when the user has switched the OFX plugin off in the Effects & presets panel. The effect renders as if it were not there."
   },
+  "badgePluginSilent": "This plugin is missing or isn't answering",
+  "@badgePluginSilent": {
+    "description": "Calm badge at the top of an effect's card in the Effect controls panel, for a plugin effect that Lumit has no plugin for, while some plugin files on this machine haven't answered. The effect is kept exactly as it was saved."
+  },
   "badgePluginMissing": "This plugin is not installed on this machine",
   "@badgePluginMissing": {
     "description": "Calm badge at the top of an effect's card in the Effect controls panel, for an OFX plugin effect in the project that this machine has no plugin for. The effect is kept exactly as it was saved and is not lost."
@@ -21890,6 +22039,10 @@
   "badgeLfxStruckOff": "This effect is switched off until Lumit restarts",
   "@badgeLfxStruckOff": {
     "description": "Calm badge at the top of an effect's card in the Effect controls panel, for an extension's shader effect that was running when the graphics card stopped responding twice. Lumit switched it off for the rest of this run; the layer still composites, showing the picture unchanged."
+  },
+  "badgeFileUnusable": "This file is missing or can’t be used",
+  "@badgeFileUnusable": {
+    "description": "Calm badge at the top of a LUT or OCIO file transform effect's card in the Effect controls panel, when its file is missing, cannot be read or is not a kind the effect can use, such as a 1D LUT. The layer still composites, showing the picture unchanged. The file's path appears beneath it."
   },
   "badgeShaderFailed": "This shader did not compile",
   "@badgeShaderFailed": {
@@ -23148,6 +23301,10 @@
   "@histCompBackground": {
     "description": "A row of the Edit > History window: the name of one edit that was made. Sent by the engine as English and looked up here."
   },
+  "histMoveKeyframes": "Move keyframes",
+  "@histMoveKeyframes": {
+    "description": "A row of the Edit > History window: the name of one edit that was made. Sent by the engine as English and looked up here."
+  },
   "histEditText": "Edit text",
   "@histEditText": {
     "description": "A row of the Edit > History window: the name of one edit that was made. Sent by the engine as English and looked up here."
@@ -23347,6 +23504,34 @@
   "groupDuplicateRefused": "The group could not be duplicated.",
   "@groupDuplicateRefused": {
     "description": "Notice after a group copy fails"
+  },
+  "actionNeedsPinLayer": "Pick a Pin layer and analyse the shot first.",
+  "@actionNeedsPinLayer": {
+    "description": "Notice when Create corner pin or Create transform keys on Planar track is pressed and nothing can be made, because the Pin layer row is empty or the shot has not been analysed."
+  },
+  "actionNotStarted": "Couldn’t start. Another analysis may be running, or the file can’t be read.",
+  "@actionNotStarted": {
+    "description": "Notice when Analyse, Propagate, Bake or Learn on an effect is pressed and the engine refuses, because one analysis is already running or the layer's media cannot be read."
+  },
+  "rotationOrderNeedsNumbers": "An expression drives a rotation, so the order can’t change.",
+  "@rotationOrderNeedsNumbers": {
+    "description": "Notice when 'Rotate X, then Y, then Z' is chosen while an expression works out one of the layer's rotations."
+  },
+  "controlsFull": "A template can hold 256 controls.",
+  "@controlsFull": {
+    "description": "Notice when Add to controls is chosen on a graphics template that already has as many controls as one can hold."
+  },
+  "layerIsLocked": "The layer is locked. Unlock it first.",
+  "@layerIsLocked": {
+    "description": "Status line: effects were pasted onto, or cut from, a layer that is locked."
+  },
+  "layerIsHidden": "The layer is hidden. Show it first.",
+  "@layerIsHidden": {
+    "description": "Status line: a drawing tool was used with a hidden layer selected."
+  },
+  "penLayerGone": "The path wasn't added, because its layer is gone or hidden.",
+  "@penLayerGone": {
+    "description": "Status line: the layer a Pen path was being drawn on was deleted or hidden before the path was finished."
   },
   "groupHoldsLockedLayer": "The group holds a locked layer. Unlock it first.",
   "@groupHoldsLockedLayer": {
@@ -25260,7 +25445,7 @@
   "@tourNext": {
     "description": "Guided tour: button on a step's card that moves to the step after. One word."
   },
-  "tourProjectBody": "Everything in the project is listed here. Import footage with the button at the bottom, double-clicking, or drop files onto the panel.",
+  "tourProjectBody": "Everything in the project is listed here. Import footage with the button at the bottom, by double-clicking, or by dropping files onto the panel.",
   "@tourProjectBody": {
     "description": "Guided tour: the card beside the Project panel. Two sentences at most."
   },
@@ -25272,7 +25457,7 @@
   "@tourToolsTitle": {
     "description": "Guided tour: title of the card beside the tool bar."
   },
-  "tourToolsBody": "Click a tool to pick it. A tool with a mark in its corner has more behind it. Accessed by right-clicking or holding the button.",
+  "tourToolsBody": "Click a tool to pick it. A tool with a mark in its corner has more behind it. Right-click or hold the button to see them.",
   "@tourToolsBody": {
     "description": "Guided tour: the card beside the tool bar. The mark is the small triangle in a tool button's corner. Two sentences at most."
   },
@@ -26418,6 +26603,23 @@
   "@settingsExtensionHide": {
     "description": "Button on an installed extension's row in Settings, while its panel is in the window. Takes the panel out."
   },
+  "pluginsNotAnswering": "{count, plural, =1{1 plugin file isn't answering} other{{count} plugin files aren't answering}}",
+  "@pluginsNotAnswering": {
+    "description": "Notice after start-up, and the name of a row in Settings, when plugin files (OpenFX, CLAP or VST3) on this machine never finished loading. Lumit goes on without them and asks them again at the next start.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pluginsScanAgain": "Scan again",
+  "@pluginsScanAgain": {
+    "description": "Button beside the plugins row in Settings and on the notice that some plugins aren't answering. It looks for OpenFX, CLAP and VST3 plugins again."
+  },
+  "pluginsScanning": "Scanning",
+  "@pluginsScanning": {
+    "description": "The Scan again button's label while Lumit is looking for plugins. The button can't be pressed then."
+  },
   "settingsExtensionsInstall": "Install from a folder",
   "@settingsExtensionsInstall": {
     "description": "Row title in the Extensions section of the Addons page, beside a Choose button that opens a folder picker."
@@ -26493,7 +26695,7 @@
       }
     }
   },
-  "extensionCanPanel": "Show its own panel, and a line at the bottom of the window",
+  "extensionCanPanel": "Show its own panel, and a line at the top of the window",
   "@extensionCanPanel": {
     "description": "Last line of the It can list in the extension install question, shown for every extension."
   },
@@ -27102,6 +27304,42 @@
     "placeholders": {
       "n": {
         "type": "int"
+      }
+    }
+  },
+  "libraryNotMoved": "Couldn't move {name}",
+  "@libraryNotMoved": {
+    "description": "Notice when a preset or template could not be moved to another group of the library.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "libraryNotMade": "Couldn't make {name}",
+  "@libraryNotMade": {
+    "description": "Notice when a preset group could not be made.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "libraryNotDeleted": "Couldn't delete {name}",
+  "@libraryNotDeleted": {
+    "description": "Notice when a preset group could not be deleted.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "libraryNotRenamed": "Couldn't rename {name}",
+  "@libraryNotRenamed": {
+    "description": "Notice when a Library item's file could not be renamed.",
+    "placeholders": {
+      "name": {
+        "type": "String"
       }
     }
   },
@@ -28662,6 +28900,10 @@
   "@reviewErrorExportFailed": {
     "description": "Error in the Previews window when exporting the composition stopped part way."
   },
+  "reviewErrorOtherAccount": "The account changed, so nothing was sent.",
+  "@reviewErrorOtherAccount": {
+    "description": "Error in the Previews window when the person switches account while a composition is being exported or sent."
+  },
   "reviewErrorComments": "This link is full of comments.",
   "@reviewErrorComments": {
     "description": "Error in the Previews window when a reply is refused because the link has reached the most comments allowed."
@@ -29190,7 +29432,7 @@
   "@proFeatureOnlineBody": {
     "description": "What the Lumit Pro feature Projects kept online does: people with the invite can open the shared project and edit it when the host's computer is off."
   },
-  "proExpired": "Your Lumit Pro subscription has expired. Renew to keep your benefits. Online files are removed after {days} days. Your portfolio goes offline but is kept.",
+  "proExpired": "Your Lumit Pro subscription has expired. Renew to keep your benefits. Online files are removed after {days} days.",
   "@proExpired": {
     "description": "Warning shown to an account whose Lumit Pro subscription has ended: at the top of the Backups, Project history and Previews windows, and in the Lumit Pro window. Beside it are the buttons Renew Pro and Open from backup. Lumit Pro is a product name: do not translate it. {days} is a number of days.",
     "placeholders": {
@@ -30111,6 +30353,24 @@
   "phoneCancelledExport": "A phone cancelled the export of {name}",
   "@phoneCancelledExport": {
     "description": "Quiet notice on the status line: one of the account's paired phones cancelled an export in the queue.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "phonePausedExport": "A phone paused the export of {name}",
+  "@phonePausedExport": {
+    "description": "Quiet notice on the status line: one of the account's paired phones held the running export, which goes on when it is resumed.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneResumedExport": "A phone resumed the export of {name}",
+  "@phoneResumedExport": {
+    "description": "Quiet notice on the status line: one of the account's paired phones let a held export go on.",
     "placeholders": {
       "name": {
         "type": "String"
@@ -35419,6 +35679,10 @@
   "@gradeLutExported": {
     "description": "Notice when the shot's grade has been written as a LUT."
   },
+  "gradeNothingToRead": "There was no picture to read",
+  "@gradeNothingToRead": {
+    "description": "Notice when Auto balance, Match to or Match chart could not work out a grade, because the shot has no picture at that frame. Nothing was changed."
+  },
   "gradeLutFailed": "The LUT could not be written",
   "@gradeLutFailed": {
     "description": "Notice when writing the LUT failed, for instance a folder that will not take the file."
@@ -36264,7 +36528,7 @@
   },
   "textAnimatorAdvanced": "Advanced",
   "@textAnimatorAdvanced": {
-    "description": "Twirl over a selector's less used rows: Based on, Mode, Shape, the eases, Units and Randomize order."
+    "description": "Twirl over a selector's less used rows: Based on, Mode, Shape, the eases, Units and Randomise order."
   },
   "textAnimatorModeIntersect": "Intersect",
   "@textAnimatorModeIntersect": {
@@ -36302,7 +36566,7 @@
   "@textAnimatorUnitsIndex": {
     "description": "Option in a Range selector's Units: letters (or words, or lines) counted from 0."
   },
-  "textAnimatorRandomize": "Randomize order",
+  "textAnimatorRandomize": "Randomise order",
   "@textAnimatorRandomize": {
     "description": "Row label of a checkbox: a Range selector reaches the letters in an order of their own for each Seed."
   },
@@ -38744,6 +39008,10 @@
   "@particleImport": {
     "description": "Particle designer: button that reads a preset file and uses it for the effect."
   },
+  "particleSaveFailed": "The preset could not be saved.",
+  "@particleSaveFailed": {
+    "description": "Notice: Save or Export in the Particle designer could not write the preset file."
+  },
   "particleExport": "Export…",
   "@particleExport": {
     "description": "Particle designer: button that writes the effect as a preset file."
@@ -39157,6 +39425,26 @@
   "fxNatural": "Natural",
   "@fxNatural": {
     "description": "Effect controls — a slider on Vignette's Lens model: how much of a lens's natural falloff towards the edges to apply."
+  },
+  "flareGroupCinema": "Cinema",
+  "@flareGroupCinema": {
+    "description": "Flare window: a group of built-in flares, those of anamorphic and cinema lenses."
+  },
+  "flareGroupSciFi": "Sci-fi",
+  "@flareGroupSciFi": {
+    "description": "Flare window: a group of built-in flares, those of science fiction films."
+  },
+  "flareGroupStage": "Stage",
+  "@flareGroupStage": {
+    "description": "Flare window: a group of built-in flares, those of stage lights."
+  },
+  "flareGroupSun": "Sun",
+  "@flareGroupSun": {
+    "description": "Flare window: a group of built-in flares, those of the sun."
+  },
+  "flareGroupSubtle": "Subtle",
+  "@flareGroupSubtle": {
+    "description": "Flare window: a group of built-in flares, the faint ones."
   },
   "fxClipRadius": "Clip radius",
   "@fxClipRadius": {
@@ -39869,5 +40157,41 @@
   "fxUpperBound": "Upper bound",
   "@fxUpperBound": {
     "description": "Effect controls — a slider on TV signal's pixel sort, in percent: cells above it stay out of the runs"
+  },
+  "fxKaleidoscope": "Kaleidoscope",
+  "@fxKaleidoscope": {
+    "description": "Effect name in the Add effect menu: a slice of the picture turned and mirrored round a centre."
+  },
+  "fxSliceAngle": "Slice angle",
+  "@fxSliceAngle": {
+    "description": "Effect controls: a dial on Kaleidoscope, which way round the centre the slice of the picture is taken from."
+  },
+  "fxGlowFrom": "Glow from",
+  "@fxGlowFrom": {
+    "description": "Effect controls: a menu on Glow, what in the picture gives off light."
+  },
+  "fxBrightAreas": "Bright areas",
+  "@fxBrightAreas": {
+    "description": "Effect controls: a Glow from choice on Glow, anything brighter than the Threshold glows."
+  },
+  "fxEdgeGlow": "Edge glow",
+  "@fxEdgeGlow": {
+    "description": "Effect presets: a Glow look where the outlines in the picture glow."
+  },
+  "fxColourTrails": "Colour trails",
+  "@fxColourTrails": {
+    "description": "Effect presets: an Echo look where red, green and blue come from different moments, so movement leaves coloured trails."
+  },
+  "fxFloorReflection": "Floor reflection",
+  "@fxFloorReflection": {
+    "description": "Effect presets: a Mirror look, the picture reflected below itself and fading away."
+  },
+  "fxPullIntoFocus": "Pull into focus",
+  "@fxPullIntoFocus": {
+    "description": "Effect presets: a Depth of field pro move from out of focus to sharp."
+  },
+  "fxPullOutOfFocus": "Pull out of focus",
+  "@fxPullOutOfFocus": {
+    "description": "Effect presets: a Depth of field pro move from sharp to out of focus."
   }
 }

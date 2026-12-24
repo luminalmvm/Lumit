@@ -699,6 +699,21 @@ fn copy_tree(from: &Path, to: &Path, depth: usize, room: &mut Room) -> Result<()
     Ok(())
 }
 
+static LET_GO: Mutex<Option<fn(&Path)>> = Mutex::new(None);
+
+pub fn before_files_go(f: fn(&Path)) {
+    if let Ok(mut let_go) = LET_GO.lock() {
+        *let_go = Some(f);
+    }
+}
+
+fn let_go(place: &Path) {
+    let f = LET_GO.lock().ok().and_then(|f| *f);
+    if let Some(f) = f {
+        f(place);
+    }
+}
+
 /// Put the extension `id` together to one side of `into` with `fill`, then
 /// move it into place whole, over one of the same id there. An install that
 /// fails leaves what was there.
@@ -720,11 +735,12 @@ fn put_in_place(
             let _ = fs::remove_dir_all(&old);
             let moved = place.exists();
             if moved {
-                fs::rename(&place, &old)?;
+                let_go(&place);
+                lumit_ingress::files::rename(&place, &old)?;
             }
-            if let Err(e) = fs::rename(&built, &place) {
+            if let Err(e) = lumit_ingress::files::rename(&built, &place) {
                 if moved {
-                    let _ = fs::rename(&old, &place);
+                    let _ = lumit_ingress::files::rename(&old, &place);
                 }
                 return Err(e.into());
             }
@@ -782,7 +798,9 @@ pub fn remove(id: &str) -> Result<(), ExtensionError> {
     if dir().as_ref() != Some(&found) {
         return Err(ExtensionError::NotOurs);
     }
-    fs::remove_dir_all(found.join(id))?;
+    let place = found.join(id);
+    let_go(&place);
+    fs::remove_dir_all(place)?;
     Ok(())
 }
 
@@ -954,7 +972,12 @@ mod tests {
         let page = store.join("timer/ui/index.html");
         assert_eq!(fs::read_to_string(page).unwrap(), "three");
 
+        static GONE: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+        before_files_go(|place| GONE.lock().unwrap().push(place.to_owned()));
+        assert!(remove("nobody").is_err());
+        assert!(GONE.lock().unwrap().iter().all(|p| !p.ends_with("nobody")));
         remove("timer").unwrap();
+        assert!(GONE.lock().unwrap().iter().any(|p| p.ends_with("timer")));
         assert!(scan().is_empty());
         assert!(matches!(remove("timer"), Err(ExtensionError::Missing)));
         with_dir(None);

@@ -65,7 +65,7 @@ fn data_for(template: &Template) -> Data {
         file: "jobs/rows.csv".into(),
         feeds: feed::matched(template, &table.columns),
         table,
-        extra: serde_json::Map::new(),
+        ..Data::default()
     }
 }
 
@@ -148,6 +148,19 @@ fn columns_feed_controls_and_each_row_reads_as_values_or_faults() {
     assert!((grey[0] - 0.246_201).abs() < 1e-5, "{grey:?}");
     assert_eq!(grey[3], 1.0);
     assert_eq!(feed::row_colour("grey"), None);
+    let mut other = template.clone();
+    other.controls.retain(|c| c.id != "title");
+    let before = feed::linked(&other, String::new(), data.table.clone(), None);
+    assert_eq!(before.feeds[0], Feeds::Nothing);
+    let again = |before: &Data| {
+        feed::linked(&template, String::new(), data.table.clone(), Some(before)).feeds
+    };
+    assert_eq!(again(&before), data.feeds, "a control made since is fed");
+    let mut by_hand = data.clone();
+    by_hand.feed(0, Feeds::Nothing);
+    by_hand.feeds[2] = Feeds::Control("gone".into());
+    assert_eq!(again(&by_hand)[0], Feeds::Nothing, "left alone by hand");
+    assert_eq!(again(&by_hand)[2], data.feeds[2]);
     let mut plain = template.clone();
     plain.controls[0].size = false;
     assert_eq!(feed::matched(&plain, &[id("Title size")]), [Feeds::Nothing]);
@@ -213,6 +226,7 @@ fn a_starting_table_holds_the_templates_own_values_and_reads_back() {
         file: String::new(),
         feeds: feed::matched(&template, &back.columns),
         table: back,
+        unfed: Vec::new(),
         extra: serde_json::Map::new(),
     };
     assert!(!data.feeds.contains(&Feeds::Nothing));
@@ -461,6 +475,10 @@ fn each_row_feeds_a_copy_and_makes_its_own_version() {
         title_of(clips[0].inputs.as_ref().unwrap(), &template),
         Some(Value::Text("Ada".into()))
     );
+    assert_eq!(
+        version::frame_showing(&kit.doc, show, kit.tpl, Some(host(cut, Some(clip))), 30),
+        Some(90)
+    );
     let wrong = [host(copy, Some(clip)), host(Uuid::now_v7(), None)];
     for host in wrong {
         let rv = version::row_version(
@@ -492,6 +510,10 @@ fn each_row_feeds_a_copy_and_makes_its_own_version() {
     assert_eq!(
         values::held(placed.graph_inputs.as_ref().unwrap()).row,
         Some(0)
+    );
+    assert_eq!(
+        version::frame_showing(&made, alone.comp, kit.tpl, None, 135),
+        Some(225)
     );
     let unread =
         version::row_version(&kit.doc, kit.tpl, &template, &data, 1, None, &pictures).unwrap();
@@ -529,8 +551,10 @@ fn a_rows_file_name_comes_from_its_cells() {
     assert_eq!(name("{Unknown} x", 0, None), "{Unknown} x");
     assert_eq!(name("a {Title", 0, None), "a {Title");
     assert_eq!(name("...", 0, None), "row");
-    assert_eq!(name("{Notes}", 1, None), "");
+    assert_eq!(name("{Notes}", 1, None), "row");
     assert_eq!(name("{Title}{row}", 5, None), "{Title}6");
+    let slashed = |comp: &str| version::row_name("{comp}/{row}", comp, &data, 0, None, "");
+    assert_eq!(slashed("AC/DC"), "AC_DC/1");
 
     assert_eq!(
         version::cell_file("jobs/rows.csv", "logo.png"),

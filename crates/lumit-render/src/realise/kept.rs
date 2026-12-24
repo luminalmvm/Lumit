@@ -29,12 +29,17 @@ fn named_inputs(list: &[LayerInputDraw]) -> Option<Vec<LayerInput>> {
 }
 
 impl Realiser<'_> {
-    pub(super) fn nested_marks(&self) -> (u64, u64, u64) {
+    pub(super) fn nested_marks(&self) -> (u64, u64, u64, u64) {
         (
             self.fx.flare_substitutions(),
             self.ctx.frames_yielded(),
             self.ctx.frames_over_budget(),
+            crate::gpufx::ofx::missed(),
         )
+    }
+
+    pub(super) fn stood_in(&self) -> (u64, u64) {
+        (self.fx.flare_substitutions(), crate::gpufx::ofx::missed())
     }
 
     pub(super) fn keeps_composites(&self) -> bool {
@@ -83,7 +88,7 @@ impl Realiser<'_> {
         if let Some((rgba, w, hh)) = &l.mask_cov {
             h.update(&w.to_le_bytes());
             h.update(&hh.to_le_bytes());
-            h.update(rgba);
+            h.update(rgba.as_slice());
         }
         Some(done(h))
     }
@@ -148,6 +153,12 @@ impl Realiser<'_> {
                 h.update(&tex_w.to_le_bytes());
                 h.update(&tex_h.to_le_bytes());
                 h.update(format!("{format:?}").as_bytes());
+            }
+            DrawSource::Video(src, _) => {
+                h.update(b"vid");
+                h.update(&src.width().to_le_bytes());
+                h.update(&src.height().to_le_bytes());
+                h.update(format!("{:?}", src.format()).as_bytes());
             }
             DrawSource::Nested {
                 width,

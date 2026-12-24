@@ -494,7 +494,10 @@ impl SpriteFlare {
         let mix = (s.mix / 100.0).clamp(0.0, 1.0);
         (s.light_from == BRIGHT_SPOTS && s.intensity > 0.0 && mix > 0.0).then(|| Spots {
             threshold: s.threshold.max(0.0),
-            softness: s.threshold_softness.max(0.0),
+            softness: crate::fx::lens_flare::detect::threshold_fade(
+                s.threshold,
+                s.threshold_softness,
+            ),
             use_colour: s.use_light_colour,
             colour: [s.tint[0].max(0.0), s.tint[1].max(0.0), s.tint[2].max(0.0)],
             gain: mix,
@@ -613,7 +616,7 @@ fn lights_at(cx: &ResolveCx<'_>, comp: &Composition, mode: u32, d: f64) -> Vec<F
 /// join its frame key, so a still flare is cached once for its whole span.
 pub fn moves_with_time(e: &EffectInstance) -> bool {
     let flickers = match e.param("flicker") {
-        Some(EffectValue::Float(p)) => p.is_animated() || p.value_at(0.0) > 0.0,
+        Some(EffectValue::Float(p)) => p.moves() || p.value_at(0.0) > 0.0,
         _ => false,
     };
     flickers
@@ -969,6 +972,7 @@ impl EffectDef for SpriteFlareDef {
                 s.use_colour,
                 [1.0; 3],
                 false,
+                p.float(SpriteFlare::DERIVED_PX_SCALE, 1.0),
             );
             frame.lights = raster::spots(&found, w, h, s.use_colour, s.colour, s.gain);
         }

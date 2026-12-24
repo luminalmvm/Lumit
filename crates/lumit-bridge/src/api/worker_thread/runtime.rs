@@ -423,6 +423,7 @@ pub(super) fn worker_loop(
         published_bar: None,
         bar_strip: Vec::new(),
         bar_refined_to: 0,
+        bar_anchor: 0,
         bar_dirty: false,
         bar_published_at: crate::turns::long_ago(BAR_MIN_INTERVAL),
         fill_exhausted: true,
@@ -432,6 +433,7 @@ pub(super) fn worker_loop(
         hardware_check: None,
         last_request: web_time::Instant::now(),
         bakes_seen: 0,
+        black: None,
         layer_sample: None,
         pending_measure: None,
         decoded_next: None,
@@ -670,6 +672,7 @@ pub(super) fn one_turn(
                 // the frame the user is looking at keeps its old flare and
                 // is replaced the moment the new optics are ready.
                 republish_after_bake(state, stream);
+                republish_once_there_is_room(state, stream);
                 let after = sharpen::fill_lull(state);
                 if after.is_none() {
                     state.fill_exhausted = true;
@@ -707,6 +710,7 @@ pub(super) fn one_turn(
                     // multisample attachment either.
                     if !caching || (state.fill_exhausted && state.backup_exhausted) {
                         state.renderer.drop_attachments();
+                        crate::render::let_go_if_unused();
                     }
                 }
                 None
@@ -725,6 +729,7 @@ pub(super) fn one_turn(
     };
     if let Some(request) = request {
         state.last_request = web_time::Instant::now();
+        state.black = None;
         state.ahead_done = false;
         // No second sync before serving. There used to be one, and it
         // mattered: a commit landing while the worker was parked in `recv`

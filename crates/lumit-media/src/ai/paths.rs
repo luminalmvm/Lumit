@@ -159,6 +159,12 @@ pub(super) fn paths(
     if let Some((b, owners, blends)) = held {
         told(&mut kept.paths, &kept.starts, &b, &owners, &blends);
     }
+    for path in kept.paths.iter_mut().filter(|p| p.fill.is_some()) {
+        if path.stroke.is_none() || path.contours.len() > 1 {
+            path.contours.iter_mut().for_each(close);
+            path.contours.retain(|c| c.points.len() >= 2);
+        }
+    }
     Ok(kept.paths)
 }
 
@@ -232,7 +238,7 @@ impl<'a> Device<'a> for Kept {
             mode,
             DrawMode::Fill(FillRule::EvenOdd) | DrawMode::FillAndStroke(FillRule::EvenOdd, _)
         );
-        let contours = contours(&placed, fill.is_some());
+        let contours = contours(&placed);
         self.points += contours.iter().map(|c| c.points.len()).sum::<usize>();
         self.paths.push(AiPath {
             contours,
@@ -326,9 +332,8 @@ fn gradient(pattern: &Pattern<'_>, placed: &BezPath) -> Option<AiGradient> {
     })
 }
 
-/// `path`'s runs as points with handles. A filled run is closed whether or
-/// not it says so, as a fill closes it.
-fn contours(path: &BezPath, filled: bool) -> Vec<AiContour> {
+/// `path`'s runs as points with handles.
+fn contours(path: &BezPath) -> Vec<AiContour> {
     let mut out = Vec::new();
     let mut points: Vec<[f64; 6]> = Vec::new();
     let (mut start, mut last) = (Point::ZERO, Point::ZERO);
@@ -342,7 +347,7 @@ fn contours(path: &BezPath, filled: bool) -> Vec<AiContour> {
     for element in path.elements() {
         match *element {
             PathEl::MoveTo(p) => {
-                end(&mut points, filled, &mut out);
+                end(&mut points, false, &mut out);
                 points.push([p.x, p.y, 0.0, 0.0, 0.0, 0.0]);
                 (start, last) = (p, p);
             }
@@ -367,15 +372,28 @@ fn contours(path: &BezPath, filled: bool) -> Vec<AiContour> {
             }
         }
     }
-    end(&mut points, filled, &mut out);
+    end(&mut points, false, &mut out);
     out
 }
 
 /// Finish the run in `points`. A closed run that ends back on its first point
 /// loses that last point, and its handle in moves onto the first.
 fn end(points: &mut Vec<[f64; 6]>, closed: bool, out: &mut Vec<AiContour>) {
-    let mut points = std::mem::take(points);
-    if closed && points.len() >= 2 {
+    let mut contour = AiContour {
+        closed: false,
+        points: std::mem::take(points),
+    };
+    if closed {
+        close(&mut contour);
+    }
+    if contour.points.len() >= 2 {
+        out.push(contour);
+    }
+}
+
+fn close(contour: &mut AiContour) {
+    let points = &mut contour.points;
+    if !contour.closed && points.len() >= 2 {
         let (first, last) = (points[0], points[points.len() - 1]);
         if (first[0] - last[0]).abs() < 1e-6 && (first[1] - last[1]).abs() < 1e-6 {
             points.pop();
@@ -383,9 +401,7 @@ fn end(points: &mut Vec<[f64; 6]>, closed: bool, out: &mut Vec<AiContour>) {
             points[0][3] = last[3];
         }
     }
-    if points.len() >= 2 {
-        out.push(AiContour { closed, points });
-    }
+    contour.closed = true;
 }
 
 #[cfg(test)]
@@ -412,6 +428,24 @@ mod tests {
             .collect();
         corners.sort_unstable();
         assert_eq!(corners, [(2, 1), (2, 3), (6, 1), (6, 3)]);
+    }
+
+    #[test]
+    fn an_open_path_with_a_fill_and_a_stroke_stays_open() {
+        let file = document(8, 6, &[Layer::solid("Back", [0, 0, 6, 8], [1, 1, 1])]);
+        let at = |what: &[u8]| file.windows(what.len()).position(|w| w == what).unwrap();
+        let (from, to) = (at(b"BDC\n") + 4, at(b"\nEMC"));
+        let drawn = |path: &str| {
+            let mut file = file.clone();
+            let padded = format!("{path:<0$}", to - from);
+            assert_eq!(padded.len(), to - from, "it fits");
+            file[from..to].copy_from_slice(padded.as_bytes());
+            let paths = paths(file, 0, Some(0), None).unwrap();
+            (paths[0].stroke.is_some(), paths[0].contours[0].closed)
+        };
+        assert_eq!(drawn("1 1 m 5 1 l 5 4 l B"), (true, false));
+        assert_eq!(drawn("1 1 m 5 1 l 5 4 l b"), (true, true));
+        assert_eq!(drawn("1 1 m 5 1 l 5 4 l f"), (false, true));
     }
 
     #[test]

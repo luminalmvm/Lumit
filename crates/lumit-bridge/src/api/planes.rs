@@ -132,11 +132,8 @@ pub struct BridgePlaneStatus {
 #[frb(sync)]
 pub fn plane_status(layer: LayerReference, effect: Uuid) -> Result<BridgePlaneStatus, BridgeError> {
     let item = layer.item()?;
-    let fx = item
-        .effects
-        .iter()
-        .find(|e| e.id == effect)
-        .ok_or(BridgeError::InvalidEffect)?;
+    let fx =
+        lumit_core::planes::sources::instance(&item, effect).ok_or(BridgeError::InvalidEffect)?;
     status_of(fx)
 }
 

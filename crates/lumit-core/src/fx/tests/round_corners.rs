@@ -128,3 +128,29 @@ fn round_corners_radius_is_along_the_sides() {
         "{round:?}"
     );
 }
+
+#[test]
+fn a_closed_path_rounds_every_corner() {
+    use effects::clone_deformer::fillet::filleted;
+    let corners = [[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]];
+    let mut square: Vec<[f32; 2]> = Vec::new();
+    for k in 0..4 {
+        let (a, b): ([f32; 2], [f32; 2]) = (corners[k], corners[(k + 1) % 4]);
+        square.extend((0..10).map(|i| {
+            let t = i as f32 / 10.0;
+            [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+        }));
+    }
+    square.push(corners[0]);
+    let round = filleted(&square, 40.0);
+    for c in corners {
+        let near = round
+            .iter()
+            .map(|p| (p[0] - c[0]).hypot(p[1] - c[1]))
+            .fold(f32::MAX, f32::min);
+        assert!(
+            (near - 40.0 * (2f32.sqrt() - 1.0)).abs() < 0.5,
+            "{c:?} {near}"
+        );
+    }
+}

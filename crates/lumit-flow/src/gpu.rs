@@ -13,6 +13,7 @@
 
 use crate::{patch_count, FlowField, Gray, PATCH};
 use lumit_gpu::GpuContext;
+use lumit_gpu::OwnShaders;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -68,7 +69,6 @@ struct Pipelines {
     smooth: wgpu::ComputePipeline,
     vr_warp: wgpu::ComputePipeline,
     vr_rewarp: wgpu::ComputePipeline,
-    vr_deriv: wgpu::ComputePipeline,
     vr_sor: wgpu::ComputePipeline,
     vr_sor_rest: wgpu::ComputePipeline,
     vr_pick: wgpu::ComputePipeline,
@@ -97,7 +97,6 @@ struct LevelBinds {
     densify: wgpu::BindGroup,
     smooth: wgpu::BindGroup,
     vr_warp: wgpu::BindGroup,
-    vr_deriv: wgpu::BindGroup,
     vr_sor: wgpu::BindGroup,
     vr_sor_rest: wgpu::BindGroup,
     vr_pick: Option<wgpu::BindGroup>,
@@ -183,9 +182,7 @@ impl GpuFlow {
         lumit_gpu::device::wait_here().map_err(|e| FlowError::Readback(e.to_string()))?;
         let ctx = ctx.clone_handle();
         ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let shader = ctx
-            .device
-            .create_shader_module(wgpu::include_wgsl!("dis.wgsl"));
+        let shader = ctx.device.own_shader(wgpu::include_wgsl!("dis.wgsl"));
         let layout = ctx
             .device
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -240,7 +237,6 @@ impl GpuFlow {
             smooth: make("smooth_flow"),
             vr_warp: make("vr_warp"),
             vr_rewarp: make("vr_rewarp"),
-            vr_deriv: make("vr_deriv"),
             vr_sor: make("vr_sor"),
             vr_sor_rest: make("vr_sor_rest"),
             vr_pick: make("vr_pick"),
@@ -256,9 +252,7 @@ impl GpuFlow {
         };
         let dummy_ro = mk_dummy("dis-dummy-ro");
         let dummy_rw = mk_dummy("dis-dummy-rw");
-        let luma_shader = ctx
-            .device
-            .create_shader_module(wgpu::include_wgsl!("luma.wgsl"));
+        let luma_shader = ctx.device.own_shader(wgpu::include_wgsl!("luma.wgsl"));
         let luma_layout = ctx
             .device
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -675,9 +669,6 @@ impl GpuFlow {
                     });
                     pass.set_bind_group(0, &lb.vr_warp, &[]);
                     pass.dispatch_workgroups(wg(lb.w), wg(lb.h), 1);
-                    pass.set_pipeline(&self.pipelines.vr_deriv);
-                    pass.set_bind_group(0, &lb.vr_deriv, &[]);
-                    pass.dispatch_workgroups(wg(lb.w), wg(lb.h), 1);
                     pass.set_pipeline(&self.pipelines.vr_sor);
                     pass.set_bind_group(0, &lb.vr_sor, &[]);
                     let tiles = |n: usize| n.div_ceil(SOR_TILE) as u32;
@@ -900,15 +891,9 @@ impl GpuFlow {
                             (7, &duv),
                         ],
                     ),
-                    vr_deriv: self.bind(&lv.params, &[(4, &warp), (6, &warp2)]),
-                    vr_sor: self.bind(
-                        &lv.params,
-                        &[(3, grad_t), (4, &warp), (5, &warp2), (6, &duv), (7, &tmp)],
-                    ),
-                    vr_sor_rest: self.bind(
-                        &lv.params,
-                        &[(3, grad_t), (4, &warp), (5, &warp2), (6, &tmp), (7, &duv)],
-                    ),
+                    vr_sor: self.bind(&lv.params, &[(3, grad_t), (4, &warp), (5, &duv), (6, &tmp)]),
+                    vr_sor_rest: self
+                        .bind(&lv.params, &[(3, grad_t), (4, &warp), (5, &tmp), (6, &duv)]),
                     vr_pick: finest.then(|| {
                         let slots = [(1, luma_t), (2, luma_o), (4, &duv), (6, &tmp)];
                         self.bind(&lv.params, &slots)

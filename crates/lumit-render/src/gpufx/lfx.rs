@@ -133,8 +133,8 @@ impl GpuEffect for LfxPass {
         // Every pipeline before any dispatch, so a pass that will not compile
         // costs nothing.
         let mut pipelines = Vec::with_capacity(program.passes.len());
-        for (_, text) in &program.passes {
-            match fx.lfx_pipeline(ctx, text) {
+        for (i, (_, text)) in program.passes.iter().enumerate() {
+            match fx.lfx_pipeline(ctx, text, i + 1 == program.passes.len()) {
                 Ok(pipeline) => pipelines.push(pipeline),
                 Err(_) => return tex.clone(),
             }
@@ -171,7 +171,7 @@ impl GpuEffect for LfxPass {
             let before: Vec<Option<&Tex>> = done.iter().map(Some).collect();
             let out = fx.lfx_pass(
                 ctx,
-                pipeline,
+                (pipeline, last),
                 tex,
                 None,
                 input2,
@@ -587,6 +587,68 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
     }
 
     #[test]
+    fn an_lfx_effect_takes_its_own_matte_and_leaves_the_next_ones() {
+        const DARKER: &str = r"
+fn shade(uv: vec2<f32>) -> vec4<f32> {
+    let c = lumit_sample(uv);
+    return vec4<f32>(c.rgb * 0.25, c.a);
+}
+";
+        let def = register(effect("matte_darker", DARKER, &[])).expect("it installs");
+        let (black, white) = (Uuid::now_v7(), Uuid::now_v7());
+        let fx = |name: &str, matte: Option<Uuid>| {
+            let mut fx = lumit_core::fx::builtins::instantiate(name).expect("instantiates");
+            let row = fx
+                .params
+                .iter_mut()
+                .find(|p| p.id == lumit_core::fx::schema::MATTE_PARAM)
+                .expect("a fresh instance carries Matte");
+            row.value = EffectValue::Layer(matte);
+            fx
+        };
+        let darker = |matte| fx(def.schema().match_name, matte);
+        let Ok(mut r) = crate::headless::HeadlessRenderer::shared() else {
+            lumit_gpu::no_adapter();
+            return;
+        };
+        let mut drawn = |effects: Vec<EffectInstance>| {
+            let (mut doc, id) = project(effects);
+            for (matte, level) in [(black, 0.0), (white, 1.0)] {
+                let solid = Uuid::now_v7();
+                doc.items.push(ProjectItem::Solid(SolidDef {
+                    id: solid,
+                    name: "matte".into(),
+                    colour: LinearColour([level, level, level, 1.0]),
+                    width: 32,
+                    height: 32,
+                    extra: serde_json::Map::new(),
+                }));
+                let mut plate = layer(LayerKind::Solid { def: solid });
+                plate.id = matte;
+                plate.switches.visible = false;
+                for item in &mut doc.items {
+                    if let ProjectItem::Composition(comp) = item {
+                        Arc::make_mut(comp).layers.push(plate.clone());
+                    }
+                }
+            }
+            r.render_rgba(&Arc::new(doc), id, 0, 1.0)
+                .expect("it renders")
+                .0
+        };
+        let plain = drawn(Vec::new());
+        let dark = drawn(vec![darker(None)]);
+        assert_ne!(dark, plain);
+        assert_eq!(drawn(vec![darker(Some(black))]), plain);
+        assert_eq!(drawn(vec![darker(Some(white))]), dark);
+        assert_eq!(
+            drawn(vec![darker(None), fx("invert", Some(black))]),
+            dark,
+            "the Invert below keeps its own Matte"
+        );
+    }
+
+    #[test]
     fn an_lfx_effect_blends_with_its_input() {
         const GREY: &str = r"
 fn shade(uv: vec2<f32>) -> vec4<f32> {
@@ -772,9 +834,9 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
 
     /// Gradient's Paint under a Blend that reads the layer: particles drawn
     /// on nothing, then a Gradient in Colour. Whole frame paints the clear
-    /// part too, opaque, and Colour takes its lightness from that clear
-    /// (black) part, so the layer turns black over a white comp; Inside layer
-    /// paints only where the layer has pixels and the white comp shows.
+    /// part too, opaque, and with nothing there to blend with it shows as
+    /// itself; Inside layer paints only where the layer has pixels and the
+    /// white comp shows.
     /// Guards a background that should stay clear.
     #[test]
     fn a_gradient_inside_its_layer_keeps_the_clear_part_clear() {
@@ -811,7 +873,7 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
             let i = ((16 * 32 + 16) * 4) as usize;
             [rgba[i], rgba[i + 1], rgba[i + 2]]
         };
-        assert_eq!(render(1), [0, 0, 0], "Whole frame: opaque, and black");
+        assert_eq!(render(1), [250; 3], "Whole frame: the gradient itself");
         assert_eq!(render(0), [255, 255, 255], "Inside layer: the comp shows");
     }
 }

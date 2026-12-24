@@ -1,5 +1,27 @@
 use super::*;
 
+fn split_like(typed: &str, old: &[CueWord], out: &mut Vec<String>) {
+    let mut loose = String::new();
+    let mut rest = typed;
+    while let Some(first) = rest.chars().next() {
+        let kept = old
+            .iter()
+            .map(|w| w.text.trim_end())
+            .filter(|t| !t.is_empty() && !lumit_core::captions::cues::spaced(t, t))
+            .filter(|t| rest.starts_with(t))
+            .max_by_key(|t| t.len());
+        if let Some(kept) = kept {
+            out.extend(lumit_core::captions::words_of(&std::mem::take(&mut loose)));
+            out.push(kept.to_owned());
+            rest = &rest[kept.len()..];
+        } else {
+            loose.push(first);
+            rest = &rest[first.len_utf8()..];
+        }
+    }
+    out.extend(lumit_core::captions::words_of(&loose));
+}
+
 /// Words for new text in a cue, keeping the times of the words that stayed the
 /// same and spreading the new ones over the gaps they fill.
 fn retimed(old: &Cue, text: &str) -> Cue {
@@ -11,16 +33,24 @@ fn retimed(old: &Cue, text: &str) -> Cue {
     let mut words: Vec<String> = Vec::new();
     let mut breaks = Vec::new();
     for line in &lines {
-        if !words.is_empty() {
-            breaks.push(words.len());
+        let first = words.len();
+        if first > 0 {
+            breaks.push(first);
         }
-        words.extend(line.split_whitespace().map(str::to_owned));
+        for typed in line.split_whitespace() {
+            let from = words.len();
+            split_like(typed, &old.words, &mut words);
+            if from > first {
+                lumit_core::captions::space_before(&mut words, from);
+            }
+        }
     }
+    let alike = |i: usize, j: usize| old.words[i].text.trim_end() == words[j].trim_end();
     let (n, m) = (old.words.len(), words.len());
     let mut table = vec![vec![0u32; m + 1]; n + 1];
     for i in (0..n).rev() {
         for j in (0..m).rev() {
-            table[i][j] = if old.words[i].text == words[j] {
+            table[i][j] = if alike(i, j) {
                 table[i + 1][j + 1] + 1
             } else {
                 table[i + 1][j].max(table[i][j + 1])
@@ -30,7 +60,7 @@ fn retimed(old: &Cue, text: &str) -> Cue {
     let mut same: Vec<Option<usize>> = vec![None; m];
     let (mut i, mut j) = (0, 0);
     while i < n && j < m {
-        if old.words[i].text == words[j] {
+        if alike(i, j) {
             same[j] = Some(i);
             i += 1;
             j += 1;
@@ -40,25 +70,41 @@ fn retimed(old: &Cue, text: &str) -> Cue {
             j += 1;
         }
     }
-    let speaker = old.words.first().and_then(|w| w.speaker);
     let mut out: Vec<CueWord> = Vec::with_capacity(m);
-    let mut k = 0;
+    let (mut k, mut past) = (0, 0);
     while k < m {
         if let Some(i) = same[k] {
             let mut word = old.words[i].clone();
             word.text = words[k].clone();
             out.push(word);
             k += 1;
+            past = i + 1;
             continue;
         }
         let run_end = (k..m).find(|&r| same[r].is_some()).unwrap_or(m);
+        let next = same.get(run_end).copied().flatten();
+        let gone = &old.words[past..next.unwrap_or(n)];
+        if gone.len() == run_end - k {
+            out.extend(
+                gone.iter()
+                    .zip(&words[k..run_end])
+                    .map(|(w, text)| CueWord {
+                        text: text.clone(),
+                        ..w.clone()
+                    }),
+            );
+            k = run_end;
+            continue;
+        }
+        let after = next.map(|i| &old.words[i]);
+        let beside = if breaks.contains(&k) {
+            after.or(out.last())
+        } else {
+            out.last().or(after)
+        }
+        .and_then(|w| w.speaker);
         let from = out.last().map_or(old.start, |w| w.end);
-        let to = same
-            .get(run_end)
-            .copied()
-            .flatten()
-            .map_or(old.end, |i| old.words[i].start)
-            .max(from);
+        let to = after.map_or(old.end, |w| w.start).max(from);
         let weights: Vec<i64> = words[k..run_end]
             .iter()
             .map(|w| i64::try_from(w.chars().count()).unwrap_or(1) + 1)
@@ -71,16 +117,17 @@ fn retimed(old: &Cue, text: &str) -> Cue {
                 .and_then(|offset| from.checked_add(offset))
                 .unwrap_or(from)
         };
-        let mut gone = 0;
-        for (r, weight) in (k..run_end).zip(&weights) {
+        let mut used = 0;
+        for (r, weight) in weights.iter().enumerate() {
+            let said = gone.get(r * gone.len() / weights.len());
             out.push(CueWord {
-                text: words[r].clone(),
-                start: at(gone),
-                end: at(gone + weight),
-                speaker,
+                text: words[k + r].clone(),
+                start: at(used),
+                end: at(used + weight),
+                speaker: said.map_or(beside, |w| w.speaker),
                 emphasis: false,
             });
-            gone += weight;
+            used += weight;
         }
         k = run_end;
     }
@@ -117,34 +164,54 @@ pub(crate) fn set_span(
     let held = held(layer)?;
     let mut next = cue(&held, index)?;
     let (start, end) = (time_of(start)?.to_f64(), time_of(end)?.to_f64());
-    // Only the start is turned into the cue's clock: an end on an edit point
-    // belongs to the next clip. The length follows at the speed there.
-    let (at, speed) = clock_at(&held, next.item, start).ok_or(BridgeError::InvalidTime)?;
-    let length = Rational::from_f64_on_grid((end - start) * speed.abs(), 1000)
-        .map_err(|_| BridgeError::InvalidTime)?;
-    if length <= Rational::ZERO {
+    if end <= start {
         return Err(BridgeError::InvalidTime);
     }
-    let old = next.end.checked_sub(next.start).unwrap_or(Rational::ZERO);
+    let shown = show::first_shown(&held.doc, &held.captions, &held.comp, &held.layer);
+    let (was_start, was_end) = shown
+        .get(index as usize)
+        .copied()
+        .flatten()
+        .ok_or(BridgeError::InvalidTime)?;
+    let clock = |t: f64| clock_at(&held, next.item, t).ok_or(BridgeError::InvalidTime);
+    // Only the start is turned into the cue's clock: an end on an edit point
+    // belongs to the next clip. The length follows at the speed there.
+    let ((from, _), (at, speed)) = (clock(was_start)?, clock(start)?);
+    let shift = at.checked_sub(from).unwrap_or(Rational::ZERO);
     // Moved, rather than trimmed, when it keeps its length to a millisecond.
-    let moved = (length.to_f64() - old.to_f64()).abs() < 0.0015;
-    let length = if moved { old } else { length };
-    // Played backwards, the moment shown first is the cue's end.
-    let (start, end) = if speed < 0.0 {
-        (at.checked_sub(length), Ok(at))
+    let same = |a: f64, b: f64| (a - b).abs() < 0.0015;
+    let moved = same(start - was_start, end - was_end);
+    let along = |t: Rational| t.checked_add(shift).unwrap_or(t);
+    let (mut start_at, mut end_at) = (next.start, next.end);
+    if moved {
+        (start_at, end_at) = (along(start_at), along(end_at));
     } else {
-        (Ok(at), at.checked_add(length))
-    };
-    let (start, end) = (start.unwrap_or(at), end.unwrap_or(at));
-    let shift = start.checked_sub(next.start).unwrap_or(Rational::ZERO);
+        // Played backwards, the moment shown first is the cue's end.
+        let (first, last) = if speed < 0.0 {
+            (&mut end_at, &mut start_at)
+        } else {
+            (&mut start_at, &mut end_at)
+        };
+        if !same(start, was_start) {
+            *first = at;
+        }
+        if !same(end, was_end) {
+            *last = time_on_grid(at.to_f64() + (end - start) * speed)
+                .map_err(|_| BridgeError::InvalidTime)?;
+        }
+    }
+    let (start, end) = (start_at, end_at);
+    if end <= start {
+        return Err(BridgeError::InvalidTime);
+    }
     // Never into a neighbour of the same footage.
     let (low, high) = neighbours(&held.captions, index as usize, next.item);
     next.start = start.max(low);
     next.end = end.min(high).max(next.start);
     for word in &mut next.words {
         if moved {
-            word.start = word.start.checked_add(shift).unwrap_or(word.start);
-            word.end = word.end.checked_add(shift).unwrap_or(word.end);
+            word.start = along(word.start);
+            word.end = along(word.end);
         }
         word.start = word.start.clamp(next.start, next.end);
         word.end = word.end.clamp(word.start, next.end);
@@ -293,6 +360,7 @@ pub(crate) fn add(
         .cues
         .iter()
         .position(|c| c.item == item && c.start > start)
+        .or_else(|| Some(held.captions.cues.iter().rposition(|c| c.item == item)? + 1))
         .unwrap_or(held.captions.cues.len());
     commit_cues(layer, index, 0, vec![fresh])?;
     Ok(u32::try_from(index).unwrap_or(u32::MAX))
@@ -485,14 +553,19 @@ fn rebuilt(captions: &Captions) -> Vec<Cue> {
     }
     let mut out = Vec::new();
     for item in items {
-        let mut words: Vec<CueWord> = captions
+        let mut words: Vec<(CueWord, Option<[f64; 2]>)> = captions
             .cues
             .iter()
             .filter(|c| c.item == item)
-            .flat_map(|c| c.words.iter().cloned())
+            .flat_map(|c| c.words.iter().map(|w| (w.clone(), c.offset)))
             .collect();
-        words.sort_by_key(|w| w.start);
+        words.sort_by_key(|(w, _)| w.start);
+        let (words, offsets): (Vec<CueWord>, Vec<_>) = words.into_iter().unzip();
+        let mut from = 0;
         for mut cue in cues::build(&words, &captions.limits, &names) {
+            let run = &offsets[from..from + cue.words.len()];
+            from += cue.words.len();
+            cue.offset = run[0].filter(|_| run.iter().all(|o| *o == run[0]));
             cue.item = item;
             out.push(cue);
         }
@@ -521,40 +594,28 @@ pub(crate) fn replace(
     let mut next = (*held.captions).clone();
     let mut count = 0u32;
     for cue in &mut next.cues {
-        let text = cue.lines().join("\n");
+        let bare = Cue {
+            label: None,
+            dashes: false,
+            ..cue.clone()
+        };
+        let text = bare.lines().join("\n");
         let (changed, n) = replaced(&text, &find, &with, match_case, whole_word);
         if n == 0 {
             continue;
         }
         count += n;
-        let label = cue.label.clone();
-        let dashes = cue.dashes;
-        let mut fresh = retimed(cue, &strip_marks(&changed, label.as_deref(), dashes));
-        fresh.label = label;
-        fresh.dashes = dashes;
-        *cue = fresh;
+        *cue = Cue {
+            label: cue.label.clone(),
+            dashes: cue.dashes,
+            ..retimed(&bare, &changed)
+        };
     }
+    next.cues.retain(|c| !c.words.is_empty());
     if count > 0 {
         commit_all(layer, next)?;
     }
     Ok(count)
-}
-
-fn strip_marks(text: &str, label: Option<&str>, dashes: bool) -> String {
-    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
-    if let (Some(label), Some(first)) = (label.filter(|l| !l.is_empty()), lines.first_mut()) {
-        if let Some(rest) = first.strip_prefix(label) {
-            *first = rest.trim_start().to_owned();
-        }
-    }
-    if dashes {
-        for line in &mut lines {
-            if let Some(rest) = line.strip_prefix("- ") {
-                *line = rest.to_owned();
-            }
-        }
-    }
-    lines.join("\n")
 }
 
 fn replaced(
@@ -566,7 +627,9 @@ fn replaced(
 ) -> (String, u32) {
     let hay: Vec<char> = text.chars().collect();
     let needle: Vec<char> = find.chars().collect();
+    let plain = |c: char| if c == '\n' { ' ' } else { c };
     let same = |a: char, b: char| {
+        let (a, b) = (plain(a), plain(b));
         if match_case {
             a == b
         } else {

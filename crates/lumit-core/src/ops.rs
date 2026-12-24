@@ -15,13 +15,18 @@ use uuid::Uuid;
 mod folders;
 mod groups;
 mod guards;
+pub mod keys;
 mod locks;
 mod mixer;
 mod reshape;
+pub use reshape::children_moved_back;
+pub(crate) use reshape::through_lock;
 mod switch;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum OpError {
+    #[error("a value is not a number that can be saved")]
+    NotFinite,
     #[error("unknown item")]
     UnknownItem,
     #[error("unknown composition")]
@@ -37,7 +42,7 @@ pub enum OpError {
     BadIndex,
     #[error("invalid span: out point must be after in point")]
     InvalidSpan,
-    #[error("invalid parent: would form a cycle, self-parent, or unknown layer")]
+    #[error("invalid parent: would form a cycle or self-parent")]
     InvalidParent,
     #[error("the layer is locked")]
     LayerLocked,
@@ -176,6 +181,11 @@ pub enum Op {
         in_point: CompTime,
         out_point: CompTime,
         start_offset: CompTime,
+    },
+    MoveLayerKeys {
+        comp: Uuid,
+        layer: Uuid,
+        by: crate::time::Rational,
     },
     RenameLayer {
         comp: Uuid,
@@ -563,8 +573,8 @@ pub enum Op {
         matte: Option<MatteRef>,
     },
     /// Point a layer at another layer as its transform parent (or clear it,
-    /// with `None`). A self-parent or a parent that would form a cycle, or a
-    /// parent not in the comp, is rejected (`OpError::InvalidParent`).
+    /// with `None`). A self-parent or a parent that would form a cycle is
+    /// rejected (`OpError::InvalidParent`). One not in the comp reads as none.
     SetLayerParent {
         comp: Uuid,
         layer: Uuid,
@@ -672,13 +682,14 @@ pub enum Op {
     /// gets it rather than each remembering to. Re-pointing an existing link
     /// keeps the base, because the nudge is still the user's nudge.
     ///
-    /// Trivially invertible: the inverse names the previous link, and applying
-    /// it re-derives the base from a document the earlier inverses have already
-    /// put back.
+    /// Trivially invertible: the inverse names the previous link and carries
+    /// the base it was measured from.
     SetCameraSolveLink {
         comp: Uuid,
         layer: Uuid,
         solve_link: Option<Uuid>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base: Option<Box<crate::model::CameraPose>>,
     },
     /// Replace a layer's audio Volume animation (docs/09 §6; same
     /// coarse-grained shape as SetTransformProperty, for the same
@@ -688,6 +699,8 @@ pub enum Op {
         comp: Uuid,
         layer: Uuid,
         animation: Animation,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        slot: Option<serde_json::Value>,
     },
     /// Replace a layer's **Pan** animation — the constant-power stereo
     /// balance (docs/09 §6). Same coarse-grained shape as
@@ -697,6 +710,8 @@ pub enum Op {
         comp: Uuid,
         layer: Uuid,
         animation: Animation,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        slot: Option<serde_json::Value>,
     },
     /// Replace where a layer's sound goes: its output bus and its sends, as
     /// one value so undo puts the whole routing back.
@@ -1027,6 +1042,7 @@ impl Op {
             Op::RemoveLayer { .. } => "Delete layer",
             Op::ReorderLayer { .. } => "Move layer",
             Op::SetLayerSpan { .. } => "Trim layer",
+            Op::MoveLayerKeys { .. } => "Move keyframes",
             Op::RenameLayer { .. } => "Rename layer",
             Op::SetLayerMasks { .. } => "Edit masks",
             Op::SetLayerPaint { .. } => "Paint",
@@ -1156,10 +1172,31 @@ fn is_node_graph(doc: &Document, comp: Uuid) -> bool {
 /// the op's own arm reports what is actually missing, which is a better error
 /// than "locked".
 #[must_use]
+fn put_slot(
+    property: &mut crate::anim::Property,
+    slot: Option<&serde_json::Value>,
+) -> Option<serde_json::Value> {
+    let key = crate::expression::script::SLOT_KEY;
+    match slot {
+        Some(slot) => property.extra.insert(key.to_owned(), slot.clone()),
+        None => property.extra.remove(key),
+    }
+}
+
 fn is_locked(doc: &Document, comp: Uuid, layer: Uuid) -> bool {
     doc.comp(comp)
         .and_then(|c| c.layers.iter().find(|l| l.id == layer))
         .is_some_and(|l| l.switches.locked)
+}
+
+fn work_area_within(
+    work_area: Option<(CompTime, CompTime)>,
+    duration: Duration,
+) -> Option<(CompTime, CompTime)> {
+    let within = |t: CompTime| t.clamp(CompTime::ZERO, CompTime(duration.0));
+    work_area
+        .map(|(a, b)| (within(a), within(b)))
+        .filter(|(a, b)| b > a)
 }
 
 pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
@@ -1351,9 +1388,19 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 return Err(OpError::InvalidSpan);
             }
             groups::add_layer(c, *index, &systems::settled(layer))?;
-            Ok(Op::RemoveLayer {
-                comp: *comp,
-                layer: layer.id,
+            let (comp, id) = (*comp, layer.id);
+            let remove = Op::RemoveLayer { comp, layer: id };
+            Ok(if layer.switches.locked {
+                let unlock = Op::SetLayerLocked {
+                    comp,
+                    layer: id,
+                    locked: false,
+                };
+                Op::Batch {
+                    ops: vec![unlock, remove],
+                }
+            } else {
+                remove
             })
         }
         Op::RemoveLayer { comp, layer } => {
@@ -1405,6 +1452,16 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             l.out_point = *out_point;
             l.start_offset = *start_offset;
             Ok(inverse)
+        }
+        Op::MoveLayerKeys { comp, layer, by } => {
+            keys::moved(mixer::layer_mut(doc, *comp, *layer)?, *by)?;
+            Ok(Op::MoveLayerKeys {
+                comp: *comp,
+                layer: *layer,
+                by: crate::time::Rational::ZERO
+                    .checked_sub(*by)
+                    .map_err(|_| OpError::InvalidSpan)?,
+            })
         }
         Op::SetLayerMasks { comp, layer, masks } => {
             let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
@@ -1508,7 +1565,8 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 return Ok(inverse);
             }
             let restored = l.graph.clone();
-            if !l.graph.prune_to(&l.effects) {
+            let boxes = l.graph.prune_to(&l.effects);
+            if !(l.graph.prune_rows(&l.effects) | boxes) {
                 return Ok(inverse);
             }
             // Still one undo step, and the stack goes back first so the wires
@@ -1859,7 +1917,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             // an undo would restore a state that was never on screen. The
             // document is passed whole because a Node graph box's sockets are
             // the Inputs of the comp it names.
-            graph.validate(Some(doc))?;
+            graph.validate_where(Some(doc), |edge| graph.crosses(edge))?;
             let c = doc.comp(*comp).ok_or(OpError::UnknownComp)?;
             // §1.1's rule, in both directions: a comp is a layer stack or a
             // node graph. A comp with layers never becomes one, and a comp
@@ -1979,22 +2037,14 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             // simply stop at the edge, since the panel draws what the document
             // says. A span that survives the clamp with nothing left is refused
             // rather than stored empty.
-            let end = crate::time::CompTime(c.duration.0);
-            let work_area = match work_area {
-                None => None,
-                Some((a, b)) => {
-                    let a = (*a).clamp(crate::time::CompTime::ZERO, end);
-                    let b = (*b).clamp(crate::time::CompTime::ZERO, end);
-                    if b <= a {
-                        return Err(OpError::InvalidSpan);
-                    }
-                    Some((a, b))
-                }
-            };
-            let previous = std::mem::replace(&mut c.work_area, work_area);
+            let kept = work_area_within(*work_area, c.duration);
+            if work_area.is_some() && kept.is_none() {
+                return Err(OpError::InvalidSpan);
+            }
+            let previous = std::mem::replace(&mut c.work_area, kept);
             Ok(Op::SetWorkArea {
                 comp: *comp,
-                work_area: previous,
+                work_area: work_area_within(previous, c.duration),
             })
         }
         Op::SetCompMarkers { comp, markers } => {
@@ -2061,9 +2111,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 return Err(OpError::UnknownLayer);
             }
             if let Some(p) = parent {
-                if !c.layers.iter().any(|l| l.id == *p)
-                    || crate::model::parenting_would_cycle(c, *layer, *p)
-                {
+                if crate::model::parenting_would_cycle(c, *layer, *p) {
                     return Err(OpError::InvalidParent);
                 }
             }
@@ -2129,11 +2177,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 .find(|l| l.id == *layer)
                 .ok_or(OpError::UnknownLayer)?;
             let property = l.prop_mut(*prop).ok_or(OpError::PropNotOnLayer)?;
-            let key = crate::expression::script::SLOT_KEY;
-            let previous = match slot {
-                Some(slot) => property.extra.insert(key.to_owned(), slot.clone()),
-                None => property.extra.remove(key),
-            };
+            let previous = put_slot(property, slot.as_ref());
             Ok(Op::SetTransformExpressionSlot {
                 comp: *comp,
                 layer: *layer,
@@ -2301,6 +2345,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             comp,
             layer,
             solve_link,
+            base,
         } => {
             let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
             let l = c
@@ -2320,11 +2365,12 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 return Err(OpError::UnknownLayer);
             };
             let previous = std::mem::replace(slot, *solve_link);
+            let held = correction_base.clone();
             match (slot.is_some(), correction_base.is_some()) {
                 // A link where there was none: the rows stop meaning a pose and
                 // start meaning a difference, so the pose they hold is that
                 // difference's zero.
-                (true, false) => *correction_base = pose.map(Box::new),
+                (true, false) => *correction_base = base.clone().or_else(|| pose.map(Box::new)),
                 (false, _) => *correction_base = None,
                 (true, true) => {}
             }
@@ -2332,12 +2378,14 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 comp: *comp,
                 layer: *layer,
                 solve_link: previous,
+                base: held,
             })
         }
         Op::SetLayerVolume {
             comp,
             layer,
             animation,
+            slot,
         } => {
             let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
             let l = c
@@ -2350,12 +2398,14 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 comp: *comp,
                 layer: *layer,
                 animation: previous,
+                slot: put_slot(&mut l.volume_db, slot.as_ref()),
             })
         }
         Op::SetLayerPan {
             comp,
             layer,
             animation,
+            slot,
         } => {
             let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
             let l = c
@@ -2368,6 +2418,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 comp: *comp,
                 layer: *layer,
                 animation: previous,
+                slot: put_slot(&mut l.pan, slot.as_ref()),
             })
         }
         Op::SetLayerRoutes {
@@ -2634,7 +2685,20 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 duration: std::mem::replace(&mut c.duration, *duration),
                 background: std::mem::replace(&mut c.background, *background),
             };
-            Ok(inverse)
+            let kept = work_area_within(c.work_area, *duration);
+            if kept == c.work_area {
+                return Ok(inverse);
+            }
+            let work_area = std::mem::replace(&mut c.work_area, kept);
+            Ok(Op::Batch {
+                ops: vec![
+                    inverse,
+                    Op::SetWorkArea {
+                        comp: *comp,
+                        work_area,
+                    },
+                ],
+            })
         }
         // The two composition commands are *built* out of the ops that already
         // exist and applied as one batch. Nothing here mutates a
@@ -2812,6 +2876,7 @@ pub fn move_to_folder_ops(doc: &Document, item: Uuid, folder: Uuid) -> Option<Ve
 #[must_use]
 pub fn delete_item_ops(doc: &Document, item: Uuid) -> Option<Vec<Op>> {
     use crate::comp_graph::GraphNode;
+    use crate::fx::effects::template::let_go;
     use crate::model::{applies_graph, layer_names_item, EffectInstance, LayerKind};
     use crate::sequence::ClipSource;
 
@@ -2856,6 +2921,9 @@ pub fn delete_item_ops(doc: &Document, item: Uuid) -> Option<Vec<Op>> {
                     .map(|c| {
                         let mut c = c.clone();
                         c.takes.retain(|t| lives(&t.source));
+                        if let Some(inputs) = &mut c.inputs {
+                            let_go(inputs, &gone);
+                        }
                         c
                     })
                     .collect();
@@ -2875,12 +2943,22 @@ pub fn delete_item_ops(doc: &Document, item: Uuid) -> Option<Vec<Op>> {
                     comp: comp.id,
                     layer: layer.id,
                 });
-            } else if let Some(effects) = kept_effects(&layer.effects) {
-                ops.push(Op::SetLayerEffects {
-                    comp: comp.id,
-                    layer: layer.id,
-                    effects,
-                });
+            } else {
+                if let Some(effects) = kept_effects(&layer.effects) {
+                    ops.push(Op::SetLayerEffects {
+                        comp: comp.id,
+                        layer: layer.id,
+                        effects,
+                    });
+                }
+                let mut inputs = layer.graph_inputs.clone();
+                if inputs.as_mut().is_some_and(|i| let_go(i, &gone)) {
+                    ops.push(Op::SetLayerGraphInputs {
+                        comp: comp.id,
+                        layer: layer.id,
+                        inputs: inputs.map(Box::new),
+                    });
+                }
             }
         }
         for group in &comp.groups {

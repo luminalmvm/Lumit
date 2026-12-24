@@ -96,6 +96,8 @@ impl GraphLower<'_> {
                         false,
                         Walk {
                             clone: self.clone,
+                            rebuild: self.sampled,
+                            sampled: self.sampled,
                             magnified: self.magnified,
                             ..Walk::PLAIN
                         },
@@ -186,6 +188,8 @@ impl GraphLower<'_> {
             false,
             Walk {
                 clone: self.clone,
+                rebuild: self.sampled,
+                sampled: self.sampled,
                 magnified: self.magnified,
                 ..Walk::PLAIN
             },
@@ -246,10 +250,10 @@ impl GraphLower<'_> {
             self.clone,
             &Default::default(),
         );
-        let schedule = if def.schema().params.iter().any(|p| p.id == "emit_rate") {
+        let (schedule, t) = if def.schema().params.iter().any(|p| p.id == "emit_rate") {
             birth_schedule(inst, t, dt, context, Some(&projection.drivers), self.audio)
         } else {
-            lumit_core::fx::points::schedule::Schedule::default()
+            (lumit_core::fx::points::schedule::Schedule::default(), t)
         };
         vec![lumit_core::fx::points::schedule::PointsSchedule {
             schedule,
@@ -378,9 +382,23 @@ impl GraphLower<'_> {
         };
         let copies = p.map_or(0, |p| p.choice(ParamId::new("mode"), 0)) == MODE_COPIES;
         let blend = p.map_or(0, |p| p.choice(ParamId::new("copies_blend"), 0));
-        let Some(GraphNode::Fx(start)) = graph.node(r.start) else {
+        let Some(start) = projection.effects.iter().find(|e| e.id == r.start) else {
             return into;
         };
+        let seed = lumit_core::fx::resolved::resolve_instance(
+            start,
+            drivers,
+            self.t,
+            diag,
+            1.0,
+            &markers,
+            context.clone(),
+        )
+        .iter()
+        .next()
+        .map(|op| op.params.int(ParamId::new("seed"), 0) as u32)
+        .or_else(|| start.seed_at("seed", self.t))
+        .unwrap_or(0);
         let (inner, fed) = graph.repeat_graph(r);
         let outside: Vec<Option<usize>> = fed.iter().map(|(n, port)| landed(*n, port)).collect();
         let (mut last, mut laid) = (into, None);
@@ -391,7 +409,7 @@ impl GraphLower<'_> {
                 break;
             }
             let mut values = view.values.to_vec();
-            let more = lumit_core::comp_graph::repeat_values(start, self.t, k, times, &element(k));
+            let more = lumit_core::comp_graph::repeat_values(start.id, seed, k, times, &element(k));
             values.extend(more);
             let mut feeds = vec![GraphFeed::Step(if copies { into } else { last })];
             feeds.extend(outside.iter().map(|s| GraphFeed::Step(*s)));
@@ -443,6 +461,7 @@ impl GraphLower<'_> {
         graph: &lumit_core::comp_graph::CompGraph,
         id: Uuid,
         input: Option<usize>,
+        (mode, mix): (u32, f32),
         steps: &[Landed],
         drivers: &lumit_core::fx::drivers::ResolvedDrivers,
         visited: &mut Vec<Uuid>,
@@ -501,9 +520,10 @@ impl GraphLower<'_> {
         // An inner graph with nothing wired to its Output passes the picture
         // on, as the same graph applied to a layer does.
         let out = out.or(input);
-        let Some(matte) = socket(lumit_core::graph::MATTE_PORT.id) else {
+        let matte = socket(lumit_core::graph::MATTE_PORT.id);
+        if matte.is_none() && mode == 0 && mix >= 1.0 {
             return out;
-        };
+        }
         let value = |id: &str| inst.params.iter().find(|p| p.id == id).map(|p| &p.value);
         let channel = match value(lumit_core::fx::schema::MATTE_CHANNEL_PARAM) {
             Some(lumit_core::model::EffectValue::Choice(c)) => *c,
@@ -514,6 +534,8 @@ impl GraphLower<'_> {
         plan.steps.push(GraphStep::Dissolve {
             input,
             output: out,
+            mode,
+            mix,
             matte,
             channel: has_channel.then_some(channel),
             invert: matches!(

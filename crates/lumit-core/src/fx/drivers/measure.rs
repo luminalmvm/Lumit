@@ -31,6 +31,7 @@ use crate::fx::{
     params::Value, registry::DriverCx, registry::EffectDef, registry::EffectMetadata,
     registry::Signature, schema::EffectSchema, schema::Port, schema::PortType,
 };
+use crate::group::retime::GroupClocks;
 use crate::model::{Composition, Document, Layer, LayerKind};
 use crate::sequence::{ClipSource, Shown};
 use crate::shape::geometry::Affine;
@@ -146,7 +147,8 @@ fn measured(cx: &DriverCx<'_>, comp_space: bool) -> Option<[f64; 4]> {
     let comp = comp?;
     let id = cx.inst.layer_ref(LAYER_PARAM).or(ctx.layer)?;
     let layer = comp.layers.iter().find(|l| l.id == id)?;
-    let rect = layer_rect(doc, comp, layer, t, ctx)?;
+    let clock = GroupClocks::new(comp).comp_time_from(ctx.layer, id, t);
+    let rect = layer_rect(doc, comp, layer, clock, ctx)?;
     Some(if comp_space {
         to_comp(comp, layer, t, ctx, rect)
     } else {
@@ -206,6 +208,12 @@ pub fn layer_rect(
     context: &ExpressionContext,
 ) -> Option<[f64; 4]> {
     let lt = crate::time::layer_time(t, layer.start_offset.0);
+    let own = Arc::new(ExpressionContext {
+        layer: Some(layer.id),
+        comp_time: t,
+        ..context.increase_depth()
+    });
+    let _on = crate::expression::OnLayer::at(Arc::clone(&own), lt);
     let frame = |w: u32, h: u32| Some([0.0, 0.0, f64::from(w), f64::from(h)]);
     let footage = |item| {
         let size = FOOTAGE.read().ok().and_then(|s| s.get(&item).copied());
@@ -230,14 +238,9 @@ pub fn layer_rect(
             }
             // The words this layer shows at `t`, which an expression may write.
             // One level deeper, so a text that measures itself stops.
-            let words = document.resolved_text(Arc::new(ExpressionContext {
-                layer: Some(layer.id),
-                comp_time: t,
-                ..context.increase_depth()
-            }));
+            let (words, _, [dx, dy]) = crate::captions::show::spoken(document, own);
             // Centred or right-aligned words an expression gives sit where the
             // typed words' side was, as the picture draws them.
-            let [dx, dy] = crate::captions::show::typed_side(document, &words);
             crate::text::words_box(document, &words)
                 .map(|b| [b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy])
         }
@@ -281,8 +284,10 @@ fn to_comp(
     rect: [f64; 4],
 ) -> [f64; 4] {
     use crate::expression::space;
-    let read = space::reader(context, comp.id, t);
-    let space = space::space(&context.document, comp, layer, t, &read);
+    let clocks = GroupClocks::new(comp);
+    let at = |l: &Layer| clocks.comp_time_from(context.layer, l.id, t);
+    let read = space::reader(context, comp.id, at);
+    let space = space::space(&context.document, comp, layer, &at, &read);
     let corners = [
         (rect[0], rect[1]),
         (rect[2], rect[1]),
@@ -325,10 +330,11 @@ fn placement(layer: &Layer, t: f64, context: &ExpressionContext) -> Affine {
     let tr = &layer.transform;
     let v = |p: &crate::anim::Property| p.value_at_with_context(lt, ctx.clone());
     let (sx, sy) = (v(&tr.scale_x) / 100.0, v(&tr.scale_y) / 100.0);
-    let turn = v(&tr.rotation) + crate::orient::flat_turn(tr, lt);
+    let turn = v(&tr.rotation) + crate::orient::flat_turn(tr, lt, &v);
     let (sin, cos) = turn.to_radians().sin_cos();
+    let (x, y, _) = crate::motion_path::position(tr, lt, true, &v);
     Affine::translation(-v(&tr.anchor_x), -v(&tr.anchor_y))
         .then(&Affine([sx, 0.0, 0.0, sy, 0.0, 0.0]))
         .then(&Affine([cos, sin, -sin, cos, 0.0, 0.0]))
-        .then(&Affine::translation(v(&tr.position_x), v(&tr.position_y)))
+        .then(&Affine::translation(x, y))
 }

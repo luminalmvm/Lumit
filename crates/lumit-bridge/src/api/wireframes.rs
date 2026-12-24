@@ -460,6 +460,7 @@ impl CompositionReference {
             .map_err(|_| BridgeError::InvalidComp)?
             .0
             .to_f64();
+        let comp = &*lumit_core::group::retime::stilled(comp, t);
         let (w, h) = (f64::from(comp.width), f64::from(comp.height));
         let mut out = BridgeWireframes {
             layers: Vec::new(),
@@ -501,6 +502,8 @@ impl CompositionReference {
         let mut drops: Vec<P3> = Vec::new();
         let mut outlines: Vec<Outline> = Vec::new();
 
+        let context = lumit_core::model::comp_context(&doc, comp, t);
+        let read = lumit_core::model::context_reader(&context, t);
         for layer in &comp.layers {
             let live = layer.switches.visible
                 && t >= layer.in_point.0.to_f64()
@@ -528,21 +531,19 @@ impl CompositionReference {
                 lumit_render::placement::parent_world_placement(comp, layer, t, context)
                     .map(|m| m.map(|c| c.map(f64::from)))
             };
-            // Orientation in the rotations, and the z of anchor and scale.
+            // Orientation in the rotations.
             let mut placed =
-                lumit_core::orient::placed_at(layer, lt, !layer.is_3d(), &|p| p.value_at(lt));
+                lumit_core::orient::placed_at(layer, lt, !layer.is_3d(), &|p| read(layer, p));
             if tr.orient == lumit_core::orient::Orient::TowardsCamera {
-                let context = lumit_core::model::comp_context(&doc, comp, t);
-                let read = lumit_core::model::context_reader(&context, t);
                 let solves = lumit_render::track::solves_for(&doc);
                 lumit_core::orient::face_camera(comp, layer, t, &read, solves, &mut placed);
             }
-            let place = |anchor: P2, scale: P2| -> Place {
+            let place = || -> Place {
                 let f = |v: (f64, f64, f64)| (v.0 as f32, v.1 as f32, v.2 as f32);
                 let own = lumit_gpu::composite::place_matrix_3d(
                     f(placed.position),
-                    f((anchor.0, anchor.1, placed.anchor.2)),
-                    f((scale.0, scale.1, placed.scale.2)),
+                    f(placed.anchor),
+                    f(placed.scale),
                     f(placed.rotation_deg),
                 )
                 .map(|c| c.map(f64::from));
@@ -573,8 +574,6 @@ impl CompositionReference {
                     let poi = options
                         .two_node
                         .then(|| {
-                            let context = lumit_core::model::comp_context(&doc, comp, t);
-                            let read = lumit_core::model::context_reader(&context, t);
                             let solves = lumit_render::track::solves_for(&doc);
                             lumit_core::model::point_of_interest(comp, layer, t, &read, solves)
                         })
@@ -634,8 +633,6 @@ impl CompositionReference {
                     }
                     // Placed by the walk the lighting pass places it by, so
                     // the marks sit where it lights from.
-                    let context = lumit_core::model::comp_context(&doc, comp, t);
-                    let read = lumit_core::model::context_reader(&context, t);
                     let solves = lumit_render::track::solves_for(&doc);
                     let eye = lumit_core::model::eye_in_comp(comp, layer, t, &read, solves);
                     let own = eye.position;
@@ -679,11 +676,12 @@ impl CompositionReference {
                             BridgeWireLightKind::Point
                         }
                         L::Spot => {
-                            let half = (light.cone_angle.value_at(lt) * 0.5).clamp(0.0, 85.0);
+                            let half = (read(layer, &light.cone_angle) * 0.5).clamp(0.0, 85.0);
                             // Where the feather starts, as the lighting pass
                             // has it: a share of the cone's angle, or of its
                             // cosine for a light from before the row.
-                            let feather = light.cone_feather.value_at(lt).clamp(0.0, 100.0) / 100.0;
+                            let feather =
+                                read(layer, &light.cone_feather).clamp(0.0, 100.0) / 100.0;
                             let inner = if light.legacy_shape {
                                 let c = half.to_radians().cos();
                                 (c + (1.0 - c) * feather).clamp(-1.0, 1.0).acos()
@@ -708,8 +706,8 @@ impl CompositionReference {
                         }
                         L::Area => {
                             let (hw, hh) = (
-                                (light.size[0].value_at(lt) * 0.5).max(0.0),
-                                (light.size[1].value_at(lt) * 0.5).max(0.0),
+                                (read(layer, &light.size[0]) * 0.5).max(0.0),
+                                (read(layer, &light.size[1]) * 0.5).max(0.0),
                             );
                             ring(
                                 &[
@@ -748,8 +746,7 @@ impl CompositionReference {
                     let Some(c) = c else {
                         continue;
                     };
-                    let anchor = (tr.anchor_x.value_at(lt), tr.anchor_y.value_at(lt));
-                    let m = place(anchor, (tr.scale_x.value_at(lt), tr.scale_y.value_at(lt)));
+                    let m = place();
                     let c = c.map(|p| apply(&m, p.map(f64::from).into()));
                     reach_to.extend(c);
                     if only.is_some() {
@@ -790,8 +787,7 @@ impl CompositionReference {
                             }),
                         _ => (w, h, false),
                     };
-                    let anchor = (tr.anchor_x.value_at(lt), tr.anchor_y.value_at(lt));
-                    let m = place(anchor, (tr.scale_x.value_at(lt), tr.scale_y.value_at(lt)));
+                    let m = place();
                     let corners = [
                         apply(&m, (0.0, 0.0, 0.0)),
                         apply(&m, (nw, 0.0, 0.0)),
@@ -808,7 +804,7 @@ impl CompositionReference {
                     let mut segs = Vec::new();
                     ring(&corners, &mut segs);
                     if matches!(layer.kind, K::Null) {
-                        let (ax, ay) = anchor;
+                        let (ax, ay, _) = placed.anchor;
                         let arm = nw * 0.25;
                         segs.extend(
                             [

@@ -53,7 +53,7 @@ import 'dart:async';
 import 'dart:io' show Directory, File;
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, listEquals;
 import 'package:flutter/services.dart'
     show Clipboard, ClipboardData, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
@@ -280,7 +280,7 @@ Future<void> showExportDialogFrb({
   ProjectReference? project;
   try {
     final ui = context.read<LumitUiState>();
-    roi ??= ui.regionOfInterest;
+    roi ??= ui.regionsOfInterest['${comp.internalid}'];
     // The project's colour config, off the held summary rather than the file:
     // its space names fill the Colour section's dropdown.
     colour = ui.colourSummary;
@@ -454,6 +454,7 @@ class _ExportDialogState extends State<_ExportDialog> {
   bool _lockAspect = true;
   int _resizeWidth = 1920;
   int _resizeHeight = 1080;
+  double _aspect = 1920 / 1080;
 
   int _quality = 1;
   bool _effects = true;
@@ -549,6 +550,7 @@ class _ExportDialogState extends State<_ExportDialog> {
       _compHeight = settings.height;
       _resizeWidth = settings.width;
       _resizeHeight = settings.height;
+      _aspect = settings.width / settings.height;
       _compFps = settings.fpsNum / settings.fpsDen;
       _fps = _compFps;
       _compFrames = widget.comp.durationFrames();
@@ -656,12 +658,16 @@ class _ExportDialogState extends State<_ExportDialog> {
     final item =
         exportQueueList().where((item) => item.id == queued).firstOrNull;
     _failedItem = item?.state is BridgeExportQueueState_Failed;
+    _ofRun = item?.group != null;
     if (spec != null && item != null) _reopen(spec, item.path);
   }
 
   /// Whether the queued item it opened on had failed. Its settings cannot be
   /// changed in place, so it is queued again with the new ones.
   bool _failedItem = false;
+  bool _ofRun = false;
+
+  late List<double>? _region = widget.region;
 
   /// Open on a queued item's settings. Its footage was settled when it was
   /// queued, so that group goes.
@@ -669,12 +675,13 @@ class _ExportDialogState extends State<_ExportDialog> {
     _lacking = const [];
     _takeSpec(spec, exact: true);
     _edit(() {
-      _ownRate = spec.fps > 0 && (spec.fps - _compFps).abs() > 0.0005;
+      _ownRate = spec.fps > 0;
       _fps = spec.fps > 0 ? spec.fps : _compFps;
       _resize = spec.width > 0 && spec.height > 0;
       final (start, end) = (spec.rangeStartFrame, spec.rangeEndFrame);
       if (start < 0 || end <= start) {
         _span = _hasWorkArea ? _Span.workArea : _Span.wholeComp;
+        _unsaidRange = _range;
       } else if (_hasWorkArea && start == _workStart && end == _workEnd) {
         _span = _Span.workArea;
       } else if (start == 0 && end == _compFrames) {
@@ -685,6 +692,7 @@ class _ExportDialogState extends State<_ExportDialog> {
         _rangeEnd = end;
       }
       _useRegion = spec.useRegionOfInterest;
+      if (_useRegion) _region = spec.region.toList();
       for (final field in spec.metadata) {
         var target = _metadata.where((m) => m.key == field.key).firstOrNull;
         if (target == null) {
@@ -696,10 +704,15 @@ class _ExportDialogState extends State<_ExportDialog> {
       _openFolder = spec.openFolder;
       _makeANoise = spec.makeANoise;
       _path = _picked = _queuedPath = path;
+      _queuedCaptions = spec.captions;
+      _queuedAlso = spec.also;
     });
   }
 
   String? _queuedPath;
+  (int, int)? _unsaidRange;
+  BridgeCaptionsOut? _queuedCaptions;
+  List<BridgeExportAlso>? _queuedAlso;
 
   @override
   void dispose() {
@@ -724,6 +737,7 @@ class _ExportDialogState extends State<_ExportDialog> {
   /// rows saying the section did nothing, and a dead control says it better
   /// and in less room.
   bool get _picture => _caps.video || _images;
+  bool get _sounds => _caps.audio && (_audio || !_picture);
 
   /// The span in comp frames, end exclusive.
   (int, int) get _range => switch (_span) {
@@ -774,8 +788,7 @@ class _ExportDialogState extends State<_ExportDialog> {
     // multiply out, so the estimate simply is not offered — a file with a
     // picture whose rate nobody set has no size anyone can state.
     if (_caps.video && _bitrateBps <= 0) return line;
-    final bits = (_caps.video ? _bitrateBps : 0) +
-        (_audio && _caps.audio ? _audioRate : 0);
+    final bits = (_caps.video ? _bitrateBps : 0) + (_sounds ? _audioRate : 0);
     if (bits <= 0) return line;
     // Megabytes under a gigabyte, and nothing at all under a megabyte: an
     // estimate of nought is no estimate.
@@ -801,12 +814,19 @@ class _ExportDialogState extends State<_ExportDialog> {
         : BridgeExportLoudness(lufs: lufs, truePeakDb: _truePeakDb);
   }
 
-  BridgeExportSpec get _spec {
-    final (start, end) = _range;
+  bool get _silenced =>
+      _compTarget != null &&
+      _loudness == null &&
+      _presets.any((p) => p.name == _preset && p.readOnly);
+
+  BridgeExportSpec get _spec => _specOf(_captionsOut, _stems && _on.isEmpty);
+
+  BridgeExportSpec _specOf(BridgeCaptionsOut captions, bool stems) {
+    final (start, end) = _range == _unsaidRange ? (-1, -1) : _range;
     final (width, height) = _outputSize;
-    final own = width == _compWidth && height == _compHeight;
+    final own = !_resize && _divisor == 1;
     return BridgeExportSpec(
-      preset: _preset,
+      preset: _silenced ? '' : _preset,
       codec: _format.key,
       // Zero means "the composition's own size", which is what the engine
       // would work out anyway — sending it back only when it differs keeps a
@@ -817,7 +837,7 @@ class _ExportDialogState extends State<_ExportDialog> {
       peakMbps: _peak,
       bitrateAuto: _autoBitrate,
       constantBitrate: _constantBitrate,
-      fps: _fps,
+      fps: _ownRate ? _fps : 0,
       rangeStartFrame: start,
       rangeEndFrame: end,
       includeAudio: _audio,
@@ -831,7 +851,7 @@ class _ExportDialogState extends State<_ExportDialog> {
       colourSpace: _colourSpace,
       resample: _resample,
       renderGuides: _renderGuides,
-      captions: _captions,
+      captions: captions,
       motionBlur: _motionBlur,
       retimeBlend: _retimeBlend,
       useProxies: _useProxies,
@@ -840,7 +860,7 @@ class _ExportDialogState extends State<_ExportDialog> {
       cropBottom: _cropBottom,
       cropRight: _cropRight,
       useRegionOfInterest: _useRegion,
-      region: Float64List.fromList(widget.region ?? const []),
+      region: Float64List.fromList(_region ?? const []),
       metadata: [
         for (final field in _metadata)
           // Both halves, or neither: a value under no name has nowhere to go,
@@ -858,7 +878,7 @@ class _ExportDialogState extends State<_ExportDialog> {
       gifPalettePerFrame: _gifPalettePerFrame,
       gifPlays: _gifPlays,
       loudness: _loudness,
-      stems: _stems,
+      stems: stems,
       also: _alsoProbe ?? _alsoSpec,
     );
   }
@@ -1031,7 +1051,7 @@ class _ExportDialogState extends State<_ExportDialog> {
             l10n.exportReadingVideoRate('${(_bitrateBps / 1e6).round()}'),
         ],
       ExportSection.colour => [_colourSpaceLabel(_colourSpace)],
-      ExportSection.audio => _audio && _caps.audio
+      ExportSection.audio => _sounds
           ? [
               _sampleRateLabel(_audioSampleRate),
               _audioChannels == 1 ? l10n.exportAudioMono : l10n.exportAudioStereo,
@@ -2045,8 +2065,8 @@ class _ExportDialogState extends State<_ExportDialog> {
   /// goes dead entire rather than offering four rows that write nothing.
   Widget _audioGroup(LumitTheme t) {
     final dim = !_caps.audio;
-    final off = _audio ? null : l10n.tipExportAudioOff;
-    final live = _caps.audio && _audio;
+    final off = _audio || !_picture ? null : l10n.tipExportAudioOff;
+    final live = _sounds;
     return _group(
       t,
       ExportSection.audio,
@@ -2084,7 +2104,7 @@ class _ExportDialogState extends State<_ExportDialog> {
                   value: _audioSampleRate,
                   options: _sampleRates,
                   label: _sampleRateLabel,
-                  onChanged: _caps.audio && _audio
+                  onChanged: _sounds
                       ? (r) => _edit(() => _audioSampleRate = r)
                       : null,
                 ),
@@ -2110,10 +2130,9 @@ class _ExportDialogState extends State<_ExportDialog> {
                       : d >= 24
                           ? l10n.exportAudio24Bit
                           : l10n.exportAudio16Bit,
-                  onChanged:
-                      _caps.audio && _caps.audioDepths.length > 1 && _audio
-                          ? (d) => _edit(() => _audioDepth = d)
-                          : null,
+                  onChanged: _sounds && _caps.audioDepths.length > 1
+                      ? (d) => _edit(() => _audioDepth = d)
+                      : null,
                 ),
               ),
             ),
@@ -2129,7 +2148,7 @@ class _ExportDialogState extends State<_ExportDialog> {
                   options: const [2, 1],
                   label: (c) =>
                       c == 1 ? l10n.exportAudioMono : l10n.exportAudioStereo,
-                  onChanged: _caps.audio && _audio
+                  onChanged: _sounds
                       ? (c) => _edit(() => _audioChannels = c)
                       : null,
                 ),
@@ -2147,7 +2166,7 @@ class _ExportDialogState extends State<_ExportDialog> {
                   value: _audioRate,
                   options: _audioRates,
                   label: (r) => l10n.exportReadingAudioRate('${r ~/ 1000}'),
-                  onChanged: _caps.audioBitRate && _audio
+                  onChanged: _caps.audioBitRate && _sounds
                       ? (r) => _edit(() => _audioRate = r)
                       : null,
                 ),
@@ -2245,9 +2264,15 @@ class _ExportDialogState extends State<_ExportDialog> {
             t,
             l10n.exportStems,
             _why(
-              off,
-              _tick(t, 'export-stems', l10n.exportStemsEach, _stems,
-                  live ? (on) => _edit(() => _stems = on) : null),
+              _on.isEmpty ? off : l10n.tipExportAlsoRemote,
+              _tick(
+                  t,
+                  'export-stems',
+                  l10n.exportStemsEach,
+                  _stems && _on.isEmpty,
+                  live && _on.isEmpty
+                      ? (on) => _edit(() => _stems = on)
+                      : null),
             ),
             dimmed: dim,
           ),
@@ -2730,14 +2755,15 @@ class _ExportDialogState extends State<_ExportDialog> {
   void _setFormat(_Format format) => _edit(() {
         _format = format;
         if (format.key == 'exr' && _colourFromConfig) _colourSpace = '';
-        // A chosen path keeps its stem but not its extension — `shot.mp4` as a
-        // PNG sequence would write `shot.mp4.00001`-shaped nonsense.
-        final path = _path;
-        if (path != null) {
-          _path = path.replaceFirst(
-              RegExp(r'\.[A-Za-z0-9]+$'), '.${format.extension}');
-        }
+        _retypePath();
       });
+
+  void _retypePath() {
+    // A chosen path keeps its stem but not its extension — `shot.mp4` as a
+    // PNG sequence would write `shot.mp4.00001`-shaped nonsense.
+    _path = _path?.replaceFirst(
+        RegExp(r'\.[A-Za-z0-9]+$'), '.${_format.extension}');
+  }
 
   /// A preset fills every field it names — it is the whole settings payload,
   /// not a stamp on three of them.
@@ -2763,19 +2789,20 @@ class _ExportDialogState extends State<_ExportDialog> {
         (f) => f.key == stored.codec,
         orElse: () => _formats.first,
       );
-      if (stored.width > 0 && stored.height > 0) {
-        _resize = true;
+      if (!exact) _retypePath();
+      _divisor = 1;
+      _resize = stored.width > 0 && stored.height > 0;
+      if (_resize) {
         _resizeWidth = stored.width;
         _resizeHeight = stored.height;
+        _aspect = stored.width / stored.height;
       }
       _bitrate = stored.bitrateMbps;
       _peak = stored.peakMbps;
       _autoBitrate = stored.bitrateAuto;
       _constantBitrate = stored.constantBitrate;
-      if (stored.fps > 0) {
-        _ownRate = true;
-        _fps = stored.fps;
-      }
+      _ownRate = stored.fps > 0;
+      _fps = _ownRate ? stored.fps : _compFps;
       _audio = stored.includeAudio;
       _audioRate = stored.audioBitRate.toInt();
       // A preset written before these fields existed carries the defaults the
@@ -2899,7 +2926,8 @@ class _ExportDialogState extends State<_ExportDialog> {
     final name = _presetName.text.trim();
     if (name.isEmpty) return;
     try {
-      exportPresetSave(name: name, spec: _spec);
+      exportPresetSave(
+          name: name, spec: _specOf(_captions, _stems));
     } catch (error) {
       setState(() => _refused = '$error');
       return;
@@ -2928,19 +2956,14 @@ class _ExportDialogState extends State<_ExportDialog> {
   }
 
   void _setResize({int? width, int? height}) => _edit(() {
-        if (width != null) {
-          final ratio = _resizeHeight / _resizeWidth;
-          _resizeWidth = width;
-          if (_lockAspect) {
-            _resizeHeight = (width * ratio).round().clamp(16, 16384);
-          }
-        }
-        if (height != null) {
-          final ratio = _resizeWidth / _resizeHeight;
-          _resizeHeight = height;
-          if (_lockAspect) {
-            _resizeWidth = (height * ratio).round().clamp(16, 16384);
-          }
+        _resizeWidth = width ?? _resizeWidth;
+        _resizeHeight = height ?? _resizeHeight;
+        if (!_lockAspect) {
+          _aspect = _resizeWidth / _resizeHeight;
+        } else if (width != null) {
+          _resizeHeight = (width / _aspect).round().clamp(16, 16384);
+        } else {
+          _resizeWidth = (_resizeHeight * _aspect).round().clamp(16, 16384);
         }
       });
 
@@ -3013,7 +3036,7 @@ class _ExportDialogState extends State<_ExportDialog> {
         exportPathTaken(
             path: path,
             codec: _format.key,
-            captions: _captions,
+            captions: _captionsOut,
             also: _spec.also)) {
       final keep = await askLumitChoice<bool>(
         context: context,
@@ -3029,7 +3052,7 @@ class _ExportDialogState extends State<_ExportDialog> {
         path = exportFreePath(
             path: path,
             codec: _format.key,
-            captions: _captions,
+            captions: _captionsOut,
             also: _spec.also);
         setState(() => _path = path);
       }
@@ -3268,7 +3291,10 @@ class _ExportDialogState extends State<_ExportDialog> {
     var path = _path;
     final id = widget.queued;
     if (path == null || id == null) return;
-    if (path != _queuedPath &&
+    final same = path == _queuedPath &&
+        _captionsOut == _queuedCaptions &&
+        listEquals(_spec.also, _queuedAlso);
+    if (!same &&
         (path != _picked ||
             _images ||
             _captionsBeside ||
@@ -3276,8 +3302,9 @@ class _ExportDialogState extends State<_ExportDialog> {
         exportPathTaken(
             path: path,
             codec: _format.key,
-            captions: _captions,
-            also: _spec.also)) {
+            captions: _captionsOut,
+            also: _spec.also,
+            except: id)) {
       final keep = await askLumitChoice<bool>(
         context: context,
         title: l10n.exportOverwriteTitle,
@@ -3292,13 +3319,18 @@ class _ExportDialogState extends State<_ExportDialog> {
         path = exportFreePath(
             path: path,
             codec: _format.key,
-            captions: _captions,
+            captions: _captionsOut,
             also: _spec.also);
       }
     }
     if (_failedItem) {
       try {
-        widget.comp.queueExport(spec: _spec, path: path, start: false);
+        final copy = _ofRun ? exportQueueAgain(id: id) : null;
+        if (copy == null) {
+          widget.comp.queueExport(spec: _spec, path: path, start: false);
+        } else {
+          exportQueueUpdate(id: copy, spec: _spec, path: path);
+        }
       } catch (error) {
         setState(() => _refused = '$error');
         return;

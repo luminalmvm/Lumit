@@ -126,6 +126,8 @@ const PHYS_MASK_TILES: u32 = 32u;
 const PHYS_PAIRS_PER_JOB: u32 = 16u;
 const PHYS_SAMPLES: u32 = 4096u;
 const PHYS_BEND: f32 = 0.25;
+const PHYS_DIM: f32 = 0.0006;
+const PHYS_DIM_BASE: f32 = 3.0;
 
 var<workgroup> phys_tile_sum: array<atomic<u32>, 1536>;
 var<workgroup> phys_tile_head: vec4<u32>;
@@ -188,10 +190,27 @@ fn phys_depth_word(i: u32) -> u32 {
     return phys_tail() + PHYS_TAIL_WORDS + (i / PHYS_LIGHT_WORDS) * 2u;
 }
 
+fn phys_fixed_or_none(v: f32) -> vec2<u32> {
+    if (!(v > 0.0)) {
+        return vec2<u32>(0u);
+    }
+    return phys_to_fixed(v, PHYS_TWO_POW_32);
+}
+
 fn phys_deposit(i: u32, c: vec3<f32>, z: f32) {
-    phys_light_add(i, c.x);
-    phys_light_add(i + 2u, c.y);
-    phys_light_add(i + 4u, c.z);
+    let r = phys_fixed_or_none(c.x);
+    let g = phys_fixed_or_none(c.y);
+    let b = phys_fixed_or_none(c.z);
+    let was_r = atomicAdd(&phys_light[i], r.x);
+    let was_g = atomicAdd(&phys_light[i + 2u], g.x);
+    let was_b = atomicAdd(&phys_light[i + 4u], b.x);
+    let was = vec3<u32>(was_r, was_g, was_b);
+    let up = vec3<u32>(r.y, g.y, b.y) + select(vec3<u32>(0u), vec3<u32>(1u), was > ~vec3<u32>(r.x, g.x, b.x));
+    if (any(up != vec3<u32>(0u))) {
+        atomicAdd(&phys_light[i + 1u], up.x);
+        atomicAdd(&phys_light[i + 3u], up.y);
+        atomicAdd(&phys_light[i + 5u], up.z);
+    }
     if (phys_flag(1u)) {
         phys_light_add(phys_depth_word(i), z * phys_lum(c));
     }
@@ -302,8 +321,8 @@ fn phys_footprint(r: f32, soft: bool) -> i32 {
     return select(i32(ceil(r + max(1.0, phys_feather(r)))), i32(ceil(sigma * 2.5)), r < 1.5 || soft);
 }
 
-fn phys_edge(level: u32) -> f32 {
-    return select(0.5, 1.0, level > 0u);
+fn phys_edge(level: u32, r: f32) -> f32 {
+    return select(0.5, 1.0, level > 0u && r > 8.0);
 }
 
 fn phys_round(level: u32, x: f32, y: f32, r: f32, rgb: vec3<f32>, soft: bool) -> PhysPoint {
@@ -314,7 +333,7 @@ fn phys_round(level: u32, x: f32, y: f32, r: f32, rgb: vec3<f32>, soft: bool) ->
     let fy = i32(floor(y));
     let inv2s2 = 1.0 / (sigma * (sigma + sigma));
     var iris = phys_disc(0.0);
-    iris.edge = max(phys_edge(level), phys_feather(r));
+    iris.edge = max(phys_edge(level, r), phys_feather(r));
     let reach = r + iris.edge;
     var sum = 0.0;
     if (normal_draw) {
@@ -409,8 +428,8 @@ fn phys_disc_weight(d: vec2<f32>, r: f32, off: vec2<f32>, iris: PhysDisc) -> f32
 
 fn phys_bokeh(level: u32, x: f32, y: f32, r: f32, rgb: vec3<f32>, soft: bool, b: f32) -> PhysPoint {
     var iris = phys_disc(b);
-    iris.edge = max(phys_edge(level), phys_feather(r));
-    let normal_draw = r < 1.5 || soft;
+    iris.edge = max(phys_edge(level, r), phys_feather(r));
+    let normal_draw = r < select(1.5, 1.0, level > 0u) || soft;
     let sa = sqrt(iris.aspect);
     var m = mat2x2<f32>(sa, 0.0, 0.0, 1.0 / sa);
     let c = vec2<f32>(f32(phys_level_dim(phys_view.size.x, level)), f32(phys_level_dim(phys_view.size.y, level))) * 0.5;
@@ -671,7 +690,7 @@ fn phys_swept_weight(span: PhysSpan, px: i32, py: i32) -> f32 {
         return phys_smear_weight(span, px, py, len);
     }
     let r = span.rl;
-    let e = phys_edge(span.level);
+    let e = phys_edge(span.level, r);
     let ro = r + e;
     let ri = max(r - e, 0.0);
     let dx = span.ab.x / len;
@@ -691,6 +710,23 @@ fn phys_swept_weight(span: PhysSpan, px: i32, py: i32) -> f32 {
     let ho = sqrt(ro * ro - v2);
     let cover = max(min(u + ho, len) - max(u - ho, 0.0), 0.0) + max(min(u + hi, len) - max(u - hi, 0.0), 0.0);
     return (1.0 / ((r * r + e * e) * 3.14159274 * len)) * (cover * 0.5);
+}
+
+fn phys_even(a: vec3<f32>, b: vec3<f32>, r: f32) -> bool {
+    if (!phys_flag(2u)) {
+        return true;
+    }
+    let low = min(a.xy, b.xy) - 2.0 * r;
+    let gap = (max(a.xy, b.xy) + 2.0 * r - low) * 0.5;
+    var least = 1.0;
+    var most = 0.0;
+    for (var i = 0; i < 9; i = i + 1) {
+        let q = vec2<i32>(floor(low + gap * vec2<f32>(f32(i % 3), f32(i / 3))));
+        let h = phys_hide(0u, q.x, q.y, (a.z + b.z) * 0.5, r);
+        least = min(least, h);
+        most = max(most, h);
+    }
+    return most - least < 0.05;
 }
 
 fn phys_span(job: PhysJob) -> PhysSpan {
@@ -722,8 +758,12 @@ fn phys_span(job: PhysJob) -> PhysSpan {
     let coc = ((phys_view.light.x * 0.5) * abs(zm - phys_view.lens.w)) / zm;
     let geo = max(phys_view.light.y, (d * 0.5) * s);
     let r = max(geo, coc);
-    let defocus = select(0.0, (coc - geo) / coc, coc > geo);
     let soft = phys_view.step.z > 0.5;
+    let light = max(colour.r, max(colour.g, colour.b)) * w * area * phys_view.light.z * phys_view.light.w;
+    let peak = light * select(2.0, 1.0, phys_plain(1.0)) / (r * (3.14159274 * r + 2.0 * distance(a.xy, b.xy)));
+    let dim = peak < PHYS_DIM && !soft && !phys_flag(8u);
+    let small = r <= PHYS_DIM_BASE;
+    let defocus = select(0.0, (coc - geo) / coc, coc > geo && !(dim && small));
     var level = 0u;
     var rl = 0.0;
     if (soft) {
@@ -735,8 +775,13 @@ fn phys_span(job: PhysJob) -> PhysSpan {
             rl = sqrt(max(sc * ((r * (r * 0.49) + f32(1u << (l0 + l0)) * 0.25) * sc) - 0.25, 0.0)) / 0.7;
         }
     } else {
-        level = phys_level_of(r, 32.0);
+        let coarse = dim && !small && phys_even(a, b, r);
+        level = phys_level_of(r, select(32.0, PHYS_DIM_BASE, coarse));
         rl = r * exp2(-f32(level));
+        if (coarse) {
+            let wide = rl * rl + 0.416666667 * exp2(-f32(level + level)) - 0.444444444;
+            rl = select(sqrt(wide * 0.510204082), sqrt(wide - 0.416666667), wide > 2.67 || !phys_plain(defocus));
+        }
     }
     let scale = exp2(-f32(level));
     rl = min(rl, 40.0);
@@ -1394,13 +1439,6 @@ fn phys_sheet_put(j: u32, span: PhysSpan, box: vec4<i32>) {
     phys_sheet[j] = PhysStreak(vec4<f32>(span.a, span.ab), vec4<f32>(light, span.rl), vec4<f32>(span.za, span.dz, f32(span.n), f32(span.swept + 4u * span.soft)));
 }
 
-fn phys_fixed_or_none(v: f32) -> vec2<u32> {
-    if (!(v > 0.0)) {
-        return vec2<u32>(0u);
-    }
-    return phys_to_fixed(v, PHYS_TWO_POW_32);
-}
-
 @compute @workgroup_size(256)
 fn phys_tile_round(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>, @builtin(local_invocation_index) lane: u32) {
     let tile = wg.y * groups.x + wg.x;
@@ -1526,7 +1564,7 @@ fn phys_dot_weight(level: u32, p: vec2<f32>, r: f32, soft: bool, at: vec2<i32>) 
         let sigma = max(r * 0.7, 0.35);
         w = exp2(dot(q, q) / (sigma * (sigma + sigma)) * -1.44269502);
     } else {
-        let edge = max(phys_edge(level), phys_feather(r));
+        let edge = max(phys_edge(level, r), phys_feather(r));
         w = clamp((r + edge - length(q)) * 0.5 / edge, 0.0, 1.0);
     }
     return select(0.0, w, w >= 0.001);

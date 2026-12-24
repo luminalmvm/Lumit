@@ -69,9 +69,16 @@ struct Params {
     position_5: f32,
 };
 
-fn vo_hash(c: vec2<i32>, salt: u32) -> f32 {
-    var h = (bitcast<u32>(c.x) * 0x8da6b343u) ^ (bitcast<u32>(c.y) * 0xd8163841u) ^ (salt * 0xcb1ab31fu);
-    h ^= (p.seed * 0x9e3779b9u) ^ lumit.seed;
+fn sx_hash(c: vec2<i32>, salt: u32) -> f32 {
+    return sx_salted(sx_key(c), salt);
+}
+
+fn sx_key(c: vec2<i32>) -> u32 {
+    return (bitcast<u32>(c.x) * 0x8da6b343u) ^ (bitcast<u32>(c.y) * 0xd8163841u) ^ (p.seed * 0x9e3779b9u) ^ lumit.seed;
+}
+
+fn sx_salted(key: u32, salt: u32) -> f32 {
+    var h = key ^ (salt * 0xcb1ab31fu);
     h ^= h >> 16u;
     h *= 0x7feb352du;
     h ^= h >> 15u;
@@ -82,18 +89,21 @@ fn vo_hash(c: vec2<i32>, salt: u32) -> f32 {
 
 // The point of cell c, in cell units, moving round a circle as Evolution turns.
 fn vo_point(c: vec2<i32>) -> vec2<f32> {
-    let r = p.randomness / 100.0;
-    let phase = radians(p.evolution) + 6.2831853 * vo_hash(c, 3u);
-    let home = vec2<f32>(vo_hash(c, 1u), vo_hash(c, 2u));
+    let key = sx_key(c);
+    let phase = radians(p.evolution) + 6.2831853 * sx_salted(key, 3u);
+    let home = vec2<f32>(sx_salted(key, 1u), sx_salted(key, 2u));
     let wander = 0.5 + 0.35 * vec2<f32>(cos(phase), sin(phase));
-    return vec2<f32>(c) + mix(vec2<f32>(0.5), mix(home, wander, 0.5), r);
+    return vec2<f32>(c) + mix(vec2<f32>(0.5), mix(home, wander, 0.5), p.randomness / 100.0);
 }
 
-// The distance by the chosen metric. Euclidean is the built-in `distance`,
-// so the three modes Voronoi always had draw as they did.
-fn vo_dist(a: vec2<f32>, b: vec2<f32>) -> f32 {
+fn vo_margin() -> f32 {
+    return 0.4999 - 0.425 * p.randomness / 100.0;
+}
+
+// The distance by the chosen metric.
+fn vo_dist(a: vec2<f32>, b: vec2<f32>, metric: u32) -> f32 {
     let d = abs(a - b);
-    switch p.metric {
+    switch metric {
         case 1u: { return d.x + d.y; }
         case 2u: { return max(d.x, d.y); }
         case 3u: {
@@ -104,143 +114,253 @@ fn vo_dist(a: vec2<f32>, b: vec2<f32>) -> f32 {
     }
 }
 
-// One layer's F1, F2 and smooth F1 at q (cell units), and the nearest cell.
-struct VoLayer {
+struct VoNear {
     f1: f32,
     f2: f32,
-    smooth_f1: f32,
-    near: vec2<i32>,
+    cell: vec2<i32>,
+    cell_2: vec2<i32>,
+    at: vec2<f32>,
+    at_2: vec2<f32>,
 };
 
-fn vo_layer(q: vec2<f32>) -> VoLayer {
+// Skips the cell `o` away from q's own if all of it is too far to matter.
+fn vo_try(n: VoNear, q: vec2<f32>, o: vec2<i32>, metric: u32, one: bool) -> VoNear {
+    if (vo_least(q, o, metric) >= select(n.f2, n.f1, one)) {
+        return n;
+    }
+    let c = vec2<i32>(floor(q)) + o;
+    let at = vo_point(c);
+    let d = vo_dist(q, at, metric);
+    if (d < n.f1) {
+        return VoNear(d, n.f1, c, n.cell, at, n.at);
+    }
+    if (d < n.f2) {
+        return VoNear(n.f1, d, n.cell, c, n.at, at);
+    }
+    return n;
+}
+
+fn vo_away(q: vec2<f32>, o: vec2<i32>) -> vec2<f32> {
+    let f = q - floor(q) - vec2<f32>(o);
+    let m = vo_margin();
+    return max(max(m - f, f - 1.0 + m), vec2<f32>(0.0));
+}
+
+fn vo_least(q: vec2<f32>, o: vec2<i32>, metric: u32) -> f32 {
+    let away = vo_away(q, o);
+    return select(max(away.x, away.y), length(away), metric == 0u);
+}
+
+fn vo_near(q: vec2<f32>, metric: u32, one: bool) -> VoNear {
+    let c = vec2<i32>(floor(q));
+    var n = VoNear(1e9, 1e9, c, c, vec2<f32>(0.0), vec2<f32>(0.0));
+    n = vo_try(n, q, vec2<i32>(0, 0), metric, one);
+    n = vo_try(n, q, vec2<i32>(-1, 0), metric, one);
+    n = vo_try(n, q, vec2<i32>(1, 0), metric, one);
+    n = vo_try(n, q, vec2<i32>(0, -1), metric, one);
+    n = vo_try(n, q, vec2<i32>(0, 1), metric, one);
+    n = vo_try(n, q, vec2<i32>(-1, -1), metric, one);
+    n = vo_try(n, q, vec2<i32>(1, -1), metric, one);
+    n = vo_try(n, q, vec2<i32>(-1, 1), metric, one);
+    n = vo_try(n, q, vec2<i32>(1, 1), metric, one);
+    if (vo_ring(q) < select(n.f2, n.f1, one)) {
+        for (var k = 0; k < 16; k += 1) {
+            n = vo_try(n, q, vo_ring_cell(k), metric, one);
+        }
+    }
+    return n;
+}
+
+// The least distance to any point two cells off, and those 16 cells.
+fn vo_ring(q: vec2<f32>) -> f32 {
+    let f = q - floor(q);
+    let side = min(f, 1.0 - f);
+    return 1.0 + vo_margin() + min(side.x, side.y);
+}
+
+fn vo_ring_cell(k: i32) -> vec2<i32> {
+    let run = (k & 3) - 2;
+    let flip = 1 - (k >> 2 & 1) * 2;
+    let o = vec2<i32>(run, -2) * flip;
+    return select(o, vec2<i32>(-o.y, o.x), k > 7);
+}
+
+// Each point pulls the value toward itself by how close the two are.
+fn vo_smooth(q: vec2<f32>) -> f32 {
     let base = vec2<i32>(floor(q));
-    var out = VoLayer(1e9, 1e9, 8.0, base);
-    // Blender's smooth minimum: each point pulls the running value toward
-    // itself by how close the two already are.
     let k = max(p.smoothness / 100.0, 1e-4) * 0.5;
+    var v = 8.0;
     for (var y = -2; y <= 2; y += 1) {
         for (var x = -2; x <= 2; x += 1) {
-            let c = base + vec2<i32>(x, y);
-            let d = vo_dist(q, vo_point(c));
-            if (d < out.f1) {
-                out.f2 = out.f1;
-                out.f1 = d;
-                out.near = c;
-            } else if (d < out.f2) {
-                out.f2 = d;
-            }
-            if (p.mode == 4u) {
-                let h = smoothstep(0.0, 1.0, 0.5 + 0.5 * (out.smooth_f1 - d) / k);
-                out.smooth_f1 = mix(out.smooth_f1, d, h) - k * h * (1.0 - h);
+            if (vo_least(q, vec2<i32>(x, y), p.metric) < v + k) {
+                let d = vo_dist(q, vo_point(base + vec2<i32>(x, y)), p.metric);
+                let h = smoothstep(0.0, 1.0, 0.5 + 0.5 * (v - d) / k);
+                v = mix(v, d, h) - k * h * (1.0 - h);
             }
         }
     }
-    return out;
+    return v;
+}
+
+fn vo_wall(edge: f32, q: vec2<f32>, n: VoNear, o: vec2<i32>) -> f32 {
+    if ((length(vo_away(q, o)) - n.f1) * 0.5 >= edge) {
+        return edge;
+    }
+    let pt = vo_point(vec2<i32>(floor(q)) + o);
+    let gap = pt - n.at;
+    if (dot(gap, gap) <= 1e-8) {
+        return edge;
+    }
+    return min(edge, dot((pt + n.at) * 0.5 - q, normalize(gap)));
 }
 
 // The true distance from q to the nearest border, in cell units: the
 // shortest way to any bisector between the nearest point and another.
-fn vo_edge(q: vec2<f32>) -> f32 {
-    let base = vec2<i32>(floor(q));
-    var near_pt = vec2<f32>(0.0);
-    var best = 1e9;
-    for (var y = -1; y <= 1; y += 1) {
-        for (var x = -1; x <= 1; x += 1) {
-            let pt = vo_point(base + vec2<i32>(x, y));
-            let d = distance(q, pt);
-            if (d < best) {
-                best = d;
-                near_pt = pt;
-            }
-        }
+fn vo_edge(q: vec2<f32>, near: VoNear) -> f32 {
+    var n = near;
+    if (p.metric != 0u) {
+        n = vo_near(q, 0u, true);
     }
     var edge = 1e9;
-    for (var y = -2; y <= 2; y += 1) {
-        for (var x = -2; x <= 2; x += 1) {
-            let pt = vo_point(base + vec2<i32>(x, y));
-            let gap = pt - near_pt;
-            if (dot(gap, gap) > 1e-8) {
-                let mid = (pt + near_pt) * 0.5;
-                edge = min(edge, dot(mid - q, normalize(gap)));
-            }
+    for (var y = -1; y <= 1; y += 1) {
+        for (var x = -1; x <= 1; x += 1) {
+            edge = vo_wall(edge, q, n, vec2<i32>(x, y));
+        }
+    }
+    if ((vo_ring(q) - n.f1) * 0.5 < edge) {
+        for (var k = 0; k < 16; k += 1) {
+            edge = vo_wall(edge, q, n, vo_ring_cell(k));
         }
     }
     return edge;
 }
 
-fn vo_radius(q: vec2<f32>) -> f32 {
-    let near = vo_layer(q).near;
-    let pt = vo_point(near);
+fn vo_radius(cell: vec2<i32>, pt: vec2<f32>) -> f32 {
     var gap = 1e9;
-    for (var y = -2; y <= 2; y += 1) {
-        for (var x = -2; x <= 2; x += 1) {
+    for (var y = -1; y <= 1; y += 1) {
+        for (var x = -1; x <= 1; x += 1) {
             if (x != 0 || y != 0) {
-                gap = min(gap, distance(pt, vo_point(near + vec2<i32>(x, y))));
+                gap = min(gap, distance(pt, vo_point(cell + vec2<i32>(x, y))));
             }
+        }
+    }
+    if (vo_ring(pt) < gap) {
+        for (var k = 0; k < 16; k += 1) {
+            gap = min(gap, distance(pt, vo_point(cell + vo_ring_cell(k))));
         }
     }
     return gap * 0.5;
 }
 
+// How much of a pixel, `px` cells wide, is in the nearest cell, not the next.
+fn vo_share(q: vec2<f32>, n: VoNear, px: f32) -> f32 {
+    var to_edge = (n.f2 * n.f2 - n.f1 * n.f1) * 0.5 / max(distance(n.at, n.at_2), 1e-6);
+    if (p.metric != 0u) {
+        let far = n.f2 - n.f1;
+        let x = q + vec2<f32>(0.01, 0.0);
+        let y = q + vec2<f32>(0.0, 0.01);
+        let slope = vec2<f32>(
+            vo_dist(x, n.at_2, p.metric) - vo_dist(x, n.at, p.metric) - far,
+            vo_dist(y, n.at_2, p.metric) - vo_dist(y, n.at, p.metric) - far) * 100.0;
+        to_edge = far / max(length(slope), 1e-3);
+    }
+    return clamp(0.5 + to_edge / px, 0.0, 1.0);
+}
 
-// The first Stops colours, sorted by Position, read at t (0 to 1), after
-// Progression has bent t: Quadratic squares it, Easing eases it in and out.
+// Progression bends t: Quadratic squares it, Easing eases it in and out.
+fn sc_bend(t_in: f32) -> f32 {
+    if (p.progression == 0u) {
+        return t_in;
+    }
+    let t = clamp(t_in, 0.0, 1.0);
+    return select(t * t * (3.0 - 2.0 * t), t * t, p.progression == 1u);
+}
+
+// The stops either side of t. Of several at one Position, the last counts
+// from above and the first from below.
+struct ScStops {
+    low: vec4<f32>,
+    high: vec4<f32>,
+    low_at: f32,
+    high_at: f32,
+};
+
+fn sc_stop(s: ScStops, t: f32, position: f32, colour: vec4<f32>) -> ScStops {
+    var o = s;
+    let at = position / 100.0;
+    if (at < t) {
+        if (at >= s.low_at) {
+            o.low = colour;
+            o.low_at = at;
+        }
+    } else if (at < s.high_at) {
+        o.high = colour;
+        o.high_at = at;
+    }
+    return o;
+}
+
+fn sc_stops(t: f32) -> ScStops {
+    var s = ScStops(p.colour_1, p.colour_1, -1e9, 1e9);
+    s = sc_stop(s, t, p.position_1, p.colour_1);
+    s = sc_stop(s, t, p.position_2, p.colour_2);
+    if (p.stops > 2) {
+        s = sc_stop(s, t, p.position_3, p.colour_3);
+    }
+    if (p.stops > 3) {
+        s = sc_stop(s, t, p.position_4, p.colour_4);
+    }
+    if (p.stops > 4) {
+        s = sc_stop(s, t, p.position_5, p.colour_5);
+    }
+    if (s.low_at < -1e8) {
+        s.low = s.high;
+    }
+    if (s.high_at > 1e8) {
+        s.high = s.low;
+    }
+    s.low = lumit_premult(s.low);
+    s.high = lumit_premult(s.high);
+    return s;
+}
+
 // Colours are mixed premultiplied, so a clear stop fades without a fringe.
 fn sc_ramp(t_in: f32) -> vec4<f32> {
-    var t = t_in;
-    if (p.progression != 0u) {
-        t = clamp(t, 0.0, 1.0);
-        if (p.progression == 1u) {
-            t = t * t;
-        } else {
-            t = t * t * (3.0 - 2.0 * t);
-        }
+    let t = sc_bend(t_in);
+    let s = sc_stops(t);
+    if (p.interpolation == 2u) {
+        return s.low;
     }
-    let n = clamp(p.stops, 2, 5);
-    var pos = array<f32, 5>(p.position_1, p.position_2, p.position_3, p.position_4, p.position_5);
-    var col = array<vec4<f32>, 5>(p.colour_1, p.colour_2, p.colour_3, p.colour_4, p.colour_5);
-    for (var i = 0; i < 5; i += 1) {
-        pos[i] = pos[i] / 100.0;
-        col[i] = lumit_premult(col[i]);
+    var f = clamp((t - s.low_at) / max(s.high_at - s.low_at, 1e-6), 0.0, 1.0);
+    if (p.interpolation == 1u) {
+        f = f * f * (3.0 - 2.0 * f);
     }
-    for (var i = 1; i < n; i += 1) {
-        var j = i;
-        loop {
-            if (j <= 0 || pos[j - 1] <= pos[j]) {
-                break;
-            }
-            let tp = pos[j];
-            pos[j] = pos[j - 1];
-            pos[j - 1] = tp;
-            let tc = col[j];
-            col[j] = col[j - 1];
-            col[j - 1] = tc;
-            j -= 1;
-        }
+    return mix(s.low, s.high, f);
+}
+fn vo_colour(cell: vec2<i32>, at: vec2<f32>) -> vec4<f32> {
+    if (p.mode == 6u) {
+        return sc_ramp(clamp(vo_radius(cell, at) * 2.0, 0.0, 1.0));
     }
-    if (t <= pos[0]) {
-        return col[0];
-    }
-    for (var i = 1; i < n; i += 1) {
-        if (t <= pos[i]) {
-            if (p.interpolation == 2u) {
-                return col[i - 1];
-            }
-            var f = (t - pos[i - 1]) / max(pos[i] - pos[i - 1], 1e-6);
-            if (p.interpolation == 1u) {
-                f = f * f * (3.0 - 2.0 * f);
-            }
-            return mix(col[i - 1], col[i], f);
-        }
-    }
-    return col[n - 1];
+    return sc_ramp(sx_hash(cell, 7u));
+}
+
+// Chess cells: each split in four through its point, light and dark by turns.
+fn vo_quarter(q: vec2<f32>, cell: vec2<i32>, at: vec2<f32>, px: f32) -> f32 {
+    let w = clamp((q - at) / px + 0.5, vec2<f32>(0.0), vec2<f32>(1.0));
+    let k = w.x * w.y + (1.0 - w.x) * (1.0 - w.y);
+    return select(k, 1.0 - k, sx_hash(cell, 11u) < 0.5);
 }
 
 fn shade(uv: vec2<f32>) -> vec4<f32> {
     let size = max(p.cell_size, 1.0);
     let q = (lumit_px(uv) - p.offset) / size;
-    let first = vo_layer(q);
-    var t = vo_hash(first.near, 7u);
+    let pixel = 1.0 / max(lumit.comp_scale, 1e-3);
+    let px = pixel / size;
+    var near: VoNear;
+    if (p.mode != 4u) {
+        near = vo_near(q, p.metric, p.mode == 1u || p.mode == 5u || p.mode == 7u);
+    }
+    var c = vec4<f32>(0.0);
     switch p.mode {
         case 1u, 3u, 4u: {
             // Distance, F2 and Smooth F1, with Detail finer layers laid over:
@@ -249,67 +369,67 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
             var freq = 1.0;
             var sum = 0.0;
             var norm = 0.0;
-            let octaves = clamp(p.detail, 0, 8);
-            for (var o = 0; o <= octaves; o += 1) {
-                var layer = first;
-                if (o > 0) {
-                    // Shifted per layer, so the lattices never line up.
-                    layer = vo_layer(q * freq + vec2<f32>(f32(o) * 0.7548777, f32(o) * 0.5698403));
-                }
-                var v = layer.f1;
-                if (p.mode == 3u) {
-                    // F2 runs to about 1.4 cells; scaled so most of it reads.
-                    v = layer.f2 * 0.75;
-                }
+            for (var o = 0; o <= clamp(p.detail, 0, 8); o += 1) {
+                // Shifted per layer, so the lattices never line up.
+                let at = q * freq + vec2<f32>(f32(o) * 0.7548777, f32(o) * 0.5698403);
+                var v = 0.0;
                 if (p.mode == 4u) {
-                    v = layer.smooth_f1;
+                    v = vo_smooth(at);
+                } else {
+                    if (o > 0) {
+                        near = vo_near(at, p.metric, p.mode == 1u);
+                    }
+                    // F2 runs to about 1.4 cells; scaled so most of it reads.
+                    v = select(near.f1, near.f2 * 0.75, p.mode == 3u);
                 }
                 sum += clamp(v, 0.0, 1.0) * amp;
                 norm += amp;
                 amp *= p.roughness / 100.0;
                 freq *= max(p.lacunarity, 1.0);
             }
-            t = sum / max(norm, 1e-6);
+            c = sc_ramp(sum / max(norm, 1e-6));
         }
         case 2u: {
             // The border sits where the two nearest points are the same distance
             // away; (f2 - f1) * size is roughly twice the pixels to it.
-            let to_edge = (first.f2 - first.f1) * size * 0.5;
-            t = 1.0 - smoothstep(p.edge_width * 0.5, p.edge_width * 0.5 + 1.0, to_edge);
+            let to_edge = (near.f2 - near.f1) * size * 0.5;
+            let t = 1.0 - smoothstep(p.edge_width * 0.5, p.edge_width * 0.5 + pixel, to_edge);
+            c = mix(sc_ramp(0.0), sc_ramp(1.0), t);
         }
         case 5u: {
-            t = clamp(vo_edge(q) * 2.0, 0.0, 1.0);
+            c = sc_ramp(clamp(vo_edge(q, near) * 2.0, 0.0, 1.0));
         }
-        case 6u: {
-            t = clamp(vo_radius(q) * 2.0, 0.0, 1.0);
+        case 7u: {
+            // Flagstone: each cell a stone of its own colour, bevelled toward
+            // its edge, set in a line Edge width wide; Smoothness softens the
+            // line into a crease, as leather.
+            let stone = vo_colour(near.cell, near.at);
+            let edge = vo_edge(q, near) * size;
+            let half = p.edge_width * 0.5;
+            let soft = max(half * p.smoothness / 100.0, pixel);
+            let k = smoothstep(half - soft * 0.5, half + soft * 0.5, edge);
+            let bevel = mix(0.7, 1.0, smoothstep(half, half + size * 0.15, edge));
+            c = mix(lumit_premult(p.line_colour), vec4<f32>(stone.rgb * bevel, stone.a), k);
         }
         case 8u: {
-            // Chess cells: each cell split in four through its own point,
-            // the quarters dark and light by turns.
-            let d = q - vo_point(first.near);
-            let flip = vo_hash(first.near, 11u) < 0.5;
-            t = select(0.0, 1.0, (d.x * d.y > 0.0) != flip);
+            let k = vo_quarter(q, near.cell, near.at, px);
+            let k_2 = vo_quarter(q, near.cell_2, near.at_2, px);
+            c = mix(sc_ramp(0.0), sc_ramp(1.0), mix(k_2, k, vo_share(q, near, px)));
         }
         case 9u: {
             // Plasma: the nearest distance over the second, soft everywhere.
-            t = clamp(first.f1 / max(first.f2, 1e-6), 0.0, 1.0);
+            c = sc_ramp(clamp(near.f1 / max(near.f2, 1e-6), 0.0, 1.0));
         }
-        default: {}
-    }
-    var c = sc_ramp(t);
-    if (p.mode == 7u) {
-        // Flagstone: each cell a stone of its own colour, bevelled toward
-        // its edge, set in a line Edge width wide; Smoothness softens the
-        // line into a crease, as leather.
-        let edge = vo_edge(q) * size;
-        let half = p.edge_width * 0.5;
-        let soft = max(half * p.smoothness / 100.0, 1.0 / max(lumit.comp_scale, 1e-3));
-        let k = smoothstep(half - soft * 0.5, half + soft * 0.5, edge);
-        let bevel = mix(0.7, 1.0, smoothstep(half, half + size * 0.15, edge));
-        c = mix(lumit_premult(p.line_colour), vec4<f32>(c.rgb * bevel, c.a), k);
+        default: {
+            c = vo_colour(near.cell, near.at);
+            let share = vo_share(q, near, px);
+            if (share < 1.0) {
+                c = mix(vo_colour(near.cell_2, near.at_2), c, share);
+            }
+        }
     }
     if (p.paint == 0u) {
-        c *= lumit_sample(uv).a;
+        c *= lumit_load(vec2<i32>(floor(uv * lumit_size()))).a;
     }
     return c;
 }

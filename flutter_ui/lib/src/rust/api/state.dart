@@ -280,6 +280,7 @@ sealed class BridgeOpened with _$BridgeOpened {
   /// The file would not open, or the open was cancelled. Whatever was open
   /// stays.
   const factory BridgeOpened.notOpened() = BridgeOpened_NotOpened;
+  const factory BridgeOpened.tooNew() = BridgeOpened_TooNew;
 
   /// Another Lumit window has this project open, so it was not opened here
   /// as well: two windows on one file would write the same crash journal.
@@ -359,7 +360,7 @@ class BridgeRenderedFrame {
   final int width;
   final int height;
 
-  /// Tightly packed, straight (non-premultiplied) RGBA8: `width * height * 4`.
+  /// Tightly packed, premultiplied RGBA8: `width * height * 4`.
   final Uint8List rgba;
 
   const BridgeRenderedFrame({
@@ -799,6 +800,7 @@ class ScopedChange {
   /// shared project, and for anything that is not an edit at all.
   final bool local;
   final Uint32List? converted;
+  final String? autosaveFailed;
 
   const ScopedChange({
     required this.project,
@@ -807,6 +809,7 @@ class ScopedChange {
     required this.items,
     required this.local,
     this.converted,
+    this.autosaveFailed,
   });
 
   @override
@@ -816,7 +819,8 @@ class ScopedChange {
       layer.hashCode ^
       items.hashCode ^
       local.hashCode ^
-      converted.hashCode;
+      converted.hashCode ^
+      autosaveFailed.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -828,7 +832,8 @@ class ScopedChange {
           layer == other.layer &&
           items == other.items &&
           local == other.local &&
-          converted == other.converted;
+          converted == other.converted &&
+          autosaveFailed == other.autosaveFailed;
 }
 
 @freezed

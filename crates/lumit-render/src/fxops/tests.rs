@@ -1,6 +1,7 @@
 use super::*;
 
 mod crop_reach;
+mod framed;
 
 fn cube_text(size: usize, domain: Option<([f32; 3], [f32; 3])>) -> String {
     let mut s = format!("LUT_3D_SIZE {size}\n");
@@ -222,6 +223,54 @@ fn a_card_under_pressure_gives_back_the_cold_intermediates() {
         after as u64,
         "and the ledger followed them out"
     );
+}
+
+#[test]
+fn a_finished_comp_takes_the_room_of_what_is_inside_it() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let one = intermediate_bytes(source(&ctx).width(), source(&ctx).height());
+    let mut c = FxCache::new(one * 6);
+    let make = |c: &mut FxCache, key: u128| {
+        assert!(c.nested(key).is_none());
+        c.put_nested(key, source(&ctx));
+    };
+    c.enter_nested(true);
+    for inner in 1..=3 {
+        make(&mut c, inner);
+    }
+    assert!(c.nested(1).is_some(), "asked for twice");
+    c.enter_nested(false);
+    make(&mut c, 10);
+    make(&mut c, 11);
+    assert!(c.nested(10).is_some() && c.nested(11).is_none());
+    assert!(c.nested(1).is_some() && c.nested(2).is_none() && c.nested(3).is_none());
+}
+
+#[test]
+fn playback_borrows_the_room_editing_is_not_using_and_editing_takes_it_back() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let one = source(&ctx);
+    let bytes = lumit_cache::ByteSized::byte_size(&CachedTex(one.clone()));
+    let mut c = FxCache::new(8 * bytes);
+    c.file_repeats(true);
+    c.saw(0..6);
+    for key in 0..6 {
+        assert!(c.file(key, one.clone()));
+    }
+    assert!((0..6).all(|k| c.held(&k).is_some()));
+    c.keep_outputs(true);
+    for key in 10..16 {
+        assert!(c.file(key, one.clone()));
+    }
+    assert!((10..16).all(|k| c.held(&k).is_some()));
+    assert_eq!((0..6).filter(|k| c.held(k).is_some()).count(), 2);
+    assert_eq!(c.stats().1, 8 * bytes, "the two never add up to more");
 }
 
 /// **Pressure never moves a pixel.** Everything the renderer does on a
@@ -476,6 +525,43 @@ fn an_upstream_edit_misses() {
         8,
     );
     assert_eq!(cache.borrow().counts(), (6, 0));
+}
+
+#[test]
+fn a_matte_set_to_this_layer_is_not_the_unmatted_picture() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let ops = stack(&[("exposure", "stops", 2.0)]);
+    let drawn = |matte: LayerInput, cache: &std::cell::RefCell<FxCache>| {
+        let out = run_ops(
+            ctx.fx(),
+            &ctx,
+            source(&ctx),
+            W,
+            H,
+            &ops,
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[matte],
+            &[],
+            &[],
+            &Side::NONE,
+            &[],
+            None,
+            Some((cache, 7)),
+        );
+        lumit_gpu::fx::common::readback_linear_f32(&ctx, &out, W, H).expect("readback")
+    };
+    let cache = warm_cache();
+    let plain = drawn(LayerInput::Absent, &cache);
+    let matted = drawn(LayerInput::ThisLayer, &cache);
+    assert_eq!(matted, drawn(LayerInput::ThisLayer, &warm_cache()));
+    assert_ne!(matted, plain);
 }
 
 #[test]

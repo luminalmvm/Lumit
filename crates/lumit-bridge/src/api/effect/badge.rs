@@ -15,13 +15,8 @@ pub(super) fn badge_of(effect: &EffectInstance) -> (Option<String>, Option<Strin
     // bake filed before the switch was flicked (AP5). The identifier is the
     // match name shorn of its prefix — exactly what `set_plugin_enabled`
     // wrote into the list.
-    if let Some(identifier) = lumit_core::fx::builtins::audio_plugin_id(name) {
-        if lumit_aplug::ipc::broker::session_disabled()
-            .lock()
-            .is_ok_and(|list| list.contains(identifier))
-        {
-            return (Some("plugin_disabled".to_owned()), None);
-        }
+    if lumit_core::fx::builtins::audio_plugin_id(name).is_some() && switched_off(name) {
+        return (Some("plugin_disabled".to_owned()), None);
     }
     if let Some(why) = lumit_render::gpufx::ofx::error_of(effect.id) {
         // A switched-off plugin files the reason key itself, so the badge says
@@ -74,6 +69,9 @@ pub(super) fn badge_of(effect: &EffectInstance) -> (Option<String>, Option<Strin
     if let Some(addon) = lumit_render::voice::addon_missing(effect) {
         return (Some("addon_missing".to_owned()), Some(addon));
     }
+    if let Some(path) = unusable_file(effect) {
+        return (Some("file_unusable".to_owned()), Some(path));
+    }
     // `def`, so a **layer style** is an instance this build knows rather than
     // one wearing the "never heard of it" badge.
     if lumit_core::fx::builtins::def(name).is_some() {
@@ -89,8 +87,61 @@ pub(super) fn badge_of(effect: &EffectInstance) -> (Option<String>, Option<Strin
         effect.effect.namespace,
         lumit_core::model::EffectNamespace::Ofx | lumit_core::model::EffectNamespace::Clap
     ) {
-        (Some("plugin_missing".to_owned()), None)
+        let waiting = super::SILENT.load(std::sync::atomic::Ordering::Relaxed);
+        let key = if waiting {
+            "plugin_silent"
+        } else {
+            "plugin_missing"
+        };
+        (Some(key.to_owned()), None)
     } else {
         (Some("unknown_effect".to_owned()), None)
     }
+}
+
+#[frb(ignore)]
+pub(super) fn switched_off(name: &str) -> bool {
+    if let Some(ofx) = name.strip_prefix(lumit_core::fx::builtins::OFX_MATCH_PREFIX) {
+        return lumit_ofx::discover::is_disabled(ofx);
+    }
+    lumit_core::fx::builtins::audio_plugin_id(name).is_some_and(|plugin| {
+        lumit_aplug::ipc::broker::session_disabled()
+            .lock()
+            .is_ok_and(|list| list.contains(plugin))
+    })
+}
+
+type Usable = std::collections::HashMap<(bool, String), (Option<std::time::SystemTime>, bool)>;
+
+fn unusable_file(effect: &EffectInstance) -> Option<String> {
+    static READ: std::sync::LazyLock<std::sync::Mutex<Usable>> =
+        std::sync::LazyLock::new(Default::default);
+    let ocio = match effect.effect.match_name.as_str() {
+        "lut" => false,
+        "ocio_file" => true,
+        _ => return None,
+    };
+    let lumit_core::model::EffectValue::File(file) = effect.param("file")? else {
+        return None;
+    };
+    let mut read = READ.lock().ok()?;
+    file.paths
+        .iter()
+        .find(|path| {
+            let stamp = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+            let key = (ocio, (*path).clone());
+            match read.get(&key) {
+                Some((at, usable)) if *at == stamp => !usable,
+                _ => {
+                    let usable = if ocio {
+                        lumit_render::colour::file_artefact(path, false).is_some()
+                    } else {
+                        lumit_render::fxops::cube_of(path).is_some()
+                    };
+                    read.insert(key, (stamp, usable));
+                    !usable
+                }
+            }
+        })
+        .cloned()
 }

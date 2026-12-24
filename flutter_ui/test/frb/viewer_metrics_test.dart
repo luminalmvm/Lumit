@@ -13,6 +13,7 @@
 // draw — a [HouseButton]'s transparent edge — the allowance is named, so the
 // reading stays the drawing's and the arithmetic stays visible.
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
@@ -20,6 +21,7 @@ import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/state/settings.dart';
 import 'package:lumit_flutter/theme/theme.dart';
+import 'package:lumit_flutter/widgets/controls.dart' show DragValueField;
 
 import 'frb_test_support.dart';
 
@@ -129,6 +131,24 @@ void main() {
           reason: 'and the guides menu, which is itself a menu');
       expect(find.byKey(const ValueKey('viewer-exposure')), findsOneWidget,
           reason: 'and the exposure, which is a drag field');
+    });
+
+    testWidgets('exposure in the overflow strip keeps the number it was left on',
+        (tester) async {
+      final p = withLayer();
+      await mount(tester, p, size: const Size(340, 520));
+      await tester.tap(find.byKey(const ValueKey('viewer-overflow')));
+      await tester.pumpAndSettle();
+      final field = find.byKey(const ValueKey('viewer-exposure'));
+      final gesture = await tester.startGesture(tester.getCenter(field),
+          kind: PointerDeviceKind.mouse);
+      await gesture.moveBy(const Offset(10, 0));
+      await tester.pump();
+      await gesture.moveBy(const Offset(15, 0));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(tester.widget<DragValueField>(field).value, greaterThan(0));
     });
 
   }, skip: !engineAvailable);

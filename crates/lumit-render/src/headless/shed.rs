@@ -26,6 +26,7 @@ impl HeadlessRenderer {
                 }
                 parts.flow.borrow_mut().let_go_of_flow();
                 parts.compositor.drop_attachment();
+                parts.colour.drop_pack_room();
             }
             self.pool.let_go_of_flow();
             self.upload_pool.clear();

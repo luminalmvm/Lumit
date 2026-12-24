@@ -346,3 +346,89 @@ fn a_session_may_not_read_shaders_without_end() {
         "a source already read must still be served after the ceiling"
     );
 }
+
+#[test]
+fn a_parameter_can_carry_a_comment_or_share_a_line() {
+    let source = |fields: &str| {
+        format!(
+            "struct Params {{ {fields}\n}}\nfn shade(uv: vec2<f32>) -> vec4<f32> {{ return lumit_sample(uv); }}"
+        )
+    };
+    let names = |fields: &str| -> Vec<&str> {
+        build(&source(fields))
+            .unwrap()
+            .fields
+            .iter()
+            .map(|f| f.name)
+            .collect()
+    };
+    assert_eq!(names("\nradius: f32, // blur, in pixels"), ["radius"]);
+    assert_eq!(
+        names("a: f32, /* one */ b: vec2<f32>, c: u32"),
+        ["a", "b", "c"]
+    );
+    let program = build(&source(
+        "\n/// @choice(\"Red, green\", \"Blue\") Pick\npick: u32,",
+    ))
+    .unwrap();
+    assert!(matches!(
+        program.fields[0].params[0].kind,
+        ParamKind::Choice { options, .. } if options.len() == 2
+    ));
+}
+
+#[test]
+fn a_length_reaches_the_shader_in_composition_pixels() {
+    let source = "struct Params {\n\
+        /// @slider(0, 100) @default(20) @unit(px) Radius\n\
+        radius: f32,\n\
+        /// @slider(0, 100) @default(7) Amount\n\
+        amount: f32,\n\
+        /// @point Centre\n\
+        centre: vec2<f32>,\n\
+        };\n\
+        fn shade(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(p.radius); }";
+    let mut e = instantiate("custom_shader").unwrap();
+    e.extra.insert(
+        EXTRA_KEY.to_owned(),
+        serde_json::json!({ "language": "wgsl", "source": source }),
+    );
+    let resolve = |px_scale: f32| {
+        crate::fx::resolved::resolve_stack(
+            std::slice::from_ref(&e),
+            0.0,
+            1000.0 * px_scale,
+            px_scale,
+            &MarkerContext::NONE,
+            std::sync::Arc::new(crate::expression::ExpressionContext::detached()),
+        )
+    };
+    let program = program(source);
+    let packed = |ops: &crate::fx::params::ResolvedStack| program.pack(ops.get(0).unwrap().params);
+    let full = packed(&resolve(1.0));
+    assert_eq!(full[..4], 20.0f32.to_le_bytes());
+    assert_eq!(packed(&resolve(0.5)), full);
+    let mut moved = resolve(1.0);
+    moved.rescale_spatial(0.25);
+    assert_eq!(packed(&moved), full);
+}
+
+#[test]
+fn a_counter_on_a_float_keeps_its_ends() {
+    let p = program(
+        r#"
+struct Params {
+    /// @counter(1, 32) @default(1) Iterations
+    iterations: f32,
+}
+
+fn shade(uv: vec2<f32>) -> vec4<f32> {
+    return lumit_sample(uv) * p.iterations;
+}
+"#,
+    );
+    let ParamKind::Float { slider, .. } = row(p, "iterations").kind else {
+        panic!("a number");
+    };
+    assert_eq!(slider, (1.0, 32.0));
+}

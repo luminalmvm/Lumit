@@ -226,6 +226,8 @@ pub enum Reason {
     SpatialTangentsFlattened,
     /// An expression came across as source text and now drives the property.
     ExpressionCarried,
+    #[serde(rename = "expression_from_another_origin")]
+    ExpressionOrigin { x: f64, y: f64 },
     /// A disabled expression: the text is kept in the `ae` namespace, and the
     /// keyframes or the still value drive the property, exactly as in AE.
     ExpressionDisabledCarried,
@@ -399,6 +401,9 @@ impl std::fmt::Display for Reason {
                 write!(f, "The motion path's curves were not carried")
             }
             Self::ExpressionCarried => write!(f, "The expression was imported"),
+            Self::ExpressionOrigin { x, y } => {
+                write!(f, "Add [{x}, {y}] to the expression to match After Effects")
+            }
             Self::ExpressionDisabledCarried => {
                 write!(f, "The expression was imported switched off")
             }

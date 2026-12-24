@@ -16,6 +16,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import 'package:lumit_flutter/src/rust/api/state.dart' show ScopedChange;
 import 'package:lumit_flutter/src/rust/api/template.dart';
 import 'package:lumit_flutter/src/rust/api/template/data.dart';
@@ -93,6 +94,8 @@ class _DataWindowState extends State<_DataWindow> {
   /// The one window up, so opening again points it rather than stacking.
   static _DataWindowState? _open;
 
+  ProjectReference? _project;
+
   late CompositionReference _comp;
   String _name = '';
   BridgeData? _data;
@@ -123,6 +126,7 @@ class _DataWindowState extends State<_DataWindow> {
     super.initState();
     _open = this;
     _comp = widget.comp;
+    _project = widget.app.project;
     _changes = widget.app.onChange.listen(_changed);
     widget.ui.model.addListener(_selectionMoved);
     widget.ui.selectedLayer.addListener(_selectionMoved);
@@ -180,6 +184,12 @@ class _DataWindowState extends State<_DataWindow> {
 
   void _changed(ScopedChange change) {
     if (!mounted) return;
+    if (!identical(widget.app.project, _project)) {
+      _changes?.cancel();
+      _debounce?.cancel();
+      widget.onClose();
+      return;
+    }
     _debounce?.cancel();
     _debounce = Timer(_settle, () {
       if (!mounted) return;

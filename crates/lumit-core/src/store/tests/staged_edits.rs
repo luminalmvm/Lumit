@@ -6,6 +6,7 @@ fn volume(comp: Uuid, layer: Uuid, db: f64) -> Op {
         comp,
         layer,
         animation: Animation::Static(db),
+        slot: None,
     }
 }
 
@@ -116,6 +117,7 @@ fn an_edit_from_another_thread_mid_gesture_is_committed_and_kept() {
                 comp,
                 layer,
                 animation: Animation::Static(0.5),
+                slot: None,
             })
             .expect("a background edit lands")
     })

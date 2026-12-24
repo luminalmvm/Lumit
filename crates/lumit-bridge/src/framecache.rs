@@ -83,7 +83,7 @@ pub(crate) type Provenance = lumit_render::headless::FrameProvenance;
 struct Entry {
     width: u32,
     height: u32,
-    /// The display bytes, in a shared handle. A frame is 8 MB at 1080p, and it
+    /// The display bytes, plain or packed ([`lumit_cache::pack`]), in a shared handle. A frame is 8 MB at 1080p, and it
     /// goes up to the graphics card again each time playback comes past it. The
     /// handle makes that trip a counter increment in place of an 8 MB copy.
     bytes: Arc<Vec<u8>>,
@@ -124,22 +124,48 @@ impl Cache {
     }
 
     /// Fetch a cached frame, stamping it most-recently-used. Counts one hit or
-    /// one miss. The returned bytes are cloned (the caller owns them; the cache
-    /// keeps its copy).
-    fn get(&mut self, key: &FrameKey) -> Option<(u32, u32, Vec<u8>)> {
-        self.clock += 1;
-        let clock = self.clock;
-        match self.map.get_mut(key) {
-            Some(entry) => {
-                entry.last_used = clock;
-                self.hits += 1;
-                Some((entry.width, entry.height, entry.bytes.as_ref().clone()))
-            }
-            None => {
-                self.misses += 1;
-                None
-            }
+    /// one miss.
+    fn get(&mut self, key: &FrameKey) -> Option<HeldFrame> {
+        let held = self.share(key);
+        if held.is_some() {
+            self.hits += 1;
+        } else {
+            self.misses += 1;
         }
+        held
+    }
+
+    fn share(&mut self, key: &FrameKey) -> Option<HeldFrame> {
+        self.clock += 1;
+        let entry = self.map.get_mut(key)?;
+        entry.last_used = self.clock;
+        Some(HeldFrame {
+            width: entry.width,
+            height: entry.height,
+            bytes: entry.bytes.clone(),
+            bgra: entry.bgra,
+            cost_ms: entry.cost_ms,
+        })
+    }
+
+    /// The finest frame held for a position that still shows there.
+    fn best(
+        &mut self,
+        comp: uuid::Uuid,
+        frame: u64,
+        still_current: impl Fn(FrameKey, lumit_render::plan::Quality) -> bool,
+    ) -> Option<HeldFrame> {
+        let key = *self
+            .map
+            .iter()
+            .filter(|(k, e)| {
+                e.provenance.comp == comp
+                    && e.provenance.frame == frame
+                    && still_current(**k, e.provenance.quality)
+            })
+            .max_by_key(|(_, e)| e.provenance.scale_q)
+            .map(|(k, _)| k)?;
+        self.share(&key)
     }
 
     /// Store a rendered frame, evicting the least-recently-used entries first so
@@ -209,6 +235,7 @@ impl Cache {
     /// lifetime hit/miss counters.
     fn clear(&mut self) {
         self.map.clear();
+        plain::forget();
         self.used = 0;
         self.account.resync(0);
     }
@@ -275,7 +302,8 @@ fn with_frames<R: Default>(f: impl FnOnce(&mut Cache) -> R) -> R {
 /// names the content, so a superseded render for the same key simply overwrites
 /// with identical pixels.
 pub(crate) fn get(key: FrameKey) -> Option<(u32, u32, Vec<u8>)> {
-    with_frames(|c| c.get(&key))
+    let held = with_frames(|c| c.get(&key))?;
+    Some((held.width, held.height, plain::rgba(&held)?))
 }
 
 pub(crate) fn put_rendered(
@@ -371,18 +399,7 @@ pub(crate) struct HeldFrame {
 /// Viewer's own lookups are served, and a promotion is the machinery underneath
 /// them.
 pub(crate) fn held(key: FrameKey) -> Option<HeldFrame> {
-    with_frames(|c| {
-        let entry = c.map.get_mut(&key)?;
-        c.clock += 1;
-        entry.last_used = c.clock;
-        Some(HeldFrame {
-            width: entry.width,
-            height: entry.height,
-            bytes: entry.bytes.clone(),
-            bgra: entry.bgra,
-            cost_ms: entry.cost_ms,
-        })
-    })
+    with_frames(|c| c.share(&key))
 }
 
 /// Whether a frame is held, without touching recency — what the cache bar and
@@ -426,32 +443,12 @@ pub(crate) fn best_frame(
     frame: u64,
     still_current: impl Fn(FrameKey, lumit_render::plan::Quality) -> bool,
 ) -> Option<(u32, u32, Vec<u8>)> {
-    with_frames(|c| {
-        let key = *c
-            .map
-            .iter()
-            .filter(|(k, e)| {
-                e.provenance.comp == comp
-                    && e.provenance.frame == frame
-                    && still_current(**k, e.provenance.quality)
-            })
-            .max_by_key(|(_, e)| e.provenance.scale_q)
-            .map(|(k, _)| k)?;
-        let entry = c.map.get_mut(&key)?;
-        c.clock += 1;
-        entry.last_used = c.clock;
-        let mut bytes = entry.bytes.as_ref().clone();
-        if entry.bgra {
-            // The Scopes bin R, G and B by name, so BGRA bytes would read as a
-            // channel-swapped picture. Paid on this consumer's own copy (it is
-            // throttled to a few traces a second) rather than on every frame
-            // coming down the ladder.
-            for px in bytes.chunks_exact_mut(4) {
-                px.swap(0, 2);
-            }
-        }
-        Some((entry.width, entry.height, bytes))
-    })
+    let held = with_frames(|c| c.best(comp, frame, still_current))?;
+    // The Scopes bin R, G and B by name, so BGRA bytes would read as a
+    // channel-swapped picture. Paid on this consumer's own copy (it is
+    // throttled to a few traces a second) rather than on every frame
+    // coming down the ladder.
+    Some((held.width, held.height, plain::rgba(&held)?))
 }
 
 /// Read from the finest held picture of `comp` at `frame` **without copying
@@ -461,9 +458,7 @@ pub(crate) fn best_frame(
 /// The dropper's reason for existing. [`best_frame`] clones the whole frame —
 /// eight megabytes at 1080p — which is the correct shape for the Scopes, who
 /// then bin every pixel of it, and exactly the wrong one for a reader that wants
-/// a few hundred pixels out of the middle. `read` runs under the cache lock,
-/// thus it must stay what the dropper's is: bounded, pure-CPU, and nowhere near
-/// the GPU or the FFI boundary (docs/14 §"no locks across GPU").
+/// a few hundred pixels out of the middle.
 ///
 /// **The channel order is given, not corrected.** A frame that came down off the
 /// card on Windows or macOS is BGRA, and putting that right here would mean a
@@ -479,22 +474,9 @@ pub(crate) fn with_best_frame<R>(
     still_current: impl Fn(FrameKey, lumit_render::plan::Quality) -> bool,
     read: impl FnOnce(&[u8], u32, u32, bool) -> R,
 ) -> Option<R> {
-    with_frames(|c| {
-        let key = *c
-            .map
-            .iter()
-            .filter(|(k, e)| {
-                e.provenance.comp == comp
-                    && e.provenance.frame == frame
-                    && still_current(**k, e.provenance.quality)
-            })
-            .max_by_key(|(_, e)| e.provenance.scale_q)
-            .map(|(k, _)| k)?;
-        let entry = c.map.get_mut(&key)?;
-        c.clock += 1;
-        entry.last_used = c.clock;
-        Some(read(&entry.bytes, entry.width, entry.height, entry.bgra))
-    })
+    let held = with_frames(|c| c.best(comp, frame, still_current))?;
+    let pixels = plain::of(&held)?;
+    Some(read(&pixels, held.width, held.height, held.bgra))
 }
 
 pub(crate) fn set_budget(bytes: usize) {
@@ -770,6 +752,7 @@ pub(crate) mod governor {
 pub(crate) mod account;
 pub(crate) mod caching;
 pub(crate) mod gpu;
+mod plain;
 pub(crate) mod real;
 
 pub(crate) mod disk {

@@ -1,4 +1,4 @@
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 pub const LANES: u32 = 64;
 pub const SCAN_BLOCK: u32 = 256;
@@ -252,7 +252,7 @@ impl PhysPipes {
     pub fn with_trace(ctx: &GpuContext, words: &str, first: Option<u32>, trace: bool) -> Self {
         let device = &ctx.device;
         let module = |label: &str, words: &str, source: &str| {
-            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            device.own_shader(wgpu::ShaderModuleDescriptor {
                 label: Some(label),
                 source: wgpu::ShaderSource::Wgsl(
                     [words, include_str!("../fx_phys_common.wgsl"), source]
@@ -401,7 +401,7 @@ impl PhysPipes {
         let kid_place = pipeline("phys_kid_place", &kid_module, &kid_layout);
         let size_first = pipeline("phys_size_first", &size_module, &size_layout);
         let size_kids = pipeline("phys_size_kids", &size_module, &size_layout);
-        let flock_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let flock_module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-phys-flock"),
             source: wgpu::ShaderSource::Wgsl(
                 [
@@ -452,12 +452,10 @@ impl PhysPipes {
         if let Some(made) = self.shaped.get() {
             return made.clone();
         }
-        let module = self
-            .device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("fx-phys-emit-shape"),
-                source: wgpu::ShaderSource::Wgsl(shaped_emit_source(&self.words).into()),
-            });
+        let module = self.device.own_shader(wgpu::ShaderModuleDescriptor {
+            label: Some("fx-phys-emit-shape"),
+            source: wgpu::ShaderSource::Wgsl(shaped_emit_source(&self.words).into()),
+        });
         let made = compile(&self.device, &module, &[&self.emit_layout], "phys_emit").wait();
         self.shaped.get_or_init(|| made).clone()
     }

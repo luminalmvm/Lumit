@@ -2,13 +2,17 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/panels/param_row_menu.dart';
 import 'package:lumit_flutter/panels/text_animator_rows_frb.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
+import 'package:lumit_flutter/panels/timeline_shape_rows_frb.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/text_documents.dart';
+import 'package:lumit_flutter/state/timeline_columns.dart';
+import 'package:lumit_flutter/widgets/controls.dart';
 
 import 'frb_test_support.dart';
 
@@ -132,6 +136,19 @@ void main() {
       // Named after what it was added for.
       expect(text.getText()!.animators.map((a) => a.name),
           ['Animator 1 (Scale)', 'Animator 2 (Opacity)']);
+      final revision = p.uiState.model.heldRevision;
+      await tester.tap(find.byKey(
+          ValueKey<String>('tl-text-animator-more-$id/animators/0')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+          find.byKey(const ValueKey<String>('text-animator-rename-0')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('fx-rename-field')), findsOneWidget);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('fx-rename-field')), findsNothing);
+      p.uiState.model.refresh();
+      expect(p.uiState.model.heldRevision, revision);
       // Under an open animator, Animator amount then Link to, as in the
       // Effect controls panel; Link offset once it is linked.
       await twirl(tester, '$id/animators/0');
@@ -297,6 +314,85 @@ void main() {
       await delete(tester, p);
       expect(text.getText()!.animators, isEmpty);
       expect(p.comp.getLayers(), hasLength(1), reason: 'the layer stays');
+    });
+
+    testWidgets('a keyed Delay in frames reads and takes frames',
+        (tester) async {
+      final p = withComp();
+      final text = p.comp.addTextLayer();
+      final fps = p.comp.fps();
+      BridgeKeyframe key(int frame, double frames) => BridgeKeyframe(
+          time: p.comp.timeOfFrame(frame: frame),
+          value: frames / fps,
+          interpIn: const BridgeSideInterp.linear(),
+          interpOut: const BridgeSideInterp.linear());
+      final a = freshTextAnimator('A');
+      writeTextAnimatorList(text, [
+        animatorWith(a,
+            selector: selectorWith(a.selector,
+                kind: BridgeSelectorKind.stagger,
+                delayFrames: true,
+                delay: BridgeScalar.keyframed([key(0, 4), key(20, 8)]))),
+      ]);
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        child: AnimatorValueRow(
+          comp: p.comp,
+          layer: text,
+          index: 0,
+          animator: text.getText()!.animators.single,
+          value: TextAnimatorValue.staggerDelay,
+          valueColumn: const ValueColumn(100, 0),
+          playheadFrame: 0,
+          onSeek: (_) {},
+          onChanged: () {},
+        ),
+      ));
+      await tester.pump();
+      final field = tester.widget<DragValueField>(find.byType(DragValueField));
+      expect(field.value, closeTo(4, 1e-6));
+      double kept() => (text.getText()!.animators.single.selector.delay
+              as BridgeScalar_Keyframed)
+          .field0
+          .first
+          .value;
+      field.onChanged(6);
+      expect(kept(), closeTo(6 / fps, 1e-6));
+      final menu = tester.widget<ParamRowMenu>(find.byType(ParamRowMenu)).menu;
+      expect(double.parse(menu.copy!()), closeTo(4, 1e-3));
+      menu.paste!('12');
+      expect(kept(), closeTo(12 / fps, 1e-6));
+    });
+
+    testWidgets('an expression on a number under a layer is shown, and stays',
+        (tester) async {
+      final p = withComp();
+      final text = p.comp.addTextLayer();
+      const code = BridgeScalar.expression(
+          '40 + 2', BridgeExpressionLanguage.javaScript);
+      final a = freshTextAnimator('A');
+      writeTextAnimatorList(text,
+          [animatorWith(a, selector: selectorWith(a.selector, end: code))]);
+      const column = ValueColumn(100, 0);
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        child: AnimatorValueRow(
+          comp: p.comp,
+          layer: text,
+          index: 0,
+          animator: text.getText()!.animators.single,
+          value: TextAnimatorValue.rangeEnd,
+          valueColumn: column,
+          playheadFrame: 0,
+          onSeek: (_) {},
+          onChanged: () {},
+        ),
+      ));
+      await tester.pump();
+      expect(find.byType(DragValueField), findsNothing);
+      expect(find.text('42.0'), findsOneWidget);
     });
   });
 }

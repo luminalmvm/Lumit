@@ -115,13 +115,17 @@ impl RotoKey {
     ) -> Self {
         let mut media = [0u8; 16];
         media.copy_from_slice(&media_hash.finalize().as_bytes()[..16]);
-        let mut run = [0u8; 16];
-        run.copy_from_slice(&lumit_core::roto::key_hash(block, settings)[..16]);
         RotoKey {
             media,
-            run,
+            run: Self::run_of(block, settings),
             rendered,
         }
+    }
+
+    fn run_of(block: &RotoBlock, settings: RotoSettings) -> [u8; 16] {
+        let mut run = [0u8; 16];
+        run.copy_from_slice(&lumit_core::roto::key_hash(block, settings)[..16]);
+        run
     }
 
     fn prefix(&self) -> String {
@@ -631,12 +635,6 @@ fn raster_is_sane(width: u32, height: u32) -> bool {
 /// frames end to end; a single Roto brush run is a shot, not a feature.
 const MAX_FRAME_RECORDS: usize = 1_000_000;
 
-/// What every box in one file may add up to once inflated.
-///
-/// The per-record check keeps one box inside the raster; this keeps a million
-/// records of legal boxes from adding up to a terabyte.
-const MAX_TOTAL_BOXED_BYTES: u64 = 4 << 30;
-
 /// How many sidecars [`lendable`] will open in one directory, and how much they
 /// may weigh together. A cache folder is not supposed to hold thousands of runs
 /// for one media prefix, and if it does, lending from the first few hundred is
@@ -664,7 +662,6 @@ fn validate(record: &Record) -> bool {
     let Some(raster) = u64::from(record.width).checked_mul(u64::from(record.height)) else {
         return false;
     };
-    let mut total: u64 = 0;
     let mut previous: Option<i64> = None;
     for frame in &record.frames {
         // Ascending by frame is what makes a lookup a binary search. A file
@@ -697,13 +694,6 @@ fn validate(record: &Record) -> bool {
         // The payload's own announcement, checked against the box it claims to
         // fill — before anything decompresses it.
         if lz4_advertised_size(&frame.lz4).map(u64::from) != Some(boxed) {
-            return false;
-        }
-        let Some(next) = total.checked_add(boxed) else {
-            return false;
-        };
-        total = next;
-        if total > MAX_TOTAL_BOXED_BYTES {
             return false;
         }
     }
@@ -1037,11 +1027,8 @@ pub(crate) fn run(job: RotoJob, cancel: &AtomicBool) {
     let key = job.key;
     let dir = cache_dir();
 
-    if let Some(hit) = key
-        .zip(dir.as_deref())
-        .filter(|_| !job.rereads())
-        .and_then(|(key, d)| read_sidecar(d, key))
-    {
+    let found = dir.as_deref().filter(|_| !job.rereads());
+    if let Some(hit) = found.and_then(|d| read_sidecar(d, filed::filed(d, &job)?)) {
         // A whole run answers anybody, and a partial one answers a warm pass
         // and a stop-after ask it already reaches. A **Propagate** over a
         // partial run falls through instead: the resume §6 promises, with the
@@ -1265,21 +1252,15 @@ fn propagate(
         reused,
     });
 
-    // Then outward, one direction at a time. The two walks are the same four
-    // stages with the pair reversed, so they share one closure rather than two
-    // copies (docs/impl/roto.md §3).
+    // Then outward, one direction at a time (docs/impl/roto.md §3).
     let mut done = 1usize;
-    // Hoisted beside `rgb` and `matte`, and for the same reason: a solved frame
-    // refills them rather than allocating them. `validity` never changes at all
-    // — every pixel of a full-raster field is valid — so it is built once here.
+    // Refilled by each solved frame, as `rgb` and `matte` are.
     let mut interleaved: Vec<f32> = Vec::with_capacity(n * 2);
     let mut prev_f: Vec<f32> = Vec::with_capacity(n);
     let validity = vec![1u8; n];
     for direction in [1i64, -1] {
-        // A stop-after run *solves* only toward its frame. The other side is
-        // copied as far as an earlier run can lend it — those frames' chain
-        // hashes still hold, and dropping them because a scribble landed on
-        // the far side would retire mattes nothing invalidated.
+        // A stop-after run solves only toward its frame, and copies the other
+        // side as far as an earlier run can lend it.
         let copy_only = stop.is_some_and(|s| (s - base).signum() != direction);
         let mut prev_plane = base_plane.clone();
         let mut prev_rgba: Option<Vec<u8>> = None;
@@ -1396,6 +1377,11 @@ fn propagate(
         }
     }
 
+    let have: std::collections::HashSet<i64> = records.iter().map(|r| r.frame).collect();
+    let still = |r: &&FrameRecord| {
+        !have.contains(&r.frame) && chain_hash(&job.block, job.settings, r.frame) == Some(r.chain)
+    };
+    records.extend(lend.values().map(|(r, _)| r).filter(still).cloned());
     records.sort_by_key(|r| r.frame);
     let first_frame = records.first().map_or(base, |r| r.frame);
     let last_frame = records.last().map_or(base, |r| r.frame);
@@ -1572,7 +1558,7 @@ pub fn warm_jobs(doc: &Document) -> Vec<RotoJob> {
         let lumit_core::model::ProjectItem::Composition(comp) = item else {
             continue;
         };
-        for layer in &comp.layers {
+        for layer in comp.layers.iter().flat_map(crate::planes::shown_by) {
             if let LayerKind::Precomp { comp: nested } = layer.kind {
                 let found = lumit_core::roto::brushes(&layer.effects).filter(|fx| stroked(fx));
                 out.extend(found.map(|fx| warm_job_for_comp(fx, nested)));
@@ -1622,6 +1608,8 @@ pub fn warm(jobs: Vec<RotoJob>) {
             }
         });
 }
+
+pub(crate) mod filed;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

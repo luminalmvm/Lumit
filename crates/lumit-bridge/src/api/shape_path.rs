@@ -8,7 +8,10 @@ impl LayerReference {
     pub fn toggle_shape_path_key(&self, id: Uuid, time: BridgeRational) -> Result<(), BridgeError> {
         self.edit_shape_item(id, time, |item, time| {
             if let Some(i) = item.path_keys.iter().position(|k| k.time == time) {
-                item.path_keys.remove(i);
+                let gone = item.path_keys.remove(i);
+                if item.path_keys.is_empty() {
+                    item.path = gone.path;
+                }
             } else {
                 let path = item.path_at(time.to_f64()).into_owned();
                 let at = item

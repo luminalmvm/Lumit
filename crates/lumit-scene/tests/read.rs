@@ -132,3 +132,60 @@ fn an_obj_finds_its_mtl_by_name_and_says_what_is_missing() {
     assert_eq!(lumit_scene::dependants(&path), vec![mats.join("quad.mtl")]);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_targa_and_a_bitmap_reach_the_material_that_names_them() {
+    let dir = folder("targa");
+    let path = dir.join("quad.obj");
+    std::fs::write(
+        &path,
+        "mtllib quad.mtl\nv 0 0 0\nv 1 0 0\nv 1 1 0\nusemtl a\nf 1 2 3\nusemtl b\nf 1 3 2\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("quad.mtl"),
+        "newmtl a\nmap_Kd paint.TGA\nnewmtl b\nmap_Kd paint.bmp\n",
+    )
+    .unwrap();
+    let targa = [0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 24, 32];
+    let bitmap = b"BM\x3a\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0\x01\0\0\0\x01\0\0\0\x01\0\x18";
+    let mut bitmap = bitmap.to_vec();
+    bitmap.resize(54, 0);
+    let blue_green_red = [30u8, 20, 10];
+    std::fs::write(
+        dir.join("paint.TGA"),
+        [&targa[..], &blue_green_red].concat(),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("paint.bmp"),
+        [&bitmap[..], &blue_green_red, &[0]].concat(),
+    )
+    .unwrap();
+
+    let scene = lumit_scene::read(&path, Limits::MODEL, &dir, &AtomicBool::new(false)).unwrap();
+    assert_eq!(scene.missing, Vec::<String>::new());
+    for m in scene.materials.iter().filter(|m| !m.name.is_empty()) {
+        let texture = m.base_colour_texture.unwrap().texture;
+        let image = scene.textures[texture].image.as_ref().unwrap();
+        assert_eq!(image.rgba8, [10, 20, 30, 255], "{}", m.name);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_gltf_draws_the_scene_it_opens_on_and_no_other() {
+    let dir = folder("scenes");
+    let path = dir.join("scenes.gltf");
+    std::fs::write(
+        &path,
+        r#"{"asset":{"version":"2.0"},"scene":1,
+        "scenes":[{"nodes":[0]},{"nodes":[1]}],
+        "nodes":[{"mesh":0},{"children":[2]},{"mesh":0}],"meshes":[{"primitives":[]}]}"#,
+    )
+    .unwrap();
+    let scene = lumit_scene::read(&path, Limits::MODEL, &dir, &AtomicBool::new(false)).unwrap();
+    let drawn: Vec<_> = scene.nodes.iter().map(|n| n.mesh).collect();
+    assert_eq!(drawn, [None, None, Some(0)]);
+    std::fs::remove_dir_all(dir).unwrap();
+}

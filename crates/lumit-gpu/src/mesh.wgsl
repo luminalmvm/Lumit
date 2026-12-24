@@ -12,6 +12,14 @@
 const CUT_NEAR: f32 = 1e-4;
 const PI: f32 = 3.14159265;
 
+override PICTURES: bool = true;
+override NORMALS: bool = true;
+override PROJECTOR: bool = true;
+override GLASS: bool = true;
+override COAT: bool = true;
+override ENVIRONMENT: bool = true;
+override SHADOWS: bool = true;
+
 struct Frame {
     // Comp pixels to clip space, its z left for the vertex to set.
     clip: mat4x4<f32>,
@@ -113,6 +121,8 @@ struct Casters {
 @group(3) @binding(7) var env_specular_cube: texture_cube<f32>;
 @group(3) @binding(8) var env_sampler: sampler;
 @group(3) @binding(9) var<uniform> environment: Environment;
+@group(3) @binding(10) var cloud_maps: texture_2d_array<f32>;
+@group(3) @binding(11) var<uniform> cloud_shades: CloudShades;
 
 struct VertexIn {
     @location(0) position: vec3<f32>,
@@ -204,7 +214,7 @@ fn projected(at: vec3<f32>) -> vec3<f32> {
 // What is left of light `l` at `pos` past the shadows in its way, as a 3D
 // layer works it out.
 fn left_of(pos: vec3<f32>, n: vec3<f32>, l: Light) -> vec3<f32> {
-    if (frame.flags.w < 0.5 || l.shadow.x <= 0.0) {
+    if (!SHADOWS || frame.flags.w < 0.5 || l.shadow.x <= 0.0) {
         return vec3<f32>(1.0);
     }
     return 1.0 - l.shadow.x * (1.0 - transmitted(pos, l) * mapped(pos, n, l));
@@ -308,12 +318,23 @@ fn shade(in: VsOut, front: bool) -> vec4<f32> {
     let normal_uv = slot_uv(mat.slots[2], in);
     // Projected, the colour is the picture wherever the camera saw this point
     // and its Base colour everywhere else.
-    let projecting = mat.projection.x > 0.5;
+    let projecting = PROJECTOR && mat.projection.x > 0.5;
     var seen = vec3<f32>(base_uv, 0.0);
     if (projecting) {
         seen = projected(in.at);
     }
-    let read = textureSample(base_tex, base_samp, seen.xy);
+    var read = vec4<f32>(1.0);
+    var mr = vec4<f32>(1.0);
+    var occlusion = 1.0;
+    var glow = vec3<f32>(1.0);
+    var shown = vec3<f32>(1.0);
+    if (PICTURES) {
+        read = textureSample(base_tex, base_samp, seen.xy);
+        mr = textureSample(mr_tex, mr_samp, slot_uv(mat.slots[1], in));
+        occlusion = textureSample(occlusion_tex, occlusion_samp, slot_uv(mat.slots[3], in)).r;
+        glow = textureSample(emissive_tex, emissive_samp, slot_uv(mat.slots[4], in)).rgb;
+        shown = textureSample(opacity_tex, base_samp, seen.xy).rgb;
+    }
     var base = mat.base_colour * in.colour * read;
     // `seen.z` is how much of the picture a point keeps. All of it is shaded as
     // the picture alone, some of it fades from the surface as it's lit.
@@ -324,16 +345,15 @@ fn shade(in: VsOut, front: bool) -> vec4<f32> {
     if (projecting) {
         base = vec4<f32>(mix(own.rgb, whole, seen.z), own.a);
     }
-    let mr = textureSample(mr_tex, mr_samp, slot_uv(mat.slots[1], in));
-    var mapped = textureSample(normal_tex, normal_samp, normal_uv).xyz;
+    var mapped = vec3<f32>(1.0);
+    if (NORMALS) {
+        mapped = textureSample(normal_tex, normal_samp, normal_uv).xyz;
+    }
     // A layer's normals come as light, so back to how a normal map stores them.
     if (mat.slots[2].row1.w > 1.5) {
         mapped = select(1.055 * pow(mapped, vec3<f32>(1.0 / 2.4)) - 0.055, mapped * 12.92, mapped <= vec3<f32>(0.0031308));
     }
     mapped = mapped * 2.0 - 1.0;
-    let occlusion = textureSample(occlusion_tex, occlusion_samp, slot_uv(mat.slots[3], in)).r;
-    let glow = textureSample(emissive_tex, emissive_samp, slot_uv(mat.slots[4], in)).rgb;
-    let shown = textureSample(opacity_tex, base_samp, seen.xy).rgb;
     let dx = dpdx(in.at);
     let dy = dpdy(in.at);
     let uv_dx = dpdx(normal_uv);
@@ -357,13 +377,13 @@ fn shade(in: VsOut, front: bool) -> vec4<f32> {
     let look = u32(frame.flags.y + 0.5);
     let count = min(u32(frame.eye.w), 8u);
     let accepts = u32(frame.flags.w + 0.5);
-    let surround = environment.colour.w > 0.5;
+    let surround = ENVIRONMENT && environment.colour.w > 0.5;
     let eye = normalise(frame.eye.xyz - in.at);
     // How much it lets through. It bends the picture behind only as it
     // exports, since the other looks draw none, and a model showing only its
     // shadows has no surface to bend it.
     let clear = mat.extra.x * (1.0 - clamp(mat.params.x * mr.b, 0.0, 1.0));
-    let glass = select(0.0, clear, look == 0u && accepts != 2u);
+    let glass = select(0.0, clear, GLASS && look == 0u && accepts != 2u);
     // Glass covers as much as what it shows does.
     let surface = mix(alpha, 1.0, glass);
     if (look == 0u && (mat.mode.z > 0.5 || (count == 0u && !surround))) {
@@ -381,7 +401,7 @@ fn shade(in: VsOut, front: bool) -> vec4<f32> {
     } else if (front == (draw.normal0.w > 0.5)) {
         n = -n;
     }
-    if (mat.slots[2].row1.w > 0.5) {
+    if (NORMALS && mat.slots[2].row1.w > 0.5) {
         // Its tangents, or with none the way its uvs run across the screen.
         var t = in.tangent.xyz;
         var w = in.tangent.w;
@@ -447,7 +467,7 @@ fn shade(in: VsOut, front: bool) -> vec4<f32> {
     let nv = max(dot(n, eye), 1e-4);
     // A clear varnish over the rest: a second highlight, and what it
     // reflects is light the layer under it doesn't get.
-    let coat = clamp(mat.extra.z, 0.0, 1.0);
+    let coat = select(0.0, clamp(mat.extra.z, 0.0, 1.0), COAT);
     let coat_rough = clamp(mat.extra.w, 0.045, 1.0);
     let coat_a2 = coat_rough * coat_rough * coat_rough * coat_rough;
     var ambient = vec3<f32>(0.0);
@@ -477,7 +497,7 @@ fn shade(in: VsOut, front: bool) -> vec4<f32> {
         let f = f0 + (1.0 - f0) * schlick;
         let left = left_of(in.at, n, l) * l.colour.rgb;
         diffuse = diffuse + (1.0 - f) * e * left;
-        if (u32(l.flags.x + 0.5) == 1u) {
+        if (AREA && u32(l.flags.x + 0.5) == 1u) {
             let g = glint(in.at, reflect(-eye, n), l);
             let shine = rect_form_factor(in.at, normalise(light_centre(l) - in.at), l) * strength;
             specular = specular + sheen(g, n, eye, roughness, f0, nv) * shine * left;

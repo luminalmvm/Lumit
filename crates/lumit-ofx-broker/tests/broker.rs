@@ -172,6 +172,9 @@ fn a_hang_trips_the_deadline_and_the_third_strike_disables_the_plugin() {
 
     let source = a_flat_frame(0.75);
     for attempt in 1..=3 {
+        broker
+            .set_params(instance, ParamSnapshot::new())
+            .expect("the values went across");
         let request = RenderRequest::filter(f64::from(attempt), source.clone());
         let rendered = broker
             .render(instance, &request, &|_, _| None)
@@ -616,4 +619,57 @@ fn a_parked_broker_wakes_for_its_next_frame_and_renders_as_before() {
     broker.park();
     broker.destroy(instance).expect("destroyed");
     assert!(broker.is_parked(), "destroying did not wake it");
+}
+
+#[test]
+fn a_bundle_described_in_parts_says_what_one_process_says() {
+    let Ok(root) = tempfile::tempdir() else {
+        return;
+    };
+    let Some((alone, _)) = a_broker(root.path(), &[]) else {
+        skipped("a_bundle_described_in_parts_says_what_one_process_says");
+        return;
+    };
+    let binary = root
+        .path()
+        .join("Test.ofx.bundle")
+        .join("Contents")
+        .join(BUNDLE_ARCH_DIR)
+        .join("test.ofx");
+    for (part, processes) in [(1, 1), (1, 3), (3, 2)] {
+        let mut config = BrokerConfig::new(binary.clone(), FRAME);
+        config.exe = Some(PathBuf::from(env!("CARGO_BIN_EXE_lumit-ofx-broker")));
+        config.env = Vec::new();
+        config.sharing.part = part;
+        config.sharing.processes = processes;
+        config.sharing.worth = Duration::ZERO;
+        let mut shared = Broker::spawn(config).expect("a broker");
+        shared.describe().expect("a description");
+        assert_eq!(
+            format!("{:?}", shared.descriptors()),
+            format!("{:?}", alone.descriptors())
+        );
+        assert_eq!(shared.refused(), alone.refused());
+        assert_eq!(shared.restarts(), 0);
+
+        let (index, _) = shared
+            .descriptors()
+            .iter()
+            .enumerate()
+            .find(|(_, plugin)| plugin.identifier == PASSTHROUGH)
+            .unwrap();
+        shared.park();
+        let instance = shared
+            .create_instance(index as u32, Context::Filter, ParamSnapshot::new())
+            .expect("an instance of a plugin the woken broker never described");
+        let frame = shared
+            .render(
+                instance,
+                &RenderRequest::filter(1.0, a_flat_frame(0.5)),
+                &|_, _| None,
+            )
+            .expect("a frame back");
+        assert!(!frame.errored, "{:?}", frame.error);
+        assert!((first(&frame.frame) - 0.5).abs() < 1e-2);
+    }
 }

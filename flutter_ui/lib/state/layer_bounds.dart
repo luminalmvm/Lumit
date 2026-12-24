@@ -103,9 +103,11 @@ BridgeTextBlock measuredText(BridgeTextDocument document, {String? text}) {
   );
 }
 
+void forgetMeasuredText() => _blocks.clear();
+
 final Map<(String, double, BridgeTextStyle, BridgeParagraphStyle, bool, bool),
     BridgeTextBlock> _blocks = {};
-const int _maxHeldBlocks = 512;
+const int _maxHeldBlocks = 4096;
 
 bool isVerticalText(BridgeTextDocument document) =>
     document.paragraph.orientation == BridgeTextOrientation.vertical;
@@ -445,14 +447,22 @@ class LayerBoundsCache extends ChangeNotifier {
   final Map<UuidValue, List<double>> _boxes = {};
   final Map<UuidValue, int> _boxFrames = {};
 
-  /// Probed media sizes by footage item id. Kept for the session: a file's
-  /// dimensions do not change under us, and a relink refreshes through the
-  /// document revision below anyway.
+  /// Probed media sizes by footage item id, asked again after [askAgain].
   final Map<UuidValue, Size> _media = {};
 
   /// Footage items with a probe in flight, so a repaint does not start a
   /// second one.
   final Set<UuidValue> _probing = {};
+  final Set<UuidValue> _probed = {};
+  int _asking = 0;
+
+  void askAgain() {
+    _asking++;
+    _probing.clear();
+    _probed.clear();
+    _byLayer.clear();
+    notifyListeners();
+  }
 
   int? _revision;
 
@@ -508,7 +518,14 @@ class LayerBoundsCache extends ChangeNotifier {
   List<double>? modelBoxOf(BridgeLayerEntry entry,
       {required int? revision, required int frame, required bool outlined}) {
     final model = meshKindOf(entry.info) == BridgeLayerKind.model;
-    if (!model && !entry.info.switches.threeD) return null;
+    final drawn = switch (entry.info.kind) {
+      BridgeLayerKind.text ||
+      BridgeLayerKind.shape ||
+      BridgeLayerKind.mesh =>
+        true,
+      _ => entry.info.effects.isNotEmpty,
+    };
+    if (!model && !(entry.info.switches.threeD && drawn)) return null;
     _atRevision(revision);
     final id = entry.layer.internallayerId;
     final moves = outlined &&
@@ -540,6 +557,7 @@ class LayerBoundsCache extends ChangeNotifier {
     required int? revision,
     double t = 0,
     int? frame,
+    List<BridgeShapeEntry>? art,
   }) {
     _atRevision(revision);
     final id = entry.layer.internallayerId;
@@ -550,7 +568,7 @@ class LayerBoundsCache extends ChangeNotifier {
     // cache exists to keep media probes out of, not arithmetic.
     if (entry.info.kind == BridgeLayerKind.shape ||
         _keyedText.contains(id)) {
-      return _measure(entry, compSize, t, frame);
+      return _measure(entry, compSize, t, frame, art);
     }
     final held = _byLayer[id];
     if (held != null) return held;
@@ -564,7 +582,7 @@ class LayerBoundsCache extends ChangeNotifier {
       Size(s.width.toDouble(), s.height.toDouble());
 
   Size _measure(BridgeLayerEntry entry, BridgeCompSize compSize, double t,
-      [int? frame]) {
+      [int? frame, List<BridgeShapeEntry>? art]) {
     // A Null never draws, so its box is the convention above rather than
     // anything read from the document. A Model layer borrows it until its box
     // comes from the model's own bounds.
@@ -578,8 +596,8 @@ class LayerBoundsCache extends ChangeNotifier {
     }
 
     if (entry.info.kind == BridgeLayerKind.shape) {
-      final art = shapeContentsBounds(entry.info.shapeContents, t: t);
-      return art ?? _compSize(compSize);
+      return shapeContentsBounds(art ?? entry.info.shapeContents, t: t) ??
+          _compSize(compSize);
     }
 
     if (entry.info.kind == BridgeLayerKind.text) {
@@ -621,10 +639,8 @@ class LayerBoundsCache extends ChangeNotifier {
         return Size(size.width.toDouble(), size.height.toDouble());
       case ItemReference_Footage(:final field0):
         final item = field0.internalid;
-        final probed = _media[item];
-        if (probed != null) return probed;
-        _probe(field0, item);
-        return _compSize(compSize);
+        if (!_probed.contains(item)) _probe(field0, item);
+        return _media[item] ?? _compSize(compSize);
       // Text, Sequence, Adjustment, Camera and anything sourceless: the comp.
       // An adjustment layer genuinely is comp-sized (it is a container for
       // effects over everything below it); text has no measured bounds on this
@@ -643,15 +659,20 @@ class LayerBoundsCache extends ChangeNotifier {
   /// keeps the comp-sized fallback rather than a box of zero pixels.
   void _probe(FootageReference footage, UuidValue item) {
     if (!_probing.add(item)) return;
+    final asking = _asking;
     footage.mediaInfo().then((info) {
+      if (asking != _asking) return;
       _probing.remove(item);
       if (info == null || info.width <= 0 || info.height <= 0) return;
-      _media[item] = Size(info.width.toDouble(), info.height.toDouble());
+      _probed.add(item);
+      final size = Size(info.width.toDouble(), info.height.toDouble());
+      if (_media[item] == size) return;
+      _media[item] = size;
       // The per-layer answers were computed against the fallback.
       _byLayer.clear();
       notifyListeners();
     }, onError: (_) {
-      _probing.remove(item);
+      if (asking == _asking) _probing.remove(item);
     });
   }
 }

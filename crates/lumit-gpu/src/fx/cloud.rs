@@ -1,13 +1,18 @@
 use super::environment::{self, EnvironmentLight};
+use super::volumetric::lens::HazeLens;
 use super::FxEngine;
-use crate::GpuContext;
+use crate::pace::Pace;
+use crate::{GpuContext, OwnShaders};
 use bytemuck::Zeroable;
 use glam::{Mat4, Vec3};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 mod cache;
+#[cfg(test)]
+mod cache_tests;
 pub mod map;
+pub mod shade;
 pub mod shutter;
 
 pub const MAX_CLOUDS: usize = 4;
@@ -37,7 +42,7 @@ pub struct CloudLayer {
     pub wind_direction: f32,
     pub evolution: f32,
     pub time: f64,
-    pub sun: Option<([f32; 3], [f32; 3])>,
+    pub sun: Option<Sun>,
     pub sun_elevation: f32,
     pub sun_direction: f32,
     pub sky_colour: [f32; 3],
@@ -48,6 +53,16 @@ pub struct CloudLayer {
     pub endless: bool,
     pub fade_distance: f32,
     pub blur: bool,
+    pub casts: bool,
+    pub accepts: bool,
+    pub hidden: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sun {
+    pub to_sun: [f32; 3],
+    pub colour: [f32; 3],
+    pub shadow: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -60,6 +75,7 @@ pub struct GasView {
     pub comp: (f32, f32),
     pub pixel: [f32; 4],
     pub whole: [f32; 4],
+    pub lens: Option<HazeLens>,
 }
 
 pub enum CloudLight<'a> {
@@ -75,6 +91,8 @@ pub struct Gas {
     pub group: wgpu::BindGroup,
     pub layout: wgpu::BindGroupLayout,
     pub shutter: bool,
+    pub(crate) samples: u32,
+    pub(crate) lens: Option<shutter::Lens>,
     pub whole: wgpu::BindGroup,
 }
 
@@ -139,6 +157,9 @@ struct CloudFx {
     no_environment: environment::Fallback,
     cache: cache::Bake,
     map: map::Pack,
+    shade: shade::Bake,
+    grid_pace: Pace,
+    fine_pace: Pace,
 }
 
 #[derive(Default)]
@@ -148,6 +169,7 @@ pub(super) struct CloudSlot {
     grids: Mutex<Vec<Kept>>,
     caches: Mutex<Vec<cache::Kept>>,
     maps: Mutex<Vec<map::Kept>>,
+    shades: Mutex<Vec<shade::Kept>>,
     nonce: AtomicU64,
     running: Mutex<Option<cache::Running>>,
     deferred: AtomicBool,
@@ -177,6 +199,9 @@ impl CloudSlot {
         }
         if let Ok(maps) = self.maps.get_mut() {
             maps.clear();
+        }
+        if let Ok(shades) = self.shades.get_mut() {
+            shades.clear();
         }
         if let Ok(running) = self.running.get_mut() {
             *running = None;
@@ -298,7 +323,7 @@ impl CloudFx {
         });
         let source =
             shader_source("", include_str!("../cloud_bake.wgsl")).replace("@group(1)", "@group(0)");
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("cloud-bake"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });
@@ -340,6 +365,9 @@ impl CloudFx {
             no_environment: environment::Fallback::new(device),
             cache: cache::Bake::new(device),
             map: map::Pack::new(device),
+            shade: shade::Bake::new(device),
+            grid_pace: Pace::starting_at(1 << 16),
+            fine_pace: Pace::starting_at(16),
         }
     }
 }
@@ -352,7 +380,7 @@ impl Noise {
         let bytes = crate::texture_bytes(wgpu::TextureFormat::Rgba16Float, 128, 128) * 128
             + crate::texture_bytes(wgpu::TextureFormat::Rgba16Float, 32, 32) * 32
             + crate::texture_bytes(wgpu::TextureFormat::Rgba16Float, 512, 512)
-            + crate::texture_bytes(wgpu::TextureFormat::Rgba16Float, 128, 128)
+            + crate::texture_bytes(wgpu::TextureFormat::Rgba16Float, 128, 512)
             + crate::texture_bytes(wgpu::TextureFormat::Rgba16Float, 32, 32) * 32;
         let held = ctx.ledger().reserve(lumit_budget::Tier::Vram, bytes).ok();
         if held.is_none() {
@@ -361,7 +389,7 @@ impl Noise {
         let shape = texture(device, "cloud-shape", [128; 3], T::D3);
         let detail = texture(device, "cloud-detail", [32; 3], T::D3);
         let weather = texture(device, "cloud-weather", [512, 512, 1], T::D2);
-        let room = texture(device, "cloud-room", [128, 128, 1], T::D2);
+        let room = texture(device, "cloud-room", [128, 512, 1], T::D2);
         let shape_room = texture(device, "cloud-shape-room", [32; 3], T::D3);
         let views = [&shape, &detail, &weather, &room, &shape_room]
             .map(|t| t.create_view(&Default::default()));
@@ -399,7 +427,7 @@ impl Noise {
                 resource: wgpu::BindingResource::TextureView(&views[v]),
             }),
         });
-        let module = device.create_shader_module(wgpu::include_wgsl!("../cloud_noise.wgsl"));
+        let module = device.own_shader(wgpu::include_wgsl!("../cloud_noise.wgsl"));
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("cloud-noise"),
             bind_group_layouts: &[&layout],
@@ -442,7 +470,7 @@ impl Noise {
                 pass.dispatch_workgroups(*x, *y, *z);
             }
             pass.set_bind_group(0, &room_group, &[]);
-            for (pipeline, [x, y, z]) in rooms.iter().zip([[16, 16, 1], [8, 8, 8]]) {
+            for (pipeline, [x, y, z]) in rooms.iter().zip([[16, 64, 1], [8, 8, 8]]) {
                 pass.set_pipeline(pipeline);
                 pass.dispatch_workgroups(x, y, z);
             }
@@ -570,9 +598,9 @@ fn gpu_cloud(c: &CloudLayer, mapped: bool) -> Option<(GpuCloud, GpuCloud, [u32; 
     let [off_shape, mut off_detail, off_weather] = offsets(blown, true);
     off_detail[3] = rounding;
     let sun_deck = match c.sun {
-        Some((to_sun, _)) => d
+        Some(s) => d
             .to_deck
-            .transform_vector3(Vec3::from(to_sun))
+            .transform_vector3(Vec3::from(s.to_sun))
             .normalize_or_zero(),
         None => {
             let el = finite(c.sun_elevation, 20.0).to_radians();
@@ -586,7 +614,9 @@ fn gpu_cloud(c: &CloudLayer, mapped: bool) -> Option<(GpuCloud, GpuCloud, [u32; 
         sun_deck
     };
     let sun_col = match c.sun {
-        Some((_, light)) => light.map(|v| finite(v, 0.0).max(0.0) * std::f32::consts::PI),
+        Some(s) => s
+            .colour
+            .map(|v| finite(v, 0.0).max(0.0) * std::f32::consts::PI),
         None => [std::f32::consts::PI; 3],
     };
     let sky_light = finite(c.sky_light, 100.0).max(0.0) / 100.0;
@@ -722,6 +752,9 @@ impl FxEngine {
         let noise = self.cloud.noise.get_or_init(|| Noise::new(ctx));
         [gpu.eye, gpu.right, gpu.down, gpu.forward] = shutter::view_rows(view, count);
         let moving = shutter::fill(&mut gpu, samples, &used);
+        let marks = used.iter().enumerate().map(|(k, c)| c.marks() << k);
+        gpu.shutter[2] = marks.sum::<u32>() as f32;
+        gpu.shutter[3] = used[0].sun.map_or(0.0, |s| s.shadow.clamp(0.0, 1.0));
         gpu.px = view.pixel;
         gpu.steps = [
             steps[0],
@@ -847,6 +880,8 @@ impl FxEngine {
             group,
             layout: fx.layout.clone(),
             shutter: moving,
+            lens: shutter::lens(view, &used),
+            samples: gpu.shutter[0].max(1.0) as u32,
             whole,
         })
     }
@@ -888,7 +923,7 @@ impl FxEngine {
             &wgpu::util::BufferInitDescriptor {
                 label: Some("cloud-bake"),
                 contents: bytemuck::bytes_of(&one),
-                usage: wgpu::BufferUsages::UNIFORM,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             },
         );
         let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -925,15 +960,25 @@ impl FxEngine {
                 },
             ],
         });
-        {
-            let mut encoder = ctx.encoder("cloud-bake");
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("cloud-bake"),
-                timestamp_writes: None,
+        let mut run = fx.grid_pace.run();
+        let layer = u64::from(nx) * u64::from(ny);
+        let mut z = 0;
+        while z < nx {
+            let deep = ((run.next() / layer).min(u64::from(nx - z)) as u32 / 4 * 4).max(4);
+            one.shutter[1] = z as f32;
+            run.timed(ctx, u64::from(deep) * layer, || {
+                ctx.queue
+                    .write_buffer(&uniform, 0, bytemuck::bytes_of(&one));
+                let mut encoder = ctx.encoder("cloud-bake");
+                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("cloud-bake"),
+                    timestamp_writes: None,
+                });
+                pass.set_pipeline(&fx.bake);
+                pass.set_bind_group(0, &group, &[]);
+                pass.dispatch_workgroups(nx.div_ceil(4), ny.div_ceil(4), deep.div_ceil(4));
             });
-            pass.set_pipeline(&fx.bake);
-            pass.set_bind_group(0, &group, &[]);
-            pass.dispatch_workgroups(nx.div_ceil(4), ny.div_ceil(4), nx.div_ceil(4));
+            z += deep;
         }
         if let Ok(mut kept) = self.cloud.grids.lock() {
             kept.push(Kept {

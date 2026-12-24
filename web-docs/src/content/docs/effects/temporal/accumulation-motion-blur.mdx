@@ -22,13 +22,30 @@ well, so a clip playing under the effect blurs along with anything animated
 over it. The same holds for a clip on a Sequence layer, and for footage inside a
 Precomp layer or a clip that plays a composition. On a footage layer itself
 it blurs the motion inside that clip, and
-the motion blur switch adds the layer's own movement on top. Every sample is a full render of everything below, so 8 samples is
-8 times the work of the frame, and playback will drop frames. For blurring only
+the motion blur switch adds the layer's own movement on top. On a Precomp layer,
+collapsed or not, it renders that composition at each moment, so everything moving
+inside blurs. The layer's own movement comes from the motion blur switch there too.
+Every sample is a full render of everything below, or of the Precomp layer's composition, so 8 samples is
+8 times the work of the frame, and playback will drop frames. When nothing inside a
+Precomp layer changes while the shutter is open, it is rendered once. For blurring only
 the motion inside footage, [Motion blur](/effects/temporal/motion-blur/) does
 that in one pass.
 
 In those renders [Echo](/effects/temporal/echo/), Motion blur and
 [Datamosh](/effects/distortion/datamosh/) on the layers below read no other frames.
+
+A Precomp layer with the effect is blurred once when it is inside another Precomp layer that
+has it, or below an adjustment layer that has it: the outer one is used.
+
+On a Precomp layer, put it above Echo, Motion blur or [Timewarp](/effects/temporal/timewarp/) in the
+stack. Below one of them it does nothing, and neither does it on a layer that also has
+[Posterize time](/effects/temporal/posterize-time/).
+
+On a Precomp layer slowed down with Flow, the blurred frames mix the footage inside between its
+frames in place of Flow.
+
+On a Text, Shape or Solid layer the effect does nothing. Put it on an adjustment layer above
+the layer, or on a Precomp layer that holds it.
 
 ## Parameters
 
@@ -54,7 +71,7 @@ In the Effect Controls panel:
 
 ## What each control does
 
-- **Samples** is how many times the scene below is rendered per frame at equal offsets.
+- **Samples** is how many times the scene below, or the Precomp layer, is rendered per frame at equal offsets.
 - **Shutter angle** says how much of the frame the shutter is open
   for.
 - **Shutter phase** places the open window relative to the frame's own moment.

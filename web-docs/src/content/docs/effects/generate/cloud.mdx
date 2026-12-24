@@ -24,10 +24,26 @@ shorter of the two. Its height sets the thickness of the deck.
 A 3D layer or 3D model can stand inside a cloud. Only the cloud in front of each
 pixel covers it. Up to four Cloud layers add together in a comp.
 **Accumulation motion blur** includes the clouds. So does the comp's motion blur, when
-the layer's motion blur switch is on.
+the layer's motion blur switch is on. The camera's depth of field blurs them.
 
 The comp's topmost **Parallel** light is the sun. With none, **Sun direction** and
 **Sun elevation** place it.
+
+## Shadows from clouds
+
+Clouds can shade the layers and 3D models below them, a light's **Volumetric** beam and other
+Cloud layers.
+
+1. On the comp's topmost **Parallel** light, turn on **Casts shadows**.
+2. On the Cloud layer, under **Material options**, set **Casts shadows** to **On**.
+   **Only** hides the clouds and keeps their shadows.
+
+The light's **Shadow darkness** applies. Its **Shadow diffusion** softens the shadows on layers
+and models, not on other clouds, and needs a larger value the farther away the light is.
+To keep a layer out of the shadows, turn off its **Accepts shadows**. That works on another
+Cloud layer too.
+
+## How long it takes
 
 Lumit keeps the soft light scattered many times inside a cloud. Working it out takes
 several seconds per Cloud layer. The **Viewer** shows simpler lighting until it is ready,
@@ -40,8 +56,8 @@ it waits on every frame.
 | Kept | The camera, colours, light intensities, **Sky light**, **Silver lining**, **Softness**, **Fade distance**, wind with **Endless** on |
 
 :::note[Limits]
-One Cloud layer casts no shadow on another. Clouds cast no shadows on layers or
-3D models. A 3D layer in a blend mode that reads the picture under it, such as
+Only a **Parallel** light casts shadows from clouds, and clouds take no shadows from
+layers or 3D models. A 3D layer in a blend mode that reads the picture under it, such as
 **Screen** or **Overlay**, shows no cloud in front of it.
 A **Scene pass** shows no clouds.
 :::

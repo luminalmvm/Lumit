@@ -1,3 +1,4 @@
+import '../state/os_keys.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -138,6 +139,11 @@ class PortfolioShelfState extends State<PortfolioShelf> {
     final shown = _shown;
     if (shown.isEmpty) return KeyEventResult.ignored;
     final k = event.logicalKey;
+    if (_findFocus.hasFocus &&
+        k != LogicalKeyboardKey.arrowDown &&
+        k != LogicalKeyboardKey.arrowUp) {
+      return KeyEventResult.ignored;
+    }
     final keys = HardwareKeyboard.instance;
     var at = shown.indexWhere((l) => l.id == widget.at);
     void go(int n) {
@@ -155,11 +161,11 @@ class PortfolioShelfState extends State<PortfolioShelf> {
       }
     }
 
-    if (keys.isControlPressed && k == LogicalKeyboardKey.keyF) {
+    if (ctrlHeld() && k == LogicalKeyboardKey.keyF) {
       find();
       return KeyEventResult.handled;
     }
-    if (keys.isControlPressed || keys.isAltPressed) {
+    if (ctrlHeld() || keys.isAltPressed) {
       return KeyEventResult.ignored;
     }
     switch (k) {

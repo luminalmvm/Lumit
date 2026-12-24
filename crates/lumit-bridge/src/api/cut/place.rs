@@ -68,10 +68,14 @@ impl Edit<'_> {
         span: Option<(Rational, Rational)>,
     ) -> Cut {
         let source_in = Rational::new(source_in.num, source_in.den)?;
-        let source_out = Rational::new(source_out.num, source_out.den)?;
-        let length = source_out.checked_sub(source_in)?;
+        let mut source_out = Rational::new(source_out.num, source_out.den)?;
+        let mut length = source_out.checked_sub(source_in)?;
         if source_in.is_negative() || length <= Rational::ZERO {
             return Err(BridgeError::InvalidTime.into());
+        }
+        if span.is_none() {
+            length = self.nearest_frames(length)?;
+            source_out = source_in.checked_add(length)?;
         }
         let (at, end) = match span {
             Some(span) => span,
@@ -248,6 +252,14 @@ impl Edit<'_> {
         Ok(())
     }
 
+    pub(super) fn inside(&self, comp: Uuid) -> Result<bool, BridgeError> {
+        let doc = self.of.document()?;
+        Ok(comp == self.comp.id
+            || doc
+                .comp(comp)
+                .is_some_and(|inner| crate::edits::nests(&doc, inner, self.comp.id)))
+    }
+
     /// Put the whole of a composition down at `at_frame` as one clip, its
     /// sound inside it, on `target` or a new picture Sequence layer at the top.
     pub(super) fn place_comp(
@@ -256,8 +268,7 @@ impl Edit<'_> {
         comp: Uuid,
         at_frame: i64,
     ) -> Cut {
-        // A composition cannot play itself.
-        if comp == self.comp.id {
+        if self.inside(comp)? {
             return Err(BridgeCutResult::WrongLayer.into());
         }
         let (length, width, height, multicam) = {
@@ -315,7 +326,7 @@ impl Edit<'_> {
         at_frame: i64,
         copies: Vec<(Option<lumit_core::model::EffectInstance>, Option<f64>)>,
     ) -> Cut {
-        if comp == self.comp.id || copies.is_empty() {
+        if self.inside(comp)? || copies.is_empty() {
             return Err(BridgeCutResult::WrongLayer.into());
         }
         let (length, width, height) = {
@@ -346,7 +357,7 @@ impl Edit<'_> {
     /// **Replace**: the source from `source_in` over `clip`, which keeps its
     /// row, its place and its length. `Limit` when the file runs out first.
     pub(super) fn replace(
-        self,
+        mut self,
         clip: Uuid,
         footage: &FootageReference,
         source_in: BridgeRational,
@@ -365,9 +376,21 @@ impl Edit<'_> {
             num: out.num(),
             den: out.den(),
         };
-        let span = Some((at, at.checked_add(length)?));
+        let end = at.checked_add(length)?;
+        let going = self.with_linked(&[clip], linked)?;
+        let mut kept = Vec::new();
+        for on in &self.rows {
+            let mut old = (on.clips.iter())
+                .filter(|c| going.contains(&c.id) && c.place_start == at && c.place_end() == end);
+            let Some(old) = old.next() else { continue };
+            let joins = |c: &&Clip| {
+                covers(c, at, end) && c.id != old.id && (follows(c, old) || follows(old, c))
+            };
+            let beside: Vec<Clip> = on.clips.iter().filter(joins).cloned().collect();
+            kept.push((on.id, old.clone(), beside));
+        }
         let (insert, at_frame) = (false, 0);
-        self.place(
+        self.place_only(
             Some(row),
             footage,
             source_in,
@@ -377,8 +400,24 @@ impl Edit<'_> {
             linked,
             with_picture,
             arrival,
-            span,
-        )
+            Some((at, end)),
+        )?;
+        for (on, old, beside) in kept {
+            let Some(r) = self.row_of(on) else { continue };
+            let clips = &mut self.rows[r].clips;
+            if clips.iter().any(|c| c.id == old.id) {
+                continue;
+            }
+            for c in clips.iter_mut() {
+                if let Some(whole) = beside.iter().find(|b| b.id == c.id) {
+                    *c = whole.clone();
+                } else if c.place_start == at && c.place_end() == end {
+                    c.transition = old.transition.clone();
+                }
+            }
+            clips.sort_by_key(|c| c.place_start);
+        }
+        self.commit()
     }
 
     /// **Fit to fill**: the source from `source_in` to `source_out` over the

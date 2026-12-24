@@ -119,25 +119,47 @@ pub fn set_adapter(summary: fn() -> Option<&'static str>) {
     let _ = ADAPTER.set(summary);
 }
 
-pub(crate) fn await_adapter() {
+pub(crate) fn await_adapter(most: std::time::Duration) {
     let Some(summary) = ADAPTER.get() else {
         return;
     };
     let start = std::time::Instant::now();
-    while summary().is_none() && start.elapsed() < std::time::Duration::from_secs(2) {
+    while summary().is_none() && start.elapsed() < most {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }
 
+pub(crate) fn adapter_is_coming() -> bool {
+    ADAPTER.get().is_some_and(|summary| summary().is_none())
+}
+
+pub(crate) fn adapter() -> Option<&'static str> {
+    ADAPTER.get().and_then(|summary| summary())
+}
+
 pub(crate) fn broker_env() -> Vec<(String, String)> {
+    broker_env_on(adapter())
+}
+
+pub(crate) fn broker_env_on(adapter: Option<&str>) -> Vec<(String, String)> {
     let mut env = Vec::new();
     if CPU_ONLY.load(Ordering::Relaxed) {
         env.push((GPU_ENV.to_owned(), "0".to_owned()));
     }
-    if let Some(adapter) = ADAPTER.get().and_then(|summary| summary()) {
+    if let Some(adapter) = adapter {
         env.push((ADAPTER_ENV.to_owned(), adapter.to_owned()));
     }
     env
+}
+
+pub(crate) fn note_adapter(env: &mut Vec<(String, String)>) {
+    let Some(adapter) = adapter() else {
+        return;
+    };
+    match env.iter_mut().find(|(key, _)| key == ADAPTER_ENV) {
+        Some((_, value)) => adapter.clone_into(value),
+        None => env.push((ADAPTER_ENV.to_owned(), adapter.to_owned())),
+    }
 }
 
 type PluginKey = (String, (u32, u32));

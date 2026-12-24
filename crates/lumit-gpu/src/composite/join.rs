@@ -1,7 +1,7 @@
 use super::{Compositor, CUT_DEPTH, OVER};
 use crate::fx::phys_map::OwnLight;
 use crate::mesh::ModelPicture;
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -51,7 +51,7 @@ impl Compositor {
         self.joins.shader.get_or_init(|| {
             let shader = ctx
                 .device
-                .create_shader_module(wgpu::include_wgsl!("../model_join.wgsl"));
+                .own_shader(wgpu::include_wgsl!("../model_join.wgsl"));
             let texture = |binding, filterable| wgpu::BindGroupLayoutEntry {
                 binding,
                 visibility: wgpu::ShaderStages::FRAGMENT,

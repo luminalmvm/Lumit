@@ -314,8 +314,8 @@ impl CloneToPoints {
     /// instance at layer time `lt`. Every other row is at its default.
     ///
     /// The planner, the builder and the draw all read them through here, so
-    /// they agree. A wire into Time step, Time samples or Max renders is not
-    /// followed: they keep to their own keyframes, as Trail's Samples does.
+    /// they agree. A wire into Seed, Time step, Time samples or Max renders is
+    /// not followed: they keep to their own keyframes, as Trail's Samples does.
     #[must_use]
     pub fn stored(e: &EffectInstance, lt: f64) -> Self {
         let mut c = Self::read(Params::EMPTY);
@@ -391,7 +391,8 @@ impl CloneToPoints {
                     .and_then(|id| comp.layers.iter().find(|l| l.id == id))
                     .unwrap_or(owner);
                 let t = lt + owner.start_offset.0.to_f64();
-                let path = points::layer_path(comp, owner, target, t, context);
+                let comp = crate::group::retime::on_own_clock(comp, owner.id);
+                let path = points::layer_path(&comp, owner, target, t, context);
                 let align = !matches!(e.param("dist_align"), Some(EffectValue::Bool(false)));
                 let mut along = crate::fx::effects::points_along_path::PointsAlongPath {
                     count,
@@ -544,7 +545,7 @@ impl CloneToPoints {
         let owner = comp
             .layers
             .iter()
-            .find(|l| l.effects.iter().any(|x| x.id == e.id))
+            .find(|l| crate::grade::groups::holds(l, e.id))
             .map_or(Uuid::nil(), |l| l.id);
         (0..of.len())
             .map(|k| {

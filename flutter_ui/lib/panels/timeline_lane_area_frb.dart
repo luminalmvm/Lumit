@@ -1,4 +1,5 @@
 
+import '../state/os_keys.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -89,6 +90,7 @@ bool commitKeyGesture({
   final byRow = <String, (SelectedKey, Map<int, BridgeRational>)>{};
   for (final place in places) {
     if (!moved.keys.contains('${place.rowId}#${place.index}')) continue;
+    if (place.entry.info.switches.locked) continue;
     final frame = moved.frameOf(place.frame, whole: whole, row: place.rowId);
     (byRow[place.rowId] ??= (place, {})).$2[place.index] =
         timeOfSubframe(frame, fpsNum, fpsDen);
@@ -98,7 +100,11 @@ bool commitKeyGesture({
   asOneUndoStep(project, () {
     for (final (place, times) in byRow.values) {
       if (moveLaneKeys(
-          entry: place.entry, row: place.row, times: times, comp: comp)) {
+          entry: place.entry,
+          row: place.row,
+          times: times,
+          comp: comp,
+          alsoMoving: {...byRow.keys})) {
         changed = true;
       }
     }
@@ -123,6 +129,7 @@ List<SnapTarget> timelineSnapTargets({
   required ValueListenable<int> playhead,
   required ({int start, int end, bool whole}) work,
   required double fps,
+  required int frames,
 }) =>
     snapTargetsOf(
       layers: [for (final row in rows) if (row.bodyDrawn) row.entry],
@@ -151,6 +158,8 @@ List<SnapTarget> timelineSnapTargets({
       playhead: playhead,
       work: work,
       fps: fps,
+      grid: beatGridOf(comp),
+      frames: frames,
     );
 
 class LayerArea extends StatelessWidget {
@@ -391,34 +400,14 @@ class LayerArea extends StatelessWidget {
   /// The height comes off the row itself rather than from a theme lookup: this
   /// runs from a drag, outside any build, and a row already knows what it
   /// measures.
-  Set<String> _keysIn(Rect rect) {
-    final caught = <String>{};
-    var y = 0.0;
-    for (final layer in rows) {
-      final step = layer.rowHeight;
-      y += step;
-      // **And the room an open Sequence view took** (§4.4). The view
-      // sits between the layer's own row and its fold-out, so a walk that
-      // stepped only by row heights put every row below one adrift by the
-      // view's extra height — the box caught keys the user had not drawn it
-      // round, and the block box that reads the same walk drew itself over
-      // the wrong rows.
-      y += layer.sequenceExtra ?? 0;
-      for (final row in layer.drawnRows) {
-        final rowTop = y;
-        y += step;
-        if (rowTop + step < rect.top || rowTop > rect.bottom) continue;
-        final keys = laneKeysOf(row);
-        for (var i = 0; i < keys.length; i++) {
-          final x = axis.xOf(laneKeyFrame(keys[i], fps));
-          if (x >= rect.left && x <= rect.right) {
-            caught.add('${foldRowPath(layer.id, row)}#$i');
-          }
-        }
-      }
-    }
-    return caught;
-  }
+  Set<String> _keysIn(Rect rect) => {
+        for (final key in _keyPlaces((_) => true))
+          if (key.top + key.height >= rect.top &&
+              key.top <= rect.bottom &&
+              axis.xOf(key.frame) >= rect.left &&
+              axis.xOf(key.frame) <= rect.right)
+            '${key.rowId}#${key.index}',
+      };
 
   /// The keyed lane row [y] pixels down the area, and its path.
   ///
@@ -503,7 +492,7 @@ class LayerArea extends StatelessWidget {
         moved: moved,
         whole: magnet &&
             !snapSuspended(
-                controlPressed: HardwareKeyboard.instance.isControlPressed),
+                controlPressed: ctrlHeld()),
         fpsNum: fpsNum,
         fpsDen: fpsDen,
         project: project,
@@ -609,7 +598,7 @@ class LayerArea extends StatelessWidget {
           perFrame: axis.perFrame,
           magnet: magnet &&
               !snapSuspended(
-                  controlPressed: HardwareKeyboard.instance.isControlPressed),
+                  controlPressed: ctrlHeld()),
         )
             // A cut is a clip boundary, and a clip boundary is a whole frame —
             // so even a snap onto a target that sits between frames (a keyframe
@@ -1241,6 +1230,7 @@ class LayerArea extends StatelessWidget {
         playhead: playhead,
         work: work,
         fps: fps,
+        frames: axis.frames,
       );
 
   Widget? _lane(LumitTheme t, BridgeLayerEntry entry, LayerFoldRow row,

@@ -1,4 +1,7 @@
-use super::{look::Kept, GpuModel, MeshError, MeshFx, Part, Vertex, COLOUR};
+use super::{
+    look::{Kept, Surface},
+    GpuModel, MeshError, MeshFx, Part, Vertex, COLOUR,
+};
 use crate::GpuContext;
 use glam::Vec3;
 use lumit_scene::{AlphaMode, Image, ModelScene, TextureRef, Wrap};
@@ -187,6 +190,7 @@ impl GpuModel {
         let index_bytes = std::mem::size_of_val(indices.as_slice()) as u64;
         let largest = ctx.device.limits().max_buffer_size;
         if vertex_bytes > largest || index_bytes > largest {
+            ctx.leave_out(vertex_bytes.max(index_bytes), largest);
             return Err(MeshError::TooLarge);
         }
         // The smaller levels add a third.
@@ -288,14 +292,15 @@ impl GpuModel {
                     bound,
                     readings,
                 };
-                let group = kept.group(ctx, fx, m, ([None; 4], true), None, None);
+                let (group, uses) = kept.group(ctx, fx, m, ([None; 4], true), None, None);
                 (
-                    (
+                    Surface {
                         group,
-                        m.alpha_mode == AlphaMode::Blend,
-                        m.double_sided,
                         samplers,
-                    ),
+                        blends: m.alpha_mode == AlphaMode::Blend,
+                        double: m.double_sided,
+                        uses,
+                    },
                     kept,
                 )
             })

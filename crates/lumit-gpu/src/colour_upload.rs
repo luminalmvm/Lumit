@@ -1,4 +1,5 @@
 use super::*;
+use lumit_cache::pack;
 
 /// The row length a curve table is uploaded at, matching `CURVE_WIDTH` in
 /// `colour.wgsl`. A power of two, so the shader's wrap is a shift and a mask.
@@ -307,10 +308,7 @@ impl ColourEngine {
         // A payload that is not exactly one frame is refused before anything is
         // made: a texture of no width stops the program, and an engine crate
         // does not stop the program (docs/14).
-        let want = (width as usize)
-            .checked_mul(height as usize)?
-            .checked_mul(4)?;
-        if want == 0 || bytes.len() != want {
+        if !pack::is_plain(bytes, width, height) && !pack::is_whole(bytes, width, height) {
             return None;
         }
         let texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
@@ -369,20 +367,15 @@ impl ColourEngine {
         width: u32,
         height: u32,
     ) -> bool {
-        let Some(want) = (width as usize)
-            .checked_mul(height as usize)
-            .and_then(|px| px.checked_mul(4))
-        else {
-            return false;
-        };
-        if want == 0
-            || bytes.len() != want
-            || texture.width() != width
-            || texture.height() != height
-        {
+        if texture.width() != width || texture.height() != height {
             return false;
         }
-        ctx.write_staged(texture, bytes, width * 4);
+        if !self.write_packed8(ctx, texture, bytes) {
+            let Some(pixels) = pack::pixels(bytes, width, height) else {
+                return false;
+            };
+            ctx.write_staged(texture, &pixels, width * 4);
+        }
         ctx.submit(std::iter::empty());
         true
     }
@@ -390,6 +383,20 @@ impl ColourEngine {
 
 const CHUNK: u64 = 32 << 20;
 const STAGING: u64 = 256 << 20;
+const COPY_EACH: u64 = 1 << 20;
+
+fn apart(run: impl FnOnce() + Send) {
+    static POOL: std::sync::OnceLock<Option<rayon::ThreadPool>> = std::sync::OnceLock::new();
+    let pool = POOL.get_or_init(|| {
+        let build = rayon::ThreadPoolBuilder::new().num_threads(4);
+        let named = build.thread_name(|_| "lumit-upload".into());
+        named.build().ok().filter(|_| !cfg!(target_arch = "wasm32"))
+    });
+    match pool {
+        Some(pool) => pool.install(run),
+        None => run(),
+    }
+}
 
 pub(crate) struct Chunk {
     buffer: wgpu::Buffer,
@@ -427,12 +434,28 @@ impl GpuContext {
     }
 
     fn stage(&self, texture: &wgpu::Texture, data: &[u8], bytes_per_row: u32) -> bool {
+        let whole = u64::from(bytes_per_row) * u64::from(texture.height());
+        let row = bytes_per_row as usize;
+        data.len() as u64 == whole
+            && self.stage_rows(texture, bytes_per_row, |y, to| {
+                if let Some(from) = data.get(y * row..(y + 1) * row) {
+                    to.copy_from_slice(from);
+                }
+            })
+    }
+
+    pub(crate) fn stage_rows(
+        &self,
+        texture: &wgpu::Texture,
+        bytes_per_row: u32,
+        write: impl Fn(usize, &mut [u8]) + Sync,
+    ) -> bool {
         let rows = texture.height();
         let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
         let padded = bytes_per_row.div_ceil(align) * align;
         let need = u64::from(padded) * u64::from(rows);
         let whole = u64::from(bytes_per_row) * u64::from(rows);
-        if need == 0 || need > STAGING / 2 || data.len() as u64 != whole || self.device_lost() {
+        if need == 0 || need > STAGING / 2 || self.recording() || self.device_lost() {
             return false;
         }
         let Some((buffer, at)) = self.staging_room(need) else {
@@ -441,13 +464,23 @@ impl GpuContext {
         {
             use rayon::prelude::*;
             let mut view = buffer.slice(at..at + need).get_mapped_range_mut();
-            view.par_chunks_exact_mut(padded as usize)
-                .zip(data.par_chunks_exact(bytes_per_row as usize))
-                .for_each(|(to, from)| {
-                    if let Some(to) = to.get_mut(..from.len()) {
-                        to.copy_from_slice(from);
-                    }
+            let (padded, row) = (padded as usize, bytes_per_row as usize);
+            let line = |(y, to): (usize, &mut [u8])| {
+                if let Some(to) = to.get_mut(..row) {
+                    write(y, to);
+                }
+            };
+            if whole < 2 * COPY_EACH {
+                view.chunks_exact_mut(padded).enumerate().for_each(line);
+            } else {
+                let view = &mut *view;
+                apart(|| {
+                    view.par_chunks_exact_mut(padded)
+                        .enumerate()
+                        .with_min_len((COPY_EACH as usize).div_ceil(row))
+                        .for_each(line);
                 });
+            }
         }
         self.encoder("upload").copy_buffer_to_texture(
             wgpu::TexelCopyBufferInfo {
@@ -464,7 +497,7 @@ impl GpuContext {
         true
     }
 
-    fn staging_room(&self, need: u64) -> Option<(wgpu::Buffer, u64)> {
+    pub(crate) fn staging_room(&self, need: u64) -> Option<(wgpu::Buffer, u64)> {
         {
             let mut staged = self.staged.try_borrow_mut().ok()?;
             if let Some(chunk) = staged.written.last_mut() {

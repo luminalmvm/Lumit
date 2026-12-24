@@ -13,16 +13,8 @@ fn mirrored(ph: f32) -> vec4<f32> {
     return j0 * j0;
 }
 
-fn softboxes_far(d: vec3<f32>, sg: f32) -> f32 {
-    return softboxes(d, sg);
-}
-
-fn bessels(m: u32, x: f32, both: bool) -> vec2<f32> {
-    var j = vec2<f32>(holo_bessel(m, x), 0.0);
-    if (both) {
-        j.y = holo_bessel(m + 1u, x);
-    }
-    return j;
+fn softboxes_far(d: vec3<f32>, sg2: f32) -> f32 {
+    return softboxes(d, sqrt(sg2));
 }
 
 fn holo_band_table(lam: f32, sig: f32, spec: u32) -> vec3<f32> {

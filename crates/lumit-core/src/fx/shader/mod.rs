@@ -32,6 +32,7 @@
 use std::collections::HashMap;
 use std::sync::{OnceLock, RwLock};
 
+use super::effects::custom_shader::COMP_SCALE;
 use super::params::{ParamId, Params, Unit};
 use super::schema::{ParamKind, ParamSchema};
 
@@ -359,7 +360,7 @@ impl std::fmt::Display for ShaderRefusal {
             ShaderRefusal::TooManyPrograms { limit } => write!(
                 f,
                 "this session has read {limit} different shaders, which is as many as Lumit \
-                 keeps; reopen the project to start again"
+                 keeps; restart Lumit to start again"
             ),
             ShaderRefusal::DuplicateId(id) => {
                 write!(f, "two parameters would both answer to `{id}`")
@@ -670,6 +671,7 @@ impl ShaderProgram {
     #[must_use]
     pub fn pack(&self, p: Params<'_>) -> Vec<u8> {
         let mut out = vec![0u8; self.params_size as usize];
+        let comp_scale = p.float(COMP_SCALE, 1.0).max(1e-6);
         for f in self.fields {
             let at = f.offset as usize;
             let mut put = |i: usize, bytes: [u8; 4]| {
@@ -678,9 +680,18 @@ impl ShaderProgram {
                 }
             };
             let id = |n: usize| ParamId::new(self.field_id(f, n));
+            let length = |n: usize| {
+                let v = p.float(id(n), f.default[n] as f32);
+                let scaled = f.params.get(n).is_some_and(|r| r.unit == Unit::Px);
+                if scaled && p.get(id(n)).is_some() {
+                    v / comp_scale
+                } else {
+                    v
+                }
+            };
             match f.ty {
                 WgslTy::F32 => {
-                    put(0, p.float(id(0), f.default[0] as f32).to_le_bytes());
+                    put(0, length(0).to_le_bytes());
                 }
                 WgslTy::I32 => {
                     put(0, p.int(id(0), f.default[0] as i32).to_le_bytes());
@@ -699,8 +710,8 @@ impl ShaderProgram {
                     put(0, v.to_le_bytes());
                 }
                 WgslTy::Vec2 => {
-                    put(0, p.float(id(0), f.default[0] as f32).to_le_bytes());
-                    put(1, p.float(id(1), f.default[1] as f32).to_le_bytes());
+                    put(0, length(0).to_le_bytes());
+                    put(1, length(1).to_le_bytes());
                 }
                 WgslTy::Vec4 => {
                     let d = [
@@ -928,11 +939,14 @@ fn annotations(doc: &str) -> (Vec<Ann>, String) {
         }
         if chars.get(k) == Some(&'(') {
             let mut depth = 1i32;
+            let mut quoted = false;
             let mut arg = String::new();
             k += 1;
             while k < chars.len() && depth > 0 {
                 let c = chars[k];
+                quoted ^= c == '"';
                 match c {
+                    _ if quoted => arg.push(c),
                     '(' => {
                         depth += 1;
                         arg.push(c);
@@ -975,19 +989,34 @@ fn num(args: &[String], i: usize) -> Option<f64> {
     args.get(i)?.trim().parse::<f64>().ok()
 }
 
+fn split_fields(code: &str) -> Vec<&str> {
+    let mut depth = 0i32;
+    code.split(|c| {
+        depth += i32::from(c == '<') - i32::from(c == '>');
+        c == ',' && depth == 0
+    })
+    .map(str::trim)
+    .collect()
+}
+
 #[allow(clippy::type_complexity)]
 fn read_fields(body: &str) -> Result<(Vec<ShaderField>, Vec<String>), ShaderRefusal> {
     let mut fields = Vec::new();
     let mut notes = Vec::new();
     let mut doc = String::new();
-    for line in body.lines() {
-        let t = line.trim();
-        if let Some(rest) = t.strip_prefix("///") {
+    let blanked = blank_comments(body);
+    let lines = body.lines().zip(blanked.lines()).flat_map(|(line, code)| {
+        let doc = line.trim().strip_prefix("///");
+        let fields = split_fields(if doc.is_some() { "" } else { code });
+        std::iter::once((doc, "")).chain(fields.into_iter().map(|f| (None, f)))
+    });
+    for (note, t) in lines {
+        if let Some(rest) = note {
             doc.push(' ');
             doc.push_str(rest);
             continue;
         }
-        if t.is_empty() || t.starts_with("//") {
+        if t.is_empty() {
             continue;
         }
         let Some((name, ty_text)) = t.split_once(':') else {
@@ -1124,7 +1153,7 @@ fn derive_rows(
                     [d, 0.0, 0.0, 0.0],
                 ));
             }
-            let (lo, hi) = match find("slider") {
+            let (lo, hi) = match find("slider").or_else(|| find("counter")) {
                 Some(a) => (
                     num(&a.args, 0).ok_or("`@slider` needs two numbers")?,
                     num(&a.args, 1).ok_or("`@slider` needs two numbers")?,

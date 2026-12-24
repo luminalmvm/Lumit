@@ -35,61 +35,77 @@ struct Params {
     position_5: f32,
 };
 
-// The first Stops colours, sorted by Position, read at t (0 to 1), after
-// Progression has bent t: Quadratic squares it, Easing eases it in and out.
-// Colours are mixed premultiplied, so a clear stop fades without a fringe.
-fn sc_ramp(t_in: f32) -> vec4<f32> {
-    var t = t_in;
-    if (p.progression != 0u) {
-        t = clamp(t, 0.0, 1.0);
-        if (p.progression == 1u) {
-            t = t * t;
-        } else {
-            t = t * t * (3.0 - 2.0 * t);
-        }
+// Progression bends t: Quadratic squares it, Easing eases it in and out.
+fn sc_bend(t_in: f32) -> f32 {
+    if (p.progression == 0u) {
+        return t_in;
     }
-    let n = clamp(p.stops, 2, 5);
-    var pos = array<f32, 5>(p.position_1, p.position_2, p.position_3, p.position_4, p.position_5);
-    var col = array<vec4<f32>, 5>(p.colour_1, p.colour_2, p.colour_3, p.colour_4, p.colour_5);
-    for (var i = 0; i < 5; i += 1) {
-        pos[i] = pos[i] / 100.0;
-        col[i] = lumit_premult(col[i]);
-    }
-    for (var i = 1; i < n; i += 1) {
-        var j = i;
-        loop {
-            if (j <= 0 || pos[j - 1] <= pos[j]) {
-                break;
-            }
-            let tp = pos[j];
-            pos[j] = pos[j - 1];
-            pos[j - 1] = tp;
-            let tc = col[j];
-            col[j] = col[j - 1];
-            col[j - 1] = tc;
-            j -= 1;
-        }
-    }
-    if (t <= pos[0]) {
-        return col[0];
-    }
-    for (var i = 1; i < n; i += 1) {
-        if (t <= pos[i]) {
-            if (p.interpolation == 2u) {
-                return col[i - 1];
-            }
-            var f = (t - pos[i - 1]) / max(pos[i] - pos[i - 1], 1e-6);
-            if (p.interpolation == 1u) {
-                f = f * f * (3.0 - 2.0 * f);
-            }
-            return mix(col[i - 1], col[i], f);
-        }
-    }
-    return col[n - 1];
+    let t = clamp(t_in, 0.0, 1.0);
+    return select(t * t * (3.0 - 2.0 * t), t * t, p.progression == 1u);
 }
 
+// The stops either side of t. Of several in one place, the last counts from above.
+struct ScStops {
+    low: vec4<f32>,
+    high: vec4<f32>,
+    low_at: f32,
+    high_at: f32,
+};
+
+fn sc_stop(s: ScStops, t: f32, position: f32, colour: vec4<f32>) -> ScStops {
+    var o = s;
+    let at = position / 100.0;
+    if (at < t) {
+        if (at >= s.low_at) {
+            o.low = colour;
+            o.low_at = at;
+        }
+    } else if (at < s.high_at) {
+        o.high = colour;
+        o.high_at = at;
+    }
+    return o;
+}
+
+fn sc_stops(t: f32) -> ScStops {
+    var s = ScStops(p.colour_1, p.colour_1, -1e9, 1e9);
+    s = sc_stop(s, t, p.position_1, p.colour_1);
+    s = sc_stop(s, t, p.position_2, p.colour_2);
+    if (p.stops > 2) {
+        s = sc_stop(s, t, p.position_3, p.colour_3);
+    }
+    if (p.stops > 3) {
+        s = sc_stop(s, t, p.position_4, p.colour_4);
+    }
+    if (p.stops > 4) {
+        s = sc_stop(s, t, p.position_5, p.colour_5);
+    }
+    if (s.low_at < -1e8) {
+        s.low = s.high;
+    }
+    if (s.high_at > 1e8) {
+        s.high = s.low;
+    }
+    s.low = lumit_premult(s.low);
+    s.high = lumit_premult(s.high);
+    return s;
+}
+
+// Colours are mixed premultiplied, so a clear stop fades without a fringe.
+fn sc_ramp(t_in: f32) -> vec4<f32> {
+    let t = sc_bend(t_in);
+    let s = sc_stops(t);
+    if (p.interpolation == 2u) {
+        return s.low;
+    }
+    var f = clamp((t - s.low_at) / max(s.high_at - s.low_at, 1e-6), 0.0, 1.0);
+    if (p.interpolation == 1u) {
+        f = f * f * (3.0 - 2.0 * f);
+    }
+    return mix(s.low, s.high, f);
+}
 fn shade(uv: vec2<f32>) -> vec4<f32> {
-    let here = lumit_sample(uv);
+    let here = lumit_load(vec2<i32>(floor(uv * lumit_size())));
     let c = lumit_unpremult(here).rgb;
     var v = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
     switch p.source {

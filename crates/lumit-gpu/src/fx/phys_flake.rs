@@ -7,7 +7,7 @@ use super::phys_draw::{
     PICTURE, QUEUE_JOBS, READ, STORAGE, UNIFORM,
 };
 use super::phys_floor::FloorState;
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 pub type Texel = [f32; 2];
 
@@ -33,7 +33,7 @@ impl FlakeBatch {
                 include_str!("../fx_phys_flake.wgsl")
             ),
         );
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-phys-flake"),
             source: wgpu::ShaderSource::Wgsl(source),
         });
@@ -167,7 +167,7 @@ impl SpriteMips {
     #[must_use]
     pub fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-phys-sprite"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../fx_phys_sprite.wgsl").into()),
         });

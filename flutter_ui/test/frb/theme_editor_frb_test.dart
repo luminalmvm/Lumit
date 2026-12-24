@@ -1,9 +1,12 @@
 
+import 'package:flutter/gestures.dart' show kSecondaryButton;
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/shell/settings_window_frb.dart';
 import 'package:lumit_flutter/theme/custom_theme.dart';
 import 'package:lumit_flutter/theme/theme.dart';
+import 'package:lumit_flutter/theme/theme_tokens.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
 
 import 'frb_test_support.dart';
@@ -93,6 +96,47 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('theme-editor-close')));
       await tester.pumpAndSettle();
+      expect(p.uiState.workspace.customThemeName, 'Night');
+    });
+
+    testWidgets('Escape asks about unsaved colours, as the close mark does',
+        (tester) async {
+      final p = await openAppearance(tester);
+      final before = tokensOf(p.uiState.theme);
+      await tester.ensureVisible(find.byKey(const ValueKey('settings-customise')));
+      await tester.tap(find.byKey(const ValueKey('settings-customise')));
+      await tester.pumpAndSettle();
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async => call.method == 'Clipboard.getData'
+              ? {'text': '#123456'}
+              : null);
+      addTearDown(() =>
+          messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await tester.tap(
+          find.byKey(ValueKey('theme-token-${themeTokens.first.key}')),
+          buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('theme-token-paste')));
+      await tester.pumpAndSettle();
+      expect(tokensOf(p.uiState.theme), isNot(before));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save').last);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('theme-editor-close')), findsOneWidget,
+          reason: 'no name was given, so nothing is saved');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('theme-editor-close')), findsNothing);
+      expect(tokensOf(p.uiState.theme), before);
     });
 
   }, skip: !engineAvailable);

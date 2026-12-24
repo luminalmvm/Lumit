@@ -84,6 +84,12 @@ pub mod transport;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod vst3;
 #[cfg(not(target_arch = "wasm32"))]
+mod vst3_bundle;
+#[cfg(not(target_arch = "wasm32"))]
+mod vst3_buses;
+#[cfg(not(target_arch = "wasm32"))]
+mod vst3_handle;
+#[cfg(not(target_arch = "wasm32"))]
 mod vst3_units;
 
 #[cfg(test)]
@@ -160,7 +166,7 @@ pub const HOST_ACTIONS: [&str; 21] = [
 /// controller answers are prefixed with its name, because both halves have an
 /// `initialize`, a `terminate` and a `setState` and a log that did not say which
 /// object answered would prove nothing.
-pub const VST3_HOST_ACTIONS: [&str; 33] = [
+pub const VST3_HOST_ACTIONS: [&str; 37] = [
     "factory",
     // Describe: create both halves, ask, throw them away. The latency is
     // deliberately *not* asked for here — it is an active-state number, and a
@@ -189,6 +195,10 @@ pub const VST3_HOST_ACTIONS: [&str; 33] = [
     "setParamNormalized",
     // The buses, which are an inactive-state question in VST3 rather than a
     // describe-time declaration.
+    "getBusCount",
+    "getBusInfo",
+    "getBusCount",
+    "getBusInfo",
     "setBusArrangements",
     "getBusCount",
     "activateBus",
@@ -239,6 +249,8 @@ pub mod discover {
     pub struct ScanOutcome {
         pub found: Vec<DiscoveredPlugin>,
         pub skipped: Vec<String>,
+        pub late: Vec<PathBuf>,
+        pub newly_silent: bool,
     }
 
     #[must_use]
@@ -252,6 +264,15 @@ pub mod discover {
         _exe: Option<&Path>,
         _cache: &mut ScanCache,
         _file: &mut dyn FnMut(&Path, usize, usize),
+    ) -> ScanOutcome {
+        ScanOutcome::default()
+    }
+
+    pub fn ask_again(
+        _late: &[PathBuf],
+        _disabled: &DisableList,
+        _exe: Option<&Path>,
+        _cache: &mut ScanCache,
     ) -> ScanOutcome {
         ScanOutcome::default()
     }

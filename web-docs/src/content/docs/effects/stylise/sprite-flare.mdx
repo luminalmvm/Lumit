@@ -78,7 +78,7 @@ In the Effect Controls panel:
 - **Use light colour** is editable while **Light from** is anything but 3D point.
 - **Use light intensity** is editable while **Light from** is set to Lights.
 - **Size with distance** is editable while **Light from** is anything but Bright spots.
-- **Channel** is editable while **Hide behind** names a layer.
+- **Hiding › Channel** is editable while **Hide behind** names a layer.
 - **Light distance (m)** is editable while **Depth** names a layer.
 - **Matte** is an input to an effect, scaling the strength. **Invert** inverts the mattes for calculating strength.
 
@@ -100,7 +100,8 @@ In the Effect Controls panel:
 - **Light z**: the light's depth, in **3D point**. Above 0 is further from a camera that has
   not moved.
 - **Threshold**: how bright a spot must be to flare, in **Bright spots**.
-- **Softness**: how far above **Threshold** a spot flares fully.
+- **Softness**: how far above **Threshold** a spot flares fully. At 0.25 with a threshold
+  of 1 or more, that is twice the threshold.
 - **Mask**: the mask whose vertices flare, in **Mask points**. Unset is the layer's first
   mask.
 - **Brightness**: the gain on everything the flare draws.

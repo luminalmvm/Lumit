@@ -18,6 +18,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/state/app_state.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart' show BridgeScalar;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/solid.dart';
@@ -157,6 +158,13 @@ Future<LayerReference?> newSolidFrb({
               colour: def.colour,
               width: def.width,
               height: def.height));
+      layer.setTransforms(props: const [
+        BridgeTransformProp.anchorX,
+        BridgeTransformProp.anchorY,
+      ], values: [
+        BridgeScalar.static_(def.width / 2),
+        BridgeScalar.static_(def.height / 2),
+      ]);
     }
     place?.call(layer);
   });
@@ -320,6 +328,8 @@ class _LayerSettingsBodyState extends State<_LayerSettingsBody> {
                         colour: PickedColour(_colour?.r ?? 0, _colour?.g ?? 0,
                                 _colour?.b ?? 0)
                             .clipped,
+                        initial: PickedColour(_colour?.r ?? 0, _colour?.g ?? 0,
+                            _colour?.b ?? 0),
                         onPicked: (picked) => setState(() {
                           final was = _colour;
                           final now = _colour = BridgeColourRgba(

@@ -60,7 +60,7 @@ import 'vector.dart';
 import 'wire_tie.dart';
 import 'wireframes.dart';
 
-// These functions are ignored because they are not marked as `pub`: `add_at`, `add_graph_group`, `bridge_marker`, `colour_view_pair`, `commit_slide`, `commit_travels`, `commit`, `composition`, `core_marker`, `core_markers`, `dispatch`, `document`, `footage_layers`, `footage_span_and_size`, `graph_of`, `has_picture`, `insert_row`, `place_footage`, `project`, `runs_as_video`, `to_engine`
+// These functions are ignored because they are not marked as `pub`: `add_at`, `add_graph_group`, `bridge_marker`, `colour_view_pair`, `commit_slide`, `commit_travels`, `commit`, `composition`, `core_marker`, `core_markers`, `dispatch`, `document`, `footage_layers`, `footage_span_and_size`, `graph_of`, `has_picture`, `held_at_zero`, `insert_row`, `marked_stretch`, `place_footage`, `project`, `runs_as_video`, `to_engine`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `id`, `new`, `project_id`
 
@@ -75,7 +75,8 @@ List<String> listBlendModes() =>
 
 /// One animated mask's shape at a moment: which mask, on which layer,
 /// and the path it is showing there. A keyed shape item comes the same way,
-/// its id in `mask`.
+/// its id in `mask`. Art that moves with no keyed shape has a nil `mask` and
+/// no points.
 ///
 /// `art_shift` is how far a shape layer's picture has moved from where it is
 /// at the head of the layer, px, which the points are drawn with. Nought for a
@@ -1660,7 +1661,7 @@ class CompositionReference {
               ripple: ripple);
 
   /// **Replace**: put the source from `source_in` over `clip`, which keeps
-  /// its row, its place and its length, as Overwrite would over that span.
+  /// its row, its place, its length and the dissolves either side of it.
   /// `Limit` when the file runs out first.
   BridgeCutResult cutReplace(
           {required UuidValue clip,
@@ -1891,7 +1892,7 @@ class CompositionReference {
 
   /// Extract or lift the frames under `spans`: with `ripple` every unlocked
   /// layer closes up and other layers are carried as a Cut ripple carries
-  /// them, without it the gaps stay. A transcribed Footage layer whose bar
+  /// them, without it the gaps stay. An unlocked Footage layer whose bar
   /// meets a span is made a Sequence layer first, in the same undo step. A sound clip's edge
   /// this makes gets a 2 ms fade where it has none, so the cut does not
   /// click.
@@ -1983,6 +1984,14 @@ class CompositionReference {
           linked: linked,
           overlap: overlap,
           transition: transition);
+
+  BridgeCutResult cutTrimTo(
+          {required List<UuidValue> clips,
+          required int frame,
+          required bool start,
+          required bool ripple}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceCutTrimTo(
+          that: this, clips: clips, frame: frame, start: start, ripple: ripple);
 
   BridgeGroupDelete deleteLayerGroup({required UuidValue group}) =>
       BridgeLib.instance.api
@@ -2508,6 +2517,11 @@ class CompositionReference {
         that: this,
       );
 
+  bool isNodeGraph() =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceIsNodeGraph(
+        that: this,
+      );
+
   /// Whether the comp's lights fall as After Effects' do, lighting a layer
   /// from black, rather than adding to the picture.
   bool lightingLikeAfterEffects() => BridgeLib.instance.api
@@ -2724,30 +2738,27 @@ class CompositionReference {
           .crateApiCompositionCompositionReferencePasteGraphBoxes(
               that: this, text: text, x: x, y: y);
 
-  /// Paste a layer copied by [`crate::api::layer::LayerReference::copy_layer`]
-  /// into this composition, at the top of the stack.
+  /// Paste layers copied by [`crate::api::layer::LayerReference::copy_layer`]
+  /// into this composition, at the top of the stack in the order given, top
+  /// first. One undo step.
   ///
-  /// `at_frame` is where the layer's **in point** lands: the playhead, in the
-  /// ordinary case. `None` keeps the time it was copied at, which is the
-  /// setting for putting the same layer at the same moment in a second comp —
-  /// the two paste behaviours the owner asked for, decided by the caller
-  /// rather than by a mode this end has to remember.
+  /// `at_frame` is where the first of them to start puts its **in point**:
+  /// the playhead, in the ordinary case. The rest keep their distance from
+  /// it. `None` keeps the times they were copied at, which is the setting
+  /// for putting the same layers at the same moment in a second comp.
   ///
-  /// Whichever is chosen, the layer moves as one: in point, out point and
-  /// `start_offset` all shift together (`lumit_core::edit_layer_span`'s
-  /// `MoveIn`, the same rule the `[` key follows), so its keyframes and the
-  /// source frames it shows travel with it rather than sliding against it.
+  /// Each layer moves as one: in point, out point and `start_offset` shift
+  /// together (the `[` key's rule), so its keyframes and the source frames it
+  /// shows travel with it.
   ///
-  /// **What is not copied is a reference to something that is not here.** The
-  /// pasted layer gets a fresh id and fresh effect ids — two layers sharing an
-  /// id would make every op that names one ambiguous — and its parent and
-  /// track matte are kept only when they still name a layer in *this* comp.
-  /// A parent that came from another composition is dropped rather than left
-  /// dangling: a layer parented to nothing visible would be a puzzle, and
-  /// re-parenting is one drag.
-  LayerReference pasteLayer({required String text, int? atFrame}) =>
-      BridgeLib.instance.api.crateApiCompositionCompositionReferencePasteLayer(
-          that: this, text: text, atFrame: atFrame);
+  /// Every pasted layer gets a fresh id and fresh effect ids. A parent or
+  /// track matte that was copied too becomes the pasted one. Any other is
+  /// kept only when it still names a layer in *this* comp, and dropped
+  /// otherwise rather than left dangling.
+  List<LayerReference> pasteLayers(
+          {required List<String> texts, int? atFrame}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferencePasteLayers(
+          that: this, texts: texts, atFrame: atFrame);
 
   /// Where the circle at (`x`, `y`) with `radius`, comp pixels, sits on
   /// hue curve `curve` (its row id) of `node`, for the curve editor to put
@@ -3446,8 +3457,8 @@ class CompositionReference {
               effect: effect,
               backdrop: backdrop);
 
-  /// Change a menu control's options: their names, in order. An option
-  /// taken off the end takes its look with it. Only for a menu made by
+  /// Change a menu control's options: their names, in order. An option left
+  /// with no name goes, and its look with it. Only for a menu made by
   /// [`Self::add_menu_control`], whose row lists the control's own words.
   void setMenuOptions({required String id, required List<String> options}) =>
       BridgeLib.instance.api

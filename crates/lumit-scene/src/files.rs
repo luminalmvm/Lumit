@@ -99,8 +99,11 @@ impl<'a> Reader<'a> {
     /// running out of budget is an error.
     pub fn decode(&mut self, bytes: &[u8], name: &str) -> Result<Option<Image>, SceneError> {
         self.check()?;
-        let Ok(mut reader) = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format()
-        else {
+        let mut reader = image::ImageReader::new(Cursor::new(bytes));
+        if let Ok(named) = image::ImageFormat::from_path(name) {
+            reader.set_format(named);
+        }
+        let Ok(mut reader) = reader.with_guessed_format() else {
             self.missing.push(name.to_string());
             return Ok(None);
         };

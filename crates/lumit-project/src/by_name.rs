@@ -55,5 +55,27 @@ mod tests {
         let found = files_by_name(dir.path());
         assert!(!found.contains_key("logo.png"));
         assert_eq!(found["shot.mov"], dir.path().join("a").join("shot.mov"));
+
+        let mut doc = lumit_core::model::Document::new();
+        let old = dir.path().join("old.mov");
+        for (name, was) in [
+            ("shot.mov", "shot"),
+            ("shot.mov", "other"),
+            ("shot.mov", ""),
+        ] {
+            fs::write(&old, was).unwrap();
+            let print = crate::fingerprint_path(&old).ok();
+            let item = serde_json::json!({ "Footage": {
+                "id": uuid::Uuid::now_v7(), "name": name,
+                "media": {
+                    "relative_path": format!("gone/{name}"),
+                    "fingerprint": print.filter(|_| !was.is_empty()),
+                },
+            } });
+            doc.items.push(serde_json::from_value(item).unwrap());
+        }
+        fs::remove_file(&old).unwrap();
+        let resolved = crate::resolve_all_media(&mut doc, dir.path(), &[]);
+        assert_eq!(resolved.1.len(), 1, "another file by the same name");
     }
 }

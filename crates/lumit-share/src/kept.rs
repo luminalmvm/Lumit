@@ -97,10 +97,13 @@ fn appending(path: &Path) -> Option<File> {
     Some(file)
 }
 
-fn pairs(lines: impl Iterator<Item = std::io::Result<String>>) -> Vec<Pair> {
-    let lines = lines.map_while(Result::ok);
+fn whole_lines(path: &Path) -> Vec<Vec<u8>> {
+    let Ok(file) = File::open(path) else {
+        return Vec::new();
+    };
+    let lines = BufReader::new(file).split(b'\n').map_while(Result::ok);
     lines
-        .filter_map(|line| serde_json::from_str(&line).ok())
+        .filter(|line| serde_json::from_slice::<serde::de::IgnoredAny>(line).is_ok())
         .collect()
 }
 
@@ -126,9 +129,12 @@ impl HostLog {
         if fresh {
             let _ = fs::remove_file(&path);
         }
-        let held = File::open(&path)
-            .map(|file| pairs(BufReader::new(file).lines()))
-            .unwrap_or_default();
+        let lines = whole_lines(&path);
+        let count = lines.len();
+        let held: Vec<Pair> = lines
+            .iter()
+            .filter_map(|line| serde_json::from_slice(line).ok())
+            .collect();
         // Edits put back are in use from now, however long ago they were
         // written, so another Lumit clearing out leaves them be.
         if !held.is_empty() {
@@ -139,7 +145,7 @@ impl HostLog {
             path,
             file: None,
             synced: Instant::now(),
-            count: held.len(),
+            count,
         };
         Some((log, held))
     }
@@ -168,6 +174,8 @@ impl HostLog {
                     let _ = file.sync_data();
                 }
             }
+        } else {
+            self.file = None;
         }
     }
 
@@ -177,16 +185,13 @@ impl HostLog {
 
     pub(crate) fn saved(&mut self, mark: usize) {
         self.file = None;
-        let rest: Vec<String> = File::open(&self.path)
-            .map(|file| {
-                let lines = BufReader::new(file).lines().map_while(Result::ok);
-                lines.skip(mark).collect()
-            })
-            .unwrap_or_default();
+        let rest: Vec<Vec<u8>> = whole_lines(&self.path).into_iter().skip(mark).collect();
         if rest.is_empty() {
             let _ = fs::remove_file(&self.path);
         } else {
-            let _ = fs::write(&self.path, rest.join("\n") + "\n");
+            let mut bytes = rest.join(&b'\n');
+            bytes.push(b'\n');
+            let _ = fs::write(&self.path, bytes);
         }
         self.count = rest.len();
     }
@@ -443,6 +448,9 @@ impl Kept {
         for pair in since {
             let written = line(pair).is_some_and(|l| self.file.write_all(l.as_bytes()).is_ok());
             if !written {
+                if let Some(file) = appending(&self.path) {
+                    self.file = file;
+                }
                 return;
             }
             self.written += 1;
@@ -470,9 +478,10 @@ impl Kept {
         let path = file("guest", copy)?;
         let mut file = BufReader::new(File::open(path).ok()?);
         let mut next = || {
-            let mut line = String::new();
+            let mut line = Vec::new();
             let mut some = (&mut file).take(u64::from(DOCUMENT_LIMIT));
-            (some.read_line(&mut line).ok()? > 0).then_some(line)
+            (some.read_until(b'\n', &mut line).ok()? > 0)
+                .then(|| String::from_utf8_lossy(&line).into_owned())
         };
         let mut finding: Finding = serde_json::from_str(&next()?).ok()?;
         if !reads(&finding) {
@@ -508,5 +517,41 @@ impl Kept {
     pub(crate) fn remove(self) {
         drop(self.file);
         let _ = fs::remove_file(&self.path);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_cut_inside_a_letter_loses_only_itself() {
+        let id = Uuid::now_v7();
+        let named = |name: &str| Op::RenameItem {
+            id,
+            name: name.to_owned(),
+        };
+        let (mut log, held) = HostLog::open(id, true).unwrap();
+        assert!(held.is_empty());
+        log.append(&named("one"), &named("nought"));
+        let torn = line(&(named("caf\u{e9}"), named("one"))).unwrap();
+        let cut = torn.find('\u{e9}').unwrap() + 1;
+        log.file
+            .take()
+            .unwrap()
+            .write_all(&torn.as_bytes()[..cut])
+            .unwrap();
+
+        let (mut log, held) = HostLog::open(id, false).unwrap();
+        assert_eq!(held.len(), 1);
+        log.append(&named("two"), &named("one"));
+        let mark = log.mark();
+        log.append(&named("three"), &named("two"));
+        assert_eq!(HostLog::open(id, false).unwrap().1.len(), 3);
+        log.saved(mark);
+        let (log, held) = HostLog::open(id, false).unwrap();
+        assert_eq!(held, [(named("three"), named("two"))]);
+        log.remove();
     }
 }

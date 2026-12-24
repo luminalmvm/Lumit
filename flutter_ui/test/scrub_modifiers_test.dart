@@ -64,11 +64,63 @@ void main() {
     return value - before;
   }
 
+  testWidgets('Escape drops a drag on a number box and on a slider',
+      (tester) async {
+    num shown = 5;
+    final written = <num>[];
+    Future<void> drop(Widget Function(StateSetter) build, Type type) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+          _host(StatefulBuilder(builder: (_, set) => build(set))));
+      final gesture = await tester.startGesture(
+          tester.getCenter(find.byType(type)),
+          kind: PointerDeviceKind.mouse);
+      await gesture.moveBy(const Offset(20, 0));
+      await tester.pump();
+      await gesture.moveBy(const Offset(10, 0));
+      await tester.pump();
+      expect(shown, isNot(5));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(shown, 5);
+      await gesture.moveBy(const Offset(10, 0));
+      await gesture.up();
+      await tester.pump();
+      expect(shown, 5);
+      expect(written, isEmpty);
+    }
+
+    await drop(
+        (set) => DragValueField(
+              value: shown,
+              min: 0,
+              max: 1000,
+              onChangeLive: (v) => set(() => shown = v),
+              onChanged: written.add,
+            ),
+        DragValueField);
+    await drop(
+        (set) => HouseSlider(
+              value: shown.toDouble(),
+              min: 0,
+              max: 10,
+              commitOnRelease: true,
+              onChangeLive: (v) => set(() => shown = v),
+              onChanged: written.add,
+            ),
+        HouseSlider);
+  });
+
   testWidgets('shift makes the drag coarse: ten units per pixel',
       (tester) async {
     expect(
         await dragBy10px(tester, modifier: LogicalKeyboardKey.shiftLeft), 100);
   });
+
+  testWidgets('command makes the drag fine on macOS', (tester) async {
+    expect(await dragBy10px(tester, modifier: LogicalKeyboardKey.metaLeft),
+        closeTo(1, 1e-9));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   /// A fast drag delivers several pointer events per frame — quicker than the
   /// caller can rebuild the field with each staged value. No travel may be

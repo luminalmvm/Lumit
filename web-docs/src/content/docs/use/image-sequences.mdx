@@ -25,9 +25,10 @@ What is recognised as a run:
 - **Still-image formats only.** A folder of `clip0001.mp4`…`clip0100.mp4` is a hundred
   footage items.
 - **The frame number is the longest run of digits in the name.** `shot_v2_0043.exr` is frame
-  43 of version 2, not frame 2.
-- **Padding has to match.** `%04d` does not name `frame7.png`, so a differently-padded
-  neighbour is a different run.
+  43 of version 2, not frame 2. If that number is the same in every file, as in
+  `render_1920x1080_001.png`, the one that counts up is used.
+- **Padding has to match.** `frame7.png` is not in the same run as `frame0008.png`. Numbers
+  with no padding, as `frame1.png` to `frame120.png`, are one run.
 - **A numbered still with no numbered neighbours** stays as a single still.
 - **A `%` in the file's name or anywhere in its folder's path** stops the run being read, and
   the file imports as a single still.
@@ -62,7 +63,8 @@ The project stores the path of the run's **first file**.
 
 ## Relinking
 
-Relink a sequence by pointing at **any frame** of it.
+Relink a sequence by pointing at **any frame** of it. **Replace footage…** can also turn a
+sequence into a video, or a video into a sequence.
 
 ## Related
 

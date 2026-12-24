@@ -80,7 +80,7 @@ A clip's and a group header's stack have **Add effect ▸**, the two folds and
 | **Design** | On [Particulate](/effects/generate/particulate/). Opens the [particle designer](/use/particle-designer/) on the system picked in its **Systems** list. |
 | **Render time** | What the effect cost in the last measured frame, while the Timeline's render-time hourglass is on. See [the Timeline](/panels/timeline/). |
 | **Reset** | Under the pointer, once a parameter is off its default. Puts every parameter back to its default and removes its keyframes. |
-| **×** | Under the pointer. Removes the effect. |
+| **×** | Under the pointer. Removes the effect, and any others selected with it. |
 | **Drag** | Moves the effect up or down the stack. Dropped on the upper half of another effect it lands before that effect, on the lower half after, and a line shows where. |
 
 Click a heading to pick the effect. `Ctrl`-click toggles one, `Shift`-click picks the run
@@ -132,14 +132,14 @@ box, and `Shift+Tab` the one before. From the panel's last box it goes round to 
 
 | Control | What it does |
 | --- | --- |
-| **Number** | A value box. Drag sideways to change it, or click to type a number or a sum. While dragging, `Shift` moves ten times as fast, `Ctrl` a tenth and `Alt` a hundredth. Text it cannot work out flashes the edge of the box and changes nothing. At rest the box rounds what it shows to three digits and keeps every whole digit: 1025.53 reads 1026 and 73.456 reads 73.5. A value under 1 keeps all its decimals. Dragging, typing and **Copy value** use the full number. `I` or `O` while typing keeps the value, leaves the box and goes to the layer's in or out point. |
+| **Number** | A value box. Drag sideways to change it, or click to type a number or a sum. The mouse is hidden and stays where it was pressed, so a drag never runs into the edge of the screen. While dragging, `Shift` moves ten times as fast, `Ctrl` a tenth and `Alt` a hundredth. Text it cannot work out flashes the edge of the box and changes nothing. At rest the box rounds what it shows to three digits and keeps every whole digit: 1025.53 reads 1026 and 73.456 reads 73.5. A value under 1 keeps all its decimals. Dragging, typing and **Copy value** use the full number. `I` or `O` while typing keeps the value, leaves the box and goes to the layer's in or out point. |
 | **Slider** | A number with a track beside it. **Range sliders** in [Settings ▸ Appearance](/use/settings/#appearance) shows or hides the track. |
 | **Angle** | Two value boxes, whole turns and degrees, and a dial. Degrees typed past 360 carry into the turns. The dial winds past a full turn, and `Shift` snaps it to the parameter's step. |
 | **Colour** | A swatch that opens the [colour picker](#the-colour-picker), and a [dropper](#the-dropper) that samples from the Viewer. Two paired colours, such as Start colour and End colour, sit one under the other with a swap button between them. It swaps the two, keyframes and expressions included, and is not drawn while either row is driven by a wire. |
 | **Gradient** | A ramp from one colour row to another, through the stops it holds. A click opens the editor a shape's [Gradient stops](/use/shapes/#gradient-stops) has, with the two colour rows as its ends. It holds 16 stops at most. |
 | **Checkbox** | On or off. |
 | **Dropdown** | One of a list. A list of 40 or more is searchable. |
-| **Seed** | A whole number from 0 to 4,294,967,295. Its keyframes hold until the next one. It takes no expression, link or wire. |
+| **Seed** | A whole number from 0 to 4,294,967,295. Its keyframes hold until the next one. It takes no expression or link. A number wired into it is rounded, and one below 0 counts as 0. |
 | **Point** | X and Y on one row, and a dropper that picks the point on the Viewer. |
 | **Link** | The chain between the x and y boxes of some pairs. Linked, editing one scales the other by the same factor. Click it again to **Unlink**. |
 | **Curve** | A plot. Click it to add a point, or press and drag to add one and place it. Drag a point to move it, and drag one out of the plot to remove it. The two end points slide along their edges and are never removed. A curve holds 32 points at most. Neighbouring curves share one plot with a button per channel. Right-click the plot for **Add point** or **Delete point**, **Reset curve**, **Copy curve**, **Paste curve**, and the plot's size: **Small**, **Medium** or **Large**. |

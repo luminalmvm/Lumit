@@ -106,9 +106,13 @@ String? chordText(KeyEvent event) {
   final keys = HardwareKeyboard.instance.logicalKeysPressed;
   bool held(LogicalKeyboardKey a, LogicalKeyboardKey b) =>
       keys.contains(a) || keys.contains(b);
-  final primary = defaultTargetPlatform == TargetPlatform.macOS
+  final mac = defaultTargetPlatform == TargetPlatform.macOS;
+  final control =
+      held(LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.controlRight);
+  if (mac && control) return null;
+  final primary = mac
       ? held(LogicalKeyboardKey.metaLeft, LogicalKeyboardKey.metaRight)
-      : held(LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.controlRight);
+      : control;
   final alt = held(LogicalKeyboardKey.altLeft, LogicalKeyboardKey.altRight);
   final shift =
       held(LogicalKeyboardKey.shiftLeft, LogicalKeyboardKey.shiftRight);
@@ -287,11 +291,11 @@ double wheelDelta(PointerScrollEvent event) {
 /// keymap that dispatches and the keymap on disk cannot drift apart.
 class KeymapState extends ChangeNotifier {
   KeymapState({Workspace? workspace}) : _workspace = workspace {
-    _restore();
+    final restored = _restore();
     refresh();
     keyLayout.override = workspace?.keyLayout;
     keyLayout.addListener(notifyListeners);
-    keyLayout.refresh().then((_) => _placeKeys());
+    Future.wait([keyLayout.refresh(), restored]).then((_) => _placeKeys());
   }
 
   @override
@@ -445,6 +449,7 @@ class KeymapState extends ChangeNotifier {
                       (asked != null && chordAnswers(b.chord, asked)) ||
                       (!oneKey &&
                           (b.description.toLowerCase().contains(shown) ||
+                              b.action.contains(shown) ||
                               chordLabel(b.chord)
                                   .toLowerCase()
                                   .contains(shown))))
@@ -454,12 +459,35 @@ class KeymapState extends ChangeNotifier {
         .toList();
   }
 
+  static const String stopInPlace = 'playback.stop';
+
+  bool Function()? playing;
+
+  KeyEvent? stoppedBy;
+
+  bool stops(KeyEvent event) {
+    if (identical(event, stoppedBy)) return true;
+    if (!(playing?.call() ?? false)) return false;
+    final chord = chordText(event);
+    return chord != null &&
+        keymapLookup(context: BridgeKeyContext.global, chord: chord) ==
+            stopInPlace;
+  }
+
   /// What [event] does while [context] is the focused panel, or null for
   /// nothing bound. This is the dispatch path — one sync call per keypress.
   String? actionFor(BridgeKeyContext context, KeyEvent event) {
     final chord = chordText(event);
     if (chord == null) return null;
-    return keymapLookup(context: context, chord: chord);
+    final action = keymapLookup(context: context, chord: chord);
+    if (action == stopInPlace) {
+      return identical(event, stoppedBy) || (playing?.call() ?? false)
+          ? action
+          : null;
+    }
+    final names = action != null &&
+        (action.endsWith('.rename') || action == 'transcript.correct');
+    return names && stops(event) ? stopInPlace : action;
   }
 
   /// The chord [action] answers to, as this machine spells it — for a tooltip
@@ -497,6 +525,13 @@ class KeymapState extends ChangeNotifier {
   /// second chord too.
   List<BridgeKeyBinding> bindingsFor(String chord) =>
       _byChord[chord] ?? const [];
+
+  List<String> chordsOf(BridgeKeyContext context, String action) => [
+        for (final MapEntry(key: chord, value: bindings) in _byChord.entries)
+          if (chord.isNotEmpty &&
+              bindings.any((b) => b.context == context && b.action == action))
+            chord,
+      ];
 
   Map<(BridgeKeyContext, String), String> chordsOn(Set<String> keys) {
     final modifiers = keys.intersection(keymapModifiers);
@@ -658,7 +693,7 @@ class KeymapState extends ChangeNotifier {
     try {
       final file = _setFile(named);
       file.parent.createSync(recursive: true);
-      file.writeAsStringSync(keymapToJson());
+      writeWhole(file, keymapToJson());
     } on FileSystemException {
       return null;
     }
@@ -749,11 +784,12 @@ class KeymapState extends ChangeNotifier {
   /// no longer parses is ignored rather than fatal: the session starts on the
   /// shipped defaults, which is a working keyboard, and the next edit rewrites
   /// the store.
-  void _restore() {
+  Future<void> _restore() async {
     final stored = _workspace?.keymapJson;
     if (stored == null || stored.isEmpty) return;
     try {
-      keymapFromJson(json: stored);
+      await keymapFromJson(json: stored);
+      refresh();
     } catch (_) {
       // Defaults it is.
     }

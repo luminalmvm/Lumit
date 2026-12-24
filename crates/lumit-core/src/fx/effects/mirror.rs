@@ -1,3 +1,4 @@
+use crate::fx::presets::{EffectPreset, PresetValue};
 use crate::fx::{
     cpu, params::Params, registry::EffectDef, registry::EffectMetadata, schema::EffectSchema,
 };
@@ -31,6 +32,9 @@ pub struct Mirror {
     #[dial(default = 0.0, step = 15.0)]
     pub angle: f32,
 
+    #[slider(min = 0.0, max = 2160.0, default = 0.0, hard_min = 0.0, unit = Px)]
+    pub fade: f32,
+
     #[slider(
         min = 0.0,
         max = 100.0,
@@ -47,11 +51,16 @@ impl Mirror {
     /// cosine/sine pair (§1.6: WGSL's trigonometry is not correctly rounded and
     /// carries no guarantee of agreeing with Rust's), and the mix.
     #[must_use]
-    pub fn packed(self) -> ([f32; 2], [f32; 2], f32) {
+    pub fn packed(self) -> ([f32; 2], [f32; 2], f32, f32) {
         let rad = self.angle.to_radians();
         (
             [self.centre_x, self.centre_y],
             [rad.cos(), rad.sin()],
+            if self.fade > 0.0 {
+                1.0 / self.fade
+            } else {
+                0.0
+            },
             (self.mix / 100.0).clamp(0.0, 1.0),
         )
     }
@@ -64,8 +73,17 @@ impl EffectDef for MirrorDef {
         &<Mirror as EffectMetadata>::SCHEMA
     }
 
+    fn presets(&self) -> &'static [EffectPreset] {
+        use PresetValue::Float;
+        &[EffectPreset {
+            name: "Floor reflection",
+            values: &[("angle", Float(90.0)), ("fade", Float(400.0))],
+            scope: None,
+        }]
+    }
+
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
-        let (centre, normal, mix) = Mirror::read(p).packed();
-        cpu::mirror(rgba, w, h, centre, normal, mix);
+        let (centre, normal, fade, mix) = Mirror::read(p).packed();
+        cpu::mirror(rgba, w, h, centre, normal, fade, mix);
     }
 }
