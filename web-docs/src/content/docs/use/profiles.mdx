@@ -159,18 +159,22 @@ paired with the account.
 | --- | --- |
 | **Rename…** | Renames the computer or phone, up to 40 characters. |
 | **Remove** | Unpairs the phone. |
-| **Add a phone** | Shows a QR code for the iPhone camera or the Lumit app, with the time it has left. **Copy link** copies the same pairing link, and **New code** replaces one that has run out. The window closes once a phone has paired, and Lumit names the phone. |
+| **Add a phone** | Shows a QR code for the iPhone camera or the Lumit app, the same code to type in, and the time it has left. **Copy link** copies the same pairing link, and **New code** replaces one that has run out. The window closes once a phone has paired, and Lumit names the phone. |
 | **Phones can start exports** | On by default. Off, a phone can follow the export queue and change nothing. |
 
 A paired phone follows this computer's export queue, by name: the project's name and each
 export's file, never a path. It can:
 
 - start the queue
-- cancel or remove an item
+- pause and resume the running export, and see the frame it has reached
+- cancel or remove an item, or change the order of those waiting
+- export a finished or failed item again, over the file it made
 - queue a composition with a saved export preset, over the work area or the whole
   composition, and start it
 - send a finished export as a [preview](/use/review-links/)
 - send a composition's export to [another of the account's computers](/use/remote-export/)
+
+A phone isn't told that an export has ended while Lumit is the window in front and in use.
 
 A notice says what a phone did. **Keep running in the background**, in
 [Settings](/use/settings/#general), leaves Lumit running for paired phones after its
@@ -179,7 +183,7 @@ window is closed.
 A phone's request is refused when **Phones can start exports** is off, when no project is
 open, when **Settings ▸ Export ▸ Destination** is **Ask every time**, **Beside the
 project** with an unsaved project, or **A folder I choose** with none chosen, and while a
-preview is already being sent. An export a phone starts never overwrites a file.
+preview is already being sent. A new export a phone starts never overwrites a file.
 
 ## Sync
 
