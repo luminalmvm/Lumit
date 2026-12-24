@@ -46,10 +46,13 @@ fn an_effect_that_works_past_white_or_in_small_shares_holds_at_eight_bits() {
             ],
         ),
     ] {
-        cases.push((effect(name, &set), colour));
+        cases.push((vec![effect(name, &set)], colour));
+        if name == "echo" {
+            cases.push((vec![effect("blur", &[]), effect(name, &set)], colour));
+        }
     }
-    for (effect, colour) in cases {
-        let name = effect.effect.match_name.clone();
+    for (effects, colour) in cases {
+        let name = effects.last().unwrap().effect.match_name.clone();
         let (w, h) = match name.as_str() {
             "timewarp" => (480, 270),
             _ => (w, h),
@@ -71,7 +74,7 @@ fn an_effect_that_works_past_white_or_in_small_shares_holds_at_eight_bits() {
         }
         doc.comp_mut(inner).unwrap().layers = vec![mover];
         let mut layer = matrix_layer("Art", LayerKind::Precomp { comp: inner }, w, h);
-        layer.effects.push(effect);
+        layer.effects = effects;
         let white = Uuid::now_v7();
         let mut def = doc.items.iter().find_map(|i| match i {
             ProjectItem::Solid(s) => Some(s.clone()),
