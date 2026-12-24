@@ -15,6 +15,7 @@
 use crate::ProjectError;
 use lumit_core::model::{Document, FootageItem, ProjectItem};
 use lumit_core::ops::Op;
+use lumit_core::transcript::TranscriptEdit;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -117,6 +118,25 @@ pub fn bring(
         if label != 0 {
             ops.push(Op::SetItemLabel { id, label });
         }
+        let old = item.id();
+        if let Some(comment) = from.item_comments.get(&old).cloned() {
+            ops.push(Op::SetItemComment { id, comment });
+        }
+        if let Some(trim) = from.footage_trims.get(&old).cloned() {
+            let trim = Some(Box::new(trim));
+            ops.push(Op::SetFootageTrim { id, trim });
+        }
+        if let Some(markers) = from.footage_markers.get(&old).cloned() {
+            ops.push(Op::SetFootageMarkers { id, markers });
+        }
+        if let Some(words) = from.transcripts.get(&old).cloned() {
+            let edit = Box::new(TranscriptEdit::Set(Some(words)));
+            ops.push(Op::EditTranscript { item: id, edit });
+        }
+        if let Some(proxy) = from.proxies.get(&old).cloned() {
+            let proxy = Some(Box::new(proxy));
+            ops.push(Op::SetItemProxy { id, proxy });
+        }
     }
     if groups.len() > doc.grade_groups.len() {
         ops.push(Op::SetGradeGroups { groups });
@@ -127,6 +147,19 @@ pub fn bring(
         .collect::<Option<Vec<Uuid>>>()
         .ok_or(ProjectError::UnknownComposition)?;
     Ok(Brought { comps, ops })
+}
+
+pub fn pack_only_needed(from: &mut Document, comps: &[Uuid]) {
+    if let Ok(needed) = needed(from, comps) {
+        let spare = from.items.iter().map(ProjectItem::id);
+        let spare: Vec<Uuid> = spare
+            .filter(|id| !needed.contains_key(&id.to_string()))
+            .collect();
+        for id in spare {
+            from.packed.remove(&id);
+            from.packed.remove(&lumit_core::model::packed_id(id));
+        }
+    }
 }
 
 pub(crate) fn needed(
@@ -196,7 +229,7 @@ fn arriving(name: &str, source: &str, taken: &BTreeSet<String>) -> String {
 /// none, the path is all there is to go by.
 fn same_file(a: &FootageItem, b: &FootageItem) -> bool {
     let file = match (&a.media.fingerprint, &b.media.fingerprint) {
-        (Some(a), Some(b)) => a.likely_same_content(b),
+        (Some(x), Some(y)) if a.sequence.is_none() => x.likely_same_content(y),
         _ => {
             !a.media.on_disk().is_empty()
                 && Path::new(a.media.on_disk()) == Path::new(b.media.on_disk())
@@ -245,6 +278,12 @@ fn renamed(value: &mut Value, ids: &BTreeMap<String, String>) {
         Value::String(text) => {
             if let Some(new) = ids.get(text.as_str()) {
                 text.clone_from(new);
+            } else if let Some((name, socket)) = text.split_once('/') {
+                let (kind, id) = name.rsplit_once(':').unwrap_or(("", name));
+                if let Some(new) = ids.get(id) {
+                    let colon = if kind.is_empty() { "" } else { ":" };
+                    *text = format!("{kind}{colon}{new}/{socket}");
+                }
             }
         }
         Value::Array(list) => list.iter_mut().for_each(|v| renamed(v, ids)),
@@ -275,6 +314,17 @@ mod tests {
     use lumit_core::{store::DocumentStore, time::Rational};
     use std::collections::BTreeSet;
     use std::fs;
+
+    #[test]
+    fn a_tie_between_wires_follows_the_box_it_ends_in() {
+        let ids = BTreeMap::from([("old".to_owned(), "new".to_owned())]);
+        let mut ties = serde_json::json!(["effect:old/out", "old/in", "effect:other/out"]);
+        renamed(&mut ties, &ids);
+        assert_eq!(
+            ties,
+            serde_json::json!(["effect:new/out", "new/in", "effect:other/out"])
+        );
+    }
 
     fn print(hash: &str) -> Option<Fingerprint> {
         Some(Fingerprint {
@@ -531,19 +581,67 @@ mod tests {
         let comp = from.comp_mut(titles).unwrap();
         comp.layers[4].effects = vec![grade_group::shared_reference(node.id).unwrap()];
         from.grade_groups = vec![unused, node.clone()];
+        let theirs = ids_of(&from, false)[2];
+        let trim: lumit_core::model::FootageTrim =
+            serde_json::from_value(serde_json::json!({ "out_point": [2, 1] })).unwrap();
+        let marker = Marker::user(Uuid::now_v7(), Rational::ONE);
+        from.item_comments.insert(theirs, "Take two".into());
+        from.footage_trims.insert(theirs, trim);
+        from.footage_markers.insert(theirs, vec![marker.clone()]);
+        let words = serde_json::json!({ "language": "en", "words": [] });
+        from.transcripts
+            .insert(theirs, serde_json::from_value(words).unwrap());
 
         let brought = bring(&doc, &from, &[titles], "").unwrap();
         let after = DocumentStore::new(doc)
             .commit(Op::Batch { ops: brought.ops })
             .unwrap();
         let layer = &after.comp(brought.comps[0]).unwrap().layers[4];
-        assert_ne!(layer.kind, LayerKind::Footage { item: plate });
+        let LayerKind::Footage { item: new } = layer.kind else {
+            panic!("the plate is footage");
+        };
+        assert_ne!(new, plate);
+        assert_eq!(after.item_comments[&new], "Take two");
+        assert_eq!(after.footage_trims[&new], from.footage_trims[&theirs]);
+        assert_eq!(after.footage_markers[&new], [marker]);
+        assert!(after.transcripts.contains_key(&new));
         let [group] = after.grade_groups.as_slice() else {
             panic!("one group is worn");
         };
         assert_eq!(grade_group::group_of(&layer.effects[0]), Some(group.id));
         assert_ne!(group.id, node.id);
         assert_eq!(group.pre[0].effect, node.pre[0].effect);
+    }
+
+    #[test]
+    fn two_runs_that_open_on_the_same_frame_stay_two_files() {
+        let mut from = other();
+        let titles = ids_of(&from, true)[0];
+        let plate = ids_of(&from, false)[2];
+        let mut doc = mine(&from);
+        let run = |item: &mut ProjectItem, path: &str| {
+            let ProjectItem::Footage(f) = item else {
+                panic!("the plate is footage");
+            };
+            f.sequence = Some(Default::default());
+            f.media.relative_path = path.into();
+            f.media.absolute_path = path.into();
+        };
+        let theirs = from.items.iter_mut().find(|i| i.id() == plate).unwrap();
+        run(theirs, "take_b/shot_0001.png");
+        run(&mut doc.items[0], "take_a/shot_0001.png");
+        let count = |doc: &Document| {
+            doc.items
+                .iter()
+                .filter(|i| matches!(i, ProjectItem::Footage(f) if f.sequence.is_some()))
+                .count()
+        };
+        let store = DocumentStore::new(doc.clone());
+        let brought = bring(&doc, &from, &[titles], "").unwrap();
+        for op in brought.ops {
+            store.commit(op).unwrap();
+        }
+        assert_eq!(count(&store.snapshot()), 2);
     }
 
     #[test]

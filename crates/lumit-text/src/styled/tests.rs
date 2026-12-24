@@ -573,6 +573,44 @@ fn a_thrown_styled_letter_reaches_past_its_room() {
 }
 
 #[test]
+fn spaced_and_blurred_letters_are_not_cut_off() {
+    let drawn = |b: &TextBlock<'_>, xforms: &[GlyphXform], grow| match b.plain() {
+        true => crate::animated::rasterise_line_grown(b.text, b.size, b.fill, xforms, grow),
+        false => rasterise_zoomed(b, xforms, 1.0, None, grow),
+    };
+    let paragraph = ParagraphStyle::default();
+    let (styled, plain) = (kerned(), TextStyle::default());
+    for style in [&styled, &plain] {
+        for blur in [0.0, 60.0] {
+            let b = block("ABABAB", style, &paragraph);
+            let x = GlyphXform {
+                tracking: if blur > 0.0 { 0.0 } else { 900.0 },
+                blur,
+                ..GlyphXform::default()
+            };
+            let xforms = vec![x; 6];
+            let reach = crate::animated::overhang(&b, &xforms);
+            let wide = reach.map(|r| r + 400);
+            let ink = |grow| {
+                let r = drawn(&b, &xforms, grow);
+                r.rgba
+                    .iter()
+                    .skip(3)
+                    .step_by(4)
+                    .map(|a| u64::from(*a))
+                    .sum::<u64>()
+            };
+            let (near, far) = (ink(reach), ink(wide));
+            assert!(
+                far.abs_diff(near) < far / 10_000,
+                "{blur} {reach:?} {}: {near} of {far}",
+                b.plain()
+            );
+        }
+    }
+}
+
+#[test]
 fn right_to_left_words_wrap_and_keep_their_order_among_left_to_right_ones() {
     let style = kerned();
     let boxed = ParagraphStyle {
@@ -662,4 +700,36 @@ fn a_letter_on_a_rising_path_leans_with_it() {
     let ink: Vec<(i32, usize)> = rgba.chunks_exact(4).enumerate().filter_map(inked).collect();
     let (top, foot) = (ink.first().expect("ink"), ink.last().expect("ink"));
     assert!(foot.0 - top.0 > 20, "top {top:?}, foot {foot:?}");
+}
+
+#[test]
+fn an_accent_stays_over_its_letter_along_a_path() {
+    let (style, paragraph) = (kerned(), ParagraphStyle::default());
+    let path = MaskPolyline {
+        points: vec![[20.0, 150.0], [180.0, 150.0]],
+        arc: vec![0.0, 160.0],
+        ..MaskPolyline::default()
+    };
+    let window = crate::window::Window {
+        scale: 1.0,
+        corner: (0.0, 0.0),
+        size: (200, 200),
+    };
+    let accented = block("x\u{301}", &style, &paragraph);
+    let along = Some((&path, 40.0));
+    let rgba = crate::window::rasterise(&accented, &[], along, [0; 4], &window, false);
+    let inked = |(i, p): (usize, &[u8])| (p[3] > 128).then_some((i % 200, i / 200));
+    let ink: Vec<(usize, usize)> = rgba.chunks_exact(4).enumerate().filter_map(inked).collect();
+    let (top, foot) = (ink.first().expect("ink").1, ink.last().expect("ink").1);
+    let middle = |rows: std::ops::Range<usize>| {
+        let on: Vec<usize> = ink
+            .iter()
+            .filter(|p| rows.contains(&p.1))
+            .map(|p| p.0)
+            .collect();
+        on.iter().sum::<usize>() / on.len().max(1)
+    };
+    let sixth = (foot - top) / 6;
+    let apart = middle(top..top + sixth).abs_diff(middle(foot - sixth..foot));
+    assert!(apart < 12, "{apart} px apart");
 }

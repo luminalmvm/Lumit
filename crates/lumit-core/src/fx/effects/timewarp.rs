@@ -13,7 +13,6 @@
 //! at Input rate when one is set, so footage shot faster than the composition
 //! can show every frame it has.
 
-use crate::anim::{Animation, Property};
 use crate::fx::markers::MarkerContext;
 use crate::fx::{
     moments::OwnMoments, params::ParamId, params::Params, params::Value, presets::EffectPreset,
@@ -189,7 +188,7 @@ pub fn source_time(e: &EffectInstance, lt: f64, comp_fps: f64) -> Option<f64> {
     let t = match e.param("adjust") {
         Some(EffectValue::Choice(1)) => e.float_at("source_frame", lt)? / fps,
         _ => match e.param("speed") {
-            Some(EffectValue::Float(p)) => integral(p, lt) / 100.0,
+            Some(EffectValue::Float(p)) => p.run(lt) / 100.0,
             _ => return None,
         },
     };
@@ -208,46 +207,6 @@ pub fn rate_of_change(e: &EffectInstance, lt: f64, comp_fps: f64) -> f64 {
         (lt - h, lt + h)
     };
     (at(t1) - at(t0)) / (t1 - t0)
-}
-
-/// The area under `p` from 0 to `lt`: exact for a still value and for an
-/// expression, which is read as one value here, and Simpson's rule between
-/// each pair of keys otherwise.
-fn integral(p: &Property, lt: f64) -> f64 {
-    let (from, to, sign) = if lt >= 0.0 {
-        (0.0, lt, 1.0)
-    } else {
-        (lt, 0.0, -1.0)
-    };
-    let mut cuts = vec![from];
-    match &p.animation {
-        Animation::Static(_) | Animation::Expression(_) => return p.value_at(lt) * lt,
-        Animation::Keyframed(keys) => cuts.extend(
-            keys.iter()
-                .map(|k| k.time.to_f64())
-                .filter(|&k| k > from && k < to),
-        ),
-    }
-    cuts.push(to);
-    let simpson = |a: f64, b: f64| {
-        const N: usize = 16;
-        let h = (b - a) / N as f64;
-        (0..=N)
-            .map(|i| {
-                let w = if i == 0 || i == N {
-                    1.0
-                } else if i % 2 == 1 {
-                    4.0
-                } else {
-                    2.0
-                };
-                w * p.value_at(a + h * i as f64)
-            })
-            .sum::<f64>()
-            * h
-            / 3.0
-    };
-    sign * cuts.windows(2).map(|w| simpson(w[0], w[1])).sum::<f64>()
 }
 
 impl Timewarp {

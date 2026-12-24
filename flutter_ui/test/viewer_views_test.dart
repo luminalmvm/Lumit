@@ -1,5 +1,6 @@
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/timeline_bar_frb.dart' show footageSourceFrames;
 import 'package:lumit_flutter/src/rust/api/effect.dart' show BridgeRational;
 import 'package:lumit_flutter/src/rust/api/footage.dart' show BridgeMediaInfo;
 import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeCameraPose;
@@ -52,6 +53,16 @@ void main() {
       views.setCompare(pane, CompareMode.none);
       expect(views.layoutOf(pane), ViewLayout.one);
       expect(views.forPane(pane).length, 1);
+    });
+
+    test('choosing one view ends a compare of two', () {
+      final views = viewsWith(1);
+      final pane = Panel.viewer.pane();
+      views.setCompare(pane, CompareMode.wipe);
+      views.setLayout(pane, ViewLayout.one);
+      expect(views.compareOf(pane), CompareMode.none);
+      views.setCompare(pane, CompareMode.wipe);
+      expect(views.forPane(pane).length, 2);
     });
 
     test('a pane makes the views its layout asks for, and no more', () {
@@ -209,6 +220,12 @@ void main() {
           LumitUiState.framesOf(
               facts(fpsNum: 24000, fpsDen: 1001, seconds: 5)),
           119);
+      expect(
+          LumitUiState.framesOf(
+              facts(fpsNum: 24000, fpsDen: 1001, seconds: 2085, den: 1000)),
+          50);
+      final short = facts(fpsNum: 60, fpsDen: 1, seconds: 1683, den: 1000);
+      expect(footageSourceFrames(short, 60, 1), 101);
     });
   });
 }

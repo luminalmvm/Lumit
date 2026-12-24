@@ -118,6 +118,7 @@ pub(super) fn tail_batch(doc: &mut crate::model::Document, ops: &[Op]) -> Option
             if *owner != id
                 || *index != comp.layers.len() + i
                 || layer.out_point <= layer.in_point
+                || layer.switches.locked
                 || !known.insert(layer.id)
             {
                 return None;

@@ -4,11 +4,17 @@
 //! already.
 
 use super::feed_f64;
+use lumit_core::anim::Property;
 use lumit_core::model::TransformGroup;
 use lumit_core::motion_path::position;
 use lumit_core::orient::{direction, Orient};
 
-pub(super) fn feed(h: &mut blake3::Hasher, tr: &TransformGroup, lt: f64) {
+pub(super) fn feed(
+    h: &mut blake3::Hasher,
+    tr: &TransformGroup,
+    lt: f64,
+    read: &dyn Fn(&Property) -> f64,
+) {
     match tr.orient {
         Orient::Off => {}
         Orient::TowardsCamera => {
@@ -16,7 +22,7 @@ pub(super) fn feed(h: &mut blake3::Hasher, tr: &TransformGroup, lt: f64) {
         }
         Orient::AlongPath => {
             h.update(b"orient-path/");
-            let (x, y, z) = direction(tr, lt, false).unwrap_or((0.0, 0.0, 0.0));
+            let (x, y, z) = direction(tr, lt, false, read).unwrap_or((0.0, 0.0, 0.0));
             for v in [x, y, z] {
                 feed_f64(h, v);
             }
@@ -116,5 +122,58 @@ mod tests {
         };
         assert_ne!(along(&climbing), along(&falling));
         assert_ne!(along(&climbing), name(climbing));
+    }
+
+    #[test]
+    fn the_way_an_expression_heads_names_the_frame() {
+        let moved = |y: &'static str| {
+            name(move |l| {
+                l.transform.orient = Orient::AlongPath;
+                l.transform.position_x.animation = Animation::Expression("time * 100.0".into());
+                l.transform.position_y.animation = Animation::Expression(y.into());
+            })
+        };
+        assert_ne!(moved("time * 100.0"), moved("200.0 - time * 100.0"));
+        assert_eq!(moved("time * 100.0"), moved("time * 50.0 * 2.0"));
+    }
+
+    #[test]
+    fn a_time_loops_source_moved_by_an_expression_names_the_frame() {
+        use lumit_core::model::EffectValue;
+        let looped = |x: &'static str| {
+            let mut doc = Document::new();
+            let (id, ops) = new_comp_ops(&doc, CompSettings::default(), None);
+            for op in &ops {
+                apply(&mut doc, op).unwrap();
+            }
+            let duration = doc.comp(id).unwrap().duration.0;
+            let solid = |n: u128| {
+                let kind = LayerKind::Solid {
+                    def: Uuid::from_u128(9),
+                };
+                let mut l = base_layer("solid".into(), kind, duration, Default::default());
+                l.id = Uuid::from_u128(n);
+                l
+            };
+            let mut source = solid(7);
+            source.switches.visible = false;
+            source.transform.position_x.animation = Animation::Expression(x.into());
+            let mut own = solid(8);
+            let mut fx = lumit_core::fx::builtins::instantiate("time_loop").unwrap();
+            fx.id = Uuid::from_u128(10);
+            for p in &mut fx.params {
+                if p.id == "source" {
+                    p.value = EffectValue::Layer(Some(source.id));
+                }
+            }
+            own.effects = vec![fx];
+            doc.comp_mut(id).unwrap().layers = vec![source, own];
+            let doc = Arc::new(doc);
+            let comp = doc.comp(id).unwrap().clone();
+            comp_frame_key(&doc, &comp, 0.4, Quality::default(), &Nothing).map(|k| k.0)
+        };
+        assert!(looped("time * 100.0").is_some());
+        assert_ne!(looped("time * 100.0"), looped("time * 200.0"));
+        assert_eq!(looped("time * 100.0"), looped("time * 50.0 * 2.0"));
     }
 }

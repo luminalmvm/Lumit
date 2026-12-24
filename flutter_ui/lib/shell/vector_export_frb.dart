@@ -23,6 +23,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/shell.dart' show revealInFolder;
 import 'package:lumit_flutter/src/rust/api/state.dart' show ScopedChange;
@@ -121,6 +122,8 @@ class _VectorWindowState extends State<_VectorWindow>
   /// The one window up, so opening again switches it rather than stacking.
   static _VectorWindowState? _open;
 
+  ProjectReference? _project;
+
   late CompositionReference _comp;
   late BridgeCompSettings _compSettings;
   bool _hasWorkArea = false;
@@ -135,6 +138,7 @@ class _VectorWindowState extends State<_VectorWindow>
   /// The path was typed or browsed here, so a format change keeps it and
   /// swaps the extension rather than asking the engine for a fresh one.
   bool _pathOwn = false;
+  final Set<String> _mine = {};
   final TextEditingController _pathField = TextEditingController();
 
   /// The last export that came back whole, and what the newest ask said when
@@ -210,6 +214,7 @@ class _VectorWindowState extends State<_VectorWindow>
         });
       }
     });
+    _project = widget.app.project;
     _changes = widget.app.onChange.listen(_changed);
     widget.ui.playheadFrame.addListener(_onPlayhead);
     widget.ui.playing.addListener(_onShellPlaying);
@@ -312,6 +317,12 @@ class _VectorWindowState extends State<_VectorWindow>
 
   void _changed(ScopedChange change) {
     if (!mounted) return;
+    if (!identical(widget.app.project, _project)) {
+      _changes?.cancel();
+      _debounce?.cancel();
+      widget.onClose();
+      return;
+    }
     if (change.items) {
       setState(_readComps);
     }
@@ -422,6 +433,7 @@ class _VectorWindowState extends State<_VectorWindow>
     setState(() {
       _path = picked;
       _pathOwn = true;
+      _mine.add(picked);
       _pathField.text = picked;
     });
     return picked;
@@ -437,12 +449,44 @@ class _VectorWindowState extends State<_VectorWindow>
     if (path == null || !mounted) return;
     final written = <String>[];
     final taken = {path.toLowerCase()};
+    final jobs = [
+      (_comp, path),
+      for (final row in _comps)
+        if (_ticked.contains(row.comp.internalid))
+          (row.comp, _pathFor(row, path, taken)),
+    ];
+    final there = {
+      if (!kIsWeb)
+        for (final (_, to) in jobs)
+          if (!_mine.contains(to) && File(to).existsSync()) to,
+    };
+    var keepBoth = false;
+    if (there.isNotEmpty) {
+      final keep = await askLumitChoice<bool>(
+        context: context,
+        title: l10n.exportOverwriteTitle,
+        question: there.length == 1
+            ? l10n.exportOverwriteQuestion(
+                there.first.split(RegExp(r'[/\\]')).last)
+            : l10n.exportPickTaken(there.length),
+        answers: [
+          (l10n.exportOverwrite, false),
+          (l10n.exportKeepBoth, true),
+        ],
+      );
+      if (keep == null || !mounted) return;
+      keepBoth = keep;
+    }
     try {
-      written.addAll(await _comp.vectorExport(settings: _settings, path: path));
-      for (final row in _comps) {
-        if (!_ticked.contains(row.comp.internalid)) continue;
-        written.addAll(await row.comp.vectorExport(
-            settings: _settings, path: _pathFor(row, path, taken)));
+      for (final (comp, want) in jobs) {
+        final to =
+            keepBoth && there.contains(want) ? _freePath(want, taken) : want;
+        written.addAll(await comp.vectorExport(settings: _settings, path: to));
+        _mine.add(to);
+        if (to != want && mounted && comp.internalid == _comp.internalid) {
+          setState(() => _path = to);
+          _pathField.text = to;
+        }
       }
     } catch (_) {
       if (mounted) setState(() => _writeError = l10n.workspaceFileUnwritable);
@@ -456,15 +500,25 @@ class _VectorWindowState extends State<_VectorWindow>
     }
     if (!mounted) return;
     setState(() => _writeError = null);
-    final slash = path.lastIndexOf(RegExp(r'[/\\]'));
-    final files = 1 + _ticked.length;
+    final files = jobs.length;
     widget.app.postNotice(
       files == 1
-          ? l10n.vectorExported(path.substring(slash + 1))
+          ? l10n.vectorExported(
+              written.first.split(RegExp(r'[/\\]')).last)
           : l10n.vectorExportedMany(files),
       action: kIsWeb ? null : l10n.projectShowInFolder,
       onTap: kIsWeb ? null : () => revealInFolder(path: written.first),
     );
+  }
+
+  static String _freePath(String path, Set<String> taken) {
+    final name = path.lastIndexOf(RegExp(r'[/\\]')) + 1;
+    var dot = path.lastIndexOf('.');
+    if (dot <= name) dot = path.length;
+    for (var n = 2;; n++) {
+      final to = '${path.substring(0, dot)}_$n${path.substring(dot)}';
+      if (!File(to).existsSync() && taken.add(to.toLowerCase())) return to;
+    }
   }
 
   /// Where a ticked comp's file goes: in the first file's folder, named after

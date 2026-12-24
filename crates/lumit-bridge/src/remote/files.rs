@@ -417,7 +417,7 @@ pub(super) fn keep(root: &Path, hash: &str, size: u64, name: &str, path: &Path) 
     let moved = to
         .parent()
         .is_some_and(|dir| std::fs::create_dir_all(dir).is_ok())
-        && std::fs::rename(path, &to).is_ok();
+        && lumit_ingress::files::rename(path, &to).is_ok();
     if moved {
         touch(&to);
     }

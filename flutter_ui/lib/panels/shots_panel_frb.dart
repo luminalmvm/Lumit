@@ -17,6 +17,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/grade_groups.dart';
 import 'package:lumit_flutter/src/rust/api/grade_shots.dart';
 import 'package:lumit_flutter/src/rust/api/grade_versions.dart';
@@ -66,6 +67,8 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
   /// one a Shift-click runs from.
   final Set<String> _picked = {};
   String? _anchor;
+  bool _picking = false;
+  String? _pickedCurrent;
 
   final DoubleTap _double = DoubleTap();
   String? _lastTap;
@@ -81,13 +84,14 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
   static const int _kept = 160;
 
   /// Pictures wanted, the newest last, and whether one is being made.
-  final LinkedHashMap<String, (BridgeShot, int)> _wanted = LinkedHashMap();
+  final LinkedHashMap<String, (CompositionReference, BridgeShot, int)> _wanted = LinkedHashMap();
   bool _making = false;
   final ValueNotifier<int> _arrived = ValueNotifier(0);
 
   int? _metaRevision;
   final Map<String, _Meta> _meta = {};
   final Map<String, String> _signs = {};
+  final Map<String, int> _outside = {};
   List<BridgeGradeGroup> _groups = const [];
   (Object?, int?, (double, double))? _aspectRead;
 
@@ -200,6 +204,7 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
         _groups = const [];
       }
     }
+    final lists = <(UuidValue, BridgeGradePart), int>{};
     for (final MapEntry(:key, value: s) in _metaWanted.entries) {
       String? version;
       UuidValue? group;
@@ -212,10 +217,53 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
       } catch (_) {
       }
       _meta[key] = (version: version, group: group);
+      _readOutside(key, s, group, lists);
     }
     _metaWanted.clear();
     setState(() {});
   }
+
+  void _readOutside(String key, BridgeShot s, UuidValue? group,
+      Map<(UuidValue, BridgeGradePart), int> lists) {
+    final stack = shotStackOf(uiState, shotOf(s)) ?? const [];
+    final wanted = [
+      if (group != null)
+        for (final part in BridgeGradePart.values) (group, part),
+      for (final e in stack)
+        if (isSharedReference(e))
+          if (sharedNodeOf(uiState, e.id) case final node?)
+            (node.id, BridgeGradePart.pre),
+    ];
+    if (wanted.isEmpty) {
+      if (_outside.remove(key) != null) _signs.remove(key);
+      return;
+    }
+    final now = Object.hashAll([
+      for (final list in wanted)
+        lists[list] ??= () {
+          try {
+            return _hashOf([
+              for (final h
+                  in s.layer.getGradeGroupEffects(group: list.$1, part_: list.$2))
+                h.getInfo()
+            ]);
+          } catch (_) {
+            return 0;
+          }
+        }(),
+    ]);
+    if (_outside[key] == now) return;
+    _outside[key] = now;
+    _signs.remove(key);
+  }
+
+  static int _hashOf(List<BridgeEffectInstanceInfo> stack) => Object.hashAll([
+        for (final e in stack) ...[
+          e.name,
+          e.enabled,
+          for (final v in e.values) '${v.id}=${v.value}',
+        ]
+      ]);
 
   /// The pane put back, by Escape or the window's own control: the
   /// Lightbox goes with it.
@@ -229,6 +277,10 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
   /// Bring the current shot into view when it changes from elsewhere: a
   /// key, the Timeline, the Cut timeline.
   void _follow() {
+    if (!_picking && _ui.grade.shot.value?.key != _pickedCurrent) {
+      _picked.clear();
+      _pickedCurrent = null;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final current = _ui.grade.shot.value;
       if (!mounted || current == null || !_scroll.hasClients) return;
@@ -254,11 +306,8 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
       final stack = shotStackOf(uiState, shot) ?? const [];
       return Object.hashAll([
         shotSource(context, uiState, shot),
-        for (final e in stack) ...[
-          e.name,
-          e.enabled,
-          for (final v in e.values) '${v.id}=${v.value}',
-        ]
+        _hashOf(stack),
+        _outside[shot.key],
       ]).toString();
     });
   }
@@ -271,7 +320,9 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
   void _want(String key, BridgeShot s) {
     if (_pictures.containsKey(key) || _wanted.containsKey(key)) return;
     _wanted.remove(key);
-    _wanted[key] = (s, _frameOf(s));
+    final comp = uiState.selectedComp;
+    if (comp == null) return;
+    _wanted[key] = (comp, s, _frameOf(s));
     // Only the newest few: a fast scroll leaves the rest behind.
     while (_wanted.length > 48) {
       _wanted.remove(_wanted.keys.first);
@@ -286,9 +337,7 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
   Future<void> _make() async {
     while (mounted && _wanted.isNotEmpty) {
       final key = _wanted.keys.last;
-      final (s, frame) = _wanted.remove(key)!;
-      final CompositionReference? comp = uiState.selectedComp;
-      if (comp == null) break;
+      final (comp, s, frame) = _wanted.remove(key)!;
       _pictures[key] = null;
       ui.Image? image;
       try {
@@ -408,7 +457,13 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
             (s.clip == null) == (current.clip == null))
           s
     ];
-    pickShots(uiState, current, picked);
+    _picking = true;
+    try {
+      pickShots(uiState, current, picked);
+    } finally {
+      _picking = false;
+    }
+    _pickedCurrent = _ui.grade.shot.value?.key;
   }
 
   /// Bring the shot up in the Cut timeline for a clip when there is one in
@@ -458,6 +513,10 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
     app.notifyDocumentChanged();
     uiState.model.refresh();
   }
+
+  bool _heldShut(BridgeShot s) =>
+      uiState.model.byId(s.layer.internallayerId)?.info.switches.locked ??
+      false;
 
   void _edit(String name, void Function() run) {
     asOneUndoStep(app.project, () {
@@ -638,7 +697,7 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
             () => _edit('New grade group', () {
                   project.createGradeGroup(shots: [
                     for (final s in shots)
-                      BridgeShotId(
+                      if (!_heldShut(s)) BridgeShotId(
                           comp: comp,
                           layer: s.layer.internallayerId,
                           clip: s.clip),
@@ -651,6 +710,7 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
           _row('shots-group-${g.id}', g.name, close,
               () => _edit('Join grade group', () {
                     for (final s in shots) {
+                      if (_heldShut(s)) continue;
                       s.layer.setGradeGroup(clip: s.clip, group: g.id);
                     }
                   }),
@@ -669,6 +729,7 @@ class _ShotsPanelFrbState extends State<ShotsPanelFrb> {
           _row('shots-group-leave', l10n.gradeGroupLeave, close,
               () => _edit('Leave grade group', () {
                     for (final s in shots) {
+                      if (_heldShut(s)) continue;
                       s.layer.setGradeGroup(clip: s.clip, group: null);
                     }
                   }),

@@ -17,6 +17,7 @@ struct Params {
     _pad0: f32,
     _pad1: f32,
     _pad2: f32,
+    background: vec4<f32>,
 }
 @group(0) @binding(4) var<uniform> params: Params;
 
@@ -29,6 +30,8 @@ fn adjust_blend(@builtin(global_invocation_id) gid: vec3<u32>) {
     let p = vec2<i32>(i32(gid.x), i32(gid.y));
     let b = textureLoad(below, p, 0);
     let f = textureLoad(processed, p, 0);
-    let c = clamp(textureLoad(coverage, p, 0).a * params.opacity, 0.0, 1.0);
-    textureStore(dst, p, mix(b, f, c));
+    let at = min(p, vec2<i32>(textureDimensions(coverage)) - vec2<i32>(1));
+    let c = clamp(textureLoad(coverage, at, 0).a * params.opacity, 0.0, 1.0);
+    let out = mix(b, f, c);
+    textureStore(dst, p, out + params.background * clamp(1.0 - out.a, 0.0, 1.0));
 }

@@ -20,6 +20,8 @@
 //! Runs on the export's thread.
 
 use lumit_core::anim::Animation;
+use lumit_core::fx::schema::{BLEND_PARAM, MATTE_PARAM};
+use lumit_core::graph::OutputRef;
 use lumit_core::model::{
     Composition, Document, EffectInstance, EffectValue, Layer, LayerInputSource, LayerKind,
     MatteChannel,
@@ -99,6 +101,23 @@ pub fn walk<'a>(
             }
         })
         .collect();
+
+    for group in &comp.groups {
+        let shows = |id: &Uuid| {
+            let at = comp.layers.iter().position(|l| l.id == *id);
+            at.is_some_and(|i| drawn.get(i).copied().unwrap_or(false))
+        };
+        if !group.members.iter().any(shows) {
+            continue;
+        }
+        let place = at.part(&group.name);
+        for e in group.effects.iter().filter(|e| e.enabled) {
+            named_left_out(crate::lottie::effects::label(e), &place, report);
+        }
+        if lumit_core::group::retime::active(group) {
+            named_left_out("Retime".to_owned(), &place, report);
+        }
+    }
 
     // A matte source left out on its own account still draws its matte, so
     // only a kind that can't be drawn at all loses it.
@@ -344,6 +363,36 @@ fn own_box(doc: &Document, layer: &Layer) -> Option<[f64; 4]> {
         }
         _ => None,
     }
+}
+
+pub fn rows_left_out(e: &EffectInstance, here: &Place, report: &mut Report) {
+    let blends = matches!(e.param(BLEND_PARAM), Some(EffectValue::Choice(n)) if *n != 0);
+    let matted = matches!(e.param(MATTE_PARAM), Some(EffectValue::Layer(Some(_))));
+    for (_, label) in [(blends, "Blend"), (matted, "Matte")]
+        .into_iter()
+        .filter(|(on, _)| *on)
+    {
+        named_left_out(label.to_owned(), here, report);
+    }
+}
+
+pub fn drivers_left_out(layer: &Layer, place: &Place, report: &mut Report) {
+    for driver in layer.graph.nodes.iter().filter(|n| n.enabled) {
+        let wired =
+            |from: &OutputRef| matches!(from, OutputRef::Driver { node, .. } if *node == driver.id);
+        if layer.graph.edges.iter().any(|e| wired(&e.from)) {
+            named_left_out(crate::lottie::effects::label(driver), place, report);
+        }
+    }
+}
+
+fn named_left_out(label: String, place: &Place, report: &mut Report) {
+    report.left_out(
+        &place.part(&label),
+        "effect",
+        format!("{label} is left out"),
+        vec![arg("label", label.clone())],
+    );
 }
 
 #[must_use]

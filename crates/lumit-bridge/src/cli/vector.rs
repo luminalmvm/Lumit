@@ -51,7 +51,12 @@ pub(super) fn export(project: &Path, how: &Export, format: Format) -> Result<(),
         let file = match &how.out {
             Some(out) if comps.len() == 1 => {
                 let out = std::path::absolute(out).unwrap_or_else(|_| out.clone());
-                out.with_extension(format.extension())
+                let ending = format!(".{}", format.extension());
+                if out.to_string_lossy().to_lowercase().ends_with(&ending) {
+                    out
+                } else {
+                    PathBuf::from(format!("{}{ending}", out.display()))
+                }
             }
             _ => free_name(&folder, name, format),
         };

@@ -182,14 +182,14 @@ impl TimeLoop {
         if !comp
             .layers
             .iter()
-            .any(|l| l.id == source && !l.effects.iter().any(|x| x.id == e.id))
+            .any(|l| l.id == source && !crate::grade::groups::holds(l, e.id))
         {
             return Vec::new();
         }
         let owner = comp
             .layers
             .iter()
-            .find(|l| l.effects.iter().any(|x| x.id == e.id))
+            .find(|l| crate::grade::groups::holds(l, e.id))
             .map_or(Uuid::nil(), |l| l.id);
         let (now, on) = (clocks.comp_time(owner, t), clocks.on(owner, frame));
         let m = Self::stored(e, lt).moments(lt);

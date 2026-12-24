@@ -192,7 +192,7 @@ impl EffectDef for WaveWarpDef {
 /// Turns travelled by layer time at Wave speed's waves a second, shared with
 /// Ripple. Not wrapped to one turn: the noise waves do not repeat.
 pub(crate) fn travel(cx: &ResolveCx<'_>) -> Value {
-    let speed = (cx.inst).float_at_with_context("wave_speed", cx.lt, cx.context.clone());
+    let speed = (cx.inst).mean_rate("wave_speed", (0.0, cx.lt), cx.context.clone());
     Value::Float((speed.unwrap_or(0.0) * cx.lt) as f32)
 }
 

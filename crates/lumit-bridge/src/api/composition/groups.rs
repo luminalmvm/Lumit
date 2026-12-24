@@ -41,12 +41,12 @@ pub(super) fn read_groups(comp: &Composition) -> Vec<BridgeLayerGroup> {
                 label: g.label,
                 in_frame: held
                     .iter()
-                    .map(|l| comp.frame_rate.frame_at(l.in_point))
+                    .map(|l| comp.frame_rate.frame_from(l.in_point))
                     .min()
                     .unwrap_or(0),
                 out_frame: held
                     .iter()
-                    .map(|l| comp.frame_rate.frame_at(l.out_point))
+                    .map(|l| comp.frame_rate.frame_from(l.out_point))
                     .max()
                     .unwrap_or(0),
                 visible: held.iter().all(|l| l.switches.visible),
@@ -185,7 +185,10 @@ impl CompositionReference {
         let project = project.write().map_err(|_| BridgeError::WriteFailed)?;
         let snapshot = project.store.snapshot();
         let comp = snapshot.comp(self.id).ok_or(BridgeError::InvalidComp)?;
-        let (id, op) = lumit_core::group::order::GroupOrder::duplicate_group(comp, group)
+        let follow = |old: &[_], copies: &mut [_]| {
+            lumit_render::passes::follow_copies(&snapshot, old, copies);
+        };
+        let (id, op) = lumit_core::group::order::GroupOrder::duplicate_group(comp, group, follow)
             .map_err(BridgeError::OpError)?;
         project.store.commit(op).map_err(BridgeError::OpError)?;
         Ok(id)

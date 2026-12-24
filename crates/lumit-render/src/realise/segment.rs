@@ -151,7 +151,8 @@ impl Realiser<'_> {
                     sharp[linear_textures.len()] = blurred;
                 }
                 if lets_go && !joined && !l.mb.is_empty() && !(l.three_d && below.is_some()) {
-                    let mask = l.mask_cov.as_ref().map(|c| self.mask_texture(c, grow));
+                    let cov = l.mask_cov.as_ref().filter(|_| l.fx.is_empty());
+                    let mask = cov.map(|c| self.mask_texture(c, grow));
                     let (at, own) = ((width, height), (in_space, mask.as_ref()));
                     let smear = self.mb_average(l, &tex, grow, at, (cam_mat, None), own);
                     tex = smear.0.clone();
@@ -230,7 +231,8 @@ impl Realiser<'_> {
             .zip(&grown)
             .zip(&averaged)
             .map(|((l, g), average)| {
-                let cov = l.mask_cov.as_ref().filter(|_| average.is_none())?;
+                let own = |_: &_| average.is_none() && l.fx.is_empty();
+                let cov = l.mask_cov.as_ref().filter(own)?;
                 Some(self.mask_texture(cov, *g))
             })
             .collect();
@@ -586,6 +588,18 @@ impl Realiser<'_> {
         )
     }
 
+    pub(super) fn cut(
+        &self,
+        picture: wgpu::Texture,
+        cov: Option<&(crate::draw::Bytes, u32, u32)>,
+    ) -> wgpu::Texture {
+        let Some(cov) = cov else {
+            return picture;
+        };
+        let mask = self.mask_texture(cov, (1.0, 1.0));
+        crate::fxops::layer_input::masked(self.compositor, &self.ctx, &picture, &mask)
+    }
+
     pub(super) fn mask_texture(
         &self,
         (rgba, w, h): &(crate::draw::Bytes, u32, u32),
@@ -594,8 +608,7 @@ impl Realiser<'_> {
         // A grown picture is placed over a wider quad, and the mask is sampled
         // across that quad, so a mask left at the layer's own size would
         // stretch, and its edge would move. Grown into the same margin with
-        // nothing in it: the copies Tile put outside the layer are outside the
-        // mask, which is what a mask means.
+        // nothing in it.
         let (mw, mh) = (
             ((*w as f32 * grow.0).round() as u32).max(*w),
             ((*h as f32 * grow.1).round() as u32).max(*h),

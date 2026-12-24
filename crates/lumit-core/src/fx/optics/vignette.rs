@@ -55,7 +55,11 @@ impl Lens {
 }
 
 pub fn apply_cpu(rgba: &mut [f32], w: u32, h: u32, lens: &Lens, mix: f32) {
-    let (fw, fh) = (w as f32, h as f32);
+    apply_cpu_in(rgba, w, [0.0, 0.0, w as f32, h as f32], lens, mix);
+}
+
+pub fn apply_cpu_in(rgba: &mut [f32], w: u32, frame: [f32; 4], lens: &Lens, mix: f32) {
+    let [fx, fy, fw, fh] = frame;
     let norm = fw * 0.5;
     if norm <= 0.0 {
         return;
@@ -63,7 +67,10 @@ pub fn apply_cpu(rgba: &mut [f32], w: u32, h: u32, lens: &Lens, mix: f32) {
     for (i, px) in rgba.chunks_exact_mut(4).enumerate() {
         let x = (i % w as usize) as f32;
         let y = (i / w as usize) as f32;
-        let keep = lens.factor((x + 0.5 - fw * 0.5) / norm, (y + 0.5 - fh * 0.5) / norm);
+        let keep = lens.factor(
+            (x + 0.5 - (fx + fw * 0.5)) / norm,
+            (y + 0.5 - (fy + fh * 0.5)) / norm,
+        );
         for c in &mut px[..3] {
             *c = *c * (1.0 - mix) + *c * keep * mix;
         }

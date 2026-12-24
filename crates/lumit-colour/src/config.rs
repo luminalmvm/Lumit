@@ -946,7 +946,7 @@ impl Config {
 
         for (role, target) in root.get("roles").map(Tagged::entries).unwrap_or_default() {
             if let Some(space) = target.scalar() {
-                config.roles.insert(role.clone(), space.to_string());
+                config.roles.insert(role.to_lowercase(), space.to_string());
             }
         }
 
@@ -1076,7 +1076,7 @@ impl Config {
 
     #[must_use]
     pub fn role(&self, name: &str) -> Option<&str> {
-        self.roles.get(name).map(String::as_str)
+        self.roles.get(&name.to_lowercase()).map(String::as_str)
     }
 
     /// The space a name stands for: the name itself, one of a space's aliases,

@@ -616,7 +616,7 @@ class _TemplatePanelFrbState extends State<TemplatePanelFrb> {
     if (control.options.length < 2) return;
     _setOptions(control, [
       for (var i = 0; i < control.options.length; i++)
-        if (i != option) control.options[i],
+        i == option ? '' : control.options[i],
     ]);
   }
 

@@ -173,6 +173,11 @@ pub const VIGNETTE_GROUPS: &[ParamGroup] = &[
     },
 ];
 
+#[must_use]
+pub fn frame_in(p: Params<'_>, w: u32, h: u32) -> [f32; 4] {
+    crate::fx::schema::frame_rect(p).unwrap_or([0.0, 0.0, w as f32, h as f32])
+}
+
 pub struct VignetteDef;
 
 impl EffectDef for VignetteDef {
@@ -199,11 +204,12 @@ impl EffectDef for VignetteDef {
         let v = Vignette::read(p);
         let (amount, radius, softness, roundness, ramp, mix) = v.packed();
         match v.lens() {
-            Some(lens) => vignette::apply_cpu(rgba, w, h, &lens, mix),
-            None => cpu::vignette(
+            Some(lens) => vignette::apply_cpu_in(rgba, w, frame_in(p, w, h), &lens, mix),
+            None => cpu::vignette_in(
                 rgba,
                 w,
                 h,
+                frame_in(p, w, h),
                 amount,
                 radius,
                 softness,

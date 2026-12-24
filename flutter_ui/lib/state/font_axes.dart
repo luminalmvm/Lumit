@@ -13,6 +13,12 @@ final Map<String, List<BridgeFontAxis>> _axes = {};
 
 final ValueNotifier<int> fontAxesArrived = ValueNotifier(0);
 
+void forgetFontAxes() {
+  _axes.clear();
+  _asked.clear();
+  fontAxesArrived.value++;
+}
+
 /// The axes of [family]'s [face], or an empty list until they are in. The
 /// built-in font has none.
 List<BridgeFontAxis> fontAxesOf(String family, String face) {

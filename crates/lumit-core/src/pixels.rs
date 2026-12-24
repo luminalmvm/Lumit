@@ -294,9 +294,9 @@ fn lanczos_resample<C: Channel>(
 }
 
 /// Resize RGBA `src` (`src_w × src_h`) into a fresh `dst_w × dst_h` frame,
-/// contain-fitted and centred on opaque black (letterbox). Used by the export
-/// resolution presets; `how` picks the filter, and both up- and downscale.
-/// Returns opaque black if `src` is too short for its stated size.
+/// contain-fitted and centred with nothing either side (letterbox). Used by the
+/// export resolution presets; `how` picks the filter, and both up- and
+/// downscale. Returns a clear frame if `src` is too short for its stated size.
 ///
 /// Generic over the channel width, so an eight-bit and a sixteen-bit export
 /// letterbox through the identical arithmetic (docs/06 §7.4). Both filters run
@@ -310,9 +310,6 @@ pub fn letterbox_resize<C: Channel>(
     how: Resample,
 ) -> Vec<C> {
     let mut out = vec![C::from_f64(0.0); (dst_w as usize) * (dst_h as usize) * 4];
-    for px in out.chunks_exact_mut(4) {
-        px[3] = C::FULL;
-    }
     let (w, h, ox, oy) = fit_contain(src_w, src_h, dst_w, dst_h);
     if w == 0 || h == 0 || src.len() < (src_w as usize) * (src_h as usize) * 4 {
         return out;
@@ -711,16 +708,15 @@ mod tests {
     }
 
     #[test]
-    fn letterbox_puts_the_image_in_a_black_frame() {
+    fn letterbox_leaves_nothing_beside_the_image() {
         // A solid red 4×2 into a 2×2 target: contain scale 0.5 ⇒ 2×1, so the
-        // top row is red and the bottom row is the black bar.
+        // top row is red and the bottom row is clear.
         let red = [255u8, 0, 0, 255];
         let src: Vec<u8> = red.iter().copied().cycle().take(4 * 2 * 4).collect();
         let out = letterbox_resize(&src, 4, 2, 2, 2, Resample::Fast);
         assert_eq!(&out[0..4], &red);
         assert_eq!(&out[4..8], &red);
-        assert_eq!(&out[8..12], &[0, 0, 0, 255]);
-        assert_eq!(&out[12..16], &[0, 0, 0, 255]);
+        assert_eq!(&out[8..16], &[0; 8]);
     }
 
     /// An 8×8 black/white checker box-downscaled to 2×2 has one analytic

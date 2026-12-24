@@ -167,7 +167,7 @@ pub enum BridgeTranscriptFormat {
 
 /// How a transcript is written to a file.
 #[frb(non_opaque)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BridgeTranscriptExport {
     pub format: BridgeTranscriptFormat,
     /// The speaker's name at each turn.
@@ -176,9 +176,8 @@ pub struct BridgeTranscriptExport {
     pub timecodes: bool,
     /// Keep the filler words.
     pub fillers: bool,
-    /// The frames to write, the end exclusive.
-    pub start_frame: i64,
-    pub end_frame: i64,
+    /// The frames to write, each end exclusive.
+    pub spans: Vec<BridgeFrameSpan>,
     /// For subtitles: the most characters on a line, and lines on screen.
     pub chars_per_line: u32,
     pub lines: u32,
@@ -269,9 +268,7 @@ fn time_at(rate: FrameRate, frame: i64) -> Result<Rational, BridgeError> {
 /// The first whole frame at or after `t` on `rate`.
 #[frb(ignore)]
 fn frame_up(rate: FrameRate, t: Rational) -> i64 {
-    let frame = rate.frame_at(CompTime(t));
-    let on = rate.time_of_frame(frame).is_ok_and(|at| at.0 >= t);
-    frame + i64::from(!on)
+    rate.frame_from(CompTime(t))
 }
 
 /// Frame spans as times on `rate`, in order and with any that touch made one,
@@ -508,11 +505,7 @@ impl CompositionReference {
         let comp = doc.comp(self.id()).ok_or(BridgeError::InvalidComp)?;
         let tokens = spoken::tokens(&doc, comp, &look_of(look)?);
         let rate = comp.frame_rate;
-        let range = [(
-            time_at(rate, how.start_frame)?,
-            time_at(rate, how.end_frame)?,
-        )];
-        let words = said_in(&doc, &tokens, &range, how.fillers);
+        let words = said_in(&doc, &tokens, &times_of(rate, &how.spans)?, how.fillers);
         let start = StartTimecode {
             frame: u64::try_from(rate.frame_at(comp.start_timecode())).unwrap_or(0),
             drop_frame: false,
@@ -530,7 +523,7 @@ impl CompositionReference {
 
     /// Extract or lift the frames under `spans`: with `ripple` every unlocked
     /// layer closes up and other layers are carried as a Cut ripple carries
-    /// them, without it the gaps stay. A transcribed Footage layer whose bar
+    /// them, without it the gaps stay. An unlocked Footage layer whose bar
     /// meets a span is made a Sequence layer first, in the same undo step. A sound clip's edge
     /// this makes gets a 2 ms fade where it has none, so the cut does not
     /// click.
@@ -542,7 +535,7 @@ impl CompositionReference {
     ) -> Result<BridgeCutResult, BridgeError> {
         cut(self, |mut edit| {
             let spans = times_of(edit.comp.frame_rate, &spans)?;
-            edit.convert_heard(&spans, &[])?;
+            edit.convert_met(&spans, &[])?;
             edit.take_spans(&spans, ripple)?;
             edit.commit()
         })
@@ -560,7 +553,7 @@ impl CompositionReference {
             let spans = times_of(edit.comp.frame_rate, &spans)?;
             // A Footage layer's words are copied as the clip it would become.
             // Nothing is committed, so it stays a Footage layer.
-            edit.convert_heard(&spans, &[])?;
+            edit.convert_met(&spans, &[])?;
             let held = edit.held_spans(&spans)?;
             let mut copied = COPIED.lock().map_err(|_| BridgeError::WriteFailed)?;
             *copied = Some((edit.of.project_id(), held));
@@ -578,7 +571,7 @@ impl CompositionReference {
         let result = cut(self, |mut edit| {
             let held = edit.copied()?;
             let at = edit.time(at_frame.max(0))?;
-            edit.convert_heard(&[], &[at])?;
+            edit.convert_met(&[], &[at])?;
             edit.insert_held(held, at, &mut end_frame)
         })?;
         Ok(BridgeCutPaste {
@@ -668,7 +661,7 @@ impl CompositionReference {
             if spans.is_empty() {
                 return Err(BridgeCutResult::Nothing.into());
             }
-            edit.convert_heard(&spans, &[])?;
+            edit.convert_met(&spans, &[])?;
             edit.take_spans(&spans, ripple)?;
             edit.commit()
         })
@@ -825,11 +818,7 @@ impl FootageReference {
         let doc = self.document()?;
         let rate = self.spoken_rate(&doc)?;
         let tokens = spoken::source_tokens(&doc, self.id, rate, &look_of(look)?);
-        let range = [(
-            time_at(rate, how.start_frame)?,
-            time_at(rate, how.end_frame)?,
-        )];
-        let words = said_in(&doc, &tokens, &range, how.fillers);
+        let words = said_in(&doc, &tokens, &times_of(rate, &how.spans)?, how.fillers);
         let language = doc
             .transcripts
             .get(&self.id)
@@ -857,7 +846,7 @@ impl ProjectReference {
     /// Correct words, across any number of items, as one undo step. Each
     /// edit puts `texts` where `remove` words from `at` were: the same number
     /// keep their times, speaker and paragraph, any other number is spread
-    /// over the old words' stretch, and no texts takes the words out of the
+    /// over the stretch of those that changed, and no texts takes them out of the
     /// transcript. The media is never touched. Several edits to one item are
     /// read against the transcript as it stands, so they must not overlap.
     #[frb(sync)]

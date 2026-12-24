@@ -96,7 +96,13 @@ impl Svg<'_> {
                 _ => None,
             };
             match group {
-                Some(g) => groups.push(g),
+                Some(g) => {
+                    if e.effect.match_name != "set_matte" {
+                        let here = place.part(&label(e, false));
+                        crate::walk::rows_left_out(e, &here, &mut self.report);
+                    }
+                    groups.push(g);
+                }
                 None => {
                     let label = label(e, false);
                     self.report.left_out(
@@ -456,7 +462,7 @@ impl Svg<'_> {
     }
 }
 
-fn most(value: &Value, times: &[f64]) -> f64 {
+pub(super) fn most(value: &Value, times: &[f64]) -> f64 {
     match value {
         Value::Still(v) => v.first().copied().unwrap_or(0.0).abs(),
         Value::Moving(_) => times

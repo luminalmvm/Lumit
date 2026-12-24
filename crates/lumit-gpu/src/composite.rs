@@ -491,6 +491,7 @@ struct PipelineSet {
     normal: wgpu::RenderPipeline,
     add: wgpu::RenderPipeline,
     multiply: wgpu::RenderPipeline,
+    uncovered: wgpu::RenderPipeline,
     plus: wgpu::RenderPipeline,
     erase: wgpu::RenderPipeline,
     snapshot: wgpu::RenderPipeline,

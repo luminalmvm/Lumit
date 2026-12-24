@@ -189,7 +189,11 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
 
   /// The clone stamp's source, in the *layer's* coordinates, so it stays put on
   /// the picture while the view is panned or zoomed.
-  Offset? _cloneSource;
+  (UuidValue, Offset)? _cloneFrom;
+  Offset? get _cloneSource {
+    final from = _cloneFrom;
+    return from == null || from.$1 != _target?.id ? null : from.$2;
+  }
 
   @override
   void initState() {
@@ -214,6 +218,12 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
     _escapeRelease?.call();
     _escapeRelease = null;
     super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(ViewerPaintLayer old) {
+    super.didUpdateWidget(old);
+    if (!widget.active || widget.tool != old.tool) _clearStroke();
   }
 
   bool get _isClone => widget.tool == ToolMode.cloneStamp;
@@ -329,7 +339,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
     }
     if (_isClone && HardwareKeyboard.instance.isAltPressed) {
       final at = box.map.layerOf(details.localPosition);
-      setState(() => _cloneSource = at);
+      setState(() => _cloneFrom = (box.id, at));
       widget.state.postNotice(l10n.cloneSourceSet);
       return;
     }
@@ -350,6 +360,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
   }
 
   void _onPanUpdate(DragUpdateDetails details) {
+    if (_stroke.isEmpty) return;
     setState(() {
       _stroke.add(details.localPosition);
       _pressures.add(_pressure);
@@ -442,7 +453,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
   }
 
   void _sayNoLayer() => widget.state.postNotice(
-        l10n.selectALayerToPaint,
+        whyNotDrawnOn(widget.uiState) ?? l10n.selectALayerToPaint,
       );
 }
 

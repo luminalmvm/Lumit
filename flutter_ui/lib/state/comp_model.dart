@@ -132,6 +132,8 @@ class CompModel extends ChangeNotifier {
   List<BridgeLayerEntry> get heldLayers => _model?.layers ?? const [];
   int? get heldRevision => _revision;
 
+  List<BridgeLayerGroup> get heldGroups => _model?.groups ?? const [];
+
   /// The comp's rate from the copy in hand, on the same terms — what turns a
   /// playhead frame into seconds while a paint is running, which is where a
   /// keyed shape modifier has to be read.

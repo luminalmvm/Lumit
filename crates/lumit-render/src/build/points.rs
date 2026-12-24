@@ -276,7 +276,7 @@ pub(super) fn points_input_in(
 }
 
 /// The births a producer with an Emit rate row can still see at layer time
-/// `t`, scanned from the layer's in point. Trigger follows its wire in
+/// `t`, scanned from the layer's in point, and the time to draw them at. Trigger follows its wire in
 /// `graph` over the frames its bursts look back on, as the driver walk reads it.
 pub(super) fn birth_schedule(
     e: &lumit_core::model::EffectInstance,
@@ -285,8 +285,8 @@ pub(super) fn birth_schedule(
     context: &Arc<ExpressionContext>,
     graph: Option<&lumit_core::graph::LayerGraph>,
     audio: &dyn lumit_core::fx::registry::AudioTap,
-) -> lumit_core::fx::points::schedule::Schedule {
-    let upto = (t / dt).floor() as i64;
+) -> (lumit_core::fx::points::schedule::Schedule, f64) {
+    let (upto, t) = lumit_core::fx::points::schedule::frame_at(t, dt);
     let rate_at = |lt: f64| -> f64 {
         e.float_at_with_context("emit_rate", lt, context.clone())
             .unwrap_or(150.0)
@@ -316,7 +316,7 @@ pub(super) fn birth_schedule(
     };
     lumit_core::fx::effects::particulate::Particulate::add_bursts(e, &mut schedule, &row_at);
     schedule.trim_to_newest(lumit_gpu::fx::particulate::MAX_CANDIDATES);
-    schedule
+    (schedule, t)
 }
 
 /// What Text to points and Label points are handed beside the op: the letters

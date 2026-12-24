@@ -593,6 +593,46 @@ pub fn masks_on_art(
     Some(out)
 }
 
+#[must_use]
+pub fn paint_on_art(
+    paint: &[crate::paint::PaintStroke],
+    shift: (f64, f64),
+) -> Option<Vec<crate::paint::PaintStroke>> {
+    if paint.is_empty() || shift == (0.0, 0.0) {
+        return None;
+    }
+    let mut out = paint.to_vec();
+    for point in out.iter_mut().flat_map(|stroke| &mut stroke.points) {
+        point.0 -= shift.0;
+        point.1 -= shift.1;
+    }
+    Some(out)
+}
+
+#[must_use]
+pub fn puppet_on_art(
+    puppet: Option<&crate::puppet::PuppetBlock>,
+    shift: (f64, f64),
+) -> Option<crate::puppet::PuppetBlock> {
+    let mut out = puppet.filter(|_| shift != (0.0, 0.0))?.clone();
+    for pin in &mut out.pins {
+        for (axis, by) in [(&mut pin.x, shift.0), (&mut pin.y, shift.1)] {
+            match &mut axis.animation {
+                crate::anim::Animation::Static(value) => *value -= by,
+                crate::anim::Animation::Keyframed(keys) => {
+                    keys.iter_mut().for_each(|key| key.value -= by);
+                }
+                crate::anim::Animation::Expression(_) => {}
+            }
+        }
+        if let Some(rest) = &mut pin.rest {
+            rest[0] -= shift.0;
+            rest[1] -= shift.1;
+        }
+    }
+    Some(out)
+}
+
 pub fn path_on_art(path: &mut crate::mask::BezierPath, shift: (f64, f64)) {
     for vertex in &mut path.vertices {
         vertex.pos.0 -= shift.0;

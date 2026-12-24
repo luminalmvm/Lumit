@@ -11,6 +11,8 @@
 // tests for itself; it is that the swap is *published at all*. Without the fix
 // no event arrives and these two time out.
 
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/state.dart';
@@ -35,5 +37,28 @@ void main() {
     expect(seen.single.items, isTrue,
         reason: 'a different tree is an items change, which is the one scope '
             'the Project panel and the comp read model listen for');
+  });
+
+  testWidgets('nothing else opens while a new project reads its template',
+      (tester) async {
+    final dir = Directory.systemTemp.createTempSync('lumit-template');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final state = LumitState()..newProject();
+    await tester.runAsync(() async {
+      final project = state.project!;
+      project.newComposition(name: 'From the template');
+      await project.save(path: '${dir.path}/template.lum');
+      state.newProject();
+      await state.project!.save(path: '${dir.path}/other.lum');
+      state.projectTemplate = () => '${dir.path}/template.lum';
+
+      final making = state.newProject();
+      expect(state.opening.value, isTrue);
+      await state.openProject('${dir.path}/other.lum');
+      await making;
+    });
+    expect(state.opening.value, isFalse);
+    expect(state.project!.path(), isNull);
+    expect(state.comps(), hasLength(1));
   });
 }

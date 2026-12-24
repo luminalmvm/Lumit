@@ -478,6 +478,10 @@ class ViewerViews extends ChangeNotifier {
         ..addAll(footage);
     }
     paneLayouts[pane] = layout;
+    if (layout.views < 2 && compareOf(pane).pairsViews) {
+      paneCompare.remove(pane);
+      paneSwapped.remove(pane);
+    }
     // A layout picked during a compare is the one to keep after it.
     _beforeCompare.remove(pane);
     forPane(pane);
@@ -719,7 +723,9 @@ class ViewerViews extends ChangeNotifier {
       for (final e in compare.entries) {
         final pane = _paneFromKey('${e.key}');
         final mode = CompareMode.values.asNameMap()['${e.value}'];
-        if (pane != null && mode != null) paneCompare[pane] = mode;
+        if (pane == null || mode == null) continue;
+        if (mode.pairsViews && layoutOf(pane).views < 2) continue;
+        paneCompare[pane] = mode;
       }
     }
     final dividers = workspace['dividers'];

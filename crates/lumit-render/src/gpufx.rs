@@ -685,7 +685,7 @@ impl GpuEffect for RadialBlur {
         aux: AuxSlot<'_>,
     ) -> Tex {
         let (centre_px, amount_px, kind, edge, mix) =
-            effects::radial_blur::RadialBlur::read(p).packed();
+            effects::radial_blur::RadialBlur::read(p).packed_in(p, w, h);
         fx.radial_blur(
             ctx,
             tex,
@@ -879,6 +879,7 @@ impl GpuEffect for SpriteFlare {
                     use_colour: s.use_colour,
                     colour: s.colour,
                     gain: s.gain,
+                    px_scale: p.float(SpriteFlare::DERIVED_PX_SCALE, 1.0),
                 }),
                 hide: picture("hide_behind").map(|picture| sf::HideOp {
                     picture,
@@ -1002,8 +1003,7 @@ impl GpuEffect for CustomShader {
         let layer_input = aux.layer_input();
         // UV 0 to 1 spans the frame. On a node graph box whose picture
         // reaches past it, the room either side is below 0 and above 1.
-        let [fx0, fy0, fw, fh] =
-            lumit_core::fx::schema::frame_rect(p).unwrap_or([0.0, 0.0, w as f32, h as f32]);
+        let [fx0, fy0, fw, fh] = effects::vignette::frame_in(p, w, h);
         let header = Self::header(
             [fx0 as u32, fy0 as u32],
             [fw as u32, fh as u32],
@@ -1554,10 +1554,7 @@ impl GpuEffect for TurbulentDisplace {
         aux: AuxSlot<'_>,
     ) -> Tex {
         let t = effects::turbulent_displace::TurbulentDisplace::read(p).packed();
-        // **Turbulent displace claims its matte**: it scales the
-        // displacement vector rather than dissolving a finished warp, so the
-        // texture goes into the kernel and no dissolve runs beside this op.
-        fx.turbulent_displace(
+        fx.turbulent_displace_in(
             ctx,
             tex,
             w,
@@ -1580,6 +1577,7 @@ impl GpuEffect for TurbulentDisplace {
                 mix: t.mix,
                 bulge: t.bulge,
             },
+            effects::vignette::frame_in(p, w, h),
         )
     }
 }
@@ -1748,8 +1746,10 @@ impl GpuEffect for PolarCoordinates {
         p: Params<'_>,
         _aux: AuxSlot<'_>,
     ) -> Tex {
-        let pc = effects::polar_coordinates::PolarCoordinates::read(p).packed();
-        fx.polar_coordinates(ctx, tex, w, h, pc.to_polar, pc.interp, pc.mix, pc.edge)
+        let pc = effects::polar_coordinates::PolarCoordinates::packed_in(p);
+        let (to, by, mix) = (pc.to_polar, pc.interp, pc.mix);
+        let frame = pc.frame.unwrap_or([0.0, 0.0, w as f32, h as f32]);
+        fx.polar_coordinates_in(ctx, tex, w, h, frame, to, by, mix, pc.edge)
     }
 }
 
@@ -1876,7 +1876,7 @@ impl GpuEffect for WaveWarp {
     ) -> Tex {
         let travel = p.float(effects::wave_warp::WaveWarp::DERIVED_TRAVEL, 0.0);
         let v = effects::wave_warp::WaveWarp::read(p).packed(travel);
-        fx.wave_warp(
+        fx.wave_warp_in(
             ctx,
             tex,
             w,
@@ -1893,6 +1893,7 @@ impl GpuEffect for WaveWarp {
                 inv_pin_band: v.inv_pin_band,
                 mix: v.mix,
             },
+            effects::vignette::frame_in(p, w, h),
         )
     }
 }
@@ -1983,8 +1984,8 @@ impl GpuEffect for Warp {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex {
-        let a = effects::warp::Warp::read(p).packed();
-        fx.warp(
+        let a = effects::warp::Warp::packed_in(p);
+        fx.warp_in(
             ctx,
             tex,
             w,
@@ -1998,6 +1999,7 @@ impl GpuEffect for Warp {
                 edge: a.edge,
                 mix: a.mix,
             },
+            a.frame,
         )
     }
 }
@@ -2758,7 +2760,7 @@ impl GpuEffect for StyleGradientOverlay {
         p: Params<'_>,
         _aux: AuxSlot<'_>,
     ) -> Tex {
-        let d = lumit_core::fx::styles::defs::GradientOverlay::read(p).packed(w, h);
+        let d = lumit_core::fx::styles::defs::GradientOverlay::read(p).packed_in(p, w, h);
         let d = d.in_display(effects::gradient::in_display(p));
         fx.gradient(ctx, tex, w, h, &gradient_op(&d))
     }
@@ -3755,18 +3757,14 @@ impl GpuEffect for Mosaic {
         p: Params<'_>,
         _aux: AuxSlot<'_>,
     ) -> Tex {
-        let m = effects::mosaic::Mosaic::read(p).packed();
-        fx.mosaic(
-            ctx,
-            tex,
-            w,
-            h,
-            &lumit_gpu::fx::stylise::MosaicOp {
-                blocks: m.blocks,
-                sharp: f32::from(u8::from(m.sharp)),
-                mix: m.mix,
-            },
-        )
+        let p = effects::mosaic::Mosaic::packed_in(p);
+        let op = lumit_gpu::fx::mosaic::MosaicOp {
+            blocks: p.blocks,
+            sharp: p.sharp,
+            mix: p.mix,
+            frame: p.frame,
+        };
+        fx.mosaic(ctx, tex, w, h, &op)
     }
 }
 
@@ -3811,8 +3809,8 @@ impl GpuEffect for MoodLighting {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex {
-        let m = effects::mood_lighting::MoodLighting::read(p).packed();
-        fx.mood_lighting(
+        let m = effects::mood_lighting::MoodLighting::packed_in(p);
+        fx.mood_lighting_in(
             ctx,
             tex,
             w,
@@ -3835,6 +3833,7 @@ impl GpuEffect for MoodLighting {
                 contrast: m.contrast,
                 mix: m.mix,
             },
+            m.corner,
         )
     }
 }

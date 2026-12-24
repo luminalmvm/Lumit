@@ -95,7 +95,7 @@ import '../state/usage_data.dart' show UsageData;
 import '../state/scene_layers.dart' show sceneLayerActions;
 import '../state/settings.dart' show ScriptEvent, ToolBarPosition, effectiveUiScale;
 import '../state/viewer_view.dart';
-import '../state/workspace.dart' show UserWorkspace, Workspace;
+import '../state/workspace.dart' show UserWorkspace, Workspace, autosavePath;
 import '../theme/style_sheet.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -1309,6 +1309,8 @@ class LumitMenuBarFrb extends StatelessWidget {
                           try {
                             movePreset(path: preset.path, group: group);
                           } catch (_) {
+                            app.postNotice(l10n.libraryNotMoved(preset.name),
+                                error: true);
                           }
                           ui.presetsChanged.value++;
                         },
@@ -1431,7 +1433,7 @@ List<MenuSection> lumitMenus(
               else ...[
                 for (final path in ui.workspace.recentProjects)
                   MenuEntry(projectDisplayName(path),
-                      () => app.openProject(path),
+                      () => app.openOrStay(path),
                       tip: kIsWeb ? null : path),
                 MenuEntry.divider(),
                 MenuEntry(l10n.menuClearRecentProjects,
@@ -1675,13 +1677,21 @@ List<MenuSection> lumitMenus(
             // Interface). An effect always lands with its first keyframe at the
             // playhead, whichever way that setting is: what is being placed is an
             // animation rather than a position.
-            MenuEntry(l10n.menuPaste, _pasteAction(app, ui, comp, layer),
+            MenuEntry(
+                l10n.menuPaste,
+                _pasteAction(app, ui, comp, layer) == null
+                    ? null
+                    : () => pasteSelectionFrb(app, ui, comp, layer),
                 action: 'edit.paste'),
             MenuEntry(
                 l10n.delete,
-                layers.isEmpty && ui.selectedGroupHeader.value == null
-                    ? null
-                    : () => deleteLayersFrb(app, ui, layers),
+                _somethingSelected(ui) || ui.selectedGroupHeader.value != null
+                    ? () {
+                        if (ui.deleteClaim?.call() ?? false) return;
+                        if (_inLayerGraph(ui)) return;
+                        deleteLayersFrb(app, ui, layers);
+                      }
+                    : null,
                 action: 'edit.delete.selection'),
             MenuEntry.divider(),
             // The Grade panel's clipboard, so its chords are taught here too.
@@ -1702,7 +1712,11 @@ List<MenuSection> lumitMenus(
                 onComp((c) => splitSelectionAtPlayhead(ui, app.project)),
                 action: 'layer.split'),
             MenuEntry(l10n.menuSelectAll,
-                comp == null ? null : () => ui.setSelection(comp.getLayers()),
+                () {
+                  if (!ui.requestSelectAll() && comp != null) {
+                    ui.setSelection(comp.getLayers());
+                  }
+                },
                 action: 'edit.select.all'),
             MenuEntry(l10n.menuDeselectAll, ui.clearSelection,
                 action: 'edit.deselect.all'),
@@ -1750,7 +1764,7 @@ List<MenuSection> lumitMenus(
             // rectangle you swept. Each is greyed until there is one: a comp with
             // no work area is already its own work area, and with no region there
             // is no rectangle to crop to.
-            MenuEntry(l10n.menuTrimCompToWorkArea, trimCompAction(app, comp),
+            MenuEntry(l10n.menuTrimCompToWorkArea, trimCompAction(app, ui, comp),
                 action: 'comp.trim.workarea'),
             MenuEntry(
                 l10n.menuCropCompToRegion,
@@ -1904,7 +1918,7 @@ List<MenuSection> lumitMenus(
             MenuEntry.submenu(
                 l10n.shapeExpandAllCopies, expandAllCopiesRows(app, ui)),
             MenuEntry.submenu(l10n.menuTransform, transformRows(app, ui)),
-            ReplaceSourceEntry(() => replaceSourceRows(app, ui)),
+            ReplaceSourceEntry(() => replaceSourceRows(context, app, ui)),
             // Audio ▸ — what to do with the *sound* of a layer that has some.
             // Detach puts it on a row of its own, muting the picture's row, so it
             // can be cut and ridden in the audio surfaces without the picture
@@ -2723,9 +2737,11 @@ String? _lastEffectLabel() {
 void removeAllEffects(LumitState app, Iterable<LayerReference> layers) {
   asOneUndoStep(app.project, () {
     for (final layer in layers) {
-      for (final effect in layer.getEffects()) {
-        layer.removeEffect(effect: effect);
-      }
+      try {
+        for (final effect in layer.getEffects()) {
+          layer.removeEffect(effect: effect);
+        }
+      } catch (_) {}
     }
   });
   app.notifyDocumentChanged();
@@ -3107,7 +3123,7 @@ Future<void> openProjectFrb(LumitState app,
     {Future<String?> Function()? picker}) async {
   final path = await (picker ?? pickProjectToOpen)();
   if (path == null) return;
-  await app.openProject(path);
+  await app.openOrStay(path);
 }
 
 /// Import what was picked, and say whether anything came in. Footage comes
@@ -3130,15 +3146,17 @@ Future<bool> importFootageFrb(BuildContext context, LumitState app,
         if (!templates.contains(path)) path,
     ];
   }
-  picked = await importLottieFrb(context, app, picked);
   final projects = [
     for (final path in picked)
       if (path.toLowerCase().endsWith('.lum')) path,
   ];
-  var landed = await app.importFootagePaths([
-    for (final path in picked)
-      if (!projects.contains(path)) path,
-  ]);
+  var landed = await asOneImport(app, () async {
+    final rest = await importLottieFrb(context, app, [
+      for (final path in picked)
+        if (!projects.contains(path)) path,
+    ]);
+    return app.importFootagePaths(rest);
+  });
   for (final path in projects) {
     if (!context.mounted) break;
     final brought = await bringCompositionFrom(context, path,
@@ -3245,7 +3263,11 @@ void deleteLayersFrb(
   ];
   asOneUndoStep(app.project, () {
     for (final layer in layers) {
-      layer.delete();
+      try {
+        layer.delete();
+      } catch (_) {
+        continue;
+      }
     }
   }, name: deleteStepName(names));
   ui.clearSelection();
@@ -3277,13 +3299,9 @@ void deleteGroupFrb(LumitState app, LumitUiState ui, UuidValue group) {
 /// layer that refuses leaves the rest standing.
 void duplicateLayersFrb(
     LumitState app, LumitUiState ui, Iterable<LayerReference> layers) {
-  final copies = <LayerReference>[];
+  var copies = <LayerReference>[];
   asOneUndoStep(app.project, () {
-    for (final layer in layers) {
-      try {
-        copies.add(layer.duplicate());
-      } catch (_) {}
-    }
+    copies = LayerReference.duplicateAll(layers: layers.toList());
   });
   if (copies.isNotEmpty) ui.setSelection(copies);
   app.notifyDocumentChanged();
@@ -3310,11 +3328,15 @@ bool duplicateGroupFrb(LumitState app, LumitUiState ui, UuidValue group) {
   return true;
 }
 
+bool _inLayerGraph(LumitUiState ui) =>
+    ui.activePanel == Panel.graph && !ui.model.isNodeGraph;
+
 /// What Duplicate takes, finest selection first as Copy does: the picked
 /// effects, each copy after its original and picked in its place, else the
 /// selected layers. False when there was nothing to duplicate.
 bool duplicateSelectionFrb(LumitState app, LumitUiState ui) {
   if (ui.inShaderGraph) return false;
+  if (ui.duplicateClaim?.call() ?? false) return true;
   if (duplicatePickedMasks(app, ui)) return true;
   if (ui.selectedEffectsLayer case final layer?
       when ui.selectedEffects.value.isNotEmpty) {
@@ -3327,7 +3349,8 @@ bool duplicateSelectionFrb(LumitState app, LumitUiState ui) {
   } else if (ui.selectedGroupHeader.value case final id?
       when ui.model.groups.any((g) => g.id == id)) {
     return duplicateGroupFrb(app, ui, id);
-  } else if (ui.selectedLayers.value.isNotEmpty) {
+  } else if (ui.selectedLayers.value.isNotEmpty &&
+      !_inLayerGraph(ui)) {
     duplicateLayersFrb(app, ui, ui.selectedLayers.value);
   } else {
     return false;
@@ -3371,7 +3394,7 @@ bool copySelectionFrb(LumitUiState ui) {
     }
   }
   final layers = [for (final e in selectedEntries(ui)) e.layer];
-  if (layers.isEmpty) return false;
+  if (layers.isEmpty || _inLayerGraph(ui)) return false;
   ui.copyLayerToClipboard(
       layersDocument([for (final l in layers) l.copyLayer()]));
   return true;
@@ -3396,13 +3419,18 @@ bool cutSelectionFrb(LumitState app, LumitUiState ui) {
   final layers = [for (final e in selectedEntries(ui)) e.layer];
   if (!copySelectionFrb(ui)) return false;
   if (effectsLayer != null && effects.isNotEmpty) {
-    asOneUndoStep(app.project, () {
-      for (final instance in effectsLayer.getEffects()) {
-        if (effects.contains(instance.getInfo().id)) {
-          effectsLayer.removeEffect(effect: instance);
+    try {
+      asOneUndoStep(app.project, () {
+        for (final instance in effectsLayer.getEffects()) {
+          if (effects.contains(instance.getInfo().id)) {
+            effectsLayer.removeEffect(effect: instance);
+          }
         }
-      }
-    });
+      });
+    } catch (_) {
+      app.postNotice(l10n.layerIsLocked);
+      return true;
+    }
     ui.clearEffectSelection();
     app.notifyDocumentChanged();
     return true;
@@ -3437,7 +3465,7 @@ bool cutSelectionFrb(LumitState app, LumitUiState ui) {
 /// (the same claim Delete uses), else the clipboard's layer or effects go in.
 /// Returns whether anything was pasted.
 ///
-/// The Edit menu's own row stays on [_pasteAction]: keyframes have never been
+/// The Edit menu's own row greys on [_pasteAction]: keyframes have never been
 /// one of its cases, and a row that greys on the clipboard being empty must not
 /// ungrey merely because the Timeline is open.
 ///
@@ -3464,7 +3492,7 @@ Future<bool> pasteSelectionFrb(
   // Nothing in the tray: something may have been copied in another Lumit
   // window, or in this one before something else on the machine overwrote the
   // tray's mirror.
-  if (ui.clipboard.isEmpty) await ui.adoptSystemClipboard();
+  if (ui.clipboard.isEmpty || triedPictures) await ui.adoptSystemClipboard();
   final paste = _pasteAction(app, ui, comp, layer);
   if (paste == null) return !triedPictures && await pictures();
   paste();
@@ -3500,7 +3528,12 @@ VoidCallback? _pasteAction(
     case ClipboardKind.effects:
       if (layer == null) return null;
       return () {
-        layer.pasteEffects(text: text, atFrame: ui.playheadFrame.value);
+        try {
+          layer.pasteEffects(text: text, atFrame: ui.playheadFrame.value);
+        } catch (_) {
+          app.postNotice(l10n.layerIsLocked);
+          return;
+        }
         app.notifyDocumentChanged();
       };
     case ClipboardKind.masks:
@@ -3519,7 +3552,8 @@ VoidCallback? _pasteAction(
 /// a deliberate press rather than one per rebuild of the bar — and it is
 /// guarded, like the bar's other engine reads, so a reference that has just
 /// gone dead greys the row instead of taking the menu down with it.
-VoidCallback? trimCompAction(LumitState app, CompositionReference? comp) {
+VoidCallback? trimCompAction(
+    LumitState app, LumitUiState ui, CompositionReference? comp) {
   if (comp == null) return null;
   try {
     if (comp.getWorkArea() == null) return null;
@@ -3527,7 +3561,13 @@ VoidCallback? trimCompAction(LumitState app, CompositionReference? comp) {
     return null;
   }
   return () {
+    final start = comp.getWorkArea()?.inPoint;
+    final by = start == null ? 0 : frameAtTime(comp, start);
     comp.trimToWorkArea();
+    if (ui.selectedComp?.internalid == comp.internalid) {
+      ui.playheadFrame.value = (ui.playheadFrame.value - by)
+          .clamp(0, math.max(0, comp.durationFrames() - 1));
+    }
     app.notifyDocumentChanged();
   };
 }
@@ -3657,9 +3697,6 @@ Future<void> unpackProjectFrb(LumitState app, LumitUiState ui) async {
   app.notifyDocumentChanged();
 }
 
-final RegExp _autosavePath =
-    RegExp(r'^(.*)[/\\]autosaves[/\\]([^/\\]+)\.autosave-\d+\.lum$');
-
 /// Save the project, asking for a location only when there is not one already,
 /// or it is an autosave, or always, for Save as.
 ///
@@ -3690,7 +3727,7 @@ Future<void> saveProjectFrb(
 
   var target = '';
   final at = project.path();
-  final autosave = at == null ? null : _autosavePath.firstMatch(at);
+  final autosave = at == null ? null : autosavePath.firstMatch(at);
   if (forcePicker || at == null || autosave != null) {
     final picked = await (picker ??
         () => autosave == null
@@ -3737,6 +3774,7 @@ Future<void> saveProjectFrb(
     await handOver(written);
     // Save as gives the project a new path, and the session is filed by path —
     // and the title bar carries the name.
+    ui.workspace.rememberProject(written);
     ui.rememberSession();
     app.refreshWindowTitle();
     ui.pushDiscordStatus();
@@ -3819,6 +3857,26 @@ List<PlatformMenuItem> platformMenusFor(
       ? null
       : () {
           if (app.opening.value || app.busy.value != null || lumitModalOpen) {
+            return;
+          }
+          final field = FocusManager.instance.primaryFocus?.context;
+          final typing = switch (action) {
+            _ when field?.findAncestorWidgetOfExactType<EditableText>() == null =>
+              null,
+            'edit.undo' => const UndoTextIntent(SelectionChangedCause.toolbar),
+            'edit.redo' => const RedoTextIntent(SelectionChangedCause.toolbar),
+            'edit.cut' =>
+              const CopySelectionTextIntent.cut(SelectionChangedCause.toolbar),
+            'edit.copy' => CopySelectionTextIntent.copy,
+            'edit.paste' => const PasteTextIntent(SelectionChangedCause.toolbar),
+            'edit.delete.selection' =>
+              const DeleteCharacterIntent(forward: false),
+            'edit.select.all' =>
+              const SelectAllTextIntent(SelectionChangedCause.toolbar),
+            _ => null,
+          };
+          if (typing != null) {
+            Actions.maybeInvoke(field!, typing);
             return;
           }
           if (action != null) UsageData.note('command', action);
@@ -3917,7 +3975,8 @@ List<PlatformMenuItem> platformMenusFor(
         label: menu.title,
         menus: rows([
           for (final item in menu.items())
-            if (!identical(item, settings) && !identical(item, about)) item,
+            if (item.label != settings?.label && item.label != about?.label)
+              item,
         ]),
       ),
   ];
@@ -3967,9 +4026,31 @@ class _SystemMenuBarState extends State<_SystemMenuBar> {
     // The selection, the updater and the account each speak for themselves,
     // and none tells the shell state. The account is whether Pro's rows say
     // so.
-    for (final each in [_ui, _ui.selectedLayers, _ui.updates, _ui.account]) {
+    for (final each in _sources) {
       each.addListener(_markStale);
     }
+    _ui.playheadFrame.addListener(_onPlayhead);
+  }
+
+  late final List<Listenable> _sources = [
+    _ui,
+    _ui.selectedLayers,
+    _ui.selectedEffects,
+    _ui.selectedProperties,
+    _ui.selectedGroupHeader,
+    _ui.cutClips,
+    _ui.cutOverlap,
+    _ui.keymap,
+    _ui.updates,
+    _ui.account,
+  ];
+
+  /// Counting down since the playhead last moved.
+  Timer? _rest;
+
+  void _onPlayhead() {
+    _rest?.cancel();
+    _rest = Timer(const Duration(milliseconds: 100), _markStale);
   }
 
   /// An edit made elsewhere comes down the change stream and one made here is
@@ -4004,9 +4085,11 @@ class _SystemMenuBarState extends State<_SystemMenuBar> {
   @override
   void dispose() {
     _unwatch(widget.bar.app);
-    for (final each in [_ui, _ui.selectedLayers, _ui.updates, _ui.account]) {
+    for (final each in _sources) {
       each.removeListener(_markStale);
     }
+    _ui.playheadFrame.removeListener(_onPlayhead);
+    _rest?.cancel();
     _back.dispose();
     super.dispose();
   }

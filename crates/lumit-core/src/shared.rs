@@ -71,6 +71,16 @@ pub fn footprint(before: &Document, after: &Document) -> BTreeSet<Key> {
             keys.insert((*id, "comment".into()));
         }
     }
+    macro_rules! by_item {
+        ($($field:ident),+) => {$(
+            for id in before.$field.keys().chain(after.$field.keys()) {
+                if before.$field.get(id) != after.$field.get(id) {
+                    keys.insert((*id, stringify!($field).into()));
+                }
+            }
+        )+};
+    }
+    by_item!(footage_trims, footage_markers, transcripts);
     macro_rules! settings {
         ($($field:ident),+) => {$(
             if before.$field != after.$field {
@@ -87,6 +97,10 @@ pub fn footprint(before: &Document, after: &Document) -> BTreeSet<Key> {
         colour,
         swatches,
         notes,
+        use_proxies,
+        colour_mixing,
+        grade_groups,
+        grade_memories,
         extra
     );
     keys
@@ -183,6 +197,11 @@ fn comp_keys(a: &Composition, b: &Composition, keys: &mut BTreeSet<Key>) {
         sound_mix,
         beat_grid,
         graph,
+        master_keys,
+        master_automation,
+        loudness_target,
+        lighting,
+        blending,
         extra
     );
     // A field added to the composition since this list was written.

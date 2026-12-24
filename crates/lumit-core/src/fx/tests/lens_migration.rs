@@ -46,3 +46,12 @@ fn dof_pro_depth_rows_merge_on_open() {
         );
     }
 }
+
+#[test]
+fn a_lens_file_as_small_as_a_phones_bakes_a_flare() {
+    use crate::fx::lens_flare::bake::bake_glass;
+    let phone = "name: phone\nfocal_length: 4.1\n\nsurfaces:\n\
+        2.1 0.6 1.54 56 0.8 0\nstop 0.2 1.0 0 0.7 0\n-2.1 3.0 1.0 0 0.8 0\n";
+    let baked = bake_glass(&default_flare_params(), Some(phone));
+    assert_eq!((baked.focal_mm, baked.pupil_mm), (4.1, 0.8));
+}

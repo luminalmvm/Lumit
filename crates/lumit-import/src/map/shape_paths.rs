@@ -19,6 +19,7 @@ use crate::report::ItemPath;
 use super::props::{child, from_node, starting_value};
 use super::Conv;
 
+#[derive(Clone)]
 pub(super) enum Op {
     Bake(Bake),
     Merge(u32),

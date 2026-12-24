@@ -13,6 +13,8 @@ impl LensFlare {
 
     pub const DERIVED_SENSOR_MM: ParamId = ParamId::new("derived.sensor_mm");
 
+    pub const DERIVED_PX_SCALE: ParamId = ParamId::new("derived.px_scale");
+
     /// One Lights-mode source's two derived entries: its geometry as
     /// `(x, y, half_width, half_height)` in **raster pixels**, and its colour as
     /// `(r, g, b, 0)` with the light's own intensity already folded in.
@@ -183,6 +185,9 @@ impl EffectDef for LensFlareDef {
             Some(EffectValue::Choice(c)) => *c,
             _ => 0,
         };
+        if source == 1 {
+            push(LensFlare::DERIVED_PX_SCALE, Value::Float(cx.px_scale));
+        }
         if source != 2 {
             return;
         }

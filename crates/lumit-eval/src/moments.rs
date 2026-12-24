@@ -25,7 +25,8 @@ pub(crate) fn feed_own_moments(
     feed_clip_moments(h, doc, comp, layer, t, quality, stamper, visited)?;
     feed_shutter(h, (doc, comp), layer, t, quality, stamper, visited)?;
     let clocks = GroupClocks::new(comp);
-    let times = lumit_core::fx::moments::own_moments_at(comp, &clocks, layer, &Moment::plain(t), t);
+    let times =
+        lumit_core::fx::moments::own_moments_at(doc, comp, &clocks, layer, &Moment::plain(t), t);
     if times.is_empty() {
         return Some(());
     }
@@ -288,8 +289,9 @@ fn feed_clip_moments(
     let plays_comp = clips
         .iter()
         .any(|c| matches!(c.source, lumit_core::sequence::ClipSource::Comp(_)));
-    let (fx, on) = (&layer.effects, layer.switches.fx);
     let lt = GroupClocks::new(comp).local_time(layer, t);
+    let worn = lumit_core::grade::groups::seen_at(doc, layer, lt);
+    let (fx, on) = (&worn.effects, layer.switches.fx);
     let window = if plays_comp && stack_is_temporal(fx, on) {
         stack_temporal_window(fx, on, lt / dt, 1.0 / dt)
     } else {

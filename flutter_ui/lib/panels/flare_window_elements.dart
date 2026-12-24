@@ -197,6 +197,7 @@ extension _Elements on _FlareWindowState {
                         autofocus: true,
                         submitOnLostFocus: true,
                         onSubmitted: (text) {
+                          if (_renaming != i) return;
                           final name = text.trim();
                           _renaming = null;
                           if (name.isEmpty || name == e['name']) {

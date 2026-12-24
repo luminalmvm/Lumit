@@ -748,14 +748,14 @@ pub trait EffectDef: Sync + Send + 'static {
     /// Why the last frame this definition rendered was a placeholder rather
     /// than the effect's own work, if it was (docs/12 §2.3).
     ///
-    /// `None` for every built-in: a built-in cannot fail — a missing input is a
-    /// passthrough, never a fault. A plugin can, because it is somebody else's
-    /// code in somebody else's process, and when it does the layer wants a calm
-    /// badge rather than a stopped comp. The dispatch seam reads this straight
-    /// after the render and files it under the op's instance, or answers
-    /// [`STOPPED`] for a frame stopped part way, which is no fault.
+    /// `None` for every built-in, and [`STOPPED`] for a frame stopped part way,
+    /// which is no fault.
     fn last_error(&self) -> Option<String> {
         None
+    }
+
+    fn switched_off(&self) -> bool {
+        false
     }
 
     /// Open one **live audio instance** of this effect — the mixer's way of

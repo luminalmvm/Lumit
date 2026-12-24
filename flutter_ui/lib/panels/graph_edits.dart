@@ -1,6 +1,8 @@
 
 import 'dart:math' as math;
 
+import 'package:lumit_flutter/src/rust/api/composition.dart'
+    show CompositionReference;
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
@@ -23,16 +25,21 @@ import 'transform_rows_frb.dart';
 /// A linked pair is one curve on the graph, so a write to the lead is the
 /// pair's write: the partner takes the same keys at the ratio the pair held.
 /// The commit and the preview both go through here, so a drag shows what its
-/// release will write. An expression on either side is left alone.
+/// release will write. An expression goes on every axis of the row as it is.
 Map<GraphChannel, BridgeScalar> withLinkedPartners(
     Map<GraphChannel, BridgeScalar> edits) {
   final out = Map.of(edits);
   edits.forEach((channel, next) {
-    if (next is BridgeScalar_Expression) return;
+    if (next is BridgeScalar_Expression) {
+      for (final half in rowHalvesOf(channel)) {
+        if (!edits.keys.any((c) => c.id == half.id)) out[half] = next;
+      }
+      return;
+    }
     for (final half in linkedHalvesOf(channel)) {
       if (edits.keys.any((c) => c.id == half.id)) continue;
       final follows = linkedPartnerScalar(
-          asKeyed(channel.scalar), _halfOnRow(channel, half), next);
+          asKeyed(channel.scalar), halfOnRow(channel, half), next);
       if (!_neverMoves(half, follows)) out[half] = follows;
     }
   });
@@ -46,16 +53,21 @@ Map<GraphChannel, BridgeScalar> linkedHalvesFollowing(GraphChannel channel,
   final out = <GraphChannel, BridgeScalar>{};
   for (final half in linkedHalvesOf(channel)) {
     final follows = linkedPartnerScalar(as(BridgeScalar.keyframed(was)),
-        as(_halfOnRow(channel, half)), BridgeScalar.keyframed(placed));
+        as(halfOnRow(channel, half)), BridgeScalar.keyframed(placed));
     if (!_neverMoves(half, follows)) out[half] = follows;
   }
   return out;
 }
 
+List<GraphChannel> rowHalvesOf(GraphChannel channel) => [
+      if (_partnerOf(channel) case final partner?) partner,
+      if (channel.linkedDepth case final prop?) axisHalf(channel, prop),
+    ];
+
 List<GraphChannel> linkedHalvesOf(GraphChannel channel) {
   final partner = linkedPartnerOf(channel);
   final depth = switch (channel.linkedDepth) {
-    final prop? => _axisHalf(channel, prop),
+    final prop? => axisHalf(channel, prop),
     null => null,
   };
   return [
@@ -67,7 +79,7 @@ List<GraphChannel> linkedHalvesOf(GraphChannel channel) {
   ];
 }
 
-GraphChannel _axisHalf(GraphChannel channel, BridgeTransformProp prop) =>
+GraphChannel axisHalf(GraphChannel channel, BridgeTransformProp prop) =>
     GraphChannel(
       path: channel.path,
       id: '${channel.path}@${prop.name}',
@@ -78,7 +90,7 @@ GraphChannel _axisHalf(GraphChannel channel, BridgeTransformProp prop) =>
       prop: prop,
     );
 
-BridgeScalar _halfOnRow(GraphChannel channel, GraphChannel half) =>
+BridgeScalar halfOnRow(GraphChannel channel, GraphChannel half) =>
     switch (asKeyed(half.scalar)) {
       final BridgeScalar_Keyframed keyed => filledScalar(keyed,
           channel.rowKeys ?? rowKeysOf([asKeyed(channel.scalar), keyed])),
@@ -91,7 +103,15 @@ bool _neverMoves(GraphChannel half, BridgeScalar next) =>
     _levelAt((half.scalar as BridgeScalar_Static).field0, next);
 
 GraphChannel? linkedPartnerOf(GraphChannel channel) {
-  final GraphChannel partner;
+  final partner = _partnerOf(channel);
+  return partner == null ||
+          asKeyed(channel.scalar) is BridgeScalar_Expression ||
+          asKeyed(partner.scalar) is BridgeScalar_Expression
+      ? null
+      : partner;
+}
+
+GraphChannel? _partnerOf(GraphChannel channel) {
   if (channel.linkedParam case final half?) {
     BridgeScalar? was;
     for (final v in channel.effect?.values ?? const <BridgeParamValue>[]) {
@@ -100,7 +120,7 @@ GraphChannel? linkedPartnerOf(GraphChannel channel) {
       }
     }
     if (was == null) return null;
-    partner = GraphChannel(
+    return GraphChannel(
       path: channel.path,
       id: '${channel.id}@${half.id}',
       label: channel.label,
@@ -111,14 +131,9 @@ GraphChannel? linkedPartnerOf(GraphChannel channel) {
       param: half,
     );
   } else if (channel.linkedPartner case final prop?) {
-    partner = _axisHalf(channel, prop);
-  } else {
-    return null;
+    return axisHalf(channel, prop);
   }
-  return asKeyed(channel.scalar) is BridgeScalar_Expression ||
-          asKeyed(partner.scalar) is BridgeScalar_Expression
-      ? null
-      : partner;
+  return null;
 }
 
 Set<double> _pickedTimes(
@@ -372,12 +387,16 @@ BridgeScalar keptUnderExpression(BridgeScalar was, BridgeScalar next) =>
       _ => next,
     };
 
-/// [replace] writes each edit over an expression rather than under it, and to
-/// its own row alone: the expression editor's, whose keys or number take the
+/// [replace] writes each edit over an expression rather than under it: the
+/// expression editor's, whose keys or number take the
 /// expression off.
 void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     {bool replace = false}) {
-  final writes = replace ? edits : _withRowWrites(edits);
+  final open = {
+    for (final MapEntry(:key, :value) in edits.entries)
+      if (!key.entry.info.switches.locked) key: value,
+  };
+  final writes = replace ? withLinkedPartners(open) : _withRowWrites(open);
   if (writes.isEmpty) return;
   void write() => _writeChannelEdits(writes, replace: replace);
   if (writes.length == 1) return write();
@@ -391,8 +410,12 @@ void _writeChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     {required bool replace}) {
   final transforms = <String,
       (LayerReference, List<BridgeTransformProp>, List<BridgeScalar>)>{};
-  final effects =
-      <String, (LayerReference, Map<String, Map<String, BridgeScalar>>)>{};
+  final effects = <String,
+      (
+    LayerReference,
+    (CompositionReference, UuidValue)?,
+    Map<String, Map<String, BridgeScalar>>
+  )>{};
   // A shape layer's contents are written whole, so every item's numbers on
   // one layer go in the one write.
   final shapes = <String,
@@ -414,11 +437,14 @@ void _writeChannelEdits(Map<GraphChannel, BridgeScalar> edits,
       channel.entry.layer.setRetimeProperty(value: next);
     } else if (channel.volume) {
       channel.entry.layer.setVolumeDb(value: next);
+    } else if (channel.flowRate) {
+      channel.entry.layer.setFlowInputRate(value: next);
     } else if (channel.text case final source?) {
       writeTextSourceScalar(channel.entry.layer, source.counts, next);
     } else if (channel.effect != null && channel.param != null) {
-      final slot = effects[layerId] ??= (channel.entry.layer, {});
-      (slot.$2[channel.effect!.id.toString()] ??= {})[channel.component < 0
+      final slot = effects['${channel.group?.$2 ?? layerId}'] ??=
+          (channel.entry.layer, channel.group, {});
+      (slot.$3[channel.effect!.id.toString()] ??= {})[channel.component < 0
           ? channel.param!.id
           : '${channel.param!.id}#${channel.component}'] = next;
     } else if (channel.animatorValue case final value?) {
@@ -466,12 +492,16 @@ void _writeChannelEdits(Map<GraphChannel, BridgeScalar> edits,
   for (final (layer, props, values) in transforms.values) {
     layer.setTransforms(props: props, values: values);
   }
-  for (final (layer, byEffect) in effects.values) {
+  for (final (layer, group, byEffect) in effects.values) {
     for (final staged in [
-      layer.getEffects(),
-      layer.getStyles(),
-      graphInputsOf(layer),
-      layer.getGraphDrivers(),
+      if (group case (final comp, final id))
+        comp.getGroupEffects(group: id)
+      else ...[
+        layer.getEffects(),
+        layer.getStyles(),
+        graphInputsOf(layer),
+        layer.getGraphDrivers(),
+      ],
     ]) {
       var touched = false;
       for (final instance in staged) {
@@ -793,7 +823,7 @@ bool plantKeyOnChannels({
     if (channel.isPath) continue;
     final keys = channel.keys;
     if (keys.isEmpty) continue;
-    if (keys.any((k) => keyFrame(k, fps).round() == frame.round())) continue;
+    if (keys.any((k) => keyHeldFrame(k, fps) == (frame + 1e-6).floor())) continue;
     edits[channel] = BridgeScalar.keyframed(withKeyAt(
         keys, frame, evaluateKeys(keys, seconds), fps, fpsNum, fpsDen));
   }
@@ -949,13 +979,26 @@ BridgeScalar? scalarWithoutKeys(GraphChannel channel, Set<double> times) {
 bool deleteKeysFromChannels({
   required List<GraphChannel> channels,
   required Set<String> selectedKeys,
+  bool Function(GraphChannel channel)? isEnvelope,
 }) {
   final picked = {...selectedKeys, ...rowMatesOf(channels, selectedKeys)};
   final edits = <GraphChannel, BridgeScalar>{};
   for (final channel in channels) {
     final keys = channel.keys;
     final times = _pickedTimes(channel.id, keys, picked);
-    final next = scalarWithoutKeys(channel, times);
+    var next = scalarWithoutKeys(channel, times);
+    if (next != null &&
+        (isEnvelope?.call(channel) ?? false) &&
+        !times.contains(rationalSeconds(keys.first.time)) &&
+        !times.contains(rationalSeconds(keys.last.time))) {
+      var kept = keys;
+      for (var i = keys.length - 2; i > 0; i--) {
+        if (times.contains(rationalSeconds(kept[i].time))) {
+          kept = envelopeWithout(kept, i);
+        }
+      }
+      next = BridgeScalar.keyframed(kept);
+    }
     if (next != null) edits[channel] = next;
     final halves = linkedHalvesOf(channel);
     final kept = {for (final k in keys) rationalSeconds(k.time)}
@@ -1237,7 +1280,7 @@ void applyEasingToSelection({
         ..._pickedTimes(half.id, keysOf(asKeyed(half.scalar)), selectedKeys),
     };
     for (final half in halves) {
-      final keys = keysOf(_halfOnRow(channel, half));
+      final keys = keysOf(halfOnRow(channel, half));
       bool halfChosen(int i) =>
           picked.contains(rationalSeconds(keys[i].time)) &&
           picked.contains(rationalSeconds(keys[i + 1].time));
@@ -1279,4 +1322,24 @@ List<BridgeKeyframe>? _easedSpans(List<BridgeKeyframe> keys,
     touched = true;
   }
   return touched ? next : null;
+}
+
+void carryPicks(Set<String> picks, Map<String, List<BridgeKeyframe>> was,
+    Map<String, List<BridgeKeyframe>> now) {
+  final kept = <String>{};
+  for (final id in picks) {
+    final hash = id.lastIndexOf('#');
+    final before = was[id.substring(0, hash)];
+    final after = now[id.substring(0, hash)];
+    final i = int.parse(id.substring(hash + 1));
+    if (before == null || after == null || before.length == after.length) {
+      kept.add(id);
+    } else if (i < before.length) {
+      final at = after.indexWhere((k) => k.time == before[i].time);
+      if (at >= 0) kept.add('${id.substring(0, hash)}#$at');
+    }
+  }
+  picks
+    ..clear()
+    ..addAll(kept);
 }

@@ -802,7 +802,7 @@ impl Clip {
         let (left_retime, right_retime, s_cut) = self.map_split(tau_clip)?;
         let right_duration = self.place_duration.checked_sub(tau_clip).ok()?;
         let left = Clip {
-            id: Uuid::now_v7(),
+            id: self.id,
             source: self.source,
             angle: self.angle,
             source_in: self.source_in,
@@ -1133,14 +1133,7 @@ impl SequenceShape {
                 .place_start
                 .checked_add(piece.place_duration)
                 .unwrap_or(limit);
-            let duration = if end > limit {
-                match limit.checked_sub(piece.place_start) {
-                    Ok(d) => d,
-                    Err(_) => continue,
-                }
-            } else {
-                piece.place_duration
-            };
+            let duration = piece.place_duration;
             if duration <= Rational::ZERO {
                 continue;
             }
@@ -1153,10 +1146,9 @@ impl SequenceShape {
             );
             clip.retime = piece.retime.clone();
             if end > limit {
-                if let Some(shorter) =
-                    clip.trim_end(piece.place_start.checked_add(duration).unwrap_or(limit))
-                {
-                    clip = shorter;
+                match clip.trim_end(limit) {
+                    Some(shorter) => clip = shorter,
+                    None => continue,
                 }
             }
             if let Some(map) = &clip.retime {
@@ -1336,38 +1328,44 @@ pub fn roll(clips: &[Clip], left: Uuid, right: Uuid, to: Rational) -> Option<Vec
 /// A side with no neighbour is open row, and the clip may move into it. None
 /// when a neighbour has no length left to give, when the clip would land on
 /// anything else, or when it would start before the row's zero.
-pub fn slide_between(clips: &[Clip], clip: Uuid, delta: Rational) -> Option<Vec<Clip>> {
-    let c = clips.iter().find(|c| c.id == clip)?;
+pub fn slide_between(clips: &[Clip], chosen: &[Uuid], delta: Rational) -> Option<Vec<Clip>> {
     if delta == Rational::ZERO {
         return Some(clips.to_vec());
     }
-    let moved = c.slide(delta)?;
-    let (start, end) = (moved.place_start, moved.place_end());
     let later = !delta.is_negative();
-    let mut changed = Vec::with_capacity(3);
-    if let Some(before) = clips
-        .iter()
-        .find(|n| n.id != clip && n.place_end() == c.place_start)
-    {
-        changed.push(if later {
-            before.extend_end(start)?
-        } else {
-            before.trim_end(start)?
-        });
+    let mut out = clips.to_vec();
+    let mut spans = Vec::new();
+    for (i, c) in clips.iter().enumerate() {
+        if !chosen.contains(&c.id) {
+            continue;
+        }
+        let moved = c.slide(delta)?;
+        let (start, end) = (moved.place_start, moved.place_end());
+        let stays = |n: &&Clip| !chosen.contains(&n.id);
+        let mut mine = clips.iter().filter(stays);
+        let before = mine.clone().find(|n| n.place_end() == c.place_start);
+        let after = mine.find(|n| n.place_start == c.place_end());
+        for o in &mut out {
+            if before.is_some_and(|b| b.id == o.id) {
+                *o = if later {
+                    o.extend_end(start)?
+                } else {
+                    o.trim_end(start)?
+                };
+            }
+            if after.is_some_and(|a| a.id == o.id) {
+                *o = if later {
+                    o.trim_start(end)?
+                } else {
+                    o.extend_start(end)?
+                };
+            }
+        }
+        out[i] = moved;
+        spans.push((start, end));
     }
-    if let Some(after) = clips
-        .iter()
-        .find(|n| n.id != clip && n.place_start == c.place_end())
-    {
-        changed.push(if later {
-            after.trim_start(end)?
-        } else {
-            after.extend_start(end)?
-        });
-    }
-    changed.push(moved);
-    let out = with(clips, &changed);
-    if out.iter().any(|o| o.id != clip && overlaps(o, start, end)) {
+    let hit = |o: &Clip| spans.iter().any(|(start, end)| overlaps(o, *start, *end));
+    if spans.is_empty() || out.iter().any(|o| !chosen.contains(&o.id) && hit(o)) {
         return None;
     }
     Some(out)
@@ -1471,7 +1469,7 @@ pub fn shown_at(clips: &[Clip], lt: f64) -> Shown<'_> {
 }
 
 #[must_use]
-pub fn worn_at(doc: &crate::model::Document, layer: &Layer, lt: f64) -> Option<Layer> {
+pub fn worn_at(doc: &crate::model::Document, layer: &Layer, lt: f64, mixed: bool) -> Option<Layer> {
     let LayerKind::Sequence { clips } = &layer.kind else {
         return None;
     };
@@ -1488,7 +1486,7 @@ pub fn worn_at(doc: &crate::model::Document, layer: &Layer, lt: f64) -> Option<L
             ..
         } => (
             // An overlap drawn apart draws each clip on its own, each with its own stack.
-            if transition::drawn_apart(doc, layer, outgoing, incoming) {
+            if !mixed && transition::drawn_apart(doc, layer, outgoing, incoming) {
                 Vec::new()
             } else {
                 vec![(outgoing, 1.0 - gain), (incoming, gain)]

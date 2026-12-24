@@ -29,8 +29,10 @@ class GraphClipChannel {
   /// A mask's or a shape's Path as it was at the copy, kept by the engine as
   /// text.
   final String? shapes;
+
+  final List<GraphClipChannel> halves;
   const GraphClipChannel(this.source, this.keys,
-      {this.staticValue, this.shapes});
+      {this.staticValue, this.shapes, this.halves = const []});
 }
 
 /// [channel]'s [keys] for the clipboard. A Path's shapes are taken now, so an
@@ -45,7 +47,26 @@ GraphClipChannel _clipOf(GraphChannel channel, List<BridgeKeyframe> keys) {
     } catch (_) {
     }
   }
-  return GraphClipChannel(channel, keys, shapes: shapes);
+  return GraphClipChannel(channel, keys,
+      shapes: shapes, halves: _halvesOf(channel, keys));
+}
+
+List<GraphClipChannel> _halvesOf(
+    GraphChannel channel, List<BridgeKeyframe> keys) {
+  final times = {for (final k in keys) k.time};
+  final out = <GraphClipChannel>[];
+  for (final half in linkedHalvesOf(channel)) {
+    final own = [
+      for (final k in keysOf(halfOnRow(channel, half)))
+        if (times.contains(k.time)) k,
+    ];
+    if (half.scalar case BridgeScalar_Static(:final field0)) {
+      out.add(GraphClipChannel(half, const [], staticValue: field0));
+    } else if (own.isNotEmpty && own.length == keys.length) {
+      out.add(GraphClipChannel(half, own));
+    }
+  }
+  return out;
 }
 
 /// The in-app keyframe clipboard: full fidelity, and the one a paste prefers.
@@ -162,7 +183,8 @@ bool copyChannels({
   final full = [
     for (final channel in channels)
       if (channel.scalar case BridgeScalar_Static(:final field0))
-        GraphClipChannel(channel, const [], staticValue: field0)
+        GraphClipChannel(channel, const [],
+            staticValue: field0, halves: _halvesOf(channel, const []))
       else
         _clipOf(channel, channel.keys),
   ];
@@ -592,7 +614,16 @@ void _matchOnLayer(
             layers: [entry], selected: [swap(source.path)], stillPaths: true)
         .where((c) => c.id == id)
         .firstOrNull;
-    if (channel == null) continue;
+    if (channel == null) {
+      final prop = source.prop;
+      if (prop == null) continue;
+      final lead = graphChannels(layers: [entry], selected: [swap(source.path)])
+          .firstOrNull;
+      if (lead != null && rowHalvesOf(lead).any((h) => h.prop == prop)) {
+        paste.put(axisHalf(lead, prop), i);
+      }
+      continue;
+    }
     paste.put(channel, i, fresh: fresh.contains('${channel.effect?.id}'));
   }
 }
@@ -665,25 +696,45 @@ class _Paste {
       }
       return;
     }
-    final value = i < statics.length ? statics[i] : null;
+    _number(channel, i < statics.length ? statics[i] : null, sources[i],
+        fresh: fresh);
+    final like = channel.prop != null && channel.prop == clip?.source.prop;
+    final onto = like ? const <GraphChannel>[] : linkedHalvesOf(channel);
+    for (final (n, half) in (clip?.halves ?? const []).indexed) {
+      final to = like
+          ? axisHalf(channel, half.source.prop!)
+          : n < onto.length
+              ? onto[n]
+              : null;
+      if (to == null) continue;
+      _number(to, half.staticValue,
+          [for (final k in half.keys) (keyFrame(k, fps), k)],
+          fresh: fresh, land: false);
+    }
+  }
+
+  void _number(
+      GraphChannel channel, double? value, List<(double, BridgeKeyframe)> source,
+      {required bool fresh, bool land = true}) {
     if (value != null) {
       final next = channel.isStatic
           ? BridgeScalar.static_(value)
           : BridgeScalar.keyframed(withKeyAt(channel.keys,
               playheadFrame.toDouble(), value, fps, fpsNum, fpsDen));
       _edits[channel] = next;
-      if (!channel.isStatic) {
+      if (!channel.isStatic && land) {
         _land(channel.path, channel.id, keysOf(next), {playheadFrame * 1.0});
       }
       return;
     }
+    if (source.isEmpty) return;
     // Merge on frames: a pasted key replaces one already at its frame — two
     // keys at one time is not a curve the engine will take.
     final merged = <double, BridgeKeyframe>{
       if (!fresh)
         for (final k in channel.keys) keyFrame(k, fps): k,
     };
-    for (final (frame, key) in sources[i]) {
+    for (final (frame, key) in source) {
       final at = onKeyGrid(frame + shift);
       merged[at] = BridgeKeyframe(
         time: timeOfSubframe(at, fpsNum, fpsDen),
@@ -695,8 +746,9 @@ class _Paste {
     final frames = merged.keys.toList()..sort();
     final keys = [for (final f in frames) merged[f]!];
     _edits[channel] = BridgeScalar.keyframed(keys);
+    if (!land) return;
     _land(channel.path, channel.id, keys,
-        {for (final (frame, _) in sources[i]) frame + shift});
+        {for (final (frame, _) in source) frame + shift});
   }
 
   void putPath(LayerReference layer, String path, UuidValue id,

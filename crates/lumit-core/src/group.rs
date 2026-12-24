@@ -47,6 +47,18 @@ pub fn header_live(group: &LayerGroup) -> bool {
     group.effects.iter().any(|e| e.enabled)
 }
 
+#[must_use]
+pub fn effects_pass_to(comp: &crate::model::Composition, layer: Uuid) -> bool {
+    let acts = |group: &LayerGroup| group.pass_through && header_live(group);
+    comp.groups.iter().any(acts)
+        && order::GroupOrder::live_spans(comp)
+            .iter()
+            .filter(|(_, group)| acts(group))
+            .filter_map(|(span, _)| comp.layers.get(span.start..span.end))
+            .flatten()
+            .any(|l| l.id == layer)
+}
+
 pub fn supports_pass_through(name: &str) -> bool {
     matches!(name, "blur" | "exposure" | "fill" | "glow" | "invert")
         || crate::fx::styles::style_index(name).is_some()

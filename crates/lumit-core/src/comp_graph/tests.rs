@@ -182,6 +182,18 @@ fn a_mistyped_wire_is_refused_and_a_picture_into_a_matte_is_not() {
 }
 
 #[test]
+fn a_held_wire_goes_with_its_socket_and_a_new_one_stays_to_be_refused() {
+    let (blur, wiggle) = (fx("blur"), fx("wiggle"));
+    let edge = wire(&wiggle, "value", &blur, "gone");
+    let mut graph = built(vec![wiggle, blur], vec![edge]);
+    let held = graph.clone();
+    graph.drop_lost(&built(Vec::new(), Vec::new()), None);
+    assert_eq!(graph.edges.len(), 1);
+    graph.drop_lost(&held, None);
+    assert!(graph.edges.is_empty());
+}
+
+#[test]
 fn a_loop_through_image_wires_is_refused() {
     let first = fx("blur");
     let second = fx("blur");
@@ -772,6 +784,7 @@ fn a_repeat_pair_holds_the_boxes_between_it() {
         current_depth: 0,
         inputs: None,
     };
+    assert!(read_paths(&context, art_id, [1920.0, 1080.0], 1e6).is_empty());
     let boxes = read_paths(&context, art_id, [1920.0, 1080.0], 0.0);
     assert_eq!(boxes.len(), 2, "{boxes:?}");
     assert!((boxes[0][0] - 100.0).abs() < 1.0 && (boxes[1][2] - 340.0).abs() < 1.0);

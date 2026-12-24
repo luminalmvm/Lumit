@@ -500,8 +500,9 @@ class _PortfolioWindowState extends State<PortfolioWindow> {
   }
 
   void _move(int at, int by) {
-    final to = (at + by).clamp(0, _p.items.length - 1);
-    if (to == at) return;
+    var to = at + by;
+    if (to == portfolioLead(_p.items)) to += by.sign;
+    if (to == at || to < 0 || to >= _p.items.length) return;
     _go(() => _p.move(at, to));
     setState(() => _chosen = to);
   }
@@ -563,6 +564,7 @@ class _PortfolioWindowState extends State<PortfolioWindow> {
         k == LogicalKeyboardKey.arrowLeft || k == LogicalKeyboardKey.arrowUp;
     final on =
         k == LogicalKeyboardKey.arrowRight || k == LogicalKeyboardKey.arrowDown;
+    if (event is KeyRepeatEvent && !back && !on) return KeyEventResult.ignored;
     if ((back || on) && keys.isAltPressed && chosen != null) {
       if (chosen == portfolioLead(items)) return KeyEventResult.handled;
       final row = _rows[chosen];
@@ -606,7 +608,7 @@ class _PortfolioWindowState extends State<PortfolioWindow> {
         _rename(chosen);
       case LogicalKeyboardKey.keyF:
         _feature(chosen);
-      case LogicalKeyboardKey.delete:
+      case LogicalKeyboardKey.delete || LogicalKeyboardKey.backspace:
         _remove(chosen);
       case LogicalKeyboardKey.f10 when keys.isShiftPressed:
         final box = _keys[chosen]?.currentContext;

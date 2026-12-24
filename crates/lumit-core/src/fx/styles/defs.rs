@@ -404,14 +404,22 @@ pub struct GradientOverlay {
 impl GradientOverlay {
     #[must_use]
     pub fn packed(self, w: u32, h: u32) -> cpu::gradient::GradientParams {
+        self.packed_on([0.0, 0.0, w as f32, h as f32])
+    }
+
+    #[must_use]
+    pub fn packed_in(self, p: Params<'_>, w: u32, h: u32) -> cpu::gradient::GradientParams {
+        self.packed_on(crate::fx::effects::vignette::frame_in(p, w, h))
+    }
+
+    fn packed_on(self, [left, top, wf, hf]: [f32; 4]) -> cpu::gradient::GradientParams {
         let theta = self.angle.to_radians();
         let (sin, cos) = theta.sin_cos();
         // "From straight up, clockwise" on a raster whose y grows downward —
         // the convention every angle in this file follows.
         let dir = [sin, -cos];
-        let (wf, hf) = (w as f32, h as f32);
         let s = (self.scale / 100.0).max(0.01);
-        let centre = [wf * 0.5, hf * 0.5];
+        let centre = [left + wf * 0.5, top + hf * 0.5];
         let (start, axis) = if self.gradient_type == 1 {
             // Radial reads only the axis's LENGTH, so the direction is spent on
             // nothing and the radius is the half-diagonal — the distance at

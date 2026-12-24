@@ -1,4 +1,4 @@
-use super::ffmpeg::silent;
+use super::ffmpeg::{resampler, silent, Layout};
 use super::AudioReader;
 use crate::MediaError;
 use rsmpeg::avcodec::AVPacket;
@@ -61,6 +61,24 @@ impl AudioReader {
         if self.inexact {
             return Ok(());
         }
+        if !self.fed.is_of(frame) {
+            if self.landing.is_some() {
+                self.inexact = true;
+                return Ok(());
+            }
+            let fed = Layout::of_frame(frame);
+            let swr = match resampler(&fed, self.rate) {
+                Ok(swr) => swr,
+                Err(e) => {
+                    self.damage.met = Some(e);
+                    return Ok(());
+                }
+            };
+            self.lands &= self.origin.is_none();
+            self.push(None, 0)?;
+            (self.swr, self.fed) = (swr, fed);
+            self.in_rate = u64::try_from(frame.sample_rate).unwrap_or(0);
+        }
         let Some(skip) = self.placed(frame) else {
             self.inexact = true;
             return Ok(());
@@ -70,7 +88,7 @@ impl AudioReader {
 
     fn bridge(&mut self, frame: &AVFrame) -> Result<(), MediaError> {
         let (num, den) = self.time_base;
-        let rate = i64::try_from(self.in_rate).unwrap_or(0);
+        let rate = i64::from(frame.sample_rate);
         let stamped = Some(frame.pts).filter(|pts| *pts != ffi::AV_NOPTS_VALUE);
         let Some(pts) = stamped.or(self.damage.end) else {
             return Ok(());
@@ -162,6 +180,55 @@ mod tests {
         bytes[data..].fill(0);
         std::fs::write(&blank, &bytes).unwrap();
         assert!(decode_all(&blank, RATE).is_err());
+    }
+
+    #[test]
+    fn sound_that_changes_partway_keeps_its_pitch_and_length() {
+        const RATE: usize = 48_000;
+        let dir = tempfile::tempdir().unwrap();
+        let Some(bin) = ffmpeg_bin() else {
+            eprintln!("skipping: no ffmpeg CLI available");
+            return;
+        };
+        let part = |channels: &str, rate: &str| {
+            let file = dir.path().join("part.mp2");
+            let made = Command::new(bin)
+                .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+                .arg(format!("aevalsrc=0.4*sin(2*PI*440*t):s={rate}:d=4"))
+                .args(["-ac", channels, "-c:a", "mp2"])
+                .arg(&file)
+                .status()
+                .is_ok_and(|status| status.success());
+            made.then(|| std::fs::read(&file).unwrap())
+        };
+        let (Some(stereo), Some(mono), Some(slow)) =
+            (part("2", "48000"), part("1", "48000"), part("2", "32000"))
+        else {
+            eprintln!("skipping: this ffmpeg cannot write the fixture");
+            return;
+        };
+        for (name, parts) in [
+            ("to-mono.mp2", [&stereo, &mono]),
+            ("to-stereo.mp2", [&mono, &stereo]),
+            ("to-32k.mp2", [&stereo, &slow]),
+        ] {
+            let file = dir.path().join(name);
+            std::fs::write(&file, parts.map(Vec::as_slice).concat()).unwrap();
+            let sound = decode_all(&file, RATE as u32).unwrap();
+            assert!(sound.frames().abs_diff(8 * RATE) < RATE / 5, "{name}");
+            for second in [1, 6] {
+                let at = second * RATE * 2;
+                for side in 0..2 {
+                    let one = sound.samples[at + side..at + RATE * 2].iter().step_by(2);
+                    let one: Vec<f32> = one.copied().collect();
+                    let turns = one.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0);
+                    assert!(turns.count().abs_diff(440) < 3, "{name}: second {second}");
+                }
+            }
+            let mut reader = AudioReader::open(&file, RATE as u32).unwrap();
+            let (late, _) = reader.read(6 * RATE as u64, 9_000, true).unwrap();
+            assert!(late == sound.samples[12 * RATE..12 * RATE + 18_000]);
+        }
     }
 
     #[test]

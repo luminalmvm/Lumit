@@ -297,6 +297,7 @@ unsafe fn dispatch(
         actions::GET_REGION_OF_DEFINITION => region_of_definition(handle.cast_mut()),
         actions::IS_IDENTITY => is_identity(variant, out_args),
         actions::GET_FRAMES_NEEDED => frames_needed(in_args, out_args),
+        actions::GET_CLIP_PREFERENCES => said::clip_preferences(out_args),
         actions::INSTANCE_CHANGED => instance_changed(handle.cast_mut(), in_args),
         actions::RENDER => render(variant, handle.cast_mut(), in_args),
         _ => Status::ReplyDefault.code(),
