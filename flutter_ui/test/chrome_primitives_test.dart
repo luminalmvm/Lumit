@@ -1,6 +1,7 @@
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/timeline_outline_frb.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
 
@@ -102,5 +103,26 @@ void main() {
         of: find.byType(AnimatedSlide), matching: find.byType(Container)));
     expect(knob.left, greaterThanOrEqualTo(track.left));
     expect(knob.right, lessThan(track.center.dx));
+  });
+
+  testWidgets('the Timeline scrollbar draws in a gutter shorter than its thumb',
+      (tester) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(host(Column(mainAxisSize: MainAxisSize.min, children: [
+      SizedBox(
+        width: 100,
+        height: 100,
+        child: SingleChildScrollView(
+            controller: controller,
+            child: const SizedBox(width: 100, height: 400)),
+      ),
+      SizedBox(
+          width: 10, height: 12, child: GutterScrollbar(controller: controller)),
+    ])));
+    controller.jumpTo(50);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('tl-gutter-thumb')), findsOneWidget);
   });
 }

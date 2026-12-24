@@ -4572,7 +4572,10 @@ class _GutterPainter extends CustomPainter {
         textDirection: TextDirection.ltr,
       )..layout();
       text.paint(canvas,
-          Offset(left + 4, (y - text.height - 1).clamp(0, size.height - 12)));
+          Offset(
+              left + 4,
+              (y - text.height - 1)
+                  .clamp(0, math.max(0, size.height - 12))));
     }
   }
 
