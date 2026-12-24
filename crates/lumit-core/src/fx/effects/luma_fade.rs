@@ -23,9 +23,24 @@ pub const LUMA_FADE_ENABLED_WHEN: &[EnabledWhen] = &[
         cond: EnabledCond::LayerSet,
     },
     EnabledWhen {
+        param: "pattern",
+        on: "matte",
+        cond: EnabledCond::LayerUnset,
+    },
+    EnabledWhen {
+        param: "pattern_scale",
+        on: "matte",
+        cond: EnabledCond::LayerUnset,
+    },
+    EnabledWhen {
         param: "pattern_scale",
         on: "pattern",
         cond: EnabledCond::ChoiceIsNot(0),
+    },
+    EnabledWhen {
+        param: "pattern_scale",
+        on: "pattern",
+        cond: EnabledCond::ChoiceIsNot(5),
     },
 ];
 
