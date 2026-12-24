@@ -22,7 +22,10 @@ pub fn seed_size(doc: &Document, comp: &Composition, layer: &Layer) -> (u32, u32
     let (w, h) = match path {
         Some(path) => crate::path_box(&path, document.size as f32),
         None => {
-            let laid = crate::layout(&crate::TextBlock::of(document, &document.text), false);
+            let laid = crate::layout(
+                &crate::TextBlock::of(document, &document.text),
+                !document.animators.is_empty(),
+            );
             (laid.width, laid.height)
         }
     };
