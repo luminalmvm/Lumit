@@ -839,3 +839,13 @@ fn a_volume_wired_to_what_another_layer_does_is_mixed_again() {
         assert!(!mixed_again("audio_level", racked) && !mixed_again("oscillator", racked));
     }
 }
+
+#[test]
+fn sound_can_be_built_again_after_a_build_that_crashed() {
+    let _one = state_tests();
+    let (doc, comp) = bare();
+    lock().worker_busy = true;
+    prepare_with(comp.id, doc, 0, |_, _, _, _| panic!("a crash in a build"));
+    let st = lock();
+    assert!(!st.worker_busy && !st.polishing && st.build.is_none());
+}

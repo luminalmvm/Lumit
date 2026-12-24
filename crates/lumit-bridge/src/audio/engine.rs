@@ -198,6 +198,13 @@ pub(super) fn prepare(work: impl FnOnce() + Send + 'static) {
     spawn(work);
 }
 
+pub(super) type Prepare =
+    fn(uuid::Uuid, &std::sync::Arc<lumit_core::model::Document>, u64, bool) -> bool;
+
+pub(super) fn kept_alive(work: impl FnOnce() -> bool) -> bool {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or(false)
+}
+
 pub(super) fn stop(cancel: &std::sync::atomic::AtomicBool) {
     cancel.store(true, std::sync::atomic::Ordering::Relaxed);
     #[cfg(windows)]
