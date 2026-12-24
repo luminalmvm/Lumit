@@ -1274,13 +1274,13 @@ bool selectNeighbourLayer(LumitUiState ui, {required int by}) {
 /// whether anything moved.
 bool shiftSelectedLayers(LumitState app, LumitUiState ui, int frames) {
   final comp = ui.selectedComp;
-  final ids = [
+  final entries = [
     for (final entry in selectedEntries(ui))
-      if (!entry.info.switches.locked) entry.layer.internallayerId,
+      if (!entry.info.switches.locked) entry,
   ];
-  if (comp == null || ids.isEmpty) return false;
+  if (comp == null || entries.isEmpty) return false;
   try {
-    comp.slideLayers(layerIds: ids, delta: frames, nudgeTicks: 0);
+    slideShown(comp, entries, ui.model.fps, frames);
   } catch (_) {
     return false;
   }

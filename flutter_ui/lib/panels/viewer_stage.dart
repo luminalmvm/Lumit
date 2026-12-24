@@ -228,7 +228,7 @@ class ViewerStage extends StatelessWidget {
         if (picked.contains(entry.layer.internallayerId)) {
           return (layer: entry.layer, selecting: true);
         }
-        if (frame < entry.info.inFrame || frame >= entry.info.outFrame) continue;
+        if (!uiState.covers(entry, frame)) continue;
         first ??= (layer: entry.layer, selecting: false);
       }
     }

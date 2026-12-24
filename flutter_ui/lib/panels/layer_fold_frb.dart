@@ -2419,6 +2419,15 @@ BridgeRational timeOfSubframe(double frame, int fpsNum, int fpsDen,
 void startLayersAt(
     CompositionReference comp, List<LayerReference> layers, int frame) {
   if (frame <= 0 || layers.isEmpty) return;
+  if (layers.any((layer) => clockOf(layer) != null)) {
+    comp.fanLayers(layerIds: [
+      for (final layer in layers) layer.internallayerId
+    ], travels: [
+      for (final layer in layers)
+        onClock(comp, layer).timeOfFrame(frame: frame),
+    ]);
+    return;
+  }
   comp.slideLayers(
       layerIds: [for (final layer in layers) layer.internallayerId],
       delta: frame,

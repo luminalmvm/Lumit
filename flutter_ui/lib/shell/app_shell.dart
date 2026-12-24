@@ -1045,7 +1045,8 @@ class _LumitAppViewState extends State<LumitAppView> {
         if (entry == null) {
           handled = false;
         } else {
-          ui.scrubTo(_endFrame(entry.info.inFrame, entry.info.outFrame,
+          final (from, to) = shownEnds(entry, ui.model.fps);
+          ui.scrubTo(_endFrame(from.ceil(), to.ceil(),
               (comp?.durationFrames() ?? 1) - 1,
               start: action == 'playback.layer.in'));
         }

@@ -18,6 +18,7 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/expressions.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/widgets/autofill.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
@@ -461,14 +462,15 @@ BridgeScalar? expressionAsKeys(
   final info = ui.model.byId(layer.internallayerId)?.info;
   if (info == null) return null;
   final last = math.max(info.inFrame, info.outFrame - 1);
+  final own = flatComp(comp);
   try {
     return BridgeScalar.keyframed([
       for (var frame = info.inFrame; frame <= last; frame++)
         BridgeKeyframe(
-          time: timeOfFrame(comp, frame),
+          time: timeOfFrame(own, frame),
           value: sampleScalarWithContext(
               scalar: expression,
-              time: timeOfFrame(comp, frame),
+              time: timeOfFrame(own, frame),
               layer: layer,
               held: held ?? expression,
               row: row),
