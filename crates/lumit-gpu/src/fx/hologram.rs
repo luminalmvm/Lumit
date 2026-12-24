@@ -3,14 +3,15 @@
 //! middle, then the panel itself. All but the copies come from
 //! `fx_hologram.wgsl`, compiled after Holographic foil's kernel, whose sheet it
 //! shares. The panel's kernel comes lean (no wear, no maps), which most frames
-//! need, or full; once one is drawn, the other is built on a thread of its own.
+//! need, or full, each with or without scratches; once one is drawn, the rest
+//! are built on a thread of their own.
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
 use crate::{GpuContext, OwnShaders};
 
-use super::holographic_foil::HOLOGRAPHIC_FOIL_ROWS;
+use super::holographic_foil::{scratched, HOLOGRAPHIC_FOIL_ROWS};
 use super::lens_blur::{bind_layout, Slot};
 use super::{work_texture, work_texture_as, FxEngine};
 
@@ -59,8 +60,8 @@ pub(super) struct HologramFx {
     layout: wgpu::BindGroupLayout,
     pl: wgpu::PipelineLayout,
     module: wgpu::ShaderModule,
-    /// Lean, then full.
-    pipelines: [OnceLock<wgpu::ComputePipeline>; 2],
+    /// Lean, then full, then both with scratches.
+    pipelines: [OnceLock<wgpu::ComputePipeline>; 4],
     centre: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     bands: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     smooth: wgpu::Sampler,
@@ -184,17 +185,20 @@ impl HologramFx {
     }
 
     pub(super) fn build(&self) {
-        for full in 0..self.pipelines.len() {
-            self.pipeline(full);
+        for at in 0..self.pipelines.len() {
+            self.pipeline(at);
         }
     }
 
-    /// The lean (0) or full (1) kernel, built on first use with FULL fixed.
-    /// A kernel another thread is building is waited for, never built twice.
-    fn pipeline(&self, full: usize) -> &wgpu::ComputePipeline {
-        let full = full.min(1);
-        self.pipelines[full].get_or_init(|| {
-            let constants = HashMap::from([("FULL".to_owned(), full as f64)]);
+    /// Kernel `at`, built on first use with FULL and SHARES fixed. A kernel
+    /// another thread is building is waited for, never built twice.
+    fn pipeline(&self, at: usize) -> &wgpu::ComputePipeline {
+        let at = at.min(3);
+        self.pipelines[at].get_or_init(|| {
+            let constants = HashMap::from([
+                ("FULL".to_owned(), (at % 2) as f64),
+                ("SHARES".to_owned(), (at / 2) as f64),
+            ]);
             compute(
                 &self.device,
                 "fx-hologram",
@@ -316,24 +320,26 @@ impl Halver {
 /// Built on first use: most projects never draw a hologram.
 pub(super) type LazyHologram = super::warm::Warm<Arc<HologramFx>>;
 
-/// Builds the other kernel (`first` was drawn) on a thread of its own. The
-/// thread holds the kernels weakly, so it does nothing once the engine has
-/// let them go.
+/// Builds the other kernels (`first` was drawn) on a thread of its own. The
+/// thread holds them weakly, so it stops once the engine has let them go.
 #[cfg(not(target_arch = "wasm32"))]
-fn build_the_other(fx: &Arc<HologramFx>, first: usize) {
+fn build_the_rest(fx: &Arc<HologramFx>, first: usize) {
     let fx = Arc::downgrade(fx);
-    // Without the thread the other kernel is still built when first drawn.
+    // Without the thread each kernel is still built when first drawn.
     let _ = std::thread::Builder::new()
         .name("hologram pipelines".into())
         .spawn(move || {
-            if let Some(fx) = fx.upgrade() {
-                fx.pipeline(first ^ 1);
+            for other in 1..4 {
+                let Some(fx) = fx.upgrade() else {
+                    return;
+                };
+                fx.pipeline(first ^ other);
             }
         });
 }
 
 #[cfg(target_arch = "wasm32")]
-fn build_the_other(_fx: &Arc<HologramFx>, _first: usize) {}
+fn build_the_rest(_fx: &Arc<HologramFx>, _first: usize) {}
 
 impl FxEngine {
     /// Hologram over a linear working texture (premultiplied), returning a
@@ -355,17 +361,18 @@ impl FxEngine {
             | u32::from(op.depth_map.is_some()) << 6
             | u32::from(op.backdrop.is_some()) << 7;
         // The full kernel for wear or a map only it reads.
-        let full = usize::from(flags & FULL_PICTURES != 0 || op.rows[ROW_WEAR][1] > 0.0);
+        let full = flags & FULL_PICTURES != 0 || op.rows[ROW_WEAR][1] > 0.0;
+        let at = usize::from(full) + 2 * usize::from(scratched(&op.rows, op.height_map));
         let (device, working) = (ctx.device.clone(), ctx.working());
         let Some(fx) = self.hologram.get_or_start(self.stands_in(), move || {
             let fx = Arc::new(HologramFx::new(&device, working));
-            fx.pipeline(full);
-            build_the_other(&fx, full);
+            fx.pipeline(at);
+            build_the_rest(&fx, at);
             fx
         }) else {
             return src.clone();
         };
-        let pipeline = fx.pipeline(full);
+        let pipeline = fx.pipeline(at);
         let subject_mips = fx.halver.mips(ctx, src, w, h, false);
         let backdrop_mips = op
             .backdrop
