@@ -1,0 +1,43 @@
+name: The engine library for Flutter
+description: >
+  liblumit_bridge.so and the broker programs in target/debug, restored when these
+  exact engine sources have been built before and compiled otherwise.
+
+inputs:
+  engine:
+    description: The engine's key, from the plan.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      id: built
+      with:
+        path: target/bridge.tar.zst
+        key: bridge-${{ runner.os }}-${{ inputs.engine }}
+    - if: steps.built.outputs.cache-hit != 'true'
+      shell: bash
+      run: rustup toolchain install && rustc --version && scripts/ci/cargo-profile.sh
+    - if: steps.built.outputs.cache-hit != 'true'
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        shared-key: linux
+        save-if: false
+    - shell: bash
+      run: |
+        files="liblumit_bridge.so lumit-ofx-broker lumit-aplug-broker lumit-media-broker lumit-cli"
+        mkdir -p target/debug
+        if [ -f target/bridge.tar.zst ]; then
+          tar --zstd -xf target/bridge.tar.zst -C target/debug
+        else
+          cargo build -p lumit_bridge -p lumit-ofx-broker -p lumit-aplug-broker -p lumit-media-broker -p lumit-cli
+          tar --zstd -cf target/bridge.tar.zst -C target/debug $files
+        fi
+        ls -lh target/bridge.tar.zst target/debug/liblumit_bridge.so
+        echo "LUMIT_PREBUILT_BRIDGE=$PWD/target/debug/liblumit_bridge.so" >> "$GITHUB_ENV"
+    - if: steps.built.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: target/bridge.tar.zst
+        key: bridge-${{ runner.os }}-${{ inputs.engine }}

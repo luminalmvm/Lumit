@@ -2,7 +2,7 @@
 
 use wgpu::util::DeviceExt;
 
-const LIMBS: &str = include_str!("../src/fx_phys_limbs.wgsl");
+const LIMBS: &str = include_str!("../../src/fx_phys_limbs.wgsl");
 const ADDS: usize = 1_000_000;
 const SCALE: f32 = 1_099_511_627_776.0;
 
