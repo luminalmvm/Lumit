@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use lumit_core::expression::ExpressionContext;
-use lumit_core::fx::crop_reach::{crop_reach, FILL_EMPTY};
+use lumit_core::fx::crop_reach::{crop_reach, fills_empty};
 use lumit_core::fx::effects::blur::Blur;
 use lumit_core::fx::registry::EffectMetadata;
 use lumit_core::model::{
@@ -109,7 +109,7 @@ pub(super) fn reach(
         );
         let [x, y] = crop_reach(&ops)?;
         across = [across[0] + f64::from(x), across[1] + f64::from(y)];
-        fills |= (ops.iter()).any(|op| FILL_EMPTY.contains(&op.def.schema().match_name));
+        fills |= ops.iter().any(|op| fills_empty(&op));
         for op in ops.iter().filter(|_| blurs) {
             let (radius, _, mix) = Blur::read(op.params).packed();
             if mix >= 1.0 {
