@@ -49,7 +49,12 @@ do
   fi
 done
 
-sh "$BASEDIR/run_build_tool.sh" build-pod "$@"
+if [ -n "$LUMIT_PREBUILT_BRIDGE" ]; then
+  mkdir -p "$CARGOKIT_OUTPUT_DIR"
+  cp "$LUMIT_PREBUILT_BRIDGE" "$CARGOKIT_OUTPUT_DIR/lib$2.a"
+else
+  sh "$BASEDIR/run_build_tool.sh" build-pod "$@"
+fi
 
 # Make a symlink from built framework to phony file, which will be used as input to
 # build script. This should force rebuild (podspec currently doesn't support alwaysOutOfDate

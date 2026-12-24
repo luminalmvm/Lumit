@@ -432,6 +432,7 @@ pub(super) fn worker_loop(
         hardware_check: None,
         last_request: web_time::Instant::now(),
         bakes_seen: 0,
+        black: None,
         layer_sample: None,
         pending_measure: None,
         decoded_next: None,
@@ -670,6 +671,7 @@ pub(super) fn one_turn(
                 // the frame the user is looking at keeps its old flare and
                 // is replaced the moment the new optics are ready.
                 republish_after_bake(state, stream);
+                republish_once_there_is_room(state, stream);
                 let after = sharpen::fill_lull(state);
                 if after.is_none() {
                     state.fill_exhausted = true;
@@ -726,6 +728,7 @@ pub(super) fn one_turn(
     };
     if let Some(request) = request {
         state.last_request = web_time::Instant::now();
+        state.black = None;
         state.ahead_done = false;
         // No second sync before serving. There used to be one, and it
         // mattered: a commit landing while the worker was parked in `recv`

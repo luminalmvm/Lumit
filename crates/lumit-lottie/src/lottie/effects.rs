@@ -17,7 +17,7 @@ use uuid::Uuid;
 use super::value::{Class, Clock};
 use crate::check::{arg, Feature, Place, Report};
 use crate::fit::tolerance;
-use crate::walk::{set_matte, set_matte_english, SetMatte};
+use crate::walk::{rows_left_out, set_matte, set_matte_english, SetMatte};
 
 /// What the effect is called where it is listed: its own name, else its
 /// label.
@@ -76,6 +76,9 @@ pub fn effects(
         };
         match mapped {
             Some((ty, feature, values)) => {
+                if e.effect.match_name != "set_matte" {
+                    rows_left_out(e, &here, report);
+                }
                 report.players(
                     &here,
                     feature,

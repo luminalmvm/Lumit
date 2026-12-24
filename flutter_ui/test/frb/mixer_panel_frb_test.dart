@@ -2,6 +2,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/audio_meters_feed.dart';
 import 'package:lumit_flutter/panels/mixer_panel_frb.dart';
@@ -71,6 +72,23 @@ void main() {
       // recogniser holds the double-tap window open after the release; let it
       // lapse rather than ending the test with its timer pending.
       await tester.pump(kDoubleTapTimeout);
+    });
+
+    testWidgets('Escape before the first move leaves the level alone',
+        (tester) async {
+      final p = await mount(tester);
+      p.comp.setMasterVolumeDb(db: -7.0);
+      p.ui.model.refresh();
+      await tester.pump();
+      final gesture = await tester.startGesture(
+          tester.getCenter(find.byKey(const ValueKey('fader-master'))),
+          kind: PointerDeviceKind.mouse);
+      await gesture.moveBy(const Offset(0, 2));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await gesture.up();
+      await tester.pump(kDoubleTapTimeout);
+      expect(p.comp.masterVolumeDb(), -7.0);
     });
 
     testWidgets('sound a layer is given later gets its strip', (tester) async {

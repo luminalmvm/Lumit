@@ -611,6 +611,7 @@ impl<'a> Scope<'a> {
         for (clipped, _) in self.waiting.iter().filter(|(_, base)| *base == index) {
             if let Some(above) = self.layers.iter_mut().find(|l| l.id == *clipped) {
                 above.matte = Some(matte);
+                above.switches.visible &= layer.switches.visible;
             }
         }
         self.place(layer);

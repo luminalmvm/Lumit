@@ -72,11 +72,6 @@ pub struct PolarCoordinates {
 
 impl PolarCoordinates {
     /// The bundle both kernels consume (docs/impl/effect-registry.md §2.4).
-    ///
-    /// The centre and the radius scale are deliberately absent: both are
-    /// functions of the raster, which the kernel knows and the host does not —
-    /// §3.39's precedent, and the same reason Linear wipe leaves its extent to
-    /// the kernel.
     #[must_use]
     pub fn packed(self) -> cpu::PolarParams {
         cpu::PolarParams {
@@ -84,6 +79,15 @@ impl PolarCoordinates {
             interp: (self.interpolation / 100.0).clamp(0.0, 1.0),
             edge: self.edge.min(2),
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
+            frame: None,
+        }
+    }
+
+    #[must_use]
+    pub fn packed_in(p: Params<'_>) -> cpu::PolarParams {
+        cpu::PolarParams {
+            frame: crate::fx::schema::frame_rect(p),
+            ..Self::read(p).packed()
         }
     }
 }
@@ -96,6 +100,6 @@ impl EffectDef for PolarCoordinatesDef {
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
-        cpu::polar_coordinates(rgba, w, h, &PolarCoordinates::read(p).packed());
+        cpu::polar_coordinates(rgba, w, h, &PolarCoordinates::packed_in(p));
     }
 }

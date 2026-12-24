@@ -102,6 +102,7 @@ impl HeadlessRenderer {
         }
         let _shown = crate::plan::shown_at(composite_scale(quality));
         let yields = self.gpu.frames_yielded();
+        let model_turns = crate::decode::model_turns();
         // The config the document names, before anything is drawn. Cheap when
         // nothing changed — one file read and a hash comparison — and the
         // reason a config edited on disk is picked up without anyone having to
@@ -449,6 +450,9 @@ impl HeadlessRenderer {
             if stood_in_moved {
                 parts.flow.borrow_mut().let_go_of_pictures();
             }
+            if crate::decode::model_turns() != model_turns {
+                parts.fx_cache.borrow_mut().clear();
+            }
             if let Some(why) = self.skipped_over_budget(over_before) {
                 break 'frame Err(why);
             }
@@ -465,7 +469,10 @@ impl HeadlessRenderer {
                 break 'frame Err(why);
             }
             let linear = match roi {
-                Some(r) if linear.width() != r.target_size(realiser.render_scale).0 => {
+                Some(r)
+                    if (linear.width(), linear.height())
+                        != r.target_size(realiser.render_scale) =>
+                {
                     crop::crop_texture(&self.gpu, &linear, r, realiser.render_scale, (cw, ch))
                 }
                 _ => linear,

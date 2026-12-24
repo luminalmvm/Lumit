@@ -313,7 +313,7 @@ pub fn stream_at(
     if !(t >= 0.0 && dt.is_finite() && dt > 0.0) {
         return Some(PointsStream::default());
     }
-    let target = (t / dt).floor() as i64;
+    let (target, t) = super::schedule::frame_at(t, dt);
     let from = target.saturating_sub(MAX_WALK_FRAMES).max(0);
     // A walk that started late is not the walk from the in point.
     let keeps = from == 0;

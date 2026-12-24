@@ -121,7 +121,7 @@ pub(super) fn trace(
     use wgpu::TextureUsages as U;
     let view = |t: &wgpu::Texture| t.create_view(&Default::default());
     let (data, glass) = &**rl;
-    let field = 0.5 * op.sensor_w_mm * (1.0 + (h as f32 / w.max(1) as f32).powi(2)).sqrt();
+    let field = 0.5 * op.sensor_w_mm * (w as f32).hypot(h as f32) / op.frame[0].max(1.0);
     let mut words: Vec<[f32; 4]> = vec![
         [
             data.surfaces.len() as f32,
@@ -232,7 +232,7 @@ pub(super) fn trace(
         let mut words: Vec<[f32; 4]> = vec![
             [sc.planes.len() as f32, sc.comp.0, sc.comp.1, sc.zoom],
             [
-                w as f32 / sc.comp.0.max(1.0),
+                op.frame[0] / sc.comp.0.max(1.0),
                 sc.px_per_metre / 1000.0,
                 if sc.backdrop.is_some() { 1.0 } else { 0.0 },
                 0.0,

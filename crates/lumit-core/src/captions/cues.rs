@@ -128,7 +128,7 @@ impl Limits {
 const PAUSE: f64 = 1.5;
 
 #[must_use]
-pub(super) fn unspaced(c: char) -> bool {
+pub(crate) fn unspaced(c: char) -> bool {
     matches!(u32::from(c),
         0x0E00..=0x0EFF
         | 0x1000..=0x109F
@@ -144,6 +144,9 @@ pub(super) fn unspaced(c: char) -> bool {
 
 #[must_use]
 pub fn spaced(before: &str, after: &str) -> bool {
+    if before.ends_with(' ') {
+        return false;
+    }
     let last = before.chars().next_back();
     let first = after.chars().next();
     !(last.is_some_and(unspaced) || first.is_some_and(unspaced))
@@ -184,7 +187,8 @@ impl Cue {
         for &at in self.breaks.iter().chain(std::iter::once(&self.words.len())) {
             let at = at.clamp(from, self.words.len());
             if at > from {
-                lines.push(join(self.words[from..at].iter().map(|w| w.text.as_str())));
+                let line = join(self.words[from..at].iter().map(|w| w.text.as_str()));
+                lines.push(line.trim_end().to_owned());
             }
             from = at;
         }
@@ -207,6 +211,29 @@ impl Cue {
         self.lines().join("\n")
     }
 
+    pub(super) fn join(&mut self, other: Self) {
+        self.end = self.end.max(other.end);
+        let said = |cue: &Self| (cue.label.clone(), cue.lines());
+        if said(self) == said(&other) {
+            return;
+        }
+        self.breaks.push(self.words.len());
+        let label = other
+            .label
+            .filter(|label| self.label.as_ref() != Some(label));
+        let label = label.map(|text| CueWord {
+            text,
+            start: self.start,
+            end: self.end,
+            speaker: None,
+            emphasis: false,
+        });
+        let from = self.words.len() + usize::from(label.is_some());
+        self.words.extend(label.into_iter().chain(other.words));
+        self.breaks.extend(other.breaks.iter().map(|at| from + at));
+        super::files::spread(&mut self.words, self.start, self.end);
+    }
+
     /// Characters a second it asks of a reader, the way a subtitler counts
     /// them: every character but the line breaks.
     #[must_use]
@@ -226,7 +253,13 @@ impl Cue {
 
     #[must_use]
     pub fn rebroken(mut self, limits: &Limits) -> Self {
-        self.breaks = breaks(&self.words, limits, self.dashes);
+        self.dashes = speakers_in(&self.words) > 1
+            && (self.dashes || limits.speaker_labels == SpeakerLabels::Dashes);
+        let mut laid = self.words.clone();
+        if let (Some(label), Some(first)) = (&self.label, laid.first_mut()) {
+            first.text.insert_str(0, &format!("{label} "));
+        }
+        self.breaks = breaks(&laid, limits, self.dashes);
         self
     }
 }
@@ -243,8 +276,17 @@ pub fn build(
     names: &dyn Fn(Uuid) -> Option<String>,
 ) -> Vec<Cue> {
     let mut cues: Vec<Cue> = Vec::new();
+    let mut laid = words.to_vec();
+    let mut last = None;
     for (from, to) in passages(words, limits) {
-        for (start, end) in group(&words[from..to], limits) {
+        let speaker = words[from].speaker;
+        if limits.speaker_labels == SpeakerLabels::Names && speaker != last {
+            if let Some(name) = speaker.and_then(names) {
+                laid[from].text.insert_str(0, &format!("{name}: "));
+            }
+        }
+        last = words[to - 1].speaker.or(last);
+        for (start, end) in group(&laid[from..to], limits) {
             let piece = &words[from + start..from + end];
             let speakers = speakers_in(piece);
             let dashes = limits.speaker_labels == SpeakerLabels::Dashes && speakers > 1;
@@ -252,7 +294,7 @@ pub fn build(
                 start: piece[0].start,
                 end: piece[piece.len() - 1].end,
                 words: piece.to_vec(),
-                breaks: breaks(piece, limits, dashes),
+                breaks: breaks(&laid[from + start..from + end], limits, dashes),
                 label: None,
                 dashes,
                 item: None,
@@ -277,7 +319,7 @@ fn speakers_in(words: &[CueWord]) -> usize {
 }
 
 /// The stretches no caption may cross: a long pause, or a new speaker when the
-/// limits ask for that. Each is `(from, to)` into `words`.
+/// limits ask for that and no dash can tell the two apart. Each is `(from, to)` into `words`.
 fn passages(words: &[CueWord], limits: &Limits) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut from = 0;
@@ -286,7 +328,9 @@ fn passages(words: &[CueWord], limits: &Limits) -> Vec<(usize, usize)> {
             .start
             .checked_sub(words[i - 1].end)
             .map_or(0.0, Rational::to_f64);
-        let new_speaker = limits.split_on_speaker && words[i].speaker != words[i - 1].speaker;
+        let new_speaker = limits.split_on_speaker
+            && limits.speaker_labels != SpeakerLabels::Dashes
+            && words[i].speaker != words[i - 1].speaker;
         if pause >= PAUSE || new_speaker {
             out.push((from, i));
             from = i;
@@ -324,6 +368,14 @@ fn fits(words: &[CueWord], limits: &Limits) -> bool {
         .map_or(0.0, Rational::to_f64);
     if seconds > limits.max_duration.to_f64() {
         return false;
+    }
+    let speakers = speakers_in(words);
+    if limits.speaker_labels == SpeakerLabels::Dashes && speakers > 1 {
+        let per_line = limits.chars_per_line.max(1) as usize;
+        return speakers <= limits.lines.max(1) as usize
+            && words
+                .chunk_by(|a, b| a.speaker == b.speaker)
+                .all(|line| width(line) + 2 <= per_line);
     }
     lay(words, limits).is_some()
 }
@@ -553,13 +605,17 @@ fn time(cues: &mut [Cue], limits: &Limits) {
             let chars: usize = cue.lines().iter().map(|l| l.chars().count()).sum();
             let chars = i64::try_from(chars).unwrap_or(i64::MAX);
             if let Ok(needed) = Rational::new(chars, i64::from(limits.reading_speed)) {
-                if let Ok(readable) = cue.start.checked_add(needed) {
+                if let Ok(readable) = cue.start.checked_add(needed.min(limits.max_duration)) {
                     end = end.max(readable);
                 }
             }
         }
         if let Some(next) = starts.get(i + 1) {
-            if let Ok(room) = next.checked_sub(limits.gap) {
+            let half = next
+                .checked_sub(cue.start)
+                .and_then(|room| room.checked_mul(Rational::new(1, 2)?))
+                .unwrap_or(Rational::ZERO);
+            if let Ok(room) = next.checked_sub(limits.gap.min(half)) {
                 end = end.min(room);
             }
         }
@@ -638,14 +694,41 @@ mod tests {
         let texts: Vec<String> = cues.iter().map(Cue::text).collect();
         assert_eq!(texts, ["Ann: Are you coming?", "Bob: Yes, now."]);
 
+        let narrow = Limits {
+            chars_per_line: 14,
+            ..named.clone()
+        };
+        assert_eq!(
+            build(&all, &narrow, &names)[0].lines(),
+            ["Ann: Are", "you coming?"]
+        );
+        let quick = Limits {
+            words: 1,
+            gap: Rational::ONE,
+            reading_speed: 1,
+            max_duration: Rational::new(2, 1).unwrap(),
+            ..Limits::default()
+        };
+        let cues = build(&all, &quick, &names);
+        assert!(cues.iter().all(|c| c.end > c.start));
+        let last = cues.last().unwrap();
+        assert_eq!(
+            last.end.checked_sub(last.start).unwrap(),
+            quick.max_duration
+        );
+
         let dashed = Limits {
             speaker_labels: SpeakerLabels::Dashes,
-            split_on_speaker: false,
             ..Limits::default()
         };
         let cues = build(&all, &dashed, &names);
         assert_eq!(cues.len(), 1);
         assert_eq!(cues[0].lines(), ["- Are you coming?", "- Yes, now."]);
+        let short = Limits {
+            chars_per_line: 16,
+            ..dashed
+        };
+        assert_eq!(build(&all, &short, &names).len(), 2, "a dash takes room");
 
         let one = Limits {
             words: 1,

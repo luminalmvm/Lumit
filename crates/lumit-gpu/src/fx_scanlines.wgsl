@@ -53,8 +53,11 @@ fn scanlines(@builtin(global_invocation_id) gid: vec3<u32>) {
     // The matte widens Line period to period / k, floored at
     // cpu::SCANLINES_MIN_K so black is lines too far apart to see
     // (== cpu::scanlines_matted). Intensity is untouched.
+    var clear = false;
     if (p.matte_on != 0.0) {
-        period = period / max(matte_k(xy), 1e-4);
+        let k = matte_k(xy);
+        clear = k <= 1e-4;
+        period = period / max(k, 1e-4);
     }
     let yp = (f32(xy.y) + 0.5) + p.roll_px;
     let cell = yp / period;
@@ -64,7 +67,7 @@ fn scanlines(@builtin(global_invocation_id) gid: vec3<u32>) {
     // matches Rust's rem_euclid(2) for parity purposes exactly (==
     // cpu::scanlines's `(cell_floor as i64).rem_euclid(2) != 0`).
     let odd = abs(i32(cell_floor) % 2) != 0;
-    let bright = (t < 0.5) != (p.interlace == 1u && odd);
+    let bright = clear || (t < 0.5) != (p.interlace == 1u && odd);
     // The dark half's base is black (band 0), so eff_mult is 1 − intensity
     // there and 1 on the bright half.
     var band = 1.0;

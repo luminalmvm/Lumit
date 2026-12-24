@@ -863,7 +863,7 @@ pub fn read_at(doc: &Document, layer: &Layer, lt: f64) -> Option<Layer> {
         outgoing, incoming, ..
     } = super::shown_at(clips, lt)
     {
-        if incoming.drawn_transition().is_none() && drawn_apart(doc, layer, outgoing, incoming) {
+        if drawn_apart(doc, layer, outgoing, incoming) {
             let stacks = [outgoing, incoming].map(|c| stack_of(doc, layer, c));
             let read = worn.get_or_insert_with(|| layer.clone());
             read.effects = [stacks.concat(), std::mem::take(&mut read.effects)].concat();

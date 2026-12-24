@@ -33,6 +33,7 @@ import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../state/staged_edit.dart';
+import '../widgets/drag_escape.dart';
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'transform_rows_frb.dart' show writeScalar;
 import 'viewer_gizmo.dart';
@@ -138,6 +139,7 @@ bool panBehindHitsKeys(LayerBox box) {
 BridgeTransform setPannedBehind(LayerBox box, Offset anchor,
     {required CompositionReference comp, required int frame}) {
   final (:position, :z) = panBehindFor(box, anchor);
+  final stored = anchor + box.anchorShift;
   var tf = box.layer.getTransform();
   BridgeScalar at(BridgeScalar was, double v) =>
       scalarWithValueAt(was, v, comp, frame);
@@ -149,8 +151,8 @@ BridgeTransform setPannedBehind(LayerBox box, Offset anchor,
     if (z != null) BridgeTransformProp.positionZ,
   ];
   final values = [
-    at(tf.anchorX, anchor.dx),
-    at(tf.anchorY, anchor.dy),
+    at(tf.anchorX, stored.dx),
+    at(tf.anchorY, stored.dy),
     at(tf.positionX, position.dx),
     at(tf.positionY, position.dy),
     if (z != null) at(tf.positionZ, z),
@@ -165,10 +167,11 @@ BridgeTransform setPannedBehind(LayerBox box, Offset anchor,
 BridgeTransform transformPannedBehind(
     LayerBox box, BridgeTransform tf, Offset anchor) {
   final (:position, :z) = panBehindFor(box, anchor);
+  final stored = anchor + box.anchorShift;
   return transformWith(
     tf,
-    anchorX: anchor.dx,
-    anchorY: anchor.dy,
+    anchorX: stored.dx,
+    anchorY: stored.dy,
     positionX: position.dx,
     positionY: position.dy,
     positionZ: z,
@@ -220,9 +223,11 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
   LayerBox? _acting;
 
   final StagedEdit _tick = StagedEdit();
+  final DragEscape _escape = DragEscape();
 
   @override
   void dispose() {
+    _escape.dispose();
     _tick.cancel();
     super.dispose();
   }
@@ -256,7 +261,10 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
             onPanStart: _onPanStart,
             onPanUpdate: _onPanUpdate,
             onPanEnd: (_) => _onPanEnd(),
-            onPanCancel: _onPanEnd,
+            onPanCancel: () {
+              _escape.end();
+              _drop();
+            },
             child: CustomPaint(
               painter: _AnchorCursorPainter(
                 at: at,
@@ -333,6 +341,7 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
       widget.uiState.setSelection([target.layer]);
     }
     if (target != null && _refusedFor(target)) return;
+    _escape.begin(_drop);
     setState(() {
       _acting = target;
       _pointer = details.localPosition;
@@ -367,6 +376,7 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
   }
 
   void _onPanEnd() {
+    _escape.end();
     final box = _acting;
     final at = _pointer;
     // One op for all four properties, so one drag is one undo step: the anchor
@@ -374,6 +384,10 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
     // would move the picture, which is the one thing pan-behind promises not to
     // do.
     if (box != null && at != null && at != _downAt) _place(box, at);
+    _drop();
+  }
+
+  void _drop() {
     _tick.cancel();
     setState(() {
       _acting = null;

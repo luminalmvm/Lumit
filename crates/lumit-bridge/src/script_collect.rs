@@ -128,6 +128,12 @@ fn write_files(
                     .strip_prefix(parent)
                     .ok()
                     .filter(|p| p.components().all(|c| matches!(c, Component::Normal(_))))
+                    .or_else(|| file.file_name().map(Path::new))
+                    .filter(|p| {
+                        !copied
+                            .values()
+                            .any(|taken| Path::new(taken) == root.join(p))
+                    })
                     .ok_or_else(|| {
                         failed(format!("{} is outside its media folder", file.display()))
                     })?;
@@ -187,4 +193,34 @@ fn write_files(
     let path = dir.join("project.lum");
     lumit_project::save(&project, &path).map_err(failed)?;
     Ok(json!({"path":path,"files":count,"fonts":fonts.len(),"missing_fonts":missing}))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_model_is_collected_with_pictures_from_the_folder_beside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = ["scene/car.gltf", "textures/paint.png"].map(|name| dir.path().join(name));
+        for file in &files {
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, "x").unwrap();
+        }
+        let item =
+            crate::api::project::ProjectReference::footage_from_disk(&files[0].to_string_lossy())
+                .unwrap();
+        let source = PackSource {
+            item: item.id,
+            files: files.to_vec(),
+        };
+        let mut doc = Document::new();
+        doc.items.push(ProjectItem::Footage(item));
+        let out = dir.path().join("out");
+        write(&doc, &out, &[source], &AtomicBool::new(false)).unwrap();
+        for name in ["car.gltf", "paint.png"] {
+            assert!(out.join("media/0000").join(name).is_file(), "{name}");
+        }
+    }
 }

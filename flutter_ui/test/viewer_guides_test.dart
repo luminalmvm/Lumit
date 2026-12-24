@@ -139,6 +139,10 @@ void main() {
     // Equal sessions must compare equal, or the session file would be
     // rewritten on every frame (the reason the regions are keyed as text).
     expect(back, session);
+    expect(
+        SavedSession.fromJson(
+            {...session.toJson(), 'viewer_views': [{'locked': true}]}),
+        isNot(session));
     expect(back.hashCode, session.hashCode);
 
     final ragged = SavedSession.fromJson({

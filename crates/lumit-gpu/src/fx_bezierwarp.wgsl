@@ -211,7 +211,12 @@ fn bezier_warp(@builtin(global_invocation_id) gid: vec3<u32>) {
         miss = max(abs(back.s.x - px), abs(back.s.y - py));
     }
     var val = vec4<f32>(0.0, 0.0, 0.0, 0.0);
-    if (u >= 0.0 && u <= 1.0 && v >= 0.0 && v <= 1.0 && miss <= MAX_RESIDUAL_PX) {
+    var k = 1.0;
+    if (p.matte_on != 0.0) {
+        k = matte_k(xy);
+    }
+    let inside = u >= 0.0 && u <= 1.0 && v >= 0.0 && v <= 1.0;
+    if (miss <= MAX_RESIDUAL_PX && (inside || k < 1.0)) {
         var sx = ox + u * fw;
         var sy = oy + v * fh;
         if (abs(sx - px) < SNAP_PX && abs(sy - py) < SNAP_PX) {
@@ -226,13 +231,14 @@ fn bezier_warp(@builtin(global_invocation_id) gid: vec3<u32>) {
         // The matte scales the displacement toward none, after the snap and
         // read at the destination pixel (== cpu::bezier_warp_matted).
         if (p.matte_on != 0.0) {
-            let k = matte_k(xy);
             sx = matte_toward(sx, px, k);
             sy = matte_toward(sy, py, k);
             jx = jx * k + vec2<f32>(1.0 - k, 0.0);
             jy = jy * k + vec2<f32>(0.0, 1.0 - k);
         }
         val = spread_tap(vec2<f32>(sx, sy), jx, jy, size);
+    } else if (k < 1.0) {
+        val = o * (1.0 - k);
     }
     textureStore(dst, xy, o * (1.0 - p.mix_amt) + val * p.mix_amt);
 }

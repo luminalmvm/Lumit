@@ -567,7 +567,9 @@ pub(crate) fn may_change(layer: &Layer, lt: f64, context: &Arc<ExpressionContext
     keyed
         || match &layer.kind {
             LayerKind::Text { document } => {
-                !document.animators.is_empty()
+                let spine = layer.masks.iter().find(|m| Some(m.id) == document.path);
+                spine.is_some_and(|m| document.path_offset.moves() || !m.path_keys.is_empty())
+                    || !document.animators.is_empty()
                     || document.expression.is_some()
                     || document.keys.is_some()
                     || document.number.is_some()

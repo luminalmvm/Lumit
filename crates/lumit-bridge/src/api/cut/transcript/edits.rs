@@ -17,30 +17,26 @@ fn anti_click() -> Rational {
 
 impl Edit<'_> {
     /// Make Sequence layers of the Footage layers an edit is about to cut:
-    /// any heard one whose item has a transcript and whose bar meets one of
-    /// `spans`, or that runs across one of `points`. Each keeps its id and its
+    /// any unlocked one whose bar meets one of `spans`, or that runs across one
+    /// of `points`. Each keeps its id and its
     /// place in the stack, and is a row of this edit from here on.
-    pub(super) fn convert_heard(
+    pub(super) fn convert_met(
         &mut self,
         spans: &[(Rational, Rational)],
         points: &[Rational],
     ) -> Cut {
-        let doc = self.of.document()?;
         let inside = |a: Rational, b: Rational| spans.iter().any(|(s, e)| a < *e && *s < b);
         let mut converting: Vec<Uuid> = Vec::new();
         for layer in &self.comp.layers {
-            let LayerKind::Footage { item } = &layer.kind else {
-                continue;
-            };
-            if layer.retime.is_some() || layer.switches.locked || !layer.switches.audible {
+            let footage = matches!(layer.kind, LayerKind::Footage { .. });
+            if !footage || layer.retime.is_some() || layer.switches.locked {
                 continue;
             }
-            let says =
-                doc.transcripts.contains_key(item) && inside(layer.in_point.0, layer.out_point.0);
+            let met = inside(layer.in_point.0, layer.out_point.0);
             let across = points
                 .iter()
                 .any(|p| layer.in_point.0 < *p && *p < layer.out_point.0);
-            if says || across {
+            if met || across {
                 converting.push(layer.id);
             }
         }
@@ -206,7 +202,7 @@ impl Edit<'_> {
         if still || spans.is_empty() || spans.iter().any(|(a, b)| *a < to && to < *b) {
             return Err(BridgeCutResult::Nothing.into());
         }
-        self.convert_heard(&spans, &[to])?;
+        self.convert_met(&spans, &[to])?;
         let held = self.held_spans(&spans)?;
         let mut at = to;
         if !copy {

@@ -1,3 +1,4 @@
+use lumit_core::group::{order::GroupOrder, GroupPosition};
 use lumit_core::model::{Layer, LayerKind, ProjectItem};
 use lumit_core::ops::{AutoFolderKind, Op, OpError};
 use lumit_core::time::{CompTime, Rational};
@@ -5,12 +6,52 @@ use uuid::Uuid;
 
 use super::{
     base_layer, centred_transform, ensure_auto_folder_ops, file_into_folder_op, link_copies,
-    precompose_group::GroupPack, solo_on_arrival, LinkCopies, Precompose,
+    precompose_group::GroupPack, repoint_effects, solo_on_arrival, LinkCopies, Precompose,
 };
 
 fn local(layer: &Layer, t: CompTime) -> Result<Rational, OpError> {
     let local = t.0.checked_sub(layer.start_offset.0);
     local.map_err(|_| OpError::InvalidSpan)
+}
+
+fn in_its_group(
+    comp: &lumit_core::model::Composition,
+    packed: &[Layer],
+    precomp: Uuid,
+    copies: &[Layer],
+) -> Result<Option<Op>, OpError> {
+    let mut order = GroupOrder::read(comp)?;
+    let first = packed.first().ok_or(OpError::UnknownLayer)?;
+    let Some(at) = order.position(first.id).filter(|at| at.parent.is_some()) else {
+        return Ok(None);
+    };
+    for layer in packed {
+        order.remove(layer.id)?;
+    }
+    order.insert(at, &[precomp])?;
+    for copy in copies {
+        let index = order.siblings(None).map_or(0, <[_]>::len);
+        let end = GroupPosition {
+            parent: None,
+            index,
+        };
+        order.insert(end, &[copy.id])?;
+    }
+    Ok(Some(Op::SetGroupOrder {
+        comp: comp.id,
+        order: Box::new(order),
+    }))
+}
+
+fn shared<T: PartialEq>(packed: &[Layer], of: impl Fn(&Layer) -> T) -> Option<T> {
+    let mut heard = packed.iter().filter(|l| {
+        !matches!(
+            l.kind,
+            LayerKind::Camera { .. } | LayerKind::Light { .. } | LayerKind::Text { .. }
+        )
+    });
+    let first = of(heard.next()?);
+    heard.all(|l| of(l) == first).then_some(first)
 }
 
 pub(super) fn precompose_ops(
@@ -171,12 +212,28 @@ pub(super) fn precompose_ops(
             layer.styles.clear();
             layer.grade_versions = None;
             layer.graph = Default::default();
-            layer.masks.clear();
+            let path = match &layer.kind {
+                LayerKind::Text { document } => document.path,
+                _ => None,
+            };
+            layer.masks.retain(|mask| Some(mask.id) == path);
+            for mask in &mut layer.masks {
+                mask.mode = lumit_core::mask::MaskMode::None;
+            }
+            layer.paint.clear();
+            layer.puppet = None;
+            layer.volume_db = lumit_core::anim::Property::zero();
+            layer.pan = lumit_core::anim::Property::zero();
+            layer.automation = Default::default();
+            layer.pitch_follows_speed = false;
             layer.retime = None;
             layer.blend = Default::default();
             layer.switches = Default::default();
             layer.parent = None;
             layer.matte = None;
+            layer.adjustment = false;
+            layer.audio_routes = Default::default();
+            layer.duck = None;
         }
         if own_clock {
             layer.in_point = CompTime::ZERO;
@@ -191,6 +248,26 @@ pub(super) fn precompose_ops(
     }
 
     let ids: Vec<Uuid> = packed.iter().map(|l| l.id).collect();
+    let stays = |id: Uuid| !ids.contains(&id);
+    let routes = shared(&packed, |l| l.audio_routes.clone())
+        .filter(|r| {
+            r.output
+                .into_iter()
+                .chain(r.sends.iter().map(|s| s.bus))
+                .all(stays)
+        })
+        .filter(|r| !leave_attributes && !r.is_master());
+    let duck = shared(&packed, |l| l.duck)
+        .flatten()
+        .filter(|d| !leave_attributes && stays(d.behind));
+    for layer in &mut inner_layers {
+        if routes.is_some() {
+            layer.audio_routes = Default::default();
+        }
+        if duck.is_some() {
+            layer.duck = None;
+        }
+    }
     let copies = if leave_attributes {
         LinkCopies::default()
     } else {
@@ -208,6 +285,7 @@ pub(super) fn precompose_ops(
                 matte.layer = *copy;
             }
         }
+        repoint_effects(layer, &copies.inside_ids);
     }
     for copy in &copies.inside {
         let mut copy = copy.clone();
@@ -223,10 +301,16 @@ pub(super) fn precompose_ops(
         master_keys: None,
         master_automation: Default::default(),
         loudness_target: None,
-        lighting: Default::default(),
-        blending: group
-            .as_ref()
-            .map_or_else(Default::default, |_| comp.blending),
+        lighting: if leave_attributes {
+            Default::default()
+        } else {
+            comp.lighting
+        },
+        blending: if leave_attributes {
+            Default::default()
+        } else {
+            comp.blending
+        },
         sound_mix: false,
         groups: inner_groups,
         beat_grid: None,
@@ -259,9 +343,11 @@ pub(super) fn precompose_ops(
                 })
             })
             .collect(),
-        motion_blur: group
-            .as_ref()
-            .map_or_else(MotionBlur::default, |_| comp.motion_blur),
+        motion_blur: if leave_attributes {
+            MotionBlur::default()
+        } else {
+            comp.motion_blur
+        },
         extra: serde_json::Map::new(),
     };
     let inner_id = inner.id;
@@ -318,6 +404,12 @@ pub(super) fn precompose_ops(
         layer.grade_versions = src.grade_versions.clone();
         layer.graph = src.graph.clone();
         layer.masks = src.masks.clone();
+        layer.paint = src.paint.clone();
+        layer.puppet = src.puppet.clone();
+        layer.volume_db = src.volume_db.clone();
+        layer.pan = src.pan.clone();
+        layer.automation = src.automation;
+        layer.pitch_follows_speed = src.pitch_follows_speed;
         layer.retime = src.retime.clone();
         layer.interpolation = src.interpolation.clone();
         layer.parked_flow = src.parked_flow.clone();
@@ -326,6 +418,9 @@ pub(super) fn precompose_ops(
         layer.id = src.id;
         layer.parent = src.parent;
         layer.matte = src.matte;
+        layer.adjustment = src.is_adjustment();
+        layer.audio_routes = src.audio_routes.clone();
+        layer.duck = src.duck;
         if own_clock {
             layer.in_point = src.in_point;
             layer.out_point = src.out_point;
@@ -349,6 +444,10 @@ pub(super) fn precompose_ops(
             .iter()
             .filter(|l| !packed.iter().any(|p| p.id == l.id)),
     );
+    if let Some(routes) = routes {
+        layer.audio_routes = routes;
+    }
+    layer.duck = duck.or(layer.duck);
     if let Some(header) = root_header {
         layer.effects = header.effects;
         layer.styles = header.styles;
@@ -366,9 +465,10 @@ pub(super) fn precompose_ops(
     // The copies left behind go to the bottom of the stack, and what
     // pointed at a packed layer points at its copy.
     let bottom = comp.layers.len() - packed.len() + 1;
-    let group_order = group
-        .map(|pack| pack.finish(comp.id, layer_id, &copies.outside))
-        .transpose()?;
+    let group_order = match group {
+        Some(pack) => Some(pack.finish(comp.id, layer_id, &copies.outside)?),
+        None => in_its_group(comp, &packed, layer_id, &copies.outside)?,
+    };
     for (n, copy) in copies.outside.into_iter().enumerate() {
         ops.push(Op::AddLayer {
             comp: comp.id,
@@ -377,8 +477,9 @@ pub(super) fn precompose_ops(
         });
     }
     for layer in comp.layers.iter().filter(|l| !ids.contains(&l.id)) {
+        let mut own = Vec::new();
         if let Some(copy) = layer.parent.and_then(|p| copies.outside_ids.get(&p)) {
-            ops.push(Op::SetLayerParent {
+            own.push(Op::SetLayerParent {
                 comp: comp.id,
                 layer: layer.id,
                 parent: Some(*copy),
@@ -386,7 +487,7 @@ pub(super) fn precompose_ops(
         }
         if let Some(matte) = &layer.matte {
             if let Some(copy) = copies.outside_ids.get(&matte.layer) {
-                ops.push(Op::SetLayerMatte {
+                own.push(Op::SetLayerMatte {
                     comp: comp.id,
                     layer: layer.id,
                     matte: Some(lumit_core::model::MatteRef {
@@ -396,10 +497,77 @@ pub(super) fn precompose_ops(
                 });
             }
         }
+        let mut kept = layer.clone();
+        repoint_effects(&mut kept, &copies.outside_ids);
+        if kept.effects != layer.effects {
+            own.push(Op::SetLayerEffects {
+                comp: comp.id,
+                layer: layer.id,
+                effects: kept.effects,
+            });
+        }
+        if kept.graph != layer.graph {
+            own.push(Op::SetLayerGraph {
+                comp: comp.id,
+                layer: layer.id,
+                graph: Box::new(kept.graph),
+            });
+        }
+        match (&layer.kind, kept.kind) {
+            (LayerKind::Light { light: was }, LayerKind::Light { light }) if *was != light => {
+                own.push(Op::SetLightSettings {
+                    comp: comp.id,
+                    layer: layer.id,
+                    settings: light.settings(),
+                });
+            }
+            (
+                LayerKind::Camera {
+                    solve_link: was, ..
+                },
+                LayerKind::Camera { solve_link, .. },
+            ) if *was != solve_link => {
+                own.push(Op::SetCameraSolveLink {
+                    comp: comp.id,
+                    layer: layer.id,
+                    solve_link,
+                    base: None,
+                });
+            }
+            (was @ LayerKind::Model { .. }, kind @ LayerKind::Model { .. }) if *was != kind => {
+                own.push(Op::SetLayerKind {
+                    comp: comp.id,
+                    layer: layer.id,
+                    kind: Box::new(kind),
+                });
+            }
+            (LayerKind::Text { document: was }, LayerKind::Text { document })
+                if *was != document =>
+            {
+                own.push(Op::SetTextDocument {
+                    comp: comp.id,
+                    layer: layer.id,
+                    document,
+                    graph: None,
+                });
+            }
+            _ => {}
+        }
+        if let Some(duck) = layer.duck.filter(|d| ids.contains(&d.behind)) {
+            own.push(Op::SetLayerDuck {
+                comp: comp.id,
+                layer: layer.id,
+                duck: Some(lumit_core::mixer::Duck {
+                    behind: layer_id,
+                    ..duck
+                }),
+            });
+        }
         // Captions made from a packed layer now hear it through the Precomp.
-        ops.extend(lumit_core::captions::repointed(
+        own.extend(lumit_core::captions::repointed(
             comp.id, layer, &ids, layer_id,
         ));
+        ops.extend(lumit_core::ops::through_lock(comp.id, layer, own));
     }
     ops.extend(group_order);
     Ok((ops, layer_id))

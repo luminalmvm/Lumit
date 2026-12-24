@@ -18,13 +18,14 @@ import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
 import '../shell/menu_bar_frb.dart' show MenuEntry;
 import '../shell/menu_layer_frb.dart' show onSelection;
+import '../state/animated_mask_paths.dart';
 import '../state/comp_time.dart';
 import '../state/scene_layers.dart';
 import '../state/view_projection.dart' show flatView;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'transform_rows_frb.dart' show writeTransforms;
 import 'viewer_layer_map.dart';
-import 'viewer_stage.dart' show layerMapOf, parentMatrix;
+import 'viewer_stage.dart' show layerMapOf, mapMoved, parentMatrix, readInComp, wordsMoved;
 
 enum LayerFit { inside, fill, width, height }
 
@@ -42,21 +43,31 @@ bool canFit(BridgeLayerEntry entry) {
           .any((s) => s is BridgeScalar_Expression);
 }
 
+({Size size, Offset shift}) pictureBox(
+    BridgeLayerEntry entry, LumitUiState ui, CompositionReference comp) {
+  final frame = ui.playheadFrame.value;
+  final paths = AnimatedMaskPaths.at(comp, frame, [entry]);
+  final size = ui.layerBounds.boundsOf(entry,
+      compSize: comp.getSize(),
+      revision: ui.model.heldRevision,
+      t: frame / ui.model.heldFps,
+      frame: frame,
+      art: paths.artOf(entry));
+  final (dx, dy) = paths.shiftOf(entry.layer.internallayerId);
+  return (size: size, shift: Offset(dx, dy) + wordsMoved(ui, entry, frame));
+}
+
 ViewerLayerMap mapInComp(
     BridgeLayerEntry entry, LumitUiState ui, CompositionReference comp) {
   final frame = ui.playheadFrame.value;
   final at = timeOfFrame(comp, frame);
   final revision = ui.model.heldRevision;
-  return layerMapOf(
+  final placed = layerMapOf(
     entry,
     {for (final e in ui.model.heldLayers) e.layer.internallayerId: e},
     (e) => e.info.transform,
-    (s, layer, prop) => switch (s) {
-      BridgeScalar_Static(:final field0) => field0,
-      BridgeScalar_Expression() => sampledExpression(s, at, layer, revision,
-          row: BridgeExpressionRow.transform(prop)),
-      _ => sampledScalar(s, at),
-    },
+    readInComp(AnimatedMaskPaths.at(comp, frame, ui.model.heldLayers), at,
+        revision),
     origin: Offset.zero,
     viewScale: 1,
     view: () => flatView,
@@ -69,6 +80,7 @@ ViewerLayerMap mapInComp(
         revision: revision,
         generation: ui.solveLanded.value),
   );
+  return mapMoved(placed, wordsMoved(ui, entry, frame));
 }
 
 void _fit(
@@ -80,13 +92,8 @@ void _fit(
   final frame = ui.playheadFrame.value;
   final at = timeOfFrame(comp, frame);
   final revision = ui.model.heldRevision;
-  double read(BridgeScalar s, LayerReference layer, BridgeTransformProp prop) =>
-      switch (s) {
-        BridgeScalar_Static(:final field0) => field0,
-        BridgeScalar_Expression() => sampledExpression(s, at, layer, revision,
-            row: BridgeExpressionRow.transform(prop)),
-        _ => sampledScalar(s, at),
-      };
+  final read = readInComp(
+      AnimatedMaskPaths.at(comp, frame, ui.model.heldLayers), at, revision);
   final byId = <UuidValue, BridgeLayerEntry>{
     for (final e in ui.model.heldLayers) e.layer.internallayerId: e
   };
@@ -106,12 +113,14 @@ void _fit(
     value(tf.positionX, BridgeTransformProp.positionX),
     value(tf.positionY, BridgeTransformProp.positionY),
   );
+  final bounds = pictureBox(entry, ui, comp).size;
+  final moved = wordsMoved(ui, entry, frame);
   // Comp pixels: the view at one to one, from the frame's corner.
   final map = ViewerLayerMap.of(
     positionX: px,
     positionY: py,
-    anchorX: value(tf.anchorX, BridgeTransformProp.anchorX),
-    anchorY: value(tf.anchorY, BridgeTransformProp.anchorY),
+    anchorX: value(tf.anchorX, BridgeTransformProp.anchorX) - moved.dx,
+    anchorY: value(tf.anchorY, BridgeTransformProp.anchorY) - moved.dy,
     scaleXPercent: sx,
     scaleYPercent: sy,
     rotationDegrees: value(tf.rotation, BridgeTransformProp.rotation) +
@@ -130,11 +139,6 @@ void _fit(
           ),
   );
   final size = comp.getSize();
-  final bounds = ui.layerBounds.boundsOf(entry,
-      compSize: size,
-      revision: revision,
-      t: frame / ui.model.heldFps,
-      frame: frame);
   final corners = [
     map.toScreen(0, 0),
     map.toScreen(bounds.width, 0),
@@ -182,13 +186,16 @@ List<MenuEntry> fitRows(LumitState app, LumitUiState ui) {
   VoidCallback? fit(LayerFit Function() how) => comp == null
       ? null
       : onSelection(app, ui, (entry) => _fit(entry, how(), ui, comp),
-          when: canFit);
+          when: canFit, parentsFirst: true);
   return [
     MenuEntry(
       l10n.menuFitToComp,
-      fit(() => HardwareKeyboard.instance.isShiftPressed
-          ? LayerFit.fill
-          : LayerFit.inside),
+      fit(() {
+        final keys = HardwareKeyboard.instance;
+        final shiftAlone =
+            keys.isShiftPressed && keys.physicalKeysPressed.length == 1;
+        return shiftAlone ? LayerFit.fill : LayerFit.inside;
+      }),
       action: 'layer.fit',
     ),
     MenuEntry(l10n.menuFillComp, fit(() => LayerFit.fill)),

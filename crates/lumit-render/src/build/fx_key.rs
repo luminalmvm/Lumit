@@ -124,6 +124,14 @@ pub(super) fn draw_key(
 ) -> Option<u128> {
     use crate::draw::DrawSource;
     let (key, w, h) = match source {
+        DrawSource::Nested { key, flow, .. } => {
+            let key = key.filter(|_| flow.is_none())?;
+            if layer.masks.is_empty() && layer.paint.is_empty() {
+                return Some(key);
+            }
+            let over = bincode::serialize(&(&layer.masks, &layer.paint, lt)).ok()?;
+            return Some(crate::cache::folded(b"over/", key, &over));
+        }
         DrawSource::Video(src, key) => (
             Some((*key, lumit_media::decode::PixelFormat::Srgb8)),
             src.width(),

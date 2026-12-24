@@ -1,4 +1,5 @@
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/theme/theme.dart';
@@ -82,6 +83,29 @@ void main() {
     expect(commits, isNotEmpty, reason: 'the drag took hold of the point');
     expect(commits.last.last[1], lessThan(1.0),
         reason: 'the white point came down');
+  });
+
+  testWidgets('Escape drops a point drag', (tester) async {
+    final commits = <List<List<double>>>[], live = <List<List<double>>>[];
+    await tester.pumpWidget(host(
+      CurveEditor(
+        points: curveIdentity,
+        size: 150,
+        onLive: live.add,
+        onCommit: commits.add,
+      ),
+    ));
+    final corner =
+        tester.getTopLeft(find.byType(CurveEditor)) + const Offset(147, 3);
+    final gesture = await tester.startGesture(corner);
+    await gesture.moveBy(const Offset(0, 40));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await gesture.moveBy(const Offset(0, 10));
+    await gesture.up();
+    await tester.pump();
+    expect(commits, isEmpty);
+    expect(live.last, curveIdentity);
   });
 
   testWidgets('a drag redraws the plot while nothing else rebuilds it',

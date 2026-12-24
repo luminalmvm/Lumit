@@ -758,6 +758,13 @@ impl RelaySemaphores {
         Ok(old)
     }
 
+    fn retreat(&mut self, device: &ash::Device, unsent: Self) {
+        if unsent.wait.is_none() {
+            unsafe { device.destroy_semaphore(self.signal, None) };
+        }
+        *self = unsent;
+    }
+
     /// Destroys the semaphores.
     unsafe fn destroy(&self, device: &ash::Device) {
         unsafe {
@@ -1255,9 +1262,12 @@ impl crate::Queue for Queue {
             signal_values.push(!0);
         }
 
+        signal_fence.maintain(&self.device.raw)?;
+
         // In order for submissions to be strictly ordered, we encode a dependency between each submission
         // using a pair of semaphores. This adds a wait if it is needed, and signals the next semaphore.
-        let semaphore_state = self.relay_semaphores.lock().advance(&self.device)?;
+        let mut relay = self.relay_semaphores.lock();
+        let semaphore_state = relay.advance(&self.device)?;
 
         if let Some(sem) = semaphore_state.wait {
             wait_stage_masks.push(vk::PipelineStageFlags::TOP_OF_PIPE);
@@ -1268,7 +1278,6 @@ impl crate::Queue for Queue {
         signal_values.push(!0);
 
         // We need to signal our wgpu::Fence if we have one, this adds it to the signal list.
-        signal_fence.maintain(&self.device.raw)?;
         match *signal_fence {
             Fence::TimelineSemaphore(raw) => {
                 signal_semaphores.push(raw);
@@ -1334,12 +1343,11 @@ impl crate::Queue for Queue {
         }
 
         profiling::scope!("vkQueueSubmit");
-        unsafe {
-            self.device
-                .raw
-                .queue_submit(self.raw, &[vk_info], fence_raw)
-                .map_err(map_host_device_oom_and_lost_err)?
-        };
+        let submitted = unsafe { self.device.raw.queue_submit(self.raw, &[vk_info], fence_raw) };
+        if let Err(error) = submitted {
+            relay.retreat(&self.device.raw, semaphore_state);
+            return Err(map_host_device_oom_and_lost_err(error));
+        }
         Ok(())
     }
 

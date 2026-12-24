@@ -51,6 +51,13 @@ impl TimeBase {
         Self::new(FrameRate::FPS_25)
     }
 
+    pub(crate) fn between_frames() -> Self {
+        Self {
+            grid_den: Rational::FLICK_DEN,
+            ..Self::fallback()
+        }
+    }
+
     pub(crate) fn rate(&self) -> FrameRate {
         self.rate
     }

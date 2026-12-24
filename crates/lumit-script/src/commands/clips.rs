@@ -252,12 +252,10 @@ pub(super) fn edit(host: &dyn Host, a: Args, add: bool) -> Result<Value, ScriptE
         if let Some(t) = a.trim_start {
             let start = local(t, comp, layer)?;
             if start != c.place_start {
-                let shift = c.place_start.checked_sub(start).map_err(|_| range())?;
                 c = c
                     .trim_start(start)
                     .or_else(|| c.extend_start(start))
                     .ok_or_else(range)?;
-                c.gain_db = lumit_core::sequence::clip_gain::shifted(&c.gain_db, shift);
             }
         }
         if let Some(t) = a.at {

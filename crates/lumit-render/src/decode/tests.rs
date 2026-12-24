@@ -164,6 +164,25 @@ fn an_export_refuses_the_frame_a_model_would_not_paint() {
 }
 
 #[test]
+fn frames_are_named_apart_while_the_model_is_failing() {
+    let _serial = serially();
+    let layer = Uuid::now_v7();
+    note_synthesis(layer, None);
+    let pack = [7; 32];
+    let working = named_for(pack);
+    let start = model_turns();
+    note_synthesis(layer, Some(SynthesisRefusal::Failed("no memory".into())));
+    assert_eq!(model_turns(), start + 1);
+    let failing = named_for(pack);
+    assert_ne!(failing, working);
+    note_synthesis(layer, Some(SynthesisRefusal::Failed("no memory".into())));
+    assert_eq!(model_turns(), start + 1);
+    note_synthesis(layer, None);
+    assert_eq!(model_turns(), start + 2);
+    assert_eq!(named_for(pack), working);
+}
+
+#[test]
 fn a_changed_file_is_not_decoded_from_its_old_index() {
     let dir = tempfile::tempdir().unwrap();
     let Some(file) = lumit_media::index::tests_support::fixture(dir.path()) else {

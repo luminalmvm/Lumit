@@ -192,7 +192,7 @@ class _WelcomeScreenFrbState extends State<WelcomeScreenFrb> {
     setState(() => _fetching = project.id);
     try {
       final path = await bringBackedUp(_ui, project);
-      if (path == null) return;
+      if (path == null || !mounted) return;
       final ui = _ui;
       app.openProject(path).then((_) => noticeMissingFootage(app, ui));
       widget.onDone();
@@ -501,7 +501,7 @@ class RecentProjectsList extends StatelessWidget {
                           openedAt: workspace.recentOpenedAt(paths[i]),
                           last: i == paths.length - 1,
                           onOpen: () {
-                            app.openProject(paths[i]);
+                            app.openOrStay(paths[i]);
                             onOpened?.call();
                           },
                           onForget: () => workspace.forgetProject(paths[i]),
@@ -528,7 +528,7 @@ class RecentProjectsList extends StatelessWidget {
           key: const ValueKey('welcome-menu-open'),
           onPressed: () {
             close(null);
-            app.openProject(path);
+            app.openOrStay(path);
             onOpened?.call();
           },
           child: Text(l10n.welcomeOpenProject),
@@ -778,7 +778,13 @@ class _RecentRowState extends State<_RecentRow> {
   /// The project's saved picture, or null when it has none — asked for **once**
   /// rather than per build. The row rebuilds on every hover, and a `stat` per
   /// rebuild would put the file system in a pointer path.
-  late final File? _thumb = _savedThumbnail(widget.path);
+  late File? _thumb = _savedThumbnail(widget.path);
+
+  @override
+  void didUpdateWidget(_RecentRow old) {
+    super.didUpdateWidget(old);
+    if (old.path != widget.path) _thumb = _savedThumbnail(widget.path);
+  }
 
   @override
   Widget build(BuildContext context) {

@@ -822,9 +822,7 @@ pub fn edit_saved_group(
     fields.insert("colour".to_owned(), details.colour.into());
     fields.insert("shelf".to_owned(), details.shelf.into());
     let text = serde_json::to_string_pretty(&saved).map_err(|_| BridgeError::InvalidPreset)?;
-    let part = from.with_extension("part");
-    std::fs::write(&part, text)
-        .and_then(|()| std::fs::rename(&part, from))
+    lumit_ingress::files::write_whole(from, text.as_bytes())
         .and_then(|()| std::fs::rename(from, to))
         .map_err(|_| BridgeError::InvalidPreset)
 }
@@ -1237,10 +1235,22 @@ pub fn expression_fault(
         current_depth: 0,
         inputs: None,
     });
+    let keys = match &held {
+        Some(BridgeScalar::Expression(_, _, keys)) => keys_of(keys.as_deref()),
+        Some(BridgeScalar::Keyframed(keys)) => keys_of(Some(keys)),
+        _ => None,
+    };
     let slot = own_slot(&context, &expression, held, seconds_of(time), row.as_ref());
     // On the interface's thread, as the sampler above is.
     lumit_core::expression::within_steps(lumit_core::expression::INTERFACE_STEPS, || {
-        lumit_core::expression::fault_in(language.read(), &expression, Some(context), slot)
+        lumit_core::expression::fault_in(
+            language.read(),
+            &expression,
+            Some(context),
+            slot,
+            row.as_ref().map(BridgeExpressionRow::core),
+            keys,
+        )
     })
 }
 
@@ -2220,6 +2230,44 @@ impl BridgeScalar {
         }
     }
 
+    #[frb(ignore)]
+    pub(crate) fn property(
+        &self,
+        animation: Animation,
+        offset: Rational,
+    ) -> Result<Property, BridgeError> {
+        use lumit_core::{anim::KEYS_UNDER_EXPRESSION, expression::script::SLOT_KEY};
+        let mut property = Property::fixed(0.0);
+        self.put(&mut property, animation, offset);
+        if let Some(keys) = self.keys_under_at(offset) {
+            let keys = serde_json::to_value(keys).map_err(|_| BridgeError::InvalidKeyframes)?;
+            if let Some(note) = property
+                .extra
+                .get_mut(SLOT_KEY)
+                .and_then(serde_json::Value::as_object_mut)
+            {
+                note.insert(KEYS_UNDER_EXPRESSION.into(), keys);
+            }
+        }
+        Ok(property)
+    }
+
+    #[frb(ignore)]
+    pub(crate) fn property_at(&self, offset: Rational) -> Result<Property, BridgeError> {
+        self.property(self.animation_at(offset)?, offset)
+    }
+
+    #[frb(ignore)]
+    pub(crate) fn written_on(
+        &self,
+        held: &Property,
+        offset: Rational,
+    ) -> Result<Property, BridgeError> {
+        let mut next = held.clone();
+        self.put(&mut next, self.animation_at(offset)?, offset);
+        Ok(next)
+    }
+
     /// Put `animation` on `property`: this channel's own, already checked by
     /// [`Self::animation_at`] and held to whatever bounds apply.
     ///
@@ -2475,7 +2523,7 @@ impl BridgeEffectValue {
             // As a shape gradient's stops, held to its cap and its ranges.
             (BridgeEffectValue::Gradient(stops), EffectValue::Gradient(target)) => {
                 use crate::api::layer::clamped_property;
-                *target = stops
+                let written = stops
                     .iter()
                     .take(lumit_core::shape::MAX_GRADIENT_STOPS)
                     .map(|s| {
@@ -2486,6 +2534,7 @@ impl BridgeEffectValue {
                         })
                     })
                     .collect::<Result<_, BridgeError>>()?;
+                *target = crate::expr_notes::keep(target, written);
                 Ok(())
             }
             _ => Err(BridgeError::ParamKindMismatch),
@@ -2994,17 +3043,27 @@ fn fill_derived(effect: &mut EffectInstance) -> Vec<String> {
     // The ids the instance holds, once: a Mesh warp's grid derives thousands
     // of rows, and asking the list for each one was millions of comparisons
     // on every read of the model.
-    let held: std::collections::HashSet<String> =
-        effect.params.iter().map(|p| p.id.clone()).collect();
+    let held: std::collections::HashMap<String, usize> = effect
+        .params
+        .iter()
+        .enumerate()
+        .map(|(at, p)| (p.id.clone(), at))
+        .collect();
     // `derived` answers `&'static [ParamSchema]` — a session-lived parse cache,
     // not a borrow of the instance — so the read is over before the write.
     for param in def.derived(effect) {
         let Some(value) = lumit_core::fx::builtins::default_param_value(&param.kind) else {
             continue; // a button has nothing to fill
         };
-        if !held.contains(param.id) {
-            effect.params.push(EffectParam::new(param.id, value));
-            added.push(param.id.to_owned());
+        match held.get(param.id).map(|at| &mut effect.params[*at].value) {
+            Some(kept) if std::mem::discriminant(kept) != std::mem::discriminant(&value) => {
+                *kept = value;
+            }
+            Some(_) => {}
+            None => {
+                effect.params.push(EffectParam::new(param.id, value));
+                added.push(param.id.to_owned());
+            }
         }
     }
     added
@@ -3468,10 +3527,10 @@ impl BridgeEffectInstance {
         if let Some(path) = origin {
             block.insert("origin".to_owned(), json!(path));
         }
-        // Anything else already under the key — §4's `graph`, a field a newer
-        // Lumit wrote — is kept: this call owns the text, not the block.
+        // A field a newer Lumit wrote is kept. The graph is not: it draws in
+        // place of the text, so the new text would never be seen.
         if let Some(serde_json::Value::Object(had)) = self.effect.extra.get(EXTRA_KEY) {
-            for (key, value) in had {
+            for (key, value) in had.iter().filter(|(key, _)| *key != "graph") {
                 block.entry(key.clone()).or_insert_with(|| value.clone());
             }
         }

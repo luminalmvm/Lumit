@@ -78,6 +78,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
 
   List<int> _found = const [];
   int _foundAt = -1;
+  String _foundText = '';
   int _replaceFrom = 0;
 
   int? _typing;
@@ -445,6 +446,14 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     }
   }
 
+  bool _allShown(int first, int count) {
+    final at = _rowOf(first);
+    return at >= 0 &&
+        at + count <= _rows.length &&
+        Iterable.generate(count, (i) => _rows[at + i].index == first + i)
+            .every((next) => next);
+  }
+
   void _join() {
     final layer = _entry?.layer;
     if (layer == null) return;
@@ -453,6 +462,10 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     if (picks.isEmpty) return;
     final first = picks.first;
     final count = picks.length == 1 ? 2 : picks.last - first + 1;
+    if (!_allShown(first, count)) {
+      _app.postNotice(l10n.captionsNothingToJoin, error: true);
+      return;
+    }
     if (_try(() => layer.mergeCues(first: first, count: count),
         refused: l10n.captionsNothingToJoin)) {
       _choose({first});
@@ -497,6 +510,9 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
   }
 
   void _findChanged() {
+    if (_find.text == _foundText) return;
+    _foundText = _find.text;
+    _foundAt = -1;
     _replaceFrom = 0;
     setState(_refind);
   }
@@ -722,7 +738,8 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
                 skipTraversal: true,
                 onKeyEvent: (_, event) {
                   if (event is! KeyDownEvent ||
-                      event.logicalKey != LogicalKeyboardKey.enter) {
+                      event.logicalKey != LogicalKeyboardKey.enter &&
+                          event.logicalKey != LogicalKeyboardKey.numpadEnter) {
                     return KeyEventResult.ignored;
                   }
                   _stepFound(HardwareKeyboard.instance.isShiftPressed ? -1 : 1);
@@ -916,7 +933,6 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     final frame = _ui.playheadFrame.value;
     final inside = frame > row.start && frame < row.end;
     final raised = row.cue.offsetX != 0 || row.cue.offsetY != 0;
-    final last = _rows.isNotEmpty && _rows.last.index == row.index;
     final emphasised = word != null && row.cue.words[word].emphasis;
     final cues = [
       row.cue,
@@ -934,10 +950,10 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
           action: 'captions.split'),
       MenuEntry(
           l10n.captionsJoinNext,
-          last
-              ? null
-              : () => _try(() => layer.mergeCues(first: row.index, count: 2),
-                  refused: l10n.captionsNothingToJoin)),
+          _allShown(row.index, 2)
+              ? () => _try(() => layer.mergeCues(first: row.index, count: 2),
+                  refused: l10n.captionsNothingToJoin)
+              : null),
       MenuEntry(
           raised ? l10n.captionsPutDown : l10n.captionsRaise,
           () => _try(() => layer.raiseCues(

@@ -205,7 +205,7 @@ impl LayerReference {
         let hold: Rational = rate.time_of_frame(hold_frames).map_err(bad)?.0;
         let resume = at_local.checked_add(hold).map_err(bad)?;
 
-        let mut map = self.retime_or_identity(&layer, in_local, out_local);
+        let mut map = self.retime_or_identity(&layer, in_local, out_local)?;
         // Split the curve where the freeze begins without changing it (the
         // razor's own move), so the moment held is exactly the moment that was
         // showing.

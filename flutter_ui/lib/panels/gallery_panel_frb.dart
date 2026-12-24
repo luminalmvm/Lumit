@@ -91,13 +91,21 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
 
   String get _album => _shownAlbum ?? _albums.firstOrNull ?? _firstAlbum;
 
+  void _reload() {
+    PaintingBinding.instance.imageCache
+      ..clear()
+      ..clearLiveImages();
+    _load();
+  }
+
   Future<void> _load() async {
     List<String> albums;
     List<BridgeStill> stills;
+    String? album;
     try {
       albums = await listStillAlbums();
       if (!mounted) return;
-      final album = _shownAlbum != null && albums.contains(_shownAlbum)
+      album = _shownAlbum != null && albums.contains(_shownAlbum)
           ? _shownAlbum!
           : albums.firstOrNull;
       _shownAlbum = album;
@@ -106,7 +114,7 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
       albums = const [];
       stills = const [];
     }
-    if (!mounted) return;
+    if (!mounted || _shownAlbum != album) return;
     setState(() {
       _albums = albums;
       _stills = stills;
@@ -258,7 +266,7 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
     } catch (_) {
       // A name taken, or a file that would not move.
     }
-    _load();
+    _reload();
   }
 
   Future<void> _move(BridgeStill still, String album) async {
@@ -267,7 +275,7 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
       _follow(still, moved);
     } catch (_) {
     }
-    _load();
+    _reload();
   }
 
   /// A still that moved on disk is still the Viewer's reference.
@@ -291,7 +299,7 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
     if (ui.grade.reference.value?.still == still.path) {
       ui.grade.compareWith(null);
     }
-    _load();
+    _reload();
   }
 
   Future<void> _newAlbum() async {
@@ -319,11 +327,20 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
         label: l10n.name);
     if (name == null || name.trim().isEmpty) return;
     try {
-      _shownAlbum = await renameStillAlbum(album: album, name: name.trim());
+      final before = _stills;
+      final renamed = await renameStillAlbum(album: album, name: name.trim());
+      String file(BridgeStill s) => s.path.split(RegExp(r'[/\\]')).last;
+      final now = {
+        for (final s in await listStills(album: renamed)) file(s): s
+      };
+      for (final was in before) {
+        if (now[file(was)] case final still?) _follow(was, still);
+      }
+      _shownAlbum = renamed;
     } catch (_) {
       // A name taken.
     }
-    _load();
+    _reload();
   }
 
   Future<void> _deleteAlbum() async {
@@ -334,12 +351,15 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
       return;
     }
     try {
+      final held = ui.grade.reference.value?.still;
+      final shown = _stills.any((s) => s.path == held);
       await deleteStillAlbum(album: album);
+      if (shown) ui.grade.compareWith(null);
     } catch (_) {
       // Already gone.
     }
     _shownAlbum = null;
-    _load();
+    _reload();
   }
 
   @override

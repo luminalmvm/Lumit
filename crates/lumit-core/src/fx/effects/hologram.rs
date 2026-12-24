@@ -593,10 +593,11 @@ impl Hologram {
     #[must_use]
     pub fn packed(self, p: Params<'_>, w: u32, h: u32) -> HologramParams {
         let time = f64::from(p.float(Self::DERIVED_TIME, 0.0));
-        let foil = pack::foil_of(&self);
+        let [_, _, fw, fh] = super::vignette::frame_in(p, w, h);
+        let foil = motion::swung(pack::foil_of(&self), p);
         let m = motion::read(&foil, p, time);
         HologramParams {
-            blocks: pack::blocks(&self, &foil, w, h, &m),
+            blocks: pack::blocks(&self, &foil, w, h, [fw, fh], &m),
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
         }
     }

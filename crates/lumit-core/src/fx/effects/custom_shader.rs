@@ -165,6 +165,11 @@ pub fn program_of(inst: &EffectInstance) -> Option<&'static crate::fx::shader::S
     crate::fx::shader::program_for(source_of(inst)?).ok()
 }
 
+#[must_use]
+pub fn unread(inst: &EffectInstance) -> bool {
+    (graph_of(inst).is_some() || source_of(inst).is_some()) && program_of(inst).is_none()
+}
+
 /// The Custom shader's behaviour.
 ///
 /// It takes the **default [`Signature::Image`](crate::fx::registry::Signature)** with
@@ -210,6 +215,10 @@ impl EffectDef for CustomShaderDef {
         push(HASH_HI, Value::Int((hash >> 32) as u32 as i32));
         push(HASH_LO, Value::Int(hash as u32 as i32));
         push(COMP_SCALE, Value::Float(cx.px_scale));
+    }
+
+    fn derived_spatial(&self) -> &'static [ParamId] {
+        &[COMP_SCALE]
     }
 
     fn moves_with_time(&self, inst: &EffectInstance) -> bool {

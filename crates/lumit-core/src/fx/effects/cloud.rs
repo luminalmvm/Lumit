@@ -238,6 +238,10 @@ pub struct Cloud {
     pub fade_distance: f32,
 }
 
+impl Cloud {
+    pub const DERIVED_WIND: ParamId = ParamId::new("derived.wind");
+}
+
 pub struct CloudDef;
 
 impl EffectDef for CloudDef {
@@ -249,7 +253,12 @@ impl EffectDef for CloudDef {
         false
     }
 
-    fn resolve_derived(&self, _cx: &ResolveCx<'_>, _push: &mut dyn FnMut(ParamId, Value)) {}
+    fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
+        let shown = (cx.lt - cx.context.comp_time, cx.lt);
+        if let Some(rate) = (cx.inst).mean_rate("wind_speed", shown, cx.context.clone()) {
+            push(Cloud::DERIVED_WIND, Value::Float(rate as f32));
+        }
+    }
 }
 
 #[must_use]

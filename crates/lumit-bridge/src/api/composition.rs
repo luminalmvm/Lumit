@@ -429,7 +429,8 @@ pub enum BridgePlaybackMode {
 
 /// One animated mask's shape at a moment: which mask, on which layer,
 /// and the path it is showing there. A keyed shape item comes the same way,
-/// its id in `mask`.
+/// its id in `mask`. Art that moves with no keyed shape has a nil `mask` and
+/// no points.
 ///
 /// `art_shift` is how far a shape layer's picture has moved from where it is
 /// at the head of the layer, px, which the points are drawn with. Nought for a
@@ -898,9 +899,7 @@ impl CompositionReference {
     pub fn precompose_sound_mix(&self, name: String) -> Result<LayerReference, BridgeError> {
         use crate::api::{layer::BridgeLayerKind, scene_layers::bridge_kind};
         use lumit_core::anim::Property;
-        use lumit_core::model::{
-            Composition, EffectInstance, Layer, LayerKind, MotionBlur, ProjectItem,
-        };
+        use lumit_core::model::{Composition, Layer, LayerKind, MotionBlur, ProjectItem};
         use lumit_core::ops::AutoFolderKind;
         use lumit_core::ops::Op;
         use lumit_core::sequence::{Clip, ClipSource};
@@ -1054,6 +1053,10 @@ impl CompositionReference {
         let mut made: Vec<Composition> = Vec::new();
         let mut mix_layers: Vec<Layer> = Vec::new();
         for row in &rows {
+            if row.is_bus() {
+                mix_layers.push(row.clone());
+                continue;
+            }
             let split = match &row.kind {
                 LayerKind::Sequence { clips } => Some(baked(clips)),
                 LayerKind::Footage { item } if row.retime.is_none() => {
@@ -1081,18 +1084,14 @@ impl CompositionReference {
                         l.audio_only = true;
                         l.label = row.label;
                         l.switches.fx = row.switches.fx;
+                        l.audio_gain_db = row.audio_gain_db;
                         // The rack rides on the clips, and not on the row's
                         // Precomp layer as well: a rack there is a bus over the
                         // whole row. An id is what finds an instance, so no two
                         // copies may share one.
-                        l.effects = row
-                            .effects
-                            .iter()
-                            .map(|e| EffectInstance {
-                                id: Uuid::now_v7(),
-                                ..e.clone()
-                            })
-                            .collect();
+                        if let Some(copy) = crate::edits::layer_copy(row) {
+                            (l.effects, l.graph) = (copy.effects, copy.graph);
+                        }
                         l
                     })
                     .collect(),
@@ -1109,6 +1108,12 @@ impl CompositionReference {
                     whole.volume_db = Property::zero();
                     whole.pan = Property::zero();
                     whole.markers = Vec::new();
+                    whole.id = Uuid::now_v7();
+                    whole.audio_routes = Default::default();
+                    whole.automation = Default::default();
+                    whole.duck = None;
+                    whole.parent = None;
+                    whole.matte = None;
                     vec![whole]
                 }
             };
@@ -1120,7 +1125,11 @@ impl CompositionReference {
                 row.out_point.0,
                 centred(),
             );
+            row_layer.id = row.id;
             row_layer.audio_only = true;
+            row_layer.audio_routes = row.audio_routes.clone();
+            row_layer.automation = row.automation;
+            row_layer.duck = row.duck.clone();
             row_layer.in_point = row.in_point;
             row_layer.out_point = row.out_point;
             row_layer.start_offset = row.start_offset;
@@ -1924,12 +1933,7 @@ impl CompositionReference {
             })
             .collect();
         for (id, copy) in &copies {
-            if let Some(label) = doc.item_labels.get(id) {
-                ops.push(Op::SetItemLabel {
-                    id: *copy,
-                    label: *label,
-                });
-            }
+            ops.extend(crate::edits::item_notes(&doc, *id, *copy));
         }
         for (folder, children) in folders {
             ops.push(Op::SetFolderChildren { folder, children });
@@ -2099,6 +2103,31 @@ impl CompositionReference {
         Ok(())
     }
 
+    #[frb(ignore)]
+    pub(crate) fn marked_stretch(
+        state: &LumitBridgeState,
+        doc: &lumit_core::model::Document,
+        comp: &lumit_core::model::Composition,
+        item: Uuid,
+        whole: lumit_core::time::Rational,
+    ) -> Option<(
+        lumit_core::time::Rational,
+        lumit_core::time::Rational,
+        lumit_core::time::Rational,
+    )> {
+        let Some(lumit_core::model::ProjectItem::Footage(footage)) = doc.item(item) else {
+            return None;
+        };
+        let trim = doc.footage_trims.get(&item)?;
+        let (start, end) = trim
+            .span(whole)
+            .filter(|_| Self::runs_as_video(state, footage))?;
+        let length = lumit_core::time::CompTime(end.checked_sub(start).ok()?);
+        let frames = comp.frame_rate.nearest_frame_at(length).max(1);
+        let length = comp.frame_rate.time_of_frame(frames).ok()?.0;
+        Some((start, start.checked_add(length).ok()?, length))
+    }
+
     /// The layers placing footage item `item` in `comp` makes, before anything
     /// is added: the layer itself, and each sound row split off beside it.
     /// What [`Self::add_footage_layer`] adds, and what a script adds too.
@@ -2132,18 +2161,8 @@ impl CompositionReference {
         // The stretch marked on the source side, when a video has one: the
         // layer starts on its In and lasts to its Out, in whole frames.
         let zero = lumit_core::time::Rational::ZERO;
-        let marked = doc
-            .footage_trims
-            .get(&item)
-            .filter(|_| runs)
-            .and_then(|trim| trim.span(out))
-            .and_then(|(start, end)| {
-                let length = lumit_core::time::CompTime(end.checked_sub(start).ok()?);
-                let frames = comp.frame_rate.nearest_frame_at(length).max(1);
-                let length = comp.frame_rate.time_of_frame(frames).ok()?.0;
-                Some((start, start.checked_add(length).ok()?, length))
-            });
-        let (source_in, source_out, out) = marked.unwrap_or((zero, out, out));
+        let (source_in, source_out, out) =
+            Self::marked_stretch(p, doc, comp, item, out).unwrap_or((zero, out, out));
 
         // What the layer sounds, and what each row split off beside it
         // does: nothing beside it unless the file has several streams and
@@ -2371,6 +2390,9 @@ impl CompositionReference {
             .frame_rate
             .time_of_frame(frame)
             .map_err(|_| BridgeError::InvalidTime)?;
+        let at = time.0.to_f64();
+        let context = lumit_core::model::comp_context(&self.document()?, &comp, at);
+        let _on = lumit_core::expression::OnLayer::at(context, at);
         let mut out = Vec::new();
         for layer in &comp.layers {
             // A mask lives on its layer's clock, as every other property does.
@@ -2407,6 +2429,16 @@ impl CompositionReference {
                             lumit_core::model::art_shift(layer, local.to_f64())
                         });
                         push(item.id, &item.path_at(local.to_f64()), shift);
+                    }
+                }
+                if shift.is_none() {
+                    let shift = lumit_core::model::art_shift(layer, local.to_f64());
+                    if shift != (0.0, 0.0) {
+                        let none = lumit_core::mask::BezierPath {
+                            vertices: Vec::new(),
+                            closed: false,
+                        };
+                        push(Uuid::nil(), &none, shift);
                     }
                 }
             }
@@ -3112,7 +3144,12 @@ impl CompositionReference {
             .collect();
         crate::plugin_answers::settle(&before, &mut nodes);
         let mut graph = crate::api::comp_graph::wiring_into(wiring, nodes);
-        graph.keep_canvas(self.graph_of(&doc)?);
+        let held = self.graph_of(&doc)?;
+        graph.keep_canvas(held);
+        graph.drop_lost(held, Some(&doc));
+        graph
+            .validate_where(Some(&doc), |edge| held.edges.contains(edge))
+            .map_err(|why| BridgeError::OpError(why.into()))?;
         self.commit(lumit_core::ops::Op::SetCompGraph {
             comp: self.id,
             graph: Box::new(graph),
@@ -3218,18 +3255,17 @@ impl CompositionReference {
         let doc = self.document()?;
         let mut graph = self.graph_of(&doc)?.clone();
         // An Input's id is its parameter outside the graph, so a copy landing
-        // beside its original takes the next free `_2`, as a new Input does.
+        // beside its original takes one no Input has had, as a new Input does.
         let mut taken: std::collections::HashSet<String> =
             graph.inputs().map(|i| i.id.clone()).collect();
         for node in &mut added.nodes {
-            if let lumit_core::comp_graph::GraphNode::Input { input, .. } = node {
-                let stem = input.id.clone();
-                let mut n = 2;
-                while taken.contains(&input.id) {
-                    input.id = format!("{stem}_{n}");
-                    n += 1;
+            if let lumit_core::comp_graph::GraphNode::Input { id, input, .. } = node {
+                if !taken.insert(input.id.clone()) {
+                    let made: String = id.simple().to_string().chars().skip(24).collect();
+                    let stem = input.id.split('_').next().unwrap_or_default();
+                    input.id = format!("{stem}_{made}");
+                    taken.insert(input.id.clone());
                 }
-                taken.insert(input.id.clone());
             }
         }
         // A pasted box starts shut, as a box added any other way does. A saved
@@ -3554,14 +3590,9 @@ impl CompositionReference {
         delta: i64,
         nudge_ticks: i64,
     ) -> Result<(), BridgeError> {
-        let Some(earliest) = moving
-            .iter()
-            .map(|l| comp.frame_rate.frame_at(l.in_point))
-            .min()
-        else {
+        let Some(earliest) = moving.iter().map(|l| l.in_point.0).min() else {
             return Ok(());
         };
-        let delta = delta.max(-earliest.max(0));
         if delta == 0 && nudge_ticks == 0 {
             return Ok(());
         }
@@ -3579,16 +3610,7 @@ impl CompositionReference {
             .and_then(|part| travel.checked_add(part))
             .map_err(|_| BridgeError::InvalidFrameRate)?;
         // Never before comp zero, part of a frame or not.
-        if travel.is_negative()
-            && moving.iter().any(|l| {
-                l.in_point
-                    .0
-                    .checked_add(travel)
-                    .map_or(true, |t| t.is_negative())
-            })
-        {
-            return Ok(());
-        }
+        let travel = held_at_zero(travel, earliest)?;
         self.commit_travels(moving.iter().map(|l| (*l, travel)).collect())
     }
 
@@ -3639,12 +3661,11 @@ impl CompositionReference {
             let Some(l) = by_id.get(id).copied() else {
                 continue;
             };
-            let delta = delta.max(-comp.frame_rate.frame_at(l.in_point).max(0));
             let travel = comp
                 .frame_rate
                 .time_of_frame(delta)
                 .map_err(|_| BridgeError::InvalidFrameRate)?;
-            moves.push((l, travel.0));
+            moves.push((l, held_at_zero(travel.0, l.in_point.0)?));
         }
         self.commit_travels(moves)
     }
@@ -3685,6 +3706,18 @@ impl CompositionReference {
     }
 }
 
+#[frb(ignore)]
+fn held_at_zero(
+    travel: lumit_core::time::Rational,
+    from: lumit_core::time::Rational,
+) -> Result<lumit_core::time::Rational, BridgeError> {
+    let zero = lumit_core::time::Rational::ZERO;
+    let back = zero
+        .checked_sub(from.max(zero))
+        .map_err(|_| BridgeError::InvalidFrameRate)?;
+    Ok(travel.max(back))
+}
+
 /// The layer-group half of this surface, and the selection twins that share its
 /// roads: what `get_model` hands the Timeline for a group, and what the edits
 /// do.
@@ -3698,6 +3731,6 @@ impl CompositionReference {
 /// In this file rather than in `api/tests.rs` because the crate builds as a
 /// `cdylib` only and has no `rlib` for an integration test to link — and behind
 /// this `#[cfg(test)]`, which is where the CI panic-grep over the API surface
-/// stops reading (`ci.yml`, `no-panics-in-frb-api`).
+/// stops reading (`ci.yml`, the `plan` job).
 #[cfg(test)]
 mod group_tests;

@@ -121,6 +121,7 @@ class _MasterStripState extends State<MasterStrip> {
   }
 
   void _cancel() {
+    if (_dragDb == null) return;
     mixerCancel(widget.comp, const BridgeMixTarget.master(), _fromDb, _ui);
     setState(() => _dragDb = null);
   }

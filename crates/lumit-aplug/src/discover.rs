@@ -195,10 +195,10 @@ fn collect(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        match path.extension().and_then(|ext| ext.to_str()) {
-            Some("clap" | crate::vst3::BUNDLE_EXTENSION) => found.push(path),
-            _ if depth < MAX_DEPTH && path.is_dir() => collect(&path, depth + 1, found),
-            _ => {}
+        if crate::abi::Abi::of(&path).is_some() {
+            found.push(path);
+        } else if depth < MAX_DEPTH && path.is_dir() {
+            collect(&path, depth + 1, found);
         }
     }
 }

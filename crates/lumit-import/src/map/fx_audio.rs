@@ -46,7 +46,7 @@ fn shared(conv: &mut Conv<'_>, fx: &mut Fx<'_>, node: &Property) {
         );
     }
     fx.float(conv, &id("Maximum Height"), "height", 1.0, 0.0);
-    fx.float(conv, &id("Thickness"), "thickness", 1.0, 0.1);
+    fx.float(conv, &id("Thickness"), "thickness", 1.0, 0.0);
     fx.float(conv, &id("Softness"), "softness", 1.0, 0.0);
     fx.colour(conv, &id("Inside Color"), "inside_colour");
     fx.colour(conv, &id("Outside Color"), "outside_colour");
@@ -71,6 +71,15 @@ pub(super) fn audio_spectrum(
     let mut fx = Fx::new(path, node, row)?;
     let id = |name: &str| named(node, name);
     shared(conv, &mut fx, node);
+    fx.float(conv, &id("Start Frequency"), "start_frequency", 1.0, 0.0);
+    fx.float(conv, &id("End Frequency"), "end_frequency", 1.0, 0.0);
+    fx.float(conv, &id("Frequency bands"), "bands", 1.0, 0.0);
+    fx.float(conv, &id("Hue Interpolation"), "hue_spread", 1.0, 0.0);
+    // Display Options: 1 Digital, 2 Analog lines, 3 Analog dots.
+    fx.choice(conv, &id("Display Options"), "shape", |v| match v {
+        2 | 3 => (lumit_core::fx::effects::audio_spectrum::SHAPE_LINE, None),
+        _ => (lumit_core::fx::effects::audio_spectrum::SHAPE_BARS, None),
+    });
     // Its Polar Path is a circle round the Start Point, and Ring is a circle
     // between From and To.
     if fx
@@ -87,15 +96,6 @@ pub(super) fn audio_spectrum(
             "a Ring between its Start and End points",
         );
     }
-    fx.float(conv, &id("Start Frequency"), "start_frequency", 1.0, 1.0);
-    fx.float(conv, &id("End Frequency"), "end_frequency", 1.0, 1.0);
-    fx.float(conv, &id("Frequency bands"), "bands", 1.0, 2.0);
-    fx.float(conv, &id("Hue Interpolation"), "hue_spread", 1.0, 0.0);
-    // Display Options: 1 Digital, 2 Analog lines, 3 Analog dots.
-    fx.choice(conv, &id("Display Options"), "shape", |v| match v {
-        2 | 3 => (lumit_core::fx::effects::audio_spectrum::SHAPE_LINE, None),
-        _ => (lumit_core::fx::effects::audio_spectrum::SHAPE_BARS, None),
-    });
     side_options(conv, &mut fx, &id("Side Options"));
     fx.float(conv, &id("Duration Averaging"), "smoothing", 1.0, 0.0);
     fx.drop_params(
@@ -122,7 +122,7 @@ pub(super) fn audio_waveform(
         EffectValue::Choice(lumit_core::fx::effects::audio_spectrum::SHAPE_WAVEFORM),
     );
     shared(conv, &mut fx, node);
-    fx.float(conv, &id("Displayed Samples"), "bands", 1.0, 2.0);
+    fx.float(conv, &id("Displayed Samples"), "bands", 1.0, 0.0);
     side_options(conv, &mut fx, &id("Waveform Options"));
     fx.drop_params(conv, &["Display Options"]);
     fx.done()

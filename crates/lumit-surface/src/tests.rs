@@ -89,6 +89,31 @@ fn a_hub_conversation_round_trips_in_big_endian() {
 }
 
 #[test]
+fn a_fader_read_both_ways_moves_each_by_its_own_travel() {
+    let mapping = |kind| MidiMapping {
+        control: MidiControl {
+            port: "Faders".into(),
+            channel: 0,
+            kind,
+            number: 7,
+        },
+        encoding: Encoding::Absolute,
+        target: Target::Param {
+            param: "saturation".into(),
+            axis: None,
+        },
+    };
+    let mut midi = Midi::default();
+    midi.set_mappings(vec![mapping(MidiKind::Cc), mapping(MidiKind::Cc14)]);
+    let mut events = Vec::new();
+    for _ in 0..2 {
+        midi.take("Faders", &[0xB0, 7, 100], &mut events);
+        midi.take("Faders", &[0xB0, 39, 5], &mut events);
+    }
+    assert_eq!(events, []);
+}
+
+#[test]
 fn relative_encoders_read_their_steps() {
     for (encoding, up, down) in [
         (Encoding::TwosComplement, 1, 127),

@@ -248,6 +248,18 @@ impl LayerReference {
         };
         if let (Some((from_w, from_h)), Some((to_w, to_h))) = sizes {
             let tr = &layer.transform;
+            let still = |p: &lumit_core::anim::Property, k: f64| match p.animation {
+                lumit_core::anim::Animation::Static(v) => v * (1.0 - k),
+                _ => 0.0,
+            };
+            ops.extend(lumit_core::ops::children_moved_back(
+                &comp,
+                self.layer_id,
+                (
+                    still(&tr.anchor_x, to_w / from_w),
+                    still(&tr.anchor_y, to_h / from_h),
+                ),
+            ));
             for (prop, property, k) in [
                 (TransformProp::AnchorX, &tr.anchor_x, to_w / from_w),
                 (TransformProp::AnchorY, &tr.anchor_y, to_h / from_h),
@@ -274,6 +286,41 @@ impl LayerReference {
                     retime: None,
                 },
             ));
+        }
+        let placed = match kind {
+            LayerKind::Precomp { comp } => crate::edits::graph_inputs_for(&doc, comp),
+            _ => None,
+        };
+        let graph = lumit_core::comp_graph::NODE_GRAPH;
+        let had = layer.graph_inputs.as_ref();
+        let had = had.is_some_and(|i| i.effect.match_name == graph);
+        if was != new_id && (placed.is_some() || had) {
+            ops.push(Op::SetLayerGraphInputs {
+                comp: self.comp_id,
+                layer: self.layer_id,
+                inputs: placed.map(Box::new),
+            });
+        }
+        let streams = match kind {
+            LayerKind::Footage { item } => {
+                let proj = self.project()?;
+                let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
+                let count = match doc.item(item) {
+                    Some(lumit_core::model::ProjectItem::Footage(f)) => {
+                        crate::streams::of_item(&state, f).len()
+                    }
+                    _ => 0,
+                };
+                crate::streams::kept(&layer.audio_streams, count)
+            }
+            _ => layer.audio_streams.clone(),
+        };
+        if streams != layer.audio_streams {
+            ops.push(Op::SetLayerAudioStreams {
+                comp: self.comp_id,
+                layer: self.layer_id,
+                streams,
+            });
         }
         self.commit(Op::Batch { ops })?;
         Ok(true)

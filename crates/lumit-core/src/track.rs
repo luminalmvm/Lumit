@@ -519,6 +519,16 @@ pub fn tracked_source_id(layer: &Layer) -> Option<Uuid> {
     match layer.kind {
         LayerKind::Footage { item } => Some(item),
         LayerKind::Precomp { comp } => Some(comp),
+        LayerKind::Sequence { .. } => {
+            let played = crate::planes::sources::of_layer(layer);
+            match played.as_slice() {
+                [one] => match one.kind {
+                    LayerKind::Footage { item } => Some(item),
+                    _ => None,
+                },
+                _ => None,
+            }
+        }
         _ => None,
     }
 }
@@ -623,6 +633,7 @@ pub fn bake_solve_link(
         comp,
         layer: camera,
         solve_link: None,
+        base: None,
     });
     let mut track = keys.into_iter();
     for prop in props {

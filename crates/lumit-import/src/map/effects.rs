@@ -163,7 +163,12 @@ fn pseudo(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Effec
             (Some("float"), _) => ControlKind::Number,
             (Some("colour"), _) => ControlKind::Colour,
             (Some("point" | "point3"), _) => {
-                for (axis, suffix) in ["x", "y"].into_iter().enumerate() {
+                let axes = if leaf.value_type.as_deref() == Some("point3") {
+                    &["x", "y", "z"][..]
+                } else {
+                    &["x", "y"][..]
+                };
+                for (axis, suffix) in axes.iter().enumerate() {
                     let value = from_node(conv, &here, leaf, axis, 0.0);
                     controls.push(Control {
                         id: format!("{id}_{suffix}"),
@@ -180,23 +185,42 @@ fn pseudo(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Effec
             }
             _ => continue,
         };
-        let value = match kind {
-            ControlKind::Colour => EffectValue::Colour([
-                from_node(conv, &here, leaf, 0, 0.0),
-                from_node(conv, &here, leaf, 1, 0.0),
-                from_node(conv, &here, leaf, 2, 0.0),
-                from_node(conv, &here, leaf, 3, 1.0),
-            ]),
-            ControlKind::Checkbox => {
-                EffectValue::Bool(from_node(conv, &here, leaf, 0, 0.0).value_at(0.0) != 0.0)
+        let still = |conv: &mut Conv<'_>| {
+            let (value, moves) = super::props::starting_value(leaf);
+            if moves {
+                conv.report.row(
+                    here.clone(),
+                    Outcome::Adjusted,
+                    Reason::EffectParamApproximated {
+                        effect: here.property.clone().unwrap_or_default(),
+                        param: label.clone(),
+                        imported_as: super::props::STARTS_ON.to_string(),
+                    },
+                );
             }
+            value
+        };
+        let value = match kind {
+            ControlKind::Colour => {
+                let mut light = |axis| {
+                    let p = from_node(conv, &here, leaf, axis, 0.0);
+                    super::fx_colour::map_values(p, |v| f64::from(super::srgb_to_linear(v))).0
+                };
+                EffectValue::Colour([
+                    light(0),
+                    light(1),
+                    light(2),
+                    from_node(conv, &here, leaf, 3, 1.0),
+                ])
+            }
+            ControlKind::Checkbox => EffectValue::Bool(still(conv).unwrap_or(0.0) != 0.0),
             ControlKind::Number | ControlKind::Angle => {
                 EffectValue::Float(from_node(conv, &here, leaf, 0, 0.0))
             }
             // After Effects counts a dropdown's options from 1.
-            ControlKind::Menu => EffectValue::Choice(
-                (from_node(conv, &here, leaf, 0, 1.0).value_at(0.0) - 1.0).max(0.0) as u32,
-            ),
+            ControlKind::Menu => {
+                EffectValue::Choice((still(conv).unwrap_or(1.0) - 1.0).max(0.0) as u32)
+            }
         };
         let default = match &value {
             EffectValue::Float(p) => [p.value_at(0.0), 0.0, 0.0, 0.0],

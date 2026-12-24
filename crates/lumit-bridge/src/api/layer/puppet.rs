@@ -42,33 +42,23 @@ impl BridgePuppetPin {
         }
     }
 
-    /// The engine's pin this describes. Every channel is converted before any
-    /// of them is assigned, so a bad fifth channel cannot leave a pin half
-    /// written; the extent is clamped rather than trusted, because a negative
-    /// or infinite radius would reach nothing for ever after.
+    /// The engine's pin this describes. The extent is clamped rather than
+    /// trusted, because a negative or infinite radius would reach nothing for
+    /// ever after.
     #[frb(ignore)]
     pub(super) fn write_at(
         &self,
         offset: Rational,
     ) -> Result<lumit_core::puppet::PuppetPin, BridgeError> {
-        let x = self.x.animation_at(offset)?;
-        let y = self.y.animation_at(offset)?;
-        let rotation = self.rotation.animation_at(offset)?;
-        let scale = self.scale.animation_at(offset)?;
-        let amount = self.amount.animation_at(offset)?;
-        let property = |animation| Property {
-            animation,
-            extra: serde_json::Map::new(),
-        };
         Ok(lumit_core::puppet::PuppetPin {
             id: self.id,
             name: self.name.clone(),
             kind: self.kind.write(),
-            x: property(x),
-            y: property(y),
-            rotation: property(rotation),
-            scale: property(scale),
-            amount: property(amount),
+            x: self.x.property_at(offset)?,
+            y: self.y.property_at(offset)?,
+            rotation: self.rotation.property_at(offset)?,
+            scale: self.scale.property_at(offset)?,
+            amount: self.amount.property_at(offset)?,
             extent: if self.extent.is_finite() {
                 self.extent.clamp(1.0, 10_000.0)
             } else {

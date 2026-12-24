@@ -15,8 +15,8 @@
 use crate::time::Rational;
 
 use super::{
-    cues::{Cue, CueWord},
-    files::{cue_of_lines, decode_entities, spaced_once, stamp, Stamp},
+    cues::Cue,
+    files::{cue_of_lines, decode_entities, letters, retime, spaced_once, stamp, Moment, Stamp},
     srt::timings,
     CaptionsError,
 };
@@ -114,7 +114,12 @@ pub fn read(text: &str) -> Result<Vec<Cue>, CaptionsError> {
             timings(lines[timing]).ok_or(CaptionsError::Unreadable { line: timing + 1 })?;
         let mut body = Vec::new();
         i = timing + 1;
-        while i < lines.len() && !lines[i].trim().is_empty() {
+        let timed = |i: usize| lines.get(i).is_some_and(|l| l.contains("-->"));
+        while i < lines.len()
+            && !(lines[i].is_empty()
+                || timings(lines[i]).is_some()
+                || lines[i].trim().is_empty() && (timed(i + 1) || timed(i + 2)))
+        {
             body.push(lines[i]);
             i += 1;
         }
@@ -132,29 +137,47 @@ pub fn read(text: &str) -> Result<Vec<Cue>, CaptionsError> {
 fn timed_cue(body: &[&str], start: Rational, end: Rational) -> Option<Cue> {
     let mut label = None;
     let mut plain = Vec::with_capacity(body.len());
-    let mut moments: Vec<Option<Rational>> = Vec::new();
-    for line in body {
-        let (text, line_moments, voice) = untag(line);
-        if label.is_none() {
-            label = voice;
+    let mut moments = Vec::new();
+    let mut before = 0;
+    let mut speaking: Option<String> = None;
+    let lines: Vec<_> = body
+        .iter()
+        .map(|line| untag(line))
+        .filter(|(text, _, _)| !text.is_empty())
+        .collect();
+    let dashes = lines.len() > 1 && lines.iter().all(|(text, _, _)| text.starts_with('-'));
+    for (text, line_moments, voice) in lines {
+        let said = text.trim_start_matches('-');
+        let dash = if dashes { text.len() - said.len() } else { 0 };
+        let mut text = text[dash..].trim_start().to_owned();
+        if let Some(name) = voice.filter(|v| speaking.as_ref() != Some(v)) {
+            if plain.is_empty() {
+                label = Some(name.clone());
+            } else {
+                before += letters(&name) + 1;
+                text.insert_str(0, &format!("{name}: "));
+            }
+            speaking = Some(name);
         }
-        plain.push(text);
-        moments.extend(line_moments);
+        let from = before;
+        moments.extend(
+            line_moments
+                .into_iter()
+                .map(|(n, at)| (from + n.saturating_sub(dash), at)),
+        );
+        before += letters(&text);
+        plain.push(if dashes { format!("- {text}") } else { text });
     }
     let mut cue = cue_of_lines(&plain, start, end)?;
-    if moments.len() == cue.words.len() && moments.iter().any(Option::is_some) {
-        retime(&mut cue.words, &moments, start, end);
-    }
+    retime(&mut cue, &moments, before);
     cue.label = label.map(|name| format!("{name}:"));
     Some(cue)
 }
 
-fn untag(line: &str) -> (String, Vec<Option<Rational>>, Option<String>) {
+fn untag(line: &str) -> (String, Vec<Moment>, Option<String>) {
     let mut text = String::new();
     let mut moments = Vec::new();
     let mut voice = None;
-    let mut pending: Option<Rational> = None;
-    let mut word_open = false;
     let mut rest = line;
     while !rest.is_empty() {
         if let Some(after) = rest.strip_prefix('<') {
@@ -169,40 +192,14 @@ fn untag(line: &str) -> (String, Vec<Option<Rational>>, Option<String>) {
                     voice = Some(decode_entities(name));
                 }
             } else if let Some(moment) = super::files::parse_stamp(tag) {
-                pending = Some(moment);
+                moments.push((letters(&text), moment));
             }
             rest = &after[close + 1..];
             continue;
         }
         let next = rest.find('<').unwrap_or(rest.len());
-        let piece = decode_entities(&rest[..next]);
-        for ch in piece.chars() {
-            if ch.is_whitespace() {
-                word_open = false;
-            } else if !word_open {
-                moments.push(pending.take());
-                word_open = true;
-            }
-            text.push(ch);
-        }
+        text.push_str(&decode_entities(&rest[..next]));
         rest = &rest[next..];
     }
     (spaced_once(&text), moments, voice)
-}
-
-/// Words given the moments written in front of them: each starts at its own
-/// moment, or where the one before ended, and runs to the next word's start.
-fn retime(words: &mut [CueWord], moments: &[Option<Rational>], start: Rational, end: Rational) {
-    let mut at = start;
-    let starts: Vec<Rational> = moments
-        .iter()
-        .map(|m| {
-            at = m.map_or(at, |m| m.clamp(start, end).max(at));
-            at
-        })
-        .collect();
-    for (i, word) in words.iter_mut().enumerate() {
-        word.start = starts[i];
-        word.end = starts.get(i + 1).copied().unwrap_or(end).max(word.start);
-    }
 }

@@ -1,6 +1,5 @@
 use lumit_core::fx::effects;
 use lumit_core::fx::params::Params;
-use lumit_core::fx::registry::EffectMetadata;
 use lumit_gpu::fx::FxEngine;
 use lumit_gpu::GpuContext;
 
@@ -23,7 +22,7 @@ impl GpuEffect for Crop {
         p: Params<'_>,
         _aux: AuxSlot<'_>,
     ) -> wgpu::Texture {
-        let c = effects::crop::Crop::read(p).packed();
+        let c = effects::crop::Crop::packed_in(p, w, h);
         let op = lumit_gpu::fx::utility::CropOp {
             edges: c.edges,
             band: c.band,

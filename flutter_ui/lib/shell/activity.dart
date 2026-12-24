@@ -136,6 +136,7 @@ class _ActivityHostState extends State<ActivityHost> {
       _exportsLanded();
       _exportSaid(exportWas);
     }
+    _turnQueue();
     final proxyWas = _proxy;
     _proxy = (widget.proxyPollFn ?? proxyPoll)();
     if (_proxy != proxyWas) _proxySaid(proxyWas);
@@ -147,6 +148,28 @@ class _ActivityHostState extends State<ActivityHost> {
     if (proxyWas is BridgeProxyState_Running &&
         _proxy is! BridgeProxyState_Running) {
       proxyJobChanged.value++;
+    }
+  }
+
+  bool _queued = false, _paused = false;
+
+  void _turnQueue() {
+    if (_export is BridgeExportState_Idle && !_queued) return;
+    try {
+      final items = exportQueueList();
+      _paused = items.any((item) => switch (item.state) {
+            BridgeExportQueueState_Running(:final paused) => paused,
+            _ => false,
+          });
+      _queued = items.any((item) => switch (item.state) {
+                BridgeExportQueueState_Waiting() ||
+                BridgeExportQueueState_Running() =>
+                  true,
+                _ => false,
+              }) &&
+          exportQueueGoesOn();
+    } catch (_) {
+      _queued = false;
     }
   }
 
@@ -288,6 +311,7 @@ class _ActivityHostState extends State<ActivityHost> {
   void _syncTimer() {
     if (_export is BridgeExportState_Running ||
         _proxy is BridgeProxyState_Running ||
+        _queued ||
         _sent.isNotEmpty ||
         _ui.playing.value) {
       _timer ??=
@@ -406,7 +430,9 @@ class _ActivityHostState extends State<ActivityHost> {
               ? 0.0
               : export.frame.toDouble() / export.total.toDouble(),
           exportCancel,
-          count: (frame: export.frame.toInt(), total: export.total.toInt()),
+          count: _paused
+              ? null
+              : (frame: export.frame.toInt(), total: export.total.toInt()),
         )
       else if (sent != null)
         sent,

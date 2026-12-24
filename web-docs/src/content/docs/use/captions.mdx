@@ -52,7 +52,7 @@ composition it shows **Create captions**, for the selected layer, and **Import c
 | Control | What it does |
 | --- | --- |
 | **Words per caption** | The most words a caption holds, up to 10. **Any** sets no limit. **1** shows one word at a time. |
-| **Gap** | Frames left empty between two captions, up to 60. |
+| **Gap** | Frames left empty between two captions, up to 60. It takes no more than half the time from one caption to the next. |
 | **Shortest**, **Longest** | How long a caption stays up, in seconds: from 0.1 to 10, and from 1 to 20. |
 | **Reading speed** | Characters a second, up to 40. A caption stays up longer to meet it, when there is room. **Off** leaves it out. |
 | **Speaker names** | **Names** puts the speaker's name in front when the speaker changes. **Dashes** puts a dash in front of each speaker's line when two share a caption. **Off** shows neither. |
@@ -182,7 +182,7 @@ or plain **Text**, on the composition's clock. WebVTT carries the time of every 
 
 **File ▸ Import ▸ Captions…** makes a caption layer from an `.srt`, `.vtt`, `.ttml`, `.dfxp`,
 `.xml`, `.ass`, `.ssa` or `.lrc` file. Words without their own times are spread over each caption by
-length.
+length. The voices a WebVTT file names become the layer's speakers.
 
 The [export](/use/export/) dialog's **Captions** row chooses how caption layers leave with
 the video: burned into the picture, as a subtitle file beside it, or carried inside it.

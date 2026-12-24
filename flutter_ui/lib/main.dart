@@ -117,9 +117,10 @@ Future<void> _start(List<String> args) async {
   // An invite link clicked in a browser starts Lumit with the link, and the
   // Shared project window opens on it once there is a window to open it in.
   state.launchInvite = inviteFromArgs(args);
-  state.launchPackage = packagePathFromArgs(args);
-  state.launchStyle = stylePathFromArgs(args);
-  state.launchTemplate = templatePathFromArgs(args);
+  state.launchFiles = [
+    for (final ending in ['.lfx', '.lumstyle', '.lumt'])
+      ...filesFromArgs(args, ending),
+  ];
   final ui = LumitUiState(state);
   faultTheme = () => ui.workspace.theme;
   // A double-clicked theme is in use before anything is drawn.
@@ -201,9 +202,7 @@ Future<void> _start(List<String> args) async {
       welcome: fromArgs == null &&
           state.launchResolve == null &&
           state.launchInvite == null &&
-          state.launchPackage == null &&
-          state.launchStyle == null &&
-          state.launchTemplate == null));
+          state.launchFiles.isEmpty));
   // The probe drives the measured gestures and writes its table, only when
   // asked for by the define — an ordinary build compiles all of it out of reach.
   if (probeProjectPath.isNotEmpty) startPerfProbe(state, ui, probeBridge);

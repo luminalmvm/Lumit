@@ -135,6 +135,15 @@ impl Warp {
             v_distort: (self.vertical_distortion / 100.0).clamp(-Self::MAX_TAPER, Self::MAX_TAPER),
             edge: self.edge.min(2),
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
+            frame: None,
+        }
+    }
+
+    #[must_use]
+    pub fn packed_in(p: Params<'_>) -> cpu::WarpParams {
+        cpu::WarpParams {
+            frame: crate::fx::schema::frame_rect(p),
+            ..Self::read(p).packed()
         }
     }
 }
@@ -147,6 +156,6 @@ impl EffectDef for WarpDef {
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
-        cpu::warp(rgba, w, h, &Warp::read(p).packed());
+        cpu::warp(rgba, w, h, &Warp::packed_in(p));
     }
 }
