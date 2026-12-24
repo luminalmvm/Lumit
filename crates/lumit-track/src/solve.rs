@@ -615,6 +615,11 @@ fn one_pass(
     if colinear(&edges, settings.colinear_ratio) {
         notes.push(SolveNote::ColinearBaselines);
     }
+    edges.extend(
+        rels.iter()
+            .filter(|r| r.dir.is_none())
+            .map(|r| (r.i, r.j, [0.0; 3])),
+    );
     let positions = average_positions(views, &edges, settings.position_iterations);
 
     let mut cams: Vec<BundleCamera> = Vec::with_capacity(views);
