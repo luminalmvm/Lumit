@@ -1,7 +1,7 @@
 
 import 'dart:async' show Timer, unawaited;
 import 'dart:math' show max, min;
-import 'dart:ui' show ViewFocusEvent, ViewFocusState;
+import 'dart:ui' show FlutterView, ViewFocusEvent, ViewFocusState;
 
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, kIsWeb, mergeSort;
@@ -1665,6 +1665,8 @@ class _Divider extends StatefulWidget {
   /// comfortable 7 px to grab where the gap is a hairline.
   static double extentFor(double gap) => gap < 7.0 ? 7.0 : gap;
 
+  static const double cornerReach = 8;
+
   @override
   State<_Divider> createState() => _DividerState();
 }
@@ -1673,7 +1675,82 @@ class _DividerState extends State<_Divider> {
   bool _hover = false;
   bool _dragging = false;
 
+  bool _lit = false;
+  bool _pulled = false;
+
+  static final Set<_DividerState> _mounted = {};
+  List<_DividerState> _corner = const [];
+
+  bool _held = false;
+
   DateTime? _lastTap;
+
+  @override
+  void initState() {
+    super.initState();
+    _mounted.add(this);
+  }
+
+  @override
+  void dispose() {
+    _mounted.remove(this);
+    for (final seam in _corner) {
+      seam._lit = false;
+      seam._pulled = false;
+    }
+    super.dispose();
+  }
+
+  FlutterView? get _view =>
+      context.findAncestorWidgetOfExactType<View>()?.view;
+
+  bool _reaches(Offset global) {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return false;
+    return MatrixUtils.transformRect(
+            box.getTransformTo(null), Offset.zero & box.size)
+        .inflate(_Divider.cornerReach)
+        .contains(global);
+  }
+
+  List<_DividerState> _meeting(Offset global) {
+    final view = _view;
+    final near = [
+      for (final seam in _mounted)
+        if (seam != this && seam._view == view && seam._reaches(global)) seam,
+    ];
+    return near.any((s) => s.widget.horizontal != widget.horizontal)
+        ? near
+        : const [];
+  }
+
+  void _setCorner(List<_DividerState> next) {
+    if (next.length == _corner.length && next.every(_corner.contains)) return;
+    for (final seam in _corner) {
+      if (!next.contains(seam)) seam._mark(lit: false, pulled: false);
+    }
+    for (final seam in next) {
+      seam._mark(lit: true, pulled: false);
+    }
+    setState(() => _corner = next);
+  }
+
+  void _mark({required bool lit, required bool pulled}) {
+    if (!mounted) return;
+    setState(() {
+      _lit = lit;
+      _pulled = pulled;
+    });
+  }
+
+  void _letGo() {
+    _held = false;
+    setState(() => _dragging = false);
+    for (final seam in _corner) {
+      seam._mark(lit: true, pulled: false);
+    }
+    if (!_hover) _setCorner(const []);
+  }
 
   double _extent() {
     final parent = context.findAncestorRenderObjectOfType<RenderBox>()?.size;
@@ -1685,16 +1762,18 @@ class _DividerState extends State<_Divider> {
   Widget build(BuildContext context) {
     final scope = ThemeScope.of(context);
     final t = scope.theme;
+    final hover = _hover || _lit;
+    final dragging = _dragging || _pulled;
     final step =
-        _hover || _dragging ? scope.motion.hoverIn : scope.motion.hoverOut;
+        hover || dragging ? scope.motion.hoverIn : scope.motion.hoverOut;
     // Flush panes (Studio): a seam of ground, brighter on hover and drag.
     // Cards: the room shows between them, a hairline on hover, accent
     // while dragging.
     final sharp = !t.tokens.roomed;
     final idle = t.m.ground;
-    final colour = _dragging
+    final colour = dragging
         ? t.m.drop
-        : _hover
+        : hover
             ? (sharp ? t.textPrimary : t.hairlineStrong)
             : idle;
     // The visible gap keeps the token width; the hit area is padded to a
@@ -1712,11 +1791,19 @@ class _DividerState extends State<_Divider> {
     // The ground goes edge to edge; the hairline stays [gap] wide inside it, so
     // hover and drag still light a hairline rather than the whole band.
     return MouseRegion(
-      cursor: widget.horizontal
-          ? SystemMouseCursors.resizeColumn
-          : SystemMouseCursors.resizeRow,
+      cursor: _corner.isNotEmpty
+          ? (defaultTargetPlatform == TargetPlatform.macOS
+              ? SystemMouseCursors.grab
+              : SystemMouseCursors.allScroll)
+          : widget.horizontal
+              ? SystemMouseCursors.resizeColumn
+              : SystemMouseCursors.resizeRow,
       onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
+      onHover: (e) => _setCorner(_meeting(e.position)),
+      onExit: (_) {
+        setState(() => _hover = false);
+        if (!_held) _setCorner(const []);
+      },
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         // Timed by hand, as a tab's double-click is: a double-tap recogniser
@@ -1744,13 +1831,34 @@ class _DividerState extends State<_Divider> {
             ),
           ),
         ),
-        onPanStart: (_) => setState(() => _dragging = true),
-        onPanEnd: (_) {
-          setState(() => _dragging = false);
-          widget.onDragEnd();
+        onPanDown: (d) {
+          _held = true;
+          _setCorner(_meeting(d.globalPosition));
         },
-        onPanCancel: () => setState(() => _dragging = false),
-        onPanUpdate: (d) => widget.onDrag(d.delta, _extent()),
+        onPanStart: (_) {
+          setState(() => _dragging = true);
+          for (final seam in _corner) {
+            seam._mark(lit: true, pulled: true);
+          }
+        },
+        onPanEnd: (_) {
+          final ends = {
+            widget.onDragEnd,
+            for (final seam in _corner)
+              if (seam.mounted) seam.widget.onDragEnd,
+          };
+          _letGo();
+          for (final end in ends) {
+            end();
+          }
+        },
+        onPanCancel: _letGo,
+        onPanUpdate: (d) {
+          widget.onDrag(d.delta, _extent());
+          for (final seam in _corner) {
+            if (seam.mounted) seam.widget.onDrag(d.delta, seam._extent());
+          }
+        },
         child: Container(
           width: widget.horizontal ? hit : null,
           height: widget.horizontal ? null : hit,
