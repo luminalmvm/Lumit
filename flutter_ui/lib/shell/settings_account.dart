@@ -291,7 +291,8 @@ class AccountSettings extends StatelessWidget {
         actions: [
           if (account.subscription != null && !account.onIphone)
             _button(t, 'manage', l10n.proManage,
-                () => unawaited(openSubscriptionPage(ui.account)))
+                () => unawaited(openSubscriptionPage(
+                    context.read<LumitState>(), ui.account)))
           else if (!(account.onIphone && account.pro))
             _button(t, 'pro', l10n.shareCloudSee,
                 () => unawaited(showProWindow(context))),

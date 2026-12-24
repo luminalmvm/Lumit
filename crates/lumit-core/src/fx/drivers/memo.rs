@@ -72,7 +72,7 @@ impl StreamMemo {
             audio,
             projection,
             budget: Cell::new(EVAL_BUDGET),
-            streams: RefCell::new(now.map(|(id, _, s)| (*id, Rc::clone(s))).collect()),
+            streams: RefCell::new(now.map(|(id, at, s)| ((*id, *at), Rc::clone(s))).collect()),
             arenas: RefCell::new(ArenaPool::default()),
             cross: true,
             stack,
@@ -87,5 +87,20 @@ impl StreamMemo {
         if !made.iter().any(|(k, at, _)| *k == id && *at == t.to_bits()) {
             made.push((id, t.to_bits(), Rc::clone(stream)));
         }
+    }
+}
+
+pub(super) type StreamAt = ((Uuid, u64), Rc<PointsStream>);
+
+impl Eval<'_> {
+    pub(super) fn kept(&self, id: Uuid, t: f64) -> Option<Rc<PointsStream>> {
+        let streams = self.streams.borrow();
+        let found = streams.iter().find(|(key, _)| *key == (id, t.to_bits()));
+        found.map(|(_, stream)| Rc::clone(stream))
+    }
+
+    pub(super) fn keep(&self, id: Uuid, t: f64, stream: &Rc<PointsStream>) {
+        let mut streams = self.streams.borrow_mut();
+        streams.push(((id, t.to_bits()), Rc::clone(stream)));
     }
 }

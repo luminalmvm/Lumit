@@ -64,6 +64,7 @@ struct TurbulentDisplaceParams {
     /// Was Invert; the seam applies it once instead. Always 0.
     _pad1: f32,
     bulge: f32,
+    frame: [f32; 4],
 }
 
 /// One resolved Tile (docs/08 §3.39). Mirrors `lumit_core::fx::cpu::TileParams`.
@@ -234,6 +235,7 @@ struct PolarParams {
     mix_amt: f32,
     to_polar: u32,
     edge: u32,
+    frame: [f32; 4],
 }
 
 /// One resolved Twirl (docs/08 §3.51). Mirrors
@@ -375,6 +377,7 @@ struct WaveWarpParams {
     /// 1 = scale Wave height by the matte.
     matte_on: f32,
     _pad1: u32,
+    frame: [f32; 4],
 }
 
 /// One resolved Warp (docs/08 §3.56). Mirrors
@@ -401,10 +404,10 @@ struct WarpParams {
     v_distort: f32,
     mix_amt: f32,
     style: u32,
-    /// 1 = scale Bend and both distortions by the matte.
     matte_on: f32,
     edge: u32,
-    _pad2: u32,
+    framed: u32,
+    frame: [f32; 4],
 }
 
 impl FxEngine {
@@ -453,6 +456,20 @@ impl FxEngine {
         matte: Option<&wgpu::Texture>,
         op: &WaveWarpOp,
     ) -> wgpu::Texture {
+        self.wave_warp_in(ctx, src, w, h, matte, op, [0.0, 0.0, w as f32, h as f32])
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn wave_warp_in(
+        &self,
+        ctx: &GpuContext,
+        src: &wgpu::Texture,
+        w: u32,
+        h: u32,
+        matte: Option<&wgpu::Texture>,
+        op: &WaveWarpOp,
+        frame: [f32; 4],
+    ) -> wgpu::Texture {
         let out = work_texture(ctx, w, h, "fx-wave-warp-out");
         self.dispatch_matted(
             ctx,
@@ -474,6 +491,7 @@ impl FxEngine {
                 shape: op.shape,
                 matte_on: f32::from(matte.is_some()),
                 _pad1: 0,
+                frame,
             }),
         );
         out
@@ -487,6 +505,20 @@ impl FxEngine {
         h: u32,
         matte: Option<&wgpu::Texture>,
         op: &WarpOp,
+    ) -> wgpu::Texture {
+        self.warp_in(ctx, src, w, h, matte, op, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn warp_in(
+        &self,
+        ctx: &GpuContext,
+        src: &wgpu::Texture,
+        w: u32,
+        h: u32,
+        matte: Option<&wgpu::Texture>,
+        op: &WarpOp,
+        frame: Option<[f32; 4]>,
     ) -> wgpu::Texture {
         let out = work_texture(ctx, w, h, "fx-warp-out");
         self.dispatch_matted(
@@ -506,7 +538,8 @@ impl FxEngine {
                 style: op.style,
                 matte_on: f32::from(matte.is_some()),
                 edge: op.edge,
-                _pad2: 0,
+                framed: u32::from(frame.is_some()),
+                frame: frame.unwrap_or([0.0, 0.0, w as f32, h as f32]),
             }),
         );
         out
@@ -603,6 +636,23 @@ impl FxEngine {
         mix: f32,
         edge: u32,
     ) -> wgpu::Texture {
+        let whole = [0.0, 0.0, w as f32, h as f32];
+        self.polar_coordinates_in(ctx, src, w, h, whole, to_polar, interp, mix, edge)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn polar_coordinates_in(
+        &self,
+        ctx: &GpuContext,
+        src: &wgpu::Texture,
+        w: u32,
+        h: u32,
+        frame: [f32; 4],
+        to_polar: bool,
+        interp: f32,
+        mix: f32,
+        edge: u32,
+    ) -> wgpu::Texture {
         let out = work_texture(ctx, w, h, "fx-polar-out");
         self.dispatch(
             ctx,
@@ -617,6 +667,7 @@ impl FxEngine {
                 mix_amt: mix,
                 to_polar: u32::from(to_polar),
                 edge,
+                frame,
             }),
         );
         out
@@ -702,6 +753,20 @@ impl FxEngine {
         matte: Option<&wgpu::Texture>,
         op: &TurbulentDisplaceOp,
     ) -> wgpu::Texture {
+        self.turbulent_displace_in(ctx, src, w, h, matte, op, [0.0, 0.0, w as f32, h as f32])
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn turbulent_displace_in(
+        &self,
+        ctx: &GpuContext,
+        src: &wgpu::Texture,
+        w: u32,
+        h: u32,
+        matte: Option<&wgpu::Texture>,
+        op: &TurbulentDisplaceOp,
+        frame: [f32; 4],
+    ) -> wgpu::Texture {
         let out = work_texture(ctx, w, h, "fx-turbdisplace-out");
         self.dispatch_matted(
             ctx,
@@ -727,6 +792,7 @@ impl FxEngine {
                 matte_on: f32::from(matte.is_some()),
                 _pad1: 0.0,
                 bulge: op.bulge,
+                frame,
             }),
         );
         out

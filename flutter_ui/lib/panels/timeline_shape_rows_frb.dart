@@ -1,4 +1,7 @@
 
+import 'dart:math' as math;
+import 'package:flutter/foundation.dart' show ValueListenable;
+
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/l10n/engine_labels.dart';
 import 'package:lumit_flutter/main.dart';
@@ -14,7 +17,6 @@ import '../l10n/strings.dart';
 import '../state/comp_time.dart';
 import '../state/template_controls.dart' show ControlRow;
 import '../state/timeline_columns.dart';
-import '../theme/theme.dart';
 import '../state/layer_bounds.dart' show shapeContentsRect;
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
@@ -47,6 +49,7 @@ class ShapeItemRow extends StatelessWidget {
   final VoidCallback? onToggle;
 
   final VoidCallback? onLabelTap;
+  final VoidCallback? onDeletePicked;
 
   const ShapeItemRow({super.key, 
     required this.layer,
@@ -57,6 +60,7 @@ class ShapeItemRow extends StatelessWidget {
     this.open = false,
     this.onToggle,
     this.onLabelTap,
+    this.onDeletePicked,
   });
 
   void _write(
@@ -169,6 +173,7 @@ class ShapeItemRow extends StatelessWidget {
       valueColumn: valueColumn,
       onRename: (name) => _write(name: name),
       onDelete: () => _write(delete: true),
+      onDeletePicked: onDeletePicked,
       deleteLabel: l10n.deleteShape,
       menuRows: (close) => _opRows(close, context),
       addRows: (close) => shapeAddRows(close, item.id, _adds,
@@ -176,6 +181,37 @@ class ShapeItemRow extends StatelessWidget {
               (e) => addedToShape(e, item.id, add, item: item, own: true))),
     );
   }
+}
+
+bool deleteShapeEntriesAt(LumitUiState ui, Iterable<String> paths) {
+  final wanted = <String, Set<String>>{};
+  for (final path in paths) {
+    final layerId = layerIdOfPath(path);
+    if (layerId == null) continue;
+    final stem = '${contentsPath(layerId)}/';
+    if (!path.startsWith(stem)) continue;
+    final id = path.substring(stem.length);
+    if (id.isEmpty || id.contains('/')) continue;
+    (wanted[layerId] ??= {}).add(id);
+  }
+  var deleted = false;
+  for (final entry in ui.model.layers) {
+    final ids = wanted[entry.layer.internallayerId.toString()];
+    if (ids == null) continue;
+    try {
+      var contents = entry.layer.getShapeContents();
+      final before = contents.length;
+      for (final id in ids) {
+        contents = contents.without(UuidValue.fromString(id));
+      }
+      if (contents.length == before) continue;
+      entry.layer.setShapeContents(contents: contents, at: null);
+      deleted = true;
+    } catch (_) {
+      // Gone between the draw and the press; nothing left to delete.
+    }
+  }
+  return deleted;
 }
 
 /// Read the layer's contents, change the list, and write it back whole: one
@@ -236,7 +272,7 @@ List<Widget> shapeMoveRows(VoidCallback close, LayerReference layer, UuidValue i
       for (final (by, label) in [(-1, l10n.moveUp), (1, l10n.moveDown)])
         MenuRow(
           key: ValueKey<String>('tl-shape-move-${by < 0 ? 'up' : 'down'}-$id'),
-          enabled: !identical(now.moved(id, by), now),
+          enabled: !identical(now.movedKeepingGlobals(id, by), now),
           onPressed: () {
             close();
             write((entries) => entries.movedKeepingGlobals(id, by));
@@ -404,6 +440,7 @@ class ShapeModifierRow extends StatelessWidget {
   final bool open;
   final VoidCallback? onToggle;
   final VoidCallback? onLabelTap;
+  final VoidCallback? onDeletePicked;
 
   const ShapeModifierRow({
     super.key,
@@ -414,6 +451,7 @@ class ShapeModifierRow extends StatelessWidget {
     this.open = false,
     this.onToggle,
     this.onLabelTap,
+    this.onDeletePicked,
   });
 
   void _write(
@@ -447,6 +485,7 @@ class ShapeModifierRow extends StatelessWidget {
               hidden: m.hidden,
               own: m.own))),
       onDelete: () => _write((e) => e.without(modifier.id)),
+      onDeletePicked: onDeletePicked,
       deleteLabel: l10n.deleteShapeModifier,
       removeButton: true,
       menuRows: (close) => [
@@ -520,6 +559,7 @@ class ShapeGroupRow extends StatelessWidget {
   final bool open;
   final VoidCallback? onToggle;
   final VoidCallback? onLabelTap;
+  final VoidCallback? onDeletePicked;
 
   const ShapeGroupRow({
     super.key,
@@ -530,6 +570,7 @@ class ShapeGroupRow extends StatelessWidget {
     this.open = false,
     this.onToggle,
     this.onLabelTap,
+    this.onDeletePicked,
   });
 
   void _write(
@@ -556,6 +597,7 @@ class ShapeGroupRow extends StatelessWidget {
       valueColumn: valueColumn,
       onRename: (name) => _write((e) => e.withGroupName(group.id, name)),
       onDelete: () => _write((e) => e.without(group.id)),
+      onDeletePicked: onDeletePicked,
       deleteLabel: l10n.deleteShapeGroup,
       addRows: (close) => shapeAddRows(close, group.id, adds,
           (add) => _write((e) => addedToShape(e, group.id, add))),
@@ -925,7 +967,7 @@ class _AnimatorValueRowState extends State<AnimatorValueRow> {
             SelectorValueItem(widget.value));
     final row = ParamRowMenu(
       menu: scalarRowMenu(context, keys,
-          defaults: [textAnimatorDefault(widget.value)]),
+          defaults: [textAnimatorDefault(widget.value)], scale: _scale),
       child: Row(
         children: [
           keys,
@@ -1122,10 +1164,12 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
     Widget swatch() {
       final frame = ui.playheadFrame.value;
       final now = _colourAt(timeOfFrame(widget.comp, frame));
-      int byte(double v) => (v.clamp(0.0, 1.0) * 255).round();
+      final exact = PickedColour(now[0], now[1], now[2]);
       return ColourSwatchButton(
         key: ValueKey<String>(_rowKey),
-        colour: documentColour(byte(now[0]), byte(now[1]), byte(now[2]), 255),
+        colour: exact.clipped,
+        initial: exact,
+        max: now.fold(1.0, math.max),
         // A shape's colours are scene-linear, so the picker counts in 0—1
         // rather than in bytes.
         linear: true,
@@ -1519,9 +1563,9 @@ class ShapePaintRow extends StatelessWidget {
         endColour: _nowColour(i.gradientColour, ui),
         endOpacity: _now(i.gradientEndOpacity, ui),
         between: [
-          for (final (index, s) in i.gradientStops.indexed)
+          for (final s in i.gradientStops)
             RampStop(
-              id: index,
+              stored: s,
               position: _now(s.position, ui),
               colour: _nowColour(s.colour, ui),
               opacity: _now(s.opacity, ui),
@@ -1531,45 +1575,52 @@ class ShapePaintRow extends StatelessWidget {
 
   /// [was] holding [to] now. A keyed number takes a key at the playhead, and
   /// one an expression drives is left to the expression.
-  BridgeScalar _held(BridgeScalar was, double to, LumitUiState ui) {
+  BridgeScalar _held(BridgeScalar was, double to, LumitUiState ui,
+      {double? from, double within = 0.05}) {
     if (was is BridgeScalar_Static) return BridgeScalar.static_(to);
     final comp = ui.selectedComp;
     if (was is! BridgeScalar_Keyframed || comp == null) return was;
-    if ((_now(was, ui) - to).abs() < 0.05) return was;
+    if (((from ?? _now(was, ui)) - to).abs() < within) return was;
     return scalarWithValueAt(was, to, comp, ui.playheadFrame.value);
   }
 
   /// [was] holding [to] now, channel by channel as [_held] holds a number.
   /// The alpha is left as it is: the ramp's opacities fade it.
   BridgeColour _heldColour(
-          BridgeColour? was, BridgeColourRgba to, LumitUiState ui) =>
-      switch (was) {
-        final c? => BridgeColour(
-            r: _held(c.r, to.r, ui),
-            g: _held(c.g, to.g, ui),
-            b: _held(c.b, to.b, ui),
-            a: c.a),
-        null => stillColour(to),
-      };
+      BridgeColour? was, BridgeColourRgba to, LumitUiState ui,
+      [BridgeColourRgba? from]) {
+    if (was == null) return stillColour(to);
+    final now = from ?? _nowColour(was, ui);
+    return BridgeColour(
+        r: _held(was.r, to.r, ui, from: now.r, within: 1e-4),
+        g: _held(was.g, to.g, ui, from: now.g, within: 1e-4),
+        b: _held(was.b, to.b, ui, from: now.b, within: 1e-4),
+        a: was.a);
+  }
 
-  /// [i] with the editor's ramp written into it. [known] is each of the
-  /// editor's stops as it was last written, which is where a stop's keys are.
-  BridgeShapeItem _withRamp(BridgeShapeItem i, GradientRamp ramp,
-          LumitUiState ui, Map<int, BridgeGradientStop> known) =>
+  /// [i] with the editor's ramp written into it.
+  BridgeShapeItem _withRamp(
+          BridgeShapeItem i, GradientRamp ramp, LumitUiState ui) =>
       shapeItemWith(
         i,
-        fill: _heldColour(i.fill, ramp.startColour, ui),
-        gradientColour: _heldColour(i.gradientColour, ramp.endColour, ui),
-        gradientStartOpacity:
-            _held(i.gradientStartOpacity, ramp.startOpacity, ui),
-        gradientEndOpacity: _held(i.gradientEndOpacity, ramp.endOpacity, ui),
+        fill: _heldColour(
+            i.fill, ramp.startColour, ui, ramp.was?.startColour),
+        gradientColour: _heldColour(
+            i.gradientColour, ramp.endColour, ui, ramp.was?.endColour),
+        gradientStartOpacity: _held(
+            i.gradientStartOpacity, ramp.startOpacity, ui,
+            from: ramp.was?.startOpacity),
+        gradientEndOpacity: _held(i.gradientEndOpacity, ramp.endOpacity, ui,
+            from: ramp.was?.endOpacity),
         gradientStops: [
           for (final s in ramp.between)
-            switch (known[s.id]) {
+            switch (s.stored) {
               final was? => BridgeGradientStop(
-                  position: _held(was.position, s.position, ui),
-                  colour: _heldColour(was.colour, s.colour, ui),
-                  opacity: _held(was.opacity, s.opacity, ui),
+                  position:
+                      _held(was.position, s.position, ui, from: s.was?.position),
+                  colour: _heldColour(was.colour, s.colour, ui, s.was?.colour),
+                  opacity:
+                      _held(was.opacity, s.opacity, ui, from: s.was?.opacity),
                 ),
               null => BridgeGradientStop(
                   position: BridgeScalar.static_(s.position),
@@ -1588,7 +1639,7 @@ class ShapePaintRow extends StatelessWidget {
     Widget chip() => RampChip(
           key: ValueKey<String>(key),
           ramp: _rampOf(view, ui),
-          onOpen: (at) => _editStops(context, at),
+          onOpen: (at, live) => _editStops(context, at, live),
         );
     final fill = view.fill;
     final end = view.gradientColour;
@@ -1609,35 +1660,25 @@ class ShapePaintRow extends StatelessWidget {
 
   /// Open the gradient editor under the ramp. A drag in it previews, and
   /// letting go writes the whole list back as one step.
-  void _editStops(BuildContext context, Offset at) {
+  void _editStops(
+      BuildContext context, Offset at, ValueListenable<GradientRamp> live) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final tick = StagedEdit();
-    final known = {
-      for (final (index, s) in _view(item).gradientStops.indexed) index: s,
-    };
     List<BridgeShapeEntry> contents(GradientRamp ramp) =>
         layer.getShapeContents().withItem(
             item.id,
-            (other) =>
-                _onRamp(other, (v) => _withRamp(v, ramp, ui, known)));
+            (other) => _onRamp(other, (v) => _withRamp(v, ramp, ui)));
     showGradientStopsPopover(
       context: context,
       position: at,
-      ramp: _rampOf(_view(item), ui),
+      live: live,
+      onCancel: tick.cancel,
       onPreview: (ramp) => tick.tick(
           ProjectReference(internalid: layer.internalprojectId),
           () => layer.setShapeContents(contents: contents(ramp), at: null)),
       onCommit: (ramp) {
         try {
-          final written = contents(ramp);
-          layer.setShapeContents(contents: written, at: null);
-          final stops =
-              _view(written.items.firstWhere((i) => i.id == item.id))
-                  .gradientStops;
-          known.clear();
-          for (final (index, s) in ramp.between.indexed) {
-            known[s.id] = stops[index];
-          }
+          layer.setShapeContents(contents: contents(ramp), at: null);
           onChanged();
         } catch (_) {
         }

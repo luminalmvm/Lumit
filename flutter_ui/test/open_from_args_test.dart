@@ -5,7 +5,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart'
-    show listenForOpenRequests, projectPathFromArgs, takeOpenRequests;
+    show
+        filesFromArgs,
+        listenForOpenRequests,
+        projectPathFromArgs,
+        takeOpenRequests;
 import 'package:lumit_flutter/state/platform.dart'
     if (dart.library.js_interop) 'package:lumit_flutter/state/platform_web.dart';
 
@@ -25,6 +29,12 @@ void main() {
     expect(projectPathFromArgs(['--verbose', real, 'other']), real);
     // A Linux desktop hands the same document over as a file: address.
     expect(projectPathFromArgs([Uri.file(real).toString()]), real);
+  });
+
+  test('every file asked for is taken, not only the first', () {
+    final other = '${tmp.path}${Platform.pathSeparator}other.lum';
+    File(other).writeAsStringSync('');
+    expect(filesFromArgs([real, '--verbose', other], '.lum'), [real, other]);
   });
 
   // macOS names the document in an event instead, and so with an invite

@@ -60,6 +60,153 @@ pub(crate) fn own_placement(
     })
 }
 
+#[derive(Clone, Copy)]
+pub struct BakedPlace {
+    at: lumit_gpu::composite::MbSample,
+    natural: (f32, f32),
+    three_d: bool,
+    comp: (u32, u32),
+    camera: Option<lumit_core::model::CameraPose>,
+}
+
+impl BakedPlace {
+    pub(crate) fn of(
+        d: &crate::draw::CompLayerDraw,
+        comp: (u32, u32),
+        camera: Option<lumit_core::model::CameraPose>,
+    ) -> Self {
+        Self {
+            at: lumit_gpu::composite::MbSample {
+                position: d.position,
+                anchor: d.anchor,
+                scale: d.scale,
+                rotation_deg: d.rotation_deg,
+                z: d.z,
+                rotation_x_deg: d.rotation_x_deg,
+                rotation_y_deg: d.rotation_y_deg,
+                pre: d.pre,
+            },
+            natural: d.natural_size,
+            three_d: d.three_d,
+            comp,
+            camera,
+        }
+    }
+
+    fn onto_comp(&self) -> [[f32; 4]; 4] {
+        let own = lumit_gpu::composite::place_matrix(
+            self.at.position,
+            self.at.anchor,
+            self.at.scale,
+            self.at.rotation_deg,
+            self.at.z,
+            self.at.rotation_x_deg,
+            self.at.rotation_y_deg,
+        );
+        self.at
+            .pre
+            .map_or(own, |pre| lumit_gpu::composite::concat_place(pre, own))
+    }
+
+    fn laid(&self, corner: (f32, f32), scale: (f32, f32)) -> [[f32; 4]; 4] {
+        let on_layer =
+            lumit_gpu::composite::place_matrix(corner, (0.0, 0.0), scale, 0.0, 0.0, 0.0, 0.0);
+        lumit_gpu::composite::concat_place(self.onto_comp(), on_layer)
+    }
+
+    pub(crate) fn stretched(&self, size: [f32; 2]) -> [[f32; 4]; 4] {
+        let (w, h) = (size[0].max(1.0), size[1].max(1.0));
+        let scale = (self.natural.0 / w * 100.0, self.natural.1 / h * 100.0);
+        self.laid((0.0, 0.0), scale)
+    }
+
+    pub(crate) fn centred(&self, size: [f32; 2]) -> [[f32; 4]; 4] {
+        let corner = (
+            (self.natural.0 - size[0]) * 0.5,
+            (self.natural.1 - size[1]) * 0.5,
+        );
+        self.laid(corner, (100.0, 100.0))
+    }
+
+    pub(crate) fn carry(&self, path: &mut lumit_core::mask::MaskPolyline) {
+        let place = glam::Mat4::from_cols_array_2d(&self.onto_comp());
+        let seen = self
+            .camera
+            .filter(|_| self.three_d)
+            .map(|pose| crate::export::camera_mat(self.comp.0, self.comp.1, pose));
+        let to_comp = |p: [f32; 2]| {
+            let at = place * glam::vec4(p[0], p[1], 0.0, 1.0);
+            let Some(camera) = seen else {
+                return Some([at.x, at.y]);
+            };
+            let clip = camera * at;
+            (clip.w > 1e-6).then(|| [clip.x / clip.w, clip.y / clip.w])
+        };
+        let Some(points) = path
+            .points
+            .iter()
+            .map(|&p| to_comp(p))
+            .collect::<Option<Vec<_>>>()
+        else {
+            *path = Default::default();
+            return;
+        };
+        let mut arc = Vec::with_capacity(points.len());
+        let mut total = 0.0f32;
+        for (i, p) in points.iter().enumerate() {
+            if let Some(before) = i.checked_sub(1) {
+                if path.arc.get(i) != path.arc.get(before) {
+                    total += (p[0] - points[before][0]).hypot(p[1] - points[before][1]);
+                }
+            }
+            arc.push(total);
+        }
+        let was = path.length();
+        let scale = if was > 0.0 { total / was } else { 1.0 };
+        path.feather *= scale;
+        path.expansion *= scale;
+        (path.points, path.arc) = (points, arc);
+    }
+
+    pub(crate) fn lay(
+        &self,
+        compositor: &lumit_gpu::composite::Compositor,
+        ctx: &lumit_gpu::GpuContext,
+        baked: &wgpu::Texture,
+    ) -> wgpu::Texture {
+        let size = (baked.width().max(1) as f32, baked.height().max(1) as f32);
+        let natural = (self.natural.0.max(1e-3), self.natural.1.max(1e-3));
+        let (across, down) = (natural.0 / size.0, natural.1 / size.1);
+        let (w, h) = self.comp;
+        compositor.composite_with_camera(
+            ctx,
+            w,
+            h,
+            [0.0, 0.0, 0.0, 0.0],
+            &[lumit_gpu::composite::CompositeLayer {
+                texture: baked,
+                size,
+                position: self.at.position,
+                anchor: (self.at.anchor.0 / across, self.at.anchor.1 / down),
+                scale: (self.at.scale.0 * across, self.at.scale.1 * down),
+                rotation_deg: self.at.rotation_deg,
+                opacity: 100.0,
+                matte: None,
+                blend: lumit_gpu::composite::Blend::Normal,
+                z: self.at.z,
+                rotation_x_deg: self.at.rotation_x_deg,
+                rotation_y_deg: self.at.rotation_y_deg,
+                three_d: self.three_d,
+                layer_mask: None,
+                pre: self.at.pre,
+                premultiplied: true,
+            }],
+            self.camera
+                .map(|pose| crate::export::camera_mat(w, h, pose)),
+        )
+    }
+}
+
 pub(crate) fn drawn_placement(
     layer: &lumit_core::model::Layer,
     lt: f64,

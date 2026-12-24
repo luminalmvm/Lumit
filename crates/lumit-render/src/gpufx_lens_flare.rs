@@ -23,6 +23,7 @@ impl GpuEffect for LensDirt {
         aux: AuxSlot<'_>,
     ) -> Tex {
         let e = effects::lens_dirt::LensDirt::read(p);
+        let [_, _, fw, fh] = effects::vignette::frame_in(p, w, h);
         fx.lens_dirt(
             ctx,
             tex,
@@ -54,6 +55,7 @@ impl GpuEffect for LensDirt {
                 variation: e.variation.clamp(0.0, 1.0),
                 curvature: e.curvature.clamp(-2.0, 2.0),
                 mix: (e.mix / 100.0).clamp(0.0, 1.0),
+                frame: [fw, fh],
             },
             aux.layer_input(),
         )
@@ -110,6 +112,7 @@ impl GpuEffect for LensFlare {
         };
         // The Depth row's metres, with a placed light's own distance.
         let effect = effects::lens_flare::LensFlare::read(p);
+        let [fx0, fy0, fw, fh] = effects::vignette::frame_in(p, w, h);
         let depth = row("depth_m").map(|d| (&d.tex, effect.light_distance_m.max(0.01)));
         let (lights, light_count) = effects::lens_flare::LensFlare::lights_of(p);
         let mut params = effect.packed(lights, light_count);
@@ -137,13 +140,17 @@ impl GpuEffect for LensFlare {
         let grid = lf::grid::detail_base(tier_base, p.detail);
         let lambda_count = lf::grid::detail_lambda(tier_lambda, p.detail);
         let energy = p.ghost_intensity;
-        let (dust, dust_depth) = lumit_core::fx::optics::sensor::dust(
+        let (mut dust, dust_depth) = lumit_core::fx::optics::sensor::dust(
             lf::cpu::SENSOR_DUST_SEED,
             p.extras.sensor_dust * p.extras.dust_strength,
             p.fstop,
-            w,
-            h,
+            fw as u32,
+            fh as u32,
         );
+        for spot in &mut dust {
+            spot[0] += fx0;
+            spot[1] += fy0;
+        }
         // The traced bands with their eight radiometric sub-samples,
         // Ghost intensity folded into every sub-weight — the bake's
         // auto-exposure gain joins it GPU-side.
@@ -201,7 +208,7 @@ impl GpuEffect for LensFlare {
             ghost_softness: p.ghost_softness,
             grid,
             flare_div,
-            screen_transform: lf::spectral::screen_transform(w, p.extras.sensor_w_mm),
+            frame: [fw, fh],
             sensor_w_mm: p.extras.sensor_w_mm,
             starburst_intensity: p.starburst_intensity,
             scale: p.scale,
@@ -232,6 +239,8 @@ impl GpuEffect for LensFlare {
         let custom_text = custom.map(|(_, text)| text.clone());
         // Manual mode's wall probe: the GPU hands back its cached bake's tables
         // and this closure asks lumit-core which walls the light reaches.
+        let mut seen = params;
+        seen.extras.sensor_w_mm *= w as f32 / fw;
         let probe = move |pb: &lumit_gpu::fx::lens_flare::tables::FlareProbeBake| {
             let view = lf::grid::baked_view(
                 pb.surfaces,
@@ -242,8 +251,8 @@ impl GpuEffect for LensFlare {
                 pb.pupil_mm,
                 pb.start_z_mm,
             );
-            let lights = lf::params::manual_light(&params, w, h);
-            lf::barrel::frame_walls(&view, &params, &lights, w, h)
+            let lights = lf::params::manual_light(&seen, w, h);
+            lf::barrel::frame_walls(&view, &seen, &lights, w, h)
                 .iter()
                 .map(|path| path[0])
                 .collect()

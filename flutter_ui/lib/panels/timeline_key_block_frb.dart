@@ -569,7 +569,9 @@ class _KeyBlockMoveGrabState extends State<KeyBlockMoveGrab> {
             : KeyStretch.shift(keys: keys, by: by);
     widget.stretch.value = moved;
     final stage = widget.onStage;
-    if (stage != null && moved != null) {
+    if (moved == null) {
+      _tick.cancel();
+    } else if (stage != null) {
       _tick.tick(widget.project, () => stage(moved));
     }
   }

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use super::*;
 use crate::api::cut::transcript::{
     BridgeFrameSpan, BridgeRemovedRun, BridgeSpoken, BridgeSpokenKind, BridgeSpokenLook,
-    BridgeWordRun, BridgeWordsEdit,
+    BridgeTranscriptExport, BridgeTranscriptFormat, BridgeWordRun, BridgeWordsEdit,
 };
 use crate::api::cut::BridgeCutResult;
 use lumit_core::sequence::Clip;
@@ -161,6 +161,7 @@ fn deleting_words_cuts_their_media_and_restore_puts_it_back() {
 /// moves the words: the cut keeps its length and says them later.
 #[test]
 fn words_copy_paste_and_drag() {
+    let _clipboard = clipboard();
     let (project, comp, row, _) = spoken_row();
     let tokens = comp.cut_transcript(LOOK).expect("read").tokens;
     let rate = comp.composition().expect("comp").frame_rate;
@@ -301,6 +302,76 @@ fn pauses_shorten_and_corrections_keep_the_media() {
         ["We", "went", "home", "very", "late."],
         "one step each"
     );
+
+    let before = doc.transcripts[&item.id()].words.clone();
+    let all = |texts: &[&str]| BridgeWordsEdit {
+        item: item.clone(),
+        at: 0,
+        remove: 5,
+        texts: texts.iter().map(|t| (*t).to_owned()).collect(),
+    };
+    project
+        .correct_words(vec![all(&["We", "went", "ho", "me", "very", "late."])])
+        .expect("corrected");
+    let doc = comp.document().expect("doc");
+    let words = &doc.transcripts[&item.id()].words;
+    assert_eq!((&words[..2], &words[4..]), (&before[..2], &before[3..]));
+    assert_eq!(words[2].start, before[2].start);
+    assert_eq!(words[3].end, before[2].end);
+    project.undo().expect("undo");
+
+    let tokens = comp.cut_transcript(LOOK).expect("read").tokens;
+    let spans = ["We", "home"].map(|text| {
+        let said = word(&tokens, text);
+        BridgeFrameSpan {
+            start_frame: said.start_frame,
+            end_frame: said.end_frame,
+        }
+    });
+    let file = std::env::temp_dir().join(format!("{}.txt", Uuid::now_v7()));
+    let how = BridgeTranscriptExport {
+        format: BridgeTranscriptFormat::Text,
+        speakers: false,
+        timecodes: false,
+        fillers: true,
+        spans: spans.to_vec(),
+        chars_per_line: 42,
+        lines: 2,
+    };
+    comp.cut_transcript_export(file.to_string_lossy().into_owned(), LOOK, how)
+        .expect("written");
+    let written = std::fs::read_to_string(&file).expect("read back");
+    std::fs::remove_file(&file).expect("removed");
+    assert!(written.contains("We") && written.contains("home"));
+    assert!(!written.contains("went"), "between them: {written}");
+    let doc = comp.document().expect("doc");
+
+    let opening = Word {
+        paragraph: true,
+        ..doc.transcripts[&item.id()].words[2].clone()
+    };
+    comp.commit(Op::EditTranscript {
+        item: item.id(),
+        edit: Box::new(TranscriptEdit::Words {
+            at: 2,
+            remove: 1,
+            words: vec![opening],
+        }),
+    })
+    .expect("a paragraph");
+    project
+        .correct_words(vec![BridgeWordsEdit {
+            item: item.clone(),
+            at: 2,
+            remove: 1,
+            texts: Vec::new(),
+        }])
+        .expect("cleared");
+    let words = comp.document().expect("doc").transcripts[&item.id()]
+        .words
+        .clone();
+    assert_eq!((words.len(), words[2].text.as_str()), (4, "very"));
+    assert!(words[2].paragraph);
 }
 
 /// **A Footage layer converts when its words are cut.** Its words are heard
@@ -314,6 +385,11 @@ fn a_footage_layer_becomes_a_sequence_layer_when_its_words_are_cut() {
         layer: row.id(),
     })
     .expect("row gone");
+    let music = project
+        .import_footage("C:/clips/music.wav".into())
+        .expect("imported");
+    comp.add_audio_layer(&music, None).expect("placed");
+    let music = comp.get_layers().expect("layers").remove(0);
     comp.add_audio_layer(&footage, None).expect("placed");
     let layer = comp.get_layers().expect("layers").remove(0);
     let tokens = comp.cut_transcript(LOOK).expect("read").tokens;
@@ -322,6 +398,7 @@ fn a_footage_layer_becomes_a_sequence_layer_when_its_words_are_cut() {
     assert_eq!(done.expect("removed"), BridgeCutResult::Done);
     let cut = clips(&layer);
     assert_eq!(cut.len(), 2, "made a Sequence layer and cut");
+    assert_eq!(clips(&music).len(), 2, "and the music under it");
     let click = Rational::new(1, 500).expect("2 ms");
     assert_eq!(
         (cut[0].fade_out.seconds, cut[1].fade_in.seconds),

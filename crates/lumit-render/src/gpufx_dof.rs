@@ -98,7 +98,8 @@ impl GpuEffect for DofPro {
         use lumit_core::fx::lens_blur;
         let e = effects::dof_pro::DofPro::read(p);
         let custom = aux.lens_file();
-        let mut optics = e.bake_inputs(w, h);
+        let [_, _, fw, fh] = effects::vignette::frame_in(p, w, h);
+        let mut optics = e.bake_inputs(fw as u32, fh as u32);
         optics.sensor_w_mm = effects::dof_pro::DofPro::sensor_in(p);
         let text = custom.map(|(_, text)| text.clone());
         let ray_text = text.clone();
@@ -134,6 +135,7 @@ impl GpuEffect for DofPro {
                 near_m: e.near_m.max(0.01),
                 far_m: e.far_m.max(0.01),
                 sensor_w_mm: optics.sensor_w_mm,
+                frame: [fw, fh],
                 size: e.size.max(0.0),
                 blades: optics.blades,
                 rotation_deg: e.rotation,

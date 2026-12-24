@@ -12,9 +12,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
+import 'package:lumit_flutter/panels/caption_styles.dart';
 import 'package:lumit_flutter/shell/export_dialog_frb.dart';
 import 'package:lumit_flutter/shell/settings_window_frb.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
+import 'package:lumit_flutter/state/preset_export.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
 
 import 'frb_test_support.dart';
@@ -89,6 +91,72 @@ void main() {
               'nothing has been said');
     });
 
+    testWidgets('a queued export asks before new caption files replace others',
+        (tester) async {
+      final dir = Directory.systemTemp.createTempSync('lumit-export-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final srt = File('${dir.path}/words.srt')
+        ..writeAsStringSync('1\n00:00:00,500 --> 00:00:02,000\nHello\n');
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(name: 'Opening titles');
+      comp.importCaptions(
+          path: srt.path,
+          name: 'Captions',
+          look: captionLook(CaptionStyle.plain, height: 1080));
+      final film = '${dir.path}/film.mp4';
+      File('${dir.path}/film.srt').writeAsStringSync('mine');
+      final id = comp.queueExport(
+          spec: exportPresetGet(name: 'YouTube 1080p60')!,
+          path: film,
+          start: false);
+      addTearDown(() => exportQueueRemove(id: id));
+      tester.view.physicalSize = const Size(1200, 1000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(hostPanel(
+        child: Builder(
+          builder: (context) => HouseButton(
+            key: const ValueKey('open-export'),
+            onPressed: () => showExportDialogFrb(
+                context: context, comp: comp, queued: id),
+            child: const Text('Open'),
+          ),
+        ),
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(1200, 1000),
+      ));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('open-export')));
+      await tester.pumpAndSettle();
+
+      Future<void> pick(String key, String option) async {
+        final row = find.byKey(ValueKey<String>(key));
+        await tester.ensureVisible(row);
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(option).last);
+        await tester.pumpAndSettle();
+      }
+
+      await pick('export-captions', l10n.exportCaptionsSrt);
+      await pick('export-quality', l10n.exportQualityHalf);
+      await tester.tap(find.byKey(const ValueKey('export-save-queued')));
+      await tester.pumpAndSettle();
+      tester.takeException();
+      await tester.tap(find.text(l10n.exportKeepBoth));
+      await tester.pumpAndSettle();
+      final row = exportQueueList().singleWhere((item) => item.id == id);
+      expect(row.path, endsWith('film_2.mp4'));
+
+      final kept = exportQueueSpec(id: id)!;
+      expect((kept.rangeStartFrame, kept.rangeEndFrame), (-1, -1));
+      expect(kept.qualityDivisor, 2);
+      final sent =
+          presetExportSpec(preset: '', stored: kept, start: 0, end: 10);
+      expect((sent.width, sent.height), (1920, 1080));
+    });
+
     testWidgets('a fixed folder and a template fill the destination in',
         (tester) async {
       final folder = Directory.systemTemp
@@ -155,6 +223,26 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(exportDefaultsGet().filenameTemplate, '{preset}-{date}');
+    });
+
+    testWidgets('a preset chosen here brings its own format', (tester) async {
+      exportDefaultsSet(
+        defaults: const BridgeExportDefaults(
+          preset: '',
+          codec: 'h264',
+          filenameTemplate: '',
+          destination: exportDestinationAsk,
+          folder: '',
+        ),
+      );
+      await open(tester);
+      tester
+          .widget<BareDropdown<String>>(
+              find.byKey(const ValueKey('settings-export-preset')))
+          .onChanged!('YouTube 4K60');
+      await tester.pumpAndSettle();
+      final kept = exportDefaultsGet();
+      expect((kept.preset, kept.codec), ('YouTube 4K60', ''));
     });
   });
 }

@@ -22,11 +22,9 @@
 //   frost_v  1/2  vertical blur of it
 //   shade    1    refraction, dispersion, frost, magnify, light, tint
 //
-// Every length is a `@unit(px)` row and is used as raster pixels, as the host
-// hands it over. The host rescales those rows whenever it runs the stack on a
-// raster of another size (a lowered preview while dragging, say), which it
-// does not do for `lumit.comp_scale` on an adjustment layer; so nothing here
-// reads comp_scale, and the glass keeps its size at every resolution.
+// Every length is a `@unit(px)` row in composition pixels, turned into raster
+// pixels by `lumit.comp_scale`, so the glass keeps its size at every
+// resolution.
 
 struct Params {
     /// @choice("Shape layer", "Rounded rectangle", "Ellipse") @default("Shape layer") Shape
@@ -90,7 +88,7 @@ fn rg_frame() -> vec2<f32> {
 }
 
 fn rg_scale() -> f32 {
-    return max(p.effect_scale, 0.01);
+    return max(p.effect_scale, 0.01) * lumit.comp_scale;
 }
 
 fn rg_depth() -> f32 {
@@ -148,7 +146,7 @@ fn rg_rotate(v: vec2<f32>, deg: f32) -> vec2<f32> {
 // Signed distance to the built-in shape, negative inside.
 fn rg_sdf(px: vec2<f32>) -> f32 {
     let q = rg_rotate(px - rg_centre(), -p.rotation);
-    let half = max(vec2<f32>(p.width, p.height) * 0.5, vec2<f32>(0.5, 0.5));
+    let half = max(vec2<f32>(p.width, p.height) * lumit.comp_scale * 0.5, vec2<f32>(0.5, 0.5));
     if (p.shape == 2u) {
         // Ellipse: a close, cheap approximation of the true distance.
         let k0 = length(q / half);
@@ -158,7 +156,7 @@ fn rg_sdf(px: vec2<f32>) -> f32 {
         }
         return k0 * (k0 - 1.0) / k1;
     }
-    let r = clamp(p.corner, 0.0, min(half.x, half.y));
+    let r = clamp(p.corner * lumit.comp_scale, 0.0, min(half.x, half.y));
     let d = abs(q) - (half - vec2<f32>(r, r));
     return length(max(d, vec2<f32>(0.0, 0.0))) + min(max(d.x, d.y), 0.0) - r;
 }

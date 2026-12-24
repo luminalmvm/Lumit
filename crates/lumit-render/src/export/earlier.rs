@@ -50,8 +50,8 @@ impl Earlier {
     }
 
     pub(super) fn put_back(&self) {
-        for (file, aside) in self.0.iter().filter(|(file, _)| !file.exists()) {
-            let _ = std::fs::rename(aside, file);
+        for (file, aside) in &self.0 {
+            let _ = lumit_ingress::files::rename(aside, file);
         }
     }
 
@@ -68,6 +68,19 @@ mod tests {
     use super::super::tests::{solid_doc, spec};
     use super::super::{start, ExportEvent, ExportFormat};
     use std::sync::atomic::Ordering;
+
+    #[test]
+    fn a_still_that_was_half_written_gives_way_to_the_earlier_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let still = dir.path().join("shot_0002.png");
+        std::fs::write(&still, b"the finished still").unwrap();
+        let mut earlier = super::Earlier::default();
+        earlier.set_aside([still.clone()]);
+        std::fs::write(&still, b"the fin").unwrap();
+        earlier.put_back();
+        assert_eq!(std::fs::read(&still).unwrap(), b"the finished still");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
 
     #[test]
     fn an_export_that_stops_leaves_the_file_it_was_to_replace() {

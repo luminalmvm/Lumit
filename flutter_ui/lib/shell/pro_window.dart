@@ -22,9 +22,9 @@ import 'package:provider/provider.dart';
 import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
+import '../main.dart';
 import '../state/account.dart';
 import '../state/external_links.dart';
-import '../state/ui_state.dart';
 import '../theme/brand.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -542,7 +542,8 @@ class _ProWindowState extends State<_ProWindow>
       actions: [
         if (!account.onIphone && account.subscription != null)
           questionPlain('pro-manage', l10n.proManage,
-              () => unawaited(openSubscriptionPage(_account))),
+              () => unawaited(openSubscriptionPage(
+                  context.read<LumitState>(), _account))),
         questionFilled('pro-done', l10n.proClose, widget.close),
       ],
     );

@@ -14,7 +14,45 @@ fn cropping_a_comp_to_a_region_round_trips() {
     child.parent = Some(free_id);
     child.transform.position_x = Property::fixed(100.0);
     let child_id = child.id;
-    comp.layers = vec![free, child];
+    let mut camera = test_layer(Uuid::now_v7());
+    let options = crate::camera_options::CameraOptions {
+        point_of_interest: [960.0, 540.0, 0.0].map(Property::fixed),
+        ..Default::default()
+    };
+    camera.kind = LayerKind::Camera {
+        zoom: Property::fixed(1000.0),
+        options: Box::new(options),
+        solve_link: None,
+        correction_base: None,
+    };
+    let camera_id = camera.id;
+    let mut orphan = test_layer(Uuid::now_v7());
+    orphan.parent = Some(Uuid::now_v7());
+    let orphan_id = orphan.id;
+    let was_at = orphan.transform.position_x.value_at(0.0);
+    let mut grade = test_layer(Uuid::now_v7());
+    grade.kind = LayerKind::Adjustment;
+    for (prop, at) in [
+        (TransformProp::PositionX, 960.0),
+        (TransformProp::PositionY, 540.0),
+        (TransformProp::AnchorX, 960.0),
+        (TransformProp::AnchorY, 540.0),
+    ] {
+        *grade.prop_mut(prop).unwrap() = Property::fixed(at);
+    }
+    grade.effects = vec![crate::fx::builtins::instantiate("twirl").unwrap()];
+    let grade_id = grade.id;
+    comp.layers = vec![free, child, camera, orphan, grade];
+    comp.groups = vec![crate::group::LayerGroup {
+        id: Uuid::now_v7(),
+        name: "G".into(),
+        label: 0,
+        position: None,
+        pass_through: false,
+        retime: None,
+        members: vec![free_id],
+        effects: vec![crate::fx::builtins::instantiate("twirl").unwrap()],
+    }];
     let mut outer = test_comp();
     outer.id = Uuid::now_v7();
     let outer_id = outer.id;
@@ -23,6 +61,7 @@ fn cropping_a_comp_to_a_region_round_trips() {
     placed.transform.anchor_x = Property::fixed(960.0);
     placed.transform.anchor_y = Property::fixed(540.0);
     placed.masks = vec![crate::mask::Mask::rectangle(300.0, 200.0, 100.0, 100.0)];
+    placed.paint = vec![crate::paint::PaintStroke::new("Dab", vec![(300.0, 200.0)])];
     placed.effects = vec![crate::fx::builtins::instantiate("twirl").unwrap()];
     placed.switches.locked = true;
     let placed_id = placed.id;
@@ -65,6 +104,19 @@ fn cropping_a_comp_to_a_region_round_trips() {
         100.0,
         "a parented layer moves with its parent, not on its own"
     );
+    let grade = layer(c, grade_id);
+    let at = |p| grade.prop(p).unwrap().value_at(0.0);
+    assert_eq!(at(TransformProp::PositionX), at(TransformProp::AnchorX));
+    assert_eq!(at(TransformProp::PositionY), at(TransformProp::AnchorY));
+    for twirl in [&grade.effects[0], &c.groups[0].effects[0]] {
+        assert_eq!(twirl.float_at("centre_x", 0.0), Some(760.0));
+        assert_eq!(twirl.float_at("centre_y", 0.0), Some(440.0));
+    }
+    let orphan = layer(c, orphan_id).transform.position_x.value_at(0.0);
+    assert_eq!(orphan, was_at - 200.0);
+    let aim = layer(c, camera_id);
+    let aim = [TransformProp::PoiX, TransformProp::PoiY].map(|p| aim.prop(p).unwrap());
+    assert_eq!(aim.map(|p| p.value_at(0.0)), [760.0, 440.0]);
     let outer = doc.comp(outer_id).unwrap();
     let placed = layer(outer, placed_id);
     assert_eq!(
@@ -77,6 +129,7 @@ fn cropping_a_comp_to_a_region_round_trips() {
     );
     assert!(placed.switches.locked, "the lock goes back on");
     assert_eq!(placed.masks[0].path.vertices[0].pos, (100.0, 100.0));
+    assert_eq!(placed.paint[0].points, vec![(100.0, 100.0)]);
     assert_eq!(placed.effects[0].float_at("centre_x", 0.0), Some(760.0));
     assert_eq!(placed.effects[0].float_at("centre_y", 0.0), Some(440.0));
     let hung = layer(outer, hung_id);
@@ -168,4 +221,61 @@ fn undo_takes_back_a_layer_added_locked() {
     assert_eq!(json(&store.snapshot()), before);
     store.redo().unwrap();
     assert_eq!(json(&store.snapshot()), after);
+}
+
+#[test]
+fn a_mark_joins_a_step_made_of_several_edits() {
+    let comp = test_comp();
+    let on = comp.id;
+    let mut doc = Document::new();
+    doc.items.push(ProjectItem::Composition(comp.into()));
+    let store = DocumentStore::new(doc);
+    let before = json(&store.snapshot());
+    store.begin_undo_group();
+    for _ in 0..2 {
+        store
+            .commit(Op::AddLayer {
+                comp: on,
+                index: 0,
+                layer: Box::new(test_layer(Uuid::now_v7())),
+            })
+            .unwrap();
+    }
+    store.end_undo_group();
+    store
+        .commit_into_last(Op::SetSoundMix { comp: on, on: true })
+        .unwrap();
+    store.undo().unwrap();
+    assert_eq!(json(&store.snapshot()), before);
+}
+
+#[test]
+fn cropping_a_node_graph_moves_its_effect_points() {
+    use crate::comp_graph::{CompGraph, GraphNode};
+    let store = DocumentStore::new(Document::default());
+    let mut comp = test_comp();
+    comp.layers.clear();
+    let mut graph = CompGraph::new_with_output();
+    let twirl = crate::fx::builtins::instantiate("twirl").unwrap();
+    graph.nodes.push(GraphNode::Fx(twirl));
+    comp.graph = Some(graph);
+    let id = comp.id;
+    let item = Box::new(ProjectItem::Composition(comp.into()));
+    store.commit(Op::AddItem { index: 0, item }).unwrap();
+    store
+        .commit(Op::CropCompToRegion {
+            comp: id,
+            x: 200.0,
+            y: 100.0,
+            width: 640,
+            height: 480,
+        })
+        .unwrap();
+    let doc = store.snapshot();
+    let graph = doc.comp(id).unwrap().graph.as_ref().unwrap();
+    let GraphNode::Fx(twirl) = &graph.nodes[1] else {
+        panic!("the Twirl")
+    };
+    assert_eq!(twirl.float_at("centre_x", 0.0), Some(760.0));
+    assert_eq!(twirl.float_at("centre_y", 0.0), Some(440.0));
 }

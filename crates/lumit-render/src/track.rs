@@ -82,6 +82,7 @@ use crate::sidecar;
 
 mod analysis_settings;
 mod rescale;
+mod shot;
 mod solves;
 use rescale::{rescale, rescale_planar};
 
@@ -1154,56 +1155,8 @@ pub fn warm_jobs(doc: &Document) -> Vec<Job> {
                 analyse: false,
                 range: None,
             }));
-            let LayerKind::Footage { item: media } = layer.kind else {
-                continue;
-            };
-            if camera_track_effect(layer).is_none()
-                && planar_track_effect(layer).is_none()
-                && track_points_effects(layer).next().is_none()
-            {
-                continue;
-            }
-            let Some(footage) = doc.items.iter().find_map(|i| match i {
-                lumit_core::model::ProjectItem::Footage(f) if f.id == media => Some(f),
-                _ => None,
-            }) else {
-                continue;
-            };
-            let (Some(fingerprint), false) = (
-                footage.media.fingerprint.as_ref(),
-                footage.media.absolute_path.is_empty(),
-            ) else {
-                continue;
-            };
-            let (path, fingerprint) = crate::source::analysed(
-                footage,
-                PathBuf::from(&footage.media.absolute_path),
-                fingerprint,
-            );
-            let fingerprint = &fingerprint;
-            // One planar job per **effect instance**, because
-            // two quads on one shot are two answers, so there is
-            // nothing to deduplicate.
-            // Each limited by its own Frames row, so it asks for the name
-            // Analyse filed it under.
-            let span = |fx: Option<&EffectInstance>| {
-                fx.and_then(|fx| lumit_core::planes::source_span(fx, Some(layer), comp))
-            };
-            if let Some(job) = job_for(layer, path.clone(), fingerprint, false) {
-                let job = job.within(span(camera_track_effect(layer)));
-                let (a, b) = job.range.unwrap_or((f64::MIN, f64::MAX));
-                if seen.iter().all(|s| s.0 != media || s.2 < a || s.1 > b) {
-                    seen.push((media, a, b));
-                    out.push(job);
-                }
-            }
-            // One per Track points instance, for the Planar track's reason.
-            for fx in track_points_effects(layer) {
-                let job = points_job_for(layer, fx, path.clone(), fingerprint, false);
-                out.extend(job.map(|j| j.within(span(Some(fx)))));
-            }
-            if let Some(job) = planar_job_for(layer, path, fingerprint, false) {
-                out.push(job.within(span(planar_track_effect(layer))));
+            for shown in lumit_core::planes::sources::of_layer(layer) {
+                shot::warm(doc, comp, layer, &shown, &mut seen, &mut out);
             }
         }
     }
@@ -3623,5 +3576,6 @@ mod tests {
     }
 
     mod baked_scatter;
+    mod cut_rows;
     mod two_shots;
 }

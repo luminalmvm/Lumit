@@ -6,15 +6,26 @@ use uuid::Uuid;
 use super::{measure, ArenaPool, Eval, EVAL_BUDGET};
 use crate::expression::ExpressionContext;
 use crate::fx::markers::MarkerContext;
+use crate::fx::params::Value;
 use crate::fx::points::stepped::collider::Collider;
 use crate::fx::points::stepped::{definition, stream_at, Inputs};
 use crate::fx::points::{self, PointsStream};
 use crate::fx::registry::{AudioTap, EffectDef, EffectMetadata};
 use crate::fx::resolved::resolve_into_arena;
-use crate::graph::{LayerGraph, NodeRef};
+use crate::graph::{LayerGraph, NodeRef, OutputRef};
 use crate::model::{EffectInstance, Layer};
 
 impl Eval<'_> {
+    pub(super) fn number(&self, from: &OutputRef, t: f64, depth: u32) -> Option<Value> {
+        match from {
+            OutputRef::Driver { node, port } => self.output(*node, port, t, depth),
+            OutputRef::EffectData { effect, port } => self.effect_number(*effect, port, t, depth),
+            OutputRef::SourceMatte
+            | OutputRef::EffectOutput { .. }
+            | OutputRef::EffectKey { .. } => None,
+        }
+    }
+
     /// Particulate `inst`'s rows, wires and outlines at layer time `lt` on
     /// `layer`, with `target` as what it hits. A fresh walk of the wires at
     /// that time, so nothing a walk at another time kept is read.

@@ -1,5 +1,8 @@
 use super::*;
 
+pub(super) const REDRAWS: u32 = 3;
+const REDRAW_AFTER: std::time::Duration = std::time::Duration::from_millis(500);
+
 /// Composite the frame a tier served while the column was measuring, measured
 /// this time, and throw the picture away (serve the hit, measure afterwards).
 ///
@@ -183,6 +186,25 @@ pub(super) fn republish_after_bake(state: &mut WorkerState, stream: &mut WorkerR
     #[cfg(target_arch = "wasm32")]
     state.renderer.clear_decoded();
     republish_last_frame(state, stream);
+}
+
+#[frb(ignore)]
+pub(super) fn drawn(state: &mut WorkerState, starved: bool) {
+    let again = state.black.map_or(1, |(times, _)| times + 1);
+    state.black = starved.then(|| (again, web_time::Instant::now()));
+}
+
+#[frb(ignore)]
+pub(super) fn republish_once_there_is_room(
+    state: &mut WorkerState,
+    stream: &mut WorkerResponseStream,
+) {
+    let due = state
+        .black
+        .is_some_and(|(times, at)| times <= REDRAWS && at.elapsed() >= REDRAW_AFTER * times);
+    if due {
+        republish_last_frame(state, stream);
+    }
 }
 
 /// Make the frame the Viewer is showing again and send it.
@@ -450,12 +472,14 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
         if !scrub::ready_to_fill(state, &document, comp_ref.id, frame, quality) {
             return;
         }
-        let stood_in = || {
+        let unkept = |state: &WorkerState| {
             lumit_gpu::device::read_stand_ins()
                 + lumit_media::stand_ins()
+                + state.renderer.frames_starved()
                 + lumit_render::gpufx::ofx::missed()
+                + lumit_render::decode::model_turns()
         };
-        let before = stood_in();
+        let stood_in = unkept(state);
         let started = web_time::Instant::now();
         state.renderer.aside(true);
         let outcome = prepare_frame(state, &document, comp_ref.id, frame, quality, bgra, true);
@@ -472,9 +496,9 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
             // A comp that will not render must not be retried in a loop.
             Err(_) => state.fill_exhausted = true,
         }
-        // A frame a plugin missed is never kept, nor in the browser build is one drawn
-        // from an earlier read-back or in place of footage still on its way.
-        if stood_in() != before {
+        // A frame drawn from an earlier frame's read-back, in place of footage still
+        // on its way or without room on the card is never kept: wait.
+        if unkept(state) != stood_in {
             state.fill_exhausted = true;
         }
         return;

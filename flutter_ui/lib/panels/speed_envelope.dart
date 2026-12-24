@@ -12,9 +12,11 @@
 // never been retimed draws the flat 100% it is playing at, and the first edit
 // gives it a real map.
 
+import 'dart:math' show min;
+
 import '../state/os_keys.dart';
 import 'package:flutter/foundation.dart' show listEquals;
-import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
+import 'package:flutter/gestures.dart' show kPrimaryButton, kSecondaryMouseButton;
 import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
@@ -28,6 +30,7 @@ import 'package:provider/provider.dart';
 import '../l10n/strings.dart';
 import '../state/staged_edit.dart';
 import '../widgets/controls.dart';
+import '../widgets/drag_escape.dart';
 import 'graph_key_fields.dart';
 import 'graph_maths.dart';
 import 'layer_fold_frb.dart';
@@ -116,6 +119,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
 
   @override
   void dispose() {
+    _escape.dispose();
     _tick.cancel();
     super.dispose();
   }
@@ -211,6 +215,16 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
   bool _segment = false;
 
   final StagedEdit _tick = StagedEdit();
+  final DragEscape _escape = DragEscape();
+
+  void _abandon() => setState(() {
+        _tick.cancel();
+        _drag = null;
+        _moving = false;
+        _frozen = null;
+        _box = null;
+        _secondary = false;
+      });
 
   List<BridgeClip>? _clipList;
 
@@ -422,7 +436,12 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                         _pointMenu(e.localPosition, e.position, height);
                         return;
                       }
+                      if (e.buttons != kPrimaryButton) {
+                        _secondary = true;
+                        return;
+                      }
                       _downAt = e.localPosition;
+                      _escape.begin(_abandon);
                       if (_onALine(e.localPosition, height) ||
                           (widget.onClip &&
                               _pointAt(e.localPosition, height) != null)) {
@@ -483,6 +502,10 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                         _secondary = false;
                         return;
                       }
+                      if (!_escape.end()) {
+                        _downAt = null;
+                        return;
+                      }
                       setState(() => _frozen = null);
                       final box = _box;
                       if (box != null) {
@@ -499,14 +522,11 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                       _moving = false;
                       _downAt = null;
                     },
-                    onPointerCancel: (_) => setState(() {
-                      _tick.cancel();
-                      _drag = null;
-                      _moving = false;
-                      _frozen = null;
-                      _box = null;
+                    onPointerCancel: (_) {
                       _secondary = false;
-                    }),
+                      _escape.end();
+                      _abandon();
+                    },
                   ),
                 ),
               ),
@@ -810,11 +830,8 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
       case 'reset':
         _resetPoint(found.clip, found.index);
       case 'delete':
-        final all = _keysOf(found.clip);
-        _write(found.clip, [
-          for (var i = 0; i < all.length; i++)
-            if (i != found.index) all[i],
-        ]);
+        _write(found.clip,
+            envelopeWithout(_keysOf(found.clip), found.index));
     }
   }
 
@@ -886,7 +903,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
         final stretched = envelopeStretchedOnto(
           copied,
           (clip.endFrame - clip.startFrame).toDouble() / widget.fps,
-          keys.first.value,
+          min(keys.first.value, keys.last.value),
           (seconds) =>
               timeOfSubframe(seconds * widget.fps, widget.fpsNum, widget.fpsDen),
         );
@@ -956,16 +973,11 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
   void _tap(Offset local, double height) {
     final doubled = widget.onTapped();
     final keys = HardwareKeyboard.instance;
-    final found = _nearestPoint(local, height);
-
-    if (found != null && keys.isAltPressed) {
-      final all = _keysOf(found.clip);
-      // Only an inner point: the two ends are the clip's own edges.
-      if (found.index <= 0 || found.index >= all.length - 1) return;
-      _write(found.clip, [
-        for (var i = 0; i < all.length; i++)
-          if (i != found.index) all[i],
-      ]);
+    if (keys.isAltPressed) {
+      if (_pointAt(local, height) case final on?) {
+        // Only an inner point: the two ends are the clip's own edges.
+        _write(on.clip, envelopeWithout(_keysOf(on.clip), on.index));
+      }
       return;
     }
     if (!doubled && !ctrlHeld()) return;

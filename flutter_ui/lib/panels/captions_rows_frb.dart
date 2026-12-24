@@ -195,8 +195,10 @@ TextStyle captionTimeStyle(LumitTheme t) =>
 List<int> captionMatches(String text, String find,
     {required bool matchCase, required bool wholeWord}) {
   if (find.isEmpty) return const [];
-  final hay = matchCase ? text : text.toLowerCase();
-  final needle = matchCase ? find : find.toLowerCase();
+  String plain(String s) =>
+      (matchCase ? s : s.toLowerCase()).replaceAll('\n', ' ');
+  final hay = plain(text);
+  final needle = plain(find);
   bool letter(int at) =>
       at >= 0 &&
       at < text.length &&

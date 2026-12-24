@@ -11,7 +11,10 @@ pub(super) fn export_default_file_name(
 ) -> String {
     match template.map(str::trim).filter(|t| !t.is_empty()) {
         Some(t) => {
-            let stem = preset_default_file_name(preset).trim_end_matches(".mp4");
+            let stem = match preset_default_file_name(preset) {
+                "export.mp4" if !preset.trim().is_empty() => preset.trim(),
+                own => own.trim_end_matches(".mp4"),
+            };
             render_filename_template(t, comp_name, stem)
         }
         None => preset_default_file_name(preset).to_string(),

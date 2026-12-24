@@ -1,0 +1,158 @@
+use super::*;
+use crate::api::grade_solve::{node_input_picture, StackCut};
+use crate::api::template::{BridgeRowKind, BridgeRowRef};
+use lumit_core::anim::Animation;
+use lumit_core::ops::Op;
+
+#[test]
+fn a_moving_point_shape_or_mask_row_is_held_in_the_panel() {
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let comp = add_comp(&project, "Title");
+    let item = shape_item("Rectangle", 0.0, 0.0, 50.0);
+    let layer = comp
+        .add_shape_layer("Art".into(), vec![item.clone()])
+        .expect("shape");
+    let moving = || {
+        let mut p = lumit_core::anim::Property::fixed(0.0);
+        p.set_animation(Animation::Expression("time * 10".into()));
+        p
+    };
+    let mask = lumit_core::mask::Mask {
+        feather: moving(),
+        ..lumit_core::mask::Mask::ellipse(0.0, 0.0, 10.0, 10.0)
+    };
+    let mut fx = lumit_core::fx::builtins::instantiate("sprite_flare").expect("built in");
+    for p in &mut fx.params {
+        if p.id == "centre_y" {
+            p.value = lumit_core::model::EffectValue::Float(moving());
+        }
+    }
+    let (mask_id, fx_id) = (mask.id, fx.id);
+    let (comp_id, layer_id) = (layer.comp_id, layer.layer_id);
+    layer
+        .commit(Op::Batch {
+            ops: vec![
+                Op::SetLayerMasks {
+                    comp: comp_id,
+                    layer: layer_id,
+                    masks: vec![mask],
+                },
+                Op::SetLayerEffects {
+                    comp: comp_id,
+                    layer: layer_id,
+                    effects: vec![fx],
+                },
+            ],
+        })
+        .expect("set up");
+    let contents = with_first_item(layer.get_shape_contents().expect("contents"), |item| {
+        item.opacity = BridgeScalar::Expression(
+            "time".into(),
+            crate::api::effect::BridgeExpressionLanguage::Rhai,
+            None,
+        );
+    });
+    layer.set_shape_contents(contents, None).expect("set");
+
+    let row = |kind, owner, across: Option<&str>, down: Option<&str>| BridgeRowRef {
+        kind,
+        layer: layer_id,
+        props: Vec::new(),
+        owner: Some(owner),
+        param: across.map(str::to_owned),
+        param_y: down.map(str::to_owned),
+        label: "Row".into(),
+    };
+    let made = comp
+        .add_controls(vec![
+            row(BridgeRowKind::MaskFeather, mask_id, None, None),
+            row(
+                BridgeRowKind::ParamPoint,
+                fx_id,
+                Some("centre_x"),
+                Some("centre_y"),
+            ),
+            row(BridgeRowKind::ShapeOpacity, item.id, None, None),
+            row(BridgeRowKind::MaskOpacity, mask_id, None, None),
+            row(BridgeRowKind::ShapeStrokeWidth, item.id, None, None),
+        ])
+        .expect("added");
+    assert_eq!(made.len(), 5);
+    let held: Vec<bool> = comp
+        .get_template()
+        .expect("read")
+        .expect("a template")
+        .controls
+        .iter()
+        .map(|c| c.animated)
+        .collect();
+    assert_eq!(held, [true, true, true, false, false]);
+}
+
+#[test]
+fn the_picture_into_a_grade_leaves_out_what_comes_after_it() {
+    let _solves = track_store_test();
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let comp = add_comp(&project, "Scene");
+    comp.add_solid_layer(None).expect("a matte");
+    let shot = comp.add_solid_layer(None).expect("a shot");
+    let matte = comp
+        .get_layers()
+        .expect("layers")
+        .into_iter()
+        .find(|l| l.layer_id != shot.layer_id)
+        .expect("the matte");
+    let fx = |name: &str| lumit_core::fx::builtins::instantiate(name).expect("built in");
+    let (comp_id, layer) = (shot.comp_id, shot.layer_id);
+    let node = fx("correction");
+    let node_id = node.id;
+    shot.commit(Op::SetLayerEffects {
+        comp: comp_id,
+        layer,
+        effects: vec![node],
+    })
+    .expect("graded");
+    let picture = || {
+        let doc = comp.document().expect("document");
+        node_input_picture(&doc, comp_id, layer, None, 0, StackCut::Before(node_id), 64)
+            .ok()
+            .map(|p| p.rgba)
+    };
+    let Some(before) = picture() else {
+        eprintln!("no graphics adapter; skipping");
+        return;
+    };
+    assert!(before.iter().any(|v| *v != 0.0));
+
+    let group = lumit_core::group::LayerGroup {
+        id: Uuid::now_v7(),
+        name: "Grade".into(),
+        label: 0,
+        position: None,
+        pass_through: false,
+        retime: None,
+        members: vec![layer],
+        effects: vec![fx("invert")],
+    };
+    shot.commit(Op::Batch {
+        ops: vec![
+            Op::GroupLayers {
+                comp: comp_id,
+                index: 0,
+                group: Box::new(group),
+            },
+            Op::SetLayerMatte {
+                comp: comp_id,
+                layer,
+                matte: Some(lumit_core::model::MatteRef {
+                    layer: matte.layer_id,
+                    channel: lumit_core::model::MatteChannel::Alpha,
+                    inverted: true,
+                    source: Default::default(),
+                }),
+            },
+        ],
+    })
+    .expect("grouped");
+    assert_eq!(picture().expect("drawn"), before);
+}

@@ -11,8 +11,9 @@
 
 use std::fmt::Write;
 
-use lumit_core::anim::Animation;
+use lumit_core::anim::{Animation, Property};
 use lumit_core::model::{BlendMode, Layer, LayerKind};
+use lumit_core::motion_path::{position, MotionPath};
 use lumit_core::orient::Orient;
 
 use super::anim::{self, Clock, Value};
@@ -205,6 +206,7 @@ impl Svg<'_> {
                 Vec::new(),
             );
         }
+        crate::walk::drivers_left_out(layer, place, &mut self.report);
         if layer.puppet.is_some() {
             self.report.left_out(
                 place,
@@ -275,7 +277,16 @@ impl Svg<'_> {
             && matches!(Svg::layer_clock(scope, layer), Clock::Shift(_))
             && crate::keys::track(&[super::curve(&tr.position_x), super::curve(&tr.position_y)])
                 .is_err();
-        if apart {
+        let curved = tr.motion_path == MotionPath::Curved
+            && (keyed(&tr.position_x) || keyed(&tr.position_y));
+        if curved {
+            let flat = !layer.switches.three_d;
+            let p = self.sampled(scope, layer, &[px, px], &mut |lt| {
+                let at = position(tr, lt, flat, &|p| p.value_at(lt));
+                vec![at.0, at.1]
+            });
+            open += self.factor(out, "translate", &p, &[px, px], &pair);
+        } else if apart {
             let x = self.value(scope, layer, &[&tr.position_x], &[px]);
             let y = self.value(scope, layer, &[&tr.position_y], &[px]);
             open += self.factor(out, "translate", &x, &[px], &|s, v| {
@@ -293,9 +304,12 @@ impl Svg<'_> {
             // The heading kept continuous, so it never spins the long way
             // round between two frames.
             let mut last = 0.0;
+            let start = layer.start_offset.0.to_f64();
             self.sampled(scope, layer, &[tolerance::DEGREES], &mut |lt| {
-                let turn = unwrapped(lumit_core::orient::flat_turn(tr, lt), &mut last);
-                vec![tr.rotation.value_at(lt) + turn]
+                let context = self.context(scope, layer, lt + start);
+                let read = |p: &Property| p.value_at_with_context(lt, context.clone());
+                let turn = lumit_core::orient::flat_turn(tr, lt, &read);
+                vec![read(&tr.rotation) + unwrapped(turn, &mut last)]
             })
         } else {
             self.value(scope, layer, &[&tr.rotation], &[tolerance::DEGREES])

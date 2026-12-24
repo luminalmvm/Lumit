@@ -45,12 +45,17 @@ pub(super) fn layer_rgba<R: Read + Seek>(
         }
     }
 
-    if let Some(mask) = layer.mask.filter(|m| !m.disabled) {
+    if let Some(mut mask) = layer.mask.filter(|m| !m.disabled) {
         if let Some(channel) = layer.channels.iter().find(|c| c.id == -2) {
             let plane = if mask.rect.is_empty() {
                 Vec::new()
             } else {
                 read_plane(r, budget, channel, mask.rect, doc.depth)?
+            };
+            let plane = if mask.rendered {
+                plane
+            } else {
+                soften(plane, &mut mask, sample, budget)?
             };
             apply_mask(&mut out, doc.width, &plane, mask, sample);
         }
@@ -116,6 +121,85 @@ fn blit(
                     target.copy_from_slice(value);
                 }
             }
+        }
+    }
+}
+
+fn soften(
+    plane: Vec<u8>,
+    mask: &mut Mask,
+    sample: usize,
+    budget: &mut Budget,
+) -> Result<Vec<u8>, MediaError> {
+    let radius = if mask.rect.is_empty() {
+        0
+    } else {
+        (mask.own.feather / 3f64.sqrt()).round() as i32
+    };
+    if mask.own.density == 255 && radius == 0 {
+        return Ok(plane);
+    }
+    let full = if sample == 2 { 65535.0f32 } else { 255.0 };
+    let density = f32::from(mask.own.density) / 255.0;
+    let shown = |v: f32| full - (full - v) * density;
+    let (from_w, grow) = (mask.rect.width() as usize, 3 * radius as usize);
+    if grow > 0 {
+        let edge = 3 * radius;
+        mask.rect.left = mask.rect.left.saturating_sub(edge);
+        mask.rect.top = mask.rect.top.saturating_sub(edge);
+        mask.rect.right = mask.rect.right.saturating_add(edge);
+        mask.rect.bottom = mask.rect.bottom.saturating_add(edge);
+    }
+    let (w, h) = (mask.rect.width(), mask.rect.height());
+    budget.take_bytes(checked_raster_bytes(w, h, 2, 4)?)?;
+    let (w, h) = (checked_usize(w)?, checked_usize(h)?);
+    let outside = shown(f32::from(mask.default) / 255.0 * full);
+    mask.default = (outside / full * 255.0).round() as u8;
+    let mut now = vec![outside; w * h];
+    for (i, value) in plane.chunks_exact(sample).enumerate() {
+        let at = (i / from_w.max(1) + grow) * w + i % from_w.max(1) + grow;
+        let value = match value {
+            [hi, lo] => f32::from(u16::from_be_bytes([*hi, *lo])),
+            _ => f32::from(value[0]),
+        };
+        if let Some(slot) = now.get_mut(at) {
+            *slot = shown(value);
+        }
+    }
+    if radius > 0 {
+        let mut next = now.clone();
+        for _ in 0..3 {
+            box_blur(&now, &mut next, (h, w), (w, 1), radius, outside);
+            box_blur(&next, &mut now, (w, h), (1, w), radius, outside);
+        }
+    }
+    let encode = |v: &f32| (v.round() as u16).to_be_bytes();
+    Ok(now
+        .iter()
+        .flat_map(|v| encode(v).into_iter().skip(2 - sample))
+        .collect())
+}
+
+fn box_blur(
+    from: &[f32],
+    to: &mut [f32],
+    (lines, len): (usize, usize),
+    (line_step, step): (usize, usize),
+    radius: i32,
+    outside: f32,
+) {
+    let across = f64::from(2 * radius + 1);
+    let radius = radius as isize;
+    for line in 0..lines {
+        let at = |i: isize| {
+            let inside = usize::try_from(i).ok().filter(|i| *i < len);
+            f64::from(inside.map_or(outside, |i| from[line * line_step + i * step]))
+        };
+        let mut sum: f64 = (-radius..=radius).map(at).sum();
+        for i in 0..len {
+            to[line * line_step + i * step] = (sum / across) as f32;
+            let i = i as isize;
+            sum += at(i + radius + 1) - at(i - radius);
         }
     }
 }

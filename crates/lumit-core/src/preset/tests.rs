@@ -307,3 +307,62 @@ fn inserting_a_comp_group_mints_fresh_ids_and_keeps_a_reads_item() {
         .iter()
         .all(|a| !again.nodes.iter().any(|b| b.id() == a.id())));
 }
+
+#[test]
+fn copied_effects_keep_a_wire_into_a_matte_between_them() {
+    use crate::graph::{Edge, InputRef, LayerGraph, OutputRef};
+    let stack = vec![
+        crate::fx::builtins::instantiate("correction").unwrap(),
+        crate::fx::builtins::instantiate("blur").unwrap(),
+    ];
+    let (a, b) = (stack[0].id, stack[1].id);
+    let graph = LayerGraph {
+        edges: vec![Edge {
+            from: OutputRef::EffectKey { effect: a },
+            to: InputRef::Matte { effect: b },
+        }],
+        ..LayerGraph::default()
+    };
+    assert!(wiring_of(&graph, &stack, &[b]).is_none());
+    let wiring = wiring_of(&graph, &stack, &[a, b]).unwrap();
+    let added = group_instantiated(&wiring, [0.0, 0.0]);
+    assert_eq!(
+        added.edges,
+        vec![Edge {
+            from: OutputRef::EffectKey {
+                effect: added.effects[0].id
+            },
+            to: InputRef::Matte {
+                effect: added.effects[1].id
+            },
+        }]
+    );
+}
+
+#[test]
+fn keys_under_an_expression_move_with_the_rest() {
+    use crate::anim::{Animation, Keyframe, SideInterp};
+    use crate::model::EffectValue;
+    use crate::time::Rational;
+    let at = |n: i64| Rational::new(n, 1).unwrap();
+    let key = |n: i64, value: f64| Keyframe {
+        time: at(n),
+        value,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    };
+    let mut effects = stack();
+    let Some(EffectValue::Float(radius)) = effects[0]
+        .params
+        .iter_mut()
+        .find(|p| p.id == "radius")
+        .map(|p| &mut p.value)
+    else {
+        panic!("blur has a radius");
+    };
+    radius.animation = Animation::Expression("value".into());
+    radius.set_keys_under_expression(&[key(1, 0.0), key(2, 9.0)]);
+    assert_eq!(first_key_time(&effects), Some(at(1)));
+    shift_keys(&mut effects, at(2));
+    assert_eq!(first_key_time(&effects), Some(at(3)));
+}

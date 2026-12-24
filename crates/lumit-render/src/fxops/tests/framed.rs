@@ -1,0 +1,156 @@
+use crate::fxops::*;
+use lumit_core::model::EffectValue;
+
+const SIDE: u32 = 96;
+const ROOM: u32 = 32;
+
+#[test]
+fn an_effect_after_a_blur_measures_the_layer() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let fx = ctx.fx();
+    let across = |i: u32| 0.4 + i as f32 / SIDE as f32 * 0.5;
+    let px: Vec<f32> = (0..SIDE * SIDE)
+        .flat_map(|i| {
+            let (x, y) = (i % SIDE, i / SIDE);
+            let inside = (8..SIDE - 8).contains(&x) && (8..SIDE - 8).contains(&y);
+            [across(x), across(y), 0.6, 1.0].map(|c| if inside { c } else { 0.0 })
+        })
+        .collect();
+    let made = |name, set: &[(&str, f64)]| {
+        let side = f64::from(SIDE);
+        let mut inst =
+            lumit_core::fx::builtins::instantiate_for_raster(name, side, side).expect("a built-in");
+        for p in &mut inst.params {
+            if let Some((_, v)) = set.iter().find(|(id, _)| *id == p.id) {
+                p.value = match p.value {
+                    EffectValue::Choice(_) => EffectValue::Choice(*v as u32),
+                    _ => EffectValue::Float(lumit_core::anim::Property::fixed(*v)),
+                };
+            }
+        }
+        inst
+    };
+    let draw = |inst: &lumit_core::model::EffectInstance, room: u32| {
+        let mut ops = lumit_core::fx::resolved::resolve_stack(
+            std::slice::from_ref(inst),
+            0.0,
+            1000.0,
+            1.0,
+            &lumit_core::fx::markers::MarkerContext::NONE,
+            std::sync::Arc::new(lumit_core::expression::ExpressionContext::detached()),
+        );
+        ops.set_room([room; 2]);
+        let out = run_ops(
+            fx,
+            &ctx,
+            lumit_gpu::fx::common::upload_linear_f32(&ctx, &px, SIDE, SIDE),
+            SIDE,
+            SIDE,
+            &ops,
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &[],
+            &Side::NONE,
+            &[],
+            None,
+            None,
+        );
+        let (w, h) = (out.width(), out.height());
+        let got = lumit_gpu::fx::common::readback_linear_f32(&ctx, &out, w, h).expect("readback");
+        let (x, y) = ((w - SIDE) / 2, (h - SIDE) / 2);
+        (y..y + SIDE)
+            .flat_map(|y| {
+                let at = ((y * w + x) * 4) as usize;
+                got[at..at + (SIDE * 4) as usize].to_vec()
+            })
+            .collect::<Vec<f32>>()
+    };
+    let within = |i: usize, border: u32| {
+        let (x, y) = (i as u32 / 4 % SIDE, i as u32 / 4 / SIDE);
+        x.min(y).min(SIDE - 1 - x.max(y)) >= border
+    };
+    for (name, set) in [
+        ("crop", [("left", 25.0), ("bottom", 12.5)]),
+        ("vignette", [("amount", 0.9), ("radius", 0.4)]),
+        (
+            "corner_pin",
+            [("upper_left_x", 20.0), ("upper_left_y", 10.0)],
+        ),
+        (
+            "mosaic",
+            [("horizontal_blocks", 2.0), ("vertical_blocks", 3.0)],
+        ),
+        (
+            "polar_coordinates",
+            [("interpolation", 100.0), ("mix", 100.0)],
+        ),
+        ("scanlines", [("scanline_period", 21.0), ("intensity", 1.0)]),
+        ("light_leak", [("amount", 100.0), ("size", 40.0)]),
+        ("luma_fade", [("completion", 50.0), ("pattern", 2.0)]),
+        ("mood_lighting", [("intensity", 90.0), ("style", 1.0)]),
+        ("warp", [("bend", 60.0), ("edge", 0.0)]),
+        ("wave_warp", [("wave_height", 40.0), ("pinning", 1.0)]),
+        ("turbulent_displace", [("amount", 40.0), ("size", 30.0)]),
+        ("chromatic_aberration", [("amount", 60.0), ("centre", 40.0)]),
+        ("radial_blur", [("amount", 40.0), ("edge", 0.0)]),
+        (
+            "lens_aberrations",
+            [("field_curvature", 1.0), ("coma", 1.0)],
+        ),
+        ("lens_dirt", [("intensity", 1.0), ("ambient", 1.0)]),
+        ("dof_pro", [("focus_m", 0.3), ("fstop", 1.0)]),
+        ("lens_flare", [("light_x", 30.0), ("light_y", 40.0)]),
+        ("lens_scatter", [("glow", 2.0), ("glow_reach", 10.0)]),
+        ("hologram", [("mix", 100.0), ("sheet_width", 60.0)]),
+        (
+            "energy_line",
+            [("core_distortion", 20.0), ("distortion_size", 30.0)],
+        ),
+        ("holographic_foil", [("mix", 100.0), ("sheet_width", 100.0)]),
+        (
+            "style_gradient_overlay",
+            [("scale", 100.0), ("angle", 90.0)],
+        ),
+        ("sprite_flare", [("light_x", 30.0), ("light_y", 40.0)]),
+        ("move", [("completion", 40.0), ("distance", 90.0)]),
+        ("slices", [("completion", 40.0), ("count", 5.0)]),
+        ("jolt", [("ease_out", 1000.0), ("random_origin", 100.0)]),
+        ("audio_spectrum", [("from_x", 20.0), ("to_x", 70.0)]),
+        (
+            "clone_deformer",
+            [("position_x", 40.0), ("position_y", 60.0)],
+        ),
+    ] {
+        let more: &[(&str, f64)] = match name {
+            "jolt" => &[("edge", 0.0), ("blur_amount", 0.0)],
+            _ => &[],
+        };
+        let inst = made(name, &[&set[..], more].concat());
+        let alone = draw(&inst, 0);
+        assert!(
+            alone.iter().zip(&px).any(|(a, b)| (a - b).abs() > 0.1),
+            "{name} does something"
+        );
+        let after = draw(&inst, ROOM);
+        let border = match name {
+            "lens_dirt" => 4,
+            "dof_pro" | "lens_scatter" => 16,
+            _ => 0,
+        };
+        let off = alone
+            .iter()
+            .zip(&after)
+            .enumerate()
+            .filter(|(i, (a, b))| within(*i, border) && (*a - *b).abs() > 0.02)
+            .count();
+        assert!(off <= alone.len() / 100, "{name}: {off} of {}", alone.len());
+    }
+}

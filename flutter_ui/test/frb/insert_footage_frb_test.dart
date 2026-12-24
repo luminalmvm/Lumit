@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/insert_footage.dart';
+import 'package:lumit_flutter/shell/menu_bar_frb.dart' show importFootageFrb;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 
@@ -76,6 +77,40 @@ void main() {
     p.state.undo();
     expect(p.comp.getLayers(), isEmpty);
     expect(project.getItems(), hasLength(items));
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('everything imported at once is one undo step', (tester) async {
+    final p = await mount(tester);
+    final project = p.state.project!;
+    final items = project.getItems().length;
+    final folder = File(p.still).parent.path;
+    final made = [
+      for (final name in ['a', 'b'])
+        (File('$folder/$name.json')
+              ..writeAsStringSync('{"v":"5.5.0","fr":30,"ip":0,"op":30,'
+                  '"w":16,"h":16,"layers":[]}'))
+            .path,
+    ];
+    await tester.runAsync(() => importFootageFrb(p.context, p.state,
+        picker: () async => [...made, p.still]));
+    expect(project.getItems().length, greaterThan(items + 1));
+    project.undo();
+    expect(project.getItems(), hasLength(items));
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('a frame of a run in the project is found', (tester) async {
+    final p = await mount(tester);
+    final folder = File(p.still).parent.path;
+    final frames = [
+      for (var i = 1; i <= 3; i++)
+        (File('$folder/shot.000$i.png')..writeAsBytesSync(base64Decode(_still)))
+            .path,
+    ];
+    await tester.runAsync(() => p.state.importFootagePaths([frames.first]));
+    final run = runInProject(p.state.project!, frames.last);
+    expect(run?.filePath(), frames.first);
     await tester.pump(const Duration(seconds: 6));
   });
 

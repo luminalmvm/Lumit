@@ -580,18 +580,22 @@ class _ShareDialogState extends State<_ShareDialog> {
   }
 
   void _readNoteWhere() {
-    final rates = <String, BridgeCompSettings>{};
+    final rates = <String, (BridgeCompSettings, int)>{};
     for (final note in _shownEntries.whereType<BridgeShareNote>()) {
       if (_noteWhere.containsKey(note.id)) continue;
       final (place, frame) = (note.comp, note.frame);
       try {
         final comp = place?.comp;
         final rate =
-            comp == null ? null : rates[place!.id] ??= comp.getSettings();
+            comp == null ? null : rates[place!.id] ??= (
+                comp.getSettings(),
+                comp.frameAtTime(time: comp.getStartTimecode()),
+              );
         _noteWhere[note.id] = (
           timecode: rate == null || frame == null
               ? null
-              : timecodeOfRate(frame, rate.fpsNum, rate.fpsDen),
+              : timecodeOfRate(
+                  frame + rate.$2, rate.$1.fpsNum, rate.$1.fpsDen),
           layer: note.layer?.getName(),
         );
       } catch (_) {
@@ -1011,7 +1015,7 @@ class _ShareDialogState extends State<_ShareDialog> {
     try {
       final sent = await _ui.friendInvites.send(friend.username, (
         link: link,
-        password: look ? null : _passwordNow(),
+        password: look ? null : widget.app.share.password,
         project: projectNameFor(widget.app.project?.path()) ?? _nameNow(),
         look: look,
       ));

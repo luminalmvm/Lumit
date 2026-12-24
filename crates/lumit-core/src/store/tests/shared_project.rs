@@ -359,3 +359,26 @@ fn two_people_can_change_different_effects_on_one_layer() {
     let mine = with(with(stack, first, 5.0), second, 7.0);
     assert_eq!(read(&away.store), mine, "keeping mine leaves the rest");
 }
+
+#[test]
+fn a_projects_own_settings_changed_apart_are_merged_too() {
+    let (seed, comp, _) = doc_with_layer();
+    let doc = Document::clone(&seed.snapshot());
+    let guest = end(&doc, true);
+    guest.store.cast_adrift();
+    let target = Some(crate::mixer::LoudnessTarget {
+        lufs: -14.0,
+        true_peak_db: -1.0,
+    });
+    let loud = Op::SetLoudnessTarget { comp, target };
+    let proxies = Op::SetUseProxies {
+        use_proxies: !doc.use_proxies,
+    };
+    guest.store.commit(loud).unwrap();
+    guest.store.commit(proxies).unwrap();
+    let (conflicts, refused, _) = guest.store.rejoin(doc.clone(), 0);
+    assert_eq!((conflicts.len(), refused.len()), (0, 0));
+    let after = guest.store.snapshot();
+    assert_ne!(after.use_proxies, doc.use_proxies);
+    assert_eq!(after.comp(comp).unwrap().loudness_target, target);
+}

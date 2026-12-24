@@ -167,10 +167,10 @@ opt-level = 3
 # (vendor/wgpu-hal/src/metal/spare.rs). It goes when those are upstream or the
 # engine moves off wgpu 24.
 #
-# wgpu-core 24.0.5 as published, except that losing the device no longer
-# destroys its buffers while the thread holds the lock that takes, which hung
-# it for good (wgpu-core itself dropped the call in 26). It goes when the
-# engine moves off wgpu 24.
+# wgpu-core 24.0.5, but losing the device no longer destroys its buffers under
+# the lock that takes, which hung (dropped in 26), and a wait that runs out is
+# asked again before the device counts as lost, not taken as done. It goes when
+# the engine moves off wgpu 24.
 [patch.crates-io]
 wgpu-core = { path = "vendor/wgpu-core" }
 wgpu-hal = { path = "vendor/wgpu-hal" }

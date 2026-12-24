@@ -16,10 +16,51 @@ fn on_grid(t: Rational) -> Result<Rational, BridgeError> {
     Rational::from_i128(ticks, i128::from(WORD_GRID)).map_err(|_| BridgeError::InvalidTime)
 }
 
+#[frb(ignore)]
+fn unspaced(text: &str) -> bool {
+    !spaced(text, "a") || !spaced("a", text)
+}
+
+#[frb(ignore)]
+fn cut_like(old: &[Word], texts: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut at = 0;
+    for (i, text) in texts.iter().enumerate() {
+        if !unspaced(text) {
+            at += usize::from(old.get(at).is_some_and(|w| w.text == *text));
+            out.push(text.clone());
+            continue;
+        }
+        let mut rest = text.as_str();
+        while let Some(word) = old.get(at).filter(|w| !w.text.is_empty()) {
+            let Some(after) = rest.strip_prefix(word.text.as_str()) else {
+                break;
+            };
+            out.push(word.text.clone());
+            (rest, at) = (after, at + 1);
+        }
+        let mut tail: Vec<String> = Vec::new();
+        if i + 1 == texts.len() {
+            for word in old.iter().skip(at).rev().filter(|w| !w.text.is_empty()) {
+                let Some(before) = rest.strip_suffix(word.text.as_str()) else {
+                    break;
+                };
+                tail.push(word.text.clone());
+                rest = before;
+            }
+        }
+        if !rest.is_empty() {
+            out.push(rest.to_owned());
+        }
+        out.extend(tail.into_iter().rev());
+    }
+    out
+}
+
 /// The words `texts` become in place of `remove` words from `at`: the same
-/// number keep each one's times, speaker and paragraph, any other number is
-/// spread evenly over the stretch the old ones took, the first keeping their
-/// speaker and paragraph.
+/// number keep each one's times, speaker and paragraph. Any other number
+/// keeps the words at either end that read the same and spreads the rest
+/// over the others' stretch, the first keeping their speaker and paragraph.
 #[frb(ignore)]
 fn corrected(
     transcript: &Transcript,
@@ -31,6 +72,43 @@ fn corrected(
         .words
         .get(at..at.checked_add(remove).ok_or(BridgeError::InvalidParam)?)
         .ok_or(BridgeError::InvalidParam)?;
+    let texts = &cut_like(old, texts)[..];
+    if texts.len() != old.len() && !old.is_empty() && !texts.is_empty() {
+        let most = old.len().min(texts.len());
+        let mut head = old
+            .iter()
+            .zip(texts)
+            .take_while(|(w, t)| w.text == **t)
+            .count();
+        let mut tail = (old.iter().rev().zip(texts.iter().rev()))
+            .take(most - head)
+            .take_while(|(w, t)| w.text == **t)
+            .count();
+        if head + tail == old.len() {
+            if head > 0 {
+                head -= 1;
+            } else {
+                tail -= 1;
+            }
+        }
+        if head + tail > 0 {
+            let changed = corrected(
+                transcript,
+                at + head,
+                remove - head - tail,
+                texts.get(head..texts.len() - tail).unwrap_or_default(),
+            )?;
+            let (gone, mut after) = (
+                old.iter().skip(head).take(remove - head - tail),
+                old.get(old.len() - tail..).unwrap_or_default().to_vec(),
+            );
+            if let Some(next) = after.first_mut().filter(|_| changed.is_empty()) {
+                next.paragraph |= gone.clone().any(|w| w.paragraph);
+            }
+            let before = old.iter().take(head).cloned();
+            return Ok(before.chain(changed).chain(after).collect());
+        }
+    }
     if texts.len() == old.len() {
         return Ok(old
             .iter()
@@ -113,8 +191,18 @@ pub(super) fn correct(
         let Some((_, transcript)) = working.iter_mut().find(|(id, _)| *id == item) else {
             continue;
         };
-        let (at, remove) = (edit.at as usize, edit.remove as usize);
-        let words = corrected(transcript, at, remove, &edit.texts)?;
+        let (at, mut remove) = (edit.at as usize, edit.remove as usize);
+        let mut words = corrected(transcript, at, remove, &edit.texts)?;
+        let cleared = transcript.words.iter().skip(at).take(remove);
+        if words.is_empty() && cleared.clone().any(|w| w.paragraph) {
+            if let Some(next) = transcript.words.get(at + remove) {
+                words.push(Word {
+                    paragraph: true,
+                    ..next.clone()
+                });
+                remove += 1;
+            }
+        }
         *transcript =
             splice(transcript, at, remove, words.clone()).map_err(BridgeError::OpError)?;
         ops.push(Op::EditTranscript {
