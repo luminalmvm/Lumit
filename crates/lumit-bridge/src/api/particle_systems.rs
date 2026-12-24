@@ -141,11 +141,13 @@ impl LayerReference {
 
     #[frb(sync)]
     pub fn get_model_box_owners(&self, at_frame: i64) -> Result<Vec<Uuid>, BridgeError> {
+        let doc = self.snapshot()?;
+        let frame = self.own_frame(&doc, at_frame);
         Ok(lumit_render::sim::phys_box::owners(
-            &self.snapshot()?,
+            &doc,
             self.comp_id,
             self.layer_id,
-            at_frame,
+            frame,
         ))
     }
 }

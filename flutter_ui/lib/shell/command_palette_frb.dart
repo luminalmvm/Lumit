@@ -368,7 +368,7 @@ class _PaletteState extends State<_Palette> {
 
     return Focus(
       onKeyEvent: (node, event) {
-        if (event is! KeyDownEvent) return KeyEventResult.ignored;
+        if (event is KeyUpEvent) return KeyEventResult.ignored;
         switch (event.logicalKey) {
           case LogicalKeyboardKey.arrowDown:
             _highlight(
@@ -384,7 +384,7 @@ class _PaletteState extends State<_Palette> {
                 entries,
                 matches);
             return KeyEventResult.handled;
-          case LogicalKeyboardKey.enter:
+          case LogicalKeyboardKey.enter when event is KeyDownEvent:
             _runHighlighted(matches);
             return KeyEventResult.handled;
           default:
