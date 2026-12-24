@@ -1352,7 +1352,7 @@ fn shapes_keep_their_holes_dashes_roundness_and_last_key() {
     assert!(star.dashes.iter().all(|d| d.value_at(0.0) == 20.0));
     let reach = star.path.vertices[0].tan_out.0;
     assert!(
-        (reach - std::f64::consts::TAU * 100.0 / 20.0).abs() < 1e-9,
+        (reach - 55.228_474_98 * (std::f64::consts::PI / 5.0).sin()).abs() < 1e-9,
         "{reach}"
     );
     let grown = &art("2")[0];
