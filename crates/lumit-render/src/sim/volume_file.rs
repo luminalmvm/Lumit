@@ -199,7 +199,7 @@ mod tests {
         let mut layer =
             lumit_core::edits::base_layer("Puff".into(), kind, span, Default::default());
         layer.switches.three_d = true;
-        layer.effects = vec![lumit_core::fx::builtins::instantiate("smoke").unwrap()];
+        layer.effects = vec![lumit_core::fx::effects::smoke::for_volume().unwrap()];
         let comp = Composition {
             graph: None,
             master_volume_db: 0.0,
