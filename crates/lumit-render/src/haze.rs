@@ -149,6 +149,17 @@ pub(crate) fn peel(layers: &[CompLayerDraw]) -> (Option<&HazeLights>, &[CompLaye
     }
 }
 
+pub(crate) fn lens(
+    pose: &lumit_core::model::CameraPose,
+) -> Option<lumit_gpu::fx::volumetric::lens::HazeLens> {
+    let zoom = pose.zoom.max(1.0);
+    pose.dof
+        .map(|dof| lumit_gpu::fx::volumetric::lens::HazeLens {
+            reach: (lumit_core::camera::coc_per_zoom(&dof, zoom) * zoom / 2.0) as f32,
+            focus: (dof.focus_distance / zoom) as f32,
+        })
+}
+
 impl Realiser<'_> {
     /// How far the 3D in `layers` is from the camera `cam` at each pixel, as
     /// clip w counted from the returned near. The near sits just short of the
@@ -359,12 +370,7 @@ impl Realiser<'_> {
         let lots = lumit_gpu::fx::volumetric::MAX_VOLUMES;
         let extra = boxes.len().saturating_sub(1) / lots;
         let zoom = pose.zoom.max(1.0);
-        let lens = pose
-            .dof
-            .map(|dof| lumit_gpu::fx::volumetric::lens::HazeLens {
-                reach: (lumit_core::camera::coc_per_zoom(&dof, zoom) * zoom / 2.0) as f32,
-                focus: (dof.focus_distance / zoom) as f32,
-            });
+        let lens = lens(&pose);
         let base = lumit_gpu::fx::volumetric::HazeOp {
             eye: v(pose.position),
             right: v(right),

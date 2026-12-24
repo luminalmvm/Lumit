@@ -7,7 +7,7 @@ use rsmpeg::ffi;
 
 use super::{pick_encoder, VideoSettings};
 
-type Picked = (AVCodecContext, &'static str);
+pub(super) type Picked = (AVCodecContext, &'static str, Option<Vec<u8>>);
 
 pub struct Ahead {
     video: VideoSettings,

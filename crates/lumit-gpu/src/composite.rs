@@ -16,6 +16,7 @@ mod cut;
 mod display;
 mod edges;
 mod gas;
+mod gas_soft;
 mod join;
 mod kept;
 mod motion_blur;
