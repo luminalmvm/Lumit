@@ -173,6 +173,11 @@ fn backdrop_fx(layer: &lumit_core::model::Layer) -> bool {
     layer.switches.fx && layer.effects.iter().any(|e| e.enabled && is_backdrop(e))
 }
 
+fn on_and_ours(e: &lumit_core::model::EffectInstance) -> bool {
+    use lumit_core::model::EffectNamespace::{Builtin, Lfx};
+    e.enabled && matches!(e.effect.namespace, Builtin | Lfx)
+}
+
 fn is_backdrop(e: &lumit_core::model::EffectInstance) -> bool {
     e.effect.namespace == lumit_core::model::EffectNamespace::Lfx
         && lumit_core::fx::catalogue::BUILTIN_DEFS
@@ -2370,16 +2375,9 @@ fn comp_walk(
     // layers below it, whose Depth row pointed at itself reads their depth.
     let dof_inputs_for =
         |owner: uuid::Uuid, effects: &[lumit_core::model::EffectInstance], below: Option<f64>| {
-            use lumit_core::model::EffectNamespace;
             effects
                 .iter()
-                .filter(|e| {
-                    e.enabled
-                        && matches!(
-                            e.effect.namespace,
-                            EffectNamespace::Builtin | EffectNamespace::Lfx
-                        )
-                })
+                .filter(|e| on_and_ours(e))
                 .filter_map(|e| {
                     let def = lumit_core::fx::catalogue::BUILTIN_DEFS.get(&e.effect.match_name)?;
                     let takes = lumit_core::fx::moments::takes_layer_pictures(def);
@@ -2524,10 +2522,9 @@ fn comp_walk(
                       effects: &[lumit_core::model::EffectInstance],
                       graph: &lumit_core::graph::LayerGraph|
      -> Vec<LayerInputDraw> {
-        use lumit_core::model::EffectNamespace;
         effects
             .iter()
-            .filter(|e| e.enabled && e.effect.namespace == EffectNamespace::Builtin)
+            .filter(|e| on_and_ours(e))
             .filter_map(|e| {
                 let def = lumit_core::fx::catalogue::BUILTIN_DEFS.get(&e.effect.match_name)?;
                 let param = def.schema().matte.param()?;
