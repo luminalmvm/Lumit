@@ -368,7 +368,10 @@ mod tests {
             work.read(&ctx).unwrap()
         };
         let_go();
-        let played = (0..=12).map(read).last().unwrap();
+        for frame in 0..12 {
+            read(frame);
+        }
+        let played = read(12);
         let_go();
         let jumped = read(12);
         assert!(played == jumped, "a jump lands where playing does");
