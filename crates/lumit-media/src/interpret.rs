@@ -346,6 +346,7 @@ pub fn interpret_alpha(frame: &mut DecodedFrame, alpha: Alpha, invert: bool, lin
 fn alpha_pixels<S: Sample>(rgba: &mut [u8], alpha: Alpha, matte: Option<[f32; 3]>, invert: bool) {
     for px in rgba.chunks_exact_mut(S::BYTES * 4) {
         let a = S::read(px, 3);
+        let a = if invert { 1.0 - a } else { a };
         if let Some(matte) = matte {
             // Saved colour is the true colour times alpha plus the matte
             // showing through the rest, so take the matte's share back out.
@@ -355,7 +356,6 @@ fn alpha_pixels<S: Sample>(rgba: &mut [u8], alpha: Alpha, matte: Option<[f32; 3]
                 }
             }
         }
-        let a = if invert { 1.0 - a } else { a };
         S::write(px, 3, if alpha == Alpha::Ignore { 1.0 } else { a });
     }
 }
@@ -775,6 +775,16 @@ mod tests {
         let mut f = saved();
         interpret_alpha(&mut f, Alpha::Straight, true, false);
         assert_eq!(f.rgba, [255, 128, 128, 127]);
+    }
+
+    #[test]
+    fn a_matte_comes_out_by_the_alpha_the_picture_was_mixed_with() {
+        let mut upright = frame(1, 1, |_, _| [64, 32, 0, 64]);
+        interpret_alpha(&mut upright, Alpha::Premultiplied([0; 3]), false, false);
+        let mut inverted = frame(1, 1, |_, _| [64, 32, 0, 191]);
+        interpret_alpha(&mut inverted, Alpha::Premultiplied([0; 3]), true, false);
+        assert_eq!(upright.rgba, [255, 128, 0, 64]);
+        assert_eq!(inverted.rgba, upright.rgba);
     }
 
     #[test]
