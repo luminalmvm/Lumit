@@ -176,7 +176,7 @@ jobs:
           key: ${{ fromJSON(needs.plan.outputs.jobs)['checks'] }}
 
   windows-lint:
-    name: clippy (Windows)
+    name: engine clippy (Windows)
     needs: plan
     if: fromJSON(needs.plan.outputs.jobs)['windows-lint']
     runs-on: windows-latest
@@ -236,8 +236,8 @@ jobs:
           job: windows-render
           key: ${{ fromJSON(needs.plan.outputs.jobs)['windows-render'] }}
 
-  # Four minutes on a Mac catches what no other runner compiles. The tests and
-  # the app wait for the merge: GitHub gives out five Macs at once.
+  # Like `windows-lint`, for a pull request that touches code only some platforms
+  # compile. The rest wait for the merge: GitHub gives out five Macs at once.
   macos-lint:
     name: engine clippy (macOS)
     needs: plan

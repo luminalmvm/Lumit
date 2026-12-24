@@ -12,8 +12,8 @@ left out when:
 Tiers: `pr` runs on every pull request, `merge` adds the slower platform jobs
 on a push to main or nightly, `full` adds the measurements once a day, on
 release pull requests and by hand. `early` brings a later job into a pull
-request that touches the paths it names, and `windows_code` into one that touches
-a file there with code only Windows compiles.
+request that touches the paths it names, and `code` into one that touches a file
+there with code for some platforms only.
 
     plan.py                 write the plan for this run to GITHUB_OUTPUT
     plan.py --explain REF   print what a pull request from REF's parent would run
@@ -100,23 +100,37 @@ OFX = only(
     "crates/lumit-ofx-testplug",
 )
 NOTHING = only()
+CODE = {
+    "windows": r"cfg[!(].*windows",
+    "platform": r"cfg[!(].*(windows|unix|target_)",
+}
 
 JOBS = {
     "linux": {"tier": "pr", "reads": ENGINE},
-    "windows-lint": {"tier": "pr", "reads": ENGINE},
+    "windows-lint": {
+        "tier": "merge",
+        "reads": ENGINE,
+        "early": only("Cargo.lock", "vendor"),
+        "code": ("platform", ENGINE),
+    },
     "windows": {
         "tier": "merge",
         "reads": ENGINE,
         "early": only("vendor"),
-        "windows_code": Area(within=["crates"], without=["crates/lumit-gpu", "crates/lumit-render"]),
+        "code": ("windows", Area(["crates"], ["crates/lumit-gpu", "crates/lumit-render"])),
     },
     "windows-render": {
         "tier": "merge",
         "reads": ENGINE,
         "early": only("vendor"),
-        "windows_code": only("crates/lumit-gpu", "crates/lumit-render"),
+        "code": ("windows", only("crates/lumit-gpu", "crates/lumit-render")),
     },
-    "macos-lint": {"tier": "pr", "reads": ENGINE},
+    "macos-lint": {
+        "tier": "merge",
+        "reads": ENGINE,
+        "early": only("Cargo.lock", "vendor"),
+        "code": ("platform", ENGINE),
+    },
     "checks": {"tier": "pr", "reads": ENGINE},
     "codegen": {
         "tier": "pr",
@@ -168,13 +182,15 @@ def tree(ref):
     )
 
 
-def windows_code(ref):
-    """The files at `ref` that hold code only Windows compiles."""
-    out = subprocess.run(
-        ["git", "grep", "-lzE", r"cfg[!(].*windows", ref, "--", "crates"],
-        capture_output=True,
-    ).stdout.decode("utf-8", "surrogateescape")
-    return {line.split(":", 1)[1] for line in out.split("\0") if line}
+def platform_code(ref):
+    """The files at `ref` that hold each kind of code in CODE."""
+    found = {}
+    for kind, pattern in CODE.items():
+        out = subprocess.run(
+            ["git", "grep", "-lzE", pattern, ref, "--", "crates"], capture_output=True,
+        ).stdout.decode("utf-8", "surrogateescape")
+        found[kind] = {line.split(":", 1)[1] for line in out.split("\0") if line}
+    return found
 
 
 def digest(files, area, salt=""):
@@ -210,7 +226,7 @@ def proven(job, key):
     )
 
 
-def plan(tier, files, base, always=(), seen=proven, windows=frozenset()):
+def plan(tier, files, base, always=(), seen=proven, code=None):
     """Every job's (key or None, reason)."""
     rank = TIERS.index(tier)
     ci_changed = base is not None and digest(files, CI) != digest(base, CI)
@@ -218,11 +234,12 @@ def plan(tier, files, base, always=(), seen=proven, windows=frozenset()):
     def changed(area):
         return base is None or ci_changed or digest(files, area) != digest(base, area)
 
-    touched = {path for path, _ in set(files) - set(base or files)} & windows
+    touched = {path for path, _ in set(files) - set(base or files)}
 
     def comes_early(spec):
+        kind, area = spec.get("code", ("windows", NOTHING))
         return changed(spec.get("early", NOTHING)) or any(
-            path in spec.get("windows_code", NOTHING) for path in touched
+            path in area for path in touched & (code or {}).get(kind, set())
         )
 
     wanted, verdict = {}, {}
@@ -305,7 +322,7 @@ def main():
     if sys.argv[1:2] == ["--explain"]:
         ref = sys.argv[2]
         print(report(plan(
-            "pr", tree(ref), tree(ref + "^1"), seen=lambda *_: False, windows=windows_code(ref),
+            "pr", tree(ref), tree(ref + "^1"), seen=lambda *_: False, code=platform_code(ref),
         )))
         return
     missed = check_reads()
@@ -323,7 +340,7 @@ def main():
         always.append("web")
     if tier == "full":
         always.append("deps")
-    verdict = plan(tier, files, base, always, windows=windows_code("HEAD"))
+    verdict = plan(tier, files, base, always, code=platform_code("HEAD"))
     text = f"### What this run needs ({tier})\n\n{report(verdict)}"
     print(text)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
