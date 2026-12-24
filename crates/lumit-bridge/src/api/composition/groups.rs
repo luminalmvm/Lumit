@@ -7,6 +7,7 @@ use super::{
     BridgeRational, CompositionReference,
 };
 use flutter_rust_bridge::frb;
+use lumit_core::group::clock_table::clock_table;
 use lumit_core::group::retime::{moment_shown, GroupClocks};
 use lumit_core::group::{order::GroupOrder, GroupPosition, LayerGroup};
 use lumit_core::model::Composition;
@@ -21,7 +22,78 @@ pub struct BridgeShownFrames {
     pub frames: Vec<i64>,
 }
 
+#[derive(Debug, Clone)]
+#[frb(non_opaque)]
+pub struct BridgeGroupClock {
+    pub layers: Vec<Uuid>,
+    pub groups: Vec<Uuid>,
+    pub comp_frames: Vec<f64>,
+    pub own_frames: Vec<f64>,
+}
+
+type Clocked = (Vec<Uuid>, Vec<Uuid>);
+
+fn clock_stacks(comp: &Composition, clocks: &GroupClocks) -> Vec<Clocked> {
+    let mut stacks: Vec<Clocked> = Vec::new();
+    for layer in &comp.layers {
+        let groups: Vec<Uuid> = clocks.groups(layer.id).iter().map(|g| g.id).collect();
+        if groups.is_empty() {
+            continue;
+        }
+        match stacks.iter_mut().find(|(stack, _)| *stack == groups) {
+            Some((_, layers)) => layers.push(layer.id),
+            None => stacks.push((groups, vec![layer.id])),
+        }
+    }
+    stacks
+}
+
 impl CompositionReference {
+    #[frb(sync)]
+    pub fn group_clocks(&self) -> Result<Vec<BridgeGroupClock>, BridgeError> {
+        let comp = self.composition()?;
+        let clocks = GroupClocks::new(&comp);
+        let fps = comp.frame_rate.fps();
+        let end = comp.duration.0.to_f64();
+        let stacks = clock_stacks(&comp, &clocks);
+        let inside = |stack: &[Uuid]| -> Vec<Uuid> {
+            let spans = GroupOrder::spans(&comp).unwrap_or_default();
+            let held = |id: Uuid| {
+                let mut above = Vec::new();
+                let mut at = spans.iter().find(|s| s.id == id).and_then(|s| s.parent);
+                while let Some(parent) = at {
+                    if above.len() > spans.len() {
+                        break;
+                    }
+                    above.push(parent);
+                    at = spans.iter().find(|s| s.id == parent).and_then(|s| s.parent);
+                }
+                let retimed = |id: &Uuid| {
+                    let mut groups = comp.groups.iter();
+                    groups.any(|g| g.id == *id && lumit_core::group::retime::active(g))
+                };
+                above.retain(retimed);
+                above.reverse();
+                above
+            };
+            let ids = spans.iter().map(|s| s.id);
+            ids.filter(|id| held(*id) == stack).collect()
+        };
+        Ok(stacks
+            .into_iter()
+            .filter_map(|(stack, layers)| {
+                let layer = *layers.first()?;
+                let table = clock_table(&clocks, layer, end, 1.0 / fps);
+                Some(BridgeGroupClock {
+                    layers,
+                    groups: inside(&stack),
+                    comp_frames: table.iter().map(|p| p[0] * fps).collect(),
+                    own_frames: table.iter().map(|p| p[1] * fps).collect(),
+                })
+            })
+            .collect())
+    }
+
     #[frb(sync)]
     pub fn shown_frames(
         &self,
@@ -30,17 +102,7 @@ impl CompositionReference {
     ) -> Result<Vec<BridgeShownFrames>, BridgeError> {
         let comp = self.composition()?;
         let clocks = GroupClocks::new(&comp);
-        let mut stacks: Vec<(Vec<Uuid>, Vec<Uuid>)> = Vec::new();
-        for layer in &comp.layers {
-            let groups: Vec<Uuid> = clocks.groups(layer.id).iter().map(|g| g.id).collect();
-            if groups.is_empty() {
-                continue;
-            }
-            match stacks.iter_mut().find(|(stack, _)| *stack == groups) {
-                Some((_, layers)) => layers.push(layer.id),
-                None => stacks.push((groups, vec![layer.id])),
-            }
-        }
+        let stacks = clock_stacks(&comp, &clocks);
         let count = (count as usize).min(super::TIME_SPAN_MAX) as i64;
         Ok(stacks
             .into_iter()
