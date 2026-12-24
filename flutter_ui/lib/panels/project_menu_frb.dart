@@ -22,6 +22,7 @@ import 'package:provider/provider.dart';
 import '../l10n/engine_labels.dart' show deleteStepName;
 import '../l10n/strings.dart';
 import '../shell/comp_settings_frb.dart';
+import '../shell/set_comps_frb.dart';
 import '../shell/dialog_frame.dart' show askLumitChoice;
 import '../shell/export_dialog_frb.dart' show showExportDialogFrb;
 import '../shell/interpret_footage_frb.dart';
@@ -53,6 +54,7 @@ enum _ProjectMenuAction {
   copy,
   paste,
   compSettings,
+  setComps,
   duplicate,
   interpret,
   rememberInterpretation,
@@ -481,6 +483,8 @@ Future<void> showProjectMenuFrb({
                   key: 'comp-settings',
                   chord: 'comp.settings',
                   enabled: !several),
+              row(_ProjectMenuAction.setComps, l10n.setCompsEllipsis,
+                  key: 'set-comps'),
               row(_ProjectMenuAction.multicam, l10n.multicamMark,
                   key: 'multicam', enabled: !several, ticked: isMulticam),
               row(_ProjectMenuAction.export, l10n.menuExport,
@@ -820,6 +824,12 @@ Future<void> showProjectMenuFrb({
           onLocalEdit();
         }
       }
+    case _ProjectMenuAction.setComps:
+      final applied = await showSetCompsFrb(context: context, comps: [
+        for (final target in acts)
+          if (target case ItemReference_Composition(:final field0)) field0,
+      ]);
+      if (applied) onLocalEdit();
     case _ProjectMenuAction.duplicate:
       final copies = await duplicateProjectItems(context, acts);
       if (copies.isNotEmpty) {

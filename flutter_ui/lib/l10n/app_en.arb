@@ -19690,6 +19690,39 @@
   "@compSamples": {
     "description": "New composition / Composition settings dialog: label beside the shutter angle: the fewest sub-frame samples a moving blurred layer is drawn at."
   },
+  "setComps": "Set compositions",
+  "@setComps": {
+    "description": "Title of the window that changes chosen settings on several compositions at once, and the undo step's name."
+  },
+  "setCompsEllipsis": "Set compositions…",
+  "@setCompsEllipsis": {
+    "description": "Composition menu and Project panel right-click menu: opens the Set compositions window."
+  },
+  "setCompsWidth": "Width",
+  "@setCompsWidth": {
+    "description": "Set compositions window: tick box for changing the width of every composition."
+  },
+  "setCompsHeight": "Height",
+  "@setCompsHeight": {
+    "description": "Set compositions window: tick box for changing the height of every composition."
+  },
+  "setCompsBefore": "Before",
+  "@setCompsBefore": {
+    "description": "Set compositions window: heading over the column that shows what each setting is now, before Apply."
+  },
+  "setCompsNested": "Include nested compositions",
+  "@setCompsNested": {
+    "description": "Set compositions window: tick box that also changes the compositions used inside the chosen ones, all the way down."
+  },
+  "setCompsCount": "{count, plural, =1{1 composition} other{{count} compositions}}",
+  "@setCompsCount": {
+    "description": "Set compositions window, bottom line: how many compositions Apply will change.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "compSamplesTo": "to",
   "@compSamplesTo": {
     "description": "New composition / Composition settings dialog: the word between the two sample counts, read as 'Samples 16 to 128': the fewest a moving blurred layer is drawn at, then the most a fast one is."
