@@ -13,12 +13,12 @@ import '../l10n/strings.dart';
 import '../state/beats_notice.dart';
 import '../state/comp_model.dart';
 import '../state/settings.dart';
-import '../state/timecode.dart';
 import '../state/timeline_columns.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../shell/menu_bar_frb.dart'
     show newLayerFrb, newLayerRow, pasteSelectionFrb;
+import '../widgets/playhead_clock.dart';
 import '../widgets/time_readout.dart';
 import 'graph_channels.dart';
 import 'graph_maths.dart';
@@ -101,6 +101,7 @@ class Toolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
+    final ui = Provider.of<LumitUiState>(context, listen: false);
     final (fpsNum, fpsDen) = model.fpsExact;
     final lastFrame = model.durationFrames - 1;
     // The clock and the frame count both read from the comp's Start
@@ -114,36 +115,31 @@ class Toolbar extends StatelessWidget {
       padding: const EdgeInsets.only(left: 10, right: 8, bottom: 1),
       child: Row(
         children: [
-          ValueListenableBuilder<int>(
-            valueListenable: playhead,
-            builder: (context, frame, _) => Row(
+          ListenableBuilder(
+            listenable: Listenable.merge([playhead, ui.workspace]),
+            builder: (context, _) {
+              final frame = playhead.value;
+              final inFrames = ui.workspace.interface.timeInFrames;
+              return Row(
               children: [
                 timelineChromeControl(
                     t,
-                    TimeReadout(
+                    playheadClock(
                       key: const ValueKey('tl-timecode'),
                       frame: frame,
-                      format: (f) => timecodeOfRate(f + start, fpsNum, fpsDen),
-                      widthChars: timecodeChars(fpsNum, fpsDen),
-                      style:
-                          t.mono.copyWith(fontSize: 11, color: t.textPrimary),
-                      parse: (text) => switch (
-                          framesOfTimecode(text, fpsNum, fpsDen)) {
-                        final f? => f - start,
-                        null => null,
-                      },
+                      startFrame: start,
+                      lastFrame: lastFrame,
+                      fpsNum: fpsNum,
+                      fpsDen: fpsDen,
+                      inFrames: inFrames,
+                      style: t.mono.copyWith(fontSize: 11, color: t.textPrimary),
                       onCommit: onSeek,
-                      minFrame: 0,
-                      maxFrame: lastFrame,
                       tooltip: l10n.tipPlayheadTime,
-                      // A **well**, because the clock can be typed into:
-                      // the recess is what says so, and a time you can read is a
-                      // time you should be able to state. It was bare text that
-                      // happened to answer a click.
                       well: true,
                     )),
-                const SizedBox(width: 4),
-                timelineChromeControl(
+                if (!inFrames) const SizedBox(width: 4),
+                if (!inFrames)
+                  timelineChromeControl(
                     t,
                     TimeReadout(
                       key: const ValueKey('tl-frame'),
@@ -164,7 +160,8 @@ class Toolbar extends StatelessWidget {
                       editFormat: (f) => '${f + start}',
                     )),
               ],
-            ),
+              );
+            },
           ),
           // How many frames there are in all, after the frame the playhead is
           // on: `F48 /250`, as the owner reads it after desktop testing. The
