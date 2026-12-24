@@ -231,3 +231,32 @@ fn a_file_the_host_says_it_has_and_cannot_send_is_refused() {
     host.stop();
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_file_being_put_in_place_is_not_asked_for_again_on_a_new_link() {
+    let shelf = Arc::new(Shelf {
+        folder: PathBuf::new(),
+        file: PathBuf::new(),
+        blocked: UNMADE,
+        unmade: UNMADE,
+        making: Duration::ZERO,
+        refused: Mutex::default(),
+    });
+    let hub = Hub::patient(shelf, Arc::default());
+    let taking = |item, landing| Taking {
+        wanted: Wanted::Original { item },
+        peer: 1,
+        path: PathBuf::new(),
+        file: None,
+        landing,
+        done: 9,
+        total: 9,
+        most: 9,
+        told: Instant::now(),
+    };
+    let (landing, moving) = (Uuid::now_v7(), Uuid::now_v7());
+    hub.taking.lock().insert(1, taking(landing, true));
+    hub.taking.lock().insert(2, taking(moving, false));
+    assert_eq!(hub.put_down(1), [Wanted::Original { item: moving }]);
+    assert!(hub.taking.lock().contains_key(&1));
+}
