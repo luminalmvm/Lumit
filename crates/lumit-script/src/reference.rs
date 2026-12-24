@@ -148,7 +148,17 @@ fn collect(s: &Json, prefix: &str, required: &[&str], out: &mut Vec<Row>) {
                     .any(|(_, v)| v.get("description").is_some())
             });
             if described {
-                collect(alt, &format!("{path}."), &[], out);
+                let mut rows = Vec::new();
+                collect(alt, &format!("{path}."), &[], &mut rows);
+                for row in rows {
+                    merge(
+                        out,
+                        Row {
+                            required: false,
+                            ..row
+                        },
+                    );
+                }
             }
         }
     }
