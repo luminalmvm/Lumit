@@ -67,8 +67,24 @@ pub fn letters(
     let mut start = path.map_or(0.0, |(_, offset)| offset);
     for (line, row) in laid.lines.iter().enumerate() {
         let first = row.carets.first().copied().unwrap_or(0.0);
+        let furthest = row.carets.iter().copied().fold(f32::MIN, f32::max);
+        let back = |pair: &[f32]| pair[1] < pair[0];
+        let still = block.plain() && row.carets.windows(2).any(back);
         for (k, pair) in row.carets.windows(2).enumerate() {
             let ch = row.start + k;
+            let tracking = xforms.get(ch).map_or(0.0, |x| x.tracking * em);
+            let gain = if tracking.is_finite() { tracking } else { 0.0 };
+            let ends = pair[0].max(pair[1]) >= furthest;
+            let spaced = if path.is_some() || still || ends {
+                0.0
+            } else {
+                gain
+            };
+            let pair = if back(pair) {
+                [pair[0] - spaced, pair[1]]
+            } else {
+                [pair[0], pair[1] - spaced]
+            };
             let place = match path {
                 None => {
                     let to = |x: f32| vertical::point(block.paragraph, row.baseline, x, 0.0);
@@ -87,10 +103,7 @@ pub fn letters(
                     } else {
                         s
                     };
-                    let tracking = xforms.get(ch).map_or(0.0, |x| x.tracking * em);
-                    if tracking.is_finite() {
-                        start += tracking;
-                    }
+                    start += gain;
                     (0.0..=total)
                         .contains(&s)
                         .then(|| (path.point_at(s), path.tangent_at(s)))
