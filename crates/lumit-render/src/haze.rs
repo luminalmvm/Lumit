@@ -41,7 +41,7 @@ pub(crate) fn add(
     let clouded: Vec<uuid::Uuid> = comp
         .layers
         .iter()
-        .filter(|l| crate::cloud::is_cloud_at(l, clocks.comp_time(l.id, t)))
+        .filter(|l| crate::cloud::is_cloud_at(comp, l, clocks.comp_time(l.id, t)))
         .map(|l| l.id)
         .collect();
     // A smoke layer's own picture never shows, only its box does.

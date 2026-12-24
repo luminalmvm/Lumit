@@ -38,11 +38,11 @@ fn rows_at(src: &Source<'_>, lt: f64) -> Option<Cloud> {
     Some(rows)
 }
 
-pub(crate) fn is_cloud_at(l: &Layer, t: f64) -> bool {
-    l.switches.visible
-        && t >= l.in_point.0.to_f64()
+pub(crate) fn is_cloud_at(comp: &Composition, l: &Layer, t: f64) -> bool {
+    t >= l.in_point.0.to_f64()
         && t < l.out_point.0.to_f64()
         && cloud::on_layer(l).is_some()
+        && lumit_core::occlusion::shown(comp, l)
 }
 
 pub struct MapDraw {
@@ -151,7 +151,7 @@ pub(crate) fn clouds(
     comp.layers
         .iter()
         .map(|l| (l, clocks.comp_time(l.id, t)))
-        .filter(|(l, t)| is_cloud_at(l, *t))
+        .filter(|(l, t)| is_cloud_at(comp, l, *t))
         .filter_map(|(l, t)| {
             let inst = cloud::on_layer(l)?;
             let src = Source::find(doc, comp.id, l.id, inst.id, NO_CLONE)?;

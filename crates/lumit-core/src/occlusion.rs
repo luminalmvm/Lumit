@@ -19,6 +19,14 @@ use crate::anim::Animation;
 use crate::model::{BlendMode, Composition, Document, EffectValue, Layer, LayerKind, LightKind};
 use crate::time::layer_time;
 
+#[must_use]
+pub fn shown(comp: &Composition, layer: &Layer) -> bool {
+    !layer.audio_only
+        && layer.switches.visible
+        && !layer.graph.out_unwired
+        && (layer.switches.solo || !crate::model::any_picture_solo(comp))
+}
+
 /// The index (0 = top of the stack) of the topmost layer in `comp` that, at
 /// comp time `t`, fully covers the frame with opaque pixels — so that every
 /// layer below it may be skipped. `None` when no layer qualifies or when
