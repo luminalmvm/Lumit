@@ -1321,6 +1321,9 @@ class ViewerStage extends StatelessWidget {
                 boxes: () => _boxes(locked: true),
                 colour: t.accent,
                 tool: uiState.tools.tool,
+                picture: fitted,
+                compSize: Size(
+                    compSize.width.toDouble(), compSize.height.toDouble()),
                 onChanged: onChanged,
               ),
             if (wireframes)

@@ -29,6 +29,7 @@ struct Params {
     // decay is raised to, and it is why the matte can be read here at all --
     // the host runs one pass per tap, so the pass knows which it is.
     tap: i32,
+    share: vec4<f32>,
 }
 @group(0) @binding(3) var<uniform> params: Params;
 
@@ -120,6 +121,12 @@ fn echo_accumulate(@builtin(global_invocation_id) gid: vec3<u32>) {
             return;
         }
     }
+    if (params.mode == 15u) {
+        let n = textureLoad(other, p, 0);
+        let rgb = a.rgb + (n.rgb - a.rgb) * params.share.rgb;
+        textureStore(dst, p, vec4<f32>(rgb, max(a.a, n.a)));
+        return;
+    }
     let n = textureLoad(other, p, 0) * weight;
     var out = echo_blend(params.mode, a, n);
     out.a = min(out.a, 1.0);
@@ -135,5 +142,9 @@ fn echo_mix(@builtin(global_invocation_id) gid: vec3<u32>) {
     let p = vec2<i32>(i32(gid.x), i32(gid.y));
     let acc = textureLoad(src, p, 0);
     let cur = textureLoad(other, p, 0);
-    textureStore(dst, p, mix(cur, acc, params.weight));
+    var amount = params.weight;
+    if (params.matte_on != 0.0) {
+        amount = amount * matte_k(p);
+    }
+    textureStore(dst, p, mix(cur, acc, amount));
 }

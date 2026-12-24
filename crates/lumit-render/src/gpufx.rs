@@ -417,6 +417,7 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &Tile,
     &Offset,
     &Mirror,
+    &crate::gpufx_kaleidoscope::KaleidoscopeFx,
     &crate::gpufx_lens::LensDistort,
     &crate::gpufx_lens::LensAberrations,
     &crate::gpufx_camera_sensor::CameraSensor,
@@ -1657,8 +1658,8 @@ impl GpuEffect for Mirror {
         p: Params<'_>,
         _aux: AuxSlot<'_>,
     ) -> Tex {
-        let (centre, normal, mix) = effects::mirror::Mirror::read(p).packed();
-        fx.mirror(ctx, tex, w, h, centre, normal, mix)
+        let (centre, normal, fade, mix) = effects::mirror::Mirror::read(p).packed();
+        fx.mirror(ctx, tex, w, h, centre, normal, fade, mix)
     }
 }
 
@@ -3301,6 +3302,7 @@ impl GpuEffect for Glow {
                 rolloff: halo.rolloff,
                 halo_only: halo.halo_only,
                 whole_colour: halo.whole_colour,
+                edge: halo.edge.map(|e| (e.step, e.gain)),
             },
         )
     }

@@ -20,6 +20,10 @@ struct Params {
     rolloff: f32,      // 0..1, the top bends towards white; 0 is off
     halo_only: f32,
     whole_colour: f32,
+    edge_gain: f32,
+    edge_step: i32,
+    pad_a: i32,
+    pad_b: i32,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -55,6 +59,36 @@ fn gate(brightest: f32) -> f32 {
     return t * t * (3.0 - 2.0 * t);
 }
 
+fn edge_seed(xy: vec2<i32>, size: vec2<i32>, here: vec4<f32>) -> vec4<f32> {
+    var k = 1.0;
+    if (p.matte_on != 0.0) {
+        let m = textureLoad(orig, xy, 0);
+        k = clamp(m.r * 0.2126 + m.g * 0.7152 + m.b * 0.0722, 0.0, 1.0);
+    }
+    var lit = here;
+    var gx = vec4<f32>(0.0);
+    var gy = vec4<f32>(0.0);
+    for (var dy = -1; dy <= 1; dy++) {
+        for (var dx = -1; dx <= 1; dx++) {
+            if (dx == 0 && dy == 0) {
+                continue;
+            }
+            let at = clamp(xy + vec2<i32>(dx, dy) * p.edge_step, vec2<i32>(0), size - 1);
+            let v = max(textureLoad(src, at, 0), vec4<f32>(0.0));
+            lit = max(lit, v);
+            let root = sqrt(v);
+            gx = gx + root * f32(dx * (2 - abs(dy)));
+            gy = gy + root * f32(dy * (2 - abs(dx)));
+        }
+    }
+    var e = sqrt(gx * gx + gy * gy) * k;
+    if (p.whole_colour != 0.0) {
+        e = vec4<f32>(max(max(e.r, e.g), max(e.b, e.a)));
+    }
+    let open = vec4<f32>(gate(e.r), gate(e.g), gate(e.b), gate(e.a));
+    return lit * min(e, vec4<f32>(1.0)) * open * k * p.edge_gain;
+}
+
 // src premultiplied → dst, the light above the threshold.
 //
 // **The Matte gates the seed** (docs/08 §2.6). Glow is one of the effects
@@ -77,6 +111,10 @@ fn glow_bright(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     var c = textureLoad(src, xy, 0);
+    if (p.edge_step > 0) {
+        textureStore(dst, xy, edge_seed(xy, size, c));
+        return;
+    }
     if (p.matte_on != 0.0) {
         let m = textureLoad(orig, xy, 0);
         // Channel pick and Invert already applied, once, by

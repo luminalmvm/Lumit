@@ -78,6 +78,7 @@ mod gpufx_headroom;
 mod gpufx_hologram;
 mod gpufx_holographic_foil;
 mod gpufx_jolt;
+mod gpufx_kaleidoscope;
 mod gpufx_lens;
 mod gpufx_lens_flare;
 mod gpufx_lens_scatter;
