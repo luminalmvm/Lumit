@@ -150,6 +150,7 @@ class PhoneLine extends ChangeNotifier {
     _retry?.cancel();
     unawaited(_live?.close());
     _live = null;
+    onLine?.call(false);
     if (who != null) unawaited(_listen(0, _look));
   }
 
@@ -174,6 +175,7 @@ class PhoneLine extends ChangeNotifier {
       }
       _live = socket;
       joined = true;
+      onLine?.call(true);
       socket.pingInterval = const Duration(seconds: 20);
       _said = null;
       _watched = false;
@@ -196,6 +198,7 @@ class PhoneLine extends ChangeNotifier {
     if (_gone || look != _look) return;
     _beat?.cancel();
     _live = null;
+    onLine?.call(false);
     _retry = Timer(Duration(seconds: math.min(30, 2 << math.min(tries, 4))),
         () => _listen(joined ? 1 : tries + 1, look));
   }
@@ -364,6 +367,7 @@ class PhoneLine extends ChangeNotifier {
       _beats = 0;
     }
     if (j['type'] == 'library') onLibrary?.call();
+    if (j['type'] == 'invite') onInvite?.call();
     if (j['type'] == 'command') _command(j);
   }
 
@@ -390,6 +394,9 @@ class PhoneLine extends ChangeNotifier {
   /// Another of the account's computers changed the library. Set by the
   /// wiring to a library pass.
   VoidCallback? onLibrary;
+
+  VoidCallback? onInvite;
+  void Function(bool up)? onLine;
 
   /// Do what a phone asked, and always answer it: ok, or why not. Said on the
   /// status line like anything else done here, and nothing opens.
