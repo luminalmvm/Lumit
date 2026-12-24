@@ -3173,7 +3173,18 @@ fn splat_flat(
 ) {
     use crate::fx::lens_flare::deposit::{splat_ray, DepositLevels};
     let mut levels = DepositLevels::new(w, h);
-    splat_ray(&mut levels, centre, a1, a2, [0.0; 2], rgb, cell_area);
+    let still = [[0.0; 2]; 2];
+    splat_ray(
+        &mut levels,
+        centre,
+        a1,
+        a2,
+        [0.0; 2],
+        still,
+        rgb,
+        cell_area,
+        None,
+    );
     levels.resolve(out);
 }
 
@@ -4250,7 +4261,7 @@ fn lens_flare_windows_hold_the_light_that_lands() {
     let (mut kept, mut lost) = (0.0f32, 0.0f32);
     for &path in baked.pairs.iter().take(24) {
         let window = ghost_window(
-            |_, _, u, v| land(path, u, v).map(|(px, _)| px),
+            |u, v| land(path, u, v).map(|(px, _)| px),
             (w, h),
             target_px(64, w, h),
             ghost_grid(64),
@@ -4266,7 +4277,7 @@ fn lens_flare_windows_hold_the_light_that_lands() {
                 continue;
             }
             let inside = window.is_some_and(|win| {
-                let last = win.at(win.side as usize - 1, win.side as usize - 1);
+                let last = win.at(win.side as usize - 1, win.side as usize - 1, [0.0; 2]);
                 (win.origin[0]..=last.0).contains(&u) && (win.origin[1]..=last.1).contains(&v)
             });
             if inside {
@@ -4340,7 +4351,7 @@ fn lens_flare_detects_matte_sources_deterministically() {
     put(28, 24, [3.0, 3.0, 3.0]);
     put(100, 70, [1.5, 1.0, 0.5]);
 
-    let lights = detect_lights(&matte, w, h, 1.0, 0.0, true, [1.0; 3], false);
+    let lights = detect_lights(&matte, w, h, 1.0, 0.0, true, [1.0; 3], false, 1.0);
     assert_eq!(
         lights.len(),
         2,
@@ -4353,22 +4364,23 @@ fn lens_flare_detects_matte_sources_deterministically() {
         lights[0].pos[0] * 128.0 - 0.5
     );
     assert!((lights[0].pos[1] - 24.5 / 96.0).abs() < 1e-6);
-    assert_eq!(lights[0].rgb, [3.5, 3.5, 3.5]);
+    let half_apart = 1.5;
+    assert_eq!(lights[0].rgb, [3.5 * half_apart; 3]);
     assert!((lights[1].pos[0] - 100.5 / 128.0).abs() < 1e-6);
     assert_eq!(lights[1].rgb, [1.5, 1.0, 0.5]);
 
-    let gated = detect_lights(&matte, w, h, 3.0, 2.0, true, [1.0; 3], false);
+    let gated = detect_lights(&matte, w, h, 3.0, 2.0, true, [1.0; 3], false, 1.0);
     assert!(!gated.is_empty());
     assert!(gated[0].rgb[0] < 4.0, "the gate must attenuate: {gated:?}");
-    assert!(detect_lights(&matte, w, h, 10.0, 0.0, true, [1.0; 3], false).is_empty());
+    assert!(detect_lights(&matte, w, h, 10.0, 0.0, true, [1.0; 3], false, 1.0).is_empty());
     assert!(
-        detect_lights(&matte, w, h, 4.0, 0.0, true, [1.0; 3], false).is_empty(),
+        detect_lights(&matte, w, h, 4.0, 0.0, true, [1.0; 3], false, 1.0).is_empty(),
         "a threshold at the brightest source's own luma finds nothing:          the gate is 'brighter than', not 'at least'"
     );
 
     assert_eq!(
         lights,
-        detect_lights(&matte, w, h, 1.0, 0.0, true, [1.0; 3], false)
+        detect_lights(&matte, w, h, 1.0, 0.0, true, [1.0; 3], false, 1.0)
     );
 
     // **Separate lamps stay separate.** Twenty lamps a tile apart, each a
@@ -4377,13 +4389,13 @@ fn lens_flare_detects_matte_sources_deterministically() {
     // into the nearest bright one made a street of lamps flicker. The lamps
     // kept fade towards the strongest one dropped, so the brightest flares
     // whole and the last one kept is nearly dark.
-    let (sw, sh) = (32 * 40u32, 32u32);
+    let (sw, sh) = (32 * 40u32, 64u32);
     let mut street = vec![0.0f32; (sw * sh * 4) as usize];
     for k in 0..20u32 {
         let i = ((16 * sw + 64 * k + 16) * 4) as usize;
         street[i..i + 3].fill(2.0 + k as f32 * 0.2);
     }
-    let lamps = detect_lights(&street, sw, sh, 1.0, 0.0, true, [1.0; 3], false);
+    let lamps = detect_lights(&street, sw, sh, 1.0, 0.0, true, [1.0; 3], false, 1.0);
     assert_eq!(lamps.len(), MAX_SOURCES);
     assert_eq!(lamps[0].rgb, [5.8; 3], "far above the cut flares whole");
     assert!(
@@ -4408,7 +4420,7 @@ fn lens_flare_detects_matte_sources_deterministically() {
             let i = ((16 * sw + x) * 4) as usize;
             m[i..i + 3].fill(2.0);
         }
-        detect_lights(&m, sw, sh, 1.0, 0.0, true, [1.0; 3], false)
+        detect_lights(&m, sw, sh, 1.0, 0.0, true, [1.0; 3], false, 1.0)
     };
     assert_eq!(
         lamp_pair(&[10, 20]).len(),
@@ -4446,15 +4458,8 @@ fn lens_flare_detects_matte_sources_deterministically() {
 
 /// **An area source renders as a smooth shape, not a woven grid**.
 ///
-/// The per-ray source integration hops each ray's source point by more
-/// than the whole source between pupil neighbours — that is what
-/// equidistributes the samples — and three things in the reconstruction let
-/// that read as a quasi-periodic mesh stamped across every ghost, which is
-/// what the owner photographed: central-difference footprints cancelled
-/// toward zero wherever a ray's two neighbours hopped to the same side; the
-/// old `PHI_V` sits within 0.002 of 4/7, so its samples fell into seven
-/// slow-drifting combs that lined up into stripes; and every band re-traced
-/// the same source points, so the bands' summed ripple never averaged.
+/// An area light used to be sampled at one point a ray, which read as a mesh
+/// stamped across every ghost.
 ///
 /// The flux tests all passed throughout, exactly as the imprint test records
 /// for the kernel's own version of this lesson: they measure how much light
@@ -4519,6 +4524,190 @@ fn lens_flare_an_area_source_renders_without_stripes() {
          back (the earlier one measured ~13% here, and read as a \
          grid stamped across every ghost on screen)"
     );
+}
+
+/// A large light's flare is what the same light makes cut into many small
+/// ones: ghosts, starburst and veil, with no grid of copies in any of them.
+#[test]
+fn lens_flare_a_large_light_matches_many_small_ones() {
+    use crate::fx::lens_flare::{bake::*, cpu::*, params::*};
+    let p = LensFlareParams {
+        ghost_softness: 0.0,
+        max_ghosts: 6,
+        quality: 0,
+        extras: FlareExtras {
+            glare: 0.4,
+            rings: 0.3,
+            ..FlareExtras::OFF
+        },
+        ..default_flare_params()
+    };
+    let baked = bake(&p);
+    let (w, h) = (96u32, 54u32);
+    let area = FlareLight {
+        pos: [0.62, 0.4],
+        rgb: [1.0, 0.9, 0.7],
+        extent: [0.14, 0.16],
+    };
+    let render = |lights: &[FlareLight]| {
+        let flare = cpu_flare(&p, &baked, w, h, lights);
+        let mut glow = vec![0.0f32; (w * h * 4) as usize];
+        let dark = vec![0.0f32; flare.len()];
+        cpu_combine(&mut glow, w, h, &p, &baked, &dark, w, h, lights);
+        [flare, glow]
+    };
+    const N: usize = 12;
+    let many: Vec<FlareLight> = (0..N * N)
+        .map(|k| {
+            let at = |k: usize| (2 * k + 1) as f32 / N as f32 - 1.0;
+            FlareLight {
+                pos: [
+                    area.pos[0] + at(k % N) * area.extent[0],
+                    area.pos[1] + at(k / N) * area.extent[1],
+                ],
+                rgb: area.rgb.map(|c| c / (N * N) as f32),
+                extent: [0.0; 2],
+            }
+        })
+        .collect();
+    for ((name, bound), (one, many)) in [("ghosts", 0.12), ("glow", 0.08)]
+        .into_iter()
+        .zip(render(&[area]).iter().zip(&render(&many)))
+    {
+        let whole: f32 = many.iter().sum();
+        assert!(whole > 0.0, "{name}: nothing to compare");
+        let gap: f32 = one.iter().zip(many).map(|(a, b)| (a - b).abs()).sum();
+        let ratio = one.iter().sum::<f32>() / whole;
+        assert!(
+            gap / whole < bound && (ratio - 1.0).abs() < 0.03,
+            "{name}: off by {} of the light, {ratio} as bright",
+            gap / whole
+        );
+    }
+}
+
+#[test]
+fn lens_flare_a_ghost_in_focus_is_a_picture_of_its_light() {
+    use crate::fx::lens_flare::{bake::*, cpu::*, detect::*, params::*};
+    let p = LensFlareParams {
+        lens: 21,
+        ghost_softness: 0.0,
+        max_ghosts: 24,
+        quality: 1,
+        ..default_flare_params()
+    };
+    let mut baked = bake(&p);
+    let sharpest = (0..24)
+        .min_by(|&a, &b| baked.spreads[a].total_cmp(&baked.spreads[b]))
+        .unwrap();
+    baked.pairs = vec![baked.pairs[sharpest]];
+    baked.spreads = vec![baked.spreads[sharpest]];
+    let (w, h) = (240u32, 135u32);
+    let mut matte = vec![0.0f32; (w * h * 4) as usize];
+    for (i, px) in matte.chunks_exact_mut(4).enumerate() {
+        let (x, y) = ((i as u32 % w) as f32 + 0.5, (i as u32 / w) as f32 + 0.5);
+        px[..3].fill(4.0 * (24.5 - (x - 90.0).hypot(y - 56.0)).clamp(0.0, 1.0));
+    }
+    let lights = detect_shapes(&matte, w, h, 1.0, 0.25, true, [1.0; 3], false, 1.0);
+    let flare = cpu_flare(&p, &baked, w, h, &lights);
+    let lit: Vec<([f32; 2], f32)> = flare
+        .chunks_exact(3)
+        .enumerate()
+        .map(|(i, px)| ([(i as u32 % w) as f32, (i as u32 / w) as f32], px[1]))
+        .collect();
+    let whole: f32 = lit.iter().map(|(_, v)| v).sum();
+    assert!(whole > 0.0);
+    let mid = [0, 1].map(|k| lit.iter().map(|(at, v)| at[k] * v).sum::<f32>() / whole);
+    let from_mid = |at: &[f32; 2]| (at[0] - mid[0]).hypot(at[1] - mid[1]);
+    let var = lit
+        .iter()
+        .map(|(at, v)| from_mid(at).powi(2) * v)
+        .sum::<f32>()
+        / whole;
+    let r = (2.0 * var).sqrt();
+    let level = whole / (std::f32::consts::PI * r * r);
+    for (at, v) in &lit {
+        let share = v / level;
+        if from_mid(at) < 0.75 * r {
+            assert!(
+                (share - 1.0).abs() < 0.15,
+                "{share} at {at:?} of {mid:?}, {r}"
+            );
+        } else if from_mid(at) > 1.35 * r {
+            assert!(share < 0.03, "{share} at {at:?} of {mid:?}, {r}");
+        }
+    }
+}
+
+/// A light found in a picture is as bright wherever it sits on the detection
+/// tiles, and a half-size preview finds it as bright as full size does.
+#[test]
+fn lens_flare_a_found_light_keeps_its_brightness_as_it_moves_and_shrinks() {
+    use crate::fx::lens_flare::detect::*;
+    let disc = |w: u32, h: u32, at: [f32; 2], r: f32| {
+        let mut m = vec![0.0f32; (w * h * 4) as usize];
+        for (i, px) in m.chunks_exact_mut(4).enumerate() {
+            let (x, y) = ((i as u32 % w) as f32 + 0.5, (i as u32 / w) as f32 + 0.5);
+            let edge = r - (x - at[0]).hypot(y - at[1]) + 0.5;
+            px[..3].fill(3.0 * edge.clamp(0.0, 1.0));
+        }
+        m
+    };
+    let light = |m: &[f32], w, h, scale| {
+        let found = detect_lights(m, w, h, 1.0, 0.25, true, [1.0; 3], false, scale);
+        assert_eq!(found.len(), 1);
+        found[0].rgb[0]
+    };
+    for (r, bound) in [(6.0f32, 0.08), (60.0, 0.02)] {
+        let seen: Vec<f32> = (0..8)
+            .map(|k| {
+                let at = [100.0 + 2.5 * k as f32, 90.0 + 1.5 * k as f32];
+                light(&disc(224, 192, at, r), 224, 192, 1.0)
+            })
+            .collect();
+        let (least, most) = seen
+            .iter()
+            .fold((f32::MAX, 0.0f32), |(a, b), &v| (a.min(v), b.max(v)));
+        assert!(most / least - 1.0 < bound, "r {r}: {seen:?}");
+        let half = light(&disc(112, 96, [50.0, 45.0], r / 2.0), 112, 96, 0.5);
+        assert!(
+            (half / seen[0] - 1.0).abs() < 2.0 * bound + 0.02,
+            "r {r}: {half} at half size, {} at full",
+            seen[0]
+        );
+    }
+}
+
+/// Every map of a light's shape holds the whole light, in the right place and
+/// as widely spread, however few cells it has.
+#[test]
+fn lens_flare_every_map_of_a_light_holds_the_whole_light() {
+    use crate::fx::lens_flare::shape::*;
+    let shape = LightShape::rectangle([0.5; 2], [0.1; 2]);
+    let mut across = 1;
+    while across <= SHAPE_SIDE {
+        for down in [1, SHAPE_SIDE] {
+            let (mut whole, mut mean, mut second) = (0.0f32, 0.0f32, 0.0f32);
+            for y in 0..down {
+                for x in 0..across {
+                    let c = shape.cell([across, down], x, y);
+                    let own = c.blur[0] * c.blur[0] + c.blur[1] * c.blur[1];
+                    whole += c.rgb[1];
+                    mean += c.rgb[1] * c.at[0];
+                    second += c.rgb[1] * (c.at[0] * c.at[0] + own);
+                }
+            }
+            assert!((whole - 1.0).abs() < 1e-3, "{across} x {down}: {whole}");
+            assert!(mean.abs() < 1e-3, "{across} x {down}: {mean}");
+            let second = second * (shape.half[0] / 0.1).powi(2);
+            let softer = if across == SHAPE_SIDE { 0.0102 } else { 0.0 };
+            assert!(
+                (second - 1.0 / 3.0 - softer).abs() < 2e-3,
+                "{across} x {down}: {second}"
+            );
+        }
+        across *= 2;
+    }
 }
 
 #[test]

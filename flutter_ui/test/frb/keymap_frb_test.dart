@@ -93,11 +93,11 @@ void main() {
       ], contains(bare.action));
     });
 
-    test('resetting a shortcut brings back every key it had', () {
+    test('resetting a shortcut brings back every key it had', () async {
       const context = BridgeKeyContext.global;
       const action = 'edit.delete.selection';
-      keymapRebind(context: context, action: action, chord: 'F6');
-      keymapResetBinding(context: context, action: action);
+      await keymapRebind(context: context, action: action, chord: 'F6');
+      await keymapResetBinding(context: context, action: action);
       for (final key in ['Delete', 'Backspace']) {
         expect(keymapLookup(context: context, chord: key), action);
       }

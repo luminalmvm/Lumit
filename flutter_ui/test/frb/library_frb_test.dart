@@ -42,7 +42,7 @@ class _Account extends AccountState {
           {
             'id': _id,
             'kind': 'themes',
-            'path': 'Night.lumtheme',
+            'path': 'night.lumtheme',
             'version': theirs,
             if (gone) 'gone': 1,
           },
@@ -86,13 +86,13 @@ void main() {
         'items': {
           _id: {
             'kind': 'themes',
-            'path': 'Night.lumtheme',
+            'path': 'night.lumtheme',
             'n': 1,
             'files': const <Object>[],
           },
         },
         'conflicts': {
-          _id: {'path': 'Night.lumtheme', 'version': account.theirs},
+          _id: {'path': 'night.lumtheme', 'version': account.theirs},
         },
       }));
     final keymap = KeymapState();

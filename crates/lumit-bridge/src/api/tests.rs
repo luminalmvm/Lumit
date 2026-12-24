@@ -2,7 +2,7 @@
 //!
 //! A file of their own, not a `mod tests` inside each api module, for two
 //! reasons: test code legitimately uses `expect`/`unwrap` where the api modules
-//! deny them, and the `no-panics-in-frb-api` CI job greps `src/api` for exactly
+//! deny them, and CI's `plan` job greps `src/api` for exactly
 //! those forms — it excludes this one path by name, which is more honest than
 //! teaching a grep to recognise where a test module begins.
 
@@ -2790,6 +2790,7 @@ fn the_queue_holds_its_items_until_it_is_started() {
     );
 }
 
+#[cfg(feature = "media")]
 #[test]
 fn a_built_in_preset_is_queued_at_the_compositions_loudness() {
     use crate::api::export::{export_preset_get, export_queue_remove, export_queue_spec};
