@@ -157,10 +157,13 @@ pub fn transcode(
     } else {
         smaller
     };
+    let see_through = is_see_through(source);
+    let odd = !see_through && (video.width | video.height) & 1 == 1;
     // The size a smaller one is made at, even each way as H.264 wants.
     let across = (smaller.size > 1)
         .then(|| (video.width / smaller.size + 1).max(2) & !1)
-        .filter(|w| *w < video.width);
+        .filter(|w| *w < video.width)
+        .or_else(|| (odd && video.width > 2).then(|| (video.width - 1) & !1));
     // The first frame says what size the frames arrive in, which is the size
     // the file is opened at.
     let first = decoder
@@ -180,7 +183,6 @@ pub fn transcode(
     let least = (least / fewer).max(SMALLEST_RATE.min(least));
     let rate = (pixels * bits).clamp(least, most) as i64;
     let (fps_num, fps_den) = crate::export::fps_rational(fps);
-    let see_through = is_see_through(source);
     let settings = VideoSettings {
         codec: if see_through {
             VideoCodec::Vp9

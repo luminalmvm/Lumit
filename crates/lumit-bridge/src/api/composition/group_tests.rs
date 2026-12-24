@@ -156,6 +156,8 @@ fn a_headers_effect_copies_saves_resets_and_takes_a_preset() {
     let group = comp
         .group_layers(ids(&layers)[1..3].to_vec(), "Titles".into())
         .expect("a group");
+    comp.set_group_pass_through(group, false)
+        .expect("a picture of its own");
     comp.add_group_effect(group, "lens_flare".into())
         .expect("a flare");
     let member = &layers[1];
