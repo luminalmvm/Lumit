@@ -52,6 +52,9 @@ const GAS_ALBEDO: f32 = 0.99;
 const GAS_PLANES: f32 = 5.0;
 const GAS_THICK: f32 = 0.7;
 const GAS_PARTS: f32 = 8.0;
+const GAS_STRIDE: f32 = 2.0;
+const GAS_CLOSE: u32 = 5u;
+const GAS_LONGEST: f32 = 0.08;
 const GAS_MAP: u32 = 1024u;
 const GAS_PUSH: f32 = 0.4;
 const GAS_LEAN: f32 = 3.0;
@@ -629,6 +632,9 @@ fn gas_march(q: vec2<f32>, w_end: f32) -> GasSeen {
     skip[i] = -1.0;
   }
   let cap = u32(gas.steps.w);
+  var close = 0u;
+  var longest = 1e30;
+  for (var i = 0u; i < count; i = i + 1u) { longest = min(longest, select(0.0, GAS_LONGEST * gas.clouds[i].extent.y, gas.clouds[i].form.x > 0.0)); }
   var iters = 0u;
   var t = 0.0;
   loop {
@@ -656,6 +662,7 @@ fn gas_march(q: vec2<f32>, w_end: f32) -> GasSeen {
     }
     let g = gas_steps(max(a, t));
     var n = 0.0;
+    var began = 0.0;
     loop {
       var s = gas_at(n, g);
       if (s >= b || s >= z || out.left < GAS_OPAQUE || iters >= cap) { break; }
@@ -675,22 +682,35 @@ fn gas_march(q: vec2<f32>, w_end: f32) -> GasSeen {
           if (s + 0.5 * dt >= next || s >= b || s >= z || n - was >= gas.steps.w) { break; }
           n += 1.0;
         }
+        began = n;
         iters += u32(n - was);
         if (s >= b || s >= z || iters >= cap) { break; }
       }
       iters += 1u;
+      let stride = select(1.0, GAS_STRIDE, close == 0u && GAS_STRIDE * (gas_at(n + 1.0, g) - s) < longest);
+      dt = min(min(b - s, gas_at(n + stride, g) - s), z - s);
+      var again = false;
       var parts = 1u;
       var part = 0u;
       for (var turn = 0u; turn <= u32(GAS_PARTS); turn = turn + 1u) {
         let ds = dt / f32(parts);
         let m = s + (f32(part) + 0.5) * ds;
         let seen = gas_seen(eye.xyz + dir * m, dir, m, count, &spans, &rooms, &skip, &views, &cosines, &skies);
+        if (stride > 1.0 && seen.w > 0.0) {
+          close = GAS_CLOSE;
+          n = max(n - 0.5 * GAS_STRIDE, began);
+          let back = gas_at(n, g);
+          for (var i = 0u; i < count; i = i + 1u) { skip[i] = min(skip[i], back); rooms[i] = vec3<f32>(-1.0, 0.0, 0.0); }
+          again = true;
+          break;
+        }
         if (parts == 1u && seen.w * dt > GAS_THICK) {
           parts = u32(clamp(ceil(seen.w * dt / GAS_THICK), 2.0, GAS_PARTS));
           for (var i = 0u; i < count; i = i + 1u) { skip[i] = min(skip[i], s); rooms[i] = vec3<f32>(-1.0, 0.0, 0.0); }
           continue;
         }
         if (seen.w > 0.0) {
+          close = GAS_CLOSE + 1u;
           let st = exp(-seen.w * ds);
           out.light += out.left * (1.0 - st) * seen.rgb / seen.w;
           out.middle += out.left * (1.0 - st) * m / dl;
@@ -699,7 +719,9 @@ fn gas_march(q: vec2<f32>, w_end: f32) -> GasSeen {
         part += 1u;
         if (part >= parts || out.left < GAS_OPAQUE) { break; }
       }
-      n += 1.0;
+      if (again) { continue; }
+      close = max(close, 1u) - 1u;
+      n += stride;
     }
     t = b;
     if (out.left < GAS_OPAQUE || iters >= cap) { break; }
