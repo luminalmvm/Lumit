@@ -2512,6 +2512,12 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             // Viewer is now reading is not the one the engine was given.
             ui.pushViewerLook();
           }),
+          _flag(t, 'settings-hide-controls-while-playing',
+              l10n.settingsHideControlsWhilePlaying,
+              value: settings.hideControlsWhilePlaying, set: (on) {
+            settings.hideControlsWhilePlaying = on;
+            ui.workspace.settingsChanged();
+          }),
         ],
       ),
       (

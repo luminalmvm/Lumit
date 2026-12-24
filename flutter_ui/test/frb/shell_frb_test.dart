@@ -269,6 +269,7 @@ void main() {
         'viewer': [
           'settings-smooth-zoomed-viewer',
           'settings-show-tone-map',
+          'settings-hide-controls-while-playing',
           'settings-invert-orbit-across',
           'settings-invert-orbit-up-down',
         ],

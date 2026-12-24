@@ -96,6 +96,7 @@ final Map<String, Object?> shippedSettings = () {
     'settings-box-select': i.boxSelect,
     'settings-invert-orbit-across': i.invertOrbitAcross,
     'settings-invert-orbit-up-down': i.invertOrbitUpDown,
+    'settings-hide-controls-while-playing': i.hideControlsWhilePlaying,
     'settings-audio-device': w.audioDevice,
     'settings-audio-offset': w.audioOffsetMs,
     'settings-touch-return': w.touchReturnMs,
