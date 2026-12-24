@@ -54,7 +54,7 @@
 
 use crate::geom::{self, project};
 use crate::pairs::homography_ransac;
-use crate::{geom::Mat3, pairs::GeometrySettings, TrackSet};
+use crate::{correspondences, geom::Mat3, pairs::GeometrySettings, Track, TrackSet};
 
 /// The four corners of the tracked quad, in **source raster pixels**, in the
 /// order Corner pin declares them: upper left, upper right, lower left, lower
@@ -201,76 +201,10 @@ pub fn solve_planar_cancellable(
 ) -> Result<PlanarTrack, PlanarError> {
     let (first, last) = set.frame_range().ok_or(PlanarError::TooFewFeatures)?;
     let reference = reference_frame.clamp(first, last);
-
-    // The anchor the current frame is measured against, and the warp that takes
-    // the reference frame to it. Both start at the reference frame itself,
-    // where the warp is the identity by definition.
-    let mut anchor = reference;
-    let mut to_anchor = IDENTITY;
-    let mut anchors = 0u32;
-    // The reference-to-frame warp of the frame just done, which is what a
-    // re-anchor adopts: it is the composition already paid for, so re-anchoring
-    // adds no error of its own beyond what that frame already carried.
-    let mut previous: Option<(i64, Mat3)> = None;
-
-    let mut frames: Vec<PlanarFrame> = Vec::with_capacity(
-        usize::try_from(last.saturating_sub(first).saturating_add(1)).unwrap_or(0),
-    );
-    frames.push(PlanarFrame {
-        frame: reference,
-        corners: quad,
-        // Every correspondence agrees with the identity, but claiming a count
-        // here would be claiming a measurement that was never made. The
-        // reference frame is where the quad *is*, by definition.
-        inliers: 0,
-        reanchored: false,
-    });
-
-    for frame in (reference + 1)..=last {
-        if stop() {
-            return Err(PlanarError::Cancelled);
-        }
-        let mut fit = fit_frame(set, anchor, frame, source_size, settings);
-
-        // Thinning against the current anchor: adopt the previous frame as the
-        // new one and try again. Only ever once per frame — if the fresh anchor
-        // cannot explain the very next frame either, the surface has gone and
-        // no third attempt will find it.
-        let thin = fit.as_ref().is_none_or(|f| f.1 < settings.reanchor_below);
-        if thin {
-            if let Some((prev_frame, prev_h)) = previous {
-                if prev_frame != anchor {
-                    let retry = fit_frame(set, prev_frame, frame, source_size, settings);
-                    if retry.as_ref().is_some_and(|r| {
-                        r.1 >= settings.min_inliers && r.1 > fit.as_ref().map_or(0, |f| f.1)
-                    }) {
-                        anchor = prev_frame;
-                        to_anchor = prev_h;
-                        anchors += 1;
-                        fit = retry;
-                    }
-                }
-            }
-        }
-
-        let Some((h, inliers)) = fit.filter(|f| f.1 >= settings.min_inliers) else {
-            // The surface stopped being followable. The span that worked is a
-            // real answer about a real stretch of shot; the frames after it are
-            // not a poorer answer, they are no answer.
-            break;
-        };
-        let to_frame = geom::mul3(&h, &to_anchor);
-        let Some(corners) = warp_quad(&to_frame, quad) else {
-            break;
-        };
-        frames.push(PlanarFrame {
-            frame,
-            corners,
-            inliers: u32::try_from(inliers).unwrap_or(u32::MAX),
-            reanchored: anchor != reference,
-        });
-        previous = Some((frame, to_frame));
-    }
+    let mut steps = PlaneSteps::new(reference, quad, source_size, *settings);
+    let frames = followed(reference, last, quad, stop, &mut |frame| {
+        steps.step(set.tracks(), frame)
+    })?;
 
     if frames.len() < 2 {
         // Nothing but the reference frame itself. Which of the two refusals it
@@ -290,20 +224,120 @@ pub fn solve_planar_cancellable(
         reference_frame: reference,
         reference_quad: quad,
         frames,
-        reanchors: anchors,
+        reanchors: steps.reanchors,
     })
 }
 
-fn fit_frame(
-    set: &TrackSet,
-    from: i64,
-    to: i64,
-    source_size: (usize, usize),
-    settings: &PlanarSettings,
-) -> Option<(Mat3, usize)> {
-    let pts = set.correspondences(from, to);
-    let (h, inliers) = homography_ransac(&pts, source_size, from, to, &settings.geometry)?;
-    Some((h, inliers.len()))
+/// The reference frame, then every frame after it that `step` could follow.
+fn followed(
+    reference: i64,
+    last: i64,
+    quad: Quad,
+    stop: &dyn Fn() -> bool,
+    step: &mut dyn FnMut(i64) -> Option<PlanarFrame>,
+) -> Result<Vec<PlanarFrame>, PlanarError> {
+    let mut frames: Vec<PlanarFrame> = Vec::with_capacity(
+        usize::try_from(last.saturating_sub(reference).saturating_add(1)).unwrap_or(0),
+    );
+    frames.push(PlanarFrame {
+        frame: reference,
+        corners: quad,
+        // The reference frame is where the shape *is*, by definition; a count
+        // here would be claiming a measurement nobody made.
+        inliers: 0,
+        reanchored: false,
+    });
+    for frame in (reference + 1)..=last {
+        if stop() {
+            return Err(PlanarError::Cancelled);
+        }
+        // What was followed stopped being followable. The span that worked is a
+        // real answer about a real stretch of shot; the frames after it are not
+        // a poorer answer, they are no answer.
+        let Some(at) = step(frame) else {
+            break;
+        };
+        frames.push(at);
+    }
+    Ok(frames)
+}
+
+/// Where a surface has got to, asked of each frame in turn.
+pub(crate) struct PlaneSteps {
+    reference: i64,
+    quad: Quad,
+    size: (usize, usize),
+    settings: PlanarSettings,
+    /// The frame the next one is measured against, and the warp that takes the
+    /// reference frame to it.
+    anchor: i64,
+    to_anchor: Mat3,
+    /// The reference-to-frame warp of the frame just done, which is what a
+    /// re-anchor adopts: it is the composition already paid for, so re-anchoring
+    /// adds no error of its own beyond what that frame already carried.
+    previous: Option<(i64, Mat3)>,
+    reanchors: u32,
+}
+
+impl PlaneSteps {
+    pub(crate) fn new(
+        reference: i64,
+        quad: Quad,
+        size: (usize, usize),
+        settings: PlanarSettings,
+    ) -> Self {
+        PlaneSteps {
+            reference,
+            quad,
+            size,
+            settings,
+            anchor: reference,
+            to_anchor: IDENTITY,
+            previous: None,
+            reanchors: 0,
+        }
+    }
+
+    fn fit(&self, tracks: &[Track], from: i64, to: i64) -> Option<(Mat3, usize)> {
+        let pts = correspondences(tracks, from, to);
+        let (h, inliers) = homography_ransac(&pts, self.size, from, to, &self.settings.geometry)?;
+        Some((h, inliers.len()))
+    }
+
+    pub(crate) fn step(&mut self, tracks: &[Track], frame: i64) -> Option<PlanarFrame> {
+        let mut fit = self.fit(tracks, self.anchor, frame);
+
+        // Thinning against the current anchor: adopt the previous frame as the
+        // new one and try again. Only ever once per frame — if the fresh anchor
+        // cannot explain the very next frame either, the surface has gone and
+        // no third attempt will find it.
+        let agreeing = fit.as_ref().map_or(0, |f| f.1);
+        if agreeing < self.settings.reanchor_below {
+            if let Some((at, warp)) = self.previous.filter(|p| p.0 != self.anchor) {
+                let retry = self.fit(tracks, at, frame);
+                if retry
+                    .as_ref()
+                    .is_some_and(|r| r.1 >= self.settings.min_inliers && r.1 > agreeing)
+                {
+                    self.anchor = at;
+                    self.to_anchor = warp;
+                    self.reanchors += 1;
+                    fit = retry;
+                }
+            }
+        }
+
+        let (h, inliers) = fit.filter(|f| f.1 >= self.settings.min_inliers)?;
+        let to_frame = geom::mul3(&h, &self.to_anchor);
+        let corners = warp_quad(&to_frame, self.quad)?;
+        self.previous = Some((frame, to_frame));
+        Some(PlanarFrame {
+            frame,
+            corners,
+            inliers: u32::try_from(inliers).unwrap_or(u32::MAX),
+            reanchored: self.anchor != self.reference,
+        })
+    }
 }
 
 /// Push all four corners through `h`. `None` if any of them maps to infinity —
@@ -413,72 +447,10 @@ pub fn solve_points_cancellable(
     let (first, last) = set.frame_range().ok_or(PlanarError::TooFewFeatures)?;
     let reference = reference_frame.clamp(first, last);
 
-    // Where each point is on the frame everything is currently measured against,
-    // and where it was on the reference frame. Positions are absolute, so a
-    // re-anchor composes nothing — it simply starts measuring from a nearer
-    // frame, which is the whole of the drift argument met a second time.
-    let mut anchor = reference;
-    let mut at_anchor: Vec<[f64; 2]> = points.to_vec();
-    let mut anchors = 0u32;
-    let mut previous: Option<(i64, Vec<[f64; 2]>)> = None;
-
-    let mut frames: Vec<PlanarFrame> = Vec::with_capacity(
-        usize::try_from(last.saturating_sub(first).saturating_add(1)).unwrap_or(0),
-    );
-    frames.push(PlanarFrame {
-        frame: reference,
-        corners: quad,
-        // The reference frame is where the points *are*, by definition; a count
-        // here would be claiming a measurement nobody made.
-        inliers: 0,
-        reanchored: false,
-    });
-
-    for frame in (reference + 1)..=last {
-        if stop() {
-            return Err(PlanarError::Cancelled);
-        }
-        let mut moved = follow(set, anchor, frame, &at_anchor, settings.radius);
-
-        // Thinning against the current anchor: adopt the previous frame and try
-        // again, once, for [`solve_planar_cancellable`]'s reason.
-        let thin = moved.as_ref().is_none_or(|m| m.1 < settings.reanchor_below);
-        if thin {
-            if let Some((prev_frame, prev_at)) = &previous {
-                if *prev_frame != anchor {
-                    let retry = follow(set, *prev_frame, frame, prev_at, settings.radius);
-                    if retry.as_ref().is_some_and(|r| {
-                        r.1 >= settings.min_inliers && r.1 > moved.as_ref().map_or(0, |m| m.1)
-                    }) {
-                        anchor = *prev_frame;
-                        at_anchor.clone_from(prev_at);
-                        anchors += 1;
-                        moved = retry;
-                    }
-                }
-            }
-        }
-
-        let Some((now, inliers)) = moved.filter(|m| m.1 >= settings.min_inliers) else {
-            // The points stopped being followable. The span that worked is a
-            // whole answer about a real stretch of shot (docs/impl/tracking.md
-            // §5d), and the frames after it are no answer rather than a poor one.
-            break;
-        };
-        let Some(warp) = warp_between(points, &now) else {
-            break;
-        };
-        let Some(corners) = warp_quad(&warp, quad) else {
-            break;
-        };
-        frames.push(PlanarFrame {
-            frame,
-            corners,
-            inliers: u32::try_from(inliers).unwrap_or(u32::MAX),
-            reanchored: anchor != reference,
-        });
-        previous = Some((frame, now));
-    }
+    let mut steps = PointSteps::new(reference, points.to_vec(), quad, *settings);
+    let frames = followed(reference, last, quad, stop, &mut |frame| {
+        steps.step(set.tracks(), frame)
+    })?;
 
     if frames.len() < 2 {
         // One refusal, not the surface's two. "Not one flat surface" is a
@@ -492,8 +464,81 @@ pub fn solve_points_cancellable(
         reference_frame: reference,
         reference_quad: quad,
         frames,
-        reanchors: anchors,
+        reanchors: steps.reanchors,
     })
+}
+
+/// Where one or two points have got to, asked of each frame in turn.
+pub(crate) struct PointSteps {
+    reference: i64,
+    points: Vec<[f64; 2]>,
+    quad: Quad,
+    settings: PointSettings,
+    /// The frame the next one is measured against, and where each point is on
+    /// it. Positions are absolute, so a re-anchor composes nothing: it simply
+    /// starts measuring from a nearer frame.
+    anchor: i64,
+    at_anchor: Vec<[f64; 2]>,
+    previous: Option<(i64, Vec<[f64; 2]>)>,
+    reanchors: u32,
+}
+
+impl PointSteps {
+    pub(crate) fn new(
+        reference: i64,
+        points: Vec<[f64; 2]>,
+        quad: Quad,
+        settings: PointSettings,
+    ) -> Self {
+        PointSteps {
+            reference,
+            at_anchor: points.clone(),
+            points,
+            quad,
+            settings,
+            anchor: reference,
+            previous: None,
+            reanchors: 0,
+        }
+    }
+
+    /// Where the points were on the last frame followed.
+    pub(crate) fn now(&self) -> &[[f64; 2]] {
+        self.previous.as_ref().map_or(&self.points, |p| &p.1)
+    }
+
+    pub(crate) fn step(&mut self, tracks: &[Track], frame: i64) -> Option<PlanarFrame> {
+        let radius = self.settings.radius;
+        let mut moved = follow(tracks, self.anchor, frame, &self.at_anchor, radius);
+
+        // Thinning against the current anchor: adopt the previous frame and try
+        // again, once, for [`PlaneSteps::step`]'s reason.
+        let agreeing = moved.as_ref().map_or(0, |m| m.1);
+        if agreeing < self.settings.reanchor_below {
+            if let Some((at, points)) = self.previous.as_ref().filter(|p| p.0 != self.anchor) {
+                let retry = follow(tracks, *at, frame, points, radius);
+                if retry
+                    .as_ref()
+                    .is_some_and(|r| r.1 >= self.settings.min_inliers && r.1 > agreeing)
+                {
+                    self.anchor = *at;
+                    self.at_anchor.clone_from(points);
+                    self.reanchors += 1;
+                    moved = retry;
+                }
+            }
+        }
+
+        let (now, inliers) = moved.filter(|m| m.1 >= self.settings.min_inliers)?;
+        let corners = warp_quad(&warp_between(&self.points, &now)?, self.quad)?;
+        self.previous = Some((frame, now));
+        Some(PlanarFrame {
+            frame,
+            corners,
+            inliers: u32::try_from(inliers).unwrap_or(u32::MAX),
+            reanchored: self.anchor != self.reference,
+        })
+    }
 }
 
 /// Where each point of `at_anchor` has got to on `to`, and how many features the
@@ -504,13 +549,13 @@ pub fn solve_points_cancellable(
 /// is all a point has to give, and the median is already the robust estimate of
 /// them — a feature that crawled onto a passing hand is outvoted, not weighted.
 fn follow(
-    set: &TrackSet,
+    tracks: &[Track],
     from: i64,
     to: i64,
     at_anchor: &[[f64; 2]],
     radius: f64,
 ) -> Option<(Vec<[f64; 2]>, usize)> {
-    let pts = set.correspondences(from, to);
+    let pts = correspondences(tracks, from, to);
     if pts.is_empty() {
         return None;
     }
