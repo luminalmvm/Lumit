@@ -1,5 +1,6 @@
 use crate::{GpuContext, OwnShaders};
 
+use super::lens_blur::{bind_layout, Slot};
 use super::FxEngine;
 use std::sync::{Arc, LazyLock};
 
@@ -122,6 +123,23 @@ impl FxEngine {
                 ],
             });
         let mb_pl = ctx.effect_layout("fx-mb-pl", &[&mb_layout]);
+        let echo_layout = bind_layout(
+            &ctx.device,
+            "fx-echo-layout",
+            &[
+                (0, Slot::Tex),
+                (1, Slot::Tex),
+                (2, Slot::Tex),
+                (3, Slot::Tex),
+                (4, Slot::Tex),
+                (5, Slot::Tex),
+                (6, Slot::Tex),
+                (7, Slot::Store(ctx.working())),
+                (8, Slot::Uniform),
+            ],
+            wgpu::ShaderStages::COMPUTE,
+        );
+        let echo_pl = ctx.effect_layout("fx-echo-pl", &[&echo_layout]);
         // The LUT lookup's layout: src (0), orig-for-mix (1), the storage
         // output (2), the uniform (3) and — the one thing no other kernel has —
         // the cube as a 3D texture at binding 4 (filterable:false; the shader
@@ -569,9 +587,9 @@ impl FxEngine {
             glow_combine: pipeline(&glow_mod, "fx-glow", "glow_combine"),
             block_glitch: kernel!("block_glitch", "fx-block-glitch", "block_glitch"),
             scanlines: kernel!("scanlines", "fx-scanlines", "scanlines"),
-            echo_accumulate: pipeline(&echo_mod, "fx-echo-accumulate", "echo_accumulate"),
+            echo: pipeline_on(&echo_pl, &echo_mod, "fx-echo", "echo"),
+            time_loop: pipeline_on(&echo_pl, &echo_mod, "fx-time-loop", "time_loop"),
             accum_shutter: kernel!("accum_shutter", "fx-accum-shutter", "accum_shutter"),
-            echo_mix: pipeline(&echo_mod, "fx-echo-mix", "echo_mix"),
             motion_blur: pipeline_zeroed(
                 &mb_pl,
                 &motion_blur_mod,
@@ -634,6 +652,7 @@ impl FxEngine {
             adjust_layout,
             mb_layout,
             mb_tile_layout,
+            echo_layout,
             lut_layout,
             ocio_layout,
         }

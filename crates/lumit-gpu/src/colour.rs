@@ -232,6 +232,7 @@ impl ColourEngine {
                     decode: linearise_decode.wait(),
                 }),
             )])),
+            premultiplied: Default::default(),
             display: display.wait(),
             display_bgra: display_bgra.wait(),
             display16: display16.wait(),
@@ -264,34 +265,45 @@ impl ColourEngine {
         }
     }
 
+    pub(super) fn linearise_with(
+        &self,
+        ctx: &GpuContext,
+        format: wgpu::TextureFormat,
+        layout: &wgpu::PipelineLayout,
+        label: &str,
+        entry: &str,
+    ) -> wgpu::RenderPipeline {
+        ctx.device
+            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(layout),
+                vertex: wgpu::VertexState {
+                    module: &self.shader,
+                    entry_point: Some("vs_fullscreen"),
+                    buffers: &[],
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &self.shader,
+                    entry_point: Some(entry),
+                    targets: &[Some(format.into())],
+                    compilation_options: Default::default(),
+                }),
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                multiview: None,
+                cache: ctx.pipeline_cache(),
+            })
+    }
+
     pub(super) fn build_linearise(
         &self,
         ctx: &GpuContext,
         format: wgpu::TextureFormat,
     ) -> LinearisePair {
         let make = |layout: &wgpu::PipelineLayout, label: &str, entry: &str| {
-            ctx.device
-                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some(label),
-                    layout: Some(layout),
-                    vertex: wgpu::VertexState {
-                        module: &self.shader,
-                        entry_point: Some("vs_fullscreen"),
-                        buffers: &[],
-                        compilation_options: Default::default(),
-                    },
-                    fragment: Some(wgpu::FragmentState {
-                        module: &self.shader,
-                        entry_point: Some(entry),
-                        targets: &[Some(format.into())],
-                        compilation_options: Default::default(),
-                    }),
-                    primitive: Default::default(),
-                    depth_stencil: None,
-                    multisample: Default::default(),
-                    multiview: None,
-                    cache: ctx.pipeline_cache(),
-                })
+            self.linearise_with(ctx, format, layout, label, entry)
         };
         LinearisePair {
             plain: make(&self.pipeline_layout, "linearise", "fs_copy"),
@@ -370,6 +382,23 @@ impl ColourEngine {
                 | extra_usage,
             view_formats: plain.as_slice(),
         });
+        self.draw_onto(ctx, pipeline, src, &dst, plain, scaled, label, view, ocio);
+        dst
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn draw_onto(
+        &self,
+        ctx: &GpuContext,
+        pipeline: &wgpu::RenderPipeline,
+        src: &wgpu::Texture,
+        dst: &wgpu::Texture,
+        plain: Option<wgpu::TextureFormat>,
+        scaled: bool,
+        label: &str,
+        view: DisplayParams,
+        ocio: Option<&OcioArtefact>,
+    ) {
         // Queue writes are ordered against submissions, so writing here lands
         // before this pass's own submit — and before any other pass batched
         // into it, every one of which carries this same non-neutral view.
@@ -434,8 +463,6 @@ impl ColourEngine {
             }
             rpass.draw(0..3, 0..1);
         }
-        drop(encoder);
-        dst
     }
 
     pub fn linearise(&self, ctx: &GpuContext, src: &wgpu::Texture) -> wgpu::Texture {

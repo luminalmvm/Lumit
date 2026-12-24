@@ -3097,13 +3097,11 @@ fn wgsl_blend_mix_matches_the_cpu_oracle_on_every_mode() {
 }
 
 /// The §1.6 oracle for Echo (docs/08 §3.13; blend modes + 16-echo cap since
-/// FX-17): the GPU chain (an `echo_accumulate` per tap plus a final
-/// `echo_mix`) matches `lumit_core::fx::cpu::echo` across every combine mode.
-/// Each accumulate stores an fp16 intermediate where the CPU keeps f32, so a
-/// two-tap sum can drift a little past the pointwise ≤2 ULP — the historical
-/// additive modes are held to 4 ULP with that reason (measured well under it).
+/// FX-17): the GPU's passes, four echoes to each, match
+/// `lumit_core::fx::cpu::echo` across every combine mode. Six echoes take two
+/// passes with an fp16 trail carried between, so those are held to 4 ULP.
 /// The multiplicative/perceptual modes (Screen, Multiply, Overlay, Soft/Hard
-/// light) additionally amplify the ≤½-ULP gap between the fp16-uploaded
+/// light) amplify the ≤½-ULP gap between the fp16-uploaded
 /// current frame and the CPU's f32 corpus by their local slope against the
 /// HDR neighbours, so they run single-tap under a looser 8-ULP bound — still
 /// orders of magnitude tighter than any formula mismatch. The GPU is
@@ -3135,8 +3133,17 @@ fn wgsl_echo_matches_the_cpu_oracle() {
     let cur_t = upload_linear_f32(&ctx, &current, w, h);
     let n1_t = upload_linear_f32(&ctx, &n1, w, h);
     let n2_t = upload_linear_f32(&ctx, &n2, w, h);
-    let gpu_neighbours: [(i32, &wgpu::Texture); 2] = [(-1, &n1_t), (-2, &n2_t)];
-    let cpu_neighbours: [(i32, &[f32]); 2] = [(-1, &n1), (-2, &n2)];
+    let later: Vec<(i32, Vec<f32>)> = (3..=6)
+        .map(|back| (-back, neigh(1.0 / back as f32)))
+        .collect();
+    let later_t: Vec<(i32, wgpu::Texture)> = later
+        .iter()
+        .map(|(offset, n)| (*offset, upload_linear_f32(&ctx, n, w, h)))
+        .collect();
+    let mut gpu_neighbours: Vec<(i32, &wgpu::Texture)> = vec![(-1, &n1_t), (-2, &n2_t)];
+    gpu_neighbours.extend(later_t.iter().map(|(offset, t)| (*offset, t)));
+    let mut cpu_neighbours: Vec<(i32, &[f32])> = vec![(-1, &n1), (-2, &n2)];
+    cpu_neighbours.extend(later.iter().map(|(offset, n)| (*offset, &n[..])));
 
     let two_tap = |a: f32, b: f32| {
         let mut w = [0.0f32; 16];
@@ -3150,8 +3157,20 @@ fn wgsl_echo_matches_the_cpu_oracle() {
         w
     };
 
+    let six_taps = |a: f32| {
+        let mut w = [0.0f32; 16];
+        for (i, w) in w.iter_mut().take(6).enumerate() {
+            *w = a.powi(i as i32 + 1);
+        }
+        w
+    };
+
     for (weights, mode, mix, bound) in [
-        (two_tap(0.6, 0.3), 0u32, 1.0f32, 4i32),
+        (six_taps(0.7), 0u32, 1.0f32, 4i32),
+        (six_taps(0.8), 1, 0.8, 4),
+        (six_taps(0.6), 2, 0.9, 4),
+        (six_taps(0.9), 8, 1.0, 4),
+        (two_tap(0.6, 0.3), 0, 1.0, 4),
         (two_tap(0.7, 0.4), 1, 0.8, 4),
         (two_tap(0.9, 0.5), 2, 1.0, 4),
         (one_tap(0.6), 3, 1.0, 8),

@@ -86,6 +86,7 @@ pub mod phys_trace;
 mod pixel_sort;
 pub mod points_draw;
 pub mod points_field;
+mod premultiplied;
 mod sampled;
 pub mod shatter_burst;
 pub mod slices;
@@ -376,14 +377,15 @@ pub struct FxEngine {
     glow_combine: engine::Pipeline,
     block_glitch: engine::Pipeline,
     scanlines: engine::Pipeline,
-    echo_accumulate: engine::Pipeline,
+    echo: engine::Pipeline,
+    time_loop: engine::Pipeline,
+    echo_layout: wgpu::BindGroupLayout,
     /// Accumulation motion blur's per-pixel shutter (docs/08 §3.26):
     /// one dispatch per sub-frame render, folding it into the
     /// average at a weight the Matte decides. On the shared fx layout,
     /// because it is the ordinary shape — two pictures in, one out, and
     /// a matte.
     accum_shutter: engine::Pipeline,
-    echo_mix: engine::Pipeline,
     motion_blur: engine::Pipeline,
     /// The dominant-motion tile reduction Motion blur runs first
     /// (docs/impl/optical-flow.md §4.5 item 3): one thread per tile, reducing

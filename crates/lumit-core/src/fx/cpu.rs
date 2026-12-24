@@ -3775,7 +3775,7 @@ pub fn echo(
 ///
 /// `weights[i]` is still the whole-frame `decay^(i+1)` the host computed, and
 /// its being above zero is still what decides whether the tap runs at all (the
-/// GPU dispatches one pass per live tap, and a matte can only shorten a trail,
+/// GPU reads only the live taps, and a matte can only shorten a trail,
 /// never lengthen one). What this adds is the per-pixel factor: scaling Decay
 /// by `k` scales tap *i* by `k^(i+1)`, so the tap's weight is `weights[i]`
 /// multiplied by `k` exactly `i + 1` times — the running product, spelled the
@@ -3860,7 +3860,7 @@ fn split_weights(k: usize, count: usize) -> [f32; 3] {
 /// One Echo combine mode (docs/08 §3.13, FX-17, T21): fold the weighted
 /// neighbour tap `n` into the running accumulator `a`, both premultiplied
 /// linear RGBA. Written per channel with the exact arithmetic order the WGSL
-/// `echo_accumulate` twin uses, so the two agree bit-for-bit (§1.6). Indices
+/// `echo_blend` twin uses, so the two agree bit-for-bit (§1.6). Indices
 /// 0/1 are the effect-only compositing orders (Behind / In front); 2..=13 are
 /// the order-independent light-combine blend modes, each applied to all four
 /// channels in the working linear space (not the compositor's perceptual sRGB
