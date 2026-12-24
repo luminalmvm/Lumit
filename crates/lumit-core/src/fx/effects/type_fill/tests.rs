@@ -10,7 +10,7 @@ fn words_fill_the_room_the_region_leaves() {
     t.word_gap = 10.0;
     t.min_width = 20.0;
     assert_eq!(t.word_list(), vec!["Flood", "the", "Grid"]);
-    let bands = t.row_bands(110.0, 1.0);
+    let bands = t.row_bands(110.0);
     assert_eq!(bands, vec![[0.0, 50.0], [60.0, 110.0]]);
 
     let samples: Vec<f32> = (0..400)
@@ -19,13 +19,7 @@ fn words_fill_the_room_the_region_leaves() {
     let free = t.free_spans(&samples);
     assert_eq!(free, vec![[0.0, 150.0], [250.0, 400.0]]);
     let natural = [2.0, 1.0, 1.0];
-    let pieces = t.pieces(
-        &bands[..1],
-        std::slice::from_ref(&free),
-        &natural,
-        400.0,
-        1.0,
-    );
+    let pieces = t.pieces(&bands[..1], std::slice::from_ref(&free), &natural, 400.0);
     assert_eq!(
         pieces,
         vec![
@@ -47,14 +41,12 @@ fn words_fill_the_room_the_region_leaves() {
         ]
     );
     let narrow = vec![vec![[0.0, 15.0]]];
-    assert!(t
-        .pieces(&bands[..1], &narrow, &natural, 400.0, 1.0)
-        .is_empty());
+    assert!(t.pieces(&bands[..1], &narrow, &natural, 400.0).is_empty());
 
     let cut: Vec<f32> = (0..400)
         .map(|x| if (230..250).contains(&x) { 0.0 } else { 1.0 })
         .collect();
-    let pieces = t.pieces(&bands[..1], &[t.free_spans(&cut)], &natural, 400.0, 1.0);
+    let pieces = t.pieces(&bands[..1], &[t.free_spans(&cut)], &natural, 400.0);
     assert_eq!(
         pieces[1..3],
         [
@@ -79,7 +71,7 @@ fn words_fill_the_room_the_region_leaves() {
     cut_out.cut_words = true;
     let mut cut_in = inverted;
     cut_in.cut_words = true;
-    let whole = cut_out.pieces(&bands[..1], &[vec![]], &natural, 400.0, 1.0);
+    let whole = cut_out.pieces(&bands[..1], &[vec![]], &natural, 400.0);
     assert_eq!(
         whole.iter().map(|p| (p.word, p.clip)).collect::<Vec<_>>(),
         vec![(0, [0.0, 190.0]), (1, [200.0, 295.0]), (2, [305.0, 400.0])]
@@ -108,9 +100,9 @@ fn grid_height_centres_the_rows() {
     t.rows = 2;
     t.row_gap = 0.0;
     t.grid_height = 40.0;
-    assert_eq!(t.row_bands(100.0, 1.0), vec![[30.0, 50.0], [50.0, 70.0]]);
+    assert_eq!(t.row_bands(100.0), vec![[30.0, 50.0], [50.0, 70.0]]);
     t.grid_height = 0.0;
-    assert_eq!(t.row_bands(100.0, 1.0), vec![[0.0, 50.0], [50.0, 100.0]]);
+    assert_eq!(t.row_bands(100.0), vec![[0.0, 50.0], [50.0, 100.0]]);
 }
 
 #[test]
@@ -123,7 +115,7 @@ fn fit_piece_gives_each_piece_its_own_whole_word() {
     let mut row = vec![Some([0.0, 20.0]); 4];
     row.extend([None, None]);
     row.extend(vec![Some([10.0, 20.0]); 4]);
-    let pieces = t.fit_pieces(&[row], &[1.0], 10.0, 1.0);
+    let pieces = t.fit_pieces(&[row], &[1.0], 10.0);
     assert_eq!(
         pieces,
         vec![
@@ -204,19 +196,19 @@ fn row_open_and_stagger_open_the_rows_from_the_middle() {
     t.row_gap = 0.0;
     t.row_open = 50.0;
     assert_eq!(
-        t.row_bands(90.0, 1.0),
+        t.row_bands(90.0),
         vec![[7.5, 22.5], [37.5, 52.5], [67.5, 82.5]]
     );
     t.row_stagger = 50.0;
     assert_eq!(
-        t.row_bands(90.0, 1.0),
+        t.row_bands(90.0),
         vec![[15.0, 15.0], [30.0, 60.0], [75.0, 75.0]]
     );
     t.row_open = 75.0;
     assert!((t.row_openness(0, 3) - 0.5).abs() < 1e-6);
     assert!((t.row_openness(2, 3) - 0.5).abs() < 1e-6);
     t.row_open = 100.0;
-    assert_eq!(t.row_bands(90.0, 1.0)[0], [0.0, 30.0], "all open at 100 %");
+    assert_eq!(t.row_bands(90.0)[0], [0.0, 30.0], "all open at 100 %");
 }
 
 #[test]
@@ -228,7 +220,7 @@ fn row_shift_scrolls_the_rows_round() {
     let natural = [1.0, 1.0];
     let full = |t: &TypeFill, r: usize| {
         let reach = vec![vec![Some([0.0, 10.0]); 100]; r + 1];
-        t.fit_pieces(&reach, &natural, 100.0, 1.0)
+        t.fit_pieces(&reach, &natural, 100.0)
             .into_iter()
             .filter(|p| p.rect[1] >= 0.0)
             .map(|p| (p.word, p.clip))
@@ -245,7 +237,48 @@ fn row_shift_scrolls_the_rows_round() {
     assert_eq!(full(&t, 0), first, "a whole width round is the same row");
     t.row_shift = 20.0;
     t.alternate_rows = true;
-    assert_eq!(t.row_offset(0, 1.0), 20.0);
-    assert_eq!(t.row_offset(1, 1.0), -20.0);
-    assert_eq!(t.row_offset(1, 2.0), -40.0, "px@comp");
+    assert_eq!(t.row_offset(0), 20.0);
+    assert_eq!(t.row_offset(1), -20.0);
+}
+
+#[test]
+fn a_smaller_preview_lays_the_words_out_the_same() {
+    use crate::anim::Property;
+    use crate::fx::resolved::resolve_stack;
+    use crate::model::EffectValue;
+    let mut e = crate::fx::builtins::instantiate("type_fill").unwrap();
+    let set = [
+        ("rows", 3.0),
+        ("row_gap", 20.0),
+        ("grid_height", 200.0),
+        ("row_shift", 30.0),
+        ("word_gap", 16.0),
+        ("min_width", 24.0),
+    ];
+    for (id, v) in set {
+        let p = e.params.iter_mut().find(|p| p.id == id).unwrap();
+        p.value = EffectValue::Float(Property::fixed(v));
+    }
+    let laid = |scale: f32| {
+        let ops = resolve_stack(
+            std::slice::from_ref(&e),
+            0.0,
+            500.0 * scale,
+            scale,
+            &crate::fx::markers::MarkerContext::NONE,
+            std::sync::Arc::new(crate::expression::ExpressionContext::detached()),
+        );
+        let t = TypeFill::read(ops.get(0).unwrap().params);
+        let bands = t.row_bands(240.0 * scale);
+        let free = vec![vec![[0.0, 400.0 * scale]]; bands.len()];
+        t.pieces(&bands, &free, &[1.5, 0.8, 2.0], 400.0 * scale)
+    };
+    let (full, half) = (laid(1.0), laid(0.5));
+    assert!(!full.is_empty());
+    assert_eq!(full.len(), half.len());
+    for (a, b) in full.iter().zip(&half) {
+        for (a, b) in a.rect.iter().zip(&b.rect) {
+            assert!((a * 0.5 - b).abs() < 1e-2, "{a} at full and {b} at half");
+        }
+    }
 }

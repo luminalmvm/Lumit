@@ -5405,7 +5405,7 @@ impl GpuEffect for TypeFill {
         // the end, so the words stand upright one under another.
         let down = inst.direction == 1;
         let (lw, lh) = if down { (h, w) } else { (w, h) };
-        let bands = inst.row_bands(lh as f32, px_scale);
+        let bands = inst.row_bands(lh as f32);
         // The region along the middle of each row, 0..1 a pixel; unset, all
         // of it.
         let region = aux
@@ -5535,9 +5535,9 @@ impl GpuEffect for TypeFill {
             natural.clone()
         };
         let mut pieces = if inst.fit_piece {
-            inst.fit_pieces(&reach, &along, w as f32, px_scale)
+            inst.fit_pieces(&reach, &along, w as f32)
         } else {
-            inst.pieces(&bands, &free, &along, w as f32, px_scale)
+            inst.pieces(&bands, &free, &along, w as f32)
         };
         if down {
             for piece in &mut pieces {
