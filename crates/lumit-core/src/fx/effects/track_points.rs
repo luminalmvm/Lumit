@@ -469,7 +469,7 @@ impl EffectDef for TrackPointsDef {
                 .iter()
                 .find(|l| Some(l.id) == cx.context.layer)?;
             let baked = fresh(cx.inst, layer)?;
-            let frame = (layer.source_time_at(cx.lt) * baked.fps).round();
+            let frame = crate::pixels::nearest_frame(layer.source_time_at(cx.lt), baked.fps);
             let last = i32::try_from(baked.frames.checked_sub(1)?).unwrap_or(i32::MAX);
             #[allow(clippy::cast_possible_truncation)]
             frame

@@ -456,3 +456,53 @@ fn a_measured_frame_names_the_layer_and_the_effect_it_timed() {
         "measured times are real durations"
     );
 }
+
+#[test]
+fn accumulation_blur_lays_its_result_over_with_its_blend() {
+    let mut r = match HeadlessRenderer::shared() {
+        Ok(r) => r,
+        Err(_) => {
+            lumit_gpu::no_adapter();
+            return;
+        }
+    };
+    let mut grey = |blend: u32, mix: f64, frame: u64| -> f32 {
+        let (mut doc, comp_id, _) = matrix_base(32, 16, LinearColour([0.5, 0.5, 0.5, 1.0]));
+        let mut adjust = matrix_layer("Adjust", LayerKind::Adjustment, 32, 16);
+        let mut mb = lumit_core::fx::builtins::instantiate("accumulation_mb").expect("registered");
+        for p in &mut mb.params {
+            use lumit_core::model::EffectValue;
+            match p.id.as_str() {
+                "samples" => p.value = EffectValue::Float(Property::fixed(2.0)),
+                "shutter_angle" => p.value = EffectValue::Float(Property::fixed(720.0)),
+                "blend" => p.value = EffectValue::Choice(blend),
+                "mix" => p.value = EffectValue::Float(Property::fixed(mix)),
+                _ => {}
+            }
+        }
+        adjust.effects = vec![mb];
+        let comp = doc.comp_mut(comp_id).expect("the comp matrix_base made");
+        comp.layers.insert(0, adjust);
+        let doc = DocumentStore::new(doc).snapshot();
+        let frame = r.render_rgba(&doc, comp_id, frame, 1.0).expect("render");
+        let code = f32::from(frame.0[(8 * 32 + 16) * 4]) / 255.0;
+        ((code + 0.055) / 1.055).powf(2.4)
+    };
+    let multiply = lumit_core::model::BlendMode::ALL
+        .iter()
+        .position(|m| *m == lumit_core::model::BlendMode::Multiply)
+        .expect("Multiply") as u32;
+    for (blend, mix, want) in [
+        (0, 100.0, 0.5),
+        (multiply, 100.0, 0.25),
+        (multiply, 50.0, 0.375),
+    ] {
+        for frame in [0, 1, 149] {
+            let got = grey(blend, mix, frame);
+            assert!(
+                (got - want).abs() < 0.01,
+                "{blend} at {mix}, frame {frame}: {got}"
+            );
+        }
+    }
+}

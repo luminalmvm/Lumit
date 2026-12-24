@@ -49,7 +49,6 @@ import 'package:lumit_flutter/src/rust/api/keymap.dart' show BridgeKeyContext;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
-import 'package:lumit_flutter/src/rust/api/track.dart' show fireEffectAction;
 import 'package:lumit_flutter/src/rust/api/wire_tie.dart' show BridgeWireTie;
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
@@ -76,6 +75,8 @@ import 'comp_graph_panel.dart' show CompBoxRows, CompGraphPanel, compBoxRows;
 import 'effect_commands.dart' show EffectCommands;
 import 'effect_param_row_frb.dart'
     show
+        effectHeading,
+        pressEffectAction,
         EffectParamRowFrb,
         EffectStackEditor,
         instanceParameters,
@@ -677,6 +678,7 @@ GraphLayout _layoutOf(
     // sockets already wired, which would leave nothing to wire to.
     final open = exposed.contains(key) ||
         isDriver ||
+        node.node is BridgeNodeRef_Out ||
         textSource;
     // Open, every row under its group's heading; shut, the rows that tell
     // something: a wire on them, a key, or a value off its default.
@@ -1755,10 +1757,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       return;
     }
     if (driver) return;
-    try {
-      fireEffectAction(layer: layer, effect: effect, param: param, frame: frame);
-    } catch (_) {
-    }
+    pressEffectAction(context, layer, effect, param, frame);
   }
 
   /// The wiring as it stands, with the staged positions folded in. Every write
@@ -2786,7 +2785,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
             FxConsoleEntry(
               label: engineLabel(driver.label),
               kind: FxConsoleKind.effect,
-              group: engineLabel(driver.categoryLabel),
+              group: effectHeading(driver),
               run: () => _addDriver(driver, at, wire, feed: feed),
             ),
         // Then every effect: chosen, it joins the layer's stack,
@@ -2800,7 +2799,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
               FxConsoleEntry(
                 label: engineLabel(effect.label),
                 kind: FxConsoleKind.effect,
-                group: engineLabel(effect.categoryLabel),
+                group: effectHeading(effect),
                 run: () => chain
                     ? _addEffectBefore(effect.name, before)
                     : _addEffect(effect.name),
@@ -2882,9 +2881,18 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
 
   /// An effect dragged in from Effects & presets goes where the console puts
   /// it: a driver lands where it was let go, anything else joins the stack.
-  void _dropped(EffectDragData data, Offset global) {
+  Future<void> _dropped(EffectDragData data, Offset global) async {
     final box = _canvasKey.currentContext?.findRenderObject();
     if (box is! RenderBox || _graph == null) return;
+    if (data.presetPath != null) {
+      final layer = _layer;
+      if (layer == null) return;
+      await data.landOn(layer, atFrame: _ui?.playheadFrame.value ?? 0);
+      if (!mounted) return;
+      _ui?.model.refresh();
+      _reload();
+      return;
+    }
     final driver = (widget.driversLister ?? listDrivers)()
         .where((d) => d.name == data.name)
         .firstOrNull;

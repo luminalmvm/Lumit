@@ -6,7 +6,7 @@ use super::*;
 ///
 /// `offset_s` is where the layer's own time 0 sits on the mixed timeline and
 /// `base_s` where its comp's does, both already in the walk's hand.
-fn driven_volume_of(
+pub(crate) fn driven_volume_of(
     doc: &Arc<Document>,
     comp: &Composition,
     layer: &lumit_core::model::Layer,
@@ -63,6 +63,7 @@ pub(super) fn audio_chain_of(
         graph: layer.graph.clone(),
         offset_s,
         base_s,
+        jobs: Default::default(),
     }))
 }
 
@@ -81,6 +82,7 @@ fn master_carrier(nested: &Composition, offset_s: f64) -> Option<crate::mix::job
         pan: lumit_core::anim::Property::zero(),
         offset_s,
         fade: None,
+        driven: None,
         chain: None,
         retime: None,
         scope: None,
@@ -112,6 +114,7 @@ fn clip_chain_of(
         graph: layer.graph.clone(),
         offset_s: start_s,
         base_s,
+        jobs: Default::default(),
     }))
 }
 
@@ -363,6 +366,7 @@ impl AudioJobsBuilder {
                     pan: layer.pan.clone(),
                     offset_s,
                     fade: None,
+                    driven: driven_volume_of(doc, comp, layer, offset_s, base_s),
                     // The layer's own rack is the **bus**: the mixer sums what
                     // arrives through this carrier and the rack hears the sum,
                     // ahead of the Volume and Pan beside it here.
@@ -635,6 +639,7 @@ impl AudioJobsBuilder {
                     pan: layer.pan.clone(),
                     offset_s,
                     fade,
+                    driven: driven.clone(),
                     // The row's rack as a bus over the comp's sum, as a
                     // Precomp layer's is.
                     chain: bus_chain_of(doc, comp, layer, offset_s, base_s),
@@ -652,6 +657,7 @@ impl AudioJobsBuilder {
                         pan: lumit_core::anim::Property::zero(),
                         offset_s: start_s,
                         fade: None,
+                        driven: None,
                         chain: Some(rack),
                         retime,
                         scope: None,
@@ -811,7 +817,7 @@ impl AudioJobsBuilder {
         item: Uuid,
         path: PathBuf,
         chosen: &lumit_core::model::AudioStreams,
-    ) -> Option<lumit_media::audio::SoundSource> {
+    ) -> Option<SoundSource> {
         let count = self.item_audio_streams(item, &path);
         let there: Vec<u32> = chosen
             .places()
@@ -819,7 +825,7 @@ impl AudioJobsBuilder {
             .copied()
             .filter(|place| *place < count)
             .collect();
-        (!there.is_empty()).then(|| lumit_media::audio::SoundSource::streams_of(path, &there))
+        (!there.is_empty()).then(|| SoundSource::streams_of(path, &there))
     }
 
     pub(super) fn item_has_audio(&mut self, item: Uuid, path: &Path) -> bool {
@@ -836,13 +842,16 @@ impl AudioJobsBuilder {
     /// probe is an FFmpeg open. Per builder, "once a session" was a sentence
     /// this comment made rather than a thing that happened.
     pub fn item_audio_streams(&mut self, item: Uuid, path: &Path) -> u32 {
+        let now = SoundSource::file(path);
+        let there = lumit_media::is_file(path);
         if let Ok(memo) = AUDIO_STREAMS.lock() {
-            if let Some((_, count)) = memo.get(&item).filter(|(at, _)| at == path) {
+            let same = |at: &SoundSource| *at == now || (!there && at.path == path);
+            if let Some((_, count)) = memo.get(&item).filter(|(at, _)| same(at)) {
                 return *count;
             }
         }
         // A missing file isn't remembered, so a relinked clip is heard.
-        if !lumit_media::is_file(path) {
+        if !there {
             return 0;
         }
         // The lock is not held across the probe: FFI, and as slow as opening a
@@ -852,7 +861,7 @@ impl AudioJobsBuilder {
             .map(|p| p.audio_streams().count() as u32)
             .unwrap_or(0);
         if let Ok(mut memo) = AUDIO_STREAMS.lock() {
-            memo.insert(item, (path.to_path_buf(), count));
+            memo.insert(item, (now, count));
         }
         count
     }

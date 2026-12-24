@@ -19,13 +19,17 @@ pub mod blend;
 mod block_key;
 mod blur;
 pub mod fonts;
+pub mod plates;
 pub mod restyle;
 pub mod seed;
+pub mod spacing;
 mod styled;
 pub mod vertical;
+mod walk;
 pub mod window;
 
 use animated::{animator_margin, rasterise_line_animated};
+use walk::{walk, Walk};
 
 /// Inter Regular, embedded at compile time — deterministic across machines.
 pub(crate) static INTER: &[u8] = include_bytes!("../../../assets/fonts/Inter-Regular.otf");
@@ -146,7 +150,10 @@ pub fn rasterise(block: &TextBlock<'_>, xforms: &[GlyphXform]) -> RasterText {
 /// paragraph box. What `lumit_core::text::install_words_box` is handed.
 #[must_use]
 pub fn words_box(document: &TextDocument, text: &str) -> Option<[f64; 4]> {
-    let laid = layout(&TextBlock::of(document, text), false);
+    let laid = layout(
+        &TextBlock::of(document, text),
+        !document.animators.is_empty(),
+    );
     let (first, last) = (laid.lines.first()?, laid.lines.last()?);
     let (mut left, mut right) = (f32::INFINITY, f32::NEG_INFINITY);
     for line in &laid.lines {
@@ -225,25 +232,40 @@ pub fn shape_items(
     path: Option<&MaskPolyline>,
     offset: f32,
 ) -> Vec<lumit_core::shape::modifier::ShapeEntry> {
+    shape_items_set(block, path, offset, &[])
+}
+
+#[must_use]
+pub fn shape_items_set(
+    block: &TextBlock<'_>,
+    path: Option<&MaskPolyline>,
+    offset: f32,
+    xforms: &[GlyphXform],
+) -> Vec<lumit_core::shape::modifier::ShapeEntry> {
     use lumit_core::shape::modifier::{ShapeEntry, ShapeGroup};
     let (glyphs, shrink) = if block.plain() {
         (glyph_outlines(block.text, block.size, path, offset), 1.0)
     } else {
-        styled::outlines(block, path, offset)
+        styled::outlines(block, path, offset, xforms)
     };
     let style = block.style;
     let stroked = style.stroke_on && style.stroke_width > 0.0;
     let under = stroked && style.fill_on && !style.stroke_over;
-    let run = |glyph: &GlyphOutline, fill: bool, stroke: bool| {
+    let outline = (style.stroke, style.stroke_width * shrink);
+    let bold = (style.faux_bold && style.fill_on).then(|| {
+        let size = f64::from(block.size.clamp(1.0, styled::MAX_SIZE));
+        (block.fill, size * shrink * f64::from(styled::FAUX_BOLD))
+    });
+    let run = |glyph: &GlyphOutline, fill: bool, stroke: Option<(LinearColour, f64)>| {
         let items = glyph.contours.iter().enumerate().map(|(i, contour)| {
             let name = glyph.ch.to_string();
             let mut item = lumit_core::shape::ShapeItem::filled(name, contour.clone(), block.fill);
             if !fill {
                 item.fill = None;
             }
-            if stroke {
-                item.stroke = Some(lumit_core::shape::colour::still(style.stroke));
-                item.stroke_width = lumit_core::anim::Property::fixed(style.stroke_width * shrink);
+            if let Some((colour, width)) = stroke {
+                item.stroke = Some(lumit_core::shape::colour::still(colour));
+                item.stroke_width = lumit_core::anim::Property::fixed(width);
             }
             item.combine = u32::from(i > 0) * 4;
             ShapeEntry::Item(item)
@@ -254,50 +276,17 @@ pub fn shape_items(
     for glyph in glyphs {
         let mut items: Vec<ShapeEntry> = Vec::new();
         if under {
-            items.extend(run(&glyph, false, true));
+            items.extend(run(&glyph, false, Some(outline)));
         }
-        items.extend(run(&glyph, style.fill_on, stroked && !under));
+        let over = (stroked && !under).then_some(outline);
+        items.extend(run(&glyph, style.fill_on, bold.or(over)));
+        if bold.is_some() && over.is_some() {
+            items.extend(run(&glyph, false, over));
+        }
         let name = glyph.ch.to_string();
         groups.push(ShapeEntry::Group(ShapeGroup::new(name, items)));
     }
     groups
-}
-
-/// The measuring walk for a straight line: each glyph's pen position, and how
-/// far the glyphs reach above and below the baseline. Both rasterisers and
-/// [`line_layout`] read this one walk, so they can't disagree about where a
-/// letter is.
-struct Walk {
-    glyphs: Vec<(char, f32, fontdue::Metrics)>,
-    pen_x: f32,
-    min_y: f32,
-    max_y: f32,
-}
-
-/// `size` is already clamped by the caller. Metrics only, no bitmaps, so it's
-/// cheap enough to ask on every keystroke.
-fn walk(text: &str, size: f32) -> Walk {
-    let font = font();
-    let mut pen_x = 0.0f32;
-    let mut glyphs = Vec::new();
-    let (mut min_y, mut max_y) = (f32::MAX, f32::MIN);
-    for ch in text.chars() {
-        let metrics = font.metrics(ch, size);
-        #[allow(clippy::cast_precision_loss)]
-        let top = -(metrics.ymin as f32) - metrics.height as f32;
-        min_y = min_y.min(top);
-        #[allow(clippy::cast_precision_loss)]
-        let bottom = top + metrics.height as f32;
-        max_y = max_y.max(bottom);
-        glyphs.push((ch, pen_x, metrics));
-        pen_x += metrics.advance_width;
-    }
-    Walk {
-        glyphs,
-        pen_x,
-        min_y,
-        max_y,
-    }
 }
 
 /// Where a straight line's letters sit inside the layer the engine draws it

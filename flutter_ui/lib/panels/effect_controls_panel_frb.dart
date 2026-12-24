@@ -50,7 +50,6 @@ import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/template/copy.dart' show BridgeCopy;
-import 'package:lumit_flutter/src/rust/api/track.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
@@ -1434,14 +1433,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       curvePlotSize: ui.workspace.curvePlotSize,
       onCurvePlotSize: ui.workspace.setCurvePlotSize,
       onAction: (effect, param) {
-        try {
-          fireEffectAction(
-              layer: layer,
-              effect: effect,
-              param: param,
-              frame: ui.playheadFrame.value);
-        } catch (_) {
-        }
+        pressEffectAction(
+            context, layer, effect, param, ui.playheadFrame.value);
         setState(() => _actionPressed += 1);
       },
     );
@@ -1518,7 +1511,10 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                   effects: g.effects, onAdd: addToGroup, effectFilter: filter),
             ),
             Expanded(
-              child: DragTarget<EffectDragData>(
+              child: FxKeyStripHost(
+                spanStart: 0,
+                spanFrames: ui.model.durationFrames < 1 ? 1 : ui.model.durationFrames,
+                child: DragTarget<EffectDragData>(
                 onWillAcceptWithDetails: (details) => filter?.call(details.data.name) ?? true,
                 onAcceptWithDetails: (details) async {
                   if (details.data.presetPath == null || layer == null) {
@@ -1564,6 +1560,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                     ),
                   ),
                 ),
+              ),
               ),
             ),
           ],
@@ -1620,14 +1617,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       curvePlotSize: ui.workspace.curvePlotSize,
       onCurvePlotSize: ui.workspace.setCurvePlotSize,
       onAction: (effect, param) {
-        try {
-          fireEffectAction(
-              layer: layer,
-              effect: effect,
-              param: param,
-              frame: ui.playheadFrame.value);
-        } catch (_) {
-        }
+        pressEffectAction(
+            context, layer, effect, param, ui.playheadFrame.value);
         setState(() => _actionPressed += 1);
       },
     );
@@ -2281,9 +2272,16 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         filter: filter,
         drawsRows: drawsRows,
         onToggle: () => _toggleEffect(fx.id, ui.selectedEffects.value),
-        onFoldAll: (open) => _foldAll(
-            ui.model.byId(layer.internallayerId)?.info.effects ?? info.effects,
-            open),
+        onFoldAll: (open) {
+          final now = ui.model.byId(layer.internallayerId)?.info ?? info;
+          _foldAll(
+              style
+                  ? now.styles
+                  : fixed
+                      ? [fx]
+                      : now.effects,
+              open);
+        },
         // The selection this heading follows, rather than an answer read here
         // and handed down: a pick recolours the heading and rebuilds nothing
         // above it. A style takes no part in the effect selection, so its
@@ -2425,17 +2423,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
             _openGraphOn(layer, effect);
             return;
           }
-          try {
-            fireEffectAction(
-                layer: layer,
-                effect: effect,
-                param: param,
-                frame: ui.playheadFrame.value);
-          } catch (_) {
-            // Refused — another analysis is already running, or the media
-            // cannot be read. The effect's own status line says which; a thrown
-            // error here would be a dialogue over a button press.
-          }
+          pressEffectAction(
+              context, layer, effect, param, ui.playheadFrame.value);
           setState(() => _actionPressed += 1);
         },
       ),
@@ -2946,13 +2935,9 @@ _EffectGroups _groupEffects(List<BridgeEffectInfo> catalogue, String? category,
     // (AP5). A named label always wins: a built-in audio effect brings the
     // engine's own Audio heading, and the plugins share it.
     if (e.categoryLabel.isNotEmpty) {
-      headings[e.category] = engineLabel(e.categoryLabel);
+      headings[e.category] = effectHeading(e);
     } else {
-      headings.putIfAbsent(
-          e.category,
-          () => e.namespace == 'audio'
-              ? l10n.effectsAudioPlugins
-              : l10n.effectsPlugins);
+      headings.putIfAbsent(e.category, () => effectHeading(e));
     }
   }
   for (final effects in grouped.values) {

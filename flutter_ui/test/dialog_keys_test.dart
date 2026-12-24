@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/transcript_windows.dart';
+import 'package:lumit_flutter/shell/dialog_frame.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
 
@@ -20,6 +21,17 @@ void main() {
           ),
         ),
       );
+
+  testWidgets('a dialog taller than the window keeps its buttons in reach',
+      (tester) async {
+    await tester.pumpWidget(host(const DialogFrame(width: 300, children: [
+      SizedBox(height: 40, child: Text('title')),
+      SizedBox(height: 900),
+      SizedBox(height: 40, child: Text('Apply')),
+    ])));
+    expect(tester.takeException(), isNull);
+    expect(tester.getRect(find.text('Apply')).bottom, lessThanOrEqualTo(600));
+  });
 
   testWidgets('an autofocused button is pressed by Enter', (tester) async {
     var pressed = 0;

@@ -27,7 +27,7 @@
 
 use crate::decode::{CompFrame, CompJob, DecodePool};
 use crate::mix::jobs::AudioJob;
-use crate::plan::{plan_comp_frame, Quality};
+use crate::plan::{plan_comp_frame_held, Quality};
 use crate::source::{SourceProbe, SourceProbes};
 use lumit_core::model::{Composition, Document, FootageItem, LayerKind, ProjectItem};
 // The one preview-size rounding, shared with the compositor's scaled render
@@ -35,6 +35,7 @@ use lumit_core::model::{Composition, Document, FootageItem, LayerKind, ProjectIt
 // "half size" is (it moved into lumit-gpu when the composite itself started
 // running at the preview scale; the rounding is unchanged).
 use lumit_gpu::composite::scaled_size;
+use lumit_media::audio::SoundSource;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -45,7 +46,7 @@ use audio_jobs::audio_chain_of;
 use probing::probe_item;
 use probing::seen;
 
-mod audio_jobs;
+pub(crate) mod audio_jobs;
 mod budget;
 mod card_reads;
 mod copies;
@@ -736,7 +737,7 @@ pub struct AudioJobsBuilder {
     fold: bool,
 }
 
-static AUDIO_STREAMS: LazyLock<Mutex<HashMap<Uuid, (PathBuf, u32)>>> =
+static AUDIO_STREAMS: LazyLock<Mutex<HashMap<Uuid, (SoundSource, u32)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// The Precomp layer's **bus** chain: its rack, where the stack holds
@@ -891,12 +892,13 @@ pub fn source_frames_used(
         if stop.load(std::sync::atomic::Ordering::Relaxed) {
             break;
         }
-        let jobs = plan_comp_frame(
+        let jobs = plan_comp_frame_held(
             doc,
             comp,
             frame as f64 / fps,
             spec.render.quality,
             &Originals(&probes),
+            None,
         );
         for job in &jobs {
             note(job, &mut used);

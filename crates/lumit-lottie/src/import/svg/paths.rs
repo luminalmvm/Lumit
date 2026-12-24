@@ -281,7 +281,7 @@ fn shape(
     }
 }
 
-fn clusters(pieces: &[BezierPath], even_odd: bool) -> Vec<Vec<usize>> {
+pub(super) fn clusters(pieces: &[BezierPath], even_odd: bool) -> Vec<Vec<usize>> {
     let boxes: Vec<[f64; 4]> = pieces.iter().map(control_box).collect();
     let outlines: Vec<Vec<(f64, f64)>> = pieces.iter().map(flatten_path).collect();
     let inside = |a: usize, b: usize| -> bool {

@@ -382,7 +382,10 @@ impl Svg<'_> {
                     let t = self.span.grid.get(i).copied().unwrap_or(0.0);
                     let lt = clock.at(i, t);
                     let context = self.context(scope, layer, scope.clock.at(i, t));
-                    let text = document.resolved_text(context);
+                    let crate::letters::Said {
+                        text,
+                        moved: [dx, dy],
+                    } = crate::letters::said(document, context.clone());
                     let block = lumit_text::TextBlock::of(document, &text);
                     let laid = lumit_text::layout(&block, !document.animators.is_empty());
                     let spine = document
@@ -392,8 +395,7 @@ impl Svg<'_> {
                     let along = document.path_offset.value_at(lt) as f32;
                     let glyphs = lumit_text::shape_items(&block, spine.as_ref(), along);
                     let art = lumit_core::shape::contents_bounds(&glyphs, lt);
-                    let [dx, dy] = lumit_core::captions::show::typed_side(document, &text);
-                    let moved = lumit_core::text::glyph_xforms(&document.animators, &text, lt, &[])
+                    let moved = crate::letters::moved(&context, document, &text, lt)
                         .iter()
                         .map(|x| {
                             let far = x.position[0].abs().max(x.position[1].abs());

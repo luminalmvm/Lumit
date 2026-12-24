@@ -360,7 +360,7 @@ impl std::fmt::Display for ShaderRefusal {
             ShaderRefusal::TooManyPrograms { limit } => write!(
                 f,
                 "this session has read {limit} different shaders, which is as many as Lumit \
-                 keeps; reopen the project to start again"
+                 keeps; restart Lumit to start again"
             ),
             ShaderRefusal::DuplicateId(id) => {
                 write!(f, "two parameters would both answer to `{id}`")
@@ -1153,7 +1153,7 @@ fn derive_rows(
                     [d, 0.0, 0.0, 0.0],
                 ));
             }
-            let (lo, hi) = match find("slider") {
+            let (lo, hi) = match find("slider").or_else(|| find("counter")) {
                 Some(a) => (
                     num(&a.args, 0).ok_or("`@slider` needs two numbers")?,
                     num(&a.args, 1).ok_or("`@slider` needs two numbers")?,

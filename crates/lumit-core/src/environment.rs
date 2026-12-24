@@ -94,11 +94,12 @@ impl Composition {
     /// The Environment light that wins at `t`: the topmost one that is
     /// visible, in its span and has a source.
     fn environment_light(&self, t: f64) -> Option<(&Layer, &LightDef, Uuid)> {
+        let clocks = crate::group::retime::GroupClocks::new(self);
         self.layers.iter().find_map(|l| {
             let LayerKind::Light { light } = &l.kind else {
                 return None;
             };
-            let in_span = t >= l.in_point.0.to_f64() && t < l.out_point.0.to_f64();
+            let in_span = clocks.in_span(l, t);
             let lit = light.kind == LightKind::Environment && l.switches.visible && in_span;
             Some((l, light.as_ref(), light.environment.source.filter(|_| lit)?))
         })
@@ -141,7 +142,8 @@ impl Composition {
         solves: Solves<'_>,
         mixing: u32,
     ) -> Option<ResolvedEnvironment> {
-        let (l, light, source) = self.environment_light(t)?;
+        let comp = &*crate::group::retime::stilled(self, t);
+        let (l, light, source) = comp.environment_light(t)?;
         let lt = crate::time::layer_time(t, l.start_offset.0);
         // A surround can't take light away, or a float export would hold
         // negative pixels behind everything.
@@ -156,7 +158,7 @@ impl Composition {
             point_of_interest: None,
         };
         let eye =
-            crate::model::parent_space(self, l, t, read, solves).map_or(eye, |s| s.carry(eye));
+            crate::model::parent_space(comp, l, t, read, solves).map_or(eye, |s| s.carry(eye));
         Some(ResolvedEnvironment {
             source,
             colour: light

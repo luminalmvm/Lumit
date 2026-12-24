@@ -354,7 +354,9 @@ class _MixerStripState extends State<MixerStrip> {
       try {
         _entry.layer.setAudioRoutes(output: to, sends: _entry.info.sends);
       } catch (_) {
-        widget.scope.app.postNotice(l10n.audioRouteRefused);
+        if (!_entry.info.switches.locked) {
+          widget.scope.app.postNotice(l10n.audioRouteRefused);
+        }
         return;
       }
       _changed();

@@ -94,12 +94,22 @@ class _PortfolioStatsTabState extends State<PortfolioStatsTab> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              figure('views', l10n.portfolioViews, portfolioCount(s.views),
-                  s.views, l10n.portfolioBefore(portfolioCount(s.viewsBefore), p.days)),
-              figure('plays', l10n.portfolioPlays, portfolioCount(s.plays),
-                  s.plays, l10n.portfolioBefore(portfolioCount(s.playsBefore), p.days)),
-              figure('end', l10n.portfolioWatchedEnd, '$end%', end, ''),
-              const Spacer(),
+              Expanded(
+                child: Wrap(
+                  runSpacing: 12,
+                  children: [
+                    figure('views', l10n.portfolioViews,
+                        portfolioCount(s.views), s.views,
+                        l10n.portfolioBefore(
+                            portfolioCount(s.viewsBefore), p.days)),
+                    figure('plays', l10n.portfolioPlays,
+                        portfolioCount(s.plays), s.plays,
+                        l10n.portfolioBefore(
+                            portfolioCount(s.playsBefore), p.days)),
+                    figure('end', l10n.portfolioWatchedEnd, '$end%', end, ''),
+                  ],
+                ),
+              ),
               _legend(t),
             ],
           ),
