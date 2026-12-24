@@ -3195,10 +3195,10 @@ class LumitUiState extends ChangeNotifier {
   ///
   /// Called only when the window in hand cannot answer — the caller checks
   /// first — so this is a handful of calls per pick, not one per mouse move.
-  void requestDropperSample(double u, double v) {
-    final comp = selectedComp;
+  void requestDropperSample(double u, double v,
+      {required CompositionReference comp, required int view}) {
     final arm = dropper.value;
-    if (comp == null || arm == null) return;
+    if (arm == null || comp != selectedComp) return;
     dropperRevision = model.heldRevision;
     try {
       comp.samplePixels(
@@ -3209,7 +3209,7 @@ class LumitUiState extends ChangeNotifier {
         scale: viewerScale,
         layer: arm.sampleLayer,
         partIds: arm.reads == DropperReads.part,
-        view: activeViewId,
+        view: view,
       );
     } catch (_) {
     }

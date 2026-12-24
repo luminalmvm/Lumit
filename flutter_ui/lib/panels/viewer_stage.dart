@@ -1421,6 +1421,7 @@ class ViewerStage extends StatelessWidget {
             DropperLayer(
                 comp: comp,
                 uiState: uiState,
+                viewId: viewId,
                 fitted: fitted,
                 boxes: () => _boxes(locked: true)),
             // The rulers along the top and left edges, and the guides dragged

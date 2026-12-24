@@ -36,6 +36,7 @@ import 'viewer_gizmo.dart' show LayerBox;
 class DropperLayer extends StatefulWidget {
   final CompositionReference comp;
   final LumitUiState uiState;
+  final int viewId;
 
   final Rect fitted;
 
@@ -47,6 +48,7 @@ class DropperLayer extends StatefulWidget {
     super.key,
     required this.comp,
     required this.uiState,
+    required this.viewId,
     required this.fitted,
     required this.boxes,
   });
@@ -366,7 +368,7 @@ class _DropperLayerState extends State<DropperLayer> {
   /// frame, same source, and far enough from its edge.
   bool _covered(Offset local) {
     final window = widget.uiState.dropperPatch.value;
-    if (window == null) return false;
+    if (window == null || window.view != widget.viewId) return false;
     if (window.frame.toInt() != widget.uiState.playheadFrame.value) {
       return false;
     }
@@ -499,5 +501,6 @@ class _DropperLayerState extends State<DropperLayer> {
       : ((local.dy - widget.fitted.top) / widget.fitted.height).clamp(0.0, 1.0);
 
   void _request(Offset local) =>
-      widget.uiState.requestDropperSample(_u(local), _v(local));
+      widget.uiState.requestDropperSample(_u(local), _v(local),
+          comp: widget.comp, view: widget.viewId);
 }

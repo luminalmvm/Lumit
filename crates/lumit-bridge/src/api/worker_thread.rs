@@ -131,6 +131,7 @@ pub struct WorkerState {
     /// Where the user is looking — the view, comp, frame and scale last shown
     /// — the idle cache-fill's anchor (docs/06 §5.5).
     last_shown: Option<(u32, CompositionReference, u64, f32)>,
+    fill_at: Option<(CompositionReference, u64, f32)>,
     #[cfg(any(windows, target_os = "macos"))]
     resolve_scales: std::collections::HashMap<Uuid, f32>,
     /// The same for every other view, so a picture made before a model was

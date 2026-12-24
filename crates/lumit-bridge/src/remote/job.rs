@@ -172,6 +172,7 @@ pub(super) struct Job {
     /// sent as, where it goes, and its size.
     pub landing: Vec<(Uuid, String, u64)>,
     pub landed: Vec<String>,
+    pub base: String,
 }
 
 impl Job {
