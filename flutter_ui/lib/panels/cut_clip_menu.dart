@@ -12,7 +12,8 @@ part of 'cut_timeline_panel_frb.dart';
 void openClipInSource(LumitUiState ui, CompositionReference comp,
     LayerReference layer, BridgeClip clip) {
   if (clip.sourceIsSolid || clip.sourceIsComp) return;
-  var at = ui.playheadFrame.value;
+  final playhead = ui.playheadFrame.value;
+  var at = ownFrameOf(layer, playhead).floorNear;
   final start = clip.startFrame.toInt();
   final inside = at >= start && at < clip.endFrame.toInt();
   BridgeMatchFrame? hit;
@@ -23,7 +24,9 @@ void openClipInSource(LumitUiState ui, CompositionReference comp,
         at = from - 1;
       }
     }
-    hit = comp.cutMatchFrame(frame: inside ? at : start, layer: layer);
+    hit = comp.cutMatchFrame(
+        frame: compFrameOf(layer, inside ? at : start, near: playhead),
+        layer: layer);
   } catch (_) {
     hit = null;
   }
@@ -135,16 +138,20 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
       return;
     }
     final clip = _underPlayhead(at);
+    final row = clip == null ? null : cutTrackOf[clip.id.toString()];
+    final own = row == null
+        ? at
+        : ownFrameOf(cutTracks[row].entry.layer, at).floorNear;
     // A clip starting on the playhead has nothing before it to lose, and
     // one ending there would have nothing left.
-    if (clip == null || at <= clip.startFrame.toInt()) {
+    if (clip == null || own <= clip.startFrame.toInt()) {
       ui.reportCut(BridgeCutResult.nothing);
       return;
     }
     _afterCut(_cut(() => comp.cutTrim(
           clip: clip.id,
-          startFrame: start ? at : clip.startFrame,
-          endFrame: start ? clip.endFrame : at,
+          startFrame: start ? own : clip.startFrame,
+          endFrame: start ? clip.endFrame : own,
           ripple: ripple,
           linked: _linked,
           overlap: _autoCrossfade,
@@ -430,7 +437,11 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     }
     if (paste.result == BridgeCutResult.nothing) return false;
     _afterCut(paste.result);
-    if (paste.result == BridgeCutResult.done) ui.scrubTo(paste.endFrame);
+    if (paste.result == BridgeCutResult.done) {
+      ui.scrubTo(onto == null
+          ? paste.endFrame
+          : compFrameOf(onto, paste.endFrame, near: frame));
+    }
     return true;
   }
 
@@ -604,7 +615,8 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     final one = _withMates(id).containsAll(cutPicked);
     final start = clip.startFrame.toInt();
     final end = clip.endFrame.toInt();
-    final playhead = ui.playheadFrame.value;
+    final playhead =
+        ownFrameOf(track.entry.layer, ui.playheadFrame.value).floorNear;
     // At the playhead, so only while it is over this clip: a split elsewhere
     // would cut some other clip and leave this one whole.
     final inside = start < playhead && playhead < end;

@@ -188,7 +188,6 @@ bool commitShapes(LumitState state, LumitUiState ui, List<ShapeTarget> targets,
     ShapeEdit edit) {
   final comp = ui.selectedComp;
   if (comp == null) return false;
-  final frame = ui.playheadFrame.value;
   final group = targets.length > 1 ? state.project : null;
   var wrote = false;
   group?.beginUndoGroup();
@@ -196,7 +195,8 @@ bool commitShapes(LumitState state, LumitUiState ui, List<ShapeTarget> targets,
     for (final target in targets) {
       try {
         final next = editedContents(
-            target.layer.getShapeContents(), target.items, edit, comp, frame);
+            target.layer.getShapeContents(), target.items, edit, onClock(comp, target.layer),
+            ui.playheadFrame.value);
         if (next == null) continue;
         target.layer.setShapeContents(contents: next, at: null);
         wrote = true;
@@ -223,12 +223,12 @@ void previewShapes(LumitUiState ui, List<ShapeTarget> targets, ShapeEdit? edit) 
     _shapeTick.cancel();
     return;
   }
-  final frame = ui.playheadFrame.value;
   _shapeTick.tick(
       ProjectReference(internalid: targets.first.layer.internalprojectId), () {
     for (final target in targets) {
       final next = editedContents(
-          target.layer.getShapeContents(), target.items, edit, comp, frame);
+          target.layer.getShapeContents(), target.items, edit, onClock(comp, target.layer),
+            ui.playheadFrame.value);
       if (next != null) target.layer.setShapeContents(contents: next, at: null);
     }
   });

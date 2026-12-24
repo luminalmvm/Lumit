@@ -4,12 +4,127 @@ use uuid::Uuid;
 
 use super::{
     BridgeError, BridgeGroupDelete, BridgeGroupDrop, BridgeGroupPrecompose, BridgeLayerGroup,
-    CompositionReference,
+    BridgeRational, CompositionReference,
 };
 use flutter_rust_bridge::frb;
+use lumit_core::group::clock_table::clock_table;
+use lumit_core::group::retime::{moment_shown, GroupClocks};
 use lumit_core::group::{order::GroupOrder, GroupPosition, LayerGroup};
 use lumit_core::model::Composition;
 use lumit_core::ops::{Op, OpError};
+use lumit_core::time::CompTime;
+
+#[derive(Debug, Clone)]
+#[frb(non_opaque)]
+pub struct BridgeShownFrames {
+    pub layers: Vec<Uuid>,
+    pub times: Vec<BridgeRational>,
+}
+
+#[derive(Debug, Clone)]
+#[frb(non_opaque)]
+pub struct BridgeGroupClock {
+    pub layers: Vec<Uuid>,
+    pub groups: Vec<Uuid>,
+    pub comp_frames: Vec<f64>,
+    pub own_frames: Vec<f64>,
+}
+
+struct ClockStack<'a> {
+    chain: Vec<&'a LayerGroup>,
+    layers: Vec<Uuid>,
+    groups: Vec<Uuid>,
+}
+
+fn clock_stacks<'a>(comp: &'a Composition, clocks: &GroupClocks<'a>) -> Vec<ClockStack<'a>> {
+    let mut stacks: Vec<ClockStack> = Vec::new();
+    let mut add = |chain: Vec<&'a LayerGroup>, layer: Option<Uuid>, group: Option<Uuid>| {
+        if chain.is_empty() {
+            return;
+        }
+        let same = |stack: &&mut ClockStack| {
+            let ids = stack.chain.iter().map(|g| g.id);
+            ids.eq(chain.iter().map(|g| g.id))
+        };
+        match stacks.iter_mut().find(same) {
+            Some(stack) => {
+                stack.layers.extend(layer);
+                stack.groups.extend(group);
+            }
+            None => stacks.push(ClockStack {
+                chain,
+                layers: layer.into_iter().collect(),
+                groups: group.into_iter().collect(),
+            }),
+        }
+    };
+    if clocks.is_empty() {
+        return stacks;
+    }
+    for layer in &comp.layers {
+        add(clocks.groups(layer.id).to_vec(), Some(layer.id), None);
+    }
+    let spans = GroupOrder::spans(comp).unwrap_or_default();
+    for span in &spans {
+        let Some(member) = comp.layers.get(span.start..span.end).and_then(<[_]>::first) else {
+            continue;
+        };
+        let above = |g: &&&LayerGroup| spans.iter().any(|s| s.id == g.id && s.depth < span.depth);
+        let chain = clocks.groups(member.id).iter().filter(above);
+        add(chain.copied().collect(), None, Some(span.id));
+    }
+    stacks
+}
+
+impl CompositionReference {
+    #[frb(sync)]
+    pub fn group_clocks(&self) -> Result<Vec<BridgeGroupClock>, BridgeError> {
+        let comp = self.composition()?;
+        let clocks = GroupClocks::new(&comp);
+        let fps = comp.frame_rate.fps();
+        let end = comp.duration.0.to_f64();
+        Ok(clock_stacks(&comp, &clocks)
+            .into_iter()
+            .map(|stack| {
+                let table = clock_table(&stack.chain, end, 1.0 / fps);
+                BridgeGroupClock {
+                    layers: stack.layers,
+                    groups: stack.groups,
+                    comp_frames: table.iter().map(|p| p[0] * fps).collect(),
+                    own_frames: table.iter().map(|p| p[1] * fps).collect(),
+                }
+            })
+            .collect())
+    }
+
+    #[frb(sync)]
+    pub fn shown_frames(
+        &self,
+        first: i64,
+        count: u32,
+    ) -> Result<Vec<BridgeShownFrames>, BridgeError> {
+        let comp = self.composition()?;
+        let clocks = GroupClocks::new(&comp);
+        let stacks = clock_stacks(&comp, &clocks);
+        let count = (count as usize).min(super::TIME_SPAN_MAX) as i64;
+        Ok(stacks
+            .into_iter()
+            .filter_map(|ClockStack { layers, .. }| {
+                let layer = *layers.first()?;
+                let shown: Vec<CompTime> = (0..count)
+                    .map_while(|i| moment_shown(&comp, &clocks, layer, first.checked_add(i)?))
+                    .collect();
+                Some(BridgeShownFrames {
+                    layers,
+                    times: shown
+                        .iter()
+                        .map(|t| crate::api::layer::rational_of(t.0))
+                        .collect(),
+                })
+            })
+            .collect())
+    }
+}
 
 /// The comp's groups as the Timeline draws them — resolved once per read
 /// model, never per row.

@@ -195,6 +195,7 @@ impl LayerReference {
             .find(|l| l.id == self.layer_id)
             .ok_or(BridgeError::InvalidLayer)?;
         let rate = comp.frame_rate;
+        let frame = lumit_core::group::retime::shown_frame(comp, layer.id, frame);
         let offset = layer.start_offset.0;
         // The shot's comp frames, the end left out.
         let mut first = rate.frame_at(layer.in_point).max(0);

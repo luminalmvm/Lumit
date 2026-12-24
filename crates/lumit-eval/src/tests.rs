@@ -7,6 +7,7 @@ use lumit_core::model::{
 use lumit_core::time::{CompTime, Duration, FrameRate, Rational};
 
 mod graph_host;
+mod graph_time;
 mod temporal_precomp;
 
 struct StubStamper;
@@ -533,12 +534,12 @@ fn a_plain_sequence_moment_keeps_its_name_and_a_mixed_one_gets_another() {
     let clip_a = Clip::new(ClipSource::Footage(a), r(0), r(3), r(0), r(3));
     let clip_b = Clip::new(ClipSource::Footage(b), r(0), r(3), r(2), r(3));
     let cut = row(vec![clip_a.clone(), clip_b.clone()]);
-    // Pinned under ALGO_VERSION 132, which renamed every frame.
+    // Pinned under ALGO_VERSION 134, which renamed every frame.
     assert_eq!(
         (key(&doc, &cut, 1.0).0, key(&doc, &cut, 4.0).0),
         (
-            83_725_868_633_601_311_027_011_040_037_201_376_665,
-            91_981_833_448_323_887_093_397_891_973_931_865_430
+            273_920_322_498_734_935_228_398_424_510_178_397_324,
+            272_689_434_881_166_282_012_338_663_128_598_551_286
         )
     );
 

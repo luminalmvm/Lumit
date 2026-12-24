@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 
 import '../widgets/controls.dart';
+import 'timeline_metrics_frb.dart' show keyMarkPath, keyShapeOf;
 
 class KeyGlyphPainter extends CustomPainter {
   final BridgeKeyframe key_;
@@ -22,31 +23,11 @@ class KeyGlyphPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final paint = Paint()..color = colour;
     final half = size.width / 2;
-    // An automatic side is an eased side: it has a tangent, so its key is a
-    // circle like any other eased one.
-    if (speedDot ||
-        key_.interpIn is BridgeSideInterp_Bezier ||
-        key_.interpOut is BridgeSideInterp_Bezier ||
-        key_.interpIn is BridgeSideInterp_Auto ||
-        key_.interpOut is BridgeSideInterp_Auto ||
-        key_.interpOut is BridgeSideInterp_Dynamic) {
+    if (speedDot) {
       canvas.drawCircle(Offset(half, half), half - 1, paint);
       return;
     }
-    if (key_.interpOut is BridgeSideInterp_Hold) {
-      canvas.drawRect(
-          Rect.fromLTWH(1, 1, size.width - 2, size.height - 2), paint);
-      return;
-    }
-    canvas.drawPath(
-      Path()
-        ..moveTo(half, 0)
-        ..lineTo(size.width, half)
-        ..lineTo(half, size.height)
-        ..lineTo(0, half)
-        ..close(),
-      paint,
-    );
+    canvas.drawPath(keyMarkPath(keyShapeOf(key_), half, half, half), paint);
   }
 
   @override

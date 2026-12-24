@@ -16,6 +16,7 @@
 // only the one you want — which is what the spec asks for and what keeps a busy
 // comp from becoming a wall of numbers.
 
+import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/workspace.dart' show showColourMixingRows;
 import 'dart:collection';
 
@@ -47,6 +48,7 @@ import 'model_fold_rows.dart';
 import 'particulate_systems.dart' show effectShownName;
 import 'shape_entries.dart';
 import 'text_animator_rows_frb.dart';
+import 'timeline_metrics_frb.dart' show keyShapeOfSide;
 import 'transform_rows_frb.dart';
 import 'keyframe_controls_frb.dart' show asKeyed, keysOfScalar, withKeys;
 
@@ -1732,15 +1734,28 @@ List<BridgeKeyframe> layerKeys({
 
 /// Every key on [rows], one for each instant, for a summary of them.
 List<BridgeKeyframe> keysOfRows(Iterable<LayerFoldRow> rows) {
-  final seen = <double>{};
-  return [
-    for (final row in rows)
-      for (final key in laneKeysOf(row))
-        // By seconds rather than by the rational itself: one instant can arrive
-        // as 1/25 from one property and 2/50 from another, and both land on the
-        // same diamond when the row is drawn.
-        if (seen.add(rationalSeconds(key.time))) key,
-  ];
+  final seen = <double, BridgeKeyframe>{};
+  for (final row in rows) {
+    for (final key in laneKeysOf(row)) {
+      // By seconds rather than by the rational itself: one instant can arrive
+      // as 1/25 from one property and 2/50 from another, and both land on the
+      // same diamond when the row is drawn.
+      seen.update(rationalSeconds(key.time), (was) => _shared(was, key),
+          ifAbsent: () => key);
+    }
+  }
+  return seen.values.toList();
+}
+
+BridgeKeyframe _shared(BridgeKeyframe a, BridgeKeyframe b) {
+  final into = keyShapeOfSide(a.interpIn) == keyShapeOfSide(b.interpIn);
+  final out = keyShapeOfSide(a.interpOut) == keyShapeOfSide(b.interpOut);
+  if (into && out) return a;
+  return BridgeKeyframe(
+      time: a.time,
+      value: a.value,
+      interpIn: into ? a.interpIn : const BridgeSideInterp.linear(),
+      interpOut: out ? a.interpOut : const BridgeSideInterp.linear());
 }
 
 String strokeValueLabel(StrokeValue value) => switch (value) {
@@ -2382,8 +2397,20 @@ List<BridgeShapeEntry> shapeEntriesWithScalar(
 ///
 /// Fractional on purpose: with the magnet off a key may sit *between* frames
 /// (docs/07 §4.5), and it has to draw where it actually is.
-double laneKeyFrame(BridgeKeyframe key, double fps) =>
-    onKeyGrid(rationalSeconds(key.time) * fps);
+double laneKeyFrame(BridgeKeyframe key, double fps,
+        [CompositionReference? on, double? near]) =>
+    onKeyGrid(clockIn(on)?.compAt(rationalSeconds(key.time) * fps, near: near) ??
+        rationalSeconds(key.time) * fps);
+
+Iterable<double> laneKeyFrames(Iterable<BridgeKeyframe> keys, double fps,
+    [CompositionReference? on]) {
+  final clock = clockIn(on);
+  return clock == null
+      ? keys.map((k) => laneKeyFrame(k, fps))
+      : keys
+          .expand((k) => clock.showings(rationalSeconds(k.time) * fps))
+          .map((s) => onKeyGrid(s.from));
+}
 
 double onKeyGrid(double frame) => (frame * 1000).round() / 1000;
 
@@ -2393,7 +2420,9 @@ double onKeyGrid(double frame) => (frame * 1000).round() / 1000;
 /// Quantised to a thousandth of a frame and built from the comp's exact rate,
 /// so the time stays rational (docs/14 §2): at 29.97 a whole frame is exactly
 /// 1001/30000 s and half of one is exactly 1001/60000, never a rounded double.
-BridgeRational timeOfSubframe(double frame, int fpsNum, int fpsDen) {
+BridgeRational timeOfSubframe(double frame, int fpsNum, int fpsDen,
+    [CompositionReference? on]) {
+  if (on is ClockedComp) return on.timeOfSubframe(frame);
   final milliframes = (frame * 1000).round();
   return BridgeRational(
     num: milliframes * fpsDen,
@@ -2404,6 +2433,15 @@ BridgeRational timeOfSubframe(double frame, int fpsNum, int fpsDen) {
 void startLayersAt(
     CompositionReference comp, List<LayerReference> layers, int frame) {
   if (frame <= 0 || layers.isEmpty) return;
+  if (layers.any((layer) => clockOf(layer) != null)) {
+    comp.fanLayers(layerIds: [
+      for (final layer in layers) layer.internallayerId
+    ], travels: [
+      for (final layer in layers)
+        onClock(comp, layer).timeOfFrame(frame: frame),
+    ]);
+    return;
+  }
   comp.slideLayers(
       layerIds: [for (final layer in layers) layer.internallayerId],
       delta: frame,

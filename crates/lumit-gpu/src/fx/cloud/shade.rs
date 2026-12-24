@@ -103,7 +103,7 @@ impl Bake {
         Self {
             layout,
             pipeline,
-            pace: Pace::starting_at(1 << 16),
+            pace: Pace::patchy(1 << 16),
         }
     }
 }

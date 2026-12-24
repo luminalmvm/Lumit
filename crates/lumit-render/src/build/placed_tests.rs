@@ -16,7 +16,8 @@ use super::render_below_at_tests::{
     clip, comp_with, posterize_adjustment, previous_frame_effect, text_layer,
 };
 use crate::decode::{CompJob, CompLayerPixels};
-use crate::draw::{CompLayerDraw, DrawSource, GraphStep};
+use crate::draw::{CompLayerDraw, DrawSource};
+use crate::graph_draw::GraphStep;
 use crate::plan::{plan_comp_frame, Quality};
 
 type Probes = HashMap<Uuid, crate::source::SourceProbe>;
@@ -74,7 +75,7 @@ fn shows(draw: &CompLayerDraw) -> u8 {
     }
 }
 
-fn read_of(plan: &crate::draw::GraphDraw) -> u8 {
+fn read_of(plan: &crate::graph_draw::GraphDraw) -> u8 {
     match plan.steps.first() {
         Some(GraphStep::Read(read)) => shows(read),
         _ => panic!("the graph reads footage"),

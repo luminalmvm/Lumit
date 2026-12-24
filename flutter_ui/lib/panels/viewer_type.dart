@@ -924,12 +924,10 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
   /// past its out has no words in the picture to click, and opening it took
   /// the click a new layer should have had.
   ({LayerBox box, LayerReference layer})? _textLayerAt(Offset at) {
-    final frame = widget.uiState.playheadFrame.value;
     final textIds = {
       for (final entry in widget.uiState.model.heldLayers)
         if (entry.info.kind == BridgeLayerKind.text &&
-            frame >= entry.info.inFrame &&
-            frame < entry.info.outFrame)
+            widget.uiState.covers(entry))
           entry.layer.internallayerId,
     };
     for (final box in widget.boxes) {

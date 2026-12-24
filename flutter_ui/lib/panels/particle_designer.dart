@@ -55,6 +55,7 @@ import 'viewer_particle_wires.dart'
     show ParticleWiresHost, ViewerParticleWires, stagedParticleWires;
 import 'viewer_stage.dart' show compLayerBoxes;
 import 'timeline_extras_frb.dart' show Segment, SegmentOption, showMenuAt;
+import 'package:lumit_flutter/state/group_clock.dart';
 
 part 'particle_designer_library.dart';
 part 'particle_designer_preview.dart';
@@ -102,7 +103,7 @@ Future<bool> showParticleDesigner({
           value: ui,
           child: ParticleDesigner(
             layer: layer,
-            comp: comp,
+            comp: onClock(comp, layer),
             head: head,
             system: system,
             frame: frame,

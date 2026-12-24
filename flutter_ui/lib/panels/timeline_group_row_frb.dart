@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -19,6 +21,7 @@ import 'text_animator_tools.dart' show DoubleClickListener;
 import 'timeline_extras_frb.dart';
 import 'timeline_metrics_frb.dart';
 import 'timeline_outline_frb.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 
 const groupIndent = 12.0;
 
@@ -821,13 +824,30 @@ class _GroupBarState extends State<GroupBar> {
         _dx = 0;
       });
 
+  (num, num) _ends(BuildContext context, BridgeLayerGroup g) {
+    final model = Provider.of<LumitUiState>(context, listen: false).model;
+    final members = [
+      for (final e in model.heldLayers)
+        if (g.members.contains(e.layer.internallayerId)) e,
+    ];
+    if (members.every((e) => clockOf(e.layer) == null)) {
+      return (g.inFrame, g.outFrame);
+    }
+    final ends = [for (final e in members) shownEnds(e, model.heldFps)];
+    return (
+      ends.map((e) => e.$1).reduce(min),
+      ends.map((e) => e.$2).reduce(max)
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final g = widget.header.group;
     if (g.members.isEmpty) return SizedBox(height: t.density.laneRow);
-    final left = widget.xOfFrame(g.inFrame + _delta);
-    final right = widget.xOfFrame(g.outFrame + _delta);
+    final (from, to) = _ends(context, g);
+    final left = widget.xOfFrame(from + _delta);
+    final right = widget.xOfFrame(to + _delta);
     return SizedBox(
       height: t.density.laneRow,
       child: Stack(

@@ -218,7 +218,7 @@ pub struct GpuContext {
     /// that falls behind.
     frames_in_flight: pacing::Behind,
     /// Every submission to this device not yet waited for, shared with every
-    /// handle: see [`pacing::SUBMITS_IN_FLIGHT`].
+    /// handle: see [`pacing::submits_in_flight`].
     submitted: pacing::Behind,
     /// Frames that can never fit the budget, shared with every handle.
     over_budget: std::sync::Arc<frame_budget::Gate>,
