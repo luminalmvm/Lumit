@@ -121,7 +121,7 @@ fn hash_chain(
     use std::hash::Hash;
     hash_effects(h, &chain.effects);
     format!("{:?}", chain.beat_grid()).hash(h);
-    format!("{:?}", chain.graph).hash(h);
+    hash_graph(h, &chain.graph);
     // Whether each of THIS chain's plugins is switched off folds in too (AP5):
     // flicking the switch changes what the chain opens without touching the
     // document, and the rebake this provokes is what actually silences the

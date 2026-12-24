@@ -233,7 +233,8 @@ impl PartialEq for AudioChain {
     fn eq(&self, other: &Self) -> bool {
         self.comp == other.comp
             && self.layer == other.layer
-            && (Arc::ptr_eq(&self.doc, &other.doc) || !expressed(&self.effects))
+            && (Arc::ptr_eq(&self.doc, &other.doc)
+                || !(expressed(&self.effects) || expressed(&self.graph.nodes)))
             && self.effects == other.effects
             && self.graph == other.graph
             && self.offset_s == other.offset_s
@@ -262,11 +263,14 @@ impl AudioJob {
 #[must_use]
 pub fn expressed(effects: &[lumit_core::model::EffectInstance]) -> bool {
     use lumit_core::{anim::Animation, model::EffectValue};
+    const READERS: [&str; 4] = ["expression", "measure", "layer_points", "points_sample"];
     let mut rows = effects.iter().flat_map(|e| &e.params);
     rows.any(|p| {
         matches!(&p.value, EffectValue::Float(v)
             if matches!(v.animation, Animation::Expression(_)))
-    })
+    }) || effects
+        .iter()
+        .any(|e| READERS.contains(&e.effect.match_name.as_str()))
 }
 
 impl AudioChain {

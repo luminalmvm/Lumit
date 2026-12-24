@@ -798,3 +798,41 @@ fn a_stopped_build_is_told_and_its_thread_raised() {
     engine::stop(&cancel);
     assert!(cancel.load(std::sync::atomic::Ordering::Relaxed));
 }
+
+#[test]
+fn a_volume_wired_to_what_another_layer_does_is_mixed_again() {
+    use lumit_core::fx::builtins::instantiate;
+    let mixed_again = |node: &str, racked: bool| {
+        let mut chain = lumit_render::mix::jobs::AudioChain {
+            doc: Arc::new(lumit_core::model::Document::new()),
+            comp: Uuid::nil(),
+            layer: Uuid::nil(),
+            effects: Vec::new(),
+            graph: Default::default(),
+            offset_s: 0.0,
+            base_s: 0.0,
+        };
+        chain.graph.nodes.push(instantiate(node).unwrap());
+        let mut j = job("a.mp4", 0.0, 5.0, 0.0);
+        j.layer = Uuid::nil();
+        if racked {
+            j.chain = Some(Arc::new(chain));
+        } else {
+            j.driven = Some(Arc::new(lumit_render::mix::jobs::DrivenVolume {
+                doc: chain.doc,
+                comp: chain.comp,
+                layer: chain.layer,
+                graph: chain.graph,
+                offset_s: 0.0,
+                base_s: 0.0,
+                jobs: Default::default(),
+            }));
+        }
+        let jobs = [j];
+        jobs_signature(&jobs, 10.0, 0.0) != jobs_signature(&jobs, 10.0, 0.0)
+    };
+    for racked in [false, true] {
+        assert!(mixed_again("measure", racked) && mixed_again("expression", racked));
+        assert!(!mixed_again("audio_level", racked) && !mixed_again("oscillator", racked));
+    }
+}
