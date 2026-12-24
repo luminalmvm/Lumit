@@ -5,7 +5,10 @@ use lumit_core::edits::{base_layer, centred_transform, new_comp_ops, CompSetting
 use lumit_core::fx::effects::particulate::{
     rows::STAY_BEHIND, rows_hits::HIT_ALL, systems::set_bool,
 };
-use lumit_core::model::{Document, EffectValue, Layer, LayerKind, LinearColour, SolidDef};
+use lumit_core::fx::particle_presets::PRESETS;
+use lumit_core::model::{
+    Document, EffectValue, Layer, LayerKind, LinearColour, SolidDef, TextDocument, TransformGroup,
+};
 use lumit_core::ops::{apply, Op};
 use lumit_core::scene_layer::SceneLayer;
 use lumit_core::time::Rational;
@@ -308,4 +311,62 @@ fn sparks_show_over_smoke_and_never_darken_the_fire_behind_them() {
     let bright = |v: &[f32]| v.iter().filter(|v| **v > 0.6).count();
     let (hidden, shown) = (bright(&alone), bright(&both));
     assert!(shown > hidden + 500, "thick smoke hid them: {shown}");
+}
+
+fn title(preset: &str, three_d: bool) -> Layer {
+    let document = TextDocument {
+        text: "Lumit".into(),
+        expression: None,
+        keys: None,
+        number: None,
+        size: 120.0,
+        fill: LinearColour([1.0; 4]),
+        path: None,
+        path_offset: Property::zero(),
+        animators: Vec::new(),
+        style: Default::default(),
+        paragraph: Default::default(),
+        captions: None,
+        extra: Default::default(),
+    };
+    let mut layer = base_layer(
+        "Title".into(),
+        LayerKind::Text { document },
+        Rational::new(5, 1).unwrap(),
+        TransformGroup {
+            position_x: Property::fixed(180.0),
+            position_y: Property::fixed(140.0),
+            ..TransformGroup::default()
+        },
+    );
+    layer.switches.three_d = three_d;
+    let text = PRESETS.iter().find(|p| p.1 == preset).unwrap().2;
+    layer.effects = lumit_core::preset::instantiated(&lumit_core::preset::from_json(text).unwrap());
+    lumit_core::fx::builtins::backfill_builtin_params(&mut layer.effects);
+    if preset == "Glitter coat" {
+        put(&mut layer, &[("physical_rate", 96_000.0)]);
+    }
+    layer
+}
+
+#[test]
+fn a_title_preset_draws_on_3d_text_as_it_does_on_flat_text() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    for preset in ["Bubble up", "Glitter coat"] {
+        let [flat, deep] = [false, true].map(|three_d| {
+            let (doc, comp) = blank();
+            let px = drawn(&mut r, &doc, comp, title(preset, three_d));
+            [0..W / 2, W / 2..W].map(|half| lit(&px, half))
+        });
+        for (flat, deep) in flat.into_iter().zip(deep) {
+            assert!(flat > 200, "{preset}: {flat} lit when flat");
+            assert!(
+                deep.abs_diff(flat) < flat / 5,
+                "{preset}: {deep} lit in 3D, {flat} when flat"
+            );
+        }
+    }
 }

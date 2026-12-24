@@ -898,7 +898,7 @@ pub(crate) fn draw_layer(
     (t, at): (f64, f64),
     eye: &lumit_gpu::fx::phys_draw::Pose,
     (f_px, centre): (f32, [f32; 2]),
-) -> Option<wgpu::Texture> {
+) -> Option<(wgpu::Texture, [[f64; 3]; 4])> {
     if s.layer_shown == 0 || !maps::wanted(s) {
         return None;
     }
@@ -917,15 +917,17 @@ pub(crate) fn draw_layer(
             [
                 f64::from(f_px * dot(eye.right) / z + centre[0]),
                 f64::from(centre[1] - f_px * dot(eye.up) / z),
+                f64::from(z),
             ]
         })
     };
-    let inv = maps::unsquare([
+    let corners = [
         corner(0.0, 0.0)?,
         corner(1.0, 0.0)?,
         corner(1.0, 1.0)?,
         corner(0.0, 1.0)?,
-    ])?;
+    ];
+    let inv = maps::unsquare(corners.map(|[x, y, _]| [x, y]))?;
     let start = s.births_from.max(-10_000.0);
     let wearing = s.layer_shown == 2 && s.births_until < 100_000.0 && s.births_until > start;
     let progress = if wearing {
@@ -958,5 +960,6 @@ pub(crate) fn draw_layer(
         ],
         ..Default::default()
     };
-    map_pipe(ctx)?.draw(ctx, base, picture.tex, &d)
+    let drawn = map_pipe(ctx)?.draw(ctx, base, picture.tex, &d)?;
+    Some((drawn, corners))
 }
