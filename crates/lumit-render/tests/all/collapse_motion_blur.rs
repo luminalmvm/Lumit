@@ -208,7 +208,7 @@ fn a_precomps_mask_is_cut_before_its_effects() {
         return;
     };
     let whole = f64::from(SIZE);
-    for used in ["drawn", "matte", "input"] {
+    for used in ["drawn", "moving", "matte", "input"] {
         let build = |apart: bool| {
             let mut doc = Document::new();
             let [inner, between, parent] = [0; 3].map(|_| comp(&mut doc));
@@ -238,10 +238,15 @@ fn a_precomps_mask_is_cut_before_its_effects() {
             let radius = blur.params.iter_mut().find(|p| p.id == "radius").unwrap();
             radius.value = EffectValue::Float(Property::fixed(6.0));
             dressed.effects.push(blur);
-            dressed.switches.visible = used == "drawn";
+            dressed.switches.visible = matches!(used, "drawn" | "moving");
+            if used == "moving" {
+                dressed.switches.motion_blur = true;
+                dressed.transform.position_x = keyed(MIDDLE, TRAVEL);
+            }
             let gate = dressed.id;
             push(&mut doc, parent, dressed);
-            if used != "drawn" {
+            blurred(&mut doc, used == "moving");
+            if matches!(used, "matte" | "input") {
                 solid(&mut doc, parent, |l| {
                     grown(l);
                     if used == "matte" {

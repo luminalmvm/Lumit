@@ -975,8 +975,14 @@ fn comp_walk(
                 lumit_media::decode::PixelFormat::LinearF32 => !layer.masks.is_empty(),
             };
             let rgba = if !layer.paint.is_empty() || gated {
-                let origin = origin_of(layer.id, lt);
-                kept_raster::gated(layer, lt, origin, rgba, (w, h, natural), format)
+                art::stamped(
+                    layer,
+                    lt,
+                    origin_of(layer.id, lt),
+                    rgba,
+                    (w, h, natural),
+                    format,
+                )
             } else {
                 rgba
             };

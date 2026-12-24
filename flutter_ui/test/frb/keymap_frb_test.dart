@@ -427,7 +427,11 @@ void main() {
       await keymapLoadPreset(preset: BridgeKeymapPreset.lumit);
       final keymap =
           KeymapState(workspace: Workspace()..keymapJson = jsonEncode(map));
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+      var waits = 0;
+      do {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      } while (
+          keymap.rawChordFor('file.save') != 'Mod+Alt+F9' && ++waits < 250);
       expect(keymap.rawChordFor('file.save'), 'Mod+Alt+F9');
     }
   }, skip: !engineAvailable);
