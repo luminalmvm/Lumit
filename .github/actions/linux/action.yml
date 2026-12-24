@@ -61,7 +61,9 @@ runs:
           sudo chown -R "$USER" ~/debs
           rm -rf ~/debs/partial ~/debs/lock
         fi
-        ! ls ~/debs/*.deb >/dev/null 2>&1 || sudo dpkg -i ~/debs/*.deb
+        # apt, not dpkg: only apt can replace two packages that need each other.
+        ! ls ~/debs/*.deb >/dev/null 2>&1 ||
+          sudo apt-get install -y --no-install-recommends --allow-downgrades ~/debs/*.deb
         echo "LIBCLANG_PATH=/usr/lib/llvm-18/lib" >> "$GITHUB_ENV"
     - if: inputs.save == 'true' && steps.debs.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
