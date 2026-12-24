@@ -915,7 +915,6 @@
   "crates/lumit-eval/src/quality.rs": 1,
   "crates/lumit-eval/src/schedule.rs": 57,
   "crates/lumit-eval/src/source_key.rs": 238,
-  "crates/lumit-eval/src/tests.rs": 1,
   "crates/lumit-eval/src/tests/edits.rs": 24,
   "crates/lumit-extensions/builtin/lumit-lines/contours.wgsl": 15,
   "crates/lumit-extensions/builtin/lumit-lines/hatch.wgsl": 11,

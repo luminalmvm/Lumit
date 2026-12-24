@@ -118,9 +118,15 @@ pub fn snapshot() -> Arc<Vec<Installed>> {
             return Arc::clone(listed);
         }
     }
+    let before = generation();
     let listed = Arc::new(walk());
     if let Ok(mut held) = SNAPSHOT.write() {
-        *held = Some(Arc::clone(&listed));
+        if let Some(refreshed_during_the_walk) = held.as_ref() {
+            return Arc::clone(refreshed_during_the_walk);
+        }
+        if generation() == before {
+            *held = Some(Arc::clone(&listed));
+        }
     }
     listed
 }
@@ -140,10 +146,10 @@ pub fn generation() -> u64 {
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn forget() {
+    GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     if let Ok(mut held) = SNAPSHOT.write() {
         *held = None;
     }
-    GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// Throw away what an install that died halfway left behind.
