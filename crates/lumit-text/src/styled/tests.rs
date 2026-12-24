@@ -344,7 +344,7 @@ fn styled_text_runs_along_a_path_and_converts_to_outlines() {
         .sum();
     assert_eq!(top, 0);
 
-    assert_eq!(outlines(&b, None, 0.0).0.len(), 5);
+    assert_eq!(outlines(&b, None, 0.0, &[]).0.len(), 5);
     let groups = crate::shape_items(&b, None, 0.0);
     assert_eq!(groups.len(), 5, "a group for each letter");
     assert!(lumit_core::shape::modifier::items(&groups)

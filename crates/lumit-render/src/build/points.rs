@@ -394,7 +394,7 @@ pub(super) fn text_carriage(
     let path = spine
         .as_ref()
         .map(|path| (path, document.path_offset.value_at(lt) as f32));
-    let letters = lumit_text::spacing::letters(&block, path, &xforms);
+    let letters = lumit_text::spacing::letters(&block, path, &xforms, true);
     let chars: Vec<char> = line.chars().collect();
     let (words, _) =
         lumit_core::text::unit_indices(&line, lumit_core::text::selector::SelectorBasis::Words);

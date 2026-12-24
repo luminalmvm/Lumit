@@ -162,17 +162,16 @@ fn pieces(layer: &Layer, lt: f64, context: &Arc<ExpressionContext>) -> Vec<Piece
             let line =
                 lumit_core::text::offset_text(&line, &xforms).map_or(line, std::borrow::Cow::Owned);
             let block = lumit_text::TextBlock::of(document, &line);
-            let entries = lumit_text::shape_items(&block, spine.as_ref(), offset);
+            let set = lumit_text::spacing::on_axes(&xforms);
+            let entries = lumit_text::shape_items_set(&block, spine.as_ref(), offset, &set);
             // A straight line with animators is drawn flat with room round it,
             // which moves its letters in, so it keeps its place here too.
             let path = spine.as_ref().map(|path| (path, offset));
-            let letters =
-                |xforms: &[GlyphXform]| lumit_text::spacing::letters(&block, path, xforms);
-            let (set, shown) = if xforms.is_empty() {
-                (Vec::new(), Vec::new())
-            } else {
-                (letters(&[]), letters(&xforms))
+            let letters = |xforms: &[GlyphXform], room: bool| match xforms {
+                [] => Vec::new(),
+                _ => lumit_text::spacing::letters(&block, path, xforms, room),
             };
+            let (set, shown) = (letters(&set, false), letters(&xforms, true));
             let chars: Vec<char> = line.chars().collect();
             let [fill, edge] = text_colours(document);
             let style = &document.style;

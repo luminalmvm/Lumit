@@ -46,11 +46,21 @@ pub fn letters(
     block: &TextBlock<'_>,
     path: Option<(&MaskPolyline, f32)>,
     xforms: &[GlyphXform],
+    room: bool,
 ) -> Vec<Option<Letter>> {
-    let laid = layout(block, path.is_none() && !xforms.is_empty());
-    let laid = match path {
-        None => tracked(&laid, block, xforms).unwrap_or(laid),
-        Some(_) => laid,
+    let animated = room && path.is_none() && !xforms.is_empty();
+    let laid = if !block.plain() {
+        let set = match path {
+            None => xforms.to_vec(),
+            Some(_) => on_axes(xforms),
+        };
+        styled::layout_set(block, animated, &set)
+    } else {
+        let laid = layout(block, animated);
+        match path {
+            None => tracked(&laid, block, xforms).unwrap_or(laid),
+            Some(_) => laid,
+        }
     };
     let em = block.size.clamp(1.0, styled::MAX_SIZE) / 1000.0;
     let mut out = vec![None; block.text.chars().count()];
@@ -101,7 +111,15 @@ pub fn letters(
 }
 
 #[must_use]
-pub fn tracked(
+pub fn on_axes(xforms: &[GlyphXform]) -> Vec<GlyphXform> {
+    let only = |x: &GlyphXform| GlyphXform {
+        axes: x.axes,
+        ..GlyphXform::default()
+    };
+    xforms.iter().map(only).collect()
+}
+
+fn tracked(
     laid: &BlockLayout,
     block: &TextBlock<'_>,
     xforms: &[GlyphXform],

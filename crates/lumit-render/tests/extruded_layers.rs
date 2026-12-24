@@ -9,7 +9,9 @@ use lumit_core::model::{
 };
 use lumit_core::ops::{apply, Op};
 use lumit_core::shape::{modifier::ShapeEntry, ShapeItem};
-use lumit_core::text::{orientation::TextOrientation, ParagraphStyle, TextAlign};
+use lumit_core::text::{
+    orientation::TextOrientation, AnimatorAxis, ParagraphStyle, TextAlign, TextStyle,
+};
 use lumit_core::time::Rational;
 use lumit_render::headless::HeadlessRenderer;
 use std::sync::Arc;
@@ -384,7 +386,7 @@ fn an_animated_title_stays_put_when_it_gains_depth() {
         lumit_gpu::no_adapter();
         return;
     }
-    let kind = |paragraph: &ParagraphStyle, tracking: f64| LayerKind::Text {
+    let kind = |paragraph: &ParagraphStyle, tracking: f64, family: &str| LayerKind::Text {
         document: TextDocument {
             text: "Hold".into(),
             expression: None,
@@ -402,9 +404,17 @@ fn an_animated_title_stays_put_when_it_gains_depth() {
                 a.position_x = Property::fixed(18.0);
                 a.position_y = Property::fixed(6.0);
                 a.tracking = Property::fixed(tracking);
+                a.axes.push(AnimatorAxis {
+                    tag: "wght".into(),
+                    value: Property::fixed(700.0),
+                });
                 a
             }],
-            style: Box::default(),
+            style: Box::new(TextStyle {
+                family: family.into(),
+                face: if family.is_empty() { "" } else { "Light" }.into(),
+                ..TextStyle::default()
+            }),
             paragraph: paragraph.clone(),
             captions: None,
             extra: serde_json::Map::new(),
@@ -438,22 +448,24 @@ fn an_animated_title_stays_put_when_it_gains_depth() {
         }
         layer
     };
-    for (paragraph, tracking, path) in [
-        (plain.clone(), 0.0, false),
-        (plain.clone(), 300.0, false),
-        (centred, 300.0, false),
-        (vertical.clone(), 0.0, false),
-        (vertical, 200.0, false),
-        (plain.clone(), 0.0, true),
-        (plain, 100.0, true),
+    for (paragraph, tracking, path, family) in [
+        (plain.clone(), 0.0, false, ""),
+        (plain.clone(), 300.0, false, ""),
+        (centred, 300.0, false, ""),
+        (vertical.clone(), 0.0, false, ""),
+        (vertical, 200.0, false, ""),
+        (plain.clone(), 0.0, true, ""),
+        (plain.clone(), 100.0, true, ""),
+        (plain.clone(), 0.0, false, "Bahnschrift"),
+        (plain, 40.0, true, "Bahnschrift"),
     ] {
         let (mut doc, id) = comp();
-        let flat = base(&doc, id, "Flat", kind(&paragraph, tracking));
+        let flat = base(&doc, id, "Flat", kind(&paragraph, tracking, family));
         let flat = on(flat, path);
         add(&mut doc, id, flat);
         let flat = ink(&render(doc, id));
         let (mut doc, id) = comp();
-        let solid = base(&doc, id, "Solid", kind(&paragraph, tracking));
+        let solid = base(&doc, id, "Solid", kind(&paragraph, tracking, family));
         let mut solid = on(solid, path);
         solid.transform.material.geometry = geometry(1.0, 0.0);
         add(&mut doc, id, solid);
@@ -466,7 +478,7 @@ fn an_animated_title_stays_put_when_it_gains_depth() {
         ] {
             assert!(
                 a.abs_diff(b) <= 3,
-                "{paragraph:?} {tracking} {path}: {flat:?} became {solid:?}"
+                "{paragraph:?} {tracking} {path} {family}: {flat:?} became {solid:?}"
             );
         }
     }

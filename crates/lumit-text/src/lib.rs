@@ -232,11 +232,21 @@ pub fn shape_items(
     path: Option<&MaskPolyline>,
     offset: f32,
 ) -> Vec<lumit_core::shape::modifier::ShapeEntry> {
+    shape_items_set(block, path, offset, &[])
+}
+
+#[must_use]
+pub fn shape_items_set(
+    block: &TextBlock<'_>,
+    path: Option<&MaskPolyline>,
+    offset: f32,
+    xforms: &[GlyphXform],
+) -> Vec<lumit_core::shape::modifier::ShapeEntry> {
     use lumit_core::shape::modifier::{ShapeEntry, ShapeGroup};
     let (glyphs, shrink) = if block.plain() {
         (glyph_outlines(block.text, block.size, path, offset), 1.0)
     } else {
-        styled::outlines(block, path, offset)
+        styled::outlines(block, path, offset, xforms)
     };
     let style = block.style;
     let stroked = style.stroke_on && style.stroke_width > 0.0;

@@ -467,8 +467,17 @@ fn lay_at(block: &TextBlock<'_>, face: &Face, shrink: Option<f32>, upright: bool
 }
 
 pub(crate) fn layout(block: &TextBlock<'_>, animated: bool) -> BlockLayout {
+    layout_set(block, animated, &[])
+}
+
+pub(crate) fn layout_set(
+    block: &TextBlock<'_>,
+    animated: bool,
+    xforms: &[GlyphXform],
+) -> BlockLayout {
     let face = face_of(block);
-    let laid = lay(block, &face);
+    let mut laid = lay(block, &face);
+    respace(&mut laid, &face, xforms, block);
     let margin = if animated {
         animator_margin(laid.full)
     } else {
@@ -863,16 +872,18 @@ pub(crate) fn outlines(
     block: &TextBlock<'_>,
     path: Option<&MaskPolyline>,
     offset: f32,
+    xforms: &[GlyphXform],
 ) -> (Vec<GlyphOutline>, f64) {
     let face = face_of(block);
     let Some(font) = face.font() else {
         return (Vec::new(), 1.0);
     };
     let path = path.filter(|p| !p.is_empty());
-    let laid = match path {
+    let mut laid = match path {
         Some(_) => lay_at(block, &face, None, false),
         None => lay(block, &face),
     };
+    respace(&mut laid, &face, xforms, block);
     let run = match path {
         Some(path) => Run::Along { path, offset },
         None => Run::Straight {
@@ -895,6 +906,8 @@ pub(crate) fn outlines(
             let p = matrix.transform_point(zeno::Point::new(x, y));
             (f64::from(p.x), f64::from(p.y))
         });
+        let place = glyph.place.and_then(|p| laid.places.get(p));
+        let location = place.map_or(location, |f| LocationRef::new(f.normalized_coords()));
         if outline
             .draw(DrawSettings::unhinted(Size::unscaled(), location), &mut pen)
             .is_err()
