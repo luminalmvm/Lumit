@@ -1,6 +1,7 @@
 use crate::GpuContext;
 use std::sync::{Mutex, PoisonError};
 
+const MOST_AT_ONCE: u64 = 1 << 16;
 const TARGET: f32 = 0.05;
 const LONGEST: f32 = 0.4;
 const GROWTH: u64 = 4;
@@ -64,6 +65,10 @@ impl Pace {
         }
     }
 
+    pub(crate) fn each(&self, marches: u64) -> u64 {
+        (self.units().min(MOST_AT_ONCE) / marches.max(1)).max(256)
+    }
+
     pub(crate) fn run(&self) -> Run<'_> {
         let known = self.known();
         Run {
@@ -124,6 +129,10 @@ impl Run<'_> {
     }
 }
 
+pub(crate) fn sent(size: (u32, u32), marches: u64) -> Vec<[u32; 4]> {
+    tiles(size, (MOST_AT_ONCE / marches.max(1)).max(256))
+}
+
 pub(crate) fn tiles((w, h): (u32, u32), each: u64) -> Vec<[u32; 4]> {
     if u64::from(w) * u64::from(h) <= each {
         return vec![[0, 0, w, h]];
@@ -174,6 +183,23 @@ mod tests {
             run.took(run.next(), run.next() as f32 * sky);
         }
         assert!(run.next() as f32 * thick <= 0.41);
+    }
+
+    #[test]
+    fn a_run_of_nearly_free_jobs_never_leads_to_one_huge_one() {
+        let pace = Pace::patchy(1 << 12);
+        let mut run = pace.run();
+        for _ in 0..40 {
+            run.took(run.next(), run.next() as f32 * 1e-12);
+        }
+        assert!(run.next() > 1920 * 1080);
+        for marches in [1, 4, 16] {
+            let jobs = sent((1920, 1080), marches);
+            let most = jobs.iter().map(|t| u64::from(t[2]) * u64::from(t[3]));
+            assert!(most.max().unwrap_or(0) * marches <= MOST_AT_ONCE);
+        }
+        assert!(pace.each(1) <= MOST_AT_ONCE);
+        assert!(pace.each(4) * 4 <= MOST_AT_ONCE);
     }
 
     #[test]
