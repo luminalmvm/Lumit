@@ -280,11 +280,6 @@ pub(super) fn precompose_ops(
         if let Some(copy) = layer.parent.and_then(|p| copies.inside_ids.get(&p)) {
             layer.parent = Some(*copy);
         }
-        if let Some(matte) = &mut layer.matte {
-            if let Some(copy) = copies.inside_ids.get(&matte.layer) {
-                matte.layer = *copy;
-            }
-        }
         repoint_effects(layer, &copies.inside_ids);
     }
     for copy in &copies.inside {
