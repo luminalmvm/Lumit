@@ -47,7 +47,7 @@ pub(super) struct Reach {
 }
 
 const SMOOTH: f64 = 12.0;
-const BLUR_TEXELS: f64 = 48.0;
+const BLUR_TEXELS: f64 = 24.0;
 
 impl Reach {
     pub(super) fn sharpest_scale(&self) -> f64 {
@@ -447,7 +447,7 @@ mod tests {
         let scale = |k, softened| framed(k, 0.0, softened).map(|r| r.scale);
         assert_eq!(
             (scale(3.4, 120.0), scale(3.4, 96.0)),
-            (Some(0.5), Some(0.5))
+            (Some(0.25), Some(0.25))
         );
         assert_eq!(scale(2.0, 12.0), Some(2.0));
     }
