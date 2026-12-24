@@ -137,6 +137,12 @@ void exportQueuePause({required int id, required bool paused}) =>
     BridgeLib.instance.api
         .crateApiExportExportQueuePause(id: id, paused: paused);
 
+/// A small JPEG of what the running item `id` has got to, for a phone that
+/// follows it: a frame written since this was last asked. The first time it
+/// is asked there is none yet, and none is made while nobody asks.
+Future<Uint8List?> exportQueueStill({required int id}) =>
+    BridgeLib.instance.api.crateApiExportExportQueueStill(id: id);
+
 /// Move one waiting item to `index` in the queue — the drag the queue window's
 /// list offers, so the order work runs in is the order it is looked at in.
 ///
