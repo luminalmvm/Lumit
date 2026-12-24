@@ -50,6 +50,9 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    Future<void> saved(bool Function() until) =>
+        settleFrb(tester, until: until, maxRounds: 250);
+
     final rows = libraryLens(index: 0)!.rows.length;
     await open();
     await addSurface();
@@ -59,17 +62,15 @@ void main() {
     await open();
     final had = {for (final f in userLenses()) f.path};
     await tester.tap(key('lens-save'));
-    await settleFrb(tester, until: () => userLenses().length > had.length);
+    await saved(() => userLenses().length > had.length);
     final path = userLenses().firstWhere((f) => !had.contains(f.path)).path;
     addTearDown(() => File(path).deleteSync());
-    await settleFrb(tester,
-        until: () => key('lens-entry-file:$path').evaluate().isNotEmpty);
+    await saved(() => key('lens-entry-file:$path').evaluate().isNotEmpty);
     await addSurface();
     await menu('file:$path', 'rename');
     await tester.enterText(key('theme-name-field'), 'Mine');
     await tester.tap(key('theme-name-ok'));
-    await settleFrb(tester,
-        until: () => userLenses().any((f) => f.name == 'Mine'));
+    await saved(() => userLenses().any((f) => f.name == 'Mine'));
     await tester.pumpAndSettle();
     await tester.tap(key('lens-use'));
     await tester.pumpAndSettle();
@@ -81,8 +82,7 @@ void main() {
     final mine = userLenses().firstWhere((f) => f.name == 'Mine').path;
     File(mine).writeAsStringSync('not a lens');
     await menu('file:$mine', 'use');
-    await settleFrb(tester,
-        until: () => find.text(l10n.lensNotALens).evaluate().isNotEmpty);
+    await saved(() => find.text(l10n.lensNotALens).evaluate().isNotEmpty);
     expect(chosen, isNull);
   });
 }
