@@ -3,6 +3,8 @@ import 'dart:io' hide Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/src/rust/api/library.dart'
+    show libraryFolders, libraryUseHome;
 import 'package:lumit_flutter/state/account.dart';
 import 'package:lumit_flutter/state/keymap.dart';
 import 'package:lumit_flutter/state/library.dart';
@@ -69,16 +71,24 @@ void main() {
     addTearDown(() {
       Workspace.storeOverride = null;
       Workspace.libraryHome = null;
+      libraryUseHome(home: null);
       dir.deleteSync(recursive: true);
     });
-    final workspace = Workspace()
-      ..saveCustomTheme(CustomTheme.from('Night', LumitTheme.dark()));
+    final workspace = Workspace();
     final account = _Account()
       ..account = const CloudAccount(
           id: 'a', email: 'a@example.com', name: 'A', pro: true);
     final profiles = ProfilesState(workspace, account, afterApply: () {});
     addTearDown(profiles.dispose);
-    profiles.current.sync = true;
+    final home = '${dir.path}${sep}library';
+    profiles.current
+      ..sync = true
+      ..libraryHome = home;
+    Workspace.libraryHome = home;
+    libraryUseHome(home: home);
+    expect(libraryFolders().lenses, startsWith(home),
+        reason: 'the sync deletes files from the library it is given');
+    workspace.saveCustomTheme(CustomTheme.from('Night', LumitTheme.dark()));
     File('${dir.path}${sep}profiles$sep${profiles.current.id}.library.json')
       ..createSync(recursive: true)
       ..writeAsStringSync(jsonEncode({
