@@ -240,7 +240,7 @@ pub fn layer_glyph_xforms(
         inputs: None,
     });
     let _on = crate::expression::OnLayer::at(context.clone(), lt);
-    let near = super::selector::near_of(doc, comp, layer, document, line, (lt, t_comp));
+    let near = super::selector::near_of(doc, comp, layer, document, line, (own, t_comp));
     // A number a driver is wired into on the layer's Source box follows the
     // driver instead of its own keys.
     let driven = if layer.graph.edges.iter().any(|e| is_text_port(&e.to)) {

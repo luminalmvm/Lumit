@@ -132,4 +132,19 @@ fn a_proximity_selector_follows_its_null() {
     let (on_last, _) = pushes(&comp, last);
     assert_eq!(on_last[0], 0.0, "{on_last:?}");
     assert!((on_last[5] + 20.0).abs() < 1e-3, "{on_last:?}");
+
+    let mut moved = document.clone();
+    moved.captions = Some(std::sync::Arc::new(
+        serde_json::from_value(serde_json::json!({ "cues": [{
+            "start": Rational::ZERO,
+            "end": Rational::new(10, 1).unwrap(),
+            "words": [{ "text": "WWWWWW", "start": Rational::ZERO, "end": Rational::ONE }],
+            "offset": [first[0] - last[0], 40.0],
+        }] }))
+        .unwrap(),
+    ));
+    comp.layers[1].kind = LayerKind::Text { document: moved };
+    let (on_moved, _) = pushes(&comp, [first[0], first[1] + 40.0]);
+    assert_eq!(on_moved[0], 0.0, "{on_moved:?}");
+    assert!((on_moved[5] + 20.0).abs() < 1e-3, "{on_moved:?}");
 }
