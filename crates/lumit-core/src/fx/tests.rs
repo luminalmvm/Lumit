@@ -330,7 +330,9 @@ fn posterize_sample_times_snap_covered_layers_to_the_grid() {
         footage(vec![]),
     ];
     let sampled = |layers: &[Layer]| -> Vec<f64> {
-        let all = posterize_sample_times(layers, &Default::default(), 0.37);
+        let mut comp = marker_rig((30, 1), Vec::new(), (0, 1)).0;
+        comp.layers = layers.to_vec();
+        let all = posterize_sample_times(&comp, &Default::default(), 0.37);
         all.iter().map(|s| s.time).collect()
     };
     let st = sampled(&layers);
@@ -353,6 +355,32 @@ fn posterize_sample_times_snap_covered_layers_to_the_grid() {
 
     let st = sampled(&[footage(vec![]), footage(vec![])]);
     assert!(st.iter().all(|&s| (s - 0.37).abs() < 1e-9));
+
+    let mut hidden = layer(LayerKind::Adjustment, vec![post.clone()]);
+    hidden.switches.visible = false;
+    let mut over = layer(LayerKind::Adjustment, vec![post.clone()]);
+    over.out_point = secs(1, 4);
+    let mut unwired = layer(LayerKind::Adjustment, vec![post.clone()]);
+    unwired.graph.out_unwired = true;
+    let both = vec![post.clone(), instantiate("accumulation_mb").unwrap()];
+    for off in [hidden, over, unwired, layer(LayerKind::Adjustment, both)] {
+        let st = sampled(&[off, footage(vec![])]);
+        assert!((st[1] - 0.37).abs() < 1e-9);
+    }
+    let mut alone = footage(vec![]);
+    alone.switches.solo = true;
+    let st = sampled(&[layer(LayerKind::Adjustment, vec![post.clone()]), alone]);
+    assert!((st[1] - 0.37).abs() < 1e-9);
+
+    let mut coarse = post.clone();
+    for p in coarse.params.iter_mut().filter(|p| p.id == "rate") {
+        p.value = EffectValue::Float(Property::fixed(5.0));
+    }
+    let mut ending = layer(LayerKind::Adjustment, vec![coarse]);
+    ending.out_point = secs(7, 20);
+    let grid = layer(LayerKind::Adjustment, vec![post]);
+    let st = sampled(&[grid, ending, footage(vec![])]);
+    assert!((st[2] - 0.2).abs() < 1e-9);
 }
 
 #[test]
@@ -360,7 +388,15 @@ fn accumulation_shutter_offsets_cover_the_layers_beneath() {
     use crate::model::{LayerKind, Switches, TransformGroup};
     use crate::time::{CompTime, Rational};
     let doc = crate::model::Document::new();
-    let shutters = |l: &[Layer], t| accumulation_shutter_offsets(&doc, l, &Default::default(), t);
+    let opened = |l: &[Layer], t: f64| {
+        let mut comp = marker_rig((30, 1), Vec::new(), (0, 1)).0;
+        comp.layers = l.to_vec();
+        crate::fx::temporal::shutter::opened(&doc, &comp, &Default::default(), t)
+    };
+    let shutters = |l: &[Layer], t: f64| -> Vec<Vec<f64>> {
+        let offsets = |o: &Vec<_>| o.iter().map(|o: &shutter::Open| o.offset).collect();
+        opened(l, t).iter().map(offsets).collect()
+    };
     let secs = |n: i64, d: i64| CompTime(Rational::new(n, d).unwrap());
     let layer = |kind: LayerKind, effects: Vec<EffectInstance>| Layer {
         graph: Default::default(),

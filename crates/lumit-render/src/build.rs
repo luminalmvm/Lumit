@@ -4672,7 +4672,7 @@ mod points_projection_tests;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod render_below_at_tests;
+pub(crate) mod render_below_at_tests;
 
 #[cfg(test)]
 #[allow(clippy::expect_used)]

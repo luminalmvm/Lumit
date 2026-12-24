@@ -7,7 +7,7 @@ use lumit_core::time::{CompTime, Duration, FrameRate, Rational};
 use std::collections::HashMap;
 use uuid::Uuid;
 
-pub(super) fn text_layer(x: f64) -> Layer {
+pub(crate) fn text_layer(x: f64) -> Layer {
     Layer {
         graph: Default::default(),
         markers: Vec::new(),
@@ -88,7 +88,7 @@ fn ramp(from: f64, to: f64) -> Property {
     }
 }
 
-pub(super) fn posterize_adjustment(rate: f64) -> Layer {
+pub(crate) fn posterize_adjustment(rate: f64) -> Layer {
     let mut post = lumit_core::fx::builtins::instantiate("posterize_time").unwrap();
     for p in &mut post.params {
         if p.id == "rate" {
@@ -290,7 +290,7 @@ fn accumulation_adjustment(samples: f64) -> Layer {
     }
 }
 
-pub(super) fn comp_with(fps: u32, layers: Vec<Layer>) -> Composition {
+pub(crate) fn comp_with(fps: u32, layers: Vec<Layer>) -> Composition {
     Composition {
         graph: None,
         master_volume_db: 0.0,
@@ -622,7 +622,7 @@ pub(super) fn previous_frame_effect() -> lumit_core::model::EffectInstance {
 // A clip that fills the frame, and the item and probe the planner reads
 // it by: 10 fps, the rate of the comps here, so a comp frame is a source
 // frame.
-pub(super) fn clip(doc: &mut Document) -> (Layer, HashMap<Uuid, crate::source::SourceProbe>) {
+pub(crate) fn clip(doc: &mut Document) -> (Layer, HashMap<Uuid, crate::source::SourceProbe>) {
     use lumit_core::model::{FootageItem, MediaRef, ProjectItem};
     let item = Uuid::now_v7();
     doc.items.push(ProjectItem::Footage(FootageItem {

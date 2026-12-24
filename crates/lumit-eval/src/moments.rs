@@ -330,8 +330,7 @@ fn feed_clip_moments(
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
     let at = comp.layers.iter().position(|l| l.id == layer.id);
     let clocks = GroupClocks::new(comp);
-    let shutter =
-        lumit_core::fx::temporal::accumulation_shutter_offsets(doc, &comp.layers, &clocks, t);
+    let shutter = lumit_core::fx::temporal::shutter::opened(doc, comp, &clocks, t);
     let plays_comp = clips
         .iter()
         .any(|c| matches!(c.source, lumit_core::sequence::ClipSource::Comp(_)));
@@ -343,10 +342,6 @@ fn feed_clip_moments(
     } else {
         Vec::new()
     };
-    let held = |&off: &f64| {
-        let tau = lumit_core::fx::temporal::held_in(comp, t + off * dt);
-        (off, tau, clocks.local_time(layer, tau))
-    };
     let near = |o: i32| {
         let (off, lt) = (f64::from(o), clocks.local_step(layer, t, o, dt));
         (off, t + off * dt, lt)
@@ -356,7 +351,7 @@ fn feed_clip_moments(
         .and_then(|at| shutter.get(at))
         .into_iter()
         .flatten()
-        .map(held)
+        .map(|open| (open.offset, open.time, open.local))
         .chain(neighbours.map(near))
     {
         h.update(b"clip-moment/");

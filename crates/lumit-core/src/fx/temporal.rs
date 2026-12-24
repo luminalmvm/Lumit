@@ -2,6 +2,8 @@ use super::*;
 use crate::group::retime::GroupClocks;
 use crate::model::{Composition, EffectInstance, EffectNamespace, Layer};
 
+pub mod shutter;
+
 /// A Posterize Time effect resolved at a layer time (docs/08 §3.25,
 /// docs/impl/temporal-rerender.md): the coarse grid it snaps time to. Its
 /// reach is implied by the carrier (superseding the old Scope choice):
@@ -130,51 +132,60 @@ impl Sampled {
 /// grid above dominates. Pure and deterministic, and shared by the preview
 /// decode planner and export so the two hold the identical frame.
 pub fn posterize_sample_times(
-    layers: &[Layer],
+    comp: &Composition,
     clocks: &GroupClocks<'_>,
     t_comp: f64,
 ) -> Vec<Sampled> {
     let mut below_hold = t_comp;
     let mut above = None;
-    let mut out = Vec::with_capacity(layers.len());
-    for layer in layers {
-        let own = clocks.comp_time(layer.id, below_hold);
-        let lt = crate::time::layer_time(own, layer.start_offset.0);
-        let _on = crate::expression::OnLayer::of(layer, lt);
-        let here = stack_posterize(&layer.effects, layer.switches.fx, lt);
-        let grouped = !layer.is_adjustment() && !clocks.groups(layer.id).is_empty();
-        out.push(match &here {
+    let mut out = Vec::with_capacity(comp.layers.len());
+    for layer in &comp.layers {
+        let own = sample_of(clocks, layer, below_hold);
+        out.push(match &own {
             None => Sampled {
                 time: below_hold,
                 held_on_group: None,
                 hold: above,
             },
-            Some(p) if grouped => {
-                let held = posterize_held_time(own, p.rate, p.phase);
-                Sampled {
-                    time: below_hold + (held - own),
-                    held_on_group: Some(crate::time::layer_time(held, layer.start_offset.0)),
-                    hold: above.or(Some(Hold::Own)),
-                }
-            }
-            Some(p) => Sampled {
-                time: posterize_held_time(below_hold, p.rate, p.phase),
-                held_on_group: None,
-                hold: above.or(Some(Hold::Own)),
+            Some(own) => Sampled {
+                hold: above.or(own.hold),
+                ..*own
             },
         });
         // A Posterize carried by an ADJUSTMENT layer holds every layer beneath
         // it too (the composite below is its effect input) — compose its
         // grid onto the running below-hold so nested holds snap the
         // already-held time again.
-        if let Some(p) = &here {
-            if layer.is_adjustment() {
-                below_hold = posterize_held_time(below_hold, p.rate, p.phase);
+        if let Some(own) = own {
+            if layer.is_adjustment() && holds_below(comp, clocks, layer, below_hold) {
+                below_hold = own.time;
                 above = Some(Hold::Above);
             }
         }
     }
     out
+}
+
+fn sample_of(clocks: &GroupClocks<'_>, layer: &Layer, t: f64) -> Option<Sampled> {
+    let own = clocks.comp_time(layer.id, t);
+    let lt = crate::time::layer_time(own, layer.start_offset.0);
+    let _on = crate::expression::OnLayer::of(layer, lt);
+    let p = stack_posterize(&layer.effects, layer.switches.fx, lt)?;
+    let grouped = !layer.is_adjustment() && !clocks.groups(layer.id).is_empty();
+    let held = posterize_held_time(if grouped { own } else { t }, p.rate, p.phase);
+    Some(Sampled {
+        time: if grouped { t + (held - own) } else { held },
+        held_on_group: grouped.then(|| crate::time::layer_time(held, layer.start_offset.0)),
+        hold: Some(Hold::Own),
+    })
+}
+
+fn holds_below(comp: &Composition, clocks: &GroupClocks<'_>, layer: &Layer, t: f64) -> bool {
+    let lt = clocks.local_time(layer, t);
+    crate::occlusion::shown(comp, layer)
+        && clocks.in_span(layer, t)
+        && stack_accumulation_mb(&layer.effects, layer.switches.fx, lt)
+            .is_none_or(|p| p.sample_offsets().is_empty())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -387,67 +398,6 @@ pub fn precomp_shutter(
     let moments = moments.into_iter();
     let moments = moments.map(|at| (at, held_in(nested, nested_at(at))));
     Some((p, moments.collect()))
-}
-
-/// The sub-frame offsets, in comp frames, each layer's **footage** is wanted at
-/// for the accumulation motion blur adjustments above it (docs/08 §3.26,
-/// docs/impl/temporal-rerender.md §2). 1:1 with `layers`, top-to-bottom; empty
-/// for a layer no live accumulation adjustment covers, which is every layer in
-/// an ordinary comp, so the decode planner pays nothing there.
-///
-/// **In plain terms.** Accumulation motion blur re-renders the scene below it
-/// at several moments inside one frame. Transforms and effects re-resolve at
-/// those moments for free; footage does not, because a decoded frame is a
-/// decoded frame. This is the list of moments the decode planner has to fetch
-/// (or synthesise) each covered clip at, so that a clip playing under the
-/// adjustment smears the way a moving layer does.
-///
-/// Every live accumulation adjustment above a layer contributes its offsets,
-/// as a union: with two stacked, the inner one's own re-render wants its
-/// samples of the footage and the outer one's re-render (inside which the inner
-/// is held to a still) wants its own. A **plain layer carrying the effect**
-/// wants its own offsets too, for itself alone: there it averages its own clip
-/// over the shutter rather than re-rendering anything beneath. Sorted and
-/// deduplicated on the exact value, since each consumer looks its offsets up
-/// by the same maths that made them. Visibility and span are read at `t_comp`,
-/// as the draw builder reads them for the draw itself.
-pub fn accumulation_shutter_offsets(
-    doc: &crate::model::Document,
-    layers: &[Layer],
-    clocks: &GroupClocks<'_>,
-    t_comp: f64,
-) -> Vec<Vec<f64>> {
-    let mut above: Vec<f64> = Vec::new();
-    let mut out = Vec::with_capacity(layers.len());
-    for layer in layers {
-        let live = layer.switches.visible && clocks.in_span(layer, t_comp);
-        let lt = clocks.local_time(layer, t_comp);
-        let worn = crate::sequence::transition::read_at(doc, layer, lt).filter(|_| live);
-        let layer = worn.as_ref().unwrap_or(layer);
-        let _on = crate::expression::OnLayer::of(layer, lt);
-        let own = live
-            .then(|| stack_accumulation_mb(&layer.effects, layer.switches.fx, lt))
-            .flatten()
-            .map(|p| p.sample_offsets())
-            .unwrap_or_default();
-        let merge = |into: &mut Vec<f64>| {
-            for &off in &own {
-                if !into.iter().any(|o| o.to_bits() == off.to_bits()) {
-                    into.push(off);
-                }
-            }
-            into.sort_by(f64::total_cmp);
-        };
-        if layer.is_adjustment() {
-            out.push(above.clone());
-            merge(&mut above);
-        } else {
-            let mut mine = above.clone();
-            merge(&mut mine);
-            out.push(mine);
-        }
-    }
-    out
 }
 
 /// Whether an instance is one the catalogue can answer for — a built-in, or a

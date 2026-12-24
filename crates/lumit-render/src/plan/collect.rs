@@ -4,7 +4,7 @@ use super::{
 };
 use crate::decode::{CompJob, Cut};
 use crate::overlap::under_incoming;
-use lumit_core::fx::temporal::{held_in, Hold};
+use lumit_core::fx::temporal::{shutter::Open, Hold};
 use lumit_core::grade::groups::seen_at;
 use lumit_core::group::retime::Moment;
 use lumit_core::model::{Composition, EffectInstance, EffectValue, Layer, LayerKind};
@@ -170,14 +170,33 @@ pub(super) fn walk(
             );
         }
     }
+    // Posterize Time (docs/08 §3.25, FX-1): a layer covered by a live
+    // Posterize decodes its source at the held grid time, the decode twin of
+    // the held re-render the draw builder performs, and one only a held
+    // projection reads at the frame it holds. `sample_times[idx]` is the comp
+    // time for `comp.layers[idx]`, `t` for every layer in an ordinary comp.
+    let sampled = lumit_core::fx::temporal::posterize_sample_times(comp, &clocks, t);
+    let sample_times = sampled.iter().map(|s| s.time).collect();
+    let sample_times = lumit_core::model_material::with_held_frames(comp, sample_times, t);
+    // Accumulation motion blur (docs/08 §3.26): the sub-frame moments each
+    // layer's footage is wanted at by the adjustments above it, in comp
+    // frames. Empty everywhere in an ordinary comp.
+    let mut opened = lumit_core::fx::temporal::shutter::opened(doc, comp, &clocks, t);
+    for (idx, &at) in sample_times.iter().enumerate() {
+        if at != sampled[idx].time {
+            for open in &mut opened[idx] {
+                *open = Open::plain(comp, &clocks, &comp.layers[idx], at, open.offset);
+            }
+        }
+    }
     // A layer out of its span now may be in it at one of those moments: a
     // clone at a moment a stamp shows, or the next shot on the frame before a
     // cut, which is the neighbour a temporal effect above the two reads. It
     // is planned all the same, or that neighbour is drawn without it.
     let moment_in_span = |idx: usize, l: &Layer| {
-        layer_moments
-            .get(idx)
-            .is_some_and(|moments| moments.iter().any(|at| clocks.in_span_at(l, at)))
+        clocks.in_span(l, sample_times[idx])
+            || opened[idx].iter().any(|open| clocks.in_span(l, open.time))
+            || layer_moments[idx].iter().any(|at| clocks.in_span_at(l, at))
     };
     // Those moments on a layer's own clock, which is the clock a graph it
     // applies runs on.
@@ -281,19 +300,6 @@ pub(super) fn walk(
             nested_graph_jobs(ctx, e, t, &[], jobs, visited);
         }
     }
-    // Posterize Time (docs/08 §3.25, FX-1): a layer covered by a live
-    // Posterize decodes its source at the held grid time, the decode twin of
-    // the held re-render the draw builder performs, and one only a held
-    // projection reads at the frame it holds. `sample_times[idx]` is the comp
-    // time for `comp.layers[idx]`, `t` for every layer in an ordinary comp.
-    let sampled = lumit_core::fx::temporal::posterize_sample_times(&comp.layers, &clocks, t);
-    let sample_times = sampled.iter().map(|s| s.time).collect();
-    let sample_times = lumit_core::model_material::with_held_frames(comp, sample_times, t);
-    // Accumulation motion blur (docs/08 §3.26): the sub-frame moments each
-    // layer's footage is wanted at by the adjustments above it, in comp
-    // frames. Empty everywhere in an ordinary comp.
-    let shutter_offsets =
-        lumit_core::fx::temporal::accumulation_shutter_offsets(doc, &comp.layers, &clocks, t);
     let any_hold = sampled.iter().any(|s| s.hold.is_some());
     let from_pixels = PlanContext { held: None, ..*ctx };
     let filed = ctx.filed.unwrap_or(t);
@@ -309,17 +315,23 @@ pub(super) fn walk(
         }
         let at = sample_times[idx];
         let lt_near = |off| sampled[idx].local_near(&clocks, &comp.layers[idx], at, off);
-        let open = |off| lt_near(held_in(comp, at + off * comp_dt) - at);
         let lt = lt_near(0.0);
         // As the build draws it, so a clip's temporal effect is planned its
         // neighbours.
         let worn = lumit_core::sequence::transition::read_at(doc, layer, lt);
         let layer = worn.as_ref().unwrap_or(layer);
-        let mut others = if sample_times[idx] == t {
-            layer_moments[idx].clone()
-        } else {
-            Vec::new()
+        let mut others = match at == t {
+            true => layer_moments[idx].clone(),
+            false => Vec::new(),
         };
+        let above = (at != t && sampled[idx].hold == Some(Hold::Above)).then_some(at);
+        moments::under_adjustments(
+            &mut others,
+            (doc, comp, &clocks),
+            layer,
+            (above, &opened[idx]),
+            t,
+        );
         if sampled[idx].hold == Some(Hold::Own) {
             others.extend(moments::under_hold(doc, comp, &clocks, layer, t));
         }
@@ -487,9 +499,7 @@ pub(super) fn walk(
                 let lt_of = |o: i32| clocks.local_step(layer, t, o, comp_dt);
                 // The other moments it is drawn at: the shutter's, picked as Blend picks,
                 // and those a temporal effect above rebuilds it at, unless Posterize-held.
-                let shutter = shutter_offsets[idx]
-                    .iter()
-                    .map(|&off| (off, open(off), mixed));
+                let shutter = opened[idx].iter().map(|o| (o.offset, o.local, mixed));
                 let at_moment = |m: &Moment| {
                     let at = clocks.local_time_at(layer, m);
                     let pick = if moments::mixes(ctx.between, m) {
@@ -539,7 +549,7 @@ pub(super) fn walk(
                     if !planned.contains(&clip.id) {
                         planned.push(clip.id);
                         let at = [&times_at[..], &own_at(clip)].concat();
-                        let times = ((t, sample_times[idx], lt), &shutter_offsets[idx][..]);
+                        let times = ((t, sample_times[idx], lt), &opened[idx][..]);
                         let filed = ctx.filed.or((sample_times[idx] != t).then_some(t));
                         let ctx = &PlanContext { filed, ..*ctx };
                         comp_clips::plan(ctx, comp, layer, clip, times, &at, jobs, visited);
@@ -683,13 +693,13 @@ pub(super) fn walk(
                     // own stack's neighbours. Each goes through the Retime
                     // map the way `st` did.
                     let within = (comp, layer, nested);
+                    let others = (&others[..], &opened[idx][..]);
                     let (mut nested_moments, between) = if live {
-                        let others = (&others[..], &shutter_offsets[idx][..]);
                         moments::of_nested(ctx, within, &clocks, (t, lt, st), others, collapsed)
                     } else if sampled[idx].hold == Some(Hold::Own) {
-                        moments::of_held_nested(ctx, within, &clocks, (t, lt, st), &others)
+                        moments::of_held_nested(ctx, within, &clocks, (t, lt, st), others)
                     } else {
-                        Default::default()
+                        moments::of_nested(ctx, within, &clocks, (at, lt, st), others, true)
                     };
                     nested_moments.extend(pair.map(|(_, b, _)| b));
                     let mut inner = PlanContext { ..*ctx };
@@ -804,7 +814,7 @@ pub(super) fn walk(
                 if flat
                     && matches!(needed, Needed::Draw)
                     && layer_moments[idx].is_empty()
-                    && shutter_offsets[idx].is_empty()
+                    && opened[idx].is_empty()
                     && sample_times[idx] == t
                     && outside_frame(comp, layer, lt, nat_w, nat_h)
                 {
@@ -899,14 +909,14 @@ pub(super) fn walk(
                 // its own settings: flow can tear on footage it cannot
                 // measure, and it runs only where the user switched it on.
                 // Empty for every layer no such adjustment covers.
-                let mut shutter: Vec<crate::decode::ShutterSample> = shutter_offsets[idx]
+                let mut shutter: Vec<crate::decode::ShutterSample> = opened[idx]
                     .iter()
-                    .map(|&off| {
-                        let sst = layer.source_time_at(open(off));
+                    .map(|open| {
+                        let sst = layer.source_time_at(open.local);
                         let (source_frame, blend) =
                             lumit_core::pixels::frame_pick(sst, fps, src_frames, true, sample_fps);
                         crate::decode::ShutterSample {
-                            offset: off,
+                            offset: open.offset,
                             source_frame,
                             blend,
                         }
