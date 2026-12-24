@@ -11,6 +11,7 @@ use uuid::Uuid;
 use super::paint::{paint_fill, paint_stroke};
 use super::Sx;
 use crate::import::paints::winding;
+use crate::import::shapes;
 use crate::LottieError;
 
 pub(super) fn affine(t: usvg::Transform) -> Affine {
@@ -181,6 +182,12 @@ pub(super) fn path_shapes(
         Some(s) => {
             let mut item = blank.clone();
             if paint_stroke(cx, place, s, &m, &mut item) {
+                if let Some(length) = cx.lengths.get(p.id()) {
+                    let share = drawn_length(p.data()) / length;
+                    for dash in item.dashes.iter_mut().chain([&mut item.dash_offset]) {
+                        shapes::affine(dash, share, 0.0);
+                    }
+                }
                 item.opacity = Property::fixed(f64::from(s.opacity().get()) * fade * 100.0);
                 Some(item)
             } else {
@@ -212,6 +219,23 @@ pub(super) fn path_shapes(
         shapes.push(shape(&fill, &stroke, &pieces, clips, stroke_first, &label));
     }
     Ok(shapes)
+}
+
+fn drawn_length(data: &usvg::tiny_skia_path::Path) -> f64 {
+    contours(data, &Affine::IDENTITY)
+        .iter()
+        .flat_map(|contour| {
+            let points = flatten_path(contour);
+            let steps: Vec<f64> = points
+                .windows(2)
+                .filter_map(|w| {
+                    let [a, b] = w else { return None };
+                    Some((b.0 - a.0).hypot(b.1 - a.1))
+                })
+                .collect();
+            steps
+        })
+        .sum()
 }
 
 fn shape(
