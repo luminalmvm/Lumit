@@ -40,6 +40,7 @@ pub mod keys;
 mod letters;
 pub mod lottie;
 mod picture;
+mod ramp;
 pub mod settings;
 pub mod svg;
 pub mod time;

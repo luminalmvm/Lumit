@@ -1,5 +1,8 @@
 use super::*;
+use lumit_core::oklab;
+use lumit_core::shape::colour;
 use lumit_core::shape::ends::{StrokeEnds, BUTT, MITRE};
+use lumit_core::shape::gradient::{StrokeGradient, LINEAR, RADIAL};
 
 fn square(x: f64) -> ShapeItem {
     let path = BezierPath {
@@ -68,4 +71,106 @@ fn a_combined_outline_keeps_its_first_corner() {
     assert!(whole.ends_with('Z'), "{whole}");
     let part = drawn(Some(50.0));
     assert!(!part.contains('Z'), "{part}");
+}
+
+const RED: [f32; 3] = [1.0, 0.0, 0.0];
+const BLUE: [f32; 3] = [0.0, 0.0, 1.0];
+
+fn half_way() -> [f64; 3] {
+    let mixed = oklab::mix(RED, BLUE, 0.5, oklab::OKLAB);
+    crate::colour::rec709_display(mixed.map(f64::from))
+}
+
+fn near(got: &[f64], want: [f64; 3]) {
+    for (g, w) in got.iter().zip(want) {
+        assert!((g - w).abs() < 0.01, "{got:?}, not {want:?}");
+    }
+}
+
+fn solid(rgb: [f32; 3]) -> [Property; 4] {
+    colour::still(LinearColour([rgb[0], rgb[1], rgb[2], 1.0]))
+}
+
+fn number(tag: &str, name: &str) -> f64 {
+    let (_, after) = tag.split_once(&format!(" {name}=\"")).unwrap();
+    after.split_once('"').unwrap().0.parse().unwrap()
+}
+
+#[test]
+fn a_shapes_gradients_are_exported_as_they_are_drawn() {
+    let mut item = square(10.0);
+    item.fill = Some(solid(RED));
+    item.gradient = RADIAL;
+    item.gradient_mixing = oklab::PROJECT;
+    item.gradient_colour = Some(solid(BLUE));
+    item.gradient_start_x = Property::fixed(40.0);
+    item.gradient_start_y = Property::fixed(40.0);
+    item.gradient_end_x = Property::fixed(80.0);
+    item.gradient_end_y = Property::fixed(40.0);
+    item.gradient_highlight = Property::fixed(50.0);
+    item.gradient_highlight_angle = Property::fixed(90.0);
+    item.stroke = Some(solid(RED));
+    item.stroke_gradient = Some(StrokeGradient {
+        kind: LINEAR,
+        colour: Some(solid(BLUE)),
+        start_x: Property::fixed(10.0),
+        start_y: Property::fixed(10.0),
+        end_x: Property::fixed(70.0),
+        end_y: Property::fixed(10.0),
+        start_opacity: Property::fixed(100.0),
+        end_opacity: Property::fixed(100.0),
+        highlight: Property::zero(),
+        highlight_angle: Property::zero(),
+        stops: Vec::new(),
+        mixing: oklab::PROJECT,
+        extra: serde_json::Map::new(),
+    });
+    let contents = vec![ShapeEntry::Item(item)];
+
+    let svg = String::from_utf8(exported(contents.clone(), Format::Svg)).unwrap();
+    assert!(svg.contains(" stroke=\"url(#"), "{svg}");
+    let (_, radial) = svg.split_once("<radialGradient").unwrap();
+    assert!((number(radial, "fx") - 40.0).abs() < 0.01);
+    assert!((number(radial, "fy") - 60.0).abs() < 0.01);
+    let [r, g, b] = half_way();
+    let middle = crate::colour::hex([r, g, b]);
+    assert_eq!(svg.matches(&middle).count(), 2, "{middle} in {svg}");
+
+    let json: Value = serde_json::from_slice(&exported(contents, Format::Lottie)).unwrap();
+    let group = &json["layers"][0]["shapes"][0]["it"];
+    for ty in ["gf", "gs"] {
+        let items = group.as_array().unwrap();
+        let ramp = items.iter().find(|i| i["ty"] == ty).unwrap();
+        let count = ramp["g"]["p"].as_u64().unwrap() as usize;
+        let flat: Vec<f64> = serde_json::from_value(ramp["g"]["k"]["k"].clone()).unwrap();
+        let mut stops = flat[..count * 4].chunks(4);
+        near(&stops.find(|s| s[0] == 0.5).unwrap()[1..], half_way());
+        if ty == "gf" {
+            assert_eq!(ramp["h"]["k"], 50);
+            assert_eq!(ramp["a"]["k"], 90);
+        }
+    }
+}
+
+#[test]
+fn a_keyed_colour_is_exported_through_the_colours_lumit_shows() {
+    let mut item = square(10.0);
+    item.stroke = None;
+    let mut fill = solid(RED);
+    for (channel, (from, to)) in fill.iter_mut().zip(RED.into_iter().zip(BLUE)) {
+        *channel = keyed(vec![
+            key(0.0, f64::from(from), SideInterp::Linear, SideInterp::Linear),
+            key(1.0, f64::from(to), SideInterp::Linear, SideInterp::Linear),
+        ]);
+    }
+    item.fill = Some(fill);
+    let contents = vec![ShapeEntry::Item(item)];
+    let json: Value = serde_json::from_slice(&exported(contents.clone(), Format::Lottie)).unwrap();
+    let rate = json["fr"].as_f64().unwrap();
+    let group = json["layers"][0]["shapes"][0]["it"].as_array().unwrap();
+    let fill = group.iter().find(|i| i["ty"] == "fl").unwrap();
+    near(&play(&fill["c"], rate / 2.0), half_way());
+    let svg = String::from_utf8(exported(contents, Format::Svg)).unwrap();
+    let [r, g, b] = half_way();
+    assert!(svg.contains(&crate::colour::hex([r, g, b])), "{svg}");
 }

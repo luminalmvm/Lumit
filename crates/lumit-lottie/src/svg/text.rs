@@ -364,7 +364,8 @@ impl Svg<'_> {
             let base = steps.first().map(|(_, d)| d.clone()).unwrap_or_default();
             let mut tag = format!("<path d=\"{base}\" fill-rule=\"evenodd\"");
             let mut animations = String::new();
-            self.paint(scope, layer, &item, None, &mut tag, &mut animations);
+            let place = scope.place.layer(layer.id, &layer.name);
+            self.paint(scope, layer, &item, &place, None, &mut tag, &mut animations);
             let times: Vec<f64> = steps.iter().map(|(t, _)| *t).collect();
             let values: Vec<String> = steps.into_iter().map(|(_, d)| d).collect();
             anim::write_steps(&mut animations, "d", &times, &values, &self.span);

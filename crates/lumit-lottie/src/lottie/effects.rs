@@ -166,7 +166,7 @@ fn mapped(
         _ => None,
     };
     let colour = |id: &str| match param(e, id) {
-        Some(EffectValue::Colour(ch)) => Some(c.colour_padded([&ch[0], &ch[1], &ch[2]], &[1.0])),
+        Some(EffectValue::Colour(ch)) => Some(c.colour_padded(ch, &[1.0])),
         _ => None,
     };
     let still = |v: f64| json!({"a": 0, "k": v});

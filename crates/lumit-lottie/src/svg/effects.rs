@@ -410,10 +410,7 @@ impl Svg<'_> {
             Value::sampled(&self.span.grid, samples, &[tolerance::PIXELS; 2])
         };
         let colour = match e.param("shadow_colour") {
-            Some(EffectValue::Colour(ch)) => {
-                let ch = [&ch[0], &ch[1], &ch[2]];
-                self.colour(scope, layer, ch)
-            }
+            Some(EffectValue::Colour(ch)) => self.colour(scope, layer, ch),
             _ => Value::Still(vec![0.0, 0.0, 0.0]),
         };
         let shadow_only = e.bool_of("shadow_only").unwrap_or(false);
