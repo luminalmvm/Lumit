@@ -3371,7 +3371,7 @@ class LumitUiState extends ChangeNotifier {
           unawaited(showWindow());
           return AppExitResponse.cancel;
         }
-        if (!(await _app.askQuitExporting?.call() ?? true)) {
+        if (!await _app.askBeforeQuitting()) {
           return AppExitResponse.cancel;
         }
         // The window stays open while the question is up. The platform waits
