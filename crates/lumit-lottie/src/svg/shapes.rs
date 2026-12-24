@@ -260,6 +260,7 @@ impl Svg<'_> {
         PathValue::Steps(steps)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn paint(
         &mut self,
         scope: &Scope<'_>,
