@@ -160,6 +160,56 @@ fn picture(ctx: &lumit_gpu::GpuContext, format: wgpu::TextureFormat, px: &[u8]) 
     )
 }
 
+fn drawn(
+    ctx: &lumit_gpu::GpuContext,
+    pipes: &DrawPipelines,
+    jobs: &[LightBatch],
+    wall: Option<&wgpu::Texture>,
+) -> Vec<f32> {
+    let clear = picture(
+        ctx,
+        wgpu::TextureFormat::Rgba16Float,
+        &vec![0; (W * H * 8) as usize],
+    );
+    let light = light(false);
+    let mut camera = camera();
+    if wall.is_some() {
+        camera.depth = [1.0, 0.0, DEPTH_COVERED, 0.0];
+    }
+    let sum = pipes.light_sum(ctx, W, H, false).unwrap();
+    pipes.begin(ctx, &sum);
+    let buffer = pipes.jobs(ctx, jobs);
+    let count = jobs.len() as u32;
+    pipes.lay_in_scene(ctx, &sum, &camera, &light, &buffer, count, wall);
+    let out = pipes
+        .resolve(ctx, &sum, &camera, &light, &clear, None)
+        .unwrap();
+    let px = readback_linear_f32(ctx, &out, W, H).unwrap();
+    px.chunks_exact(4).map(|p| p[0]).collect()
+}
+
+#[test]
+fn a_lone_faint_disc_keeps_its_edge() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let pipes = DrawPipelines::new(&ctx);
+    let red = 0.002 / (light(false).gain * WINDOW);
+    let at = [0.1, 0.05, -2.0];
+    let disc = |brighter: f32| {
+        let job = LightBatch::moving(at, at, [red * brighter, 0.0, 0.0], 0.3, WINDOW);
+        drawn(&ctx, &pipes, &[job], None)
+    };
+    let (faint, bright) = (disc(1.0), disc(100.0));
+    let peak = bright.iter().copied().fold(0.0, f32::max) / 100.0;
+    assert!(peak > 0.001, "the disc shows at {peak}");
+    let worst = (faint.iter().zip(&bright))
+        .map(|(a, b)| (a - b / 100.0).abs() / peak)
+        .fold(0.0, f32::max);
+    assert!(worst < 0.02, "{worst} of its light apart");
+}
+
 #[test]
 fn a_crowd_of_dim_grains_looks_as_it_does_lit_brighter() {
     let Some(ctx) = lumit_gpu::test_support::lease() else {
@@ -175,13 +225,7 @@ fn a_crowd_of_dim_grains_looks_as_it_does_lit_brighter() {
         wgpu::TextureFormat::R32Float,
         bytemuck::cast_slice(&near_left),
     );
-    let clear = picture(
-        &ctx,
-        wgpu::TextureFormat::Rgba16Float,
-        &vec![0; (W * H * 8) as usize],
-    );
-    let light = light(false);
-    let faint = 1e-4 / (light.gain * WINDOW);
+    let faint = 1e-4 / (light(false).gain * WINDOW);
     let crowd = |brighter: f32, wall: Option<&wgpu::Texture>| {
         let mut seed = 0x9e37_79b9u32;
         let mut next = || {
@@ -196,21 +240,8 @@ fn a_crowd_of_dim_grains_looks_as_it_does_lit_brighter() {
                 LightBatch::moving(p, q, [faint * brighter; 3], across, WINDOW)
             })
             .collect();
-        let mut camera = camera();
-        if wall.is_some() {
-            camera.depth = [1.0, 0.0, DEPTH_COVERED, 0.0];
-        }
-        let sum = pipes.light_sum(&ctx, W, H, false).unwrap();
-        pipes.begin(&ctx, &sum);
-        let buffer = pipes.jobs(&ctx, &jobs);
-        let count = jobs.len() as u32;
-        pipes.lay_in_scene(&ctx, &sum, &camera, &light, &buffer, count, wall);
-        let out = pipes
-            .resolve(&ctx, &sum, &camera, &light, &clear, None)
-            .unwrap();
-        let px = readback_linear_f32(&ctx, &out, W, H).unwrap();
-        px.chunks_exact(4)
-            .map(|p| p[1] / brighter)
+        (drawn(&ctx, &pipes, &jobs, wall).iter())
+            .map(|v| v / brighter)
             .collect::<Vec<f32>>()
     };
     for wall in [None, Some(&wall)] {

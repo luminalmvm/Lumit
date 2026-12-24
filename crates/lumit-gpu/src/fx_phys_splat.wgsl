@@ -126,7 +126,7 @@ const PHYS_MASK_TILES: u32 = 32u;
 const PHYS_PAIRS_PER_JOB: u32 = 16u;
 const PHYS_SAMPLES: u32 = 4096u;
 const PHYS_BEND: f32 = 0.25;
-const PHYS_DIM: f32 = 0.002;
+const PHYS_DIM: f32 = 0.0006;
 const PHYS_DIM_BASE: f32 = 3.0;
 
 var<workgroup> phys_tile_sum: array<atomic<u32>, 1536>;
@@ -759,8 +759,9 @@ fn phys_span(job: PhysJob) -> PhysSpan {
     let geo = max(phys_view.light.y, (d * 0.5) * s);
     let r = max(geo, coc);
     let soft = phys_view.step.z > 0.5;
-    let light = phys_lum(colour) * w * area * phys_view.light.z * phys_view.light.w;
-    let dim = light < PHYS_DIM * r * (r + 0.64 * distance(a.xy, b.xy)) && !soft && !phys_flag(8u);
+    let light = max(colour.r, max(colour.g, colour.b)) * w * area * phys_view.light.z * phys_view.light.w;
+    let peak = light * select(2.0, 1.0, phys_plain(1.0)) / (r * (3.14159274 * r + 2.0 * distance(a.xy, b.xy)));
+    let dim = peak < PHYS_DIM && !soft && !phys_flag(8u);
     let small = r <= PHYS_DIM_BASE;
     let defocus = select(0.0, (coc - geo) / coc, coc > geo && !(dim && small));
     var level = 0u;
