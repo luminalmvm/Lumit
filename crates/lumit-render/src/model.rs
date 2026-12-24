@@ -158,9 +158,8 @@ pub fn reading() -> bool {
 pub(crate) fn account_against(ledger: &Arc<lumit_budget::Ledger>) {
     crate::extrude::account_against(ledger);
     if let Ok(mut slot) = KEPT.lock() {
-        let mut kept = lumit_cache::ByteLru::new(KEPT_BYTES);
-        kept.account_against(Arc::clone(ledger), lumit_budget::Tier::Ram);
-        *slot = Some(kept);
+        slot.get_or_insert_with(|| lumit_cache::ByteLru::new(KEPT_BYTES))
+            .account_against(Arc::clone(ledger), lumit_budget::Tier::Ram);
     }
 }
 
@@ -663,4 +662,26 @@ fn fitted(up: UpAxis, bounds: &Bounds, comp: (f32, f32)) -> Option<f32> {
 
 pub fn fitted_units(doc: &Document, item: Uuid, up: UpAxis, comp: (f32, f32)) -> Option<f32> {
     fitted(up, &read_so_far(doc, item)??.bounds, comp)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_renderer_keeps_the_models_already_read() {
+        let key: Key = (
+            PathBuf::from("a model no other test reads.glb"),
+            1,
+            None,
+            lumit_scene::blender::choices(),
+        );
+        KEPT.lock()
+            .unwrap()
+            .get_or_insert_with(|| lumit_cache::ByteLru::new(KEPT_BYTES))
+            .insert(key.clone(), Kept(Some(card())));
+        account_against(&lumit_budget::Ledger::with_budgets(1 << 30, 1 << 30));
+        assert!(kept(&key).flatten().is_some());
+    }
 }

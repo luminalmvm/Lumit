@@ -104,6 +104,10 @@ pub mod utility;
 pub mod vignette;
 pub mod volumetric;
 mod warm;
+pub mod words;
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod words_tests;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

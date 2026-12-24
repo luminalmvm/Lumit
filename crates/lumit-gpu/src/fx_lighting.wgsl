@@ -79,6 +79,8 @@ fn lit_by(pos: vec3<f32>, l: Light) -> f32 {
 @group(0) @binding(12) var env_specular_cube: texture_cube<f32>;
 @group(0) @binding(13) var env_sampler: sampler;
 @group(0) @binding(14) var<uniform> environment: Environment;
+@group(0) @binding(15) var cloud_maps: texture_2d_array<f32>;
+@group(0) @binding(16) var<uniform> cloud_shades: CloudShades;
 
 fn highlight(pos: vec3<f32>, n: vec3<f32>, l: Light) -> f32 {
     var to_light = vec3<f32>(0.0);
@@ -131,7 +133,7 @@ fn lighting(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let encoded = p.base.y > 0.5;
     let accepts = u32(p.base.z + 0.5);
-    let takes = accepts != 0u && (p.casters_head.x > 0.5 || shadow_maps.head.x > 0.5);
+    let takes = accepts != 0u && (p.casters_head.x > 0.5 || shadow_maps.head.x > 0.5 || cloud_shades.sun.w > 0.5);
     if (p.casters_head.z > 0.5 || accepts == 2u) {
         // Unlit, or showing only its shadows, so only the shadows touch it:
         // each light that falls here dims it by what its casters stopped.

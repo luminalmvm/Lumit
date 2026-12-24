@@ -375,6 +375,17 @@ pub fn start(
     let mut scans = Vec::with_capacity(binaries.len());
     let mut asked = Vec::new();
     let mut silent = BTreeSet::new();
+    let ready = |binary: &PathBuf| {
+        let list = known.as_ref().map(|(list, _)| list);
+        list.is_some_and(|list| list.holds(binary))
+            || cache.as_ref().is_some_and(|cache| cache.holds(binary))
+            || !options.again && list.is_some_and(|list| list.slow_holds(binary))
+    };
+    if !binaries.iter().all(ready) {
+        if let Some(cache) = &mut cache {
+            cache.settle(cache::CARD_WAIT);
+        }
+    }
     for binary in &binaries {
         let list = known.as_ref().map(|(list, _)| list);
         let scan = if list.is_some_and(|list| list.holds(binary)) {
@@ -482,6 +493,9 @@ pub fn start(
     late.known = known;
     late.keep();
     if late.is_empty() {
+        if let Some(cache) = late.cache.take() {
+            cache.settle_later();
+        }
         late = Late::default();
     }
     renote_paths();
