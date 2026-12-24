@@ -11,9 +11,10 @@ left out when:
 
 Tiers: `pr` runs on every pull request, `merge` adds the slower platform jobs
 on a push to main or nightly, `full` adds the measurements once a day, on
-release pull requests and by hand, and repeats the `pr` jobs even if they passed. `early` brings a later job into a pull
-request that touches the paths it names, and `code` into one that touches a file
-there with that kind of code in CODE.
+release pull requests and by hand, and repeats the `pr` jobs even if they have
+passed. `early` brings a later job into a pull request that touches the paths it
+names, and `code` into one that touches a file there with that kind of code in
+CODE.
 
     plan.py                 write the plan for this run to GITHUB_OUTPUT
     plan.py --explain REF   print what a pull request from REF's parent would run
