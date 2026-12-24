@@ -62,7 +62,7 @@ pub(super) fn ready_quality(
 
 fn missing_media(
     state: &mut WorkerState,
-    document: &Document,
+    document: &Arc<Document>,
     comp: Uuid,
     frame: u64,
     quality: Quality,

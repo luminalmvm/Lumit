@@ -205,7 +205,7 @@ impl HeadlessRenderer {
     /// Slated (missing) media wants nothing — there is nothing to decode.
     pub fn prefetch_wants(
         &mut self,
-        doc: &Document,
+        doc: &Arc<Document>,
         comp_id: Uuid,
         frame: u64,
         quality: Quality,
@@ -215,7 +215,7 @@ impl HeadlessRenderer {
         };
         let fps = comp.frame_rate.fps().max(1.0);
         let t = frame as f64 / fps;
-        let jobs = plan_comp_frame(
+        let jobs = plan_comp_frame_held(
             doc,
             comp,
             t,
@@ -224,6 +224,7 @@ impl HeadlessRenderer {
                 doc,
                 probes: &self.probes,
             },
+            None,
         );
         #[cfg(not(target_arch = "wasm32"))]
         let raw = self.video_layers(doc, comp, t, &jobs, quality, super::Present::Rgba8);
@@ -263,13 +264,19 @@ impl HeadlessRenderer {
             for &(_, neighbour) in &job.temporal {
                 want(neighbour);
             }
+            for sample in &job.shutter {
+                want(sample.source_frame);
+                if let Some((ceil, _)) = sample.blend {
+                    want(ceil);
+                }
+            }
         }
         wants
     }
 
     pub fn cut_wants(
         &mut self,
-        doc: &Document,
+        doc: &Arc<Document>,
         comp_id: Uuid,
         after: u64,
         through: u64,

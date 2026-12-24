@@ -27,7 +27,7 @@
 
 use crate::decode::{CompFrame, CompJob, DecodePool};
 use crate::mix::jobs::AudioJob;
-use crate::plan::{plan_comp_frame, Quality};
+use crate::plan::{plan_comp_frame_held, Quality};
 use crate::source::{SourceProbe, SourceProbes};
 use lumit_core::model::{Composition, Document, FootageItem, LayerKind, ProjectItem};
 // The one preview-size rounding, shared with the compositor's scaled render
@@ -892,12 +892,13 @@ pub fn source_frames_used(
         if stop.load(std::sync::atomic::Ordering::Relaxed) {
             break;
         }
-        let jobs = plan_comp_frame(
+        let jobs = plan_comp_frame_held(
             doc,
             comp,
             frame as f64 / fps,
             spec.render.quality,
             &Originals(&probes),
+            None,
         );
         for job in &jobs {
             note(job, &mut used);
