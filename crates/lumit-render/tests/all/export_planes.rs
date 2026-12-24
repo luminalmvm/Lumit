@@ -51,9 +51,7 @@ fn a_file_written_from_planes_made_on_the_card_is_the_same_file() {
             let (plain, planed) = (dir.path().join("a.mp4"), dir.path().join("b.mp4"));
             let open = |path| Encoder::open(path, Some(&video), None, &Metadata::new()).unwrap();
             let (mut a, mut b) = (open(&plain), open(&planed));
-            let Some([luma, blue, red]) = b.plane_weights() else {
-                return None;
-            };
+            let [luma, blue, red] = b.plane_weights()?;
             let weights = YuvWeights { luma, blue, red };
             let mut spare = None;
             for n in 0..4 {
