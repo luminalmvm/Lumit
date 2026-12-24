@@ -23,7 +23,8 @@ class PlaceholderPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     return Center(
-      child: Column(
+      child: SingleChildScrollView(
+        child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           lumitIcon(icon, size: 28, color: t.textDisabled),
@@ -41,6 +42,7 @@ class PlaceholderPanel extends StatelessWidget {
             action,
           ],
         ],
+        ),
       ),
     );
   }
