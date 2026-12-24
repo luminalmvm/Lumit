@@ -116,7 +116,12 @@ fn compare(setups: &[(&str, Set)], frames: &[u64]) {
     let mut wrong = Vec::new();
     for (setup, set) in setups {
         for (name, effects) in rows() {
-            if *setup == "in motion" && name.starts_with("Time offset") {
+            let unlike = match *setup {
+                "in motion" => name.starts_with("Time offset"),
+                "in a slowed group" => name == "Datamosh",
+                _ => false,
+            };
+            if unlike {
                 continue;
             }
             let (mut plain, comp, _) = stage();
@@ -165,6 +170,19 @@ fn time_effects_in_a_graph_follow_the_layers_own_clock() {
             }),
             ("retimed", |doc, comp| {
                 doc.comp_mut(comp).unwrap().layers[0].retime = Some(ramp(0.0, 6.0, 4));
+            }),
+            ("in a slowed group", |doc, comp| {
+                let comp = doc.comp_mut(comp).unwrap();
+                comp.groups = vec![lumit_core::group::LayerGroup {
+                    id: Uuid::now_v7(),
+                    name: "Slowed".into(),
+                    label: 0,
+                    position: None,
+                    pass_through: false,
+                    retime: Some(ramp(0.0, 2.0, 4)),
+                    members: vec![comp.layers[0].id],
+                    effects: Vec::new(),
+                }];
             }),
             ("in motion", |doc, comp| {
                 let layer = &mut doc.comp_mut(comp).unwrap().layers[0];
