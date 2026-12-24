@@ -5963,6 +5963,9 @@ class LumitUiState extends ChangeNotifier {
       // project content, and their engine ids belong to a worker that has
       // stopped (docs/impl/multi-viewer.md §4.2).
       views.restore(null, null);
+      for (final controller in _controllers.values) {
+        unawaited(controller.dispose());
+      }
       _controllers.clear();
       _viewTextures.clear();
       _askedFor.clear();
