@@ -5461,13 +5461,13 @@ pub fn dof(rgba: &mut [f32], depth: Option<&[f32]>, w: u32, h: u32, p: &DofParam
                     ap * falloff(d_centre)
                 }
             };
-            // In focus: the aperture is a point, so the pixel keeps itself,
+            // In focus: the aperture is inside the pixel, so it keeps itself,
             // untouched by the gather, the composite and Mix alike — which is
             // also the only way a sharp pixel stays bit-exact.
-            if coc <= 0.0 {
+            if coc <= 0.5 {
                 continue;
             }
-            let ri = coc.ceil() as i32;
+            let ri = (coc - 0.5).ceil() as i32;
 
             // **Pass one: the brightest excess in the aperture, per channel** —
             // and only when the tonal split is on at all.

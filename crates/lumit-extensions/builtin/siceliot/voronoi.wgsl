@@ -1,7 +1,6 @@
-// Voronoi: a cellular pattern, as Cavalry's Voronoi Shader and Blender's
-// Voronoi texture. Points are scattered one per cell; each pixel is measured
-// against the nearest ones. Cells paints each cell one colour from the ramp,
-// Distance shades from the nearest point outwards (F1), Edges draws the
+// Voronoi: a cellular pattern. Points are scattered one per cell; each pixel is
+// measured against the nearest ones. Cells paints each cell one colour from the
+// ramp, Distance shades from the nearest point outwards (F1), Edges draws the
 // borders between cells. F2 shades from the second nearest point, Smooth F1
 // blends the nearest few so the creases round off, Distance to edge is the
 // true distance to the nearest border, N-sphere radius is half the gap from
@@ -87,13 +86,49 @@ fn sx_salted(key: u32, salt: u32) -> f32 {
     return f32(h >> 8u) / 16777216.0;
 }
 
-// The point of cell c, in cell units, moving round a circle as Evolution turns.
-fn vo_point(c: vec2<i32>) -> vec2<f32> {
+fn sx_texel(uv: vec2<f32>) -> vec2<i32> {
+    let at = (uv * lumit_size() + vec2<f32>(lumit.roi_offset)) / lumit_raster();
+    return vec2<i32>(floor(at * vec2<f32>(textureDimensions(dst))));
+}
+
+fn sx_ends() -> vec4<f32> {
+    let from_ = vec2<f32>(lumit.roi_offset);
+    return vec4<f32>(-from_, lumit_raster() - from_) / lumit_size().xyxy;
+}
+
+var<private> vo_first: vec2<i32>;
+
+fn vo_spot(uv: vec2<f32>) -> vec2<f32> {
+    return (lumit_px(uv) - p.offset) / max(p.cell_size, 1.0);
+}
+
+fn vo_start() -> vec2<i32> {
+    return vec2<i32>(floor(vo_spot(sx_ends().xy))) - 2;
+}
+
+// A cell's point, moving round a circle as Evolution turns.
+fn vo_drawn(c: vec2<i32>) -> vec2<f32> {
     let key = sx_key(c);
     let phase = radians(p.evolution) + 6.2831853 * sx_salted(key, 3u);
     let home = vec2<f32>(sx_salted(key, 1u), sx_salted(key, 2u));
     let wander = 0.5 + 0.35 * vec2<f32>(cos(phase), sin(phase));
-    return vec2<f32>(c) + mix(vec2<f32>(0.5), mix(home, wander, 0.5), p.randomness / 100.0);
+    return mix(vec2<f32>(0.5), mix(home, wander, 0.5), p.randomness / 100.0);
+}
+
+// Each half of a point in two parts, so that none of it is rounded away.
+fn points(uv: vec2<f32>) -> vec4<f32> {
+    let at = vo_drawn(vo_start() + sx_texel(uv));
+    let high = unpack2x16float(pack2x16float(at));
+    return vec4<f32>(high, at - high);
+}
+
+fn vo_point(c: vec2<i32>) -> vec2<f32> {
+    let at = c - vo_first;
+    if (all(at >= vec2<i32>(0)) && all(at < vec2<i32>(textureDimensions(pass_points)))) {
+        let point = textureLoad(pass_points, at, 0);
+        return vec2<f32>(c) + (point.xy + point.zw);
+    }
+    return vec2<f32>(c) + vo_drawn(c);
 }
 
 fn vo_margin() -> f32 {
@@ -353,7 +388,8 @@ fn vo_quarter(q: vec2<f32>, cell: vec2<i32>, at: vec2<f32>, px: f32) -> f32 {
 
 fn shade(uv: vec2<f32>) -> vec4<f32> {
     let size = max(p.cell_size, 1.0);
-    let q = (lumit_px(uv) - p.offset) / size;
+    let q = vo_spot(uv);
+    vo_first = vo_start();
     let pixel = 1.0 / max(lumit.comp_scale, 1e-3);
     let px = pixel / size;
     var near: VoNear;

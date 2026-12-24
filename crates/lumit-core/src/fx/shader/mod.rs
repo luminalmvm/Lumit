@@ -62,8 +62,8 @@ const SHADE_CALL: &str = "var c = shade(uv);";
 /// even a sum that comes out equal compiles to a picture a step apart.
 const OWN_PIXELS: &[(&str, &str)] = &[
     (
-        "    let f = uv * vec2<f32>(lumit.roi_size) + vec2<f32>(lumit.roi_offset) - vec2<f32>(0.5, 0.5);",
-        "    let f = (uv * vec2<f32>(lumit.roi_size) + vec2<f32>(lumit.roi_offset)) * (vec2<f32>(textureDimensions(t)) / lumit_raster()) - vec2<f32>(0.5, 0.5);",
+        "    let whole = vec2<f32>(textureDimensions(t));",
+        "    let whole = lumit_raster();",
     ),
     (
         "    let size = vec2<i32>(textureDimensions(src));",

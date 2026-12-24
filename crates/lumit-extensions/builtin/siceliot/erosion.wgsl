@@ -1,7 +1,6 @@
-// Erosion: shrinks the layer's shape (Amount above 0, a choke) or grows it
-// (Amount below 0, a spread), as Cavalry's Erosion Filter. Each pixel takes
-// the most transparent (or the most opaque) pixel within Amount, across then
-// down, so the corners stay square. Past the layer's edges counts as clear.
+// Erosion: shrinks the layer's shape (Amount above 0) or grows it (below 0).
+// Each pixel takes the most transparent (or the most opaque) pixel within
+// Amount, across then down. Past the layer's edges counts as clear.
 
 struct Params {
     /// @slider(-64, 64) @default(8) @unit(px) Amount
@@ -28,12 +27,40 @@ fn er_pick(best: vec4<f32>, s: vec4<f32>) -> vec4<f32> {
     return select(best, s, s.a > best.a);
 }
 
+// Whether the line has only `full` alphas on it, two to a read.
+fn er_even(t: texture_2d<f32>, xy: vec2<i32>, dir: vec2<i32>, reach: i32, full: f32) -> bool {
+    let size = vec2<f32>(textureDimensions(t));
+    let mid = vec2<f32>(xy + vec2<i32>(lumit.roi_offset)) + 0.5;
+    for (var i = 1; i <= reach; i += 2) {
+        let o = vec2<f32>(dir) * (f32(i) + 0.5);
+        let a = textureSampleLevel(t, lumit_between, (mid - o) / size, 0.0).a;
+        let b = textureSampleLevel(t, lumit_between, (mid + o) / size, 0.0).a;
+        if (a != full || b != full) {
+            return false;
+        }
+    }
+    return true;
+}
+
 fn er_line(uv: vec2<f32>, dir: vec2<i32>, first: bool) -> vec4<f32> {
     let xy = vec2<i32>(floor(uv * lumit_size()));
     let reach = clamp(abs(p.amount) * lumit.comp_scale, 0.0, ER_MAX);
     let whole = i32(floor(reach + 1e-3));
     let end = select(1.0, 0.0, p.amount >= 0.0);
     var best = er_load(xy, first);
+    let far = i32(ceil(reach - 1e-3));
+    let room = min(xy, vec2<i32>(lumit_size()) - 1 - xy);
+    if (best.a == 1.0 - end && dot(room, dir) > far) {
+        var even = false;
+        if (first) {
+            even = er_even(src, xy, dir, far, 1.0 - end);
+        } else {
+            even = er_even(pass_rows, xy, dir, far, 1.0 - end);
+        }
+        if (even) {
+            return best;
+        }
+    }
     for (var i = 1; i <= whole && best.a != end; i += 1) {
         best = er_pick(er_pick(best, er_load(xy - dir * i, first)), er_load(xy + dir * i, first));
     }

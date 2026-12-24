@@ -92,6 +92,16 @@ fn fall(uv: vec2<f32>) -> vec4<f32> {
     return vec4<f32>(g / sqrt(1.0 + dot(g, g)) * a, a, 0.0);
 }
 
+fn ht_channel(c: vec4<f32>) -> vec2<f32> {
+    switch p.slope_channel {
+        case 1u: { return vec2<f32>(c.r, c.a); }
+        case 2u: { return vec2<f32>(c.g, c.a); }
+        case 3u: { return vec2<f32>(c.b, c.a); }
+        case 4u: { return vec2<f32>(c.a, 1.0); }
+        default: { return vec2<f32>(dot(c.rgb, vec3<f32>(0.2126, 0.7152, 0.0722)), c.a); }
+    }
+}
+
 fn ht_map(at: vec2<i32>) -> vec4<f32> {
     if (p.direction == 3u) {
         return ht_pixel(pass_fall, at);
@@ -101,24 +111,56 @@ fn ht_map(at: vec2<i32>) -> vec4<f32> {
         let s = lumit_unpremult(c);
         return vec4<f32>((s.r - 0.5) * c.a, (s.g - 0.5) * c.a, c.a, 0.0);
     }
-    switch p.slope_channel {
-        case 1u: { return vec4<f32>(c.r, c.a, 0.0, 0.0); }
-        case 2u: { return vec4<f32>(c.g, c.a, 0.0, 0.0); }
-        case 3u: { return vec4<f32>(c.b, c.a, 0.0, 0.0); }
-        case 4u: { return vec4<f32>(c.a, 1.0, 0.0, 0.0); }
-        default: { return vec4<f32>(dot(c.rgb, vec3<f32>(0.2126, 0.7152, 0.0722)), c.a, 0.0, 0.0); }
+    return vec4<f32>(ht_channel(c), 0.0, 0.0);
+}
+
+struct HtPairs {
+    sum: vec4<f32>,
+    total: f32,
+};
+
+fn ht_pairs(t: texture_2d<f32>, at: vec2<i32>, dir: vec2<i32>, sigma: f32, reach: i32) -> HtPairs {
+    let size = vec2<f32>(textureDimensions(t));
+    let mid = vec2<f32>(at) + 0.5;
+    let way = vec2<f32>(dir);
+    let fall = -0.5 / max(sigma * sigma, 1e-6);
+    var out = HtPairs(ht_pixel(t, at), 1.0);
+    for (var i = 1; i <= reach; i += 2) {
+        let x = f32(i);
+        let near = exp(fall * x * x);
+        let next = select(0.0, exp(fall * (x + 1.0) * (x + 1.0)), i < reach);
+        let w = near + next;
+        let o = way * (x + next / max(w, 1e-30));
+        let a = textureSampleLevel(t, lumit_between, (mid - o) / size, 0.0);
+        let b = textureSampleLevel(t, lumit_between, (mid + o) / size, 0.0);
+        out.sum += (a + b) * w;
+        out.total += 2.0 * w;
     }
+    return out;
+}
+
+fn ht_unblended(at: vec2<i32>, dir: vec2<i32>, sigma: f32, reach: i32) -> HtPairs {
+    let fall = -0.5 / max(sigma * sigma, 1e-6);
+    var out = HtPairs(ht_pixel(pass_across, at), 1.0);
+    for (var i = 1; i <= reach; i += 2) {
+        let a = ht_pixel(pass_across, at - dir * i);
+        let b = ht_pixel(pass_across, at + dir * i);
+        let c = ht_pixel(pass_across, at - dir * (i + 1));
+        let d = ht_pixel(pass_across, at + dir * (i + 1));
+        let x = f32(i);
+        let near = exp(fall * x * x);
+        let next = select(0.0, exp(fall * (x + 1.0) * (x + 1.0)), i < reach);
+        out.sum += (a + b) * near + (c + d) * next;
+        out.total += 2.0 * (near + next);
+    }
+    return out;
 }
 
 fn ht_tap(at: vec2<i32>, first: bool) -> vec4<f32> {
     if (first) {
         return ht_map(at);
     }
-    let q = ht_pixel(pass_across, at);
-    if (p.direction >= 2u) {
-        return q;
-    }
-    return vec4<f32>(q.r + q.g, q.b + q.a, 0.0, 0.0);
+    return ht_pixel(pass_across, at);
 }
 
 fn ht_along(at: vec2<i32>, dir: vec2<i32>, x: f32, first: bool) -> vec4<f32> {
@@ -130,6 +172,17 @@ fn ht_along(at: vec2<i32>, dir: vec2<i32>, x: f32, first: bool) -> vec4<f32> {
     return mix(a, ht_tap(at + dir * (i32(i) + 1), first), x - i);
 }
 
+fn ht_wide(at: vec2<i32>, dir: vec2<i32>, sigma: f32, gap: f32, reach: i32, first: bool) -> HtPairs {
+    var out = HtPairs(ht_tap(at, first), 1.0);
+    for (var i = 1; i <= reach; i++) {
+        let x = f32(i) * gap;
+        let w = exp(-0.5 * x * x / max(sigma * sigma, 1e-6));
+        out.sum += (ht_along(at, dir, x, first) + ht_along(at, dir, -x, first)) * w;
+        out.total += 2.0 * w;
+    }
+    return out;
+}
+
 fn ht_blur(uv: vec2<f32>, dir: vec2<i32>, first: bool) -> vec4<f32> {
     if (p.direction == 0u) {
         return vec4<f32>(0.0);
@@ -138,19 +191,33 @@ fn ht_blur(uv: vec2<f32>, dir: vec2<i32>, first: bool) -> vec4<f32> {
     let gap = select(sigma * 3.0 / 64.0, 1.0, sigma < 42.0);
     let reach = min(i32(ceil(sigma * 3.0 / gap)), 128);
     let at = ht_at(uv);
-    var sum = ht_tap(at, first);
-    var total = 1.0;
-    for (var i = 1; i <= reach; i++) {
-        let x = f32(i) * gap;
-        let w = exp(-0.5 * x * x / max(sigma * sigma, 1e-6));
-        sum += (ht_along(at, dir, x, first) + ht_along(at, dir, -x, first)) * w;
-        total += 2.0 * w;
+    let mapped = lumit.input2_on > 0.5;
+    let same = !mapped || all(textureDimensions(input2) == textureDimensions(src));
+    var raw = false;
+    var out: HtPairs;
+    if (first && gap == 1.0 && p.direction == 1u && same) {
+        raw = true;
+        if (mapped) {
+            out = ht_pairs(input2, at, dir, sigma, reach);
+        } else {
+            out = ht_pairs(src, at, dir, sigma, reach);
+        }
+    } else if (!first && gap == 1.0) {
+        out = ht_unblended(at, dir, sigma, reach);
+    } else {
+        out = ht_wide(at, dir, sigma, gap, reach, first);
     }
-    sum /= max(total, 1e-6);
+    let sum = out.sum / max(out.total, 1e-6);
     if (p.direction >= 2u) {
         return sum;
     }
-    return vec4<f32>(ht_split(sum.x), ht_split(sum.y));
+    var level = sum.xy;
+    if (raw) {
+        level = ht_channel(sum);
+    } else if (!first) {
+        level = vec2<f32>(sum.r + sum.g, sum.b + sum.a);
+    }
+    return vec4<f32>(ht_split(level.x), ht_split(level.y));
 }
 
 fn across(uv: vec2<f32>) -> vec4<f32> {
