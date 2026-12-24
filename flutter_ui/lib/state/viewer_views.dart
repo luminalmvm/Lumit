@@ -562,8 +562,10 @@ class ViewerViews extends ChangeNotifier {
   }
 
   bool front(String id) {
-    if (_activeId == id || byId(id) == null) return false;
+    if (byId(id) == null) return false;
+    final same = activeId == id;
     _activeId = id;
+    if (same) return false;
     notifyListeners();
     return true;
   }

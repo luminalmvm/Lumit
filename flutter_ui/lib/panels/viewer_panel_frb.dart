@@ -281,8 +281,8 @@ class _ViewerPanelLayoutState extends State<ViewerPanelFrb>
     // dock already draws one round the active pane.
     // A wipe's second side lends its picture and takes no presses, so the
     // first view stays the one the app is working in.
-    if (alone || wipe != null) return surface;
-    if (!edge) {
+    if (wipe != null) return surface;
+    if (alone || !edge) {
       return Listener(
           onPointerDown: (_) => ui.frontView(view.id), child: surface);
     }
