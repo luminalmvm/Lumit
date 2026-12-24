@@ -3261,7 +3261,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         ? opacity.field0
         : comp == null
             ? 100.0
-            : sampledScalar(opacity, timeOfFrame(comp, frame));
+            : sampledScalar(opacity, timeOfFrame(onClock(comp, layer), frame));
     return showMenuAt<void>(
       context: context,
       position: global,
@@ -3307,7 +3307,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                   prop: BridgeTransformProp.opacity,
                   value: opacity is BridgeScalar_Expression
                       ? const BridgeScalar.static_(100)
-                      : scalarWithValueAt(opacity, 100, comp, frame));
+                      : scalarWithValueAt(
+                          opacity, 100, onClock(comp, layer), frame));
             } catch (_) {
               // A locked layer refuses, and quietly.
             }
