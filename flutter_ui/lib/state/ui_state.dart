@@ -5969,6 +5969,8 @@ class LumitUiState extends ChangeNotifier {
       _controllers.clear();
       _viewTextures.clear();
       _askedFor.clear();
+      _viewportAsked.clear();
+      _viewportWaiting.clear();
       _pushedCamera.clear();
       // Another project's colour config names another project's views.
       _colourView = null;
