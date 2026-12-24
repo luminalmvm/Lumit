@@ -1,7 +1,8 @@
 //! Tests of the bar strip and the audio chase.
 
 use super::{
-    audio_chase, bar_byte, refine_bar_strip, sample_bar_strip, AudioChase, AUDIO_REALTIME_FRAMES,
+    audio_chase, bar_byte, refine_bar_strip, sample_bar_strip, sweep_anchor, AudioChase,
+    AUDIO_REALTIME_FRAMES,
 };
 use crate::framecache::bar::pack;
 
@@ -104,6 +105,18 @@ fn the_sound_gives_way_in_front_of_the_picture_and_returns_on_the_rate() {
     // Stopped, and the rate has held: the sound comes back.
     assert_eq!(audio_chase(true, None, slack, long), AudioChase::Start);
     assert_eq!(audio_chase(true, None, slack, long + 40), AudioChase::Start);
+}
+
+#[test]
+fn a_playhead_moved_during_a_sweep_skips_no_frame() {
+    let mut strip = vec![0u8; 12];
+    let (mut kept, mut done) = (0, 0);
+    for playhead in [2, 9, 5] {
+        let anchor = sweep_anchor(&mut kept, playhead, done, false, 12);
+        done = refine_bar_strip(&mut strip, anchor, done, 4, &mut |_| 2);
+    }
+    assert_eq!((done, strip), (12, vec![2; 12]));
+    assert_eq!(sweep_anchor(&mut kept, 7, 0, false, 12), 7);
 }
 
 /// A long one is sampled: one frame in four is named and stands for the four.

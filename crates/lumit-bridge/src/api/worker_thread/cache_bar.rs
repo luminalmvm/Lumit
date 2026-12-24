@@ -223,10 +223,11 @@ pub(super) fn publish_cache_bar(
         state.bar_refined_to
     };
     let rebuild = renamed || strip.len() != frames as usize;
-    let anchor = match &state.last_shown {
-        Some((_, comp, frame, _)) if comp.id == comp_id => *frame % frames,
+    let playhead = match &state.last_shown {
+        Some((_, comp, frame, _)) if comp.id == comp_id => *frame,
         _ => 0,
     };
+    let anchor = sweep_anchor(&mut state.bar_anchor, playhead, refined_to, rebuild, frames);
     let memo_only = playing || state.sharpen.is_some();
     let started = web_time::Instant::now();
     let budget = std::time::Duration::from_millis(2);
@@ -283,6 +284,20 @@ pub(super) fn publish_cache_bar(
     if pixels_changed {
         _ = stream.add(WorkerResponse::CacheFilled);
     }
+}
+
+#[frb(ignore)]
+pub(super) fn sweep_anchor(
+    kept: &mut u64,
+    playhead: u64,
+    refined_to: u64,
+    rebuild: bool,
+    frames: u64,
+) -> u64 {
+    if rebuild || refined_to == 0 || refined_to >= frames {
+        *kept = playhead;
+    }
+    *kept % frames.max(1)
 }
 
 /// What the bar should draw for one frame, as the two-nibble strip byte

@@ -216,6 +216,7 @@ pub struct WorkerState {
     /// composition converges to per-frame truth instead of staying sampled.
     bar_strip: Vec<u8>,
     bar_refined_to: u64,
+    bar_anchor: u64,
     /// True when a frame was painted straight into the strip since the last
     /// publish ([`mark_banked`]) — what tells the publish to nudge the
     /// frontend even though the sweep itself wrote nothing new.
