@@ -855,6 +855,7 @@ pub(super) mod tests {
         let detail = |p: &&mut lumit_core::model::EffectParam| p.id == "atmosphere_detail";
         effects[0].params.iter_mut().find(detail).unwrap().value = EffectValue::Choice(1);
         let doc = Arc::new(doc);
+        let _alone = lumit_gpu::test_support::lease();
         let (Ok(mut tight), Ok(mut roomy)) = (HeadlessRenderer::new(), HeadlessRenderer::new())
         else {
             return;

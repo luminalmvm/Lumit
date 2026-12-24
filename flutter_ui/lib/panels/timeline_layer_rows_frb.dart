@@ -608,6 +608,18 @@ class FoldRow extends StatelessWidget {
     ]);
   }
 
+  VoidCallback? _deletePickedShapes(BuildContext context) =>
+      !selectedProperties.contains(path)
+          ? null
+          : () {
+              final app = Provider.of<LumitState>(context, listen: false);
+              final ui = Provider.of<LumitUiState>(context, listen: false);
+              asOneUndoStep(app.project,
+                  () => deleteShapeEntriesAt(ui, selectedProperties));
+              app.notifyDocumentChanged();
+              onChanged();
+            };
+
   /// What can be done to the effect or style this heading names, the same as
   /// its heading in Effect controls. Null once it has gone.
   EffectCommands? _effectCommands(BuildContext context, String id) {
@@ -641,6 +653,19 @@ class FoldRow extends StatelessWidget {
       style: style,
       group: group,
       clip: clip,
+      picked: group != null || clip != null
+          ? null
+          : () => [
+                for (final e in ui.model.layers)
+                  for (final (style, of, list) in [
+                    (false, effectPath, e.info.effects),
+                    (true, stylePath, e.info.styles),
+                  ])
+                    for (final fx in list)
+                      if (selectedProperties.contains(
+                          of('${e.layer.internallayerId}', '${fx.id}')))
+                        (layer: e.layer, info: fx, style: style),
+              ],
       onStackChanged: () {
         app.notifyDocumentChanged();
         onChanged();
@@ -1073,7 +1098,8 @@ class FoldRow extends StatelessWidget {
                           solid: false,
                           onChanged: onChanged,
                           comp: comp,
-                          frame: playheadFrame,
+                          frame:
+                              context.read<LumitUiState>().playheadFrame.value,
                         ),
                       );
                     },
@@ -1404,6 +1430,7 @@ class FoldRow extends StatelessWidget {
           open: open,
           onToggle: () => onToggle(path),
           onLabelTap: () => onSelectProperty(path),
+          onDeletePicked: _deletePickedShapes(context),
         ),
       FoldShapeModifierRow(:final modifier, :final open) => ShapeModifierRow(
           layer: layer,
@@ -1413,6 +1440,7 @@ class FoldRow extends StatelessWidget {
           open: open,
           onToggle: () => onToggle(path),
           onLabelTap: () => onSelectProperty(path),
+          onDeletePicked: _deletePickedShapes(context),
         ),
       FoldShapeGroupRow(:final group, :final open) => ShapeGroupRow(
           layer: layer,
@@ -1422,6 +1450,7 @@ class FoldRow extends StatelessWidget {
           open: open,
           onToggle: () => onToggle(path),
           onLabelTap: () => onSelectProperty(path),
+          onDeletePicked: _deletePickedShapes(context),
         ),
       FoldShapePaintRow(:final item, :final modifier, :final which) =>
         ShapePaintRow(
@@ -1783,7 +1812,10 @@ class _FlowRow extends StatelessWidget {
           value: p.always,
           onChanged: (v) => write(flowParamsWith(p, always: v)),
         ),
-      FlowRowKind.inputRate => _inputRate(),
+      FlowRowKind.inputRate => ValueListenableBuilder<int>(
+          valueListenable: context.read<LumitUiState>().playheadFrame,
+          builder: (context, frame, _) => _inputRate(frame),
+        ),
     };
 
     final keys = row.kind != FlowRowKind.inputRate
@@ -1846,7 +1878,7 @@ class _FlowRow extends StatelessWidget {
 
   /// The conform rate: a typed value with the cadence presets beside it, and
   /// keyframes, so a cut that changes cadence partway can be followed.
-  Widget _inputRate() {
+  Widget _inputRate(int playheadFrame) {
     final rate = row.rate!;
     final shown = switch (rate) {
       BridgeScalar_Static(:final field0) => field0,
@@ -1988,7 +2020,17 @@ class _VolumeRowState extends State<_VolumeRow> {
                 // Animated: the change lands in the key under the playhead (or
                 // plants one) rather than flattening the curve, and the drag is
                 // staged so the whole gesture is one undo step.
-                child: animated
+                child: scalar is BridgeScalar_Expression
+                    ? contentExpressionField(scalar,
+                        layer: widget.layer,
+                        comp: widget.comp,
+                        frame: frame,
+                        decimals: widget.decimals,
+                        onWrite: (next) {
+                          _write(next);
+                          widget.onChanged();
+                        })
+                    : animated
                     ? KeyedValueField(
                         fieldKey: ValueKey('${widget.rowKey}-db'),
                         value: value,

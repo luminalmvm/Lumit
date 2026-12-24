@@ -251,10 +251,11 @@ fn to_engine(
             (Some(rate) != native).then_some(rate)
         }
     };
+    let asked = FrameRate::new(to.fps_num, to.fps_den).ok();
     let counted_at = f
         .sequence
         .as_ref()
-        .map(|s| s.frame_rate)
+        .map(|s| asked.unwrap_or(s.frame_rate))
         .or(rate)
         .or(native);
     let aspect = (to.pixel_aspect_num, to.pixel_aspect_den);
@@ -511,7 +512,9 @@ impl FootageReference {
                 _ => return Err(BridgeError::InvalidItem),
             }
         };
-        let path = path.ok_or(BridgeError::MediaPathUnresolved)?;
+        let path = path
+            .filter(|path| lumit_ingress::files::exists(path))
+            .ok_or(BridgeError::MediaPathUnresolved)?;
         self.relink(path.to_string_lossy().into_owned())
     }
 }
@@ -695,4 +698,28 @@ pub fn set_interpretation(
         crate::probe::request(src);
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_run_given_a_new_rate_keeps_the_timecode_as_it_was_typed() {
+        let mut run: FootageItem = serde_json::from_value(serde_json::json!({
+            "id": uuid::Uuid::nil(), "name": "run", "media": { "relative_path": "run_0001.png" },
+        }))
+        .unwrap();
+        run.sequence = Some(lumit_core::model::SequenceRef::default());
+        let mut to = reading_of(&run, None);
+        to.timecode = Some("01:00:00:00".into());
+        (to.fps_num, to.fps_den) = (30, 1);
+        run.interpretation = to_engine(&to, &run, None).unwrap();
+        run.sequence.as_mut().unwrap().frame_rate = FrameRate::new(30, 1).unwrap();
+        assert_eq!(
+            reading_of(&run, None).timecode.as_deref(),
+            Some("01:00:00:00")
+        );
+    }
 }

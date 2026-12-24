@@ -336,13 +336,18 @@ fn line_reach(text: &str, size: f32, xforms: &[GlyphXform]) -> [u32; 4] {
         let x = xforms.get(i).copied().unwrap_or_default();
         let pen = [x0 + tracked + margin, -min_y + margin];
         if let Some(m) = moved(metrics, pen, [1.0, 0.0], [0.0, 1.0], &x) {
-            ink = joined(ink, m.bounds);
+            ink = joined(ink, spread(m.bounds, x.blur));
         }
         if x.tracking.is_finite() {
             tracked += x.tracking * size / 1000.0;
         }
     }
     beyond(ink, (width, height))
+}
+
+pub(crate) fn spread([l, t, r, b]: [f32; 4], blur: f32) -> [f32; 4] {
+    let by = crate::blur::spread(blur);
+    [l - by, t - by, r + by, b + by]
 }
 
 /// The box round two boxes, each left, top, right, bottom.

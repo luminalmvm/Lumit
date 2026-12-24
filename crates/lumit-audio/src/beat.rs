@@ -382,21 +382,11 @@ fn estimate_bpm(env: &[f32], env_fps: f64) -> f64 {
 /// the small analysis latency in the raw onsets is removed. Returns the onsets
 /// unchanged if `bpm <= 0` or there are fewer than two.
 pub fn snap_to_grid(onsets: &[f64], bpm: f64, tolerance: f64, phase: Option<f64>) -> Vec<f64> {
-    if bpm <= 0.0 || (phase.is_none() && onsets.len() < 2) {
+    let held = phase.filter(|_| bpm > 0.0);
+    let Some(phi) = held.or_else(|| grid_phase(onsets, bpm)) else {
         return onsets.to_vec();
-    }
+    };
     let period = 60.0 / bpm;
-    // Circular mean of the phases (onset mod period), so wrap-around near a
-    // beat boundary averages correctly.
-    let (mut sx, mut sy) = (0.0f64, 0.0f64);
-    for &t in onsets {
-        let angle = (t / period).rem_euclid(1.0) * std::f64::consts::TAU;
-        sx += angle.cos();
-        sy += angle.sin();
-    }
-    let phi = phase.unwrap_or_else(|| {
-        sy.atan2(sx).rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU * period
-    });
     onsets
         .iter()
         .map(|&t| {
@@ -409,6 +399,22 @@ pub fn snap_to_grid(onsets: &[f64], bpm: f64, tolerance: f64, phase: Option<f64>
             }
         })
         .collect()
+}
+
+pub fn grid_phase(onsets: &[f64], bpm: f64) -> Option<f64> {
+    if bpm <= 0.0 || onsets.len() < 2 {
+        return None;
+    }
+    let period = 60.0 / bpm;
+    // Circular mean of the phases (onset mod period), so wrap-around near a
+    // beat boundary averages correctly.
+    let (mut sx, mut sy) = (0.0f64, 0.0f64);
+    for &t in onsets {
+        let angle = (t / period).rem_euclid(1.0) * std::f64::consts::TAU;
+        sx += angle.cos();
+        sy += angle.sin();
+    }
+    Some(sy.atan2(sx).rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU * period)
 }
 
 /// Map a user-facing sensitivity percentage (0–100, higher = more beats) to
@@ -543,6 +549,8 @@ mod tests {
 
     #[test]
     fn grid_snap_aligns_jittered_onsets() {
+        let late = grid_phase(&[0.2, 0.7, 1.2, 1.7], 120.0).expect("a phase");
+        assert!((late - 0.2).abs() < 1e-9, "{late}");
         let onsets = [0.008, 0.494, 1.006, 1.997, 2.489];
         let snapped = snap_to_grid(&onsets, 120.0, 0.045, None);
         for w in snapped.windows(2) {

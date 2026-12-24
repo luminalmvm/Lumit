@@ -23,9 +23,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 use uuid::Uuid;
 
 use super::bend::{offset_polyline, repeat_step, smoothed};
-use super::geometry::{densified, rotated, Affine, FINE_STEP};
+use super::geometry::{densified, rotated, shoelace, Affine, FINE_STEP};
 use super::{is_flat, ShapeItem};
-use crate::anim::{Animation, Property};
+use crate::anim::{Animation, Keyframe, Property, SideInterp};
 use crate::mask::BezierPath;
 
 /// One entry in a shape layer's contents.
@@ -314,7 +314,60 @@ pub const MAX_COPIES: i64 = 100;
 /// copies are left out rather than the frame.
 pub const MAX_COPIES_DRAWN: usize = 1000;
 
+fn mixed(a: &Property, ka: f64, b: &Property, kb: f64, c: f64) -> Property {
+    if ka == 0.0 && kb != 0.0 {
+        return mixed(b, kb, a, 0.0, c);
+    }
+    let (keys, k, other, ko) = match (&a.animation, &b.animation) {
+        (Animation::Keyframed(keys), _) => (keys, ka, b, kb),
+        (_, Animation::Keyframed(keys)) if kb != 0.0 => (keys, kb, a, ka),
+        _ => return Property::fixed(ka * a.value_at(0.0) + kb * b.value_at(0.0) + c),
+    };
+    let twin = |at: usize, key: &Keyframe| match &other.animation {
+        Animation::Keyframed(keys) => keys.get(at).filter(|o| o.time == key.time),
+        _ => None,
+    };
+    let side = |own: SideInterp, twin: Option<SideInterp>| match (own, twin) {
+        (SideInterp::Bezier { speed, influence }, twin) => SideInterp::Bezier {
+            speed: k * speed
+                + match twin {
+                    Some(SideInterp::Bezier { speed, .. }) => ko * speed,
+                    _ => 0.0,
+                },
+            influence,
+        },
+        (own, _) => own,
+    };
+    let keys = keys.iter().enumerate().map(|(at, key)| {
+        let twin = twin(at, key);
+        Keyframe {
+            time: key.time,
+            value: k * key.value + ko * other.value_at(key.time.to_f64()) + c,
+            interp_in: side(key.interp_in, twin.map(|t| t.interp_in)),
+            interp_out: side(key.interp_out, twin.map(|t| t.interp_out)),
+        }
+    });
+    Property {
+        animation: Animation::Keyframed(keys.collect()),
+        ..a.clone()
+    }
+}
+
 impl Repeater {
+    #[must_use]
+    pub fn carried(mut self, m: &Affine) -> Repeater {
+        let n = m.0;
+        let both = |x: &Property, y: &Property, dx: f64, dy: f64| {
+            (mixed(x, n[0], y, n[2], dx), mixed(x, n[1], y, n[3], dy))
+        };
+        (self.anchor_x, self.anchor_y) = both(&self.anchor_x, &self.anchor_y, n[4], n[5]);
+        (self.position_x, self.position_y) = both(&self.position_x, &self.position_y, 0.0, 0.0);
+        if n[0] * n[3] - n[1] * n[2] < 0.0 {
+            self.rotation = mixed(&self.rotation, -1.0, &Property::zero(), 0.0, 0.0);
+        }
+        self
+    }
+
     /// The copies this repeater draws at `t`, each with its transform and the
     /// share of opacity to draw it at (0..1). One copy, identity, full
     /// opacity, for a count of one.
@@ -556,11 +609,12 @@ pub(super) fn moves(mods: &[&ShapeModifier], t: f64) -> bool {
 pub(super) fn shaped(
     mods: &[&ShapeModifier],
     mut points: Vec<(f64, f64)>,
-    closed: bool,
+    mut closed: bool,
     path: &BezierPath,
     t: f64,
 ) -> Vec<(f64, f64)> {
     let mut dense = false;
+    let mut outward = 1.0;
     let mut densify = |points: &mut Vec<(f64, f64)>| {
         if !dense {
             *points = densified(points, FINE_STEP);
@@ -589,7 +643,7 @@ pub(super) fn shaped(
             ModifierKind::Offset(o) => {
                 let amount = o.amount.value_at(t);
                 if amount != 0.0 {
-                    points = offset_polyline(&points, amount, closed);
+                    points = offset_polyline(&points, amount * outward, closed);
                     if points.len() < 2 {
                         return points;
                     }
@@ -597,13 +651,25 @@ pub(super) fn shaped(
             }
             ModifierKind::Trim(trim) => {
                 if trim.trims_at(t) {
+                    let turns = shoelace(&points);
                     points = trim.cut(&points, closed, t);
+                    if closed && !meets_itself(&points) {
+                        closed = false;
+                        outward = if turns < 0.0 { -1.0 } else { 1.0 };
+                    }
                 }
             }
             ModifierKind::Repeat(_) | ModifierKind::Morph(_) => {}
         }
     }
     points
+}
+
+fn meets_itself(points: &[(f64, f64)]) -> bool {
+    match (points.first(), points.last()) {
+        (Some(a), Some(b)) => (a.0 - b.0).hypot(a.1 - b.1) < 1e-6,
+        _ => false,
+    }
 }
 
 /// The copies `mods` draw of one piece of art at `t`, each with its

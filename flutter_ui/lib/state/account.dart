@@ -632,13 +632,13 @@ class AccountState extends ChangeNotifier {
 
   Future<void> signOut() async {
     final slot = _slot;
-    final token = _access;
-    if (token != null) {
-      try {
+    try {
+      final token = await accessToken();
+      if (token != null) {
         await _send('POST', '/v1/auth/signout', bearer: token);
-      } on CloudError {
-        // The token here is forgotten either way.
       }
+    } catch (_) {
+      // The token here is forgotten either way.
     }
     await _signedOut(slot);
   }

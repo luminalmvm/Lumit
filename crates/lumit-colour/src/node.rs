@@ -61,10 +61,9 @@ impl Tagged {
     }
 
     pub(crate) fn bool(&self, key: &str) -> bool {
-        matches!(
-            self.get(key).and_then(Tagged::scalar),
-            Some("true" | "yes" | "on")
-        )
+        ["true", "yes", "y", "on"]
+            .iter()
+            .any(|word| self.says(key, word))
     }
 
     pub(crate) fn triple(&self, key: &str, default: f32) -> [f32; 3] {
@@ -138,9 +137,10 @@ impl Tagged {
     }
 
     pub(crate) fn direction(&self) -> Direction {
-        match self.string("direction").as_deref() {
-            Some("inverse") => Direction::Inverse,
-            _ => Direction::Forward,
+        if self.says("direction", "inverse") {
+            Direction::Inverse
+        } else {
+            Direction::Forward
         }
     }
 }

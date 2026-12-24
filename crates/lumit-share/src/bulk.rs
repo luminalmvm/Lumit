@@ -272,6 +272,7 @@ struct Taking {
     peer: u32,
     path: PathBuf,
     file: Option<File>,
+    landing: bool,
     done: u64,
     total: u64,
     most: u64,
@@ -323,6 +324,11 @@ fn open_from(path: &Path, from: u64) -> std::io::Result<File> {
         .write(true)
         .truncate(false)
         .open(path)?;
+    if file.metadata()?.len() < from {
+        drop(file);
+        let _ = fs::remove_file(path);
+        return Err(std::io::ErrorKind::UnexpectedEof.into());
+    }
     file.set_len(from)?;
     file.seek(SeekFrom::End(0))?;
     Ok(file)
@@ -406,6 +412,21 @@ impl Hub {
             }
             link.peer != peer
         });
+        if !self.patient {
+            let held = |wanted: &Wanted| {
+                let item = wanted.item();
+                item.is_some_and(|item| self.holders(item).iter().any(|(who, _)| *who != 0))
+            };
+            let lost: Vec<Wanted> = {
+                let mut waiting = self.waiting.lock();
+                let (kept, lost) = waiting.drain(..).partition(held);
+                *waiting = kept;
+                lost
+            };
+            for wanted in &lost {
+                self.refuse(wanted);
+            }
+        }
         self.footage.told(News::Holders);
     }
 
@@ -462,7 +483,8 @@ impl Hub {
         if self.fetch(&wanted, None) {
             return;
         }
-        if self.patient && self.links.lock().is_empty() {
+        let held = |item| !self.holders(item).is_empty();
+        if self.patient && (self.links.lock().is_empty() || wanted.item().is_some_and(held)) {
             self.wait(wanted);
         } else {
             self.footage.told(News::Refused { wanted });
@@ -473,6 +495,12 @@ impl Hub {
         let mut waiting = self.waiting.lock();
         if !waiting.contains(&wanted) {
             waiting.push(wanted);
+        }
+    }
+
+    fn ask_or_wait(self: &Arc<Self>, peer: u32, wanted: Wanted) {
+        if !self.ask(peer, wanted.clone()) {
+            self.wait(wanted);
         }
     }
 
@@ -512,13 +540,22 @@ impl Hub {
             return false;
         };
         let linked: Vec<u32> = self.links.lock().iter().map(|l| l.peer).collect();
-        let holders = self.holders(item).into_iter().map(|(peer, _)| peer);
-        let holder = holders
-            .into_iter()
-            .find(|peer| Some(*peer) != but && linked.contains(peer));
+        let mut holders = self.holders(item).into_iter().map(|(peer, _)| peer);
+        let mut away = false;
+        let holder = holders.find(|peer| {
+            let here = linked.contains(peer);
+            let other = *peer != 0 && Some(*peer) != but;
+            away |= !here && other;
+            here && other
+        });
         match holder {
             Some(peer) => self.ask(peer, wanted.clone()),
-            None => false,
+            None => {
+                if away {
+                    self.wait(wanted.clone());
+                }
+                away
+            }
         }
     }
 
@@ -548,6 +585,7 @@ impl Hub {
             peer,
             path,
             file: None,
+            landing: false,
             done: have,
             total: 0,
             told: Instant::now(),
@@ -611,26 +649,16 @@ impl Hub {
         if sends.is_ok() && makes.is_ok() {
             // What was being taken when the last link dropped is asked for
             // again from where it stopped, and what waited for a link too.
-            let again: Vec<Wanted> = {
-                let mut taking = self.taking.lock();
-                let mine: Vec<u64> = taking
-                    .iter()
-                    .filter(|(_, t)| t.peer == peer)
-                    .map(|(request, _)| *request)
-                    .collect();
-                mine.iter()
-                    .filter_map(|request| taking.remove(request))
-                    .map(|t| t.wanted)
-                    .collect()
-            };
+            let again = self.put_down(peer);
             let waited = if self.host && !self.patient {
                 Vec::new()
             } else {
                 std::mem::take(&mut *self.waiting.lock())
             };
             for wanted in again.into_iter().chain(waited) {
-                self.ask(peer, wanted);
+                self.ask_or_wait(peer, wanted);
             }
+            self.ask_more(peer);
             receiver.patience(QUIET);
             self.read_loop(peer, &mut receiver);
         }
@@ -656,18 +684,7 @@ impl Hub {
     /// what it was owed is let go of.
     fn dropped(self: &Arc<Self>, peer: u32) {
         self.owed.lock().retain(|o| o.peer != peer);
-        let lost: Vec<Wanted> = {
-            let mut taking = self.taking.lock();
-            let mine: Vec<u64> = taking
-                .iter()
-                .filter(|(_, t)| t.peer == peer)
-                .map(|(request, _)| *request)
-                .collect();
-            mine.iter()
-                .filter_map(|request| taking.remove(request))
-                .map(|t| t.wanted)
-                .collect()
-        };
+        let lost = self.put_down(peer);
         let waited = if self.patient {
             Vec::new()
         } else {
@@ -676,10 +693,22 @@ impl Hub {
         for wanted in lost.into_iter().chain(waited) {
             if self.patient {
                 self.wait(wanted);
-            } else if !self.stopped() && !self.fetch(&wanted, Some(peer)) {
+            } else if !self.stopped() && !self.fetch(&wanted, None) {
                 self.refuse(&wanted);
             }
         }
+    }
+
+    fn put_down(&self, peer: u32) -> Vec<Wanted> {
+        let mut taking = self.taking.lock();
+        let mine: Vec<u64> = taking
+            .iter()
+            .filter(|(_, t)| t.peer == peer && !t.landing)
+            .map(|(request, _)| *request)
+            .collect();
+        mine.iter()
+            .filter_map(|request| Some(taking.remove(request)?.wanted))
+            .collect()
     }
 
     fn refuse(&self, wanted: &Wanted) {
@@ -894,25 +923,28 @@ impl Hub {
     }
 
     fn whole(self: &Arc<Self>, peer: u32, request: u64, total: u64) -> bool {
-        let taken = {
+        let mut taken = {
             let mut taking = self.taking.lock();
-            match taking.get(&request) {
-                Some(t) if t.peer == peer => taking.remove(&request),
-                _ => return true,
+            let Some(t) = taking.get_mut(&request).filter(|t| t.peer == peer) else {
+                return true;
+            };
+            t.landing = true;
+            Taking {
+                wanted: t.wanted.clone(),
+                path: t.path.clone(),
+                file: t.file.take(),
+                ..*t
             }
         };
-        let Some(mut taken) = taken else {
-            return true;
-        };
-        self.ask_more(peer);
         let landed = taken.done == total && taken.total == total && {
             let flushed = taken
                 .file
                 .take()
                 .is_some_and(|file| file.sync_all().is_ok());
-            let _ = fs::remove_file(&taken.path);
-            flushed && fs::rename(part(&taken.path), &taken.path).is_ok()
+            flushed && lumit_ingress::files::rename(&part(&taken.path), &taken.path).is_ok()
         };
+        self.taking.lock().remove(&request);
+        self.ask_more(peer);
         if !landed {
             let _ = fs::remove_file(part(&taken.path));
             self.refuse(&taken.wanted);

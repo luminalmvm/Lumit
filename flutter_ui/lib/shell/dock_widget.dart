@@ -4,7 +4,7 @@ import 'dart:math' show max, min;
 import 'dart:ui' show ViewFocusEvent, ViewFocusState;
 
 import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, kIsWeb;
+    show defaultTargetPlatform, kIsWeb, mergeSort;
 import 'package:flutter/gestures.dart'
     show GestureBinding, PointerScrollEvent, PointerSignalEvent;
 import 'package:flutter/rendering.dart' show RenderOffstage;
@@ -267,11 +267,12 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
   late final _DragController _drag = _DragController(
     paneKey: _paneKey,
     headerKey: _headerKey,
+    inGroup: (id) => (groupOf(widget.root, id)?.children.length ?? 0) > 1,
     // Floating windows stand above the main one, the latest on top, so a
     // pointer over one that covers part of the main window is over it.
     panes: () => [
       if (!(_drag.dragged != null && mainWindowOnly(_drag.dragged!.panel)))
-        for (final w in widget.root.windows.reversed) ...panesIn(w.root),
+        for (final w in _frontFirst) ...panesIn(w.root),
       ...mainPanesIn(widget.root),
     ],
     places: _places,
@@ -282,6 +283,15 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
     onFloat: _float,
     onOutside: _outline,
   );
+
+  int _raises = 0;
+
+  List<DockWindow> get _frontFirst {
+    int raised(DockWindow w) => _hosts[w.id]?.raised ?? 0;
+    final all = widget.root.windows.reversed.toList();
+    mergeSort(all, compare: (a, b) => raised(b) - raised(a));
+    return all;
+  }
 
   /// The outline sent last, so a pointer standing still sends nothing.
   Rect? _outlined;
@@ -548,7 +558,9 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
   void _replace() {
     for (final w in widget.root.windows) {
       final host = _hosts[w.id];
-      if (host == null || host.placed == w.frame) continue;
+      if (host == null) continue;
+      unawaited(NativeWindows.setOnTop(host.window.handle, w.onTop));
+      if (host.placed == w.frame) continue;
       host.placed = w.frame;
       final frame = w.frame;
       if (frame == null) continue;
@@ -597,7 +609,10 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
     final host = _hosts[id];
     if (host == null || !mounted) return;
     final active = host.window.isActivated;
-    if (active && !host.active) _focusWindow(id);
+    if (active && !host.active) {
+      host.raised = ++_raises;
+      _focusWindow(id);
+    }
     host.active = active;
     host.soon(() => _noteFrame(id));
   }
@@ -683,7 +698,7 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
     _places.clear();
     for (final MapEntry(key: view, value: frame) in asked.entries) {
       final f = await frame;
-      if (f != null && f.placed) {
+      if (f != null && f.placed && !f.minimised) {
         _places[view] = (client: f.client, scale: f.scale);
       }
     }
@@ -1186,6 +1201,7 @@ class _DragController extends ChangeNotifier {
   final GlobalKey Function(PaneId) paneKey;
   final GlobalKey Function(PaneId) headerKey;
   final Iterable<PaneId> Function() panes;
+  final bool Function(PaneId) inGroup;
 
   final Map<int, _ViewPlace> places;
   final Future<void> Function() onStart;
@@ -1205,6 +1221,7 @@ class _DragController extends ChangeNotifier {
     required this.paneKey,
     required this.headerKey,
     required this.panes,
+    required this.inGroup,
     required this.places,
     required this.onStart,
     required this.onGhostShow,
@@ -1350,6 +1367,10 @@ class _DragController extends ChangeNotifier {
       if (hit == null) continue;
       hoveredPanel = id;
       dropPosition = _positionIn(hit.rect, hit.point);
+      if (id == dragged &&
+          (dropPosition == DropPosition.stack || !inGroup(id))) {
+        dropPosition = null;
+      }
       return;
     }
     for (final id in panes()) {
@@ -1983,6 +2004,8 @@ class _TabStripState extends State<_TabStrip> {
 
   void _front(int i) {
     widget.tabs.active = i;
+    _DockScope.of(context)?.widget.activePanel.value =
+        widget.tabs.children[i].id;
     widget.onChanged();
   }
 
@@ -2293,9 +2316,13 @@ class _TabPillState extends State<_TabPill> {
       widget.onPressed();
       return;
     }
-    final maximised = _DockScope.of(context)?.widget.maximised;
+    final dock = _DockScope.of(context);
+    final maximised = dock?.widget.maximised;
     if (maximised == null) return;
-    maximised.value = maximised.value == widget.pane ? null : widget.pane;
+    maximised.value =
+        shownMaximised(dock!.widget.root, maximised.value, widget.pane)
+            ? null
+            : widget.pane;
   }
 
   @override
@@ -2551,6 +2578,7 @@ void _showPaneMenu(
             if (shown.length > 1) ...[
               ..._tabRows(group!, shown, group.active, () => close(null), (i) {
                 group.active = i;
+                dock?.widget.activePanel.value = group.children[i].id;
                 onGroupChanged?.call();
               }),
               const MenuDivider(),
@@ -2577,11 +2605,15 @@ void _showPaneMenu(
                 key: const ValueKey('tab-menu-maximise'),
                 onPressed: () {
                   close(null);
-                  maximised.value = maximised.value == pane ? null : pane;
+                  maximised.value =
+                      shownMaximised(dock.widget.root, maximised.value, pane)
+                          ? null
+                          : pane;
                 },
                 child: MenuLabel(l10n.maximisePanel,
                     action: 'panel.maximise',
-                    ticked: maximised.value == pane),
+                    ticked:
+                        shownMaximised(dock!.widget.root, maximised.value, pane)),
               ),
             if (windows) ...[
               const MenuDivider(),
@@ -2820,6 +2852,7 @@ class _StackGroup extends StatelessWidget {
                   tabs.setOpen(pane, !isOpen);
                   if (!isOpen) {
                     tabs.active = tabs.children.indexWhere((c) => c.id == pane);
+                    activePanel.value = pane;
                   }
                   onChanged();
                 },
@@ -3438,6 +3471,7 @@ class _Host {
   FloatingFrame? placed;
 
   bool active = false;
+  int raised = 0;
 
   String? title;
 

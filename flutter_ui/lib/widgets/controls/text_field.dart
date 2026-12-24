@@ -203,6 +203,10 @@ class HouseTextField extends StatefulWidget {
   /// caller gets: a well is one line unless somebody asks for a page.
   final bool multiline;
 
+  final bool keepsLines;
+
+  final bool readOnly;
+
   /// Tab indents instead of moving focus on, for a well that holds code.
   /// Only with [multiline]; a note or a description keeps Tab for moving on.
   final bool indentOnTab;
@@ -256,6 +260,8 @@ class HouseTextField extends StatefulWidget {
     this.topAlign = false,
     this.hint,
     this.multiline = false,
+    this.keepsLines = false,
+    this.readOnly = false,
     this.indentOnTab = false,
     this.scrollController,
     this.leading,
@@ -339,6 +345,9 @@ class _HouseTextFieldState extends State<HouseTextField>
   int? highlightedSuggestion;
 
   void _changed() {
+    if (_submitted != null && widget.controller.text != _submitted) {
+      _left = false;
+    }
     if (widget.autofill == null) {
       setState(() {});
       return;
@@ -390,7 +399,8 @@ class _HouseTextFieldState extends State<HouseTextField>
         return KeyEventResult.handled;
       }
 
-      if (event.logicalKey == LogicalKeyboardKey.enter) {
+      if (event.logicalKey == LogicalKeyboardKey.enter ||
+          event.logicalKey == LogicalKeyboardKey.numpadEnter) {
         if (highlightedSuggestion != null) {
           _applySuggestion(highlightedSuggestion!);
           return KeyEventResult.handled;
@@ -555,6 +565,8 @@ class _HouseTextFieldState extends State<HouseTextField>
     final scope = ThemeScope.of(context);
     final t = scope.theme;
     final hint = widget.hint;
+    final many = widget.multiline ||
+        widget.keepsLines && widget.controller.text.contains('\n');
     final leading = widget.leading;
     final m = t.m;
     final states = {if (_focus.hasFocus) WidgetState.focused};
@@ -614,8 +626,9 @@ class _HouseTextFieldState extends State<HouseTextField>
                     // A page rather than a line: `expands` fills the height the
                     // caller gave the well, and the multiline keyboard type is
                     // what makes Enter a newline instead of a submission.
-                    maxLines: widget.multiline ? null : 1,
-                    expands: widget.multiline,
+                    maxLines: many ? null : 1,
+                    expands: many,
+                    readOnly: widget.readOnly,
                     obscureText: widget.obscure,
                     enableSuggestions: !widget.obscure,
                     autocorrect: !widget.obscure,

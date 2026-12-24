@@ -6,6 +6,7 @@ use super::*;
 use crate::api::layer::{BridgeSpan, LayerReference};
 use crate::api::project::ProjectReference;
 use crate::api::state::LumitBridgeState;
+use lumit_core::time::CompTime;
 
 /// A project with one comp holding four Nulls, top of the stack first.
 fn comp_with_four() -> (ProjectReference, CompositionReference, Vec<LayerReference>) {
@@ -147,6 +148,35 @@ fn a_headers_effects_cross_and_edit_through_the_shared_lookup() {
         .effects
         .is_empty());
     assert!(comp.get_group_effects(Uuid::now_v7()).is_err());
+}
+
+#[test]
+fn a_headers_effect_copies_saves_resets_and_takes_a_preset() {
+    let (_project, comp, layers) = comp_with_four();
+    let group = comp
+        .group_layers(ids(&layers)[1..3].to_vec(), "Titles".into())
+        .expect("a group");
+    comp.set_group_pass_through(group, false)
+        .expect("a picture of its own");
+    comp.add_group_effect(group, "lens_flare".into())
+        .expect("a flare");
+    let member = &layers[1];
+    let held = comp.get_group_effects(group).expect("handles");
+    let id = held[0].id();
+    let seeded = member.seeded_defaults(id).expect("where it starts");
+    assert!(!seeded.is_empty(), "the group's own picture has a middle");
+    for row in seeded {
+        assert_eq!(held[0].get_value(row.id).expect("a value"), row.value);
+    }
+
+    member.copy_effects(vec![id]).expect("copied");
+    let text = member.save_preset("Move".into(), Some(id)).expect("saved");
+    member
+        .load_preset(text, None, Some(0), Some(group))
+        .expect("loaded");
+    let model = comp.get_model().expect("model");
+    assert_eq!(model.groups[0].effects.len(), 2);
+    assert!(model.layers.iter().all(|e| e.info.effects.is_empty()));
 }
 
 /// A link that would cross the new comp's edge is kept by a hidden copy on
@@ -408,6 +438,24 @@ fn a_selection_slide_moves_every_layer_as_one_step_and_clamps_as_a_unit() {
         7,
         "and the set kept its shape rather than folding against it"
     );
+}
+
+#[test]
+fn a_layer_between_frames_slides_right_to_the_start() {
+    let (_project, comp, layers) = comp_with_four();
+    let at = |num: i64| lumit_core::time::Rational::new(num, 1000).unwrap();
+    layers[0]
+        .commit(lumit_core::ops::Op::SetLayerSpan {
+            comp: comp.id(),
+            layer: layers[0].id(),
+            in_point: CompTime(at(173)),
+            out_point: CompTime(at(2173)),
+            start_offset: CompTime(at(173)),
+        })
+        .unwrap();
+    comp.slide_layers(vec![layers[0].id()], -100, 0).unwrap();
+    let moved = layers[0].item().unwrap();
+    assert_eq!((moved.in_point.0, moved.out_point.0), (at(0), at(2000)));
 }
 
 /// Staggering places each layer a step after the one before it, from the

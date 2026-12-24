@@ -99,7 +99,8 @@ class _DropperLayerState extends State<DropperLayer> {
   /// what makes a press on a picture nothing has been read of commit nothing.
   DropperSample? _staged;
 
-  bool _dragging = false;
+  bool get _dragging => widget.uiState.dropperPicking;
+  set _dragging(bool picking) => widget.uiState.dropperPicking = picking;
 
   /// The box of the layer a point pick is in, read once when the press lands
   /// so the drag asks nothing more. Null picks in the composition's pixels.
@@ -135,7 +136,13 @@ class _DropperLayerState extends State<DropperLayer> {
   /// wherever the last pick happened — before the pointer had gone anywhere
   /// near the Viewer. The magnifier belongs to the pointer being over the
   /// picture, and nothing else.
+  String? _armedId;
+
   void _onArmChanged() {
+    final id = widget.uiState.dropper.value?.id;
+    final same = id != null && id == _armedId;
+    _armedId = id;
+    if (same) return;
     _hideViewfinder();
     // Whatever a drag had staged belongs to the arm that is going, not to the
     // one arriving. No revert here: disarming is *also* what a committed pick
@@ -233,9 +240,14 @@ class _DropperLayerState extends State<DropperLayer> {
             // holds every pixel a wider region could want.
             setState(() =>
                 _region = nextDropperRegion(_region, scroll < 0 ? 1 : -1));
+            if (_cursor case final at? when _dragging) _stage(arm, at);
             _viewfinderEntry?.markNeedsBuild();
           },
-          onPointerDown: (e) => _pressed(arm, e.localPosition, e.position),
+          onPointerDown: (e) {
+            if (e.buttons == kPrimaryButton) {
+              _pressed(arm, e.localPosition, e.position);
+            }
+          },
           onPointerUp: (e) => _released(arm, e.localPosition),
           onPointerCancel: (_) => _abandon(),
           child: const SizedBox.expand(),
@@ -356,6 +368,9 @@ class _DropperLayerState extends State<DropperLayer> {
     final window = widget.uiState.dropperPatch.value;
     if (window == null) return false;
     if (window.frame.toInt() != widget.uiState.playheadFrame.value) {
+      return false;
+    }
+    if (widget.uiState.dropperRevision != widget.uiState.model.heldRevision) {
       return false;
     }
     if (window.layerAlone !=

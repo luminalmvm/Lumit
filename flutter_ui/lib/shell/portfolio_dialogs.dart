@@ -10,7 +10,8 @@ import 'package:flutter/widgets.dart';
 
 import '../l10n/strings.dart';
 import '../panels/timeline_extras_frb.dart' show showMenuAt;
-import '../state/keymap.dart' show chordLabel;
+import '../state/file_dialogs.dart' show whilePicking;
+import '../state/keymap.dart' show chordLabel, wheelDelta;
 import '../state/portfolio.dart';
 import '../widgets/controls.dart';
 import 'dialog_frame.dart';
@@ -27,11 +28,11 @@ Future<void> showPortfolioPictureMenu(BuildContext context, Offset at,
           onPressed: () {
             close(null);
             unawaited(() async {
-              final file = await openFile(acceptedTypeGroups: [
+              final file = await whilePicking(() => openFile(acceptedTypeGroups: [
                 XTypeGroup(
                     label: l10n.portfolioPicture,
                     extensions: const ['png', 'jpg', 'jpeg', 'webp'])
-              ]);
+              ]));
               if (file == null || !context.mounted) return;
               final bytes = await File(file.path).readAsBytes();
               if (!context.mounted) return;
@@ -375,7 +376,7 @@ class _CropState extends State<_Crop> {
                 onPointerSignal: (e) {
                   if (e is PointerScrollEvent) {
                     setState(() => _zoom = (_zoom *
-                            (e.scrollDelta.dy > 0 ? 0.92 : 1.08))
+                            (wheelDelta(e) > 0 ? 0.92 : 1.08))
                         .clamp(1, 6));
                   }
                 },

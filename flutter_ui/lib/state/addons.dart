@@ -335,14 +335,20 @@ class AddonService extends ChangeNotifier {
   /// The engine sweeps its own staging folder on every scan; `.downloads` is
   /// this side's and nothing else ever looks in it, so a crash or a power cut
   /// in the middle of a fetch would otherwise leave a few hundred megabytes in
-  /// the user's data folder for good. Never while something is in flight: the
-  /// file being written is in there.
+  /// the user's data folder for good. Never while something is in flight here,
+  /// nor for an hour after a write, as another Lumit may be fetching.
   void _sweepDownloads() {
     final root = _folder;
     if (root == null || busy) return;
     try {
       final folder = Directory('$root${Platform.pathSeparator}.downloads');
-      if (folder.existsSync()) folder.deleteSync(recursive: true);
+      if (!folder.existsSync()) return;
+      final recent = DateTime.now().subtract(const Duration(hours: 1));
+      for (final left in folder.listSync().whereType<Directory>()) {
+        final files = left.listSync();
+        if (files.any((f) => f.statSync().modified.isAfter(recent))) continue;
+        left.deleteSync(recursive: true);
+      }
     } catch (_) {
       // A file the system will not let go of is not worth a sentence about it;
       // the next time the page is opened it goes.
@@ -441,15 +447,20 @@ class AddonService extends ChangeNotifier {
     notifyListeners();
 
     final downloads = <Map<String, dynamic>>[];
-    for (var i = 0; i < beside.length; i++) {
-      final digest = await crypto.sha256.bind(beside[i].openRead()).first;
-      downloads.add(<String, dynamic>{
-        'url': beside[i].uri.toString(),
-        'sha256': digest.toString(),
-        'size': beside[i].lengthSync(),
-        'unpack': 'file',
-        'dest': names[i],
-      });
+    try {
+      for (var i = 0; i < beside.length; i++) {
+        final digest = await crypto.sha256.bind(beside[i].openRead()).first;
+        downloads.add(<String, dynamic>{
+          'url': beside[i].uri.toString(),
+          'sha256': digest.toString(),
+          'size': beside[i].lengthSync(),
+          'unpack': 'file',
+          'dest': names[i],
+        });
+      }
+    } catch (_) {
+      _fail(AddonFailure.manifest);
+      return;
     }
     final local = <String, dynamic>{
       ...manifest,

@@ -1,0 +1,77 @@
+use std::sync::Arc;
+
+use super::{Animation, Property};
+use crate::expression::ExpressionContext;
+use crate::model::{EffectInstance, EffectValue};
+
+const JUST_BEFORE: f64 = 1.0e-9;
+
+impl Property {
+    #[must_use]
+    pub fn run(&self, lt: f64) -> f64 {
+        let keys = match &self.animation {
+            Animation::Static(_) | Animation::Expression(_) => return self.value_at(lt) * lt,
+            Animation::Keyframed(keys) => keys,
+        };
+        let (from, to, sign) = if lt >= 0.0 {
+            (0.0, lt, 1.0)
+        } else {
+            (lt, 0.0, -1.0)
+        };
+        let mut cuts = vec![from];
+        cuts.extend(
+            keys.iter()
+                .map(|k| k.time.to_f64())
+                .filter(|&k| k > from && k < to),
+        );
+        cuts.push(to);
+        sign * cuts
+            .windows(2)
+            .map(|w| self.simpson(w[0], w[1]))
+            .sum::<f64>()
+    }
+
+    fn simpson(&self, a: f64, b: f64) -> f64 {
+        const N: usize = 16;
+        let h = (b - a) / N as f64;
+        let sum: f64 = (0..=N)
+            .map(|i| {
+                let (weight, at) = match i {
+                    0 => (1.0, a),
+                    N => (1.0, b - (b - a) * JUST_BEFORE),
+                    i if i % 2 == 1 => (4.0, a + h * i as f64),
+                    i => (2.0, a + h * i as f64),
+                };
+                weight * self.value_at(at)
+            })
+            .sum();
+        sum * h / 3.0
+    }
+
+    #[must_use]
+    pub fn mean_rate(&self, from: f64, to: f64, now: f64) -> f64 {
+        match self.animation {
+            Animation::Keyframed(_) if to != from => (self.run(to) - self.run(from)) / (to - from),
+            _ => now,
+        }
+    }
+}
+
+impl EffectInstance {
+    #[must_use]
+    pub fn mean_rate(
+        &self,
+        id: &str,
+        (from, to): (f64, f64),
+        context: Arc<ExpressionContext>,
+    ) -> Option<f64> {
+        let EffectValue::Float(p) = self.param(id)? else {
+            return None;
+        };
+        Some(p.mean_rate(from, to, p.value_at_with_context(to, context)))
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests;

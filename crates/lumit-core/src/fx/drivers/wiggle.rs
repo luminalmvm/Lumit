@@ -67,8 +67,17 @@ impl EffectDef for WiggleDef {
         }
     }
 
+    fn resolve_derived(
+        &self,
+        cx: &crate::fx::registry::ResolveCx<'_>,
+        push: &mut dyn FnMut(crate::fx::params::ParamId, Value),
+    ) {
+        super::pace::push_pace(cx, "frequency", push);
+    }
+
     fn eval_driver(&self, cx: &DriverCx<'_>, push: &mut dyn FnMut(&'static str, Value)) {
-        let p = Wiggle::read(cx.params);
+        let mut p = Wiggle::read(cx.params);
+        p.frequency = super::pace::pace(cx.params, p.frequency);
         push(VALUE_PORT, Value::Float(p.amount * wobble(cx, p.frequency)));
     }
 }

@@ -2088,7 +2088,10 @@ pub fn collapse_state(doc: &Document, comp: &Composition, layer: &Layer, lt: f64
         || !layer.paint.is_empty()
         // §1.4: any live effect on the Precomp layer itself — its stack runs
         // on the nested comp's raster, which splicing never produces.
-        || (layer.switches.fx && layer.effects.iter().any(|e| e.enabled))
+        || (layer.switches.fx
+            && (layer.effects.iter().chain(&layer.styles)).any(|e| e.enabled))
+        || crate::group::effects_pass_to(comp, layer.id)
+        || layer.matte.is_some()
         // Flow makes its frame from two nested pictures.
         || matches!(layer.interpolation, crate::retime::Interpolation::Flow(_))
         || layer.blend != BlendMode::Normal
@@ -2548,6 +2551,12 @@ impl Composition {
         } else if let Ok(v) = serde_json::to_value(start) {
             self.extra.insert(Self::START_TIMECODE_KEY.to_owned(), v);
         }
+    }
+
+    #[must_use]
+    pub fn parent_of(&self, layer: &Layer) -> Option<&Layer> {
+        let parent = layer.parent?;
+        self.layers.iter().find(|l| l.id == parent)
     }
 
     /// Every effect instance this composition holds, wherever it sits: on a
@@ -3141,6 +3150,28 @@ impl Layer {
         }
     }
 
+    #[must_use]
+    pub fn source_reach(&self) -> (f64, f64) {
+        let offset = self.start_offset.0.to_f64();
+        let (from, to) = (
+            self.in_point.0.to_f64() - offset,
+            self.out_point.0.to_f64() - offset,
+        );
+        let steps = if self.retime.is_some() { 256 } else { 1 };
+        let keys = match self.retime.as_ref().map(|r| &r.animation) {
+            Some(crate::anim::Animation::Keyframed(keys)) => keys.as_slice(),
+            _ => &[],
+        };
+        let turns = keys.iter().map(|k| k.time.to_f64());
+        (0..=steps)
+            .map(|i| from + (to - from) * f64::from(i) / f64::from(steps))
+            .chain(turns.filter(|t| *t > from && *t < to))
+            .map(|t| self.source_time_at(t))
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), s| {
+                (low.min(s), high.max(s))
+            })
+    }
+
     /// Where the playhead lands inside this layer's nested comp when the user
     /// opens it from here, standing at outer comp time `t`.
     ///
@@ -3319,6 +3350,7 @@ pub fn art_shift(layer: &Layer, lt: f64) -> (f64, f64) {
     let LayerKind::Shape { contents } = &layer.kind else {
         return (0.0, 0.0);
     };
+    let _on = crate::expression::OnLayer::of(layer, lt);
     match (
         crate::shape::contents_bounds(contents, lt),
         crate::shape::contents_bounds(contents, 0.0),
@@ -5078,6 +5110,30 @@ mod tests {
         assert_eq!(
             collapse_state(&doc, &comp, &effected, 1.0),
             CollapseState::Active
+        );
+        let mut styled = pre.clone();
+        styled
+            .styles
+            .push(crate::fx::builtins::instantiate("drop_shadow").unwrap());
+        assert_eq!(
+            collapse_state(&doc, &comp, &styled, 1.0),
+            CollapseState::Forced
+        );
+        styled.switches.fx = false;
+        assert_eq!(
+            collapse_state(&doc, &comp, &styled, 1.0),
+            CollapseState::Active
+        );
+        let mut matted = pre.clone();
+        matted.matte = Some(MatteRef {
+            layer: comp.layers[0].id,
+            channel: MatteChannel::Alpha,
+            inverted: false,
+            source: LayerInputSource::default(),
+        });
+        assert_eq!(
+            collapse_state(&doc, &comp, &matted, 1.0),
+            CollapseState::Forced
         );
         let mut blended = pre.clone();
         blended.blend = BlendMode::Add;

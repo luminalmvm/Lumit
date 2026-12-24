@@ -285,7 +285,7 @@ impl Remote {
             };
             all.retain(|said| {
                 let check = matches!(said.what, For::Check { .. });
-                let gone = check && said.tries >= CHECK_TRIES;
+                let gone = check && (said.tries >= CHECK_TRIES || room.find(&said.to).is_none());
                 if gone {
                     gave_up.push(said.clone());
                 }

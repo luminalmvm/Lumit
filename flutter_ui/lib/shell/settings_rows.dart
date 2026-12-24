@@ -303,7 +303,7 @@ Widget storageKept(LumitTheme t) => StatefulBuilder(
                 return;
               }
               await forgetUnused(recent);
-              setState(() {});
+              if (context.mounted) setState(() {});
             },
             child: Text(l10n.clear, style: t.small),
           ),

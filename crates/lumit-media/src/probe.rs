@@ -155,7 +155,9 @@ pub(crate) fn stand_in_size(
     let (cw, ch) = coded;
     let within = |own: u32, coded: u32| own > coded && own <= coded * 4 + 8 && own <= 16384;
     let shape = |w: u32, h: u32| f64::from(w) / f64::from(h.max(1));
-    let alike = (shape(w, h) / shape(cw, ch) - 1.0).abs() < 0.02;
+    let rows = f64::from(cw) / shape(w, h);
+    let alike =
+        (shape(w, h) / shape(cw, ch) - 1.0).abs() < 0.02 || (rows - f64::from(ch)).abs() < 3.0;
     (cw > 0 && ch > 0 && within(w, cw) && within(h, ch) && alike).then_some((w, h))
 }
 
@@ -478,9 +480,9 @@ pub(crate) fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaErro
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
-    let input = crate::known::open(src)?;
+    let mut input = crate::known::open(src)?;
 
-    let duration_seconds = if input.duration > 0 {
+    let mut duration_seconds = if input.duration > 0 {
         input.duration as f64 / f64::from(ffi::AV_TIME_BASE)
     } else {
         0.0
@@ -568,6 +570,9 @@ pub(crate) fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaErro
         if let Some((width, height)) = crate::exr::pass_size(src) {
             (video.width, video.height) = (width, height);
         }
+    }
+    if let Some(counted) = crate::undated::counted_length(&mut input) {
+        duration_seconds = counted;
     }
     Ok(MediaProbe {
         duration_seconds,

@@ -17,10 +17,11 @@ import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/widgets/controls.dart'
-    show closeLumitPopups, lumitPopupOpen;
+    show DragValueField, closeLumitPopups, lumitPopupOpen;
 
 import 'frb_test_support.dart';
 
@@ -106,6 +107,31 @@ void main() {
     await tester.pump();
     expect(music, findsOneWidget,
         reason: 'the twirl brings them back for a look');
+  });
+
+  testWidgets('a level typed on the row goes into the master keys',
+      (tester) async {
+    final p = await mount(tester);
+    p.comp.setMasterVolume(
+        value: BridgeScalar.keyframed([
+      for (final (frame, db) in [(0, -20.0), (60, 0.0)])
+        BridgeKeyframe(
+            time: p.comp.timeOfFrame(frame: frame),
+            value: db,
+            interpIn: const BridgeSideInterp.linear(),
+            interpOut: const BridgeSideInterp.linear()),
+    ]));
+    await mix(tester, p);
+
+    DragValueField well() => tester.widget<DragValueField>(
+        find.byKey(const ValueKey('tl-sound-mix-db')));
+    expect(well().value, -20);
+
+    well().onChanged(-6);
+    await tester.pump();
+    final now = p.comp.masterVolume() as BridgeScalar_Keyframed;
+    expect([for (final k in now.field0) k.value], [-6, 0]);
+    expect(well().value, -6);
   });
 
   testWidgets('the row menu converts the mix to a precomp', (tester) async {

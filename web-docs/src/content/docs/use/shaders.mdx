@@ -31,7 +31,8 @@ in a message count from the first line of your text.
 - The window is resized by its grip and opens at the size it was left.
 
 **Load from file…** reads a `.wgsl` file. Its text is copied into the project, and the
-file is not read again.
+file is not read again. On a shader built from a graph it asks to detach
+the graph first.
 
 A shader that will not compile draws its input unchanged, and its card in
 [Effect controls](/panels/effect-controls/#badges) wears **This shader did not compile**
@@ -208,8 +209,8 @@ and the panel sets the rest:
 An unwired input reads 0, except:
 
 - **Sample** reads the effect's own picture, at the place being drawn.
-- **Clamp**'s **high**, **Smooth step**'s **high**, **Power**'s **y**, **Blend**'s
-  **amount** and **Combine 4**'s **w** read 1.
+- **Clamp**'s **high**, **Smooth step**'s **high**, **Power**'s **y**, **Divide**'s and
+  **Modulo**'s **b**, **Blend**'s **amount** and **Combine 4**'s **w** read 1.
 - **Tint**'s **tint** reads white.
 
 ### The graph and the text

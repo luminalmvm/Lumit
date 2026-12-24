@@ -292,7 +292,7 @@ class _ThemeEditorState extends State<_ThemeEditor> {
     if (!mounted || keep == null) return;
     if (keep) {
       await _save();
-      if (!mounted) return;
+      if (!mounted || _dirty) return;
     } else {
       _revert();
     }

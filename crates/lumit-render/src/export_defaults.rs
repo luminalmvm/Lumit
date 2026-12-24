@@ -107,7 +107,8 @@ impl ExportDefaults {
         }
         let text =
             serde_json::to_string_pretty(self).map_err(|e| format!("export defaults: {e}"))?;
-        std::fs::write(path, text).map_err(|e| format!("export defaults: {e}"))
+        lumit_ingress::files::write_whole(path, text.as_bytes())
+            .map_err(|e| format!("export defaults: {e}"))
     }
 
     pub fn save_default(&self) -> Result<(), String> {

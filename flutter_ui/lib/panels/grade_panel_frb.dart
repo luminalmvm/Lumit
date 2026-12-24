@@ -23,7 +23,6 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/grade_groups.dart';
 import 'package:lumit_flutter/src/rust/api/grade_lut.dart';
 import 'package:lumit_flutter/src/rust/api/grade_shared.dart';
-import 'package:lumit_flutter/src/rust/api/grade_shots.dart';
 import 'package:lumit_flutter/src/rust/api/grade_versions.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';

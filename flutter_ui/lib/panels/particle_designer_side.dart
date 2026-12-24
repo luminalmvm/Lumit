@@ -113,7 +113,7 @@ extension _Side on _ParticleDesignerState {
       onWritePair: (e, values) => _edit(() {
         _dragging = false;
         _values[e]?.addAll(values);
-      }),
+      }, joined: _dragging && (_coalesce?.startsWith('$e/') ?? false)),
       onTogglePair: _togglePair,
       onSwapColours: _swapColours,
       isGroupOpen: _groupOpen,
@@ -340,7 +340,7 @@ extension _Side on _ParticleDesignerState {
         for (final i in shown)
           if (i != 0 && i != 3)
             RampStop(
-                id: i, position: stops[i], colour: colours[i], opacity: 100),
+                position: stops[i], colour: colours[i], opacity: 100),
       ],
     );
     const bar = 16.0;
@@ -410,12 +410,10 @@ extension _Side on _ParticleDesignerState {
                           child: Container(
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              color: documentColour(
-                                (colours[i].r.clamp(0.0, 1.0) * 255).round(),
-                                (colours[i].g.clamp(0.0, 1.0) * 255).round(),
-                                (colours[i].b.clamp(0.0, 1.0) * 255).round(),
-                                255,
-                              ),
+                              color: PickedColour(colours[i].r, colours[i].g,
+                                      colours[i].b)
+                                  .onScreen
+                                  .clipped,
                               border: Border.all(color: t.textPrimary),
                             ),
                           ),
@@ -441,6 +439,10 @@ extension _Side on _ParticleDesignerState {
       _ => (0.0, 1.0),
     };
     BridgeEffectValue valueOf(PickedColour p) {
+      final c = switch (_values[id]?[row]) {
+        BridgeEffectValue_Colour(:final field0) => field0,
+        _ => value.field0,
+      };
       BridgeScalar to(BridgeScalar was, double v) => scalarWithValueAt(
           was, v.clamp(min, max).toDouble(), widget.comp, _frame);
       return BridgeEffectValue.colour(BridgeColour(

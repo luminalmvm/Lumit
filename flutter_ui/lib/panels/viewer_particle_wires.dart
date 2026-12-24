@@ -9,10 +9,16 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/particle_wires.dart';
 import 'package:lumit_flutter/state/tools.dart';
 
+import 'package:provider/provider.dart';
+import 'package:uuid/uuid.dart';
+
 import '../widgets/controls.dart' show ThemeScope, dragDevices;
+import '../widgets/drag_escape.dart';
 import 'effect_param_row_frb.dart' show EffectStackEditor;
 import 'graph_panel.dart' show drivenParamsOf;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'layer_fold_frb.dart' show asOneUndoStep;
+import 'particulate_systems.dart' show particulateShared;
 import 'viewer_gizmo.dart' show LayerBox, gizmoAnchorSlop;
 import 'viewer_gizmo_3d.dart' show Gizmo3d, Vec3;
 import 'viewer_tool_cursor.dart' show paintAnchorMark;
@@ -235,6 +241,7 @@ class ViewerParticleWires extends StatefulWidget {
 
 class _ViewerParticleWiresState extends State<ViewerParticleWires> {
   final EffectStackEditor _editor = EffectStackEditor();
+  final DragEscape _escape = DragEscape();
   final Map<String, BridgeParticleWires?> _held = {};
   (int?, int)? _heldAt;
   _Drag? _drag;
@@ -312,6 +319,7 @@ class _ViewerParticleWiresState extends State<ViewerParticleWires> {
   @override
   void dispose() {
     _changes.removeListener(_refresh);
+    _escape.dispose();
     _editor.clear();
     super.dispose();
   }
@@ -452,6 +460,7 @@ class _ViewerParticleWiresState extends State<ViewerParticleWires> {
   void _start(_System s, BridgeParticleHandle h, Offset patch, Offset down) {
     _cancel();
     if (_locked(s, h)) return;
+    if (widget.host == null) _escape.begin(_cancel);
     final staged =
         widget.host?.staged() ?? () => const <BridgeEffectInstance>[];
     setState(() => _drag = _Drag(s, h, patch, down, staged));
@@ -519,7 +528,7 @@ class _ViewerParticleWiresState extends State<ViewerParticleWires> {
     } else {
       for (final e in values.entries) {
         _editor.live(
-            widget.comp, d.system.layer, d.system.fx.id, e.key, e.value,
+            widget.comp, d.system.layer, _homeOf(d, e.key), e.key, e.value,
             frame: frame, scale: _ui.viewerScale);
       }
     }
@@ -534,13 +543,26 @@ class _ViewerParticleWiresState extends State<ViewerParticleWires> {
           ? BridgeScalar.static_(v)
           : scalarWithValueAt(was, v, widget.comp, frame));
 
+  UuidValue _homeOf(_Drag d, String row) => particulateShared.contains(row)
+      ? d.system.fx.partOf ?? d.system.fx.id
+      : d.system.fx.id;
+
   void _end() {
+    _escape.end();
     final d = _drag;
     if (d != null && d.values.isNotEmpty) {
       if (widget.host case final host?) {
         host.write(d.values, done: true);
       } else {
-        _editor.writeAll(d.system.layer, d.system.fx.id, d.values);
+        asOneUndoStep(Provider.of<LumitState>(context, listen: false).project,
+            () {
+          for (final home in {for (final row in d.values.keys) _homeOf(d, row)}) {
+            _editor.writeAll(d.system.layer, home, {
+              for (final e in d.values.entries)
+                if (_homeOf(d, e.key) == home) e.key: e.value,
+            });
+          }
+        });
         widget.onChanged();
       }
     }
@@ -549,6 +571,7 @@ class _ViewerParticleWiresState extends State<ViewerParticleWires> {
 
   void _cancel() {
     if (_drag == null) return;
+    _escape.end();
     widget.host?.cancel();
     _editor.clear();
     setState(() => _drag = null);

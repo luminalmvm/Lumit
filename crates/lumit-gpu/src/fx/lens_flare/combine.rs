@@ -55,6 +55,7 @@ struct CombineParams {
     barrel: [f32; 3],
     dust: [[f32; 4]; 16],
     dust_depth: [[f32; 4]; 4],
+    frame: [f32; 4],
 }
 
 impl FxEngine {
@@ -304,7 +305,7 @@ impl FxEngine {
                     baked.focal_mm,
                     op.fstop,
                     op.focus_m,
-                    op.screen_transform,
+                    (op.frame[0] / op.sensor_w_mm),
                     light_m,
                     f32::from_bits(u32::from(!matte_mode)),
                     f32::from_bits(light_count),
@@ -832,7 +833,7 @@ impl FxEngine {
         let fscale = op.scale.clamp(0.05, 20.0);
         let focal_px = baked
             .as_ref()
-            .map_or(0.0, |b| b.focal_mm * op.screen_transform);
+            .map_or(0.0, |b| b.focal_mm * (op.frame[0] / op.sensor_w_mm));
         let veil = if focal_px > 0.0 { 1.0 } else { 0.0 };
         let cp = CombineParams {
             w: w as f32,
@@ -841,7 +842,7 @@ impl FxEngine {
             fh: fh as f32,
             intensity: op.intensity,
             sb_intensity: if live { op.starburst_intensity } else { 0.0 },
-            sb_half: 0.6 * fscale * w.min(h) as f32,
+            sb_half: 0.6 * fscale * op.frame[0].min(op.frame[1]),
             squeeze: op.anamorphic.clamp(0.25, 4.0),
             fscale,
             mix_amt: op.mix,
@@ -855,6 +856,12 @@ impl FxEngine {
             edges: op.sensor_edges,
             tint: op.ghost_tint,
             barrel: op.barrel.map(|b| b * veil),
+            frame: [
+                0.5 * (w as f32 - op.frame[0]),
+                0.5 * (h as f32 - op.frame[1]),
+                op.frame[0],
+                op.frame[1],
+            ],
             dust: op.dust,
             dust_depth: [0, 4, 8, 12].map(|i| {
                 [

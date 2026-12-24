@@ -449,6 +449,7 @@ class KeymapState extends ChangeNotifier {
                       (asked != null && chordAnswers(b.chord, asked)) ||
                       (!oneKey &&
                           (b.description.toLowerCase().contains(shown) ||
+                              b.action.contains(shown) ||
                               chordLabel(b.chord)
                                   .toLowerCase()
                                   .contains(shown))))

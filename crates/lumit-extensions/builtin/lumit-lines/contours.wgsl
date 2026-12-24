@@ -116,7 +116,7 @@ fn ct_side(at: vec2<i32>, dir: vec2<i32>, here: vec2<f32>, sigma: f32, first: bo
 
 fn ct_blur(uv: vec2<f32>, dir: vec2<i32>, first: bool) -> vec4<f32> {
     let at = ct_at(uv);
-    let sigma = max(p.smoothing, 0.0);
+    let sigma = max(p.smoothing * lumit.comp_scale, 0.0);
     let here = ct_tap(at, first);
     let sum = vec3<f32>(here, 1.0) + ct_side(at, -dir, here, sigma, first)
         + ct_side(at, dir, here, sigma, first);
@@ -162,8 +162,8 @@ fn ct_cover(d: f32, half: f32, aa: f32) -> f32 {
 }
 
 fn ct_crowd(gap: f32, width: f32, aa: f32) -> f32 {
-    let lo = max(p.fade_from, 0.0);
-    let hi = max(p.fade_to, 0.0);
+    let lo = max(p.fade_from * lumit.comp_scale, 0.0);
+    let hi = max(p.fade_to * lumit.comp_scale, 0.0);
     if (lo <= 0.0 && hi <= 0.0) {
         return clamp((gap - width - aa) / (width + aa), 0.0, 1.0);
     }
@@ -206,10 +206,10 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
     let f = (c.x - p.offset) / interval;
     let k = round(f);
     let gap = 1.0 / slope;
-    let aa = 1.0 + max(p.softness, 0.0);
+    let aa = 1.0 + max(p.softness * lumit.comp_scale, 0.0);
     let n = max(p.index_every, 0);
-    let fine = max(p.width, 0.0);
-    let heavy = max(p.index_width, 0.0);
+    let fine = max(p.width * lumit.comp_scale, 0.0);
+    let heavy = max(p.index_width * lumit.comp_scale, 0.0);
     var cover = 0.0;
     var on_index = false;
     let kept = ct_kept(p.offset + k * interval, interval);

@@ -250,12 +250,13 @@ impl BridgeShapeItem {
         offset: Rational,
         at: Option<Rational>,
     ) -> Result<lumit_core::shape::ShapeItem, BridgeError> {
-        let mut written = lumit_core::shape::ShapeItem {
+        let written = lumit_core::shape::ShapeItem {
             path_keys: previous.path_keys.clone(),
             path_expression: previous.path_expression.clone(),
             extra: previous.extra.clone(),
             ..self.write_item(offset)?
         };
+        let mut written = crate::expr_notes::keep(previous, written);
         if let (Some(g), Some(was)) = (&mut written.stroke_gradient, &previous.stroke_gradient) {
             g.extra = was.extra.clone();
         }

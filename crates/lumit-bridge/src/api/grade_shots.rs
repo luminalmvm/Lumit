@@ -268,7 +268,10 @@ fn span(comp: &Composition, layer: &Layer, clip: Option<&Clip>) -> Option<(i64, 
         start = start.max(offset.checked_add(clip.place_start).ok()?);
         end = end.min(offset.checked_add(clip.place_end()).ok()?);
     }
-    let frame = |t: Rational| comp.frame_rate.frame_at(CompTime(t));
+    let frame = |t: Rational| {
+        let at = comp.frame_rate.frame_at(CompTime(t));
+        at + i64::from(comp.frame_rate.time_of_frame(at).is_ok_and(|on| on.0 < t))
+    };
     let (start, end) = (frame(start), frame(end));
     (start < end).then_some((start, end))
 }

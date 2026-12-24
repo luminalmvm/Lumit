@@ -68,13 +68,14 @@ Future<String> saveFlare({required String json}) =>
 Future<void> deleteFlare({required String name}) =>
     BridgeLib.instance.api.crateApiFlareDeleteFlare(name: name);
 
-/// Rename one of the user's flares and answer the name it got.
+/// Rename one of the user's flares, at `path` if given. Answers its name.
 ///
 /// # Errors
 /// As [`save_flare`] and [`delete_flare`].
-Future<String> renameFlare({required String name, required String newName}) =>
+Future<String> renameFlare(
+        {required String name, required String newName, String? path}) =>
     BridgeLib.instance.api
-        .crateApiFlareRenameFlare(name: name, newName: newName);
+        .crateApiFlareRenameFlare(name: name, newName: newName, path: path);
 
 /// Read a `.flare` file anywhere on disk and answer its design as JSON.
 ///

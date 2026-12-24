@@ -17,7 +17,7 @@ use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
 use lumit_core::mixer::AutomationMode;
 use lumit_core::model::Document;
 use lumit_core::ops::Op;
-use lumit_core::time::Rational;
+use lumit_core::time::{CompTime, Rational};
 use std::sync::{Arc, RwLock};
 use uuid::Uuid;
 
@@ -119,11 +119,13 @@ fn pass_op(doc: &Document, comp: Uuid, track: &Track, rate: u32) -> Option<Op> {
             comp,
             layer,
             animation: splice(&l.volume_db.animation, &points, trim, tol, rate)?,
+            slot: None,
         }),
         BridgeMixTarget::Pan { layer } => Some(Op::SetLayerPan {
             comp,
             layer,
             animation: splice(&l.pan.animation, &points, trim, tol, rate)?,
+            slot: None,
         }),
         BridgeMixTarget::Send { layer, bus } => {
             let mut routes = l.audio_routes.clone();
@@ -427,32 +429,37 @@ pub(crate) fn value_op(
     let c = doc.comp(comp)?;
     let frame = (t.max(0.0) * c.frame_rate.fps()).round() as i64;
     let at = c.frame_rate.time_of_frame(frame).ok()?.0;
+    let on_frame = |t: Rational| c.frame_rate.frame_at(CompTime(t)) == frame;
     if let BridgeMixTarget::Master = target {
-        return Some(match &c.master_keys {
-            Some(keys @ Animation::Keyframed(_)) => Op::SetMasterAutomation {
+        return match &c.master_keys {
+            Some(keys @ Animation::Keyframed(_)) => Some(Op::SetMasterAutomation {
                 comp,
-                keys: Some(key_at(keys, at, value)?),
-            },
-            _ => Op::SetMasterVolume { comp, db: value },
-        });
+                keys: Some(key_at(keys, at, value, on_frame)?),
+            }),
+            _ if held(c.master_volume_db, value) => None,
+            _ => Some(Op::SetMasterVolume { comp, db: value }),
+        };
     }
     let l = layer_of(c, layer_in(target)?)?;
     let at = at.checked_sub(l.start_offset.0).ok()?;
+    let on_frame = |t: Rational| t.checked_add(l.start_offset.0).is_ok_and(on_frame);
     match target {
         BridgeMixTarget::Volume { layer } => Some(Op::SetLayerVolume {
             comp,
             layer,
-            animation: key_at(&l.volume_db.animation, at, value)?,
+            animation: key_at(&l.volume_db.animation, at, value, on_frame)?,
+            slot: None,
         }),
         BridgeMixTarget::Pan { layer } => Some(Op::SetLayerPan {
             comp,
             layer,
-            animation: key_at(&l.pan.animation, at, value)?,
+            animation: key_at(&l.pan.animation, at, value, on_frame)?,
+            slot: None,
         }),
         BridgeMixTarget::Send { layer, bus } => {
             let mut routes = l.audio_routes.clone();
             let send = routes.sends.iter_mut().find(|s| s.bus == bus)?;
-            let keys = key_at(&send.level_db.animation, at, value)?;
+            let keys = key_at(&send.level_db.animation, at, value, on_frame)?;
             send.level_db.set_animation(keys);
             Some(Op::SetLayerRoutes {
                 comp,
@@ -466,12 +473,27 @@ pub(crate) fn value_op(
 
 /// `old` holding `value` at `t`: the key there moved, or a new one, when it
 /// is keyed; the value itself when it is still.
-fn key_at(old: &Animation, t: Rational, value: f64) -> Option<Animation> {
+fn held(now: f64, value: f64) -> bool {
+    (now - value).abs() < 1e-6
+}
+
+fn key_at(
+    old: &Animation,
+    t: Rational,
+    value: f64,
+    on_frame: impl Fn(Rational) -> bool,
+) -> Option<Animation> {
     match old {
+        Animation::Static(now) if held(*now, value) => None,
         Animation::Static(_) => Some(Animation::Static(value)),
+        Animation::Keyframed(keys)
+            if lumit_core::anim::evaluate(keys, t.to_f64()).is_some_and(|now| held(now, value)) =>
+        {
+            None
+        }
         Animation::Keyframed(keys) => {
             let mut keys = keys.clone();
-            match keys.iter_mut().find(|k| k.time == t) {
+            match keys.iter_mut().find(|k| on_frame(k.time)) {
                 Some(k) => k.value = value,
                 None => {
                     let i = keys.partition_point(|k| k.time < t);
@@ -491,6 +513,37 @@ mod tests {
     use crate::api::state::LumitBridgeState;
 
     #[test]
+    fn a_level_let_go_takes_the_key_on_its_frame_and_nothing_when_unmoved() {
+        let project = LumitBridgeState::new_project(None).expect("a project");
+        let comp = project.new_composition("Mix".into(), None).expect("comp");
+        let layer = comp.add_solid_layer(None).expect("a layer").layer_id;
+        let state = project.state().expect("state");
+        let off_frame = Rational::new(1001, 1000).unwrap();
+        state
+            .read()
+            .unwrap()
+            .store
+            .commit(Op::SetLayerVolume {
+                comp: comp.id,
+                layer,
+                animation: Animation::Keyframed(vec![key(off_frame, -6.0)]),
+                slot: None,
+            })
+            .expect("keyed");
+        let doc = state.read().unwrap().store.snapshot();
+        let volume = BridgeMixTarget::Volume { layer };
+        let Some(Op::SetLayerVolume { animation, .. }) =
+            value_op(&doc, comp.id, volume, 1.0, -12.0)
+        else {
+            panic!("a level");
+        };
+        assert_eq!(animation, Animation::Keyframed(vec![key(off_frame, -12.0)]));
+        assert!(value_op(&doc, comp.id, volume, 1.0, -6.0).is_none());
+        assert!(value_op(&doc, comp.id, BridgeMixTarget::Pan { layer }, 1.0, 0.0).is_none());
+        assert!(value_op(&doc, comp.id, BridgeMixTarget::Master, 1.0, 0.0).is_none());
+    }
+
+    #[test]
     fn a_recorded_pass_commits_keys_that_give_the_ride_back_and_undo_in_one_step() {
         let project = LumitBridgeState::new_project(None).expect("a project");
         let comp = project.new_composition("Mix".into(), None).expect("comp");
@@ -508,6 +561,7 @@ mod tests {
                 comp: comp.id,
                 layer: layer.layer_id,
                 animation: old.clone(),
+                slot: None,
             })
             .expect("keyed");
         let volume = || {

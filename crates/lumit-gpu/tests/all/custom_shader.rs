@@ -569,6 +569,37 @@ fn a_graph_of_every_node_assembles_and_validates() {
 }
 
 #[test]
+fn a_box_added_before_it_is_wired_leaves_the_shader_working() {
+    use lumit_core::fx::shader::graph::{GraphTy, ShaderGraph, NODE_SPECS};
+    for spec in NODE_SPECS.iter().filter(|s| s.kind != "result") {
+        let mut loose = gnode(3, spec.kind);
+        if spec.kind == "param" {
+            loose.settings = serde_json::json!({
+                "id": "amount", "kind": "slider", "min": 0, "max": 1, "default": 1
+            })
+            .as_object()
+            .expect("an object")
+            .clone();
+        }
+        let shown = matches!(spec.outputs[0].1, GraphTy::F32 | GraphTy::Vec4)
+            && !matches!(spec.kind, "swizzle");
+        for wired in [false, true] {
+            let from = if wired && shown { 3 } else { 1 };
+            let text = lumit_core::fx::shader::compile::compile(&ShaderGraph {
+                nodes: vec![gnode(1, "picture"), gnode(2, "result"), loose.clone()],
+                edges: vec![gedge(from, 0, 2, 0)],
+                layout: Vec::new(),
+            })
+            .unwrap_or_else(|why| panic!("{} did not compile: {why:?}", spec.kind));
+            let p = program(&text);
+            if let Err(why) = validate(&p.assembled) {
+                panic!("{} did not validate:\n{why}", spec.kind);
+            }
+        }
+    }
+}
+
+#[test]
 fn a_nan_returned_by_a_shader_never_leaves_the_effect() {
     let Some(ctx) = lumit_gpu::test_support::lease() else {
         lumit_gpu::no_adapter();

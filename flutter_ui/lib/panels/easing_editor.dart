@@ -1067,11 +1067,13 @@ class _EasingEditorState extends State<EasingEditor>
         final keys = HardwareKeyboard.instance;
         widget.onApply?.call(
             curve,
-            keys.isShiftPressed && curve is! DynamicEasingCurve
-                ? EaseSides.into
-                : ctrlHeld()
-                    ? EaseSides.outOf
-                    : EaseSides.both);
+            curve is DynamicEasingCurve
+                ? EaseSides.both
+                : keys.isShiftPressed
+                    ? EaseSides.into
+                    : ctrlHeld()
+                        ? EaseSides.outOf
+                        : EaseSides.both);
       },
       child: Column(
         mainAxisSize: MainAxisSize.min,

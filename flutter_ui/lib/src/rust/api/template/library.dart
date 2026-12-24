@@ -55,8 +55,8 @@ Future<String> renameTemplate({required String path, required String name}) =>
 
 /// Put a `.lumt` from anywhere into the library, as opening one or dropping
 /// one on Lumit does. Answers where it is, or `None` with nothing written
-/// when another template of that name is there and `replace` is off. A newer
-/// version of the same template takes the older one's place without asking.
+/// when another template of that name, or a newer version of this one, is there
+/// and `replace` is off. A newer version takes an older one's place unasked.
 Future<String?> installTemplate(
         {required String path, required bool replace}) =>
     BridgeLib.instance.api

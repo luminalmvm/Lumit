@@ -52,6 +52,7 @@ extension BridgeOpenedPatterns on BridgeOpened {
   TResult maybeMap<TResult extends Object?>({
     TResult Function(BridgeOpened_Opened value)? opened,
     TResult Function(BridgeOpened_NotOpened value)? notOpened,
+    TResult Function(BridgeOpened_TooNew value)? tooNew,
     TResult Function(BridgeOpened_OpenElsewhere value)? openElsewhere,
     required TResult orElse(),
   }) {
@@ -61,6 +62,8 @@ extension BridgeOpenedPatterns on BridgeOpened {
         return opened(_that);
       case BridgeOpened_NotOpened() when notOpened != null:
         return notOpened(_that);
+      case BridgeOpened_TooNew() when tooNew != null:
+        return tooNew(_that);
       case BridgeOpened_OpenElsewhere() when openElsewhere != null:
         return openElsewhere(_that);
       case _:
@@ -85,6 +88,7 @@ extension BridgeOpenedPatterns on BridgeOpened {
   TResult map<TResult extends Object?>({
     required TResult Function(BridgeOpened_Opened value) opened,
     required TResult Function(BridgeOpened_NotOpened value) notOpened,
+    required TResult Function(BridgeOpened_TooNew value) tooNew,
     required TResult Function(BridgeOpened_OpenElsewhere value) openElsewhere,
   }) {
     final _that = this;
@@ -93,6 +97,8 @@ extension BridgeOpenedPatterns on BridgeOpened {
         return opened(_that);
       case BridgeOpened_NotOpened():
         return notOpened(_that);
+      case BridgeOpened_TooNew():
+        return tooNew(_that);
       case BridgeOpened_OpenElsewhere():
         return openElsewhere(_that);
     }
@@ -114,6 +120,7 @@ extension BridgeOpenedPatterns on BridgeOpened {
   TResult? mapOrNull<TResult extends Object?>({
     TResult? Function(BridgeOpened_Opened value)? opened,
     TResult? Function(BridgeOpened_NotOpened value)? notOpened,
+    TResult? Function(BridgeOpened_TooNew value)? tooNew,
     TResult? Function(BridgeOpened_OpenElsewhere value)? openElsewhere,
   }) {
     final _that = this;
@@ -122,6 +129,8 @@ extension BridgeOpenedPatterns on BridgeOpened {
         return opened(_that);
       case BridgeOpened_NotOpened() when notOpened != null:
         return notOpened(_that);
+      case BridgeOpened_TooNew() when tooNew != null:
+        return tooNew(_that);
       case BridgeOpened_OpenElsewhere() when openElsewhere != null:
         return openElsewhere(_that);
       case _:
@@ -145,6 +154,7 @@ extension BridgeOpenedPatterns on BridgeOpened {
   TResult maybeWhen<TResult extends Object?>({
     TResult Function(ProjectReference project, Uint32List converted)? opened,
     TResult Function()? notOpened,
+    TResult Function()? tooNew,
     TResult Function(bool focused)? openElsewhere,
     required TResult orElse(),
   }) {
@@ -154,6 +164,8 @@ extension BridgeOpenedPatterns on BridgeOpened {
         return opened(_that.project, _that.converted);
       case BridgeOpened_NotOpened() when notOpened != null:
         return notOpened();
+      case BridgeOpened_TooNew() when tooNew != null:
+        return tooNew();
       case BridgeOpened_OpenElsewhere() when openElsewhere != null:
         return openElsewhere(_that.focused);
       case _:
@@ -179,6 +191,7 @@ extension BridgeOpenedPatterns on BridgeOpened {
     required TResult Function(ProjectReference project, Uint32List converted)
         opened,
     required TResult Function() notOpened,
+    required TResult Function() tooNew,
     required TResult Function(bool focused) openElsewhere,
   }) {
     final _that = this;
@@ -187,6 +200,8 @@ extension BridgeOpenedPatterns on BridgeOpened {
         return opened(_that.project, _that.converted);
       case BridgeOpened_NotOpened():
         return notOpened();
+      case BridgeOpened_TooNew():
+        return tooNew();
       case BridgeOpened_OpenElsewhere():
         return openElsewhere(_that.focused);
     }
@@ -208,6 +223,7 @@ extension BridgeOpenedPatterns on BridgeOpened {
   TResult? whenOrNull<TResult extends Object?>({
     TResult? Function(ProjectReference project, Uint32List converted)? opened,
     TResult? Function()? notOpened,
+    TResult? Function()? tooNew,
     TResult? Function(bool focused)? openElsewhere,
   }) {
     final _that = this;
@@ -216,6 +232,8 @@ extension BridgeOpenedPatterns on BridgeOpened {
         return opened(_that.project, _that.converted);
       case BridgeOpened_NotOpened() when notOpened != null:
         return notOpened();
+      case BridgeOpened_TooNew() when tooNew != null:
+        return tooNew();
       case BridgeOpened_OpenElsewhere() when openElsewhere != null:
         return openElsewhere(_that.focused);
       case _:
@@ -314,6 +332,26 @@ class BridgeOpened_NotOpened extends BridgeOpened {
   @override
   String toString() {
     return 'BridgeOpened.notOpened()';
+  }
+}
+
+/// @nodoc
+
+class BridgeOpened_TooNew extends BridgeOpened {
+  const BridgeOpened_TooNew() : super._();
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other.runtimeType == runtimeType && other is BridgeOpened_TooNew);
+  }
+
+  @override
+  int get hashCode => runtimeType.hashCode;
+
+  @override
+  String toString() {
+    return 'BridgeOpened.tooNew()';
   }
 }
 

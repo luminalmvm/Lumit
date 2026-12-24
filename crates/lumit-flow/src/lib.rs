@@ -609,6 +609,7 @@ fn dilate3(mask: &[u8], w: usize, h: usize) -> Vec<u8> {
 /// that, and the synthesis itself is written once.
 pub trait Texel {
     const BYTES: usize;
+    const FULL: f32;
     /// Channel `c` of pixel `i`, in the units the synthesis works in.
     fn get(buf: &[u8], i: usize, c: usize) -> f32;
     fn put(buf: &mut [u8], i: usize, c: usize, v: f32);
@@ -620,6 +621,7 @@ pub struct Bytes;
 
 impl Texel for Bytes {
     const BYTES: usize = 4;
+    const FULL: f32 = 255.0;
     fn get(buf: &[u8], i: usize, c: usize) -> f32 {
         buf.get(i * 4 + c).map_or(0.0, |v| f32::from(*v))
     }
@@ -636,6 +638,7 @@ pub struct Floats;
 
 impl Texel for Floats {
     const BYTES: usize = 16;
+    const FULL: f32 = 1.0;
     fn get(buf: &[u8], i: usize, c: usize) -> f32 {
         let at = (i * 4 + c) * 4;
         buf.get(at..at + 4)
@@ -647,6 +650,21 @@ impl Texel for Floats {
         if let Some(slot) = buf.get_mut(at..at + 4) {
             slot.copy_from_slice(&v.to_le_bytes());
         }
+    }
+}
+
+fn weighed<T: Texel>(buf: &[u8], i: usize) -> [f32; 4] {
+    let alpha = T::get(buf, i, 3);
+    let k = alpha / T::FULL;
+    let [r, g, b] = std::array::from_fn(|c| T::get(buf, i, c) * k);
+    [r, g, b, alpha]
+}
+
+fn put_weighed<T: Texel>(buf: &mut [u8], i: usize, v: [f32; 4]) {
+    let k = v[3] / T::FULL;
+    let k = if k < 0.999_999 { k.max(1e-6) } else { 1.0 };
+    for (c, v) in v.into_iter().enumerate() {
+        T::put(buf, i, c, if c < 3 { v / k } else { v });
     }
 }
 
@@ -662,28 +680,22 @@ fn sample_texel<T: Texel>(rgba: &[u8], w: usize, h: usize, x: f32, y: f32) -> [f
     let y1 = (y0 + 1).min(h - 1);
     let fx = x - x0 as f32;
     let fy = y - y0 as f32;
-    let mut out = [0f32; 4];
-    for (c, o) in out.iter_mut().enumerate() {
-        let p = |px: usize, py: usize| T::get(rgba, py * w + px, c);
-        let a = p(x0, y0) * (1.0 - fx) + p(x1, y0) * fx;
-        let b = p(x0, y1) * (1.0 - fx) + p(x1, y1) * fx;
-        *o = a * (1.0 - fy) + b * fy;
-    }
-    out
+    let p = |px: usize, py: usize| weighed::<T>(rgba, py * w + px);
+    let (tl, tr, bl, br) = (p(x0, y0), p(x1, y0), p(x0, y1), p(x1, y1));
+    std::array::from_fn(|c| {
+        let a = tl[c] * (1.0 - fx) + tr[c] * fx;
+        let b = bl[c] * (1.0 - fx) + br[c] * fx;
+        a * (1.0 - fy) + b * fy
+    })
 }
 
-fn crossfade_as<T: Texel>(a: &[u8], b: &[u8], phi: f32) -> Vec<u8> {
+pub fn crossfade_as<T: Texel>(a: &[u8], b: &[u8], phi: f32) -> Vec<u8> {
     let n = a.len().min(b.len()) / T::BYTES;
     let mut out = vec![0u8; n * T::BYTES];
     for i in 0..n {
-        for c in 0..4 {
-            T::put(
-                &mut out,
-                i,
-                c,
-                T::get(a, i, c) * (1.0 - phi) + T::get(b, i, c) * phi,
-            );
-        }
+        let (la, lb) = (weighed::<T>(a, i), weighed::<T>(b, i));
+        let mixed = std::array::from_fn(|c| la[c] * (1.0 - phi) + lb[c] * phi);
+        put_weighed::<T>(&mut out, i, mixed);
     }
     out
 }
@@ -776,9 +788,9 @@ pub fn synthesize_with_as<T: Texel>(
             // a static, detailed overlay must not be dragged by the motion of
             // the world sliding underneath it.
             let guard = hud.map_or(0.0, |g| g.get(i).copied().unwrap_or(0.0));
-            for c in 0..4 {
-                let la = T::get(a, i, c);
-                let lb = T::get(b, i, c);
+            let (at_a, at_b) = (weighed::<T>(a, i), weighed::<T>(b, i));
+            let mixed = std::array::from_fn(|c| {
+                let (la, lb) = (at_a[c], at_b[c]);
                 let synth = if oa == 1 && ob == 1 {
                     // Neither frame can explain this pixel — revealed
                     // background with no source anywhere (§3 soft failure).
@@ -810,9 +822,9 @@ pub fn synthesize_with_as<T: Texel>(
                 // static content that *is* the correct picture, since A and B
                 // agree there — so a full guard costs nothing but the smear.
                 let plain = la * (1.0 - phi) + lb * phi;
-                let v = synth * (1.0 - guard) + plain * guard;
-                T::put(&mut out, i, c, v);
-            }
+                synth * (1.0 - guard) + plain * guard
+            });
+            put_weighed::<T>(&mut out, i, mixed);
         }
     }
     out

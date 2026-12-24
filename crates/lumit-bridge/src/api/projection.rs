@@ -248,7 +248,18 @@ pub fn add_card_at_points(
     let t = t.map_err(|_| BridgeError::InvalidTime)?;
     let (media, shown) = solved_at(&tracked, &doc, t.0.to_f64())?;
     let solved = lumit_render::track::solved(media, shown).ok_or(BridgeError::NoSolve)?;
-    let pose = solved.pose(shown).ok_or(BridgeError::NoSolve)?;
+    let pose = match camera {
+        Some(camera) => lumit_core::track::camera_pose_of(
+            &doc,
+            &comp,
+            camera,
+            t.0.to_f64(),
+            &lumit_render::track::Store,
+        )
+        .map(|linked| linked.pose),
+        None => solved.pose(shown),
+    }
+    .ok_or(BridgeError::NoSolve)?;
     let wide = frame_width_at(&comp, pose, &transform);
     let mut layer = lumit_core::model_layer::card_layer(&comp, wide, transform);
     let id = lumit_core::model_material::material_id(layer.id, 0);
@@ -332,5 +343,42 @@ mod tests {
 
         assert!((crate::api::track::track_status(layer).mean_error - 0.5).abs() < 1e-9);
         super::add_card_at_points(layer, vec![5], 0).expect("a card at the point");
+    }
+
+    #[test]
+    fn a_card_fills_the_frame_when_its_camera_is_turned_by_a_parent() {
+        use lumit_core::model::LayerKind;
+
+        let (_project, comp, layer, _media) = crate::api::tests::a_tracked_layer();
+        let camera = crate::api::track::add_solved_camera(layer).expect("a camera");
+        let wide = || {
+            let card = super::add_card_at_points(layer, vec![7, 9], 0).expect("a card");
+            match card.item().expect("the card").kind.clone() {
+                LayerKind::Model { settings, .. } => settings.units,
+                _ => 0.0,
+            }
+        };
+        let before = wide();
+        let null = comp.add_null_layer(None).expect("a null");
+        for (prop, to) in [
+            (lumit_core::model::TransformProp::PositionZ, 900.0),
+            (lumit_core::model::TransformProp::RotationY, 90.0),
+        ] {
+            null.commit(lumit_core::ops::Op::SetTransformProperty {
+                comp: null.comp_id,
+                layer: null.layer_id,
+                prop,
+                animation: lumit_core::anim::Animation::Static(to),
+            })
+            .expect("the null turns");
+        }
+        camera
+            .commit(lumit_core::ops::Op::SetLayerParent {
+                comp: camera.comp_id,
+                layer: camera.layer_id,
+                parent: Some(null.layer_id),
+            })
+            .expect("the camera follows it");
+        assert!((wide() - before).abs() < 1e-6);
     }
 }

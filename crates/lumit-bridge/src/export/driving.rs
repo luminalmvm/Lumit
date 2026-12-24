@@ -263,11 +263,12 @@ pub(super) fn queue_add_version(
         return Err("export: no output path".to_owned());
     }
     let out_path = with_format_extension(out_path, &spec.codec);
+    let spec = super::to_target(&doc, comp, spec);
     Ok(add(
         Source::Document(doc),
         comp,
         comp_name,
-        spec,
+        &spec,
         out_path,
         version,
         group,

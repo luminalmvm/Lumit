@@ -140,6 +140,15 @@ mod tests {
             Op::Cdl { params, .. } if params.slope == [1.1, 1.0, 0.9]
         ));
 
+        let cdl = format!(
+            r#"<ColorDecisionList xmlns="urn:ASC:CDL:v1.01">
+          <InputDescription>Log</InputDescription>
+          <ViewingDescription>A projector</ViewingDescription>
+          <ColorDecision><MediaRef ref="A001C001.mov"/>{cc}</ColorDecision></ColorDecisionList>"#
+        );
+        let chain = parse("shot.cdl", "cdl", &cdl).expect("parses");
+        assert_eq!(chain.ops.len(), 1);
+
         let err = parse("empty.cdl", "cdl", "<ColorDecisionList/>");
         assert!(matches!(err, Err(ColourError::Parse { .. })), "{err:?}");
     }

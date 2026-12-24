@@ -12,6 +12,7 @@ use crate::fx::{
     presets::PresetValue, registry::EffectDef, registry::EffectMetadata, registry::ResolveCx,
     schema::EffectSchema,
 };
+use crate::model::EffectValue;
 use lumit_fx_macros::Effect;
 
 /// The grey Contrast turns about, scene-linear.
@@ -277,8 +278,13 @@ impl EffectDef for FlickerDef {
                 .unwrap_or(or)
         };
         // Held well inside what the noise lattice can count.
-        let phase = ((cx.lt + fl("time_offset", 0.0)) * fl("speed", 12.0).max(0.0))
-            .clamp(-PHASE_LIMIT, PHASE_LIMIT);
+        let at = cx.lt + fl("time_offset", 0.0);
+        let now = fl("speed", 12.0);
+        let speed = match cx.inst.param("speed") {
+            Some(EffectValue::Float(p)) => p.mean_rate(0.0, at, now),
+            _ => now,
+        };
+        let phase = (at * speed.max(0.0)).clamp(-PHASE_LIMIT, PHASE_LIMIT);
         push(Flicker::DERIVED_PHASE, Value::Float(phase as f32));
         push(Flicker::DERIVED_STEP, Value::Float(phase.floor() as f32));
     }

@@ -263,9 +263,61 @@ fn a_span_fills_its_folder_and_a_wider_one_only_adds_to_it() {
         "a plane read back is the plane that was written"
     );
     for frame in 1..=4 {
-        assert!(png_path(dir.path(), PlaneKind::Depth, frame).exists());
+        assert!(folder::png_path(dir.path(), PlaneKind::Depth, frame).exists());
     }
-    assert!(!png_path(dir.path(), PlaneKind::Depth, 0).exists());
+    assert!(!folder::png_path(dir.path(), PlaneKind::Depth, 0).exists());
+}
+
+#[test]
+fn a_folder_answers_only_for_the_footage_and_model_that_filled_it() {
+    let _guard = serially();
+    set_test_cache_dir(None);
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let reads = |key: PlaneKey| {
+        let filed = PlaneJob {
+            key: Some(key),
+            folder: Some(dir.path().to_path_buf()),
+            ..job(3)
+        };
+        let mut model = Written { reads: 0 };
+        analyse(filed, None, &mut model, &never(), &|_| {}).expect("a run");
+        model.reads
+    };
+    let first = PlaneKey::new(&fingerprint(), settings());
+    let another_clip = Fingerprint {
+        size: 5000,
+        ..fingerprint()
+    };
+    let another_model = PlaneSettings {
+        arch: 1,
+        ..settings()
+    };
+    assert_eq!((reads(first), reads(first)), (3, 0));
+    assert_eq!(reads(PlaneKey::new(&another_clip, settings())), 3);
+    assert_eq!(reads(PlaneKey::new(&fingerprint(), another_model)), 3);
+
+    let comp = PlaneKey::rendered(Uuid::from_u128(1), Uuid::from_u128(2), settings());
+    assert_eq!(
+        (reads(comp), reads(comp)),
+        (3, 3),
+        "a comp may have changed"
+    );
+}
+
+#[test]
+fn a_picture_in_the_folder_that_lumit_did_not_name_is_read_back() {
+    let _guard = serially();
+    set_test_cache_dir(None);
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let filed = |key| PlaneJob {
+        key,
+        folder: Some(dir.path().to_path_buf()),
+        ..job(2)
+    };
+    let mut model = Written { reads: 0 };
+    analyse(filed(None), None, &mut model, &never(), &|_| {}).expect("a run");
+    analyse(filed(job(2).key), None, &mut model, &never(), &|_| {}).expect("a run");
+    assert_eq!(model.reads, 2);
 }
 
 /// The same job, asking for a matte instead: `arch` is the Model row, 0 for

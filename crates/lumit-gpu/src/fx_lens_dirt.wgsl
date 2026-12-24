@@ -34,6 +34,7 @@ struct P {
     listed: u32,
     soft_pattern: u32,
     norm: vec4<f32>,
+    corner: vec4<f32>,
 }
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -248,11 +249,11 @@ fn half_frame() -> vec2<f32> {
 }
 
 fn glass_at(px: vec2<f32>) -> vec2<f32> {
-    return (on_glass((px - half_frame()) / p.k) + half_frame() / p.k) / p.scale;
+    return (on_glass((px - half_frame()) / p.k) + p.corner.xy) / p.scale;
 }
 
 fn frame_of(q: vec2<f32>) -> vec2<f32> {
-    return off_glass(q * p.scale - half_frame() / p.k);
+    return off_glass(q * p.scale - p.corner.xy);
 }
 
 fn light_at(px: vec2<f32>) -> vec3<f32> {
