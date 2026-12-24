@@ -2,13 +2,13 @@
 //! `lumit_core::fx::denoise`.
 //!
 //! Kept apart from [`super::FxEngine`] with layouts of their own: a pass reads
-//! up to five pictures at once, and the temporal sums write two. Built once a
-//! device by whoever runs them. Runs on the GPU-submit thread.
+//! up to six pictures at once. Built once a device by whoever runs them. Runs
+//! on the GPU-submit thread.
 //!
 //! The working pictures are Y'CbCr with negative chroma, so they are kept in a
 //! float format whatever the project's depth: the working one when it is float,
-//! half float when it is eight bits. The temporal sums are 32-bit float, one
-//! pair of them for any number of frames.
+//! half float when it is eight bits. An average too long for one pass is
+//! carried to the next in 32-bit float.
 //!
 //! They are Denoise's own and kept from one frame to the next, charged to the
 //! governor while they are and let go when it is short of memory
@@ -70,9 +70,9 @@ struct Params {
 }
 
 const HAS_FIELD: u32 = 1;
-/// The finest band: there is no sum before it.
-const FIRST_BAND: u32 = 2;
 const HAS_MATTE: u32 = 4;
+const GOING_ON: u32 = 8;
+const NEIGHBOURS_A_PASS: usize = 4;
 
 impl Params {
     fn of(op: &DenoiseOp, w: u32, h: u32) -> Self {
@@ -90,8 +90,13 @@ impl Params {
     }
 }
 
+const OUT_SLOTS: [u32; 3] = [6, 7, 9];
+const SQUARES_SLOTS: [u32; 3] = [10, 11, 12];
+const SQUARES: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+
 struct Module {
     layout: wgpu::BindGroupLayout,
+    between: wgpu::Sampler,
     pipes: Vec<(&'static str, wgpu::ComputePipeline)>,
 }
 
@@ -101,6 +106,7 @@ impl Module {
         label: &str,
         text: &str,
         outs: &[wgpu::TextureFormat],
+        squares: usize,
         entries: &[&'static str],
     ) -> Self {
         let device = &ctx.device;
@@ -110,40 +116,39 @@ impl Module {
                 format!("{}{text}", include_str!("../fx_denoise_common.wgsl")).into(),
             ),
         });
-        let mut layout_entries: Vec<wgpu::BindGroupLayoutEntry> = (0..6)
-            .map(|binding| wgpu::BindGroupLayoutEntry {
+        let texture = |filterable| wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        };
+        let store = |format: &wgpu::TextureFormat| wgpu::BindingType::StorageTexture {
+            access: wgpu::StorageTextureAccess::WriteOnly,
+            format: *format,
+            view_dimension: wgpu::TextureViewDimension::D2,
+        };
+        let numbers = wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        };
+        let filtering = wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering);
+        let layout_entries: Vec<wgpu::BindGroupLayoutEntry> = (0..6)
+            .map(|slot| (slot, texture(false)))
+            .chain(OUT_SLOTS.into_iter().zip(outs.iter().map(store)))
+            .chain([(8, numbers), (13, filtering)])
+            .chain(
+                SQUARES_SLOTS
+                    .into_iter()
+                    .take(squares)
+                    .map(|slot| (slot, texture(true))),
+            )
+            .map(|(binding, ty)| wgpu::BindGroupLayoutEntry {
                 binding,
                 visibility: wgpu::ShaderStages::COMPUTE,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
+                ty,
                 count: None,
             })
             .collect();
-        for (i, format) in outs.iter().enumerate() {
-            layout_entries.push(wgpu::BindGroupLayoutEntry {
-                binding: 6 + i as u32,
-                visibility: wgpu::ShaderStages::COMPUTE,
-                ty: wgpu::BindingType::StorageTexture {
-                    access: wgpu::StorageTextureAccess::WriteOnly,
-                    format: *format,
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                },
-                count: None,
-            });
-        }
-        layout_entries.push(wgpu::BindGroupLayoutEntry {
-            binding: 8,
-            visibility: wgpu::ShaderStages::COMPUTE,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some(label),
             entries: &layout_entries,
@@ -166,16 +171,38 @@ impl Module {
                 (*entry, pipe)
             })
             .collect();
-        Self { layout, pipes }
+        let between = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some(label),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        Self {
+            layout,
+            between,
+            pipes,
+        }
     }
 
-    /// Run `entry` over `w` by `h`, reading `inputs` (unused slots take any
-    /// picture) and writing `outs`.
+    /// Run `entry` over the picture in groups of 8 by 8, reading `inputs`
+    /// (unused slots take any picture) and writing `out`.
     fn run(
         &self,
         ctx: &GpuContext,
         entry: &str,
         inputs: [&wgpu::Texture; 6],
+        out: &wgpu::Texture,
+        params: &Params,
+    ) {
+        self.run_with(ctx, entry, inputs, &[], &[out], params);
+    }
+
+    fn run_with(
+        &self,
+        ctx: &GpuContext,
+        entry: &str,
+        inputs: [&wgpu::Texture; 6],
+        squares: &[wgpu::Texture],
         outs: &[&wgpu::Texture],
         params: &Params,
     ) {
@@ -190,22 +217,26 @@ impl Module {
                 contents: bytemuck::bytes_of(params),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
-        let views: Vec<wgpu::TextureView> = inputs
-            .iter()
-            .chain(outs.iter())
-            .map(|t| t.create_view(&Default::default()))
+        let views: Vec<(u32, wgpu::TextureView)> = (0..)
+            .zip(inputs)
+            .chain(OUT_SLOTS.into_iter().zip(outs.iter().copied()))
+            .chain(SQUARES_SLOTS.into_iter().zip(squares))
+            .map(|(slot, t)| (slot, t.create_view(&Default::default())))
             .collect();
         let mut entries: Vec<wgpu::BindGroupEntry<'_>> = views
             .iter()
-            .enumerate()
-            .map(|(i, v)| wgpu::BindGroupEntry {
-                binding: i as u32,
+            .map(|(binding, v)| wgpu::BindGroupEntry {
+                binding: *binding,
                 resource: wgpu::BindingResource::TextureView(v),
             })
             .collect();
         entries.push(wgpu::BindGroupEntry {
             binding: 8,
             resource: ubuf.as_entire_binding(),
+        });
+        entries.push(wgpu::BindGroupEntry {
+            binding: 13,
+            resource: wgpu::BindingResource::Sampler(&self.between),
         });
         let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-denoise-bind"),
@@ -220,7 +251,8 @@ impl Module {
             });
             pass.set_pipeline(pipe);
             pass.set_bind_group(0, &bind, &[]);
-            pass.dispatch_workgroups(params.dims[0].div_ceil(8), params.dims[1].div_ceil(8), 1);
+            let [w, h, ..] = params.dims;
+            pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
         }
         drop(enc);
     }
@@ -228,7 +260,11 @@ impl Module {
 
 pub struct DenoiseKernels {
     mid: Module,
+    squares_of_neighbours: Module,
     sum: Module,
+    carry: Module,
+    squares_of_bands: Module,
+    shrink: Module,
     out: Module,
     mid_format: wgpu::TextureFormat,
     /// The working format the last pass writes, which they were built for.
@@ -249,40 +285,48 @@ impl DenoiseKernels {
             f @ (wgpu::TextureFormat::Rgba16Float | wgpu::TextureFormat::Rgba32Float) => f,
             _ => wgpu::TextureFormat::Rgba16Float,
         };
-        let mid_text = include_str!("../fx_denoise.wgsl");
-        let mid_text = if mid_format == wgpu::TextureFormat::Rgba32Float {
-            mid_text.replace(
+        let writing = |text: &str, format| match format {
+            wgpu::TextureFormat::Rgba32Float => text.replace(
                 "var out_mid: texture_storage_2d<rgba16float,",
                 "var out_mid: texture_storage_2d<rgba32float,",
-            )
-        } else {
-            mid_text.to_owned()
+            ),
+            _ => text.to_owned(),
+        };
+        let sum = |label, format| {
+            let text = writing(include_str!("../fx_denoise_sum.wgsl"), format);
+            Module::new(ctx, label, &text, &[format], 2, &["average"])
+        };
+        let squares = |entry: &'static str, outs: &[wgpu::TextureFormat]| {
+            let text = include_str!("../fx_denoise_squares.wgsl");
+            Module::new(ctx, "fx-denoise-squares", text, outs, 0, &[entry])
         };
         Self {
             mid: Module::new(
                 ctx,
                 "fx-denoise",
-                &mid_text,
+                &writing(include_str!("../fx_denoise.wgsl"), mid_format),
                 &[mid_format],
-                &[
-                    "prep", "warp", "resolve", "plain", "atrous_h", "atrous_v", "shrink",
-                ],
+                0,
+                &["prep", "warp", "atrous_h", "atrous_v"],
             ),
-            sum: Module::new(
+            squares_of_neighbours: squares("squares_of_neighbours", &[SQUARES; 2]),
+            squares_of_bands: squares("squares_of_bands", &[SQUARES; 3]),
+            shrink: Module::new(
                 ctx,
-                "fx-denoise-sum",
-                include_str!("../fx_denoise_sum.wgsl"),
-                &[
-                    wgpu::TextureFormat::Rgba32Float,
-                    wgpu::TextureFormat::R32Float,
-                ],
-                &["init", "accumulate"],
+                "fx-denoise-shrink",
+                &writing(include_str!("../fx_denoise_shrink.wgsl"), mid_format),
+                &[mid_format],
+                3,
+                &["shrink"],
             ),
+            sum: sum("fx-denoise-sum", mid_format),
+            carry: sum("fx-denoise-carry", wgpu::TextureFormat::Rgba32Float),
             out: Module::new(
                 ctx,
                 "fx-denoise-finish",
                 &super::at_depth(ctx.working(), include_str!("../fx_denoise_finish.wgsl")),
                 &[ctx.working()],
+                0,
                 &["finish"],
             ),
             mid_format,
@@ -300,6 +344,10 @@ impl DenoiseKernels {
 
     fn mid(&self, ctx: &GpuContext, w: u32, h: u32) -> wgpu::Texture {
         self.picture(ctx, w, h, self.mid_format, "fx-denoise-mid")
+    }
+
+    fn squares<const N: usize>(&self, ctx: &GpuContext, w: u32, h: u32) -> [wgpu::Texture; N] {
+        std::array::from_fn(|_| self.picture(ctx, w, h, SQUARES, "fx-denoise-squares"))
     }
 
     /// A picture `format` and `w` by `h`: a spare one, or a new one charged to
@@ -399,41 +447,37 @@ impl DenoiseKernels {
     ) -> wgpu::Texture {
         let base = Params::of(op, w, h);
         let current = self.mid(ctx, w, h);
-        self.mid.run(ctx, "prep", [input; 6], &[&current], &base);
+        self.mid.run(ctx, "prep", [input; 6], &current, &base);
         let averaged = self.average(ctx, &current, w, h, neighbours, op, &base);
-        let mut sum: Option<wgpu::Texture> = None;
-        let mut level: Option<wgpu::Texture> = None;
+        let average = averaged.as_ref().unwrap_or(&current);
+        let mut levels: Vec<wgpu::Texture> = Vec::with_capacity(4);
         for band in 0..4u32 {
-            let above = level.as_ref().unwrap_or(&averaged);
             let mut p = base;
             p.pass[0] = 1 << band;
+            let above = levels.last().unwrap_or(average);
             let across = self.mid(ctx, w, h);
-            self.mid.run(ctx, "atrous_h", [above; 6], &[&across], &p);
+            self.mid.run(ctx, "atrous_h", [above; 6], &across, &p);
             let below = self.mid(ctx, w, h);
-            self.mid.run(ctx, "atrous_v", [&across; 6], &[&below], &p);
+            self.mid.run(ctx, "atrous_v", [&across; 6], &below, &p);
             self.done(across);
-            p.pass[1] = band;
-            p.pass[3] = if sum.is_none() { FIRST_BAND } else { 0 };
-            let next_sum = self.mid(ctx, w, h);
-            {
-                let before = sum.as_ref().unwrap_or(&current);
-                self.mid.run(
-                    ctx,
-                    "shrink",
-                    [above, &below, &averaged, &current, before, &current],
-                    &[&next_sum],
-                    &p,
-                );
-            }
-            if let Some(old) = sum.replace(next_sum) {
-                self.done(old);
-            }
-            if let Some(old) = level.replace(below) {
-                self.done(old);
-            }
+            levels.push(below);
         }
         let out = work_texture(ctx, w, h, "fx-denoise-out");
-        if let (Some(sum), Some(coarse)) = (sum, level) {
+        if let [one, two, three, coarse] = levels.as_slice() {
+            let inputs = [average, one, two, three, coarse, &current];
+            let squares = self.squares::<3>(ctx, w, h);
+            self.squares_of_bands.run_with(
+                ctx,
+                "squares_of_bands",
+                inputs,
+                &[],
+                &squares.each_ref(),
+                &base,
+            );
+            let details = self.mid(ctx, w, h);
+            self.shrink
+                .run_with(ctx, "shrink", inputs, &squares, &[&details], &base);
+            squares.into_iter().for_each(|t| self.done(t));
             let mut p = base;
             let matte = matte.filter(|m| m.width() == w && m.height() == h);
             if matte.is_some() {
@@ -445,25 +489,25 @@ impl DenoiseKernels {
                 [
                     input,
                     &current,
-                    &sum,
-                    &coarse,
-                    &averaged,
+                    &details,
+                    coarse,
+                    average,
                     matte.unwrap_or(input),
                 ],
-                &[&out],
+                &out,
                 &p,
             );
-            self.done(sum);
-            self.done(coarse);
+            self.done(details);
         }
-        self.done(current);
-        self.done(averaged);
+        for t in levels.into_iter().chain(averaged).chain([current]) {
+            self.done(t);
+        }
         self.settle(ctx, w, h);
         out
     }
 
     /// The current frame with every neighbour lined up and averaged in, the
-    /// frames blended in `.w`; the current frame alone with none.
+    /// frames blended in `.w`. None with no neighbours to average.
     #[allow(clippy::too_many_arguments)]
     fn average(
         &self,
@@ -474,57 +518,73 @@ impl DenoiseKernels {
         neighbours: &[Neighbour<'_>],
         op: &DenoiseOp,
         base: &Params,
-    ) -> wgpu::Texture {
-        let averaged = self.mid(ctx, w, h);
-        let usable: Vec<&Neighbour<'_>> = neighbours
+    ) -> Option<wgpu::Texture> {
+        let mut left: Vec<&Neighbour<'_>> = neighbours
             .iter()
-            .filter(|n| n.picture.width() == w && n.picture.height() == h)
+            .filter(|n| op.frames > 0 && n.picture.width() == w && n.picture.height() == h)
             .collect();
-        if op.frames == 0 || usable.is_empty() {
-            self.mid.run(ctx, "plain", [current; 6], &[&averaged], base);
-            return averaged;
-        }
-        let sums = |label| self.picture(ctx, w, h, wgpu::TextureFormat::Rgba32Float, label);
-        let squares = |label| self.picture(ctx, w, h, wgpu::TextureFormat::R32Float, label);
-        let mut s = (sums("fx-denoise-sum-a"), squares("fx-denoise-sq-a"));
-        let mut t = (sums("fx-denoise-sum-b"), squares("fx-denoise-sq-b"));
-        self.sum.run(ctx, "init", [current; 6], &[&s.0, &s.1], base);
-        let aligned = self.mid(ctx, w, h);
-        for n in usable {
+        let mut so_far: Option<wgpu::Texture> = None;
+        while !left.is_empty() {
+            let rest = left.split_off(left.len().min(NEIGHBOURS_A_PASS));
+            let aligned: Vec<wgpu::Texture> = left
+                .iter()
+                .map(|n| self.lined_up(ctx, w, h, n, base))
+                .collect();
+            let more = !rest.is_empty();
             let mut p = *base;
-            if let Some(f) = n.field {
-                p.dims[2] = f.width();
-                p.dims[3] = f.height();
-                p.pass[3] = HAS_FIELD;
-            }
-            let field = n.field.unwrap_or(n.picture);
-            self.mid.run(
+            p.pass[0] = aligned.len() as u32;
+            p.pass[1] = u32::from(more);
+            p.pass[3] = if so_far.is_some() { GOING_ON } else { 0 };
+            let (module, format) = if more {
+                (&self.carry, wgpu::TextureFormat::Rgba32Float)
+            } else {
+                (&self.sum, self.mid_format)
+            };
+            let next = self.picture(ctx, w, h, format, "fx-denoise-average");
+            let at = |i: usize| aligned.get(i).unwrap_or(current);
+            let before = so_far.as_ref().unwrap_or(current);
+            let inputs = [current, at(0), at(1), at(2), at(3), before];
+            let squares = self.squares::<2>(ctx, w, h);
+            self.squares_of_neighbours.run_with(
                 ctx,
-                "warp",
-                [n.picture, field, n.picture, n.picture, n.picture, n.picture],
-                &[&aligned],
+                "squares_of_neighbours",
+                inputs,
+                &[],
+                &squares.each_ref(),
                 &p,
             );
-            self.sum.run(
-                ctx,
-                "accumulate",
-                [current, &aligned, &s.0, &s.1, current, current],
-                &[&t.0, &t.1],
-                base,
-            );
-            std::mem::swap(&mut s, &mut t);
+            module.run_with(ctx, "average", inputs, &squares, &[&next], &p);
+            for t in aligned
+                .into_iter()
+                .chain(squares)
+                .chain(so_far.replace(next))
+            {
+                self.done(t);
+            }
+            left = rest;
         }
-        self.done(aligned);
-        self.mid.run(
-            ctx,
-            "resolve",
-            [&s.0, &s.1, &s.0, &s.0, &s.0, &s.0],
-            &[&averaged],
-            base,
-        );
-        for t in [s.0, s.1, t.0, t.1] {
-            self.done(t);
+        so_far
+    }
+
+    /// One neighbour moved onto the current frame.
+    fn lined_up(
+        &self,
+        ctx: &GpuContext,
+        w: u32,
+        h: u32,
+        n: &Neighbour<'_>,
+        base: &Params,
+    ) -> wgpu::Texture {
+        let mut p = *base;
+        if let Some(f) = n.field {
+            p.dims[2] = f.width();
+            p.dims[3] = f.height();
+            p.pass[3] = HAS_FIELD;
         }
-        averaged
+        let aligned = self.mid(ctx, w, h);
+        let field = n.field.unwrap_or(n.picture);
+        let from = [n.picture, field, n.picture, n.picture, n.picture, n.picture];
+        self.mid.run(ctx, "warp", from, &aligned, &p);
+        aligned
     }
 }

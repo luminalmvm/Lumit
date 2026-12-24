@@ -37,7 +37,7 @@ pub(super) struct Gases {
 impl Default for Gases {
     fn default() -> Self {
         Self {
-            pace: Pace::starting_at(1 << 12),
+            pace: Pace::patchy(1 << 12),
             modules: Default::default(),
             soft: OnceLock::default(),
             sets: Mutex::default(),

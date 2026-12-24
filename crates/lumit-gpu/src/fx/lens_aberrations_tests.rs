@@ -14,6 +14,7 @@ fn op(s: &Seidel, w: u32, h: u32) -> LensAberrationsOp {
         squeeze: s.squeeze,
         pupil: s.pupil,
         count: s.count,
+        taps_lie_apart: s.taps_lie_apart(),
         mix: s.mix,
         half: 0.5 * (w as f32).hypot(h as f32),
     }
@@ -23,6 +24,7 @@ fn op(s: &Seidel, w: u32, h: u32) -> LensAberrationsOp {
 fn wgsl_lens_aberrations_matches_the_cpu_oracle() {
     assert_eq!(seidel::fstop_scales(1.4), [8.0, 4.0, 2.0]);
     assert_eq!(seidel::fstop_scales(2.8), [1.0, 1.0, 1.0]);
+    assert_eq!(super::lens_aberrations::HALVINGS, seidel::HALVINGS);
 
     let (pupil, count) = seidel::pupil(24);
     let none = Seidel {
@@ -66,12 +68,33 @@ fn wgsl_lens_aberrations_matches_the_cpu_oracle() {
         "spherical is round: {xx} {yy}"
     );
 
+    let mut spot = vec![0.0f32; (w * h * 4) as usize];
+    spot[mid..mid + 4].copy_from_slice(&[1.0; 4]);
+    seidel::apply_cpu(
+        &mut spot,
+        w,
+        h,
+        &Seidel {
+            spherical: 12.0,
+            ..none
+        },
+    );
+    let at = |x: u32, y: u32| spot[((y * w + x) * 4) as usize];
+    let peak = |x: u32, y: u32| {
+        (0..9).all(|k| k == 4 || at(x, y) > at(x + k % 3 - 1, y + k / 3 - 1) + 1e-3)
+    };
+    let peaks = (1..h - 1)
+        .flat_map(|y| (1..w - 1).map(move |x| (x, y)))
+        .filter(|&(x, y)| peak(x, y))
+        .count();
+    assert_eq!(peaks, 1, "a point spreads into one spot, not one per tap");
+
     let Some(ctx) = crate::test_support::lease() else {
         crate::no_adapter();
         return;
     };
     let fx = ctx.fx();
-    let (w, h) = (32u32, 24u32);
+    let (w, h) = (45u32, 27u32);
     let img = corpus(w, h);
     for (name, s) in [
         ("identity", none),
@@ -94,6 +117,18 @@ fn wgsl_lens_aberrations_matches_the_cpu_oracle() {
                 field: 1.5,
                 squeeze: 1.5,
                 mix: 0.7,
+                ..none
+            },
+        ),
+        (
+            "taps far apart",
+            Seidel {
+                spherical: 9.0,
+                split: -0.4,
+                coma: -6.0,
+                astig_y: 14.0,
+                field: 5.0,
+                squeeze: 1.3,
                 ..none
             },
         ),

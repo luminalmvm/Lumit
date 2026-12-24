@@ -30,6 +30,12 @@ struct P {
 @group(0) @binding(4) var in4: texture_2d<f32>;
 @group(0) @binding(5) var in5: texture_2d<f32>;
 @group(0) @binding(8) var<uniform> p: P;
+@group(0) @binding(10) var squares0: texture_2d<f32>;
+@group(0) @binding(11) var squares1: texture_2d<f32>;
+@group(0) @binding(12) var squares2: texture_2d<f32>;
+@group(0) @binding(13) var between: sampler;
+
+const SQUARES_FIT_HALF_FLOAT: f32 = 1024.0;
 
 // == space::oetf: carried past 0 and 1.
 fn oetf1(x: f32) -> f32 {

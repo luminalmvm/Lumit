@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crate::GpuContext;
 
 use super::{work_texture, FxEngine};
@@ -37,14 +39,16 @@ pub struct DofOp {
     pub blade_count: u32,
     /// `cos²(π/N)`.
     pub apothem2: f32,
-    /// −1 star … 0 polygon … 1 circle. 1 is the default and takes the plain
-    /// `r² ≤ coc²` test — the aperture this effect has always gathered.
+    /// −1 star … 0 polygon … 1 circle, the default.
     pub roundness: f32,
     /// −1 centre-weighted … 0 flat disc … 1 rim-weighted.
     pub rim: f32,
     /// Tap-offset multipliers, both ≥ 1 and exactly one > 1, so the aperture can
     /// only shrink on one axis and never reaches outside the circle.
     pub aspect_scale: [f32; 2],
+    /// `lumit_core::fx::cpu::dof_reach`: how far up and down the aperture
+    /// reaches, as shares of its radius.
+    pub reach: [f32; 2],
     /// The tonal split level and the power its excess is raised to. A power of
     /// exactly 1 is the plain arithmetic mean and skips the split.
     pub threshold: f32,
@@ -77,7 +81,7 @@ pub struct DofOp {
 }
 
 /// The `dof` kernel's uniform. Layout mirrors `fx_dof.wgsl`'s `Params` field for
-/// field: seventeen floats and eleven `u32`s — 28 words, seven whole
+/// field: nineteen floats and nine `u32`s — 28 words, seven whole
 /// 16-byte rows — then the normals as an `array<vec4<f32>, 8>`. 240 bytes.
 ///
 /// **That word count is load-bearing.** An `array<vec4<f32>, N>` is 16-byte
@@ -116,20 +120,13 @@ struct DofParams {
     depth_channel: u32,
     use_focus_point: u32,
     repeat_edge: u32,
-    /// Whether the gather weights its taps at all, whether it splits them at the
-    /// threshold, and whether the aperture is the plain circle. All three are
-    /// decided host-side and once, because none of the neutral settings is an
-    /// IEEE identity: `Σ(c·w)/Σw` is not `Σc/n` when every `w` is 1,
-    /// `min(c,t) + max(c−t,0)` is not reliably `c`, and scaling both sides of a
-    /// comparison by `apothem2` can flip a boundary tap. The neutral settings
-    /// must take a genuinely different path, not multiply by one.
-    weighted: u32,
+    /// Whether the gather splits its taps at the threshold. Decided once, as
+    /// `min(c,t) + max(c−t,0)` is not reliably `c`.
     tonal: u32,
-    circle: u32,
-    /// 1 = stripes over what is in focus. It took the pad word that kept the
-    /// array below on a whole 16-byte row, so the count still holds.
+    /// 1 = stripes over what is in focus.
     zebra: u32,
-    /// Only `.xy` of each element is read.
+    reach: [f32; 2],
+    /// The normal, then 1 / x, or 0 for a blade that lies flat.
     blade_normals: [[f32; 4]; MAX_BLADES],
 }
 
@@ -193,6 +190,32 @@ struct LutParams {
     domain_max: [f32; 4],
 }
 
+/// How many ways `dof` is compiled: three shapes, with and without Rim, with
+/// and without the tonal split.
+pub(super) const VERSIONS: usize = 12;
+
+/// The shader's fixed choices for a version.
+pub(super) fn constants(version: usize) -> HashMap<String, f64> {
+    [
+        ("SHAPE", version / 4),
+        ("RIM", version / 2 % 2),
+        ("TONAL", version % 2),
+    ]
+    .map(|(name, on)| (name.to_owned(), on as f64))
+    .into()
+}
+
+fn version_of(op: &DofOp) -> usize {
+    let shape = if op.roundness >= 1.0 {
+        0
+    } else if op.roundness == 0.0 {
+        1
+    } else {
+        2
+    };
+    4 * shape + 2 * usize::from(op.rim != 0.0) + usize::from(op.bokeh_power != 1.0)
+}
+
 impl FxEngine {
     /// Apply one depth-of-field lens blur to a linear working texture,
     /// returning a new texture of the same size. Backs the `dof` effect
@@ -212,17 +235,15 @@ impl FxEngine {
     /// sampled and the whole frame defocuses at `far_aperture`, so the caller may
     /// bind any same-size float texture in that slot.
     ///
-    /// **The aperture and the average are both shapeable, and every shaping
-    /// control is branched around at its neutral**: the aperture's
+    /// **The aperture and the average are both shapeable**: the aperture's
     /// **Roundness** reaches below zero into star shapes and **Deform** squeezes
     /// it on one axis — both leave it inscribed in the circle of the CoC radius,
     /// so `ceil(radius)` stays a correct bound on the taps and the effect's ROI
     /// stays honest — while **Concentration** weights the taps radially and
     /// **Remove edge leak** pulls back taps sitting across a depth
-    /// discontinuity. At Roundness 1, Concentration 0, edge leak 0 and Exposure
-    /// 0 the kernel takes the plain circle test and the plain unweighted,
-    /// unsplit sum: the disc average this pass has always computed. An aperture
-    /// over 8 px adds it by whole rows, which moves only rounding.
+    /// discontinuity. Each tap counts by how much of its pixel the aperture
+    /// covers. Whole rows are added at once, except for a star or Remove edge
+    /// leak, which go tap by tap.
     ///
     /// `display` selects the output view: 0 = Rendered (the blur above),
     /// 1 = Depth map (the post-invert, post-channel-pick depth as greyscale),
@@ -234,7 +255,7 @@ impl FxEngine {
     /// the referenced depth layer rendered in the working `rgba16float` format
     /// (the effect's real depth input), or the exact R32Float map the §1.6
     /// oracle uploads. `depth` is consumed exactly as `lumit_core::fx::cpu::dof`
-    /// (the CPU oracle) reads it and the tap set is identical, so the two agree.
+    /// (the CPU oracle) reads it and the shares are the same, so the two agree.
     /// Shares [`Self::mb_layout`] with Motion blur — the depth field is the one
     /// extra sampled input over the two-input convention. Both apertures zero,
     /// a depth everywhere inside the sharp band, or a Mix of 0 are bit-exact
@@ -252,20 +273,15 @@ impl FxEngine {
         let out = work_texture(ctx, w, h, "fx-dof-out");
         let mut blade_normals = [[0.0f32; 4]; MAX_BLADES];
         for (dst, n) in blade_normals.iter_mut().zip(op.blade_normals.iter()) {
-            dst[0] = n[0];
-            dst[1] = n[1];
+            let lies_flat = n[0].abs() < 3e-5;
+            *dst = [n[0], n[1], if lies_flat { 0.0 } else { 1.0 / n[0] }, 0.0];
         }
-        // Decided here, once, rather than per tap: see `DofParams::weighted`.
-        let weighted = op.rim != 0.0 || (op.remove_edge_leak > 0.0 && op.depth_bound);
         let tonal = op.bokeh_power != 1.0;
-        let circle = op.roundness >= 1.0 && op.aspect_scale == [1.0, 1.0];
-        let taps = op.roundness < 0.0
-            || (op.remove_edge_leak > 0.0 && op.depth_bound)
-            || op.near_aperture.max(op.far_aperture) <= 8.0;
+        let taps = op.roundness < 0.0 || (op.remove_edge_leak > 0.0 && op.depth_bound);
         let (kernel, side) = if taps {
             (&self.dof_taps, 8)
         } else {
-            (&self.dof, 16)
+            (&self.dof[version_of(op)], 16)
         };
         let ubuf = ctx
             .device
@@ -296,10 +312,9 @@ impl FxEngine {
                     depth_channel: op.depth_channel,
                     use_focus_point: u32::from(op.use_focus_point),
                     repeat_edge: u32::from(op.repeat_edge),
-                    weighted: u32::from(weighted),
                     tonal: u32::from(tonal),
-                    circle: u32::from(circle),
                     zebra: u32::from(op.zebra),
+                    reach: op.reach,
                     blade_normals,
                 }),
                 usage: wgpu::BufferUsages::UNIFORM,

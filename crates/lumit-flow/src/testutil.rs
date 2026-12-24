@@ -1,7 +1,7 @@
 use super::Gray;
 
 /// Deterministic integer hash → [0,1) (no rand dependency; same every run).
-fn hash01(ix: i32, iy: i32, seed: u32) -> f32 {
+pub fn hash01(ix: i32, iy: i32, seed: u32) -> f32 {
     let mut n = (ix as u32)
         .wrapping_mul(1_619)
         .wrapping_add((iy as u32).wrapping_mul(31_337))

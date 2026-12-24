@@ -1,6 +1,8 @@
 use crate::{GpuContext, OwnShaders};
 
+use super::lens_blur::{bind_layout, Slot};
 use super::FxEngine;
+use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
 
 type Compile<T> = Box<dyn FnOnce() -> T + Send + Sync>;
@@ -83,10 +85,8 @@ impl FxEngine {
                     ],
                 });
         let mb_tile_pl = ctx.effect_layout("fx-mb-tile-pl", &[&mb_tile_layout]);
-        // Motion blur's layout: src (0) — also the orig-for-mix, since it is a
-        // single pass — the dominant-motion tiles (1), the flow field (2), the
-        // storage output (3) and the uniform (4) — the shared three-sampled-input
-        // shape (modelled on adjust_layout).
+        // Depth of field's layout: three sampled inputs, the storage output (3)
+        // and the uniform (4).
         let mb_layout = ctx
             .device
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -115,13 +115,27 @@ impl FxEngine {
                         },
                         count: None,
                     },
-                    // The Matte, on this layout rather than the shared
-                    // one because Motion blur has three sampled inputs of its
-                    // own before it gets to a matte.
                     texture_entry(5),
                 ],
             });
         let mb_pl = ctx.effect_layout("fx-mb-pl", &[&mb_layout]);
+        let echo_layout = bind_layout(
+            &ctx.device,
+            "fx-echo-layout",
+            &[
+                (0, Slot::Tex),
+                (1, Slot::Tex),
+                (2, Slot::Tex),
+                (3, Slot::Tex),
+                (4, Slot::Tex),
+                (5, Slot::Tex),
+                (6, Slot::Tex),
+                (7, Slot::Store(ctx.working())),
+                (8, Slot::Uniform),
+            ],
+            wgpu::ShaderStages::COMPUTE,
+        );
+        let echo_pl = ctx.effect_layout("fx-echo-pl", &[&echo_layout]);
         // The LUT lookup's layout: src (0), orig-for-mix (1), the storage
         // output (2), the uniform (3) and — the one thing no other kernel has —
         // the cube as a 3D texture at binding 4 (filterable:false; the shader
@@ -226,11 +240,12 @@ impl FxEngine {
         // costs. Each pipeline compiles on first use and shares its
         // module with the other entry points in the same shader.
         let kernels = std::cell::RefCell::new(Vec::<Ahead>::new());
-        let pipeline_zeroed = |layout: &wgpu::PipelineLayout,
-                               shader: &Shader,
-                               name: &'static str,
-                               entry: &'static str,
-                               zeroed: bool| {
+        let pipeline_with = |layout: &wgpu::PipelineLayout,
+                             shader: &Shader,
+                             name: &'static str,
+                             entry: &'static str,
+                             zeroed: bool,
+                             constants: HashMap<String, f64>| {
             let (device, layout, shader, cache) = (
                 ctx.device.clone(),
                 layout.clone(),
@@ -245,7 +260,7 @@ impl FxEngine {
                     entry_point: Some(entry),
                     compilation_options: wgpu::PipelineCompilationOptions {
                         zero_initialize_workgroup_memory: zeroed,
-                        ..Default::default()
+                        constants: &constants,
                     },
                     cache: cache.as_ref(),
                 })
@@ -253,6 +268,13 @@ impl FxEngine {
             let ahead = Arc::clone(&make);
             kernels.borrow_mut().push(Arc::new(move || drop(ahead())));
             deferred(move || make())
+        };
+        let pipeline_zeroed = |layout: &wgpu::PipelineLayout,
+                               shader: &Shader,
+                               name: &'static str,
+                               entry: &'static str,
+                               zeroed: bool| {
+            pipeline_with(layout, shader, name, entry, zeroed, HashMap::new())
         };
         let pipeline_on = |layout: &wgpu::PipelineLayout,
                            shader: &Shader,
@@ -262,6 +284,9 @@ impl FxEngine {
         };
         let pipeline = |shader: &Shader, name: &'static str, entry: &'static str| {
             pipeline_on(&pipeline_layout, shader, name, entry)
+        };
+        let uncleared = |shader: &Shader, name: &'static str, entry: &'static str| {
+            pipeline_zeroed(&pipeline_layout, shader, name, entry, false)
         };
         macro_rules! kernel {
             ($file:literal, $name:literal, $entry:literal) => {
@@ -365,9 +390,8 @@ impl FxEngine {
         );
         let glow_mod = module(include_str!("../fx_glow.wgsl"), "fx-glow");
         let echo_mod = module(include_str!("../fx_echo.wgsl"), "fx-echo");
-        let motion_blur_mod = module(include_str!("../fx_motionblur.wgsl"), "fx-motion-blur");
+        let vegas_mod = module(include_str!("../fx_vegas.wgsl"), "fx-vegas");
         let mb_tilemax_mod = module(include_str!("../fx_mb_tilemax.wgsl"), "fx-mb-tilemax");
-        let datamosh_mod = module(include_str!("../fx_datamosh.wgsl"), "fx-datamosh");
         let dof_mod = module(include_str!("../fx_dof.wgsl"), "fx-dof");
         let adjust_mod = module(include_str!("../fx_adjust.wgsl"), "fx-adjust");
         let matte_mix_mod = module(include_str!("../fx_matte_mix.wgsl"), "fx-matte-mix");
@@ -420,7 +444,7 @@ impl FxEngine {
             // wgpu zeroes workgroup memory first unless told not to: one thread
             // stores all of it while the rest wait, and FXC takes seconds over it.
             // The blur writes every slot before it reads one.
-            blur: pipeline_zeroed(&pipeline_layout, &blur_mod, "fx-blur", "blur_pass", false),
+            blur: uncleared(&blur_mod, "fx-blur", "blur_pass"),
             sampled: Default::default(),
             sharpen_unpremultiply: pipeline(&sharpen_mod, "fx-sharpen-un", "unpremultiply"),
             sharpen_combine: pipeline(&sharpen_mod, "fx-sharpen", "sharpen_combine"),
@@ -486,32 +510,18 @@ impl FxEngine {
             ),
             noise: kernel!("noise", "fx-noise", "noise"),
             fractal_noise: pipeline(&fractal_noise_mod, "fx-fractal-noise", "fractal_noise"),
-            fractal_tiles: pipeline_zeroed(
-                &pipeline_layout,
-                &fractal_noise_mod,
-                "fx-fractal-tiles",
-                "fractal_tiles",
-                false,
-            ),
+            fractal_tiles: uncleared(&fractal_noise_mod, "fx-fractal-tiles", "fractal_tiles"),
             beam: kernel!("beam", "fx-beam", "beam"),
             lightning: kernel!("lightning", "fx-lightning", "lightning"),
             radio_waves: kernel!("radiowaves", "fx-radio-waves", "radio_waves"),
             grid_lines: kernel!("gridlines", "fx-grid-lines", "grid_lines"),
-            vegas: kernel!("vegas", "fx-vegas", "vegas"),
+            vegas: uncleared(&vegas_mod, "fx-vegas", "vegas"),
             path_draw: pipeline(&path_draw_mod, "fx-path-draw", "path_draw"),
-            add_grain: pipeline_zeroed(
-                &pipeline_layout,
-                &add_grain_mod,
-                "fx-add-grain",
-                "add_grain",
-                false,
-            ),
-            turbulent_displace: pipeline_zeroed(
-                &pipeline_layout,
+            add_grain: uncleared(&add_grain_mod, "fx-add-grain", "add_grain"),
+            turbulent_displace: uncleared(
                 &turbdisplace_mod,
                 "fx-turbulent-displace",
                 "turbulent_displace",
-                false,
             ),
             tile: kernel!("tile", "fx-tile", "tile"),
             offset: kernel!("offset", "fx-offset", "offset"),
@@ -537,13 +547,7 @@ impl FxEngine {
             find_edges: kernel!("findedges", "fx-find-edges", "find_edges"),
             emboss: kernel!("emboss", "fx-emboss", "emboss"),
             texturize: kernel!("texturize", "fx-texturize", "texturize"),
-            mood_lighting: pipeline_zeroed(
-                &pipeline_layout,
-                &mood_lighting_mod,
-                "fx-mood-lighting",
-                "mood_lighting",
-                false,
-            ),
+            mood_lighting: uncleared(&mood_lighting_mod, "fx-mood-lighting", "mood_lighting"),
             broadcast_safe: kernel!("broadcastsafe", "fx-broadcast-safe", "broadcast_safe"),
             median_net: Default::default(),
             channel_blur: kernel!("chanblur", "fx-channel-blur", "channel_blur"),
@@ -562,7 +566,7 @@ impl FxEngine {
             transform: kernel!("transform", "fx-transform", "transform"),
             shake_mb: kernel!("shake_mb", "fx-shake-mb", "shake_mb"),
             jolt: kernel!("jolt", "fx-jolt", "jolt"),
-            light_leak: pipeline(&light_leak_mod, "fx-light-leak", "light_leak"),
+            light_leak: uncleared(&light_leak_mod, "fx-light-leak", "light_leak"),
             flicker: kernel!("flicker", "fx-flicker", "flicker"),
             premultiply: kernel!("premultiply", "fx-premultiply", "premultiply"),
             slices: pipeline(&slices_mod, "fx-slices", "slices"),
@@ -570,23 +574,24 @@ impl FxEngine {
             glow_combine: pipeline(&glow_mod, "fx-glow", "glow_combine"),
             block_glitch: kernel!("block_glitch", "fx-block-glitch", "block_glitch"),
             scanlines: kernel!("scanlines", "fx-scanlines", "scanlines"),
-            echo_accumulate: pipeline(&echo_mod, "fx-echo-accumulate", "echo_accumulate"),
+            echo: pipeline_on(&echo_pl, &echo_mod, "fx-echo", "echo"),
+            time_loop: pipeline_on(&echo_pl, &echo_mod, "fx-time-loop", "time_loop"),
             accum_shutter: kernel!("accum_shutter", "fx-accum-shutter", "accum_shutter"),
-            echo_mix: pipeline(&echo_mod, "fx-echo-mix", "echo_mix"),
-            motion_blur: pipeline_zeroed(
-                &mb_pl,
-                &motion_blur_mod,
-                "fx-motion-blur",
-                "motion_blur",
+            mb_tilemax: pipeline_zeroed(
+                &mb_tile_pl,
+                &mb_tilemax_mod,
+                "fx-mb-tilemax",
+                "mb_tilemax",
                 false,
             ),
-            mb_tilemax: pipeline_on(&mb_tile_pl, &mb_tilemax_mod, "fx-mb-tilemax", "mb_tilemax"),
             // The supplied Motion vectors layer read as a flow field: the
             // same layout, since it is also "a picture in, an rgba32float field
             // out", and so no seam of its own.
             mb_vectors: pipeline_on(&mb_tile_pl, &mb_tilemax_mod, "fx-mb-vectors", "mb_vectors"),
-            datamosh: pipeline_on(&mb_pl, &datamosh_mod, "fx-datamosh", "datamosh"),
-            dof: pipeline_zeroed(&mb_pl, &dof_mod, "fx-dof", "dof", false),
+            dof: std::array::from_fn(|version| {
+                let fixed = super::dof::constants(version);
+                pipeline_with(&mb_pl, &dof_mod, "fx-dof", "dof", false, fixed)
+            }),
             dof_taps: pipeline_on(&mb_pl, &dof_mod, "fx-dof-taps", "dof_taps"),
             adjust: pipeline_on(&adjust_pl, &adjust_mod, "fx-adjust", "adjust_blend"),
             // The generic Matte dissolve. Same three-sampled-inputs shape
@@ -632,9 +637,11 @@ impl FxEngine {
             environment: Default::default(),
             kernels: kernels.take(),
             layout,
+            between_texels: between_texels(ctx),
             adjust_layout,
             mb_layout,
             mb_tile_layout,
+            echo_layout,
             lut_layout,
             ocio_layout,
         }
@@ -659,7 +666,14 @@ pub(super) fn shared_layout(ctx: &GpuContext) -> wgpu::BindGroupLayout {
         .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fx-layout"),
             entries: &[
-                texture_entry(0),
+                wgpu::BindGroupLayoutEntry {
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    ..texture_entry(0)
+                },
                 texture_entry(1),
                 // The generic Matte at binding 4, below. It is on
                 // the SHARED layout rather than a layout of its own because
@@ -688,6 +702,46 @@ pub(super) fn shared_layout(ctx: &GpuContext) -> wgpu::BindGroupLayout {
                     count: None,
                 },
                 texture_entry(4),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
             ],
         })
+}
+
+pub(super) fn between_texels(ctx: &GpuContext) -> wgpu::Sampler {
+    ctx.device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("fx-between-texels"),
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        ..Default::default()
+    })
+}
+
+impl GpuContext {
+    /// For a kernel that fills the shared memory it reads. Clearing it first
+    /// slows every tile.
+    pub(super) fn compute_pipeline_uncleared(
+        &self,
+        label: &str,
+        layout: Option<&wgpu::PipelineLayout>,
+        module: &wgpu::ShaderModule,
+        entry: &str,
+    ) -> wgpu::ComputePipeline {
+        self.device
+            .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(label),
+                layout,
+                module,
+                entry_point: Some(entry),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    zero_initialize_workgroup_memory: false,
+                    ..Default::default()
+                },
+                cache: self.pipeline_cache(),
+            })
+    }
 }

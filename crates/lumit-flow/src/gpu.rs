@@ -11,7 +11,7 @@
 //! Failure is always an `Err`, never a fault: callers (`FlowEngine`) degrade
 //! to the CPU path.
 
-use crate::{patch_count, FlowField, Gray, PATCH};
+use crate::{patch_count, FlowField, Gray, PATCH, VR_ROUNDS};
 use lumit_gpu::GpuContext;
 use lumit_gpu::OwnShaders;
 use thiserror::Error;
@@ -67,10 +67,8 @@ struct Pipelines {
     inverse_search: wgpu::ComputePipeline,
     densify: wgpu::ComputePipeline,
     smooth: wgpu::ComputePipeline,
-    vr_warp: wgpu::ComputePipeline,
-    vr_rewarp: wgpu::ComputePipeline,
-    vr_sor: wgpu::ComputePipeline,
-    vr_sor_rest: wgpu::ComputePipeline,
+    smooth_to_refine: wgpu::ComputePipeline,
+    vr_rounds: [wgpu::ComputePipeline; 2],
     vr_pick: wgpu::ComputePipeline,
     vr_finish: wgpu::ComputePipeline,
 }
@@ -83,8 +81,8 @@ struct Level {
     npy: usize,
     luma_a: wgpu::Buffer,
     luma_b: wgpu::Buffer,
-    grad_a: wgpu::Buffer,
-    grad_b: wgpu::Buffer,
+    sides_a: wgpu::Buffer,
+    sides_b: wgpu::Buffer,
     dense_ab: wgpu::Buffer,
     dense_ba: wgpu::Buffer,
     params: wgpu::Buffer,
@@ -96,17 +94,13 @@ struct LevelBinds {
     search: wgpu::BindGroup,
     densify: wgpu::BindGroup,
     smooth: wgpu::BindGroup,
-    vr_warp: wgpu::BindGroup,
-    vr_sor: wgpu::BindGroup,
-    vr_sor_rest: wgpu::BindGroup,
+    vr_rounds: [wgpu::BindGroup; 2],
     vr_pick: Option<wgpu::BindGroup>,
     vr_finish: wgpu::BindGroup,
     w: usize,
     h: usize,
     npx: usize,
     npy: usize,
-    /// Fixed-point iterations at this level: `refine_iters × (levels − lvl)`,
-    /// so finer levels get more, exactly as the oracle does.
     vr_outer: usize,
 }
 
@@ -135,8 +129,7 @@ struct Plan {
     dir_binds: Vec<Vec<LevelBinds>>,
 }
 
-const SOR_TILE: usize = 22;
-const _: () = assert!(crate::VR_SOR == 5);
+const _: () = assert!(crate::VR_TILE == 32 && crate::VR_SWEEPS == 24);
 
 /// The GPU flow solver. Holds its own clones of the device handles (wgpu
 /// handles are reference-counted; this shares the one device).
@@ -235,10 +228,8 @@ impl GpuFlow {
             inverse_search: make("inverse_search"),
             densify: make("densify"),
             smooth: make("smooth_flow"),
-            vr_warp: make("vr_warp"),
-            vr_rewarp: make("vr_rewarp"),
-            vr_sor: make("vr_sor"),
-            vr_sor_rest: make("vr_sor_rest"),
+            smooth_to_refine: make("smooth_to_refine"),
+            vr_rounds: [make("vr_round"), make("vr_round_between")],
             vr_pick: make("vr_pick"),
             vr_finish: make("vr_finish"),
         };
@@ -654,27 +645,17 @@ impl GpuFlow {
                 pass.set_pipeline(&self.pipelines.densify);
                 pass.set_bind_group(0, &lb.densify, &[]);
                 pass.dispatch_workgroups(wg(lb.w), wg(lb.h), 1);
-                pass.set_pipeline(&self.pipelines.smooth);
+                pass.set_pipeline(match lb.vr_outer {
+                    0 => &self.pipelines.smooth,
+                    _ => &self.pipelines.smooth_to_refine,
+                });
                 pass.set_bind_group(0, &lb.smooth, &[]);
                 pass.dispatch_workgroups(wg(lb.w), wg(lb.h), 1);
-                // DIS part three. Each fixed-point iteration
-                // re-linearises about the current warp, then sweeps the
-                // increment red-then-black VR_SOR times — the two colours are
-                // what make a sequential solver a parallel one.
                 for n in 0..lb.vr_outer {
-                    pass.set_pipeline(if n == 0 {
-                        &self.pipelines.vr_warp
-                    } else {
-                        &self.pipelines.vr_rewarp
-                    });
-                    pass.set_bind_group(0, &lb.vr_warp, &[]);
-                    pass.dispatch_workgroups(wg(lb.w), wg(lb.h), 1);
-                    pass.set_pipeline(&self.pipelines.vr_sor);
-                    pass.set_bind_group(0, &lb.vr_sor, &[]);
-                    let tiles = |n: usize| n.div_ceil(SOR_TILE) as u32;
-                    pass.dispatch_workgroups(tiles(lb.w), tiles(lb.h), 1);
-                    pass.set_pipeline(&self.pipelines.vr_sor_rest);
-                    pass.set_bind_group(0, &lb.vr_sor_rest, &[]);
+                    let over = crate::VR_TILE / 2 * (n % 2);
+                    let tiles = |n: usize| (n + over).div_ceil(crate::VR_TILE) as u32;
+                    pass.set_pipeline(&self.pipelines.vr_rounds[n % 2]);
+                    pass.set_bind_group(0, &lb.vr_rounds[(lb.vr_outer - n) % 2], &[]);
                     pass.dispatch_workgroups(tiles(lb.w), tiles(lb.h), 1);
                 }
                 if lb.vr_outer > 0 {
@@ -736,7 +717,7 @@ impl GpuFlow {
             }
             dims.push(next);
         }
-        let levels_bytes: usize = dims.iter().map(|&(lw, lh)| lw * lh * 72).sum();
+        let levels_bytes: usize = dims.iter().map(|&(lw, lh)| lw * lh * 56).sum();
         let np0 = patch_count(w) * patch_count(h);
         let held = self.reserve((levels_bytes + w * h * 80 + np0 * 16) as u64)?;
         self.ctx
@@ -794,8 +775,8 @@ impl GpuFlow {
                 npy,
                 luma_a: buf("dis-luma-a", lw * lh * 4),
                 luma_b: buf("dis-luma-b", lw * lh * 4),
-                grad_a: buf("dis-grad-a", lw * lh * 16),
-                grad_b: buf("dis-grad-b", lw * lh * 16),
+                sides_a: buf("dis-sides-a", lw * lh * 8),
+                sides_b: buf("dis-sides-b", lw * lh * 8),
                 dense_ab: buf("dis-dense-ab", lw * lh * 16),
                 dense_ba: buf("dis-dense-ba", lw * lh * 16),
                 params: pbuf,
@@ -827,12 +808,12 @@ impl GpuFlow {
         let mut grad_binds = Vec::new();
         for lv in &levels {
             grad_binds.push((
-                self.bind(&lv.params, &[(1, &lv.luma_a), (6, &lv.grad_a)]),
+                self.bind(&lv.params, &[(1, &lv.luma_a), (6, &lv.sides_a)]),
                 lv.w,
                 lv.h,
             ));
             grad_binds.push((
-                self.bind(&lv.params, &[(1, &lv.luma_b), (6, &lv.grad_b)]),
+                self.bind(&lv.params, &[(1, &lv.luma_b), (6, &lv.sides_b)]),
                 lv.w,
                 lv.h,
             ));
@@ -843,10 +824,10 @@ impl GpuFlow {
             for l in (0..levels.len()).rev() {
                 let lv = &levels[l];
                 let finest = l == 0;
-                let (luma_t, luma_o, grad_t, grad_o) = if dir_ab {
-                    (&lv.luma_a, &lv.luma_b, &lv.grad_a, &lv.grad_b)
+                let (luma_t, luma_o, sides_t, sides_o) = if dir_ab {
+                    (&lv.luma_a, &lv.luma_b, &lv.sides_a, &lv.sides_b)
                 } else {
-                    (&lv.luma_b, &lv.luma_a, &lv.grad_b, &lv.grad_a)
+                    (&lv.luma_b, &lv.luma_a, &lv.sides_b, &lv.sides_a)
                 };
                 let dense = if dir_ab { &lv.dense_ab } else { &lv.dense_ba };
                 let upsample = if l + 1 < levels.len() {
@@ -860,6 +841,16 @@ impl GpuFlow {
                 } else {
                     None
                 };
+                let vr_outer = set.refine_iters as usize * (per_level.len() + 1).min(VR_ROUNDS);
+                let round = |from: &wgpu::Buffer, to: &wgpu::Buffer| {
+                    let slots = [(3, sides_t), (4, from), (5, sides_o), (6, to)];
+                    self.bind(&lv.params, &slots)
+                };
+                let smoothed = match vr_outer {
+                    0 => dense,
+                    n if n % 2 == 0 => &duv,
+                    _ => &warp,
+                };
                 per_level.push(LevelBinds {
                     upsample,
                     search: self.bind(
@@ -867,7 +858,7 @@ impl GpuFlow {
                         &[
                             (1, luma_t),
                             (2, luma_o),
-                            (3, grad_t),
+                            (3, sides_t),
                             (4, &init),
                             (6, &patch),
                         ],
@@ -876,24 +867,8 @@ impl GpuFlow {
                         &lv.params,
                         &[(1, luma_t), (2, luma_o), (4, &init), (5, &patch), (6, &tmp)],
                     ),
-                    smooth: self.bind(&lv.params, &[(1, luma_t), (4, &tmp), (6, dense)]),
-                    // Refinement. `grad_o` is the *other* frame's
-                    // Sobel, which is what vr_warp samples along the flow;
-                    // every later pass wants the template's instead.
-                    vr_warp: self.bind(
-                        &lv.params,
-                        &[
-                            (1, luma_t),
-                            (2, luma_o),
-                            (3, grad_o),
-                            (4, dense),
-                            (6, &warp),
-                            (7, &duv),
-                        ],
-                    ),
-                    vr_sor: self.bind(&lv.params, &[(3, grad_t), (4, &warp), (5, &duv), (6, &tmp)]),
-                    vr_sor_rest: self
-                        .bind(&lv.params, &[(3, grad_t), (4, &warp), (5, &tmp), (6, &duv)]),
+                    smooth: self.bind(&lv.params, &[(1, luma_t), (4, &tmp), (6, smoothed)]),
+                    vr_rounds: [round(&duv, &warp), round(&warp, &duv)],
                     vr_pick: finest.then(|| {
                         let slots = [(1, luma_t), (2, luma_o), (4, &duv), (6, &tmp)];
                         self.bind(&lv.params, &slots)
@@ -903,7 +878,7 @@ impl GpuFlow {
                         &[
                             (1, luma_t),
                             (2, luma_o),
-                            (3, grad_t),
+                            (3, sides_t),
                             (4, if finest { &tmp } else { &duv }),
                             (6, dense),
                         ],
@@ -912,10 +887,7 @@ impl GpuFlow {
                     h: lv.h,
                     npx: lv.npx,
                     npy: lv.npy,
-                    // The oracle scales the iteration count by depth from the
-                    // coarsest level; `per_level` is built coarse-first, so
-                    // that is simply how many levels have been pushed already.
-                    vr_outer: set.refine_iters as usize * (per_level.len() + 1),
+                    vr_outer,
                 });
             }
             dir_binds.push(per_level);

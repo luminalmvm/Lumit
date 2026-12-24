@@ -1,36 +1,80 @@
 use crate::GpuContext;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 const TARGET: f32 = 0.05;
+const LONGEST: f32 = 0.4;
 const GROWTH: u64 = 4;
+const THICKEST: f32 = 64.0;
+const UNEVEN: f32 = 8.0;
+const FADES: f32 = 0.8;
+
+#[derive(Clone, Copy, Default)]
+struct Known {
+    each: f32,
+    peak: f32,
+    least: f32,
+}
+
+impl Known {
+    fn most(&self, patchy: bool) -> u64 {
+        let likely = if patchy && self.peak < UNEVEN * self.least {
+            THICKEST * self.least
+        } else {
+            self.peak
+        };
+        if likely <= 0.0 {
+            return u64::MAX;
+        }
+        ((LONGEST / likely) as u64).max(1)
+    }
+}
 
 pub(crate) struct Pace {
-    seconds: AtomicU32,
+    known: Mutex<Known>,
     first: u64,
+    patchy: bool,
 }
 
 impl Pace {
     pub(crate) fn starting_at(first: u64) -> Self {
         Self {
-            seconds: AtomicU32::new(0),
+            known: Mutex::default(),
             first,
+            patchy: false,
         }
     }
 
+    pub(crate) fn patchy(first: u64) -> Self {
+        Self {
+            patchy: true,
+            ..Self::starting_at(first)
+        }
+    }
+
+    fn known(&self) -> Known {
+        *self.known.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     pub(crate) fn units(&self) -> u64 {
-        let each = f32::from_bits(self.seconds.load(Ordering::Relaxed));
-        if each > 0.0 {
-            ((TARGET / each) as u64).max(1)
+        let known = self.known();
+        if known.each > 0.0 {
+            ((TARGET / known.each) as u64).clamp(1, known.most(self.patchy))
         } else {
             self.first
         }
     }
 
     pub(crate) fn run(&self) -> Run<'_> {
+        let known = self.known();
         Run {
             pace: self,
             next: self.units(),
-            worst: 0.0,
+            known: Known {
+                each: 0.0,
+                peak: known.peak * FADES,
+                least: known.least,
+            },
+            fresh: known.each <= 0.0,
         }
     }
 }
@@ -38,7 +82,8 @@ impl Pace {
 pub(crate) struct Run<'a> {
     pace: &'a Pace,
     next: u64,
-    worst: f32,
+    known: Known,
+    fresh: bool,
 }
 
 impl Run<'_> {
@@ -59,11 +104,23 @@ impl Run<'_> {
     fn took(&mut self, units: u64, seconds: f32) {
         let units = units.max(1);
         let each = seconds.max(1e-6) / units as f32;
-        self.worst = self.worst.max(each);
-        self.next = ((TARGET / each) as u64).clamp(1, units.saturating_mul(GROWTH));
-        self.pace
-            .seconds
-            .store(self.worst.to_bits(), Ordering::Relaxed);
+        self.known.each = self.known.each.max(each);
+        if !std::mem::take(&mut self.fresh) {
+            self.known.peak = self.known.peak.max(each);
+        }
+        self.known.least = if self.known.least > 0.0 {
+            self.known.least.min(each)
+        } else {
+            each
+        };
+        self.next = ((TARGET / each) as u64)
+            .clamp(1, units.saturating_mul(GROWTH))
+            .min(self.known.most(self.pace.patchy));
+        *self
+            .pace
+            .known
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = self.known;
     }
 }
 
@@ -97,6 +154,26 @@ mod tests {
         run.took(400, 1.0);
         assert!(run.next() <= 20);
         assert!(pace.units() <= 20);
+    }
+
+    #[test]
+    fn a_stretch_of_sky_never_leads_to_one_huge_job() {
+        let (sky, thick) = (1e-7, 8e-6);
+        let pace = Pace::patchy(1 << 12);
+        for _ in 0..30 {
+            let mut run = pace.run();
+            for _ in 0..40 {
+                run.took(run.next(), run.next() as f32 * sky);
+            }
+            assert!(run.next() as f32 * thick < 1.0);
+            assert!(pace.units() as f32 * thick < 1.0);
+        }
+        let mut run = pace.run();
+        run.took(run.next(), run.next() as f32 * thick);
+        for _ in 0..40 {
+            run.took(run.next(), run.next() as f32 * sky);
+        }
+        assert!(run.next() as f32 * thick <= 0.41);
     }
 
     #[test]

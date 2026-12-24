@@ -447,8 +447,7 @@ impl Realiser<'_> {
                     late: Some(&|slot: usize, points: usize| {
                         self.late_clones(l.dof_inputs.get(slot), points, tw, th, l.natural_size)
                     }),
-                    neighbour: one_by_one
-                        .then_some(&rebuild as &dyn Fn(i32) -> Option<wgpu::Texture>),
+                    neighbour: one_by_one.then_some(neighbour_textures::fetching(l, &rebuild)),
                     most: Some([0, 0]),
                     ..crate::fxops::Side::NONE
                 },

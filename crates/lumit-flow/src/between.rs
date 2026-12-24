@@ -1,3 +1,4 @@
+use lumit_gpu::fx::timewarp::IN_BETWEEN;
 use lumit_gpu::GpuContext;
 use lumit_gpu::OwnShaders;
 use wgpu::util::DeviceExt;
@@ -162,7 +163,7 @@ impl Kernels {
         device.push_error_scope(wgpu::ErrorFilter::Validation);
         let shader = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("flow-between"),
-            source: wgpu::ShaderSource::Wgsl(format!("{front}\n{CORE}").into()),
+            source: wgpu::ShaderSource::Wgsl(format!("{front}\n{CORE}\n{IN_BETWEEN}").into()),
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("flow-between"),

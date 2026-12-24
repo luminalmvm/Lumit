@@ -587,7 +587,7 @@ pub struct Side<'a> {
     /// Makes a [`LayerInput::Late`] list from its layer-input slot and how many
     /// points the op's stream holds. `None` leaves such a slot absent.
     pub late: Option<&'a dyn Fn(usize, usize) -> LayerInput>,
-    pub neighbour: Option<&'a dyn Fn(i32) -> Option<Tex>>,
+    pub neighbour: Option<lumit_gpu::fx::temporal::Fetching<'a>>,
     pub most: Option<[u32; 2]>,
 }
 

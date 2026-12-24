@@ -397,6 +397,7 @@ fn a_baked_frame_is_the_walked_frame() {
     if HeadlessRenderer::shared().is_err() {
         return;
     }
+    let _alone = crate::BAKE_FOLDER.lock().unwrap_or_else(|e| e.into_inner());
     let folder = tempfile::tempdir().unwrap();
     lumit_render::sim::bake::set_root(Some(folder.path().to_path_buf()));
     let asked = lumit_render::sim::bake::press(Arc::clone(&doc), id, layer, effect);

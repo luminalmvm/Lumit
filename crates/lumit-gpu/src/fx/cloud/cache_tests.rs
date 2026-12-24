@@ -176,3 +176,65 @@ fn a_near_level_ray_gets_out_of_a_thin_cloud_layer() {
         }
     }
 }
+
+fn turns_to_split(
+    thick: f32,
+    limit: f32,
+    least: f32,
+    most: f32,
+    share: impl Fn(f32) -> f32,
+) -> u32 {
+    let (mut parts, mut part) = (1, 0);
+    for turn in 1..=100 {
+        if parts == 1 && thick > limit {
+            parts = share(thick).ceil().min(most).max(least) as u32;
+            continue;
+        }
+        part += 1;
+        if part >= parts {
+            return turn;
+        }
+    }
+    u32::MAX
+}
+
+#[test]
+fn a_thick_step_always_splits_however_the_card_rounds() {
+    let core = include_str!("../../cloud_core.wgsl");
+    let number = |name: &str| -> f32 {
+        let (_, rest) = core.split_once(&format!("const {name}: f32 = ")).unwrap();
+        rest.split_once(';').unwrap().0.parse().unwrap()
+    };
+    let (limit, most) = (number("GAS_THICK"), number("GAS_PARTS"));
+    assert!(core.contains("parts = u32(clamp(ceil(seen.w * dt / GAS_THICK), 2.0, GAS_PARTS));"));
+    assert!(core.contains("for (var turn = 0u; turn <= u32(GAS_PARTS); turn = turn + 1u) {"));
+    let mut stuck = 0;
+    for step in -300i32..=300 {
+        let thick = f32::from_bits(limit.to_bits().wrapping_add_signed(step));
+        for low in 0..=3 {
+            for inverted in [false, true] {
+                let share = |thick: f32| {
+                    let even = if inverted {
+                        thick * (1.0 / limit)
+                    } else {
+                        thick / limit
+                    };
+                    f32::from_bits(even.to_bits() - low)
+                };
+                let turns = turns_to_split(thick, limit, 2.0, most, share);
+                assert_eq!(turns, if step > 0 { 3 } else { 1 }, "{thick} {low}");
+                stuck += u32::from(turns_to_split(thick, limit, 1.0, most, share) == u32::MAX);
+            }
+        }
+    }
+    assert!(stuck > 0);
+    for k in 1..=4000 {
+        let thick = k as f32 * 0.01;
+        let turns = turns_to_split(thick, limit, 2.0, most, |t| t / limit);
+        assert!(turns <= most as u32 + 1);
+        assert_eq!(
+            turns,
+            turns_to_split(thick, limit, 1.0, most, |t| t / limit)
+        );
+    }
+}

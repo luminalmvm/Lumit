@@ -87,6 +87,7 @@ pub mod phys_trace;
 mod pixel_sort;
 pub mod points_draw;
 pub mod points_field;
+mod premultiplied;
 mod sampled;
 pub mod shatter_burst;
 pub mod slices;
@@ -377,15 +378,15 @@ pub struct FxEngine {
     glow_combine: engine::Pipeline,
     block_glitch: engine::Pipeline,
     scanlines: engine::Pipeline,
-    echo_accumulate: engine::Pipeline,
+    echo: engine::Pipeline,
+    time_loop: engine::Pipeline,
+    echo_layout: wgpu::BindGroupLayout,
     /// Accumulation motion blur's per-pixel shutter (docs/08 §3.26):
     /// one dispatch per sub-frame render, folding it into the
     /// average at a weight the Matte decides. On the shared fx layout,
     /// because it is the ordinary shape — two pictures in, one out, and
     /// a matte.
     accum_shutter: engine::Pipeline,
-    echo_mix: engine::Pipeline,
-    motion_blur: engine::Pipeline,
     /// The dominant-motion tile reduction Motion blur runs first
     /// (docs/impl/optical-flow.md §4.5 item 3): one thread per tile, reducing
     /// the flow field to the confidence-weighted longest vector per tile. Its
@@ -398,11 +399,6 @@ pub struct FxEngine {
     /// rgba32float field out. Everything downstream then reads one kind
     /// of field and knows nothing about where it came from.
     mb_vectors: engine::Pipeline,
-    /// Datamosh (docs/08 §3.12): shares [`Self::mb_layout`]/`mb_pl`
-    /// with Motion blur — both need exactly three sampled inputs (the
-    /// current frame, one extra neighbour-derived texture, and a flow
-    /// field) plus a storage output and a uniform.
-    datamosh: engine::Pipeline,
     adjust: engine::Pipeline,
     /// The generic Matte dissolve (docs/08 §2.6): one pass after any
     /// effect that was handed a matte, lerping its output back towards its
@@ -426,10 +422,7 @@ pub struct FxEngine {
     /// [`Self::ocio_layout`], since it binds the table's three parts.
     ocio: engine::Pipeline,
     /// Depth-of-field lens blur (foundation for the planned DoF effects).
-    /// Shares [`Self::mb_layout`]/`mb_pl` with Motion blur and Datamosh —
-    /// its three sampled inputs (source, unprocessed original, depth field)
-    /// plus a storage output and a uniform fit the same shape.
-    dof: engine::Pipeline,
+    dof: [engine::Pipeline; dof::VERSIONS],
     dof_taps: engine::Pipeline,
     /// Lens flare (docs/08 §3.27): the one effect that owns a render
     /// pass — its pipelines, layouts and bake cache live in their own
@@ -471,14 +464,12 @@ pub struct FxEngine {
     points_field: std::sync::OnceLock<points_field::PointsFieldPipelines>,
     kernels: Vec<engine::Ahead>,
     layout: wgpu::BindGroupLayout,
+    between_texels: wgpu::Sampler,
     /// The adjustment blend's own layout: three sampled inputs (below,
     /// processed, coverage) where every effect kernel takes two.
     adjust_layout: wgpu::BindGroupLayout,
-    /// Flow motion blur's own layout: three sampled inputs — the source (which
-    /// doubles as the unprocessed original for Mix, this being a single pass),
-    /// the dominant-motion tiles and the flow field. Also Datamosh's layout
-    /// (see [`Self::datamosh`]): its three sampled inputs (current, previous,
-    /// flow) fit the same shape.
+    /// Depth of field's layout: three sampled inputs (source, unprocessed
+    /// original, depth field), a storage output, a uniform and the matte.
     mb_layout: wgpu::BindGroupLayout,
     /// The tile reduction's layout (see [`Self::mb_tilemax`]): the flow field
     /// in (0), the rgba32float tile texture out (1), the uniform (2).
@@ -724,6 +715,10 @@ impl FxEngine {
                     resource: wgpu::BindingResource::TextureView(
                         &matte.unwrap_or(src).create_view(&Default::default()),
                     ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::Sampler(&self.between_texels),
                 },
             ],
         });

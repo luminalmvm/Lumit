@@ -86,11 +86,11 @@ fn wgsl_denoise_matches_the_cpu_oracle_and_is_bit_stable() {
         return;
     };
     let kernels = DenoiseKernels::new(&ctx);
-    let (w, h) = (48u32, 40u32);
+    let (w, h) = (48u32, 136u32);
     let (fw, fh) = (w / 2, h / 2);
     let current = picture(w, h, [0.0, 0.0], 0);
     let cur_t = upload_linear_f32(&ctx, &current, w, h);
-    let offsets = [-2i32, -1, 1, 2];
+    let offsets = [-1i32, 1, -2, 2, -3, 3];
     let frames: Vec<Vec<f32>> = offsets
         .iter()
         .map(|&o| {
@@ -177,6 +177,9 @@ fn wgsl_denoise_matches_the_cpu_oracle_and_is_bit_stable() {
         (2, 0, false, false),
         (2, 0, true, true),
         (2, 1, true, true),
+        (1, 0, true, false),
+        (3, 0, true, false),
+        (3, 2, true, false),
     ];
     for (frames, view, motion, matted) in cases {
         let p = params(frames, view);
@@ -185,6 +188,8 @@ fn wgsl_denoise_matches_the_cpu_oracle_and_is_bit_stable() {
             (_, true) => (&aligned_refs, &neighbours),
             (_, false) => (&still_refs, &in_place),
         };
+        let near = 2 * frames as usize;
+        let (used, given) = (&used[..near], &given[..near]);
         let want = cpu::run(&current, w, h, used, &p, if matted { &matte } else { &[] });
         let run = || {
             let m = matted.then_some(&matte_t);
