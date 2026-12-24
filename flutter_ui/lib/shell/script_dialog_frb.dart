@@ -94,10 +94,11 @@ class ScriptDialogs {
     }
   }
 
-  void _send(String id, Map<String, Object?> values) {
-    if (_waiting) return;
+  bool _send(String id, Map<String, Object?> values) {
+    if (_waiting) return false;
     _waiting = true;
     answer(jsonEncode({'id': id, 'values': values}));
+    return true;
   }
 }
 
@@ -137,8 +138,8 @@ Map<String, Object?> _valuesOf(Map<String, dynamic>? tree) {
 class ScriptWindow extends StatefulWidget {
   final Map<String, dynamic> tree;
 
-  /// A press or change: the control's id, and every control's value.
-  final void Function(String id, Map<String, Object?> values) onEvent;
+  /// A press or change, and every control's value. False while busy.
+  final bool Function(String id, Map<String, Object?> values) onEvent;
   final VoidCallback onDismiss;
 
   const ScriptWindow(
@@ -157,11 +158,48 @@ class _ScriptWindowState extends State<ScriptWindow> {
 
   Map<String, Object?> _values0() => _valuesOf(widget.tree);
 
+  Map<String, Object?> _told = const {};
+  String? _toldId;
+  String? _held;
+
+  void _tell(String id) {
+    if (widget.onEvent(id, _all())) {
+      _told = _all();
+      _toldId = id;
+    } else if (id != _toldId || _all()[id] != _told[id]) {
+      _held = id;
+    }
+  }
+
+  void _tellHeld() {
+    final id = _held;
+    _held = null;
+    if (id == null || !mounted) return;
+    final control = _find(widget.tree, (c) => c['id'] == id);
+    if (control != null && control['enabled'] != false) _tell(id);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _told = _values0();
+  }
+
   @override
   void didUpdateWidget(ScriptWindow old) {
     super.didUpdateWidget(old);
     if (identical(old.tree, widget.tree)) return;
-    _values = _values0();
+    final now = _all();
+    final said = _values0();
+    _values = {
+      for (final e in said.entries)
+        e.key: now[e.key] == _told[e.key] ? e.value : now[e.key],
+    };
+    _told = said;
+    _toldId = null;
+    if (_held != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _tellHeld());
+    }
     for (final e in _texts.entries) {
       final said = _values[e.key];
       if (said is String && e.value.text != said) e.value.text = said;
@@ -186,10 +224,10 @@ class _ScriptWindowState extends State<ScriptWindow> {
 
   void _set(String id, Object? v, {bool tell = false}) {
     setState(() => _values[id] = v);
-    if (tell) widget.onEvent(id, _all());
+    if (tell) _tell(id);
   }
 
-  void _press(String id) => widget.onEvent(id, _all());
+  void _press(String id) => _tell(id);
 
   @override
   Widget build(BuildContext context) {
@@ -217,7 +255,7 @@ class _ScriptWindowState extends State<ScriptWindow> {
                   title: tree['text'] as String? ?? '',
                   onClose: widget.onDismiss,
                   keyPrefix: 'script-dialog'),
-              _holder(t, tree),
+              Flexible(child: SingleChildScrollView(child: _holder(t, tree))),
             ],
           ),
         ),
@@ -305,6 +343,7 @@ class _ScriptWindowState extends State<ScriptWindow> {
           controller: field,
           width: width ?? 200,
           multiline: c['multiline'] == true,
+          readOnly: c['readonly'] == true,
           // Otherwise what was typed goes with the next press.
           onSubmitted: (_) {
             if (tells && field.text != c['text']) _press(id);

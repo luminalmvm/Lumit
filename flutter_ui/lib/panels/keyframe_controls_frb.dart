@@ -62,6 +62,18 @@ void editPickedKeys(Set<int> picked, bool typed, VoidCallback edit) =>
         ? edit()
         : runZoned(edit, zoneValues: {_picked: (keys: picked, typed: typed)});
 
+class RowPlayhead extends InheritedWidget {
+  final ValueNotifier<int> frame;
+  const RowPlayhead({super.key, required this.frame, required super.child});
+
+  @override
+  bool updateShouldNotify(RowPlayhead old) => false;
+}
+
+ValueNotifier<int> rowPlayhead(BuildContext context) =>
+    context.getInheritedWidgetOfExactType<RowPlayhead>()?.frame ??
+    Provider.of<LumitUiState>(context, listen: false).playheadFrame;
+
 /// The scalar with `value` written at `frame`: the key already there is
 /// updated, or a new linear key is inserted in order. This is what typing or
 /// dragging an *animated* value in the outline means (docs/07 §4.3) — on a
@@ -83,6 +95,7 @@ BridgeScalar scalarWithValueAt(
     return withKeys(
         scalar, under is BridgeScalar_Keyframed ? under.field0 : const [], value);
   }
+  if (scalar is BridgeScalar_Expression) return scalar;
   if (scalar is! BridgeScalar_Keyframed) return BridgeScalar.static_(value);
   if (Zone.current[_picked] case (keys: Set<int> picked, typed: bool typed)) {
     final keys = scalar.field0;
@@ -360,7 +373,7 @@ class PlayheadKeyedField extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<int>(
         valueListenable:
-            Provider.of<LumitUiState>(context, listen: false).playheadFrame,
+            rowPlayhead(context),
         builder: (context, frame, _) => KeyedValueField(
           fieldKey: fieldKey,
           value: sampledScalar(scalar, timeOfFrame(comp, frame)) * scale,
@@ -549,7 +562,7 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
     // diamond fills exactly while the playhead sits on a key, and hollows the
     // moment it scrubs away (docs/07 §4.3).
     final playhead =
-        Provider.of<LumitUiState>(context, listen: false).playheadFrame;
+        rowPlayhead(context);
     // **A still row does not listen.** With no keys there is no diamond to
     // fill, no neighbour to step to and no curve to sample, so every frame
     // draws the same controls — and a row that rebuilt them anyway was the bulk
@@ -868,7 +881,7 @@ class PathKeyframesFrb extends StatelessWidget implements RowKeys {
   @override
   Widget build(BuildContext context) {
     final playhead =
-        Provider.of<LumitUiState>(context, listen: false).playheadFrame;
+        rowPlayhead(context);
     if (!_animated) return _build(context, playhead.value, playhead);
     return ValueListenableBuilder<int>(
       valueListenable: playhead,

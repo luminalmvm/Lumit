@@ -26,7 +26,7 @@ impl GpuEffect for LensScatterFx {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> wgpu::Texture {
-        let s = LensScatter::read(p).packed(w, h);
+        let s = LensScatter::read(p).packed_in(p, w, h);
         if s.mix <= 0.0 {
             return tex.clone();
         }

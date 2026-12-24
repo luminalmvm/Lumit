@@ -670,7 +670,11 @@ class _PortfolioPageViewState extends State<PortfolioPageView> {
   }
 
   Widget _carryable(int at, double aspect, Widget child) {
-    if (!widget.editable) return child;
+    if (!widget.editable ||
+        widget.editing == 'title:$at' ||
+        widget.editing == 'heading:$at') {
+      return child;
+    }
     final item = widget.items[at];
     return LiftDraggable<PortfolioCarry>(
       data: (from: at, review: null, aspect: aspect),

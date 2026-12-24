@@ -56,6 +56,8 @@ pub(super) fn feed_layer(
     } else {
         clocks.local_time(layer, t)
     };
+    let worn = lumit_core::sequence::transition::read_at(doc, layer, lt);
+    let layer = worn.as_ref().unwrap_or(layer);
     feed_layer_clocked(
         h, doc, comp, layer, t, lt, quality, stamper, visited, &clocks,
     )

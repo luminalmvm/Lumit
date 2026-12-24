@@ -9,6 +9,7 @@
 //! time is the layer built again at another moment ([`crate::fx::moments`]),
 //! which the GPU pass reads in place of its input.
 
+use crate::anim::Animation;
 use crate::fx::{
     builtins::EDGE_OPTIONS, cpu, markers::MarkerContext, maths::hue_matrix_rgb,
     maths::rgb_split_offset, moments::OwnMoments, noise::hash01, params::ParamId, params::Params,
@@ -360,6 +361,7 @@ impl Jolt {
         let [blur, colour, light, scale] = p.vec4(Self::DERIVED_HIT, [0.0; 4]);
         let [hue, wander_x, wander_y, way] = p.vec4(Self::DERIVED_AIM, [0.0; 4]);
         let [slide, shown, _, _] = p.vec4(Self::DERIVED_SLIDE, [0.0; 4]);
+        let [_, _, fw, fh] = super::vignette::frame_in(p, w, h);
         let master = (self.amount / 100.0).clamp(0.0, 1.0);
         let share = |v: f32| (v / 100.0).clamp(0.0, 1.0);
 
@@ -370,8 +372,8 @@ impl Jolt {
         let zoom = if scale < 0.0 { grow } else { 1.0 / grow };
         let wander = share(self.random_origin) * 0.5;
         let origin = [
-            self.origin_x + wander_x * wander * w as f32,
-            self.origin_y + wander_y * wander * h as f32,
+            self.origin_x + wander_x * wander * fw,
+            self.origin_y + wander_y * wander * fh,
         ];
         let (sx, sy) = rgb_split_offset(
             self.slide_amount.max(0.0) * slide * master,
@@ -448,6 +450,37 @@ fn random_start(seed: u32, op: u32, frame: f64, slot: f64) -> Option<(f64, i32)>
     })
 }
 
+fn keyed_start(
+    seed: u32,
+    op: u32,
+    frame: f64,
+    turns: &dyn Fn(f64) -> f64,
+    snap: &dyn Fn(f64) -> f64,
+) -> Option<(f64, i32)> {
+    let now = turns(frame);
+    let when = |at: f64| {
+        let back = (0..24).map(|n| frame - f64::from(1u32 << n));
+        let mut early = back.into_iter().find(|f| turns(*f) < at)?;
+        let mut late = frame;
+        while late - early > 1.0e-4 {
+            let mid = (early + late) * 0.5;
+            if turns(mid) < at {
+                early = mid;
+            } else {
+                late = mid;
+            }
+        }
+        Some(snap(late).ceil())
+    };
+    (0..3)
+        .map(|back| now.floor() - f64::from(back))
+        .find_map(|k| {
+            let at = k + f64::from(hash01(seed, op, k as i32, 0, 0));
+            let start = (at <= now).then(|| when(at)).flatten()?;
+            (start <= frame).then_some((start, k as i32))
+        })
+}
+
 /// The latest jolt of kind `op` at layer time `lt`: its strength, how far
 /// through it is, and three seeded draws for where it points. `fl` reads a
 /// row at `lt`, with a default.
@@ -473,15 +506,20 @@ fn latest_hit(
             (start, start.round() as i32)
         }
         // Together, every kind of hit lands on the first kind's moments.
-        None if rate > 0.0 => {
+        None => {
             let timed = if e.bool_of("separate").unwrap_or(false) {
                 op
             } else {
                 0
             };
-            random_start(seed, timed, frame, fps / rate)?
+            match e.param("rate") {
+                Some(EffectValue::Float(p)) if matches!(p.animation, Animation::Keyframed(_)) => {
+                    keyed_start(seed, timed, frame, &|f| p.run(f / fps), &snap)?
+                }
+                _ if rate > 0.0 => random_start(seed, timed, frame, fps / rate)?,
+                _ => return None,
+            }
         }
-        None => return None,
     };
     let env = jolt_envelope(frame - start, ease_in, ease_out);
     if env <= 0.0 {
@@ -748,3 +786,7 @@ pub fn jolt(rgba: &mut [f32], w: u32, h: u32, p: &JoltParams) {
         }
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests;

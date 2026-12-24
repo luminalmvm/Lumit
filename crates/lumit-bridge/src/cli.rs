@@ -543,6 +543,13 @@ fn export(project: &Path, how: Export) -> Result<(), String> {
         if how.spec.is_some() {
             return Err("A vector export takes no --spec.".into());
         }
+        if how.preset.is_some()
+            || how.data.is_some()
+            || how.range.is_some()
+            || how.captions.is_some()
+        {
+            return Err("A vector export takes no --preset, --data, --range or --captions.".into());
+        }
         return vector::export(project, &how, format);
     }
     let stop = interrupt::stop_flag();

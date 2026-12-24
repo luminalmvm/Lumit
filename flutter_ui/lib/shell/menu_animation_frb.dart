@@ -81,7 +81,7 @@ Set<String> _keysAtPlayhead(LumitUiState ui, List<GraphChannel> channels) {
     for (final channel in channels)
       if (!channel.isPath)
         for (var i = 0; i < channel.keys.length; i++)
-          if (keyFrame(channel.keys[i], fps).round() == frame)
+          if (keyHeldFrame(channel.keys[i], fps) == frame)
             '${channel.id}#$i',
   });
 }
@@ -192,7 +192,7 @@ bool _allKeyedAtPlayhead(LumitUiState ui, List<GraphChannel> channels) {
   final frame = ui.playheadFrame.value;
   return channels.isNotEmpty &&
       channels.every((channel) =>
-          channel.keys.any((key) => keyFrame(key, fps).round() == frame));
+          channel.keys.any((key) => keyHeldFrame(key, fps) == frame));
 }
 
 /// Add a key at the playhead on every one of [channels], each holding what its
@@ -211,7 +211,7 @@ bool toggleKeysAtPlayhead(
   final (fpsNum, fpsDen) = ui.model.fpsExact;
   final frame = ui.playheadFrame.value;
   final seconds = frame / (fps <= 0 ? 1 : fps);
-  bool here(BridgeKeyframe key) => keyFrame(key, fps).round() == frame;
+  bool here(BridgeKeyframe key) => keyHeldFrame(key, fps) == frame;
 
   final removing = _allKeyedAtPlayhead(ui, keyable);
   final edits = <GraphChannel, BridgeScalar>{};
@@ -447,6 +447,11 @@ MenuEntry addExpressionRow(
             final was = first.scalar;
             final layer = first.entry.layer;
             final size = MediaQuery.sizeOf(context);
+            void write(Map<GraphChannel, BridgeScalar> edits) {
+              commitChannelEdits(edits, replace: true);
+              app.notifyDocumentChanged();
+            }
+
             showExpressionEditor(
               context: context,
               // A menu has no row to open over, so it opens mid-window.
@@ -467,16 +472,13 @@ MenuEntry addExpressionRow(
               layer: layer,
               row: first.expressionRow,
               decimals: expressionDecimals(first),
-              onCommit: (next) {
-                // An expression goes on every picked row. Taking one off
-                // leaves a number, which is only the first row's to hold.
-                commitChannelEdits(
-                    next is BridgeScalar_Expression
-                        ? {for (final channel in channels) channel: next}
-                        : {first: next},
-                    replace: true);
-                app.notifyDocumentChanged();
-              },
+              // An expression goes on every picked row. Taking one off
+              // leaves a number, which is only the first row's to hold.
+              onRemove: () => write(rowWithoutExpression(ui, comp, first)),
+              onConvert: (draft) => write(rowAsKeys(ui, comp, first, draft)),
+              onCommit: (next) => write({
+                for (final channel in channels) channel: next,
+              }),
             );
           },
     action: 'expression.add',

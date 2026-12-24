@@ -1902,9 +1902,9 @@ impl ProjectReference {
                 let sharing = Sharing::Online(member);
                 // The host's file is a copy like anyone's from here.
                 note_copy(store.snapshot().id, file.as_deref());
-                carry(self.id, store, sink, &sharing);
-                if let Ok(mut shared) = SHARED.lock() {
-                    shared.insert(self.id, sharing);
+                if self.state().is_ok() {
+                    carry(self.id, store, sink, &sharing);
+                    SHARED.lock().map(|mut s| s.insert(self.id, sharing)).ok();
                 }
                 BridgeOnlineStarted::Online { link }
             }

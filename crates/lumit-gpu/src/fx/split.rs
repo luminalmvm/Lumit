@@ -98,6 +98,7 @@ struct ChromaticAberrationParams {
     falloff: f32,
     centre: f32,
     _pad: [f32; 2],
+    frame: [f32; 4],
 }
 
 impl FxEngine {
@@ -182,6 +183,20 @@ impl FxEngine {
         matte: Option<&wgpu::Texture>,
         f: &ChromaticAberrationOp,
     ) -> wgpu::Texture {
+        self.chromatic_aberration_in(ctx, src, w, h, matte, f, [0.0, 0.0, w as f32, h as f32])
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn chromatic_aberration_in(
+        &self,
+        ctx: &GpuContext,
+        src: &wgpu::Texture,
+        w: u32,
+        h: u32,
+        matte: Option<&wgpu::Texture>,
+        f: &ChromaticAberrationOp,
+        frame: [f32; 4],
+    ) -> wgpu::Texture {
         let out = work_texture(ctx, w, h, "fx-chromatic-aberration-out");
         self.dispatch_matted(
             ctx,
@@ -201,6 +216,7 @@ impl FxEngine {
                 falloff: f.falloff,
                 centre: f.centre,
                 _pad: [0.0; 2],
+                frame,
             }),
         );
         out

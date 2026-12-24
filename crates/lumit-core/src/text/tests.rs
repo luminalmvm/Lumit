@@ -615,6 +615,23 @@ fn a_second_selector_is_put_together_by_its_mode() {
         both(SelectorCombine::Difference, false),
         [1.0, 1.0, 0.0, 1.0, 1.0, 0.0]
     );
+    let still = RangeSelector {
+        kind: super::selector::SelectorKind::Wiggly,
+        min_amount: Property::fixed(0.0),
+        max_amount: Property::fixed(0.0),
+        invert: true,
+        ..RangeSelector::default()
+    };
+    let a = TextAnimator {
+        selector: first,
+        selectors: vec![still],
+        ..fader("A")
+    };
+    assert_eq!(
+        opacities(&[a], "abcdef", 0.0),
+        [0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+        "nothing is taken away"
+    );
 }
 
 /// **The eye and solo**: a switched-off animator counts for nothing, and
@@ -1060,4 +1077,21 @@ fn a_selector_of_another_kind_drops_the_wires_it_cannot_take() {
     new[0].selector.kind = SelectorKind::Stagger;
     assert!(ports::remap_text_ports(&mut graph, &old, &new));
     assert_eq!(graph.edges, vec![wire("opacity")]);
+}
+
+#[test]
+fn taking_out_the_first_of_two_animators_of_one_name_keeps_the_other_in_place() {
+    let first = TextAnimator::new("Fade");
+    let mut second = TextAnimator::new("Fade");
+    second.opacity = Property::fixed(20.0);
+    let moves = super::ports::animator_moves(&[first.clone(), second.clone()], &[second.clone()]);
+    assert_eq!(moves, [None, Some(0)]);
+    let [a, b, renamed] = [first.clone(), second, TextAnimator::new("Wave")];
+    let moves = super::ports::animator_moves(
+        &[a.clone(), a.clone(), b.clone()],
+        &[b, a.clone(), a.clone()],
+    );
+    assert_eq!(moves, [Some(1), Some(2), Some(0)]);
+    let moves = super::ports::animator_moves(&[a.clone(), a.clone()], &[renamed, a]);
+    assert_eq!(moves, [Some(0), Some(1)]);
 }

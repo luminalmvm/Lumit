@@ -475,6 +475,10 @@ impl EffectDef for LfxDef {
         }
     }
 
+    fn derived_spatial(&self) -> &'static [super::params::ParamId] {
+        &[cs::COMP_SCALE]
+    }
+
     fn depth_inputs(&self) -> &'static [&'static str] {
         let depth = match self.shape.read() {
             Ok(shape) => shape.key.input.as_ref().map(|i| i.kind),

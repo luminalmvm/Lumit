@@ -365,6 +365,8 @@ fn an_extract_leaves_its_words_at_the_edit_point() {
 
 #[test]
 fn every_language_has_its_fillers() {
+    assert!(fillers::is_hesitation("en", "Uhh,") && fillers::is_hesitation("", "um"));
+    assert!(!fillers::is_hesitation("de", "um"));
     for language in [
         "en", "de", "fr", "es", "it", "pt", "nl", "sv", "da", "nb", "pl", "ru", "tr", "ja", "zh",
         "ko",
@@ -443,6 +445,17 @@ fn a_script_finds_each_line_and_its_takes() {
     assert!(found[0][0].score > found[0][1].score);
     assert_eq!((found[1][0].from, found[1][0].to), (6, 10));
     assert!(found[2].is_empty() && found[3].is_empty());
+
+    let three = footage(&mut doc);
+    let words = [
+        ("ええと", 0, 300, 0.9),
+        ("今日", 400, 700, 0.9),
+        ("は", 700, 800, 0.9),
+        ("暑い。", 800, 1200, 0.9),
+    ];
+    transcribe(&mut doc, three, "ja", &words);
+    let found = script::find(&doc, &[three], &script::lines("今日は暑い。"));
+    assert_eq!((found[0][0].from, found[0][0].to), (1, 4));
 }
 
 #[test]

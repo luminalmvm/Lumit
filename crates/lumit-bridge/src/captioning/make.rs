@@ -49,12 +49,8 @@ fn spans_of(doc: &Document, layer: &Layer, depth: u32, out: &mut Vec<(Uuid, f64,
     }
     match &layer.kind {
         LayerKind::Footage { item } => {
-            let lt = |t: f64| layer.source_time_at(t - layer.start_offset.0.to_f64());
-            let (a, b) = (
-                lt(layer.in_point.0.to_f64()),
-                lt(layer.out_point.0.to_f64()),
-            );
-            out.push((*item, a.min(b), a.max(b)));
+            let (low, high) = layer.source_reach();
+            out.push((*item, low, high));
         }
         LayerKind::Sequence { clips } => {
             let mut inside = Vec::new();
@@ -226,12 +222,33 @@ pub(crate) fn import(
     })?;
     let doc = comp_ref.document()?;
     let comp = doc.comp(comp_ref.id).ok_or(BridgeError::InvalidComp)?;
+    let mut cues = lumit_core::captions::tidy(cues_in);
+    let mut speakers: Vec<lumit_core::transcript::Speaker> = Vec::new();
+    for cue in &mut cues {
+        let Some(name) = cue.label.as_deref().and_then(|l| l.strip_suffix(':')) else {
+            continue;
+        };
+        let id = speakers.iter().find(|s| s.name == name).map(|s| s.id);
+        let id = id.unwrap_or_else(|| {
+            let id = Uuid::now_v7();
+            let name = name.to_owned();
+            speakers.push(lumit_core::transcript::Speaker { id, name });
+            id
+        });
+        for word in &mut cue.words {
+            word.speaker = Some(id);
+        }
+    }
+    let mut limits = Limits::default();
+    if !speakers.is_empty() {
+        limits.speaker_labels = lumit_core::captions::cues::SpeakerLabels::Names;
+    }
     let captions = Captions {
         source: None,
-        cues: lumit_core::captions::tidy(cues_in),
+        cues,
         language: String::new(),
-        limits: Limits::default(),
-        speakers: Vec::new(),
+        limits,
+        speakers,
         extra: serde_json::Map::new(),
     };
     caption_layer(comp_ref, comp, name, look, captions)

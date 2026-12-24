@@ -633,6 +633,7 @@ mod tests {
 
     #[test]
     fn a_jump_and_a_play_give_the_same_map() {
+        let _alone = lumit_gpu::test_support::lease();
         let Ok(mut played) = HeadlessRenderer::new() else {
             return;
         };

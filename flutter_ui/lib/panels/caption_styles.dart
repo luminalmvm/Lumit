@@ -7,6 +7,7 @@
 // restyle never loses a word's timing.
 
 import 'dart:math' as math;
+import 'dart:typed_data' show Float32List;
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
@@ -298,6 +299,28 @@ BridgeScalar _scalarOf(Object? raw, double fallback) => switch (raw) {
       _ => BridgeScalar.static_(fallback),
     };
 
+Map<String, dynamic> _encodeSelector(BridgeRangeSelector s) => {
+      'basis': s.basis.name,
+      'shape': s.shape.name,
+      'mode': s.mode.name,
+      'ease': s.ease,
+      'kind': s.kind.name,
+      'order': s.order.name,
+      'combine': s.combine.name,
+      'units': s.units.name,
+      'repeat': s.repeat.name,
+      'curve': [for (final knot in s.curve) knot.toList()],
+      'seed': s.seed,
+      'invert': s.invert,
+      'randomize': s.randomize,
+      'delay_frames': s.delayFrames,
+      'total': s.total,
+      'bounce_last': s.bounceLast,
+      for (final value in TextAnimatorValue.values)
+        if (isSelectorValue(value))
+          value.name: _scalar(selectorScalarOf(s, value)),
+    };
+
 Map<String, dynamic> _encodeLook(BridgeTextDocument d) {
   final s = d.style;
   return {
@@ -307,6 +330,9 @@ Map<String, dynamic> _encodeLook(BridgeTextDocument d) {
     'style': {
       'family': s.family,
       'face': s.face,
+      if (s.axes.isNotEmpty)
+        'axes': {for (final axis in s.axes) axis.tag: axis.value},
+      'axis_spacing': s.axisSpacing.name,
       'leading': s.leading,
       'kerning': s.kerning.name,
       'tracking': s.tracking,
@@ -314,6 +340,7 @@ Map<String, dynamic> _encodeLook(BridgeTextDocument d) {
       'scale_y': s.scaleY,
       'baseline_shift': s.baselineShift,
       'caps': s.caps.name,
+      'script': s.script.name,
       'faux_bold': s.fauxBold,
       'faux_italic': s.fauxItalic,
       'ligatures': s.ligatures,
@@ -334,12 +361,16 @@ Map<String, dynamic> _encodeLook(BridgeTextDocument d) {
       for (final a in d.animators)
         {
           'name': a.name,
-          'basis': a.selector.basis.name,
-          'shape': a.selector.shape.name,
-          'mode': a.selector.mode.name,
-          'ease': a.selector.ease,
+          ..._encodeSelector(a.selector),
+          'selectors': [for (final s in a.selectors) _encodeSelector(s)],
+          'enabled': a.enabled,
+          'solo': a.solo,
+          'follow': a.follow,
+          'follow_offset': a.followOffset,
+          'axes': {for (final axis in a.axes) axis.tag: _scalar(axis.value)},
           for (final value in TextAnimatorValue.values)
-            value.name: _scalar(textAnimatorScalarOf(a, value)),
+            if (!isSelectorValue(value) && textAnimatorAxisIndex(value) == null)
+              value.name: _scalar(textAnimatorScalarOf(a, value)),
         },
     ],
   };
@@ -359,8 +390,14 @@ BridgeTextDocument _decodeLook(Map<String, dynamic> j) {
   final style = BridgeTextStyle(
     family: s['family'] is String ? s['family'] as String : p.family,
     face: s['face'] is String ? s['face'] as String : p.face,
-    axes: p.axes,
-    axisSpacing: p.axisSpacing,
+    axes: [
+      if (s['axes'] case final Map<String, dynamic> axes)
+        for (final MapEntry(:key, :value) in axes.entries)
+          if (value is num)
+            BridgeFontAxisValue(tag: key, value: value.toDouble()),
+    ],
+    axisSpacing:
+        named(BridgeAxisSpacing.values, s['axis_spacing'], p.axisSpacing),
     leading: (s['leading'] as num?)?.toDouble(),
     kerning: named(BridgeKerning.values, s['kerning'], p.kerning),
     tracking: number(s, 'tracking', p.tracking),
@@ -368,7 +405,7 @@ BridgeTextDocument _decodeLook(Map<String, dynamic> j) {
     scaleY: number(s, 'scale_y', p.scaleY),
     baselineShift: number(s, 'baseline_shift', p.baselineShift),
     caps: named(BridgeCaps.values, s['caps'], p.caps),
-    script: p.script,
+    script: named(BridgeScript.values, s['script'], p.script),
     fauxBold: flag(s, 'faux_bold', p.fauxBold),
     fauxItalic: flag(s, 'faux_italic', p.fauxItalic),
     ligatures: flag(s, 'ligatures', p.ligatures),
@@ -388,21 +425,64 @@ BridgeTextDocument _decodeLook(Map<String, dynamic> j) {
     plateRadius: number(s, 'plate_radius', p.plateRadius),
     plateLines: flag(s, 'plate_lines', p.plateLines),
   );
+  BridgeRangeSelector selector(Map<String, dynamic> raw) {
+    final fresh = freshSelector();
+    var out = selectorWith(fresh,
+        basis: named(BridgeSelectorBasis.values, raw['basis'], fresh.basis),
+        shape: named(BridgeSelectorShape.values, raw['shape'], fresh.shape),
+        mode: named(BridgeSelectorMode.values, raw['mode'], fresh.mode),
+        ease: number(raw, 'ease', fresh.ease),
+        kind: named(BridgeSelectorKind.values, raw['kind'], fresh.kind),
+        order: named(BridgeStaggerOrder.values, raw['order'], fresh.order),
+        combine:
+            named(BridgeSelectorCombine.values, raw['combine'], fresh.combine),
+        units: named(BridgeSelectorUnits.values, raw['units'], fresh.units),
+        repeat: named(BridgeStaggerRepeat.values, raw['repeat'], fresh.repeat),
+        curve: [
+          if (raw['curve'] case final List<dynamic> knots)
+            for (final knot in knots.whereType<List<dynamic>>())
+              Float32List.fromList(
+                  [for (final n in knot.whereType<num>()) n.toDouble()]),
+        ],
+        seed: (raw['seed'] as num?)?.toInt(),
+        invert: flag(raw, 'invert', fresh.invert),
+        randomize: flag(raw, 'randomize', fresh.randomize),
+        delayFrames: flag(raw, 'delay_frames', fresh.delayFrames),
+        total: flag(raw, 'total', fresh.total),
+        bounceLast: flag(raw, 'bounce_last', fresh.bounceLast));
+    for (final value in TextAnimatorValue.values.where(isSelectorValue)) {
+      out = selectorWithScalar(out, value,
+          _scalarOf(raw[value.name], textAnimatorDefault(value)));
+    }
+    return out;
+  }
+
   final animators = <BridgeTextAnimator>[
     if (j['animators'] case final List<dynamic> list)
       for (final raw in list.whereType<Map<String, dynamic>>())
         () {
           var a = freshTextAnimator(raw['name'] as String? ?? '');
           a = animatorWith(a,
-              selector: selectorWith(a.selector,
-                  basis: named(BridgeSelectorBasis.values, raw['basis'],
-                      a.selector.basis),
-                  shape: named(BridgeSelectorShape.values, raw['shape'],
-                      a.selector.shape),
-                  mode: named(
-                      BridgeSelectorMode.values, raw['mode'], a.selector.mode),
-                  ease: number(raw, 'ease', a.selector.ease)));
+              selector: selector(raw),
+              selectors: [
+                if (raw['selectors'] case final List<dynamic> more)
+                  for (final s in more.whereType<Map<String, dynamic>>())
+                    selector(s),
+              ],
+              enabled: flag(raw, 'enabled', a.enabled),
+              solo: flag(raw, 'solo', a.solo),
+              follow: raw['follow'] is String ? raw['follow'] as String : null,
+              followOffset: number(raw, 'follow_offset', a.followOffset),
+              axes: [
+                if (raw['axes'] case final Map<String, dynamic> axes)
+                  for (final MapEntry(:key, :value) in axes.entries)
+                    BridgeAnimatorAxis(tag: key, value: _scalarOf(value, 0)),
+              ]);
           for (final value in TextAnimatorValue.values) {
+            if (isSelectorValue(value) ||
+                textAnimatorAxisIndex(value) != null) {
+              continue;
+            }
             a = animatorWithScalar(a, value,
                 _scalarOf(raw[value.name], textAnimatorDefault(value)));
           }

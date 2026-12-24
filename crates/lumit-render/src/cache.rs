@@ -144,7 +144,7 @@ impl lumit_eval::SourceStamper for Stamper<'_> {
     /// of that folder here, or the manifest copy the reading used to make,
     /// would be a directory read and twenty allocations inside the render loop.
     fn synthesis_identity(&self) -> Option<[u8; 32]> {
-        lumit_ml::synthesis::installed_identity()
+        crate::decode::synthesis_identity()
     }
 
     /// Which pack a layer's planes-tier analysis is read by, and what that

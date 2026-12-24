@@ -58,10 +58,7 @@ pub struct LensFlareOp {
     pub grid: u32,
     /// Flare-buffer divisor (2 on Draft, else 1).
     pub flare_div: u32,
-    /// Raster px per sensor mm at the FULL raster width (lumit_core
-    /// `screen_transform(w)`); the flare buffer's own transform scales by
-    /// its divisor.
-    pub screen_transform: f32,
+    pub frame: [f32; 2],
     pub sensor_w_mm: f32,
     pub starburst_intensity: f32,
     /// Whole-flare scale about the optical centre (ghosts and starbursts).

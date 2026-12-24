@@ -185,7 +185,7 @@ pub fn build_mesh(
     } else {
         0.0
     };
-    let hash = mesh_hash(alpha, density, expansion);
+    let hash = mesh_hash(alpha, w, h, density, expansion);
 
     let Some(cov) = expanded_coverage(alpha, w, h, expansion) else {
         return Err(MeshError::Empty);
@@ -221,9 +221,11 @@ pub fn build_mesh(
     }
 }
 
-fn mesh_hash(alpha: &[u8], density: f64, expansion: f64) -> [u8; 32] {
+fn mesh_hash(alpha: &[u8], w: usize, h: usize, density: f64, expansion: f64) -> [u8; 32] {
     let mut hasher = blake3::Hasher::new();
     hasher.update(alpha);
+    hasher.update(&(w as u64).to_le_bytes());
+    hasher.update(&(h as u64).to_le_bytes());
     hasher.update(&density.to_bits().to_le_bytes());
     hasher.update(&expansion.to_bits().to_le_bytes());
     *hasher.finalize().as_bytes()
@@ -855,9 +857,11 @@ impl PuppetBlock {
             .map(|p| SolvePin {
                 id: p.id,
                 kind: p.kind,
-                rest: p
-                    .rest
-                    .unwrap_or_else(|| [p.x.value_at(rest_t), p.y.value_at(rest_t)]),
+                rest: match p.kind {
+                    PuppetPinKind::Position | PuppetPinKind::Bend => p.rest,
+                    PuppetPinKind::Starch | PuppetPinKind::Overlap => None,
+                }
+                .unwrap_or_else(|| [p.x.value_at(rest_t), p.y.value_at(rest_t)]),
                 now: [p.x.value_at(lt), p.y.value_at(lt)],
                 rotation: p.rotation.value_at(lt),
                 scale: p.scale.value_at(lt),
@@ -1676,7 +1680,6 @@ fn apply_puppet_as<R: Raster>(
     }
 }
 
-/// Bilinear sample of a premultiplied RGBA buffer at pixel-index coordinates.
 /// How one raster's pixels are read and written by the warp.
 ///
 /// The warp itself is geometry — triangles, barycentric coordinates, a
@@ -1711,18 +1714,9 @@ impl Raster for LinearF32 {
         if w == 0 || h == 0 || out.len() != 16 {
             return;
         }
-        let fx = x.clamp(0.0, (w - 1) as f64);
-        let fy = y.clamp(0.0, (h - 1) as f64);
-        let (x0, y0) = (fx.floor() as usize, fy.floor() as usize);
-        let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
-        let (tx, ty) = (fx - x0 as f64, fy - y0 as f64);
-        let (i00, i10) = ((y0 * w + x0) * 4, (y0 * w + x1) * 4);
-        let (i01, i11) = ((y1 * w + x0) * 4, (y1 * w + x1) * 4);
-        for (c, slot) in out.chunks_exact_mut(4).enumerate() {
-            let g = |i: usize| f64::from(crate::pixels::f32_at(src, i + c));
-            let top = g(i00) * (1.0 - tx) + g(i10) * tx;
-            let bot = g(i01) * (1.0 - tx) + g(i11) * tx;
-            slot.copy_from_slice(&((top * (1.0 - ty) + bot * ty) as f32).to_le_bytes());
+        let texel = bilinear(w, h, x, y, |i| f64::from(crate::pixels::f32_at(src, i)));
+        for (slot, v) in out.chunks_exact_mut(4).zip(texel) {
+            slot.copy_from_slice(&(v as f32).to_le_bytes());
         }
     }
 }
@@ -1731,21 +1725,28 @@ fn sample_rgba(src: &[u8], w: usize, h: usize, x: f64, y: f64) -> [u8; 4] {
     if w == 0 || h == 0 {
         return [0; 4];
     }
+    bilinear(w, h, x, y, |i| f64::from(src.get(i).copied().unwrap_or(0)))
+        .map(|v| v.round().clamp(0.0, 255.0) as u8)
+}
+
+fn bilinear(w: usize, h: usize, x: f64, y: f64, g: impl Fn(usize) -> f64) -> [f64; 4] {
     let fx = x.clamp(0.0, (w - 1) as f64);
     let fy = y.clamp(0.0, (h - 1) as f64);
     let (x0, y0) = (fx.floor() as usize, fy.floor() as usize);
     let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
     let (tx, ty) = (fx - x0 as f64, fy - y0 as f64);
-    let (i00, i10) = ((y0 * w + x0) * 4, (y0 * w + x1) * 4);
-    let (i01, i11) = ((y1 * w + x0) * 4, (y1 * w + x1) * 4);
-    let mut out = [0u8; 4];
-    for (c, o) in out.iter_mut().enumerate() {
-        let g = |i: usize| f64::from(src.get(i + c).copied().unwrap_or(0));
-        let top = g(i00) * (1.0 - tx) + g(i10) * tx;
-        let bot = g(i01) * (1.0 - tx) + g(i11) * tx;
-        *o = (top * (1.0 - ty) + bot * ty).round().clamp(0.0, 255.0) as u8;
-    }
-    out
+    let at = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)].map(|(x, y)| (y * w + x) * 4);
+    let mix = |v: [f64; 4]| {
+        (v[0] * (1.0 - tx) + v[1] * tx) * (1.0 - ty) + (v[2] * (1.0 - tx) + v[3] * tx) * ty
+    };
+    let cover = at.map(|i| g(i + 3));
+    let alpha = mix(cover);
+    let even = alpha <= 0.0 || cover.iter().all(|a| *a == cover[0]);
+    std::array::from_fn(|c| match (c, even) {
+        (3, _) => alpha,
+        (_, true) => mix(at.map(|i| g(i + c))),
+        (_, false) => mix(std::array::from_fn(|k| g(at[k] + c) * cover[k])) / alpha,
+    })
 }
 
 /// How many meshes and factorisations are held. Small on purpose: the cost of a
@@ -1774,7 +1775,7 @@ impl PuppetCache {
         density: f64,
         expansion: f64,
     ) -> Result<Arc<PuppetMesh>, MeshError> {
-        let key = mesh_hash(alpha, density, expansion);
+        let key = mesh_hash(alpha, w as usize, h as usize, density, expansion);
         {
             let mut held = self.meshes.lock();
             if let Some(i) = held.iter().position(|m| m.hash == key) {
@@ -2219,6 +2220,8 @@ mod tests {
             "an unkeyed pin rests where it was placed"
         );
         assert_eq!(solved[0].now, [30.0, 40.0]);
+        block.pins[0].kind = PuppetPinKind::Starch;
+        assert_eq!(block.pins_at(5.0)[0].rest, [30.0, 40.0]);
         let mut back = PuppetPin::new(PuppetPinKind::Position, "Pin 2", 10.0, 10.0);
         back.keep_rest_from(&dragged);
         assert_eq!(back.rest, None, "dragged back to where it was placed");
@@ -2229,6 +2232,8 @@ mod tests {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod float_raster_tests {
     use super::*;
+
+    mod edges;
 
     fn plate(v: f32, a: f32) -> Vec<u8> {
         let mut out = Vec::new();
@@ -2249,5 +2254,13 @@ mod float_raster_tests {
         let mut out = [0u8; 16];
         LinearF32::sample_into(&src, 2, 2, 0.0, 0.0, &mut out);
         assert_eq!(crate::pixels::f32_px(&out, 0)[0], 9.0);
+    }
+    #[test]
+    fn a_mesh_is_kept_for_its_own_width_and_height() {
+        let cache = PuppetCache::new();
+        let alpha = vec![255u8; 20000];
+        let tall = |m: &PuppetMesh| m.vertices.iter().fold(0.0f64, |a, v| a.max(v[1]));
+        assert!(tall(&cache.mesh(&alpha, 200, 100, 24.0, 3.0).unwrap()) < 120.0);
+        assert!(tall(&cache.mesh(&alpha, 100, 200, 24.0, 3.0).unwrap()) > 180.0);
     }
 }

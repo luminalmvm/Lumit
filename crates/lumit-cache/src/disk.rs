@@ -284,11 +284,7 @@ impl DiskCache {
     /// here: a file that will not delete is left, and the next scan counts it.
     pub fn clear(&mut self) {
         let frames = self.root.join("frames");
-        if let Ok(shards) = fs::read_dir(&frames) {
-            for shard in shards.flatten() {
-                let _ = fs::remove_dir_all(shard.path());
-            }
-        }
+        remove_named(&frames, 1, &[".kfr", ".kfr.tmp"]);
         // Whatever survived deletion is what the index should now describe, so
         // the totals cannot drift from the folder on a partial clear.
         self.index.rebuild_from_scan(&frames);
@@ -313,6 +309,35 @@ impl DiskCache {
     }
 }
 
+fn remove_named(dir: &Path, deep: usize, ends: &[&str]) -> bool {
+    let mut gone = true;
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        let name = entry.file_name();
+        if kind.is_dir() && deep > 0 {
+            gone &= remove_named(&entry.path(), deep - 1, ends);
+        } else if kind.is_file() && ends.iter().any(|end| name.to_string_lossy().ends_with(end)) {
+            gone &= fs::remove_file(entry.path()).is_ok();
+        }
+    }
+    let _ = fs::remove_dir(dir);
+    gone
+}
+
+fn empty_cache(root: &Path) -> bool {
+    if !remove_named(&root.join("frames"), 1, &[".kfr", ".kfr.tmp"]) {
+        return false;
+    }
+    remove_named(&root.join("sim"), 2, &[".sim", ".air", ".part"]);
+    for file in ["index.bin", "index.bin.tmp", "index.log"] {
+        let _ = fs::remove_file(root.join(file));
+    }
+    let _ = fs::remove_dir(root);
+    true
+}
+
 /// How long since its last write a project's cache has to have sat before it
 /// may be emptied to make room for another, since one written more recently
 /// may be open in another Lumit.
@@ -323,8 +348,8 @@ const IN_USE_SECS: u64 = 10 * 60;
 /// each. The least recently used are emptied first, whole, until the others
 /// and `own_bytes` fit `cap_bytes`. Answers what the others still hold.
 ///
-/// Only folders that hold a cache index count, so nothing else that happens
-/// to sit in a folder the user picked is ever touched.
+/// Only folders that hold frames and an index written here count, and only
+/// what Lumit wrote in them goes. LaTeX writes an `index.log` too.
 ///
 /// ponytail: the delete runs on the caller's thread, a few seconds for a big
 /// folder. Move it to a thread of its own if opening a project feels it.
@@ -336,7 +361,7 @@ pub fn make_room_beside(root: &Path, own_bytes: u64, cap_bytes: u64) -> u64 {
     let mut others: Vec<(std::time::SystemTime, u64, PathBuf)> = entries
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p != root)
+        .filter(|p| p != root && crate::index::is_ours(p))
         .filter_map(|p| {
             let written = ["index.bin", "index.log"]
                 .iter()
@@ -356,7 +381,7 @@ pub fn make_room_beside(root: &Path, own_bytes: u64, cap_bytes: u64) -> u64 {
         if idle < IN_USE_SECS {
             continue;
         }
-        if fs::remove_dir_all(path).is_ok() {
+        if empty_cache(path) {
             held = held.saturating_sub(*bytes);
         }
     }
@@ -554,6 +579,121 @@ mod tests {
         assert!(dir.path().join("older").exists());
         assert!(dir.path().join("in-use").exists(), "a cache in use is kept");
         assert!(dir.path().join("notes").join("todo.txt").exists());
+    }
+
+    fn old_cache(dir: &Path, name: &str) -> (PathBuf, u64) {
+        let root = dir.join(name);
+        let mut c = DiskCache::open(root.clone(), u64::MAX);
+        c.store(parked(1, 16, 16, &frame(16, 16, 1), 8));
+        c.flush_index();
+        age(&root.join("index.bin"));
+        (root, c.used_bytes())
+    }
+
+    fn age(file: &Path) {
+        let then = std::time::SystemTime::now() - std::time::Duration::from_secs(9 * 3600);
+        let file = fs::File::options().write(true).open(file).unwrap();
+        file.set_modified(then).unwrap();
+    }
+
+    #[test]
+    fn a_folder_with_somebody_elses_index_is_not_a_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = b"This is pdfTeX, Version 3.141592653, and more than one record of it";
+        for (name, files) in [
+            ("paper", &["index.log", "index.tex"][..]),
+            ("site", &["index.bin", "index.log", "home.html"][..]),
+        ] {
+            let folder = dir.path().join(name);
+            fs::create_dir_all(folder.join("frames")).unwrap();
+            for file in files {
+                fs::write(folder.join(file), text).unwrap();
+                age(&folder.join(file));
+            }
+        }
+        let (cache, _) = old_cache(dir.path(), "old");
+
+        assert_eq!(make_room_beside(&dir.path().join("open"), 100, 1), 0);
+
+        assert!(
+            !cache.exists(),
+            "the one cache there made what room it could"
+        );
+        for file in [
+            "paper/index.log",
+            "paper/index.tex",
+            "site/index.bin",
+            "site/index.log",
+            "site/home.html",
+        ] {
+            assert_eq!(fs::read(dir.path().join(file)).unwrap(), text, "{file}");
+        }
+        assert!(dir.path().join("paper/frames").is_dir());
+    }
+
+    #[test]
+    fn a_file_somebody_kept_in_a_cache_outlives_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, _) = old_cache(dir.path(), "old");
+        let walk = root.join("sim").join("effect").join("walk");
+        fs::create_dir_all(&walk).unwrap();
+        for file in ["16.sim", "16.air", "17.sim.part"] {
+            fs::write(walk.join(file), b"baked").unwrap();
+        }
+        fs::write(root.join("notes.txt"), b"mine").unwrap();
+        fs::write(root.join("frames").join("still.png"), b"mine too").unwrap();
+
+        assert_eq!(make_room_beside(&dir.path().join("open"), 100, 1), 0);
+
+        assert_eq!(fs::read(root.join("notes.txt")).unwrap(), b"mine");
+        assert!(root.join("frames").join("still.png").exists());
+        assert!(!root.join("index.bin").exists());
+        assert!(!root.join("sim").exists());
+        assert!(DiskCache::open(root, u64::MAX).is_empty(), "no frame left");
+    }
+
+    #[test]
+    fn an_old_cache_is_emptied_folder_and_all() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, bytes) = old_cache(dir.path(), "old");
+        let open = dir.path().join("open");
+        assert_eq!(make_room_beside(&open, 1, bytes + 1), bytes, "it fits");
+        assert!(root.join("index.bin").exists());
+        assert_eq!(make_room_beside(&open, 1, bytes), 0);
+        assert!(!root.exists());
+    }
+
+    #[test]
+    fn a_cache_that_never_wrote_its_snapshot_still_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("crashed");
+        let mut c = DiskCache::open(root.clone(), u64::MAX);
+        c.store(parked(1, 16, 16, &frame(16, 16, 1), 8));
+        let bytes = c.used_bytes();
+        drop(c);
+        assert!(!root.join("index.bin").exists());
+        age(&root.join("index.log"));
+        let open = dir.path().join("open");
+        assert_eq!(make_room_beside(&open, 0, u64::MAX), bytes);
+        assert_eq!(make_room_beside(&open, 0, 0), 0);
+        assert!(!root.exists());
+    }
+
+    #[test]
+    fn clearing_leaves_a_file_that_is_not_a_frame() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut c = DiskCache::open(dir.path().to_path_buf(), u64::MAX);
+        for hash in [1, 2] {
+            c.store(parked(hash, 8, 8, &frame(8, 8, 1), 20));
+        }
+        let shard = c.path_for(1).parent().unwrap().to_path_buf();
+        fs::write(shard.join("mine.txt"), b"mine").unwrap();
+        c.clear();
+        assert!(c.is_empty() && c.used_bytes() == 0);
+        assert!(!c.path_for(1).exists() && !c.path_for(2).exists());
+        assert!(shard.join("mine.txt").exists());
+        c.store(parked(1, 8, 8, &frame(8, 8, 1), 20));
+        assert!(c.load(1).is_some(), "the cache still works");
     }
 
     #[test]

@@ -304,6 +304,7 @@ fn a_look_on_a_grade_group_or_a_stored_version_is_packed() {
             id: Uuid::now_v7(),
             name: "Version 2".into(),
             effects: vec![look("version.cube")],
+            places: Vec::new(),
         }],
     });
     doc.grade_groups.push(GradeGroup {
@@ -321,5 +322,39 @@ fn a_look_on_a_grade_group_or_a_stored_version_is_packed() {
     assert_eq!((saved.files, saved.packed.len()), (3, 3));
     for id in saved.packed.keys() {
         assert!(doc.packed_path_mut(*id).is_some());
+    }
+}
+
+#[test]
+fn two_runs_that_open_on_the_same_frame_unpack_apart() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut doc = Document::new();
+    let mut offered = Vec::new();
+    for take in ["take_a", "take_b"] {
+        let name = |n: u32| format!("{take}/shot_000{n}.png");
+        let (one, id, first) = project_with(dir.path(), &name(1), b"slate");
+        doc.items.extend(one.items);
+        let second = dir.path().join("footage").join(name(2));
+        fs::write(&second, take).unwrap();
+        offered.push(PackSource {
+            item: id,
+            files: vec![first, second],
+        });
+    }
+    let lum = dir.path().join("edit.lum");
+    let saved = save_packed(&doc, &lum, None, &offered, &mut |_, _| true).unwrap();
+    doc.packed = saved.packed;
+    fs::remove_dir_all(dir.path().join("footage")).unwrap();
+    let cache = dir.path().join("cache");
+    let unpacked = unpack(&doc, &[lum], dir.path(), &cache, &mut |_, _| true).unwrap();
+    assert_eq!(unpacked.moved.len(), 2);
+    for (id, media) in unpacked.moved {
+        let take = if id == offered[0].item {
+            "take_a"
+        } else {
+            "take_b"
+        };
+        let second = Path::new(&media.absolute_path).with_file_name("shot_0002.png");
+        assert_eq!(fs::read(second).unwrap(), take.as_bytes());
     }
 }

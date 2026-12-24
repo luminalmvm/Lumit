@@ -26,6 +26,7 @@ struct CombineParams {
     barrel_b: f32,
     dust: array<vec4<f32>, 16>,
     dust_depth: array<vec4<f32>, 4>,
+    frame: vec4<f32>,
 };
 
 @group(0) @binding(2) var sb_tex: texture_2d<f32>;
@@ -131,7 +132,10 @@ fn star_spread(level: u32) -> f32 {
 }
 
 fn star_at(rel: vec2<f32>, pos: vec2<f32>, soft: f32) -> vec3<f32> {
-    let field = starburst_field(pos, cp.h / cp.w);
+    let field = starburst_field(
+        0.5 + (pos - 0.5) * vec2<f32>(cp.w, cp.h) / cp.frame.zw,
+        cp.frame.w / cp.frame.z,
+    );
     let x = rel.x / cp.squeeze;
     let turned = vec2<f32>(x * field.y + rel.y * field.z, rel.y * field.y - x * field.z);
     let uv = turned / cp.sb_half * 0.5 + 0.5;
@@ -243,7 +247,7 @@ const BARREL_ARC_COS: f32 = 0.94;
 
 fn barrel_at(px: f32, py: f32, lx: f32, ly: f32, soft: f32) -> vec3<f32> {
     let c = vec2<f32>(cp.w, cp.h) * 0.5;
-    let half = vec2<f32>(c.x / cp.squeeze, c.y);
+    let half = 0.5 * vec2<f32>(cp.frame.z / cp.squeeze, cp.frame.w);
     let l = vec2<f32>((lx - c.x) / cp.squeeze, ly - c.y);
     let r_l = length(l);
     var out = vec3<f32>(0.0);
@@ -294,7 +298,9 @@ fn veil_at(px: f32, py: f32, pos: vec2<f32>, soft: f32) -> vec3<f32> {
         base = cp.glare * glare_soft(theta / GLARE_CORE_RAD, blur / GLARE_CORE_RAD);
     }
     if (cp.bloom > 0.0) {
-        let s = BLOOM_BAND * min(cp.w, cp.h);
+        let s = BLOOM_BAND * min(cp.frame.z, cp.frame.w);
+        let near = cp.frame.xy;
+        let far = near + cp.frame.zw;
         let more = 2.0 * soft * soft / (s * s);
         let wide = 1.0 + more;
         let along_wide = 1.0 + 0.25 * more;
@@ -303,20 +309,20 @@ fn veil_at(px: f32, py: f32, pos: vec2<f32>, soft: f32) -> vec3<f32> {
             if ((cp.edges & (1u << e)) == 0u) {
                 continue;
             }
-            var beyond = ly - cp.h;
-            var inward = cp.h - py;
+            var beyond = ly - far.y;
+            var inward = far.y - py;
             var along = px - lx;
             if (e == 0u) {
-                beyond = -lx;
-                inward = px;
+                beyond = near.x - lx;
+                inward = px - near.x;
                 along = py - ly;
             } else if (e == 1u) {
-                beyond = lx - cp.w;
-                inward = cp.w - px;
+                beyond = lx - far.x;
+                inward = far.x - px;
                 along = py - ly;
             } else if (e == 2u) {
-                beyond = -ly;
-                inward = py;
+                beyond = near.y - ly;
+                inward = py - near.y;
             }
             let o = beyond / s;
             let t = along / (2.0 * s);

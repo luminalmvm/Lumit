@@ -206,6 +206,24 @@ fn a_strokes_blend_combines_it_with_what_is_under_it() {
 }
 
 #[test]
+fn a_blended_stroke_keeps_its_colour_on_a_clear_layer() {
+    for blend in [BlendMode::Multiply, BlendMode::Darken, BlendMode::Overlay] {
+        let mut bytes = raster(20, 20, [0, 0, 0, 0]);
+        let mut wide = vec![0u8; 20 * 20 * 16];
+        let mut stroke = PaintStroke::new("Dab", vec![(10.0, 10.0)]);
+        stroke.width = 8.0;
+        stroke.hardness = 1.0;
+        stroke.colour = LinearColour([1.0, 1.0, 1.0, 1.0]);
+        stroke.blend = blend;
+        let strokes = [stroke];
+        apply_strokes(&mut bytes, 20, 20, 20.0, 20.0, &strokes, 0.0);
+        apply_strokes_f32(&mut wide, 20, 20, 20.0, 20.0, &strokes, 0.0);
+        assert_eq!(rgb_at(&bytes, 20, 10, 10), [255; 3], "{blend:?}");
+        assert_eq!(crate::pixels::f32_px(&wide, 210), [1.0; 4], "{blend:?}");
+    }
+}
+
+#[test]
 fn a_stroke_follows_the_resolution_it_is_drawn_at() {
     let mut half = raster(20, 20, [0, 0, 0, 0]);
     let mut stroke = PaintStroke::new("Dab", vec![(20.0, 20.0)]);

@@ -21,6 +21,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'controls.dart';
+import 'drag_escape.dart';
 
 /// A circular angle control, `size` px across.
 ///
@@ -41,6 +42,8 @@ class AngleDial extends StatefulWidget {
   /// Once, at the end of a drag — the commit. Falls back to [onChanged].
   final ValueChanged<double>? onChangeEnd;
 
+  final VoidCallback? onCancel;
+
   final double size;
 
   const AngleDial({
@@ -48,6 +51,7 @@ class AngleDial extends StatefulWidget {
     required this.degrees,
     required this.onChanged,
     this.onChangeEnd,
+    this.onCancel,
     this.step = 15,
     this.enabled = true,
     this.size = 34,
@@ -67,6 +71,13 @@ class _AngleDialState extends State<AngleDial> {
   double _value = 0;
   double _lastPointer = 0;
   bool _shift = false;
+  final DragEscape _escape = DragEscape();
+
+  @override
+  void dispose() {
+    _escape.dispose();
+    super.dispose();
+  }
 
   /// Degrees clockwise from twelve o'clock for a point in the dial's box.
   double _pointerDegrees(Offset local) {
@@ -128,11 +139,20 @@ class _AngleDialState extends State<AngleDial> {
             _shift = HardwareKeyboard.instance.isShiftPressed;
             _begin(d.localPosition);
           },
+          onPanStart: (_) {
+            final from = widget.degrees;
+            _escape.begin(() => widget.onCancel == null
+                ? widget.onChanged(from)
+                : widget.onCancel!());
+          },
           onPanUpdate: (d) {
+            if (!_escape.running) return;
             _shift = HardwareKeyboard.instance.isShiftPressed;
             widget.onChanged(_valueFor(d.localPosition));
           },
+          onPanCancel: _escape.revert,
           onPanEnd: (d) {
+            if (!_escape.end()) return;
             final end = widget.onChangeEnd ?? widget.onChanged;
             end(_valueFor(d.localPosition));
           },
@@ -221,6 +241,8 @@ class TurnsAndDegreesField extends StatefulWidget {
 
   final ValueChanged<double>? onStage;
 
+  final VoidCallback? onCancel;
+
   final bool enabled;
 
   /// Key stem for the two fields, so a rebuild keeps the caret.
@@ -237,6 +259,7 @@ class TurnsAndDegreesField extends StatefulWidget {
     required this.keyName,
     this.onChanged,
     this.onStage,
+    this.onCancel,
     this.enabled = true,
     this.setExpression,
   });
@@ -259,6 +282,7 @@ class _TurnsAndDegreesFieldState extends State<TurnsAndDegreesField> {
   /// turns of the moment put the turn it had just gained on top again every
   /// tick. Null when the box is not being dragged.
   double? _dragTurns;
+  double _dragFrom = 0;
 
   @override
   Widget build(BuildContext context) {
@@ -290,6 +314,7 @@ class _TurnsAndDegreesFieldState extends State<TurnsAndDegreesField> {
             onStage: onStage == null
                 ? null
                 : (v) => onStage(v.toDouble() * 360 + rest),
+            onDragCancel: widget.onCancel,
             setExpression: widget.setExpression,
           ),
         ),
@@ -307,7 +332,10 @@ class _TurnsAndDegreesFieldState extends State<TurnsAndDegreesField> {
             decimals: 1,
             suffix: '°',
             onChanged: (v) => onCommit(turns * 360 + v.toDouble()),
-            onChangeStart: () => _dragTurns = turns,
+            onChangeStart: () {
+              _dragTurns = turns;
+              _dragFrom = degrees;
+            },
             onChangeLive: onChanged == null
                 ? null
                 : (v) => onChanged((_dragTurns ?? turns) * 360 + v.toDouble()),
@@ -315,7 +343,15 @@ class _TurnsAndDegreesFieldState extends State<TurnsAndDegreesField> {
               onCommit((_dragTurns ?? turns) * 360 + v.toDouble());
               _dragTurns = null;
             },
-            onDragCancel: () => _dragTurns = null,
+            onDragCancel: () {
+              final moved = _dragTurns != null;
+              _dragTurns = null;
+              if (widget.onCancel case final cancel?) {
+                cancel();
+              } else if (moved) {
+                onChanged?.call(_dragFrom);
+              }
+            },
             onStage: onStage == null
                 ? null
                 : (v) => onStage((_dragTurns ?? turns) * 360 + v.toDouble()),

@@ -31,6 +31,7 @@ import '../icons/lumit_icon.dart';
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import 'controls.dart';
+import 'drag_escape.dart';
 
 /// The most control points a curve may carry (docs/08 §1.2). The engine drops
 /// the tail past this on read; the editor simply stops adding.
@@ -185,6 +186,8 @@ class CurveEditor extends StatefulWidget {
 
   final ValueChanged<List<List<double>>> onCommit;
 
+  final VoidCallback? onCancel;
+
   final double size;
 
   /// What the curve itself is drawn in. Null is the theme's primary text
@@ -206,6 +209,7 @@ class CurveEditor extends StatefulWidget {
     required this.points,
     required this.onLive,
     required this.onCommit,
+    this.onCancel,
     this.size = 150,
     this.line,
     this.warp,
@@ -225,6 +229,14 @@ class _CurveEditorState extends State<CurveEditor> {
   /// Which point the drag has hold of, and whether it has been dropped out of
   /// the square (so the release commits the shorter list).
   int _held = -1;
+
+  final DragEscape _escape = DragEscape();
+
+  @override
+  void dispose() {
+    _escape.dispose();
+    super.dispose();
+  }
 
   List<List<double>> get _points {
     final live = _dragging ?? widget.points;
@@ -403,6 +415,15 @@ class _CurveEditorState extends State<CurveEditor> {
     final i = _nearest(d.localPosition);
     final added = i < 0 ? _withPointAt(d.localPosition) : null;
     if (i < 0 && added == null) return;
+    final from = widget.points;
+    _escape.begin(() {
+      _letGo();
+      if (widget.onCancel case final cancel?) {
+        cancel();
+      } else {
+        widget.onLive(from);
+      }
+    });
     setState(() {
       _held = added?.$2 ?? i;
       _dragging = added?.$1 ??
@@ -413,7 +434,7 @@ class _CurveEditorState extends State<CurveEditor> {
   }
 
   void _onPanUpdate(DragUpdateDetails d) {
-    if (_held < 0) return;
+    if (_held < 0 || !_escape.running) return;
     final points = _dragging;
     if (points == null) return;
     final at = _toCurve(d.localPosition);
@@ -449,16 +470,18 @@ class _CurveEditorState extends State<CurveEditor> {
     ];
   }
 
-  void _onPanEnd(Offset? last) {
-    final points = _dragging;
-    if (points != null && _held >= 0) {
+  void _onPanEnd() {
+    final points = _dragging, last = _lastLocal;
+    if (_escape.end() && points != null && _held >= 0) {
       widget.onCommit(last == null ? points : (_dropped(last) ?? points));
     }
-    setState(() {
-      _dragging = null;
-      _held = -1;
-    });
+    _letGo();
   }
+
+  void _letGo() => setState(() {
+        _dragging = null;
+        _held = -1;
+      });
 
   Offset? _lastLocal;
 
@@ -491,12 +514,12 @@ class _CurveEditorState extends State<CurveEditor> {
       // flattened onto one axis.
       onVerticalDragStart: _onPanStart,
       onVerticalDragUpdate: update,
-      onVerticalDragEnd: (_) => _onPanEnd(_lastLocal),
-      onVerticalDragCancel: () => _onPanEnd(null),
+      onVerticalDragEnd: (_) => _onPanEnd(),
+      onVerticalDragCancel: _escape.revert,
       onHorizontalDragStart: _onPanStart,
       onHorizontalDragUpdate: update,
-      onHorizontalDragEnd: (_) => _onPanEnd(_lastLocal),
-      onHorizontalDragCancel: () => _onPanEnd(null),
+      onHorizontalDragEnd: (_) => _onPanEnd(),
+      onHorizontalDragCancel: _escape.revert,
       child: SizedBox(
         width: widget.size,
         height: widget.size,

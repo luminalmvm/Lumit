@@ -81,6 +81,25 @@ pub fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
+pub(crate) fn is_ours(root: &Path) -> bool {
+    let read = |name: &str| {
+        let mut head = Vec::new();
+        File::open(root.join(name))
+            .and_then(|f| f.take(64 * RECORD_LEN as u64).read_to_end(&mut head))
+            .map(|_| head)
+    };
+    let logged = |log: Vec<u8>| {
+        let kinds = [KIND_PUT, KIND_REMOVE, KIND_TOUCH];
+        let mut records = log.chunks_exact(RECORD_LEN);
+        records.len() > 0 && records.all(|record| kinds.contains(&record[0]))
+    };
+    root.join("frames").is_dir()
+        && match read("index.bin") {
+            Ok(snapshot) => snapshot.starts_with(&SNAPSHOT_MAGIC),
+            Err(_) => read("index.log").is_ok_and(logged),
+        }
+}
+
 /// The disk tier's index. Held by [`crate::disk::DiskCache`] on its IO thread.
 pub struct FrameIndex {
     root: PathBuf,

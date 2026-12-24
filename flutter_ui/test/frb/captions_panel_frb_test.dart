@@ -5,8 +5,12 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/caption_styles.dart';
 import 'package:lumit_flutter/panels/captions_panel_frb.dart';
+import 'package:lumit_flutter/panels/text_animator_rows_frb.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart';
+import 'package:lumit_flutter/src/rust/api/assets.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/state/dock.dart';
+import 'package:lumit_flutter/state/text_documents.dart';
 
 import 'frb_test_support.dart';
 
@@ -14,6 +18,69 @@ void main() {
   setUpAll(initEngineForTests);
 
   group('Captions', () {
+    test('a saved style keeps the whole look', () {
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(name: 'Scene');
+      final layer = comp.addTextLayer();
+      final fresh = freshTextAnimator('Pop');
+      final plain = layer.getText()!;
+      layer.setText(
+        document: plain.copyWith(
+          style: plain.style.copyWith(
+            script: BridgeScript.superscript,
+            axes: const [BridgeFontAxisValue(tag: 'wght', value: 640)],
+            axisSpacing: BridgeAxisSpacing.perCharacter,
+          ),
+          animators: [
+            animatorWith(
+              fresh,
+              enabled: false,
+              solo: true,
+              follow: 'Other',
+              followOffset: 0.25,
+              selector: selectorWith(fresh.selector,
+                  kind: BridgeSelectorKind.stagger,
+                  order: BridgeStaggerOrder.random,
+                  seed: 7),
+              selectors: [
+                selectorWith(freshSelector(),
+                    kind: BridgeSelectorKind.wiggly,
+                    combine: BridgeSelectorCombine.difference,
+                    invert: true,
+                    wiggles: const BridgeScalar.static_(4)),
+              ],
+              axes: const [
+                BridgeAnimatorAxis(
+                    tag: 'wght', value: BridgeScalar.static_(120)),
+              ],
+            ),
+          ],
+        ),
+      );
+      final workspace = p.uiState.workspace;
+      final was = workspace.captionStyles;
+      addTearDown(() => workspace.setCaptionStyles(was));
+      saveCaptionStyle(workspace, 'Mine', layer);
+      final look = savedCaptionStyles(workspace)
+          .singleWhere((style) => style.name == 'Mine')
+          .look;
+      expect(look.style.script, BridgeScript.superscript);
+      expect(look.style.axes,
+          const [BridgeFontAxisValue(tag: 'wght', value: 640)]);
+      expect(look.style.axisSpacing, BridgeAxisSpacing.perCharacter);
+      final kept = look.animators.single, had = layer.getText()!.animators.single;
+      expect(kept.selector.kind, BridgeSelectorKind.stagger);
+      expect(kept.selector.order, BridgeStaggerOrder.random);
+      expect(kept.selector.seed, 7);
+      expect(kept.selectors.single.kind, BridgeSelectorKind.wiggly);
+      expect(kept.selectors.single.combine, BridgeSelectorCombine.difference);
+      expect(kept.selectors.single.invert, isTrue);
+      expect(kept.selectors.single.wiggles, const BridgeScalar.static_(4));
+      expect(kept.axes, had.axes);
+      expect((kept.enabled, kept.solo, kept.follow, kept.followOffset),
+          (false, true, 'Other', 0.25));
+    });
+
     testWidgets('Replace moves on, and Cut leaves the layer', (tester) async {
       final p = freshProject();
       final comp = p.state.project!.newComposition(name: 'Scene');
@@ -46,6 +113,11 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('captions-replace-toggle')));
       await tester.pump();
       await tester.enterText(find.byKey(const ValueKey('captions-find')), 'cat');
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.numpadEnter);
+      await tester.pump();
+      expect(p.uiState.captionSelection.cues, isNotEmpty);
+      p.uiState.captionSelection.choose(null, {});
       await tester.enterText(
           find.byKey(const ValueKey('captions-replace-with')), 'cats');
       await tester.pump();

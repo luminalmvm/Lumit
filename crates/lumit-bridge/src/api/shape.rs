@@ -491,7 +491,12 @@ pub(crate) fn write_entries(
                 })
             }
             BridgeShapeEntryKind::Modifier(m) => {
-                ShapeEntry::Modifier(m.write(mods.iter().find(|p| p.id == m.id).copied(), offset)?)
+                let previous = mods.iter().find(|p| p.id == m.id).copied();
+                let written = m.write(previous, offset)?;
+                ShapeEntry::Modifier(match previous {
+                    Some(previous) => crate::expr_notes::keep(previous, written),
+                    None => written,
+                })
             }
             BridgeShapeEntryKind::Group(g) => {
                 open.push((
@@ -625,6 +630,12 @@ impl LayerReference {
             if let Some(masks) = lumit_core::shape::masks_on_art(&copy.masks, shift) {
                 copy.masks = masks;
             }
+            if let Some(paint) = lumit_core::shape::paint_on_art(&copy.paint, shift) {
+                copy.paint = paint;
+            }
+            if let Some(puppet) = lumit_core::shape::puppet_on_art(copy.puppet.as_ref(), shift) {
+                copy.puppet = Some(puppet);
+            }
             copy.kind = lumit_core::model::LayerKind::Shape { contents: part };
             copies.push(copy);
         }
@@ -659,7 +670,7 @@ impl LayerReference {
                 crate::outlines::text_art(self, &layer, document, t, lt)?
             }
             LayerKind::Shape { contents } => {
-                let corner = lumit_core::shape::contents_bounds(contents, lt);
+                let corner = lumit_core::shape::contents_bounds(contents, 0.0);
                 let (x0, y0, ..) = corner.ok_or(BridgeError::NothingToConvert)?;
                 (contents.clone(), (x0, y0))
             }
@@ -685,7 +696,7 @@ impl LayerReference {
         if contents.is_empty() {
             return Err(BridgeError::NothingToConvert);
         }
-        crate::outlines::add_above(self, contents, origin, apart, lt)
+        crate::outlines::add_above(self, contents, origin, apart)
     }
 
     /// Whether this layer reads an Illustrator file, so Shapes from vector

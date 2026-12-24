@@ -158,7 +158,7 @@ void _swapGrade(GradeShot shot, Set<UuidValue> old, String text, int frame) {
   };
   clip == null
       ? layer.pasteEffects(text: text, atFrame: frame)
-      : layer.loadPreset(text: text, clip: clip);
+      : layer.loadPreset(text: text, clip: clip, atFrame: frame);
   for (final h in stack()) {
     if (kept.contains(h.id())) continue;
     layer.reorderEffect(effect: h, newIndex: at);

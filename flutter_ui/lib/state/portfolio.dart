@@ -658,6 +658,7 @@ class PortfolioState extends ChangeNotifier {
   }
 
   Future<String?> _send(Future<Map<String, dynamic>> Function() call) {
+    final who = account.account?.id;
     _writing++;
     notifyListeners();
     final done = Completer<String?>();
@@ -665,6 +666,7 @@ class PortfolioState extends ChangeNotifier {
       String? why;
       Map<String, dynamic>? answer, now;
       try {
+        if (account.account?.id != who) throw const CloudError('signed_out');
         answer = await call().timeout(const Duration(seconds: 45));
       } on CloudError catch (e) {
         why = reviewFailure(e);
@@ -674,7 +676,7 @@ class PortfolioState extends ChangeNotifier {
       } finally {
         _writing--;
       }
-      if (!_gone) {
+      if (!_gone && account.account?.id == who) {
         try {
           if (answer != null) {
             if (answer['page'] case {'rev': final num r}) _rev = r.toInt();
@@ -696,6 +698,8 @@ class PortfolioState extends ChangeNotifier {
           failure = 'unknown';
         }
         notifyListeners();
+      } else if (!_gone && _writing == 0) {
+        unawaited(refresh());
       }
       done.complete(why);
     });

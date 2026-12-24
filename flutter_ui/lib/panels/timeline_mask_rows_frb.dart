@@ -29,6 +29,7 @@ import 'keyframe_controls_frb.dart';
 import 'param_row_menu.dart';
 import 'layer_fold_frb.dart';
 import 'timeline_layer_menu_frb.dart' show showMenuEntriesAt;
+import 'viewer_gizmo.dart' show featherFollowing;
 
 /// [m] with one or two fields changed. The engine takes the whole mask, so
 /// every edit and every preview here is "the mask, with this changed".
@@ -347,8 +348,9 @@ class _MaskRowState extends State<MaskRow> with _InlineRename<MaskRow> {
       // points and the one width stands again.
       MenuEntry(
           perPoint ? l10n.maskFeatherOneWidth : l10n.maskFeatherPerPoint, () {
+        final refused = <LayerReference>[];
         asOneUndoStep(app.project, () {
-          for (final (:layer, :mask) in picked) {
+          for (final (:layer, :mask) in pickedMaskSet(ui)) {
             if (mask.vertexFeather.isNotEmpty != perPoint) continue;
             try {
               layer.setMask(
@@ -358,9 +360,12 @@ class _MaskRowState extends State<MaskRow> with _InlineRename<MaskRow> {
                         : List<BridgeScalar>.filled(
                             mask.vertices.length, mask.feather)),
               );
-            } catch (_) {}
+            } catch (_) {
+              refused.add(layer);
+            }
           }
         });
+        sayIfLocked(app, ui, refused);
         widget.onChanged();
       }),
       MenuEntry.divider(),
@@ -400,13 +405,12 @@ List<(LayerReference, List<UuidValue>)> pickedMasks(LumitUiState ui) {
   return [
     for (final entry in ui.model.layers)
       if (wanted[entry.layer.internallayerId.toString()] case final ids?)
-        (
-          entry.layer,
-          [
-            for (final m in entry.info.masks)
-              if (ids.contains(m.id.toString())) m.id,
-          ]
-        ),
+        if ([
+          for (final m in entry.info.masks)
+            if (ids.contains(m.id.toString())) m.id,
+        ]
+            case final live when live.isNotEmpty)
+          (entry.layer, live),
   ];
 }
 
@@ -426,18 +430,30 @@ bool copyPickedMasks(LumitUiState ui) {
   return true;
 }
 
+void sayIfLocked(
+    LumitState app, LumitUiState ui, Iterable<LayerReference> refused) {
+  if (refused.any((layer) =>
+      ui.model.byId(layer.internallayerId)?.info.switches.locked ?? false)) {
+    app.postNotice(l10n.layerIsLocked);
+  }
+}
+
 bool deletePickedMasks(LumitState app, LumitUiState ui) {
   final picked = pickedMasks(ui);
   if (picked.isEmpty) return false;
+  final refused = <LayerReference>[];
   asOneUndoStep(app.project, () {
     for (final (layer, ids) in picked) {
       for (final id in ids) {
         try {
           layer.deleteMask(id: id);
-        } catch (_) {}
+        } catch (_) {
+          refused.add(layer);
+        }
       }
     }
   });
+  sayIfLocked(app, ui, refused);
   app.notifyDocumentChanged();
   ui.model.refresh();
   return true;
@@ -446,13 +462,17 @@ bool deletePickedMasks(LumitState app, LumitUiState ui) {
 bool duplicatePickedMasks(LumitState app, LumitUiState ui) {
   final picked = pickedMasks(ui);
   if (picked.isEmpty) return false;
+  final refused = <LayerReference>[];
   asOneUndoStep(app.project, () {
     for (final (layer, ids) in picked) {
       try {
         layer.duplicateMasks(masks: ids);
-      } catch (_) {}
+      } catch (_) {
+        refused.add(layer);
+      }
     }
   });
+  sayIfLocked(app, ui, refused);
   app.notifyDocumentChanged();
   ui.model.refresh();
   return true;
@@ -463,15 +483,17 @@ bool pasteMasksOnto(
   final text = ui.clipboard.text;
   if (ui.clipboard.kind != ClipboardKind.masks || text == null) return false;
   if (layers.isEmpty) return false;
+  final refused = <LayerReference>[];
   asOneUndoStep(app.project, () {
     for (final layer in layers) {
       try {
         layer.pasteMasks(text: text);
       } catch (_) {
-        // A layer that takes no masks, or one that has gone.
+        refused.add(layer);
       }
     }
   });
+  sayIfLocked(app, ui, refused);
   app.notifyDocumentChanged();
   ui.model.refresh();
   return true;
@@ -713,7 +735,11 @@ class _MaskValueRowState extends State<MaskValueRow> {
         try {
           layer.setMask(
             mask: maskWith(mask,
-                vertices: copied.vertices, closed: copied.closed),
+                vertices: copied.vertices,
+                vertexFeather: mask.pathKeys.isEmpty
+                    ? featherFollowing(mask, copied.vertices)
+                    : null,
+                closed: copied.closed),
             at: mask.pathKeys.isEmpty ? null : at,
           );
         } catch (_) {
@@ -809,6 +835,7 @@ class ItemOpacityRow extends StatefulWidget {
   /// which also drops the menu's Rename row.
   final void Function(String name)? onRename;
   final VoidCallback onDelete;
+  final VoidCallback? onDeletePicked;
   final String deleteLabel;
 
   /// A control of the item's own, drawn between the name and the value column
@@ -841,6 +868,7 @@ class ItemOpacityRow extends StatefulWidget {
     this.onCommit,
     this.onRename,
     required this.onDelete,
+    this.onDeletePicked,
     required this.deleteLabel,
     this.extra,
     this.menuRows,
@@ -1025,7 +1053,7 @@ class _ItemOpacityRowState extends State<ItemOpacityRow>
           key: ValueKey<String>('${widget.keyPrefix}-delete-${widget.id}'),
           onPressed: () {
             close(null);
-            widget.onDelete();
+            (widget.onDeletePicked ?? widget.onDelete)();
           },
           child: Text(widget.deleteLabel),
         ),

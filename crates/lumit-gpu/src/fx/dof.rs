@@ -138,6 +138,7 @@ struct DofParams {
 struct AdjustParams {
     opacity: f32,
     _pad: [f32; 3],
+    background: [f32; 4],
 }
 
 /// The generic Matte dissolve's one number: 1 to invert the matte.
@@ -464,6 +465,7 @@ impl FxEngine {
         w: u32,
         h: u32,
         opacity: f32,
+        background: [f64; 4],
     ) -> wgpu::Texture {
         use wgpu::util::DeviceExt;
         let out = work_texture(ctx, w, h, "fx-adjust-out");
@@ -474,6 +476,7 @@ impl FxEngine {
                 contents: bytemuck::bytes_of(&AdjustParams {
                     opacity,
                     _pad: [0.0; 3],
+                    background: background.map(|v| v as f32),
                 }),
                 usage: wgpu::BufferUsages::UNIFORM,
             });

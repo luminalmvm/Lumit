@@ -56,6 +56,18 @@ struct Listed {
     name: String,
 }
 
+fn without(name: &str, barred: &str) -> String {
+    name.replace(|c: char| barred.contains(c), "_")
+}
+
+fn landing(name: &str, windows: bool) -> Option<String> {
+    let name = plain(name)?;
+    Some(match windows {
+        true => without(&name, "<>\"|?*").replace(char::is_control, "_"),
+        false => name,
+    })
+}
+
 const FORMAT: &str = "lumit-library";
 
 /// Pack `items` into one package at `out`. Written beside `out` as `.part`
@@ -74,7 +86,8 @@ pub fn pack(items: &[LibraryItem], out: &Path) -> Result<u32, ExtensionError> {
         if !KINDS.contains(&item.kind.as_str()) {
             return Err(invalid("that is not a kind the library keeps"));
         }
-        let name = plain(&item.name).ok_or_else(|| invalid("that name leaves its folder"))?;
+        let name = plain(&without(&item.name, ":"))
+            .ok_or_else(|| invalid("that name leaves its folder"))?;
         let inside = format!("{}/{name}", item.kind);
         let kind = fs::symlink_metadata(&item.path)?.file_type();
         if kind.is_dir() {
@@ -87,11 +100,12 @@ pub fn pack(items: &[LibraryItem], out: &Path) -> Result<u32, ExtensionError> {
                 &mut bytes,
             )?;
             folders.push(format!("{inside}/"));
-            files.extend(
-                found
-                    .into_iter()
-                    .map(|rel| (format!("{inside}/{rel}"), item.path.join(rel))),
-            );
+            files.extend(found.into_iter().map(|rel| {
+                (
+                    format!("{inside}/{}", without(&rel, ":")),
+                    item.path.join(rel),
+                )
+            }));
         } else if kind.is_file() {
             bytes = bytes.saturating_add(fs::metadata(&item.path)?.len());
             files.push((inside, item.path.clone()));
@@ -159,6 +173,10 @@ fn write(
 /// outside `into`, more than the caps, a folder that isn't empty, or files
 /// that would not write.
 pub fn unpack(file: &Path, into: &Path) -> Result<Vec<LibraryItem>, ExtensionError> {
+    unpack_on(file, into, cfg!(windows))
+}
+
+fn unpack_on(file: &Path, into: &Path, windows: bool) -> Result<Vec<LibraryItem>, ExtensionError> {
     let not_a_library = || invalid("this file is not a library package");
     let archive = File::open(file)?;
     if archive.metadata()?.len() > MAX_BYTES {
@@ -179,7 +197,7 @@ pub fn unpack(file: &Path, into: &Path) -> Result<Vec<LibraryItem>, ExtensionErr
             return Err(invalid("a package cannot hold links"));
         }
         let name = entry.name().map_err(|_| not_a_library())?;
-        let name = plain(&name.replace('\\', "/"))
+        let name = landing(&name.replace('\\', "/"), windows)
             .ok_or_else(|| invalid("the package has a file outside its own folder"))?;
         if entry.is_dir() {
             folders.push(name);
@@ -218,7 +236,7 @@ pub fn unpack(file: &Path, into: &Path) -> Result<Vec<LibraryItem>, ExtensionErr
         if !KINDS.contains(&listed.kind.as_str()) {
             continue;
         }
-        let name = plain(&listed.name)
+        let name = landing(&listed.name, windows)
             .filter(|n| n.split('/').count() < MAX_DEPTH)
             .ok_or_else(|| invalid("the package has a file outside its own folder"))?;
         items.push(LibraryItem {
@@ -283,6 +301,29 @@ fn put(
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_from_a_mac_land_on_windows() {
+        let root = std::env::temp_dir().join(format!("lumit-library-mac-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let lut = root.join("look");
+        fs::write(&lut, b"LUT").unwrap();
+        let items = ["Kodak 2383?.cube", "Looks/16:9 \"warm\".cube"].map(|name| LibraryItem {
+            kind: "luts".into(),
+            path: lut.clone(),
+            name: name.into(),
+        });
+        let package = root.join("mac.lumlibrary");
+        assert_eq!(pack(&items, &package).unwrap(), 2);
+        let back = unpack_on(&package, &root.join("in"), true).unwrap();
+        let names: Vec<&str> = back.iter().map(|item| item.name.as_str()).collect();
+        assert_eq!(names, ["Kodak 2383_.cube", "Looks/16_9 _warm_.cube"]);
+        assert!(back
+            .iter()
+            .all(|item| fs::read(&item.path).unwrap() == b"LUT"));
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn a_package_round_trips_and_a_hostile_one_writes_nothing() {

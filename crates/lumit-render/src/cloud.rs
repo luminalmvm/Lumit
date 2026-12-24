@@ -32,7 +32,10 @@ fn rows_at(src: &Source<'_>, lt: f64) -> Option<Cloud> {
         &lumit_core::fx::markers::MarkerContext::NONE,
         src.context(tc),
     );
-    Some(Cloud::read(stack.get(0)?.params))
+    let params = stack.get(0)?.params;
+    let mut rows = Cloud::read(params);
+    rows.wind_speed = params.float(Cloud::DERIVED_WIND, rows.wind_speed);
+    Some(rows)
 }
 
 pub(crate) fn is_cloud_at(l: &Layer, t: f64) -> bool {
@@ -152,7 +155,12 @@ pub(crate) fn clouds(
             let src = Source::find(doc, comp.id, l.id, inst.id, NO_CLONE)?;
             let lt = t - l.start_offset.0.to_f64();
             let rows = rows_at(&src, lt)?;
-            let opacity = l.transform.opacity.value_at(lt) as f32 / 100.0;
+            let opacity = l
+                .transform
+                .opacity
+                .value_at_with_context(lt, crate::sim::smoke::context(&src, t))
+                as f32
+                / 100.0;
             if !cloud::shows_gas(&rows, opacity) {
                 return None;
             }

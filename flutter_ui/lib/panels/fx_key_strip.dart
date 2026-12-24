@@ -354,6 +354,18 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
     if (_lanes[rowKey] == entry) _lanes.remove(rowKey);
   }
 
+  void _carryPicks(
+      String rowKey, List<BridgeScalar> was, List<BridgeScalar> now) {
+    final before = rowKeysOf(was), after = rowKeysOf(now);
+    final picked = _byRow(_selection)[rowKey];
+    if (picked == null || before.length == after.length) return;
+    _selection.removeAll([for (final i in picked) '$rowKey#$i']);
+    for (final i in picked.where((i) => i < before.length)) {
+      final at = after.indexWhere((k) => k.time == before[i].time);
+      if (at >= 0) _selection.add('$rowKey#$at');
+    }
+  }
+
   /// One key picked: alone, or toggled in and out when [additive], as the
   /// Timeline's lanes do it.
   void _select(String id, bool additive) {
@@ -1190,7 +1202,10 @@ class _FxKeyLaneState extends State<FxKeyLane> {
 
   void _tell(FxKeyStripScope scope) {
     final old = _entry;
-    if (old != null) _host?._unregister(widget.rowKey, old);
+    if (old != null) {
+      _host?._carryPicks(widget.rowKey, old.scalars, widget.scalars);
+      _host?._unregister(widget.rowKey, old);
+    }
     _entry = (scalars: widget.scalars, onWrite: widget.onWrite);
     _host = scope._host;
     _host!._register(widget.rowKey, _entry!);

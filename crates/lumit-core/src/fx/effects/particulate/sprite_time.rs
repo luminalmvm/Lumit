@@ -57,7 +57,7 @@ pub fn planned(
     let sprite = comp
         .layers
         .iter()
-        .find(|l| l.id == layer && !l.effects.iter().any(|x| x.id == e.id))?;
+        .find(|l| l.id == layer && !crate::grade::groups::holds(l, e.id))?;
     if matches!(sprite.kind, LayerKind::Model { .. }) {
         return None;
     }

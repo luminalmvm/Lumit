@@ -1,7 +1,7 @@
 use crate::GpuContext;
 
 use super::median_net::{MedianNet, NetParams};
-use super::{blur::BlurOp, work_texture, work_texture_as, FxEngine};
+use super::{blur::BlurOp, work_texture, FxEngine};
 
 /// One resolved matte key (docs/08 §3.21): a Keylight-style
 /// colour-difference keyer on straight (unpremultiplied) colour. Mirrors
@@ -813,29 +813,6 @@ struct MedianParams {
     _pad2: f32,
 }
 
-/// One resolved Mosaic (docs/08 §3.65). Mirrors
-/// `lumit_core::fx::cpu::MosaicParams`; the kernel derives the block bounds from
-/// its own `textureDimensions`, in integers, exactly as the CPU reference
-/// derives them from `w`/`h`.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct MosaicOp {
-    /// Blocks across and blocks down, each `1..=2000`.
-    pub blocks: [i32; 2],
-    /// 1 for the block's centre pixel, 0 for the sampled mean.
-    pub sharp: f32,
-    /// 0..1, blended against the unprocessed input.
-    pub mix: f32,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct MosaicParams {
-    blocks_x: i32,
-    blocks_y: i32,
-    sharp: f32,
-    mix_amt: f32,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FindEdgesOp {
     /// 1 for bright edges on black, 0 for AE's dark edges on white.
@@ -930,8 +907,7 @@ struct MoodLightingParams {
     flags: u32,
     inv_scale_y: f32,
     block: u32,
-    _pad0: f32,
-    _pad1: f32,
+    corner: [u32; 2],
 }
 
 /// One resolved Texturize (docs/08 §3.68). Mirrors
@@ -1022,42 +998,6 @@ impl FxEngine {
         out
     }
 
-    /// Apply one Mosaic (docs/08 §3.65) to a linear working texture, returning a
-    /// new texture of the same size. One tap in the sharp mode; the averaged
-    /// one reads every pixel of a block once, across and then down.
-    pub fn mosaic(
-        &self,
-        ctx: &GpuContext,
-        src: &wgpu::Texture,
-        w: u32,
-        h: u32,
-        op: &MosaicOp,
-    ) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-mosaic-out");
-        let [across, down] = op.blocks.map(|n| n.clamp(1, 2000));
-        let params = MosaicParams {
-            blocks_x: across,
-            blocks_y: down,
-            sharp: op.sharp,
-            mix_amt: op.mix,
-        };
-        let params = bytemuck::bytes_of(&params);
-        if op.sharp > 0.5 {
-            self.dispatch(ctx, &self.mosaic, src, src, &out, w, h, params);
-            return out;
-        }
-        let (across, down) = (across.unsigned_abs(), down.unsigned_abs());
-        let fx = self.sampled(ctx);
-        let rows = work_texture_as(ctx, across, h, fx.aside, "fx-mosaic-rows");
-        fx.run(ctx, &fx.mosaic_rows, [src; 3], &rows, params);
-        let cells = work_texture_as(ctx, across, down, fx.aside, "fx-mosaic-cells");
-        fx.run(ctx, &fx.mosaic_cells, [&rows; 3], &cells, params);
-        self.dispatch(ctx, &self.mosaic_lay, src, &cells, &out, w, h, params);
-        ctx.recycle(rows);
-        ctx.recycle(cells);
-        out
-    }
-
     /// Apply one Find edges (docs/08 §3.66) to a linear working texture,
     /// returning a new texture of the same size. One pass, eight taps a pixel.
     pub fn find_edges(
@@ -1125,7 +1065,8 @@ impl FxEngine {
     /// returning a new texture of the same size. One pass: three octaves of 3-D
     /// noise a pixel, then a multiply and a grade — no neighbour taps, so the
     /// ROI is exact.
-    pub fn mood_lighting(
+    #[allow(clippy::too_many_arguments)]
+    pub fn mood_lighting_in(
         &self,
         ctx: &GpuContext,
         src: &wgpu::Texture,
@@ -1133,10 +1074,10 @@ impl FxEngine {
         h: u32,
         matte: Option<&wgpu::Texture>,
         op: &MoodLightingOp,
+        corner: [u32; 2],
     ) -> wgpu::Texture {
         let out = work_texture(ctx, w, h, "fx-mood-lighting-out");
-        // bit 0 Perlin, bit 1 Turbulent — the field's own two switches, in the
-        // one lane fx_noise_core.wgsl reads them from.
+        // bit 0 Perlin, bit 1 Turbulent, as fx_noise_core.wgsl reads them.
         let flags = u32::from(op.perlin) | (u32::from(op.turbulent) << 1);
         self.dispatch_matted(
             ctx,
@@ -1161,8 +1102,7 @@ impl FxEngine {
                 flags,
                 inv_scale_y: op.inv_scale[1],
                 block: op.block.max(1),
-                _pad0: 0.0,
-                _pad1: 0.0,
+                corner,
             }),
         );
         out

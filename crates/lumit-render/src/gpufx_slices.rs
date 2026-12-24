@@ -24,7 +24,7 @@ impl GpuEffect for SlicesFx {
         p: Params<'_>,
         _aux: AuxSlot<'_>,
     ) -> wgpu::Texture {
-        let s = Slices::read(p).packed();
+        let s = Slices::read(p).packed_in(p, w, h);
         if s.is_identity() {
             return tex.clone();
         }
@@ -40,6 +40,7 @@ impl GpuEffect for SlicesFx {
             smear: s.smear,
             seed: s.seed,
             mix: s.mix,
+            frame: s.frame,
         };
         fx.slices(ctx, tex, w, h, &op)
     }

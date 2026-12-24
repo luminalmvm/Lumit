@@ -220,9 +220,10 @@ class _LensWindowState extends State<_LensWindow> {
 
   Future<void> _openFile(String path) async {
     try {
-      _open('file:$path', await readLens(path: path));
+      final lens = await readLens(path: path);
+      if (mounted) _open('file:$path', lens);
     } catch (_) {
-      setState(() => _said = l10n.lensNotALens);
+      if (mounted) setState(() => _said = l10n.lensNotALens);
     }
   }
 
@@ -309,7 +310,13 @@ class _LensWindowState extends State<_LensWindow> {
           path: path);
       if (!mounted) return;
       setState(() => _yours = userLenses());
-      if (_source == 'file:$path') await _openFile(path);
+      final draft = _draft;
+      if (_source == 'file:$path' && draft != null) {
+        setState(() {
+          _name.text = name.trim();
+          _draft = _named(draft);
+        });
+      }
     } catch (_) {
       if (mounted) setState(() => _said = l10n.lensNotSaved);
     }
@@ -417,9 +424,11 @@ class _LensWindowState extends State<_LensWindow> {
           // A row that takes this lens opens it first, so the rest of the
           // window is about the lens it's being done to.
           Future<void> opened(VoidCallback then) async {
-            onTap();
-            if (path != null) await _openFile(path);
-            if (mounted) then();
+            if (_source != source) {
+              onTap();
+              if (path != null) await _openFile(path);
+            }
+            if (mounted && _source == source) then();
           }
 
           return [

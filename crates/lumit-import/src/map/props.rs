@@ -79,8 +79,19 @@ pub(crate) const STARTS_ON: &str = "the value it starts on — Lumit's control i
 /// The number behind a control Lumit does not animate, and whether it was
 /// keyframed. A keyframed one reads its first key.
 pub(crate) fn starting_value(leaf: &Property) -> (Option<f64>, bool) {
-    let keyed = leaf.keyframes.as_deref().is_some_and(|k| !k.is_empty());
-    (first_value(leaf).and_then(|v| axis_of(v, 0)), keyed)
+    (first_value(leaf).and_then(|v| axis_of(v, 0)), moves(leaf))
+}
+
+pub(crate) fn moves(leaf: &Property) -> bool {
+    leaf.keyframes.as_deref().is_some_and(|k| !k.is_empty()) || expressed(leaf)
+}
+
+pub(crate) fn expressed(leaf: &Property) -> bool {
+    leaf.expression_enabled == Some(true)
+        && leaf
+            .expression
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
 }
 
 pub(crate) fn first_value(leaf: &Property) -> Option<&serde_json::Value> {
@@ -257,6 +268,7 @@ pub(crate) fn from_node(
 /// sits, which keeps two properties with the same text from wandering in step
 /// and keeps an import the same every time it is run.
 fn slot_of(path: &ItemPath, node: &Property, axis: usize) -> lumit_core::expression::script::Slot {
+    use lumit_core::expression::script::Slot;
     let numbers = |value: &serde_json::Value| -> Vec<f64> {
         match value {
             serde_json::Value::Array(items) => {
@@ -266,13 +278,8 @@ fn slot_of(path: &ItemPath, node: &Property, axis: usize) -> lumit_core::express
         }
     };
     let value = node.value.as_ref().map(numbers).unwrap_or_default();
-    // FNV-1a over the path and the match name.
-    let text = format!("{path:?}{}", match_name_of(node));
-    let seed = text.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
-        (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
-    });
-    lumit_core::expression::script::Slot::new(&value, axis, seed.max(1))
-        .in_language(lumit_core::expression::script::Language::JavaScript)
+    let seed = Slot::seed_for(&format!("{path:?}{}", match_name_of(node)));
+    Slot::new(&value, axis, seed).in_language(lumit_core::expression::script::Language::JavaScript)
 }
 
 /// One capture key, one axis, in the layer's own timebase.

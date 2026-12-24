@@ -1,4 +1,5 @@
 pub mod audio_chain;
+mod blend_over;
 pub mod bolt;
 pub mod builtins;
 pub mod catalogue;

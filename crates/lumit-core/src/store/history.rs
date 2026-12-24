@@ -102,9 +102,9 @@ impl DocumentStore {
     }
 
     pub fn commit_into_last(&self, op: Op) -> Result<Arc<Document>, OpError> {
+        let latest = self.undo_takes_back(self.revision());
         let joined = {
             let mut journal = self.journal.lock();
-            let latest = journal.undo.last().is_some_and(|e| e.at == self.revision());
             let open = journal.group.is_some() || !latest;
             let last = if open { None } else { journal.undo.pop() };
             let joined = last.is_some();

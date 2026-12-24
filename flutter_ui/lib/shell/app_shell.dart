@@ -11,7 +11,7 @@ import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/panels/control_rows.dart' show addToControlsRow;
 import 'package:lumit_flutter/panels/grade_actions.dart' show runGradeAction;
 import 'package:lumit_flutter/panels/grade_clipboard.dart' show copyGrade, pasteGrade;
-import 'package:lumit_flutter/panels/graph_channels.dart' show keyFrame;
+import 'package:lumit_flutter/panels/graph_channels.dart' show keyHeldFrame;
 import 'package:lumit_flutter/panels/layer_fold_frb.dart' show layerKeys;
 import 'package:lumit_flutter/panels/noise_actions.dart'
     show learnSelectedNoise, toggleRemovedOnly;
@@ -320,10 +320,47 @@ class _BootGateState extends State<BootGate> {
     if (_welcoming) {
       return WindowDragStrip(
         theme: theme,
-        child: WelcomeScreenFrb(onDone: _standDown),
+        child: Stack(children: [
+          Positioned.fill(child: WelcomeScreenFrb(onDone: _standDown)),
+          const _OpeningCard(),
+          const PositionedDirectional(
+              end: 14, bottom: 28, child: NoticeCorner()),
+        ]),
       );
     }
     return const LumitAppView();
+  }
+}
+
+class _OpeningCard extends StatelessWidget {
+  const _OpeningCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.read<LumitState>();
+    return ValueListenableBuilder<bool>(
+      valueListenable: state.opening,
+      builder: (context, opening, _) => opening
+          ? ValueListenableBuilder<OpenProgress?>(
+              valueListenable: state.openProgress,
+              // Null is the sweep, for a job that says nothing about how
+              // far it has got.
+              builder: (context, progress, _) =>
+                  ValueListenableBuilder<VoidCallback?>(
+                valueListenable: state.openCancel,
+                builder: (context, cancel, _) => OpeningOverlay(
+                  label: progress == null
+                      ? null
+                      : openPhaseLabel(progress.phase),
+                  fraction: progress?.fraction,
+                  onCancel: cancel,
+                  cancelLabel:
+                      state.openIsImport ? l10n.cancelImport : null,
+                ),
+              ),
+            )
+          : const SizedBox.shrink(),
+    );
   }
 }
 
@@ -432,22 +469,9 @@ class _LumitAppViewState extends State<LumitAppView> {
           showShareFrb(context, app, invite: invite);
           return;
         }
-        final package = app.launchPackage;
-        if (package != null) {
-          app.launchPackage = null;
-          installExtensionPackage(context, app, ui.extensions, package);
-          return;
-        }
-        final style = app.launchStyle;
-        if (style != null) {
-          app.launchStyle = null;
-          importStyle(context, app, ui, style);
-          return;
-        }
-        final template = app.launchTemplate;
-        if (template != null) {
-          app.launchTemplate = null;
-          installTemplateFiles(context, app, ui, [template]);
+        if (app.launchFiles case final files when files.isNotEmpty) {
+          app.launchFiles = const [];
+          await _takeIn(files);
           return;
         }
         maybeShowTourFrb(context, app, ui);
@@ -531,24 +555,26 @@ class _LumitAppViewState extends State<LumitAppView> {
       return;
     }
     final project = projectPathFromArgs(asked);
-    if (project != null) app.openProject(project);
-    final package = packagePathFromArgs(asked);
-    if (package != null) {
-      installExtensionPackage(
-          context, app, context.read<LumitUiState>().extensions, package);
-    }
-    final style = stylePathFromArgs(asked);
-    if (style != null) {
-      importStyle(context, app, context.read<LumitUiState>(), style);
-    }
+    if (project != null) app.openWhenFree(project);
     openPresetOrTheme(app, context.read<LumitUiState>(), asked);
-    final template = templatePathFromArgs(asked);
-    if (template != null) {
-      installTemplateFiles(
-          context, app, context.read<LumitUiState>(), [template]);
-    }
+    _takeIn(asked);
     final invite = inviteFromArgs(asked);
     if (invite != null) showShareFrb(context, app, invite: invite);
+  }
+
+  Future<void> _takeIn(List<String> asked) async {
+    final app = context.read<LumitState>();
+    final ui = context.read<LumitUiState>();
+    for (final package in filesFromArgs(asked, '.lfx')) {
+      if (!mounted) return;
+      await installExtensionPackage(context, app, ui.extensions, package);
+    }
+    for (final style in filesFromArgs(asked, '.lumstyle')) {
+      if (!mounted) return;
+      await importStyle(context, app, ui, style);
+    }
+    if (!mounted) return;
+    await installTemplateFiles(context, app, ui, filesFromArgs(asked, '.lumt'));
   }
 
   AppLifecycleListener? _clipboardWatch;
@@ -623,7 +649,7 @@ class _LumitAppViewState extends State<LumitAppView> {
     final app = context.read<LumitState>();
     // A camera's wheel run still open is closed before any command can
     // land inside it.
-    if (event is KeyDownEvent) app.settleHistory(typing: false);
+    if (event is KeyDownEvent) app.settleHistory(typing: false, moving: false);
     if (app.opening.value || app.busy.value != null) return true;
     return _onKey(
             context.read<LumitState>(), context.read<LumitUiState>(), event) ==
@@ -643,29 +669,7 @@ class _LumitAppViewState extends State<LumitAppView> {
         WindowDropFrb(child: _shell(uiState, state)),
         // Over everything while a document is being read (see OpeningOverlay):
         // the shell behind it is still the previous project and swaps in one go.
-        ValueListenableBuilder<bool>(
-          valueListenable: state.opening,
-          builder: (context, opening, _) => opening
-              ? ValueListenableBuilder<OpenProgress?>(
-                  valueListenable: state.openProgress,
-                  // Null is the sweep, for a job that says nothing about how
-                  // far it has got.
-                  builder: (context, progress, _) =>
-                      ValueListenableBuilder<VoidCallback?>(
-                    valueListenable: state.openCancel,
-                    builder: (context, cancel, _) => OpeningOverlay(
-                      label: progress == null
-                          ? null
-                          : openPhaseLabel(progress.phase),
-                      fraction: progress?.fraction,
-                      onCancel: cancel,
-                      cancelLabel:
-                          state.openIsImport ? l10n.cancelImport : null,
-                    ),
-                  ),
-                )
-              : const SizedBox.shrink(),
-        ),
+        const _OpeningCard(),
         // The same card for a job working on the document that is already open
         // — beat detection, packing the project. The two never overlap: nothing can be started
         // against a document that is still being read.
@@ -970,7 +974,7 @@ class _LumitAppViewState extends State<LumitAppView> {
                         entry.info.flow ? entry.layer.getFlowParams() : null,
                     volumeDb: entry.info.volumeDb,
                   ))
-                    keyFrame(key, ui.model.fps).round(),
+                    keyHeldFrame(key, ui.model.fps),
                 ]
               : [
                   for (final clip in entry.layer.getClips()) ...[
@@ -990,7 +994,7 @@ class _LumitAppViewState extends State<LumitAppView> {
           ui.scrubTo(to);
         }
       case 'playback.comp.start':
-        ui.playheadFrame.value = 0;
+        ui.scrubTo(0);
       case 'playback.loop.toggle':
         ui.workspace.setLoopMode(
             ui.workspace.performance.loop == LoopMode.once
@@ -998,7 +1002,7 @@ class _LumitAppViewState extends State<LumitAppView> {
                 : LoopMode.once);
       case 'playback.comp.end':
         final last = (comp?.durationFrames() ?? 1) - 1;
-        ui.playheadFrame.value = last < 0 ? 0 : last;
+        ui.scrubTo(last < 0 ? 0 : last);
       case 'playback.frame.prev10':
         ui.stepFrame(-10);
       case 'playback.frame.next10':
@@ -1617,7 +1621,7 @@ class _LumitAppViewState extends State<LumitAppView> {
       case 'layer.shift.later10':
         handled = shiftSelectedLayers(state, ui, 10);
       case 'comp.trim.workarea':
-        final trim = trimCompAction(state, comp);
+        final trim = trimCompAction(state, ui, comp);
         if (trim == null) {
           handled = false;
         } else {
@@ -1692,8 +1696,11 @@ bool _setWorkAreaEnd(LumitState state, LumitUiState ui,
 /// something or open a window, where a second firing undoes or doubles the
 /// first.
 bool _pressedOnce(String action) =>
-    action.startsWith('keyframe.toggle') ||
-    action.startsWith('panel.toggle.') ||
+    action.contains('.toggle') ||
+    action.startsWith('layer.new.') ||
+    action.startsWith('viewer.new') ||
+    action.startsWith('viewer.look.') ||
+    action.startsWith('grade.node.') ||
     const {
       'edit.delete.selection',
       'edit.cut',
@@ -1705,8 +1712,12 @@ bool _pressedOnce(String action) =>
       'effect.learn',
       'effect.listen',
       'template.controls.add',
+      'layer.group',
+      'layer.ungroup',
       'layer.stabilise',
-      'layer.lock.toggle',
+      'layer.retime.enable',
+      'layer.retime.hold',
+      'layer.retime.ramp',
       'layer.unlock.all',
       'layer.centre',
       'layer.centre.anchor',
@@ -1723,8 +1734,17 @@ bool _pressedOnce(String action) =>
       'library.open',
       'portfolio.open',
       'help.open',
-      'viewer.controls.toggle',
-      'viewer.snap.grid.toggle',
+      'panel.maximise',
+      'panel.float',
+      'window.monitor',
+      'grade.still.grab',
+      'grade.matte',
+      'grade.lightbox',
+      'grade.compare',
+      'viewer.layout.orientation',
+      'viewer.cinema',
+      'viewer.compare',
+      'viewer.preview.always',
       'path.points.transform',
     }.contains(action);
 
@@ -1733,8 +1753,7 @@ bool _pressedOnce(String action) =>
 /// the theme is taken in and used as Settings' Import does.
 Future<void> openPresetOrTheme(
     LumitState app, LumitUiState ui, List<String> asked) async {
-  final preset = presetPathFromArgs(asked);
-  if (preset != null) {
+  for (final preset in filesFromArgs(asked, '.lumfx')) {
     final layer = ui.selectedLayer.value;
     if (layer == null) {
       app.postNotice(l10n.selectALayer);
@@ -1742,8 +1761,7 @@ Future<void> openPresetOrTheme(
       await applyPresetFile(app, layer, preset, ui.playheadFrame.value);
     }
   }
-  final theme = themePathFromArgs(asked);
-  if (theme != null) {
+  for (final theme in filesFromArgs(asked, '.lumtheme')) {
     final refusal = await ui.workspace.importThemeFile(theme);
     if (refusal != null) app.postNotice(refusal, error: true);
   }
