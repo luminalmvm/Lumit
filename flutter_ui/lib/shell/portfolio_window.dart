@@ -455,7 +455,9 @@ class _PortfolioWindowState extends State<PortfolioWindow> {
     final box = portfolioBoxOf(anchor);
     if (box == null) return;
     _back(showPortfolioPictureMenu(context, box.bottomLeft + const Offset(0, 6),
-        has: _p.page?.avatar != null, picked: (png) async {
+        has: _p.page?.avatar != null, refused: () {
+      if (mounted) _say(l10n.portfolioErrorPicture);
+    }, picked: (png) async {
       final was = png == null ? await _p.avatarBytes() : null;
       await _run(() => _p.setAvatar(png));
       if (was != null && mounted && _p.page?.avatar == null) {

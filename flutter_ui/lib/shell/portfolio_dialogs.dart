@@ -18,7 +18,9 @@ import 'dialog_frame.dart';
 import 'portfolio_popups.dart' show portfolioLabel, portfolioWell;
 
 Future<void> showPortfolioPictureMenu(BuildContext context, Offset at,
-        {required bool has, required ValueChanged<Uint8List?> picked}) =>
+        {required bool has,
+        required ValueChanged<Uint8List?> picked,
+        required VoidCallback refused}) =>
     showMenuAt<void>(
       context: context,
       position: at,
@@ -34,9 +36,16 @@ Future<void> showPortfolioPictureMenu(BuildContext context, Offset at,
                     extensions: const ['png', 'jpg', 'jpeg', 'webp'])
               ]));
               if (file == null || !context.mounted) return;
-              final bytes = await File(file.path).readAsBytes();
-              if (!context.mounted) return;
-              final png = await cropPortfolioPicture(context, bytes);
+              final ui.Image image;
+              try {
+                final codec = await ui.instantiateImageCodec(
+                    await File(file.path).readAsBytes());
+                image = (await codec.getNextFrame()).image;
+              } catch (_) {
+                return refused();
+              }
+              if (!context.mounted) return image.dispose();
+              final png = await cropPortfolioPicture(context, image);
               if (png != null) picked(png);
             }());
           },
@@ -296,15 +305,7 @@ Future<void> askPortfolioAppeal(BuildContext context, PortfolioRemoval removal,
 }
 
 Future<Uint8List?> cropPortfolioPicture(
-    BuildContext context, Uint8List bytes) async {
-  final ui.Image image;
-  try {
-    final codec = await ui.instantiateImageCodec(bytes);
-    image = (await codec.getNextFrame()).image;
-  } catch (_) {
-    return null;
-  }
-  if (!context.mounted) return null;
+    BuildContext context, ui.Image image) async {
   final crop = await showLumitModal<Rect>(
     context: context,
     id: 'portfolio-crop',
@@ -351,11 +352,9 @@ class _CropState extends State<_Crop> {
   }
 
   void _pan(Offset by) {
-    final scale = _crop.width / _box;
-    setState(() => _centre = Offset(
-          (_centre.dx - by.dx * scale / _image.width).clamp(0.0, 1.0),
-          (_centre.dy - by.dy * scale / _image.height).clamp(0.0, 1.0),
-        ));
+    final to = _crop.center - by * (_crop.width / _box);
+    setState(() =>
+        _centre = Offset(to.dx / _image.width, to.dy / _image.height));
   }
 
   @override
