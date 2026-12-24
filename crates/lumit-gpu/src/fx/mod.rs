@@ -1018,4 +1018,27 @@ impl GpuContext {
                 cache: self.pipeline_cache(),
             })
     }
+
+    /// For a kernel that fills the shared memory it reads. Clearing it first
+    /// slows every tile.
+    fn compute_pipeline_uncleared(
+        &self,
+        label: &str,
+        layout: Option<&wgpu::PipelineLayout>,
+        module: &wgpu::ShaderModule,
+        entry: &str,
+    ) -> wgpu::ComputePipeline {
+        self.device
+            .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(label),
+                layout,
+                module,
+                entry_point: Some(entry),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    zero_initialize_workgroup_memory: false,
+                    ..Default::default()
+                },
+                cache: self.pipeline_cache(),
+            })
+    }
 }
