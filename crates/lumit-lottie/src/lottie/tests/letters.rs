@@ -180,7 +180,7 @@ fn a_text_layers_background_and_box_are_exported() {
     };
     let out = crate::export(&Arc::new(doc), id, &settings, &Stills).unwrap();
     let svg = String::from_utf8(out.bytes).unwrap().to_lowercase();
-    assert!(svg.contains("#f00") || svg.contains("#ff0000"), "{svg}");
+    assert!(svg.contains(&format!("#{:06x}", 0xff0000)), "{svg}");
 
     document.style.plate_on = false;
     document.style.fill_on = false;
