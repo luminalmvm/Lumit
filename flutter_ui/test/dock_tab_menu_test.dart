@@ -7,6 +7,7 @@ import 'package:lumit_flutter/shell/dock_widget.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
+import 'package:lumit_flutter/widgets/tab_wheel.dart';
 
 void main() {
   DockSplit layout() => DockSplit(
@@ -97,5 +98,36 @@ void main() {
         find.text(LumitTheme.dark().kickerCase(Panel.hierarchy.title)));
     await tester.pump();
     expect(active.value?.panel, Panel.hierarchy);
+  });
+
+  testWidgets('the wheel over a strip goes through its tabs', (tester) async {
+    final root = layout();
+    final tabs = root.children[0] as DockTabs;
+    final active = ValueNotifier<PaneId?>(null);
+    addTearDown(active.dispose);
+    await tester
+        .pumpWidget(harness(root, onLayoutChanged: () {}, active: active));
+    Future<void> wheel(Offset at, double dy) async {
+      await tester.sendEventToBinding(
+          PointerScrollEvent(position: at, scrollDelta: Offset(0, dy)));
+      await tester.pump();
+    }
+
+    final strip = tester.getCenter(
+        find.text(LumitTheme.dark().kickerCase(Panel.project.title)));
+    await wheel(strip, 100);
+    expect(tabs.active, 1);
+    expect(active.value?.panel, Panel.hierarchy);
+    await wheel(strip, 100);
+    expect(tabs.active, 1, reason: 'the last tab is the end');
+    await wheel(strip, -20);
+    expect(tabs.active, 1, reason: 'a nudge is not a step');
+    await wheel(strip, -80);
+    expect(tabs.active, 0);
+    await wheel(strip + const Offset(0, 200), 100);
+    expect(tabs.active, 0, reason: 'over the panel the wheel is its own');
+
+    expect(steppedTab(2, 3, 1, loop: true), 0);
+    expect(steppedTab(0, 3, -1, loop: true), 2);
   });
 }

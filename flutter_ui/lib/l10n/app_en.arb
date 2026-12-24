@@ -18692,6 +18692,10 @@
   "@settingsGroupSelection": {
     "description": "Settings window, Viewer: the heading over the setting for how a selection box drawn on the picture picks layers."
   },
+  "settingsHideControlsWhilePlaying": "Hide layer controls while playing",
+  "@settingsHideControlsWhilePlaying": {
+    "description": "Settings window, Viewer, under the Picture heading: a switch that takes the selected layers' boxes and handles off the picture during playback and brings them back when it stops. Layer controls is the Viewer's own name for them."
+  },
   "settingsBoxSelect": "Selection box",
   "@settingsBoxSelect": {
     "description": "Settings window, Viewer, under the Selection heading: whether a box dragged on the picture picks the layers wholly inside it or every layer it touches."
@@ -19722,6 +19726,39 @@
   "compSamples": "Samples",
   "@compSamples": {
     "description": "New composition / Composition settings dialog: label beside the shutter angle: the fewest sub-frame samples a moving blurred layer is drawn at."
+  },
+  "setComps": "Set compositions",
+  "@setComps": {
+    "description": "Title of the window that changes chosen settings on several compositions at once, and the undo step's name."
+  },
+  "setCompsEllipsis": "Set compositions…",
+  "@setCompsEllipsis": {
+    "description": "Composition menu and Project panel right-click menu: opens the Set compositions window."
+  },
+  "setCompsWidth": "Width",
+  "@setCompsWidth": {
+    "description": "Set compositions window: tick box for changing the width of every composition."
+  },
+  "setCompsHeight": "Height",
+  "@setCompsHeight": {
+    "description": "Set compositions window: tick box for changing the height of every composition."
+  },
+  "setCompsBefore": "Before",
+  "@setCompsBefore": {
+    "description": "Set compositions window: heading over the column that shows what each setting is now, before Apply."
+  },
+  "setCompsNested": "Include nested compositions",
+  "@setCompsNested": {
+    "description": "Set compositions window: tick box that also changes the compositions used inside the chosen ones, all the way down."
+  },
+  "setCompsCount": "{count, plural, =1{1 composition} other{{count} compositions}}",
+  "@setCompsCount": {
+    "description": "Set compositions window, bottom line: how many compositions Apply will change.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "compSamplesTo": "to",
   "@compSamplesTo": {
@@ -21468,6 +21505,10 @@
   "settingsQuantiseSound": "Sound moves in whole frames",
   "@settingsQuantiseSound": {
     "description": "Settings window, Timeline page: the name of one setting. On, a sound clip dragged in the Cut or Audio timeline lands on a whole frame. Off, it goes where the pointer puts it, between frames. On by default."
+  },
+  "settingsWheelLoopsTabs": "Scroll wheel loops through tabs",
+  "@settingsWheelLoopsTabs": {
+    "description": "A setting: the scroll wheel over a row of panel or composition tabs goes from the last tab to the first and back, rather than stopping at the ends."
   },
   "settingsMarkerLines": "Marker lines",
   "@settingsMarkerLines": {
