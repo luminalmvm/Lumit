@@ -27,6 +27,7 @@ use crate::api::import::{
 use crate::api::layer::LayerReference;
 use crate::api::project::ProjectReference;
 use crate::api::BridgeError;
+use crate::frb_generated::StreamSink;
 use crate::vector_host::{self, Remembered, Saved, PREVIEW_EPOCH};
 
 /// How a comp goes out as a vector file.
@@ -352,16 +353,36 @@ impl ProjectReference {
         path: String,
         per_path: bool,
     ) -> Result<BridgeLottieImport, BridgeError> {
-        use lumit_lottie::import::svg::{import_as, SvgLayers};
+        use lumit_lottie::import::svg::import_as;
         let source = PathBuf::from(&path);
         let bytes = read_vector(&source)?;
-        let layers = if per_path {
-            SvgLayers::Paths
-        } else {
-            SvgLayers::Parts
-        };
-        let imported = import_as(&bytes, &source, layers).map_err(failed)?;
+        let imported = import_as(&bytes, &source, layers_of(per_path)).map_err(failed)?;
         self.add_imported(imported)
+    }
+
+    pub fn import_eps(
+        &self,
+        path: String,
+        per_path: bool,
+        on_progress: Option<StreamSink<f64>>,
+    ) -> Result<Option<BridgeLottieImport>, BridgeError> {
+        use lumit_lottie::import::eps::import_as;
+        crate::packing::begin();
+        let source = PathBuf::from(&path);
+        let bytes = read_vector(&source)?;
+        let mut progress = crate::packing::progress(|fraction| {
+            if let Some(sink) = &on_progress {
+                let _ = sink.add(fraction);
+            }
+        });
+        let made = import_as(&bytes, &source, layers_of(per_path), &mut |k| {
+            progress((k * 1000.0) as u64, 1000)
+        });
+        match made {
+            Err(lumit_lottie::LottieError::Cancelled) => Ok(None),
+            Err(e) => Err(failed(e)),
+            Ok(imported) => self.add_imported(imported).map(Some),
+        }
     }
 
     #[frb(ignore)]
@@ -426,6 +447,15 @@ impl ProjectReference {
                 rows,
             },
         })
+    }
+}
+
+fn layers_of(per_path: bool) -> lumit_lottie::import::svg::SvgLayers {
+    use lumit_lottie::import::svg::SvgLayers;
+    if per_path {
+        SvgLayers::Paths
+    } else {
+        SvgLayers::Parts
     }
 }
 

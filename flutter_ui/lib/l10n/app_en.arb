@@ -2359,13 +2359,17 @@
   "@svgImportTitle": {
     "description": "Title of the question asked when an SVG file is imported."
   },
+  "epsImportTitle": "Import EPS",
+  "@epsImportTitle": {
+    "description": "Title of the question asked when an EPS file is imported. The answers are the same two as for an SVG."
+  },
   "svgImportParts": "Layer per group",
   "@svgImportParts": {
-    "description": "Button: one shape layer for each top-level part (group or layer) of the SVG drawing."
+    "description": "Button: one shape layer for each top-level part (group or layer) of the SVG or EPS drawing."
   },
   "svgImportPaths": "Layer per path",
   "@svgImportPaths": {
-    "description": "Button: one shape layer for each path of the SVG drawing."
+    "description": "Button: one shape layer for each path of the SVG or EPS drawing."
   },
   "fileTypeFootage": "Footage",
   "@fileTypeFootage": {
