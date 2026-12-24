@@ -1,10 +1,10 @@
 // Depth-of-field lens blur (docs/08-EFFECTS.md §3.22). A variable-radius
 // "scatter-as-gather" blur: each output pixel's circle-of-confusion radius comes
 // from how far its depth is from the focus plane, and it averages an aperture of
-// that radius from the source. Mirrors the CPU reference tap-for-tap
-// (`lumit_core::fx::cpu::dof`; §1.6: the CPU is the oracle) — the same CoC
-// maths, the same integer taps, the same edge policy. `dof_taps` adds them in
-// the same order too; `dof` adds whole rows at once.
+// that radius from the source. Mirrors the CPU reference
+// (`lumit_core::fx::cpu::dof`; §1.6: the CPU is the oracle): the same CoC maths,
+// the same share of every tap, the same edge policy. Only the order of the sums
+// differs, as `dof` adds whole rows at once.
 //
 // **In plain terms.** Open a hole the size of the blur around each pixel and
 // average what you can see through it. Two things make that read as a lens
@@ -17,15 +17,8 @@
 //     thing into its dark surroundings, and raising each tap to a power first is
 //     what lets it survive and bloom into a ball instead.
 //
-// **Neutral means bit-identical, and that is done by branching**.
-// Roundness 1 takes the plain `r² ≤ coc²` circle test, Concentration 0 and
-// Remove edge leak 0 take the unweighted accumulation, Exposure 0 takes the
-// unsplit one. None of these multiplies by one and hopes: `Σ(c·w)/Σw` is not an
-// identity in IEEE 754 even when every `w` is 1, `min(c,t) + max(c−t,0)` is not
-// reliably `c`, and scaling both sides of a comparison by `apothem2` can flip a
-// boundary tap. At their defaults the three branches leave exactly the
-// box-weighted disc average this kernel has always computed, which is what let
-// the aperture fold into the shipped effect rather than arrive beside it.
+// A tap counts by how much of its pixel the aperture covers. In or out would
+// step the edges of the discs, and make the blur jump in at 1 px.
 //
 // The per-pixel depth is read from the channel the effect names (docs/impl/
 // layer-input.md §3, `channel_of` — Red by default, the channel it always read).
@@ -69,20 +62,18 @@ struct Params {
     depth_channel: u32,  // index into lumit_core::fx::CHANNEL_OPTIONS
     use_focus_point: u32,// 1 = focus is the depth under (focus_x, focus_y)
     repeat_edge: u32,    // 1 = clamp the gather to the frame edge
-    weighted: u32,       // 1 = the tap-weighted path (host decides once)
     tonal: u32,          // 1 = the split-at-threshold power mean
-    circle: u32,         // 1 = the plain r² <= coc² test (Roundness 1, no squeeze)
     zebra: u32,          // 1 = stripes over what is in focus
-    // The seventeen floats and eleven u32s above come to 28 words, a whole
-    // number of 16-byte rows (Zebra took the old pad word), so the
-    // array below lands 16-byte aligned
+    reach_up: f32,       // how far the aperture reaches, as shares of its radius
+    reach_down: f32,
+    // The nineteen floats and nine u32s above come to 28 words, a whole
+    // number of 16-byte rows, so the array below lands 16-byte aligned
     // under both WGSL's rules and `repr(C)`'s. That is **load-bearing**: an
     // `array<vec4<f32>, N>` is 16-byte aligned in WGSL, so adding one scalar
     // above without restoring the count to a multiple of four moves the shader's
     // idea of this offset and not the host's, and every normal is then read from
     // the wrong place (measured at 17 920 fp16 ULP when it happened).
-    // One normal per vec4 (only .xy read); a uniform array's element stride is
-    // 16 bytes whatever the element type, so packing would save nothing.
+    // .xy is the normal, .z is 1 / x, or 0 for a blade that lies flat.
     blade_normals: array<vec4<f32>, 8>,
 };
 
@@ -165,50 +156,24 @@ fn coc_radius(d: f32, focus: f32) -> f32 {
     return ap * s;
 }
 
-// The tap's deformed r² when it is inside the aperture, else -1.
+// The coc² that puts the aperture's edge on the tap. == cpu::aperture_r2.
 //
-// **Roundness 1 with no Deform is the plain circle, and takes the plain test.**
-// That is the back-compatibility guarantee, not an optimisation: the polygon
-// form multiplies both sides of the comparison by `apothem2`, and scaling both
-// sides of a floating-point comparison by the same positive constant can change
-// its answer on a boundary tap.
-//
-// Below that: **Roundness reaches below zero.** Positive bows the blades outward
-// toward the circle; negative is a star — at a vertex the tap has m = k·r, so
-// the two terms cancel to r ≤ coc whatever the coefficient (the vertices stay
-// exactly on the circle), while at an edge midpoint m = r, so a negative
-// coefficient pulls the midpoint in. No new maths, no branch. **Deform squeezes
-// one axis only:** the multipliers are always ≥ 1 and exactly one is > 1, so
-// multiplying the tap offset before the inside test can only shrink the aperture
-// on that axis. The region therefore stays INSCRIBED in the circle at every
-// setting, which is what keeps `ceil(radius)` a correct bound on the taps and
-// the effect's declared ROI honest.
-fn aperture_r2(dxi: i32, dyi: i32, coc2: f32) -> f32 {
-    if (p.circle != 0u) {
-        let r2 = f32(dxi * dxi + dyi * dyi);
-        return select(-1.0, r2, r2 <= coc2);
-    }
-    let ax = f32(dxi) * p.aspect_x;
-    let ay = f32(dyi) * p.aspect_y;
-    let r2 = ax * ax + ay * ay;
+// **Roundness reaches below zero.** Positive bows the blades outward toward the
+// circle; negative is a star: at a vertex the tap has m = k·r, so the two terms
+// cancel to r ≤ coc whatever the coefficient (the vertices stay exactly on the
+// circle), while at an edge midpoint m = r, so a negative coefficient pulls the
+// midpoint in. **Deform squeezes one axis only:** the multipliers are always ≥ 1
+// and exactly one is > 1, so multiplying the tap offset first can only shrink
+// the aperture on that axis. The region therefore stays INSCRIBED in the circle
+// at every setting, which is what keeps `ceil(radius)` a correct bound on the
+// taps and the effect's declared ROI honest.
+fn aperture_r2(at: vec2<f32>) -> f32 {
+    let a = at * vec2<f32>(p.aspect_x, p.aspect_y);
     var m = 0.0;
-    for (var k = 0u; k < MAX_BLADES; k++) {
-        if (k >= p.blade_count) {
-            break;
-        }
-        let n = p.blade_normals[k];
-        m = max(m, ax * n.x + ay * n.y);
+    for (var k = 0u; k < min(p.blade_count, MAX_BLADES); k++) {
+        m = max(m, dot(a, p.blade_normals[k].xy));
     }
-    let c = p.roundness;
-    let inside = (1.0 - c) * m * m + c * p.apothem2 * r2 <= p.apothem2 * coc2;
-    return select(-1.0, r2, inside);
-}
-
-// One tap's radial weight (Concentration). Multiplicative in coc2 so there is no
-// division and no guard at coc = 0; the weights are only used as a ratio, so the
-// common factor cancels in the mean.
-fn tap_weight(r2: f32, coc2: f32) -> f32 {
-    return max(coc2 + p.rim * (2.0 * r2 - coc2), 0.0);
+    return (1.0 - p.roundness) * m * m / p.apothem2 + p.roundness * dot(a, a);
 }
 
 // The focus zebra: diagonal bands of white and mid-grey over pixels that blur
@@ -228,257 +193,92 @@ fn zebra(xy: vec2<i32>, c: vec4<f32>, coc: f32) -> vec4<f32> {
     return c;
 }
 
-struct Pixel {
-    own: vec4<f32>,
-    depth: f32,
-    coc: f32,
-    live: bool,
-};
+// `dof` is compiled once for each kind of aperture and average, as a branch
+// it never takes still slows it. == the order in dof.rs.
+const CIRCLE: u32 = 0u;
+const STRAIGHT: u32 = 1u;
+const ANY: u32 = 3u;
+override SHAPE: u32 = ANY;
+override RIM: bool = true;
+override TONAL: bool = true;
 
-// What a pixel is and how far it blurs. One that does not blur is drawn here.
-fn look(xy: vec2<i32>, size: vec2<i32>) -> Pixel {
-    var px = Pixel(vec4<f32>(0.0), 0.0, 0.0, false);
-    if (xy.x >= size.x || xy.y >= size.y) {
-        return px;
-    }
-
-    let d = select(0.0, depth_at(xy), p.depth_bound != 0u);
-    let focus = focus_depth();
-    // With no depth bound the frame defocuses uniformly at the far-side radius,
-    // which is what makes the effect usable as a plain aperture blur.
-    let coc = select(p.far_aperture, coc_radius(d, focus), p.depth_bound != 0u);
-
-    // Diagnostic views (both continuous, so the §1.6 oracle covers them; they
-    // ignore the gather and Mix and write the view directly). The host forces
-    // Rendered when no depth is bound, so these never draw the stand-in texture
-    // that occupies the depth slot.
-    if (p.display == 1u) {
-        // Depth map: the post-invert depth as opaque greyscale — after the
-        // channel pick and after Gamma, so it is what the effect is actually
-        // reading. == cpu::dof_depth_view.
-        let m = depth_view(d, focus);
-        textureStore(dst, xy, zebra(xy, vec4<f32>(m, m, m, 1.0), coc));
-        return px;
-    }
-    if (p.display == 2u) {
-        let m = 1.0 - coc_falloff(d, focus);
-        textureStore(dst, xy, zebra(xy, vec4<f32>(m, m, m, 1.0), coc));
-        return px;
-    }
-
-    let o = textureLoad(orig, xy, 0);
-
-    // In focus: the aperture is a point, so the pixel keeps itself — no gather,
-    // no composite, no Mix. Also the only way a sharp pixel stays bit-exact
-    // under a weighted gather (a single weighted tap computes (c·w)/w).
-    if (coc <= 0.0) {
-        textureStore(dst, xy, zebra(xy, o, coc));
-        return px;
-    }
-    px = Pixel(o, d, coc, true);
-    return px;
+fn is_circle() -> bool {
+    return SHAPE == CIRCLE || (SHAPE == ANY && p.roundness >= 1.0);
 }
 
-fn draw(xy: vec2<i32>, px: Pixel, v: vec4<f32>) {
-    // The defocused result replaces the original, blended by Mix. There is no
-    // composite menu: an effect that wants its balls added over a sharp plate is
-    // an adjustment layer with a blend mode, which already exists.
-    textureStore(dst, xy, zebra(xy, mix(px.own, v, p.mix_amt), px.coc));
-}
-
-fn by_taps(xy: vec2<i32>, px: Pixel, size: vec2<i32>) {
-    let o = px.own;
-    let d = px.depth;
-    let coc = px.coc;
-    let coc2 = coc * coc;
-    // Integer aperture radius: every tap whose deformed squared distance is
-    // inside the region is included. The centre (r²=0 <= coc²>=0) is always in,
-    // so the running weight is never zero.
-    let ri = i32(ceil(coc));
-    let t = vec4<f32>(p.threshold);
-    let weighted = p.weighted != 0u;
-    let tonal = p.tonal != 0u;
-
-    // **Pass one: the brightest excess in the aperture, per channel**, M. The
-    // power of a dark tap can be below the smallest f32, which leaves black holes
-    // and speckle. Factoring M out first is an exact identity:
-    //     (Σ w·c^p / Σw)^(1/p)  =  M · (Σ w·(c/M)^p / Σw)^(1/p)
-    // The brightest tap then contributes exactly 1, so nothing underflows and no
-    // floor is needed. An untonal gather skips this second walk.
-    var peak = vec4<f32>(0.0);
-    if (tonal) {
-        for (var dy = -ri; dy <= ri; dy++) {
-            for (var dx = -ri; dx <= ri; dx++) {
-                if (aperture_r2(dx, dy, coc2) < 0.0) {
-                    continue;
-                }
-                let ox = xy.x + dx;
-                let oy = xy.y + dy;
-                var sx = ox;
-                var sy = oy;
-                if (p.repeat_edge != 0u) {
-                    sx = clamp(ox, 0, size.x - 1);
-                    sy = clamp(oy, 0, size.y - 1);
-                } else if (ox < 0 || oy < 0 || ox >= size.x || oy >= size.y) {
-                    continue;
-                }
-                let c = textureLoad(src, vec2<i32>(sx, sy), 0);
-                peak = max(peak, max(c - t, vec4<f32>(0.0)));
-            }
-        }
-    }
-
-    var acc_lo = vec4<f32>(0.0);
-    var acc_hi = vec4<f32>(0.0);
-    var n = 0.0;
-
-    for (var dy = -ri; dy <= ri; dy++) {
-        for (var dx = -ri; dx <= ri; dx++) {
-            let r2 = aperture_r2(dx, dy, coc2);
-            if (r2 < 0.0) {
-                continue;
-            }
-            var w = select(1.0, tap_weight(r2, coc2), weighted);
-
-            let ox = xy.x + dx;
-            let oy = xy.y + dy;
-            var sx = ox;
-            var sy = oy;
-            if (p.repeat_edge != 0u) {
-                sx = clamp(ox, 0, size.x - 1);
-                sy = clamp(oy, 0, size.y - 1);
-            } else if (ox < 0 || oy < 0 || ox >= size.x || oy >= size.y) {
-                // Transparent contributes nothing AND keeps its weight, so a
-                // gather running off the frame darkens toward the edge rather
-                // than brightening — the reading the blur family already gives.
-                n += w;
-                continue;
-            }
-
-            // Edge leak: a tap across a depth discontinuity and in FRONT of this
-            // pixel is sharp foreground colour bleeding into a defocused
-            // background. Pull it back rather than drop it, so the suppression
-            // is continuous in the slider.
-            if (weighted && p.remove_edge_leak > 0.0 && p.depth_bound != 0u) {
-                let dt = depth_at(vec2<i32>(sx, sy));
-                if (abs(dt - d) > p.detect_edge_threshold && dt < d) {
-                    w *= 1.0 - p.remove_edge_leak;
-                }
-            }
-
-            let c = textureLoad(src, vec2<i32>(sx, sy), 0);
-            if (tonal) {
-                acc_lo += min(c, t) * w;
-                // Normalised by the brightest excess, so the ratio is in [0, 1]
-                // and its power cannot underflow (see pass one). A zero peak
-                // means nothing in the aperture is above the threshold; the
-                // excess term is then zero and the plain average is the whole
-                // answer.
-                let excess = max(c - t, vec4<f32>(0.0));
-                let ratio = select(
-                    vec4<f32>(0.0),
-                    excess / max(peak, vec4<f32>(1e-30)),
-                    peak > vec4<f32>(0.0),
-                );
-                acc_hi += pow(ratio, vec4<f32>(p.bokeh_power)) * w;
-            } else {
-                // The historical accumulation, unchanged: one sum, no split,
-                // and with w a literal 1 on the unweighted path the multiply
-                // is exact.
-                acc_lo += c * w;
-            }
-            n += w;
-        }
-    }
-    if (n <= 0.0) {
-        textureStore(dst, xy, zebra(xy, o, coc));
-        return;
-    }
-
-    // M · (mean of the normalised powers)^(1/p) — the identity pass one factored
-    // out, put back together. No floor: the brightest tap contributes exactly 1
-    // to the sum, so the mean is at least its share of the weight.
-    var rooted = vec4<f32>(0.0);
-    if (tonal) {
-        rooted = select(
-            vec4<f32>(0.0),
-            peak * pow(acc_hi / n, vec4<f32>(1.0 / p.bokeh_power)),
-            peak > vec4<f32>(0.0),
-        );
-    }
-    let v = acc_lo / n + rooted;
-    draw(xy, px, v);
-}
-
-// For apertures of 8 px or less, a star, or Remove edge leak.
-@compute @workgroup_size(8, 8)
-fn dof_taps(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let size = vec2<i32>(textureDimensions(src));
-    let xy = vec2<i32>(gid.xy);
-    let px = look(xy, size);
-    if (px.live) {
-        by_taps(xy, px, size);
-    }
+fn has_straight_blades() -> bool {
+    return SHAPE == STRAIGHT || (SHAPE == ANY && p.roundness == 0.0);
 }
 
 const SIDE: i32 = 16;
 const HALF: i32 = 8;
-// Runs of four texels the bank holds, one to an invocation.
-const RUNS: u32 = 240u;
+// How many texels the bank holds: with the two words beside it, 16 KB.
+const BANK: i32 = 1020;
+const NONE: vec4<f32> = vec4<f32>(0.0);
 
 var<workgroup> reach: atomic<u32>;
 var<workgroup> tile_reach: u32;
-// Rows of the picture around the tile, summed outward from its middle column.
-var<workgroup> bank: array<vec4<f32>, 960>;
+// Rows of the picture around the tile. Each is summed outward from the tile's
+// middle, below zero to the left, so a span over the middle only ever adds.
+var<workgroup> bank: array<vec4<f32>, BANK>;
 
 fn source(at: vec2<i32>, size: vec2<i32>) -> vec4<f32> {
     if (p.repeat_edge != 0u) {
         return textureLoad(src, clamp(at, vec2<i32>(0), size - 1), 0);
     }
+    // Transparent keeps its weight, so a gather running off the frame darkens
+    // toward the edge, as the blur family does.
     if (any(at < vec2<i32>(0)) || any(at >= size)) {
-        return vec4<f32>(0.0);
+        return NONE;
     }
     return textureLoad(src, at, 0);
 }
 
 fn raised(c: vec4<f32>) -> vec4<f32> {
-    let excess = min(max(c - vec4<f32>(p.threshold), vec4<f32>(0.0)), vec4<f32>(1e5));
-    return select(vec4<f32>(0.0), pow(excess, vec4<f32>(p.bokeh_power)), excess > vec4<f32>(0.0));
+    let excess = min(max(c - vec4<f32>(p.threshold), NONE), vec4<f32>(1e5));
+    return select(NONE, pow(excess, vec4<f32>(p.bokeh_power)), excess > NONE);
 }
 
-// The first and last tap of a row of the aperture, exactly those aperture_r2
-// lets in. Empty when the last is before the first.
-fn row_taps(dy: i32, coc2: f32) -> vec2<i32> {
-    if (p.circle != 0u) {
-        let q = coc2 - f32(dy * dy);
-        if (q < 0.0) {
-            return vec2<i32>(0, -1);
-        }
-        var h = floor(sqrt(q));
-        h += select(0.0, 1.0, (h + 1.0) * (h + 1.0) <= q);
-        h -= select(0.0, 1.0, h * h > q);
-        return vec2<i32>(-i32(h), i32(h));
-    }
+// Where a line across the aperture, v below its centre, starts and ends. The
+// same place twice when it misses. == cpu::dof_line, not for a star.
+fn line(v: f32, coc2: f32) -> vec2<f32> {
     let c = p.roundness;
-    let y = f32(dy) * p.aspect_y;
+    let y = v * p.aspect_y;
+    if (is_circle()) {
+        let h = sqrt(max(coc2 - y * y, 0.0)) / p.aspect_x;
+        return vec2<f32>(-h, h);
+    }
     let edge2 = p.apothem2 * coc2;
-    let r = sqrt(coc2) + 1.0;
-    var low = -r;
-    var high = r;
+    var low = -sqrt(coc2);
+    var high = -low;
+    if (has_straight_blades()) {
+        // Straight blades need no root. One that lies flat bounds no line that
+        // the aperture reaches.
+        let edge = sqrt(edge2);
+        for (var k = 0u; k < min(p.blade_count, MAX_BLADES); k++) {
+            let n = p.blade_normals[k];
+            let at = (edge - n.y * y) * n.z;
+            high = select(high, min(high, at), n.z > 0.0);
+            low = select(low, max(low, at), n.z < 0.0);
+        }
+        return vec2<f32>(low, max(low, high)) / p.aspect_x;
+    }
     for (var k = 0u; k < min(p.blade_count, MAX_BLADES); k++) {
         let n = p.blade_normals[k];
         let e = n.y * y;
-        let qa = (1.0 - c) * n.x * n.x + c * p.apothem2;
-        let qb = (1.0 - c) * n.x * e;
-        let qc = (1.0 - c) * e * e + c * p.apothem2 * y * y - edge2;
+        // The blade's edge meets the line twice, but only the side it faces
+        // counts, unless the whole line is on that side.
         let one_side = c * y * y < coc2 * n.x * n.x;
         if (!one_side && e <= 0.0) {
             continue;
         }
+        let qa = (1.0 - c) * n.x * n.x + c * p.apothem2;
+        let qb = (1.0 - c) * n.x * e;
+        let qc = (1.0 - c) * e * e + c * p.apothem2 * y * y - edge2;
         let disc = qb * qb - qa * qc;
-        if (qa <= 0.0 || disc < 0.0) {
+        if (qa < 1e-9 || disc < 0.0) {
             if (qc > 0.0) {
-                return vec2<i32>(0, -1);
+                return vec2<f32>(0.0);
             }
             continue;
         }
@@ -490,43 +290,208 @@ fn row_taps(dy: i32, coc2: f32) -> vec2<i32> {
             low = max(low, (-root - qb) / qa);
         }
     }
-    low /= p.aspect_x;
-    high /= p.aspect_x;
-    // Close to a whole tap the test itself decides.
-    var ends = vec2<i32>(i32(ceil(low)), i32(floor(high)));
-    let near = vec2<f32>(round(low), round(high));
-    if (abs(low - near.x) < 0.01) {
-        ends.x = i32(near.x) + select(1, 0, aperture_r2(i32(near.x), dy, coc2) >= 0.0);
-    }
-    if (abs(high - near.y) < 0.01) {
-        ends.y = i32(near.y) - select(1, 0, aperture_r2(i32(near.y), dy, coc2) >= 0.0);
-    }
-    return ends;
+    return vec2<f32>(low, max(low, high)) / p.aspect_x;
 }
 
-// Columns a to b of a banked row, counted from the tile's middle.
-fn span(row: u32, side: i32, a: i32, b: i32) -> vec4<f32> {
-    var s = vec4<f32>(0.0);
-    if (a < 0) {
-        s += bank[row + u32(-1 - a)];
-        if (b < -1) {
-            s -= bank[row + u32(-2 - b)];
+// Which line across the aperture stands for a row, and its share of the row. A
+// row is one line across its middle, or two where the edge may lie flat, within
+// as much of the row as the aperture reaches.
+fn lines_in(dy: f32, coc: f32) -> i32 {
+    let inner = select(0.5 * sqrt(p.apothem2), 0.87, is_circle());
+    return select(2, 1, (abs(dy) + 1.0) * p.aspect_y < inner * coc);
+}
+
+fn line_at(dy: f32, coc: f32, k: i32, lines: i32) -> vec2<f32> {
+    if (lines == 1) {
+        return vec2<f32>(dy, 1.0);
+    }
+    let reach_here = select(p.reach_down, p.reach_up, dy < 0.0);
+    let deep = clamp(reach_here * coc + 0.5 - abs(dy), 0.0, 1.0);
+    let v = abs(dy) - 0.5 + (0.25 + 0.5 * f32(k)) * deep;
+    return vec2<f32>(select(v, -v, dy < 0.0), 0.5 * deep);
+}
+
+// Rim brightness: a point dx along a line weighs x + y * dx * dx.
+fn rim_of(v: f32, coc2: f32) -> vec2<f32> {
+    let y = v * p.aspect_y;
+    return vec2<f32>(coc2 + p.rim * (2.0 * y * y - coc2), 2.0 * p.rim * p.aspect_x * p.aspect_x);
+}
+
+fn over(rim: vec2<f32>, from_x: f32, to_x: f32) -> f32 {
+    return rim.x * (to_x - from_x) + rim.y * (to_x * to_x * to_x - from_x * from_x * from_x) / 3.0;
+}
+
+struct Pixel {
+    own: vec4<f32>,
+    depth: f32,
+    coc: f32,
+    live: bool,
+};
+
+// What a pixel is and how far it blurs. One that does not blur is drawn here.
+fn look(xy: vec2<i32>, size: vec2<i32>) -> Pixel {
+    var px = Pixel(NONE, 0.0, 0.0, false);
+    if (xy.x >= size.x || xy.y >= size.y) {
+        return px;
+    }
+    let d = select(0.0, depth_at(xy), p.depth_bound != 0u);
+    let focus = focus_depth();
+    // With no depth bound the frame defocuses uniformly at the far-side
+    // radius, which is what makes the effect usable as a plain aperture blur.
+    let coc = select(p.far_aperture, coc_radius(d, focus), p.depth_bound != 0u);
+
+    // Diagnostic views (both continuous, so the §1.6 oracle covers them;
+    // they ignore the gather and Mix and write the view directly). The host
+    // forces Rendered when no depth is bound, so these never draw the
+    // stand-in texture that occupies the depth slot.
+    if (p.display == 1u) {
+        // Depth map: the post-invert depth as opaque greyscale — after the
+        // channel pick and after Gamma, so it is what the effect is actually
+        // reading. == cpu::dof_depth_view.
+        let m = depth_view(d, focus);
+        textureStore(dst, xy, zebra(xy, vec4<f32>(m, m, m, 1.0), coc));
+    } else if (p.display == 2u) {
+        let m = 1.0 - coc_falloff(d, focus);
+        textureStore(dst, xy, zebra(xy, vec4<f32>(m, m, m, 1.0), coc));
+    } else {
+        // In focus: the aperture is inside the pixel, so it keeps itself —
+        // no gather, no composite, no Mix. Also the only way a sharp pixel
+        // stays bit-exact under a weighted gather.
+        px = Pixel(textureLoad(orig, xy, 0), d, coc, coc > 0.0);
+        if (!px.live) {
+            textureStore(dst, xy, zebra(xy, px.own, coc));
         }
     }
-    if (b >= 0) {
-        s += bank[row + u32(side + b)];
-        if (a > 0) {
-            s -= bank[row + u32(side + a - 1)];
+    return px;
+}
+
+struct Sums {
+    low: vec4<f32>,
+    high: vec4<f32>,
+    n: f32,
+};
+
+fn draw(xy: vec2<i32>, px: Pixel, sums: Sums) {
+    if (sums.n <= 0.0) {
+        textureStore(dst, xy, zebra(xy, px.own, px.coc));
+        return;
+    }
+    var v = sums.low / sums.n;
+    if (p.tonal != 0u) {
+        let root = pow(max(sums.high, NONE) / sums.n, vec4<f32>(1.0 / p.bokeh_power));
+        v += select(NONE, root, sums.high > NONE);
+    }
+    // The defocused result replaces the original, blended by Mix. There is no
+    // composite menu: an effect that wants its balls added over a sharp plate is
+    // an adjustment layer with a blend mode, which already exists.
+    textureStore(dst, xy, zebra(xy, mix(px.own, v, p.mix_amt), px.coc));
+}
+
+// For a star or Remove edge leak, where a row is not one plain sum.
+@compute @workgroup_size(8, 8)
+fn dof_taps(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let size = vec2<i32>(textureDimensions(src));
+    let xy = vec2<i32>(gid.xy);
+    let px = look(xy, size);
+    if (px.live) {
+        draw(xy, px, by_taps(xy, px, size));
+    }
+}
+
+fn by_taps(xy: vec2<i32>, px: Pixel, size: vec2<i32>) -> Sums {
+    let coc = px.coc;
+    let coc2 = coc * coc;
+    let ri = i32(ceil(coc));
+    let star = p.roundness < 0.0;
+    var sums = Sums(NONE, NONE, 0.0);
+    for (var dy = -ri; dy <= ri; dy++) {
+        let y = f32(dy);
+        let lines = lines_in(y, coc);
+        let first = line_at(y, coc, 0, lines);
+        let second = line_at(y, coc, 1, lines);
+        var a = vec2<f32>(-coc, coc);
+        var b = a;
+        if (!star) {
+            a = line(first.x, coc2);
+            b = line(second.x, coc2);
         }
+        for (var dx = i32(ceil(min(a.x, b.x) - 0.5)); dx <= i32(floor(max(a.y, b.y) + 0.5)); dx++) {
+            let x = f32(dx);
+            var w: f32;
+            if (star) {
+                w = clamp(coc + 0.5 - sqrt(max(aperture_r2(vec2<f32>(x, y)), 0.0)), 0.0, 1.0);
+                if (p.rim != 0.0) {
+                    let r = vec2<f32>(x, y) * vec2<f32>(p.aspect_x, p.aspect_y);
+                    w *= coc2 + p.rim * (2.0 * min(dot(r, r), coc2) - coc2);
+                }
+            } else {
+                let low = max(vec2<f32>(x - 0.5), vec2<f32>(a.x, b.x));
+                let high = max(min(vec2<f32>(x + 0.5), vec2<f32>(a.y, b.y)), low);
+                var both = high - low;
+                if (p.rim != 0.0) {
+                    both = vec2<f32>(over(rim_of(first.x, coc2), low.x, high.x), over(rim_of(second.x, coc2), low.y, high.y));
+                }
+                w = both.x * first.y + select(both.y * second.y, 0.0, lines == 1);
+            }
+            if (w <= 0.0) {
+                continue;
+            }
+            let at = xy + vec2<i32>(dx, dy);
+            // Edge leak: a tap across a depth discontinuity and in FRONT of this
+            // pixel is sharp foreground colour bleeding into a defocused
+            // background. Pull it back rather than drop it, so the suppression
+            // is continuous in the slider.
+            if (p.remove_edge_leak > 0.0 && p.depth_bound != 0u) {
+                let on = clamp(at, vec2<i32>(0), size - 1);
+                let dt = depth_at(on);
+                if ((p.repeat_edge != 0u || all(on == at)) && dt < px.depth
+                    && px.depth - dt > p.detect_edge_threshold) {
+                    w *= 1.0 - p.remove_edge_leak;
+                }
+            }
+            let c = source(at, size);
+            sums.n += w;
+            if (p.tonal != 0u) {
+                sums.low += min(c, vec4<f32>(p.threshold)) * w;
+                sums.high += raised(c) * w;
+            } else {
+                sums.low += c * w;
+            }
+        }
+    }
+    return sums;
+}
+
+// The banked row along a line, from x to y pixels from the tile's middle.
+fn along(at: i32, u: vec2<f32>) -> vec4<f32> {
+    let k = floor(u);
+    let f = u - k;
+    let i = at + vec2<i32>(k);
+    return mix(bank[i.y], bank[i.y + 1], f.y) - mix(bank[i.x], bank[i.x + 1], f.x);
+}
+
+// The same with Rim brightness, for a pixel q from the middle. Over a whole
+// pixel at dx, dx * dx comes to dx * dx + 1/12.
+fn rimmed_to(at: i32, stride: i32, u: f32, q: f32, rim: vec2<f32>) -> vec4<f32> {
+    let k = floor(u);
+    let i = at + i32(k);
+    return bank[i] * (rim.x + rim.y * (q * q + 1.0 / 12.0))
+        + (bank[i + 2 * stride] - 2.0 * q * bank[i + stride]) * rim.y
+        + (bank[i + 1] - bank[i]) * over(rim, k - q - 0.5, u - q - 0.5);
+}
+
+// The raised part of a line to one side of the tile's middle. A root makes much
+// of a small error, so where little is left after taking the near end from the
+// far end, the line is walked instead.
+fn walked(xy: vec2<i32>, ends: vec2<f32>, rim: vec2<f32>, size: vec2<i32>) -> vec4<f32> {
+    var s = NONE;
+    for (var dx = ceil(ends.x - 0.5); dx <= ends.y + 0.5; dx += 1.0) {
+        let low = max(dx - 0.5, ends.x);
+        s += raised(source(xy + vec2<i32>(i32(dx), 0), size)) * over(rim, low, max(min(dx + 0.5, ends.y), low));
     }
     return s;
 }
 
-fn squares(k: i32) -> i32 {
-    return k * (k + 1) * (2 * k + 1) / 6;
-}
-
-// The taps of by_taps, a whole row of them at a time.
 @compute @workgroup_size(16, 16)
 fn dof(
     @builtin(global_invocation_id) gid: vec3<u32>,
@@ -539,14 +504,9 @@ fn dof(
         atomicStore(&reach, 0u);
     }
     workgroupBarrier();
-    let tonal = p.tonal != 0u;
-    let leak = p.remove_edge_leak > 0.0 && p.depth_bound != 0u;
-
     let px = look(xy, size);
-    let coc = px.coc;
-    let live = px.live;
-    if (live) {
-        atomicMax(&reach, u32(ceil(coc)));
+    if (px.live) {
+        atomicMax(&reach, u32(ceil(px.coc)));
     }
     workgroupBarrier();
     if (li == 0u) {
@@ -557,160 +517,126 @@ fn dof(
         return;
     }
 
+    let coc = px.coc;
     let coc2 = coc * coc;
     let ri = i32(ceil(coc));
-    let t = vec4<f32>(p.threshold);
-    var acc_lo = vec4<f32>(0.0);
-    var acc_hi = vec4<f32>(0.0);
-    var n = 0.0;
-
-    let moments = select(1u, 3u, p.rim != 0.0);
-    let layers = moments * select(1u, 2u, tonal);
-    let half_runs = u32(r + HALF + 3) / 4u;
-    let side = i32(half_runs) * 4;
-    let row_runs = 2u * half_runs * layers;
-    let rows = i32(RUNS / row_runs);
-    if (rows > 0 && !leak && (p.circle != 0u || p.roundness >= 0.0)) {
-        let mid = i32(wid.x) * SIDE + HALF;
-        let top = i32(wid.y) * SIDE - r;
-        let whole = SIDE + 2 * r;
-        let layer_len = u32(2 * side);
-        let row_len = layer_len * layers;
-        let own_row = i32(li / row_runs);
-        let own_layer = (li % row_runs) / (2u * half_runs);
-        let own_run = (li % row_runs) % (2u * half_runs);
-        let own_at = u32(own_row) * row_len + own_layer * layer_len + own_run * 4u;
-        let own_left = own_run < half_runs;
-        let runs_in = select(own_run - half_runs, own_run, own_left);
-        for (var first = 0; first < whole; first += rows) {
-            let works = own_row < rows && first + own_row < whole;
-            if (works) {
-                var sum = vec4<f32>(0.0);
-                for (var i = 0; i < 4; i++) {
-                    let out = i32(runs_in) * 4 + i;
-                    let u = select(out, -1 - out, own_left);
-                    // One infinite pixel would turn the rest of its row to NaN.
-                    let at = vec2<i32>(mid + u, top + first + own_row);
-                    let c = clamp(source(at, size), vec4<f32>(-1e5), vec4<f32>(1e5));
-                    var v = c;
-                    if (own_layer >= moments) {
-                        v = raised(c);
-                    } else if (tonal) {
-                        v = min(c, t);
-                    }
-                    let m = own_layer % moments;
-                    v *= select(select(f32(u * u), f32(u), m == 1u), 1.0, m == 0u);
-                    sum += v;
-                    bank[own_at + u32(i)] = sum;
-                }
-            }
-            workgroupBarrier();
-            var inner = vec4<f32>(0.0);
-            if (works) {
-                for (var q = 1u; q <= runs_in; q++) {
-                    inner += bank[own_at + 3u - q * 4u];
-                }
-            }
-            workgroupBarrier();
-            if (works && runs_in > 0u) {
-                for (var i = 0u; i < 4u; i++) {
-                    bank[own_at + i] += inner;
-                }
-            }
-            workgroupBarrier();
-            if (live) {
-                for (var row = 0; row < rows; row++) {
-                    let sy = top + first + row;
-                    let dy = sy - xy.y;
-                    if (abs(dy) > ri) {
-                        continue;
-                    }
-                    let ends = row_taps(dy, coc2);
-                    if (ends.y < ends.x) {
-                        continue;
-                    }
-                    let q = xy.x - mid;
-                    let a = q + ends.x;
-                    let b = q + ends.y;
-                    let at = u32(row) * row_len;
-                    var count = f32(ends.y - ends.x + 1);
-                    var flat_w = 1.0;
-                    var bend = 0.0;
-                    if (moments == 3u) {
-                        // tap_weight as flat_w + bend * dx * dx, never below zero.
-                        let y = f32(dy) * p.aspect_y;
-                        flat_w = coc2 + p.rim * (2.0 * y * y - coc2);
-                        bend = 2.0 * p.rim * p.aspect_x * p.aspect_x;
-                        count = flat_w * count + bend * f32(squares(ends.y) - squares(ends.x - 1));
-                    }
-                    n += count;
-                    if (moments == 3u && ri <= 4) {
-                        // So little weight that a sum's rounding would show.
-                        for (var dx = ends.x; dx <= ends.y; dx++) {
-                            let w = flat_w + bend * f32(dx * dx);
-                            let c = clamp(source(vec2<i32>(xy.x + dx, sy), size), vec4<f32>(-1e5), vec4<f32>(1e5));
-                            acc_lo += select(c, min(c, t), tonal) * w;
-                            if (tonal) {
-                                acc_hi += raised(c) * w;
-                            }
-                        }
-                        continue;
-                    }
-                    var s = span(at, side, a, b) * flat_w;
-                    if (moments == 3u) {
-                        let fq = f32(q);
-                        s = s + bend * (span(at + 2u * layer_len, side, a, b)
-                            - 2.0 * fq * span(at + layer_len, side, a, b)
-                            + fq * fq * span(at, side, a, b));
-                    }
-                    acc_lo += s;
-                    if (!tonal) {
-                        continue;
-                    }
-                    if (a > 0 || b < -1) {
-                        // A root makes much of a small error, so nothing is
-                        // taken away here: a short row is walked.
-                        for (var dx = ends.x; dx <= ends.y; dx++) {
-                            let w = flat_w + bend * f32(dx * dx);
-                            acc_hi += raised(source(vec2<i32>(xy.x + dx, sy), size)) * w;
-                        }
-                        continue;
-                    }
-                    let hi_at = at + moments * layer_len;
-                    var h = span(hi_at, side, a, b) * flat_w;
-                    if (moments == 3u) {
-                        let fq = f32(q);
-                        h = h + bend * (span(hi_at + 2u * layer_len, side, a, b)
-                            - 2.0 * fq * span(hi_at + layer_len, side, a, b)
-                            + fq * fq * span(hi_at, side, a, b));
-                    }
-                    acc_hi += h;
-                }
-            }
-            workgroupBarrier();
-        }
-    } else {
-        if (live) {
-            by_taps(xy, px, size);
+    let moments = select(1, 3, RIM);
+    let layers = moments * select(1, 2, TONAL);
+    let half_runs = (r + HALF + 4) / 4;
+    let side = half_runs * 4;
+    let stride = 2 * side + 2;
+    let row_len = stride * layers;
+    let row_runs = 2 * half_runs * layers;
+    let rows = min(SIDE * SIDE / row_runs, BANK / row_len);
+    var sums = Sums(NONE, NONE, 0.0);
+    // Only the most layers can outgrow the bank.
+    if (RIM && TONAL && rows == 0) {
+        if (px.live) {
+            draw(xy, px, by_taps(xy, px, size));
         }
         return;
     }
-    if (!live) {
-        return;
-    }
-    if (n <= 0.0) {
-        textureStore(dst, xy, zebra(xy, px.own, coc));
-        return;
-    }
 
-    var rooted = vec4<f32>(0.0);
-    if (tonal) {
-        rooted = select(
-            vec4<f32>(0.0),
-            pow(max(acc_hi, vec4<f32>(0.0)) / n, vec4<f32>(1.0 / p.bokeh_power)),
-            acc_hi > vec4<f32>(0.0),
-        );
+    let mid = i32(wid.x) * SIDE + HALF;
+    let top = i32(wid.y) * SIDE - r;
+    let whole = SIDE + 2 * r;
+    let q = f32(xy.x - mid);
+    // Each invocation banks one run of four texels.
+    let own_row = i32(li) / row_runs;
+    let own_layer = i32(li) % row_runs / (2 * half_runs);
+    let own_run = i32(li) % (2 * half_runs);
+    let own_raised = TONAL && own_layer >= moments;
+    let own_moment = own_layer % moments;
+    let own_left = own_run < half_runs;
+    let runs_in = select(own_run - half_runs, own_run, own_left);
+    let way = select(1, -1, own_left);
+    let own_mid = own_row * row_len + own_layer * stride + side;
+    let own_at = own_mid + way * runs_in * 4;
+    for (var first = 0; first < whole; first += rows) {
+        let works = own_row < rows && first + own_row < whole;
+        if (works) {
+            if (own_run == 0) {
+                bank[own_mid] = NONE;
+            }
+            var sum = NONE;
+            for (var i = 0; i < 4; i++) {
+                let out = runs_in * 4 + i;
+                let u = select(out, -1 - out, own_left);
+                // One infinite pixel would turn the rest of its row to NaN.
+                let at = vec2<i32>(mid + u, top + first + own_row);
+                var v = clamp(source(at, size), vec4<f32>(-1e5), vec4<f32>(1e5));
+                if (own_raised) {
+                    v = raised(v);
+                } else if (TONAL) {
+                    v = min(v, vec4<f32>(p.threshold));
+                }
+                if (RIM && own_moment > 0) {
+                    v *= select(f32(u * u), f32(u), own_moment == 1);
+                }
+                sum += v * f32(way);
+                bank[own_at + way * (i + 1)] = sum;
+            }
+        }
+        workgroupBarrier();
+        var inner = NONE;
+        if (works) {
+            for (var k = 1; k <= runs_in; k++) {
+                inner += bank[own_mid + way * k * 4];
+            }
+        }
+        workgroupBarrier();
+        if (works && runs_in > 0) {
+            for (var i = 1; i <= 4; i++) {
+                bank[own_at + way * i] += inner;
+            }
+        }
+        workgroupBarrier();
+        if (px.live) {
+            let last = min(rows, xy.y + ri + 1 - top - first);
+            for (var j = max(0, xy.y - ri - top - first); j < last; j++) {
+                let sy = top + first + j;
+                let dy = f32(sy - xy.y);
+                let at = j * row_len + side;
+                let high_at = at + moments * stride;
+                let lines = lines_in(dy, coc);
+                for (var k = 0; k < lines; k++) {
+                    let v = line_at(dy, coc, k, lines);
+                    let ends = line(v.x, coc2);
+                    if (ends.y <= ends.x) {
+                        continue;
+                    }
+                    let u = ends + q + 0.5;
+                    var rim = vec2<f32>(1.0, 0.0);
+                    var high = NONE;
+                    if (!RIM) {
+                        sums.n += v.y * (ends.y - ends.x);
+                        sums.low += v.y * along(at, u);
+                        if (!TONAL) {
+                            continue;
+                        }
+                        high = along(high_at, u);
+                    } else {
+                        rim = rim_of(v.x, coc2);
+                        sums.n += v.y * over(rim, ends.x, ends.y);
+                        sums.low += v.y * (rimmed_to(at, stride, u.y, q, rim) - rimmed_to(at, stride, u.x, q, rim));
+                        if (!TONAL) {
+                            continue;
+                        }
+                        high = rimmed_to(high_at, stride, u.y, q, rim) - rimmed_to(high_at, stride, u.x, q, rim);
+                    }
+                    if (u.x > 0.0 || u.y < 0.0) {
+                        let near = abs(bank[high_at + i32(floor(select(u.y, u.x, u.x > 0.0)))]);
+                        if (any(near * rim.x > high * 1000.0)) {
+                            high = walked(vec2<i32>(xy.x, sy), ends, rim, size);
+                        }
+                    }
+                    sums.high += v.y * high;
+                }
+            }
+        }
+        workgroupBarrier();
     }
-    let v = acc_lo / n + rooted;
-    draw(xy, px, v);
+    if (px.live) {
+        draw(xy, px, sums);
+    }
 }

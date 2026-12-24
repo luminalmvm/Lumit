@@ -74,6 +74,14 @@ pub(super) struct HologramFx {
 pub(super) struct Halver {
     layout: wgpu::BindGroupLayout,
     pipeline: wgpu::ComputePipeline,
+    repeat_edge: wgpu::ComputePipeline,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Copies {
+    HalfSizeToFewTexels,
+    HalfSizeToOneTexel,
+    WholeSizeToFewTexels,
 }
 
 fn compute(
@@ -223,31 +231,41 @@ impl Halver {
             &[(0, Slot::Tex), (1, Slot::Store(MIP_FORMAT))],
             wgpu::ShaderStages::COMPUTE,
         );
-        let pipeline = compute(
-            device,
-            "fx-hologram-mip",
-            &pipeline_layout(device, "fx-hologram-mip", &layout),
-            &module,
-            "hologram_mip",
-            &HashMap::new(),
-        );
-        Self { layout, pipeline }
+        let pl = pipeline_layout(device, "fx-hologram-mip", &layout);
+        let [pipeline, repeat_edge] = ["hologram_mip", "repeat_edge"].map(|entry| {
+            compute(
+                device,
+                "fx-hologram-mip",
+                &pl,
+                &module,
+                entry,
+                &HashMap::new(),
+            )
+        });
+        Self {
+            layout,
+            pipeline,
+            repeat_edge,
+        }
     }
 
-    /// Halved copies of `tex` (`w` by `h`): level 0 is half its size, each
-    /// next level half again, down to a few texels and at most eight
-    /// halvings, or with `whole` down to one texel on the longer side, for a
-    /// blur as wide as the picture.
+    /// Copies of `tex` (`w` by `h`), each level half the size of the one
+    /// before.
     pub(super) fn mips(
         &self,
         ctx: &GpuContext,
         tex: &wgpu::Texture,
         w: u32,
         h: u32,
-        whole: bool,
+        copies: Copies,
     ) -> wgpu::Texture {
-        let (w0, h0) = ((w / 2).max(1), (h / 2).max(1));
-        let (most, least) = if whole {
+        let whole_size_first = copies == Copies::WholeSizeToFewTexels;
+        let (w0, h0) = if whole_size_first {
+            (w, h)
+        } else {
+            ((w / 2).max(1), (h / 2).max(1))
+        };
+        let (most, least) = if copies == Copies::HalfSizeToOneTexel {
             (u32::MAX, 1)
         } else {
             (MIP_LEVELS, 4)
@@ -307,7 +325,11 @@ impl Halver {
                 label: Some("fx-hologram-mip"),
                 timestamp_writes: None,
             });
-            pass.set_pipeline(&self.pipeline);
+            pass.set_pipeline(if k == 0 && whole_size_first {
+                &self.repeat_edge
+            } else {
+                &self.pipeline
+            });
             pass.set_bind_group(0, &group, &[]);
             let (lw, lh) = ((w0 >> k).max(1), (h0 >> k).max(1));
             pass.dispatch_workgroups(lw.div_ceil(8), lh.div_ceil(8), 1);
@@ -373,10 +395,11 @@ impl FxEngine {
             return src.clone();
         };
         let pipeline = fx.pipeline(at);
-        let subject_mips = fx.halver.mips(ctx, src, w, h, false);
-        let backdrop_mips = op
-            .backdrop
-            .map(|t| fx.halver.mips(ctx, t, t.width(), t.height(), false));
+        let subject_mips = fx.halver.mips(ctx, src, w, h, Copies::HalfSizeToFewTexels);
+        let backdrop_mips = op.backdrop.map(|t| {
+            fx.halver
+                .mips(ctx, t, t.width(), t.height(), Copies::HalfSizeToFewTexels)
+        });
         let ubuf = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {

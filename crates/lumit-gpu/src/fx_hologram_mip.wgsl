@@ -18,3 +18,13 @@ fn hologram_mip(@builtin(global_invocation_id) gid: vec3<u32>) {
     let d = textureLoad(mip_in, min(base + vec2<i32>(1, 1), hi), 0);
     textureStore(mip_out, vec2<i32>(gid.xy), 0.25 * (a + b + c + d));
 }
+
+@compute @workgroup_size(8, 8)
+fn repeat_edge(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let od = textureDimensions(mip_out);
+    if (gid.x >= od.x || gid.y >= od.y) {
+        return;
+    }
+    let hi = vec2<i32>(textureDimensions(mip_in)) - vec2<i32>(1);
+    textureStore(mip_out, vec2<i32>(gid.xy), textureLoad(mip_in, min(vec2<i32>(gid.xy), hi), 0));
+}
