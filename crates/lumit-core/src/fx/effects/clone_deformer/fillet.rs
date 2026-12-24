@@ -157,7 +157,13 @@ pub fn filleted(contour: &[[f32; 2]], radius: f32) -> Vec<[f32; 2]> {
     if contour.len() < 3 || radius <= 0.0 {
         return contour.to_vec();
     }
-    let contour = &without_nicks(contour, radius);
+    let apart = |a: &[f32; 2], b: &[f32; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) > 1e-3;
+    let mut whole = contour.to_vec();
+    whole.dedup_by(|a, b| !apart(a, b));
+    while whole.len() > 3 && !apart(&whole[0], &whole[whole.len() - 1]) {
+        whole.pop();
+    }
+    let contour = &without_nicks(&whole, radius);
     let n = contour.len();
     if n < 3 {
         return contour.clone();
