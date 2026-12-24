@@ -255,8 +255,12 @@ impl WorkPool {
     }
 
     pub(crate) fn let_go(&self) {
-        self.frame.borrow_mut().clear();
+        self.let_go_of_frame();
         self.let_go_of_spare();
+    }
+
+    pub(crate) fn let_go_of_frame(&self) {
+        self.frame.borrow_mut().clear();
     }
 
     fn let_go_of_spare(&self) {

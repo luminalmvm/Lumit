@@ -99,6 +99,7 @@ pub struct GpuContext {
     pool: work_pool::WorkPool,
     to_blank: std::cell::RefCell<Vec<wgpu::Texture>>,
     work_made: std::cell::Cell<u64>,
+    unsent: std::cell::Cell<u64>,
     staging: std::sync::Arc<std::sync::Mutex<colour_upload::Ring>>,
     staged: std::cell::RefCell<colour_upload::Staged>,
     lending: std::cell::RefCell<lent::Lending>,

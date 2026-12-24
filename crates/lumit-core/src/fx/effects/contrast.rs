@@ -65,4 +65,8 @@ impl EffectDef for ContrastDef {
         let (k, mix) = Contrast::read(p).packed();
         cpu::contrast(rgba, k, mix);
     }
+
+    fn stays_on_art(&self) -> bool {
+        true
+    }
 }

@@ -261,7 +261,7 @@ impl Realiser<'_> {
             self.transparent(1, 1)
         };
         self.ctx.end_frame();
-        if !self.ctx.in_frame() {
+        if !self.ctx.inside_frame() {
             self.compositor.drop_unreserved();
             self.fx_cache.borrow_mut().close_nested();
         }
