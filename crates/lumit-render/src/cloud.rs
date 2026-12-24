@@ -227,6 +227,7 @@ fn cloud_layers(
         streak_direction: rows.streak_direction,
         ripples: rows.ripples / 100.0,
         patchiness: rows.patchiness / 100.0,
+        fine_detail: rows.fine_detail / 100.0,
         contrast: rows.contrast / 100.0,
         sun_colour: [rows.sun_colour[0], rows.sun_colour[1], rows.sun_colour[2]],
         blur: l.switches.motion_blur,
@@ -287,6 +288,7 @@ fn above(low: &CloudLayer, rows: &Cloud) -> Option<CloudLayer> {
         streaks: 0.8,
         ripples: 0.0,
         patchiness: 1.0,
+        fine_detail: 0.0,
         contrast: 0.0,
         casts: false,
         ..low.clone()

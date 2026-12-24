@@ -8,6 +8,26 @@ use crate::fx::schema::ParamKind;
 use crate::model::EffectValue;
 use crate::time::Rational;
 
+const LIT: [&str; 3] = ["patchiness", "sun_colour", "high_cloud_height"];
+
+const ADDED: [&str; 15] = [
+    "fine_detail",
+    "height",
+    "altitude",
+    "variety",
+    "anvil",
+    "soft_base",
+    "wisps",
+    "streaks",
+    "streak_direction",
+    "ripples",
+    "patchiness",
+    "contrast",
+    "sun_colour",
+    "high_cloud",
+    "high_cloud_height",
+];
+
 #[test]
 fn every_preset_sets_real_rows_within_their_limits() {
     let rows = <Cloud as EffectMetadata>::SCHEMA.params;
@@ -32,12 +52,15 @@ fn every_preset_sets_real_rows_within_their_limits() {
 fn a_cloud_saved_before_the_presets_keeps_its_look() {
     let old = builtins::instantiate(MATCH_NAME).unwrap();
     let mut saved = [old.clone()];
-    saved[0].params.truncate(23);
-    assert_eq!(saved[0].params.last().unwrap().id, "fade_distance");
+    saved[0].params.retain(|p| !ADDED.contains(&p.id.as_str()));
+    assert_eq!(saved[0].params.len() + ADDED.len(), old.params.len());
     builtins::backfill_builtin_params(&mut saved);
-    assert_eq!(saved[0].params, old.params);
-    for id in ["height", "altitude", "variety", "anvil", "wisps", "streaks"] {
-        assert_eq!(saved[0].float_at(id, 0.0), Some(0.0), "{id}");
+    for row in &old.params {
+        let kept = saved[0].params.iter().find(|p| p.id == row.id);
+        assert_eq!(kept, Some(row), "{}", row.id);
+    }
+    for id in ADDED.iter().filter(|id| !LIT.contains(id)) {
+        assert_eq!(saved[0].float_at(id, 0.0).unwrap_or(0.0), 0.0, "{id}");
     }
 }
 

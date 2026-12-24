@@ -59,6 +59,7 @@ pub struct CloudLayer {
     pub streak_direction: f32,
     pub ripples: f32,
     pub patchiness: f32,
+    pub fine_detail: f32,
     pub contrast: f32,
     pub sun_colour: [f32; 3],
     pub blur: bool,

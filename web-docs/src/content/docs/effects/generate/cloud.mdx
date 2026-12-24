@@ -89,47 +89,48 @@ A **Scene pass** shows no clouds.
 | Parameter | Control | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
 | **Coverage** | Slider | 0 to 100 | 50 | Per cent |
-| **Coverage map** | Layer | Any layer in the composition | None | - |
 | **Cloud size** | Slider | 100 to 20000; down to 1 and higher | 3000 | Pixels at composition size |
+| **Height** | Slider | 0 to 20000; higher | 0 | Pixels at composition size |
+| **Altitude** | Slider | 0 to 40000; higher | 0 | Pixels at composition size |
+| **Density** | Slider | 0 to 200; higher | 50 | - |
 | **Towering** | Slider | 0 to 100 | 50 | Per cent |
+| **Height variety** | Slider | 0 to 100 | 0 | Per cent |
 | **Rounding** | Slider | 0 to 100 | 60 | Per cent |
 | **Billows** | Slider | 0 to 100 | 60 | Per cent |
 | **Hardness** | Slider | 0 to 100 | 50 | Per cent |
+| **Soft base** | Slider | 0 to 100 | 0 | Per cent |
+| **Anvil** | Slider | 0 to 100 | 0 | Per cent |
+| **Wisps** | Slider | 0 to 100 | 0 | Per cent |
 | **Detail** | Slider | 0 to 100 | 35 | Per cent |
 | **Detail size** | Slider | 10 to 4000; down to 1 and higher | 400 | Pixels at composition size |
-| **Density** | Slider | 0 to 200; higher | 50 | - |
+| **Fine detail** | Slider | 0 to 100 | 0 | Per cent |
+| **Coverage map** | Layer | Any layer in the composition | None | - |
+| **Patchiness** | Slider | 0 to 100 | 70 | Per cent |
+| **Ripples** | Slider | 0 to 100 | 0 | Per cent |
+| **Streaks** | Slider | 0 to 100 | 0 | Per cent |
+| **Streak direction** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
 | **Seed** | Slider, whole numbers | 0 to 9999; higher | 0 | - |
-| **Wind speed** | Slider | 0 to 2000; higher | 0 | Pixels at composition size |
-| **Wind direction** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
-| **Evolution** | Slider | 0 to 100; any value by typing | 0 | - |
+| **High cloud** | Slider | 0 to 100 | 0 | Per cent |
+| **High cloud height** | Slider | 0 to 40000; higher | 8000 | Pixels at composition size |
 | **Sun direction** | Dial | Any angle; snaps every 15° while a modifier is held | 20° | Degrees |
 | **Sun elevation** | Slider | -10 to 90; down to -90 | 20 | - |
+| **Sun colour** | Colour | Each channel 0 to 4, scene-linear | 1, 1, 1, 1 | - |
+| **Contrast** | Slider | 0 to 100 | 0 | Per cent |
 | **Sky light** | Slider | 0 to 200; higher | 100 | Per cent |
 | **Sky colour** | Colour | Each channel 0 to 4, scene-linear | 0.12, 0.17, 0.28, 1 | - |
 | **Silver lining** | Slider | 0 to 100 | 50 | Per cent |
 | **Softness** | Slider | 0 to 100 | 100 | Per cent |
+| **Wind speed** | Slider | 0 to 2000; higher | 0 | Pixels at composition size |
+| **Wind direction** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
+| **Evolution** | Slider | 0 to 100; any value by typing | 0 | - |
 | **Quality** | Dropdown | Draft · Normal · High · Ultra | Normal | - |
 | **Endless** | Checkbox | On or off | On | - |
 | **Fade distance** | Slider | 0 to 200000; higher | 0 | Pixels at composition size |
-| **Height** | Slider | 0 to 20000; higher | 0 | Pixels at composition size |
-| **Altitude** | Slider | 0 to 40000; higher | 0 | Pixels at composition size |
-| **Height variety** | Slider | 0 to 100 | 0 | Per cent |
-| **Anvil** | Slider | 0 to 100 | 0 | Per cent |
-| **Soft base** | Slider | 0 to 100 | 0 | Per cent |
-| **Wisps** | Slider | 0 to 100 | 0 | Per cent |
-| **Streaks** | Slider | 0 to 100 | 0 | Per cent |
-| **Streak direction** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
-| **Ripples** | Slider | 0 to 100 | 0 | Per cent |
-| **Patchiness** | Slider | 0 to 100 | 70 | Per cent |
-| **Contrast** | Slider | 0 to 100 | 0 | Per cent |
-| **Sun colour** | Colour | Each channel 0 to 4, scene-linear | 1, 1, 1, 1 | - |
-| **High cloud** | Slider | 0 to 100 | 0 | Per cent |
-| **High cloud height** | Slider | 0 to 40000; higher | 8000 | Pixels at composition size |
 
 In the Effect Controls panel:
 
 - **Clouds** groups **Coverage**, **Cloud size**, **Height**, **Altitude**, **Density**.
-- **Shape** groups **Towering**, **Height variety**, **Rounding**, **Billows**, **Hardness**, **Soft base**, **Anvil**, **Wisps**, **Detail**, **Detail size**, and starts closed.
+- **Shape** groups **Towering**, **Height variety**, **Rounding**, **Billows**, **Hardness**, **Soft base**, **Anvil**, **Wisps**, **Detail**, **Detail size**, **Fine detail**, and starts closed.
 - **Pattern** groups **Coverage map**, **Patchiness**, **Ripples**, **Streaks**, **Streak direction**, **Seed**, and starts closed.
 - **High cloud** groups **High cloud**, **High cloud height**, and starts closed.
 - **Light** groups **Sun direction**, **Sun elevation**, **Sun colour**, **Contrast**.
@@ -158,6 +159,7 @@ In the Effect Controls panel:
 - **Hardness** sets how sharply a cloud ends. At 0 its edges thin away softly. Higher values give crisp, solid billows.
 - **Detail** breaks up the edges of the billows and leaves their cores whole.
 - **Detail size** sets the size of those breaks.
+- **Fine detail** adds small, crisp bumps that catch the sun. It takes longer to draw.
 - **Density** sets how much light the cloud blocks.
 - **Height** sets the thickness of the deck. At 0 the deck is as thick as the box. It needs
   **Endless** on.

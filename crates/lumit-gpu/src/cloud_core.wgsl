@@ -58,6 +58,7 @@ const GAS_ROWS: f32 = 18.0;
 const GAS_PUFFS: f32 = 8.0;
 const GAS_SPREAD: f32 = 0.45;
 const GAS_CURL: f32 = 0.28;
+const GAS_CRUMB: f32 = 0.27;
 
 fn gas_remap(x: f32, l0: f32, h0: f32, l1: f32, h1: f32) -> f32 {
   return l1 + (x - l0) * (h1 - l1) / (h0 - l0);
@@ -210,6 +211,10 @@ fn gas_base(i: u32, p: vec3<f32>) -> f32 {
 }
 
 fn gas_full(i: u32, at: vec3<f32>, b: f32) -> f32 {
+  return gas_eroded(i, at, b, 0.0);
+}
+
+fn gas_eroded(i: u32, at: vec3<f32>, b: f32, crisp: f32) -> f32 {
   if (b <= 0.0) { return 0.0; }
   let c = gas.clouds[i];
   let l = gas_lay(i, at);
@@ -221,7 +226,11 @@ fn gas_full(i: u32, at: vec3<f32>, b: f32) -> f32 {
   let e = textureSampleLevel(gas_detail, gas_samp, other / (c.scale.y * 1.83) + c.off_detail.yzx, 0.0);
   let fine = d.r * 0.625 + d.g * 0.25 + d.b * 0.125;
   let wide = e.r * 0.625 + e.g * 0.25 + e.b * 0.125;
-  let df = clamp(0.5 + 1.39 * (0.6 * (fine - 0.5) + 0.4 * (wide - 0.5)), 0.0, 1.0);
+  var df = clamp(0.5 + 1.39 * (0.6 * (fine - 0.5) + 0.4 * (wide - 0.5)), 0.0, 1.0);
+  if (crisp > 0.0) {
+    let f = textureSampleLevel(gas_detail, gas_samp, other / (c.scale.y * GAS_CRUMB) + c.off_detail.zxy, 0.0);
+    df = clamp(df + crisp * smoothstep(0.02, 0.42, b) * (f.r * 0.625 + f.g * 0.25 + f.b * 0.125 - 0.5), 0.0, 1.0);
+  }
   let thread = 1.0 - abs(2.0 * df - 1.0);
   let dm = mix(mix(df, 1.0 - df, clamp(h * 4.0, 0.0, 1.0)), 1.0 - thread, c.form.w);
   return mix(1.0, thread * thread * thread, c.form.w) * clamp(c.off_shape.w * gas_remap(b, min(dm * c.shape.z * (1.0 - b), 0.99999), 1.0, 0.0, 1.0), 0.0, 1.0) * c.shape.w;
@@ -545,6 +554,19 @@ fn gas_pixel(at: vec2<f32>) -> vec2<f32> {
   return gas.px.zw + at * gas.px.xy;
 }
 
+fn gas_crisp(i: u32, m: f32) -> f32 {
+  let c = gas.clouds[i];
+  return c.look.w * (1.0 - smoothstep(10.0, 40.0, m / c.scale.y));
+}
+
+fn gas_relief(i: u32, p: vec3<f32>, crisp: f32) -> f32 {
+  let c = gas.clouds[i];
+  let reach = 0.07 * c.scale.y;
+  let q = p + c.sun.xyz * reach;
+  let tau = 2.5 * reach * gas_eroded(i, q, gas_base(i, q), crisp);
+  return mix(1.0, 0.3 + 1.05 * exp(-0.2 * tau), crisp);
+}
+
 fn gas_seen(world: vec3<f32>, dir: vec3<f32>, m: f32, count: u32, spans: ptr<function, array<vec2<f32>, 4>>, rooms: ptr<function, array<vec3<f32>, 4>>, skip: ptr<function, array<f32, 4>>, views: ptr<function, array<vec3<f32>, 4>>, cosines: ptr<function, array<f32, 4>>, skies: ptr<function, array<vec3<f32>, 4>>) -> vec4<f32> {
   var sigma = 0.0;
   var light = vec3<f32>(0.0);
@@ -563,14 +585,17 @@ fn gas_seen(world: vec3<f32>, dir: vec3<f32>, m: f32, count: u32, spans: ptr<fun
     let ch = gas_cover(i, p);
     if (ch.x <= 0.0 || bare.x * (ch.y + 1e-3) <= 1.0 - ch.x - 1e-3) { continue; }
     let b = gas_shaped(i, p, ch);
-    var e = gas_full(i, p, b);
+    let crisp = gas_crisp(i, m);
+    var e = gas_eroded(i, p, b, crisp);
     let fade = gas.clouds[i].up.w;
     if (fade > 0.0) {
       e *= 1.0 - smoothstep(0.5 * fade, fade, m);
     }
     if (e <= 0.0) { continue; }
     sigma += e;
-    light += e * gas_light(i, p, (*views)[i], (*cosines)[i], (*skies)[i], gas_past(i, count, world), b);
+    var past = gas_past(i, count, world);
+    if (crisp > 0.0) { past *= gas_relief(i, p, crisp); }
+    light += e * gas_light(i, p, (*views)[i], (*cosines)[i], (*skies)[i], past, b);
   }
   return vec4<f32>(light, sigma);
 }

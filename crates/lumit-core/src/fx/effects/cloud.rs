@@ -50,6 +50,7 @@ const GROUPS: &[ParamGroup] = &[
             "wisps",
             "detail",
             "detail_size",
+            "fine_detail",
         ],
     ),
     group(
@@ -255,6 +256,16 @@ pub struct Cloud {
         unit = Px
     )]
     pub detail_size: f32,
+    #[slider(
+        label = "Fine detail",
+        min = 0.0,
+        max = 100.0,
+        default = 0.0,
+        hard_min = 0.0,
+        hard_max = 100.0,
+        unit = Percent
+    )]
+    pub fine_detail: f32,
     #[layer(label = "Coverage map", self_default = false)]
     pub coverage_map: bool,
     #[slider(

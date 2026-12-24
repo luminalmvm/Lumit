@@ -219,7 +219,12 @@ pub(super) fn gpu_cloud(c: &CloudLayer, mapped: bool) -> Option<(GpuCloud, GpuCl
             part(c.wisps),
         ],
         lay: [cos as f32, sin as f32, (1.0 / stretch) as f32, streaks],
-        look: [part(c.contrast), part(c.patchiness), part(c.ripples), 0.0],
+        look: [
+            part(c.contrast),
+            part(c.patchiness),
+            part(c.ripples),
+            part(c.fine_detail),
+        ],
     };
     let mut bake = cloud;
     if mapped {
@@ -246,6 +251,7 @@ pub(super) fn bake_key(cloud: &GpuCloud, map: Option<&map::CloudMap>) -> Vec<u8>
     masked.light[2] = 0.0;
     masked.light[3] = 0.0;
     masked.look[0] = 0.0;
+    masked.look[3] = 0.0;
     let mut key = bytemuck::bytes_of(&masked).to_vec();
     if let Some(map) = map {
         key.extend(map.name.to_le_bytes());

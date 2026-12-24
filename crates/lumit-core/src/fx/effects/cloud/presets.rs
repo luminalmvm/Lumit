@@ -4,20 +4,21 @@ use crate::model::{EffectInstance, EffectValue};
 
 pub(super) const FRESH: &[(&str, V)] = &[
     ("height", V::Float(3000.0)),
-    ("altitude", V::Float(2000.0)),
-    ("coverage", V::Float(50.0)),
-    ("cloud_size", V::Float(4200.0)),
+    ("altitude", V::Float(3000.0)),
+    ("coverage", V::Float(47.0)),
+    ("cloud_size", V::Float(3000.0)),
     ("towering", V::Float(100.0)),
     ("variety", V::Float(80.0)),
     ("contrast", V::Float(60.0)),
-    ("detail", V::Float(90.0)),
+    ("detail", V::Float(80.0)),
     ("hardness", V::Float(60.0)),
-    ("detail_size", V::Float(1300.0)),
+    ("detail_size", V::Float(1000.0)),
     ("billows", V::Float(90.0)),
     ("fade_distance", V::Float(90000.0)),
     ("sun_elevation", V::Float(35.0)),
     ("sun_direction", V::Float(-60.0)),
     ("sun_colour", V::Colour([2.2, 2.1, 1.9, 1.0])),
+    ("fine_detail", V::Float(80.0)),
 ];
 
 pub(super) fn set(inst: &mut EffectInstance, rows: &[(&str, V)]) {
@@ -45,7 +46,7 @@ pub(super) const PRESETS: &[EffectPreset] = &[
             ("towering", V::Float(100.0)),
             ("variety", V::Float(80.0)),
             ("contrast", V::Float(60.0)),
-            ("detail", V::Float(90.0)),
+            ("detail", V::Float(80.0)),
             ("hardness", V::Float(60.0)),
             ("detail_size", V::Float(900.0)),
             ("billows", V::Float(90.0)),
@@ -53,6 +54,7 @@ pub(super) const PRESETS: &[EffectPreset] = &[
             ("sun_elevation", V::Float(35.0)),
             ("sun_direction", V::Float(-60.0)),
             ("sun_colour", V::Colour([2.2, 2.1, 1.9, 1.0])),
+            ("fine_detail", V::Float(80.0)),
         ],
     },
     EffectPreset {
@@ -75,6 +77,7 @@ pub(super) const PRESETS: &[EffectPreset] = &[
             ("fade_distance", V::Float(200000.0)),
             ("sun_colour", V::Colour([2.2, 2.1, 1.9, 1.0])),
             ("rounding", V::Float(60.0)),
+            ("fine_detail", V::Float(100.0)),
         ],
     },
     EffectPreset {
@@ -100,6 +103,7 @@ pub(super) const PRESETS: &[EffectPreset] = &[
             ("rounding", V::Float(30.0)),
             ("sun_colour", V::Colour([1.5, 1.45, 1.4, 1.0])),
             ("sky_colour", V::Colour([0.09, 0.12, 0.18, 1.0])),
+            ("fine_detail", V::Float(100.0)),
         ],
     },
     EffectPreset {
@@ -123,6 +127,7 @@ pub(super) const PRESETS: &[EffectPreset] = &[
             ("sun_direction", V::Float(-40.0)),
             ("fade_distance", V::Float(70000.0)),
             ("sun_colour", V::Colour([1.8, 1.72, 1.6, 1.0])),
+            ("fine_detail", V::Float(50.0)),
         ],
     },
     EffectPreset {
@@ -146,6 +151,7 @@ pub(super) const PRESETS: &[EffectPreset] = &[
             ("sun_direction", V::Float(-60.0)),
             ("fade_distance", V::Float(120000.0)),
             ("sun_colour", V::Colour([1.8, 1.75, 1.65, 1.0])),
+            ("fine_detail", V::Float(0.0)),
         ],
     },
     EffectPreset {
@@ -173,6 +179,7 @@ pub(super) const PRESETS: &[EffectPreset] = &[
             ("sun_elevation", V::Float(45.0)),
             ("sun_colour", V::Colour([3.0, 2.9, 2.8, 1.0])),
             ("silver_lining", V::Float(30.0)),
+            ("fine_detail", V::Float(0.0)),
         ],
     },
     EffectPreset {
@@ -196,6 +203,7 @@ pub(super) const PRESETS: &[EffectPreset] = &[
             ("sun_elevation", V::Float(50.0)),
             ("fade_distance", V::Float(80000.0)),
             ("sun_colour", V::Colour([1.1, 1.1, 1.12, 1.0])),
+            ("fine_detail", V::Float(0.0)),
         ],
     },
     EffectPreset {
@@ -220,6 +228,7 @@ pub(super) const PRESETS: &[EffectPreset] = &[
             ("high_cloud", V::Float(70.0)),
             ("high_cloud_height", V::Float(9000.0)),
             ("fade_distance", V::Float(120000.0)),
+            ("fine_detail", V::Float(60.0)),
         ],
     },
 ];
