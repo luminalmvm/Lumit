@@ -2665,7 +2665,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           selected: paths,
           stillPaths: stillPaths,
           comp: ui.selectedComp,
-          groups: ui.model.groups);
+          groups: ui.model.heldGroups);
 
   /// The key selection the current view acts on: the graph's own, or the lane
   /// marquee's translated onto channels (a lane diamond stands for every axis

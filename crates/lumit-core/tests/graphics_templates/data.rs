@@ -226,6 +226,7 @@ fn a_starting_table_holds_the_templates_own_values_and_reads_back() {
         file: String::new(),
         feeds: feed::matched(&template, &back.columns),
         table: back,
+        unfed: Vec::new(),
         extra: serde_json::Map::new(),
     };
     assert!(!data.feeds.contains(&Feeds::Nothing));

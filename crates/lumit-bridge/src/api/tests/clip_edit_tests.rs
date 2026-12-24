@@ -3,6 +3,8 @@
 
 use super::*;
 use crate::api::cut::{BridgeCutMove, BridgeCutResult};
+use lumit_core::model::LayerKind;
+use lumit_core::sequence::ClipSource;
 
 /// Clips folded into a composition land there in the places they had, one clip
 /// plays it across their span, and one undo puts the row back as it was.
