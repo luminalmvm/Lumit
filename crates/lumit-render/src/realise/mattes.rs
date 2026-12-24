@@ -22,6 +22,17 @@ pub(super) fn adjusts_everything(l: &CompLayerDraw, (width, height): (u32, u32))
         )
 }
 
+pub(super) fn stays_solid(l: &CompLayerDraw, below: &[CompLayerDraw], ground: [f64; 4]) -> bool {
+    use lumit_gpu::composite::Blend;
+    let cuts = |b: &CompLayerDraw| {
+        b.blend == Blend::Erase || matches!(b.source, DrawSource::Model(_) | DrawSource::Haze(_))
+    };
+    ground[3] >= 1.0
+        && l.blend == Blend::Normal
+        && !below.iter().any(cuts)
+        && (l.fx.iter()).all(|op| lumit_core::fx::crop_reach::keeps_solid(&op))
+}
+
 impl Realiser<'_> {
     /// Accumulation motion blur (docs/08 §3.26, docs/impl/temporal-rerender.md
     /// §3): render each sub-frame below-stack through the same realise path,
