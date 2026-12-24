@@ -93,6 +93,8 @@ pub(crate) fn register_fonts() {
     });
 }
 
+const KEPT: [&str; 2] = ["media", "fonts"];
+
 /// Every `.lumt` under `dir`, in any sub-folder but the two the library keeps
 /// for itself.
 fn files_under(dir: &Path, top: bool, found: &mut Vec<PathBuf>) {
@@ -105,7 +107,7 @@ fn files_under(dir: &Path, top: bool, found: &mut Vec<PathBuf>) {
             let kept = top
                 && path
                     .file_name()
-                    .is_some_and(|n| n == "media" || n == "fonts");
+                    .is_some_and(|n| KEPT.iter().any(|kept| n == *kept));
             if !kept {
                 files_under(&path, false, found);
             }
@@ -224,7 +226,11 @@ fn file_name_of(name: &str) -> String {
 fn path_for(root: &Path, group: &str, name: &str) -> PathBuf {
     let mut dir = root.to_path_buf();
     for part in group.split('/').filter(|p| !p.is_empty() && *p != "..") {
-        dir.push(file_name_of(part));
+        let mut part = file_name_of(part);
+        if dir == root && KEPT.iter().any(|kept| part.eq_ignore_ascii_case(kept)) {
+            part.push('_');
+        }
+        dir.push(part);
     }
     dir.join(format!(
         "{}.{}",
@@ -900,6 +906,16 @@ mod tests {
     use lumit_core::model::LayerKind;
     use lumit_core::ops::apply;
     use lumit_core::template::Template;
+
+    #[test]
+    fn a_group_never_takes_a_folder_the_library_keeps() {
+        let root = Path::new("templates");
+        assert_eq!(
+            path_for(root, "Media/titles", "A"),
+            path_for(root, "Media_/titles", "A")
+        );
+        assert!(path_for(root, "titles/media", "A").starts_with(root.join("titles/media")));
+    }
 
     #[test]
     fn a_template_updates_with_a_nested_composition_and_a_shared_grade_after_it() {
