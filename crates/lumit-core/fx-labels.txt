@@ -2045,6 +2045,8 @@ Provia 100F
 Puddles
 Pull
 Pull in
+Pull into focus
+Pull out of focus
 Pulse
 Pulse rate
 Purity

@@ -1334,6 +1334,8 @@ Map<String, String> get _built => {
       "Patchy birth": l10n.fxPatchyBirth,
       "Patchy fade": l10n.fxPatchyFade,
       "Patchy fade start": l10n.fxPatchyFadeStart,
+      "Pull into focus": l10n.fxPullIntoFocus,
+      "Pull out of focus": l10n.fxPullOutOfFocus,
       "Pulse rate": l10n.fxPulseRate,
       "Reflection reach": l10n.fxReflectionReach,
       "Repeat splits": l10n.fxRepeatSplits,
