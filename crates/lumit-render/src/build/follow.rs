@@ -180,13 +180,14 @@ pub(super) fn wrap(
         draws
     };
     let flow_below: Vec<_> = if how == Follow::Neighbours {
-        follow::neighbour_times(&tail, t, lt, dt)
+        let frame = with.on.map_or(frame_t, |on| on.frame);
+        follow::neighbour_moments(&clocks, &tail, (t, frame), lt, dt)
             .into_iter()
             .map(|(offset, tau, measure)| {
                 (
                     offset,
-                    then(Moment::plain(tau)),
-                    Some(crate::track::camera_pose(doc, comp, tau)),
+                    then(tau),
+                    Some(crate::track::camera_pose(doc, comp, tau.beside(frame_t))),
                     measure.into_iter().collect(),
                 )
             })
@@ -239,7 +240,7 @@ pub(super) fn wrap(
                 .into_iter()
                 .enumerate()
                 .map(|(i, tau)| {
-                    let at = tau.beside(t);
+                    let at = tau.beside(frame_t);
                     let camera = Some(crate::track::camera_pose(doc, comp, at));
                     let draws = then(tau);
                     if i == nearer {

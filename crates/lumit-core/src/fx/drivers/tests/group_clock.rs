@@ -267,3 +267,61 @@ fn a_path_read_from_another_layer_moves_on_a_slowed_groups_clock() {
     assert_ne!(read(None, 2.0, 2.0).0, path);
     assert_eq!(read(Some(slowed), 2.0, 1.0), (path, copies));
 }
+
+#[test]
+fn time_effects_on_a_layer_in_a_slowed_group_count_the_groups_frames() {
+    let key = |s: i64, value: f64| Keyframe {
+        time: Rational::new(s, 1).unwrap(),
+        value,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    };
+    let made = |effect: &str| {
+        let context = staged(vec![inst(effect)], LayerGraph::default());
+        let doc = (*context.document).clone();
+        let mut comp = doc.comp(context.comp.unwrap()).unwrap().clone();
+        let member = context.layer.unwrap();
+        comp.layers.retain(|l| l.id == member);
+        comp.groups = vec![LayerGroup {
+            id: Uuid::now_v7(),
+            name: "Slowed".into(),
+            label: 0,
+            position: None,
+            pass_through: false,
+            retime: Some(Property {
+                animation: Animation::Keyframed(vec![key(0, 0.0), key(8, 4.0)]),
+                ..Property::fixed(0.0)
+            }),
+            members: vec![member],
+            effects: Vec::new(),
+        }];
+        comp
+    };
+    let built_at = |comp: &crate::model::Composition, t: f64| -> Vec<f64> {
+        let clocks = GroupClocks::new(comp);
+        let layer = &comp.layers[0];
+        let moments = crate::fx::follow::times(comp, &clocks, layer, t, t);
+        moments
+            .iter()
+            .map(|m| clocks.local_time_at(layer, m))
+            .collect()
+    };
+
+    let held = made("posterize_time");
+    let clocks = GroupClocks::new(&held);
+    for t in [0.5, 1.3, 2.7] {
+        let sampled = crate::fx::temporal::posterize_sample_times(&held.layers, &clocks, t)[0];
+        let shown = sampled.local_near(&clocks, &held.layers[0], sampled.time, 0.0);
+        assert_eq!(built_at(&held, t), vec![shown], "at {t}");
+        let mut plain = held.clone();
+        plain.groups.clear();
+        assert_eq!(built_at(&plain, t * 0.5), vec![shown], "at {t}");
+    }
+
+    let slowed = made("echo");
+    let mut plain = slowed.clone();
+    plain.groups.clear();
+    let back = built_at(&slowed, 2.0);
+    assert!(!back.is_empty());
+    assert_eq!(back, built_at(&plain, 1.0));
+}

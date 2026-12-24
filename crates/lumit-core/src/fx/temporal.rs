@@ -84,6 +84,21 @@ pub fn stack_posterize(
         })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sampled {
+    pub time: f64,
+    pub held_on_group: Option<f64>,
+}
+
+impl Sampled {
+    pub fn local_near(&self, clocks: &GroupClocks<'_>, layer: &Layer, at: f64, off: f64) -> f64 {
+        match self.held_on_group.filter(|_| self.time == at) {
+            Some(held) => held + off,
+            None => clocks.local_time(layer, at + off),
+        }
+    }
+}
+
 /// The comp time each layer in a stack is *sampled* at — the time its source
 /// footage is decoded and its transform/effects read — once the live Posterize
 /// Time effects covering it have held their input on the coarse grid (docs/08
@@ -107,18 +122,36 @@ pub fn stack_posterize(
 /// adjustments compose by snapping the already-held time again, so a coarser
 /// grid above dominates. Pure and deterministic, and shared by the preview
 /// decode planner and export so the two hold the identical frame.
-pub fn posterize_sample_times(layers: &[Layer], t_comp: f64) -> Vec<f64> {
+pub fn posterize_sample_times(
+    layers: &[Layer],
+    clocks: &GroupClocks<'_>,
+    t_comp: f64,
+) -> Vec<Sampled> {
     let mut below_hold = t_comp;
     let mut out = Vec::with_capacity(layers.len());
     for layer in layers {
-        let mut sample_t = below_hold;
-        let lt = crate::time::layer_time(below_hold, layer.start_offset.0);
+        let own = clocks.comp_time(layer.id, below_hold);
+        let lt = crate::time::layer_time(own, layer.start_offset.0);
         let _on = crate::expression::OnLayer::of(layer, lt);
         let here = stack_posterize(&layer.effects, layer.switches.fx, lt);
-        if let Some(p) = &here {
-            sample_t = posterize_held_time(below_hold, p.rate, p.phase);
-        }
-        out.push(sample_t);
+        let grouped = !layer.is_adjustment() && !clocks.groups(layer.id).is_empty();
+        out.push(match &here {
+            None => Sampled {
+                time: below_hold,
+                held_on_group: None,
+            },
+            Some(p) if grouped => {
+                let held = posterize_held_time(own, p.rate, p.phase);
+                Sampled {
+                    time: below_hold + (held - own),
+                    held_on_group: Some(crate::time::layer_time(held, layer.start_offset.0)),
+                }
+            }
+            Some(p) => Sampled {
+                time: posterize_held_time(below_hold, p.rate, p.phase),
+                held_on_group: None,
+            },
+        });
         // A Posterize carried by an ADJUSTMENT layer holds every layer beneath
         // it too (the composite below is its effect input) — compose its
         // grid onto the running below-hold so nested holds snap the

@@ -285,7 +285,8 @@ pub(super) fn walk(
     // the held re-render the draw builder performs, and one only a held
     // projection reads at the frame it holds. `sample_times[idx]` is the comp
     // time for `comp.layers[idx]`, `t` for every layer in an ordinary comp.
-    let sample_times = lumit_core::fx::temporal::posterize_sample_times(&comp.layers, t);
+    let sampled = lumit_core::fx::temporal::posterize_sample_times(&comp.layers, &clocks, t);
+    let sample_times = sampled.iter().map(|s| s.time).collect();
     let sample_times = lumit_core::model_material::with_held_frames(comp, sample_times, t);
     // Accumulation motion blur (docs/08 §3.26): the sub-frame moments each
     // layer's footage is wanted at by the adjustments above it, in comp
@@ -299,7 +300,9 @@ pub(super) fn walk(
         if !(in_span(layer) || moment_in_span(idx, layer)) {
             continue;
         }
-        let lt = clocks.local_time(layer, sample_times[idx]);
+        let at = sample_times[idx];
+        let lt_near = |off| sampled[idx].local_near(&clocks, &comp.layers[idx], at, off);
+        let lt = lt_near(0.0);
         // As the build draws it, so a clip's temporal effect is planned its
         // neighbours.
         let worn = lumit_core::sequence::transition::read_at(doc, layer, lt);
@@ -468,10 +471,9 @@ pub(super) fn walk(
                 let lt_of = |tau: f64| clocks.local_time(layer, tau);
                 // The other moments it is drawn at: the shutter's, picked as Blend picks,
                 // and those a temporal effect above rebuilds it at, unless Posterize-held.
-                let shutter = shutter_offsets[idx].iter().map(|&off| {
-                    let at = lt_of(sample_times[idx] + off * comp_dt);
-                    (off, at, mixed)
-                });
+                let shutter = shutter_offsets[idx]
+                    .iter()
+                    .map(|&off| (off, lt_near(off * comp_dt), mixed));
                 let filed = |m: &Moment| {
                     let at = clocks.local_time_at(layer, m);
                     let pick = if moments::mixes(ctx.between, m) {
@@ -858,8 +860,7 @@ pub(super) fn walk(
                     .into_iter()
                     .filter(|&o| o != 0)
                     .map(|o| {
-                        let nlt = lt + f64::from(o) * comp_dt;
-                        let nst = layer.source_time_at(nlt);
+                        let nst = layer.source_time_at(lt + f64::from(o) * comp_dt);
                         let (nf, _) =
                             lumit_core::pixels::frame_pick(nst, fps, src_frames, false, None);
                         (o, nf)
@@ -881,8 +882,7 @@ pub(super) fn walk(
                 let mut shutter: Vec<crate::decode::ShutterSample> = shutter_offsets[idx]
                     .iter()
                     .map(|&off| {
-                        let slt = clocks.local_time(layer, sample_times[idx] + off * comp_dt);
-                        let sst = layer.source_time_at(slt);
+                        let sst = layer.source_time_at(lt_near(off * comp_dt));
                         let (source_frame, blend) =
                             lumit_core::pixels::frame_pick(sst, fps, src_frames, true, sample_fps);
                         crate::decode::ShutterSample {

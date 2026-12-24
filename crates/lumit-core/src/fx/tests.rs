@@ -325,7 +325,11 @@ fn posterize_sample_times_snap_covered_layers_to_the_grid() {
         footage(vec![]),
         footage(vec![]),
     ];
-    let st = posterize_sample_times(&layers, 0.37);
+    let sampled = |layers: &[Layer]| -> Vec<f64> {
+        let all = posterize_sample_times(layers, &Default::default(), 0.37);
+        all.iter().map(|s| s.time).collect()
+    };
+    let st = sampled(&layers);
     // Every layer below the adjustment snaps to the 10 fps grid. The adjustment's
     // own sample time snaps too, but that is unused (it has no source to decode).
     assert!((st[0] - 0.3).abs() < 1e-9);
@@ -336,14 +340,14 @@ fn posterize_sample_times_snap_covered_layers_to_the_grid() {
     assert!((st[2] - 0.3).abs() < 1e-9);
 
     let on_footage = vec![footage(vec![post.clone()]), footage(vec![])];
-    let stf = posterize_sample_times(&on_footage, 0.37);
+    let stf = sampled(&on_footage);
     assert!((stf[0] - 0.3).abs() < 1e-9, "the posterised footage snaps");
     assert!(
         (stf[1] - 0.37).abs() < 1e-9,
         "a layer below a plain-layer Posterize stays live"
     );
 
-    let st = posterize_sample_times(&[footage(vec![]), footage(vec![])], 0.37);
+    let st = sampled(&[footage(vec![]), footage(vec![])]);
     assert!(st.iter().all(|&s| (s - 0.37).abs() < 1e-9));
 }
 
