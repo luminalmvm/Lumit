@@ -5951,6 +5951,8 @@ class LumitUiState extends ChangeNotifier {
       // playhead and its selection all belong to a project no longer loaded.
       openComps.clear();
       clearSelection();
+      selectedProjectItem.value = null;
+      selectedProjectItems.value = const [];
       playheadFrame.value = 0;
       viewerLooks.clear();
       grade.compareWith(null);
