@@ -17,10 +17,14 @@ pub fn driven_value_at(
     frame: i64,
 ) -> Result<Option<f64>, BridgeError> {
     layer.item()?;
-    let time = layer
-        .composition()?
+    let comp = layer.composition()?;
+    let time = comp
         .frame_rate
-        .time_of_frame(frame)
+        .time_of_frame(lumit_core::group::retime::shown_frame(
+            &comp,
+            layer.layer_id,
+            frame,
+        ))
         .map_err(|_| BridgeError::InvalidComp)?;
     let row = BridgeExpressionRow::Effect { effect, param };
     Ok(driven_value(&layer, time.0, Some(&row)))

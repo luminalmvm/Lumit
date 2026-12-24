@@ -38,6 +38,7 @@ import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'transform_rows_frb.dart' show writeScalar;
 import 'viewer_gizmo.dart';
 import 'viewer_tool_cursor.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 
 /// How close, in screen pixels, a snapped anchor has to be to a key point.
 const double anchorSnapDistance = 12;
@@ -344,7 +345,7 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
     final anchor = _wantedAnchor(box, at);
     try {
       setPannedBehind(box, anchor,
-          comp: widget.comp, frame: widget.uiState.playheadFrame.value);
+          comp: onClock(widget.comp, box.layer), frame: widget.uiState.playheadFrame.value);
       widget.onChanged();
     } catch (_) {
     }
@@ -398,7 +399,7 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
     _tick.tick(
         Provider.of<LumitState>(context, listen: false).project,
         () => setPannedBehind(box, anchor,
-            comp: widget.comp, frame: widget.uiState.playheadFrame.value));
+            comp: onClock(widget.comp, box.layer), frame: widget.uiState.playheadFrame.value));
   }
 
   void _onPanEnd() {

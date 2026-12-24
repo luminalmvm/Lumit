@@ -19,6 +19,7 @@ import '../shell/menu_layer_frb.dart' show onSelection;
 import 'graph_maths.dart' show easyEase, turnedSides;
 import '../state/font_axes.dart';
 import 'text_animator_rows_frb.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 
 /// How far the soft edge of a range reaches, per cent of the words.
 const double _softEdge = 25;
@@ -311,7 +312,7 @@ List<MenuEntry> textPresetRows(LumitState app, LumitUiState ui) {
                 app,
                 ui,
                 (entry) => addTextPreset(
-                    entry.layer, preset, comp, ui.playheadFrame.value),
+                    entry.layer, preset, onClock(comp, entry.layer), ui.playheadFrame.value),
                 when: isText,
                 name: preset.title,
               ),
