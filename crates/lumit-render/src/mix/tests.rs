@@ -12,6 +12,23 @@ use crate::headless::AudioJobsBuilder;
 use lumit_core::model::LayerKind;
 
 #[test]
+fn a_clip_that_is_not_playing_is_not_decoded() {
+    let mut late = racked_job(None, None);
+    (late.in_s, late.out_s) = (5.0, 6.0);
+    let mut now = racked_job(None, None);
+    (now.in_s, now.out_s) = (0.0, 6.0);
+    let asked = std::cell::RefCell::new(Vec::new());
+    let pieces = super::window::pieces(&[&late, &now], 48_000, 48_960, 48_000, &|job| {
+        asked.borrow_mut().push(job.in_s);
+        Some(Arc::new(lumit_media::audio::AudioBuffer {
+            rate: 48_000,
+            samples: vec![0.0; 48_000 * 12],
+        }))
+    });
+    assert_eq!((pieces.len(), asked.into_inner()), (1, vec![0.0]));
+}
+
+#[test]
 fn volume_bake_static_gain_and_animated_envelope() {
     use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
     use lumit_core::time::Rational;
