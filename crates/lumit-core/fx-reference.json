@@ -2004,6 +2004,32 @@
         }
       ],
       "groups": [],
+      "enabled_when": [
+        {
+          "param": "samples",
+          "on": "wavelength",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "red_amount",
+          "on": "wavelength",
+          "cond": "bool_is",
+          "value": false
+        },
+        {
+          "param": "green_amount",
+          "on": "wavelength",
+          "cond": "bool_is",
+          "value": false
+        },
+        {
+          "param": "blue_amount",
+          "on": "wavelength",
+          "cond": "bool_is",
+          "value": false
+        }
+      ],
       "matte": {
         "param": "matte",
         "meaning": "scales Amount per pixel: white splits the channels the full distance, grey less, black not at all"
@@ -2213,6 +2239,14 @@
         }
       ],
       "groups": [],
+      "enabled_when": [
+        {
+          "param": "samples",
+          "on": "wavelength",
+          "cond": "bool_is",
+          "value": true
+        }
+      ],
       "matte": {
         "param": "matte",
         "meaning": "scales Amount per pixel: white fringes at the full Amount, grey less, black not at all"
@@ -6794,6 +6828,14 @@
           "collapsed": true
         }
       ],
+      "enabled_when": [
+        {
+          "param": "chromatic_samples",
+          "on": "chromatic_wavelength",
+          "cond": "bool_is",
+          "value": true
+        }
+      ],
       "matte": {
         "param": "matte",
         "meaning": "gates which pixels may seed the halo, before the bright pass: light only escapes from where the matte is bright, but it still spills outward across dark matte — which fading the finished glow cannot do"
@@ -8993,6 +9035,20 @@
           "collapsed": true
         }
       ],
+      "enabled_when": [
+        {
+          "param": "mb_amount",
+          "on": "motion_blur",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "mb_samples",
+          "on": "motion_blur",
+          "cond": "bool_is",
+          "value": true
+        }
+      ],
       "matte": {
         "param": "matte",
         "meaning": "scales the shake's displacement per pixel, read where the pixel lands: white moves it the full Amplitude and Rotation amount, grey less, black leaves it still, so a soft matte turns the shove into a warp"
@@ -9473,6 +9529,110 @@
             "time_direction"
           ],
           "collapsed": true
+        }
+      ],
+      "enabled_when": [
+        {
+          "param": "blur_amount",
+          "on": "blur_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "blur_aspect",
+          "on": "blur_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "colour_amount",
+          "on": "colour_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "colour",
+          "on": "colour_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "random_hue",
+          "on": "colour_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "light_amount",
+          "on": "light_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "light_direction",
+          "on": "light_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "scale_amount",
+          "on": "scale_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "origin_x",
+          "on": "scale_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "origin_y",
+          "on": "scale_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "random_origin",
+          "on": "scale_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "slide_amount",
+          "on": "slide_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "slide_direction",
+          "on": "slide_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "spread",
+          "on": "slide_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "rgb_split",
+          "on": "slide_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "time_amount",
+          "on": "time_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "time_direction",
+          "on": "time_on",
+          "cond": "bool_is",
+          "value": true
         }
       ],
       "matte_role": "strength"
@@ -37823,6 +37983,20 @@
             "input_rate"
           ],
           "collapsed": true
+        }
+      ],
+      "enabled_when": [
+        {
+          "param": "shutter_angle",
+          "on": "motion_blur",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "samples",
+          "on": "motion_blur",
+          "cond": "bool_is",
+          "value": true
         }
       ],
       "matte_role": "strength"
