@@ -26,13 +26,7 @@ impl Edit<'_> {
             };
             rows.extend(row.map(|r| (r, at)));
         }
-        rows.sort_by_key(|(_, at)| *at);
-        let mut made = 0;
-        for rows in rows.chunk_by(|a, b| a.1 == b.1) {
-            let at = rows[0].1;
-            let rows: Vec<usize> = rows.iter().map(|(r, _)| *r).collect();
-            made += self.razor(&rows, at, linked)?;
-        }
+        let made = self.razor_each(rows, linked)?;
         if made == 0 {
             return Err(BridgeCutResult::Nothing.into());
         }
