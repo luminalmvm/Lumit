@@ -24,7 +24,7 @@
 //! ```text
 //! LUMIT_DISTORT_PROOF_CLIPS="C:/tmp/lumit-shots/Gameplay.mp4" \
 //! LUMIT_DISTORT_PROOF_OUT="C:/tmp/lumit-shots" \
-//!   cargo test -p lumit-render --release --test distort_proof -- --ignored --nocapture
+//!   cargo test -p lumit-render --release --test all distort_proof:: -- --ignored --nocapture
 //! ```
 //!
 //! `LUMIT_DISTORT_PROOF_FRAME` picks the frame (default 0). Output is raw RGBA8

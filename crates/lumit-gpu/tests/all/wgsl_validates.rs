@@ -16,30 +16,30 @@
 use std::path::Path;
 
 /// The shared noise core, exactly as `FxEngine::new` prepends it.
-const NOISE_CORE: &str = include_str!("../src/fx_noise_core.wgsl");
+const NOISE_CORE: &str = include_str!("../../src/fx_noise_core.wgsl");
 /// The shared OCIO sampler, exactly as both its consumers prepend it.
-const OCIO_SAMPLE: &str = include_str!("../src/ocio_sample.wgsl");
+const OCIO_SAMPLE: &str = include_str!("../../src/ocio_sample.wgsl");
 /// The layer blend modes' maths, exactly as its consumers prepend it.
-const BLEND_CORE: &str = include_str!("../src/fx_blend_core.wgsl");
+const BLEND_CORE: &str = include_str!("../../src/fx_blend_core.wgsl");
 /// The lighting kernel, which volumetric light is compiled after.
-const LIGHTING: &str = include_str!("../src/fx_lighting.wgsl");
+const LIGHTING: &str = include_str!("../../src/fx_lighting.wgsl");
 /// The light maths planes and models share, exactly as both prepend it.
-const LIGHT_CORE: &str = include_str!("../src/light_core.wgsl");
+const LIGHT_CORE: &str = include_str!("../../src/light_core.wgsl");
 /// What the casters let through, prepended to everything that reads it.
-const SHADOW_CORE: &str = include_str!("../src/shadow_core.wgsl");
-const ENVIRONMENT_CORE: &str = include_str!("../src/environment_core.wgsl");
+const SHADOW_CORE: &str = include_str!("../../src/shadow_core.wgsl");
+const ENVIRONMENT_CORE: &str = include_str!("../../src/environment_core.wgsl");
 /// The holographic core, prepended to the holographic kernels.
-const HOLO_CORE: &str = include_str!("../src/fx_holo_core.wgsl");
+const HOLO_CORE: &str = include_str!("../../src/fx_holo_core.wgsl");
 /// The holographic relief, prepended after the core.
-const HOLO_RELIEF: &str = include_str!("../src/fx_holo_relief.wgsl");
+const HOLO_RELIEF: &str = include_str!("../../src/fx_holo_relief.wgsl");
 /// Holographic foil's shards, prepended after the relief.
-const HOLO_SHATTER: &str = include_str!("../src/fx_holo_shatter.wgsl");
+const HOLO_SHATTER: &str = include_str!("../../src/fx_holo_shatter.wgsl");
 /// Holographic foil's flakes, and the candidate loop the dots share.
-const HOLO_GLITTER: &str = include_str!("../src/fx_holo_glitter.wgsl");
+const HOLO_GLITTER: &str = include_str!("../../src/fx_holo_glitter.wgsl");
 /// Holographic foil's sparkle dots.
-const HOLO_SPARKLE: &str = include_str!("../src/fx_holo_sparkle.wgsl");
+const HOLO_SPARKLE: &str = include_str!("../../src/fx_holo_sparkle.wgsl");
 /// Holographic foil's kernel, whose sheet and lights Hologram is compiled after.
-const HOLO_FOIL: &str = include_str!("../src/fx_holographic_foil.wgsl");
+const HOLO_FOIL: &str = include_str!("../../src/fx_holographic_foil.wgsl");
 
 #[test]
 fn every_wgsl_kernel_parses_and_validates() {
@@ -85,12 +85,15 @@ fn every_wgsl_kernel_parses_and_validates() {
             continue;
         }
         let source = if name.starts_with("fx_denoise") {
-            format!("{}{source}", include_str!("../src/fx_denoise_common.wgsl"))
+            format!(
+                "{}{source}",
+                include_str!("../../src/fx_denoise_common.wgsl")
+            )
         } else {
             source
         };
         let source = if name == "fx_particulate_scene.wgsl" || name == "fx_particulate_sim.wgsl" {
-            format!("{}{source}", include_str!("../src/fx_particulate.wgsl"))
+            format!("{}{source}", include_str!("../../src/fx_particulate.wgsl"))
         } else {
             source
         };

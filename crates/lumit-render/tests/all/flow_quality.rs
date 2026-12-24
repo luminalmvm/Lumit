@@ -27,7 +27,7 @@
 //!
 //! ```text
 //! LUMIT_FLOW_CLIPS="C:/a.mp4;C:/b.mp4" cargo test -p lumit-render --release \
-//!     --test flow_quality -- --ignored --nocapture
+//!     --test all flow_quality:: -- --ignored --nocapture
 //! ```
 //!
 //! `LUMIT_FLOW_ONLY` keeps only the variants whose label contains it — sweeping

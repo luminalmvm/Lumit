@@ -23,7 +23,7 @@
 //! ```text
 //! LUMIT_BLUR_PROOF_CLIPS="C:/tmp/lumit-flow-clips/gameplay-pov.mp4" \
 //! LUMIT_BLUR_PROOF_OUT="C:/tmp/lumit-flow-clips" \
-//!   cargo test -p lumit-render --release --test blur_proof -- --ignored --nocapture
+//!   cargo test -p lumit-render --release --test all blur_proof:: -- --ignored --nocapture
 //! ```
 //!
 //! `LUMIT_BLUR_PROOF_FRAME` picks the frame (default 0). Output is raw RGBA8
@@ -261,7 +261,7 @@ fn render_the_before_and_after_pictures() {
 ///
 /// ```text
 /// LUMIT_BLUR_PROOF_CLIPS="C:/tmp/lumit-flow-clips/gameplay-pov.mp4" \
-///   cargo test -p lumit-render --release --test blur_proof -- \
+///   cargo test -p lumit-render --release --test all blur_proof:: -- \
 ///   flow_and_blur_frame_cost --ignored --nocapture
 /// ```
 ///
