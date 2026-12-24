@@ -281,6 +281,76 @@ fn a_time_loop_with_no_source_loops_its_own_layer() {
     );
 }
 
+#[test]
+fn a_time_loop_reuses_the_precomps_inside_it() {
+    use lumit_core::model::EffectValue;
+    let mut r = match HeadlessRenderer::shared() {
+        Ok(r) => r,
+        Err(_) => {
+            lumit_gpu::no_adapter();
+            return;
+        }
+    };
+    let build = |looped: bool| {
+        let (mut doc, comp_id, _) = matrix_base(64, 64, LinearColour([0.8, 0.1, 0.1, 1.0]));
+        let (mut inner, inner_id, _) = matrix_base(16, 16, LinearColour([0.1, 0.1, 0.8, 1.0]));
+        inner.comp_mut(inner_id).unwrap().layers[0]
+            .transform
+            .position_x = ramp(2.0, 14.0, 1);
+        let corner = |x: f64, y: f64| lumit_core::mask::Vertex {
+            pos: (x, y),
+            tan_in: (0.0, 0.0),
+            tan_out: (0.0, 0.0),
+        };
+        let path = lumit_core::mask::BezierPath {
+            vertices: vec![corner(1.0, 2.0), corner(15.0, 5.0), corner(6.0, 14.0)],
+            closed: true,
+        };
+        let contents = vec![lumit_core::shape::modifier::ShapeEntry::Item(
+            lumit_core::shape::ShapeItem::filled("Art", path, LinearColour([1.0; 4])),
+        )];
+        let art = matrix_layer("Art", LayerKind::Shape { contents }, 16, 16);
+        inner.comp_mut(inner_id).unwrap().layers.insert(0, art);
+        doc.items.extend(inner.items);
+        let held_id = push_comp(&mut doc, "Held", 32, 32);
+        let mut small = matrix_layer("Small", LayerKind::Precomp { comp: inner_id }, 16, 16);
+        small.transform.scale_x = Property::fixed(80.0);
+        small.transform.scale_y = Property::fixed(80.0);
+        doc.comp_mut(held_id).unwrap().layers = vec![small];
+        let mid_id = push_comp(&mut doc, "Middle", 32, 32);
+        let mut nested = matrix_layer("Nested", LayerKind::Precomp { comp: held_id }, 32, 32);
+        let mut time_loop = lumit_core::fx::builtins::instantiate("time_loop").unwrap();
+        for p in &mut time_loop.params {
+            if p.id == "duration" {
+                p.value = EffectValue::Float(Property::fixed(0.5));
+            }
+        }
+        time_loop.enabled = looped;
+        nested.effects = vec![time_loop];
+        doc.comp_mut(mid_id).unwrap().layers = vec![nested];
+        let mut middle = matrix_layer("Middle", LayerKind::Precomp { comp: mid_id }, 32, 32);
+        middle.transform.scale_x = Property::fixed(170.0);
+        middle.transform.scale_y = Property::fixed(170.0);
+        doc.comp_mut(comp_id).unwrap().layers.insert(0, middle);
+        (Arc::new(doc), comp_id)
+    };
+    let (looped, plain) = (build(true), build(false));
+    let mut frame = |(doc, comp_id): &(Arc<lumit_core::model::Document>, Uuid), f: u64| {
+        let shown = r.render_rgba(doc, *comp_id, f, 1.0).expect("render").0;
+        (shown, r.nested_frame_counts())
+    };
+    let (own, _) = frame(&plain, 5);
+    let (at_five, (made, served)) = frame(&looped, 5);
+    assert_eq!(at_five, own, "a loop is as sharp as the comp it loops");
+    let (lap, counts) = frame(&looped, 20);
+    assert_eq!(lap, own, "a lap later, the same picture");
+    assert_eq!(
+        counts,
+        (made + 3, served + 1),
+        "the looped comp is served, and only this frame's own is made"
+    );
+}
+
 /// **A Particulate above a Time loop loops its particles.** The layer drawn
 /// again at the loop's moment carries its own birth schedules, so a lap
 /// later the particles are where they were, not gone.

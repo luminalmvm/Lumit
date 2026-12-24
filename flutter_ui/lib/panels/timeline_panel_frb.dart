@@ -42,7 +42,8 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
-import 'package:lumit_flutter/src/rust/api/footage.dart' show FootageReference;
+import 'package:lumit_flutter/src/rust/api/footage.dart'
+    show BridgeMediaInfo, FootageReference;
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/state/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -517,6 +518,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// document revision moves.
   void _refreshBounds(CompModel model, int fpsNum, int fpsDen) {
     final layers = model.layers;
+    final asked = <UuidValue, Future<BridgeMediaInfo?>>{};
     for (final entry in layers) {
       final id = entry.layer.internallayerId.toString();
       if (entry.info.kind != BridgeLayerKind.footage ||
@@ -525,16 +527,11 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       }
       // Claim the slot first, so a rebuild mid-probe does not probe twice.
       _footageFrames[id] = null;
-      final ItemReference? source;
-      try {
-        source = entry.layer.getSourceItem();
-      } catch (_) {
-        continue;
-      }
-      if (source is! ItemReference_Footage) continue;
-      source.field0.mediaInfo().then((info) {
-        if (!mounted || info == null) return;
+      footageInfoOf(entry, asked)?.then((info) {
+        if (!mounted) return;
         setState(() {
+          _hasPicture[id] = info?.videoCodec != null;
+          if (info == null) return;
           _footageFrames[id] = footageSourceFrames(info, fpsNum, fpsDen);
           // The answer changes the bounds, and the document has not moved:
           // forget the revision so the next build works them out again.
@@ -1000,11 +997,13 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       final id = entry.layer.internallayerId.toString();
       if (!_asks.due(context, entry, settled: _hasAudio[id] ?? false)) continue;
       _hasAudio.putIfAbsent(id, () => false);
-      // Asked here, beside the audio question, and never from a build: it is
-      // synchronous across the seam, so a build asking it would probe on the
-      // UI thread. The answer decides whether the row draws a visibility
-      // switch at all, so it is wanted for every layer, not only footage.
-      _hasPicture[id] = entry.layer.hasPicture();
+      // Whether the row draws a visibility switch at all. Only footage has to
+      // be asked, and [_refreshBounds] asks it with its length.
+      final kind = entry.info.kind;
+      if (kind != BridgeLayerKind.footage) {
+        _hasPicture[id] = !unseenLayerKinds.contains(kind);
+      }
+      if (!soundingLayerKinds.contains(kind)) continue;
       entry.layer.hasAudio().then((has) {
         if (!mounted || _hasAudio[id] == has) return;
         setState(() {

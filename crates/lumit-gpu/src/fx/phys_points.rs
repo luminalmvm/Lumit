@@ -3,7 +3,7 @@ use wgpu::util::DeviceExt;
 
 use super::phys_draw::{bind, entry, spread, StatePick, PICTURE, READ, STORAGE, UNIFORM};
 use super::phys_pipes::LANES;
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Default, bytemuck::Pod, bytemuck::Zeroable)]
@@ -31,7 +31,7 @@ impl PhysPoints {
     #[must_use]
     pub fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-phys-points"),
             source: wgpu::ShaderSource::Wgsl(
                 concat!(

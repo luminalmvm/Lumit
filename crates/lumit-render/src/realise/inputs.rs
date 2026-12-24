@@ -374,6 +374,8 @@ impl Realiser<'_> {
     ) -> Vec<crate::fxops::LayerInput> {
         use crate::fxops::LayerInput;
         let mut blank = None;
+        let mut plain =
+            std::collections::HashMap::<u128, (&crate::draw::DofInputDraw, LayerInput)>::new();
         inputs
             .iter()
             .map(|slot| {
@@ -408,6 +410,13 @@ impl Realiser<'_> {
                         blank.get_or_insert_with(|| self.transparent(w, h)).clone(),
                     );
                 }
+                let name = d.plain_name();
+                if let Some((_, made)) = name
+                    .and_then(|n| plain.get(&n))
+                    .filter(|(first, _)| first.lies_like(d))
+                {
+                    return made.clone();
+                }
                 let set_down = |linear: &wgpu::Texture| match &d.place {
                     Some(place) => crate::fxops::layer_input::place_layer_input(
                         self.compositor,
@@ -419,8 +428,12 @@ impl Realiser<'_> {
                         d.natural,
                         place,
                         of,
-                    ),
-                    None => crate::fxops::layer_input::render_layer_input(
+                    )
+                    .map_or(LayerInput::Absent, |(made, part)| match part {
+                        Some(part) => LayerInput::Part(made, part),
+                        None => LayerInput::Texture(made),
+                    }),
+                    None => LayerInput::Texture(crate::fxops::layer_input::render_layer_input(
                         self.compositor,
                         &self.ctx,
                         w,
@@ -429,19 +442,24 @@ impl Realiser<'_> {
                         d.nested.is_some() || !d.fx.is_empty(),
                         d.tex_w as f32,
                         d.tex_h as f32,
-                    ),
+                    )),
                 };
                 let linear = if let Some(n) = d.nested.as_ref().filter(|n| n.reads_depth()) {
                     // Distance, not a picture, so the referenced layer's own
                     // stack below has nothing to work on.
                     let mut scene = None;
                     let depth = self.realise_scene_depth(n, n.trace_layers.then_some(&mut scene));
-                    return LayerInput::Depth(set_down(&depth), scene.map(std::sync::Arc::new));
+                    return match set_down(&depth) {
+                        LayerInput::Texture(t) => {
+                            LayerInput::Depth(t, scene.map(std::sync::Arc::new))
+                        }
+                        other => other,
+                    };
                 } else if let Some((n, read)) =
                     d.nested.as_ref().and_then(|n| Some((n, n.read.as_ref()?)))
                 {
                     return match self.realise_scene_pass(n, read) {
-                        Some(pass) => LayerInput::Texture(set_down(&pass)),
+                        Some(pass) => set_down(&pass),
                         None => LayerInput::Absent,
                     };
                 } else if let Some(n) = &d.nested {
@@ -451,7 +469,7 @@ impl Realiser<'_> {
                     // a background plate is a picture like any other, and it is
                     // read as what it is rather than as what the layer reading
                     // it happens to be.
-                    self.kept_input(&d.rgba, d.tex_w, d.tex_h, d.format, &d.colour_space)
+                    self.kept_input(&d.rgba, (d.tex_w, d.tex_h), d.format, &d.colour_space)
                 };
                 // The size it came out at. A comp is realised at the render
                 // scale, so in a zoomed-out Viewer it is smaller than `d.tex_w`.
@@ -487,7 +505,7 @@ impl Realiser<'_> {
                         planes: &planes,
                         late: None,
                         neighbour: None,
-                        trimmed: false,
+                        most: None,
                     };
                     // The graphs the referenced layer's own Node graph
                     // effects apply, at the raster its stack runs on.
@@ -541,7 +559,11 @@ impl Realiser<'_> {
                 // just below, so its own stack is cropped back to that
                 // raster rather than growing it, unlike a track matte's.
                 let linear = lumit_gpu::fx::fit_centred(&self.ctx, linear, lw, lh);
-                LayerInput::Texture(set_down(&linear))
+                let made = set_down(&linear);
+                if let Some(name) = name {
+                    plain.insert(name, (d, made.clone()));
+                }
+                made
             })
             .collect()
     }

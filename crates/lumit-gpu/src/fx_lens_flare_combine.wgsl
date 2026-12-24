@@ -121,14 +121,14 @@ fn sb_stamp_offset(i: u32, n: u32) -> f32 {
     return f32(i) / f32(n - 1u) * 2.0 - 1.0;
 }
 
-// Where a light sits in the field: (field fraction, azimuth) -- the twin of
-// lumit_core's `starburst_field`. Offsets in sensor mm follow `dir_of`'s
+// Where a light sits in the field: (field fraction, cosine and sine of the
+// azimuth) -- the twin of lumit_core's `starburst_field`. Offsets in sensor mm follow `dir_of`'s
 // convention (half the 36 mm sensor width is 18, the y fraction scaled by
 // the raster aspect), over the sensor's half-diagonal. The azimuth is taken
 // on the RASTER's offsets, y down, because it turns the sprite in raster
 // space; sensor y is up, so this mirrors the true meridional angle, which
 // the cat's-eye's own symmetry makes invisible.
-fn starburst_field(px: f32, py: f32, aspect: f32) -> vec2<f32> {
+fn starburst_field(px: f32, py: f32, aspect: f32) -> vec3<f32> {
     let half_w = 18.0;
     let dx = px - 0.5;
     let dy = py - 0.5;
@@ -136,7 +136,11 @@ fn starburst_field(px: f32, py: f32, aspect: f32) -> vec2<f32> {
     let y_mm = 2.0 * dy * aspect * half_w;
     let half_diag = 0.5 * sqrt(36.0 * 36.0 + 24.0 * 24.0);
     let frac = clamp(sqrt(x_mm * x_mm + y_mm * y_mm) / half_diag, 0.0, 1.0);
-    return vec2<f32>(frac, atan2(dy, select(dx, 1.0, dx == 0.0 && dy == 0.0)));
+    let far = length(vec2<f32>(dx, dy));
+    if (far <= 0.0) {
+        return vec3<f32>(frac, 1.0, 0.0);
+    }
+    return vec3<f32>(frac, dx / far, dy / far);
 }
 
 // Bilinear tap of one slice of the starburst atlas at unit (u, v) -- the
@@ -377,7 +381,7 @@ fn combine(@builtin(global_invocation_id) gid: vec3<u32>) {
         let sdims = vec2<i32>(textureDimensions(sb_tex));
         let rows = max(sdims.y / i32(STARBURST_FIELDS), 1);
         // A stamp can only contribute where |rot| is inside the sprite, and
-        // the rotation preserves length -- so this rejects, before any trig,
+        // the rotation preserves length -- so this rejects, before the turn,
         // exactly the stamps the u/v test below would have rejected anyway.
         // The CPU twin has no need of it: it works its stamps out once per
         // frame where this shader redoes them per pixel.
@@ -409,8 +413,8 @@ fn combine(@builtin(global_invocation_id) gid: vec3<u32>) {
                         0.5 + (sp_y - 0.5) * cp.h / cp.frame.w,
                         cp.frame.w / cp.frame.z,
                     );
-                    let ca = cos(fa.y);
-                    let sa = sin(fa.y);
+                    let ca = fa.y;
+                    let sa = fa.z;
                     let taken_x = rel_x / cp.squeeze;
                     let rot_x = taken_x * ca + rel_y * sa;
                     let rot_y = -taken_x * sa + rel_y * ca;
@@ -443,12 +447,18 @@ fn combine(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let pos = vec2<f32>(xy) + vec2<f32>(0.5);
     var d = 1.0;
-    for (var i = 0u; i < 16u; i = i + 1u) {
-        let depth = cp.dust_depth[i >> 2u][i & 3u];
-        if (depth > 0.0) {
-            let s = cp.dust[i];
-            let t = clamp((s.z - distance(pos, s.xy)) * s.w, 0.0, 1.0);
-            d = d * (1.0 - depth * t * t * (3.0 - 2.0 * t));
+    for (var i = 0u; i < 16u; i = i + 4u) {
+        let depths = cp.dust_depth[i >> 2u];
+        if (all(depths <= vec4<f32>(0.0))) {
+            continue;
+        }
+        for (var j = 0u; j < 4u; j = j + 1u) {
+            let depth = depths[j];
+            if (depth > 0.0) {
+                let s = cp.dust[i + j];
+                let t = clamp((s.z - distance(pos, s.xy)) * s.w, 0.0, 1.0);
+                d = d * (1.0 - depth * t * t * (3.0 - 2.0 * t));
+            }
         }
     }
     let add = (f * (vec3<f32>(cp.tint_r, cp.tint_g, cp.tint_b) * d) + sb + vl) * cp.intensity;

@@ -175,6 +175,8 @@ mod tests {
             let length = probe.duration_seconds;
             assert!((length - 40.0).abs() < 0.1, "{name}: {length}");
             assert_eq!(probe.runs_as_video(), name.ends_with("mkv"), "{name}");
+            let again = crate::probe::probe(&path).unwrap();
+            assert_eq!(again.duration_seconds, length, "{name}");
         }
     }
 

@@ -1,3 +1,4 @@
+use rayon::prelude::*;
 use rsmpeg::avutil::{AVFrame, AVPixFmtDescriptorRef};
 use rsmpeg::ffi;
 use rsmpeg::swscale::SwsContext;
@@ -60,12 +61,11 @@ impl Scalers {
                 },
             })
         };
-        // swscale's fast paths truncate and read darks up to 3 codes dark, so
-        // YUV turns into RGB here and swscale only resizes.
+        // swscale reads darks up to 3 codes dark, so it only resizes and YUV turns into RGB here.
         let yuv = yuv_target(frame.format);
         let matrix = crate::probe::yuv_matrix(frame.colorspace, frame.height);
         let full = frame.color_range == ffi::AVCOL_RANGE_JPEG;
-        if yuv == Some(frame.format) && (frame.width, frame.height) == (dst_w, dst_h) {
+        if (frame.width, frame.height) == (dst_w, dst_h) {
             if let Some(rgba) = yuv_to_rgba(frame, matrix, full)? {
                 return done(rgba);
             }
@@ -75,24 +75,15 @@ impl Scalers {
         } else {
             ffi::AV_PIX_FMT_RGBA
         });
-        let large = i64::from(frame.width) * i64::from(frame.height) >= 1 << 21;
         let rgb = crate::probe::pix_fmt_flag(frame.format, ffi::AV_PIX_FMT_FLAG_RGB);
         // The kept frame is written whole by every scale and only read after
         // it, so nothing carries from one frame on.
-        let out = if large && rgb {
+        let out = if pixels(frame) >= 1 << 21 && rgb {
             let out = kept_frame(&mut self.out, dst_w, dst_h, target)?;
             scale_threaded(frame, out)?;
             out
         } else {
-            let shape = Shape::of(frame, dst_w, dst_h);
-            let kept = match self.rgba.take() {
-                Some(kept) if kept.0 == shape => kept,
-                _ => (shape, scale_context(frame, dst_w, dst_h, target)?),
-            };
-            let (_, sws) = self.rgba.insert(kept);
-            let out = kept_frame(&mut self.out, dst_w, dst_h, target)?;
-            sws.scale_frame(frame, 0, frame.height, out)?;
-            out
+            self.resized(frame, dst_w, dst_h, target)?
         };
         if yuv.is_some() {
             return match yuv_to_rgba(out, matrix, full)? {
@@ -112,6 +103,39 @@ impl Scalers {
             .ok_or_else(|| MediaError::Ffmpeg("scaled frame buffer size overflow".into()))?;
         let data = unsafe_data_slice(out, buf_len)?;
         done(copy_tight_rows(data, stride, row_bytes, height_usize)?)
+    }
+
+    pub(super) fn yuv(
+        &mut self,
+        frame: &AVFrame,
+        dst_w: i32,
+        dst_h: i32,
+    ) -> Result<Option<&AVFrame>, MediaError> {
+        if is_float(frame.format) {
+            return Ok(None);
+        }
+        let Some(target) = yuv_target(frame.format) else {
+            return Ok(None);
+        };
+        Ok(Some(self.resized(frame, dst_w, dst_h, target)?))
+    }
+
+    fn resized(
+        &mut self,
+        frame: &AVFrame,
+        dst_w: i32,
+        dst_h: i32,
+        target: ffi::AVPixelFormat,
+    ) -> Result<&mut AVFrame, MediaError> {
+        let shape = Shape::of(frame, dst_w, dst_h);
+        let kept = match self.rgba.take() {
+            Some(kept) if kept.0 == shape => kept,
+            _ => (shape, scale_context(frame, dst_w, dst_h, target)?),
+        };
+        let (_, sws) = self.rgba.insert(kept);
+        let out = kept_frame(&mut self.out, dst_w, dst_h, target)?;
+        scale(sws, frame, out)?;
+        Ok(out)
     }
 
     /// Let go of the scaled frame, made again when next wanted. The contexts
@@ -156,23 +180,18 @@ fn scale_context(
     dst_h: i32,
     target: ffi::AVPixelFormat,
 ) -> Result<SwsContext, MediaError> {
-    let mut sws = SwsContext::get_context(
-        frame.width,
-        frame.height,
-        frame.format,
-        dst_w,
-        dst_h,
-        target,
-        if target == ffi::AV_PIX_FMT_RGBA {
-            ffi::SWS_BILINEAR
-        } else {
-            ffi::SWS_BILINEAR | ffi::SWS_ACCURATE_RND
-        },
-        None,
-        None,
-        None,
-    )
-    .ok_or_else(|| MediaError::Ffmpeg("swscale context creation failed".into()))?;
+    let flags = if target == ffi::AV_PIX_FMT_RGBA {
+        ffi::SWS_BILINEAR
+    } else {
+        ffi::SWS_BILINEAR | ffi::SWS_ACCURATE_RND
+    };
+    let deep = AVPixFmtDescriptorRef::get(frame.format).is_some_and(|d| d.comp[0].depth > 8);
+    let threads = if deep && pixels(frame) >= 1 << 20 {
+        4
+    } else {
+        1
+    };
+    let mut sws = context(frame, (dst_w, dst_h, target), flags, threads)?;
     if target == ffi::AV_PIX_FMT_RGBA {
         crate::probe::use_yuv_matrix(&mut sws, frame.colorspace, frame.height, true);
     }
@@ -180,22 +199,44 @@ fn scale_context(
 }
 
 pub(super) fn scale_threaded(frame: &AVFrame, out: &mut AVFrame) -> Result<(), MediaError> {
-    let failed = || MediaError::Ffmpeg("threaded swscale failed".into());
-    // SAFETY: the context is new and only ours, set up from the two frames before it is initialised and freed by its wrapper.
+    let to = (out.width, out.height, out.format);
+    scale(&mut context(frame, to, ffi::SWS_BILINEAR, 0)?, frame, out)
+}
+
+fn pixels(frame: &AVFrame) -> i64 {
+    i64::from(frame.width) * i64::from(frame.height)
+}
+
+fn context(
+    frame: &AVFrame,
+    (dst_w, dst_h, target): (i32, i32, ffi::AVPixelFormat),
+    flags: ffi::SwsFlags,
+    threads: i32,
+) -> Result<SwsContext, MediaError> {
+    let failed = || MediaError::Ffmpeg("swscale context creation failed".into());
+    // SAFETY: the context is new and only ours, set up before it is initialised and freed by its wrapper.
     #[allow(unsafe_code)]
     unsafe {
         let raw = std::ptr::NonNull::new(ffi::sws_alloc_context()).ok_or_else(failed)?;
-        let _owned = SwsContext::from_raw(raw);
+        let owned = SwsContext::from_raw(raw);
         let c = raw.as_ptr();
-        (*c).threads = 0;
-        (*c).flags = ffi::SWS_BILINEAR as _;
+        (*c).threads = threads;
+        (*c).flags = flags as _;
         ((*c).src_w, (*c).src_h, (*c).src_format) = (frame.width, frame.height, frame.format);
-        ((*c).dst_w, (*c).dst_h, (*c).dst_format) = (out.width, out.height, out.format);
+        ((*c).dst_w, (*c).dst_h, (*c).dst_format) = (dst_w, dst_h, target);
         let ready = ffi::sws_init_context(c, std::ptr::null_mut(), std::ptr::null_mut()) >= 0;
-        (ready && ffi::sws_scale_frame(c, out.as_mut_ptr(), frame.as_ptr()) >= 0)
-            .then_some(())
-            .ok_or_else(failed)
+        ready.then_some(owned).ok_or_else(failed)
     }
+}
+
+fn scale(sws: &mut SwsContext, frame: &AVFrame, out: &mut AVFrame) -> Result<(), MediaError> {
+    // SAFETY: the context was made for these two frames' sizes and formats.
+    #[allow(unsafe_code)]
+    let done = unsafe { ffi::sws_scale_frame(sws.as_mut_ptr(), out.as_mut_ptr(), frame.as_ptr()) };
+    if done < 0 {
+        return Err(MediaError::Ffmpeg("swscale failed".into()));
+    }
+    Ok(())
 }
 
 fn kept_frame(
@@ -260,6 +301,18 @@ const PLANAR: [(ffi::AVPixelFormat, u8, u8, bool, bool, usize); 19] = [
     (ffi::AV_PIX_FMT_YUVA444P16LE, 0, 0, true, false, 2),
 ];
 
+/// Chroma shift across and down, shift up to sixteen bits, U and V in one plane.
+pub(super) const DEEP: [(ffi::AVPixelFormat, u8, u8, u8, bool); 8] = [
+    (ffi::AV_PIX_FMT_YUV420P10LE, 1, 1, 6, false),
+    (ffi::AV_PIX_FMT_YUV422P10LE, 1, 0, 6, false),
+    (ffi::AV_PIX_FMT_YUV444P10LE, 0, 0, 6, false),
+    (ffi::AV_PIX_FMT_YUV420P12LE, 1, 1, 4, false),
+    (ffi::AV_PIX_FMT_YUV422P12LE, 1, 0, 4, false),
+    (ffi::AV_PIX_FMT_YUV444P12LE, 0, 0, 4, false),
+    (ffi::AV_PIX_FMT_P010LE, 1, 1, 0, true),
+    (ffi::AV_PIX_FMT_P210LE, 1, 0, 0, true),
+];
+
 fn yuv_target(format: i32) -> Option<ffi::AVPixelFormat> {
     if PLANAR.iter().any(|p| p.0 == format) {
         return Some(format);
@@ -298,9 +351,12 @@ fn yuv_target(format: i32) -> Option<ffi::AVPixelFormat> {
 }
 
 fn yuv_to_rgba(frame: &AVFrame, matrix: i32, ranged: bool) -> Result<Option<Vec<u8>>, MediaError> {
-    let Some(&(_, across, down, alpha, full, bytes)) = PLANAR.iter().find(|p| p.0 == frame.format)
-    else {
-        return Ok(None);
+    let plain = PLANAR.iter().find(|p| p.0 == frame.format);
+    let deep = DEEP.iter().find(|p| p.0 == frame.format);
+    let (across, down, alpha, full, bytes, up, paired) = match (plain, deep) {
+        (Some(p), _) => (p.1, p.2, p.3, p.4, p.5, 0, false),
+        (_, Some(d)) => (d.1, d.2, false, false, 2, d.3, d.4),
+        _ => return Ok(None),
     };
     let (Ok(w), Ok(h)) = (usize::try_from(frame.width), usize::try_from(frame.height)) else {
         return Ok(None);
@@ -310,16 +366,16 @@ fn yuv_to_rgba(frame: &AVFrame, matrix: i32, ranged: bool) -> Result<Option<Vec<
         (h + (1 << down) - 1) >> down,
     );
     let mut planes: [&[u8]; 4] = [&[]; 4];
-    for (i, plane) in planes
-        .iter_mut()
-        .enumerate()
-        .take(if alpha { 4 } else { 3 })
-    {
+    for (i, plane) in planes.iter_mut().enumerate().take(match (alpha, paired) {
+        (true, _) => 4,
+        (_, true) => 2,
+        _ => 3,
+    }) {
         let Ok(stride) = usize::try_from(frame.linesize[i]) else {
             return Ok(None);
         };
         let (row, rows) = if i == 1 || i == 2 { (cw, ch) } else { (w, h) };
-        let row = row.saturating_mul(bytes);
+        let row = row.saturating_mul(if paired && i == 1 { 2 * bytes } else { bytes });
         if stride < row {
             return Ok(None);
         }
@@ -337,26 +393,34 @@ fn yuv_to_rgba(frame: &AVFrame, matrix: i32, ranged: bool) -> Result<Option<Vec<
         down,
         across,
         alpha,
+        up,
+        paired,
         m: Matrix::new(matrix, full || ranged, bytes == 2),
     };
-    #[cfg(target_arch = "x86_64")]
-    if std::arch::is_x86_feature_detected!("avx2") {
-        // SAFETY: the processor has AVX2, the only thing the copies add.
-        #[allow(unsafe_code)]
-        unsafe {
-            match bytes {
-                1 => frame.fill_avx2::<1>(&mut rgba)?,
-                _ => frame.fill_avx2::<2>(&mut rgba)?,
+    rgba.par_chunks_mut(w.saturating_mul(4 * bytes * BAND).max(1))
+        .enumerate()
+        .try_for_each(|(band, out)| {
+            let top = band * BAND;
+            #[cfg(target_arch = "x86_64")]
+            if std::arch::is_x86_feature_detected!("avx2") {
+                // SAFETY: the processor has AVX2, the only thing the copies add.
+                #[allow(unsafe_code)]
+                return unsafe {
+                    match bytes {
+                        1 => frame.fill_avx2::<1>(top, out),
+                        _ => frame.fill_avx2::<2>(top, out),
+                    }
+                };
             }
-        }
-        return Ok(Some(rgba));
-    }
-    match bytes {
-        1 => frame.fill::<1>(&mut rgba)?,
-        _ => frame.fill::<2>(&mut rgba)?,
-    }
+            match bytes {
+                1 => frame.fill::<1>(top, out),
+                _ => frame.fill::<2>(top, out),
+            }
+        })?;
     Ok(Some(rgba))
 }
+
+const BAND: usize = 64;
 
 struct Planes<'a> {
     planes: [&'a [u8]; 4],
@@ -366,6 +430,8 @@ struct Planes<'a> {
     down: u8,
     across: u8,
     alpha: bool,
+    up: u8,
+    paired: bool,
     m: Matrix,
 }
 
@@ -376,23 +442,26 @@ impl Planes<'_> {
         r: usize,
         n: usize,
     ) -> Result<std::slice::ChunksExact<'_, u8>, MediaError> {
+        Ok(self.plane_row(i, r, n.saturating_mul(B))?.chunks_exact(B))
+    }
+
+    fn plane_row(&self, i: usize, r: usize, bytes: usize) -> Result<&[u8], MediaError> {
         self.planes[i]
             .get(r.saturating_mul(self.strides[i])..)
-            .and_then(|p| p.get(..n.saturating_mul(B)))
-            .map(|p| p.chunks_exact(B))
+            .and_then(|p| p.get(..bytes))
             .ok_or_else(|| MediaError::Ffmpeg("YUV plane shorter than its rows".into()))
     }
 
     /// Integer sums, so the AVX2 build gives the same codes in half the time.
     #[cfg(target_arch = "x86_64")]
     #[target_feature(enable = "avx2")]
-    fn fill_avx2<const B: usize>(&self, rgba: &mut [u8]) -> Result<(), MediaError> {
-        self.fill::<B>(rgba)
+    fn fill_avx2<const B: usize>(&self, top: usize, rgba: &mut [u8]) -> Result<(), MediaError> {
+        self.fill::<B>(top, rgba)
     }
 
     #[inline(always)]
-    fn fill<const B: usize>(&self, rgba: &mut [u8]) -> Result<(), MediaError> {
-        let (w, cw, m) = (self.w, self.cw, &self.m);
+    fn fill<const B: usize>(&self, top: usize, rgba: &mut [u8]) -> Result<(), MediaError> {
+        let (w, cw, m, up) = (self.w, self.cw, &self.m, self.up);
         let (mut sr, mut sg, mut sb) = (vec![0; cw], vec![0; cw], vec![0; cw]);
         let (mut cr, mut cg, mut cb) = (vec![0; w], vec![0; w], vec![0; w]);
         let mut chroma_row = usize::MAX;
@@ -400,16 +469,28 @@ impl Planes<'_> {
             .chunks_exact_mut(w.saturating_mul(4 * B).max(1))
             .enumerate()
         {
+            let r = top + r;
             if r >> self.down != chroma_row {
                 chroma_row = r >> self.down;
-                let u = self.row::<B>(1, chroma_row, cw)?;
-                let v = self.row::<B>(2, chroma_row, cw)?;
                 let shares = sr.iter_mut().zip(sg.iter_mut()).zip(sb.iter_mut());
-                for (((r, g), b), (u, v)) in shares.zip(u.zip(v)) {
-                    let (u, v) = (sample(u) - m.grey, sample(v) - m.grey);
+                let share = |((r, g), b): ((&mut i32, &mut i32), &mut i32), u: &[u8], v: &[u8]| {
+                    let (u, v) = (sample(u, up) - m.grey, sample(v, up) - m.grey);
                     *r = v * m.rv;
                     *g = u * m.gu + v * m.gv;
                     *b = u * m.bu;
+                };
+                if self.paired {
+                    let both = self.plane_row(1, chroma_row, cw.saturating_mul(2 * B))?;
+                    for (to, uv) in shares.zip(both.chunks_exact(2 * B)) {
+                        let (u, v) = uv.split_at(B);
+                        share(to, u, v);
+                    }
+                } else {
+                    let u = self.row::<B>(1, chroma_row, cw)?;
+                    let v = self.row::<B>(2, chroma_row, cw)?;
+                    for (to, (u, v)) in shares.zip(u.zip(v)) {
+                        share(to, u, v);
+                    }
                 }
                 for (to, from) in [(&mut cr, &sr), (&mut cg, &sg), (&mut cb, &sb)] {
                     match self.across {
@@ -421,7 +502,7 @@ impl Planes<'_> {
             }
             let pixels = out.chunks_exact_mut(4 * B).zip(self.row::<B>(0, r, w)?);
             for ((p, y), ((&cr, &cg), &cb)) in pixels.zip(cr.iter().zip(&cg).zip(&cb)) {
-                let l = sample(y) * m.ky + m.oy;
+                let l = sample(y, up) * m.ky + m.oy;
                 if B == 1 {
                     p.copy_from_slice(&[code(l + cr), code(l + cg), code(l + cb), 255]);
                 } else {
@@ -444,10 +525,10 @@ impl Planes<'_> {
 }
 
 #[inline(always)]
-fn sample(s: &[u8]) -> i32 {
+fn sample(s: &[u8], up: u8) -> i32 {
     match s {
         [a] => i32::from(*a),
-        [a, b, ..] => i32::from(u16::from_le_bytes([*a, *b])),
+        [a, b, ..] => i32::from(u16::from_le_bytes([*a, *b]) << up),
         [] => 0,
     }
 }
@@ -555,9 +636,39 @@ mod tests {
         }
         let m = Matrix::new(ffi::SWS_CS_ITU709 as i32, false, true);
         for y in [4096u16, 4097, 4098, 32768, 32769, 60160] {
-            let l = sample(&y.to_le_bytes()) * m.ky + m.oy;
+            let l = sample(&y.to_le_bytes(), 0) * m.ky + m.oy;
             let want = ((f64::from(y) - 4096.0) * 65535.0 / 56064.0).round() as u16;
             assert!(code16(l).abs_diff(want) <= 1);
+        }
+    }
+
+    #[test]
+    fn deep_frames_read_as_they_are_match_the_long_way() {
+        let (w, h) = (322, 130);
+        for (format, across, down, up, paired) in DEEP {
+            let frame = scaled_frame(w, h, format).unwrap();
+            let mut seed = 7u32;
+            for i in 0..if paired { 2 } else { 3 } {
+                let rows = if i > 0 { h >> down } else { h };
+                let len = usize::try_from(frame.linesize[i] / 2 * rows).unwrap();
+                // SAFETY: the plane was just allocated with this many rows.
+                #[allow(unsafe_code)]
+                let plane =
+                    unsafe { std::slice::from_raw_parts_mut(frame.data[i].cast::<u16>(), len) };
+                for v in plane {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    let top = (seed >> 16) as u16 & if up == 4 { 0xfff0 } else { 0xffc0 };
+                    *v = top >> up;
+                }
+            }
+            let target = yuv_target(format).unwrap();
+            let mut long = scaled_frame(w, h, target).unwrap();
+            let mut sws = scale_context(&frame, w, h, target).unwrap();
+            sws.scale_frame(&frame, 0, h, &mut long).unwrap();
+            let matrix = ffi::SWS_CS_ITU709 as i32;
+            let want = yuv_to_rgba(&long, matrix, false).unwrap().unwrap();
+            let got = yuv_to_rgba(&frame, matrix, false).unwrap().unwrap();
+            assert!(got == want, "{format} {across} {down}");
         }
     }
 }

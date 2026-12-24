@@ -1275,7 +1275,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     for (final item in items) {
       if (item case ItemReference_Composition(:final field0)) {
         try {
-          if (field0.getModel().isNodeGraph) {
+          if (field0.isNodeGraph()) {
             graphs[field0.internalid] = field0;
           }
         } catch (_) {
@@ -2514,7 +2514,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
         if (dropped.internalid == widget.comp.internalid) return;
         var nodeGraph = false;
         try {
-          nodeGraph = dropped.getModel().isNodeGraph;
+          nodeGraph = dropped.isNodeGraph();
         } catch (_) {
           return;
         }

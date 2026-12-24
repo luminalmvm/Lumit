@@ -59,15 +59,22 @@ fn sx_turn(px: vec2<f32>, centre: vec2<f32>, degrees: f32) -> vec2<f32> {
 
 fn sx_paint(c: vec4<f32>, uv: vec2<f32>) -> vec4<f32> {
     if (p.paint == 0u) {
-        return c * lumit_sample(uv).a;
+        return c * lumit_load(vec2<i32>(floor(uv * lumit_size()))).a;
     }
     return c;
 }
 
 // A hash of a lattice cell and a salt, 0 to 1, seeded by Seed and the layer.
 fn sx_hash(c: vec2<i32>, salt: u32) -> f32 {
-    var h = (bitcast<u32>(c.x) * 0x8da6b343u) ^ (bitcast<u32>(c.y) * 0xd8163841u) ^ (salt * 0xcb1ab31fu);
-    h ^= (p.seed * 0x9e3779b9u) ^ lumit.seed;
+    return sx_salted(sx_key(c), salt);
+}
+
+fn sx_key(c: vec2<i32>) -> u32 {
+    return (bitcast<u32>(c.x) * 0x8da6b343u) ^ (bitcast<u32>(c.y) * 0xd8163841u) ^ (p.seed * 0x9e3779b9u) ^ lumit.seed;
+}
+
+fn sx_salted(key: u32, salt: u32) -> f32 {
+    var h = key ^ (salt * 0xcb1ab31fu);
     h ^= h >> 16u;
     h *= 0x7feb352du;
     h ^= h >> 15u;
@@ -76,105 +83,113 @@ fn sx_hash(c: vec2<i32>, salt: u32) -> f32 {
     return f32(h >> 8u) / 16777216.0;
 }
 
-// Gradient noise, about -1 to 1, smooth to the second derivative.
-fn sx_perlin(q: vec2<f32>, salt: u32) -> f32 {
-    let i = vec2<i32>(floor(q));
-    let f = q - floor(q);
-    let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-    var v = array<f32, 4>(0.0, 0.0, 0.0, 0.0);
-    for (var k = 0; k < 4; k += 1) {
-        let o = vec2<i32>(k & 1, k >> 1);
-        let a = 6.2831853 * sx_hash(i + o, salt);
-        v[k] = dot(vec2<f32>(cos(a), sin(a)), f - vec2<f32>(o));
+// Progression bends t: Quadratic squares it, Easing eases it in and out.
+fn sc_bend(t_in: f32) -> f32 {
+    if (p.progression == 0u) {
+        return t_in;
     }
-    return mix(mix(v[0], v[1], u.x), mix(v[2], v[3], u.x), u.y) * 1.4142135;
+    let t = clamp(t_in, 0.0, 1.0);
+    return select(t * t * (3.0 - 2.0 * t), t * t, p.progression == 1u);
 }
 
-// Octaves of gradient noise, each twice as fine and `rough` times as strong,
-// normalised to about -1 to 1. Each octave is shifted so no lattice lines meet.
-fn sx_fbm(q: vec2<f32>, octaves: i32, rough: f32, salt: u32) -> f32 {
-    var amp = 1.0;
-    var freq = 1.0;
-    var sum = 0.0;
-    var norm = 0.0;
-    for (var o = 0; o <= clamp(octaves, 0, 8); o += 1) {
-        let shift = vec2<f32>(f32(o) * 0.7548777, f32(o) * 0.5698403);
-        sum += sx_perlin(q * freq + shift, salt + u32(o) * 17u) * amp;
-        norm += amp;
-        amp *= rough;
-        freq *= 2.0;
+// The stops either side of t. Of several at one Position, the last counts
+// from above and the first from below.
+struct ScStops {
+    low: vec4<f32>,
+    high: vec4<f32>,
+    low_at: f32,
+    high_at: f32,
+};
+
+fn sc_stop(s: ScStops, t: f32, position: f32, colour: vec4<f32>) -> ScStops {
+    var o = s;
+    let at = position / 100.0;
+    if (at < t) {
+        if (at >= s.low_at) {
+            o.low = colour;
+            o.low_at = at;
+        }
+    } else if (at < s.high_at) {
+        o.high = colour;
+        o.high_at = at;
     }
-    return sum / max(norm, 1e-6);
+    return o;
 }
 
+fn sc_stops(t: f32) -> ScStops {
+    var s = ScStops(p.colour_1, p.colour_1, -1e9, 1e9);
+    s = sc_stop(s, t, p.position_1, p.colour_1);
+    s = sc_stop(s, t, p.position_2, p.colour_2);
+    if (p.stops > 2) {
+        s = sc_stop(s, t, p.position_3, p.colour_3);
+    }
+    if (p.stops > 3) {
+        s = sc_stop(s, t, p.position_4, p.colour_4);
+    }
+    if (p.stops > 4) {
+        s = sc_stop(s, t, p.position_5, p.colour_5);
+    }
+    if (s.low_at < -1e8) {
+        s.low = s.high;
+    }
+    if (s.high_at > 1e8) {
+        s.high = s.low;
+    }
+    s.low = lumit_premult(s.low);
+    s.high = lumit_premult(s.high);
+    return s;
+}
 
-// The first Stops colours, sorted by Position, read at t (0 to 1), after
-// Progression has bent t: Quadratic squares it, Easing eases it in and out.
 // Colours are mixed premultiplied, so a clear stop fades without a fringe.
 fn sc_ramp(t_in: f32) -> vec4<f32> {
-    var t = t_in;
-    if (p.progression != 0u) {
-        t = clamp(t, 0.0, 1.0);
-        if (p.progression == 1u) {
-            t = t * t;
-        } else {
-            t = t * t * (3.0 - 2.0 * t);
-        }
+    let t = sc_bend(t_in);
+    let s = sc_stops(t);
+    if (p.interpolation == 2u) {
+        return s.low;
     }
-    let n = clamp(p.stops, 2, 5);
-    var pos = array<f32, 5>(p.position_1, p.position_2, p.position_3, p.position_4, p.position_5);
-    var col = array<vec4<f32>, 5>(p.colour_1, p.colour_2, p.colour_3, p.colour_4, p.colour_5);
-    for (var i = 0; i < 5; i += 1) {
-        pos[i] = pos[i] / 100.0;
-        col[i] = lumit_premult(col[i]);
+    var f = clamp((t - s.low_at) / max(s.high_at - s.low_at, 1e-6), 0.0, 1.0);
+    if (p.interpolation == 1u) {
+        f = f * f * (3.0 - 2.0 * f);
     }
-    for (var i = 1; i < n; i += 1) {
-        var j = i;
-        loop {
-            if (j <= 0 || pos[j - 1] <= pos[j]) {
-                break;
-            }
-            let tp = pos[j];
-            pos[j] = pos[j - 1];
-            pos[j - 1] = tp;
-            let tc = col[j];
-            col[j] = col[j - 1];
-            col[j - 1] = tc;
-            j -= 1;
-        }
-    }
-    if (t <= pos[0]) {
-        return col[0];
-    }
-    for (var i = 1; i < n; i += 1) {
-        if (t <= pos[i]) {
-            if (p.interpolation == 2u) {
-                return col[i - 1];
-            }
-            var f = (t - pos[i - 1]) / max(pos[i] - pos[i - 1], 1e-6);
-            if (p.interpolation == 1u) {
-                f = f * f * (3.0 - 2.0 * f);
-            }
-            return mix(col[i - 1], col[i], f);
-        }
-    }
-    return col[n - 1];
+    return mix(s.low, s.high, f);
+}
+fn pf_cover(x: f32, half: f32, gap: f32) -> f32 {
+    return clamp((min(x + half, 1.0 - gap) - max(x - half, gap)) / (2.0 * half), 0.0, 1.0);
 }
 
 fn shade(uv: vec2<f32>) -> vec4<f32> {
     let size = max(p.pixel_size, 1.0);
     let q = sx_turn(lumit_px(uv), vec2<f32>(0.0), p.direction) / size;
-    let lane = i32(floor(q.y));
-    let pace = p.speed * (1.0 + (sx_hash(vec2<i32>(lane, 0), 1u) - 0.5) * 2.0 * p.variation / 100.0);
-    let s = q.x - lumit.time * pace;
-    let cell = vec2<i32>(i32(floor(s)), lane);
-    var c = lumit_premult(p.background);
-    if (sx_hash(cell, 2u) < p.density / 100.0) {
-        let f = vec2<f32>(fract(s), fract(q.y));
-        let g = p.gap / 200.0;
-        if (all(f > vec2<f32>(g)) && all(f < vec2<f32>(1.0 - g))) {
-            c = sc_ramp(sx_hash(cell, 3u));
+    let gap = min(p.gap / 200.0, 0.4999);
+    let half = min(0.5 / (size * max(lumit.comp_scale, 1e-3)), 0.5);
+    // Squares count by how much of the pixel they cover, so they glide, not
+    // hop. It reaches at most the next lane and the next square.
+    let near = floor(q.y);
+    let side = select(1.0, -1.0, q.y - near < 0.5);
+    var sum = vec4<f32>(0.0);
+    var taken = 0.0;
+    for (var j = 0; j < 2; j += 1) {
+        let lane = near + side * f32(j);
+        let across = pf_cover(q.y - lane, half, gap);
+        if (across <= 0.0) {
+            continue;
+        }
+        let pace = p.speed * (1.0 + (sx_hash(vec2<i32>(i32(lane), 0), 1u) - 0.5) * 2.0 * p.variation / 100.0);
+        let s = q.x - lumit.time * pace;
+        let first = floor(s);
+        let way = select(1.0, -1.0, s - first < 0.5);
+        for (var i = 0; i < 2; i += 1) {
+            let at = first + way * f32(i);
+            let share = across * pf_cover(s - at, half, gap);
+            if (share <= 0.0) {
+                continue;
+            }
+            let key = sx_key(vec2<i32>(i32(at), i32(lane)));
+            if (sx_salted(key, 2u) < p.density / 100.0) {
+                sum += sc_ramp(sx_salted(key, 3u)) * share;
+                taken += share;
+            }
         }
     }
-    return sx_paint(c, uv);
+    return sx_paint(lumit_premult(p.background) * (1.0 - min(taken, 1.0)) + sum, uv);
 }

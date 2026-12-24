@@ -244,7 +244,8 @@ fn an_evicted_frame_comes_back_down_and_can_go_back_up() {
     assert_eq!(demoted[0].key, first, "under the name it was held by");
     assert_eq!((demoted[0].width, demoted[0].height), (8, 8));
     assert_eq!(
-        demoted[0].rgba, expected,
+        *lumit_cache::pack::pixels(&demoted[0].rgba, 8, 8).expect("a whole frame"),
+        *expected,
         "the demotion preserves the pixels"
     );
 

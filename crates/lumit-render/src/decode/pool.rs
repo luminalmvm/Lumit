@@ -74,10 +74,15 @@ impl DecodePool {
             decoders: OpenDecoders::default(),
             sources: HashMap::new(),
             frame_cache: lumit_cache::ByteLru::new(DEFAULT_DECODE_CACHE_BYTES),
+            #[cfg(not(target_arch = "wasm32"))]
+            planes: lumit_cache::ByteLru::new(DEFAULT_DECODE_CACHE_BYTES),
+            #[cfg(not(target_arch = "wasm32"))]
+            budget: DEFAULT_DECODE_CACHE_BYTES,
             flow_engine: flow_engine::Lazy::default(),
             synthesis: None,
             refuse_substitution: false,
             hand_over: false,
+            coming: None,
             gpu: None,
             flow_cache: flow_store::FlowCache::new(DEFAULT_FLOW_CACHE_BYTES),
             comp_decodes: 0,
@@ -120,6 +125,9 @@ impl DecodePool {
     pub fn account_against(&mut self, ledger: std::sync::Arc<lumit_budget::Ledger>) {
         self.frame_cache
             .account_against(std::sync::Arc::clone(&ledger), lumit_budget::Tier::Ram);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.planes
+            .account_against(std::sync::Arc::clone(&ledger), lumit_budget::Tier::Ram);
         self.flow_cache
             .account_against(&ledger, lumit_budget::Tier::Ram);
         self.decoders.target.ledger = Some(Arc::clone(&ledger));
@@ -138,7 +146,11 @@ impl DecodePool {
         if !self.ram_pressure().should_trim() {
             return false;
         }
-        self.frame_cache.evict_cold_half() | self.flow_cache.evict_cold_half()
+        #[cfg(not(target_arch = "wasm32"))]
+        let planes = self.planes.evict_cold_half();
+        #[cfg(target_arch = "wasm32")]
+        let planes = false;
+        planes | self.frame_cache.evict_cold_half() | self.flow_cache.evict_cold_half()
     }
 
     #[must_use]
@@ -188,7 +200,11 @@ impl DecodePool {
     /// a number of them is honest where a number of bytes would be invented.
     #[must_use]
     pub fn memory(&self) -> (usize, usize) {
-        (self.frame_cache.used_bytes(), self.decoders.len())
+        #[cfg(not(target_arch = "wasm32"))]
+        let planes = self.planes.used_bytes();
+        #[cfg(target_arch = "wasm32")]
+        let planes = 0;
+        (self.frame_cache.used_bytes() + planes, self.decoders.len())
     }
 
     #[must_use]
@@ -207,7 +223,13 @@ impl DecodePool {
     }
 
     pub fn set_budget(&mut self, bytes: usize) {
+        #[cfg(target_arch = "wasm32")]
         self.frame_cache.set_budget(bytes);
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.budget != bytes {
+            self.budget = bytes;
+            self.share_out(false, 0);
+        }
     }
 
     /// Drop every cached decoded frame, keeping the open decoders (Settings →
@@ -215,7 +237,10 @@ impl DecodePool {
     /// expensive to open again.
     pub fn clear(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
-        self.forget_video();
+        {
+            self.forget_video();
+            self.planes.clear();
+        }
         self.flow_cache.clear();
         self.frame_cache.clear();
         self.decoders.live_stills.clear();
@@ -272,7 +297,7 @@ impl DecodePool {
         source: &lumit_media::sequence::MediaSource,
         frame: usize,
         target_width: Option<u32>,
-        decoded: lumit_media::decode::DecodedFrame,
+        decoded: impl Into<crate::prefetch::Decoded>,
     ) {
         match self.sources.get(&item) {
             Some(known) if known != source => return,
@@ -281,9 +306,18 @@ impl DecodePool {
                 self.sources.insert(item, source.clone());
             }
         }
+        let decoded = match decoded.into() {
+            crate::prefetch::Decoded::Picture(picture) => picture,
+            #[cfg(not(target_arch = "wasm32"))]
+            crate::prefetch::Decoded::Planes(planes) => {
+                return self.file_planes((item, frame, target_width), planes);
+            }
+        };
         if frame == 0 {
             self.decoders.live_stills.remove(&item);
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.share_out(false, decoded.rgba.len());
         self.frame_cache.insert(
             (item, frame, target_width, None),
             CachedFrame {
@@ -310,9 +344,14 @@ impl DecodePool {
         media_epoch: u64,
         progress: &dyn Fn(usize),
     ) -> Result<CompFrame, String> {
+        self.begin_comp(jobs);
+        self.decode_begun(comp, frame, jobs, media_epoch, progress)
+    }
+
+    pub fn begin_comp(&mut self, jobs: &[CompJob]) {
+        self.await_coming(jobs);
         #[cfg(not(target_arch = "wasm32"))]
         self.forget_video();
-        self.comp_decodes += 1;
         self.decoders.next_frame();
         for job in jobs {
             self.settle_job(job);
@@ -322,6 +361,17 @@ impl DecodePool {
         // room that was made for them rather than on top of a cache nobody is
         // about to read.
         self.trim_under_pressure();
+    }
+
+    pub fn decode_begun(
+        &mut self,
+        comp: Uuid,
+        frame: usize,
+        jobs: &[CompJob],
+        media_epoch: u64,
+        progress: &dyn Fn(usize),
+    ) -> Result<CompFrame, String> {
+        self.comp_decodes += 1;
         let ready = self.decode_ahead(jobs);
         if crate::cancel::requested() {
             return Err(crate::cancel::CANCELLED.to_owned());

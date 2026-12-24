@@ -212,6 +212,7 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
 
   List<LayerBox> get _selected {
     final ids = widget.uiState.selectedLayerIds;
+    if (ids.isEmpty) return const [];
     return [for (final box in widget.boxes) if (ids.contains(box.id)) box];
   }
 

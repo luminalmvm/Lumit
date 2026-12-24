@@ -709,6 +709,7 @@ pub(super) fn one_turn(
                     // multisample attachment either.
                     if !caching || (state.fill_exhausted && state.backup_exhausted) {
                         state.renderer.drop_attachments();
+                        crate::render::let_go_if_unused();
                     }
                 }
                 None

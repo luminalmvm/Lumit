@@ -146,7 +146,7 @@ impl Realiser<'_> {
     /// `l`'s picture before it is lit or placed, how much its effects grew
     /// it, and the depth the mesh pass drew beside it when it is a model,
     /// which takes `shadows` and the comp's environment. `fx_ms` gathers each effect's own time when the
-    /// frame is profiled.
+    /// frame is profiled. `seen` is what of the comp can show it.
     pub(super) fn layer_picture(
         &self,
         l: &CompLayerDraw,
@@ -158,6 +158,7 @@ impl Realiser<'_> {
             Option<&lumit_gpu::fx::environment::EnvironmentLight>,
         ),
         fx_ms: &mut Option<Vec<f32>>,
+        seen: Option<[f32; 4]>,
     ) -> (wgpu::Texture, (f32, f32), Option<wgpu::Texture>) {
         let mut model_depth = None;
         let stood_in = self.stood_in();
@@ -391,7 +392,7 @@ impl Realiser<'_> {
                 planes: &planes,
                 late: Some(&late),
                 neighbour: one_by_one.then_some(&fetch as &dyn Fn(i32) -> Option<wgpu::Texture>),
-                trimmed: false,
+                most: seen.and_then(|seen| super::grow::shown_room(l, (w, h), seen)),
             };
             crate::fxops::run_ops(
                 self.fx,

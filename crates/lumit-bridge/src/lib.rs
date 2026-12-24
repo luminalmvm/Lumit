@@ -102,6 +102,8 @@ mod extension_edit;
 mod faults;
 mod footage;
 mod framecache;
+#[cfg(windows)]
+mod heap;
 mod lanes;
 #[cfg(feature = "media")]
 mod layered;

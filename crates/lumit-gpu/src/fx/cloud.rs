@@ -1,12 +1,14 @@
 use super::environment::{self, EnvironmentLight};
 use super::FxEngine;
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 use bytemuck::Zeroable;
 use glam::{Mat4, Vec3};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 mod cache;
+#[cfg(test)]
+mod cache_tests;
 pub mod map;
 pub mod shutter;
 
@@ -298,7 +300,7 @@ impl CloudFx {
         });
         let source =
             shader_source("", include_str!("../cloud_bake.wgsl")).replace("@group(1)", "@group(0)");
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("cloud-bake"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });
@@ -399,7 +401,7 @@ impl Noise {
                 resource: wgpu::BindingResource::TextureView(&views[v]),
             }),
         });
-        let module = device.create_shader_module(wgpu::include_wgsl!("../cloud_noise.wgsl"));
+        let module = device.own_shader(wgpu::include_wgsl!("../cloud_noise.wgsl"));
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("cloud-noise"),
             bind_group_layouts: &[&layout],

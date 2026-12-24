@@ -2,6 +2,7 @@
 // Aliased, and not as `ui`: this file already calls the session state `ui`, and
 // a local of that name would shadow the prefix where it is needed.
 import 'dart:async';
+import 'dart:collection';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as dartui;
@@ -91,6 +92,26 @@ import 'viewer_zoom.dart';
 // it; re-exported here because every panel that draws a picture imports this.
 export '../state/viewer_view.dart' show ViewerChannel;
 import '../state/viewer_view.dart' show ViewerChannel;
+
+class _BoxesWhenRead extends ListBase<LayerBox> {
+  final List<LayerBox> Function() _walk;
+  late final List<LayerBox> _held = _walk();
+
+  _BoxesWhenRead(this._walk);
+
+  @override
+  int get length => _held.length;
+
+  @override
+  set length(int _) => throw UnsupportedError('read only');
+
+  @override
+  LayerBox operator [](int index) => _held[index];
+
+  @override
+  void operator []=(int index, LayerBox value) =>
+      throw UnsupportedError('read only');
+}
 
 /// What is painted around the picture.
 ///
@@ -986,7 +1007,9 @@ class ViewerStage extends StatelessWidget {
                   uiState.pickedEffects,
                 ]),
                 builder: (context, _) {
-                  final boxes = _boxes();
+                  final boxes = uiState.playing.value
+                      ? _BoxesWhenRead(_boxes)
+                      : _boxes();
                   final state = Provider.of<LumitState>(context, listen: false);
                   return Stack(
                     children: [
@@ -1145,7 +1168,8 @@ class ViewerStage extends StatelessWidget {
                         active: uiState.tools.tool.group == ToolGroup.rotate,
                         comp: comp,
                         uiState: uiState,
-                        boxes: [...boxes, ..._cameraBoxes()],
+                        boxes: _BoxesWhenRead(
+                            () => [...boxes, ..._cameraBoxes()]),
                         mark: t.textPrimary,
                         outline: t.surface0,
                         onChanged: onChanged,

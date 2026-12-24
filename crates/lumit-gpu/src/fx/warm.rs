@@ -108,7 +108,7 @@ impl super::FxEngine {
     }
 
     #[must_use]
-    pub fn kernels_of_their_own() -> [fn(&crate::GpuContext); 18] {
+    pub fn kernels_of_their_own() -> [fn(&crate::GpuContext); 19] {
         use super::*;
         [
             |ctx| {
@@ -130,6 +130,7 @@ impl super::FxEngine {
             |ctx| sampled::build(ctx),
             |ctx| pixel_sort::build(ctx),
             |ctx| median_net::build(ctx),
+            |ctx| drop(clone_cover::Kernel::new(ctx)),
             |ctx| drop(clone_deformer::CloneDeformerKernels::new(ctx)),
         ]
     }

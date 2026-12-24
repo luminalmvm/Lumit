@@ -255,7 +255,7 @@ pub(crate) fn sources(doc: &Document, project_dir: &Path, all: bool) -> Vec<Pack
 /// `first`, followed by the rest of its numbered run when the item is an
 /// image sequence. Working out a run is the decoder crate's job, so a build
 /// without it packs the one file it can name.
-fn run_files(first: PathBuf, sequence: bool) -> Vec<PathBuf> {
+pub(crate) fn run_files(first: PathBuf, sequence: bool) -> Vec<PathBuf> {
     #[cfg(feature = "media")]
     if sequence {
         if let Some(run) = lumit_media::sequence::detect(&first) {

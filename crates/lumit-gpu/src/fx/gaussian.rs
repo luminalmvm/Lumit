@@ -311,6 +311,7 @@ impl FxEngine {
             [w.div_ceil(LINES), h.div_ceil(TILE)]
         };
         let params = bytemuck::bytes_of(p);
+        ctx.fills(dst, w, h, &[src, orig]);
         self.dispatch_groups(ctx, &self.blur, src, orig, matte, dst, groups, params);
     }
 }

@@ -538,30 +538,57 @@ void main() {
             reason: 'Undo lights up with the edit');
 
         final afterEdit = menus();
-        p.uiState.selectedLayers.value =
-            List.of(p.uiState.selectedLayers.value);
+        p.state.project!.newFolder(name: 'Sound');
+        p.state.notifyDocumentChanged();
+        await tester.pump();
+        await tester.pump();
+        expect(identical(menus(), afterEdit), isTrue,
+            reason: 'every row says what it said, so the system hears nothing');
+        final had = p.state.project!.getItems().length;
+        undo().onSelected!();
+        expect(p.state.project!.getItems(), hasLength(had - 1),
+            reason: 'and a row still does what it would do now');
+        await tester.pump();
+
+        final comp = p.state.project!.newComposition(name: 'Main');
+        p.uiState.setSelectedComp(comp);
+        comp.addSolidLayer();
+        p.state.notifyDocumentChanged();
+        await tester.pump();
+        await tester.pump();
+        final unselected = menus();
+        p.uiState.selectedLayers.value = [p.uiState.model.layers.first.layer];
         // Twice: the read follows the notification by a microtask, and with
         // nothing else asking for a frame the first pump is what runs it.
         await tester.pump();
         await tester.pump();
-        expect(identical(menus(), afterEdit), isFalse);
+        expect(identical(menus(), unselected), isFalse,
+            reason: 'the Layer menu lights up with a layer picked');
 
-        final afterPick = menus();
+        PlatformMenuItem row(String label) =>
+            under(menus()).lastWhere((row) => row.label == label);
+        p.uiState.selectedLayers.value = const [];
+        await tester.pump();
+        await tester.pump();
+        expect(row('Copy').onSelected, isNull);
         p.uiState.selectedEffects.value = [
           UuidValue.fromString(const Uuid().v4())
         ];
         await tester.pump();
         await tester.pump();
-        expect(identical(menus(), afterPick), isFalse);
+        expect(row('Copy').onSelected, isNotNull,
+            reason: 'Copy lights up with an effect picked');
 
-        final afterEffect = menus();
-        p.uiState.playheadFrame.value = 7;
+        final layer = p.uiState.model.layers.first.layer;
+        p.uiState.selectedEffects.value = const [];
+        p.uiState.selectedLayers.value = [layer];
         await tester.pump();
-        expect(identical(menus(), afterEffect), isTrue,
-            reason: 'not while the playhead is still moving');
+        p.uiState.playheadFrame.value = 7;
         await tester.pump(const Duration(milliseconds: 150));
         await tester.pump();
-        expect(identical(menus(), afterEffect), isFalse);
+        row('Add at playhead').onSelected!();
+        expect(layer.getInfo().markers.single.frame.toInt(), 7,
+            reason: 'a row acts at the frame the playhead came to rest on');
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }

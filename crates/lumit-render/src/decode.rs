@@ -377,6 +377,10 @@ pub struct DecodePool {
     /// entry is replaced when its item's file is.
     sources: HashMap<Uuid, lumit_media::sequence::MediaSource>,
     frame_cache: lumit_cache::ByteLru<FrameCacheKey, CachedFrame>,
+    #[cfg(not(target_arch = "wasm32"))]
+    planes: lumit_cache::ByteLru<(Uuid, usize, Option<u32>), ahead_planes::Planes>,
+    #[cfg(not(target_arch = "wasm32"))]
+    budget: usize,
     /// Flow backend, created on the first Flow-policy frame. Uses [`Self::gpu`]
     /// — the renderer's own device — when the pool was given one, so flow runs
     /// where the frames are already going rather than on a second device of its
@@ -402,6 +406,7 @@ pub struct DecodePool {
     /// abandons the run (docs/08 §3.1, docs/impl/addons.md §6.3).
     refuse_substitution: bool,
     hand_over: bool,
+    coming: Option<std::sync::Weak<coming::Coming>>,
     gpu: Option<lumit_gpu::GpuContext>,
     /// Measured flow pairs, so a scrub does not remeasure and the two
     /// consumers of a layer's motion share one measurement.
@@ -584,6 +589,7 @@ fn decode(
             }
         }
     }
+    let _decoding = crate::prefetch::Decoding::begin();
     let stood_in = lumit_media::stand_ins();
     let (out, frame, keep) = match lumit_media::read_own(&req.source, req.frame, req.target_width) {
         Some(out) => (out.map_err(|e| e.to_string())?, req.frame, true),
@@ -974,7 +980,10 @@ pub(crate) fn opened(
 }
 
 mod ahead;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod ahead_planes;
 mod card_pairs;
+pub(crate) mod coming;
 mod deep_pair;
 mod flow_engine;
 mod flow_store;

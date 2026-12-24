@@ -290,7 +290,7 @@ class _VectorWindowState extends State<_VectorWindow>
       for (final item in items) {
         if (item case ItemReference_Composition(:final field0)) {
           final graph = _nodeGraphs[field0.internalid] ??=
-              field0.getModel().isNodeGraph;
+              field0.isNodeGraph();
           rows.add(_CompRow(field0, item.name(), graph));
         } else if (item case ItemReference_Folder(:final field0)) {
           walk(field0.getChildren());

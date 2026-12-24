@@ -26,6 +26,7 @@ pub(super) fn walk(
         held,
         ..
     } = *ctx;
+    let shown_size = lumit_core::shown_size::ShownSize::new(doc);
     let seen = shared
         .filter(|_| held.is_some() || ctx.shaders.is_some())
         .map(|shared| {
@@ -380,7 +381,7 @@ pub(super) fn walk(
                         // `Stamper::stamp_layer`.
                         let shown = quality
                             .shown_size
-                            .then(|| lumit_core::shown_size::largest_scale(doc, layer))
+                            .then(|| shown_size.largest_scale(layer))
                             .flatten();
                         quality.target_width_shown(nat_w, shown)
                     };
@@ -814,7 +815,7 @@ pub(super) fn walk(
                     // same in `Stamper::stamp_layer`.
                     let shown = quality
                         .shown_size
-                        .then(|| lumit_core::shown_size::largest_scale(doc, layer))
+                        .then(|| shown_size.largest_scale(layer))
                         .flatten();
                     quality.target_width_shown(nat_w, shown)
                 };

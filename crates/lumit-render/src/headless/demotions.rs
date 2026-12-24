@@ -116,13 +116,6 @@ impl HeadlessRenderer {
                 None => still_running.push(demotion),
                 Some(Ok(rgba)) => {
                     drop(demotion.room.take());
-                    if demotion.backup {
-                        if let Some(held) =
-                            self.frame_textures.peek_mut(&(demotion.key, demotion.bgra))
-                        {
-                            held.from_lower_tier = true;
-                        }
-                    }
                     done.push(DemotedFrame {
                         key: demotion.key,
                         width,
@@ -131,6 +124,7 @@ impl HeadlessRenderer {
                         bgra: demotion.bgra,
                         cost_ms: demotion.cost_ms,
                         provenance: demotion.provenance,
+                        still_on_card: demotion.backup,
                     });
                 }
                 Some(Err(_)) => self.demotions_failed += 1,

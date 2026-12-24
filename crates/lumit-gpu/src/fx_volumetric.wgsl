@@ -356,16 +356,38 @@ fn haze_over(o: vec4<f32>, s: vec4<f32>) -> vec4<f32> {
     return vec4<f32>(o.rgb * s.a + s.rgb, a);
 }
 
+var<workgroup> hazy_near: atomic<u32>;
+
+fn haze_in(first: vec2<i32>, k: i32) -> bool {
+    let half = vec2<i32>(textureDimensions(scatter));
+    let c = clamp(first + vec2<i32>(k % 10, k / 10), vec2<i32>(0), half - vec2<i32>(1));
+    return any(textureLoad(scatter, c, 0) != vec4<f32>(0.0, 0.0, 0.0, 1.0));
+}
+
 @compute @workgroup_size(8, 8)
-fn haze_apply(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn haze_apply(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(workgroup_id) wid: vec3<u32>,
+    @builtin(local_invocation_index) lane: u32) {
     let size = vec2<i32>(textureDimensions(src));
     let xy = vec2<i32>(gid.xy);
+    if (lane == 0u) {
+        atomicStore(&hazy_near, 0u);
+    }
+    workgroupBarrier();
+    let corner = (vec2<f32>(wid.xy * 8u) + vec2<f32>(0.5)) / f32(march_step()) - vec2<f32>(0.5);
+    let first = vec2<i32>(floor(corner)) - vec2<i32>(1);
+    if (haze_in(first, i32(lane)) || (lane < 36u && haze_in(first, i32(lane) + 64))) {
+        atomicStore(&hazy_near, 1u);
+    }
+    workgroupBarrier();
     if (xy.x >= size.x || xy.y >= size.y) {
         return;
     }
     let o = textureLoad(src, xy, 0);
     let stops = stops_at(xy);
-    let whole = haze_near(xy, stops.y, false);
+    var whole = vec4<f32>(textureLoad(embers, xy, 0).rgb, 1.0);
+    if (atomicLoad(&hazy_near) != 0u) {
+        whole = haze_near(xy, stops.y, false);
+    }
     var seen = haze_over(o, whole);
     let hazy = whole.a < 1.0 || any(whole.rgb > vec3<f32>(0.0));
     if (hazy && stops.x < stops.y && textureDimensions(ahead).x > 1u) {

@@ -44,10 +44,9 @@
 //!
 //! # Synchronisation
 //!
-//! After the copy we `poll(Wait)` so the GPU has finished writing before Flutter
-//! is told the frame is ready. A `Managed` texture is then synchronised and waited
-//! on too, so the system-memory copy Flutter reads holds the whole new frame. We
-//! render into the *same* surface each frame.
+//! We wait for the copy before Flutter is told the frame is ready. A `Managed`
+//! texture is then synchronised and waited on too, so the system-memory copy
+//! Flutter reads is whole. We render into the *same* surface each frame.
 
 #![allow(unsafe_code)]
 // `objc`'s `sel!` expansion tests `feature = "cargo-clippy"`, a feature no crate
@@ -90,7 +89,9 @@ pub struct SharedIoSurface {
     pub texture: wgpu::Texture,
     /// The surface itself, retained by us (`IOSurfaceCreate` returns +1).
     surface: IOSurfaceRef,
-    managed: Option<(metal::Texture, metal::CommandQueue)>,
+    target: metal::Texture,
+    queue: metal::CommandQueue,
+    managed: bool,
     id: u32,
     pub width: u32,
     pub height: u32,
@@ -132,7 +133,7 @@ impl SharedIoSurface {
                     texture_from_surface(&raw_device, surface, width, height)
                 })
         };
-        let (hal_texture, managed) = match made {
+        let (hal_texture, target, queue) = match made {
             Ok(made) => made,
             Err(e) => {
                 unsafe { CFRelease(surface as CFTypeRef) };
@@ -163,7 +164,9 @@ impl SharedIoSurface {
         Ok(Self {
             texture,
             surface,
-            managed,
+            managed: target.storage_mode() == metal::MTLStorageMode::Managed,
+            target,
+            queue,
             id: unsafe { IOSurfaceGetID(surface) },
             width,
             height,
@@ -207,18 +210,51 @@ impl SharedIoSurface {
         self.synchronise();
     }
 
+    /// [`Self::present`], waiting only for `handed` and not the frames behind it.
+    pub fn present_made(
+        &self,
+        gpu: &GpuContext,
+        display: &wgpu::Texture,
+        handed: Option<&wgpu::SubmissionIndex>,
+    ) {
+        let copied = handed.filter(|_| !gpu.device_lost()).is_some_and(|index| {
+            let wait = wgpu::Maintain::WaitForSubmissionIndex(index.clone());
+            gpu.forget_finished(gpu.device.poll(wait));
+            // SAFETY: `display` outlives the copy, which finishes before this returns.
+            unsafe {
+                display.as_hal::<wgpu::hal::api::Metal, _, _>(|from| {
+                    from.is_some_and(|from| self.blit(Some(from.raw_handle())))
+                })
+            }
+        });
+        if !copied {
+            self.present(gpu, display);
+        }
+    }
+
     fn synchronise(&self) {
-        let Some((texture, queue)) = &self.managed else {
-            return;
-        };
+        if self.managed {
+            self.blit(None);
+        }
+    }
+
+    fn blit(&self, from: Option<&metal::Texture>) -> bool {
         objc::rc::autoreleasepool(|| {
-            let commands = queue.new_command_buffer();
+            let commands = self.queue.new_command_buffer();
             let blit = commands.new_blit_command_encoder();
-            blit.synchronize_resource(texture);
+            if let Some(from) = from {
+                let start = metal::MTLOrigin { x: 0, y: 0, z: 0 };
+                let size = metal::MTLSize::new(u64::from(self.width), u64::from(self.height), 1);
+                blit.copy_from_texture(from, 0, 0, start, size, &self.target, 0, 0, start);
+            }
+            if self.managed {
+                blit.synchronize_resource(&self.target);
+            }
             blit.end_encoding();
             commands.commit();
             commands.wait_until_completed();
-        });
+            commands.status() == metal::MTLCommandBufferStatus::Completed
+        })
     }
 }
 
@@ -257,7 +293,7 @@ fn create_surface(width: u32, height: u32) -> Result<IOSurfaceRef, String> {
 }
 
 /// Ask Metal for a texture backed by `surface` and wrap it as a wgpu-hal Metal
-/// texture, plus a queue to synchronise it on when it is `Managed`. The hal
+/// texture, plus the texture itself and a queue to copy to it on. The hal
 /// texture owns the `MTLTexture`, which retains the surface while it lives.
 ///
 /// # Safety
@@ -271,7 +307,8 @@ unsafe fn texture_from_surface(
 ) -> Result<
     (
         wgpu::hal::metal::Texture,
-        Option<(metal::Texture, metal::CommandQueue)>,
+        metal::Texture,
+        metal::CommandQueue,
     ),
     String,
 > {
@@ -300,18 +337,13 @@ unsafe fn texture_from_surface(
     }
     // `new…` hands back a +1 reference, which `Texture::from_ptr` adopts.
     let texture = metal::Texture::from_ptr(raw);
-    let managed = if unified {
-        None
-    } else {
-        let queue = device.new_command_queue();
-        if queue.as_ptr().is_null() {
-            return Err("iosurface texture: newCommandQueue returned nil".into());
-        }
-        Some((texture.clone(), queue))
-    };
+    let queue = device.new_command_queue();
+    if queue.as_ptr().is_null() {
+        return Err("iosurface texture: newCommandQueue returned nil".into());
+    }
 
     let hal_texture = wgpu::hal::metal::Device::texture_from_raw(
-        texture,
+        texture.clone(),
         SHARED_FORMAT,
         metal::MTLTextureType::D2,
         1,
@@ -322,7 +354,7 @@ unsafe fn texture_from_surface(
             depth: 1,
         },
     );
-    Ok((hal_texture, managed))
+    Ok((hal_texture, texture, queue))
 }
 
 #[cfg(test)]
@@ -404,5 +436,40 @@ mod tests {
         unsafe { IOSurfaceUnlock(shared.surface, LOCK_READ_ONLY, &mut seed) };
 
         assert_ne!(shared.handle(), 0, "the surface must have a lookup id");
+    }
+
+    #[test]
+    fn a_frame_presented_alone_matches_one_presented_in_line() {
+        let Ok(gpu) = GpuContext::headless() else {
+            eprintln!("skipping: no Metal adapter");
+            return;
+        };
+        let (w, h) = (6, 3);
+        let Ok(shared) = SharedIoSurface::new(&gpu, w, h) else {
+            eprintln!("skipping: no surface");
+            return;
+        };
+        let read = || {
+            let (mut seed, row) = (0u32, w as usize * 4);
+            unsafe {
+                IOSurfaceLock(shared.surface, LOCK_READ_ONLY, &mut seed);
+                let base = IOSurfaceGetBaseAddress(shared.surface);
+                let stride = IOSurfaceGetBytesPerRow(shared.surface);
+                let bytes: Vec<u8> = (0..h as usize)
+                    .flat_map(|y| std::slice::from_raw_parts(base.add(y * stride), row))
+                    .copied()
+                    .collect();
+                IOSurfaceUnlock(shared.surface, LOCK_READ_ONLY, &mut seed);
+                bytes
+            }
+        };
+        let engine = crate::ColourEngine::new(&gpu);
+        for (k, alone) in [(1u8, true), (3, false), (7, true)] {
+            let bytes: Vec<u8> = (0..(w * h * 4) as u8).map(|v| v.wrapping_mul(k)).collect();
+            let frame = engine.upload_display8(&gpu, &bytes, w, h, true).unwrap();
+            let handed = gpu.hand_over().filter(|_| alone);
+            shared.present_made(&gpu, &frame, handed.as_ref());
+            assert_eq!(read(), bytes);
+        }
     }
 }

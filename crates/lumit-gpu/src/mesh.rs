@@ -10,12 +10,13 @@
 use crate::composite::scaled_size;
 use crate::fx::environment::{self, EnvironmentLight};
 use crate::fx::lighting::{
-    gpu_light, GpuLight, LightingFx, LightingLight, LightingMaterial, LightingShadows,
-    ShadowCasters, MAX_LIT_LIGHTS,
+    gpu_light, GpuLight, LightingFx, LightingKind, LightingLight, LightingMaterial,
+    LightingShadows, ShadowCasters, MAX_LIT_LIGHTS,
 };
 use crate::fx::FxEngine;
 use crate::GpuContext;
 use glam::{Mat3, Mat4, Vec3};
+use look::uses;
 use lumit_scene::ModelScene;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -159,16 +160,17 @@ pub(crate) struct GpuModel {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     parts: Vec<Part>,
-    /// Each material's bind group, whether it blends, whether it is
-    /// double-sided and the samplers it reads with. The last is glTF's
-    /// default, for parts with none.
-    materials: Vec<(wgpu::BindGroup, bool, bool, wgpu::BindGroup)>,
+    /// The last is glTF's default, for parts with none.
+    materials: Vec<look::Surface>,
     /// Its edges as lines, made the first time a view draws them.
     edges: OnceLock<(wgpu::Buffer, lumit_budget::Reservation)>,
     kept: Vec<look::Kept>,
     deforms: Option<deform::Deforms>,
     _held: Option<lumit_budget::Reservation>,
 }
+
+/// A pipeline of [`MeshFx::sets`], and what its shader has in it.
+type Kind = (usize, u32);
 
 pub(crate) struct MeshFx {
     shader: wgpu::ShaderModule,
@@ -194,7 +196,7 @@ pub(crate) struct MeshFx {
     /// double-sided, then depth alone, culled and double-sided, then lines
     /// ([`WIRE`]). Each is made the first time a draw needs it, as making one
     /// takes a while.
-    sets: Mutex<HashMap<(u32, usize), Arc<wgpu::RenderPipeline>>>,
+    sets: Mutex<HashMap<(u32, Kind), Arc<wgpu::RenderPipeline>>>,
     add: wgpu::RenderPipeline,
     white: wgpu::Texture,
     shared: look::Shared,
@@ -213,10 +215,15 @@ struct Scratch {
 impl MeshFx {
     fn pipeline(
         &self,
-        device: &wgpu::Device,
+        ctx: &GpuContext,
         samples: u32,
-        set: usize,
+        (set, uses): Kind,
     ) -> Arc<wgpu::RenderPipeline> {
+        let has: HashMap<String, f64> = look::uses::NAMES
+            .iter()
+            .map(|&(bit, name)| (name.to_owned(), f64::from(u8::from(uses & bit != 0))))
+            .collect();
+        let device = &ctx.device;
         let build = || {
             if set == WIRE {
                 return Arc::new(display::wire_pipeline(
@@ -252,7 +259,10 @@ impl MeshFx {
                             blend: blend.then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                             write_mask: writes,
                         })],
-                        compilation_options: Default::default(),
+                        compilation_options: wgpu::PipelineCompilationOptions {
+                            constants: &has,
+                            ..Default::default()
+                        },
                     }),
                     primitive: wgpu::PrimitiveState {
                         cull_mode: cull,
@@ -270,7 +280,7 @@ impl MeshFx {
                         ..Default::default()
                     },
                     multiview: None,
-                    cache: None,
+                    cache: ctx.pipeline_cache(),
                 })
             };
             let cull = set.is_multiple_of(2).then_some(wgpu::Face::Back);
@@ -281,7 +291,7 @@ impl MeshFx {
             Arc::new(make(set == 2 || set == 3, cull, writes))
         };
         match self.sets.lock() {
-            Ok(mut sets) => Arc::clone(sets.entry((samples, set)).or_insert_with(build)),
+            Ok(mut sets) => Arc::clone(sets.entry((samples, (set, uses))).or_insert_with(build)),
             Err(_) => build(),
         }
     }
@@ -448,8 +458,13 @@ impl MeshFx {
         let look = |p: &Part| {
             materials
                 .get(p.material)
-                .map_or((false, false), |m| (m.1, m.2))
+                .map_or((false, false, 0), |m| (m.blends, m.double, m.uses))
         };
+        let lit_by = |yes: bool, what: u32| if yes { what } else { 0 };
+        let area = view.lights.iter().any(|l| l.kind == LightingKind::Area);
+        let around = lit_by(view.environment.is_some() && !m.unlit, uses::ENVIRONMENT)
+            | lit_by(area, uses::AREA)
+            | lit_by(casters.is_some() || maps.is_some(), uses::SHADOWS);
         let order_of = |model: &'_ GpuModel| {
             let mut order: Vec<usize> = (0..model.parts.len()).collect();
             order.sort_by(|&a, &b| {
@@ -510,10 +525,10 @@ impl MeshFx {
                 let offset = next * stride;
                 next += 1;
                 bytes[offset as usize..][..size].copy_from_slice(bytemuck::bytes_of(&uniform));
-                let (blend, double) = look(p);
+                let (blend, double, uses) = look(p);
                 let both = double || mirrored || view.display.faces;
                 let set = usize::from(blend) * 2 + usize::from(both);
-                these.push((p, offset as u32, set));
+                these.push((p, offset as u32, (set, uses | around)));
             }
             draws.push(these);
         }
@@ -568,17 +583,21 @@ impl MeshFx {
         let msaa_view = msaa.as_ref().map(view_of);
         let blurred = draws.len() > 1;
         // Depth alone never blends, and is culled as the part is.
-        let depth_set = |set: usize| 4 + set % 2;
-        let mut pipelines: [Option<Arc<wgpu::RenderPipeline>>; 7] = Default::default();
+        let depth_set =
+            |(set, uses): Kind| (4 + set % 2, uses & (uses::PICTURES | uses::PROJECTOR));
+        let mut pipelines: HashMap<Kind, Arc<wgpu::RenderPipeline>> = HashMap::new();
+        let wire = (WIRE, 0);
         let edges = model.edges.get();
         let edges = edges.filter(|_| view.display.draws_wires());
         if edges.is_some() {
-            pipelines[WIRE] = Some(self.pipeline(&ctx.device, samples, WIRE));
+            pipelines.insert(wire, self.pipeline(ctx, samples, wire));
         }
         for &(_, _, set) in draws.iter().flatten() {
             let wanted = std::iter::once(set).chain(blurred.then(|| depth_set(set)));
             for set in wanted {
-                pipelines[set].get_or_insert_with(|| self.pipeline(&ctx.device, samples, set));
+                pipelines
+                    .entry(set)
+                    .or_insert_with(|| self.pipeline(ctx, samples, set));
             }
         }
         let shutter = blur::Shutter::new(ctx, self, (tw, th), draws.len());
@@ -608,7 +627,7 @@ impl MeshFx {
                 .forget_lifetime()
         };
         let draw_parts = |pass: &mut wgpu::RenderPass<'_>,
-                          these: &[(&Part, u32, usize)],
+                          these: &[(&Part, u32, Kind)],
                           k: usize,
                           depth: bool| {
             // Only a solid has a model for each sample, and a solid has no
@@ -618,33 +637,34 @@ impl MeshFx {
             let mut rest = true;
             pass.set_index_buffer(at.indices.slice(..), wgpu::IndexFormat::Uint32);
             for &(p, offset, set) in these.iter().filter(|_| view.display.draws_faces()) {
-                let Some((group, _, _, samplers)) = materials.get(p.material) else {
+                let Some(surface) = materials.get(p.material) else {
                     continue;
                 };
-                let Some(pipeline) = &pipelines[if depth { depth_set(set) } else { set }] else {
+                let set = if depth { depth_set(set) } else { set };
+                let Some(pipeline) = pipelines.get(&set) else {
                     continue;
                 };
                 pass.set_pipeline(pipeline);
                 pass.set_bind_group(0, &frame_group, &[offset]);
-                pass.set_bind_group(1, group, &[]);
-                pass.set_bind_group(2, samplers, &[]);
+                pass.set_bind_group(1, &surface.group, &[]);
+                pass.set_bind_group(2, &surface.samplers, &[]);
                 pass.set_bind_group(3, &shadows_group, &[]);
                 let base = posed.bind(pass, p, k, &mut rest);
                 pass.draw_indexed(p.first..p.first + p.count, base, 0..places.len() as u32);
             }
             // Each triangle's edges, two indices for each of its corners.
-            let (Some((lines, _)), Some(wire), false) = (edges, &pipelines[WIRE], depth) else {
+            let (Some((lines, _)), Some(wire), false) = (edges, pipelines.get(&wire), depth) else {
                 return;
             };
             pass.set_index_buffer(lines.slice(..), wgpu::IndexFormat::Uint32);
             pass.set_pipeline(wire);
             for &(p, offset, _) in these {
-                let Some((group, _, _, samplers)) = model.materials.get(p.material) else {
+                let Some(surface) = model.materials.get(p.material) else {
                     continue;
                 };
                 pass.set_bind_group(0, &frame_group, &[offset]);
-                pass.set_bind_group(1, group, &[]);
-                pass.set_bind_group(2, samplers, &[]);
+                pass.set_bind_group(1, &surface.group, &[]);
+                pass.set_bind_group(2, &surface.samplers, &[]);
                 pass.set_bind_group(3, &shadows_group, &[]);
                 let base = posed.bind(pass, p, k, &mut rest);
                 let lines = p.first * 2..(p.first + p.count) * 2;

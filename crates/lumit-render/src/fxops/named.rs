@@ -12,7 +12,10 @@ impl LayerInput {
                 list.iter().for_each(|(l, _)| l.feed(h));
                 h
             }
-            LayerInput::Texture(_) | LayerInput::Depth(..) | LayerInput::Late => h,
+            LayerInput::Texture(_)
+            | LayerInput::Depth(..)
+            | LayerInput::Part(..)
+            | LayerInput::Late => h,
         };
     }
 }

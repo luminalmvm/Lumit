@@ -91,7 +91,8 @@ import 'normalise_commands.dart';
 import 'placeholder.dart';
 import 'sound_mix_row_frb.dart' show SoundMixLane;
 import 'spectral_lane_frb.dart';
-import 'timeline_bar_frb.dart' show BarGrab, KeySummary;
+import 'timeline_bar_frb.dart'
+    show BarGrab, KeySummary, footageInfoOf, soundingLayerKinds, unseenLayerKinds;
 import 'timeline_clip.dart' show clipMarks;
 import 'timeline_extras_frb.dart';
 import 'timeline_key_lane_frb.dart';
@@ -966,6 +967,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   /// the build. Both mean probing the source, so both are asked once per layer
   /// and remembered.
   void _refreshProbes(List<BridgeLayerEntry> layers) {
+    final asked = <UuidValue, Future<BridgeMediaInfo?>>{};
     for (final entry in layers) {
       final id = entry.layer.internallayerId.toString();
       if (!_asks.due(context, entry, settled: _hasAudio[id] ?? false)) continue;
@@ -979,7 +981,16 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       }
       // Claim the slot first, so a rebuild mid-probe does not probe twice.
       _hasAudio.putIfAbsent(id, () => false);
-      _hasPicture[id] = entry.layer.hasPicture();
+      final kind = entry.info.kind;
+      if (kind != BridgeLayerKind.footage) {
+        _hasPicture[id] = !unseenLayerKinds.contains(kind);
+      }
+      if (!soundingLayerKinds.contains(kind)) continue;
+      footageInfoOf(entry, asked)?.then((info) {
+        final pictured = info?.videoCodec != null;
+        if (!mounted || _hasPicture[id] == pictured) return;
+        setState(() => _hasPicture[id] = pictured);
+      });
       entry.layer.hasAudio().then((has) {
         if (!mounted || _hasAudio[id] == has) return;
         setState(() => _hasAudio[id] = has);

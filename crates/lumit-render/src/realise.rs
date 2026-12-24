@@ -263,6 +263,7 @@ impl Realiser<'_> {
         self.ctx.end_frame();
         if !self.ctx.in_frame() {
             self.compositor.drop_unreserved();
+            self.fx_cache.borrow_mut().close_nested();
         }
         if let Some(p) = self.profiler {
             p.leave_comp();
@@ -448,7 +449,7 @@ impl Realiser<'_> {
                     }),
                     neighbour: one_by_one
                         .then_some(&rebuild as &dyn Fn(i32) -> Option<wgpu::Texture>),
-                    trimmed: true,
+                    most: Some([0, 0]),
                     ..crate::fxops::Side::NONE
                 },
                 &graphs,
@@ -472,17 +473,26 @@ impl Realiser<'_> {
                     (width, height),
                 )
             };
-            let coverage = self.coverage_texture(camera, width, height, l);
-            let adjusted = self.fx.adjust_blend(
-                &self.ctx,
-                &below,
-                &processed,
-                &coverage,
-                tw,
-                th,
-                (l.opacity / 100.0).clamp(0.0, 1.0),
-                background,
-            );
+            let everywhere = mattes::adjusts_everything(l, (width, height));
+            let adjusted = if everywhere && background == [0.0; 4] {
+                processed
+            } else {
+                let coverage = if everywhere {
+                    self.engine.upload_srgb8(&self.ctx, &[255; 4], 1, 1)
+                } else {
+                    self.coverage_texture(camera, width, height, l)
+                };
+                self.fx.adjust_blend(
+                    &self.ctx,
+                    &below,
+                    &processed,
+                    &coverage,
+                    tw,
+                    th,
+                    (l.opacity / 100.0).clamp(0.0, 1.0),
+                    background,
+                )
+            };
             acc = Some(match particles {
                 Some(ref colour) => self.overlay(
                     &adjusted,

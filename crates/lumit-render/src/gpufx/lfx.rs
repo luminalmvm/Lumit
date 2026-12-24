@@ -133,8 +133,8 @@ impl GpuEffect for LfxPass {
         // Every pipeline before any dispatch, so a pass that will not compile
         // costs nothing.
         let mut pipelines = Vec::with_capacity(program.passes.len());
-        for (_, text) in &program.passes {
-            match fx.lfx_pipeline(ctx, text) {
+        for (i, (_, text)) in program.passes.iter().enumerate() {
+            match fx.lfx_pipeline(ctx, text, i + 1 == program.passes.len()) {
                 Ok(pipeline) => pipelines.push(pipeline),
                 Err(_) => return tex.clone(),
             }
@@ -171,7 +171,7 @@ impl GpuEffect for LfxPass {
             let before: Vec<Option<&Tex>> = done.iter().map(Some).collect();
             let out = fx.lfx_pass(
                 ctx,
-                pipeline,
+                (pipeline, last),
                 tex,
                 None,
                 input2,

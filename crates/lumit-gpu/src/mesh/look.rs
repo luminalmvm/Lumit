@@ -56,6 +56,36 @@ impl Shared {
     }
 }
 
+pub(super) mod uses {
+    pub const PICTURES: u32 = 1;
+    pub const NORMALS: u32 = 2;
+    pub const PROJECTOR: u32 = 4;
+    pub const GLASS: u32 = 8;
+    pub const COAT: u32 = 16;
+    pub const ENVIRONMENT: u32 = 32;
+    pub const AREA: u32 = 64;
+    pub const SHADOWS: u32 = 128;
+    pub const NAMES: [(u32, &str); 8] = [
+        (PICTURES, "PICTURES"),
+        (NORMALS, "NORMALS"),
+        (PROJECTOR, "PROJECTOR"),
+        (GLASS, "GLASS"),
+        (COAT, "COAT"),
+        (ENVIRONMENT, "ENVIRONMENT"),
+        (AREA, "AREA"),
+        (SHADOWS, "SHADOWS"),
+    ];
+}
+
+#[derive(Clone)]
+pub(super) struct Surface {
+    pub(super) group: wgpu::BindGroup,
+    pub(super) samplers: wgpu::BindGroup,
+    pub(super) blends: bool,
+    pub(super) double: bool,
+    pub(super) uses: u32,
+}
+
 pub(super) struct Kept {
     pub(super) uv: [[f32; 4]; 10],
     pub(super) bound: Vec<wgpu::TextureView>,
@@ -75,7 +105,7 @@ impl Kept {
         (pictures, textures): ([Option<&wgpu::TextureView>; 4], bool),
         behind: Option<&wgpu::TextureView>,
         projector: Option<&super::projector::Projector>,
-    ) -> wgpu::BindGroup {
+    ) -> (wgpu::BindGroup, u32) {
         let shared = &fx.shared;
         let mut uv = self.uv;
         if !textures {
@@ -86,6 +116,24 @@ impl Kept {
         // the encoding a normal map is stored in.
         if pictures[3].is_some() {
             uv[5][3] = 2.0;
+        }
+        let reads = |slot: usize| uv[slot * 2 + 1][3] > 0.5;
+        let pictured = [0, 1, 3, 4].into_iter().any(reads);
+        let mut uses = 0;
+        for (wanted, what) in [
+            (
+                pictured || pictures.iter().any(Option::is_some),
+                uses::PICTURES,
+            ),
+            (reads(2), uses::NORMALS),
+            (
+                projector.is_some() && pictures[0].is_some(),
+                uses::PROJECTOR,
+            ),
+            (m.transmission > 0.0, uses::GLASS),
+            (m.clearcoat > 0.0, uses::COAT),
+        ] {
+            uses |= if wanted { what } else { 0 };
         }
         let e = m.emissive.map(|c| c * m.emissive_strength);
         let projector = projector.filter(|_| pictures[0].is_some());
@@ -163,11 +211,12 @@ impl Kept {
                 depth.as_ref().unwrap_or(&shared.no_depth),
             ),
         });
-        ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("mesh-material"),
             layout: &fx.material_layout,
             entries: &entries,
-        })
+        });
+        (group, uses)
     }
 }
 
@@ -181,7 +230,7 @@ impl MeshFx {
         model: &GpuModel,
         looks: &[Look],
         behind: Option<&wgpu::Texture>,
-    ) -> Vec<(wgpu::BindGroup, bool, bool, wgpu::BindGroup)> {
+    ) -> Vec<Surface> {
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
         let behind = behind.map(view);
         let mut out = model.materials.clone();
@@ -205,7 +254,7 @@ impl MeshFx {
             });
             let m = &look.material;
             let pictures = (pictures.each_ref().map(Option::as_ref), look.textures);
-            let group = kept.group(
+            (slot.group, slot.uses) = kept.group(
                 ctx,
                 self,
                 m,
@@ -213,13 +262,13 @@ impl MeshFx {
                 behind.as_ref(),
                 look.projector.as_ref(),
             );
-            slot.0 = group;
-            (slot.1, slot.2) = (m.alpha_mode == AlphaMode::Blend, m.double_sided);
+            slot.blends = m.alpha_mode == AlphaMode::Blend;
+            slot.double = m.double_sided;
             // A projected picture never wraps.
             if look.projector.is_some() && look.pictures[0].is_some() {
                 let mut readings = kept.readings;
                 readings[0] = super::samplers::PLATE;
-                slot.3 = self.samplers.group(&ctx.device, readings);
+                slot.samplers = self.samplers.group(&ctx.device, readings);
             }
         }
         out

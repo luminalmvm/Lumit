@@ -492,7 +492,7 @@ pub(crate) fn save_packed_with(
         let mut written = doc.clone();
         written.packed.clone_from(&packed);
         zip.start_file("project.json", text)?;
-        zip.write_all(serde_json::to_string_pretty(&written)?.as_bytes())?;
+        zip.write_all(serde_json::to_string(&written)?.as_bytes())?;
         let mut file = zip.finish()?;
         // An entry given up part-way leaves its bytes past the end of the
         // archive when what followed was shorter. They are cut off here.

@@ -76,36 +76,29 @@ List<MenuEntry> replaceSourceRows(
   final project = app.project;
   if (project == null) return const [];
   final targets = selectedEntries(ui).where(canReplaceSource).toList();
-  final current = targets.firstOrNull?.layer.getSourceItem();
-  bool takes(ItemReference item) => targets.every((e) {
-        try {
-          return e.layer.canTakeSource(item: item);
-        } catch (_) {
-          return false;
-        }
-      });
+  final choices = project
+      .sourceChoices(layers: [for (final target in targets) target.layer]);
+  var at = 0;
 
-  List<MenuEntry> rows(List<ItemReference> items) {
+  List<MenuEntry> rows(int depth) {
     final out = <MenuEntry>[];
-    for (final item in items) {
-      if (item case ItemReference_Folder(:final field0)) {
-        final inside = rows(field0.getChildren());
-        if (inside.isNotEmpty) out.add(MenuEntry.submenu(item.name(), inside));
-      } else if (takes(item)) {
-        out.add(MenuEntry(
-          item.name(),
-          targets.isEmpty
-              ? null
-              : () => replaceLayerSources(app, targets, item),
-          checked: current != null && current.equals(item: item),
-        ));
-      }
+    while (at < choices.length && choices[at].depth == depth) {
+      final choice = choices[at++];
+      out.add(choice.item is ItemReference_Folder
+          ? MenuEntry.submenu(choice.name, rows(depth + 1))
+          : MenuEntry(
+              choice.name,
+              targets.isEmpty
+                  ? null
+                  : () => replaceLayerSources(app, targets, choice.item),
+              checked: choice.current,
+            ));
     }
     return out;
   }
 
   return [
-    ...rows(project.getItems()),
+    ...rows(0),
     MenuEntry.divider(),
     MenuEntry(
       l10n.replaceSourceChoose,

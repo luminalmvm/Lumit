@@ -43,7 +43,6 @@ impl HeadlessRenderer {
         quality: Quality,
     ) -> Option<u128> {
         let comp = doc.comp(comp_id)?;
-        let _decoding = crate::prefetch::Decoding::begin();
         let _memo = lumit_eval::key_memo::KeyMemo::enter();
         self.probe_shown(
             doc,
@@ -124,7 +123,6 @@ impl HeadlessRenderer {
             self.gpu.sample_count(doc.anti_aliasing.samples_for(cw, ch))
         };
         let watcher = self.profiler_for(comp_id, frame);
-        let _decoding = crate::prefetch::Decoding::begin();
         let _memo = lumit_eval::key_memo::KeyMemo::enter();
         self.probe_shown(doc, comp, t, quality);
         // The nested-frame store: what the builder names each Precomp
@@ -222,16 +220,19 @@ impl HeadlessRenderer {
         if let Some(w) = &watcher {
             w.planned();
         }
-        let reusable = matches!(
+        let mut reusable = matches!(
             &self.retained,
             Some(r) if r.comp == comp_id
                 && r.frame == frame
                 && crate::plan::same_decode(&r.jobs, &jobs)
         );
+        let planned = jobs.len() as u32;
         #[cfg(not(target_arch = "wasm32"))]
-        let video_ready = !reusable
-            && watcher.as_ref().is_none_or(|w| !w.timing())
-            && self.video_ready(doc, comp, &jobs, quality, present);
+        let raw = if !reusable && watcher.as_ref().is_none_or(|w| !w.timing()) {
+            self.video_layers(doc, comp, t, &jobs, quality, present)
+        } else {
+            Default::default()
+        };
         let Some(mut parts) = self.parts.take() else {
             return Err("headless preview: renderer is unavailable after an earlier fault".into());
         };
@@ -275,18 +276,18 @@ impl HeadlessRenderer {
                 late_clones: None,
             };
             #[cfg(not(target_arch = "wasm32"))]
-            let video = if video_ready {
+            let video = if raw.is_empty() {
+                None
+            } else {
                 video::Batch::start(
                     &realiser.ctx,
                     &parts.compositor,
                     &mut self.pool,
-                    &jobs,
+                    (&jobs, &raw),
                     comp,
                     realiser.render_scale,
                     realiser.samples,
                 )
-            } else {
-                None
             };
             #[cfg(not(target_arch = "wasm32"))]
             let sources = video.as_ref().map(|v| &v.sources).filter(|v| !v.is_empty());
@@ -296,22 +297,37 @@ impl HeadlessRenderer {
                 break 'frame Err(crate::cancel::CANCELLED.to_string());
             }
             let mut stood_in_moved = false;
-            if sources.is_some() {
+            let mut jobs = jobs;
+            if let Some(sources) = sources {
+                jobs.retain(|job| !sources.contains_key(&job.layer));
+                reusable = !jobs.is_empty()
+                    && matches!(
+                        &self.retained,
+                        Some(r) if r.comp == comp_id
+                            && r.frame == frame
+                            && crate::plan::same_decode(&r.jobs, &jobs)
+                    );
+            }
+            if sources.is_some() && jobs.is_empty() {
                 self.retained = None;
                 if let Some(w) = &watcher {
-                    w.decoded(jobs.len() as u32, jobs.len() as u32);
+                    w.decoded(planned, planned);
                 }
             } else if !reusable {
                 let total = jobs.len() as u32;
                 let stood_in = lumit_media::stand_ins();
                 probing::take_stills(self.stills_ahead.get_mut(), &mut self.pool, &jobs);
+                let told = |done: usize| {
+                    if let Some(w) = &watcher {
+                        w.decoded(done as u32, total);
+                    }
+                };
+                if sources.is_none() {
+                    self.pool.begin_comp(&jobs);
+                }
                 let pixels = self
                     .pool
-                    .decode_comp(comp_id, frame as usize, &jobs, 0, &|done| {
-                        if let Some(w) = &watcher {
-                            w.decoded(done as u32, total);
-                        }
-                    })
+                    .decode_begun(comp_id, frame as usize, &jobs, 0, &told)
                     .map_err(|e| crate::cancel::or_fault(e, "headless preview"));
                 let pixels = match pixels {
                     Ok(pixels) => pixels,
@@ -360,20 +376,15 @@ impl HeadlessRenderer {
                 w.building();
             }
             let mut build = || {
-                if let Some(sources) = sources {
-                    crate::build::walk::video(doc, comp, t, sources)
-                } else {
-                    crate::build::build_comp_draws_at(
-                        doc,
-                        comp,
-                        t,
-                        t,
-                        &pixels_by_layer,
-                        &mut visited,
-                        Some(&keys),
-                        false,
-                    )
-                }
+                crate::build::walk::with_video(
+                    doc,
+                    comp,
+                    t,
+                    &pixels_by_layer,
+                    &mut visited,
+                    &keys,
+                    sources,
+                )
             };
             #[cfg(not(target_arch = "wasm32"))]
             let draws = fx.build_with_shaders(&self.gpu, shaders.get(), &mut build);
