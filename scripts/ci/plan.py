@@ -58,7 +58,7 @@ def only(*paths):
     return Area(within=paths)
 
 
-CI = only(".github/workflows/ci.yml", ".github/actions", "scripts/ci")
+CI = Area([".github/workflows/ci.yml", ".github/actions", "scripts/ci"], ["scripts/ci/report.sh"])
 # The whole repository but for what the engine never reads, so a new folder
 # counts until someone says otherwise. `check_reads` holds this to the code.
 ENGINE = Area(
