@@ -57,7 +57,12 @@ impl Vm<'_> {
         };
         let (from, filter) = (*from, filter.clone());
         self.deeper(|vm| vm.load(from))?;
-        let (bytes, used) = decode(self.rest(from), &filter).ok_or(Halt::Err("ioerror"))?;
+        let rest = self.rest(from);
+        let (len, made) = (rest.len(), decode(rest, &filter));
+        let Some((bytes, used)) = made else {
+            self.step(len as u64 / 16)?;
+            return Err(Halt::Err("ioerror"));
+        };
         self.step(used as u64 / 16)?;
         self.take(bytes.len())?;
         self.advance(from, used);

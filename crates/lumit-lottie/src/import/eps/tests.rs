@@ -234,6 +234,7 @@ fn a_broken_file_is_refused_or_reported() {
 #[test]
 fn a_hostile_file_is_stopped() {
     let many = "a".repeat(400);
+    let long = "/s 10000000 string def /t 10000000 string def";
     let bodies = [
         String::from("{ } loop"),
         String::from("{ {exit} loop } loop"),
@@ -255,6 +256,15 @@ fn a_hostile_file_is_stopped() {
         "{".repeat(100_000),
         format!("{{ ({many}) currentfile exch pop pop }} loop"),
         "%%BeginFont\n".repeat(8_000),
+        format!("{long} {{ s t cvs pop }} loop"),
+        format!("{long} {{ s cvn pop }} loop"),
+        format!("{long} {{ s t eq pop }} loop"),
+        format!("{long} {{ s t lt pop }} loop"),
+        format!("{long} {{ {{ s cvi }} stopped clear }} loop"),
+        format!("{long} s 5 118 put s /ASCII85Decode filter /f exch def {{ {{ f read }} stopped clear }} loop"),
+        format!("{{ {{ currentfile token }} stopped clear }} loop {}", "< ".repeat(1_000_000)),
+        String::from("/m << /Matrix matrix /BBox 2000000 array /PaintProc { pop } >> def { { m execform } stopped clear } loop"),
+        String::from("/a 2000000 array def a 0 /DeviceGray put { a setcolorspace } loop"),
     ];
     std::thread::scope(|scope| {
         for body in &bodies {
@@ -271,6 +281,100 @@ fn a_hostile_file_is_stopped() {
             });
         }
     });
+}
+
+fn nested() -> Vec<String> {
+    let shade = "/ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 1 1]";
+    let wrap = "{ /p exch def << /FunctionType 3 /Domain [0 1] /Bounds [] /Encode [0 1] \
+                /Functions [ /p load ] >> } repeat /g exch def";
+    let mut out: Vec<String> = [
+        "60000 { /exec load } repeat exec",
+        "30000 { true /if load } repeat true /if load if",
+        "60000 { /stopped load } repeat stopped",
+        "/f { f } def f",
+        "/f { f } bind def f",
+        "/f { true { f } if } bind def f",
+        "/f { true { f } { } ifelse } bind def f",
+        "/f { { f } stopped { stop } if } bind def f",
+        "/f { 1 { f } repeat } bind def f",
+        "/f { { f } loop } bind def f",
+        "/f { 1 1 1 { pop f } for } bind def f",
+        "/f { [0] { pop f } forall } bind def f",
+        "/f { (f) cvx exec } bind def f",
+        "/f { 0 0 moveto { pop pop f } { } { } { } pathforall } bind def f",
+        "/f { 1 1 8 [1 0 0 1 0 0] { f (a) } image } bind def f",
+        "/f << /Matrix matrix /BBox [0 0 1 1] /PaintProc { pop f execform } bind >> def f execform",
+        "/c [/Separation /A /DeviceGray { pop c setcolorspace 0 } bind] def c setcolorspace",
+        "/c [/Separation /A /DeviceGray { setcolor 0 } bind] def c setcolorspace",
+    ]
+    .map(String::from)
+    .to_vec();
+    for own in [
+        "{ me exec }",
+        "{ true me if }",
+        "{ me stopped }",
+        "{ 1 me repeat }",
+        "{ pop [ 0 ] me forall }",
+        "{ clear 0 0 moveto me me me me pathforall }",
+        "{ clear 1 1 8 [ 1 0 0 1 0 0 ] me image }",
+    ] {
+        out.push(format!(
+            "/f {own} bind def 0 1 /f load length 1 sub {{ /i exch def \
+             /f load i get /me eq {{ /f load i /f load put }} if }} for 0 f"
+        ));
+    }
+    for deep in [0, 1, 7] {
+        out.push(format!(
+            "{{ pop s shfill 0 }} bind {deep} {wrap} /s << {shade} /Function /g load >> def s shfill"
+        ));
+        out.push(format!(
+            "{{ pop p setpattern 0 }} bind {deep} {wrap} /p << /PatternType 2 /Shading \
+             << {shade} /Function /g load >> >> matrix makepattern def p setpattern"
+        ));
+        out.push(format!(
+            "{{ pop c setcolorspace 0 }} bind {deep} {wrap} \
+             /c [/Separation /A /DeviceGray /g load] def c setcolorspace"
+        ));
+    }
+    out
+}
+
+#[test]
+fn deep_nesting_stops_before_the_stack_runs_out() {
+    const CHILD: &str = "LUMIT_EPS_NESTED";
+    const STACK: usize = 2 << 20;
+    if let Ok(n) = std::env::var(CHILD) {
+        let body = nested().remove(n.parse().unwrap());
+        let run = move || {
+            let made = bring(&eps(&body), SvgLayers::Parts);
+            assert!(made.is_ok() || matches!(made, Err(LottieError::BadEps(_))));
+        };
+        let thread = std::thread::Builder::new().stack_size(STACK);
+        thread.spawn(run).unwrap().join().unwrap();
+        return;
+    }
+    let name = "import::eps::tests::deep_nesting_stops_before_the_stack_runs_out";
+    let start = |n: usize| {
+        std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name])
+            .env(CHILD, n.to_string())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap()
+    };
+    let mut fell = Vec::new();
+    let bodies: Vec<_> = nested().into_iter().enumerate().collect();
+    for few in bodies.chunks(4) {
+        let children: Vec<_> = few.iter().map(|(n, body)| (body, start(*n))).collect();
+        for (body, mut child) in children {
+            let status = child.wait().unwrap();
+            if !status.success() {
+                fell.push(format!("{body}: {status}"));
+            }
+        }
+    }
+    assert!(fell.is_empty(), "{fell:#?}");
 }
 
 #[test]

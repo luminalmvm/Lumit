@@ -108,6 +108,7 @@ impl Vm<'_> {
         let (name, items) = match obj.kind {
             Kind::Name(n) => (n, Vec::new()),
             Kind::Array(s) => {
+                self.step(u64::from(s.len) / 8)?;
                 let items = self.arena.items(s).to_vec();
                 match items.first().map(|o| o.kind) {
                     Some(Kind::Name(n)) => (n, items),
@@ -118,6 +119,7 @@ impl Vm<'_> {
         };
         let part = |n: usize| items.get(n).copied().ok_or(Halt::Err("rangecheck"));
         let text = self.arena.text(name).to_vec();
+        self.step(text.len() as u64 / 16)?;
         Ok(match text.as_slice() {
             b"DeviceGray" => Space::Grey,
             b"DeviceRGB" => Space::Rgb,
@@ -160,6 +162,7 @@ impl Vm<'_> {
                     Kind::Str(s) => (1, self.arena.bytes(s) == b"None"),
                     _ => return Err(Halt::Err("typecheck")),
                 };
+                self.step(count as u64 / 8)?;
                 Space::Tint {
                     count,
                     nothing,
@@ -210,23 +213,14 @@ impl Vm<'_> {
                         .collect(),
                     _ => self.evaluate(*table, &[n as f64], width, 0)?,
                 };
-                self.deep_rgb(base, &comps)?
+                self.deeper(|vm| vm.rgb(base, &comps))?
             }
             Space::Tint { other, tint, .. } => {
                 let comps = self.evaluate(*tint, c, other.count(), 0)?;
-                self.deep_rgb(other, &comps)?
+                self.deeper(|vm| vm.rgb(other, &comps))?
             }
             Space::Pattern => [0.0; 3],
         })
-    }
-
-    fn deep_rgb(&mut self, space: &Space, c: &[f64]) -> Result<[f64; 3], Halt> {
-        let mut out = [0.0; 3];
-        self.deeper(|vm| {
-            out = vm.rgb(space, c)?;
-            Ok(())
-        })?;
-        Ok(out)
     }
 
     pub(super) fn set_space(&mut self, space: Space, obj: Option<Obj>) -> Step {
@@ -242,6 +236,9 @@ impl Vm<'_> {
         self.gs.paint = match &*space {
             Space::Pattern => Paint::Unknown,
             Space::Tint { nothing: true, .. } => Paint::Nothing,
+            Space::Tint { .. } | Space::Indexed { .. } => {
+                Paint::Flat(self.deeper(|vm| vm.rgb(&space, &c))?)
+            }
             space => Paint::Flat(self.rgb(space, &c)?),
         };
         self.gs.colour = Rc::new(c);

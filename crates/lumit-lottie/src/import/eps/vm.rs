@@ -69,6 +69,7 @@ pub(super) struct Vm<'a> {
     trailer: bool,
     ended: bool,
     depth: u32,
+    within: u32,
     since: u64,
     budget: Budget,
     carry_on: &'a mut dyn FnMut(f64) -> bool,
@@ -111,6 +112,7 @@ impl<'a> Vm<'a> {
             trailer: false,
             ended: false,
             depth: 0,
+            within: 0,
             since: 0,
             budget: Budget::new(LIMITS),
             carry_on,
@@ -350,7 +352,8 @@ impl<'a> Vm<'a> {
         }
     }
 
-    pub fn list(&self, span: Span) -> Result<Vec<f64>, Halt> {
+    pub fn list(&mut self, span: Span) -> Result<Vec<f64>, Halt> {
+        self.step(u64::from(span.len) / 8)?;
         self.arena
             .items(span)
             .iter()
@@ -358,7 +361,7 @@ impl<'a> Vm<'a> {
             .collect()
     }
 
-    pub fn deeper(&mut self, run: impl FnOnce(&mut Self) -> Step) -> Step {
+    pub fn deeper<T>(&mut self, run: impl FnOnce(&mut Self) -> Result<T, Halt>) -> Result<T, Halt> {
         if self.depth >= LIMITS.depth {
             return Err(Halt::Err("execstackoverflow"));
         }
@@ -397,13 +400,18 @@ impl<'a> Vm<'a> {
     }
 
     fn operate(&mut self, op: u16) -> Step {
+        if self.within > LIMITS.depth {
+            return Err(Halt::Err("execstackoverflow"));
+        }
         let from = self.stack.len().saturating_sub(OPERANDS);
         let mut held = [Obj::NULL; OPERANDS];
         let count = self.stack.len() - from;
         for (slot, obj) in held.iter_mut().zip(self.stack.iter().skip(from)) {
             *slot = *obj;
         }
+        self.within += 1;
         let done = ops::find(op)(self);
+        self.within -= 1;
         if matches!(done, Err(Halt::Err(_))) && !self.put_back {
             self.put_back = true;
             self.culprit = Some(op);
@@ -434,7 +442,8 @@ impl<'a> Vm<'a> {
             self.put_back = true;
             return Err(Halt::Err("undefined"));
         }
-        let text: String = String::from_utf8_lossy(self.arena.text(name))
+        let text = self.arena.text(name);
+        let text: String = String::from_utf8_lossy(text.get(..256).unwrap_or(text))
             .chars()
             .filter(|c| !c.is_control())
             .take(40)

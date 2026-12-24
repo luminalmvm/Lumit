@@ -208,6 +208,7 @@ pub(super) const OPS: &[(&str, Op)] = &[
         let into = vm.pop_string()?;
         let obj = vm.pop()?;
         let text = shown(vm, obj);
+        vm.step(text.len() as u64 / 16)?;
         if text.len() > into.len as usize {
             return Err(Halt::Err("rangecheck"));
         }
@@ -241,6 +242,7 @@ pub(super) const OPS: &[(&str, Op)] = &[
         let Kind::Str(s) = obj.kind else {
             return Err(Halt::Err("typecheck"));
         };
+        vm.step(u64::from(s.len) / 16)?;
         let text = vm.arena.bytes(s).to_vec();
         let kind = Kind::Name(vm.new_name(&text)?);
         vm.push(Obj { kind, ..obj })
@@ -449,7 +451,10 @@ fn token(vm: &mut Vm<'_>) -> Step {
 fn parsed(vm: &mut Vm<'_>) -> Result<f64, Halt> {
     let obj = vm.pop()?;
     match obj.kind {
-        Kind::Str(s) => number(vm.arena.bytes(s).trim_ascii()).and_then(|k| Obj::of(k).number()),
+        Kind::Str(s) => {
+            vm.step(u64::from(s.len) / 16)?;
+            number(vm.arena.bytes(s).trim_ascii()).and_then(|k| Obj::of(k).number())
+        }
         _ => obj.number(),
     }
     .ok_or(Halt::Err("typecheck"))

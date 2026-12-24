@@ -95,7 +95,7 @@ pub(super) const OPS: &[(&str, Op)] = &[
     ("shfill", |vm| {
         let shading = vm.pop_dict()?;
         let ctm = vm.gs.ctm;
-        let Some(gradient) = vm.gradient(shading, ctm)? else {
+        let Some(gradient) = vm.deeper(|vm| vm.gradient(shading, ctm))? else {
             vm.tell_left_out("Mesh gradient");
             return Ok(());
         };
@@ -170,7 +170,7 @@ pub(super) const OPS: &[(&str, Op)] = &[
             }
         }
         vm.push_kind(Kind::Dict(form))?;
-        vm.exec(run)?;
+        vm.deeper(|vm| vm.exec(run))?;
         vm.saved.truncate(depth);
         grestore(vm)
     }),
@@ -391,7 +391,7 @@ fn set_pattern(vm: &mut Vm<'_>, obj: Obj) -> Step {
         }
     }
     vm.gs.pattern = Some(obj);
-    vm.gs.paint = vm.pattern_paint(pattern)?;
+    vm.gs.paint = vm.deeper(|vm| vm.pattern_paint(pattern))?;
     Ok(())
 }
 
@@ -523,6 +523,7 @@ fn picture_dict(vm: &mut Vm<'_>, dict: u32) -> Step {
         let several = vm.get(d, "MultipleDataSources").map(|o| o.kind);
         match (several, source.kind) {
             (Some(Kind::Bool(true)), Kind::Array(s)) => {
+                vm.step(u64::from(s.len) / 8)?;
                 let sources = vm.arena.items(s).to_vec();
                 data(vm, &sources, bytes(wide, high, bits))?;
             }

@@ -186,6 +186,7 @@ impl Vm<'_> {
                     let tilde = b.get(*pos) == Some(&b'~');
                     let rest = b.get(*pos..).unwrap_or_default();
                     let Some(len) = rest.iter().position(|c| *c == b'>') else {
+                        self.step(rest.len() as u64 / 64)?;
                         return Err(bad);
                     };
                     *pos += len + 1;

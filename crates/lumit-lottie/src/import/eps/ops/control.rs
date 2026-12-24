@@ -266,6 +266,7 @@ fn filter(vm: &mut Vm<'_>) -> Step {
         Kind::Name(n) => vm.arena.text(n).to_vec(),
         _ => return Err(Halt::Err("typecheck")),
     };
+    vm.step(name.len() as u64 / 16)?;
     if name.ends_with(b"Encode") {
         return Err(Halt::Err("undefined"));
     }
@@ -286,12 +287,10 @@ fn filter(vm: &mut Vm<'_>) -> Step {
             _ => return Err(Halt::Err("typecheck")),
         };
         let bytes = match mark.0 {
+            Some(Kind::Str(s)) if s.len > 256 => return Err(Halt::Err("limitcheck")),
             Some(Kind::Str(s)) => vm.arena.bytes(s).to_vec(),
             _ => Vec::new(),
         };
-        if bytes.len() > 256 {
-            return Err(Halt::Err("limitcheck"));
-        }
         Filter::UpTo {
             count: mark.1.max(0.0) as usize,
             mark: bytes,

@@ -138,9 +138,8 @@ fn mark(vm: &mut Vm<'_>) -> Step {
 
 pub(super) fn to_mark(vm: &mut Vm<'_>) -> Result<usize, Halt> {
     let n = vm.stack.iter().rev().position(|o| o.kind == Kind::Mark);
-    let n = n.ok_or(Halt::Err("unmatchedmark"))?;
-    vm.step(n as u64 / 16)?;
-    Ok(n)
+    vm.step(n.unwrap_or(vm.stack.len()) as u64 / 16)?;
+    n.ok_or(Halt::Err("unmatchedmark"))
 }
 
 pub(super) fn degrees(a: f64) -> (f64, f64) {
@@ -191,11 +190,21 @@ fn bits(vm: &mut Vm<'_>, of: fn(i64, i64) -> i64) -> Step {
     }
 }
 
+fn compared(vm: &mut Vm<'_>, a: Kind, b: Kind) -> Step {
+    let len = |k: Kind| match k {
+        Kind::Str(s) => s.len as usize,
+        Kind::Name(n) => vm.arena.text(n).len(),
+        _ => 0,
+    };
+    vm.step(len(a).min(len(b)) as u64 / 16)
+}
+
 fn equal(vm: &mut Vm<'_>) -> Result<bool, Halt> {
     let (b, a) = (vm.pop()?, vm.pop()?);
     if let (Some(a), Some(b)) = (a.number(), b.number()) {
         return Ok(a == b);
     }
+    compared(vm, a.kind, b.kind)?;
     let text = |k: Kind| matches!(k, Kind::Str(_) | Kind::Name(_));
     if text(a.kind) && text(b.kind) {
         let bytes = |k: Kind| match k {
@@ -210,6 +219,7 @@ fn equal(vm: &mut Vm<'_>) -> Result<bool, Halt> {
 
 fn ordered(vm: &mut Vm<'_>, want: fn(std::cmp::Ordering) -> bool) -> Step {
     let (b, a) = (vm.pop()?, vm.pop()?);
+    compared(vm, a.kind, b.kind)?;
     let order = match (a.kind, b.kind) {
         (Kind::Str(a), Kind::Str(b)) => Some(vm.arena.bytes(a).cmp(vm.arena.bytes(b))),
         _ => a

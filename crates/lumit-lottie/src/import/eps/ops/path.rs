@@ -167,7 +167,7 @@ pub(super) const OPS: &[(&str, Op)] = &[
     ("setbbox", |vm| vm.pop_numbers::<4>().map(|_| ())),
 ];
 
-pub(super) fn matrix_of(vm: &Vm<'_>, obj: Obj) -> Result<Matrix, Halt> {
+pub(super) fn matrix_of(vm: &mut Vm<'_>, obj: Obj) -> Result<Matrix, Halt> {
     let Kind::Array(s) = obj.kind else {
         return Err(Halt::Err("typecheck"));
     };

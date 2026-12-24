@@ -6,6 +6,7 @@ use super::vm::{Halt, Vm};
 
 const SAMPLES: usize = 64;
 const NESTED: u32 = 8;
+const BOUNDS: usize = 256;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Shape {
@@ -120,7 +121,11 @@ impl Vm<'_> {
         };
         let mut at: Vec<f64> = (0..=SAMPLES).map(|i| i as f64 / SAMPLES as f64).collect();
         if let Kind::Dict(f) = function.kind {
-            for b in self.floats(f, "Bounds").unwrap_or_default() {
+            let bounds = self.floats(f, "Bounds").unwrap_or_default();
+            if bounds.len() > BOUNDS {
+                self.tell_approximated("Gradient stops");
+            }
+            for b in bounds.into_iter().take(BOUNDS) {
                 let k = (b - t0) / (t1 - t0);
                 if k > 0.0 && k < 1.0 {
                     at.extend([k - 1e-5, k]);
@@ -165,6 +170,7 @@ impl Vm<'_> {
             }
             _ => return Err(Halt::Err("rangecheck")),
         };
+        self.step(all.len().pow(2) as u64 / 16)?;
         let stops = simplest(&all, lumit_core::shape::MAX_GRADIENT_STOPS + 2);
         Ok(Some(Gradient {
             shape,
@@ -183,10 +189,21 @@ impl Vm<'_> {
         if depth > NESTED {
             return Err(Halt::Err("limitcheck"));
         }
-        self.step(4)?;
+        self.step(4 + input.len() as u64 / 8)?;
+        self.deeper(|vm| vm.answer(function, input, want, depth))
+    }
+
+    fn answer(
+        &mut self,
+        function: Obj,
+        input: &[f64],
+        want: usize,
+        depth: u32,
+    ) -> Result<Vec<f64>, Halt> {
         match function.kind {
             Kind::Dict(d) => self.function(d, input, want, depth),
             Kind::Array(s) if !function.exec => {
+                self.step(u64::from(s.len) / 8)?;
                 let mut out = Vec::new();
                 for f in self.arena.items(s).to_vec() {
                     out.extend(self.evaluate(f, input, 1, depth + 1)?.first());
@@ -315,8 +332,9 @@ impl Vm<'_> {
             }
             _ => return Err(bad()),
         };
-        let data = self.arena.bytes(span);
         let outs = range.len() / 2;
+        self.step(outs as u64 * 4)?;
+        let data = self.arena.bytes(span);
         let full = 2f64.powi(bits as i32) - 1.0;
         let sample = |index: usize| -> f64 {
             let from = index.saturating_mul(bits);
