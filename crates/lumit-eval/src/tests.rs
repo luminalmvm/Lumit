@@ -533,12 +533,12 @@ fn a_plain_sequence_moment_keeps_its_name_and_a_mixed_one_gets_another() {
     let clip_a = Clip::new(ClipSource::Footage(a), r(0), r(3), r(0), r(3));
     let clip_b = Clip::new(ClipSource::Footage(b), r(0), r(3), r(2), r(3));
     let cut = row(vec![clip_a.clone(), clip_b.clone()]);
-    // Pinned under ALGO_VERSION 100, which renamed every frame.
+    // Pinned under ALGO_VERSION 106, which renamed every frame.
     assert_eq!(
         (key(&doc, &cut, 1.0).0, key(&doc, &cut, 4.0).0),
         (
-            265_272_370_355_236_912_511_558_700_806_961_329_632,
-            159_027_245_085_967_543_397_069_214_008_065_250_978
+            45_146_436_333_543_023_690_024_932_642_956_735_335,
+            256_341_578_842_736_900_747_834_698_346_170_919_657
         )
     );
 
