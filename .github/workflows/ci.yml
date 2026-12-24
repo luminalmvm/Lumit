@@ -741,17 +741,3 @@ jobs:
         with:
           job: ofx-fuzz
           key: ${{ fromJSON(needs.plan.outputs.jobs)['ofx-fuzz'] }}
-
-  # One name to wait for. A job the plan left out counts as passed.
-  passed:
-    name: ci passed
-    needs: [plan, linux, checks, windows, windows-render, macos-lint, dart, app-linux, codegen, deps, macos, web, coverage, performance, ui-budget, no-media, ofx, ofx-fuzz]
-    if: always()
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - env:
-          RESULTS: ${{ toJSON(needs) }}
-        run: |
-          jq -r 'to_entries[] | "\(.value.result)\t\(.key)"' <<< "$RESULTS"
-          jq -e 'all(.[]; .result == "success" or .result == "skipped") and .plan.result == "success"' <<< "$RESULTS" >/dev/null

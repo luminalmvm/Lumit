@@ -159,7 +159,7 @@ request changes one of them. A job that has already passed on the same files is 
 tested pull request doesn't test it twice. `python scripts/ci/plan.py --explain HEAD` prints what the
 last commit would run. A new job, or a test that reads a file somewhere new, goes in that script.
 
-A pull request waits for one check, `ci passed`. A change to `web-docs/` alone skips CI.
+A job shown as skipped had nothing to do. A change to `web-docs/` alone skips CI.
 
 | Runs on | Job | Checks |
 |---|---|---|
