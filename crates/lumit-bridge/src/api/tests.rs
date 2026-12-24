@@ -2788,6 +2788,7 @@ fn the_queue_holds_its_items_until_it_is_started() {
     );
 }
 
+#[cfg(feature = "media")]
 #[test]
 fn a_built_in_preset_is_queued_at_the_compositions_loudness() {
     use crate::api::export::{export_preset_get, export_queue_remove, export_queue_spec};

@@ -280,6 +280,11 @@ fn a_lost_device_is_rebuilt_and_the_worker_draws_again() {
     );
 }
 
+#[cfg(any(
+    feature = "shared-texture",
+    feature = "shared-texture-linux",
+    feature = "shared-texture-macos"
+))]
 #[test]
 fn a_paused_frame_the_card_had_no_room_for_is_drawn_again() {
     let (project, comp) = project_with_solid();
