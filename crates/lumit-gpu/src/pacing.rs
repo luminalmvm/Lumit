@@ -6,7 +6,7 @@
 pub(crate) type Behind =
     std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<wgpu::SubmissionIndex>>>;
 
-const EFFECT_BATCH_PASSES: u32 = 12;
+const EFFECT_BATCH_PASSES: u32 = 2;
 
 impl crate::GpuContext {
     /// How many submissions a device is left with before [`crate::GpuContext::submit`]
