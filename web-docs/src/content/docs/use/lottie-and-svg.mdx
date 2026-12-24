@@ -1,6 +1,6 @@
 ---
 title: Lottie and SVG
-description: Write a composition as a Lottie, a dotLottie or an animated SVG.
+description: Write a composition as a Lottie, a dotLottie or an animated SVG, and import Lottie, SVG and EPS files.
 sidebar:
   order: 18.2
 ---
@@ -159,6 +159,28 @@ Either way:
 Text, filters, SVG masks and patterns. A `miter-clip` corner is cut as a bevel past its limit.
 The **Import report** lists what was left out or drawn as the nearest match. An animated SVG
 comes in still.
+:::
+
+## Import an EPS
+
+An EPS comes in as an SVG does, with the same two choices in **Import EPS**. The composition
+is the size of the file's bounding box, a pixel to a point. A drawing that takes a while shows
+a card with **Cancel import**.
+
+- **Layer per group**: an EPS saved by an older Illustrator, with its layers in the file, gives
+  a layer for each. Any other EPS holds no groups, so its drawing is one layer.
+- **Layer per path**: each path is a layer.
+
+Fills, outlines, dashes, clip paths, and linear and radial gradients come across. CMYK and
+spot colours are turned into RGB by a plain sum with no colour profile, so a colour can look
+brighter than it does in a print program.
+
+:::note[What an EPS import leaves out]
+Text that wasn't turned into outlines, pictures, tiling patterns, mesh gradients and transfer
+functions. An outline drawn with a stretched pen gets one width all round. The **Import report**
+lists what was left out, with the name of any PostScript command Lumit doesn't know. A file
+with a PostScript error before anything is drawn is refused. An error later keeps what was
+drawn up to there, and the report says so.
 :::
 
 ## From the command line
