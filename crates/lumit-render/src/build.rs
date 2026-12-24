@@ -1006,7 +1006,7 @@ fn comp_walk(
         // through its mesh. The mesh is built over the same solo picture at the
         // block's reference time, which is the alpha the pins were placed on.
         if let Some(block) = &layer.puppet {
-            puppet_warp::warp_puppet(&mut pixels, layer, block, lt, &solo_at);
+            puppet_warp::warp_puppet(&mut pixels, layer, block, (lt, true), &solo_at);
         } else if let Some((density, expansion)) = crate::puppet::previewing(layer.id) {
             // A puppet tool is armed on a layer nobody has pinned yet: the mesh
             // the first click has to land inside does not exist until this
@@ -2686,6 +2686,7 @@ fn comp_walk(
             temporal_below: None,
             accumulation_below: None,
             flow_below: Vec::new(),
+            before: None,
             in_scene: None,
         });
     };
@@ -3759,6 +3760,7 @@ fn comp_walk(
                     // below-stack again at each neighbour time. Empty unless
                     // one of those effects is live, which is the whole cost
                     // gate — nothing else on an adjustment layer builds it.
+                    before: None,
                     flow_below: if with.rebuild {
                         Vec::new()
                     } else {
@@ -3897,6 +3899,25 @@ fn comp_walk(
             .filter(|_| comp_clips.is_none())
             .map(|lp| spliced_reads.decoded(lp, t_comp, comp.frame_rate.fps()))
             .unwrap_or_default();
+        let before = neighbours
+            .iter()
+            .find(|(o, ..)| *o == -1)
+            .filter(|_| art::melts(layer))
+            .map(|(_, rgba, w, h)| {
+                let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+                let at = clocks.local_time(layer, spliced_reads.at(-1, t_comp, dt));
+                let format = match &source {
+                    DrawSource::Pixels { format, .. } => *format,
+                    _ => lumit_media::decode::PixelFormat::Srgb8,
+                };
+                let sizes = (*w, *h, natural);
+                let rgba = art::stamped(layer, at, None, Arc::clone(rgba).into(), sizes, format);
+                let mut made = (rgba, *w, *h, natural, format);
+                if let Some(block) = &layer.puppet {
+                    puppet_warp::warp_puppet(&mut made, layer, block, (at, false), &solo_at);
+                }
+                made.0
+            });
         // The dense motion fields, one per offset a flow-consuming effect
         // asked for, shared from the same decode job.
         let flow_fields = pixels_by_layer
@@ -4038,6 +4059,7 @@ fn comp_walk(
             temporal_below: None,
             accumulation_below,
             flow_below,
+            before,
             in_scene: crate::realise::scene::carried(
                 doc,
                 comp,
@@ -4253,6 +4275,7 @@ fn graph_comp_draw(
         temporal_below: None,
         accumulation_below: None,
         flow_below: Vec::new(),
+        before: None,
         in_scene: None,
     }
 }
@@ -4425,6 +4448,7 @@ pub(crate) fn read_draw(
         temporal_below: None,
         accumulation_below: None,
         flow_below: Vec::new(),
+        before: None,
         in_scene: None,
     }
 }

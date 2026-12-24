@@ -115,3 +115,12 @@ fn apply_masks_u16(
         px[6..8].copy_from_slice(&(a as u16).to_le_bytes());
     }
 }
+
+pub(super) fn melts(layer: &Layer) -> bool {
+    let dressed = !layer.masks.is_empty() || !layer.paint.is_empty() || layer.puppet.is_some();
+    let live = |e: &lumit_core::model::EffectInstance| {
+        e.enabled
+            && lumit_core::fx::temporal::effect_flow_neighbour(&e.effect.match_name) == Some(-1)
+    };
+    dressed && layer.switches.fx && layer.effects.iter().any(live)
+}

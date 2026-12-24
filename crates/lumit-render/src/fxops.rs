@@ -1340,6 +1340,15 @@ pub fn run_ops(
                 };
                 *slot = fitted(&picture, None).map(|p| LayerPicture { name, ..p });
             }
+            let flows = matches!(gpu.aux(), AuxKind::FlowField | AuxKind::FlowFields);
+            let grown = |list: &[(i32, Tex)]| -> Vec<(i32, Tex)> {
+                let fit = |t: &Tex| lumit_gpu::fx::fit_centred(ctx, t.clone(), w, h);
+                list.iter().map(|(o, t)| (*o, fit(t))).collect()
+            };
+            let room = (flows && (w, h) != stamps).then(|| (grown(neighbours), grown(flow_fields)));
+            let (neighbours, flow_fields) = room
+                .as_ref()
+                .map_or((neighbours, flow_fields), |(n, f)| (&n[..], &f[..]));
             let data = match gpu.aux() {
                 AuxKind::None => AuxData::None,
                 AuxKind::Lut => {
