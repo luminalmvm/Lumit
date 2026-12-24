@@ -59,7 +59,7 @@ import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/engine_labels.dart';
 import '../state/layer_bounds.dart' show isGeometryOptions, meshKindOf;
-import '../shell/menu_bar_frb.dart' show removeAllEffects;
+import '../shell/menu_bar_frb.dart' show newLayerFrb, removeAllEffects;
 import '../shell/menu_layer_frb.dart' show blendModeNames;
 import '../state/file_dialogs.dart';
 import '../l10n/strings.dart';
@@ -4541,6 +4541,25 @@ Widget? customEffectDisplay(
               effectId: effectId,
               frame: playheadFrame,
             ),
+            if (values['in_scene'] == const BridgeEffectValue.bool(false))
+              Builder(
+                builder: (context) => fxTwoColumnRow(
+                  context: context,
+                  name: const SizedBox.shrink(),
+                  keyframeControls: null,
+                  control: HouseButton(
+                    key: ValueKey<String>('fx-particles-layer-$effectId'),
+                    small: true,
+                    onPressed: () => newLayerFrb(
+                        context,
+                        context.read<LumitUiState>(),
+                        comp,
+                        'layer.new.particles'),
+                    child: Text(l10n.keyNewParticlesLayer,
+                        style: ThemeScope.of(context).theme.body),
+                  ),
+                ),
+              ),
           ],
         ),
       'particulate' || 'smoke' when _simulating(values) => PlanarTrackDisplayFrb(

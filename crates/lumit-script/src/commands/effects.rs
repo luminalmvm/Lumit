@@ -393,6 +393,7 @@ pub(super) fn add(host: &dyn Host, a: AddArgs) -> Result<Value, ScriptError> {
     if let Owner::Layer(layer) = target.owner {
         fx::builtins::point_self_layer_params_at(&mut instance, layer.id);
         fx::builtins::spread_on_art(&mut instance, &layer.kind);
+        lumit_core::scene_layer::start_on(&layer.kind, &mut instance);
     }
     instance.custom_name = a.name;
     let id = instance.id;

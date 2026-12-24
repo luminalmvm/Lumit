@@ -384,6 +384,7 @@ fn a_3d_solid_hides_the_particles_in_the_scene_behind_it() {
     );
     let mut fx = lumit_core::fx::builtins::instantiate_for_raster("particulate", 1920.0, 1080.0)
         .expect("particulate is a built-in");
+    set(&mut fx, "in_scene", EffectValue::Bool(true));
     set(&mut fx, "seed", EffectValue::Seed(7));
     let (doc, comp) = project(vec![fx]);
     let mut doc = Arc::unwrap_or_clone(doc);
@@ -496,6 +497,7 @@ fn a_mesh_in_the_scene_draws_its_shape_and_its_particles() {
             f64::from(H),
         )
         .expect("particulate");
+        set(&mut fx, "in_scene", EffectValue::Bool(true));
         fx.enabled = on;
         mesh.effects = vec![fx];
         c.layers.insert(0, mesh);
@@ -849,6 +851,7 @@ fn a_flake_gets_no_brighter_as_it_leaves_the_frame() {
                 .expect("particulate is a built-in");
         for (id, v) in [
             ("seed", EffectValue::Seed(7)),
+            ("in_scene", EffectValue::Bool(true)),
             ("emitter_position_y", f(y)),
             ("emitter_size", f(0.0)),
             ("particle_speed", f(0.0)),
