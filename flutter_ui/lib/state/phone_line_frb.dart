@@ -86,6 +86,9 @@ class PhoneLine extends ChangeNotifier {
   bool _watched = false;
   int _beats = 0;
 
+  List<String> _presets = const [];
+  final Stopwatch _presetsRead = Stopwatch();
+
   DateTime _used = DateTime.now();
 
   /// Set by [RemoteExports], which sends exports to the account's other
@@ -217,8 +220,7 @@ class PhoneLine extends ChangeNotifier {
         ...?queueAlso?.call(),
       ],
       'compositions': _compositions(),
-      // A small file, read again each time so a preset saved shows at once.
-      'presets': [for (final preset in exportPresetList()) preset.name],
+      'presets': _presetNames(),
       'remote': workspace.phonesExport,
       'does': const ['move', 'again', 'pause'],
       'here': _here,
@@ -228,6 +230,18 @@ class PhoneLine extends ChangeNotifier {
     if (said == _said) return;
     _said = said;
     socket.add(said);
+  }
+
+  /// Read every ten seconds, as a sync or another Lumit may save one too.
+  List<String> _presetNames() {
+    if (!_presetsRead.isRunning ||
+        _presetsRead.elapsed >= const Duration(seconds: 10)) {
+      _presets = [for (final preset in exportPresetList()) preset.name];
+      _presetsRead
+        ..reset()
+        ..start();
+    }
+    return _presets;
   }
 
   /// Each by the id it is found again by, with whether it has a work area.
