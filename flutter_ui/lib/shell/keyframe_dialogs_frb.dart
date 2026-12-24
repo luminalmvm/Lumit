@@ -13,7 +13,6 @@
 // the menu applies it, so the rule about *which* keys are affected lives in one
 // place rather than in two dialogues that would drift.
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
 
@@ -220,17 +219,8 @@ Widget _dialogue(
   required VoidCallback onCancel,
 }) {
   final t = ThemeScope.of(context).theme;
-  return Focus(
-    autofocus: true,
-    onKeyEvent: (_, event) {
-      if (event is! KeyDownEvent) return KeyEventResult.ignored;
-      if (event.logicalKey != LogicalKeyboardKey.enter &&
-          event.logicalKey != LogicalKeyboardKey.numpadEnter) {
-        return KeyEventResult.ignored;
-      }
-      onConfirm();
-      return KeyEventResult.handled;
-    },
+  return dialogEnter(
+    onEnter: onConfirm,
     child: DialogFrame(
       width: 320,
       children: [

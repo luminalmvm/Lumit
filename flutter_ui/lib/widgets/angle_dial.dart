@@ -282,6 +282,7 @@ class _TurnsAndDegreesFieldState extends State<TurnsAndDegreesField> {
   /// turns of the moment put the turn it had just gained on top again every
   /// tick. Null when the box is not being dragged.
   double? _dragTurns;
+  double? _dragRest;
   double _dragFrom = 0;
 
   @override
@@ -307,14 +308,29 @@ class _TurnsAndDegreesFieldState extends State<TurnsAndDegreesField> {
             decimals: 0,
             suffix: 'x',
             onChanged: (v) => onCommit(v.toDouble() * 360 + rest),
+            onChangeStart: () {
+              _dragRest = rest;
+              _dragFrom = degrees;
+            },
             onChangeLive: onChanged == null
                 ? null
-                : (v) => onChanged(v.toDouble() * 360 + rest),
-            onChangeEnd: (v) => onCommit(v.toDouble() * 360 + rest),
+                : (v) => onChanged(v.toDouble() * 360 + (_dragRest ?? rest)),
+            onChangeEnd: (v) {
+              onCommit(v.toDouble() * 360 + (_dragRest ?? rest));
+              _dragRest = null;
+            },
             onStage: onStage == null
                 ? null
-                : (v) => onStage(v.toDouble() * 360 + rest),
-            onDragCancel: widget.onCancel,
+                : (v) => onStage(v.toDouble() * 360 + (_dragRest ?? rest)),
+            onDragCancel: () {
+              final moved = _dragRest != null;
+              _dragRest = null;
+              if (widget.onCancel case final cancel?) {
+                cancel();
+              } else if (moved) {
+                onChanged?.call(_dragFrom);
+              }
+            },
             setExpression: widget.setExpression,
           ),
         ),

@@ -4,8 +4,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/transcript_windows.dart';
 import 'package:lumit_flutter/shell/dialog_frame.dart';
+import 'package:lumit_flutter/shell/number_dialog_frb.dart';
+import 'package:lumit_flutter/state/app_state.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
+import 'package:provider/provider.dart';
 
 void main() {
   Widget host(Widget child) => Directionality(
@@ -181,5 +184,28 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('transcript-assemble-go')));
     await tester.pumpAndSettle();
     expect(choice?.script, 'one line');
+  });
+
+  testWidgets('Enter in a number dialogue takes the number just typed',
+      (tester) async {
+    late BuildContext ctx;
+    await tester.pumpWidget(ChangeNotifierProvider(
+      create: (_) => LumitState(),
+      child: host(Builder(builder: (c) {
+        ctx = c;
+        return const SizedBox();
+      })),
+    ));
+    double? answer;
+    askNumberFrb(context: ctx, title: 'Opacity', value: 5)
+        .then((v) => answer = v);
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('number-value')));
+    await tester.pump();
+    await tester.enterText(find.byType(EditableText), '42');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(answer, 42);
   });
 }

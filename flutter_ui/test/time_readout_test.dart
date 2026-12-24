@@ -78,4 +78,29 @@ void main() {
     await tester.pump();
     expect(asked, [120], reason: 'past the end is the end, not an error');
   });
+
+  testWidgets('a drag commits once, and leaving the box keeps what was typed',
+      (tester) async {
+    final kept = <int>[];
+    await tester.pumpWidget(
+        host(clock(10, onCommit: kept.add, draggable: true)));
+    final box = find.byKey(const ValueKey('clock'));
+    final drag = await tester.startGesture(tester.getCenter(box));
+    for (var i = 0; i < 6; i++) {
+      await drag.moveBy(const Offset(12, 0));
+      await tester.pump();
+    }
+    expect(kept, isEmpty);
+    expect(find.text(timecodeOfRate(10, 24, 1)), findsNothing);
+    await drag.up();
+    await tester.pump();
+    expect(kept, hasLength(1));
+
+    await tester.tap(box);
+    await tester.pump();
+    await tester.enterText(find.byType(EditableText), '00:00:02:00');
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.pump();
+    expect(kept.last, 48);
+  });
 }
