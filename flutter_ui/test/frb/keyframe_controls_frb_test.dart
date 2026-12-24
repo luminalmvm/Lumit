@@ -19,6 +19,8 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/state/dock.dart';
 
+import 'package:lumit_flutter/state/group_clock.dart';
+
 import 'frb_test_support.dart';
 
 void main() {
@@ -130,6 +132,41 @@ void main() {
           reason: 'turning animation on must not move the picture');
       expect(p.comp.frameAtTime(time: keys.single.time), 24,
           reason: 'the key landed on the playhead');
+    });
+
+    testWidgets('a key on a layer in a slowed group is under the playhead',
+        (tester) async {
+      final p = withLayer();
+      final group = p.comp.groupLayers(
+          layerIds: [p.layer.internallayerId], name: 'Slow');
+      BridgeKeyframe source(int at, double seconds) => BridgeKeyframe(
+            time: BridgeRational(num: at, den: 1),
+            value: seconds,
+            interpIn: const BridgeSideInterp.linear(),
+            interpOut: const BridgeSideInterp.linear(),
+          );
+      p.comp.setGroupRetime(
+          group: group,
+          enabled: true,
+          value: BridgeScalar.keyframed([source(0, 0), source(4, 2)]));
+      p.uiState.model.refresh();
+      p.uiState.playheadFrame.value = 48;
+      await mount(tester, p);
+
+      await tester.tap(find.byKey(const ValueKey('kf-stopwatch-tf-opacity')));
+      await tester.pump();
+      p.uiState.playheadFrame.value = 72;
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('kf-toggle-tf-opacity')));
+      await tester.pump();
+
+      final on = onClock(p.comp, p.layer) as ClockedComp;
+      final keys = (opacityOf(p.layer) as BridgeScalar_Keyframed).field0;
+      expect([for (final k in keys) on.framesShowing(k.time).single], [48, 72]);
+
+      await tester.tap(find.byKey(const ValueKey('kf-prev-tf-opacity')));
+      await tester.pump();
+      expect(p.uiState.playheadFrame.value, 48);
     });
 
     testWidgets('a key picked on one layer is not picked on the next',

@@ -133,13 +133,16 @@ class GroupClock {
       final c = _whole(_compIn(s, at), off.isNaN ? 0 : off);
       add(c, c);
     }
-    return out;
+    return [
+      for (final s in out)
+        if (s.to > comp.first - 1e-3 && s.from < comp.last + 1e-3) s,
+    ];
   }
 
   static double _whole(double frame, [double off = 0]) {
     if (frame.isInfinite) return frame;
     final whole = frame.roundToDouble();
-    return (frame - whole).abs() < off.clamp(1e-3, 0.02) ? whole : frame;
+    return (frame - whole).abs() < off.clamp(1e-3, 0.45) ? whole : frame;
   }
 
   bool shows(double at) => showings(at).isNotEmpty;
@@ -153,10 +156,7 @@ class GroupClock {
       final best = all.reduce((a, b) => off(b) < off(a) ? b : a);
       return near.clamp(best.from, best.to).toDouble();
     }
-    for (final s in all) {
-      if (s.to >= comp.first && s.from <= comp.last) return s.from;
-    }
-    return all.first.from;
+    return all.first.from.clamp(comp.first, double.infinity).toDouble();
   }
 
   double _edge(double at) {

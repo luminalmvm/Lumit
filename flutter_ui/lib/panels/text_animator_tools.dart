@@ -44,7 +44,6 @@ import 'timeline_mask_rows_frb.dart' show RowButton;
 import 'layer_fold_frb.dart' show animatorsPath;
 import 'text_animator_rows_frb.dart';
 import 'package:lumit_flutter/state/comp_time.dart';
-import 'package:lumit_flutter/state/group_clock.dart';
 
 // ---- Selectors ------------------------------------------------------------
 

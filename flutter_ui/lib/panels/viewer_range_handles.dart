@@ -27,7 +27,6 @@ import 'text_animator_rows_frb.dart';
 import 'viewer_gizmo.dart' show LayerBox;
 import '../widgets/controls.dart' show dragDevices;
 import 'package:lumit_flutter/state/comp_time.dart';
-import 'package:lumit_flutter/state/group_clock.dart';
 
 /// One Range selector's bar: which animator and selector, and its numbers.
 class _Bar {
