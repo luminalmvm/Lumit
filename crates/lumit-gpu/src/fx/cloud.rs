@@ -380,7 +380,7 @@ impl Noise {
         let bytes = crate::texture_bytes(wgpu::TextureFormat::Rgba16Float, 128, 128) * 128
             + crate::texture_bytes(wgpu::TextureFormat::Rgba16Float, 32, 32) * 32
             + crate::texture_bytes(wgpu::TextureFormat::Rgba16Float, 512, 512)
-            + crate::texture_bytes(wgpu::TextureFormat::Rgba16Float, 128, 128)
+            + crate::texture_bytes(wgpu::TextureFormat::Rgba16Float, 128, 512)
             + crate::texture_bytes(wgpu::TextureFormat::Rgba16Float, 32, 32) * 32;
         let held = ctx.ledger().reserve(lumit_budget::Tier::Vram, bytes).ok();
         if held.is_none() {
@@ -389,7 +389,7 @@ impl Noise {
         let shape = texture(device, "cloud-shape", [128; 3], T::D3);
         let detail = texture(device, "cloud-detail", [32; 3], T::D3);
         let weather = texture(device, "cloud-weather", [512, 512, 1], T::D2);
-        let room = texture(device, "cloud-room", [128, 128, 1], T::D2);
+        let room = texture(device, "cloud-room", [128, 512, 1], T::D2);
         let shape_room = texture(device, "cloud-shape-room", [32; 3], T::D3);
         let views = [&shape, &detail, &weather, &room, &shape_room]
             .map(|t| t.create_view(&Default::default()));
@@ -470,7 +470,7 @@ impl Noise {
                 pass.dispatch_workgroups(*x, *y, *z);
             }
             pass.set_bind_group(0, &room_group, &[]);
-            for (pipeline, [x, y, z]) in rooms.iter().zip([[16, 16, 1], [8, 8, 8]]) {
+            for (pipeline, [x, y, z]) in rooms.iter().zip([[16, 64, 1], [8, 8, 8]]) {
                 pass.set_pipeline(pipeline);
                 pass.dispatch_workgroups(x, y, z);
             }

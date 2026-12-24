@@ -381,7 +381,8 @@ fn gas_span(i: u32, o: vec3<f32>, d: vec3<f32>) -> vec2<f32> {
 fn gas_room(i: u32, p: vec3<f32>, b: vec3<f32>, m: f32) -> vec3<f32> {
   let c = gas.clouds[i];
   let cell = floor((p.xz / c.scale.z + c.off_weather.xy) * 128.0);
-  let o = textureLoad(gas_room_map, vec2<i32>(cell - 128.0 * floor(cell / 128.0)), 0);
+  let pushed = select(select(select(3, 2, c.off_detail.w < 0.6001), 1, c.off_detail.w < 0.3001), 0, c.off_detail.w <= 0.0);
+  let o = textureLoad(gas_room_map, vec2<i32>(cell - 128.0 * floor(cell / 128.0)) + vec2<i32>(0, 128 * pushed), 0);
   let lo = (cell / 128.0 - c.off_weather.xy) * c.scale.z;
   let hi = ((cell + 1.0) / 128.0 - c.off_weather.xy) * c.scale.z;
   let safe = select(b.xz, vec2<f32>(1e-12), abs(b.xz) < vec2<f32>(1e-12));
@@ -397,6 +398,12 @@ fn gas_rise(h: f32, top: f32) -> f32 {
   return clamp(gas_remap(h, 0.0, 0.08, 0.0, 1.0), 0.0, 1.0) * clamp(gas_remap(h, top * 0.55, top, 1.0, 0.0), 0.0, 1.0);
 }
 
+fn gas_kept(i: u32, cover: f32, h: f32, top: f32) -> f32 {
+  let up = max(clamp(h / top, 0.0, 1.0) - 0.2, 0.0) / 0.8;
+  let need = min(gas.clouds[i].off_detail.w * 0.6 * up * up, 0.95);
+  return clamp((cover - need) / (1.0 - need), 0.0, 1.0);
+}
+
 fn gas_bare(i: u32, p: vec3<f32>, r: vec3<f32>, m: f32, dir: vec3<f32>) -> vec2<f32> {
   let c = gas.clouds[i];
   let h = p.y / c.extent.y;
@@ -404,8 +411,7 @@ fn gas_bare(i: u32, p: vec3<f32>, r: vec3<f32>, m: f32, dir: vec3<f32>) -> vec2<
   let cell = floor(at * 32.0);
   let s = textureLoad(gas_shape_room, vec3<i32>(cell - 32.0 * floor(cell / 32.0)), 0);
   let base = clamp(gas_remap(s.r + 1e-3, -(1.0 - (s.g - 1e-3)) * (c.shape.y / 0.6), 1.0, 0.0, 1.0), 0.0, 1.0);
-  let room = 1.0 - r.y - 1e-3;
-  if (base * (gas_rise(h, r.z) + 1e-3) > room) { return vec2<f32>(base, 0.0); }
+  if (base * (gas_rise(h, r.z) + 1e-3) > 1.0 - gas_kept(i, r.y, h, r.z) - 1e-3) { return vec2<f32>(base, 0.0); }
   let b = gas_point(i, vec4<f32>(dir, 0.0));
   let lo = (cell / 32.0 - c.off_shape.xyz) * c.scale.x;
   let hi = ((cell + 1.0) / 32.0 - c.off_shape.xyz) * c.scale.x;
@@ -415,7 +421,7 @@ fn gas_bare(i: u32, p: vec3<f32>, r: vec3<f32>, m: f32, dir: vec3<f32>) -> vec2<
   let h1 = (p.y + b.y * far) / c.extent.y;
   var most = max(gas_rise(min(h, h1), r.z), gas_rise(max(h, h1), r.z));
   if (max(h, h1) >= 0.08 && min(h, h1) <= 0.55 * r.z) { most = 1.0; }
-  return vec2<f32>(-1.0, select(0.0, far, base * (most + 1e-3) <= room));
+  return vec2<f32>(-1.0, select(0.0, far, base * (most + 1e-3) <= 1.0 - gas_kept(i, r.y, min(h, h1), r.z) - 1e-3));
 }
 
 fn gas_steps(s0: f32) -> vec3<f32> {

@@ -7,7 +7,7 @@ struct Front {
 
 struct Fronted {
   @location(0) seen: vec4<f32>,
-  @location(1) middle: f32,
+  @location(1) middle: vec4<f32>,
 };
 
 @vertex
@@ -37,5 +37,5 @@ fn fs_front(@builtin(position) pos: vec4<f32>) -> Fronted {
   }
   sum /= f32(n);
   let some = 1.0 - sum.a;
-  return Fronted(sum, select(0.0, middle / (f32(n) * some), some > 1e-4));
+  return Fronted(sum, vec4<f32>(select(0.0, middle / (f32(n) * some), some > 1e-4), 0.0, 0.0, 1.0));
 }
