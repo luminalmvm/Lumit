@@ -429,7 +429,7 @@ fn phys_disc_weight(d: vec2<f32>, r: f32, off: vec2<f32>, iris: PhysDisc) -> f32
 fn phys_bokeh(level: u32, x: f32, y: f32, r: f32, rgb: vec3<f32>, soft: bool, b: f32) -> PhysPoint {
     var iris = phys_disc(b);
     iris.edge = max(phys_edge(level, r), phys_feather(r));
-    let normal_draw = r < 1.5 || soft;
+    let normal_draw = r < select(1.5, 1.0, level > 0u) || soft;
     let sa = sqrt(iris.aspect);
     var m = mat2x2<f32>(sa, 0.0, 0.0, 1.0 / sa);
     let c = vec2<f32>(f32(phys_level_dim(phys_view.size.x, level)), f32(phys_level_dim(phys_view.size.y, level))) * 0.5;
@@ -779,7 +779,7 @@ fn phys_span(job: PhysJob) -> PhysSpan {
         rl = r * exp2(-f32(level));
         if (coarse) {
             let wide = rl * rl + 0.416666667 * exp2(-f32(level + level)) - 0.444444444;
-            rl = select(sqrt(wide * 0.510204082), sqrt(wide - 0.416666667), wide > 2.67);
+            rl = select(sqrt(wide * 0.510204082), sqrt(wide - 0.416666667), wide > 2.67 || !phys_plain(defocus));
         }
     }
     let scale = exp2(-f32(level));

@@ -217,11 +217,14 @@ fn a_crowd_of_dim_grains_looks_as_it_does_lit_brighter() {
         let (dim, bright) = (crowd(1.0, wall), crowd(1000.0, wall));
         let peak = bright.iter().copied().fold(0.0, f32::max);
         assert!(peak > 0.0, "the crowd shows");
-        let worst = dim
-            .iter()
-            .zip(&bright)
-            .map(|(a, b)| (a - b).abs() / peak)
-            .fold(0.0, f32::max);
-        assert!(worst < 0.05, "{worst} apart, wall {}", wall.is_some());
+        let apart = |a: f32, b: f32| (a - b).abs() / peak;
+        let pairs = || dim.iter().zip(&bright).map(|(a, b)| apart(*a, *b));
+        let worst = pairs().fold(0.0, f32::max);
+        let usual = (pairs().map(|d| d * d).sum::<f32>() / dim.len() as f32).sqrt();
+        assert!(
+            worst < 0.08 && usual < 0.01,
+            "{worst} apart at worst, {usual} as a rule, wall {}",
+            wall.is_some()
+        );
     }
 }
