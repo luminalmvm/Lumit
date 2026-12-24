@@ -1,3 +1,4 @@
+use lumit_core::mask::MaskPolyline;
 use lumit_core::text::GlyphXform;
 
 use crate::{layout, styled, vertical, BlockLayout, TextBlock};
@@ -14,6 +15,89 @@ pub fn room(block: &TextBlock<'_>) -> [f64; 2] {
         Some(([x, y], [x0, y0])) => [x - x0, y - y0].map(f64::from),
         None => [0.0; 2],
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Letter {
+    pub pen: [f32; 2],
+    pub along: [f32; 2],
+    pub advance: f32,
+    pub line: usize,
+}
+
+impl Letter {
+    #[must_use]
+    pub fn middle(&self) -> [f32; 2] {
+        self.toward([self.advance * 0.5, 0.0], self.pen)
+    }
+
+    #[must_use]
+    pub fn toward(&self, by: [f32; 2], from: [f32; 2]) -> [f32; 2] {
+        let [x, y] = self.along;
+        [
+            from[0] + by[0] * x - by[1] * y,
+            from[1] + by[0] * y + by[1] * x,
+        ]
+    }
+}
+
+#[must_use]
+pub fn letters(
+    block: &TextBlock<'_>,
+    path: Option<(&MaskPolyline, f32)>,
+    xforms: &[GlyphXform],
+) -> Vec<Option<Letter>> {
+    let laid = layout(block, path.is_none() && !xforms.is_empty());
+    let laid = match path {
+        None => tracked(&laid, block, xforms).unwrap_or(laid),
+        Some(_) => laid,
+    };
+    let em = block.size.clamp(1.0, styled::MAX_SIZE) / 1000.0;
+    let mut out = vec![None; block.text.chars().count()];
+    let mut start = path.map_or(0.0, |(_, offset)| offset);
+    for (line, row) in laid.lines.iter().enumerate() {
+        let first = row.carets.first().copied().unwrap_or(0.0);
+        for (k, pair) in row.carets.windows(2).enumerate() {
+            let ch = row.start + k;
+            let place = match path {
+                None => {
+                    let to = |x: f32| vertical::point(block.paragraph, row.baseline, x, 0.0);
+                    let along = if vertical::is_vertical(block.paragraph) {
+                        [0.0, 1.0]
+                    } else {
+                        [1.0, 0.0]
+                    };
+                    Some((to(pair[0]), along))
+                }
+                Some((path, _)) => {
+                    let total = path.length();
+                    let s = start + pair[0] - first;
+                    let s = if path.closed && total > 0.0 {
+                        s.rem_euclid(total)
+                    } else {
+                        s
+                    };
+                    let tracking = xforms.get(ch).map_or(0.0, |x| x.tracking * em);
+                    if tracking.is_finite() {
+                        start += tracking;
+                    }
+                    (0.0..=total)
+                        .contains(&s)
+                        .then(|| (path.point_at(s), path.tangent_at(s)))
+                }
+            };
+            if let (Some(slot), Some((pen, along))) = (out.get_mut(ch), place) {
+                *slot = Some(Letter {
+                    pen,
+                    along,
+                    advance: pair[1] - pair[0],
+                    line,
+                });
+            }
+        }
+        start += row.carets.last().copied().unwrap_or(first) - first;
+    }
+    out
 }
 
 #[must_use]
@@ -78,7 +162,7 @@ mod tests {
                 captions: None,
                 style: Box::default(),
                 paragraph: Default::default(),
-                extra: serde_json::Map::new(),
+                extra: Default::default(),
             };
             document.paragraph.orientation = orientation;
             let block = TextBlock::of(&document, "HEH");

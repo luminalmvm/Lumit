@@ -219,6 +219,7 @@ fn drawn(
         let pen = pens.get(index).copied().flatten();
         match (animated, pen) {
             (true, Some((x, advance, baseline))) => {
+                let down = lumit_text::vertical::is_vertical(block.paragraph);
                 let [px, py] = lumit_text::vertical::point(
                     block.paragraph,
                     baseline as f32,
@@ -235,8 +236,8 @@ fn drawn(
                 let p = fit::linear(
                     &series(&|x| {
                         vec![
-                            pivot.0 + f64::from(x.position[0]),
-                            pivot.1 + f64::from(x.position[1]),
+                            pivot.0 + f64::from(if down { -x.position[1] } else { x.position[0] }),
+                            pivot.1 + f64::from(if down { x.position[0] } else { x.position[1] }),
                         ]
                     }),
                     &[tolerance::PIXELS; 2],
@@ -247,7 +248,11 @@ fn drawn(
                 );
                 let s = fit::linear(
                     &series(&|x| {
-                        vec![f64::from(x.scale[0]) * 100.0, f64::from(x.scale[1]) * 100.0]
+                        let mut scale = x.scale.map(|v| f64::from(v) * 100.0);
+                        if down {
+                            scale.reverse();
+                        }
+                        scale.to_vec()
                     }),
                     &[tolerance::PERCENT; 2],
                 );

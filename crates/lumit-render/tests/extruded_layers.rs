@@ -2,7 +2,7 @@
 
 use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
 use lumit_core::edits::{new_comp_ops, CompSettings};
-use lumit_core::mask::{BezierPath, Vertex};
+use lumit_core::mask::{BezierPath, Mask, MaskMode, Vertex};
 use lumit_core::model::{
     Document, EffectInstance, EffectValue, Layer, LayerKind, LightDef, LightKind, LinearColour,
     TextDocument, TransformGroup,
@@ -399,6 +399,8 @@ fn an_animated_title_stays_put_when_it_gains_depth() {
                 a.rotation = Property::fixed(40.0);
                 a.scale_x = Property::fixed(150.0);
                 a.scale_y = Property::fixed(70.0);
+                a.position_x = Property::fixed(18.0);
+                a.position_y = Property::fixed(6.0);
                 a.tracking = Property::fixed(tracking);
                 a
             }],
@@ -417,18 +419,42 @@ fn an_animated_title_stays_put_when_it_gains_depth() {
         ..ParagraphStyle::default()
     };
     let plain = ParagraphStyle::default();
-    for (paragraph, tracking) in [
-        (plain.clone(), 0.0),
-        (plain, 300.0),
-        (centred, 300.0),
-        (vertical, 0.0),
+    let mut slope = Mask::rectangle(0.0, 0.0, 1.0, 1.0);
+    slope.mode = MaskMode::None;
+    slope.path = BezierPath {
+        vertices: [(10.0, 40.0), (190.0, 130.0)]
+            .map(|pos| Vertex {
+                pos,
+                tan_in: (0.0, 0.0),
+                tan_out: (0.0, 0.0),
+            })
+            .to_vec(),
+        closed: false,
+    };
+    let on = |mut layer: Layer, path: bool| {
+        if let (true, LayerKind::Text { document }) = (path, &mut layer.kind) {
+            document.path = Some(slope.id);
+            layer.masks = vec![slope.clone()];
+        }
+        layer
+    };
+    for (paragraph, tracking, path) in [
+        (plain.clone(), 0.0, false),
+        (plain.clone(), 300.0, false),
+        (centred, 300.0, false),
+        (vertical.clone(), 0.0, false),
+        (vertical, 200.0, false),
+        (plain.clone(), 0.0, true),
+        (plain, 100.0, true),
     ] {
         let (mut doc, id) = comp();
         let flat = base(&doc, id, "Flat", kind(&paragraph, tracking));
+        let flat = on(flat, path);
         add(&mut doc, id, flat);
         let flat = ink(&render(doc, id));
         let (mut doc, id) = comp();
-        let mut solid = base(&doc, id, "Solid", kind(&paragraph, tracking));
+        let solid = base(&doc, id, "Solid", kind(&paragraph, tracking));
+        let mut solid = on(solid, path);
         solid.transform.material.geometry = geometry(1.0, 0.0);
         add(&mut doc, id, solid);
         let solid = ink(&render(doc, id));
@@ -440,7 +466,7 @@ fn an_animated_title_stays_put_when_it_gains_depth() {
         ] {
             assert!(
                 a.abs_diff(b) <= 3,
-                "{paragraph:?} {tracking}: {flat:?} became {solid:?}"
+                "{paragraph:?} {tracking} {path}: {flat:?} became {solid:?}"
             );
         }
     }

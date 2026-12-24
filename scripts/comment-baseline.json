@@ -1474,7 +1474,7 @@
   "crates/lumit-render/src/build/parent_math.rs": 36,
   "crates/lumit-render/src/build/parent_placement_tests.rs": 3,
   "crates/lumit-render/src/build/placed_tests.rs": 3,
-  "crates/lumit-render/src/build/points.rs": 82,
+  "crates/lumit-render/src/build/points.rs": 80,
   "crates/lumit-render/src/build/points_projection_tests.rs": 8,
   "crates/lumit-render/src/build/puppet_warp.rs": 31,
   "crates/lumit-render/src/build/raster_scale.rs": 36,

@@ -26,7 +26,7 @@ pub fn group(block: &TextBlock<'_>) -> Option<ShapeEntry> {
                 inner_radius: Property::zero(),
                 outer_roundness: Property::zero(),
                 inner_roundness: Property::zero(),
-                extra: serde_json::Map::new(),
+                extra: Default::default(),
             };
             let mut item = ShapeItem::filled(NAME, made.path_at(0.0), colour);
             item.primitive = Some(made);

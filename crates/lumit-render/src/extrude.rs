@@ -19,6 +19,7 @@ use lumit_core::model::{EffectInstance, Layer, LayerKind};
 use lumit_core::shape::modifier::ShapeEntry;
 use lumit_core::text::GlyphXform;
 use lumit_scene::{AlphaMode, Bounds, Material, ModelScene, Node, Primitive};
+use lumit_text::spacing::Letter;
 use uuid::Uuid;
 
 use crate::model_material::Look;
@@ -121,6 +122,17 @@ struct Piece {
     /// Where a letter on a straight line turns and scales: the middle of its
     /// advance on the baseline, as a flat one does. Else the middle of its box.
     pivot: Option<[f32; 2]>,
+    along: [f32; 2],
+}
+
+fn carry(contours: &mut [Vec<[f64; 2]>], was: &Letter, now: &Letter) {
+    let [a, b] = [was.along, now.along].map(|v| v.map(f64::from));
+    let (cos, sin) = (a[0] * b[0] + a[1] * b[1], a[0] * b[1] - a[1] * b[0]);
+    let [from, to] = [was.pen, now.pen].map(|v| v.map(f64::from));
+    for p in contours.iter_mut().flatten() {
+        let [x, y] = [p[0] - from[0], p[1] - from[1]];
+        *p = [to[0] + x * cos - y * sin, to[1] + x * sin + y * cos];
+    }
 }
 
 /// `layer`'s letters or art at layer time `lt`, in the pixels of the picture
@@ -153,33 +165,13 @@ fn pieces(layer: &Layer, lt: f64, context: &Arc<ExpressionContext>) -> Vec<Piece
             let entries = lumit_text::shape_items(&block, spine.as_ref(), offset);
             // A straight line with animators is drawn flat with room round it,
             // which moves its letters in, so it keeps its place here too.
-            let roomy =
-                (!xforms.is_empty() && spine.is_none()).then(|| lumit_text::layout(&block, true));
-            let room = roomy
-                .as_ref()
-                .map_or([0.0; 2], |_| lumit_text::spacing::room(&block));
-            let spread = (roomy.as_ref())
-                .and_then(|laid| lumit_text::spacing::tracked(laid, &block, &xforms));
-            let push_of = |k: usize| -> Option<[f64; 2]> {
-                let caret = |laid: &lumit_text::BlockLayout| {
-                    let line = laid.lines.iter().rev().find(|l| l.start <= k)?;
-                    line.carets.get(k - line.start).copied()
-                };
-                let by = caret(spread.as_ref()?)? - caret(roomy.as_ref()?)?;
-                Some(lumit_text::vertical::point(block.paragraph, 0.0, by, 0.0).map(f64::from))
-            };
-            let pivot_of = |k: usize| {
-                let laid = spread.as_ref().or(roomy.as_ref())?;
-                let line = laid.lines.iter().rev().find(|l| l.start <= k)?;
-                let (a, b) = (
-                    line.carets.get(k - line.start)?,
-                    line.carets.get(k + 1 - line.start)?,
-                );
-                let [x, y] = moved.map(|m| m as f32);
-                let along = (a + b) / 2.0;
-                let [px, py] =
-                    lumit_text::vertical::point(block.paragraph, line.baseline, along, 0.0);
-                Some([px + x, py + y])
+            let path = spine.as_ref().map(|path| (path, offset));
+            let letters =
+                |xforms: &[GlyphXform]| lumit_text::spacing::letters(&block, path, xforms);
+            let (set, shown) = if xforms.is_empty() {
+                (Vec::new(), Vec::new())
+            } else {
+                (letters(&[]), letters(&xforms))
             };
             let chars: Vec<char> = line.chars().collect();
             let [fill, edge] = text_colours(document);
@@ -231,11 +223,19 @@ fn pieces(layer: &Layer, lt: f64, context: &Arc<ExpressionContext>) -> Vec<Piece
                     lumit_core::shape::solid::with_stroke(&flat, outline, None, lt)
                 };
                 // A caption moved off its place takes its solid letters along.
-                let push = at.and_then(push_of).unwrap_or_default();
-                for p in contours.iter_mut().flatten() {
-                    p[0] += room[0] + moved[0] + push[0];
-                    p[1] += room[1] + moved[1] + push[1];
+                let letter = |of: &[Option<Letter>]| of.get(at?).copied().flatten();
+                let (was, now) = (letter(&set), letter(&shown));
+                if was.is_some() && now.is_none() {
+                    continue;
                 }
+                if let Some((was, now)) = was.zip(now) {
+                    carry(&mut contours, &was, &now);
+                }
+                for p in contours.iter_mut().flatten() {
+                    p[0] += moved[0];
+                    p[1] += moved[1];
+                }
+                let [x, y] = moved.map(|m| m as f32);
                 let added = |c: [f32; 4]| {
                     [
                         c[0] + xform.fill[0],
@@ -250,7 +250,11 @@ fn pieces(layer: &Layer, lt: f64, context: &Arc<ExpressionContext>) -> Vec<Piece
                     edge: added(edge),
                     xform,
                     lift: 0.0,
-                    pivot: at.and_then(pivot_of),
+                    pivot: now.map(|l| {
+                        let [px, py] = l.middle();
+                        [px + x, py + y]
+                    }),
+                    along: now.map_or([1.0, 0.0], |l| l.along),
                 });
             }
             out
@@ -265,6 +269,7 @@ fn pieces(layer: &Layer, lt: f64, context: &Arc<ExpressionContext>) -> Vec<Piece
                 .map(|(k, s)| Piece {
                     lift: k as f32 * step,
                     pivot: None,
+                    along: [1.0, 0.0],
                     edge: s
                         .outline
                         .map_or(s.fill, |[r, g, b, _]| [r, g, b, s.fill[3]]),
@@ -418,13 +423,26 @@ fn placed(piece: &Piece, corner: [f64; 2], total: f32) -> (Mat4, Mat3, Mat3) {
         middle.1 + x.position[1],
         middle.2 + x.depth - piece.lift,
     );
+    let [ax, ay] = piece.along;
+    let frame = Mat4::from_translation(Vec3::new(px, py, 0.0))
+        * Mat4::from_cols_array_2d(&[
+            [ax, ay, 0.0, 0.0],
+            [-ay, ax, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ])
+        * Mat4::from_translation(Vec3::new(-px, -py, 0.0));
     let scale = |v: f32| if v.abs() < 1e-4 { 1e-2 } else { v * 100.0 };
-    let m = Mat4::from_cols_array_2d(&lumit_gpu::composite::place_matrix_3d(
+    let own = Mat4::from_cols_array_2d(&lumit_gpu::composite::place_matrix_3d(
         at,
         middle,
         (scale(x.scale[0]), scale(x.scale[1]), 100.0),
         (x.turn[0], x.turn[1], x.rotation),
-    )) * Mat4::from_translation(Vec3::new(corner[0] as f32, corner[1] as f32, 0.0));
+    ));
+    let m = frame
+        * own
+        * frame.inverse()
+        * Mat4::from_translation(Vec3::new(corner[0] as f32, corner[1] as f32, 0.0));
     let along = Mat3::from_mat4(m);
     (m, along, along.inverse().transpose())
 }
@@ -476,6 +494,8 @@ fn scene_of(pieces: &[Piece], profile: &Profile, tinted: [bool; 4]) -> Arc<Model
             piece.lift,
             piece.pivot.map_or(f32::MIN, |p| p[0]),
             piece.pivot.map_or(f32::MIN, |p| p[1]),
+            piece.along[0],
+            piece.along[1],
         ] {
             h.update(&v.to_le_bytes());
         }
