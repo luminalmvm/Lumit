@@ -691,7 +691,7 @@ fn repeat(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> Repeater 
     if axis(1).is_some_and(|y| axis(0).is_some_and(|x| (x - y).abs() > 1e-9)) {
         not_carried(conv, path, "Uneven Scale");
     }
-    let copies = one(conv, path, props, "ADBE Vector Repeater Copies", 3.0);
+    let copies = one(conv, path, props, "ADBE Vector Repeater Copies", 1.0);
     let offset = one(conv, path, props, "ADBE Vector Repeater Offset", 0.0);
     let [ax, ay] = pair(
         conv,

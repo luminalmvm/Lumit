@@ -589,7 +589,7 @@ fn geometry(
     let style = still(options, "ADBE Bevel Styles", 0).map_or(1, |v| v.round() as i64);
     for (id, name, fallback) in [
         ("extrusion_depth", "ADBE Extrsn Depth", 0.0),
-        ("bevel_depth", "ADBE Bevel Depth", 0.0),
+        ("bevel_depth", "ADBE Bevel Depth", 2.0),
         ("hole_bevel_depth", "ADBE Hole Bevel Depth", 100.0),
     ] {
         let value = match (id, style) {

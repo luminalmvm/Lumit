@@ -1128,7 +1128,9 @@ fn read_layer(
         }
         None => (Vec::new(), Vec::new(), Vec::new()),
     };
-    if !is_rig {
+    if is_rig {
+        place_rig_at_defaults(&mut properties, kind == "camera", comp_size);
+    } else {
         place_at_defaults(&mut properties, ctx, kind != "null");
     }
     let layer_name = name.clone().unwrap_or_else(|| format!("layer {index}"));
@@ -1191,9 +1193,7 @@ fn read_layer(
 /// default for them: a shape, a text layer, and a null. None of the three draws
 /// a source rectangle — a shape and a text layer are drawn around their own
 /// origin, and a null is a handle with nothing in it (the 100×100 solid behind
-/// it is plumbing, not a picture) — so there is nothing to centre on. A camera
-/// and a light are left alone entirely: the scripting DOM does not offer these
-/// two properties on a rig in this form.
+/// it is plumbing, not a picture) — so there is nothing to centre on.
 fn place_at_defaults(properties: &mut [Property], ctx: props::Ctx<'_>, centre_anchor: bool) {
     let Some(group) = properties
         .iter_mut()
@@ -1222,6 +1222,59 @@ fn place_at_defaults(properties: &mut [Property], ctx: props::Ctx<'_>, centre_an
     if ctx.has_source && centre_anchor {
         centre("ADBE Anchor Point", ctx.layer);
     }
+}
+
+fn place_rig_at_defaults(properties: &mut Vec<Property>, camera: bool, comp: (f64, f64)) {
+    const VIEW_OF_50MM: f64 = 0.720_000_000_018_732_2;
+    let (across, down) = (comp.0 / 2.0, comp.1 / 2.0);
+    let far = comp.0 / VIEW_OF_50MM;
+    let mut put = |group: &str, name: &str, value: serde_json::Value| {
+        let at = (properties.iter())
+            .position(|node| node.match_name.as_deref() == Some(group))
+            .unwrap_or_else(|| {
+                properties.push(Property {
+                    match_name: Some(group.to_string()),
+                    ..Property::default()
+                });
+                properties.len() - 1
+            });
+        let rows = properties[at].group.get_or_insert_with(Vec::new);
+        if let Some(row) = rows
+            .iter()
+            .find(|row| row.match_name.as_deref() == Some(name))
+        {
+            let first = row
+                .keyframes
+                .as_ref()
+                .and_then(|keys| keys.first()?.v.clone());
+            return first.or_else(|| row.value.clone());
+        }
+        rows.push(Property {
+            match_name: Some(name.to_string()),
+            value: Some(value),
+            ..Property::default()
+        });
+        None
+    };
+    let transform = "ADBE Transform Group";
+    put(
+        transform,
+        "ADBE Anchor Point",
+        serde_json::json!([across, down, 0.0]),
+    );
+    let eye = if camera {
+        let options = "ADBE Camera Options Group";
+        put(
+            options,
+            "ADBE Camera Focus Distance",
+            serde_json::json!(far),
+        );
+        let zoom = put(options, "ADBE Camera Zoom", serde_json::json!(far));
+        [across, down, -zoom.and_then(|v| v.as_f64()).unwrap_or(far)]
+    } else {
+        [across + 0.03 * far, down - 0.03 * far, far / -4.0]
+    };
+    put(transform, "ADBE Position", serde_json::json!(eye));
 }
 
 /// Whether the layer's Time Remap is switched on.
@@ -1628,6 +1681,33 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_camera_and_a_light_nobody_moved_stand_where_after_effects_puts_them() {
+        let read = |properties: &[Property], group: &str, name: &str| {
+            let of = |list: &[Property], name: &str| {
+                let row = list.iter().find(|p| p.match_name.as_deref() == Some(name));
+                row.cloned().expect("the row is there")
+            };
+            of(of(properties, group).children(), name)
+                .value
+                .expect("a value")
+        };
+        let mut camera = Vec::new();
+        place_rig_at_defaults(&mut camera, true, (1920.0, 1080.0));
+        let zoom = read(&camera, "ADBE Camera Options Group", "ADBE Camera Zoom");
+        assert!((zoom.as_f64().expect("a number") - 2666.666_666_6).abs() < 1e-5);
+        let eye = read(&camera, "ADBE Transform Group", "ADBE Position");
+        assert_eq!(
+            (eye[0].as_f64(), eye[1].as_f64()),
+            (Some(960.0), Some(540.0))
+        );
+        assert_eq!(eye[2].as_f64().map(|z| -z), zoom.as_f64());
+        let mut light = Vec::new();
+        place_rig_at_defaults(&mut light, false, (1920.0, 1080.0));
+        let at = read(&light, "ADBE Transform Group", "ADBE Position");
+        assert!((at[0].as_f64().expect("a number") - 1040.0).abs() < 1e-5);
     }
 
     /// **Rubbish is still refused, never imported as footage.**

@@ -78,7 +78,7 @@ pub(crate) fn styles(
     // Global Light is on. A project file keeps the style's own angle, so a
     // style that follows the light takes this one.
     let global_angle = child(members, "ADBE Blend Options Group")
-        .and_then(|g| super::props::still(g.children(), "ADBE Global Angle2", 0));
+        .map(|g| super::props::still(g.children(), "ADBE Global Angle2", 0).unwrap_or(120.0));
 
     let mut out = Vec::new();
     for node in members {
