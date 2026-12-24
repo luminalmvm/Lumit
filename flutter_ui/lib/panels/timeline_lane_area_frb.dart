@@ -803,6 +803,7 @@ class LayerArea extends StatelessWidget {
                                   axis: axis,
                                   stretch: stretch,
                                   magnet: magnet,
+                                  snapTargets: snap,
                                   onMove: _moveHeldKeys,
                                   onStage: _writeHeldKeys,
                                   project: project,
