@@ -578,7 +578,11 @@ pub(super) fn resolve_into_arena(
         let number = driven
             .map(|v| f64::from(v.as_f32()))
             .or(from_lens)
-            .or_else(|| float_of(p.id).filter(|_| matches!(p.kind, ParamKind::Seed)));
+            .or_else(|| {
+                float_of(p.id)
+                    .map(|(v, _)| v)
+                    .filter(|_| matches!(p.kind, ParamKind::Seed))
+            });
         let driven_num = number.map(|v| {
             if matches!(node, NodeRef::Effect(_)) {
                 within_hard_range(p, v)
