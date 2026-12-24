@@ -379,11 +379,14 @@ impl PointsStream {
     /// **A merge, not a search**: both streams are ordered by birth
     /// index ascending — a fact of the evaluation rather than a scheduling
     /// artefact (particulate.md §5) — so a walk that only ever moves forwards
-    /// answers every particle of one stream against another in one pass.
-    /// `cursor` is that walk's place in `past`, carried by the caller from one
-    /// particle to the next.
+    /// answers every particle of one stream against another in one pass, and an
+    /// `id` behind the walk is looked up afresh. `cursor` is that walk's place
+    /// in `past`, carried by the caller from one particle to the next.
     #[must_use]
     pub fn seek_id(past: &PointsStream, id: u64, cursor: &mut usize) -> Option<usize> {
+        if past.id.get(*cursor).is_none_or(|got| *got > id) {
+            *cursor = past.id.partition_point(|got| *got < id);
+        }
         while past.id.get(*cursor).is_some_and(|got| *got < id) {
             *cursor += 1;
         }
@@ -407,6 +410,9 @@ impl PointsStream {
     /// other readers walk a stream in. Points with the same `id` keep the
     /// order they were in.
     pub fn sort_by_id(&mut self) {
+        if self.id.is_sorted() {
+            return;
+        }
         let mut order: Vec<usize> = (0..self.len()).collect();
         order.sort_by_key(|i| self.id.get(*i).copied().unwrap_or(0));
         self.reorder(&order);
