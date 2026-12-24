@@ -314,14 +314,7 @@ impl Rows<'_> {
     /// A row reads its own keyframes unless a wire feeds it, in which case it
     /// reads the wire — the same substitution the picture's resolve makes,
     /// held to the same declared hard range, so a plugin parameter is driven
-    /// like everything else.
-    ///
-    /// ponytail: the driver walk is given no
-    /// [`lumit_core::fx::registry::AudioTap`], so an *Audio level* driver
-    /// wired into a plugin parameter reads nothing here. Handing it the real
-    /// tap would mix a window of the comp per block — tens of thousands of
-    /// mixes for a song. Bake the tap's levels once at control rate and index
-    /// them, when a duck-driven plugin is a thing somebody asks for.
+    /// like everything else. A driver hears the mix before any rack.
     pub(super) fn at(
         &self,
         chain: &AudioChain,
@@ -347,7 +340,11 @@ impl Rows<'_> {
             .filter(|_| wired(chain, id))
             .map(|context| {
                 let context = Arc::clone(context);
-                lumit_core::fx::drivers::resolve_drivers(&chain.graph, lt, context, None)
+                let tap = chain.tap(t - chain.base_s);
+                let tap = tap
+                    .as_ref()
+                    .map(|t| t as &dyn lumit_core::fx::registry::AudioTap);
+                lumit_core::fx::drivers::resolve_drivers(&chain.graph, lt, context, tap)
             })
             .unwrap_or_default();
         self.0

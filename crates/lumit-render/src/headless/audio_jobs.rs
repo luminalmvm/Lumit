@@ -63,6 +63,7 @@ pub(super) fn audio_chain_of(
         graph: layer.graph.clone(),
         offset_s,
         base_s,
+        jobs: Default::default(),
     }))
 }
 
@@ -113,6 +114,7 @@ fn clip_chain_of(
         graph: layer.graph.clone(),
         offset_s: start_s,
         base_s,
+        jobs: Default::default(),
     }))
 }
 

@@ -1574,7 +1574,7 @@
   "crates/lumit-render/src/library_luts.rs": 23,
   "crates/lumit-render/src/media_index.rs": 31,
   "crates/lumit-render/src/mix.rs": 4,
-  "crates/lumit-render/src/mix/bake.rs": 116,
+  "crates/lumit-render/src/mix/bake.rs": 109,
   "crates/lumit-render/src/mix/graph.rs": 80,
   "crates/lumit-render/src/mix/jobs.rs": 161,
   "crates/lumit-render/src/mix/live.rs": 51,

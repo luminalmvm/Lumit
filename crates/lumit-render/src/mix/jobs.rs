@@ -225,6 +225,7 @@ pub struct AudioChain {
     pub offset_s: f64,
     /// Where the layer's comp starts on the mixed timeline.
     pub base_s: f64,
+    pub jobs: std::sync::OnceLock<Arc<Vec<AudioJob>>>,
 }
 
 /// As [`DrivenVolume`]'s: two chains that would process the same sound compare
@@ -234,7 +235,7 @@ impl PartialEq for AudioChain {
         self.comp == other.comp
             && self.layer == other.layer
             && (Arc::ptr_eq(&self.doc, &other.doc)
-                || !(expressed(&self.effects) || expressed(&self.graph.nodes)))
+                || !(expressed(&self.effects) || expressed(&self.graph.nodes) || self.hears()))
             && self.effects == other.effects
             && self.graph == other.graph
             && self.offset_s == other.offset_s
@@ -277,6 +278,22 @@ impl AudioChain {
     #[must_use]
     pub fn beat_grid(&self) -> Option<lumit_core::markers::BeatGrid> {
         self.doc.comp(self.comp).and_then(|comp| comp.beat_grid)
+    }
+
+    #[must_use]
+    pub fn hears(&self) -> bool {
+        const HEARERS: [&str; 2] = ["audio_level", "beat_trigger"];
+        let mut nodes = self.graph.nodes.iter();
+        nodes.any(|n| HEARERS.contains(&n.effect.match_name.as_str()))
+    }
+
+    pub(super) fn tap(&self, t_comp: f64) -> Option<crate::audio_tap::DocumentAudio<'_>> {
+        use crate::audio_tap::DocumentAudio;
+        let comp = self.doc.comp(self.comp).filter(|_| self.hears())?;
+        let jobs = self
+            .jobs
+            .get_or_init(|| Arc::clone(DocumentAudio::pre_duck(&self.doc, comp, t_comp).jobs()));
+        Some(DocumentAudio::pre_duck_with(&self.doc, comp, t_comp, jobs))
     }
 }
 

@@ -373,6 +373,7 @@ fn rack_of(effects: Vec<lumit_core::model::EffectInstance>) -> Arc<AudioChain> {
         graph: lumit_core::graph::LayerGraph::default(),
         offset_s: 0.0,
         base_s: 0.0,
+        jobs: Default::default(),
     })
 }
 

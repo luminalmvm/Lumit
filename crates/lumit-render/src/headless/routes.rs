@@ -253,6 +253,7 @@ impl Renewed {
                 graph: chain.graph.clone(),
                 offset_s: chain.offset_s,
                 base_s: chain.base_s,
+                jobs: Default::default(),
             });
         }
         if let Some(retime) = &mut c.retime {
