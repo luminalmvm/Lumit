@@ -428,7 +428,7 @@ impl Realiser<'_> {
         (tex, grow, model_depth)
     }
 
-    fn fx_store_key(&self, key: u128, source: &DrawSource) -> u128 {
+    pub(crate) fn fx_store_key(&self, key: u128, source: &DrawSource) -> u128 {
         let working = self.ctx.working();
         let key = if working == lumit_gpu::WORKING_FORMAT {
             key

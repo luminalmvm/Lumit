@@ -802,3 +802,61 @@ fn a_repeat_pair_holds_the_boxes_between_it() {
     assert_eq!(boxes.len(), 2, "{boxes:?}");
     assert!((boxes[0][0] - 100.0).abs() < 1.0 && (boxes[1][2] - 340.0).abs() < 1.0);
 }
+
+#[test]
+fn a_box_reads_its_input_at_the_times_its_effect_needs() {
+    use crate::comp_graph::time::{box_times, At, Clock};
+    let clock = Clock {
+        dt: 0.5,
+        start: Rational::ZERO,
+        end: None,
+    };
+    let markers = crate::fx::markers::MarkerContext::NONE;
+    let of = |inst: &EffectInstance, t: f64| box_times(inst, &At::new(t, t), &clock, &markers);
+    let named = |name: &str| instantiate(name).unwrap();
+    let around = |name: &str| -> Vec<f64> {
+        let times = of(&named(name), 4.0).neighbours;
+        times.iter().map(|(_, at, _)| at.t).collect()
+    };
+    assert!(of(&named("blur"), 4.0).plain());
+    assert_eq!(around("motion_blur"), vec![4.5]);
+    assert_eq!(around("datamosh"), vec![3.5]);
+    let mut echo = named("echo");
+    set_param(
+        &mut echo,
+        "echoes",
+        EffectValue::Float(crate::anim::Property::fixed(16.0)),
+    );
+    let trail = of(&echo, 4.0).neighbours;
+    assert_eq!(trail.len(), 16);
+    let stack = crate::fx::follow::neighbour_times(std::slice::from_ref(&echo), 4.0, 4.0, 0.5);
+    assert!(trail.iter().map(|n| n.1.t).eq(stack.iter().map(|n| n.1)));
+    assert!(box_times(&echo, &At::new(3.5, 4.0), &clock, &markers).plain());
+    echo.enabled = false;
+    assert!(of(&echo, 4.0).plain());
+
+    let mut post = named("posterize_time");
+    set_param(
+        &mut post,
+        "rate",
+        EffectValue::Float(crate::anim::Property::fixed(2.0)),
+    );
+    assert_eq!(of(&post, 4.3).moved, Some(At::new(4.0, 4.0)));
+    let mut shift = named("time_offset");
+    set_param(
+        &mut shift,
+        "offset",
+        EffectValue::Float(crate::anim::Property::fixed(-1.25)),
+    );
+    assert_eq!(of(&shift, 4.0).moved, Some(At::new(2.75, 2.75)));
+    let still = box_times(&shift, &At::new(3.5, 4.0), &clock, &markers);
+    assert_eq!(still.moved, Some(At::new(2.25, 2.75)));
+
+    let acc = named("accumulation_mb");
+    let want = crate::fx::temporal::stack_accumulation_mb(std::slice::from_ref(&acc), true, 4.0)
+        .expect("the effect resolves")
+        .sample_offsets();
+    let (_, got) = of(&acc, 4.0).samples.expect("a shutter");
+    assert_eq!(got.len(), want.len());
+    assert!(got[0].sample && got[0].t == 4.0 + want[0] * 0.5);
+}

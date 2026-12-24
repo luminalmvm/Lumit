@@ -27,6 +27,7 @@ pub struct DenseVolume {
     pub pitch: u32,
     /// Where its box is, in model space.
     pub bounds: Bounds,
+    pub smoke: Bounds,
 }
 
 impl DenseVolume {
@@ -43,8 +44,7 @@ fn fail(path: &FilePath, reason: impl Into<String>) -> SceneError {
     }
 }
 
-/// A grid's index space to model space: its scale, then where cell nought is.
-fn placed(map: &Map) -> ([f64; 3], [f64; 3]) {
+fn placed(map: &Map) -> Place {
     match map {
         Map::UniformScaleMap { voxel_size, .. } => {
             ([voxel_size.x, voxel_size.y, voxel_size.z], [0.0; 3])
@@ -113,26 +113,51 @@ pub fn read_dense(path: &FilePath, gain: f32) -> Result<DenseVolume, SceneError>
         .unwrap_or_else(|_| Err(fail(path, "the file is damaged")))
 }
 
+fn first_grid(reader: &VdbReader<Cursor<Vec<u8>>>) -> Option<String> {
+    let grids = reader.grid_descriptors.iter();
+    grids
+        .filter(|(_, g)| g.grid_type.contains("float"))
+        .map(|(name, _)| name.clone())
+        .min()
+}
+
+type Place = ([f64; 3], [f64; 3]);
+
+type Box3 = ([i64; 3], [i64; 3]);
+
+fn grown(grid: &Grid, on: Place, (mut lo, mut hi): Box3) -> Box3 {
+    grid.each_on(on, &mut |at, _, tile| {
+        for k in 0..3 {
+            lo[k] = lo[k].min(at[k]);
+            hi[k] = hi[k].max(at[k] + tile);
+        }
+    });
+    (lo, hi)
+}
+
 fn dense(path: &FilePath, gain: f32) -> Result<DenseVolume, SceneError> {
     let mut reader = read_file(path)?;
     let density = grid_named(&reader, &DENSITY)
-        .or_else(|| reader.available_grids().into_iter().next())
+        .or_else(|| first_grid(&reader))
         .ok_or_else(|| fail(path, "the file holds no grids"))?;
     let grid = reader
         .read_grid::<half::f16>(&density)
         .map(Grid::Half)
         .or_else(|_| reader.read_grid::<f32>(&density).map(Grid::Full))
         .map_err(|e| fail(path, e.to_string()))?;
-    let (scale, shift) = grid.place();
+    let on = grid.place();
+    let (scale, shift) = on;
     // The box from the cells in use, not from the file's own note of it, which
     // writers leave out or leave stale.
-    let (mut lo, mut hi) = ([i64::MAX; 3], [i64::MIN; 3]);
-    grid.each(&mut |at, _, tile| {
-        for k in 0..3 {
-            lo[k] = lo[k].min(at[k]);
-            hi[k] = hi[k].max(at[k] + tile);
-        }
-    });
+    let heat = grid_named(&reader, &HEAT)
+        .filter(|h| *h != density)
+        .and_then(|h| {
+            let half = reader.read_grid::<half::f16>(&h).map(Grid::Half);
+            half.or_else(|_| reader.read_grid::<f32>(&h).map(Grid::Full))
+                .ok()
+        });
+    let smoke = grown(&grid, on, ([i64::MAX; 3], [i64::MIN; 3]));
+    let (lo, hi) = heat.as_ref().map_or(smoke, |h| grown(h, on, smoke));
     if lo[0] > hi[0] {
         // Nothing in it, a frame before the smoke starts: an empty cell.
         return Ok(DenseVolume {
@@ -140,6 +165,7 @@ fn dense(path: &FilePath, gain: f32) -> Result<DenseVolume, SceneError> {
             values: vec![0; 2],
             pitch: 1,
             bounds: Bounds::default(),
+            smoke: Bounds::default(),
         });
     }
     let longest = (0..3).map(|k| hi[k] - lo[k]).max().unwrap_or(1).max(1);
@@ -156,7 +182,7 @@ fn dense(path: &FilePath, gain: f32) -> Result<DenseVolume, SceneError> {
         (x + y * pitch as usize + z * pitch as usize * cells[1] as usize) * 2 + k
     };
     let mut lay = |g: &Grid, k: usize, gain: f32| {
-        g.each(&mut |c, v, tile| {
+        g.each_on(on, &mut |c, v, tile| {
             let bits = half::f16::from_f32(v * gain).to_bits();
             let mut step = |d: [i64; 3]| {
                 let i = at([c[0] + d[0], c[1] + d[1], c[2] + d[2]], k);
@@ -175,23 +201,22 @@ fn dense(path: &FilePath, gain: f32) -> Result<DenseVolume, SceneError> {
         });
     };
     lay(&grid, 0, 1.0);
-    if let Some(heat) = grid_named(&reader, &HEAT).filter(|h| *h != density) {
-        let got = reader
-            .read_grid::<half::f16>(&heat)
-            .map(Grid::Half)
-            .or_else(|_| reader.read_grid::<f32>(&heat).map(Grid::Full));
-        if let Ok(g) = got {
-            lay(&g, 1, gain);
-        }
+    if let Some(heat) = &heat {
+        lay(heat, 1, gain);
     }
     let side = |k: usize, v: i64| (v as f64 * scale[k] + shift[k]) as f32;
+    let placed = |(lo, hi): Box3| Bounds {
+        min: [0, 1, 2].map(|k| side(k, lo[k])),
+        max: [0, 1, 2].map(|k| side(k, hi[k])),
+    };
     Ok(DenseVolume {
         cells,
         values,
         pitch,
-        bounds: Bounds {
-            min: [0, 1, 2].map(|k| side(k, lo[k])),
-            max: [0, 1, 2].map(|k| side(k, hi[k])),
+        bounds: placed((lo, hi)),
+        smoke: match smoke.0[0] > smoke.1[0] {
+            true => Bounds::default(),
+            false => placed(smoke),
         },
     })
 }
@@ -202,11 +227,24 @@ enum Grid {
 }
 
 impl Grid {
-    fn place(&self) -> ([f64; 3], [f64; 3]) {
+    fn place(&self) -> Place {
         match self {
             Self::Half(g) => placed(&g.transform),
             Self::Full(g) => placed(&g.transform),
         }
+    }
+
+    fn each_on(&self, on: Place, f: &mut dyn FnMut([i64; 3], f32, i64)) {
+        let own = self.place();
+        if own == on {
+            return self.each(f);
+        }
+        let across = own.0[0] / on.0[0];
+        self.each(&mut |at, v, tile| {
+            let at = [0, 1, 2]
+                .map(|k| ((at[k] as f64 * own.0[k] + own.1[k] - on.1[k]) / on.0[k]).round() as i64);
+            f(at, v, ((tile as f64 * across).round() as i64).max(1));
+        });
     }
 
     fn each(&self, f: &mut dyn FnMut([i64; 3], f32, i64)) {
@@ -228,27 +266,28 @@ impl Grid {
 
 /// A model with no faces whose box is the volume's, for the rest of the app. A
 /// numbered volume grows as it goes, so its box is read from its first frame, its
-/// middle one and its last.
+/// middle one and its last: from their smoke, or their flame if none has any.
 pub(crate) fn scene(path: &FilePath) -> Result<ModelScene, SceneError> {
     let all = frames(path);
-    let mut bounds = read_dense(path, 1.0)?.bounds;
+    let first = read_dense(path, 1.0)?;
+    let mut boxes = vec![[first.smoke, first.bounds]];
+    drop(first);
     for file in [all.get(all.len() / 2), all.last()].into_iter().flatten() {
-        let Ok(v) = read_dense(file, 1.0) else {
-            continue;
-        };
-        if v.bounds == Bounds::default() {
-            continue;
-        }
-        if bounds == Bounds::default() {
-            bounds = v.bounds;
-        }
-        for k in 0..3 {
-            bounds.min[k] = bounds.min[k].min(v.bounds.min[k]);
-            bounds.max[k] = bounds.max[k].max(v.bounds.max[k]);
+        if let Ok(v) = read_dense(file, 1.0) {
+            boxes.push([v.smoke, v.bounds]);
         }
     }
+    let over = |kind: usize| {
+        let there = boxes.iter().map(|b| b[kind]);
+        there
+            .filter(|b| *b != Bounds::default())
+            .reduce(|a, b| Bounds {
+                min: [0, 1, 2].map(|k| a.min[k].min(b.min[k])),
+                max: [0, 1, 2].map(|k| a.max[k].max(b.max[k])),
+            })
+    };
     Ok(ModelScene {
-        bounds,
+        bounds: over(0).or_else(|| over(1)).unwrap_or_default(),
         ..ModelScene::default()
     })
 }
@@ -291,6 +330,7 @@ pub fn frames(path: &FilePath) -> Vec<PathBuf> {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+    use crate::fixtures::volume;
 
     #[test]
     fn a_broken_file_is_refused() {
@@ -299,6 +339,53 @@ mod tests {
         std::fs::write(&path, b"this is no volume").unwrap();
         assert!(read_dense(&path, 1.0).is_err());
         assert!(scene(&path).is_err());
+    }
+
+    #[test]
+    fn flame_outside_the_smoke_is_kept_where_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("fire.vdb");
+        let smoke = [([8, 8, 8], 0.5), ([11, 11, 11], 0.5)];
+        for (across, heat) in [
+            (1.0, [([3, 8, 8], 1.0), ([14, 11, 11], 2.0)]),
+            (0.5, [([6, 16, 16], 1.0), ([28, 22, 22], 2.0)]),
+        ] {
+            let grids = [("density", 1.0, &smoke[..]), ("flame", across, &heat[..])];
+            std::fs::write(&path, volume(&grids)).unwrap();
+            let v = read_dense(&path, 1.0).unwrap();
+            assert_eq!(v.cells, [12, 4, 4]);
+            assert_eq!(
+                (v.bounds.min, v.bounds.max),
+                ([3., 8., 8.], [15., 12., 12.])
+            );
+            assert_eq!((v.smoke.min, v.smoke.max), ([8.; 3], [12.; 3]));
+            let at = |c: [usize; 3], k: usize| {
+                let row = (c[2] * v.cells[1] as usize + c[1]) * v.pitch as usize;
+                half::f16::from_bits(v.values[(row + c[0]) * 2 + k]).to_f32()
+            };
+            assert_eq!((at([0, 0, 0], 1), at([11, 3, 3], 1)), (1.0, 2.0));
+            assert_eq!((at([5, 0, 0], 0), at([8, 3, 3], 0)), (0.5, 0.5));
+            let lit = v.values.chunks_exact(2).filter(|c| c[1] != 0).count();
+            assert_eq!(lit, 2, "no flame anywhere else");
+            assert_eq!(scene(&path).unwrap().bounds, v.smoke, "placed as it was");
+        }
+    }
+
+    #[test]
+    fn a_file_with_no_density_always_shows_the_same_grid() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("odd.vdb");
+        let cells = [[([0, 0, 0], 1.0)], [([5, 0, 0], 1.0)], [([9, 0, 0], 1.0)]];
+        let grids = ["b", "a", "c"];
+        let grids: Vec<_> = grids
+            .iter()
+            .zip(&cells)
+            .map(|(n, c)| (*n, 1.0, &c[..]))
+            .collect();
+        std::fs::write(&path, volume(&grids)).unwrap();
+        for _ in 0..12 {
+            assert_eq!(read_dense(&path, 1.0).unwrap().bounds.min[0], 5.0);
+        }
     }
 
     #[test]

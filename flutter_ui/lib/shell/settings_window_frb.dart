@@ -518,14 +518,15 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// keeps all of it.
   bool _pageNamed = false;
 
-  Widget? _wide(String title, Widget child, [SettingState? setting]) {
+  Widget? _wide(LumitTheme t, String title, Widget child,
+      [SettingState? setting]) {
     if (!_matches(title)) return null;
     final row = _keyed(
         title,
-        Padding(
+        withSetting(t, _carry(setting, child), Padding(
           padding: const EdgeInsets.symmetric(horizontal: settingsRowPadding),
           child: child,
-        ));
+        )));
     if (_keepEveryRow && _saysQuery(title)) _matched.add(row);
     return row;
   }
@@ -1731,7 +1732,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       (
         l10n.settingsGroupTheme,
         [
-          _row(
+          if (ui.workspace.activeCustomTheme == null)
+            _row(
               t,
               l10n.settingsAccent,
               _carry(
@@ -1740,6 +1742,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                       copy: _hex(t.accent)),
                   _accentSwatches(t, ui))),
           _wide(
+            t,
             l10n.settingsColourScheme,
             SchemeGrid(
               key: const ValueKey('settings-scheme'),
@@ -2160,6 +2163,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             max: 200,
             decimals: 0,
             resetTo: _shippedNumber('settings-ui-scale'),
+            stageLive: false,
             onChanged: (v) => set(v.toDouble()),
           ),
         ),
@@ -2620,6 +2624,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 decimals: 0,
                 suffix: ' ms',
                 resetTo: _shippedNumber('settings-audio-offset'),
+                stageLive: false,
                 onChanged: (ms) => _setAudioOffset(ui.workspace, ms.round()),
               ),
             )),
@@ -2641,6 +2646,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 decimals: 1,
                 suffix: ' dB',
                 resetTo: _shippedNumber('settings-normalise-target'),
+                stageLive: false,
                 onChanged: (db) => setState(
                     () => ui.workspace.setNormaliseTargetDb(db.toDouble())),
               ),
@@ -2670,6 +2676,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 decimals: 0,
                 suffix: ' ms',
                 resetTo: _shippedNumber('settings-touch-return'),
+                stageLive: false,
                 onChanged: (ms) => _setTouchReturn(ui.workspace, ms.round()),
               ),
             )),
@@ -2790,7 +2797,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               if (mapping.control.kind == BridgeMidiKind.cc) ...[
                 const SizedBox(width: 6),
                 SizedBox(
-                  width: _ddNarrow,
+                  width: 190,
                   height: settingsControlHeight,
                   child: BareDropdown<BridgeMidiEncoding>(
                     value: mapping.encoding,
@@ -2853,6 +2860,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                     speed: 0.1,
                     decimals: 0,
                     resetTo: _shippedNumber('settings-autosave-minutes'),
+                    stageLive: false,
                     onChanged: (minutes) => _setAutosave(workspace,
                         minutes: minutes.round(), keep: workspace.autosaveKeep),
                   ),
@@ -2880,6 +2888,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 speed: 0.1,
                 decimals: 0,
                 resetTo: _shippedNumber('settings-autosave-keep'),
+                stageLive: false,
                 onChanged: (keep) => _setAutosave(workspace,
                     minutes: workspace.autosaveMinutes, keep: keep.round()),
               ),
@@ -4633,6 +4642,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 // A megabyte a pixel is far too fine on a 32 GB ceiling.
                 speed: 16,
                 decimals: 0,
+                stageLive: false,
                 onChanged: (mib) => onSet(mib.round() << 20),
               ),
             ),
@@ -4841,7 +4851,11 @@ class _ChordCellState extends State<_ChordCell> {
         ? l10n.keymapPressAShortcut
         : chord.isEmpty
             ? l10n.keymapNotSet
-            : chordLabel(chord);
+            : {
+                chord,
+                ...widget.keymap
+                    .chordsOf(widget.binding.context, widget.binding.action),
+              }.map(chordLabel).join(' · ');
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [

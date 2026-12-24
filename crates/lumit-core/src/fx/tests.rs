@@ -10,6 +10,7 @@ use crate::expression::ExpressionContext;
 use crate::model::{Composition, EffectInstance, EffectNamespace, EffectValue, Layer};
 use crate::time::Rational;
 
+mod flash;
 mod point_generators;
 mod round_corners;
 
@@ -211,7 +212,7 @@ fn scanlines_packed(
     );
     let p = Params::new(&bag);
     let (i, r) = effects::scanlines::Scanlines::derived_of(p);
-    effects::scanlines::Scanlines::read(p).packed(i, r)
+    effects::scanlines::Scanlines::read(p).packed(i, r, [1.0, 0.0])
 }
 
 /// What a Depth of field instance hands its kernel: the [`cpu::DofParams`] the
@@ -325,7 +326,11 @@ fn posterize_sample_times_snap_covered_layers_to_the_grid() {
         footage(vec![]),
         footage(vec![]),
     ];
-    let st = posterize_sample_times(&layers, 0.37);
+    let sampled = |layers: &[Layer]| -> Vec<f64> {
+        let all = posterize_sample_times(layers, &Default::default(), 0.37);
+        all.iter().map(|s| s.time).collect()
+    };
+    let st = sampled(&layers);
     // Every layer below the adjustment snaps to the 10 fps grid. The adjustment's
     // own sample time snaps too, but that is unused (it has no source to decode).
     assert!((st[0] - 0.3).abs() < 1e-9);
@@ -336,14 +341,14 @@ fn posterize_sample_times_snap_covered_layers_to_the_grid() {
     assert!((st[2] - 0.3).abs() < 1e-9);
 
     let on_footage = vec![footage(vec![post.clone()]), footage(vec![])];
-    let stf = posterize_sample_times(&on_footage, 0.37);
+    let stf = sampled(&on_footage);
     assert!((stf[0] - 0.3).abs() < 1e-9, "the posterised footage snaps");
     assert!(
         (stf[1] - 0.37).abs() < 1e-9,
         "a layer below a plain-layer Posterize stays live"
     );
 
-    let st = posterize_sample_times(&[footage(vec![]), footage(vec![])], 0.37);
+    let st = sampled(&[footage(vec![]), footage(vec![])]);
     assert!(st.iter().all(|&s| (s - 0.37).abs() < 1e-9));
 }
 
@@ -351,6 +356,7 @@ fn posterize_sample_times_snap_covered_layers_to_the_grid() {
 fn accumulation_shutter_offsets_cover_the_layers_beneath() {
     use crate::model::{LayerKind, Switches, TransformGroup};
     use crate::time::{CompTime, Rational};
+    let shutters = |l: &[Layer], t| accumulation_shutter_offsets(l, &Default::default(), t);
     let secs = |n: i64, d: i64| CompTime(Rational::new(n, d).unwrap());
     let layer = |kind: LayerKind, effects: Vec<EffectInstance>| Layer {
         graph: Default::default(),
@@ -418,7 +424,7 @@ fn accumulation_shutter_offsets_cover_the_layers_beneath() {
         footage(),
         footage(),
     ];
-    let got = accumulation_shutter_offsets(&layers, 0.5);
+    let got = shutters(&layers, 0.5);
     assert!(got[0].is_empty(), "a layer above is not covered");
     assert!(got[1].is_empty(), "the adjustment does not cover itself");
     assert_eq!(got[2], offsets_of(4.0));
@@ -430,7 +436,7 @@ fn accumulation_shutter_offsets_cover_the_layers_beneath() {
         layer(LayerKind::Adjustment, vec![mb(2.0)]),
         footage(),
     ];
-    let got = accumulation_shutter_offsets(&layers, 0.5);
+    let got = shutters(&layers, 0.5);
     assert_eq!(got[1], offsets_of(4.0));
     let mut union = offsets_of(4.0);
     union.extend(offsets_of(2.0));
@@ -449,10 +455,10 @@ fn accumulation_shutter_offsets_cover_the_layers_beneath() {
     let mut bypassed = layer(LayerKind::Adjustment, vec![mb(4.0)]);
     bypassed.switches.fx = false;
     for off in [hidden, early, bypassed] {
-        let got = accumulation_shutter_offsets(&[off, footage()], 0.5);
+        let got = shutters(&[off, footage()], 0.5);
         assert!(got[1].is_empty());
     }
-    let got = accumulation_shutter_offsets(
+    let got = shutters(
         &[
             layer(
                 LayerKind::Solid {
@@ -608,52 +614,6 @@ fn dof_near_far_override_and_fall_back_to_the_aperture_master() {
         dof_packed(&legacy, 1.0, false),
         neutral_dof(12.0, 12.0, [960.0, 540.0])
     );
-}
-
-#[test]
-fn a_box_reads_its_input_at_the_times_its_effect_needs() {
-    use crate::comp_graph::time::{box_times, At, Clock};
-    let clock = Clock {
-        dt: 0.5,
-        start: Rational::ZERO,
-        end: None,
-    };
-    let markers = crate::fx::markers::MarkerContext::NONE;
-    let of = |inst: &EffectInstance, t: f64| box_times(inst, &At::new(t, t), &clock, &markers);
-    let named = |name: &str| instantiate(name).unwrap();
-    let around = |name: &str| -> Vec<f64> {
-        let times = of(&named(name), 4.0).neighbours;
-        times.iter().map(|(_, at, _)| at.t).collect()
-    };
-    assert!(of(&named("blur"), 4.0).plain());
-    assert_eq!(around("motion_blur"), vec![4.5]);
-    assert_eq!(around("datamosh"), vec![3.5]);
-    let mut echo = named("echo");
-    set_float(&mut echo, "echoes", 16.0);
-    let trail = of(&echo, 4.0).neighbours;
-    assert_eq!(trail.len(), 16);
-    let stack = crate::fx::follow::neighbour_times(std::slice::from_ref(&echo), 4.0, 4.0, 0.5);
-    assert!(trail.iter().map(|n| n.1.t).eq(stack.iter().map(|n| n.1)));
-    assert!(box_times(&echo, &At::new(3.5, 4.0), &clock, &markers).plain());
-    echo.enabled = false;
-    assert!(of(&echo, 4.0).plain());
-
-    let mut post = named("posterize_time");
-    set_float(&mut post, "rate", 2.0);
-    assert_eq!(of(&post, 4.3).moved, Some(At::new(4.0, 4.0)));
-    let mut shift = named("time_offset");
-    set_float(&mut shift, "offset", -1.25);
-    assert_eq!(of(&shift, 4.0).moved, Some(At::new(2.75, 2.75)));
-    let still = box_times(&shift, &At::new(3.5, 4.0), &clock, &markers);
-    assert_eq!(still.moved, Some(At::new(2.25, 2.75)));
-
-    let acc = named("accumulation_mb");
-    let want = crate::fx::temporal::stack_accumulation_mb(std::slice::from_ref(&acc), true, 4.0)
-        .expect("the effect resolves")
-        .sample_offsets();
-    let (_, got) = of(&acc, 4.0).samples.expect("a shutter");
-    assert_eq!(got.len(), want.len());
-    assert!(got[0].sample && got[0].t == 4.0 + want[0] * 0.5);
 }
 
 #[test]
@@ -5287,14 +5247,6 @@ fn the_default_aperture_is_the_historical_disc_bit_for_bit() {
     }
 }
 
-fn set_float(e: &mut EffectInstance, id: &str, v: f64) {
-    for p in &mut e.params {
-        if p.id == id {
-            p.value = EffectValue::Float(Property::fixed(v));
-        }
-    }
-}
-
 fn set_bool(e: &mut EffectInstance, id: &str, v: bool) {
     for p in &mut e.params {
         if p.id == id {
@@ -5786,7 +5738,7 @@ fn a_derived_roll_moves_with_the_raster() {
     let packed = |ops: &ResolvedStack| {
         let p = ops.get(0).expect("the scanlines op").params;
         let (i, r) = effects::scanlines::Scanlines::derived_of(p);
-        effects::scanlines::Scanlines::read(p).packed(i, r)
+        effects::scanlines::Scanlines::read(p).packed(i, r, [1.0, 0.0])
     };
 
     let mut ops = resolve(1.0);
@@ -7151,6 +7103,7 @@ fn every_effect_carries_a_matte_row() {
         // **Remove background**: the Roto brush's answer.
         //
         // **Scene pass** is a reading, as Depth is, and **Part matte** a coverage.
+        // **Posterize time** and **Extract channels** have no amount.
         //
         // **Stabilise** moves the whole frame by the shot's measured motion. A
         // strength per pixel would tear the picture between where it was and
@@ -7171,7 +7124,12 @@ fn every_effect_carries_a_matte_row() {
         if takes_layer
             || matches!(
                 s.match_name,
-                "matte_key" | "roto_brush" | "depth" | "remove_background"
+                "matte_key"
+                    | "roto_brush"
+                    | "depth"
+                    | "remove_background"
+                    | "posterize_time"
+                    | "extract_channels"
             )
         {
             assert_eq!(
@@ -7223,8 +7181,7 @@ fn every_effect_carries_a_matte_row() {
         // Echo's Decay, both motion blurs' Shutter angle, and every
         // wipe's Completion — the Iris wipe scaling its radius instead, having
         // no Completion to scale (§3.71: the radius IS the transition).
-        // Posterize time keeps the dissolve, holding a time rather than drawing
-        // an amount, and so do Transform and Broadcast safe, because scaling
+        // Transform and Broadcast safe keep the dissolve, because scaling
         // their amount IS that dissolve.
         let claims = matches!(
             s.match_name,

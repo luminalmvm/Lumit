@@ -616,7 +616,11 @@ fn mask_coverage(mask: &Mask, w: u32, h: u32, sx: f64, sy: f64, t: f64) -> Vec<u
     let expansion = (finite(mask.expansion.value_at(t)) * scale) as f32;
     let to = feather::Raster { w, h, sx, sy };
     if let Some(at) = varying {
-        let mut widths = feather_map(&path, &at, w, h, sx, sy, scale);
+        let widest = at.iter().fold(uniform, |a, b| a.max(*b)) * scale;
+        let pad = feather::pad(&path, to, widest as f32 * 0.5 + expansion.abs());
+        let (placed, wide) = feather::padded(&path, to, pad);
+        let widths = feather_map(&placed, &at, wide.w, wide.h, sx, sy, scale);
+        let mut widths = feather::cropped(widths, to, pad);
         // A pixel the boundary walk never reached - a path entirely off the
         // raster - has no nearest width, and takes the uniform one.
         for width in widths.iter_mut().filter(|v| !v.is_finite()) {
@@ -627,15 +631,10 @@ fn mask_coverage(mask: &Mask, w: u32, h: u32, sx: f64, sy: f64, t: f64) -> Vec<u
     if feather > 0.0 {
         return feather::even(&path, to, expansion, feather);
     }
-    // Fast path: the overwhelmingly common mask is hard-edged and unexpanded,
-    // and must come back byte for byte as the rasteriser drew it. Expanding
-    // alone keeps a one-pixel ramp: that is exactly the antialiased edge the
-    // rasteriser would have drawn (coverage 0.5 at the edge, falling linearly
-    // over the pixel it crosses), so it slides a smooth edge rather than
-    // stamping a jagged one.
-    let mut cov = rasterise(&path, w, h, sx, sy);
-    feather::expand(&mut cov, w as usize, h as usize, expansion);
-    cov
+    // A hard-edged, unexpanded mask must come back byte for byte as the
+    // rasteriser drew it. Expanding alone keeps a one-pixel ramp, so it slides
+    // a smooth edge rather than stamping a jagged one.
+    feather::grown(&path, to, expansion)
 }
 
 /// The feather width, in **raster** pixels, at every pixel of a mask whose
@@ -646,8 +645,8 @@ fn mask_coverage(mask: &Mask, w: u32, h: u32, sx: f64, sy: f64, t: f64) -> Vec<u
 /// a picture. This builds that picture.
 ///
 /// Widths live at the vertices and run straight-line along each segment
-/// between them. The same fixed flattening [`rasterise`] uses walks the
-/// boundary and stamps the interpolated width into whichever pixel it lands
+/// between them. A walk along the boundary, close enough to miss no pixel,
+/// stamps the interpolated width into whichever pixel it lands
 /// in; every other pixel then takes the width of the **nearest** stamped one
 /// ([`spread_seeds`]). That pairing is the point: the distance field measures
 /// each pixel against the nearest piece of edge, so the width it is scaled by
@@ -661,7 +660,6 @@ fn feather_map(
     sy: f64,
     scale: f64,
 ) -> Vec<f32> {
-    const SEGS: usize = 24;
     let mut seed = vec![f32::NAN; (w * h) as usize];
     let n = path.vertices.len();
     for i in 0..n {
@@ -674,11 +672,14 @@ fn feather_map(
         let p1 = ((a.pos.0 + a.tan_out.0) * sx, (a.pos.1 + a.tan_out.1) * sy);
         let p2 = ((b.pos.0 + b.tan_in.0) * sx, (b.pos.1 + b.tan_in.1) * sy);
         let p3 = (b.pos.0 * sx, b.pos.1 * sy);
-        // `..=SEGS` so the segment's far end is stamped too: the next segment
+        let run = |a: (f64, f64), b: (f64, f64)| (b.0 - a.0).hypot(b.1 - a.1);
+        let long = run(p0, p1) + run(p1, p2) + run(p2, p3);
+        let steps = (long * 2.0).clamp(24.0, 65536.0) as usize;
+        // `..=steps` so the segment's far end is stamped too: the next segment
         // starts there and stamps it again with the same width, and an open
         // run would otherwise leave its final vertex bare.
-        for step in 0..=SEGS {
-            let t = step as f64 / SEGS as f64;
+        for step in 0..=steps {
+            let t = step as f64 / steps as f64;
             let u = 1.0 - t;
             let x = u * u * u * p0.0
                 + 3.0 * u * u * t * p1.0
@@ -1733,6 +1734,16 @@ mod tests {
         let at = |t| mask_coverage(&m, 100, 100, 1.0, 1.0, t);
         assert_eq!(at(0.0), at(0.5));
         assert_eq!(at(0.5), at(1.0));
+    }
+
+    #[test]
+    fn a_long_side_changes_its_feather_without_steps() {
+        let mut m = Mask::rectangle(50.0, 50.0, 400.0, 100.0);
+        m.vertex_feather = [0.0, 60.0, 60.0, 0.0].map(Property::fixed).to_vec();
+        let cov = mask_coverage(&m, 500, 200, 1.0, 1.0, 0.0);
+        let row = &cov[45 * 500..][150..400];
+        let jump = row.windows(2).map(|w| w[0].abs_diff(w[1])).max();
+        assert!(jump <= Some(3), "{row:?}");
     }
 
     #[test]

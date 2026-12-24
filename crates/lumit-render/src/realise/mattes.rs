@@ -166,15 +166,15 @@ impl Realiser<'_> {
             }
             self.compositor.resolve(&self.ctx, &running)
         };
-        if shutter.mix >= 1.0 {
+        let (mode, mix) = shutter.mix;
+        if mode != 0 {
+            self.fx
+                .blend_mix(&self.ctx, below, &average, tw, th, mode, mix)
+        } else if mix >= 1.0 {
             average
         } else {
-            self.compositor.accumulate(
-                &self.ctx,
-                tw,
-                th,
-                &[(below, 1.0 - shutter.mix), (&average, shutter.mix)],
-            )
+            self.compositor
+                .accumulate(&self.ctx, tw, th, &[(below, 1.0 - mix), (&average, mix)])
         }
     }
 

@@ -279,14 +279,15 @@ impl<'a> Clock<'a> {
     /// is sampled each frame in linear light, converted and thinned, so the
     /// file shows the colours Lumit passes through.
     #[must_use]
-    pub fn colour(&self, rgb: [&Property; 3]) -> Value {
+    pub fn colour(&self, rgb: &[Property; 4]) -> Value {
         self.colour_padded(rgb, &[])
     }
 
     /// [`Self::colour`] with `pad` after the three channels (an effect's
     /// colour carries an alpha of 1).
     #[must_use]
-    pub fn colour_padded(&self, rgb: [&Property; 3], pad: &[f64]) -> Value {
+    pub fn colour_padded(&self, ch: &[Property; 4], pad: &[f64]) -> Value {
+        let rgb = [&ch[0], &ch[1], &ch[2]];
         if rgb
             .iter()
             .all(|p| matches!(p.animation, Animation::Static(_)))
@@ -302,7 +303,11 @@ impl<'a> Clock<'a> {
             self.baked.set(true);
         }
         let track = self.sampled(
-            |lt| self.host.display(rgb.map(|p| self.value(p, lt))).to_vec(),
+            |lt| {
+                let mut v = rgb.map(|p| self.value(p, lt));
+                lumit_core::oklab::mix_keys(ch, &mut v, lt, self.doc.colour_mixing);
+                self.host.display(v).to_vec()
+            },
             &[fit::tolerance::CHANNEL; 3],
         );
         self.write(&track, Class::Unit, true, pad)

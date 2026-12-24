@@ -24,7 +24,7 @@ use uuid::Uuid;
 
 use super::samples::pixels_at_moment;
 use super::{
-    analysed_frame, blend_of, comp_walk, moments::picture_of, strip_temporal_inputs, Walk,
+    analysed_frame, blend_of, comp_walk, moments, moments::picture_of, strip_temporal_inputs, Walk,
 };
 use crate::decode::CompLayerPixels;
 use crate::draw::{CompLayerDraw, DrawSource, Extras, LayerInputDraw};
@@ -145,35 +145,39 @@ pub(super) fn wrap(
         t,
         with.on.map_or(frame_t, |on| on.frame),
     );
-    let mut walk = |tau: Moment, rebuild: bool, sampled: bool, mb: Option<MotionBlur>| {
-        let forced = mb.map(|mb| lumit_core::fx::temporal::motion_blur_forced(&inner, mb));
-        let inner = forced.as_ref().unwrap_or(&inner);
-        comp_walk(
-            doc,
-            &clocks.on_clock(inner, tau.on),
-            tau.time,
-            frame_t,
-            pixels_by_layer,
-            visited,
-            None,
-            false,
-            Walk {
-                rebuild,
-                sampled: with.sampled || sampled,
-                held: how == Follow::Hold && !with.rebuild,
-                video: None,
-                through: None,
-                on: tau.on.or(with.on),
-                ..*with
-            },
-            None,
-        )
-    };
+    let mut walk =
+        |tau: Moment, (rebuild, reach): (bool, bool), sampled: bool, mb: Option<MotionBlur>| {
+            let forced = mb.map(|mb| lumit_core::fx::temporal::motion_blur_forced(&inner, mb));
+            let mut within = clocks.on_clock(forced.as_ref().unwrap_or(&inner), tau.on);
+            if reach {
+                within = moments::reaching(within, layer.id, tau.time);
+            }
+            comp_walk(
+                doc,
+                &within,
+                tau.time,
+                frame_t,
+                pixels_by_layer,
+                visited,
+                None,
+                false,
+                Walk {
+                    rebuild,
+                    sampled: with.sampled || sampled,
+                    held: how == Follow::Hold && !with.rebuild,
+                    video: None,
+                    through: None,
+                    on: tau.on.or(with.on),
+                    ..*with
+                },
+                None,
+            )
+        };
     let now = match how {
         Follow::Hold => times.first().copied().unwrap_or(Moment::plain(t)),
         Follow::Neighbours | Follow::Moments => Moment::plain(t),
     };
-    let members = walk(now, false, false, None);
+    let members = walk(now, (false, how != Follow::Neighbours), false, None);
     if members.is_empty() {
         return None;
     }
@@ -181,19 +185,20 @@ pub(super) fn wrap(
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
     // The same picture at another moment. A neighbour carries no neighbours
     // of its own.
-    let mut then = |tau: Moment, sampled: bool, mb: Option<MotionBlur>| {
-        let mut draws = walk(tau, true, sampled, mb);
+    let mut then = |tau: Moment, reach: bool, sampled: bool, mb: Option<MotionBlur>| {
+        let mut draws = walk(tau, (true, reach), sampled, mb);
         strip_temporal_inputs(&mut draws);
         draws
     };
     let flow_below: Vec<_> = if how == Follow::Neighbours {
-        follow::neighbour_times(&tail.effects, t, lt, dt)
+        let frame = with.on.map_or(frame_t, |on| on.frame);
+        follow::neighbour_moments(&clocks, &tail, (t, frame), lt, dt)
             .into_iter()
             .map(|(offset, tau, measure)| {
                 (
                     offset,
-                    then(Moment::plain(tau), false, None),
-                    Some(crate::track::camera_pose(doc, comp, tau)),
+                    then(tau, false, false, None),
+                    Some(crate::track::camera_pose(doc, comp, tau.beside(frame_t))),
                     measure.into_iter().collect(),
                 )
             })
@@ -221,6 +226,7 @@ pub(super) fn wrap(
     let markers = lumit_core::fx::markers::MarkerContext::for_layer(comp, layer);
     let nearer = (moments.len() > 1)
         .then(|| {
+            let _on = lumit_core::expression::OnLayer::of(layer, lt);
             lumit_core::fx::moments::stack_own_moments(layer.id, &tail.effects, true, lt, &markers)
         })
         .flatten()
@@ -245,9 +251,9 @@ pub(super) fn wrap(
                 .into_iter()
                 .enumerate()
                 .map(|(i, tau)| {
-                    let at = tau.beside(t);
+                    let at = tau.beside(frame_t);
                     let camera = Some(crate::track::camera_pose(doc, comp, at));
-                    let draws = then(tau, false, None);
+                    let draws = then(tau, true, false, None);
                     if i == nearer {
                         placed = placed_in(&draws, layer.id, comp, camera);
                     }
@@ -287,8 +293,8 @@ pub(super) fn wrap(
                 time: at.t + layer.start_offset.0.to_f64(),
                 on,
             };
-            let draws = then(tau, at.sample, at.forced);
-            let beside = tau.beside(t);
+            let draws = then(tau, !at.bounded, at.sample, at.forced);
+            let beside = tau.beside(frame_t);
             let camera = Some(crate::track::camera_pose(doc, comp, beside));
             Some(LayerInputDraw::Layer(picture_of(
                 comp, draws, camera, beside,

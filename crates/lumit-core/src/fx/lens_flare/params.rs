@@ -412,7 +412,15 @@ pub fn manual_light(p: &LensFlareParams, w: u32, h: u32) -> Vec<FlareLight> {
                 // Stored in raster pixels by the resolve, divided here like
                 // the Manual position is — one place decides the fraction.
                 pos: [l.pos[0] / fw, l.pos[1] / fh],
-                rgb: l.rgb,
+                rgb: {
+                    let bright = l.rgb[0].max(l.rgb[1]).max(l.rgb[2]);
+                    let own = if p.use_source_colour {
+                        l.rgb
+                    } else {
+                        [bright; 3]
+                    };
+                    [0, 1, 2].map(|c| own[c] * p.light_tint[c])
+                },
                 extent: [l.extent[0] / fw, l.extent[1] / fh],
             })
             .collect();

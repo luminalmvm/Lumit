@@ -254,6 +254,7 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
   /// one added since comes up into its place; the desk the panel opened on is
   /// simply there.
   Set<String>? _opening;
+  UuidValue? _openingIn;
   final Set<String> _added = {};
 
   List<BridgeLayerEntry> _desk = const [];
@@ -429,8 +430,8 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
                   app,
                   raised,
                   (e) => e.layer.setVolumeDb(
-                      value: scalarWithValueAt(
-                          e.info.volumeDb, 0, comp, ui.playheadFrame.value)));
+                      value: levelReset(
+                          e.info.volumeDb, comp, ui.playheadFrame.value)));
               _changed();
             },
             child: MenuLabel(l10n.mixerResetFaders, enabled: raised.isNotEmpty),
@@ -499,6 +500,11 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
         final ids = {
           for (final entry in layers) entry.layer.internallayerId.toString(),
         };
+        if (_openingIn != comp.internalid) {
+          _openingIn = comp.internalid;
+          _opening = null;
+          _added.clear();
+        }
         final opening = _opening ??= ids;
         _added.addAll(ids.difference(opening));
         final sounding = [

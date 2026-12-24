@@ -620,7 +620,7 @@ class AudioTrackHeaderRow extends StatelessWidget {
               width: switchCellWidth * 3 + automationChipWidth + outlineGap + 16),
           const SizedBox(width: identityGap),
           SizedBox(width: numberCellWidth, child: kicker(l10n.columnNumber)),
-          const SizedBox(width: identityGap + 6 + identityGap),
+          const SizedBox(width: identityGap),
           Expanded(child: kicker(l10n.columnTrack)),
         ],
       ),

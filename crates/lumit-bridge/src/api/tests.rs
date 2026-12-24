@@ -30,8 +30,10 @@ use lumit_core::ops::Op;
 use uuid::Uuid;
 
 mod animator_tests;
+mod beat_tests;
 mod caption_tests;
 mod effect_duplicate_tests;
+mod group_clock_tests;
 mod held_keys_tests;
 mod item_tests;
 mod journal_tests;

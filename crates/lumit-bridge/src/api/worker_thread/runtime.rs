@@ -423,6 +423,7 @@ pub(super) fn worker_loop(
         published_bar: None,
         bar_strip: Vec::new(),
         bar_refined_to: 0,
+        bar_anchor: 0,
         bar_dirty: false,
         bar_published_at: crate::turns::long_ago(BAR_MIN_INTERVAL),
         fill_exhausted: true,

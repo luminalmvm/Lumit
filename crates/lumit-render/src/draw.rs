@@ -539,8 +539,8 @@ pub struct TemporalBelow {
 pub struct AccumulationBelow {
     /// One below-stack draw list + camera per sub-frame sample time `τ_k`.
     pub samples: Vec<(Vec<CompLayerDraw>, Option<lumit_core::model::CameraPose>)>,
-    /// Averaged-over-original blend, 0..1 (1 = full accumulation blur).
-    pub mix: f32,
+    /// The Blend row's mode, and its Mix, 0..1 (1 = full accumulation blur).
+    pub mix: (u32, f32),
     /// **The Matte, scaling Shutter angle per pixel** (docs/08 §2.6).
     /// [`LayerInputDraw::Absent`] is the whole of the old behaviour: equal
     /// weights, one hardware additive pass, byte for byte what it was.

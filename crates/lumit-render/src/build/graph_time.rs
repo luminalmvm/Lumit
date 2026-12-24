@@ -262,7 +262,7 @@ impl GraphLower<'_> {
             .iter()
             .map(|at| self.port_at(scope, (id, INPUT_PORT.id), *at, plan))
             .collect();
-        if samples.iter().all(|s| *s == input) {
+        if p.blend == 0 && samples.iter().all(|s| *s == input) {
             return input;
         }
         plan.steps.push(GraphStep::Average {
@@ -270,7 +270,7 @@ impl GraphLower<'_> {
             samples,
             matte: scope.wired(&self.at, id, lumit_core::graph::MATTE_PORT.id),
             shutter: crate::graph_draw::Shutter {
-                mix: p.mix as f32,
+                mix: (p.blend, p.mix as f32),
                 matte_channel: p.matte_channel,
                 matte_invert: p.matte_invert,
                 anchor: p.shutter_anchor() as f32,

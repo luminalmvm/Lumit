@@ -430,7 +430,11 @@ class _LumitAppViewState extends State<LumitAppView> {
     _clipboardWatch = AppLifecycleListener(
       onShow: () => context.read<LumitUiState>().adoptSystemClipboard(),
       onRestart: () => context.read<LumitUiState>().adoptSystemClipboard(),
-      onResume: () => context.read<LumitUiState>().workspace.refreshFromDisk(),
+      onResume: () {
+        final ui = context.read<LumitUiState>();
+        ui.workspace.refreshFromDisk();
+        ui.adoptSystemClipboard();
+      },
     );
     // The first-run questions, after the first frame so there is an
     // Overlay to put them in. They ask nothing on any later launch.
@@ -1209,7 +1213,7 @@ class _LumitAppViewState extends State<LumitAppView> {
         ui.setModelDisplay(ui.activeViewId,
             display: BridgeModelDisplay.normals);
       case 'panel.maximise':
-        ui.toggleMaximisedPane();
+        ui.toggleMaximisedPane(ui.maximisedPane.value ?? pointedPane);
       case 'panel.float':
         final pane = ui.activePane.value;
         handled = pane != null && DockCommands.float(pane);

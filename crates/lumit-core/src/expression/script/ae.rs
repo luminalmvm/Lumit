@@ -21,6 +21,7 @@ use crate::expression::space::{self, Way};
 use crate::expression::ExpressionContext;
 use crate::fx::names::name_of as effect_name;
 use crate::fx::noise;
+use crate::group::retime::GroupClocks;
 use crate::model::{Composition, EffectInstance, EffectValue, Layer, ProjectItem};
 use crate::time::layer_time;
 
@@ -314,7 +315,22 @@ impl<'a> Ae<'a> {
         }
     }
 
+    pub(super) fn on_clock(&self, comp: Uuid, layer: Uuid, t: f64) -> f64 {
+        self.comp(comp).map_or(t, |comp| {
+            GroupClocks::new(comp).comp_time_from(self.context.layer, layer, t)
+        })
+    }
+
+    fn own_time(&self, prop: &PropRef, t: f64) -> f64 {
+        self.parts(prop)
+            .map_or(t, |(comp, layer, _)| self.on_clock(comp, layer.id, t))
+    }
+
     fn read(&self, prop: &PropRef, t: f64) -> Res<Vec<f64>> {
+        self.read_on_clock(prop, self.own_time(prop, t))
+    }
+
+    fn read_on_clock(&self, prop: &PropRef, t: f64) -> Res<Vec<f64>> {
         if matches!(prop, PropRef::Own) {
             // Keys under the expression say what the property is at `t`.
             let kept = super::own_keys().and_then(|kept| kept.at(t));
@@ -414,6 +430,12 @@ fn find_param(inst: &EffectInstance, name: &str) -> Option<(usize, Option<usize>
     // frame, so its list is read as it is stored and no rows are built.
     if let Some(i) = crate::fx::effects::custom_controls::id_of(inst, name).and_then(at) {
         return Some((i, None));
+    }
+    let half = |way: &str| {
+        crate::fx::effects::custom_controls::id_of(inst, &format!("{name} {way}")).and_then(at)
+    };
+    if let (Some(x), Some(y)) = (half("x"), half("y")) {
+        return Some((x, Some(y)));
     }
     if let Some(def) = crate::fx::builtins::def(&inst.effect.match_name) {
         let schema = def.schema();
@@ -611,11 +633,14 @@ impl<'a> Interp<'a> {
                         None => Value::Null,
                     },
                     "enabled" => Value::Bool(layer.switches.visible),
-                    "active" => Value::Bool(
-                        layer.switches.visible
-                            && ae.time >= layer.in_point.0.to_f64()
-                            && ae.time < layer.out_point.0.to_f64(),
-                    ),
+                    "active" => {
+                        let t = ae.on_clock(*comp_id, *layer_id, ae.time);
+                        Value::Bool(
+                            layer.switches.visible
+                                && t >= layer.in_point.0.to_f64()
+                                && t < layer.out_point.0.to_f64(),
+                        )
+                    }
                     // A camera's options are its own rows here, so the group
                     // After Effects keeps them in is the transform, which
                     // also lets `cameraOption.position` through.
@@ -817,6 +842,7 @@ impl<'a> Interp<'a> {
             t if t.is_finite() => t,
             _ => self.ae.time,
         };
+        let t = self.ae.on_clock(comp, layer, t);
         let context = self.ae.context;
         let [left, top, right, bottom] = context
             .document
@@ -852,8 +878,10 @@ impl<'a> Interp<'a> {
         };
         // Read as the expression reads any property, so a position asking
         // where its own layer is reads itself as it was before the expression.
-        let read = |l: &Layer, property: &Property| ae.sample(comp, l, property, t);
-        let space = space::space(&ae.context.document, found_comp, found, t, &read);
+        let clocks = GroupClocks::new(found_comp);
+        let at = |l: &Layer| clocks.comp_time_from(ae.context.layer, l.id, t);
+        let read = |l: &Layer, property: &Property| ae.sample(comp, l, property, at(l));
+        let space = space::space(&ae.context.document, found_comp, found, &at, &read);
         // Each layer placed reads nine properties.
         self.spend(space.cost as usize * 9)?;
         let way = match name {
@@ -885,7 +913,10 @@ impl<'a> Interp<'a> {
             }
             "key" | "nearestKey" => {
                 let keys = self.ae.keys(prop);
-                let n = self.arg(args, 0)?;
+                let mut n = self.arg(args, 0)?;
+                if name == "nearestKey" {
+                    n = self.ae.own_time(prop, n);
+                }
                 let i = if name == "key" {
                     if n >= 1.0 && n.fract() == 0.0 {
                         Some(n as usize - 1)
@@ -901,7 +932,8 @@ impl<'a> Interp<'a> {
                 let Some((i, at)) = i.and_then(|i| keys.get(i).map(|at| (i, *at))) else {
                     return fail("there is no such keyframe");
                 };
-                let value = self.prop_value_at(prop, at)?;
+                let numbers = self.ae.read_on_clock(prop, at)?;
+                let value = self.value_of(&numbers, false)?;
                 Ok(self.object(vec![
                     (Rc::from("time"), Value::Num(at)),
                     (Rc::from("value"), value),
@@ -987,7 +1019,7 @@ impl<'a> Interp<'a> {
             None => 0.0,
         };
         let keys = self.ae.keys(prop);
-        let t = self.ae.time;
+        let t = self.ae.own_time(prop, self.ae.time);
         let (Some(first), Some(last)) = (keys.first().copied(), keys.last().copied()) else {
             return self.prop_value(prop);
         };
@@ -1025,16 +1057,18 @@ impl<'a> Interp<'a> {
             (b - phase, a + phase)
         };
         let numbers = match kind.as_str() {
-            "cycle" => self.ae.read(prop, forwards)?,
+            "cycle" => self.ae.read_on_clock(prop, forwards)?,
             "pingpong" => {
                 let back = (laps as i64) % 2 == 0;
-                self.ae.read(prop, if back { mirrored } else { forwards })?
+                self.ae
+                    .read_on_clock(prop, if back { mirrored } else { forwards })?
             }
             "offset" => {
-                let (start, end) = (self.ae.read(prop, a)?, self.ae.read(prop, b)?);
+                let start = self.ae.read_on_clock(prop, a)?;
+                let end = self.ae.read_on_clock(prop, b)?;
                 let turns = (laps + 1.0) * if out { 1.0 } else { -1.0 };
                 self.ae
-                    .read(prop, forwards)?
+                    .read_on_clock(prop, forwards)?
                     .iter()
                     .enumerate()
                     .map(|(i, v)| {
@@ -1050,7 +1084,8 @@ impl<'a> Interp<'a> {
                 } else {
                     (a, a + STEP, t - a)
                 };
-                let (at_edge, near) = (self.ae.read(prop, edge)?, self.ae.read(prop, inside)?);
+                let at_edge = self.ae.read_on_clock(prop, edge)?;
+                let near = self.ae.read_on_clock(prop, inside)?;
                 at_edge
                     .iter()
                     .zip(&near)

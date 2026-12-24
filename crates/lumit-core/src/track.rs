@@ -50,9 +50,12 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::anim::{Animation, Keyframe, SideInterp};
+use crate::group::retime::{on_own_clock, stilled};
 use crate::model::{stored_camera_pose, CameraPose, Composition, Document, Layer, LayerKind};
 use crate::ops::Op;
 use crate::sequence::ClipSource;
+use crate::stabilise::motion::IDENTITY;
+use crate::stabilise::place::layer_to_comp;
 use crate::time::Rational;
 
 /// The match name of the Camera track effect — what marks a layer as *the*
@@ -196,6 +199,12 @@ pub fn camera_pose_of(
     t: f64,
     store: &dyn CameraSolveStore,
 ) -> Option<LinkedPose> {
+    let still = stilled(comp, t);
+    let layer = match &still {
+        std::borrow::Cow::Owned(c) => c.layers.iter().find(|l| l.id == layer.id),
+        std::borrow::Cow::Borrowed(_) => Some(layer),
+    }?;
+    let comp = &*still;
     let mut linked = own_camera_pose_of(doc, comp, layer, t, store)?;
     let context = crate::model::comp_context(doc, comp, t);
     let read = crate::model::context_reader(&context, t);
@@ -405,7 +414,7 @@ fn solved_frame(
     if !range.fps.is_finite() || range.fps <= 0.0 || range.last_frame < range.first_frame {
         return None;
     }
-    let asked = (st * range.fps).round();
+    let asked = crate::pixels::nearest_frame(st, range.fps);
     // Past `i64`'s reach is past any solve's reach, and saturating is the same
     // answer as clamping would have been.
     #[allow(clippy::cast_possible_truncation)]
@@ -460,6 +469,7 @@ fn tracked_source_at(
     if depth > MAX_NESTING {
         return None;
     }
+    let comp = &*stilled(comp, t);
     let l = comp.layers.iter().find(|l| l.id == layer)?;
     let lt = crate::time::layer_time(t, l.start_offset.0);
     match &l.kind {
@@ -573,7 +583,7 @@ pub fn bake_solve_link(
 ) -> Option<Op> {
     use crate::model::TransformProp;
 
-    let c = doc.comp(comp)?;
+    let c = &*on_own_clock(doc.comp(comp)?, camera);
     let layer = c.layers.iter().find(|l| l.id == camera)?;
     let LayerKind::Camera { solve_link, .. } = &layer.kind else {
         return None;
@@ -713,9 +723,8 @@ pub type Quad = [[f64; 2]; 4];
 /// clip are two different answers and neither is the other's. The effect
 /// instance is the only thing in the document that names one quad.
 ///
-/// **The corners are in composition pixels**, which for the ordinary case — a
-/// comp made from the shot — are the source raster's own, exactly as
-/// docs/impl/tracking.md §5b's second deviation reads a camera solve's world.
+/// **The corners are in the tracked layer's own pixels.** The two gestures
+/// below carry them onto the comp and into the layer they write to.
 pub trait PlanarTrackStore {
     fn planar_range(&self, track: Uuid) -> Option<SolvedRange>;
 
@@ -763,7 +772,7 @@ pub fn tracked_source_time(
 /// keyframed to the surface `tracked` followed.
 ///
 /// One key per composition frame of the target layer's own extent, at the
-/// composition's rate, in px@comp — the same shape [`bake_solve_link`] writes,
+/// composition's rate, in the target's own pixels — the same shape [`bake_solve_link`] writes,
 /// and for the same reason: what the tracker measured is one number per frame,
 /// and pretending otherwise would mean inventing an interpolation nobody asked
 /// for. The keys are real, editable, and the graph editor shows them like any
@@ -790,20 +799,27 @@ pub fn corner_pin_from_track(
     target: Uuid,
     store: &dyn PlanarTrackStore,
 ) -> Option<Op> {
-    let c = doc.comp(comp)?;
+    let c = &*on_own_clock(doc.comp(comp)?, target);
     let layer = c.layers.iter().find(|l| l.id == target)?;
-    let samples = tracked_quads(doc, c, tracked, effect, layer, store)?;
+    let doc = Arc::new(doc.clone());
+    let samples = placed::quads(&doc, c, tracked, effect, layer, store)?;
 
     // Eight tracks filled in one walk of the samples, so the quad is unpacked
     // once per frame rather than eight times.
     let mut keys: [Vec<Keyframe>; 8] = Default::default();
-    for (time, quad) in samples {
+    for sample in samples {
+        let Some(quad) = placed::onto(&sample, |t| layer_to_comp(&doc, c, layer, t)) else {
+            continue;
+        };
         for (slot, value) in keys
             .iter_mut()
             .zip(quad.into_iter().flat_map(|corner| [corner[0], corner[1]]))
         {
-            slot.push(key(time, value));
+            slot.push(key(sample.time, value));
         }
+    }
+    if keys[0].is_empty() {
+        return None;
     }
 
     let mut pin = crate::fx::builtins::instantiate("corner_pin")?;
@@ -826,67 +842,6 @@ pub fn corner_pin_from_track(
         layer: target,
         effects,
     })
-}
-
-/// The tracked quad at every composition frame of `layer`'s own extent, each
-/// paired with the **layer** time a key on `layer` would carry it at.
-///
-/// One walk, shared by the two gestures below, because they differ only in what
-/// they do with the corners: which source moment a frame reads, how a frame
-/// outside the track clamps into it, and which time a key lands at are one
-/// answer, and two copies of it would be two chances to drift apart.
-///
-/// `None` when nothing has been tracked under `effect`, when the layer holds no
-/// frames, or when no frame of it could be read.
-fn tracked_quads(
-    doc: &Document,
-    c: &Composition,
-    tracked: Uuid,
-    effect: Uuid,
-    layer: &Layer,
-    store: &dyn PlanarTrackStore,
-) -> Option<Vec<(Rational, Quad)>> {
-    let range = store.planar_range(effect)?;
-    if !range.fps.is_finite() || range.fps <= 0.0 || range.last_frame < range.first_frame {
-        return None;
-    }
-
-    let rate = c.frame_rate;
-    let first = rate.frame_at(layer.in_point);
-    let last = rate.frame_at(layer.out_point);
-    if last <= first {
-        return None;
-    }
-
-    let mut out = Vec::with_capacity(usize::try_from(last - first).unwrap_or(0));
-    for n in first..last {
-        let Ok(ct) = rate.time_of_frame(n) else {
-            continue;
-        };
-        let t = ct.0.to_f64();
-        let Some((_, st)) = tracked_source_time(doc, c, tracked, t) else {
-            continue;
-        };
-        if !st.is_finite() {
-            continue;
-        }
-        let asked = (st * range.fps).round();
-        #[allow(clippy::cast_possible_truncation)]
-        let asked = asked.clamp(i64::MIN as f64, i64::MAX as f64) as i64;
-        let Some(quad) =
-            store.planar_corners(effect, asked.clamp(range.first_frame, range.last_frame))
-        else {
-            continue;
-        };
-        // Keyframe times are **layer** time — the target layer's, since these
-        // keys live on the target layer — which is what every property is
-        // evaluated at.
-        let Ok(time) = ct.0.checked_sub(layer.start_offset.0) else {
-            continue;
-        };
-        out.push((time, quad));
-    }
-    (!out.is_empty()).then_some(out)
 }
 
 pub const FOLLOW_PARAM: &str = "follow";
@@ -958,16 +913,25 @@ pub fn transform_from_track(
 ) -> Option<Op> {
     use crate::model::TransformProp;
 
-    let c = doc.comp(comp)?;
+    let c = &*on_own_clock(doc.comp(comp)?, target);
     let layer = c.layers.iter().find(|l| l.id == target)?;
-    let samples = tracked_quads(doc, c, tracked, effect, layer, store)?;
+    let doc = Arc::new(doc.clone());
+    let samples = placed::quads(&doc, c, tracked, effect, layer, store)?;
+    // Position, Rotation and Scale are measured in the parent's own pixels.
+    let parent = layer
+        .parent
+        .filter(|_| !layer.is_3d())
+        .and_then(|id| c.layers.iter().find(|l| l.id == id));
+    let within = |t| match parent {
+        Some(parent) => layer_to_comp(&doc, c, parent, t),
+        None => Some(IDENTITY),
+    };
 
     // The reference pose is the *track's* first frame, not the first frame this
     // layer happens to show: it is the shape the quad was drawn as, and every
     // delta below is measured from it.
-    let range = store.planar_range(effect)?;
-    let reference = store.planar_corners(effect, range.first_frame)?;
-    let (origin, origin_angle, origin_span) = quad_pose(reference);
+    let reference = placed::reference(&doc, c, tracked, effect, &samples, store)?;
+    let (origin, origin_angle, origin_span) = quad_pose(placed::onto(&reference, within)?);
     if !origin_span.is_finite() || origin_span <= 0.0 {
         return None;
     }
@@ -978,9 +942,12 @@ pub fn transform_from_track(
     // The previous frame's *unwrapped* turn, so a spin past ±180° carries on
     // counting instead of snapping back the way `atan2` would.
     let mut turned = 0.0f64;
-    for (time, quad) in samples {
+    for sample in samples {
+        let Some(quad) = placed::onto(&sample, within) else {
+            continue;
+        };
         let (centre, angle, span) = quad_pose(quad);
-        let t = time.to_f64();
+        let t = sample.time.to_f64();
         let raw = angle - origin_angle;
         let tau = std::f64::consts::TAU;
         turned = raw + ((turned - raw) / tau).round() * tau;
@@ -993,8 +960,11 @@ pub fn transform_from_track(
             base(TransformProp::ScaleX) * scale,
             base(TransformProp::ScaleY) * scale,
         ]) {
-            slot.push(key(time, value));
+            slot.push(key(sample.time, value));
         }
+    }
+    if keys[0].is_empty() {
+        return None;
     }
 
     // Position always; the other three only when asked for, because writing a
@@ -1021,6 +991,8 @@ pub fn transform_from_track(
         .collect();
     Some(Op::Batch { ops })
 }
+
+mod placed;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

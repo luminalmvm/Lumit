@@ -812,7 +812,7 @@ class _WindowsPainter extends CustomPainter {
         ..strokeWidth = 1
         ..color = ink.withValues(alpha: 0.55);
       for (final r in [outer, inner]) {
-        _dashed(canvas, r, closed, ring);
+        _dashed(canvas, size, r, closed, ring);
       }
     }
     if (drawing.isNotEmpty) {
@@ -828,27 +828,31 @@ class _WindowsPainter extends CustomPainter {
     }
   }
 
-  static void _dashed(Canvas canvas, List<Offset> p, bool closed, Paint paint) {
+  static void _dashed(Canvas canvas, Size size, List<Offset> p, bool closed,
+      Paint paint) {
     final n = p.length;
     if (n < 2) return;
-    var on = true;
-    var left = 4.0;
+    final from = Offset(size.width / 2, size.height / 2);
+    final reach = from.distance;
+    var walked = 0.0;
     for (var i = 0; i < (closed ? n : n - 1); i++) {
-      var a = p[i];
-      final b = p[(i + 1) % n];
-      var span = (b - a).distance;
-      while (span > 0) {
-        final step = math.min(left, span);
-        final c = Offset.lerp(a, b, step / (b - a).distance)!;
-        if (on) canvas.drawLine(a, c, paint);
-        span -= step;
-        left -= step;
-        a = c;
-        if (left <= 0) {
-          on = !on;
-          left = 4;
+      final a = p[i], b = p[(i + 1) % n];
+      final span = (b - a).distance;
+      if (span <= 0 || !span.isFinite) continue;
+      final along = (b - a) / span;
+      final mid = (from - a).dx * along.dx + (from - a).dy * along.dy;
+      final end = math.min(span, mid + reach);
+      var at = math.max(0.0, mid - reach);
+      while (at < end) {
+        final place = (walked + at) % 8;
+        final step = math.max((place < 4 ? 4 : 8) - place, 0.01);
+        if (place < 4) {
+          canvas.drawLine(
+              a + along * at, a + along * math.min(at + step, span), paint);
         }
+        at += step;
       }
+      walked += span;
     }
   }
 

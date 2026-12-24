@@ -464,6 +464,7 @@ pub(super) fn worker_state(
         published_bar: None,
         bar_strip: Vec::new(),
         bar_refined_to: 0,
+        bar_anchor: 0,
         bar_dirty: false,
         bar_published_at: std::time::Instant::now() - super::BAR_MIN_INTERVAL,
         fill_exhausted: true,

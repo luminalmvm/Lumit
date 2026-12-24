@@ -6,7 +6,7 @@ use lumit_core::shape::letters::Contours;
 use lumit_core::text::GlyphXform;
 use zeno::{Command, Fill, PathBuilder, Transform};
 
-use super::{columns, finite, paint, Laid, Run, TextBlock};
+use super::{columns, face_of, finite, lay, paint, Laid, Run, TextBlock};
 
 /// One rounded box from `r`, left, top, right and bottom in raster px.
 fn rounded(
@@ -66,7 +66,22 @@ pub(super) fn ring(into: &mut Contours, [x0, y0, x1, y1]: [f64; 4], radius: f64)
     into.curve_to((x0, y0 + k), (x0 + k, y0), (x0 + r, y0));
 }
 
-type Plate = ([f32; 4], f32, LinearColour, f32);
+pub(crate) type Plate = ([f32; 4], f32, LinearColour, f32);
+
+pub(crate) fn still(block: &TextBlock<'_>) -> Vec<Plate> {
+    if !block.style.plate_on {
+        return Vec::new();
+    }
+    let laid = lay(block, &face_of(block));
+    if laid.glyphs.is_empty() {
+        return Vec::new();
+    }
+    let run = Run::Straight {
+        origin: laid.origin(0.0),
+        turn: columns::turn_of(&laid, columns::across_px(&laid, 0.0)),
+    };
+    boxes(block, &laid, &run, &[], 1.0)
+}
 
 pub(super) fn draw(
     rgba: &mut [u8],

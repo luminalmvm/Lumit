@@ -80,7 +80,14 @@ pub const FILM_ENABLED_WHEN: &[EnabledWhen] = &[
     on("grain_size", "grain"),
     on("grain_colour", "grain"),
     on("animate", "grain"),
-    on("seed", "grain"),
+    EnabledWhen {
+        param: "seed",
+        on: "grain",
+        cond: EnabledCond::Or(
+            "weave",
+            &EnabledCond::Or("flicker", &EnabledCond::BoolIs(true)),
+        ),
+    },
     on("weave_amount", "weave"),
     on("weave_speed", "weave"),
     on("flicker_amount", "flicker"),

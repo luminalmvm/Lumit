@@ -28,7 +28,7 @@ pub struct At {
     pub base: f64,
     pub sample: bool,
     pub forced: Option<MotionBlur>,
-    pub holds_ends: bool,
+    pub bounded: bool,
     depth: u8,
 }
 
@@ -38,7 +38,7 @@ impl PartialEq for At {
             && self.base.to_bits() == o.base.to_bits()
             && self.sample == o.sample
             && self.forced == o.forced
-            && self.holds_ends == o.holds_ends
+            && self.bounded == o.bounded
     }
 }
 
@@ -50,7 +50,7 @@ impl At {
             base,
             sample: false,
             forced: None,
-            holds_ends: false,
+            bounded: false,
             depth: 0,
         }
     }
@@ -62,7 +62,7 @@ impl At {
 
     #[must_use]
     pub const fn on_file(self) -> Self {
-        self.sampled(self.sample || self.holds_ends)
+        self.sampled(self.sample || !self.bounded)
     }
 
     #[must_use]
@@ -249,12 +249,12 @@ pub fn box_times(
             .collect();
     }
     if !at.still() {
-        let holds_ends = !matches!(inst.effect.match_name.as_str(), "echo" | "motion_blur");
+        let bounded = matches!(inst.effect.match_name.as_str(), "echo" | "motion_blur");
         out.neighbours = crate::fx::follow::neighbour_times(one, at.t, at.t, clock.dt)
             .into_iter()
             .map(|(o, t, measure)| {
                 let at = At {
-                    holds_ends,
+                    bounded,
                     ..at.to(t)
                 };
                 (o, at, measure)

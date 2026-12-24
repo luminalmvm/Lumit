@@ -76,7 +76,7 @@ pub enum GraphStep {
 
 #[derive(Debug, Clone, Copy)]
 pub struct Shutter {
-    pub mix: f32,
+    pub mix: (u32, f32),
     pub matte_channel: u32,
     pub matte_invert: bool,
     pub anchor: f32,

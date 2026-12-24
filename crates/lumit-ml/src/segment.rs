@@ -277,7 +277,7 @@ impl Segment {
             let source_y = (y as f32 + 0.5) * down - 0.5;
             for x in 0..frame.width {
                 let source_x = (x as f32 + 0.5) * across - 0.5;
-                let value = sample(chosen, side_width, side_height, source_x, source_y);
+                let value = tensor::sample(chosen, side_width, side_height, source_x, source_y);
                 if let Some(slot) = out.get_mut(y * frame.width + x) {
                     *slot = sigmoid(value);
                 }
@@ -312,22 +312,6 @@ fn best_of(candidates: usize, scores: &[f32]) -> usize {
         }
     }
     best
-}
-
-/// Bilinear read of one candidate, clamped at its edges.
-fn sample(plane: &[f32], width: usize, height: usize, x: f32, y: f32) -> f32 {
-    let x = x.clamp(0.0, (width.saturating_sub(1)) as f32);
-    let y = y.clamp(0.0, (height.saturating_sub(1)) as f32);
-    let x0 = x.floor() as usize;
-    let y0 = y.floor() as usize;
-    let x1 = (x0 + 1).min(width.saturating_sub(1));
-    let y1 = (y0 + 1).min(height.saturating_sub(1));
-    let tx = x - x0 as f32;
-    let ty = y - y0 as f32;
-    let at = |xi: usize, yi: usize| plane.get(yi * width + xi).copied().unwrap_or(0.0);
-    let top = at(x0, y0) + (at(x1, y0) - at(x0, y0)) * tx;
-    let bottom = at(x0, y1) + (at(x1, y1) - at(x0, y1)) * tx;
-    top + (bottom - top) * ty
 }
 
 fn sigmoid(value: f32) -> f32 {

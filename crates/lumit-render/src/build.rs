@@ -177,6 +177,11 @@ fn backdrop_fx(layer: &lumit_core::model::Layer) -> bool {
     layer.switches.fx && layer.effects.iter().any(|e| e.enabled && is_backdrop(e))
 }
 
+fn on_and_ours(e: &lumit_core::model::EffectInstance) -> bool {
+    use lumit_core::model::EffectNamespace::{Builtin, Lfx};
+    e.enabled && matches!(e.effect.namespace, Builtin | Lfx)
+}
+
 fn is_backdrop(e: &lumit_core::model::EffectInstance) -> bool {
     e.effect.namespace == lumit_core::model::EffectNamespace::Lfx
         && lumit_core::fx::catalogue::BUILTIN_DEFS
@@ -2164,6 +2169,7 @@ fn comp_walk(
         use lumit_core::fx::effects::clone_to_points::CloneToPoints as C;
         let host = comp.layers.iter().find(|l| l.id == owner);
         let lt = host.map_or(t_comp, |l| clocks.local_time(l, t_comp));
+        let _on = host.and_then(|l| lumit_core::expression::OnLayer::of(l, lt));
         // The whole comp, which is what the effect's own resolve reads. A walk
         // of the layers below an adjustment is handed only some of it.
         let whole = doc.comp(comp.id).unwrap_or(comp);
@@ -2261,11 +2267,9 @@ fn comp_walk(
     let time_loop_pictures =
         |owner: uuid::Uuid, e: &lumit_core::model::EffectInstance| -> LayerInputDraw {
             use lumit_core::fx::effects::time_loop::TimeLoop;
-            let lt = comp
-                .layers
-                .iter()
-                .find(|l| l.id == owner)
-                .map_or(t_comp, |l| clocks.local_time(l, t_comp));
+            let host = comp.layers.iter().find(|l| l.id == owner);
+            let lt = host.map_or(t_comp, |l| clocks.local_time(l, t_comp));
+            let _on = host.and_then(|l| lumit_core::expression::OnLayer::of(l, lt));
             let whole = doc.comp(comp.id).unwrap_or(comp);
             LayerInputDraw::Several(
                 TimeLoop::planned(e, whole, &clocks, (t_comp, frame_t), lt)
@@ -2352,16 +2356,9 @@ fn comp_walk(
     // layers below it, whose Depth row pointed at itself reads their depth.
     let dof_inputs_for =
         |owner: uuid::Uuid, effects: &[lumit_core::model::EffectInstance], below: Option<f64>| {
-            use lumit_core::model::EffectNamespace;
             effects
                 .iter()
-                .filter(|e| {
-                    e.enabled
-                        && matches!(
-                            e.effect.namespace,
-                            EffectNamespace::Builtin | EffectNamespace::Lfx
-                        )
-                })
+                .filter(|e| on_and_ours(e))
                 .filter_map(|e| {
                     let def = lumit_core::fx::catalogue::BUILTIN_DEFS.get(&e.effect.match_name)?;
                     let takes = lumit_core::fx::moments::takes_layer_pictures(def);
@@ -2506,10 +2503,9 @@ fn comp_walk(
                       effects: &[lumit_core::model::EffectInstance],
                       graph: &lumit_core::graph::LayerGraph|
      -> Vec<LayerInputDraw> {
-        use lumit_core::model::EffectNamespace;
         effects
             .iter()
-            .filter(|e| e.enabled && e.effect.namespace == EffectNamespace::Builtin)
+            .filter(|e| on_and_ours(e))
             .filter_map(|e| {
                 let def = lumit_core::fx::catalogue::BUILTIN_DEFS.get(&e.effect.match_name)?;
                 let param = def.schema().matte.param()?;
@@ -2748,12 +2744,7 @@ fn comp_walk(
         // live. Fed to resolve_stack_temporal as the *sample* time, so a
         // sample_temporally == false effect still holds at the true playhead
         // (§5); equal to `lt` when the stack has no this-layer Posterize.
-        let effect_lt = lumit_core::fx::temporal::this_layer_effect_time(
-            &layer.effects,
-            layer.switches.fx,
-            lt,
-            layer.start_offset.0,
-        );
+        let effect_lt = lumit_core::fx::temporal::effect_time_on(layer, lt);
         let tr = &layer.transform;
         // The neighbour pictures a flow-consuming effect on this layer measures
         // against (docs/08 §3.2). Filled in by the two kinds whose
@@ -3122,14 +3113,15 @@ fn comp_walk(
                                 d.flow_fields = lp.flow_fields.clone();
                                 return;
                             }
-                            let offsets =
-                                crate::overlap::own_neighbours(doc, layer, clip, t_comp, dt);
+                            let offsets = crate::overlap::own_neighbours(
+                                doc, layer, clip, &clocks, t_comp, dt,
+                            );
                             d.flow_below = offsets
                                 .into_iter()
                                 .filter(|_| !with.rebuild)
                                 .filter_map(|(o, measure)| {
                                     let at = t_comp + f64::from(o) * dt;
-                                    let lt = lumit_core::time::layer_time(at, layer.start_offset.0);
+                                    let lt = clocks.local_time(layer, at);
                                     match picture(clip, (lt, at), None, true)? {
                                         (DrawSource::Nested { draws, camera, .. }, _) => {
                                             Some((o, draws, camera, measure))
@@ -3146,9 +3138,9 @@ fn comp_walk(
                 if let DrawSource::Nested { paint, .. } = &mut source {
                     paint.clone_from(&layer.paint);
                 }
-                let mut offsets = crate::overlap::neighbours(doc, layer, t_comp, dt);
+                let mut offsets = crate::overlap::neighbours(doc, layer, &clocks, t_comp, dt);
                 let at = |o: i32| t_comp + f64::from(o) * dt;
-                let lt_at = |o: i32| lumit_core::time::layer_time(at(o), layer.start_offset.0);
+                let lt_at = |o: i32| clocks.local_time(layer, at(o));
                 if let Some(Shown::One { clip, gain }) = comp_clips {
                     if let Some(nested) = lumit_core::multicam::nested_for(doc, clip) {
                         let names = |o| match lumit_core::sequence::shown_at(clips, lt_at(o)) {
@@ -4468,6 +4460,7 @@ pub fn posterize_below(
     sampled: bool,
 ) -> Option<TemporalBelow> {
     let lt = GroupClocks::new(comp).local_time(layer, t_comp);
+    let _on = lumit_core::expression::OnLayer::of(layer, lt);
     let p = lumit_core::fx::temporal::stack_posterize(&layer.effects, layer.switches.fx, lt)?;
     // The below-render reach is implied by the carrier: only an
     // adjustment layer's Posterize holds the composite beneath it.

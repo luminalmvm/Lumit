@@ -1661,7 +1661,7 @@ class CompositionReference {
               ripple: ripple);
 
   /// **Replace**: put the source from `source_in` over `clip`, which keeps
-  /// its row, its place and its length, as Overwrite would over that span.
+  /// its row, its place, its length and the dissolves either side of it.
   /// `Limit` when the file runs out first.
   BridgeCutResult cutReplace(
           {required UuidValue clip,
@@ -1984,6 +1984,14 @@ class CompositionReference {
           linked: linked,
           overlap: overlap,
           transition: transition);
+
+  BridgeCutResult cutTrimTo(
+          {required List<UuidValue> clips,
+          required int frame,
+          required bool start,
+          required bool ripple}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceCutTrimTo(
+          that: this, clips: clips, frame: frame, start: start, ripple: ripple);
 
   BridgeGroupDelete deleteLayerGroup({required UuidValue group}) =>
       BridgeLib.instance.api

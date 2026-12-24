@@ -49,7 +49,7 @@ pub fn own_clock(
 }
 
 /// `layer`'s placement as a parent: a solved camera is placed by its solve.
-pub(super) fn parent_placement(
+pub(crate) fn parent_placement(
     comp: &Composition,
     layer: &Layer,
     t: f64,

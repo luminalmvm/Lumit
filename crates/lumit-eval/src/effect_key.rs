@@ -1,4 +1,5 @@
 use super::*;
+use lumit_core::expression::OnLayer;
 use lumit_core::group::retime::{GroupClocks, Moment};
 
 /// Fold an effect stack into the frame key (docs/08): each live effect's
@@ -102,12 +103,15 @@ pub(super) fn feed_effect_stack(
     // lower a Node graph effect at the time this stack's own ops resolve at,
     // so the name has to be read there too. Equal to `lt` for every stack that
     // carries no Posterize, which is every key ever made.
-    let graph_lt = lumit_core::fx::temporal::this_layer_effect_time(
-        effects,
-        fx_on,
-        lt,
-        marker_layer.map_or(lumit_core::time::Rational::ZERO, |l| l.start_offset.0),
-    );
+    let graph_lt = {
+        let _on = OnLayer::at(context.clone(), lt);
+        lumit_core::fx::temporal::this_layer_effect_time(
+            effects,
+            fx_on,
+            lt,
+            marker_layer.map_or(lumit_core::time::Rational::ZERO, |l| l.start_offset.0),
+        )
+    };
     for e in effects.iter().chain(drivers).filter(|e| e.enabled) {
         h.update(&[match e.effect.namespace {
             lumit_core::model::EffectNamespace::Builtin => 0,
@@ -404,6 +408,10 @@ pub(super) fn feed_effect_stack(
             for beat in &markers.beats {
                 feed_f64(h, *beat);
             }
+            let clocks = lumit_core::group::retime::GroupClocks::new(comp);
+            for group in marker_layer.map_or(&[][..], |l| clocks.groups(l.id)) {
+                let _ = serde_json::to_writer(&mut *h, &group.retime);
+            }
         }
         // **A points history.** An effect that declares Trail's two rows reads
         // the stream wired into it again at earlier times, one for each
@@ -422,11 +430,9 @@ pub(super) fn feed_effect_stack(
             };
             if declares(Trail::SAMPLES_PARAM) && declares(Trail::STEP_PARAM) {
                 // Read as the builder reads them, with the same clamps.
-                let samples = e
-                    .float_at(Trail::SAMPLES_PARAM, lt)
-                    .unwrap_or(1.0)
-                    .clamp(1.0, 256.0) as usize;
-                let step = e.float_at(Trail::STEP_PARAM, lt).unwrap_or(0.0).max(0.0);
+                let row = |id: &str| e.float_at_with_context(id, lt, context.clone());
+                let samples = row(Trail::SAMPLES_PARAM).unwrap_or(1.0).clamp(1.0, 256.0) as usize;
+                let step = row(Trail::STEP_PARAM).unwrap_or(0.0).max(0.0);
                 h.update(b"points-history/");
                 for k in 1..samples {
                     let when = lt - k as f64 * step;
@@ -474,15 +480,16 @@ pub(super) fn feed_effect_stack(
         if allow_after_effects_refs && e.effect.match_name == "clone_to_points" {
             use lumit_core::fx::effects::clone_to_points::CloneToPoints;
             h.update(b"clone-moments/");
-            h.update(&[u8::from(
-                CloneToPoints::stored(e, lt).per_clone_in(e, doc, comp),
-            )]);
             let clocks = GroupClocks::new(comp);
+            let planned = {
+                let _on = OnLayer::at(context.clone(), lt);
+                h.update(&[u8::from(
+                    CloneToPoints::stored(e, lt).per_clone_in(e, doc, comp),
+                )]);
+                CloneToPoints::planned(e, doc, comp, &clocks, (t, t), lt, None)
+            };
             let mut fed: Vec<(Uuid, u64)> = Vec::new();
-            for m in CloneToPoints::planned(e, doc, comp, &clocks, (t, t), lt, None)
-                .into_iter()
-                .flatten()
-            {
+            for m in planned.into_iter().flatten() {
                 let at = (m.layer, m.at.time.to_bits());
                 // This layer is the effect's own input, which has no other
                 // moment, and a moment fed once is fed.
@@ -532,7 +539,11 @@ pub(super) fn feed_effect_stack(
             h.update(b"time-loop/");
             let clocks = GroupClocks::new(comp);
             use lumit_core::fx::effects::time_loop::TimeLoop;
-            for (layer, m) in TimeLoop::planned(e, comp, &clocks, (t, t), lt) {
+            let planned = {
+                let _on = OnLayer::at(context.clone(), lt);
+                TimeLoop::planned(e, comp, &clocks, (t, t), lt)
+            };
+            for (layer, m) in planned {
                 let (at, comp) = (m.time, &*clocks.on_clock(comp, m.on));
                 let clocks = GroupClocks::new(comp);
                 feed_f64(h, at);
@@ -592,7 +603,10 @@ pub(super) fn feed_effect_stack(
         if allow_after_effects_refs && e.effect.match_name == "particulate" {
             use lumit_core::fx::effects::particulate::sprite_time;
             let clocks = GroupClocks::new(comp);
-            let plan = sprite_time::planned(e, comp, &clocks, (t, t), lt);
+            let plan = {
+                let _on = OnLayer::at(context.clone(), lt);
+                sprite_time::planned(e, comp, &clocks, (t, t), lt)
+            };
             let src = plan
                 .as_ref()
                 .and_then(|p| comp.layers.iter().find(|l| l.id == p.layer));
@@ -919,13 +933,13 @@ pub(super) fn feed_effect_stack(
                 // that resolution reads. The window, not the
                 // whole marker list: a marker edit that cannot change
                 // this frame's envelope leaves its key alone. A
-                // Manual-mode Flash reports no window at all and keeps
-                // its time-free keys — no over-invalidation.
+                // Manual-mode Flash is named by how much of its hits is left.
                 if s.traits.beat_input {
                     let ctx = mctx.get_or_insert_with(|| match marker_layer {
                         Some(l) => lumit_core::fx::markers::MarkerContext::for_layer(comp, l),
                         None => lumit_core::fx::markers::MarkerContext::for_comp(comp),
                     });
+                    let _on = OnLayer::at(context.clone(), lt);
                     if let Some(w) = lumit_core::fx::markers::marker_window(e, lt, ctx) {
                         h.update(b"fx-markers");
                         feed_f64(h, lt);
@@ -941,6 +955,11 @@ pub(super) fn feed_effect_stack(
                                 }
                             }
                         }
+                    } else if e.effect.match_name == "flash" {
+                        let read = |id: &str| e.float_at_with_context(id, lt, context.clone());
+                        let left = lumit_core::fx::markers::manual_flash(e, lt, &read) as f32;
+                        h.update(b"fx-hit");
+                        h.update(&left.to_le_bytes());
                     }
                 }
             }

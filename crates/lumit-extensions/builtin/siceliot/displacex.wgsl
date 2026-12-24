@@ -21,13 +21,13 @@ struct Params {
     ramp_y: f32,
     /// @slider(1, 4000) @default(500) @unit(px) @enabled_if(map = 2) Ramp scale
     ramp_scale: f32,
-    /// @dial @default(0) @enabled_if(map = 2, ramp_shape = 1) Ramp angle
+    /// @dial @default(0) @enabled_if(map = 2) @enabled_if(ramp_shape = 1) Ramp angle
     ramp_angle: f32,
     /// @choice("Standard", "Legacy") @default("Standard") Map interpretation
     mode: u32,
     /// @toggle @default(0) Invert map
     invert: u32,
-    /// @bounded(0, 100) @default(0) @enabled_if(map != 0) Map mix input
+    /// @bounded(0, 100) @default(0) @enabled_if(map = 1) Map mix input
     mix_input: f32,
     /// @slider(0, 200) @default(0) @unit(px) Map softness
     softness: f32,

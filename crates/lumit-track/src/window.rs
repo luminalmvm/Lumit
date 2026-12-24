@@ -24,7 +24,8 @@
 use crate::geom::{project, transfer_distance, Mat3};
 use crate::pairs::{lo_ransac, mix, seed_for, Budget};
 use crate::{
-    exclude::ExclusionMask, Correspondence, FramePlane, TrackError, TrackSettings, Tracker,
+    correspondences, exclude::ExclusionMask, Correspondence, FramePlane, TrackError, TrackSettings,
+    Tracker,
 };
 
 /// A window's box in raster pixels: its centre, its full width and height, and
@@ -205,7 +206,7 @@ impl WindowFollower {
     /// The similarity taking frame `from` to frame `to`, and how many specks
     /// agreed with it.
     fn fit(&self, from: i64, to: i64) -> Option<(Mat3, usize)> {
-        let pts = correspondences(&self.tracker, from, to);
+        let pts = correspondences(&self.tracker.tracks, from, to);
         if pts.len() < 2 {
             return None;
         }
@@ -217,6 +218,7 @@ impl WindowFollower {
                 confidence: 0.999,
                 seed: mix(seed_for(from, to, pts.len()) ^ 0x57A1_D0C5_11E5_0B0F),
                 sample: 2,
+                keep_closer_refit: true,
             },
             |sample, out| {
                 out.clear();
@@ -228,22 +230,6 @@ impl WindowFollower {
         )?;
         Some((fit.model, fit.inliers.len()))
     }
-}
-
-/// Every track the tracker holds on both frames, in id order.
-fn correspondences(tracker: &Tracker, from: i64, to: i64) -> Vec<Correspondence> {
-    tracker
-        .tracks
-        .iter()
-        .filter_map(|t| {
-            let (a, b) = (t.point_at(from)?, t.point_at(to)?);
-            Some(Correspondence {
-                id: t.id,
-                from: [a.x, a.y],
-                to: [b.x, b.y],
-            })
-        })
-        .collect()
 }
 
 /// The least-squares similarity taking every `from` to its `to`.

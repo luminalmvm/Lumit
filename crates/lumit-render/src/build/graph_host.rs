@@ -158,7 +158,7 @@ impl Host<'_> {
                 moments::picture_at(doc, comp, times, self.frame_pixels, self.from, by, (e, row))
             }
             None => {
-                let who = (self.layer, e.id);
+                let who = (self.layer, e.id, !at.bounded);
                 moments::own_picture_at(doc, comp, times, self.frame_pixels, self.from, by, who)
             }
         };

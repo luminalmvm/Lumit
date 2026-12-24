@@ -1100,7 +1100,8 @@ void moveSelectedKeys({
       moved.add(rationalSeconds(keys[i].time));
       final (into, out) = swapSides
           ? turnedSides(keys[i], moving.contains(i - 1) ? keys[i - 1] : null,
-              moving.contains(i + 1) ? keys[i + 1] : null)
+              moving.contains(i + 1) ? keys[i + 1] : null,
+              retime: channel.retime || channel.groupRetime != null)
           : (keys[i].interpIn, keys[i].interpOut);
       next.add(BridgeKeyframe(
         time: timeOfSubframe(now, fpsNum, fpsDen),

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use lumit_core::fx::schema::MATTE_PARAM;
-use lumit_core::fx::temporal::{stack_accumulation_mb, AccumulationMbParams};
+use lumit_core::fx::temporal::{held_in, stack_accumulation_mb, AccumulationMbParams};
 use lumit_core::group::retime::{GroupClocks, On};
 use lumit_core::model::{
     CameraPose, Composition, Document, EffectInstance, EffectNamespace, Layer, MotionBlur,
@@ -27,6 +27,7 @@ pub(super) fn below(
     clone: ((u32, u32), Option<On>, f32),
 ) -> Option<AccumulationBelow> {
     let lt = GroupClocks::new(comp).local_time(layer, t_comp);
+    let _on = lumit_core::expression::OnLayer::of(layer, lt);
     let p = stack_accumulation_mb(&layer.effects, layer.switches.fx, lt)?;
     let offsets = p.sample_offsets();
     if offsets.is_empty() {
@@ -38,7 +39,7 @@ pub(super) fn below(
     let samples: Vec<Sample> = offsets
         .iter()
         .map(|off| {
-            let tau = t_comp + off * dt;
+            let tau = held_in(comp, t_comp + off * dt);
             let mut at_moment_by_layer = pixels_by_layer.clone();
             let bits = off.to_bits();
             for lp in pixels_by_layer.values() {
@@ -76,7 +77,7 @@ pub(super) fn precomp(
         return None;
     }
     let force = p.forced_layer_mb();
-    if force.is_none() {
+    if force.is_none() && p.blend == 0 {
         let still = name(now.0, now.1);
         if still.is_some() && moments.iter().all(|m| name(m.0, m.1) == still) {
             return None;
@@ -92,7 +93,7 @@ pub(super) fn precomp(
 fn average(p: &AccumulationMbParams, samples: Vec<Sample>) -> AccumulationBelow {
     AccumulationBelow {
         samples,
-        mix: p.mix as f32,
+        mix: (p.blend, p.mix as f32),
         matte: LayerInputDraw::Absent,
         matte_channel: p.matte_channel,
         matte_invert: p.matte_invert,

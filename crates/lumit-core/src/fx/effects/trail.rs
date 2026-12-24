@@ -35,6 +35,7 @@ use crate::fx::{
 };
 use lumit_fx_macros::Effect;
 use rayon::prelude::*;
+use std::borrow::Cow;
 
 pub const POINTS_PORT: &str = "points";
 
@@ -273,6 +274,16 @@ impl Trail {
         let Some(head) = samples.first() else {
             return (out, tails);
         };
+        let by_id: Vec<Cow<'_, PointsStream>> = samples
+            .iter()
+            .map(|s| {
+                let mut s = Cow::Borrowed(s);
+                if !s.id.is_sorted() {
+                    s.to_mut().sort_by_id();
+                }
+                s
+            })
+            .collect();
         // The points that grow a tail at all: the newest by birth index, which
         // is the cap rule the whole family applies.
         let mut heads = head.clone();
@@ -310,21 +321,27 @@ impl Trail {
         let run = |k: usize, piece: usize| -> (PointsStream, Vec<[f32; 3]>) {
             let mut out = PointsStream::default();
             let mut tails: Vec<[f32; 3]> = Vec::new();
-            let Some(past) = samples.get(k) else {
+            let Some(past) = by_id.get(k).map(Cow::as_ref) else {
                 return (out, tails);
             };
             // Where each dab's capsule runs back to: the sample before this one
             // in time, which for Dots and for the far end is the dab itself.
-            let older = segments.then(|| samples.get(k + 1)).flatten();
+            let older = segments
+                .then(|| by_id.get(k + 1).map(Cow::as_ref))
+                .flatten();
             // Smooth also reads the sample either side of the run, to know
             // which way the tail is bending.
             let smooth = pieces > 1;
             let newer = if smooth && k > 0 {
-                samples.get(k - 1)
+                by_id.get(k - 1).map(Cow::as_ref)
             } else {
                 None
             };
-            let oldest = if smooth { samples.get(k + 2) } else { None };
+            let oldest = if smooth {
+                by_id.get(k + 2).map(Cow::as_ref)
+            } else {
+                None
+            };
             let mut cursor = 0usize;
             let mut older_cursor = 0usize;
             let mut newer_cursor = 0usize;

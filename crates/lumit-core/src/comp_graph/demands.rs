@@ -143,7 +143,7 @@ impl<'a> Walk<'a> {
 
     fn ask(&mut self, scope: &Rc<Scope<'a>>, node: Uuid, at: At) {
         let bits = [at.t.to_bits(), at.base.to_bits()];
-        let how = [at.sample, at.forced.is_some(), at.holds_ends];
+        let how = [at.sample, at.forced.is_some(), at.bounded];
         let key = (name(scope), node, bits, how);
         if self.seen.len() < MOST_VISITS && self.seen.insert(key) {
             if self.timed.insert((bits, at.sample, at.forced.is_some())) {
@@ -471,12 +471,7 @@ pub fn host_moments(
     }
     let on = clocks.on(layer.id, frame).or(at.on);
     let start = layer.start_offset.0.to_f64();
-    let held = crate::fx::temporal::this_layer_effect_time(
-        &layer.effects,
-        layer.switches.fx,
-        lt,
-        layer.start_offset.0,
-    );
+    let held = crate::fx::temporal::effect_time_on(layer, lt);
     let mut out = Vec::new();
     for e in layer.effects.iter().filter(|e| e.enabled) {
         let Some((inner, graph)) =

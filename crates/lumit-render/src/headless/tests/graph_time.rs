@@ -283,11 +283,8 @@ fn time_effects_in_a_graph_read_the_footage_a_layer_reads() {
             for (place, doc) in docs {
                 let doc = Arc::new(doc);
                 let own = place == "in its own graph";
-                let shifted = name.starts_with("Time offset");
                 for at in [(0, 1), (6, 1), (6, 2)] {
-                    if ((own || name == "Blur, Echo") && at.1 == 2)
-                        || (!own && shifted && at.0 == 0)
-                    {
+                    if (own || name == "Blur, Echo") && at.1 == 2 {
                         continue;
                     }
                     let off = differ(&mut r, [&stacked, &doc], comp, at);

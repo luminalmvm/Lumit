@@ -373,3 +373,56 @@ fn a_hidden_layers_moving_group_stays_hidden_and_its_repeater_and_way_round_hold
         .sum();
     assert!(area < 0.0, "{area}");
 }
+
+#[test]
+fn a_moving_groups_art_keeps_its_place_and_its_layers_fade_and_matte() {
+    let still = |k: Value| json!({"a": 0, "k": k});
+    let keyed = |a: f64, b: f64| json!({"a": 1, "k": [{"t": 0, "s": [a]}, {"t": 30, "s": [b]}]});
+    let group = |name: &str, turn: Value, fade: f64, inside: Value| {
+        let mut it = inside.as_array().cloned().unwrap_or_default();
+        it.push(json!({"ty": "rc", "nm": name, "p": still(json!([50, 50])),
+            "s": still(json!([20, 10])), "r": still(json!(0))}));
+        it.push(json!({"ty": "fl", "c": still(json!([1, 0, 0])), "o": still(json!(100))}));
+        it.push(json!({"ty": "tr", "r": turn, "o": still(json!(fade))}));
+        json!({"ty": "gr", "nm": name, "it": it})
+    };
+    let rest = || still(json!(0));
+    let turning = || keyed(0.0, 90.0);
+    let shapes = json!([
+        group("Face", rest(), 100.0, json!([])),
+        group(
+            "Arm",
+            turning(),
+            50.0,
+            json!([group("Hand", turning(), 50.0, json!([]))])
+        ),
+        group("Body", rest(), 100.0, json!([])),
+        group("Shadow", turning(), 100.0, json!([])),
+    ]);
+    let file = json!({"v": "5.7.4", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200, "layers": [
+        {"ty": 4, "ind": 1, "nm": "Matte", "td": 1, "ip": 0, "op": 60, "st": 0, "ks": {},
+            "shapes": shapes},
+        {"ty": 4, "ind": 2, "nm": "Man", "tt": 1, "ip": 0, "op": 60, "st": 0,
+            "ks": {"o": keyed(0.0, 100.0)}, "bm": 1, "shapes": shapes}]});
+    let imported = import(file.to_string().as_bytes(), Path::new("man.json")).unwrap();
+    let layers = &main_comp(&imported.items).layers;
+    let drawn: Vec<_> = layers
+        .iter()
+        .filter(|l| matches!(l.kind, LayerKind::Shape { .. }))
+        .collect();
+    let names: Vec<_> = drawn.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["Hand", "Arm", "Matte", "Shadow", "Face", "Hand", "Arm", "Man", "Shadow"]
+    );
+    let half = Rational::new(1, 2).unwrap().to_f64();
+    let fade: Vec<_> = drawn[4..]
+        .iter()
+        .map(|l| l.transform.opacity.value_at(half))
+        .collect();
+    assert_eq!(fade, [50.0, 12.5, 25.0, 50.0, 50.0]);
+    for layer in &drawn[4..] {
+        assert_eq!(layer.matte.unwrap().layer, drawn[2].id, "{}", layer.name);
+        assert_eq!(layer.blend, lumit_core::model::BlendMode::Multiply);
+    }
+}

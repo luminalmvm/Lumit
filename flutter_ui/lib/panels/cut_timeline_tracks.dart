@@ -13,6 +13,8 @@
 import 'dart:math';
 import 'dart:ui' show Offset, Rect;
 
+import 'package:flutter/foundation.dart' show listEquals;
+
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 
@@ -238,14 +240,24 @@ String cutThumbKey(BridgeClip clip) => '${clip.id}@${clip.source}'
 
 /// Whether the join of [a] and [b] on one row is a through edit: a cut with
 /// nothing changed across it. [b] starts where [a] ends, both play the same
-/// source, [b] carries straight on in it from where [a] stops, and neither
-/// is retimed. A cut between two angles of one multicam clip is one.
+/// source, [b] carries straight on in it from where [a] stops, neither is
+/// retimed, and the two are set alike. A cut between two angles of one multicam clip is one.
 bool cutThroughEdit(BridgeClip a, BridgeClip b) =>
     a.source == b.source &&
     a.endFrame == b.startFrame &&
     a.sourceOut == b.sourceIn &&
     !a.retimed &&
-    !b.retimed;
+    !b.retimed &&
+    a.fadeOut.seconds == 0 &&
+    b.fadeIn.seconds == 0 &&
+    b.transition == null &&
+    a.fx == b.fx &&
+    a.audible == b.audible &&
+    a.gainDb == b.gainDb &&
+    a.opacity == b.opacity &&
+    listEquals(a.takes, b.takes) &&
+    listEquals([for (final fx in a.effects) fx.name],
+        [for (final fx in b.effects) fx.name]);
 
 /// How far apart the pictures along a clip are asked for, in pixels. The
 /// painter draws whole frames and takes the nearest one it has.

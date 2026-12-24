@@ -632,6 +632,25 @@ void main() {
       expect(shown(), contains('sprite_layer'));
     });
 
+    testWidgets('a flat Particulate offers a Particles layer', (tester) async {
+      final p = withLayer();
+      p.layer.addEffect(name: 'particulate');
+      p.uiState.model.refresh();
+      await mount(tester, p, transform: false);
+
+      final id = p.layer.getEffects().single.id();
+      final button = find.byKey(ValueKey<String>('fx-particles-layer-$id'));
+      expect(button, findsOneWidget);
+      await tester.tap(button);
+      await tester.pump();
+
+      final made = p.uiState.selectedLayer.value!;
+      expect(made.getKind(), BridgeLayerKind.particles);
+      await tester.pump();
+      expect(find.text('New Particles layer'), findsNothing,
+          reason: 'its own particles are in the scene already');
+    });
+
     /// **The uniform Matte row**. Every effect can be driven by a
     /// matte, and the way you say so is the same row everywhere: a layer
     /// picker with an **Invert** beside it, on ONE row. The effect under test

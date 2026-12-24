@@ -1742,6 +1742,8 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
             widget.layer.setAfterEffectsOrder(on_: !on);
           } catch (_) {
             // An expression drives a rotation, so there is no pose to keep.
+            Provider.of<LumitState>(context, listen: false)
+                .postNotice(l10n.rotationOrderNeedsNumbers);
             return;
           }
           widget.onChanged();

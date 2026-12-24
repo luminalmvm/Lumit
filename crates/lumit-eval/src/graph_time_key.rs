@@ -188,10 +188,12 @@ pub(super) fn feed_host(
             .forced
             .map(|mb| lumit_core::fx::temporal::motion_blur_forced(comp, mb));
         let comp = forced.as_ref().unwrap_or(comp);
+        let view = (comp, host.moment.beside(t));
         let comp = &*clocks.on_clock(comp, host.moment.on);
         let (clocks, tau) = (GroupClocks::new(comp), host.moment.time);
+        super::lights::feed_view_then(h, doc, view, (comp, tau), stamper);
         h.update(&(host.nth as u32).to_le_bytes());
-        h.update(&[u8::from(host.at.sample)]);
+        h.update(&[u8::from(host.at.sample), u8::from(host.at.bounded)]);
         let effect = seen.effects.iter().find(|e| e.id == host.effect);
         let read = effect.filter(|_| host.nth > 0).and_then(|e| {
             let (_, graph) = lumit_core::comp_graph::time::applied(doc, e)?;

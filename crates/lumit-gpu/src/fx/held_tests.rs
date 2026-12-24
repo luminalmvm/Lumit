@@ -1,5 +1,5 @@
 use super::common::*;
-use super::tests::{corpus, worst_diff};
+use super::tests::{corpus, worst_diff, worst_f16_ulp};
 use lumit_core::fx::cpu;
 
 const W: u32 = 64;
@@ -103,7 +103,18 @@ fn a_black_matte_keeps_the_picture_while_scanlines_roll_either_way() {
     let ctx = crate::test_support::lease();
     for roll in [-90.0, 0.0, 90.0, 40_000.0] {
         let mut out = img.clone();
-        cpu::scanlines_matted(&mut out, W, H, 1.0, 6.0, roll, false, 1.0, &matte);
+        cpu::scanlines_matted(
+            &mut out,
+            W,
+            H,
+            1.0,
+            6.0,
+            roll,
+            false,
+            1.0,
+            &matte,
+            [1.0, 0.0],
+        );
         assert_eq!(out, img, "roll {roll}");
         if let Some(ctx) = &ctx {
             let src = upload_linear_f32(ctx, &img, W, H);
@@ -114,6 +125,7 @@ fn a_black_matte_keeps_the_picture_while_scanlines_roll_either_way() {
                 roll_px: roll,
                 interlace: false,
                 mix: 1.0,
+                rows: [1.0, 0.0],
             };
             let drawn = ctx.fx().scanlines(ctx, &src, W, H, Some(&held), &op);
             let gpu = readback_linear_f32(ctx, &drawn, W, H).unwrap();
@@ -145,5 +157,36 @@ fn a_black_matte_keeps_the_frame_whichever_end_of_the_shutter_it_is_at() {
             "anchor {anchor}: alpha {}",
             px[3]
         );
+    }
+}
+
+#[test]
+fn scanlines_on_a_small_preview_match_the_cpu_oracle() {
+    let Some(ctx) = crate::test_support::lease() else {
+        crate::no_adapter();
+        return;
+    };
+    let img = corpus(W, H);
+    let src = upload_linear_f32(&ctx, &img, W, H);
+    for (period, roll, rows) in [
+        (1.5, 0.0, [2.0, 0.0]),
+        (0.75, -5.25, [4.0, 5.0]),
+        (1.1, 2.0, [2.7, 1.5]),
+    ] {
+        let mut out = img.clone();
+        cpu::scanlines_matted(&mut out, W, H, 0.8, period, roll, true, 1.0, &[], rows);
+        let op = super::stylise::ScanlinesOp {
+            intensity: 0.8,
+            period_px: period,
+            roll_px: roll,
+            interlace: true,
+            mix: 1.0,
+            rows,
+        };
+        let drawn = ctx.fx().scanlines(&ctx, &src, W, H, None, &op);
+        let gpu = readback_linear_f32(&ctx, &drawn, W, H).unwrap();
+        let worst = worst_f16_ulp(&out, &gpu);
+        assert!(worst <= 2, "{rows:?}: worst {worst} fp16 ULP");
+        assert!(worst_diff(&out, &img) > 0.1, "{rows:?}: lines are drawn");
     }
 }

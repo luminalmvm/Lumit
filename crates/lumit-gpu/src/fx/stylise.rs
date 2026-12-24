@@ -322,6 +322,7 @@ pub struct ScanlinesOp {
     pub interlace: bool,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
+    pub rows: [f32; 2],
 }
 
 #[repr(C)]
@@ -334,8 +335,7 @@ struct ScanlinesParams {
     mix_amt: f32,
     /// 1 = widen Line period by the matte.
     matte_on: f32,
-    _pad1: f32,
-    _pad2: f32,
+    rows: [f32; 2],
 }
 
 /// One resolved Roughen edges (docs/08 §3.57). Mirrors
@@ -775,8 +775,7 @@ impl FxEngine {
                 interlace: u32::from(op.interlace),
                 mix_amt: op.mix,
                 matte_on: f32::from(matte.is_some()),
-                _pad1: 0.0,
-                _pad2: 0.0,
+                rows: op.rows,
             }),
         );
         out
