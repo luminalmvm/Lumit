@@ -161,6 +161,7 @@ fn deleting_words_cuts_their_media_and_restore_puts_it_back() {
 /// moves the words: the cut keeps its length and says them later.
 #[test]
 fn words_copy_paste_and_drag() {
+    let _clipboard = clipboard();
     let (project, comp, row, _) = spoken_row();
     let tokens = comp.cut_transcript(LOOK).expect("read").tokens;
     let rate = comp.composition().expect("comp").frame_rate;

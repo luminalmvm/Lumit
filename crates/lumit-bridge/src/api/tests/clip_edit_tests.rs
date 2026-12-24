@@ -412,6 +412,7 @@ fn a_cut_takes_the_rest_of_its_group_along() {
 
 #[test]
 fn pasted_attributes_of_a_picture_leave_the_sound_alone() {
+    let _clipboard = clipboard();
     let (_project, comp, top, length) = cut_row(2);
     let below = with_sound(&comp, &top, 0, length);
     let ids: Vec<Uuid> = row_clips(&top).iter().map(|c| c.id).collect();
@@ -428,6 +429,7 @@ fn pasted_attributes_of_a_picture_leave_the_sound_alone() {
 
 #[test]
 fn pasted_attributes_from_a_backwards_clip_stay_inside_the_footage() {
+    let _clipboard = clipboard();
     let (_project, comp, top, _) = cut_row(2);
     let ids: Vec<Uuid> = row_clips(&top).iter().map(|c| c.id).collect();
     top.set_clip_speed(ids[0], -100.0, -100.0).expect("turned");
