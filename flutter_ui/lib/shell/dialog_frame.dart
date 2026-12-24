@@ -17,10 +17,12 @@
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:provider/provider.dart';
 
 import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
+import '../state/app_state.dart' show LumitState;
 import '../theme/theme.dart';
 import '../theme/style_sheet.dart';
 import '../widgets/controls.dart';
@@ -841,15 +843,19 @@ class FittedText extends StatelessWidget {
 /// Enter presses a dialogue's default action wherever focus sits in it, and
 /// Escape is the modal's. The window takes focus as it opens, so the keyboard
 /// can say yes without having to find the button.
-Widget dialogEnter({required VoidCallback onEnter, required Widget child}) =>
+Widget dialogEnter({required VoidCallback? onEnter, required Widget child}) =>
     Focus(
       autofocus: true,
-      onKeyEvent: (_, event) {
-        if (event is! KeyDownEvent) return KeyEventResult.ignored;
+      onKeyEvent: (node, event) {
+        if (event is! KeyDownEvent || onEnter == null) {
+          return KeyEventResult.ignored;
+        }
         if (event.logicalKey != LogicalKeyboardKey.enter &&
             event.logicalKey != LogicalKeyboardKey.numpadEnter) {
           return KeyEventResult.ignored;
         }
+        Provider.of<LumitState?>(node.context!, listen: false)
+            ?.sendHeldTyping();
         onEnter();
         return KeyEventResult.handled;
       },

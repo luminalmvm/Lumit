@@ -1016,24 +1016,26 @@ pub fn done_sound_path() -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// Play the completion sound, if there is one. Answers whether there was a
-/// sound to play, and is silent — never an error — when the file is absent,
-/// cannot be decoded, or there is no audio device to play it on: a missing
-/// ding must never make a finished export look failed.
+/// Play the completion sound: the file where there is one, else [`chime`].
+/// Silent, never an error, when it cannot be decoded or there is no audio
+/// device to play it on: a missing ding must never make a finished export look
+/// failed.
 ///
 /// Returns at once. Everything happens on a thread of its own, engine
 /// included: the audio device's stream handle cannot cross threads, so it is
 /// born and dies on the one that keeps it alive for the sound's length.
-pub fn play_done_sound() -> bool {
-    let Some(path) = done_sound_path() else {
-        return false;
-    };
-    std::thread::spawn(move || {
+pub fn play_done_sound() {
+    std::thread::spawn(|| {
         let Ok(engine) = lumit_audio::AudioEngine::new() else {
             return;
         };
-        let Ok(buffer) = lumit_media::audio::decode_all(&path, engine.device_rate()) else {
-            return;
+        let rate = engine.device_rate();
+        let buffer = match done_sound_path() {
+            Some(path) => match lumit_media::audio::decode_all(&path, rate) {
+                Ok(buffer) => buffer,
+                Err(_) => return,
+            },
+            None => chime(rate),
         };
         // A ding, not a track: ten seconds is generous and stops a wrongly
         // supplied file from holding a thread open all afternoon.
@@ -1042,7 +1044,23 @@ pub fn play_done_sound() -> bool {
         engine.play();
         std::thread::sleep(std::time::Duration::from_secs_f64(seconds + 0.25));
     });
-    true
+}
+
+fn chime(rate: u32) -> lumit_media::audio::AudioBuffer {
+    let note = |t: f64, hz: f64| {
+        if t < 0.0 {
+            return 0.0;
+        }
+        (t * hz * std::f64::consts::TAU).sin() * (t / 0.005).min(1.0) * (-t * 6.0).exp()
+    };
+    let samples = (0..u64::from(rate))
+        .flat_map(|n| {
+            let t = n as f64 / f64::from(rate);
+            let v = (0.2 * (note(t, 880.0) + note(t - 0.14, 1318.5))) as f32;
+            [v, v]
+        })
+        .collect();
+    lumit_media::audio::AudioBuffer { rate, samples }
 }
 
 const PACK_RUN: usize = 65536;

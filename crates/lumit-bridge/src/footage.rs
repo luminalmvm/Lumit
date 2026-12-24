@@ -402,7 +402,11 @@ impl Footage for Carrier {
                     && made(&path, &dest, Some(&runs), Smaller::NOT, stop))
                 .then_some(dest)
             }
-            (Wanted::Original { .. }, Here::Original(path)) if give && own(&path) => Some(path),
+            (Wanted::Original { .. }, Here::Original(path))
+                if give && own(&path) && item.sequence.is_none() =>
+            {
+                Some(path)
+            }
             _ => None,
         }
     }
@@ -570,7 +574,7 @@ impl Carrier {
                 continue;
             };
             match here(item) {
-                Here::Original(path) => held.push(Held {
+                Here::Original(path) if item.sequence.is_none() => held.push(Held {
                     item: item.id,
                     bytes: std::fs::metadata(path).map_or(0, |m| m.len()),
                 }),

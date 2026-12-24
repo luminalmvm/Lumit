@@ -80,16 +80,22 @@ pub(crate) fn read_span(
 
 /// The quietest `seconds` of `mono`, by the energy of 20 ms frames: the
 /// stretch whose louder frames are quietest, so a word passing through it
-/// counts against it.
+/// counts against it. Digital silence is passed over, as it holds no noise.
 pub(crate) fn quietest(mono: &[f32], rate: u32, seconds: f64) -> Option<Vec<f32>> {
     let hop = (f64::from(rate) * 0.02).round().max(1.0) as usize;
+    let mono: Vec<f32> = mono
+        .chunks(hop)
+        .filter(|c| c.iter().any(|s| *s != 0.0))
+        .flatten()
+        .copied()
+        .collect();
     let energy: Vec<f64> = mono
         .chunks(hop)
         .map(|c| c.iter().map(|s| f64::from(*s) * f64::from(*s)).sum::<f64>() / c.len() as f64)
         .collect();
     let span = ((seconds * f64::from(rate)) as usize / hop).clamp(1, energy.len().max(1));
     if energy.len() <= span {
-        return (!mono.is_empty()).then(|| mono.to_vec());
+        return (!mono.is_empty()).then_some(mono);
     }
     let mut best: Option<(f64, usize)> = None;
     for start in 0..=energy.len() - span {
@@ -101,10 +107,7 @@ pub(crate) fn quietest(mono: &[f32], rate: u32, seconds: f64) -> Option<Vec<f32>
             best = Some((loud, start));
         }
     }
-    let (level, start) = best?;
-    if level <= 0.0 {
-        return None;
-    }
+    let (_, start) = best?;
     let from = start * hop;
     Some(mono[from..(from + span * hop).min(mono.len())].to_vec())
 }
@@ -160,5 +163,18 @@ pub(crate) fn ahead_of(
             out
         }
         None => stereo.to_vec(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn learn_passes_over_digital_silence() {
+        let hiss = (0..48_000).map(|i| if i % 2 == 0 { 0.01 } else { -0.01 });
+        let sound: Vec<f32> = std::iter::repeat_n(0.0, 96_000).chain(hiss).collect();
+        let kept = super::quietest(&sound, 48_000, 0.5).unwrap_or_default();
+        assert_eq!(kept.len(), 24_000);
+        assert!(kept.iter().all(|s| s.abs() == 0.01));
+        assert!(super::quietest(&sound[..96_000], 48_000, 0.5).is_none());
     }
 }

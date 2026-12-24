@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../state/os_keys.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -106,7 +108,13 @@ class _PortfolioInPlaceState extends State<PortfolioInPlace> {
         portfolioText(typed, widget.max, newlines: widget.multiline);
     if (fixed != typed) {
       _text.value = TextEditingValue(
-          text: fixed, selection: TextSelection.collapsed(offset: fixed.length));
+          text: fixed,
+          selection: TextSelection.collapsed(
+              offset: math.min(
+                  fixed.length,
+                  portfolioText(_text.selection.textBefore(typed), widget.max,
+                          newlines: widget.multiline)
+                      .length)));
     }
     if (widget.multiline) setState(() {});
   }

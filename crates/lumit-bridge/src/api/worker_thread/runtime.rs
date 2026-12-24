@@ -79,6 +79,8 @@ fn build_viewer_renderer(
                 }
                 Err(err) => {
                     note!("Could not create the renderer, stopping the worker: {err}");
+                    static SAID: std::sync::Once = std::sync::Once::new();
+                    SAID.call_once(|| crate::faults::record(&format!("No renderer: {err}")));
                     return None;
                 }
             }
@@ -384,6 +386,7 @@ pub(super) fn worker_loop(
         prioritised: false,
         prefetcher: lumit_render::prefetch::Prefetcher::default(),
         last_shown: None,
+        fill_at: None,
         #[cfg(any(windows, target_os = "macos"))]
         resolve_scales: Default::default(),
         beside_shown: Vec::new(),

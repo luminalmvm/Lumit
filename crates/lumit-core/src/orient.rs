@@ -150,7 +150,7 @@ pub fn placed_at(layer: &Layer, lt: f64, flat: bool, read: &dyn Fn(&Property) ->
     if flat {
         p.rotation_deg.2 += flat_turn(tr, lt, read);
     } else if let Some(d) = direction(tr, lt, false, read) {
-        p.rotation_deg = if is_eye(layer) {
+        p.rotation_deg = if is_eye(layer) || tr.z_along_path {
             let ahead = (p.position.0 + d.0, p.position.1 + d.1, p.position.2 + d.2);
             camera::look_at(p.position, ahead, p.rotation_deg).unwrap_or(p.rotation_deg)
         } else {
@@ -255,7 +255,7 @@ pub fn turn_at(
         Orient::AlongPath if flat => Some(Turn::Flat(flat_turn(tr, lt, &own))),
         Orient::AlongPath => {
             let d = direction(tr, lt, false, &own)?;
-            Some(Turn::Rows(if eye {
+            Some(Turn::Rows(if eye || tr.z_along_path {
                 let look = camera::look_at((0.0, 0.0, 0.0), d, (0.0, 0.0, 0.0))?;
                 camera::rotation(look)
             } else {
@@ -347,6 +347,26 @@ mod tests {
         let stops = "if time < 11.0 { time * 100.0 } else { 1100.0 }";
         close(turned(stops, stops, 12.0), 45.0);
         close(turned("50.0", "50.0", 12.0), 0.0);
+    }
+
+    #[test]
+    fn a_layer_from_after_effects_points_its_z_axis_along_its_path() {
+        let ten = Rational::new(10, 1).unwrap();
+        let mut layer = crate::edits::base_layer(
+            "Arrow".into(),
+            LayerKind::Null,
+            ten,
+            TransformGroup::default(),
+        );
+        layer.switches.three_d = true;
+        layer.transform.orient = Orient::AlongPath;
+        layer.transform.z_along_path = true;
+        layer.transform.position_x = ramp(100.0, 0.0);
+        let p = placed_at(&layer, 1.0, false, &|p| p.value_at(1.0));
+        let ahead = camera::forward(p.rotation_deg);
+        close(ahead.0, -1.0);
+        let up = camera::rotation(p.rotation_deg)[1][1];
+        close(up, 1.0);
     }
 
     #[test]

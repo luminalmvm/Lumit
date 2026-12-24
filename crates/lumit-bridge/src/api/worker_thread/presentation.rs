@@ -127,6 +127,7 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                 playback.source_frame(frame),
                 playback.scale,
             ));
+            state.fill_at = None;
             state.fill_exhausted = false;
             // Not on a reverse leg, which the jog sounds: no forward mix.
             if matches!(playback.mode, BridgePlaybackMode::EveryFrame) && !playback.reverse {

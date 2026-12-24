@@ -4402,6 +4402,8 @@ String? effectBadge(String key, [String? detail]) {
   switch (key) {
     case 'plugin_failed':
       return l10n.badgePluginFailed;
+    case 'audio_plugin_failed':
+      return l10n.badgeAudioPluginFailed;
     // Voice isolation given more sound than it will take. The sound plays
     // unchanged, and the headline says what to do.
     case 'too_long':

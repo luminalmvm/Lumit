@@ -554,3 +554,24 @@ fn a_check_ends_when_its_computer_leaves_the_account() {
     remote.resay();
     assert!(!remote.asking(&what), "it is still waiting for an answer");
 }
+
+#[test]
+fn a_job_moves_before_its_files_are_worked_out() {
+    let _queue = crate::api::tests::export_queue_test();
+    let rig = rig(true);
+    let sender = rig.sender();
+    listed(&sender, "S", "W", false);
+    let job = rig.send();
+    until("the files are worked out", || {
+        sender.job(job).is_some_and(|j| !j.manifest.hash.is_empty())
+    });
+    std::fs::remove_file(job::folder(&sender.root, job).join("manifest.json")).unwrap();
+    let moved: Uuid = sender.move_to(job, "W").unwrap().parse().unwrap();
+    until("the moved job has its files", || {
+        assert_ne!(rig.stage(&sender, moved), Stage::Failed);
+        sender
+            .job(moved)
+            .is_some_and(|j| !j.manifest.hash.is_empty())
+    });
+    assert!(sender.job(job).is_none());
+}

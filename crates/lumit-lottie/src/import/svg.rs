@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use lumit_core::anim::Property;
 use lumit_core::edits::base_layer;
 use lumit_core::mask::Mask;
+use lumit_core::model::blending::CompBlending;
 use lumit_core::model::{
     BlendMode, Composition, Folder, Layer, LayerKind, LinearColour, MotionBlur, ProjectItem,
     TransformGroup,
@@ -52,13 +53,20 @@ pub fn import_as(bytes: &[u8], source: &Path, layers: SvgLayers) -> Result<Impor
         ..usvg::Options::default()
     };
     let text = std::str::from_utf8(bytes).map_err(|_| LottieError::NotSvg)?;
-    let xml = roxmltree::ParsingOptions {
-        allow_dtd: true,
-        nodes_limit: u32::try_from(LIMITS.items).unwrap_or(u32::MAX),
-        ..roxmltree::ParsingOptions::default()
+    let parse = |text| {
+        let xml = roxmltree::ParsingOptions {
+            allow_dtd: true,
+            nodes_limit: u32::try_from(LIMITS.items).unwrap_or(u32::MAX),
+            ..roxmltree::ParsingOptions::default()
+        };
+        roxmltree::Document::parse_with_options(text, xml).map_err(|_| LottieError::NotSvg)
     };
-    let doc =
-        roxmltree::Document::parse_with_options(text, xml).map_err(|_| LottieError::NotSvg)?;
+    let first = parse(text)?;
+    let (named, lengths) = path_lengths(&first);
+    let doc = match &named {
+        Some(named) => parse(named)?,
+        None => first,
+    };
     take_reuses(&doc, &mut budget)?;
     let tree = usvg::Tree::from_xmltree(&doc, &options).map_err(|_| LottieError::NotSvg)?;
     let labels = Labels::of(&doc);
@@ -81,6 +89,7 @@ pub fn import_as(bytes: &[u8], source: &Path, layers: SvgLayers) -> Result<Impor
         files: Vec::new(),
         folder: beside.join(format!("{stem} images")),
         labels,
+        lengths,
         comp: ItemPath::item(&stem),
         length: settings.duration.0,
         layers: 0,
@@ -123,7 +132,7 @@ pub fn import_as(bytes: &[u8], source: &Path, layers: SvgLayers) -> Result<Impor
         master_automation: Default::default(),
         loudness_target: None,
         lighting: Default::default(),
-        blending: Default::default(),
+        blending: CompBlending::Display,
         sound_mix: false,
         groups: Vec::new(),
         beat_grid: None,
@@ -175,6 +184,40 @@ fn take_reuses(doc: &roxmltree::Document<'_>, budget: &mut Budget) -> Result<(),
         }
     }
     Ok(())
+}
+
+const MEASURED: &str = "lumit-path-length-";
+
+fn path_lengths(doc: &roxmltree::Document<'_>) -> (Option<String>, HashMap<String, f64>) {
+    let text = doc.input_text();
+    let (mut out, mut done, mut lengths) = (String::new(), 0, HashMap::new());
+    for node in doc.descendants() {
+        let length = node
+            .attribute("pathLength")
+            .and_then(|v| v.trim().parse().ok());
+        let Some(length) = length.filter(|l: &f64| l.is_finite() && *l > 0.0) else {
+            continue;
+        };
+        if let Some(id) = node.attribute("id").filter(|id| !id.is_empty()) {
+            lengths.insert(id.to_owned(), length);
+            continue;
+        }
+        let start = node.range().start;
+        let tag = text.get(start..).unwrap_or_default();
+        let Some(end) = tag.find(|c: char| c.is_whitespace() || c == '/' || c == '>') else {
+            continue;
+        };
+        if node.attribute("id").is_some() || start < done {
+            continue;
+        }
+        let id = format!("{MEASURED}{}", lengths.len());
+        out.push_str(text.get(done..start + end).unwrap_or_default());
+        out.push_str(&format!(" id=\"{id}\""));
+        done = start + end;
+        lengths.insert(id, length);
+    }
+    out.push_str(text.get(done..).unwrap_or_default());
+    ((done > 0).then_some(out), lengths)
 }
 
 fn used<'a, 'i>(
@@ -284,6 +327,7 @@ struct Sx {
     files: Vec<(PathBuf, Vec<u8>)>,
     folder: PathBuf,
     labels: Labels,
+    lengths: HashMap<String, f64>,
     comp: ItemPath,
     length: Rational,
     layers: u32,
@@ -330,7 +374,7 @@ impl Sx {
         if let Some(label) = self.labels.by_id.get(id) {
             return label.clone();
         }
-        if id.is_empty() {
+        if id.is_empty() || id.starts_with(MEASURED) {
             fallback
         } else {
             id.to_owned()
@@ -338,11 +382,18 @@ impl Sx {
     }
 }
 
+fn id_of(group: &usvg::Group) -> &str {
+    match (group.id(), group.children()) {
+        ("", [only]) => only.id(),
+        (id, _) => id,
+    }
+}
+
 fn part(cx: &mut Sx, node: &usvg::Node, n: usize, out: &mut Vec<Layer>) -> Result<(), LottieError> {
     cx.budget.take_items(1)?;
     match node {
         usvg::Node::Group(g) => {
-            let name = cx.name(g.id(), format!("Group {}", n + 1));
+            let name = cx.name(id_of(g), format!("Group {}", n + 1));
             let place = cx.comp.layer(&name);
             if !g.filters().is_empty() {
                 cx.left_out(&place, "Filter");
@@ -476,7 +527,7 @@ fn walk(
                 if opacity < 1.0 && inner.len() > 1 {
                     cx.approximated(place, "Group opacity");
                 }
-                let name = cx.name(sub.id(), format!("Group {}", n + 1));
+                let name = cx.name(id_of(sub), format!("Group {}", n + 1));
                 out.push(ShapeEntry::Group(ShapeGroup::new(name, inner)));
             }
             usvg::Node::Path(p) if cx.apart.is_some() => {
