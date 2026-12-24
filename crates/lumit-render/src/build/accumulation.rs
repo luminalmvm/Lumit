@@ -77,7 +77,7 @@ pub(super) fn precomp(
         return None;
     }
     let force = p.forced_layer_mb();
-    if force.is_none() {
+    if force.is_none() && p.blend == 0 {
         let still = name(now.0, now.1);
         if still.is_some() && moments.iter().all(|m| name(m.0, m.1) == still) {
             return None;
@@ -93,7 +93,7 @@ pub(super) fn precomp(
 fn average(p: &AccumulationMbParams, samples: Vec<Sample>) -> AccumulationBelow {
     AccumulationBelow {
         samples,
-        mix: p.mix as f32,
+        mix: (p.blend, p.mix as f32),
         matte: LayerInputDraw::Absent,
         matte_channel: p.matte_channel,
         matte_invert: p.matte_invert,

@@ -174,6 +174,7 @@ pub struct AccumulationMbParams {
     pub shutter_phase: f64,
     /// Averaged-over-original blend, 0..1 (1 = full accumulation blur).
     pub mix: f64,
+    pub blend: u32,
     /// Force per-layer motion blur on every layer during the sub-frame
     /// sample renders (docs/08 §3.26): the effect's shutter stands in for the
     /// comp master and every layer's own switch, so one effect blurs every
@@ -285,6 +286,10 @@ pub fn stack_accumulation_mb(
                 shutter_angle,
                 shutter_phase,
                 mix,
+                blend: match e.param(crate::fx::schema::BLEND_PARAM) {
+                    Some(crate::model::EffectValue::Choice(c)) => *c,
+                    _ => 0,
+                },
                 force_all,
                 // The Matte's Channel and Invert. Read here rather than
                 // at the dispatch seam because this effect has no dispatch: it
