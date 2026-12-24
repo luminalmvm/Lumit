@@ -26,6 +26,7 @@ use lumit_core::fx::{params::Params, registry::EffectMetadata};
 use lumit_gpu::fx::FxEngine;
 use lumit_gpu::GpuContext;
 
+use crate::extrude::{name_of, try_kept, Kept, Shelf};
 use crate::fxops::{ColourTable, LoadedLut, LoadedOcio};
 
 mod audio_spectrum;
@@ -4476,6 +4477,36 @@ impl GpuEffect for TrackPoints {
 /// made, drawn as discs. The change is the declaration's `modify_points`, the
 /// same function a reader further down the wire goes through.
 struct PointsModifier(&'static str);
+
+pub(crate) const SAMPLED_BYTES: usize = 32 << 20;
+
+pub(crate) static SAMPLED: Shelf<Vec<[f32; 4]>> = std::sync::Mutex::new(None);
+
+impl lumit_cache::ByteSized for Kept<Vec<[f32; 4]>> {
+    fn byte_size(&self) -> usize {
+        std::mem::size_of_val(self.0.as_slice()) + 64
+    }
+}
+
+fn sampled_name(
+    picture: &crate::fxops::LayerPicture,
+    raster: (u32, u32),
+    projection: Option<[[f32; 4]; 3]>,
+    points: &[lumit_gpu::fx::points_draw::DrawPoint],
+) -> Option<u128> {
+    let reads_this_frame = !cfg!(target_arch = "wasm32");
+    let name = picture.name.filter(|_| reads_this_frame)?;
+    let mut h = blake3::Hasher::new();
+    h.update(b"sampled/1/");
+    h.update(&name.to_le_bytes());
+    let size = (picture.tex.width(), picture.tex.height());
+    h.update(format!("{:?}", (size, raster, projection)).as_bytes());
+    let places = points.iter().flat_map(|p| p.position);
+    let places: Vec<u8> = places.flat_map(f32::to_le_bytes).collect();
+    h.update(&places);
+    Some(name_of(&h))
+}
+
 impl GpuEffect for PointsModifier {
     fn match_name(&self) -> &'static str {
         self.0
@@ -4576,23 +4607,34 @@ impl PointsModifier {
         let sampled = def.points_need_picture(p).then(|| {
             let points = draw_points_of(first);
             let projection = sched.projection.map(|proj| proj.rescaled(px_scale).m);
-            fx.points_sampled(
-                ctx,
-                tex,
-                w,
-                h,
-                aux.layer_input(),
-                &lumit_gpu::fx::points_draw::PointsDrawOp {
-                    points: &points,
-                    feather: 0.0,
-                    mix: 1.0,
-                    projection,
-                    field: lumit_gpu::fx::points_draw::FieldTest::None,
-                    seed: 0,
-                    mode: 0,
-                    sprite: None,
-                },
-            )
+            let look = || {
+                fx.points_sampled(
+                    ctx,
+                    tex,
+                    w,
+                    h,
+                    aux.layer_input(),
+                    &lumit_gpu::fx::points_draw::PointsDrawOp {
+                        points: &points,
+                        feather: 0.0,
+                        mix: 1.0,
+                        projection,
+                        field: lumit_gpu::fx::points_draw::FieldTest::None,
+                        seed: 0,
+                        mode: 0,
+                        sprite: None,
+                    },
+                )
+            };
+            let black = || vec![[0.0; 4]; points.len()];
+            let name = (aux.layer_inputs().first())
+                .and_then(|l| l.as_ref())
+                .and_then(|l| sampled_name(l, (w, h), projection, &points));
+            match name {
+                Some(name) => try_kept(&SAMPLED, SAMPLED_BYTES, name, || look().ok_or(()))
+                    .unwrap_or_else(|()| std::sync::Arc::new(black())),
+                None => std::sync::Arc::new(look().unwrap_or_else(black)),
+            }
         });
         let inputs: Vec<&lumit_core::fx::points::PointsStream> = inputs.iter().collect();
         def.modify_points(
@@ -4600,7 +4642,7 @@ impl PointsModifier {
             &lumit_core::fx::registry::ModifyCx {
                 inputs: &inputs,
                 t: sched.t,
-                sampled: sampled.as_deref(),
+                sampled: sampled.as_ref().map(|s| s.as_slice()),
             },
         )
     }

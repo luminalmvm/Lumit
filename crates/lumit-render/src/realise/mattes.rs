@@ -253,6 +253,7 @@ impl Realiser<'_> {
                 late: None,
                 neighbour: None,
                 most: None,
+                names: &[],
             };
             // The graphs the matte source's own Node graph effects apply,
             // at the raster its stack runs on.

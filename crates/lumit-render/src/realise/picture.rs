@@ -1,5 +1,5 @@
 use super::{straight_to_composite, upload_roto_matte, Realiser};
-use crate::draw::{CompLayerDraw, DrawSource};
+use crate::draw::{CompLayerDraw, DrawSource, LayerInputDraw};
 use lumit_gpu::fx::phys_map::OwnLight;
 
 impl Realiser<'_> {
@@ -387,7 +387,14 @@ impl Realiser<'_> {
             let late = |slot: usize, points: usize| {
                 self.late_clones(l.dof_inputs.get(slot), points, w, h, l.natural_size)
             };
+            let names: Vec<Option<u128>> = (l.dof_inputs.iter())
+                .map(|slot| match slot {
+                    LayerInputDraw::Layer(d) => d.name_at(self.ctx.working(), (iw, ih), of),
+                    _ => None,
+                })
+                .collect();
             let side = crate::fxops::Side {
+                names: &names,
                 roto: &roto_mattes,
                 planes: &planes,
                 late: Some(&late),

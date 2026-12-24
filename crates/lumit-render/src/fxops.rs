@@ -589,6 +589,7 @@ pub struct Side<'a> {
     pub late: Option<&'a dyn Fn(usize, usize) -> LayerInput>,
     pub neighbour: Option<&'a dyn Fn(i32) -> Option<Tex>>,
     pub most: Option<[u32; 2]>,
+    pub names: &'a [Option<u128>],
 }
 
 impl Side<'static> {
@@ -598,6 +599,7 @@ impl Side<'static> {
         late: None,
         neighbour: None,
         most: None,
+        names: &[],
     };
 }
 
@@ -1010,8 +1012,10 @@ pub fn run_ops(
         // may want a layer input *and* something else: Motion blur reads a
         // whole flow field and a Motion vectors layer, and a variant per pair
         // is the combinatorial seam the matte was kept out of.
+        let mut layer_name = None;
         let layer_input = if lumit_core::fx::moments::takes_layer_pictures(resolved.def) {
             let slot = layer_inputs.get(dof_i);
+            layer_name = side.names.get(dof_i).copied().flatten();
             dof_i += 1;
             slot
         } else {
@@ -1326,7 +1330,13 @@ pub fn run_ops(
                 Some(LayerInput::Several(list)) => {
                     list.iter().map(|(l, size)| fitted(l, *size)).collect()
                 }
-                Some(l) => vec![fitted(l, None)],
+                Some(l) => {
+                    let named = |p| LayerPicture {
+                        name: layer_name,
+                        ..p
+                    };
+                    vec![fitted(l, None).map(named)]
+                }
                 None => Vec::new(),
             };
             if let Some(slot) = crate::sim::maps::own_slot(&resolved)
