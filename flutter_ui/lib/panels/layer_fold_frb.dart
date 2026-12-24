@@ -48,6 +48,7 @@ import 'model_fold_rows.dart';
 import 'particulate_systems.dart' show effectShownName;
 import 'shape_entries.dart';
 import 'text_animator_rows_frb.dart';
+import 'timeline_metrics_frb.dart' show keyShapeOfSide;
 import 'transform_rows_frb.dart';
 import 'keyframe_controls_frb.dart' show asKeyed, keysOfScalar, withKeys;
 
@@ -1733,15 +1734,28 @@ List<BridgeKeyframe> layerKeys({
 
 /// Every key on [rows], one for each instant, for a summary of them.
 List<BridgeKeyframe> keysOfRows(Iterable<LayerFoldRow> rows) {
-  final seen = <double>{};
-  return [
-    for (final row in rows)
-      for (final key in laneKeysOf(row))
-        // By seconds rather than by the rational itself: one instant can arrive
-        // as 1/25 from one property and 2/50 from another, and both land on the
-        // same diamond when the row is drawn.
-        if (seen.add(rationalSeconds(key.time))) key,
-  ];
+  final seen = <double, BridgeKeyframe>{};
+  for (final row in rows) {
+    for (final key in laneKeysOf(row)) {
+      // By seconds rather than by the rational itself: one instant can arrive
+      // as 1/25 from one property and 2/50 from another, and both land on the
+      // same diamond when the row is drawn.
+      seen.update(rationalSeconds(key.time), (was) => _shared(was, key),
+          ifAbsent: () => key);
+    }
+  }
+  return seen.values.toList();
+}
+
+BridgeKeyframe _shared(BridgeKeyframe a, BridgeKeyframe b) {
+  final into = keyShapeOfSide(a.interpIn) == keyShapeOfSide(b.interpIn);
+  final out = keyShapeOfSide(a.interpOut) == keyShapeOfSide(b.interpOut);
+  if (into && out) return a;
+  return BridgeKeyframe(
+      time: a.time,
+      value: a.value,
+      interpIn: into ? a.interpIn : const BridgeSideInterp.linear(),
+      interpOut: out ? a.interpOut : const BridgeSideInterp.linear());
 }
 
 String strokeValueLabel(StrokeValue value) => switch (value) {

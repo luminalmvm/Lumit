@@ -24,6 +24,7 @@ import 'timeline_captions_frb.dart' show CaptionMarksPainter;
 import 'timeline_extras_frb.dart';
 import 'graph_maths.dart' show rationalSeconds;
 import 'layer_fold_frb.dart';
+import 'timeline_metrics_frb.dart' show keyShapeOf;
 import 'timeline_snap.dart';
 import 'timeline_key_block_frb.dart';
 import 'timeline_layer_drag.dart' show LayerLift;
@@ -1628,18 +1629,18 @@ class KeySummary extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final clock = clockIn(on);
-    final frames = clock == null
-        ? [for (final k in keys) laneKeyFrame(k, fps) + shift]
-        : [
-            for (final k in keys)
-              for (final p in keyPlacesOf(
-                  0, clock, rationalSeconds(k.time) * fps + ownShift))
-                p.frame,
-          ];
+    final places = [
+      for (final (i, k) in keys.indexed)
+        if (clock == null)
+          KeyPlace.at(i, laneKeyFrame(k, fps) + shift)
+        else
+          ...keyPlacesOf(i, clock, rationalSeconds(k.time) * fps + ownShift),
+    ];
     return IgnorePointer(
       child: CustomPaint(
         painter: LaneKeysPainter(
-          frames: frames,
+          frames: [for (final p in places) p.frame],
+          shapes: [for (final p in places) keyShapeOf(keys[p.index])],
           selected: const {},
           axis: axis,
           colour: t.animated,

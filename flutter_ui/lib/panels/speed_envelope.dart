@@ -35,6 +35,7 @@ import 'graph_key_fields.dart';
 import 'graph_maths.dart';
 import 'layer_fold_frb.dart';
 import 'timeline_extras_frb.dart';
+import 'timeline_metrics_frb.dart' show keyMarkPath, keyShapeOf;
 
 /// The speed envelope: every clip's map drawn as points and straight lines,
 /// against an axis that grows to hold whatever the curves reach.
@@ -1219,9 +1220,9 @@ class _SpeedEnvelopePainter extends CustomPainter {
         }
         final caught = selected.contains(id);
         final hovered = id == hover;
-        canvas.drawCircle(
-          points[i],
-          (caught ? 4.5 : 3.5) + (hovered ? 1.5 : 0),
+        canvas.drawPath(
+          keyMarkPath(keyShapeOf(lane.keys[i]), points[i].dx, points[i].dy,
+              (caught ? 5 : 4) + (hovered ? 1.5 : 0)),
           Paint()
             ..color = hovered
                 ? lit

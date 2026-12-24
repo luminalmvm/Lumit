@@ -763,7 +763,7 @@ int? _nearestKey(CompositionReference comp, List<BridgeKeyframe> keys, int frame
     {required bool before}) {
   int? best;
   for (final key in keys) {
-    for (final at in framesShowing(comp, key.time)) {
+    for (final at in framesShowing(comp, key.time, besides: frame)) {
       if (before ? at >= frame : at <= frame) continue;
       if (best == null || (before ? at > best : at < best)) best = at;
     }

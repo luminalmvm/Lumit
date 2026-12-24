@@ -47,6 +47,7 @@ import '../state/staged_edit.dart';
 import '../widgets/controls.dart';
 import 'graph_maths.dart';
 import 'layer_fold_frb.dart';
+import 'timeline_metrics_frb.dart' show KeyShape, keyMarkPath, keyShapeOf;
 import 'mixer_panel_frb.dart' show panLabel;
 import 'timeline_extras_frb.dart';
 
@@ -1043,6 +1044,7 @@ class VolumeBandState extends State<VolumeBand> {
             halo: t.surface0.withValues(alpha: 0.75),
             diamond: t.animated,
             chosen: t.textPrimary,
+            shapes: [for (final key in shown) keyShapeOf(key)],
             selected: widget.selected,
             readout: held == null ? null : _readoutText(held.value),
             readoutAt: held == null
@@ -1187,6 +1189,7 @@ class VolumeBandPainter extends CustomPainter {
   final Color line;
   final Color diamond;
 
+  final List<(KeyShape, KeyShape)> shapes;
   final Set<int> selected;
   final Color? chosen;
   final String? readout;
@@ -1219,6 +1222,7 @@ class VolumeBandPainter extends CustomPainter {
     required this.readout,
     required this.readoutStyle,
     required this.keyed,
+    required this.shapes,
     this.selected = const {},
     this.chosen,
     this.halo,
@@ -1258,16 +1262,9 @@ class VolumeBandPainter extends CustomPainter {
       for (var i = 0; i < points.length; i++) {
         final p = points[i];
         final picked = selected.contains(i);
-        final r = over?.key == i || picked ? 5.0 : 3.5;
+        final r = over?.key == i || picked ? 5.0 : 4.0;
         canvas.drawPath(
-          Path()
-            ..moveTo(p.dx, p.dy - r)
-            ..lineTo(p.dx + r, p.dy)
-            ..lineTo(p.dx, p.dy + r)
-            ..lineTo(p.dx - r, p.dy)
-            ..close(),
-          picked ? lit : fill,
-        );
+            keyMarkPath(shapes[i], p.dx, p.dy, r), picked ? lit : fill);
       }
     }
 
@@ -1317,6 +1314,7 @@ class VolumeBandPainter extends CustomPainter {
       old.halo != halo ||
       old.diamond != diamond ||
       old.chosen != chosen ||
+      !listEquals(old.shapes, shapes) ||
       !setEquals(old.selected, selected) ||
       old.readout != readout ||
       old.readoutAt != readoutAt ||

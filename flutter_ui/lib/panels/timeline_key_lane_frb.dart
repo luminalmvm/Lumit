@@ -536,9 +536,6 @@ class _KeyLaneState extends State<KeyLane> {
                   if (widget.selectedKeys.contains('${widget.rowId}#${p.index}'))
                     at,
               },
-              until: clockIn(widget.on) == null
-                  ? const []
-                  : [for (final p in places) p.until],
               unseen: {
                 for (final (at, p) in places.indexed)
                   if (!p.shown) at,

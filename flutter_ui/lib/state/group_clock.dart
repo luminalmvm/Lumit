@@ -410,8 +410,11 @@ class ClockedComp extends CompositionReference {
 
   double _ownOf(BridgeRational time) => time.num / time.den * _perSecond;
 
-  Iterable<int> framesShowing(BridgeRational time) =>
-      clock.showings(_ownOf(time)).map((s) => s.from.floorNear);
+  Iterable<int> framesShowing(BridgeRational time, {int? besides}) => clock
+      .showings(_ownOf(time))
+      .where((s) =>
+          besides == null || besides < s.from - 1e-3 || besides > s.to + 1e-3)
+      .map((s) => s.from.floorNear);
 
   @override
   bool operator ==(Object other) =>

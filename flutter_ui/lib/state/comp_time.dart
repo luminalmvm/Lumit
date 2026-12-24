@@ -90,9 +90,10 @@ int frameAtTime(CompositionReference comp, BridgeRational time) {
   return frames[time] ??= comp.frameAtTime(time: time);
 }
 
-Iterable<int> framesShowing(CompositionReference comp, BridgeRational time) =>
+Iterable<int> framesShowing(CompositionReference comp, BridgeRational time,
+        {int? besides}) =>
     comp is ClockedComp
-        ? comp.framesShowing(time)
+        ? comp.framesShowing(time, besides: besides)
         : [frameAtTime(comp, time)];
 
 /// A comp's markers, remembered until the document changes.
