@@ -175,15 +175,42 @@ impl Realiser<'_> {
         h: u32,
     ) -> wgpu::Texture {
         let uploaded = self.upload_plane(p);
+        if let Some(place) = &p.place {
+            return self.baked_texture(&uploaded, place, w, h);
+        }
         crate::fxops::layer_input::render_layer_input(
             self.compositor,
             &self.ctx,
             w,
             h,
             &uploaded,
-            false,
+            true,
             p.width as f32,
             p.height as f32,
+        )
+    }
+
+    pub(super) fn baked_texture(
+        &self,
+        baked: &wgpu::Texture,
+        place: &crate::placement::BakedPlace,
+        w: u32,
+        h: u32,
+    ) -> wgpu::Texture {
+        let laid = place.lay(self.compositor, &self.ctx, baked);
+        let size = (laid.width(), laid.height());
+        if size == (w, h) {
+            return laid;
+        }
+        crate::fxops::layer_input::render_layer_input(
+            self.compositor,
+            &self.ctx,
+            w,
+            h,
+            &laid,
+            true,
+            size.0 as f32,
+            size.1 as f32,
         )
     }
 
@@ -278,7 +305,7 @@ impl Realiser<'_> {
                 three_d: false,
                 layer_mask: None,
                 pre: None,
-                premultiplied: false,
+                premultiplied: true,
             }],
             None,
         )
@@ -532,16 +559,6 @@ impl Realiser<'_> {
                 // just below, so its own stack is cropped back to that
                 // raster rather than growing it, unlike a track matte's.
                 let linear = lumit_gpu::fx::fit_centred(&self.ctx, linear, lw, lh);
-                let cov = d.nested.as_ref().and_then(|n| n.mask_cov.as_ref());
-                let linear = match cov.map(|cov| self.mask_texture(cov, (1.0, 1.0))) {
-                    Some(mask) => crate::fxops::layer_input::masked(
-                        self.compositor,
-                        &self.ctx,
-                        &linear,
-                        &mask,
-                    ),
-                    None => linear,
-                };
                 let made = set_down(&linear);
                 if let Some(name) = name {
                     plain.insert(name, (d, made.clone()));

@@ -219,17 +219,19 @@ impl Realiser<'_> {
             } else {
                 self.fx.premultiply(&self.ctx, &linear)
             };
-            let tables = self.load_tables(&m.colour_tables);
+            let tables = self.load_tables(&m.own.colour_tables);
             // The matte source's **own** baked pictures, uploaded exactly as
             // the layer-input path uploads a referenced layer's. Without them
             // a track matte whose source wears a Roto brush or a Depth gated
             // the consumer with the source's plain footage.
             let roto: Vec<Option<wgpu::Texture>> = m
+                .own
                 .roto_mattes
                 .iter()
                 .map(|s| s.as_ref().map(|r| self.roto_texture(r, lw, lh)))
                 .collect();
             let planes: Vec<Option<wgpu::Texture>> = m
+                .own
                 .planes
                 .iter()
                 .map(|slot| slot.as_ref().map(|p| self.plane_texture(p, lw, lh)))
@@ -249,6 +251,7 @@ impl Realiser<'_> {
                 1.0
             };
             let plans: Vec<GraphClosure<'_>> = m
+                .own
                 .graph_fx
                 .iter()
                 .map(|plan| {
@@ -274,11 +277,11 @@ impl Realiser<'_> {
                 &[],
                 &[],
                 &tables,
-                &[],
-                &self.load_flare_lens(&m.flare_lens_files),
-                &[],
-                &m.mask_paths,
-                &m.points_schedules,
+                &self.render_layer_inputs(&m.own.dof_inputs, lw, lh, m.natural_size, None),
+                &self.load_flare_lens(&m.own.flare_lens_files),
+                &self.render_layer_inputs(&m.own.mattes, lw, lh, m.natural_size, None),
+                &m.own.mask_paths,
+                &m.own.points_schedules,
                 &side,
                 &graphs,
                 // A matte's own stack is part of the layer it
@@ -295,8 +298,6 @@ impl Realiser<'_> {
             linear.height() as f32 / lh as f32,
         );
         let (dx, dy) = grow_offset(m.natural_size, grow);
-        let cov = m.nested.as_ref().and_then(|n| n.mask_cov.as_ref());
-        let mask = cov.map(|cov| self.mask_texture(cov, grow));
         self.compositor.composite_seeded(
             &self.ctx,
             width,
@@ -322,7 +323,7 @@ impl Realiser<'_> {
                 rotation_x_deg: m.rotation_x_deg,
                 rotation_y_deg: m.rotation_y_deg,
                 three_d: m.three_d,
-                layer_mask: mask.as_ref(),
+                layer_mask: None,
                 pre: m.pre,
                 premultiplied: m.nested.is_some() || !m.fx.is_empty(),
             }],

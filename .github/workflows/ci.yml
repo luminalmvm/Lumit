@@ -1,541 +1,589 @@
-# CI: every push re-proves every promise (docs/14-ENGINEERING-RULES.md §tests).
+# What runs, and when, is decided by scripts/ci/plan.py. `docs/GUIDE.md` has the
+# table. In short: a pull request runs the jobs whose files it changed, a push to
+# main or nightly adds the slower platform jobs, and once a day ci-daily.yml adds
+# the measurements. A job whose files have already passed is skipped.
 name: ci
-
-# Every job below installs "stable" and then lets rust-toolchain.toml decide
-# which version that actually is (docs/14 §9): rustup reads the file and fetches
-# exactly the pinned toolchain, so a compiler released mid-week cannot turn a
-# new warning into a red build on a commit that changed nothing.
 
 on:
   push:
     branches: [main, nightly]
-    paths-ignore: ['web-docs/**']
+    paths: &paths
+      - '**'
+      - '!web-docs/**'
+      - 'web-docs/src/content/docs/reference/scripting.md'
   pull_request:
-    # The manual has no Rust or Flutter in it, and nothing below reads it.
-    paths-ignore: ['web-docs/**']
-  # Run it by hand from the Actions tab. GitHub occasionally does not deliver
-  # the `pull_request` event for a push — a branch sits at "pending" with no run
-  # against its head and nothing to re-run, since re-running needs a run to
-  # exist. This is the way out of that, and the way to re-run a job that failed
-  # on something outside the tree (a runner hiccup, a registry timeout).
+    paths: *paths
   workflow_dispatch:
+    inputs:
+      tier:
+        description: How much to run
+        type: choice
+        options: [pr, merge, full]
+        default: pr
 
-# Nothing here writes to the repository, so the token cannot either.
 permissions:
   contents: read
+  actions: read
 
-# A newer push on the same branch cancels the run the older one started.
+# A new push to a pull request replaces its run. A run on main or nightly always
+# finishes: merges that land meanwhile wait and are then tested together, once.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name }}-${{ inputs.tier }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || inputs.tier == 'pr' }}
 
 env:
   CARGO_TERM_COLOR: always
-  # Line numbers in a backtrace and nothing more. Full debug info is for a
-  # debugger, which nobody attaches to a runner, and writing it for a hundred
-  # test binaries is a good share of every build here, most of all on Windows.
+  CARGO_INCREMENTAL: 0
+  # Line numbers in a backtrace and nothing more: nobody attaches a debugger to
+  # a runner, and full debug info is a good share of every build.
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
-
-# Caches, which every job below leans on. A repository gets 10 GB and the
-# least recently used go first, so two rules keep the ones that matter in:
-#
-# - Only main saves a Rust cache (`save-if`). A pull request can read main's
-#   but its own are no use to any other branch, and a day of pull requests
-#   pushed main's out. The job that lost one compiled every dependency again,
-#   which on Windows is half an hour.
-# - The Flutter SDK is downloaded, not cached. It is 3.7 GB across two
-#   platforms and the download is as quick as the restore.
+  FLUTTER: 3.47.1
 
 jobs:
-  check:
-    name: fmt + clippy + tests (macOS)
-    # Pull requests into nightly skip this: the Linux and Windows jobs run the
-    # same tests, and a push to nightly or main, or a pull request into main,
-    # still runs it. Only the macOS-specific part waits for the merge.
-    if: github.event_name != 'pull_request' || github.base_ref == 'main'
-    runs-on: macos-latest
+  # The checks that take seconds, then the plan. A run that would fail on
+  # formatting stops here, before it takes a runner from anyone.
+  plan:
+    name: lint and plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+      engine: ${{ steps.plan.outputs.engine }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
-          toolchain: stable
-          components: rustfmt, clippy
-      # Homebrew has no ffmpeg@8 formula (only @2.8, @4, @5, @6, @7) and its
-      # plain `ffmpeg` is already 9.x, which no published rsmpeg supports — so
-      # macOS gets FFmpeg 8 from a formula extracted out of homebrew-core's own
-      # history (8.1.2, the last 8.x it carried) and built from source, cached
-      # between runs. That whole dance, and the assertion that ends it, lives in
-      # the composite action; read .github/actions/ffmpeg8-macos/action.yml
-      # before changing anything here. The assertion is the load-bearing part:
-      # rsmpeg's `ffmpeg8` feature generates bindings for avcodec 62 / avutil
-      # 60, and linking those against any other major is a struct-layout
-      # mismatch, not a warning.
-      #
-      # The action exports FFMPEG_PKG_CONFIG_PATH itself. Setting it from a
-      # step rather than .cargo/config.toml stays deliberate: Cargo's
-      # [env] has no per-target form, and the macOS path injected on Linux made
-      # rusty_ffmpeg's build script panic.
+          fetch-depth: 2
+      - name: Formatting
+        run: |
+          rustup toolchain install
+          cargo fmt --all -- --check
+      - name: No comments added
+        if: ${{ !cancelled() }}
+        run: python3 scripts/comments.py check
+      - name: No colours in the engine
+        if: ${{ !cancelled() }}
+        run: |
+          hits=$(grep -rnE 'Color32::from_rgb|#[0-9a-fA-F]{6}' crates --include='*.rs' || true)
+          if [ -n "$hits" ]; then
+            echo "Colour values outside the theme (docs/GUIDE.md, Design):"
+            echo "$hits"
+            exit 1
+          fi
+      - name: No colours in the interface outside the theme
+        if: ${{ !cancelled() }}
+        run: |
+          hits=$(
+            grep -rnP "Color\(0x(?!00000000)[0-9a-fA-F]{8}\)|\bColors\.[a-zA-Z]|Color\.from(ARGB|RGBO)\( *[0-9][^,]*, *[0-9][^,]*, *[0-9]" \
+              flutter_ui/lib --include='*.dart' \
+            | grep -v '^flutter_ui/lib/theme/' || true
+          )
+          if [ -n "$hits" ]; then
+            echo "Colour values outside flutter_ui/lib/theme/ (docs/GUIDE.md, Design):"
+            echo "$hits"
+            echo
+            echo "Read the colour off LumitTheme instead; add a token if none fits."
+            exit 1
+          fi
+      - name: Icon Composer keys actool cannot compile
+        if: ${{ !cancelled() }}
+        run: python3 scripts/check-icon.py
+      # Clippy's panic lints skip code from a macro, so they miss every function
+      # marked `#[frb]`, which are the ones Dart calls.
+      - name: No panic paths in the bridge API
+        if: ${{ !cancelled() }}
+        run: |
+          hits=$(
+            find crates/lumit-bridge/src/api crates/lumit-bridge/src/api.rs \
+              -name '*.rs' -type f \
+              ! -name 'tests.rs' ! -name '*_tests.rs' \
+            | while read -r file; do
+                awk -v f="$file" \
+                  '/^#\[cfg\(test\)\]/ { exit } { print f ":" NR ":" $0 }' "$file"
+              done \
+            | grep -E '\.unwrap\(\)|\.expect\(|\btodo!\(|\bunimplemented!\(|\bpanic!\(' \
+            || true)
+          if [ -n "$hits" ]; then
+            echo "Panic paths in the frb API surface, which clippy cannot see"
+            echo "(docs/14-ENGINEERING-RULES.md §4). Return Result<_, BridgeError>:"
+            echo "$hits"
+            exit 1
+          fi
+      - name: Plan
+        id: plan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TIER: ${{ inputs.tier || (github.base_ref == 'main' && startsWith(github.head_ref, 'release') && 'full') || '' }}
+        run: python3 scripts/ci/plan.py
+
+  linux:
+    name: engine tests (Linux)
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['linux']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # Mesa's lavapipe is installed, so a GPU test that finds no adapter fails
+      # rather than skipping.
+      LUMIT_REQUIRE_GPU: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/linux
+        with:
+          cache: linux
+          save: ${{ github.event_name == 'push' || inputs.tier == 'full' }}
+      # The GPU tests share one device under a lock (lumit-gpu's test_support.rs),
+      # which is what lets a software rasteriser take them.
+      - run: cargo test --workspace --no-fail-fast
+        env:
+          RUST_BACKTRACE: 1
+      - uses: ./.github/actions/proven
+        with:
+          job: linux
+          key: ${{ fromJSON(needs.plan.outputs.jobs)['linux'] }}
+
+  checks:
+    name: engine checks (Linux, web, release)
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['checks']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/linux
+        with:
+          cache: checks
+          save: ${{ github.event_name == 'push' || inputs.tier == 'full' }}
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: The bridge with its media feature off
+        if: ${{ !cancelled() }}
+        run: cargo clippy -p lumit_bridge --no-default-features --all-targets -- -D warnings
+      # Named so that a change of default features cannot quietly drop it.
+      - name: The Linux DMA-BUF path
+        if: ${{ !cancelled() }}
+        run: cargo clippy -p lumit-gpu --all-targets --features shared-texture-linux -- -D warnings
+      # Some dependencies have fields only a debug build can see.
+      - name: The release profile compiles
+        if: ${{ !cancelled() }}
+        run: cargo check --workspace --release
+      - name: The browser engine compiles
+        if: ${{ !cancelled() }}
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo check -p lumit_bridge --lib --target wasm32-unknown-unknown
+      - uses: ./.github/actions/proven
+        with:
+          job: checks
+          key: ${{ fromJSON(needs.plan.outputs.jobs)['checks'] }}
+
+  windows-lint:
+    name: engine clippy (Windows)
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['windows-lint']
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/windows
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - uses: ./.github/actions/proven
+        with:
+          job: windows-lint
+          key: ${{ fromJSON(needs.plan.outputs.jobs)['windows-lint'] }}
+
+  # These wait for the merge too, unless a pull request touches a file with
+  # Windows-only code: they catch little that Linux misses, and take the longest.
+  windows:
+    name: engine tests (Windows)
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['windows']
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      LUMIT_REQUIRE_GPU: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/windows
+        with:
+          save: ${{ github.event_name == 'push' || inputs.tier == 'full' }}
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace --exclude lumit-gpu --exclude lumit-render --no-fail-fast
+        if: ${{ !cancelled() }}
+        env:
+          RUST_BACKTRACE: 1
+      - uses: ./.github/actions/proven
+        with:
+          job: windows
+          key: ${{ fromJSON(needs.plan.outputs.jobs)['windows'] }}
+
+  # The same software renderer as the `linux` job, at several times the cost, so
+  # it waits for the merge.
+  windows-render:
+    name: render tests (Windows)
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['windows-render']
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      LUMIT_REQUIRE_GPU: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/windows
+      - run: cargo test -p lumit-gpu -p lumit-render --no-fail-fast
+        env:
+          RUST_BACKTRACE: 1
+      - uses: ./.github/actions/proven
+        with:
+          job: windows-render
+          key: ${{ fromJSON(needs.plan.outputs.jobs)['windows-render'] }}
+
+  # Like `windows-lint`, for a pull request that touches code only some platforms
+  # compile. The rest wait for the merge: GitHub gives out five Macs at once.
+  macos-lint:
+    name: engine clippy (macOS)
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['macos-lint']
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install && scripts/ci/cargo-profile.sh
       - name: FFmpeg 8.1.2 (extracted formula, cached keg)
         id: ffmpeg
         uses: ./.github/actions/ffmpeg8-macos
-      # Cellar paths are versioned; a cached rusty_ffmpeg build script must not
-      # outlive its keg, so the keg's version is part of the Rust cache key.
+      # Cellar paths carry the version, and a cached build script must not outlive
+      # its keg, so the version is in the key.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          key: ffmpeg-${{ steps.ffmpeg.outputs.version }}
-      - run: cargo fmt --all -- --check
+          shared-key: macos-${{ steps.ffmpeg.outputs.version }}
+          save-if: false
+          cache-on-failure: true
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
-      # Release-mode compile check: some deps expose fields/APIs only under
-      # `#[cfg(debug_assertions)]` (egui's `Style::debug` is one), so code that
-      # touches them builds in the debug jobs above but breaks the release
-      # build the owner actually runs. A cheap `cargo check --release` catches
-      # that class of bug without a full optimised build.
-      - name: Release-mode compile check (owner runs --release)
-        run: cargo check --workspace --release
+      - uses: ./.github/actions/proven
+        with:
+          job: macos-lint
+          key: ${{ fromJSON(needs.plan.outputs.jobs)['macos-lint'] }}
 
-  windows:
-    name: tests (Windows, ${{ matrix.part }})
-    runs-on: windows-latest
-    # Split across two runners. As one job it took an hour, most of it
-    # lumit-render's tests running one test program after another on a
-    # software rasteriser.
-    # Five runners made the wall clock shorter and the queue longer: each
-    # one compiled the engine again, which was most of its time, and a busy
-    # day of pull requests waited on them for hours.
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - part: render
-            test: -p lumit-render
-          - part: everything else
-            test: --workspace --exclude lumit-render
-            clippy: true
-    env:
-      # BtbN "shared, GPL" build: GPL matches Lumit's licence, shared gives the
-      # import libs + DLLs rsmpeg links against, n8.1 matches the crate's
-      # `ffmpeg8` feature. Pinned to a dated autobuild, not the rolling "latest"
-      # tag: latest rotated its n7.1 assets out on 2026-08-17 and every job 404'd.
-      # A dated tag's assets are immutable, so re-pin deliberately rather than
-      # tracking a moving URL.
-      # Before re-pinning, check hevc_nvenc still opens on a 580-branch NVIDIA
-      # driver (FFmpeg logs "Loaded Nvenc version 13.0"). Builds with the 13.1
-      # NVIDIA headers need driver 610 or later, which GTX 10-series cards
-      # never get.
-      FFMPEG_ASSET: ffmpeg-n8.1.2-50-g1a748fe2cd-win64-gpl-shared-8.1
-      FFMPEG_SHA256: 0a41f31caff48e3035b48f09f5d840bd8d1863008240fc43e457f15e589cf5b3
-      # The runner has no graphics card and no Vulkan, so it gets both: Mesa's
-      # lavapipe (mesa-dist-win's MSVC build) and LunarG's loader, each pinned
-      # by version and hash. Before re-pinning Mesa, run both parts on the new
-      # one: a lavapipe release has crashed lumit-render's tests before (the
-      # `linux` job says which).
-      MESA_VERSION: 26.3.1
-      MESA_SHA256: 64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1
-      VULKAN_RT_VERSION: 1.4.363.0
-      VULKAN_RT_SHA256: a25a927aa8b9f0371048f1861cf88ac3b9bc9b1fb332c42d897c8ab32695769a
-      # As in the `linux` job: with lavapipe installed, a GPU test that finds
-      # no adapter fails instead of skipping.
-      LUMIT_REQUIRE_GPU: 1
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
-        with:
-          toolchain: stable
-          components: rustfmt, clippy
-      # Kept between runs, so a download that is down or gone does not stop CI.
-      - name: Cache lavapipe and the Vulkan loader
-        id: vulkan
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/vulkan
-          key: vulkan-${{ runner.os }}-mesa-${{ env.MESA_VERSION }}-rt-${{ env.VULKAN_RT_VERSION }}
-      # The driver is named to the loader in the registry, not in
-      # VK_DRIVER_FILES: every step here runs as an administrator, and the
-      # loader ignores that variable in an elevated process without a word.
-      # vulkaninfo then has to find lavapipe, so a runner without it stops
-      # here, named, rather than after the build.
-      - name: Install lavapipe and the Vulkan loader
-        shell: pwsh
-        run: |
-          $dir = "$env:RUNNER_TEMP\vulkan"
-          if ('${{ steps.vulkan.outputs.cache-hit }}' -ne 'true') {
-            $mesa = "$env:RUNNER_TEMP\mesa.7z"
-            $rt = "$env:RUNNER_TEMP\vulkan-rt.zip"
-            Invoke-WebRequest -MaximumRetryCount 5 -RetryIntervalSec 10 -OutFile $mesa -Uri "https://github.com/pal1000/mesa-dist-win/releases/download/$env:MESA_VERSION/mesa3d-$env:MESA_VERSION-release-msvc.7z"
-            Invoke-WebRequest -MaximumRetryCount 5 -RetryIntervalSec 10 -OutFile $rt -Uri "https://sdk.lunarg.com/sdk/download/$env:VULKAN_RT_VERSION/windows/VulkanRT-X64-$env:VULKAN_RT_VERSION-Components.zip"
-            foreach ($pinned in @(@($mesa, $env:MESA_SHA256), @($rt, $env:VULKAN_RT_SHA256))) {
-              $hash = (Get-FileHash $pinned[0] -Algorithm SHA256).Hash
-              if ($hash -ne $pinned[1]) { throw "$($pinned[0]) hash $hash is not the pinned $($pinned[1])" }
-            }
-            7z e $mesa "-o$dir" 'x64\vulkan_lvp.dll' 'x64\lvp_icd.x86_64.json'
-            if ($LASTEXITCODE) { throw 'lavapipe did not unpack' }
-            Expand-Archive $rt -DestinationPath "$env:RUNNER_TEMP\vulkan-rt"
-            Copy-Item "$env:RUNNER_TEMP\vulkan-rt\*\x64\*" $dir -Exclude '*.pdb'
-          }
-          reg add 'HKLM\SOFTWARE\Khronos\Vulkan\Drivers' /v "$dir\lvp_icd.x86_64.json" /t REG_DWORD /d 0 /f
-          if ($LASTEXITCODE) { throw 'lavapipe was not registered' }
-          $dir >> $env:GITHUB_PATH
-          $found = & "$dir\vulkaninfo.exe" --summary
-          $found
-          if (-not ($found -match 'llvmpipe')) { throw 'The Vulkan loader did not find lavapipe' }
-      # FFmpeg 8.1 dev libs for lumit-media. rusty_ffmpeg links the import libs in
-      # FFMPEG_LIBS_DIR and reads headers from FFMPEG_INCLUDE_DIR (it ignores
-      # pkg-config on Windows); the DLLs and the ffmpeg CLI (test fixtures) go on
-      # PATH. See docs/impl/phase-0-kickoff.md slice 4 and docs/GUIDE.md.
-      - name: Install FFmpeg 8.1 (BtbN shared build)
-        shell: pwsh
-        run: |
-          $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-31-13-27/$env:FFMPEG_ASSET.zip"
-          Invoke-WebRequest -MaximumRetryCount 5 -RetryIntervalSec 10 -Uri $url -OutFile "$env:RUNNER_TEMP\ffmpeg.zip"
-          # The archive must match the hash pinned beside its name above.
-          $hash = (Get-FileHash "$env:RUNNER_TEMP\ffmpeg.zip" -Algorithm SHA256).Hash
-          if ($hash -ne $env:FFMPEG_SHA256) { throw "FFmpeg archive hash $hash is not the pinned $env:FFMPEG_SHA256" }
-          Expand-Archive "$env:RUNNER_TEMP\ffmpeg.zip" -DestinationPath "$env:RUNNER_TEMP\ffmpeg"
-          $root = (Get-ChildItem "$env:RUNNER_TEMP\ffmpeg" -Directory | Select-Object -First 1).FullName
-          "FFMPEG_LIBS_DIR=$root\lib"        >> $env:GITHUB_ENV
-          "FFMPEG_INCLUDE_DIR=$root\include" >> $env:GITHUB_ENV
-          "$root\bin"                        >> $env:GITHUB_PATH
-      # bindgen (via rusty_ffmpeg) needs libclang. Pin LLVM 18: bindgen 0.71 emits
-      # broken opaque structs against very new libclang (20+). Installed to a temp
-      # dir so it never clashes with any LLVM preinstalled on the runner.
-      - name: Install LLVM 18 (libclang for bindgen)
-        uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0 # v2.0.9
-        with:
-          version: "18.1.8"
-          directory: ${{ runner.temp }}/llvm
-      - name: Point bindgen at libclang
-        shell: pwsh
-        run: |
-          "LIBCLANG_PATH=$env:RUNNER_TEMP\llvm\bin" >> $env:GITHUB_ENV
-      # Every part reads the same cache, and only the part that builds the most
-      # writes it, so the cache holds the dependencies of all of them.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' && matrix.clippy == true }}
-      # The shipping target runs the full gate, media included — this is the parity
-      # the desktop-dev setup unlocked (previously Windows built --no-default-features).
-      - if: matrix.clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
-      # Every GPU test borrows the process's one
-      # device and one set of compiled engines under a lock
-      # (crates/lumit-gpu/src/test_support.rs), so the GPU tests run one at a
-      # time by construction while the CPU tests around them run in parallel.
-      # That is what lets this runner, which has no graphics card and draws on
-      # lavapipe, a software rasteriser, survive the suite: on WARP, its
-      # predecessor here, a dozen tests each opening a device of their own
-      # took the whole process down with `exit code: 2173` and no failing test
-      # named (2026-09-01), and the cure until the fixture existed was three
-      # separate single-threaded runs that cost fifty minutes.
-      #
-      # The backtrace is for the failure this job has actually had, the process
-      # dying rather than a test failing. Which adapter was picked, the first
-      # question about a GPU failure on a runner with no graphics card, is
-      # printed by every context as it opens.
-      - run: cargo test ${{ matrix.test }}
-        shell: bash
-        env:
-          RUST_BACKTRACE: 1
-
-  linux:
-    name: tests (Linux, with media)
-    # Held on 24.04: on 26.04's software Vulkan driver (Mesa 26.0.8) the
-    # lumit-render GPU tests crash. Back to ubuntu-latest once that's solved.
+  dart:
+    name: interface tests (no engine)
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['dart']
     runs-on: ubuntu-24.04
-    env:
-      # The same BtbN "shared, GPL" n8.1 build the Windows job takes, so all
-      # three platforms link an identical FFmpeg. The distro's own is 6.x,
-      # which the crate's `ffmpeg8` feature does not match.
-      FFMPEG_ASSET: ffmpeg-n8.1.2-50-g1a748fe2cd-linux64-gpl-shared-8.1
-      FFMPEG_SHA256: 35dc428bf78d3f8a4447a68707338ecf9560ebcc7459967974f9ff5b1f84be24
-      # This runner installs Mesa's lavapipe below, so every GPU test MUST run
-      # here: a missing adapter is a broken runner, not a machine without a
-      # graphics card, and `lumit_gpu::no_adapter` turns the polite skip into a
-      # failure when this is set. Without it a job that lost its Vulkan driver
-      # would skip ~90 kernel oracles and still report green — which is exactly
-      # what the suite looked like before this line existed. The Windows job
-      # sets it too. The macOS job deliberately does NOT set it yet: nobody has
-      # confirmed that runner enumerates an adapter, and a gate is only worth
-      # having where it has been verified. Flip it on the day a run proves it.
-      LUMIT_REQUIRE_GPU: 1
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+      - uses: ./.github/actions/flutter
+      - run: flutter analyze
+        working-directory: flutter_ui
+      - name: flutter test
+        if: ${{ !cancelled() }}
+        working-directory: flutter_ui
+        run: flutter test --concurrency=4 $(../scripts/ci/dart-tests.sh plain)
+      - uses: ./.github/actions/proven
         with:
-          toolchain: stable
-          components: rustfmt, clippy
-      # The desktop stack's system libraries: ALSA (cpal), GL/EGL (eframe's
-      # glow backend), X11 / Wayland / xkb (winit), and Mesa's lavapipe so
-      # wgpu finds a software Vulkan adapter for the GPU oracles. Plus
-      # libclang for bindgen — the distro's own clang 18, which is exactly the
-      # pin Windows downloads. (The upstream LLVM tarball is the wrong tool
-      # here: it links libtinfo.so.5, an ncurses ABI Ubuntu 24.04 dropped, so
-      # bindgen cannot dlopen it.)
-      - name: Install desktop build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            pkg-config libasound2-dev libgl-dev libegl-dev \
-            libxkbcommon-dev libxkbcommon-x11-dev \
-            libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxcb1-dev \
-            libwayland-dev mesa-vulkan-drivers libclang-18-dev
-      - name: Install FFmpeg 8.1 (BtbN shared build)
-        run: |
-          url="https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-31-13-27/${FFMPEG_ASSET}.tar.xz"
-          curl -fsSL --retry 5 --retry-all-errors "$url" -o "$RUNNER_TEMP/ffmpeg.tar.xz"
-          # Checked against the hash pinned beside the asset name above.
-          echo "$FFMPEG_SHA256  $RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/ffmpeg"
-          tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP/ffmpeg" --strip-components=1
-          root="$RUNNER_TEMP/ffmpeg"
-          # The tarball's .pc files carry the build machine's prefix, so
-          # pkg-config would emit -L/-I paths that do not exist here. Point
-          # them at where we actually unpacked.
-          sed -i "s|^prefix=.*|prefix=$root|" "$root"/lib/pkgconfig/*.pc
-          # PKG_CONFIG_PATH, *not* FFMPEG_PKG_CONFIG_PATH. Setting the
-          # latter takes rusty_ffmpeg's explicit-override branch, which is the one
-          # macOS and Windows need and which no Linux contributor uses: a distro
-          # install puts the .pc files on pkg-config's ordinary search path and
-          # leaves the variable unset. Exporting the override here was masking
-          # exactly that — it is how a broken .cargo/config.toml passed CI while
-          # every fresh Linux clone failed. Adding to PKG_CONFIG_PATH exercises
-          # the contributor's code path with a pinned FFmpeg 8.1 (the runner's
-          # own distro still ships FFmpeg 6, so the tarball stays).
-          echo "PKG_CONFIG_PATH=$root/lib/pkgconfig:${PKG_CONFIG_PATH:-}" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$root/lib" >> "$GITHUB_ENV"
-          echo "$root/bin" >> "$GITHUB_PATH"
-      # bindgen wants LLVM 18 exactly (newer libclang makes it emit opaque FFI
-      # structs and rsmpeg stops compiling) — installed above from the distro.
-      - name: Point bindgen at libclang
-        run: echo "LIBCLANG_PATH=/usr/lib/llvm-18/lib" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      # GPU crates included: the tests share one device under a lock (see the
-      # `windows` job), so a software rasteriser neither races nor thrashes.
-      # With LUMIT_REQUIRE_GPU set (the job env) the GPU tests cannot skip
-      # themselves here: a missing lavapipe adapter fails the job instead of
-      # quietly proving nothing about the kernels.
-      - run: cargo test --workspace
-      # The `media` feature turned off: the bridge's own decode paths
-      # compile out and its tests still pass. Deliberately NOT advertised as a
-      # build without FFmpeg — `lumit-render` and `lumit-audio` depend on
-      # `lumit-media` unconditionally and the bridge depends on both, so FFmpeg
-      # is still linked. What this guards is the feature gates inside the
-      # bridge, which had rotted until nothing built at all; making the whole
-      # dependency tree media-optional is a separate piece of work
-      # (docs/TODO.md). It rides in this job rather than its own because this
-      # runner already has FFmpeg, libclang and a warm cache.
-      - name: The bridge with its media feature off
-        run: |
-          cargo clippy -p lumit_bridge --no-default-features --all-targets -- -D warnings
-          cargo test -p lumit_bridge --no-default-features
-      - name: Release-mode compile check
-        run: cargo check --workspace --release
+          job: dart
+          key: ${{ fromJSON(needs.plan.outputs.jobs)['dart'] }}
 
-  # The headless performance harness (crates/lumit-bench). It builds
-  # docs/13-PERFORMANCE-RULES.md §1's reference comp over ffmpeg-generated media
-  # and times six budgets — B3, B4, B5, B6, B7, B11.
-  #
-  # It does NOT assert docs/13 §2's absolute numbers. Those belong to the
-  # reference desktop; this is a shared virtual machine whose "graphics card" is
-  # Mesa's lavapipe, and "50 ms" here would fail for reasons that have nothing to
-  # do with Lumit. Instead the run is compared with a baseline recorded earlier on
-  # this same runner class, and fails only past 1.6x worse. The absolute budgets
-  # are asserted only where LUMIT_REFERENCE_HW=1 is set, which no runner sets.
-  #
-  # Setup is the `linux` job's, minus the pieces a headless engine benchmark does
-  # not touch (no GTK, no Flutter): FFmpeg 8.1 for lumit-media *and* for the `ffmpeg`
-  # CLI the harness generates its clips with, libclang 18 for bindgen, and
-  # mesa-vulkan-drivers for the Vulkan adapter.
-  performance:
-    name: performance gates (ratio vs baseline)
-    # Pull requests into nightly skip this: the ratio gate is noisy on a shared
-    # runner and a regression is as visible on the push after the merge. A push
-    # to nightly or main, or a pull request into main, still runs it.
-    if: github.event_name != 'pull_request' || github.base_ref == 'main'
-    runs-on: ubuntu-latest
-    # Lavapipe is a software rasteriser, so the span-scaled scenarios measure a
-    # tenth of the work area (BENCH_SPAN_FRACTION below): the first full-span
-    # run burned the entire two-hour limit on B11's 1200 frames alone. A
-    # fraction is honest where a bigger timeout is not — the ratio gate only
-    # ever compares this runner against a baseline measured at the same
-    # fraction, and the harness refuses a mismatch outright.
+  app-linux:
+    name: interface tests and app (Linux)
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['app-linux']
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      FFMPEG_ASSET: ffmpeg-n8.1.2-50-g1a748fe2cd-linux64-gpl-shared-8.1
-      FFMPEG_SHA256: 35dc428bf78d3f8a4447a68707338ecf9560ebcc7459967974f9ff5b1f84be24
+      # No card here, so the Viewer's zero-copy path has nothing to share and the
+      # tests that wait for a frame skip.
+      LUMIT_NO_ZERO_COPY_VIEWER: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/linux
+        with:
+          app: true
+          rust: false
+          save: ${{ github.event_name == 'push' || inputs.tier == 'full' }}
+      - uses: ./.github/actions/bridge-linux
+        with:
+          engine: ${{ needs.plan.outputs.engine }}
+      - uses: ./.github/actions/flutter
+      # Test files run as isolates of one process and share its engine. Opening a
+      # project clears that engine's registry, so the files that do it are tagged
+      # and run one at a time afterwards.
+      - name: flutter test
+        working-directory: flutter_ui
+        run: flutter test --concurrency=4 $(../scripts/ci/dart-tests.sh engine)
+      - name: flutter test (files that open a project, one at a time)
+        if: ${{ !cancelled() }}
+        working-directory: flutter_ui
+        run: flutter test --concurrency=1 $(../scripts/ci/dart-tests.sh project)
+      # The one step that compiles the Linux runner. WebKit's own sandbox is not
+      # always allowed on a hosted runner, so it is off here and nowhere else.
+      - name: An extension's page on a real window
+        if: ${{ !cancelled() }}
+        working-directory: flutter_ui
+        env:
+          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: "1"
+        run: |
+          xvfb-run -a -s "-screen 0 1920x1080x24" \
+            flutter test integration_test/extension_page_test.dart -d linux
+      # Only a release build compiles the Dart ahead of time and strips the icon
+      # fonts. The engine inside it is the debug one built above.
+      - name: The release app builds
+        if: ${{ !cancelled() }}
+        working-directory: flutter_ui
+        run: flutter build linux --release
+      - name: The runner's graphics card decisions
+        if: ${{ !cancelled() }}
+        working-directory: flutter_ui/linux/runner
+        run: |
+          out="$RUNNER_TEMP/gpu_device_match_test"
+          c++ -std=c++17 -Wall -Wextra -Werror gpu_device_match_test.cc -o "$out"
+          "$out"
+      - uses: ./.github/actions/proven
+        with:
+          job: app-linux
+          key: ${{ fromJSON(needs.plan.outputs.jobs)['app-linux'] }}
+
+  codegen:
+    name: bridge code is generated
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['codegen']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/linux
+        with:
+          cache: checks
+      - uses: ./.github/actions/flutter
+      # The generator has to match the runtime the bridge links.
+      - name: Read the pinned flutter_rust_bridge version
+        id: frb
+        run: |
+          v=$(sed -n 's/^flutter_rust_bridge = { version = "=\([0-9.]*\)".*/\1/p' \
+                crates/lumit-bridge/Cargo.toml)
+          test -n "$v" || { echo "no pinned version found in Cargo.toml"; exit 1; }
+          echo "pinned flutter_rust_bridge: $v"
+          echo "v=$v" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: generator
+        with:
+          path: ~/.cargo/bin/flutter_rust_bridge_codegen
+          key: frb-codegen-${{ runner.os }}-${{ steps.frb.outputs.v }}
+      - name: Install flutter_rust_bridge_codegen at the pinned version
+        if: steps.generator.outputs.cache-hit != 'true'
+        run: cargo install flutter_rust_bridge_codegen --version "${{ steps.frb.outputs.v }}" --locked
+      - name: Regenerate the bridge
+        working-directory: flutter_ui
+        run: flutter_rust_bridge_codegen generate
+      - name: The checked-in files must match
+        run: |
+          if ! git diff --exit-code -- . ':!flutter_ui/l10n.yaml'; then
+            echo "Run scripts/codegen.ps1 and commit what it writes (docs/17-BRIDGE-CONTRACT.md)."
+            exit 1
+          fi
+      - uses: ./.github/actions/proven
+        with:
+          job: codegen
+          key: ${{ fromJSON(needs.plan.outputs.jobs)['codegen'] }}
+
+  # Daily, and when a dependency changes: a new advisory is about the tree as it
+  # stands, not about whichever pull request is open that day.
+  deps:
+    name: dependency licences and advisories
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['deps']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check
+      - uses: ./.github/actions/proven
+        with:
+          job: deps
+          key: ${{ fromJSON(needs.plan.outputs.jobs)['deps'] }}
+
+  macos:
+    name: engine tests and app (macOS)
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['macos']
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install && scripts/ci/cargo-profile.sh
+      - name: FFmpeg 8.1.2 (extracted formula, cached keg)
+        id: ffmpeg
+        uses: ./.github/actions/ffmpeg8-macos
+      # Cellar paths carry the version, and a cached build script must not outlive
+      # its keg, so the version is in the key.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: macos-${{ steps.ffmpeg.outputs.version }}
+          save-if: ${{ github.event_name == 'push' || inputs.tier == 'full' }}
+          cache-on-failure: true
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace --no-fail-fast
+        env:
+          RUST_BACKTRACE: 1
+      - run: cargo build -p lumit_bridge
+      - uses: ./.github/actions/flutter
+      - name: Select the newest Xcode (26+ for the .icon)
+        run: |
+          latest="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          sudo xcode-select -s "$latest"
+          ver="$(xcodebuild -version | head -1 | awk '{print $2}')"
+          echo "Using Xcode $ver ($latest)"
+          [ "${ver%%.*}" -ge 26 ] || {
+            echo "::error::Xcode $ver cannot compile assets/brand/lumit-icon.icon (needs 26+)"
+            exit 1
+          }
+      # Compiles the Swift runner and links the bridge. This Mac's own architecture
+      # only: Homebrew's FFmpeg has no other.
+      - name: Build the app and put an extension's page on a real window
+        working-directory: flutter_ui
+        env:
+          FLUTTER_XCODE_ARCHS: arm64
+          FLUTTER_XCODE_ONLY_ACTIVE_ARCH: "YES"
+        run: |
+          export LUMIT_PREBUILT_BRIDGE="$GITHUB_WORKSPACE/target/debug/liblumit_bridge.a"
+          flutter test integration_test/extension_page_test.dart -d macos
+      - uses: ./.github/actions/proven
+        with:
+          job: macos
+          key: ${{ fromJSON(needs.plan.outputs.jobs)['macos'] }}
+
+  # web.yml deploys this build once a run on main passes, so main always makes it.
+  web:
+    name: browser build
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['web']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install && rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: web
+          save-if: ${{ github.event_name == 'push' || inputs.tier == 'full' }}
+      # The tool that writes the page's half of the bridge has to match the
+      # library's version exactly, so it is read from the lock file.
+      - name: Install wasm-bindgen
+        run: |
+          version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')
+          wasm-bindgen --version 2>/dev/null | grep -q " $version$" \
+            || cargo install wasm-bindgen-cli --version "$version" --locked
+      # build-web.ps1 runs wasm-opt on the engine's wasm when it is on PATH.
+      # Pinned to a release and its checksum, like FFmpeg in the jobs below.
+      - name: Install wasm-opt (binaryen)
+        env:
+          BINARYEN: version_133
+          BINARYEN_SHA256: 2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489
+        run: |
+          url="https://github.com/WebAssembly/binaryen/releases/download/${BINARYEN}/binaryen-${BINARYEN}-x86_64-linux.tar.gz"
+          curl -fsSL --retry 5 --retry-all-errors "$url" -o "$RUNNER_TEMP/binaryen.tar.gz"
+          echo "$BINARYEN_SHA256  $RUNNER_TEMP/binaryen.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/binaryen.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/binaryen-${BINARYEN}/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/flutter
+      # The fallback fonts build-web.ps1 serves with the app. Flutter lists
+      # them, so a new Flutter starts a new cache.
+      - name: Cache fallback fonts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/web-fonts
+          key: web-fonts-${{ env.FLUTTER }}
+      - name: Build
+        shell: pwsh
+        env:
+          LUMIT_WEB_FONTS: ${{ runner.temp }}/web-fonts
+        run: ./scripts/build-web.ps1
+      - name: Keep the build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lumit-web
+          path: flutter_ui/build/web
+          retention-days: 7
+      - uses: ./.github/actions/proven
+        with:
+          job: web
+          key: ${{ fromJSON(needs.plan.outputs.jobs)['web'] }}
+
+  coverage:
+    name: engine coverage
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['coverage']
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install && rustup component add llvm-tools-preview && scripts/ci/cargo-profile.sh
+      - uses: taiki-e/install-action@295d88030ae6db2cecc84c5a5940cb3d590099ae # main
+        with:
+          tool: cargo-llvm-cov
+      # The threshold may rise, never fall. Every engine crate that builds without
+      # FFmpeg and tests without a graphics card belongs here.
+      - run: >
+          cargo llvm-cov
+          -p lumit-core -p lumit-project -p lumit-eval
+          -p lumit-cache -p lumit-flow -p lumit-text -p lumit-colour
+          -p lumit-track -p lumit-roto
+          -p lumit-ingress -p lumit-peer -p lumit-budget
+          --fail-under-lines 80
+      - uses: ./.github/actions/proven
+        with:
+          job: coverage
+          key: ${{ fromJSON(needs.plan.outputs.jobs)['coverage'] }}
+
+  # Compared with a baseline from this same runner class, and only 1.6x worse
+  # fails. docs/13's own figures belong to the reference desktop.
+  performance:
+    name: performance against the baseline
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['performance']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
       BENCH_SPAN_FRACTION: "10"
-      # A missing adapter is a broken runner here, exactly as in the `linux` job:
-      # a benchmark that measured nothing must not report green.
       LUMIT_REQUIRE_GPU: 1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
-        with:
-          toolchain: stable
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            pkg-config libasound2-dev libgl-dev libegl-dev \
-            libxkbcommon-dev libxkbcommon-x11-dev \
-            libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxcb1-dev \
-            libwayland-dev mesa-vulkan-drivers libclang-18-dev
-      # Identical to the `linux` job's — see there for why the .pc prefixes are
-      # rewritten and why this exports PKG_CONFIG_PATH rather than the override.
-      - name: Install FFmpeg 8.1 (BtbN shared build)
-        run: |
-          url="https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-31-13-27/${FFMPEG_ASSET}.tar.xz"
-          curl -fsSL --retry 5 --retry-all-errors "$url" -o "$RUNNER_TEMP/ffmpeg.tar.xz"
-          # Checked against the hash pinned beside the asset name above.
-          echo "$FFMPEG_SHA256  $RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/ffmpeg"
-          tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP/ffmpeg" --strip-components=1
-          root="$RUNNER_TEMP/ffmpeg"
-          sed -i "s|^prefix=.*|prefix=$root|" "$root"/lib/pkgconfig/*.pc
-          echo "PKG_CONFIG_PATH=$root/lib/pkgconfig:${PKG_CONFIG_PATH:-}" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$root/lib" >> "$GITHUB_ENV"
-          echo "$root/bin" >> "$GITHUB_PATH"
-      - name: Point bindgen at libclang
-        run: echo "LIBCLANG_PATH=/usr/lib/llvm-18/lib" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      # Released, always: the harness's own loop is only comparable with itself
-      # when the whole thing is optimised, and a debug number means nothing.
-      #
-      # With a baseline present the binary gates itself (it reads BENCH_BASELINE,
-      # compares, and exits non-zero past the factor). With none — which is every
-      # run until the first set of numbers is committed — the gate cannot run, and
-      # a gate that cannot run says so rather than passing quietly: the numbers are
-      # printed with the one command that turns them into a baseline, and the job
-      # goes yellow.
-      - name: Run the harness (gated against this runner's baseline)
+      - uses: ./.github/actions/linux
+      - run: cargo run --release -p lumit-bench
         env:
           BENCH_OUT: bench-results.json
-        run: |
-          base=crates/lumit-bench/baselines/linux.json
-          if [ -f "$base" ]; then
-            BENCH_BASELINE="$base" cargo run --release -p lumit-bench
-          else
-            cargo run --release -p lumit-bench
-            echo "::warning::No performance baseline for linux: the harness measured, nothing gated it. Commit $base to turn this job into a gate."
-            {
-              echo "### No baseline for this runner"
-              echo
-              echo 'Copy the numbers below into `'"$base"'` and commit them (they are'
-              echo 'regenerated exactly like `crates/lumit-core/fx-labels.txt` — run the'
-              echo 'harness, replace the file, commit on purpose). From then on this job'
-              echo 'fails when a budget is 1.6x worse than what is committed.'
-              echo
-              echo '```json'
-              cat bench-results.json
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
-      # Kept whatever the verdict: a failing run's numbers are the whole point of
-      # looking at it, and a passing run's are what the next baseline is made from.
-      - name: Keep the numbers
-        if: always()
+          BENCH_BASELINE: crates/lumit-bench/baselines/linux.json
+      - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bench-results-linux
           path: bench-results.json
           if-no-files-found: warn
+      - uses: ./.github/actions/proven
+        with:
+          job: performance
+          key: ${{ fromJSON(needs.plan.outputs.jobs)['performance'] }}
 
-  # docs/13 §2's B1 and B2, the two budgets the headless harness above cannot
-  # reach: the UI thread's build time per interaction frame, and whether a
-  # press is answered on the next frame. Both belong to Flutter, so
-  # flutter_ui/integration_test/ui_budget_test.dart runs the app on a real
-  # window and reads the engine's own FrameTimings while it drives the
-  # ui-performance note's gesture list (scroll, zoom, select, twirl, scrub).
-  #
-  # What this job proves: the harness runs end to end on a runner, B2 holds
-  # (a frame count, which means the same on any machine), and the B1 table
-  # is published, as an artifact and in the step summary, so the trend is
-  # there to read.
-  #
-  # What it does NOT prove: B1's 8.3 ms. This is a shared virtual machine
-  # with no GPU (Mesa's llvmpipe behind Xvfb), the app is a debug build
-  # (`flutter test` cannot build profile), and the window is Xvfb's, not the
-  # owner's maximised 2560x1440. The harness prints those conditions in its
-  # header and asserts B1 only under LUMIT_REFERENCE_HW=1, which no runner
-  # sets. The number that means something comes from `flutter drive
-  # --profile` on the reference desktop.
-  #
-  # Setup is the `flutter-linux` job's (the Linux runner needs GTK and the
-  # bridge needs FFmpeg and libclang), plus Xvfb and Mesa's software GL.
+  # Recorded, not judged: a debug build on a software renderer says nothing about
+  # docs/13's 8.3 ms, only which way it is moving.
   ui-budget:
-    name: UI budgets B1 and B2 (real window, record only)
-    # Not run for pull requests into nightly: it gates nothing there, and a
-    # push to nightly or main, or a pull request into main, still runs it.
-    if: github.event_name != 'pull_request' || github.base_ref == 'main'
-    # Held on 24.04 with the flutter job: on 26.04 its package install often
-    # crawls past the hour, and the engine shares that job's Mesa crash.
+    name: interface budgets on a real window
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['ui-budget']
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    # Not yet seen green on a runner. Until it has been, a failure here is
-    # as likely the runner's as Lumit's, so it does not block a merge. Delete
-    # this line the first time the job passes, and B2 gates from then on.
     continue-on-error: true
-    env:
-      FFMPEG_ASSET: ffmpeg-n8.1.2-50-g1a748fe2cd-linux64-gpl-shared-8.1
-      FFMPEG_SHA256: 35dc428bf78d3f8a4447a68707338ecf9560ebcc7459967974f9ff5b1f84be24
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+      - uses: ./.github/actions/linux
         with:
-          toolchain: stable
-      - name: Install desktop, Flutter and Xvfb dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            pkg-config libasound2-dev libgl-dev libegl-dev libgles-dev \
-            libxkbcommon-dev libxkbcommon-x11-dev \
-            libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxcb1-dev \
-            libwayland-dev mesa-vulkan-drivers libclang-18-dev \
-            clang cmake ninja-build libgtk-3-dev libwebkit2gtk-4.1-dev \
-            xvfb libgl1-mesa-dri libegl-mesa0
-      # Identical to the `linux` job's; see there for the .pc prefix rewrite.
-      - name: Install FFmpeg 8.1 (BtbN shared build)
-        run: |
-          url="https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-31-13-27/${FFMPEG_ASSET}.tar.xz"
-          curl -fsSL --retry 5 --retry-all-errors "$url" -o "$RUNNER_TEMP/ffmpeg.tar.xz"
-          echo "$FFMPEG_SHA256  $RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/ffmpeg"
-          tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP/ffmpeg" --strip-components=1
-          root="$RUNNER_TEMP/ffmpeg"
-          sed -i "s|^prefix=.*|prefix=$root|" "$root"/lib/pkgconfig/*.pc
-          echo "PKG_CONFIG_PATH=$root/lib/pkgconfig:${PKG_CONFIG_PATH:-}" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$root/lib" >> "$GITHUB_ENV"
-          echo "$root/bin" >> "$GITHUB_PATH"
-      - name: Point bindgen at libclang
-        run: echo "LIBCLANG_PATH=/usr/lib/llvm-18/lib" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+          app: true
+          rust: false
+      - uses: ./.github/actions/bridge-linux
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          flutter-version: 3.47.1
-          channel: stable
-      - name: Cache pub packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.pub-cache
-          key: pub-${{ runner.os }}-${{ hashFiles('flutter_ui/pubspec.lock') }}
-          restore-keys: pub-${{ runner.os }}-
-      - name: flutter pub get
-        working-directory: flutter_ui
-        run: flutter pub get
-      # `flutter test -d linux` builds the debug Linux app, the bridge through
-      # cargokit with it, and runs the test inside that app. The Viewer never
-      # gets a frame here (LUMIT_NO_ZERO_COPY_VIEWER, as in `flutter-linux`);
-      # the harness does not wait for one. The table is written to the path
-      # in the define, which the app process receives and the shell does not.
+          engine: ${{ needs.plan.outputs.engine }}
+      - uses: ./.github/actions/flutter
       - name: Drive the gestures on a real window (Xvfb)
         working-directory: flutter_ui
         env:
@@ -561,593 +609,51 @@ jobs:
           name: ui-budget-linux
           path: ui-budget.md
           if-no-files-found: warn
+      - uses: ./.github/actions/proven
+        with:
+          job: ui-budget
+          key: ${{ fromJSON(needs.plan.outputs.jobs)['ui-budget'] }}
 
-  flutter-linux:
-    name: flutter frontend (Linux build + analyze + test)
-    # Held on 24.04 with the tests job: the Flutter tests' engine crashes on
-    # 26.04's software Vulkan driver as it shuts down.
+  # The bridge as the browser has it. `checks` lints this on every pull request.
+  no-media:
+    name: bridge tests without media
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['no-media']
     runs-on: ubuntu-24.04
-    env:
-      # The same BtbN "shared, GPL" n8.1 build the other jobs take, so the
-      # bridge .so links the identical FFmpeg lumit-media expects.
-      FFMPEG_ASSET: ffmpeg-n8.1.2-50-g1a748fe2cd-linux64-gpl-shared-8.1
-      FFMPEG_SHA256: 35dc428bf78d3f8a4447a68707338ecf9560ebcc7459967974f9ff5b1f84be24
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+      - uses: ./.github/actions/linux
         with:
-          toolchain: stable
-      # `cargo build -p lumit_bridge` (default features) pulls lumit-media
-      # (FFmpeg) and, through `render`, lumit-render (wgpu/GL). The Flutter Linux
-      # runner additionally needs GTK 3 + clang/cmake/ninja. This is the
-      # existing `linux` job's apt list PLUS the GTK + toolchain packages
-      # `flutter build linux` requires.
-      - name: Install desktop + Flutter build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            pkg-config libasound2-dev libgl-dev libegl-dev libgles-dev \
-            libxkbcommon-dev libxkbcommon-x11-dev \
-            libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxcb1-dev \
-            libwayland-dev mesa-vulkan-drivers libclang-18-dev \
-            clang cmake ninja-build libgtk-3-dev libwebkit2gtk-4.1-dev
-          # libgles-dev provides GLES2/gl2*.h + glesv2.pc; libegl-dev provides
-          # EGL/egl*.h + egl.pc. The Linux zero-copy Viewer plugin
-          # (linux/runner/viewer_texture_bridge.cc) imports engine DMA-BUF
-          # frames into GL external textures, so it links EGL + GLESv2.
-      # Same FFmpeg 8.1 install the `linux` job uses (its .pc prefix rewrite +
-      # env exports), so the bridge's `media` feature links here identically.
-      - name: Install FFmpeg 8.1 (BtbN shared build)
-        run: |
-          url="https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-31-13-27/${FFMPEG_ASSET}.tar.xz"
-          curl -fsSL --retry 5 --retry-all-errors "$url" -o "$RUNNER_TEMP/ffmpeg.tar.xz"
-          # Checked against the hash pinned beside the asset name above.
-          echo "$FFMPEG_SHA256  $RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/ffmpeg"
-          tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP/ffmpeg" --strip-components=1
-          root="$RUNNER_TEMP/ffmpeg"
-          # The tarball's .pc files carry the build machine's prefix; point them
-          # at where we unpacked (mirrors the `linux` job).
-          sed -i "s|^prefix=.*|prefix=$root|" "$root"/lib/pkgconfig/*.pc
-          # PKG_CONFIG_PATH, not FFMPEG_PKG_CONFIG_PATH — the contributor's path;
-          # see the `linux` job for why.
-          echo "PKG_CONFIG_PATH=$root/lib/pkgconfig:${PKG_CONFIG_PATH:-}" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$root/lib" >> "$GITHUB_ENV"
-          echo "$root/bin" >> "$GITHUB_PATH"
-      - name: Point bindgen at libclang
-        run: echo "LIBCLANG_PATH=/usr/lib/llvm-18/lib" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+          cache: linux
+      - run: cargo test -p lumit_bridge --no-default-features
+      - uses: ./.github/actions/proven
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      # Flutter stable pinned to the SAME version the desktop dev box runs
-      # (3.47.1), so CI and the owner's machine agree. It has to be: the runner
-      # calls `DartProject::set_impeller_switch`, which 3.44.7's Windows
-      # embedder does not have, so a stale pin fails to compile main.cpp. The pub
-      # cache is cached below; the SDK is not (see the note on caches above).
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          flutter-version: 3.47.1
-          channel: stable
-      - name: Cache pub packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.pub-cache
-          key: pub-${{ runner.os }}-${{ hashFiles('flutter_ui/pubspec.lock') }}
-          restore-keys: pub-${{ runner.os }}-
-      - name: flutter pub get
-        working-directory: flutter_ui
-        run: flutter pub get
-      - name: flutter analyze
-        working-directory: flutter_ui
-        run: flutter analyze
-      # Build the bridge cdylib on Linux: proves nothing Windows-only leaks
-      # outside the shared-texture cfg gates. Default features (media + render)
-      # are the shipped Linux build; the Windows-only D3D path lives behind
-      # `--features shared-texture`, off here.
-      #
-      # This runs BEFORE `flutter test`, not after: frb binds by content hash, so
-      # the `test/frb/` suites load `target/debug/liblumit_bridge.so` and drive
-      # the real engine. With the build after them, every one of those
-      # suites failed on a library that had not been built yet.
-      #
-      # The package is `lumit_bridge` (underscore, so the cdylib is named for the
-      # Dart import); `-p lumit-bridge` matches nothing and errors.
-      - name: Build the bridge (liblumit_bridge.so)
-        run: cargo build -p lumit_bridge
-      # Two passes. Flutter fans test files out across cores as isolates of one
-      # process, and the frb suites share one engine in that process. Opening
-      # or importing a project clears the engine's project registry wholesale
-      # (`adopt` in `api/state.rs`), so an open in one file forgets every other
-      # file's projects mid-test: the session-restore test lost its arrangement
-      # a few times a day this way, a different victim per run, each passing
-      # alone. The files that open a project are tagged `opens-project`
-      # (`dart_test.yaml`); everything else runs in parallel first, then those
-      # run one at a time with nothing left to forget.
-      #
-      # `LUMIT_NO_ZERO_COPY_VIEWER` declares this runner transportless. It has
-      # no GPU: wgpu lands on Mesa's lavapipe, whose `vkAllocateMemory` refuses
-      # the exportable allocation the DMA-BUF path needs, so every Viewer frame
-      # is dropped at the publish step and none reaches Dart. Zero-copy is the
-      # only transport, so the six tests that wait for a frame skip
-      # here — see `test/frb/frb_test_support.dart`.
-      #
-      # --concurrency=1 for everything was the mitigation while every test
-      # process leaked one engine worker and GPU device per test: parallel
-      # processes together exhausted the runner. ProjectReference::close()
-      # ended the pile-up (70017d2b).
-      - name: flutter test
-        working-directory: flutter_ui
-        env:
-          LUMIT_NO_ZERO_COPY_VIEWER: "1"
-        run: flutter test --exclude-tags opens-project
-      - name: flutter test (files that open a project, one at a time)
-        working-directory: flutter_ui
-        env:
-          LUMIT_NO_ZERO_COPY_VIEWER: "1"
-        run: flutter test --tags opens-project --concurrency=1
-      # Lint the Linux DMA-BUF zero-copy Viewer path: the Vulkan/ash
-      # export code in `lumit-gpu/src/shared_linux.rs` lives behind
-      # `shared-texture-linux` and cfg(target_os = "linux"), so it is only ever
-      # compiled here (the authoring box is Windows).
-      #
-      # It is named explicitly, with the feature spelled out, on purpose. The
-      # `linux` job's `cargo clippy --workspace` does reach this file today —
-      # the bridge has `shared-texture-linux` on by default and resolver 3
-      # unifies that down to lumit-gpu — but that is coverage by side effect: a
-      # future default-feature change or a `--no-default-features` run would drop
-      # it silently and nobody would notice until a Linux user did. This step
-      # says what it covers, so it cannot stop covering it by accident.
-      #
-      # `-D warnings` matches the rest of CI. The runtime verification (does a
-      # picture actually appear) is not CI-testable on a GPU-less runner and
-      # stays the collaborator's (docs/GUIDE §9).
-      - name: Lint the Linux DMA-BUF path (shared-texture-linux)
-        run: cargo clippy -p lumit-gpu --all-targets --features shared-texture-linux -- -D warnings
-      # The real gate: the Flutter Linux runner (linux/, GTK, the multi-window
-      # plugin's Linux side) compiles and links. That includes
-      # `linux/runner/viewer_texture_bridge.cc` — it is listed unconditionally in
-      # `linux/runner/CMakeLists.txt` and is not behind any feature or define, so
-      # this step is the compile gate for the C++ half of the zero-copy Viewer,
-      # the same way the clippy step above is for the Rust half.
-      - name: flutter build linux --release
-        working-directory: flutter_ui
-        run: flutter build linux --release
-      # The runner's two decisions about a machine with two graphics cards:
-      # whether to take the engine's texture, and whether to ask for the NVIDIA
-      # card. Wrong answers crash a laptop nobody here has, so they sit in a
-      # header with no GTK or EGL in it and this runs them. Not part of the
-      # Flutter build, which has no test step for runner code.
-      - name: Test the runner's graphics card decisions
-        working-directory: flutter_ui/linux/runner
-        run: |
-          out="$RUNNER_TEMP/gpu_device_match_test"
-          c++ -std=c++17 -Wall -Wextra -Werror gpu_device_match_test.cc -o "$out"
-          "$out"
+          job: no-media
+          key: ${{ fromJSON(needs.plan.outputs.jobs)['no-media'] }}
 
-  web:
-    name: browser build (wasm32 engine + Flutter web)
+  ofx:
+    name: OFX conformance (openfx-misc, ntsc-rs)
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['ofx']
     runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # master
-        with:
-          toolchain: stable
-      # rust-toolchain.toml picks the version; the target goes on that one.
-      - run: rustup target add wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      # The tool that writes the page's half of the bridge has to match the
-      # library's version exactly, so it is read from the lock file.
-      - name: Install wasm-bindgen
-        run: |
-          version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')
-          wasm-bindgen --version 2>/dev/null | grep -q " $version$" \
-            || cargo install wasm-bindgen-cli --version "$version" --locked
-      # build-web.ps1 runs wasm-opt on the engine's wasm when it is on PATH.
-      # Pinned to a release and its checksum, like FFmpeg in the jobs below.
-      - name: Install wasm-opt (binaryen)
-        env:
-          BINARYEN: version_133
-          BINARYEN_SHA256: 2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489
-        run: |
-          url="https://github.com/WebAssembly/binaryen/releases/download/${BINARYEN}/binaryen-${BINARYEN}-x86_64-linux.tar.gz"
-          curl -fsSL --retry 5 --retry-all-errors "$url" -o "$RUNNER_TEMP/binaryen.tar.gz"
-          echo "$BINARYEN_SHA256  $RUNNER_TEMP/binaryen.tar.gz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/binaryen.tar.gz" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/binaryen-${BINARYEN}/bin" >> "$GITHUB_PATH"
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        id: flutter
-        with:
-          flutter-version: 3.47.1
-          channel: stable
-      - name: Cache pub packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.pub-cache
-          key: pub-${{ runner.os }}-${{ hashFiles('flutter_ui/pubspec.lock') }}
-          restore-keys: pub-${{ runner.os }}-
-      # The fallback fonts build-web.ps1 serves with the app. Flutter lists
-      # them, so a new Flutter starts a new cache.
-      - name: Cache fallback fonts
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/web-fonts
-          key: web-fonts-${{ steps.flutter.outputs.VERSION }}
-      - name: flutter pub get
-        working-directory: flutter_ui
-        run: flutter pub get
-      - name: Build
-        shell: pwsh
-        env:
-          LUMIT_WEB_FONTS: ${{ runner.temp }}/web-fonts
-        run: ./scripts/build-web.ps1
-      - name: Keep the build
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: lumit-web
-          path: flutter_ui/build/web
-          retention-days: 7
-
-  # An extension's page is drawn by WebKitGTK from the runner
-  # (linux/runner/extension_views.cc), which no `flutter test` reaches: there
-  # is no window and no runner in one. This puts a page up on a real window
-  # under Xvfb and has it report back.
-  #
-  # A job of its own because `flutter test -d linux` builds the debug app, the
-  # engine with it, from nothing. As a step of `flutter-linux`, behind that
-  # job's release build, it took the job past half an hour.
-  #
-  # Setup is the `ui-budget` job's.
-  extension-page-linux:
-    name: extension page on a real window (Linux)
-    runs-on: ubuntu-latest
+    timeout-minutes: 60
     env:
-      FFMPEG_ASSET: ffmpeg-n8.1.2-50-g1a748fe2cd-linux64-gpl-shared-8.1
-      FFMPEG_SHA256: 35dc428bf78d3f8a4447a68707338ecf9560ebcc7459967974f9ff5b1f84be24
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
-        with:
-          toolchain: stable
-      - name: Install desktop, Flutter and Xvfb dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            pkg-config libasound2-dev libgl-dev libegl-dev libgles-dev \
-            libxkbcommon-dev libxkbcommon-x11-dev \
-            libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxcb1-dev \
-            libwayland-dev mesa-vulkan-drivers libclang-18-dev \
-            clang cmake ninja-build libgtk-3-dev libwebkit2gtk-4.1-dev \
-            xvfb libgl1-mesa-dri libegl-mesa0
-      # Identical to the `linux` job's; see there for the .pc prefix rewrite.
-      - name: Install FFmpeg 8.1 (BtbN shared build)
-        run: |
-          url="https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-31-13-27/${FFMPEG_ASSET}.tar.xz"
-          curl -fsSL --retry 5 --retry-all-errors "$url" -o "$RUNNER_TEMP/ffmpeg.tar.xz"
-          echo "$FFMPEG_SHA256  $RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/ffmpeg"
-          tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP/ffmpeg" --strip-components=1
-          root="$RUNNER_TEMP/ffmpeg"
-          sed -i "s|^prefix=.*|prefix=$root|" "$root"/lib/pkgconfig/*.pc
-          echo "PKG_CONFIG_PATH=$root/lib/pkgconfig:${PKG_CONFIG_PATH:-}" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$root/lib" >> "$GITHUB_ENV"
-          echo "$root/bin" >> "$GITHUB_PATH"
-      - name: Point bindgen at libclang
-        run: echo "LIBCLANG_PATH=/usr/lib/llvm-18/lib" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          flutter-version: 3.47.1
-          channel: stable
-      - name: Cache pub packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.pub-cache
-          key: pub-${{ runner.os }}-${{ hashFiles('flutter_ui/pubspec.lock') }}
-          restore-keys: pub-${{ runner.os }}-
-      - name: flutter pub get
-        working-directory: flutter_ui
-        run: flutter pub get
-      # WebKit starts a page in a sandbox of its own, which a hosted runner
-      # does not always allow, so that is off for this step and nowhere else.
-      - name: An extension's page on a real window (Xvfb)
-        working-directory: flutter_ui
-        env:
-          LUMIT_NO_ZERO_COPY_VIEWER: "1"
-          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: "1"
-        run: |
-          xvfb-run -a -s "-screen 0 1920x1080x24" \
-            flutter test integration_test/extension_page_test.dart -d linux
-
-  flutter-macos:
-    name: flutter frontend (macOS runner build)
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
-        with:
-          toolchain: stable
-      # The same extracted FFmpeg 8 keg the macOS Rust jobs take (the `check`
-      # job explains it). The build_pod.sh phase inside the Xcode build compiles
-      # the bridge crate, so rusty_ffmpeg needs the keg here, and the podspec's
-      # -L flags name its opt prefix — which the action creates on both the
-      # build and the cache-restore path. The exported pkg-config path stays for
-      # the same reason as the `check` job. Xcode's
-      # build environment inherits it from $GITHUB_ENV; it is not supplied by
-      # .cargo/config.toml, which deliberately sets no [env] block.
-      - name: FFmpeg 8.1.2 (extracted formula, cached keg)
-        id: ffmpeg
-        uses: ./.github/actions/ffmpeg8-macos
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          key: ffmpeg-${{ steps.ffmpeg.outputs.version }}
-      # The same pinned Flutter the Linux job takes, so the two agree.
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          flutter-version: 3.47.1
-          channel: stable
-      - name: Cache pub packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.pub-cache
-          key: pub-${{ runner.os }}-${{ hashFiles('flutter_ui/pubspec.lock') }}
-          restore-keys: pub-${{ runner.os }}-
-      - name: flutter pub get
-        working-directory: flutter_ui
-        run: flutter pub get
-      # The gate. Building the app runs CocoaPods for macos/Runner, so it
-      # resolves rust_builder/macos/lumit_bridge.podspec by the plugin's pubspec
-      # name — a podspec named anything else fails here — then compiles the Swift
-      # runner (MainFlutterWindow, the IOSurface ViewerTextureBridge) and
-      # links the bridge static library with the podspec's OTHER_LDFLAGS.
-      #
-      # It is the debug build the page test at the end makes, and the only one
-      # here. A release build beside it compiled the engine from nothing a
-      # second time and took this job past half an hour, on the runners GitHub
-      # hands out fewest of. The release build is the nightly's (`macos-dmg` in
-      # release.yml), so a fault only it can show turns up there the next
-      # morning.
-      #
-      # analyze and test are not repeated: the Linux job already runs both, and
-      # neither is platform-specific. This job exists for the parts only a mac
-      # can compile.
-      # Host architecture only. A release build otherwise goes universal
-      # (x86_64 + arm64), and on an arm64 runner the x86_64 slice counts as
-      # cross-compilation, which pkg-config-rs refuses outright ("has not been
-      # configured to support cross-compilation"). Forcing it with
-      # PKG_CONFIG_ALLOW_CROSS would be the wrong answer: Homebrew's ffmpeg
-      # holds one architecture, so it would hand arm64 link flags to an x86_64
-      # link. A universal build needs both kegs present and is out of scope for
-      # this gate, which exists to compile the Swift runner and resolve the
-      # podspec — both of which the host slice does.
-      # The app icon is an Icon Composer document, and only actool from
-      # Xcode 26 or newer compiles one. Runner images carry several Xcodes and
-      # the default is not always the newest, so pick the newest explicitly and
-      # say so plainly if it is still too old — an unreadable actool error at
-      # the end of a ten-minute build is not a diagnosis.
-      - name: Select the newest Xcode (26+ for the .icon)
-        run: |
-          latest="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
-          sudo xcode-select -s "$latest"
-          ver="$(xcodebuild -version | head -1 | awk '{print $2}')"
-          echo "Using Xcode $ver ($latest)"
-          [ "${ver%%.*}" -ge 26 ] || {
-            echo "::error::Xcode $ver cannot compile assets/brand/lumit-icon.icon (needs 26+)"
-            exit 1
-          }
-      # The macOS half of extension panels (macos/Runner/ExtensionViews.swift)
-      # compiles and runs in this step: a page is put up in the real runner and
-      # reports back. See `extension-page-linux` for the other half.
-      - name: Build the runner and put an extension's page on a real window
-        working-directory: flutter_ui
-        env:
-          FLUTTER_XCODE_ARCHS: arm64
-          FLUTTER_XCODE_ONLY_ACTIVE_ARCH: "YES"
-        run: flutter test integration_test/extension_page_test.dart -d macos
-
-  # The bridge's Dart and Rust glue is generated from crates/lumit-bridge/src/api
-  # (docs/17-BRIDGE-CONTRACT.md), and generated files are never edited by hand —
-  # so the only thing that keeps them honest is regenerating and checking nothing
-  # moved. Without this job a reworded doc comment, a renamed method or a new API
-  # function could sit in `api/**` with stale output checked in beside it, and the
-  # frontend would be reading a description of an engine that no longer exists.
-  # That is not hypothetical: it is how the Null layer arrived.
-  #
-  # Linux. Generating compiles lumit-bridge, so this job installs the same
-  # native dependencies the `linux` job does.
-  codegen-fresh:
-    name: bridge codegen is fresh (generate produces no diff)
-    runs-on: ubuntu-latest
-    env:
-      FFMPEG_ASSET: ffmpeg-n8.1.2-50-g1a748fe2cd-linux64-gpl-shared-8.1
-      FFMPEG_SHA256: 35dc428bf78d3f8a4447a68707338ecf9560ebcc7459967974f9ff5b1f84be24
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
-        with:
-          toolchain: stable
-      # The generator formats its Dart output, so it needs the SDK — pinned to
-      # the same version the other Flutter job takes.
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          flutter-version: 3.47.1
-          channel: stable
-      # Generating compiles lumit-bridge, so this job needs the same native
-      # dependencies the `linux` job installs — FFmpeg for rusty_ffmpeg and
-      # libclang 18 for bindgen. Without them `generate` fails while building
-      # rusty_ffmpeg, which looks like a codegen fault and is not one.
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            pkg-config libasound2-dev libgl-dev libegl-dev \
-            libxkbcommon-dev libxkbcommon-x11-dev \
-            libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxcb1-dev \
-            libwayland-dev mesa-vulkan-drivers libclang-18-dev
-      - name: Install FFmpeg 8.1 (BtbN shared build)
-        run: |
-          url="https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-31-13-27/${FFMPEG_ASSET}.tar.xz"
-          curl -fsSL --retry 5 --retry-all-errors "$url" -o "$RUNNER_TEMP/ffmpeg.tar.xz"
-          # Checked against the hash pinned beside the asset name above.
-          echo "$FFMPEG_SHA256  $RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/ffmpeg"
-          tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP/ffmpeg" --strip-components=1
-          root="$RUNNER_TEMP/ffmpeg"
-          sed -i "s|^prefix=.*|prefix=$root|" "$root"/lib/pkgconfig/*.pc
-          # PKG_CONFIG_PATH, not FFMPEG_PKG_CONFIG_PATH — the contributor's path;
-          # see the `linux` job for why.
-          echo "PKG_CONFIG_PATH=$root/lib/pkgconfig:${PKG_CONFIG_PATH:-}" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$root/lib" >> "$GITHUB_ENV"
-          echo "$root/bin" >> "$GITHUB_PATH"
-      - name: Point bindgen at libclang
-        run: echo "LIBCLANG_PATH=/usr/lib/llvm-18/lib" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      # The version is pinned once, on the runtime crate the generated glue links
-      # against (`flutter_rust_bridge = { version = "=2.12.0", … }`). Read it from
-      # there rather than restating it here: a generator that drifts from its
-      # runtime rewrites the whole tree, and this job would become the noisiest
-      # thing in CI while proving nothing.
-      - name: Read the pinned flutter_rust_bridge version
-        id: frb
-        run: |
-          v=$(sed -n 's/^flutter_rust_bridge = { version = "=\([0-9.]*\)".*/\1/p' \
-                crates/lumit-bridge/Cargo.toml)
-          test -n "$v" || { echo "no pinned version found in Cargo.toml"; exit 1; }
-          echo "pinned flutter_rust_bridge: $v"
-          echo "v=$v" >> "$GITHUB_OUTPUT"
-      - name: Install flutter_rust_bridge_codegen at the pinned version
-        run: cargo install flutter_rust_bridge_codegen --version "${{ steps.frb.outputs.v }}" --locked
-      - name: flutter pub get
-        working-directory: flutter_ui
-        run: flutter pub get
-      - name: Regenerate the bridge
-        working-directory: flutter_ui
-        run: flutter_rust_bridge_codegen generate
-      # If this fails, the fix is never to edit the generated file: run the same
-      # command from flutter_ui/ and commit what it writes.
-      #
-      # One known way to see a diff that is not a stale commit: part of the
-      # generated output quotes names from the Rust compiler's own derive
-      # expansion, so regenerating on a different `stable` than the one that last
-      # wrote the tree can shift a comment line. The cure is the same — regenerate
-      # on current stable and commit — but it is worth knowing before hunting for
-      # an API change that is not there.
-      - name: The checked-in generated tree must match
-        run: |
-          if ! git diff --exit-code; then
-            echo
-            echo "Generated bridge code is stale (docs/17-BRIDGE-CONTRACT.md)."
-            echo "Run 'flutter_rust_bridge_codegen generate' from flutter_ui/"
-            echo "and commit the result. Never edit generated files by hand."
-            exit 1
-          fi
-
-  coverage:
-    name: engine-crate coverage gate
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
-        with:
-          toolchain: stable
-          components: llvm-tools-preview
-      - uses: taiki-e/install-action@295d88030ae6db2cecc84c5a5940cb3d590099ae # main
-        with:
-          tool: cargo-llvm-cov
-      # No FFmpeg here: none of the crates below reaches lumit-media, so this
-      # job has nothing to link it into.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      # Engine crates must hold the line; the threshold may rise, never fall.
-      # The FFmpeg-free engine crates are all gated (measured 83–99% locally).
-      # lumit-gpu is held out while its kernel tests skip on adapterless runners,
-      # and lumit-ml for the same kind of reason: its inference half needs a model
-      # runtime no runner has.
-      #
-      # A new engine crate goes in this list as it is added. Three that did not
-      # are here now: the bounded-ingress reader, the broker handshake and the
-      # governor's ledger are each a crate whose whole job is to be correct
-      # about a number, which is the kind of code a gate is for.
-      - run: >
-          cargo llvm-cov
-          -p lumit-core -p lumit-project -p lumit-eval
-          -p lumit-cache -p lumit-flow -p lumit-text -p lumit-colour
-          -p lumit-track -p lumit-roto
-          -p lumit-ingress -p lumit-peer -p lumit-budget
-          --fail-under-lines 80
-
-  # The OFX host's conformance pass against real third-party plugins
-  # (docs/impl/ofx-host.md §5 item 1). Items 3 and 4 of that plan — a retimer's
-  # sampled frames reaching the frame key, and a failed plugin badging its layer
-  # through the bridge — are ordinary tests and run in the three suite jobs
-  # above; what needs a job of its own is the bench, because it is eighty
-  # plugins that have to be built before anything can be asked of them.
-  #
-  # The FFmpeg and libclang setup is the `linux` job's: `lumit-bench` reaches
-  # `lumit-render`, which reaches `lumit-media`, so the runner that fetches the
-  # plugins is a runner that compiles the engine.
-  #
-  # LUMIT_REQUIRE_OFX_BENCH is deliberately NOT set yet: nobody has watched this
-  # job build openfx-misc from source on a hosted runner, and a gate is only
-  # worth having where it has been shown to hold (the same reasoning as
-  # LUMIT_REQUIRE_GPU in the `linux` job). Until then the runner prints why the
-  # bench is absent and the pass runs against Lumit's own test plugin. Flip it on
-  # the day a run proves the build works — that is the overview's open question
-  # about how the bench reaches CI, answered by evidence rather than by hope.
-  ofx-conformance:
-    name: OFX conformance bench (openfx-misc, ntsc-rs)
-    # Not run for pull requests into nightly: it gates nothing there, and a
-    # push to nightly or main, or a pull request into main, still runs it.
-    if: github.event_name != 'pull_request' || github.base_ref == 'main'
-    runs-on: ubuntu-latest
-    env:
-      FFMPEG_ASSET: ffmpeg-n8.1.2-50-g1a748fe2cd-linux64-gpl-shared-8.1
-      FFMPEG_SHA256: 35dc428bf78d3f8a4447a68707338ecf9560ebcc7459967974f9ff5b1f84be24
       LUMIT_OFX_BENCH: ${{ github.workspace }}/target/ofx-bench
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+      - uses: ./.github/actions/linux
         with:
-          toolchain: stable
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends             pkg-config libasound2-dev libgl-dev libegl-dev             libxkbcommon-dev libxkbcommon-x11-dev             libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxcb1-dev             libwayland-dev libclang-18-dev cmake
-      - name: Install FFmpeg 8.1 (BtbN shared build)
-        run: |
-          url="https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-31-13-27/${FFMPEG_ASSET}.tar.xz"
-          curl -fsSL --retry 5 --retry-all-errors "$url" -o "$RUNNER_TEMP/ffmpeg.tar.xz"
-          # Checked against the hash pinned beside the asset name above.
-          echo "$FFMPEG_SHA256  $RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/ffmpeg"
-          tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP/ffmpeg" --strip-components=1
-          root="$RUNNER_TEMP/ffmpeg"
-          sed -i "s|^prefix=.*|prefix=$root|" "$root"/lib/pkgconfig/*.pc
-          echo "PKG_CONFIG_PATH=$root/lib/pkgconfig:${PKG_CONFIG_PATH:-}" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$root/lib" >> "$GITHUB_ENV"
-          echo "$root/bin" >> "$GITHUB_PATH"
-      - name: Point bindgen at libclang
-        run: echo "LIBCLANG_PATH=/usr/lib/llvm-18/lib" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      # The **bundles only**, not the checkouts they were built from: the
-      # runner's `ensure` hands back a folder that already has bundles in it
-      # without looking at a compiler, so a green run pays for the eighty
-      # plugins once and never unpacks their source again.
+          cache: linux
       - name: Cache the built bench
+        id: bench
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/ofx-bench/*.ofx.bundle
           key: ofx-bench-${{ runner.os }}-v1
+      # Builds the engine as well, so only when the plugins aren't there already.
       - name: Fetch and build the bench (openfx-misc, ntsc-rs)
+        if: steps.bench.outputs.cache-hit != 'true'
         run: cargo run --release -p lumit-bench --bin ofx-bench
       - name: Describe, instance and render every plugin in every context
         run: cargo test -p lumit-ofx --test conformance -- --nocapture
@@ -1167,162 +673,49 @@ jobs:
           name: ofx-conformance
           path: target/ofx-conformance.md
           if-no-files-found: ignore
+      - uses: ./.github/actions/proven
+        with:
+          job: ofx
+          key: ${{ fromJSON(needs.plan.outputs.jobs)['ofx'] }}
 
-  # Handle fuzzing under AddressSanitizer (docs/impl/ofx-host.md §5 item 2).
-  # A job of its own because it is the one thing in the tree that needs a
-  # nightly compiler: `-Zsanitizer=address` is unstable. The ordinary suites
-  # keep running the same target unsanitised, where it is a fast assertion about
-  # status codes; here it is the other half of the promise — that refusing a
-  # forged handle also never reads a byte it should not have.
-  #
-  # std is not rebuilt with the sanitiser (`-Zbuild-std` would, and costs a
-  # whole standard library per run): the host's own code is instrumented, which
-  # is where handles are decoded. Leak detection is off because the host leaks
-  # deliberately — the `OfxHost` a plugin holds must outlive everything
-  # (docs/impl/ofx-host.md §1) and registry slots are never reused.
-  ofx-handle-fuzz:
+  # A forged handle must be refused without reading a byte it shouldn't. Needs the
+  # nightly compiler for the sanitiser. The host leaks on purpose.
+  ofx-fuzz:
     name: OFX handle fuzzing (ASan)
-    runs-on: ubuntu-latest
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['ofx-fuzz']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     env:
       RUSTFLAGS: -Zsanitizer=address
       ASAN_OPTIONS: detect_leaks=0
-      # A longer soak than a developer's `cargo test` runs, since this job does
-      # nothing else.
       LUMIT_OFX_FUZZ_ITERS: 20000
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
-        with:
-          toolchain: nightly
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      # `+nightly` explicitly: rust-toolchain.toml pins stable for the whole
-      # repository, and it wins over whichever toolchain the step above made the
-      # default - so without this cargo runs stable and `-Zsanitizer` is refused.
+      - run: rustup toolchain install nightly --profile minimal
       - run: cargo +nightly test -p lumit-ofx --test handle_fuzz --target x86_64-unknown-linux-gnu
-
-  no-hex-outside-theme:
-    name: design-token lint (no hex literals outside the theme module)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # All colours live in the Flutter theme (flutter_ui/lib/theme/); no Rust
-      # crate may carry one.
-      - run: |
-          hits=$(grep -rnE 'Color32::from_rgb|#[0-9a-fA-F]{6}' crates --include='*.rs' || true)
-          if [ -n "$hits" ]; then
-            echo "Colour values outside the theme (docs/GUIDE.md, Design):"
-            echo "$hits"
-            exit 1
-          fi
-      # The Rust grep above guarded a frontend that no longer exists:
-      # every widget now lives in Dart, so that is where a stray hex actually
-      # gets written. flutter_ui/lib/theme/ is the one place colours may be
-      # spelled out (its own header says so); everywhere else must read a token
-      # off LumitTheme, or the seven colour schemes and any custom theme simply
-      # do not reach that pixel.
-      #
-      # Three shapes are caught: a hex Color(0x...) literal, Material's Colors.*
-      # palette (a named hex by another route), and a Color.fromARGB/fromRGBO
-      # built entirely from number literals. A fromARGB whose channels come from
-      # variables is how a *stored* colour is rebuilt — that is data, not a
-      # design decision, so it passes. Fully transparent (0x00000000) passes
-      # too: it is the absence of a colour, not a choice of one.
-      - name: Dart-side design-token lint (flutter_ui/lib outside theme/)
-        run: |
-          hits=$(
-            grep -rnP "Color\(0x(?!00000000)[0-9a-fA-F]{8}\)|\bColors\.[a-zA-Z]|Color\.from(ARGB|RGBO)\( *[0-9][^,]*, *[0-9][^,]*, *[0-9]" \
-              flutter_ui/lib --include='*.dart' \
-            | grep -v '^flutter_ui/lib/theme/' || true
-          )
-          if [ -n "$hits" ]; then
-            echo "Colour values outside flutter_ui/lib/theme/ (docs/GUIDE.md, Design):"
-            echo "$hits"
-            echo
-            echo "Read the colour off LumitTheme instead; add a token if none fits."
-            exit 1
-          fi
-
-      # Two keys Icon Composer 26 writes into the .icon that actool then cannot
-      # compile — the script says which and why. Run here, on Linux, in about a
-      # second: without it the same mistake surfaces five minutes into the macOS
-      # build job and reads as a corrupt icon file.
-      - name: Icon Composer keys actool cannot compile
-        run: python3 scripts/check-icon.py
-
-  comment-ratchet:
-    name: comments (none added, the baseline only falls)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: python3 scripts/comments.py check
-
-  # clippy cannot enforce the no-panic rule (docs/14 §4) on the bridge's frb
-  # API. `#[frb(...)]` is a proc-macro attribute, and clippy's restriction lints
-  # (unwrap_used, expect_used, panic, todo, unimplemented) skip code that comes
-  # out of a macro expansion — so every function annotated with it is invisible
-  # to the crate's own `deny`. Verified by removing the attribute from one
-  # function: the lints fire immediately, and are silent again once it is back.
-  #
-  # That exempts exactly the wrong code. crates/lumit-bridge/src/api is the
-  # surface Dart calls, where an `unwrap` is an unguarded panic unwinding across
-  # the FFI boundary. This grep covers the blind spot until the lints see
-  # through the macro; every call there must return Result<_, BridgeError> or
-  # degrade deliberately.
-  # Dependency hygiene (docs/14-ENGINEERING-RULES.md §9). Four questions, all
-  # of them about code nobody here wrote: is a dependency's licence one a GPLv3
-  # program may carry, does any of them have a published advisory, is anything
-  # pinned by a wildcard, and does any of it come from somewhere other than
-  # crates.io. The rules and the reasoning live in deny.toml — including the
-  # three unmaintained-crate advisories that are deliberately ignored, each with
-  # what it would take to leave it.
-  #
-  # No FFmpeg or desktop libraries are installed here on purpose: cargo-deny
-  # reads Cargo.lock and the crate manifests, never the C libraries a build
-  # would link, so this job stays a fast one.
-  cargo-deny:
-    name: dependency hygiene (licences, advisories, sources)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The upstream action rather than `cargo install cargo-deny`: it ships the
-      # binary and caches the advisory database, so this job is seconds rather
-      # than a three-minute build of a tool that checks a lock file.
-      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+      - uses: ./.github/actions/proven
         with:
-          command: check
+          job: ofx-fuzz
+          key: ${{ fromJSON(needs.plan.outputs.jobs)['ofx-fuzz'] }}
 
-  no-panics-in-frb-api:
-    name: bridge lint (no panic paths in the frb API surface)
-    runs-on: ubuntu-latest
+  # Nobody is watching a pull request once it has merged, so a failure here opens
+  # an issue, and the next run that passes closes it.
+  report:
+    name: say what failed
+    needs: [plan, linux, checks, windows-lint, windows, windows-render, macos-lint, dart, app-linux, codegen, deps, macos, web, coverage, performance, ui-budget, no-media, ofx, ofx-fuzz]
+    if: >-
+      !cancelled() && contains(fromJSON('["refs/heads/main", "refs/heads/nightly"]'), github.ref) &&
+      (github.event_name == 'push' || inputs.tier == 'full')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: |
-          # Only the *shipping* half of each file is linted: everything from a
-          # `#[cfg(test)]` onward is test code, which may legitimately `expect`
-          # and is on no path Dart calls. This used to exclude src/api/tests.rs
-          # by name, on the reasoning that excluding one known file beat
-          # teaching a grep where a test module begins — which held right up
-          # until a second file grew an inline one (worker_thread.rs), and the
-          # job started failing on code that was never on the API surface.
-          # A file that is test code end to end carries no `#[cfg(test)]` of its
-          # own to stop at, so those go by name: `tests.rs` and `*_tests.rs`, the
-          # repository's two spellings. Naming one such file was what broke when
-          # a second one arrived (layer/style_tests.rs).
-          hits=$(
-            find crates/lumit-bridge/src/api crates/lumit-bridge/src/api.rs \
-              -name '*.rs' -type f \
-              ! -name 'tests.rs' ! -name '*_tests.rs' \
-            | while read -r file; do
-                awk -v f="$file" \
-                  '/^#\[cfg\(test\)\]/ { exit } { print f ":" NR ":" $0 }' "$file"
-              done \
-            | grep -E '\.unwrap\(\)|\.expect\(|\btodo!\(|\bunimplemented!\(|\bpanic!\(' \
-            || true)
-          if [ -n "$hits" ]; then
-            echo "Panic paths in the frb API surface, which clippy cannot see"
-            echo "(docs/14-ENGINEERING-RULES.md §4). Return Result<_, BridgeError>:"
-            echo "$hits"
-            exit 1
-          fi
+      - run: scripts/ci/report.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

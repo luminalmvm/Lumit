@@ -134,10 +134,13 @@ class GraphChannel {
   /// property nor an effect parameter but reads and writes like both.
   final bool retime;
   final (CompositionReference, UuidValue)? groupRetime;
+  final (CompositionReference, UuidValue)? group;
 
   /// True for the layer's Volume channel, in dB, written back through
   /// `setVolumeDb` the way the Retime goes through its own setter.
   final bool volume;
+
+  final bool flowRate;
 
   final BridgeTextSource? text;
 
@@ -215,7 +218,9 @@ class GraphChannel {
     this.linkedParam,
     this.retime = false,
     this.groupRetime,
+    this.group,
     this.volume = false,
+    this.flowRate = false,
     this.text,
     this.mask,
     this.maskValue,
@@ -292,6 +297,8 @@ List<GraphChannel> graphChannels({
   required List<BridgeLayerEntry> layers,
   required List<String> selected,
   bool stillPaths = false,
+  CompositionReference? comp,
+  List<BridgeLayerGroup> groups = const [],
 }) {
   final out = <GraphChannel>[];
   for (final path in selected) {
@@ -305,7 +312,19 @@ List<GraphChannel> graphChannels({
         break;
       }
     }
+    final group = comp == null
+        ? null
+        : groups.where((g) => groupFoldPrefix(g.id) == layerId).firstOrNull;
+    if (group != null) {
+      entry = layers
+          .where((e) =>
+              !e.info.switches.locked &&
+              (group.members.isEmpty ||
+                  group.members.contains(e.layer.internallayerId)))
+          .firstOrNull;
+    }
     if (entry == null) continue;
+    final name = group?.name ?? entry.info.name;
 
     // Retime: one channel, source time in seconds. An ordinary curve
     // here — the lens, the handles and the interp buttons all treat it as one.
@@ -336,6 +355,19 @@ List<GraphChannel> graphChannels({
         scalar: entry.info.volumeDb,
         entry: entry,
         volume: true,
+      ));
+      continue;
+    }
+
+    if (path == '${flowPath(layerId)}/${FlowRowKind.inputRate.name}') {
+      out.add(GraphChannel(
+        path: path,
+        id: path,
+        label: '${entry.info.name} · ${FlowRowKind.inputRate.label}',
+        colourIndex: out.length,
+        scalar: entry.info.flowInputRate,
+        entry: entry,
+        flowRate: true,
       ));
       continue;
     }
@@ -455,6 +487,8 @@ List<GraphChannel> graphChannels({
               ? [if (part != null) part]
               : materials
                   ? entry.info.materials ?? const <BridgeEffectInstanceInfo>[]
+              : group != null
+                  ? group.effects
               : driver
                   ? entry.info.drivers
               : styles
@@ -515,12 +549,13 @@ List<GraphChannel> graphChannels({
               out.add(GraphChannel(
                 path: path,
                 id: '$channelId#$i',
-                label: '${entry.info.name} · ${effectLabelOf(fx.name)} · '
+                label: '$name · ${effectLabelOf(fx.name)} · '
                     '${param.label} ${names[i]}',
                 colourIndex: out.length,
                 scalar: shown,
                 stored: identical(shown, parts[i]) ? null : parts[i],
                 entry: entry,
+                group: group == null ? null : (comp!, group.id),
                 rowKeys: rowKeys,
                 effect: fx,
                 param: param,
@@ -533,12 +568,13 @@ List<GraphChannel> graphChannels({
           out.add(GraphChannel(
             path: path,
             id: channelId,
-            label: '${entry.info.name} · '
+            label: '$name · '
                 '${inputs ? (entry.info.copy == null ? l10n.foldInputs : l10n.foldControls) : effectLabelOf(fx.name)} · '
                 '${param.label}',
             colourIndex: out.length,
             scalar: scalar,
             entry: entry,
+            group: group == null ? null : (comp!, group.id),
             effect: fx,
             param: param,
             linkedParam: linkedParam,
@@ -756,6 +792,9 @@ List<BridgeKeyframe> withKeyAt(
 /// frames with the magnet off).
 double keyFrame(BridgeKeyframe key, double fps) =>
     laneKeyFrame(key, fps);
+
+int keyHeldFrame(BridgeKeyframe key, double fps) =>
+    (keyFrame(key, fps) + 1e-6).floor();
 
 /// A number as this pane's readouts write it: whole numbers plain, everything
 /// else to two places — the same hand the dope sheet's own numbers are set in.

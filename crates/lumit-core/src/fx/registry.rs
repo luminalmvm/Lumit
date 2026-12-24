@@ -512,6 +512,10 @@ pub trait EffectDef: Sync + Send + 'static {
         false
     }
 
+    fn stays_on_art(&self) -> bool {
+        false
+    }
+
     fn presets(&self) -> &'static [crate::fx::presets::EffectPreset] {
         &[]
     }
@@ -744,14 +748,14 @@ pub trait EffectDef: Sync + Send + 'static {
     /// Why the last frame this definition rendered was a placeholder rather
     /// than the effect's own work, if it was (docs/12 §2.3).
     ///
-    /// `None` for every built-in: a built-in cannot fail — a missing input is a
-    /// passthrough, never a fault. A plugin can, because it is somebody else's
-    /// code in somebody else's process, and when it does the layer wants a calm
-    /// badge rather than a stopped comp. The dispatch seam reads this straight
-    /// after the render and files it under the op's instance, or answers
-    /// [`STOPPED`] for a frame stopped part way, which is no fault.
+    /// `None` for every built-in, and [`STOPPED`] for a frame stopped part way,
+    /// which is no fault.
     fn last_error(&self) -> Option<String> {
         None
+    }
+
+    fn switched_off(&self) -> bool {
+        false
     }
 
     /// Open one **live audio instance** of this effect — the mixer's way of
@@ -966,31 +970,6 @@ impl Catalogue {
             .map(|list| list.clone())
             .unwrap_or_default()
     }
-}
-
-/// Build the built-in catalogue from a list of modules and their effect types.
-///
-/// The whole of registration: one line per effect, in menu order. Expands to the
-/// `BUILTIN_DEFS` catalogue and the `BUILTINS` schema slice that the Add-effect
-/// menu, the bridge and the preset paths have always read, so nothing downstream
-/// changes shape.
-#[macro_export]
-macro_rules! catalogue {
-    ($($def:expr => $decl:ty),* $(,)?) => {
-        pub static BUILTIN_DEFS: $crate::fx::registry::Catalogue =
-            $crate::fx::registry::Catalogue::new(&[$(&$def),*]);
-
-        /// Every built-in effect's declaration, in the same order — the list the
-        /// Add-effect menu, the command palette, the preset browser and the
-        /// bridge have always read.
-        ///
-        /// Generated from the same line as `BUILTIN_DEFS`, so the two cannot
-        /// disagree about which effects exist or about what order they come in;
-        /// until the last effect migrated this was a four-thousand-line literal
-        /// held against the generated declarations by a test.
-        pub const BUILTINS: &[$crate::fx::schema::EffectSchema] =
-            &[$(<$decl as $crate::fx::registry::EffectMetadata>::SCHEMA),*];
-    };
 }
 
 /// The link between a declared parameter struct and its generated declaration.

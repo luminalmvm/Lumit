@@ -106,9 +106,10 @@ impl Scanlines {
     pub const DERIVED_ROLL_PX: ParamId = ParamId::new("derived.roll_px");
 
     pub fn derived_of(p: Params<'_>) -> (f32, f32) {
+        let top = crate::fx::schema::frame_rect(p).map_or(0.0, |[_, top, ..]| top);
         (
             p.float(Self::DERIVED_INTENSITY, 0.0),
-            p.float(Self::DERIVED_ROLL_PX, 0.0),
+            p.float(Self::DERIVED_ROLL_PX, 0.0) - top,
         )
     }
 
@@ -164,7 +165,9 @@ impl EffectDef for ScanlinesDef {
             Value::Float((folded as f32).clamp(0.0, 1.0)),
         );
         let period_px = (fl("scanline_period").unwrap_or(3.0) as f32 * cx.px_scale).max(1.0);
-        let roll_speed = fl("scanline_roll").unwrap_or(0.0);
+        let roll_speed = e
+            .mean_rate("scanline_roll", (0.0, lt), cx.context.clone())
+            .unwrap_or(0.0);
         push(
             Scanlines::DERIVED_ROLL_PX,
             Value::Float((roll_speed * lt * f64::from(period_px)) as f32),

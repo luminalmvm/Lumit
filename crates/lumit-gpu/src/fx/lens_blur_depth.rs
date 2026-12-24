@@ -175,7 +175,7 @@ pub(super) fn metres(
         pad: [0; 2],
         near_m: op.near_m,
         far_m: op.far_m,
-        focal_px: (focal_mm * w as f32 / op.sensor_w_mm.max(1.0)).max(1e-3),
+        focal_px: (focal_mm * op.frame[0] / op.sensor_w_mm.max(1.0)).max(1e-3),
         pad2: 0.0,
     };
     let ubuf = ctx

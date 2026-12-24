@@ -912,7 +912,8 @@ pub fn read_paths(
         let LayerKind::Shape { contents } = &layer.kind else {
             continue;
         };
-        if !layer.switches.visible {
+        let live = layer.in_point.0.to_f64() <= t && t < layer.out_point.0.to_f64();
+        if !layer.switches.visible || !live {
             continue;
         }
         let lt = crate::time::layer_time(t, layer.start_offset.0);

@@ -4634,6 +4634,43 @@ fn lens_flare_a_ghost_in_focus_is_a_picture_of_its_light() {
     }
 }
 
+#[test]
+fn lens_flare_fades_in_as_two_dim_things_cross() {
+    use crate::fx::lens_flare::detect::*;
+    let (w, h) = (320u32, 192u32);
+    let strength = |gap: f32, level: f32, fade: f32| {
+        let mut m = vec![0.0f32; (w * h * 4) as usize];
+        for (i, px) in m.chunks_exact_mut(4).enumerate() {
+            let (x, y) = ((i as u32 % w) as f32 + 0.5, (i as u32 / w) as f32 + 0.5);
+            for side in [-0.5, 0.5] {
+                let edge = 40.5 - (x - 160.0 - side * gap).hypot(y - 96.0);
+                px.iter_mut()
+                    .take(3)
+                    .for_each(|v| *v += level * edge.clamp(0.0, 1.0));
+            }
+        }
+        let found = detect_lights(&m, w, h, 1.0, fade, true, [1.0; 3], false, 1.0);
+        found.iter().map(|l| l.rgb[1]).sum::<f32>()
+    };
+    let fade = threshold_fade(1.0, 0.25);
+    let clear = strength(0.0, 2.0, fade);
+    assert!((clear / strength(0.0, 2.0, 0.25) - 1.0).abs() < 0.02);
+    for step in 0..=10 {
+        let crossing = strength(80.0 - 8.0 * step as f32, 0.6, fade);
+        assert!(
+            crossing < 0.04 * clear,
+            "{crossing} against {clear} at {step}"
+        );
+    }
+
+    assert_eq!(threshold_fade(1.0, 0.0), 0.0);
+    assert_eq!(threshold_fade(3.0, 0.25), 3.0);
+    for threshold in [0.0, 0.3, 0.5, 0.7] {
+        assert!((threshold_fade(threshold, 0.25) - 0.25).abs() < 0.003);
+    }
+    assert!(threshold_gate(1.0, 0.8, threshold_fade(0.8, 0.25)) > 0.8);
+}
+
 /// A light found in a picture is as bright wherever it sits on the detection
 /// tiles, and a half-size preview finds it as bright as full size does.
 #[test]
@@ -5811,7 +5848,7 @@ fn every_derived_spatial_id_is_one_the_effect_actually_derives() {
         ..ExpressionContext::detached()
     });
     let mut declaring = 0;
-    for def in BUILTIN_DEFS.iter() {
+    for def in BUILTIN_DEFS.builtins() {
         let name = def.schema().match_name;
         let spatial = def.derived_spatial();
         for p in def.schema().params {
@@ -5860,9 +5897,9 @@ fn every_derived_spatial_id_is_one_the_effect_actually_derives() {
         }
     }
     assert_eq!(
-        declaring, 7,
-        "Scanlines, the two flares, Transform points, Energy line, Audio spectrum and Depth \
-         points are the seven today"
+        declaring, 8,
+        "Scanlines, the two flares, Transform points, Energy line, Audio spectrum, Depth \
+         points and Custom shader are the eight today"
     );
 }
 

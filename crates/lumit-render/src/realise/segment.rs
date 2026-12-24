@@ -45,8 +45,9 @@ impl Realiser<'_> {
         let eye = [eye.0, eye.1, eye.2].map(|v| v as f32);
         // A shadow needs every caster's picture before anything is lit, so
         // where this segment has one, the lighting waits for the whole list.
-        let shadowed = casts_shadows(layers);
-        let maps = self.shadow_maps(layers, haze);
+        let shadowed = casts_shadows(layers) || crate::cloud::shades_any(haze, layers);
+        let model_maps = self.shadow_maps(layers, haze);
+        let mut maps = None;
         // There, a model is drawn after the 3D layers, whose casters it takes.
         let order = shadows::models_last(layers, shadowed);
         let mut early = None;
@@ -57,6 +58,9 @@ impl Realiser<'_> {
         let (seen, mut made) = self.scene_frame(camera, (width, height), layers);
         let mut scene_depths = Vec::with_capacity(layers.len());
         let mut emitters = Vec::new();
+        let cam_mat = camera.map(|pose| crate::export::camera_mat(width, height, pose));
+        let lets_go = haze.is_none() && scene_depth.is_none() && capture.is_none();
+        let mut averaged: Vec<Option<Smear>> = Vec::with_capacity(layers.len());
         for &i in &order {
             if region.is_none()
                 && self
@@ -89,7 +93,19 @@ impl Realiser<'_> {
                         });
                         each[i].0.and_then(|k| sets.get(k))
                     });
-                    let shadows = (casters.flatten(), maps.as_ref(), environment);
+                    let maps = (shadowed && model).then(|| {
+                        maps.get_or_insert_with(|| {
+                            let mut grows = vec![(1.0, 1.0); layers.len()];
+                            for (&k, g) in order.iter().zip(&grown) {
+                                grows[k] = *g;
+                            }
+                            let view = (eye, (width, height));
+                            self.with_cloud_shades(model_maps.clone(), haze, layers, &grows, view)
+                        })
+                        .as_ref()
+                    });
+                    let maps = maps.unwrap_or(model_maps.as_ref());
+                    let shadows = (casters.flatten(), maps, environment);
                     let seen = (!shadowed).then(|| {
                         let (w, h) = (width as f32, height as f32);
                         region.map_or([0.0, 0.0, w, h], |r| {
@@ -117,10 +133,12 @@ impl Realiser<'_> {
                 ));
                 laid
             });
+            let joined = claimed.is_some() || model_depth.is_some();
             if let Some(depth) = model_depth.filter(|_| claimed.is_none()) {
                 let holdout = matches!(&l.source, DrawSource::Model(m) if m.holds_out());
                 model_depths.push((linear_textures.len(), depth, (holdout, None)));
             }
+            let mut average = None;
             if shadowed {
                 // Timed now and finished once it is lit, below, so its row
                 // still shows the whole of its cost.
@@ -147,12 +165,23 @@ impl Realiser<'_> {
                     sharp.resize(linear_textures.len() + 1, None);
                     sharp[linear_textures.len()] = blurred;
                 }
+                if lets_go && !joined && !l.mb.is_empty() && !(l.three_d && below.is_some()) {
+                    let cov = l.mask_cov.as_ref().filter(|_| l.fx.is_empty());
+                    let mask = cov.map(|c| self.mask_texture(c, grow));
+                    let (at, own) = ((width, height), (in_space, mask.as_ref()));
+                    let smear = self.mb_average(l, &tex, grow, at, (cam_mat, None), own);
+                    tex = smear.0.clone();
+                    average = Some(smear);
+                }
                 self.layer_done(l, started, fx_ms);
             }
             grown.push(grow);
             linear_textures.push(tex);
             scene_depths.push(claimed);
+            averaged.push(average);
+            self.ctx.flush_if_heavy();
         }
+        let averaged = shadows::unpermute(averaged, &order);
         linear_textures = shadows::unpermute(linear_textures, &order);
         grown = shadows::unpermute(grown, &order);
         let waiting = shadows::unpermute(waiting, &order);
@@ -162,6 +191,10 @@ impl Realiser<'_> {
             .map(|(k, d, h)| (order[k], d, h))
             .collect();
         let emitters: Vec<_> = emitters.into_iter().map(|(k, e)| (order[k], e)).collect();
+        let maps = maps.unwrap_or_else(|| {
+            let view = (eye, (width, height));
+            self.with_cloud_shades(model_maps, haze, layers, &grown, view)
+        });
         if shadowed {
             let (sets, each) = early.unwrap_or_else(|| {
                 self.shadow_casters(layers, &linear_textures, &grown, width, height, eye)
@@ -206,7 +239,6 @@ impl Realiser<'_> {
             }
         }
         let models = crate::model_layer::joined(&self.ctx, &mut linear_textures, model_depths);
-        let cam_mat = camera.map(|pose| crate::export::camera_mat(width, height, pose));
         let gas = haze
             .filter(|_| scene_depth.is_none())
             .and_then(|h| self.cloud_gas(h, camera, (width, height), region, environment));
@@ -217,54 +249,34 @@ impl Realiser<'_> {
         let mask_textures: Vec<Option<wgpu::Texture>> = layers
             .iter()
             .zip(&grown)
-            .map(|(l, g)| l.mask_cov.as_ref().map(|cov| self.mask_texture(cov, *g)))
+            .zip(&averaged)
+            .map(|((l, g), average)| {
+                let own = |_: &_| average.is_none() && l.fx.is_empty();
+                let cov = l.mask_cov.as_ref().filter(own)?;
+                Some(self.mask_texture(cov, *g))
+            })
             .collect();
         // Per-layer motion blur (docs/06 §4): a blurring layer's
         // fx-processed texture is drawn at each sub-frame placement and
         // averaged into one smear by the shared helper both preview and export
         // call. The layer's real blend/opacity/matte then apply once to the
         // averaged image, at the 1:1 composite below.
-        let mb_textures: Vec<Option<(wgpu::Texture, lumit_gpu::composite::Region)>> =
-            linear_textures
-                .iter()
-                .zip(layers)
-                .zip(&grown)
-                .zip(&mask_textures)
-                .map(|(((tex, l), g), mask)| {
-                    (!l.mb.is_empty()).then(|| {
-                        // A grown picture is placed by the grown transform at every
-                        // sub-frame too, or the smear would be of a layer
-                        // in a different place from the one the composite draws.
-                        let mb: Vec<lumit_gpu::composite::MbSample> = if *g == (1.0, 1.0) {
-                            Vec::new()
-                        } else {
-                            let (dx, dy) = grow_offset(l.natural_size, *g);
-                            l.mb.iter()
-                                .map(|smp| lumit_gpu::composite::MbSample {
-                                    anchor: (smp.anchor.0 + dx, smp.anchor.1 + dy),
-                                    ..*smp
-                                })
-                                .collect()
-                        };
-                        self.compositor.motion_blur_average(
-                            &self.ctx,
-                            width,
-                            height,
-                            tex,
-                            l.picture_premultiplied(in_space),
-                            grow_size(l.natural_size, *g),
-                            if mb.is_empty() { &l.mb } else { &mb },
-                            l.three_d,
-                            l.pre,
-                            cam_mat,
-                            self.render_scale,
-                            self.samples,
-                            gas.as_ref().filter(|_| l.three_d),
-                            mask.as_ref(),
-                        )
+        let mb_textures: Vec<Option<Smear>> = linear_textures
+            .iter()
+            .zip(layers)
+            .zip(&grown)
+            .zip(&mask_textures)
+            .zip(averaged)
+            .map(|((((tex, l), g), mask), average)| {
+                (!l.mb.is_empty()).then(|| {
+                    average.unwrap_or_else(|| {
+                        let (at, own) = ((width, height), (in_space, mask.as_ref()));
+                        let seen = (cam_mat, gas.as_ref().filter(|_| l.three_d));
+                        self.mb_average(l, tex, *g, at, seen, own)
                     })
                 })
-                .collect();
+            })
+            .collect();
         let matte_textures: Vec<Option<wgpu::Texture>> = layers
             .iter()
             .map(|l| {
@@ -596,6 +608,18 @@ impl Realiser<'_> {
         )
     }
 
+    pub(super) fn cut(
+        &self,
+        picture: wgpu::Texture,
+        cov: Option<&(crate::draw::Bytes, u32, u32)>,
+    ) -> wgpu::Texture {
+        let Some(cov) = cov else {
+            return picture;
+        };
+        let mask = self.mask_texture(cov, (1.0, 1.0));
+        crate::fxops::layer_input::masked(self.compositor, &self.ctx, &picture, &mask)
+    }
+
     pub(super) fn mask_texture(
         &self,
         (rgba, w, h): &(crate::draw::Bytes, u32, u32),
@@ -604,8 +628,7 @@ impl Realiser<'_> {
         // A grown picture is placed over a wider quad, and the mask is sampled
         // across that quad, so a mask left at the layer's own size would
         // stretch, and its edge would move. Grown into the same margin with
-        // nothing in it: the copies Tile put outside the layer are outside the
-        // mask, which is what a mask means.
+        // nothing in it.
         let (mw, mh) = (
             ((*w as f32 * grow.0).round() as u32).max(*w),
             ((*h as f32 * grow.1).round() as u32).max(*h),
@@ -616,6 +639,47 @@ impl Realiser<'_> {
         }
         let linear = self.engine.linearise(&self.ctx, &src);
         lumit_gpu::fx::fit_centred(&self.ctx, linear, mw, mh)
+    }
+
+    fn mb_average(
+        &self,
+        l: &CompLayerDraw,
+        tex: &wgpu::Texture,
+        g: (f32, f32),
+        (width, height): (u32, u32),
+        (cam_mat, gas): (Option<glam::Mat4>, Option<&lumit_gpu::fx::cloud::Gas>),
+        (in_space, mask): (bool, Option<&wgpu::Texture>),
+    ) -> Smear {
+        // A grown picture is placed by the grown transform at every
+        // sub-frame too, or the smear would be of a layer
+        // in a different place from the one the composite draws.
+        let mb: Vec<lumit_gpu::composite::MbSample> = if g == (1.0, 1.0) {
+            Vec::new()
+        } else {
+            let (dx, dy) = grow_offset(l.natural_size, g);
+            l.mb.iter()
+                .map(|smp| lumit_gpu::composite::MbSample {
+                    anchor: (smp.anchor.0 + dx, smp.anchor.1 + dy),
+                    ..*smp
+                })
+                .collect()
+        };
+        self.compositor.motion_blur_average(
+            &self.ctx,
+            width,
+            height,
+            tex,
+            l.picture_premultiplied(in_space),
+            grow_size(l.natural_size, g),
+            if mb.is_empty() { &l.mb } else { &mb },
+            l.three_d,
+            l.pre,
+            cam_mat,
+            self.render_scale,
+            self.samples,
+            gas,
+            mask,
+        )
     }
 
     /// A 3D viewport's ground laid over `frame`, hidden wherever one of
@@ -652,3 +716,5 @@ impl Realiser<'_> {
         self.fx.ground(&self.ctx, &frame, &depth, tw, th, &op)
     }
 }
+
+type Smear = (wgpu::Texture, lumit_gpu::composite::Region);

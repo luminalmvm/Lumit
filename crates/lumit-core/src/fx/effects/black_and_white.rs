@@ -126,4 +126,8 @@ impl EffectDef for BlackAndWhiteDef {
     fn apply_cpu(&self, rgba: &mut [f32], _w: u32, _h: u32, p: Params<'_>) {
         cpu::black_and_white(rgba, &BlackAndWhite::read(p).packed());
     }
+
+    fn stays_on_art(&self) -> bool {
+        true
+    }
 }

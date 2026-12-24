@@ -83,6 +83,23 @@ void stretchToSpeed(
   final fps = _uiOf(context).model.fps;
   _forEach(context, targets, (entry) {
     final now = averageSpeed(entry, fps).abs();
+    final held = retimeKeysOf(entry);
+    if (held.isNotEmpty && held.every((k) => k.value == held.first.value)) {
+      final span = entry.info.span;
+      final from = held.first.value;
+      final length = (entry.info.outFrame - entry.info.inFrame) / fps;
+      BridgeKeyframe key(BridgeRational time, double value) => BridgeKeyframe(
+          time: time,
+          value: value,
+          interpIn: const BridgeSideInterp.linear(),
+          interpOut: const BridgeSideInterp.linear());
+      entry.layer.setRetimeProperty(
+          value: BridgeScalar.keyframed([
+        key(span.inPoint, from),
+        key(span.outPoint, from + length * percent.abs() / 100),
+      ]));
+      return;
+    }
     if (now < 1e-6) return;
     entry.layer.stretch(speedPercent: percent.abs() / now * 100);
   });
@@ -137,6 +154,7 @@ void setSpeedAtPlayhead(
   final fps = ui.model.fps;
   final at = ui.playheadFrame.value;
   _forEach(context, targets, (entry) {
+    if (at < entry.info.inFrame || at >= entry.info.outFrame) return;
     if (entry.info.retime == null) entry.layer.toggleRetimeProperty();
     final map = entry.layer.getRetimeProperty();
     if (map is! BridgeScalar_Keyframed) return;
@@ -155,6 +173,7 @@ void rampLayers(BuildContext context, List<BridgeLayerEntry> targets,
   final fps = model.fps;
   final at = _uiOf(context).playheadFrame.value;
   _forEach(context, targets, (entry) {
+    if (at < entry.info.inFrame || at >= entry.info.outFrame) return;
     if (entry.info.retime == null) entry.layer.toggleRetimeProperty();
     final map = entry.layer.getRetimeProperty();
     if (map is! BridgeScalar_Keyframed) return;
@@ -252,10 +271,13 @@ void reverseClips(BuildContext context, List<RetimeClip> clips) {
   final (fpsNum, fpsDen) = model.fpsExact;
   final fps = model.fps;
   _forEachClip(context, clips, (layer, clip) {
+    final heard = model.byId(layer.internallayerId)?.info.kind == BridgeLayerKind.audio;
     layer.setClipRetime(
         clip: clip.id,
         value: BridgeScalar.keyframed(reversedKeys(keysOf(clip.retime),
-            (seconds) => timeOfSubframe(seconds * fps, fpsNum, fpsDen))));
+            (seconds) => timeOfSubframe(seconds * fps, fpsNum, fpsDen),
+            endsSum: (clip.endFrame - clip.startFrame - (heard ? 0 : 1)) /
+                fps)));
   });
 }
 
@@ -383,7 +405,11 @@ void reverseLayers(BuildContext context, List<BridgeLayerEntry> targets) {
     if (map is! BridgeScalar_Keyframed) return;
     entry.layer.setRetimeProperty(
         value: BridgeScalar.keyframed(reversedKeys(map.field0,
-            (seconds) => timeOfSubframe(seconds * fps, fpsNum, fpsDen))));
+            (seconds) => timeOfSubframe(seconds * fps, fpsNum, fpsDen),
+            endsSum: (entry.info.inFrame +
+                    entry.info.outFrame -
+                    (entry.info.kind == BridgeLayerKind.audio ? 0 : 1)) /
+                fps)));
   });
 }
 

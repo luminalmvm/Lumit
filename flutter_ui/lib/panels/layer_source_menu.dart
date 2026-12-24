@@ -1,12 +1,15 @@
 
+import 'package:flutter/widgets.dart' show BuildContext;
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 
 import '../l10n/strings.dart';
+import '../shell/lottie_import_frb.dart' show asOneImport, importLottieFrb;
 import '../shell/menu_bar_frb.dart' show MenuEntry, PickListEntry;
 import '../shell/menu_layer_frb.dart' show selectedEntries;
 import '../state/file_dialogs.dart';
+import 'insert_footage.dart' show runInProject;
 import 'layer_fold_frb.dart' show asOneUndoStep;
 
 /// Whether a layer has a source to replace. Asks the engine, so it's for a menu
@@ -68,7 +71,8 @@ Iterable<ItemReference> _sources(List<ItemReference> roots) sync* {
   }
 }
 
-List<MenuEntry> replaceSourceRows(LumitState app, LumitUiState ui) {
+List<MenuEntry> replaceSourceRows(
+    BuildContext context, LumitState app, LumitUiState ui) {
   final project = app.project;
   if (project == null) return const [];
   final targets = selectedEntries(ui).where(canReplaceSource).toList();
@@ -98,27 +102,32 @@ List<MenuEntry> replaceSourceRows(LumitState app, LumitUiState ui) {
     MenuEntry.divider(),
     MenuEntry(
       l10n.replaceSourceChoose,
-      targets.isEmpty ? null : () => _choose(app, targets),
+      targets.isEmpty ? null : () => _choose(context, app, targets),
     ),
   ];
 }
 
-Future<void> _choose(LumitState app, List<BridgeLayerEntry> targets) async {
+Future<void> _choose(BuildContext context, LumitState app,
+    List<BridgeLayerEntry> targets) async {
   final project = app.project;
   if (project == null) return;
   final picked = await pickFootage();
-  if (picked.isEmpty) return;
+  if (picked.isEmpty || !context.mounted) return;
+  final path = picked.first;
   final before = _sources(project.getItems()).toList();
-  project.beginUndoGroup();
-  try {
-    if (!await app.importFootagePaths([picked.first])) return;
+  await asOneImport(app, () async {
+    final rest = await importLottieFrb(context, app, [path], front: false);
+    if (rest.isNotEmpty && !await app.importFootagePaths(rest)) return false;
     final fresh = _sources(project.getItems())
-        .where((i) =>
-            i is ItemReference_Footage && !before.any((b) => b.equals(item: i)))
+        .where((i) => !i.isUsed() && !before.any((b) => b.equals(item: i)))
         .firstOrNull;
-    if (fresh != null) replaceLayerSources(app, targets, fresh);
-  } finally {
-    project.endUndoGroup();
-  }
+    final source = fresh ??
+        switch (runInProject(project, path)) {
+          final run? => ItemReference.footage(run),
+          null => null,
+        };
+    if (source != null) replaceLayerSources(app, targets, source);
+    return source != null;
+  });
   app.notifyDocumentChanged();
 }

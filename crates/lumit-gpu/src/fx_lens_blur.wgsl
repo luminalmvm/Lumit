@@ -55,7 +55,7 @@ struct P {
     flat_middle: f32,
     tilt: f32,
     swing: f32,
-    pad0: u32,
+    corner_sq: f32,
     pad1: u32,
     pad2: u32,
 }
@@ -148,7 +148,7 @@ fn offset_of(j: vec2<i32>) -> vec2<f32> {
 
 fn curved(focus: f32, j: vec2<i32>) -> f32 {
     let o = offset_of(j);
-    var hh = dot(o, o) / (0.25 * (f32(p.w) * f32(p.w) + f32(p.h) * f32(p.h)));
+    var hh = dot(o, o) / p.corner_sq;
     if (p.flat_middle > 0.0) {
         let past = max(sqrt(hh) - p.flat_middle, 0.0) / max(1.0 - p.flat_middle, 1e-3);
         hh = past * past;

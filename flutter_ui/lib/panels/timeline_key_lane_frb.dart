@@ -226,7 +226,9 @@ class _KeyLaneState extends State<KeyLane> {
     _publish();
     final moved = widget.stretch.value;
     final stage = widget.onStageKeys;
-    if (stage != null && moved != null) {
+    if (moved == null) {
+      _tick.cancel();
+    } else if (stage != null) {
       _tick.tick(widget.project, () => stage(moved));
     }
     _pointer = Rect.fromCenter(center: d.globalPosition, width: 40, height: 0);

@@ -1,12 +1,18 @@
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
+import 'package:lumit_flutter/panels/graph_channels.dart';
+import 'package:lumit_flutter/panels/graph_edits.dart';
+import 'package:lumit_flutter/panels/layer_fold_frb.dart';
 import 'package:lumit_flutter/panels/timeline_group_row_frb.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:uuid/uuid.dart';
 
 import 'frb_test_support.dart';
@@ -49,7 +55,7 @@ void main() {
     testWidgets('moving a member down to another group keeps the target still',
         (tester) async {
       final p = withGroup(dressed: false);
-      final member = p.comp.getModel().groups.single.members.first;
+      final [member, held] = p.comp.getModel().groups.single.members;
       final target = p.comp.createLayerGroup(name: 'Destination');
       p.comp.moveGroupEntries(
           entries: [target], target: p.groupId, drop: BridgeGroupDrop.after);
@@ -59,6 +65,27 @@ void main() {
           (w) => w is TimelineEntryDrag && w.entry.id == member);
       final header = find.byKey(ValueKey('tl-group-name-$target'));
       final end = tester.getCenter(header);
+      p.comp
+          .getLayers()
+          .firstWhere((l) => l.internallayerId == held)
+          .setSwitch(switch_: BridgeLayerSwitch.locked, on_: true);
+      p.uiState.model.refresh();
+      p.uiState.setSelection(p.comp.getLayers());
+      await tester.pump();
+      final dropped = await tester.startGesture(tester.getCenter(source),
+          kind: PointerDeviceKind.mouse);
+      await dropped.moveBy(const Offset(30, 0));
+      await dropped.moveTo(end);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await dropped.up();
+      await tester.pumpAndSettle();
+      expect(
+          p.comp.getModel().groups.singleWhere((g) => g.id == target).members,
+          isEmpty);
+
+      p.uiState.setSelection(p.comp.getLayers());
+      await tester.pump();
       final drag = await tester.startGesture(tester.getCenter(source),
           kind: PointerDeviceKind.mouse);
       await drag.moveBy(const Offset(30, 0));
@@ -72,6 +99,49 @@ void main() {
       expect(groups.singleWhere((g) => g.id == target).members, [member]);
       expect(groups.singleWhere((g) => g.id == p.groupId).members,
           isNot(contains(member)));
+    });
+
+    test('Delete takes a key off an effect on the group', () {
+      final p = withGroup();
+      List<BridgeKeyframe> keys() => p.comp
+          .getGroupEffects(group: p.groupId)
+          .expand((fx) => fx.getInfo().values)
+          .map((v) => switch (v.value) {
+                BridgeEffectValue_Float(
+                  field0: BridgeScalar_Keyframed(:final field0)
+                ) =>
+                  field0,
+                _ => const <BridgeKeyframe>[],
+              })
+          .firstWhere((k) => k.isNotEmpty, orElse: () => const []);
+      final staged = p.comp.getGroupEffects(group: p.groupId);
+      final row = staged.single
+          .getInfo()
+          .values
+          .firstWhere((v) => v.value is BridgeEffectValue_Float)
+          .id;
+      staged.single.setValue(
+          id: row,
+          value: BridgeEffectValue.float(BridgeScalar.keyframed([
+            for (final frame in [0, 30])
+              BridgeKeyframe(
+                  time: p.comp.timeOfFrame(frame: frame),
+                  value: 5.0 + frame,
+                  interpIn: const BridgeSideInterp.linear(),
+                  interpOut: const BridgeSideInterp.linear())
+          ])));
+      final id = staged.single.id();
+      p.comp.getLayers().first.setEffects(effects: staged);
+      expect(keys(), hasLength(2));
+      final model = p.uiState.model..refresh();
+      final path = '${effectPath(groupFoldPrefix(p.groupId), '$id')}/$row';
+      final channels = graphChannels(
+          layers: model.layers,
+          selected: [path],
+          comp: p.comp,
+          groups: model.groups);
+      deleteKeysFromChannels(channels: channels, selectedKeys: {'$path#0'});
+      expect(keys().single.value, 35);
     });
 
     testWidgets('duplicating a header keeps its stack and empty descendants '

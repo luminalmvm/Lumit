@@ -40,16 +40,13 @@ impl LayerReference {
     pub fn set_clip_gain_keys(&self, clip: Uuid, value: BridgeScalar) -> Result<(), BridgeError> {
         let layer = self.item()?;
         let (mut clips, index) = self.clips_and_index(clip)?;
-        let animation = value.animation_at(clip_zero(&layer, &clips[index]))?;
-        if let lumit_core::anim::Animation::Static(db) = animation {
+        let next = value.written_on(&clips[index].gain_db, clip_zero(&layer, &clips[index]))?;
+        if let lumit_core::anim::Animation::Static(db) = next.animation {
             if !db.is_finite() {
                 return Err(BridgeError::InvalidTime);
             }
         }
-        clips[index].gain_db = Property {
-            animation,
-            extra: serde_json::Map::new(),
-        };
+        clips[index].gain_db = next;
         self.commit_clips(clips)
     }
 }

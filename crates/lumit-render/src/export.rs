@@ -1501,10 +1501,14 @@ impl ExportSpec {
 }
 
 /// A chosen output rate as the exact rational the encoder is stamped with:
-/// thousandths, reduced — 29.97 → 2997/100, 60 → 60/1. Millihertz is finer
-/// than any delivery rate needs and keeps the arithmetic in integers.
+/// 29.97 → 30000/1001, 60 → 60/1, and any other in thousandths, reduced.
 pub fn fps_rational(fps: f64) -> (i32, i32) {
     let clamped = fps.clamp(1.0, 1000.0);
+    if let Some(ntsc) =
+        lumit_core::time::FrameRate::from_decimal(clamped).filter(|rate| rate.den() == 1001)
+    {
+        return (ntsc.num() as i32, 1001);
+    }
     let mut num = (clamped * 1000.0).round() as i64;
     let mut den = 1000i64;
     let gcd = {
@@ -1859,6 +1863,7 @@ fn open_sink(
             Sink::Images {
                 encoder,
                 size: (tw, th),
+                path: out_path.to_path_buf(),
                 written: 0,
             }
         }
@@ -2124,14 +2129,6 @@ mod tests {
             }
             other => Some(other),
         }
-    }
-
-    #[test]
-    fn fps_rational_keeps_fractional_rates_exact() {
-        assert_eq!(fps_rational(60.0), (60, 1));
-        assert_eq!(fps_rational(29.97), (2997, 100));
-        assert_eq!(fps_rational(23.976), (2997, 125));
-        assert_eq!(fps_rational(0.0), (1, 1), "clamped, never zero");
     }
 
     #[test]

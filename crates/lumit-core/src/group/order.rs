@@ -229,6 +229,7 @@ impl GroupOrder {
     pub fn duplicate_group(
         comp: &Composition,
         id: Uuid,
+        follow: impl FnOnce(&[Layer], &mut [Layer]),
     ) -> Result<(Uuid, crate::ops::Op), OpError> {
         use crate::ops::Op;
         let mut order = Self::read(comp)?;
@@ -255,8 +256,15 @@ impl GroupOrder {
         let mut value =
             serde_json::to_value((originals, &groups)).map_err(|_| OpError::InvalidGroup)?;
         crate::edits::refresh_ids(std::slice::from_mut(&mut value), std::iter::empty());
-        let (layers, mut copies): (Vec<Layer>, Vec<LayerGroup>) =
+        let (mut layers, mut copies): (Vec<Layer>, Vec<LayerGroup>) =
             serde_json::from_value(value).map_err(|_| OpError::InvalidGroup)?;
+        crate::edits::fresh_clip_ties(&mut layers, &mut Default::default());
+        follow(originals, &mut layers);
+        let mut there = comp.layers.clone();
+        for layer in &mut layers {
+            crate::fx::names::name_layer_copy(&there, layer);
+            there.push(layer.clone());
+        }
         let ids: HashMap<_, _> = originals
             .iter()
             .map(|l| l.id)

@@ -385,10 +385,25 @@ impl<'a> Edit<'a> {
         Ok(self.comp.frame_rate.time_of_frame(frame)?.0)
     }
 
+    fn nearest_frames(&self, length: Rational) -> Cut<Rational> {
+        self.time(
+            self.comp
+                .frame_rate
+                .nearest_frame_at(CompTime(length))
+                .max(1),
+        )
+    }
+
+    fn carried_to(&self, edge: Rational, frame: i64) -> Cut<Rational> {
+        if self.comp.frame_rate.frame_at(CompTime(edge)) == frame {
+            return Ok(Rational::ZERO);
+        }
+        Ok(self.time(frame)?.checked_sub(edge)?)
+    }
+
     /// The first whole frame at or after a comp time.
     fn frame_up(&self, time: Rational) -> Cut<i64> {
-        let frame = self.comp.frame_rate.frame_at(CompTime(time));
-        Ok(frame + i64::from(self.time(frame)? < time))
+        Ok(self.comp.frame_rate.frame_from(CompTime(time)))
     }
 
     /// How far a clip's edge can be carried outward before it runs out of
@@ -596,7 +611,19 @@ impl<'a> Edit<'a> {
             }
             row.clips = next;
         }
+        self.regroup_later(at, &regrouped);
         Ok(count)
+    }
+
+    #[frb(ignore)]
+    fn regroup_later(&mut self, at: Rational, regrouped: &[(Uuid, Uuid)]) {
+        for row in self.rows.iter_mut().filter(|row| !row.locked) {
+            for c in row.clips.iter_mut().filter(|c| c.place_start >= at) {
+                if let Some((_, new)) = regrouped.iter().find(|(old, _)| c.group == Some(*old)) {
+                    c.group = Some(*new);
+                }
+            }
+        }
     }
 
     /// Write the edit: one `Batch` of every row that changed, every layer a
@@ -605,8 +632,27 @@ impl<'a> Edit<'a> {
         self.settle_transitions()?;
         relink::relink(&mut self.rows);
         let (project, comp) = (self.of.project_id(), self.comp.id);
-        let ends = self.rows.iter().flat_map(|row| &row.clips);
-        let last = ends.map(Clip::place_end).max();
+        let mut before: Vec<(Uuid, Clip)> = Vec::new();
+        for layer in &self.comp.layers {
+            if let Some(row) = Row::of(layer)? {
+                before.extend(row.clips.into_iter().map(|c| (row.id, c)));
+            }
+        }
+        let later = |(row, c): &(Uuid, &Clip)| {
+            let same = before.iter().find(|(_, b)| b.id == c.id);
+            let held = |(on, b): &(Uuid, Clip)| {
+                on == row
+                    && b.source == c.source
+                    && b.place_start <= c.place_start
+                    && b.place_end() >= c.place_end()
+            };
+            same.map_or_else(
+                || !before.iter().any(held),
+                |(_, b)| c.place_end() > b.place_end(),
+            )
+        };
+        let clips = (self.rows.iter()).flat_map(|row| row.clips.iter().map(|c| (row.id, c)));
+        let last = clips.filter(later).map(|(_, c)| c.place_end()).max();
         let grown = match last.filter(|last| *last > self.comp.duration.0) {
             Some(last) => Some(self.time(self.frame_up(last)?)?),
             None => None,
@@ -788,7 +834,10 @@ impl<'a> Edit<'a> {
             let (start, end) = (clip.place_start, clip.place_end());
             let room = (0..self.rows.len()).find(|i| {
                 let row = &self.rows[*i];
-                row.audio_only && !row.locked && !row.clips.iter().any(|c| covers(c, start, end))
+                row.audio_only
+                    && row.audible
+                    && !row.locked
+                    && !row.clips.iter().any(|c| covers(c, start, end))
             });
             let landing = match room {
                 Some(i) => i,
@@ -1011,7 +1060,7 @@ impl<'a> Edit<'a> {
         }
         if let (true, false, Some(at)) = (how.ripple, copy, from_time) {
             // What followed the clips goes with them, by as much.
-            self.ripple(at, delta)?;
+            self.ripple(at, self.time(self.frame_up(delta)?)?)?;
         }
         self.land(lifted, how.overlap)?;
         self.commit()
@@ -1031,8 +1080,8 @@ impl<'a> Edit<'a> {
         self.arriving = overlap.then_some(transition);
         let (r, c) = self.find(clip)?;
         let was = self.rows[r].clips[c].clone();
-        let by_start = self.time(start_frame)?.checked_sub(was.place_start)?;
-        let by_end = self.time(end_frame)?.checked_sub(was.place_end())?;
+        let by_start = self.carried_to(was.place_start, start_frame)?;
+        let by_end = self.carried_to(was.place_end(), end_frame)?;
         for id in self.chosen(&[clip], linked)? {
             let (r, c) = self.find(id)?;
             let row = &self.rows[r];
@@ -1079,8 +1128,8 @@ impl<'a> Edit<'a> {
     ) -> Cut {
         let (r, c) = self.find(clip)?;
         let was = self.rows[r].clips[c].clone();
-        let by_start = self.time(start_frame)?.checked_sub(was.place_start)?;
-        let by_end = self.time(end_frame)?.checked_sub(was.place_end())?;
+        let by_start = self.carried_to(was.place_start, start_frame)?;
+        let by_end = self.carried_to(was.place_end(), end_frame)?;
         for id in self.chosen(&[clip], linked)? {
             let (r, c) = self.find(id)?;
             let row = &self.rows[r];
@@ -1173,10 +1222,12 @@ impl<'a> Edit<'a> {
 
     fn slide(mut self, clip: Uuid, by_frames: i64, linked: bool) -> Cut {
         let delta = self.time(by_frames)?;
-        for id in self.chosen(&[clip], linked)? {
-            let (r, _) = self.find(id)?;
-            self.rows[r].clips = sequence::slide_between(&self.rows[r].clips, id, delta)
-                .ok_or(BridgeCutResult::Limit)?;
+        let chosen = self.chosen(&[clip], linked)?;
+        for row in &mut self.rows {
+            if row.clips.iter().any(|c| chosen.contains(&c.id)) {
+                row.clips = sequence::slide_between(&row.clips, &chosen, delta)
+                    .ok_or(BridgeCutResult::Limit)?;
+            }
         }
         self.commit()
     }

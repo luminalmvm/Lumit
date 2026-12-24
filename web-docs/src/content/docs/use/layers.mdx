@@ -324,7 +324,8 @@ blur. Drag a column's seam wider to show the rest.
 
 `Ctrl+L` locks or unlocks the selected layers, and `Ctrl+Shift+L` unlocks every layer.
 Both are in the **Layer** menu, as **Lock** and **Unlock all layers**. A locked layer
-cannot be clicked in the Viewer; the click goes to the layer behind it.
+cannot be clicked in the Viewer; the click goes to the layer behind it. The drawing tools
+do not draw on a locked or hidden layer, and say so.
 
 A row shows only the switches its layer can use. An [Audio layer](/use/audio/) has no
 visibility switch, and a layer that can never be heard has no mute switch. A layer with no
@@ -372,10 +373,13 @@ size, up to about 4096 × 4096 pixels. Past that it is drawn at that size and sc
 The switch does nothing, and the layer draws as an ordinary Precomp layer, while any of
 these holds:
 
-- The Precomp layer has a mask, a paint stroke, an enabled effect, Flow on, a
+- The Precomp layer has a mask, a [matte](/use/mattes/), a paint stroke, an enabled effect
+  or [layer style](/use/layer-styles/), Flow on, a
   [chosen camera](/use/camera/#the-active-camera), a blend mode other than Normal, or an
   opacity under 100%.
 - Another layer uses it as a [matte](/use/mattes/).
+- It is in a [layer group](/use/layer-groups/) in **Pass through** with an enabled effect or
+  style.
 - A visible layer in the nested composition uses a matte, is an adjustment layer with an
   enabled effect or a blend mode other than Normal, or carries
   [Smoke and fire](/effects/generate/smoke-and-fire/).

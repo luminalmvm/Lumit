@@ -11,6 +11,7 @@ import 'dart:ui' as ui;
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/main.dart' show LumitState, LumitUiState;
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart' show saveProjectFrb;
 import 'package:lumit_flutter/shell/project_history_window.dart';
@@ -22,6 +23,36 @@ import 'package:lumit_flutter/state/workspace.dart';
 import 'frb_test_support.dart';
 import 'package:lumit_flutter/state/platform.dart'
     if (dart.library.js_interop) 'package:lumit_flutter/state/platform_web.dart';
+
+class _Fetching extends BackupState {
+  final asked = Completer<void>(), answer = Completer<void>();
+
+  _Fetching(super.app, super.account, super.profiles)
+      : super(looking: () => (null, 0));
+
+  @override
+  String? get id => 'p';
+
+  @override
+  Future<int?> versionOnDisk() async => 1;
+
+  @override
+  Future<void> fetch(String id, BackupVersion version, String path,
+      {bool home = false}) async {
+    asked.complete();
+    await answer.future;
+    File(path).writeAsStringSync('an earlier version');
+  }
+}
+
+class _FetchingUi extends LumitUiState {
+  final LumitState app;
+  _FetchingUi(this.app) : super(app, workspace: Workspace());
+
+  @override
+  // ignore: overridden_fields
+  late final BackupState backup = _Fetching(app, account, profiles);
+}
 
 void main() {
   setUpAll(initEngineForTests);
@@ -124,6 +155,49 @@ void main() {
     expect(app.comps(), hasLength(3));
     expect(app.notice.value?.message, l10n.backupPutBackUnsent);
   }, skip: !engineAvailable);
+
+  test('Put back stops when its window closed or the project was saved',
+      () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    for (final closed in [true, false]) {
+      final path = '${scratch().path}${Platform.pathSeparator}Project.lum';
+      final app = LumitState()..newProject();
+      final ui = _FetchingUi(app);
+      settleProgressOf(ui);
+      addTearDown(ui.dispose);
+      addTearDown(() => app.project?.close());
+      await saveProjectFrb(app, ui, forcePicker: true, picker: () async => path);
+      final backup = ui.backup as _Fetching;
+      var open = true;
+      final done = putBackVersion(app, ui,
+          BackupVersion(n: 1, hash: '', size: 1, created: DateTime.now()),
+          wanted: () => open);
+      await backup.asked.future;
+      if (closed) {
+        open = false;
+      } else {
+        app.project!.newComposition(name: 'Since');
+        await saveProjectFrb(app, ui);
+      }
+      final kept = File(path).readAsBytesSync();
+      final project = app.project;
+      backup.answer.complete();
+      expect(await done, isFalse);
+      expect(File(path).readAsBytesSync(), kept);
+      expect(app.project, same(project));
+      expect(Directory(File(path).parent.path).listSync(), hasLength(1));
+    }
+  }, skip: !engineAvailable);
+
+  test('a version opened again goes beside the copy already there', () {
+    final dir = scratch();
+    final sep = Platform.pathSeparator;
+    final first = versionCopyPath('${dir.path}${sep}Film.lum', 'Film (then)');
+    expect(first, '${dir.path}${sep}Film (then).lum');
+    File(first).writeAsStringSync('worked on');
+    expect(versionCopyPath('${dir.path}${sep}Film.lum', 'Film (then)'),
+        '${dir.path}${sep}Film (then) (2).lum');
+  });
 
   test('a picture that says what it shows is still the same picture',
       () async {

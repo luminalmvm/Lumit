@@ -52,7 +52,8 @@ pub(crate) fn open(src: &MediaSource) -> Result<AVFormatContextInput, MediaError
         return Ok(input);
     }
     let input = crate::probe::open_input(src)?;
-    if indexed(&input) {
+    let guessed = input.duration_estimation_method == ffi::AVFMT_DURATION_FROM_BITRATE;
+    if indexed(&input) && !guessed {
         let streams = input.streams().iter();
         let known = Known {
             path: path.to_path_buf(),

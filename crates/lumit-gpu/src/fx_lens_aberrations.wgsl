@@ -9,7 +9,7 @@ struct Params {
     squeeze: f32,
     mix_amt: f32,
     count: u32,
-    _pad0: u32,
+    half: f32,
     _pad1: u32,
     _pad2: u32,
 };
@@ -49,7 +49,6 @@ fn lens_aberrations(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let o = textureLoad(src, xy, 0);
     let fsize = vec2<f32>(size);
-    let half = 0.5 * sqrt(fsize.x * fsize.x + fsize.y * fsize.y);
     let pos = vec2<f32>(xy) + vec2<f32>(0.5);
     let d = pos - fsize * 0.5;
     let r = sqrt(d.x * d.x + d.y * d.y);
@@ -57,7 +56,7 @@ fn lens_aberrations(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (r > 0.0) {
         u = vec2<f32>(d.x / r, d.y / r);
     }
-    let h = r / half;
+    let h = r / p.half;
     let inv = 1.0 / fsize;
     let n = min(p.count, 48u);
     var acc = vec4<f32>(0.0);

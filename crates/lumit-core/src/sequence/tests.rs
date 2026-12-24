@@ -28,6 +28,21 @@ fn with_ramp_sets_a_speed_ramp() {
 }
 
 #[test]
+fn a_shape_cut_short_keeps_its_speeds_and_ends_where_the_clip_does() {
+    let ramp = clip(Uuid::now_v7(), 0, 4).with_ramp(rat(1, 2), rat(3, 2));
+    let source = ClipSource::Footage(Uuid::now_v7());
+    let cut = SequenceShape::of(std::slice::from_ref(&ramp)).apply(source, rat(2, 1));
+    let [cut] = cut.as_slice() else {
+        panic!("one clip")
+    };
+    assert_eq!(cut.place_duration, rat(2, 1));
+    assert!((cut.source_out.to_f64() - ramp.source_time(2.0)).abs() < 1e-6);
+    let longer = cut.extend_end(rat(3, 1)).unwrap();
+    let last = longer.source_time(2.9) - longer.source_time(2.4);
+    assert!((last - 0.5).abs() < 0.02, "carries on at 100%: {last}");
+}
+
+#[test]
 fn an_eased_clip_is_not_at_one_speed() {
     let mut eased = clip(Uuid::now_v7(), 0, 4);
     let mut map = eased.effective_retime();
@@ -462,7 +477,7 @@ fn sliding_between_neighbours_trims_one_and_extends_the_other() {
             .collect::<Vec<_>>()
     };
 
-    let out = slide_between(&clips, clips[1].id, rat(1, 1)).unwrap();
+    let out = slide_between(&clips, &[clips[1].id], rat(1, 1)).unwrap();
     assert_eq!(
         spans(&out),
         vec![
@@ -474,8 +489,8 @@ fn sliding_between_neighbours_trims_one_and_extends_the_other() {
     assert_eq!(out[1].source_in, clips[1].source_in, "the same frames");
     assert!((out[2].source_time(10.0) - clips[2].source_time(10.0)).abs() < 1e-9);
 
-    assert!(slide_between(&clips, clips[1].id, rat(4, 1)).is_none());
-    let out = slide_between(&clips, clips[2].id, rat(2, 1)).unwrap();
+    assert!(slide_between(&clips, &[clips[1].id], rat(4, 1)).is_none());
+    let out = slide_between(&clips, &[clips[2].id], rat(2, 1)).unwrap();
     assert_eq!(
         spans(&out),
         vec![
@@ -491,6 +506,8 @@ fn cutting_partitions_a_clip_without_moving_it() {
     let src = Uuid::now_v7();
     let c = clip(src, 2, 4);
     let (l, r) = c.cut(rat(4, 1)).unwrap();
+    assert_eq!(l.id, c.id);
+    assert_ne!(r.id, c.id);
     assert_eq!(l.place_start, rat(2, 1));
     assert_eq!(l.place_duration, rat(2, 1));
     assert_eq!(r.place_start, rat(4, 1));

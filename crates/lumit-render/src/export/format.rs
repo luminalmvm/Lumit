@@ -131,9 +131,9 @@ pub struct FormatCaps {
     /// says nothing is read as sRGB and comes back looking wrong. Empty where
     /// the format carries no picture at all.
     pub colour_spaces: &'static [ColourSpace],
-    /// The fastest the file plays, frames a second, or `None` for no limit. A
-    /// GIF counts in hundredths of a second, and browsers play a frame of one
-    /// hundredth as ten, so a GIF goes no faster than 50, two a frame.
+    /// The fastest the file plays, frames a second, or `None` for no limit.
+    /// Browsers hold a frame of a hundredth of a second or less for ten, and a
+    /// GIF counts in hundredths, so it goes no faster than 50, two a frame.
     pub max_fps: Option<u32>,
     pub subtitles: bool,
 }
@@ -263,7 +263,7 @@ impl ExportFormat {
             },
             ExportFormat::Webp { .. } => FormatCaps {
                 gif: false,
-                max_fps: None,
+                max_fps: Some(60),
                 ..ExportFormat::Gif.caps()
             },
             ExportFormat::Audio(f) => FormatCaps {

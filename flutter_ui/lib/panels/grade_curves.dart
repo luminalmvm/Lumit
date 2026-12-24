@@ -22,6 +22,7 @@ mixin _GradeCurves on _GradeModel, _GradePrimaries {
   String? _curveMode;
   int _curveChannel = 0;
   final GlobalKey<GradeHueCurveState> _hueCurve = GlobalKey();
+  String? _hueShown;
 
   static const double _plotMax = 300;
 
@@ -202,6 +203,7 @@ mixin _GradeCurves on _GradeModel, _GradePrimaries {
                 rest: _curveRest(id),
                 onLive: (p) => _curveLive(id, p),
                 onCommit: (p) => _curveCommit(id, p),
+                onCancel: _touchCancel,
               ),
             ),
           ),
@@ -241,6 +243,7 @@ mixin _GradeCurves on _GradeModel, _GradePrimaries {
   Widget _hueCurvePane(LumitTheme t, String id, bool enabled,
       {double? height, double inset = gradeInset}) {
     final input = _inputOf(id);
+    _hueShown = id;
     return GradeMenu(
       rows: (close) => _menuFor(close, rows: [id]),
       child: Padding(
@@ -270,6 +273,7 @@ mixin _GradeCurves on _GradeModel, _GradePrimaries {
                   rest: _curveRest(id),
                   onLive: (p) => _curveLive(id, p),
                   onCommit: (p) => _curveCommit(id, p),
+                  onCancel: _touchCancel,
                 ),
                 const SizedBox(height: 6),
                 Row(
@@ -331,7 +335,14 @@ mixin _GradeCurves on _GradeModel, _GradePrimaries {
           id);
     }
     found ??= _pickedLocally(id, s);
-    if (!mounted) return;
+    final now = _shot;
+    if (!mounted ||
+        now == null ||
+        !now.same(shot) ||
+        _node?.id != node?.id ||
+        _hueShown != id) {
+      return;
+    }
     _hueCurve.currentState?.dropThree(found.$1, found.$2);
   }
 

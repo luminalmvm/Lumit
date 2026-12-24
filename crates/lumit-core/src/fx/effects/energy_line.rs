@@ -492,6 +492,7 @@ impl EnergyLine {
         }
         let px_scale = p.float(Self::DERIVED_PX_SCALE, 1.0).max(1e-6);
         let size = self.distortion_size.max(1.0);
+        let [left, top, ..] = crate::fx::schema::frame_rect(p).unwrap_or_default();
         let wind = p.vec4(Self::DERIVED_WIND, [0.0; 4]);
         let rgb = |c: [f32; 4]| [c[0].max(0.0), c[1].max(0.0), c[2].max(0.0)];
         let radius = self.glow_size.max(0.0);
@@ -534,7 +535,10 @@ impl EnergyLine {
             },
             inv_size: 1.0 / size,
             evolution: p.float(Self::DERIVED_EVOLUTION, 0.0),
-            drift: [wind[0] * px_scale / size, wind[1] * px_scale / size],
+            drift: [
+                (wind[0] * px_scale - left) / size,
+                (wind[1] * px_scale - top) / size,
+            ],
             flicker: p.float(Self::DERIVED_FLICKER, 1.0),
             composite: self.composite_on_original,
             mix,
@@ -748,24 +752,28 @@ impl EffectDef for EnergyLineDef {
             e.float_at_with_context(id, cx.lt, cx.context.clone())
                 .unwrap_or(or)
         };
+        let rate = |id: &str, or: f64| {
+            e.mean_rate(id, (0.0, cx.lt), cx.context.clone())
+                .unwrap_or(or)
+        };
         let seed = e.seed_at("seed", cx.lt).unwrap_or(0);
         push(EnergyLine::DERIVED_PX_SCALE, Value::Float(cx.px_scale));
         // A smooth wander between 0 and 1, so the light dips and recovers
         // rather than blinking.
         let amount = (fl("flicker", 0.0) / 100.0).clamp(0.0, 1.0) as f32;
-        let turns = (cx.lt * fl("flicker_speed", 12.0).max(0.0)) as f32;
+        let turns = (cx.lt * rate("flicker_speed", 12.0).max(0.0)) as f32;
         let dip = 0.5 + 0.5 * crate::fx::noise::value3(seed, 7, turns, 0.0, 0.0, 0);
         push(
             EnergyLine::DERIVED_FLICKER,
             Value::Float(1.0 - amount * dip),
         );
-        let evolution = cx.lt * fl("distortion_speed", 1.0).max(0.0);
+        let evolution = cx.lt * rate("distortion_speed", 1.0).max(0.0);
         push(
             EnergyLine::DERIVED_EVOLUTION,
             Value::Float(evolution as f32),
         );
         // The noise is carried with the wind, so the field reads from behind.
-        let travelled = cx.lt * fl("wind_speed", 0.0).max(0.0);
+        let travelled = cx.lt * rate("wind_speed", 0.0).max(0.0);
         let angle = fl("wind_direction", 0.0).to_radians();
         let wind = [
             (-travelled * angle.sin()) as f32,

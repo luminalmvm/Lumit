@@ -99,6 +99,8 @@ pub use naga;
 std::thread_local! {
     /// Set it and this thread's next submit loses the device.
     pub static LOSE_NEXT_SUBMIT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// How many of this thread's next waits run out of time.
+    pub static LATE_WAITS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 use std::{borrow::Cow, os::raw::c_char};

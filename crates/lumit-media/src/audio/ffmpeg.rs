@@ -5,20 +5,46 @@ use rsmpeg::avutil::{AVChannelLayout, AVFrame, AVSamples};
 use rsmpeg::ffi;
 use rsmpeg::swresample::SwrContext;
 
-/// A resampler from what `decoder` hands out to interleaved stereo f32 at
+pub(super) struct Layout {
+    channels: AVChannelLayout,
+    format: i32,
+    rate: i32,
+}
+
+impl Layout {
+    pub(super) fn of_decoder(decoder: &AVCodecContext) -> Self {
+        Self {
+            channels: AVChannelLayout::clone(&decoder.ch_layout()),
+            format: decoder.sample_fmt,
+            rate: decoder.sample_rate,
+        }
+    }
+
+    pub(super) fn of_frame(frame: &AVFrame) -> Self {
+        Self {
+            channels: AVChannelLayout::clone(&frame.ch_layout()),
+            format: frame.format,
+            rate: frame.sample_rate,
+        }
+    }
+
+    pub(super) fn is_of(&self, frame: &AVFrame) -> bool {
+        (self.format, self.rate) == (frame.format, frame.sample_rate)
+            && self.channels.equal(&frame.ch_layout()).unwrap_or(false)
+    }
+}
+
+/// A resampler from what `from` describes to interleaved stereo f32 at
 /// `target_rate`, fresh: no history, and in phase with its first sample.
-pub(super) fn resampler(
-    decoder: &AVCodecContext,
-    target_rate: u32,
-) -> Result<SwrContext, MediaError> {
+pub(super) fn resampler(from: &Layout, target_rate: u32) -> Result<SwrContext, MediaError> {
     let out_layout = AVChannelLayout::from_nb_channels(2);
     let mut swr = SwrContext::new(
         &out_layout,
         ffi::AV_SAMPLE_FMT_FLT,
         i32::try_from(target_rate).unwrap_or(48_000),
-        &decoder.ch_layout,
-        decoder.sample_fmt,
-        decoder.sample_rate,
+        &from.channels,
+        from.format,
+        from.rate,
     )
     .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
     cap_downmix(&mut swr)?;

@@ -140,6 +140,10 @@ impl EffectDef for TemperatureDef {
         let (gains, mix) = Temperature::read(p).packed();
         cpu::temperature_matted(rgba, gains, 0.0, 0.0, mix, &[]);
     }
+
+    fn stays_on_art(&self) -> bool {
+        true
+    }
 }
 
 #[cfg(test)]

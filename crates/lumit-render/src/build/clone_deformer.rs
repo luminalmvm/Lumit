@@ -95,7 +95,14 @@ pub(super) fn carriage(
     chain.reverse();
     let markers = lumit_core::fx::markers::MarkerContext::for_comp(comp);
     let diag = (comp.width as f32).hypot(comp.height as f32);
-    let drivers = lumit_core::fx::drivers::ResolvedDrivers::default();
+    let drivers = lumit_core::fx::drivers::resolve_drivers_cloned(
+        &layer.graph,
+        lt,
+        context.clone(),
+        Some(audio),
+        projection,
+        clone,
+    );
     let rows_of = |x: &lumit_core::model::EffectInstance| {
         lumit_core::fx::resolved::resolve_instance(
             x,
@@ -199,3 +206,7 @@ pub(super) fn carriage(
     let result = outline.and_then(|o| deformer(e)?.on_paths(&o, boolean.as_deref(), frame));
     (Some(Arc::new(d::CloneShapes { copies, result })), boolean)
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests;

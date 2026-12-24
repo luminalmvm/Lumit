@@ -42,3 +42,24 @@ fn only_a_file_with_alpha_leaves_the_background_out() {
     let [r, _, _, a] = first_pixel(&sequence_frame_path(&path, 1));
     assert!(r > 160 && a == 255, "{r} {a}");
 }
+
+#[test]
+fn a_file_with_alpha_has_no_bars_at_another_shape() {
+    let (doc, comp) = solid_doc(64, 32);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shot.png");
+    let mut sp = spec(ExportFormat::Images(ImageFormat::Png), 64, 32);
+    sp.range = Some((0, 1));
+    sp.target = Some((64, 64));
+    for (channels, bar) in [
+        (Channels::RgbAlpha, [0; 4]),
+        (Channels::Rgb, [0, 0, 0, 255]),
+    ] {
+        sp.channels = channels;
+        let Some(result) = run_now(&doc, comp, &path, &sp) else {
+            return;
+        };
+        result.expect("export runs");
+        assert_eq!(first_pixel(&sequence_frame_path(&path, 1)), bar);
+    }
+}

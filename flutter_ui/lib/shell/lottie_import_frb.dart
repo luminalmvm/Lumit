@@ -72,6 +72,21 @@ Future<List<String>> importLottieFrb(
   return rest;
 }
 
+Future<bool> asOneImport(LumitState app, Future<bool> Function() body) async {
+  final project = app.project;
+  if (project == null) return body();
+  project.beginUndoGroup();
+  final release = app.holdHistory();
+  try {
+    return await body();
+  } finally {
+    try {
+      project.endUndoGroup();
+    } catch (_) {}
+    release();
+  }
+}
+
 Future<bool?> _askSvgLayers(BuildContext context) async {
   return showLumitModal<bool>(
     context: context,

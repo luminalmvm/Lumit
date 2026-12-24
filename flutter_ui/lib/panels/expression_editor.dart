@@ -163,6 +163,8 @@ Future<void> showExpressionEditor({
     if (keys != null) onCommit(keys);
   } else if (removed && onRemove != null) {
     onRemove();
+  } else if (removed && held != null && held is! BridgeScalar_Expression) {
+    if (kept != value) onCommit(held);
   } else if (removed) {
     // The number the expression was showing, so the picture does not move.
     onCommit(expressionTakenOff(
@@ -436,6 +438,16 @@ class _ExpressionEditorState extends State<_ExpressionEditor> {
 /// [expression] as keys, one a frame across [layer]'s span, each holding the
 /// number it comes to there, for Convert to keyframes. Null when the layer is
 /// not in the open composition.
+BridgeScalar? axisAsKeys(BridgeScalar held, BridgeScalar first,
+        BridgeScalar_Expression draft,
+        BridgeScalar? Function(BridgeScalar_Expression expression) keysOf) =>
+    switch (held) {
+      _ when held == first || first is! BridgeScalar_Expression =>
+        keysOf(draft),
+      final BridgeScalar_Expression own => keysOf(own),
+      _ => held,
+    };
+
 BridgeScalar? expressionAsKeys(
   LumitUiState ui, {
   required BridgeScalar_Expression expression,
@@ -493,6 +505,41 @@ int expressionDecimals(GraphChannel channel) {
   };
 }
 
+Map<GraphChannel, BridgeScalar> rowWithoutExpression(
+        LumitUiState ui, CompositionReference comp, GraphChannel channel) =>
+    {
+      for (final axis in [channel, ...rowHalvesOf(channel)])
+        axis: switch (axis.scalar) {
+          final BridgeScalar_Expression e => expressionTakenOff(
+              e,
+              sampleScalarWithContext(
+                  scalar: e,
+                  time: timeOfFrame(comp, ui.playheadFrame.value),
+                  layer: axis.entry.layer,
+                  row: axis.expressionRow)),
+          final other => other,
+        },
+    };
+
+Map<GraphChannel, BridgeScalar> rowAsKeys(LumitUiState ui,
+        CompositionReference comp, GraphChannel channel,
+        BridgeScalar_Expression expression) =>
+    {
+      for (final axis in [channel, ...rowHalvesOf(channel)])
+        if (axisAsKeys(
+                axis.scalar,
+                channel.scalar,
+                expression,
+                (e) => expressionAsKeys(ui,
+                    expression: e,
+                    comp: comp,
+                    layer: axis.entry.layer,
+                    held: axis.scalar,
+                    row: axis.expressionRow))
+            case final keys?)
+          axis: keys,
+    };
+
 InlineSpan expressionLine(
         BuildContext context, BridgeScalar_Expression value) =>
     ExpressionTextEditingController.spanOf(
@@ -541,6 +588,12 @@ class ExpressionLane extends StatelessWidget {
               ? null
               : () {
                   final box = context.findRenderObject() as RenderBox;
+                  final ui = Provider.of<LumitUiState>(context, listen: false);
+                  void write(Map<GraphChannel, BridgeScalar> edits) {
+                    commitChannelEdits(edits, replace: true);
+                    onChanged();
+                  }
+
                   showExpressionEditor(
                     context: context,
                     over: box.localToGlobal(Offset.zero) & box.size,
@@ -549,10 +602,11 @@ class ExpressionLane extends StatelessWidget {
                     layer: channel.entry.layer,
                     row: channel.expressionRow,
                     decimals: expressionDecimals(channel),
-                    onCommit: (next) {
-                      commitChannelEdits({channel: next}, replace: true);
-                      onChanged();
-                    },
+                    onRemove: () =>
+                        write(rowWithoutExpression(ui, comp, channel)),
+                    onConvert: (draft) =>
+                        write(rowAsKeys(ui, comp, channel, draft)),
+                    onCommit: (next) => write({channel: next}),
                   );
                 },
           child: Container(

@@ -30,6 +30,7 @@ import '../state/comp_time.dart' show sampledExpression, timeOfFrame;
 import '../state/dock.dart' show Panel;
 import '../state/grade_target.dart' show correctionName;
 import '../widgets/controls.dart' show MenuDivider, ThemeScope, dragDevices;
+import '../widgets/drag_escape.dart';
 import 'effect_param_row_frb.dart'
     show
         EffectStackEditor,
@@ -117,6 +118,7 @@ class ViewerEffectPoints extends StatefulWidget {
 
 class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
   final EffectStackEditor _editor = EffectStackEditor();
+  final DragEscape _escape = DragEscape();
 
   String? _hover;
 
@@ -130,6 +132,7 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
 
   @override
   void dispose() {
+    _escape.dispose();
     _editor.clear();
     super.dispose();
   }
@@ -288,6 +291,7 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
     final x = scalarValueAt(m.xWas, widget.comp, frame);
     final y = scalarValueAt(m.yWas, widget.comp, frame);
     if (x == null || y == null) return;
+    _escape.begin(_drop);
     setState(() {
       _held = m;
       _patch = m.at - const Offset(gizmoAnchorSlop / 2, gizmoAnchorSlop / 2);
@@ -324,6 +328,7 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
           : scalarWithValueAt(was, v, widget.comp, frame));
 
   void _end() {
+    _escape.end();
     final m = _held, to = _to;
     if (m != null && to != null) {
       final frame = _ui.playheadFrame.value;
@@ -341,6 +346,11 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
   }
 
   void _cancel() {
+    _escape.end();
+    _drop();
+  }
+
+  void _drop() {
     if (_held == null) return;
     _editor.clear();
     setState(() {

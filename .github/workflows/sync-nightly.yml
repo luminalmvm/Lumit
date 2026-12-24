@@ -28,5 +28,11 @@ jobs:
       - run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898231+github-actions[bot]@users.noreply.github.com"
-          git merge --no-edit -m "Merge main into nightly" origin/main
-          git push origin nightly
+          # A pull request can land on nightly while this merges.
+          for try in 1 2 3 4 5; do
+            git fetch origin
+            git reset --hard origin/nightly
+            git merge --no-edit -m "Merge main into nightly" origin/main
+            git push origin nightly && exit
+          done
+          exit 1

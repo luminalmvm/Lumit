@@ -162,9 +162,8 @@ impl MoveTransition {
         }
     }
 
-    /// The inverse affine of this picture at `t` on a `w`×`h` raster, about
-    /// its centre.
-    fn pose(self, t: f64, w: f64, h: f64) -> ([f32; 4], [f32; 2]) {
+    /// The inverse affine of this picture at `t`, about the centre of `frame`.
+    fn pose(self, t: f64, [left, top, w, h]: [f64; 4]) -> ([f32; 4], [f32; 2]) {
         let incoming = self.side == 1;
         let still = match self.moves {
             1 => incoming,
@@ -199,16 +198,16 @@ impl MoveTransition {
             along[2] * ct - along[3] * st,
             along[2] * st + along[3] * ct,
         ];
-        let (cx, cy) = (w / 2.0, h / 2.0);
+        let (cx, cy) = (left + w / 2.0, top + h / 2.0);
         let (px, py) = (cx + offset[0], cy + offset[1]);
         let off = [cx - (m[0] * px + m[1] * py), cy - (m[2] * px + m[3] * py)];
         (m.map(|v| v as f32), off.map(|v| v as f32))
     }
 
     #[must_use]
-    pub fn packed(self, w: u32, h: u32) -> MovePacked {
+    pub fn packed_in(self, p: Params<'_>, w: u32, h: u32) -> MovePacked {
+        let frame = super::vignette::frame_in(p, w, h).map(f64::from);
         let t = (f64::from(self.completion) / 100.0).clamp(0.0, 1.0);
-        let (w, h) = (f64::from(w), f64::from(h));
         // The sampled shutter, narrowing to nothing at either end.
         let half = (f64::from(self.smear) / 200.0).min(t).min(1.0 - t).max(0.0);
         let count = if half > 0.0 {
@@ -224,7 +223,7 @@ impl MoveTransition {
                 1 => t,
                 n => t - half + 2.0 * half * i as f64 / (n - 1) as f64,
             };
-            let (m, off) = self.pose(at, w, h);
+            let (m, off) = self.pose(at, frame);
             *tap = (m, off, Shaken::tap_channels(i, count, split));
         }
         let cross = f64::from(self.cross) / 100.0;
@@ -436,7 +435,7 @@ impl EffectDef for MoveTransitionDef {
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
-        let m = MoveTransition::read(p).packed(w, h);
+        let m = MoveTransition::read(p).packed_in(p, w, h);
         if m.identity {
             return;
         }

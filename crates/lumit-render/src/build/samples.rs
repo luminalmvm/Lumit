@@ -37,6 +37,16 @@ pub(super) fn own_shutter_average(
         }
     }
     let count = offsets.len() as u32;
+    let solid = |m: &[u8]| {
+        m.par_chunks(SHUTTER_RUN)
+            .all(|m| m[3..].iter().step_by(4).all(|a| *a == u8::MAX))
+    };
+    if moments.iter().map(|(_, times)| times).sum::<u32>() != count
+        || !solid(&lp.rgba)
+        || !moments.iter().all(|(m, _)| solid(m))
+    {
+        return wide_average(lp, &offsets, mix);
+    }
     let mean: Vec<u8> = (0..=255 * count)
         .map(|s| ((s + count / 2) / count) as u8)
         .collect();
@@ -64,16 +74,22 @@ pub(super) fn own_shutter_average(
 }
 
 fn wide_average(lp: &CompLayerPixels, offsets: &[f64], mix: f64) -> Arc<Vec<u8>> {
-    let deep = lp.format == lumit_media::decode::PixelFormat::Srgb16;
-    let bytes = if deep { 2 } else { 4 };
-    let read = |v: &[u8]| {
-        if deep {
-            f32::from(u16::from_le_bytes([v[0], v[1]]))
-        } else {
-            f32::from_le_bytes([v[0], v[1], v[2], v[3]])
-        }
+    use lumit_media::decode::PixelFormat;
+    let format = lp.format;
+    let bytes = format.bytes_per_px() / 4;
+    let read = |v: &[u8]| match format {
+        PixelFormat::Srgb8 => f32::from(v[0]),
+        PixelFormat::Srgb16 => f32::from(u16::from_le_bytes([v[0], v[1]])),
+        PixelFormat::LinearF32 => f32::from_le_bytes([v[0], v[1], v[2], v[3]]),
     };
-    let moments: Vec<_> = offsets
+    let write = |v: &mut [u8], value: f32| match format {
+        PixelFormat::Srgb8 => v[0] = value.round() as u8,
+        PixelFormat::Srgb16 => v.copy_from_slice(&(value.round() as u16).to_le_bytes()),
+        PixelFormat::LinearF32 => v.copy_from_slice(&value.to_le_bytes()),
+    };
+    let mix = mix.clamp(0.0, 1.0) as f32;
+    let count = offsets.len() as f32;
+    let mut moments: Vec<(&[u8], f32)> = offsets
         .iter()
         .filter_map(|off| {
             match lp
@@ -82,41 +98,44 @@ fn wide_average(lp: &CompLayerPixels, offsets: &[f64], mix: f64) -> Arc<Vec<u8>>
                 .find(|(o, _)| o.to_bits() == off.to_bits())
             {
                 Some((_, None)) => None,
-                Some((_, Some(m))) if m.format == lp.format && m.rgba.len() == lp.rgba.len() => {
-                    Some(m.rgba.as_slice())
+                Some((_, Some(m))) if m.format == format && m.rgba.len() == lp.rgba.len() => {
+                    Some((m.rgba.as_slice(), mix))
                 }
-                _ => Some(lp.rgba.as_slice()),
+                _ => Some((lp.rgba.as_slice(), mix)),
             }
         })
         .collect();
-    let count = offsets.len() as f32;
-    let mix = mix.clamp(0.0, 1.0) as f32;
-    let mut out = lp.rgba.as_ref().clone();
-    const RUN: usize = 4096;
+    if mix < 1.0 {
+        moments.push((lp.rgba.as_slice(), (1.0 - mix) * count));
+    }
+    const RUN: usize = 1024;
+    let mut out = vec![0u8; lp.rgba.len()];
     let run = |(i, dst): (usize, &mut [u8])| {
-        let start = i * bytes * RUN;
-        let mut sum = [0.0f32; RUN];
-        for moment in &moments {
+        let start = i * bytes * 4 * RUN;
+        let mut sum = [[0.0f32; 4]; RUN];
+        for (moment, weight) in &moments {
             let src = &moment[start..start + dst.len()];
-            for (s, v) in sum.iter_mut().zip(src.chunks_exact(bytes)) {
-                *s += read(v);
+            for (sum, px) in sum.iter_mut().zip(src.chunks_exact(bytes * 4)) {
+                let alpha = read(&px[bytes * 3..]) * weight;
+                for (s, v) in sum.iter_mut().zip(px.chunks_exact(bytes).take(3)) {
+                    *s += read(v) * alpha;
+                }
+                sum[3] += alpha;
             }
         }
-        for (v, s) in dst.chunks_exact_mut(bytes).zip(&sum) {
-            let average = *s / count;
-            let value = if mix >= 1.0 {
-                average
-            } else {
-                read(v) * (1.0 - mix) + average * mix
-            };
-            if deep {
-                v.copy_from_slice(&(value.round() as u16).to_le_bytes());
-            } else {
-                v.copy_from_slice(&value.to_le_bytes());
+        for (px, sum) in dst.chunks_exact_mut(bytes * 4).zip(&sum) {
+            let [colour @ .., alpha] = sum;
+            if *alpha > 0.0 {
+                for (v, c) in px.chunks_exact_mut(bytes).zip(colour) {
+                    write(v, c / alpha);
+                }
+                write(&mut px[bytes * 3..], alpha / count);
             }
         }
     };
-    out.par_chunks_mut(bytes * RUN).enumerate().for_each(run);
+    out.par_chunks_mut(bytes * 4 * RUN)
+        .enumerate()
+        .for_each(run);
     Arc::new(out)
 }
 
@@ -460,6 +479,58 @@ pub(super) fn strip_temporal_inputs(draws: &mut [CompLayerDraw]) {
         d.flow_below = Vec::new();
         if let DrawSource::Nested { draws: inner, .. } = &mut d.source {
             strip_temporal_inputs(inner);
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use lumit_media::decode::PixelFormat;
+
+    fn shown(px: [u8; 4]) -> CompLayerPixels {
+        CompLayerPixels {
+            layer: uuid::Uuid::nil(),
+            at: 0.0,
+            elsewhere: Vec::new(),
+            width: 1,
+            height: 1,
+            rgba: Arc::new(px.to_vec()),
+            format: PixelFormat::Srgb8,
+            natural_w: 1,
+            natural_h: 1,
+            temporal: Vec::new(),
+            flow_fields: Vec::new(),
+            shutter: Vec::new(),
+            source_key: 0,
+            source_frame: 0,
+            blend: None,
+        }
+    }
+
+    #[test]
+    fn a_clear_moment_thins_a_cut_out_without_darkening_it() {
+        let red = [255, 0, 0, 255];
+        let mut mb = lumit_core::fx::builtins::instantiate("accumulation_mb").unwrap();
+        mb.params
+            .iter_mut()
+            .find(|p| p.id == "samples")
+            .unwrap()
+            .value = lumit_core::model::EffectValue::Float(lumit_core::anim::Property::fixed(2.0));
+        let mut layer = crate::build::render_below_at_tests::text_layer(0.0);
+        layer.effects = vec![mb];
+        let offsets = lumit_core::fx::temporal::stack_accumulation_mb(&layer.effects, true, 0.0)
+            .unwrap()
+            .sample_offsets();
+        assert_eq!(offsets.len(), 2);
+        for clear in [Some(Box::new(shown([0; 4]))), None] {
+            let mut lp = shown(red);
+            lp.shutter = vec![
+                (offsets[0], Some(Box::new(shown(red)))),
+                (offsets[1], clear),
+            ];
+            assert_eq!(*own_shutter_average(&layer, &lp, 0.0), [255, 0, 0, 128]);
         }
     }
 }

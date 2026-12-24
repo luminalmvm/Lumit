@@ -47,6 +47,8 @@ class MainFlutterWindow: NSWindow {
   /// (lib/state/background.dart).
   private var keepRunning = false
 
+  private var hidingAfterFullScreen = false
+
   /// Started at sign-in and not shown yet.
   private var startedHidden = false
 
@@ -192,6 +194,11 @@ class MainFlutterWindow: NSWindow {
         return
       }
       return super.performClose(sender)
+    }
+    if styleMask.contains(.fullScreen) {
+      hidingAfterFullScreen = true
+      toggleFullScreen(nil)
+      return
     }
     orderOut(nil)
     hideFloating()
@@ -777,6 +784,13 @@ class MainFlutterWindow: NSWindow {
         [weak self] _ in
         self?.tellChrome()
       }
+    }
+    NotificationCenter.default.addObserver(
+      forName: NSWindow.didExitFullScreenNotification, object: self, queue: .main
+    ) { [weak self] _ in
+      guard let self, self.hidingAfterFullScreen else { return }
+      self.hidingAfterFullScreen = false
+      self.performClose(nil)
     }
     // Another keyboard layout picked, from the menu bar or by a shortcut.
     DistributedNotificationCenter.default().addObserver(

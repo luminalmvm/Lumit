@@ -21,7 +21,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
-import 'package:lumit_flutter/src/rust/api/keymap.dart' show BridgeKeyContext;
+import 'package:lumit_flutter/src/rust/api/keymap.dart' show BridgeKeyBinding, BridgeKeyContext;
 
 import '../l10n/strings.dart';
 import '../state/keymap.dart';
@@ -58,13 +58,28 @@ VoidCallback? assignWorkspaceShortcutAction(
       context: context,
       workspace: called,
       slot: at,
-      current: ui.keymap.chordFor(action),
+      current: ui.keymap.rawChordFor(action),
     );
     if (chord == null) return;
+    Iterable<BridgeKeyBinding> anywhere() => [
+          for (final group in ui.keymap.groups)
+            if (group.context == BridgeKeyContext.global) ...group.bindings,
+        ];
+    final had = {
+      for (final b in anywhere())
+        if (b.chord.isNotEmpty && b.action != action) b.action,
+    };
     final refusal =
         await ui.keymap.rebind(BridgeKeyContext.global, action, chord);
+    final lost = anywhere()
+        .where((b) => b.chord.isEmpty && had.contains(b.action))
+        .firstOrNull;
     app.postNotice(
-      refusal ?? l10n.workspaceShortcutSet(chordLabel(chord), called),
+      refusal ??
+          (lost == null
+              ? l10n.workspaceShortcutSet(chordLabel(chord), called)
+              : l10n.workspaceShortcutTaken(
+                  chordLabel(chord), called, lost.description)),
       error: refusal != null,
     );
   };

@@ -16,6 +16,7 @@ mod cut;
 mod display;
 mod edges;
 mod gas;
+mod gas_soft;
 mod join;
 mod kept;
 mod motion_blur;
@@ -491,6 +492,7 @@ struct PipelineSet {
     normal: wgpu::RenderPipeline,
     add: wgpu::RenderPipeline,
     multiply: wgpu::RenderPipeline,
+    uncovered: wgpu::RenderPipeline,
     plus: wgpu::RenderPipeline,
     erase: wgpu::RenderPipeline,
     snapshot: wgpu::RenderPipeline,

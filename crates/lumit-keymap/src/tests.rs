@@ -315,6 +315,12 @@ fn the_wheel_modifiers_ship_as_the_spec_says_and_travel_in_the_file() {
     value.as_object_mut().unwrap().remove("wheel");
     let older: Keymap = serde_json::from_value(value).unwrap();
     assert_eq!(older.wheel, WheelKeys::default());
+
+    let mut wheel = WheelKeys::default();
+    wheel.set(WheelAction::ZoomValues, WheelModifier::Ctrl);
+    wheel.set(WheelAction::ZoomTime, WheelModifier::Shift);
+    let sideways = wheel.modifier(WheelAction::ScrollSideways);
+    assert_eq!(sideways, WheelModifier::Alt);
 }
 
 #[test]

@@ -70,6 +70,7 @@ fn dof_pro(
         near_m: 0.5,
         far_m: 30.0,
         sensor_w_mm: 36.0,
+        frame: [w as f32, h as f32],
         size: 1.0,
         blades: 9,
         rotation_deg: 0.0,

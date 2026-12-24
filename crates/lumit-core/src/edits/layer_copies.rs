@@ -15,12 +15,19 @@ pub fn layer_copies(layers: &[Layer]) -> Option<Vec<Layer>> {
         .map(serde_json::from_value)
         .collect::<Result<_, _>>()
         .ok()?;
-    fresh_clip_ties(&mut copies);
+    fresh_clip_ties(&mut copies, &mut ClipTies::new());
     Some(copies)
 }
 
-pub(super) fn fresh_clip_ties(copies: &mut [Layer]) {
-    let mut fresh = std::collections::HashMap::new();
+pub type ClipTies = std::collections::HashMap<Uuid, Uuid>;
+
+pub fn layer_copy_among(layer: &Layer, ties: &mut ClipTies) -> Option<Layer> {
+    let mut copy = layer_copy_as_tied(layer, None)?;
+    fresh_clip_ties(std::slice::from_mut(&mut copy), ties);
+    Some(copy)
+}
+
+pub(crate) fn fresh_clip_ties(copies: &mut [Layer], fresh: &mut ClipTies) {
     for copy in copies {
         if let lumit_core::model::LayerKind::Sequence { clips } = &mut copy.kind {
             for clip in clips {

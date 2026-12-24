@@ -150,9 +150,12 @@ List<Widget> mixValueRows({
       : sampledScalar(scalar, timeOfFrame(comp, frame));
   final keyed = scalar is BridgeScalar_Keyframed &&
       scalar.field0.any((k) => comp.frameAtTime(time: k.time) == frame);
-  void put(double v) {
+  final driven = scalar is BridgeScalar_Expression;
+  void put(double v, {bool resets = false}) {
     try {
-      write(scalarWithValueAt(scalar, v, comp, frame));
+      write(driven && resets
+          ? BridgeScalar.static_(v)
+          : scalarWithValueAt(scalar, v, comp, frame));
     } catch (_) {
       return;
     }
@@ -162,15 +165,17 @@ List<Widget> mixValueRows({
   return [
     MenuRow(
       key: const ValueKey<String>('mixer-value-reset'),
-      enabled: value != reset,
+      enabled: driven || value != reset,
       onPressed: () {
         close();
-        put(reset);
+        put(reset, resets: true);
       },
-      child: MenuLabel(resetLabel, enabled: value != reset, ticked: tick),
+      child: MenuLabel(resetLabel,
+          enabled: driven || value != reset, ticked: tick),
     ),
     MenuRow(
       key: const ValueKey<String>('mixer-value-ask'),
+      enabled: !driven,
       onPressed: () async {
         close();
         final typed = await askNumberFrb(
@@ -183,18 +188,19 @@ List<Widget> mixValueRows({
             suffix: suffix);
         if (typed != null && context.mounted) put(typed);
       },
-      child: MenuLabel(askLabel, ticked: tick),
+      child: MenuLabel(askLabel, enabled: !driven, ticked: tick),
     ),
     for (final (label, side) in sides)
       MenuRow(
         key: ValueKey<String>('mixer-value-side-$side'),
+        enabled: !driven,
         onPressed: () {
           close();
           put(side);
         },
-        child: MenuLabel(label, ticked: tick),
+        child: MenuLabel(label, enabled: !driven, ticked: tick),
       ),
-    if (scalar is! BridgeScalar_Expression) ...[
+    if (!driven) ...[
       const MenuDivider(),
       MenuRow(
         key: const ValueKey<String>('mixer-value-key'),

@@ -390,8 +390,25 @@ impl GraphLower<'_> {
                             }
                             at
                         }
-                        NODE_GRAPH => self
-                            .nested_step(inst, graph, id, input, &steps, &drivers, visited, plan),
+                        NODE_GRAPH => {
+                            use lumit_core::fx::schema::{BLEND_ID, MIX_ID};
+                            let rows = lumit_core::fx::resolved::resolve_instance(
+                                inst,
+                                &drivers,
+                                self.t,
+                                diag,
+                                1.0,
+                                &markers,
+                                context.clone(),
+                            );
+                            let laid = rows.iter().next().map_or((0, 1.0), |op| {
+                                let mix = op.params.float(MIX_ID, 100.0) / 100.0;
+                                (op.params.choice(BLEND_ID, 0), mix.clamp(0.0, 1.0))
+                            });
+                            self.nested_step(
+                                inst, graph, id, input, laid, &steps, &drivers, visited, plan,
+                            )
+                        }
                         // A start or an end with no pair hands its picture on.
                         REPEAT_START => input,
                         REPEAT_END => match repeat {
@@ -472,7 +489,7 @@ impl GraphLower<'_> {
                                         self.t,
                                     ),
                                     roto: roto.clone(),
-                                    plane: plane.clone(),
+                                    plane: plane.clone().map(Box::new),
                                     baked_from,
                                     points: self.graph_points(
                                         graph_comp,

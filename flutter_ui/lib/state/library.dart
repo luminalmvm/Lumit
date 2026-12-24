@@ -39,7 +39,9 @@ import '../theme/theme.dart';
 import '../theme/theme_file.dart';
 import '../widgets/theme_swatches.dart' show swatchesOf;
 import 'account.dart';
+import 'font_axes.dart' show forgetFontAxes;
 import 'keymap.dart';
+import 'layer_bounds.dart' show forgetMeasuredText;
 import 'library_plan.dart';
 import 'profiles.dart';
 import 'transfer.dart' show writeChecked;
@@ -763,7 +765,7 @@ class LibraryState extends ChangeNotifier {
   void _writeOver(File file, List<int> bytes) {
     final part = File('${file.parent.path}$_sep.${_base(file.path)}.part');
     part.parent.createSync(recursive: true);
-    part.writeAsBytesSync(bytes);
+    part.writeAsBytesSync(bytes, flush: true);
     part.renameSync(file.path);
   }
 
@@ -1694,8 +1696,11 @@ class LibraryState extends ChangeNotifier {
           case LibraryKind.themes:
             workspace.reloadThemes();
           case LibraryKind.fonts:
-            unawaited(libraryFontsChanged()
-                .then((_) => fontsChanged.value++, onError: (Object _) {}));
+            unawaited(libraryFontsChanged().then((_) {
+              forgetMeasuredText();
+              forgetFontAxes();
+              fontsChanged.value++;
+            }, onError: (Object _) {}));
           case LibraryKind.shortcuts:
             keymap().reloadSets();
           default:
@@ -1857,7 +1862,13 @@ class LibraryState extends ChangeNotifier {
     await _quiet();
     if (_undo.isEmpty) return;
     final step = _undo.removeLast();
-    await step.undo();
+    try {
+      await step.undo();
+    } on CloudError catch (e) {
+      if (e.offline) _undo.add(step);
+      notifyListeners();
+      rethrow;
+    }
     if (step.redo != null) _redo.add(step);
     _save();
     notifyListeners();
@@ -1871,6 +1882,10 @@ class LibraryState extends ChangeNotifier {
     _redoing = true;
     try {
       await step.redo!();
+    } on CloudError catch (e) {
+      if (e.offline) _redo.add(step);
+      notifyListeners();
+      rethrow;
     } finally {
       _redoing = false;
     }
@@ -2022,14 +2037,34 @@ class LibraryState extends ChangeNotifier {
   Future<void> delete(List<LibraryEntry> e) async {
     await _quiet();
     final back = <Future<void> Function()>[];
+    final gone = <LibraryEntry>[];
+    Exception? refused;
     for (final x in e) {
-      if (x.here) {
-        final kept = _trash(x.kind, x.path);
-        if (kept != null) back.add(() async => _putBack(x.kind, kept, x.path));
-      } else if (x._inAccount && syncing) {
-        await account.call(
-            'DELETE', '/v1/library/items/${x.key}?base=${x.head?.n ?? 0}');
+      final held = _conflicts.containsKey(x.key);
+      try {
+        if (x._inAccount && syncing && (held || !x.here)) {
+          final n = (held ? _remote[x.key]?.n : null) ?? x.head?.n ?? 0;
+          await account.call('DELETE', '/v1/library/items/${x.key}?base=$n');
+          _conflicts.remove(x.key);
+          _items.remove(x.key);
+          _renamed.remove(x.key);
+        }
+        if (x.here) {
+          final kept = _trash(x.kind, x.path);
+          final only = _onlyHere.remove((x.kind, x.path));
+          back.add(() async {
+            if (kept != null) _putBack(x.kind, kept, x.path);
+            if (only) _onlyHere.add((x.kind, x.path));
+          });
+        }
+      } on CloudError catch (error) {
+        refused = error;
+        continue;
+      } on FileSystemException catch (error) {
+        refused = error;
+        continue;
       }
+      gone.add(x);
       if (x._inAccount && syncing) {
         back.add(() async {
           if (_remote[x.key]?.gone ?? !x.here) {
@@ -2039,13 +2074,16 @@ class LibraryState extends ChangeNotifier {
       }
     }
     _landed({for (final x in e) x.kind});
-    _push('delete', e, () async {
-      for (final b in back) {
-        await b();
-      }
-      _landed({for (final x in e) x.kind});
-    }, () => delete(e));
+    if (gone.isNotEmpty) {
+      _push('delete', gone, () async {
+        for (final b in back) {
+          await b();
+        }
+        _landed({for (final x in e) x.kind});
+      }, () => delete(gone));
+    }
     await syncNow();
+    if (refused != null) throw refused;
   }
 
   /// Rename an item here: its file or folder, the name inside the file for
@@ -2062,7 +2100,8 @@ class LibraryState extends ChangeNotifier {
     final stem = name.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '-').trim();
     if (stem.isEmpty || stem.startsWith('.')) return null;
     final here = _here[(k, path)];
-    final was = here == null ? _stem(path) : _nameOf(k, path, here.files);
+    final was = (k == LibraryKind.themes ? workspace.themeNameAt(from) : null) ??
+        (here == null ? _stem(path) : _nameOf(k, path, here.files));
     var to = '$group$stem$ext';
     if (to == path) return path;
     if (to.toLowerCase() != path.toLowerCase()) to = freePath(k, to, _taken());
@@ -2082,7 +2121,7 @@ class LibraryState extends ChangeNotifier {
         landed = now == _stem(file) ? null : '$group$now$ext';
       case LibraryKind.flares:
         try {
-          await renameFlare(name: was, newName: name.trim());
+          await renameFlare(name: was, newName: name.trim(), path: from);
           landed = _newIn(k, before);
         } catch (_) {
           landed = null;
@@ -2118,11 +2157,11 @@ class LibraryState extends ChangeNotifier {
     return landed;
   }
 
-  Future<void> rename(LibraryEntry e, String name) async {
+  Future<bool> rename(LibraryEntry e, String name) async {
     await _quiet();
-    if (!e.here || name.trim().isEmpty || name.trim() == e.name) return;
+    if (!e.here || name.trim().isEmpty || name.trim() == e.name) return false;
     final to = await _renameItem(e.kind, e.path, name);
-    if (to == null) return;
+    if (to == null) return false;
     _landed({e.kind});
     final was = e.name;
     _push('rename', [e], () async {
@@ -2130,6 +2169,7 @@ class LibraryState extends ChangeNotifier {
       _landed({e.kind});
     }, () => rename(e, name));
     await syncNow();
+    return true;
   }
 
   Future<List<LibraryVersion>> history(LibraryEntry e) async {
@@ -2175,6 +2215,16 @@ class LibraryState extends ChangeNotifier {
     final n = e.head?.n ?? _remote[e.key]?.n;
     if (n == null) return;
     await _restoreTo(e.key, n);
+    _push('restore', [e], () async {
+      final back = _entries.where((x) => x.key == e.key && x.here).firstOrNull;
+      if (back != null) {
+        _trash(back.kind, back.path);
+        _landed({back.kind});
+      } else {
+        await account.call('DELETE',
+            '/v1/library/items/${e.key}?base=${_remote[e.key]?.n ?? n}');
+      }
+    }, () => undelete(e));
     await syncNow();
   }
 
@@ -2190,9 +2240,12 @@ class LibraryState extends ChangeNotifier {
   Future<void> get(LibraryEntry e) async {
     await _quiet();
     _got.add(e.key);
-    _removed.remove(e.key);
+    final removed = _removed.remove(e.key);
     _save();
-    _push('get', [e], () async => _removeHere(e), () => get(e));
+    _push('get', [e], () async {
+      _removeHere(e);
+      if (!removed) _removed.remove(e.key);
+    }, () => get(e));
     await syncNow();
   }
 
@@ -2209,7 +2262,7 @@ class LibraryState extends ChangeNotifier {
     final j = _items[e.key];
     final path = e.here ? e.path : j == null ? null : _renamed[e.key] ?? j.path;
     _removed.add(e.key);
-    _got.remove(e.key);
+    final got = _got.remove(e.key);
     _items.remove(e.key);
     _renamed.remove(e.key);
     final kept = path == null ? null : _trash(e.kind, path);
@@ -2217,6 +2270,7 @@ class LibraryState extends ChangeNotifier {
     _landed({e.kind});
     return () async {
       _removed.remove(e.key);
+      if (got) _got.add(e.key);
       if (kept != null) _putBack(e.kind, kept, path!);
       _save();
       _landed({e.kind});
@@ -2241,6 +2295,8 @@ class LibraryState extends ChangeNotifier {
     }, () => keepOnlyHere(e));
     await syncNow();
   }
+
+  bool keptOnlyHere(LibraryEntry e) => _onlyHere.contains((e.kind, e.path));
 
   Future<void> shareAgain(LibraryEntry e) async {
     await _quiet();

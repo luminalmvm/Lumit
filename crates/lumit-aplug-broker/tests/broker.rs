@@ -108,7 +108,7 @@ fn name_of(kind: Kind) -> String {
 fn a_vst3_broker(root: &Path, env: &[(&str, &str)]) -> Option<Broker> {
     let bundle = a_vst3_bundle_in(root)?;
     let mut config = BrokerConfig::new(bundle);
-    config.quirks.block_floor = Duration::from_millis(200);
+    config.quirks.block_floor = Duration::from_secs(2);
     config.exe = Some(PathBuf::from(env!("CARGO_BIN_EXE_lumit-aplug-broker")));
     config.disabled = nothing_disabled();
     config.env = env

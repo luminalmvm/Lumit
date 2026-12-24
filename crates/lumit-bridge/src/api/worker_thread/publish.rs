@@ -440,7 +440,10 @@ pub(super) fn publish_frame(
         // from it and leave it alone. Off again afterwards, so the flag can
         // never leak into a playback run.
         state.renderer.keep_effect_outputs(cacheable);
+        let starved = state.renderer.frames_starved();
         publish_zero_copy(state, comp, frame, scale, document, stream, mode, cacheable);
+        let starved = state.renderer.frames_starved() != starved;
+        super::idle::drawn(state, starved && cacheable);
         state.renderer.keep_effect_outputs(false);
     }
 

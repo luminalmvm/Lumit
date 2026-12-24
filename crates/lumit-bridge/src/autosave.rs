@@ -64,6 +64,13 @@ static SCHEDULE: LazyLock<Mutex<Schedule>> = LazyLock::new(|| {
 /// released before one is taken (the lock order in `api/state.rs`).
 static LAST: LazyLock<Mutex<BTreeMap<Uuid, u64>>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
 
+static UNWRITTEN: LazyLock<Mutex<BTreeMap<Uuid, Option<String>>>> =
+    LazyLock::new(|| Mutex::new(BTreeMap::new()));
+
+pub(crate) fn unwritten(id: Uuid) -> Option<String> {
+    lock(&UNWRITTEN).get_mut(&id)?.take()
+}
+
 static THREAD: Once = Once::new();
 
 /// A poisoned leaf mutex is not a reason to stop autosaving: the data behind
@@ -167,6 +174,7 @@ pub(crate) fn sweep(keep: u32) -> Vec<PathBuf> {
     // A closed project's mark is dead weight; without this a process that
     // opened projects all day would carry a revision for every one of them.
     lock(&LAST).retain(|id, _| open.contains(id));
+    lock(&UNWRITTEN).retain(|id, _| open.contains(id));
 
     open.into_iter()
         .filter_map(|id| sweep_one(id, keep))
@@ -195,7 +203,13 @@ pub(crate) fn sweep_one(id: Uuid, keep: u32) -> Option<PathBuf> {
     // Everything from here is outside the lock.
     let dir = target.parent().unwrap_or(Path::new(""));
     let document = lumit_project::rebase_for_save(&document, dir);
-    let written = lumit_project::autosave(&document, &target, keep.max(1) as usize).ok()?;
+    let Ok(written) = lumit_project::autosave(&document, &target, keep.max(1) as usize) else {
+        lock(&UNWRITTEN)
+            .entry(id)
+            .or_insert_with(|| Some(dir.to_string_lossy().into_owned()));
+        return None;
+    };
+    lock(&UNWRITTEN).remove(&id);
     lock(&LAST).insert(id, revision);
     Some(written)
 }
@@ -247,6 +261,14 @@ mod tests {
             None,
             "and it is not copied twice for the same edit"
         );
+
+        std::fs::remove_dir_all(dir.join("autosaves")).expect("removed");
+        std::fs::write(dir.join("autosaves"), b"").expect("in the way");
+        project.new_composition("More".into(), None).expect("comp");
+        assert_eq!(sweep_one(project.id, 3), None);
+        assert_eq!(sweep_one(project.id, 3), None);
+        assert_eq!(unwritten(project.id).as_deref(), dir.to_str());
+        assert_eq!(unwritten(project.id), None, "said once");
 
         project.close().expect("closed");
         std::fs::remove_dir_all(&dir).ok();

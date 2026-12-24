@@ -16,6 +16,7 @@ struct Params {
     incoming: u32,   // 1: this is the incoming picture
     seed: u32,
     _pad: u32,
+    frame: vec4<i32>,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -62,16 +63,20 @@ fn slices(@builtin(global_invocation_id) gid: vec3<u32>) {
     var a = xy.x;
     var b = xy.y;
     var len = size.x;
-    var across = size.y;
+    var travel = p.frame.z;
+    var first = p.frame.y;
+    var deep = max(p.frame.w, 1);
     if (p.vertical == 1u) {
         a = xy.y;
         b = xy.x;
         len = size.y;
-        across = size.x;
+        travel = p.frame.w;
+        first = p.frame.x;
+        deep = max(p.frame.z, 1);
     }
     let n = p.count;
     // == slices_shifts.
-    let i = min(u32(b) * n / u32(across), n - 1u);
+    let i = u32(clamp(b - first, 0, deep - 1)) * n / u32(deep);
     var sign = 1.0;
     if (p.alternate == 1u && i % 2u == 1u) {
         sign = -1.0;
@@ -86,7 +91,7 @@ fn slices(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (half > 0.0) {
         count = TAPS;
     }
-    let lenf = f32(len);
+    let lenf = f32(travel);
     var sum = vec4<f32>(0.0);
     for (var k = 0u; k < count; k = k + 1u) {
         var at = ti;

@@ -275,3 +275,23 @@ fn keep_both_finds_a_name_that_writes_over_nothing() {
         &[]
     ));
 }
+
+#[test]
+fn a_file_name_says_which_preset_it_came_from() {
+    let named = |preset, template| names::export_default_file_name(preset, "Intro", template);
+    let both = Some("{comp} {preset}");
+    let shipped: Vec<String> = lumit_render::export::ExportPreset::ALL
+        .iter()
+        .filter(|p| p.params().is_some())
+        .map(|p| p.label().to_owned())
+        .collect();
+    assert_eq!(shipped.len(), 4);
+    for preset in &shipped {
+        assert!(!named(preset, both).contains("export"), "{preset}");
+        assert_ne!(named(preset, None), "export.mp4", "{preset}");
+    }
+    assert_eq!(named("YouTube 1080p60", both), "Intro youtube-1080p60.mp4");
+    assert_eq!(named("Client: rough", both), "Intro Client_ rough.mp4");
+    assert_eq!(named("", both), "Intro export.mp4");
+    assert_eq!(named("Client: rough", None), "export.mp4");
+}

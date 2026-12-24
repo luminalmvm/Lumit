@@ -30,6 +30,7 @@ import 'audio_routes_frb.dart' show muteSendRow, writeSend;
 import '../widgets/marquee.dart';
 import 'audio_timeline_live.dart';
 import 'automation_pass_line.dart';
+import 'effect_param_row_frb.dart' show contentExpressionField;
 import 'graph_maths.dart' show rationalSeconds;
 import 'keyframe_controls_frb.dart';
 import 'layer_fold_frb.dart';
@@ -366,7 +367,18 @@ class _AutomationLaneOutlineState extends State<AutomationLaneOutline> {
                 const SizedBox(width: 4),
                 SizedBox(
                   width: widget.valueColumn.width,
-                  child: animated
+                  child: scalar is BridgeScalar_Expression &&
+                          widget.layer != null
+                      ? contentExpressionField(scalar,
+                          layer: widget.layer!,
+                          comp: widget.comp,
+                          frame: frame,
+                          decimals: decimals,
+                          onWrite: (next) {
+                            widget.write(next);
+                            widget.onChanged();
+                          })
+                      : animated
                       ? KeyedValueField(
                           fieldKey: fieldKey,
                           value: value,

@@ -385,12 +385,20 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    if (widget.renaming) _beginRename();
+  }
+
+  @override
   void didUpdateWidget(ProjectRowFrb old) {
     super.didUpdateWidget(old);
-    if (widget.renaming && !old.renaming) {
-      _rename = TextEditingController(text: widget.name);
-      _renameFocus.requestFocus();
-    }
+    if (widget.renaming && !old.renaming) _beginRename();
+  }
+
+  void _beginRename() {
+    _rename = TextEditingController(text: widget.name);
+    _renameFocus.requestFocus();
   }
 
   void _cancelRename() {

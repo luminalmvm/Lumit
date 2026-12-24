@@ -71,7 +71,7 @@
         kid.parent = this;
         if (type === 'dropdownlist') {
             kid.items = [];
-            Array.prototype.forEach.call(a || [], function (t) { kid.add('item', t); });
+            Array.prototype.forEach.call(a || (b && b.items) || [], function (t) { kid.add('item', t); });
             props = b;
         } else if (type === 'slider') {
             kid.value = a === undefined ? 0 : Number(a);

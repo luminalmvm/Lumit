@@ -350,6 +350,7 @@ fn feed_comp(
     stamper: &dyn SourceStamper,
     visited: &mut Vec<Uuid>,
 ) -> Option<()> {
+    let _on = lumit_core::expression::OnLayer::at(lumit_core::model::comp_context(doc, comp, t), t);
     let comp = &*lumit_core::expression::content::settled(doc, comp, t);
     h.update(b"comp/");
     h.update(&ALGO_VERSION.to_le_bytes());

@@ -588,7 +588,8 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
     return DragTarget<EffectDragData>(
       onWillAcceptWithDetails: (d) => d.data.presetPath != null,
       onAcceptWithDetails: (d) => _changeLibrary(
-          () => movePreset(path: d.data.presetPath!, group: library)),
+          () => movePreset(path: d.data.presetPath!, group: library),
+          l10n.libraryNotMoved(d.data.label)),
       builder: (context, candidate, _) => candidate.isEmpty
           ? strip
           : ColoredBox(color: t.m.drop.withValues(alpha: 0.1), child: strip),
@@ -728,7 +729,8 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
               indent: _indent,
               closeParent: () => close(null),
               onMove: (group) => _changeLibrary(
-                  () => movePreset(path: preset.path, group: group)),
+                  () => movePreset(path: preset.path, group: group),
+                  l10n.libraryNotMoved(preset.name)),
             ),
           if (own) ...[
             const MenuDivider(),
@@ -747,8 +749,9 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
     final name = await askThemeName(context,
         title: l10n.presetNewGroup, suggested: '', confirm: l10n.create);
     if (name == null || !mounted) return;
-    _changeLibrary(() =>
-        makePresetGroup(group: parent.isEmpty ? name : '$parent/$name'));
+    _changeLibrary(
+        () => makePresetGroup(group: parent.isEmpty ? name : '$parent/$name'),
+        l10n.libraryNotMade(name));
     // Open where it went, so the new group shows.
     setState(() => _shut
       ..remove(_presetsKey)
@@ -761,7 +764,8 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
         suggested: group.substring(group.lastIndexOf('/') + 1),
         confirm: l10n.rename);
     if (name == null) return;
-    _changeLibrary(() => renamePresetGroup(group: group, name: name));
+    _changeLibrary(() => renamePresetGroup(group: group, name: name),
+        l10n.libraryNotRenamed(group.substring(group.lastIndexOf('/') + 1)));
   }
 
   Future<void> _deleteGroup(String group) async {
@@ -776,15 +780,18 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
             l10n.delete)) {
       return;
     }
-    _changeLibrary(() => deletePresetGroup(group: group));
+    _changeLibrary(() => deletePresetGroup(group: group),
+        l10n.libraryNotDeleted(group.substring(group.lastIndexOf('/') + 1)));
   }
 
   /// Change the library on disk, then read it again. A refusal, such as a
-  /// name already taken, changes nothing.
-  void _changeLibrary(void Function() change) {
+  /// name already taken, changes nothing and posts [refused].
+  void _changeLibrary(void Function() change, String refused) {
     try {
       change();
-    } catch (_) {}
+    } catch (_) {
+      context.read<LumitState>().postNotice(refused, error: true);
+    }
     _refreshPresets();
   }
 
@@ -845,7 +852,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
           ),
         for (final preset in presets)
           _PresetRow(
-            key: ValueKey<String>('fav-preset-${_presetId(preset)}'),
+            key: ValueKey<String>('fav-preset-${preset.path}'),
             preset: preset,
             onMenu: (at) => _presetMenu(at, ui, preset),
             onApply: () => _applyPreset(ui, preset),
@@ -903,7 +910,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
           ],
           indent: depth * _indent,
           tile: (preset, width) => _PresetTile(
-            key: ValueKey<String>('preset-tile-${_presetId(preset)}'),
+            key: ValueKey<String>('preset-tile-${preset.path}'),
             preset: preset,
             width: width,
             picture: _pictures[preset.path],
@@ -920,7 +927,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
         for (final preset in shown)
           if (preset.group == parent)
             _PresetRow(
-              key: ValueKey<String>('preset-item-${_presetId(preset)}'),
+              key: ValueKey<String>('preset-item-${preset.path}'),
               preset: preset,
               indent: depth * _indent,
               onMenu: (at) => _presetMenu(at, ui, preset),

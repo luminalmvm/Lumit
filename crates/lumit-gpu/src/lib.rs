@@ -99,6 +99,7 @@ pub struct GpuContext {
     pool: work_pool::WorkPool,
     to_blank: std::cell::RefCell<Vec<wgpu::Texture>>,
     work_made: std::cell::Cell<u64>,
+    unsent: std::cell::Cell<u64>,
     staging: std::sync::Arc<std::sync::Mutex<colour_upload::Ring>>,
     staged: std::cell::RefCell<colour_upload::Staged>,
     lending: std::cell::RefCell<lent::Lending>,
@@ -399,6 +400,17 @@ static ERRORS_SEEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32:
 
 pub fn diagnostics_to(record: fn(&str)) {
     let _ = DIAGNOSTICS.set(record);
+}
+
+fn report(error: &str) {
+    let said = format!("lumit-gpu: uncaptured wgpu error: {error}");
+    note!("{said}");
+    let seen = ERRORS_SEEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if seen < ERRORS_RECORDED {
+        diagnose(&said);
+    } else if seen == ERRORS_RECORDED {
+        diagnose("lumit-gpu: further wgpu errors this session are not recorded");
+    }
 }
 
 fn diagnose(line: &str) {
@@ -925,6 +937,7 @@ mod gpu_context;
 pub mod lent;
 pub mod mesh;
 mod own_shader;
+mod pace;
 mod pacing;
 mod pending_readback;
 pub mod pipeline_cache;

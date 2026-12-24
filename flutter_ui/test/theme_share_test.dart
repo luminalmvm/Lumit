@@ -76,6 +76,16 @@ void main() {
       expect(ws.theme.mode, ThemeMode2.light);
     });
 
+    test('two theme files with one name are both listed', () {
+      final ws = _workspace('theme-twins');
+      ws.saveCustomTheme(CustomTheme.from('Night', LumitTheme.dark()));
+      final file = Directory(Workspace.themesFolder()).listSync().single as File;
+      file.copySync('${file.parent.path}${Platform.pathSeparator}Night 2.lumtheme');
+      ws.reloadThemes();
+      expect(ws.customThemes.map((t) => t.name), ['Night 2', 'Night']);
+      expect(ws.themeNameAt(file.path), 'Night');
+    });
+
     test('an imported theme survives a restart', () {
       final ws = _workspace('theme-import-persist');
       final read = readThemeFile(

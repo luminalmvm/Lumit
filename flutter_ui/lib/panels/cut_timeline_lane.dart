@@ -1008,7 +1008,7 @@ class CutTrackPainter extends CustomPainter {
         (trimIn || slip ? held.shift / fps : 0);
     // Drawn at the clip's own gain and the layer's, so a clip turned down
     // looks quieter. The line in hand counts before it is let go.
-    final live = gain.value;
+    final live = _isSound(track, clip) ? gain.value : null;
     final db = live != null && live.clip == clip.id.toString()
         ? live.db
         : _keyed(clip)

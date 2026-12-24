@@ -2,6 +2,8 @@
 @group(0) @binding(2) var<storage, read> frame_b: array<u32>;
 @group(0) @binding(6) var<storage, read_write> out_px: array<u32>;
 
+const WHOLE: f32 = 0.999999;
+
 fn word(which: u32, i: u32) -> u32 {
     if (which == 0u) {
         return frame_a[i];
@@ -9,7 +11,7 @@ fn word(which: u32, i: u32) -> u32 {
     return frame_b[i];
 }
 
-fn texel(which: u32, x: u32, y: u32) -> vec4f {
+fn stored(which: u32, x: u32, y: u32) -> vec4f {
     let i = (y * P.w + x) * P.words;
     if (P.words == 1u) {
         return unpack4x8unorm(word(which, i));
@@ -25,7 +27,16 @@ fn texel(which: u32, x: u32, y: u32) -> vec4f {
     ));
 }
 
-fn put(x: u32, y: u32, c: vec4f) {
+fn texel(which: u32, x: u32, y: u32) -> vec4f {
+    let c = stored(which, x, y);
+    return vec4f(c.rgb * c.a, c.a);
+}
+
+fn put(x: u32, y: u32, weighed: vec4f) {
+    var c = weighed;
+    if (c.a < WHOLE) {
+        c = vec4f(c.rgb / max(c.a, 1e-6), c.a);
+    }
     let i = (y * P.w + x) * P.words;
     if (P.words == 1u) {
         out_px[i] = pack4x8unorm(c);

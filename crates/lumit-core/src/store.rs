@@ -581,6 +581,7 @@ impl DocumentStore {
         if self.staging.take(&op) {
             return Ok(self.snapshot());
         }
+        let op = crate::finite::finite(op)?;
         let mut journal = self.journal.lock();
         let mut doc = Document::clone(&self.snapshot());
         let (op, inverse) = match was {
@@ -2116,6 +2117,7 @@ mod tests {
                 comp: comp_id,
                 layer: layer_id,
                 animation: Animation::Static(-12.0),
+                slot: None,
             })
             .unwrap();
         assert_eq!(vol(&store), -12.0);
@@ -2637,6 +2639,7 @@ mod tests {
                 comp,
                 layer,
                 animation: crate::anim::Animation::Static(0.0),
+                slot: None,
             },
             Op::SetLayerEffects {
                 comp,
@@ -2901,7 +2904,19 @@ mod tests {
             interp_out: crate::anim::SideInterp::Linear,
         };
         comp.master_keys = Some(crate::anim::Animation::Keyframed(vec![key(4, -6.0)]));
-        comp.beat_grid = Some(crate::markers::BeatGrid::new(120.0, t(5, 2).0));
+        comp.beat_grid = Some(crate::markers::BeatGrid::new(120.0, Rational::ONE));
+        let mut retime = crate::anim::Property::fixed(0.0);
+        retime.animation = crate::anim::Animation::Keyframed(vec![key(2, 3.0), key(8, 6.0)]);
+        comp.groups = vec![crate::group::LayerGroup {
+            id: Uuid::now_v7(),
+            name: "Group".into(),
+            label: 0,
+            position: None,
+            pass_through: false,
+            retime: Some(retime),
+            members: vec![inside_id],
+            effects: Vec::new(),
+        }];
         comp.work_area = Some((t(2, 1), t(12, 1)));
         store
             .commit(Op::AddItem {
@@ -2935,7 +2950,6 @@ mod tests {
             t(2, 1),
             "markers travel with the picture"
         );
-        assert_eq!(c.beat_grid.unwrap().phase, t(1, 2).0);
         assert_eq!(
             c.start_timecode(),
             t(2, 1),
@@ -2946,6 +2960,14 @@ mod tests {
             panic!("the master keys stay");
         };
         assert_eq!(keys[0], key(2, -6.0));
+        let grid = c.beat_grid.unwrap();
+        assert_eq!(grid.phase, Rational::new(-1, 1).unwrap());
+        let crate::anim::Animation::Keyframed(keys) =
+            &c.groups[0].retime.as_ref().unwrap().animation
+        else {
+            panic!("the group's Retime stays");
+        };
+        assert_eq!(keys, &[key(0, 1.0), key(6, 4.0)]);
 
         store.undo().unwrap();
         assert_eq!(json(&store.snapshot()), before, "one undo puts it all back");
@@ -2977,6 +2999,70 @@ mod tests {
             .comp(comp)
             .and_then(|c| c.graph.clone())
             .expect("the comp is a node graph")
+    }
+
+    #[test]
+    fn a_graph_still_edits_when_an_input_it_wires_has_gone() {
+        use crate::comp_graph::{
+            CompGraph, GraphEdge, GraphInput, GraphNode, InputKind, NODE_GRAPH, VALUE_PORT,
+        };
+        let (store, inner_id, plain) = doc_with_node_graph();
+        let mut inner = plain.clone();
+        inner.nodes.push(GraphNode::Input {
+            id: Uuid::now_v7(),
+            input: GraphInput {
+                id: "amount".into(),
+                label: "Amount".into(),
+                kind: InputKind::Number,
+                default: [1.0, 0.0, 0.0, 1.0],
+                min: 0.0,
+                max: 10.0,
+                unit: crate::fx::params::Unit::Raw,
+                preview: None,
+            },
+        });
+        let mut outer = CompGraph::new_with_output();
+        let mut nest = crate::fx::builtins::instantiate(NODE_GRAPH).unwrap();
+        crate::fx::effects::node_graph::bind(&mut nest, inner_id, &inner);
+        let driver = crate::fx::builtins::instantiate("wiggle").unwrap();
+        let wire = GraphEdge {
+            from: driver.id,
+            from_port: VALUE_PORT.id.into(),
+            to: nest.id,
+            to_port: "amount".into(),
+        };
+        outer.nodes.extend([nest, driver].map(GraphNode::Fx));
+        outer.edges.push(wire.clone());
+        let mut comp = test_comp();
+        let outer_id = comp.id;
+        comp.graph = Some(CompGraph::new_with_output());
+        store
+            .commit(Op::AddItem {
+                index: 0,
+                item: Box::new(ProjectItem::Composition(comp.into())),
+            })
+            .unwrap();
+        let set = |comp, graph: &CompGraph| {
+            store.commit(Op::SetCompGraph {
+                comp,
+                graph: Box::new(graph.clone()),
+            })
+        };
+        assert!(outer.validate(Some(&store.snapshot())).is_err());
+        set(inner_id, &inner).unwrap();
+        set(outer_id, &outer).unwrap();
+        set(inner_id, &plain).unwrap();
+
+        outer.layout.push((wire.to, [10.0, 0.0]));
+        set(outer_id, &outer).expect("a box still moves");
+        outer.edges.clear();
+        set(outer_id, &outer).expect("the wire comes off");
+        for _ in 0..3 {
+            store.undo().expect("undo applies");
+        }
+        assert_eq!(graph_of(&store, inner_id), inner);
+        outer.edges.push(wire);
+        set(outer_id, &outer).expect("the socket is back");
     }
 
     /// **A node graph has no layers, and the engine says so** (§1.1). The guard

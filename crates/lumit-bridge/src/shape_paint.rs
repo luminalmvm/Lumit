@@ -16,12 +16,7 @@ pub(crate) fn read(channels: &[Property; 4], offset: Rational) -> BridgeColour {
 }
 
 pub(crate) fn write(colour: &BridgeColour, offset: Rational) -> Result<[Property; 4], BridgeError> {
-    let property = |s: &BridgeScalar| -> Result<Property, BridgeError> {
-        Ok(Property {
-            animation: s.animation_at(offset)?,
-            extra: serde_json::Map::new(),
-        })
-    };
+    let property = |s: &BridgeScalar| s.property_at(offset);
     Ok([
         property(&colour.r)?,
         property(&colour.g)?,

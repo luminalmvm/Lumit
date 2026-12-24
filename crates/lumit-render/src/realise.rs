@@ -29,7 +29,7 @@ mod graph;
 mod grow;
 mod inputs;
 mod kept;
-mod lighting;
+pub(crate) mod lighting;
 mod mattes;
 mod neighbour_textures;
 mod order;
@@ -261,7 +261,7 @@ impl Realiser<'_> {
             self.transparent(1, 1)
         };
         self.ctx.end_frame();
-        if !self.ctx.in_frame() {
+        if !self.ctx.inside_frame() {
             self.compositor.drop_unreserved();
             self.fx_cache.borrow_mut().close_nested();
         }
@@ -473,17 +473,24 @@ impl Realiser<'_> {
                     (width, height),
                 )
             };
-            let adjusted = if mattes::adjusts_everything(l, (width, height)) {
+            let everywhere = mattes::adjusts_everything(l, (width, height));
+            let adjusted = if everywhere && background == [0.0; 4] {
                 processed
             } else {
+                let coverage = if everywhere {
+                    self.engine.upload_srgb8(&self.ctx, &[255; 4], 1, 1)
+                } else {
+                    self.coverage_texture(camera, width, height, l)
+                };
                 self.fx.adjust_blend(
                     &self.ctx,
                     &below,
                     &processed,
-                    &self.coverage_texture(camera, width, height, l),
+                    &coverage,
                     tw,
                     th,
                     (l.opacity / 100.0).clamp(0.0, 1.0),
+                    background,
                 )
             };
             acc = Some(match particles {

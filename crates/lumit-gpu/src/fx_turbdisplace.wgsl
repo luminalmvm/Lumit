@@ -25,6 +25,7 @@ struct Params {
     matte_on: f32,            // 1 = scale the displacement by the matte's luma
     _pad1: f32,
     bulge: f32,               // 1 = the vector is the x field's slope (Bulge)
+    frame: vec4<f32>,
 };
 
 const NT_ROWS: u32 = 20u;
@@ -172,10 +173,10 @@ fn turbulent_displace(
     // before a pinned edge, measured to the OUTERMOST PIXEL CENTRE so the border
     // row is exactly still. A lerp toward 1 rather than a branch, matching the
     // CPU reference's arithmetic.
-    let fw = f32(size.x);
-    let fh = f32(size.y);
-    let ramp_x = clamp(min(px - 0.5, fw - 0.5 - px) * p.pin_amount.w, 0.0, 1.0);
-    let ramp_y = clamp(min(py - 0.5, fh - 0.5 - py) * p.pin_amount.w, 0.0, 1.0);
+    let ix = px - p.frame.x;
+    let iy = py - p.frame.y;
+    let ramp_x = clamp(min(ix - 0.5, p.frame.z - 0.5 - ix) * p.pin_amount.w, 0.0, 1.0);
+    let ramp_y = clamp(min(iy - 0.5, p.frame.w - 0.5 - iy) * p.pin_amount.w, 0.0, 1.0);
     let pin_x = 1.0 + p.pin_amount.x * (ramp_x - 1.0);
     let pin_y = 1.0 + p.pin_amount.y * (ramp_y - 1.0);
 

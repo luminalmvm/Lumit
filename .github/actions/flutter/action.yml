@@ -1,0 +1,37 @@
+name: Flutter and the app's packages
+description: The pinned Flutter, the packages in pubspec.lock, and the strings made from lib/l10n.
+
+runs:
+  using: composite
+  steps:
+    - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+      with:
+        flutter-version: ${{ env.FLUTTER }}
+        channel: stable
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.pub-cache
+        key: pub-${{ runner.os }}-${{ hashFiles('flutter_ui/pubspec.lock') }}
+        restore-keys: pub-${{ runner.os }}-
+    # Flutter takes over a minute to turn the .arb files into Dart, in `pub get`
+    # and again in every build. It leaves them alone when l10n.yaml isn't there,
+    # so that goes once the Dart is made or restored.
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      id: strings
+      with:
+        path: flutter_ui/lib/l10n/gen
+        key: strings-${{ env.FLUTTER }}-${{ hashFiles('flutter_ui/l10n.yaml', 'flutter_ui/lib/l10n/*.arb') }}
+    - if: steps.strings.outputs.cache-hit == 'true'
+      shell: bash
+      run: rm flutter_ui/l10n.yaml
+    - shell: bash
+      working-directory: flutter_ui
+      run: flutter pub get
+    - if: steps.strings.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: flutter_ui/lib/l10n/gen
+        key: ${{ steps.strings.outputs.cache-primary-key }}
+    - if: steps.strings.outputs.cache-hit != 'true'
+      shell: bash
+      run: rm flutter_ui/l10n.yaml

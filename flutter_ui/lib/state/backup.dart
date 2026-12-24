@@ -1051,11 +1051,13 @@ class BackupState extends ChangeNotifier {
       if (comp == null) return null;
       // Read before the picture is drawn, so they are of the same moment.
       final shown = comp.getSettings();
+      final start = comp.frameAtTime(time: comp.getStartTimecode());
       final png = await stillPng(comp, frame);
       return png == null
           ? null
           : stillCaptioned(png, shown.name,
-              timecodeOfRate(frame, shown.fpsNum, shown.fpsDen));
+              timecodeOfRate(frame + start, shown.fpsNum,
+                  shown.fpsDen));
     } catch (_) {
       // No graphics adapter, or a composition that will not draw.
       return null;

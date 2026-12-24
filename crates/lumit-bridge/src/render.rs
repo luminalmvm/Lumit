@@ -246,12 +246,37 @@ fn still(
     frame: u64,
     scale: f32,
 ) -> Result<(Vec<u8>, u32, u32), String> {
-    renderer.watch_faults();
-    let made = renderer.render_preview(doc, comp, frame, quality_for(scale), scale);
-    match renderer.faults() {
-        Some(lumit_gpu::device::Fault::Starved(why) | lumit_gpu::device::Fault::Refused(why)) => {
-            Err(why)
-        }
+    again_if_starved(
+        renderer,
+        |renderer| {
+            renderer.watch_faults();
+            let made = renderer.render_preview(doc, comp, frame, quality_for(scale), scale);
+            (made, renderer.faults())
+        },
+        |renderer| {
+            if renderer.device_lost() {
+                return false;
+            }
+            renderer.clear_frame_textures();
+            renderer.drop_attachments();
+            renderer.settle_gpu();
+            true
+        },
+    )
+}
+
+fn again_if_starved<R, T>(
+    renderer: &mut R,
+    draw: impl Fn(&mut R) -> (Result<T, String>, Option<lumit_gpu::device::Fault>),
+    let_go: impl Fn(&mut R) -> bool,
+) -> Result<T, String> {
+    use lumit_gpu::device::Fault;
+    let (made, fault) = match draw(renderer) {
+        (_, Some(Fault::Starved(_))) if let_go(renderer) => draw(renderer),
+        first => first,
+    };
+    match fault {
+        Some(Fault::Starved(why) | Fault::Refused(why)) => Err(why),
         None => made,
     }
 }
@@ -377,7 +402,37 @@ pub(crate) fn with_export_inputs(
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
-    use super::{preview_rung, quality_for};
+    use super::{again_if_starved, preview_rung, quality_for};
+    use lumit_gpu::device::Fault;
+
+    #[test]
+    fn a_still_the_card_had_no_room_for_is_drawn_once_more() {
+        let still = |faults: Vec<Option<Fault>>, lost: bool| {
+            let mut card = (faults, 0, 0);
+            let made = again_if_starved(
+                &mut card,
+                |card| {
+                    card.1 += 1;
+                    (Ok(card.1), card.0.remove(0))
+                },
+                |card| {
+                    card.2 += 1;
+                    !lost
+                },
+            );
+            (made, card.1, card.2)
+        };
+        let starved = || Some(Fault::Starved("no room".into()));
+        assert_eq!(still(vec![None], false), (Ok(1), 1, 0));
+        assert_eq!(still(vec![starved(), None], false), (Ok(2), 2, 1));
+        assert!(matches!(
+            still(vec![starved(), starved()], false),
+            (Err(_), 2, 1)
+        ));
+        assert!(matches!(still(vec![starved()], true), (Err(_), 1, 1)));
+        let refused = still(vec![Some(Fault::Refused("bad".into()))], false);
+        assert!(matches!(refused, (Err(_), 1, 0)));
+    }
 
     #[test]
     fn a_rung_is_never_below_the_scale_it_was_asked_for() {

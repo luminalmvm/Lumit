@@ -60,7 +60,7 @@ import 'vector.dart';
 import 'wire_tie.dart';
 import 'wireframes.dart';
 
-// These functions are ignored because they are not marked as `pub`: `add_at`, `add_graph_group`, `bridge_marker`, `colour_view_pair`, `commit_slide`, `commit_travels`, `commit`, `composition`, `core_marker`, `core_markers`, `dispatch`, `document`, `footage_layers`, `footage_span_and_size`, `graph_of`, `has_picture`, `insert_row`, `place_footage`, `project`, `runs_as_video`, `to_engine`
+// These functions are ignored because they are not marked as `pub`: `add_at`, `add_graph_group`, `bridge_marker`, `colour_view_pair`, `commit_slide`, `commit_travels`, `commit`, `composition`, `core_marker`, `core_markers`, `dispatch`, `document`, `footage_layers`, `footage_span_and_size`, `graph_of`, `has_picture`, `held_at_zero`, `insert_row`, `marked_stretch`, `place_footage`, `project`, `runs_as_video`, `to_engine`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `id`, `new`, `project_id`
 
@@ -75,7 +75,8 @@ List<String> listBlendModes() =>
 
 /// One animated mask's shape at a moment: which mask, on which layer,
 /// and the path it is showing there. A keyed shape item comes the same way,
-/// its id in `mask`.
+/// its id in `mask`. Art that moves with no keyed shape has a nil `mask` and
+/// no points.
 ///
 /// `art_shift` is how far a shape layer's picture has moved from where it is
 /// at the head of the layer, px, which the points are drawn with. Nought for a
@@ -1891,7 +1892,7 @@ class CompositionReference {
 
   /// Extract or lift the frames under `spans`: with `ripple` every unlocked
   /// layer closes up and other layers are carried as a Cut ripple carries
-  /// them, without it the gaps stay. A transcribed Footage layer whose bar
+  /// them, without it the gaps stay. An unlocked Footage layer whose bar
   /// meets a span is made a Sequence layer first, in the same undo step. A sound clip's edge
   /// this makes gets a 2 ms fade where it has none, so the cut does not
   /// click.
@@ -3448,8 +3449,8 @@ class CompositionReference {
               effect: effect,
               backdrop: backdrop);
 
-  /// Change a menu control's options: their names, in order. An option
-  /// taken off the end takes its look with it. Only for a menu made by
+  /// Change a menu control's options: their names, in order. An option left
+  /// with no name goes, and its look with it. Only for a menu made by
   /// [`Self::add_menu_control`], whose row lists the control's own words.
   void setMenuOptions({required String id, required List<String> options}) =>
       BridgeLib.instance.api

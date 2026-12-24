@@ -262,6 +262,12 @@ class CaptionTracks extends ChangeNotifier {
           moved |= _read(e.layer);
         }
       }
+    } else {
+      for (final e in _ui.model.heldLayers) {
+        if (_tracks[e.layer.internallayerId.toString()]?.linked ?? false) {
+          moved |= _read(e.layer);
+        }
+      }
     }
     if (moved) notifyListeners();
   }

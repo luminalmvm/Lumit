@@ -772,7 +772,7 @@ impl LensFlare {
             // than faulting.
             source: self.source_type.min(2),
             threshold: self.threshold.max(0.0),
-            threshold_softness: self.threshold_softness.max(0.0),
+            threshold_softness: lf::detect::threshold_fade(self.threshold, self.threshold_softness),
             // Scene-linear RGB, clamped at zero below and open above (an HDR tint
             // pushes the flare hotter). Alpha unused.
             light_tint: [

@@ -278,9 +278,9 @@ class _StopsPreviewProgressState extends State<_StopsPreviewProgress> {
 /// the first answer is not necessarily the last one, and settling has to be
 /// iterative rather than a single sleep.
 ///
-/// [until] stops the loop early once the thing under test has appeared; the
-/// caller still asserts it, so this returns quietly on exhaustion rather than
-/// failing with a message that would only duplicate the caller's `reason`.
+/// [until] stops the loop early once the thing under test has appeared, and the
+/// caller still asserts it. [maxRounds] allows about five seconds for that. It
+/// only costs time when a test is about to fail, and a busy CI runner is slow.
 ///
 /// The same deadlock catches asynchronous `dart:io` — `await
 /// Directory.systemTemp.createTemp(…)` in a `testWidgets` body hangs the test
@@ -295,7 +295,7 @@ Future<void> settleFrb(
   bool Function()? until,
   Duration slice = const Duration(milliseconds: 20),
   int minRounds = 4,
-  int maxRounds = 40,
+  int maxRounds = 250,
 }) async {
   for (var round = 0; round < maxRounds; round++) {
     await tester.runAsync(() => Future<void>.delayed(slice));

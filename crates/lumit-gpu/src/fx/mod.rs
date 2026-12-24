@@ -59,6 +59,8 @@ pub mod light_rays;
 pub mod lighting;
 mod median_net;
 pub mod minimax;
+mod mood_lighting;
+pub mod mosaic;
 pub mod particulate;
 pub mod particulate_params;
 mod particulate_pipes;
@@ -115,6 +117,9 @@ mod clone_deformer_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod denoise_tests;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod held_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod lens_aberrations_tests;

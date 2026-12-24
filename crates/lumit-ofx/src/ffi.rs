@@ -523,6 +523,11 @@ pub mod prop_keys {
     pub const CONTEXT: &str = "OfxImageEffectPropContext";
     pub const PLUGIN_RENDER_THREAD_SAFETY: &str = "OfxImageEffectPluginRenderThreadSafety";
     pub const GROUPING: &str = "OfxImageEffectPluginPropGrouping";
+    pub const FILE_PATH: &str = "OfxPluginPropFilePath";
+    pub const PLUGIN_DESCRIPTION: &str = "OfxPropPluginDescription";
+    pub const PARAM_PAGE_ORDER: &str = "OfxPluginPropParamPageOrder";
+    pub const CLIP_PREFERENCES_SLAVE_PARAM: &str = "OfxImageEffectPropClipPreferencesSlaveParam";
+    pub const OPENGL_PIXEL_DEPTH: &str = "OfxOpenGLPropPixelDepth";
 
     pub const PARAM_SUPPORTS_STRING_ANIMATION: &str = "OfxParamHostPropSupportsStringAnimation";
     pub const PARAM_SUPPORTS_CUSTOM_INTERACT: &str = "OfxParamHostPropSupportsCustomInteract";
@@ -555,6 +560,15 @@ pub mod prop_keys {
     pub const PARAM_GROUP_OPEN: &str = "OfxParamPropGroupOpen";
     pub const PARAM_SECRET: &str = "OfxParamPropSecret";
     pub const PARAM_ENABLED: &str = "OfxParamPropEnabled";
+    pub const PARAM_INCREMENT: &str = "OfxParamPropIncrement";
+    pub const PARAM_DIGITS: &str = "OfxParamPropDigits";
+    pub const PARAM_IS_ANIMATING: &str = "OfxParamPropIsAnimating";
+    pub const PARAM_IS_AUTO_KEYING: &str = "OfxParamPropIsAutoKeying";
+    pub const PARAM_PERSISTENT: &str = "OfxParamPropPersistant";
+    pub const PARAM_EVALUATE_ON_CHANGE: &str = "OfxParamPropEvaluateOnChange";
+    pub const PARAM_CACHE_INVALIDATION: &str = "OfxParamPropCacheInvalidation";
+    pub const PARAM_DATA_PTR: &str = "OfxParamPropDataPtr";
+    pub const PARAM_PARAMETRIC_DIMENSION: &str = "OfxParamPropParametricDimension";
 
     pub const CLIP_OPTIONAL: &str = "OfxImageClipPropOptional";
     pub const CLIP_IS_MASK: &str = "OfxImageClipPropIsMask";
@@ -595,6 +609,7 @@ pub mod prop_keys {
     /// property's name, which is what the header says and what the OFX support
     /// library reads.
     pub const CLIP_UNMAPPED_FRAME_RANGE: &str = "OfxImageEffectPropUnmappedFrameRange";
+    pub const CLIP_UNMAPPED_FRAME_RATE: &str = "OfxImageEffectPropUnmappedFrameRate";
     pub const CLIP_UNMAPPED_COMPONENTS: &str = "OfxImageClipPropUnmappedComponents";
     pub const CLIP_UNMAPPED_PIXEL_DEPTH: &str = "OfxImageClipPropUnmappedPixelDepth";
     pub const CLIP_FIELD_ORDER: &str = "OfxImageClipPropFieldOrder";
@@ -699,6 +714,7 @@ pub mod string_modes {
 }
 
 pub mod prop_values {
+    pub const PARAM_INVALIDATE_VALUE_CHANGE: &str = "OfxParamInvalidateValueChange";
     pub const TYPE_IMAGE_EFFECT_HOST: &str = "OfxTypeImageEffectHost";
     pub const COMPONENT_RGBA: &str = "OfxImageComponentRGBA";
     pub const BIT_DEPTH_FLOAT: &str = "OfxBitDepthFloat";
@@ -726,6 +742,7 @@ pub mod prop_values {
     /// The only premultiplication state this host hands out (docs/12 §2.1).
     /// The macro is `kOfxImagePreMultiplied`; the string is not.
     pub const IMAGE_PRE_MULTIPLIED: &str = "OfxImageAlphaPremultiplied";
+    pub const IMAGE_UN_PRE_MULTIPLIED: &str = "OfxImageAlphaUnPremultiplied";
     /// Macro `kOfxImageFieldNone`, string `OfxFieldNone`.
     pub const IMAGE_FIELD_NONE: &str = "OfxFieldNone";
     /// Macro `kOfxImageFieldBoth`, string `OfxFieldBoth`.

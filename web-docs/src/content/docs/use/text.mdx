@@ -43,7 +43,7 @@ tool, double-click the layer, which arms the Type tool.
 | **Triple-click** | Selects all the text. |
 | **Shift-click** | Stretches the selection to the click. |
 | `Up`, `Down` | Move the caret a line. Up from the first line goes to the start of the text, Down from the last to its end. |
-| `Home`, `End` | Move the caret to the start or the end of its line. |
+| `Home`, `End` | Move the caret to the start or the end of its line. On a Mac, `Cmd+Left` and `Cmd+Right` do too. |
 | `Left`, `Right` | Move the caret a letter the way the arrow points, through right-to-left words too. |
 
 `Shift` with any of these keys selects as the caret moves.
@@ -431,7 +431,8 @@ selector's **Random seed**. A selector following the words has no **Advanced**, 
 An animator shows the property rows added to it, and any whose numbers have been changed.
 A layer's animators move at most 8 font axes.
 
-A letter half inside the range gets half the offset. A letter turns about its own middle
+With any **Shape** but **Square**, a letter part way into the range gets part of the
+offset. A letter turns about its own middle
 on the baseline, and everything an animator does happens inside the letter's own frame.
 A letter moved, turned or scaled well past the words is drawn in full, until the layer's
 picture holds as much as 4,096 by 4,096 pixels or is 16,384 on a side. A letter thrown

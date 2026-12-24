@@ -21,6 +21,7 @@ struct Params {
     shape: u32,            // 0 Sine .. 8 Smooth noise, as cpu::wave_shape
     matte_on: f32,         // 1 = the matte scales Wave height
     _pad1: u32,
+    frame: vec4<f32>,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -170,19 +171,21 @@ fn wave_warp(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let o = textureLoad(src, xy, 0);
-    let fw = f32(size.x);
-    let fh = f32(size.y);
+    let fw = p.frame.z;
+    let fh = p.frame.w;
     let px = f32(xy.x) + 0.5;
     let py = f32(xy.y) + 0.5;
-    let along = (px - fw * 0.5) * p.dir_perp.x + (py - fh * 0.5) * p.dir_perp.y;
+    let ix = px - p.frame.x;
+    let iy = py - p.frame.y;
+    let along = (ix - fw * 0.5) * p.dir_perp.x + (iy - fh * 0.5) * p.dir_perp.y;
     // Each pinned edge ramps the WHOLE slide to zero across the last
     // |Wave height| pixels before it, measured to the outermost pixel centre so
     // the border row is exactly still. A lerp toward 1 rather than a branch, so
     // the four factors simply multiply.
-    let pin = (1.0 + p.pin.x * (ramp(px - 0.5) - 1.0))
-            * (1.0 + p.pin.y * (ramp(fw - 0.5 - px) - 1.0))
-            * (1.0 + p.pin.z * (ramp(py - 0.5) - 1.0))
-            * (1.0 + p.pin.w * (ramp(fh - 0.5 - py) - 1.0));
+    let pin = (1.0 + p.pin.x * (ramp(ix - 0.5) - 1.0))
+            * (1.0 + p.pin.y * (ramp(fw - 0.5 - ix) - 1.0))
+            * (1.0 + p.pin.z * (ramp(iy - 0.5) - 1.0))
+            * (1.0 + p.pin.w * (ramp(fh - 0.5 - iy) - 1.0));
     // The matte scales Wave height per pixel (== cpu::wave_warp_matted).
     var height = p.height;
     if (p.matte_on != 0.0) {

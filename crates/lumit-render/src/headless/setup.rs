@@ -538,6 +538,7 @@ impl HeadlessRenderer {
             + lumit_media::stand_ins()
             + lumit_gpu::device::read_stand_ins()
             + crate::gpufx::ofx::missed()
+            + crate::decode::model_turns()
     }
 
     #[must_use]

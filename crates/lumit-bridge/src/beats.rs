@@ -65,6 +65,7 @@ pub(crate) struct Beat {
 pub(crate) struct Detected {
     pub beats: Vec<Beat>,
     pub bpm: f64,
+    pub phase_seconds: f64,
 }
 
 const RATE: u32 = 48_000;
@@ -221,6 +222,8 @@ fn analyse(
     let times: Vec<f64> = analysis.onsets.iter().map(|o| o.time).collect();
     let snapped =
         lumit_audio::beat::snap_to_grid(&times, bpm, 0.045, held.map(|g| g.phase.to_f64()));
+    let phase_seconds =
+        lumit_audio::beat::grid_phase(&times, bpm).unwrap_or(0.0) + options.phase_ms / 1000.0;
 
     let nudge = if held.is_some() {
         0.0
@@ -247,7 +250,11 @@ fn analyse(
         }
     }
 
-    Ok(Detected { beats, bpm })
+    Ok(Detected {
+        beats,
+        bpm,
+        phase_seconds,
+    })
 }
 
 /// The Min spacing floor (docs/09 §5, the board's control): of two beats

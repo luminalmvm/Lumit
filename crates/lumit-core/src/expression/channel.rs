@@ -13,9 +13,10 @@ pub(super) fn note_colour(inst: &mut EffectInstance, param: &str) -> bool {
     else {
         return false;
     };
+    let place = format!("{}{param}", inst.id);
     let colour = channels.each_ref().map(super::underlying_value);
     for (axis, channel) in channels.iter_mut().enumerate() {
-        super::note_point(channel, &colour, axis);
+        super::note_point(channel, &colour, axis, &place);
     }
     true
 }

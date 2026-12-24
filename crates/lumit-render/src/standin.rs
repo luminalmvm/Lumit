@@ -158,10 +158,13 @@ pub fn transcode(
     } else {
         smaller
     };
+    let see_through = is_see_through(source);
+    let odd = !see_through && (video.width | video.height) & 1 == 1;
     // The size a smaller one is made at, even each way as H.264 wants.
     let across = (smaller.size > 1)
         .then(|| (video.width / smaller.size + 1).max(2) & !1)
-        .filter(|w| *w < video.width);
+        .filter(|w| *w < video.width)
+        .or_else(|| (odd && video.width > 2).then(|| (video.width - 1) & !1));
     // The first frame says what size the frames arrive in, which is the size
     // the file is opened at.
     let first = decoder
@@ -181,7 +184,6 @@ pub fn transcode(
     let least = (least / fewer).max(SMALLEST_RATE.min(least));
     let rate = (pixels * bits).clamp(least, most) as i64;
     let (fps_num, fps_den) = crate::export::fps_rational(fps);
-    let see_through = is_see_through(source);
     let settings = VideoSettings {
         codec: if see_through {
             VideoCodec::Vp9
@@ -454,6 +456,47 @@ mod tests {
         enc.finish().unwrap();
         let video = lumit_media::probe::probe(&forged).unwrap().video.unwrap();
         assert_eq!((video.width, video.height), (320, 240));
+    }
+
+    #[test]
+    fn a_copy_reads_at_its_originals_size_whatever_that_is() {
+        for (width, height) in [(321, 241), (498, 280)] {
+            copies_of(width, height);
+        }
+    }
+
+    fn copies_of(width: u32, height: u32) {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("shot.mov");
+        let settings = VideoSettings {
+            codec: VideoCodec::ProRes422,
+            width,
+            height,
+            fps_num: 30,
+            fps_den: 1,
+            bit_rate: None,
+            max_rate: None,
+            cbr: false,
+            colour: ColourTags::default(),
+            depth: lumit_media::encode::BitDepth::Eight,
+        };
+        let mut enc = Encoder::open(&source, Some(&settings), None, &Metadata::new()).unwrap();
+        for _ in 0..20 {
+            enc.write_rgba(&[90u8, 160, 200, 255].repeat((width * height) as usize))
+                .unwrap();
+        }
+        enc.finish().unwrap();
+        for (name, smaller) in [
+            ("whole", Smaller::NOT),
+            ("half", Smaller::new(2, 1)),
+            ("quarter", Smaller::new(4, 1)),
+        ] {
+            let made = dir.path().join(name).with_extension(extension(&source));
+            let go = AtomicBool::new(false);
+            transcode(&source, &made, None, smaller, &go, &mut |_, _| {}).unwrap();
+            let video = lumit_media::probe::probe(&made).unwrap().video.unwrap();
+            assert_eq!((video.width, video.height), (width, height), "{name}");
+        }
     }
 
     #[test]

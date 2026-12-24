@@ -28,11 +28,12 @@ import '../state/beats_notice.dart' show detectCompBeats;
 import '../state/dock.dart';
 import '../widgets/controls.dart';
 import '../widgets/layer_picker.dart';
+import 'audio_routes_frb.dart' show detachLayerAudio;
 import 'audio_streams_menu_frb.dart';
 import 'control_rows.dart' show layerControlRow;
 import 'cut_kinds.dart' show transitionMenu;
 import 'layer_fold_frb.dart' show asOneUndoStep, hasFlow;
-import 'retime_commands.dart' show reverseRow;
+import 'retime_commands.dart' show canRetime, reverseRow, setRetime;
 import 'sequence_view_frb.dart';
 import 'stagger_panel_frb.dart' show showStaggerPanel;
 import 'timeline_extras_frb.dart' show showLabelPicker;
@@ -120,6 +121,11 @@ List<MenuEntry> layerMenuEntries(
     for (final e in entries)
       if (!e.info.switches.locked) e,
   ];
+  final leaving = [
+    for (final e in unlocked)
+      if (containingGroup?.members.contains(e.layer.internallayerId) ?? false)
+        e.layer.internallayerId,
+  ];
 
   // A locked layer holds its place and its contents: the rows that would
   // change it grey out, and copying stays, since copying is not editing.
@@ -155,11 +161,13 @@ List<MenuEntry> layerMenuEntries(
             info.retime == null
                 ? l10n.menuEnableRetime
                 : l10n.menuDisableRetime,
-            editing(() {
-              for (final e in unlocked) {
-                app.toggleRetime(e.layer);
-              }
-            }),
+            editing(() => setRetime(
+                context,
+                [
+                  for (final e in unlocked)
+                    if (e == entry || canRetime(e)) e,
+                ],
+                info.retime == null)),
             action: 'layer.retime.enable'),
         MenuEntry(l10n.menuStretch,
             editing(() => _stretch(context, app, ui, entry, unlocked))),
@@ -186,7 +194,7 @@ List<MenuEntry> layerMenuEntries(
     if (kind == BridgeLayerKind.text)
       MenuEntry.submenu(l10n.menuAnimateText, textPresetRows(app, ui)),
     if (canReplaceSource(entry))
-      ReplaceSourceEntry(() => replaceSourceRows(app, ui)),
+      ReplaceSourceEntry(() => replaceSourceRows(context, app, ui)),
     if (creates.isNotEmpty) MenuEntry.submenu(l10n.menuCreate, creates),
     // Not inside a node graph, whose rows the engine cannot name.
     if (ui.templateControls.offers(comp))
@@ -301,9 +309,9 @@ List<MenuEntry> layerMenuEntries(
       MenuEntry.submenu(l10n.moveToGroup, moveToGroupEntries(context, comp,
           [for (final entry in unlocked) entry.layer.internallayerId])),
     if (containingGroup != null)
-      MenuEntry(l10n.moveOutOfGroup, info.switches.locked ? null : () =>
-        moveTimelineEntries(context, comp, [layer.internallayerId],
-            layer.internallayerId, BridgeGroupDrop.outside)),
+      MenuEntry(l10n.moveOutOfGroup, leaving.isEmpty ? null : () =>
+        moveTimelineEntries(
+            context, comp, leaving, leaving.first, BridgeGroupDrop.outside)),
     if (ui.model.groups.any((g) => g.members.any(ui.selectedLayerIds.contains)))
       MenuEntry(l10n.menuUngroup, () {
         if (ungroupSelection(comp: comp, layerIds: ui.selectedLayerIds)) {
@@ -485,21 +493,7 @@ List<MenuEntry> audioRows(
         locked
             ? null
             : () async {
-                var refused = false;
-                final project = app.project?..beginUndoGroup();
-                for (final e in entries) {
-                  if (e.info.switches.locked ||
-                      e.info.kind == BridgeLayerKind.audio) {
-                    continue;
-                  }
-                  try {
-                    await e.layer.detachAudio();
-                  } catch (_) {
-                    refused = true;
-                  }
-                }
-                project?.endUndoGroup();
-                if (refused) app.postNotice(l10n.detachAudioNoSound);
+                await detachLayerAudio(app, entries);
                 app.notifyDocumentChanged();
               },
       ),
@@ -603,9 +597,13 @@ List<MenuEntry> _createRows(
   }
   Future<void> shapes(Set<BridgeLayerKind> kinds, {bool apart = false}) async {
     final frame = ui.playheadFrame.value;
-    final project = app.project?..beginUndoGroup();
-    for (final e in selectedEntries(ui)) {
-      if (e.info.switches.locked || !kinds.contains(e.info.kind)) continue;
+    final picked = [
+      for (final e in selectedEntries(ui))
+        if (!e.info.switches.locked && kinds.contains(e.info.kind)) e,
+    ];
+    final project = picked.length > 1 ? app.project : null;
+    project?.beginUndoGroup();
+    for (final e in picked) {
       try {
         await e.layer.createShapes(frame: frame, apart: apart);
       } catch (_) {}

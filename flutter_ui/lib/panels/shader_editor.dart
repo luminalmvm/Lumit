@@ -329,11 +329,27 @@ Future<void> _loadShader(BuildContext context, InstanceHome home,
   try {
     text = File(path).readAsStringSync();
   } catch (_) {
+    context.read<LumitState>().postNotice(l10n.keymapFileUnreadable, error: true);
     return;
   }
+  final built =
+      home.read().any((i) => i.id() == effect && i.shaderGraph() != null);
+  if (built && !await _askDetach(context)) return;
   applyShaderSource(home: home, effect: effect, source: text, origin: path);
   if (context.mounted) onApplied();
 }
+
+Future<bool> _askDetach(BuildContext context) async =>
+    await showLumitModal<bool>(
+      context: context,
+      id: 'shader-detach',
+      dimBackground: false,
+      builder: (close) => _DetachOffer(
+        onDetach: () => close(true),
+        onCancel: () => close(null),
+      ),
+    ) ??
+    false;
 
 /// Open the editor on one Custom shader instance, and commit what it returns.
 ///
@@ -379,16 +395,7 @@ Future<bool> showShaderEditor({
   }
   if (held == null) return false;
   if (hasGraph) {
-    final agreed = await showLumitModal<bool>(
-      context: context,
-      id: 'shader-detach',
-      dimBackground: false,
-      builder: (close) => _DetachOffer(
-        onDetach: () => close(true),
-        onCancel: () => close(null),
-      ),
-    );
-    if (agreed != true || !context.mounted) return false;
+    if (!await _askDetach(context) || !context.mounted) return false;
     final stack = home.read();
     var found = false;
     for (final instance in stack) {
@@ -429,8 +436,9 @@ Future<bool> showShaderEditor({
     ),
   );
   dropDrawnPreview();
-  if (applied == null) return false;
-  return applyShaderSource(home: home, effect: effect, source: applied);
+  if (applied == null) return hasGraph;
+  return applyShaderSource(home: home, effect: effect, source: applied) ||
+      hasGraph;
 }
 
 class _DetachOffer extends StatelessWidget {

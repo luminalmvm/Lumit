@@ -228,8 +228,17 @@ impl EffectDef for RandomDef {
         }
     }
 
+    fn resolve_derived(
+        &self,
+        cx: &crate::fx::registry::ResolveCx<'_>,
+        push: &mut dyn FnMut(crate::fx::params::ParamId, Value),
+    ) {
+        super::pace::push_pace(cx, "rate", push);
+    }
+
     fn eval_driver(&self, cx: &DriverCx<'_>, push: &mut dyn FnMut(&'static str, Value)) {
-        let p = Random::read(cx.params);
+        let mut p = Random::read(cx.params);
+        p.rate = super::pace::pace(cx.params, p.rate);
         let (index, _) = copy(cx);
         push(VALUE_PORT, Value::Float(random(&p, index, cx.lt)));
     }
@@ -356,8 +365,17 @@ impl EffectDef for OscillatorDef {
         }
     }
 
+    fn resolve_derived(
+        &self,
+        cx: &crate::fx::registry::ResolveCx<'_>,
+        push: &mut dyn FnMut(crate::fx::params::ParamId, Value),
+    ) {
+        super::pace::push_pace(cx, "frequency", push);
+    }
+
     fn eval_driver(&self, cx: &DriverCx<'_>, push: &mut dyn FnMut(&'static str, Value)) {
-        let p = Oscillator::read(cx.params);
+        let mut p = Oscillator::read(cx.params);
+        p.frequency = super::pace::pace(cx.params, p.frequency);
         let (index, _) = copy(cx);
         push(
             VALUE_PORT,
@@ -490,8 +508,17 @@ impl EffectDef for ValueNoiseDef {
         }
     }
 
+    fn resolve_derived(
+        &self,
+        cx: &crate::fx::registry::ResolveCx<'_>,
+        push: &mut dyn FnMut(crate::fx::params::ParamId, Value),
+    ) {
+        super::pace::push_pace(cx, "frequency", push);
+    }
+
     fn eval_driver(&self, cx: &DriverCx<'_>, push: &mut dyn FnMut(&'static str, Value)) {
-        let p = ValueNoise::read(cx.params);
+        let mut p = ValueNoise::read(cx.params);
+        p.frequency = super::pace::pace(cx.params, p.frequency);
         let (index, _) = copy(cx);
         push(
             VALUE_PORT,

@@ -641,6 +641,29 @@ void main() {
           reason: 'the speed moved');
     });
 
+    testWidgets('a speed dot dragged past its neighbour stays the picked key',
+        (tester) async {
+      final p = withLayer();
+      animateOpacity(p.comp, p.layer, frames: [0, 100, 140, 400]);
+      await mountGraph(tester, p);
+      await tester.tap(find.byKey(const ValueKey('graph-lens-speed')));
+      await tester.pumpAndSettle();
+      final id = '${p.layer.internallayerId}/transform/opacity@opacity';
+      final value = opacityKeys(p.layer)[1].value;
+      p.uiState.activePane.value = Panel.timeline.pane();
+      final dot = find.byKey(ValueKey<String>('graph-key-$id#1-out'));
+      await tester.tap(dot);
+      await tester.pump(kDoubleTapTimeout);
+      await _drag(tester, dot, const Offset(90, 0));
+      expect(opacityKeys(p.layer).indexWhere((k) => k.value == value), 2,
+          reason: 'it went past its neighbour');
+      expect(p.uiState.deleteClaim!(), isTrue);
+      await tester.pumpAndSettle();
+      final left = [for (final k in opacityKeys(p.layer)) k.value];
+      expect(left, hasLength(3));
+      expect(left, isNot(contains(value)), reason: 'the dragged key went');
+    });
+
     /// A picked key's readout in the speed and acceleration graphs is its
     /// frame alone; the acceleration graph's double-click types the
     /// acceleration each side has at the key.
@@ -866,6 +889,23 @@ void main() {
               'makes the shell stand down from the layer');
       await tester.pumpAndSettle();
       expect(opacityKeys(p.layer), hasLength(2), reason: 'the key went');
+    });
+
+    testWidgets('a picked graph key is the one deleted after an earlier one goes',
+        (tester) async {
+      final p = withLayer();
+      animateOpacity(p.comp, p.layer, frames: [0, 20, 40, 60]);
+      await mountGraph(tester, p);
+      await tester.tap(find.byKey(ValueKey<String>(opacityKey(p.layer, 2))));
+      await tester.pump();
+      animateOpacity(p.comp, p.layer, frames: [20, 40, 60]);
+      p.uiState.model.refresh();
+      await tester.pump();
+
+      p.uiState.activePane.value = Panel.timeline.pane();
+      expect(p.uiState.deleteClaim!(), isTrue);
+      await tester.pumpAndSettle();
+      expect([for (final k in opacityKeys(p.layer)) k.value], [20, 60]);
     });
 
     /// **A closed range graphs like the float it is**. The Slider kind
@@ -1382,6 +1422,62 @@ void main() {
       await tester.pumpAndSettle();
       expect(keys, findsNWidgets(4),
           reason: 'the rotation curve is still there beside the picked key');
+    });
+
+    testWidgets('Ctrl-clicking a dashed curve picks it and plants nothing',
+        (tester) async {
+      final p = withLayer();
+      animateOpacity(p.comp, p.layer);
+      p.layer.setTransform(
+        prop: BridgeTransformProp.rotation,
+        value: BridgeScalar.keyframed([
+          for (final f in const [0, 100])
+            BridgeKeyframe(
+              time: p.comp.timeOfFrame(frame: f),
+              value: 40,
+              interpIn: const BridgeSideInterp.linear(),
+              interpOut: const BridgeSideInterp.linear(),
+            ),
+        ]),
+      );
+      p.uiState.model.refresh();
+      await mountGraph(tester, p);
+      await tester.tap(find.byKey(const ValueKey('graph-scope')));
+      await tester.pumpAndSettle();
+      final first = opacityKey(p.layer, 0)
+          .replaceFirst('opacity@opacity', 'rotation@rotation');
+      final a = tester.getCenter(find.byKey(ValueKey<String>(first)));
+      final b = tester.getCenter(
+          find.byKey(ValueKey<String>(first.replaceFirst('#0', '#1'))));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.tapAt(Offset(a.dx + (b.dx - a.dx) / 4, a.dy));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      final rotation = p.layer.getTransform().rotation as BridgeScalar_Keyframed;
+      expect(rotation.field0, hasLength(2));
+    });
+
+    testWidgets('Reset takes an expression off with the keys under it',
+        (tester) async {
+      final p = withLayer();
+      spreadOpacity(p);
+      p.layer.setTransform(
+          prop: BridgeTransformProp.opacity,
+          value: const BridgeScalar.expression(
+              '40', BridgeExpressionLanguage.javaScript));
+      p.uiState.model.refresh();
+      await mountGraph(tester, p);
+      final row = find
+          .byWidgetPredicate((w) =>
+              w.key is ValueKey<String> &&
+              (w.key! as ValueKey<String>).value.startsWith('graph-curve-') &&
+              (w.key! as ValueKey<String>).value.contains('opacity'))
+          .first;
+      await tester.tapAt(tester.getCenter(row), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.reset));
+      await tester.pumpAndSettle();
+      expect(p.layer.getTransform().opacity, isA<BridgeScalar_Static>());
     });
 
     testWidgets('the list of curves folds away on its arrow', (tester) async {

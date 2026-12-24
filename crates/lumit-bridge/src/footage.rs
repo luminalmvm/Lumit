@@ -271,7 +271,7 @@ fn encode(
     let made = std::fs::create_dir_all(folder).is_ok()
         && standin::transcode(source, &making, parts, smaller, stop, &mut |_, _| {}).is_ok()
         && !stop.load(Ordering::Relaxed)
-        && std::fs::rename(&making, dest).is_ok();
+        && lumit_ingress::files::rename(&making, dest).is_ok();
     if !made {
         let _ = std::fs::remove_file(&making);
     }
@@ -751,7 +751,7 @@ impl Carrier {
                 if let Ok(mut asked) = self.asked.lock() {
                     if asked.0 == *job {
                         let dest = asked.1.clone();
-                        let moved = std::fs::rename(path, &dest).is_ok()
+                        let moved = lumit_ingress::files::rename(path, &dest).is_ok()
                             || (std::fs::copy(path, &dest).is_ok()
                                 && std::fs::remove_file(path).is_ok());
                         asked.2 = if moved {

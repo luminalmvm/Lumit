@@ -99,6 +99,14 @@ impl RadialBlur {
             (self.mix / 100.0).clamp(0.0, 1.0),
         )
     }
+
+    pub fn packed_in(self, p: Params<'_>, w: u32, h: u32) -> ([f32; 2], f32, u32, u32, f32) {
+        let (centre, amount, kind, edge, mix) = self.packed();
+        let wider = crate::fx::schema::frame_rect(p).map_or(1.0, |[_, _, fw, fh]| {
+            (w as f32).hypot(h as f32) / fw.hypot(fh).max(1.0)
+        });
+        (centre, amount * wider, kind, edge, mix)
+    }
 }
 
 /// The Rays kind: each pixel reads back along the line to Centre, the nearer
@@ -154,7 +162,7 @@ impl EffectDef for RadialBlurDef {
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
-        let (centre_px, amount_px, kind, edge, mix) = RadialBlur::read(p).packed();
+        let (centre_px, amount_px, kind, edge, mix) = RadialBlur::read(p).packed_in(p, w, h);
         match kind {
             2 => rays(rgba, w, h, centre_px, amount_px, edge, mix),
             _ => cpu::blur_radial(rgba, w, h, centre_px, amount_px, kind == 1, edge, mix),

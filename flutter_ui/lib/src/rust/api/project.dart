@@ -326,6 +326,11 @@ class ProjectReference {
     required this.internalid,
   });
 
+  void abandonUndoGroup() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceAbandonUndoGroup(
+        that: this,
+      );
+
   /// How hard the renderer works at the edges of transformed layers, as the
   /// number of coverage samples per pixel: 1, 2, 4 or 8, where 1 is off
   /// (docs/impl/anti-aliasing.md).
@@ -556,7 +561,7 @@ class ProjectReference {
   /// Correct words, across any number of items, as one undo step. Each
   /// edit puts `texts` where `remove` words from `at` were: the same number
   /// keep their times, speaker and paragraph, any other number is spread
-  /// over the old words' stretch, and no texts takes the words out of the
+  /// over the stretch of those that changed, and no texts takes them out of the
   /// transcript. The media is never touched. Several edits to one item are
   /// read against the transcript as it stands, so they must not overlap.
   void correctWords({required List<BridgeWordsEdit> edits}) => BridgeLib

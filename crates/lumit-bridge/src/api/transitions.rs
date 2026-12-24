@@ -95,15 +95,18 @@ impl CompositionReference {
                 .map(|d| d.0)
                 .map_err(|_| BridgeError::InvalidTime)
         };
-        // A transition put here before is one whose keys start where this
-        // one's do, and the new one takes its place.
-        let earlier = |e: &EffectInstance, at: Rational| {
+        // A transition put here before is one whose keys run from where this
+        // one's do to where they end, and the new one takes its place.
+        let earlier = |e: &EffectInstance, (at, to): (Rational, Rational)| {
             transition::kind(&e.effect.match_name).is_some()
                 && e.params.iter().any(|p| match &p.value {
                     EffectValue::Float(Property {
                         animation: Animation::Keyframed(keys),
                         ..
-                    }) => keys.first().is_some_and(|k| k.time == at),
+                    }) => {
+                        keys.first().is_some_and(|k| k.time == at)
+                            && keys.last().is_some_and(|k| k.time == to)
+                    }
                     _ => false,
                 })
         };
@@ -114,7 +117,7 @@ impl CompositionReference {
             let [a, b] = keys.as_slice() else { return None };
             let (from, to) = (local(l, start).ok()?, local(l, end).ok()?);
             let centred = a.time.checked_add(b.time).ok()? == from.checked_add(to).ok()?;
-            let replaced = l.effects.iter().any(|e| earlier(e, from));
+            let replaced = l.effects.iter().any(|e| earlier(e, (from, to)));
             (replaced && centred && a.value.min(b.value) == 0.0).then(|| a.value.max(b.value))
         };
         let full = match &upper.transform.opacity.animation {
@@ -125,7 +128,7 @@ impl CompositionReference {
         let mut add = |l: &Layer, side: Option<Side>| -> Result<(), BridgeError> {
             let span = (local(l, start)?, local(l, end)?);
             let mut effects = l.effects.clone();
-            effects.retain(|e| !earlier(e, span.0));
+            effects.retain(|e| !earlier(e, span));
             if effects.len() == l.effects.len() && side.is_none() {
                 return Ok(());
             }

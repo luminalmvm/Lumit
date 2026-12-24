@@ -6,7 +6,7 @@ use crate::{
     device::{
         bgl, create_validator, life::WaitIdleError, map_buffer, AttachmentData,
         DeviceLostInvocation, HostMap, MissingDownlevelFlags, MissingFeatures, RenderPassContext,
-        CLEANUP_WAIT_MS,
+        CLEANUP_WAITS, CLEANUP_WAIT_MS,
     },
     hal_label,
     init_tracker::{
@@ -418,11 +418,14 @@ impl Device {
         // If necessary, wait for that submission to complete.
         if maintain.is_wait() {
             log::trace!("Device::maintain: waiting for submission index {submission_index}");
-            unsafe {
-                self.raw()
-                    .wait(fence.as_ref(), submission_index, CLEANUP_WAIT_MS)
+            let mut waits = 0;
+            while !self.wait_once(&fence, submission_index)? {
+                waits += 1;
+                if waits == CLEANUP_WAITS {
+                    return Err(self.handle_hal_error(hal::DeviceError::Lost).into());
+                }
+                log::warn!("Still waiting for submission index {submission_index}");
             }
-            .map_err(|e| self.handle_hal_error(e))?;
         }
 
         let (submission_closures, mapping_closures, queue_empty) =
@@ -469,6 +472,24 @@ impl Device {
             device_lost_invocations,
         };
         Ok((closures, queue_empty))
+    }
+
+    fn wait_once(
+        &self,
+        fence: &ManuallyDrop<Box<dyn hal::DynFence>>,
+        submission_index: crate::SubmissionIndex,
+    ) -> Result<bool, DeviceError> {
+        #[cfg(debug_assertions)]
+        if crate::LATE_WAITS.get() > 0 {
+            crate::LATE_WAITS.set(crate::LATE_WAITS.get() - 1);
+            return Ok(false);
+        }
+        let done = unsafe {
+            self.raw()
+                .wait(fence.as_ref(), submission_index, CLEANUP_WAIT_MS)
+        }
+        .map_err(|e| self.handle_hal_error(e))?;
+        Ok(done || cfg!(target_arch = "wasm32"))
     }
 
     pub(crate) fn create_buffer(

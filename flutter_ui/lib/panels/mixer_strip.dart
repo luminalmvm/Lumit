@@ -147,6 +147,7 @@ class _MixerStripState extends State<MixerStrip> {
   }
 
   void _volumeCancel() {
+    if (_dragDb == null) return;
     mixerCancel(_comp, volumeOf(_entry), _fromDb, _ui);
     setState(() => _dragDb = null);
   }
@@ -165,6 +166,7 @@ class _MixerStripState extends State<MixerStrip> {
   }
 
   void _panCancel() {
+    if (_dragPan == null) return;
     mixerCancel(_comp, panOf(_entry), _fromPan, _ui);
     setState(() => _dragPan = null);
   }

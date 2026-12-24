@@ -1,5 +1,8 @@
 use super::*;
 
+const UNSENT_SHARE: u64 = 16;
+const UNSENT_FLOOR: u64 = 256 << 20;
+
 impl std::ops::Deref for EncoderGuard<'_> {
     type Target = wgpu::CommandEncoder;
     fn deref(&self) -> &Self::Target {
@@ -60,6 +63,7 @@ impl GpuContext {
         let mut n = 0u64;
         self.unmap_staging();
         self.send_lent();
+        self.unsent.set(0);
         let index = self.queue.submit(buffers.into_iter().inspect(|_| n += 1));
         self.return_staging();
         self.return_lent();
@@ -365,6 +369,7 @@ impl GpuContext {
     /// readout. The place that can say no is [`Self::try_begin_frame`], and the
     /// place that acts on the pressure before it gets here is the effect walk.
     pub(crate) fn charge_vram(&self, bytes: u64) {
+        self.unsent.set(self.unsent.get().saturating_add(bytes));
         let mut bytes = bytes;
         if let Some(paid) = self.pool.claim(bytes) {
             bytes -= paid.bytes();
@@ -601,6 +606,14 @@ impl GpuContext {
         };
         let index = self.submit([enc.finish()]);
         self.pace(index);
+    }
+
+    pub fn flush_if_heavy(&self) {
+        let most = (self.ledger.budget(lumit_budget::Tier::Vram) / UNSENT_SHARE).max(UNSENT_FLOOR);
+        if self.in_frame() && self.unsent.get() > most {
+            self.pool.let_go_of_frame();
+            self.flush_paced();
+        }
     }
 
     /// An encoder to record into.

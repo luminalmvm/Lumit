@@ -38,6 +38,7 @@ mixin _TemplateShelf on State<EffectsPresetsPanelFrb> {
   List<BridgeLibraryTemplate> _templates = const [];
 
   String? _pickedTile;
+  (int, int)? _pickedAt;
 
   /// The shell state the keys are heard through, and the Delete claim this
   /// panel's stands in front of.
@@ -221,7 +222,7 @@ mixin _TemplateShelf on State<EffectsPresetsPanelFrb> {
           spacing: _tileGap,
           runSpacing: _tileGap,
           children: [
-            for (final template in templates)
+            for (final (i, template) in templates.indexed)
               _TemplateTile(
                 key: ValueKey<String>('template-tile-${template.path}'),
                 template: template,
@@ -232,9 +233,9 @@ mixin _TemplateShelf on State<EffectsPresetsPanelFrb> {
                 favourite: _isFavouriteTemplate(ui, template),
                 onShown: () => _askPoster(template),
                 onHover: scrub ? () => _askStrip(template) : null,
-                onPick: () => _pickTile(template),
+                onPick: () => _pickTile(template, (grid, i)),
                 onPlace: () => _placeTile(ui, template),
-                onMenu: (at) => _tileMenu(at, ui, template),
+                onMenu: (at) => _tileMenu(at, ui, template, (grid, i)),
                 onToggleFavourite: () =>
                     _star(ui, templateFavouriteKey(template)),
               ),
@@ -244,10 +245,13 @@ mixin _TemplateShelf on State<EffectsPresetsPanelFrb> {
     );
   }
 
-  void _pickTile(BridgeLibraryTemplate template) {
+  void _pickTile(BridgeLibraryTemplate template, (int, int) at) {
     // A text field let go of, so the tiles' keys reach them.
     FocusManager.instance.primaryFocus?.unfocus();
-    setState(() => _pickedTile = template.path);
+    setState(() {
+      _pickedTile = template.path;
+      _pickedAt = at;
+    });
   }
 
   Future<void> _placeTile(
@@ -311,7 +315,12 @@ mixin _TemplateShelf on State<EffectsPresetsPanelFrb> {
     };
     if (across == 0 && down == 0) return false;
     final next = _tileStep(across, down);
-    if (next != null) setState(() => _pickedTile = next.path);
+    if (next case (final g, final i)) {
+      setState(() {
+        _pickedTile = _tileGrids[g][i].path;
+        _pickedAt = next;
+      });
+    }
     return true;
   }
 
@@ -325,7 +334,7 @@ mixin _TemplateShelf on State<EffectsPresetsPanelFrb> {
 
   /// The tile [across] along or [down] rows from the picked one, through
   /// every grid drawn as if they were one. Null at an edge.
-  BridgeLibraryTemplate? _tileStep(int across, int down) {
+  (int, int)? _tileStep(int across, int down) {
     final at = <(int, int)>[];
     for (var g = 0; g < _tileGrids.length; g++) {
       for (var i = 0; i < _tileGrids[g].length; i++) {
@@ -333,31 +342,36 @@ mixin _TemplateShelf on State<EffectsPresetsPanelFrb> {
       }
     }
     if (at.isEmpty) return null;
-    final (g, i) = at.first;
+    final (g, i) = at.contains(_pickedAt) ? _pickedAt! : at.first;
     final grid = _tileGrids[g];
     if (across != 0) {
-      final flat = [for (final x in _tileGrids) ...x];
-      final here = flat.indexWhere((x) => x.path == _pickedTile);
-      final to = here + across;
+      final flat = [
+        for (final (g, x) in _tileGrids.indexed)
+          for (var i = 0; i < x.length; i++) (g, i),
+      ];
+      final to = flat.indexOf((g, i)) + across;
       return to < 0 || to >= flat.length ? null : flat[to];
     }
     final cols = _gridColumns[g] ?? 2;
     final column = i % cols;
     final to = i + down * cols;
-    if (to >= 0 && to < grid.length) return grid[to];
+    if (to >= 0 && to < grid.length) return (g, to);
     // Down from the last row of a grid with a gap under the pick lands on
     // its last tile.
-    if (down > 0 && i ~/ cols < (grid.length - 1) ~/ cols) return grid.last;
+    if (down > 0 && i ~/ cols < (grid.length - 1) ~/ cols) {
+      return (g, grid.length - 1);
+    }
     final other = g + down;
     if (other < 0 || other >= _tileGrids.length) return null;
     final next = _tileGrids[other];
     final otherCols = _gridColumns[other] ?? 2;
     final row = down > 0 ? 0 : (next.length - 1) ~/ otherCols;
-    return next[math.min(row * otherCols + column, next.length - 1)];
+    return (other, math.min(row * otherCols + column, next.length - 1));
   }
 
-  void _tileMenu(Offset at, LumitUiState ui, BridgeLibraryTemplate template) {
-    _pickTile(template);
+  void _tileMenu(Offset at, LumitUiState ui, BridgeLibraryTemplate template,
+      (int, int) tile) {
+    _pickTile(template, tile);
     final app = Provider.of<LumitState>(context, listen: false);
     final favourite = _isFavouriteTemplate(ui, template);
     final forTitle = ui.workspace.titleTemplate == template.path;
@@ -487,6 +501,10 @@ mixin _TemplateShelf on State<EffectsPresetsPanelFrb> {
           await renameTemplate(path: template.path, name: name));
     } catch (_) {
       // A name already taken, or a file that has gone: nothing changes.
+      if (mounted) {
+        context.read<LumitState>()
+            .postNotice(l10n.libraryNotRenamed(template.name), error: true);
+      }
       ui.presetsChanged.value++;
     }
   }
@@ -498,6 +516,8 @@ mixin _TemplateShelf on State<EffectsPresetsPanelFrb> {
       _moved(ui, template.path,
           moveTemplate(path: template.path, group: group));
     } catch (_) {
+      context.read<LumitState>()
+          .postNotice(l10n.libraryNotMoved(template.name), error: true);
       ui.presetsChanged.value++;
     }
   }

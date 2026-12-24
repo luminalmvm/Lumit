@@ -328,6 +328,8 @@ class _LayerSettingsBodyState extends State<_LayerSettingsBody> {
                         colour: PickedColour(_colour?.r ?? 0, _colour?.g ?? 0,
                                 _colour?.b ?? 0)
                             .clipped,
+                        initial: PickedColour(_colour?.r ?? 0, _colour?.g ?? 0,
+                            _colour?.b ?? 0),
                         onPicked: (picked) => setState(() {
                           final was = _colour;
                           final now = _colour = BridgeColourRgba(

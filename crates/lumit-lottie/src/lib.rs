@@ -32,6 +32,7 @@ use uuid::Uuid;
 
 pub mod check;
 pub mod colour;
+mod driven;
 pub mod fit;
 pub mod import;
 pub mod keys;

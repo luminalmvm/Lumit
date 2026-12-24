@@ -486,9 +486,13 @@ pub fn render_with_prefetch(
             .identity_frame
             .or_else(|| request.inputs.get(clip).cloned())
             .ok_or(RenderError::Host(Status::ErrUnknown))?,
-        None => output
-            .ok_or(RenderError::Host(Status::ErrFatal))?
-            .to_frame()?,
+        None => {
+            let mut output = output.ok_or(RenderError::Host(Status::ErrFatal))?;
+            if answers.unmultiplied {
+                output.multiply_by_alpha();
+            }
+            output.to_frame()?
+        }
     };
     Ok(Rendered {
         frame,
@@ -505,6 +509,7 @@ struct Answers {
     /// which case no render happened at all.
     identity_of: Option<String>,
     identity_frame: Option<Frame16>,
+    unmultiplied: bool,
 }
 
 /// The whole ordered conversation, from the first question to the last action
@@ -527,12 +532,10 @@ fn ask(
     get_regions_of_interest(plugin, handle, request, region_of_definition)?;
     check(token)?;
 
-    // The clip preferences are asked for and the answers are already true:
-    // fp32 RGBA premultiplied with square pixels is the only thing the host
-    // table offers, so there is nothing for a plugin to change and nothing to
-    // read back. It is dispatched because a plugin that is never asked behaves
-    // differently from one that is.
-    let (status, _) = dispatch_for_answer(
+    // fp32 RGBA with square pixels is the only thing the host table offers, so
+    // the one answer read back is whether the output's colour is multiplied by
+    // its alpha.
+    let (status, preferences) = dispatch_for_answer(
         plugin,
         handle,
         actions::GET_CLIP_PREFERENCES,
@@ -545,6 +548,9 @@ fn ask(
             status,
         });
     }
+    let unmultiplied = preferences
+        .get_string(keys::PRE_MULTIPLICATION, 0)
+        .is_ok_and(|said| said.to_bytes() == values::IMAGE_UN_PRE_MULTIPLIED.as_bytes());
     check(token)?;
 
     let frames_needed = get_frames_needed(plugin, handle, request)?;
@@ -599,6 +605,7 @@ fn ask(
             frames_needed,
             identity_of: Some(clip),
             identity_frame,
+            unmultiplied,
         });
     }
     check(token)?;
@@ -609,6 +616,7 @@ fn ask(
         frames_needed,
         identity_of: None,
         identity_frame: None,
+        unmultiplied,
     })
 }
 

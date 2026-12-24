@@ -214,6 +214,7 @@ impl Edit<'_> {
             }
             row.clips = next;
         }
+        self.regroup_later(at, &regrouped);
         Ok(cut)
     }
 
@@ -515,6 +516,8 @@ impl Edit<'_> {
         if source_in.is_negative() || length <= Rational::ZERO {
             return Err(BridgeError::InvalidTime.into());
         }
+        let length = self.nearest_frames(length)?;
+        let source_out = source_in.checked_add(length)?;
         let (width, height, start_picture, start_sound, has_picture, has_sound) = {
             let proj = self.of.project()?;
             let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;

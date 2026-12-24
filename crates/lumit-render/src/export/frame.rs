@@ -258,3 +258,35 @@ impl Pack {
         pack_frame_f32(&px, self.channels, self.alpha)
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::super::tests::{solid_doc, spec};
+    use super::super::{fps_rational, ExportFormat};
+    use super::*;
+
+    #[test]
+    fn a_fast_composition_loops_at_a_rate_browsers_play() {
+        let (doc, id) = solid_doc(32, 16);
+        let mut comp = doc.comp(id).unwrap().clone();
+        let rate = |comp: &Composition, format| Span::of(comp, &spec(format, 32, 16)).out_fps;
+        let webp = ExportFormat::Webp { lossless: false };
+        for (fps, gif, web) in [(50, 50.0, 50.0), (60, 50.0, 60.0), (120, 50.0, 60.0)] {
+            comp.frame_rate = lumit_core::time::FrameRate::new(fps, 1).unwrap();
+            assert_eq!(rate(&comp, ExportFormat::Gif), gif);
+            assert_eq!(rate(&comp, webp), web);
+        }
+    }
+
+    #[test]
+    fn fps_rational_keeps_fractional_rates_exact() {
+        assert_eq!(fps_rational(60.0), (60, 1));
+        assert_eq!(fps_rational(29.97), (30_000, 1001));
+        assert_eq!(fps_rational(24_000.0 / 1001.0), (24_000, 1001));
+        assert_eq!(fps_rational(59.94), (60_000, 1001));
+        assert_eq!(fps_rational(12.5), (25, 2));
+        assert_eq!(fps_rational(1.0), (1, 1));
+        assert_eq!(fps_rational(0.0), (1, 1), "clamped, never zero");
+    }
+}

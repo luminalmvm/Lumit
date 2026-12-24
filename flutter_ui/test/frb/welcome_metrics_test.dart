@@ -78,6 +78,14 @@ void main() {
     /// the innermost hit on the row, so pressing it never also opens the
     /// project underneath it.
     testWidgets('the × forgets one project and opens none', (tester) async {
+      final picture = Workspace.thumbnailFile(paths.first);
+      final had = picture.existsSync();
+      if (!had) {
+        picture
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(onePixelPng);
+        addTearDown(picture.deleteSync);
+      }
       final p = await mount(tester, recents: paths);
 
       // The × comes up with the pointer, so the pointer goes there first.
@@ -96,6 +104,11 @@ void main() {
       expect(
           find.byKey(const ValueKey('welcome-recent-row-1')), findsOneWidget);
       expect(find.byKey(const ValueKey('welcome-recent-row-2')), findsNothing);
+      expect(
+          find.descendant(
+              of: find.byKey(const ValueKey('welcome-recent-row-1')),
+              matching: find.byType(Image)),
+          findsOneWidget);
     });
 
     /// 13. **A recent row opens its project and hands the window over.** The

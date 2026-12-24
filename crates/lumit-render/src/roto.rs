@@ -631,12 +631,6 @@ fn raster_is_sane(width: u32, height: u32) -> bool {
 /// frames end to end; a single Roto brush run is a shot, not a feature.
 const MAX_FRAME_RECORDS: usize = 1_000_000;
 
-/// What every box in one file may add up to once inflated.
-///
-/// The per-record check keeps one box inside the raster; this keeps a million
-/// records of legal boxes from adding up to a terabyte.
-const MAX_TOTAL_BOXED_BYTES: u64 = 4 << 30;
-
 /// How many sidecars [`lendable`] will open in one directory, and how much they
 /// may weigh together. A cache folder is not supposed to hold thousands of runs
 /// for one media prefix, and if it does, lending from the first few hundred is
@@ -664,7 +658,6 @@ fn validate(record: &Record) -> bool {
     let Some(raster) = u64::from(record.width).checked_mul(u64::from(record.height)) else {
         return false;
     };
-    let mut total: u64 = 0;
     let mut previous: Option<i64> = None;
     for frame in &record.frames {
         // Ascending by frame is what makes a lookup a binary search. A file
@@ -697,13 +690,6 @@ fn validate(record: &Record) -> bool {
         // The payload's own announcement, checked against the box it claims to
         // fill — before anything decompresses it.
         if lz4_advertised_size(&frame.lz4).map(u64::from) != Some(boxed) {
-            return false;
-        }
-        let Some(next) = total.checked_add(boxed) else {
-            return false;
-        };
-        total = next;
-        if total > MAX_TOTAL_BOXED_BYTES {
             return false;
         }
     }
@@ -1571,7 +1557,7 @@ pub fn warm_jobs(doc: &Document) -> Vec<RotoJob> {
         let lumit_core::model::ProjectItem::Composition(comp) = item else {
             continue;
         };
-        for layer in &comp.layers {
+        for layer in comp.layers.iter().flat_map(crate::planes::shown_by) {
             if let LayerKind::Precomp { comp: nested } = layer.kind {
                 let found = lumit_core::roto::brushes(&layer.effects).filter(|fx| stroked(fx));
                 out.extend(found.map(|fx| warm_job_for_comp(fx, nested)));

@@ -11,6 +11,10 @@
 //! A group's keys are on the comp's clock, so a member reads them where its own
 //! layer sits.
 
+use std::borrow::Cow;
+use std::cell::RefCell;
+use std::sync::{Arc, Weak};
+
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -18,7 +22,7 @@ use super::{edit, is_grade, Chain, GradeError, Shot};
 use crate::fx::effects::grade_group::{
     group_of, is_reference, is_shared, part_of, reference, Part,
 };
-use crate::model::{Document, EffectInstance, Layer, LayerKind, ProjectItem};
+use crate::model::{Composition, Document, EffectInstance, Layer, LayerKind, ProjectItem};
 use crate::ops::Op;
 use crate::time::Rational;
 
@@ -61,7 +65,87 @@ impl GradeGroup {
 /// to a group's effects changes the picture and the frame's name together.
 #[must_use]
 pub fn worn_at(doc: &Document, layer: &Layer, lt: f64) -> Option<Layer> {
-    let worn = crate::sequence::worn_at(doc, layer, lt);
+    dressed(doc, layer, crate::sequence::worn_at(doc, layer, lt, false))
+}
+
+#[must_use]
+pub fn seen_at<'a>(doc: &Document, layer: &'a Layer, lt: f64) -> Cow<'a, Layer> {
+    dressed(doc, layer, crate::sequence::worn_at(doc, layer, lt, true))
+        .map_or(Cow::Borrowed(layer), Cow::Owned)
+}
+
+#[must_use]
+pub fn holds(layer: &Layer, effect: Uuid) -> bool {
+    let has = |stack: &[EffectInstance]| stack.iter().any(|e| e.id == effect);
+    has(&layer.effects)
+        || matches!(&layer.kind, LayerKind::Sequence { clips } if clips.iter().any(|c| has(&c.effects)))
+}
+
+#[must_use]
+pub fn known_to(
+    doc: &Arc<Document>,
+    comp: &Composition,
+    layer: Uuid,
+    lt: impl Fn(&Layer) -> f64,
+) -> Arc<Document> {
+    let stored = comp.layers.iter().find(|l| l.id == layer);
+    match stored.map(|l| seen_at(doc, l, lt(l))) {
+        Some(Cow::Owned(worn)) => with_layer(doc, comp.id, &worn),
+        _ => Arc::clone(doc),
+    }
+}
+
+#[must_use]
+pub fn with_layer(doc: &Arc<Document>, comp: Uuid, worn: &Layer) -> Arc<Document> {
+    const KEPT: usize = 8;
+    type Made = (Weak<Document>, Arc<Document>);
+    thread_local! {
+        static MADE: RefCell<Vec<Made>> = const { RefCell::new(Vec::new()) };
+    }
+    fn stored(doc: &Document, comp: Uuid, id: Uuid) -> Option<&Layer> {
+        doc.comp(comp)?.layers.iter().find(|l| l.id == id)
+    }
+    let same = |l: &Layer| {
+        std::ptr::eq(l, worn)
+            || !(matches!(l.kind, LayerKind::Sequence { .. }) || l.effects.iter().any(is_reference))
+            || l.effects == worn.effects
+    };
+    if stored(doc, comp, worn.id).is_none_or(same) {
+        return Arc::clone(doc);
+    }
+    MADE.with_borrow_mut(|made| {
+        made.retain(|(from, _)| from.strong_count() > 0);
+        let known = made.iter().find(|(from, with)| {
+            from.as_ptr() == Arc::as_ptr(doc)
+                && stored(with, comp, worn.id).is_some_and(|l| l.effects == worn.effects)
+        });
+        if let Some((_, with)) = known {
+            return Arc::clone(with);
+        }
+        let mut with = Document::clone(doc);
+        for item in &mut with.items {
+            let ProjectItem::Composition(c) = item else {
+                continue;
+            };
+            if c.id != comp {
+                continue;
+            }
+            for l in &mut Arc::make_mut(c).layers {
+                if l.id == worn.id {
+                    l.effects.clone_from(&worn.effects);
+                }
+            }
+        }
+        let with = Arc::new(with);
+        if made.len() >= KEPT {
+            made.remove(0);
+        }
+        made.push((Arc::downgrade(doc), Arc::clone(&with)));
+        with
+    })
+}
+
+fn dressed(doc: &Document, layer: &Layer, worn: Option<Layer>) -> Option<Layer> {
     let drawn = worn.as_ref().unwrap_or(layer);
     if !drawn.effects.iter().any(is_reference) {
         return worn;

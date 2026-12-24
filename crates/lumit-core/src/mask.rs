@@ -357,6 +357,15 @@ impl Mask {
         path_at(&self.path_keys, &self.path, t)
     }
 
+    fn feathered_path_at(&self, t: f64) -> Cow<'_, BezierPath> {
+        let path = self.path_at(t);
+        let widths = self.vertex_feather.len();
+        if self.path_is_animated() && path.vertices.len() < widths {
+            return Cow::Owned(resample(&path, widths));
+        }
+        path
+    }
+
     pub fn path_is_animated(&self) -> bool {
         !self.path_keys.is_empty()
     }
@@ -599,7 +608,7 @@ pub fn rasterise_paths(
 /// same amount in both directions, and the two differ only when a decode is
 /// non-square.
 fn mask_coverage(mask: &Mask, w: u32, h: u32, sx: f64, sy: f64, t: f64) -> Vec<u8> {
-    let path = mask.path_at(t);
+    let path = mask.feathered_path_at(t);
     let scale = (sx + sy) * 0.5;
     let finite = |v: f64| if v.is_finite() { v } else { 0.0 };
     let (uniform, varying) = mask.feather_widths_at(path.vertices.len(), t);
@@ -1085,7 +1094,7 @@ fn coverage_key(masks: &[Mask], w: u32, h: u32, sx: f64, sy: f64, t: f64) -> u12
         hasher.update(&[mask.mode as u8, u8::from(mask.inverted)]);
         f(&mut hasher, mask.opacity.value_at(t));
         f(&mut hasher, mask.expansion.value_at(t));
-        let path = mask.path_at(t);
+        let path = mask.feathered_path_at(t);
         let (uniform, per_vertex) = mask.feather_widths_at(path.vertices.len(), t);
         f(&mut hasher, uniform);
         if let Some(widths) = per_vertex {
@@ -1427,7 +1436,7 @@ pub fn mask_path_at(
 ) -> MaskPolyline {
     match mask_index_for_path_param(masks, named, self_default).and_then(|i| masks.get(i)) {
         Some(mask) => {
-            let path = mask.path_at(t);
+            let path = mask.feathered_path_at(t);
             let mut poly = flatten_path(&path, MASK_PATH_TOLERANCE_PX);
             // The soft edge and the expansion travel with the curve:
             // an effect filling the shape has to soften and slide its fill
@@ -1707,6 +1716,23 @@ mod tests {
 
         let added = combine(MaskMode::Add);
         assert!(at(&added, 8) > at(&light, 8), "Add did not add");
+    }
+
+    #[test]
+    fn a_keyed_path_with_fewer_points_keeps_its_widths_in_step() {
+        let mut m = Mask::rectangle(20.0, 20.0, 60.0, 60.0);
+        let fuller = resample(&m.path, 5);
+        let key = |time: i64, path: &BezierPath| PathKeyframe {
+            time: crate::time::Rational::new(time, 1).unwrap(),
+            path: path.clone(),
+            interp_in: crate::anim::SideInterp::Linear,
+            interp_out: crate::anim::SideInterp::Linear,
+        };
+        m.path_keys = vec![key(0, &m.path), key(1, &fuller)];
+        m.vertex_feather = [0.0, 0.0, 20.0, 20.0, 0.0].map(Property::fixed).to_vec();
+        let at = |t| mask_coverage(&m, 100, 100, 1.0, 1.0, t);
+        assert_eq!(at(0.0), at(0.5));
+        assert_eq!(at(0.5), at(1.0));
     }
 
     #[test]

@@ -280,6 +280,34 @@ fn a_lost_device_is_rebuilt_and_the_worker_draws_again() {
     );
 }
 
+#[cfg(any(
+    feature = "shared-texture",
+    feature = "shared-texture-linux",
+    feature = "shared-texture-macos"
+))]
+#[test]
+fn a_paused_frame_the_card_had_no_room_for_is_drawn_again() {
+    let (project, comp) = project_with_solid();
+    let Some(mut state) = worker_state(project) else {
+        return;
+    };
+    let mut stream = crate::frb_generated::StreamSink::deserialize("0".into());
+    state.last_shown = Some((0, CompositionReference::new(state.project.id, comp), 0, 1.0));
+
+    super::drawn(&mut state, true);
+    super::republish_once_there_is_room(&mut state, &mut stream);
+    assert!(state.black.is_some(), "the card is given a moment first");
+
+    let long_ago = web_time::Instant::now() - std::time::Duration::from_secs(60);
+    state.black = Some((super::REDRAWS + 1, long_ago));
+    super::republish_once_there_is_room(&mut state, &mut stream);
+    assert!(state.black.is_some(), "and is not asked for ever");
+
+    state.black = Some((1, long_ago));
+    super::republish_once_there_is_room(&mut state, &mut stream);
+    assert!(state.black.is_none(), "drawn, and there was room");
+}
+
 /// A renderer left on the CPU rasteriser asks again for the card when its
 /// time comes, and goes back onto it once it answers.
 #[test]
@@ -445,6 +473,7 @@ pub(super) fn worker_state(
         hardware_check: None,
         last_request: std::time::Instant::now(),
         bakes_seen: 0,
+        black: None,
         layer_sample: None,
         pending_measure: None,
         decoded_next: None,

@@ -157,10 +157,7 @@ fn write_property(
     s: &BridgeScalar,
     offset: lumit_core::time::Rational,
 ) -> Result<lumit_core::anim::Property, BridgeError> {
-    Ok(lumit_core::anim::Property {
-        animation: s.animation_at(offset)?,
-        extra: serde_json::Map::new(),
-    })
+    s.property_at(offset)
 }
 
 /// One selector back from the panel, on the layer's own clock.

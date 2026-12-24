@@ -339,6 +339,45 @@ fn linked_captions_follow_the_cut() {
 }
 
 #[test]
+fn a_split_layers_captions_go_on_after_the_cut() {
+    let item = Uuid::now_v7();
+    let mut head = layer_named("Talk", item);
+    let tail_id = Uuid::now_v7();
+    let mut tail = head.clone();
+    tail.id = tail_id;
+    let cut = CompTime(s(2000));
+    head.out_point = cut;
+    tail.in_point = cut;
+    let cues = vec![
+        cue(Some(item), vec![word("Before", 500, 1500)]),
+        cue(Some(item), vec![word("After", 2500, 3500)]),
+    ];
+    let words = caption_layer(captions(Some(head.id), cues));
+    let mut locked = words.clone();
+    locked.id = Uuid::now_v7();
+    locked.switches.locked = true;
+    let halves = (head.id, tail_id);
+    let nest = comp("c", vec![words, locked, tail, head]);
+    let comp = nest.id;
+    let mut doc = (*holding(vec![nest])).clone();
+    for op in crate::captions::follow_split(&doc, &[], comp, halves, cut).unwrap() {
+        crate::ops::apply(&mut doc, &op).unwrap();
+    }
+    let doc = Arc::new(doc);
+    let said = |t: f64| -> Vec<String> {
+        let layers = &doc.comp(comp).unwrap().layers;
+        layers
+            .iter()
+            .filter(|l| matches!(l.kind, LayerKind::Text { .. }))
+            .filter(|l| l.in_point.0.to_f64() <= t && t < l.out_point.0.to_f64())
+            .map(|l| shown(&doc, l.id, t).text)
+            .collect()
+    };
+    assert_eq!(said(1.0), ["Before", "Before"]);
+    assert_eq!(said(3.0), ["After", "After"]);
+}
+
+#[test]
 fn captions_on_their_own_clock_show_and_export_in_step() {
     let mut first = cue(
         None,
@@ -436,6 +475,13 @@ fn linked_captions_are_heard_through_a_retime_and_a_precomp() {
     let placed = first_shown(&doc, &held, doc.comp(comp_id).unwrap(), &captioned);
     assert!(
         placed[0].is_some_and(|(a, b)| near(a, 2.0) && near(b, 3.0)),
+        "{placed:?}"
+    );
+    let mut trimmed = doc.comp(comp_id).unwrap().clone();
+    trimmed.layers[1].out_point = CompTime(s(2500));
+    let placed = first_shown(&doc, &held, &trimmed, &captioned);
+    assert!(
+        placed[0].is_some_and(|(a, b)| near(a, 2.0) && near(b, 2.5)),
         "{placed:?}"
     );
 

@@ -120,13 +120,12 @@ pub fn instantiated(preset: &EffectPreset) -> Vec<EffectInstance> {
 pub fn first_key_time(effects: &[EffectInstance]) -> Option<crate::time::Rational> {
     let mut earliest: Option<crate::time::Rational> = None;
     for_each_property(effects, &mut |property| {
-        if let crate::anim::Animation::Keyframed(keys) = &property.animation {
-            if let Some(first) = keys.first() {
-                earliest = Some(match earliest {
-                    Some(held) if held <= first.time => held,
-                    _ => first.time,
-                });
-            }
+        let first = match &property.animation {
+            crate::anim::Animation::Keyframed(keys) => keys.first().map(|k| k.time),
+            _ => (property.keys_under_expression()).and_then(|keys| Some(keys.first()?.time)),
+        };
+        if let Some(first) = first {
+            earliest = Some(earliest.map_or(first, |held| held.min(first)));
         }
     });
     earliest
@@ -141,13 +140,19 @@ pub fn shift_keys(effects: &mut [EffectInstance], delta: crate::time::Rational) 
     if delta.is_zero() {
         return;
     }
+    let shift = |keys: &mut [crate::anim::Keyframe]| {
+        for key in keys {
+            if let Ok(moved) = key.time.checked_add(delta) {
+                key.time = moved;
+            }
+        }
+    };
     for_each_property_mut(effects, &mut |property| {
         if let crate::anim::Animation::Keyframed(keys) = &mut property.animation {
-            for key in keys.iter_mut() {
-                if let Ok(moved) = key.time.checked_add(delta) {
-                    key.time = moved;
-                }
-            }
+            shift(keys);
+        } else if let Some(mut keys) = property.keys_under_expression() {
+            shift(&mut keys);
+            property.set_keys_under_expression(&keys);
         }
     });
 }
@@ -425,14 +430,14 @@ pub fn group_from_graph(
         .filter(|e| {
             let from = match &e.from {
                 OutputRef::Driver { node, .. } => wanted.contains(&NodeRef::Driver(*node)),
-                OutputRef::EffectData { effect, .. } => wanted.contains(&NodeRef::Effect(*effect)),
-                OutputRef::SourceMatte
-                | OutputRef::EffectOutput { .. }
-                | OutputRef::EffectKey { .. } => false,
+                OutputRef::EffectData { effect, .. }
+                | OutputRef::EffectOutput { effect }
+                | OutputRef::EffectKey { effect } => wanted.contains(&NodeRef::Effect(*effect)),
+                OutputRef::SourceMatte => false,
             };
             let to = match &e.to {
                 InputRef::Param { node, .. } => wanted.contains(node),
-                InputRef::Matte { .. } => false,
+                InputRef::Matte { effect } => wanted.contains(&NodeRef::Effect(*effect)),
             };
             from && to
         })
@@ -459,7 +464,8 @@ pub fn group_from_graph(
                 node: NodeRef::Driver(id) | NodeRef::Effect(id),
                 port,
             } => Some((*id, port.as_str())),
-            _ => None,
+            InputRef::Matte { effect } => Some((*effect, "matte")),
+            InputRef::Param { .. } => None,
         })
         .collect();
     let ties = crate::wire_tie::WireTie::saved(&graph.ties, &ends, origin);
@@ -541,9 +547,13 @@ pub fn group_instantiated(preset: &GroupPreset, at: [f64; 2]) -> InsertedGroup {
                     effect: *fresh.get(effect)?,
                     port: port.clone(),
                 },
-                OutputRef::SourceMatte
-                | OutputRef::EffectOutput { .. }
-                | OutputRef::EffectKey { .. } => return None,
+                OutputRef::EffectOutput { effect } => OutputRef::EffectOutput {
+                    effect: *fresh.get(effect)?,
+                },
+                OutputRef::EffectKey { effect } => OutputRef::EffectKey {
+                    effect: *fresh.get(effect)?,
+                },
+                OutputRef::SourceMatte => return None,
             };
             let to = match &e.to {
                 InputRef::Param { node, port } => InputRef::Param {
@@ -554,7 +564,9 @@ pub fn group_instantiated(preset: &GroupPreset, at: [f64; 2]) -> InsertedGroup {
                     },
                     port: port.clone(),
                 },
-                InputRef::Matte { .. } => return None,
+                InputRef::Matte { effect } => InputRef::Matte {
+                    effect: *fresh.get(effect)?,
+                },
             };
             Some(crate::graph::Edge { from, to })
         })

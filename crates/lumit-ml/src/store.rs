@@ -416,13 +416,13 @@ pub fn install(manifest_text: &str, files: &[PathBuf]) -> Result<Installed, MlEr
             .join(format!("{}-old-{}", manifest.id, nonce()))
     });
     if let Some(aside) = &aside {
-        if let Err(e) = fs::rename(&home, aside) {
+        if let Err(e) = lumit_ingress::files::rename(&home, aside) {
             return Err(abandon(&staging, MlError::Invalid(e.to_string())));
         }
     }
-    if let Err(e) = fs::rename(&staging, &home) {
+    if let Err(e) = lumit_ingress::files::rename(&staging, &home) {
         if let Some(aside) = &aside {
-            let _ = fs::rename(aside, &home);
+            let _ = lumit_ingress::files::rename(aside, &home);
         }
         return Err(abandon(&staging, MlError::Invalid(e.to_string())));
     }

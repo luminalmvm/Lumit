@@ -374,6 +374,7 @@ class _AudioFadeLayerState extends State<AudioFadeLayer> {
           onPointerCancel: (_) {
             _escape.end();
             setState(() => _grab = null);
+            widget.onStage?.call(null, null);
           },
           child: AnimatedOpacity(
             opacity: _over || moving ? 1 : 0,

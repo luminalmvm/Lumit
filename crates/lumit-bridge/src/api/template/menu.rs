@@ -122,11 +122,13 @@ impl CompositionReference {
         Ok(stem)
     }
 
-    /// Change a menu control's options: their names, in order. An option
-    /// taken off the end takes its look with it. Only for a menu made by
+    /// Change a menu control's options: their names, in order. An option left
+    /// with no name goes, and its look with it. Only for a menu made by
     /// [`Self::add_menu_control`], whose row lists the control's own words.
     #[frb(sync)]
     pub fn set_menu_options(&self, id: String, options: Vec<String>) -> Result<(), BridgeError> {
+        let gone = options.iter().position(String::is_empty);
+        let options: Vec<String> = options.into_iter().filter(|o| !o.is_empty()).collect();
         if options.is_empty() {
             return Err(BridgeError::EmptyName);
         }
@@ -166,8 +168,12 @@ impl CompositionReference {
         let last = options.len() as u32 - 1;
         for p in inst.params.iter_mut().filter(|p| p.id == param) {
             if let lumit_core::model::EffectValue::Choice(c) = &mut p.value {
-                *c = (*c).min(last);
+                let past = gone.is_some_and(|gone| *c as usize > gone);
+                *c = (*c - u32::from(past)).min(last);
             }
+        }
+        if let Some(gone) = gone.filter(|gone| *gone < control.looks.len()) {
+            control.looks.remove(gone);
         }
         control.looks.truncate(options.len());
         control.options = options;
@@ -180,7 +186,18 @@ impl CompositionReference {
                 },
                 self.template_op(template),
             ],
-        })
+        })?;
+        let mut recording = RECORDING.lock().map_err(|_| BridgeError::WriteFailed)?;
+        let here =
+            |r: &&mut Recording| r.project == self.project && r.comp == self.id && r.menu == id;
+        if let (Some(gone), Some(r)) = (gone, recording.as_mut().filter(here)) {
+            match gone.cmp(&(r.option as usize)) {
+                std::cmp::Ordering::Less => r.option -= 1,
+                std::cmp::Ordering::Equal => *recording = None,
+                std::cmp::Ordering::Greater => {}
+            }
+        }
+        Ok(())
     }
 
     /// Start recording what option `option` of menu `id` sets: the option is

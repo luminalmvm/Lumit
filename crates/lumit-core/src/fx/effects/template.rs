@@ -174,6 +174,19 @@ pub fn instance_for(comp: Uuid, template: &Template) -> EffectInstance {
     inst
 }
 
+fn choice_now(was: &[Control], control: &Control, choice: u32) -> u32 {
+    let at = choice as usize;
+    let named = was
+        .iter()
+        .find(|c| c.id == control.id)
+        .and_then(|c| c.options.get(at));
+    let Some(named) = named.filter(|name| control.options.get(at) != Some(name)) else {
+        return choice;
+    };
+    let now = control.options.iter().position(|o| o == named);
+    now.and_then(|at| u32::try_from(at).ok()).unwrap_or(choice)
+}
+
 /// Rewrite the instance's copy of the controls from the live template, and
 /// say whether that changed anything. A template that has gone leaves the
 /// copy as it was.
@@ -186,6 +199,12 @@ pub fn refresh(inst: &mut EffectInstance, doc: &Document) -> bool {
     let (intro, outro) = (template.intro.is_some(), template.outro.is_some());
     if kept.controls == live && kept.intro == intro && kept.outro == outro {
         return false;
+    }
+    for control in live.iter().filter(|c| c.kind == ControlKind::Menu) {
+        if let Some(EffectValue::Choice(was)) = param(inst, &control.id).map(|p| &p.value) {
+            let now = choice_now(&kept.controls, control, *was);
+            put(inst, control.id.clone(), EffectValue::Choice(now));
+        }
     }
     kept.controls = live;
     kept.intro = intro;
@@ -430,7 +449,7 @@ fn value_with(
             _ => return None,
         },
         ControlKind::Menu => match &param(inst, id).filter(|_| kept.has(id))?.value {
-            EffectValue::Choice(c) => Value::Choice(*c),
+            EffectValue::Choice(c) => Value::Choice(choice_now(&kept.controls, control, *c)),
             _ => return None,
         },
         ControlKind::Text => match &param(inst, id).filter(|_| kept.has(id))?.value {

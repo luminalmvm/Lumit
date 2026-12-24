@@ -77,6 +77,7 @@ pub(crate) fn frame(
             out.display()
         )));
     }
+    export::own_footage::refuse(&doc, comp, &[], [out]).map_err(ScriptError::Failed)?;
     let (format, depth) = match options.format {
         FrameFormat::Png => (ImageFormat::Png, BitDepth::Eight),
         FrameFormat::Png16 => (ImageFormat::Png, BitDepth::Sixteen),
@@ -105,7 +106,7 @@ pub(crate) fn frame(
         format: ExportFormat::Images(format),
         depth,
         colour_space,
-        channels: Channels::RgbAlpha,
+        channels: Channels::Rgb,
         include_audio: false,
         target: Some(size),
         range: Some((index, index + 1)),

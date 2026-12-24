@@ -11,6 +11,7 @@ struct Params {
     centre: f32,
     _pad0: f32,
     _pad1: f32,
+    frame: vec4<f32>,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -73,11 +74,11 @@ fn chromatic_aberration(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let o = textureLoad(src, xy, 0);
-    let fsize = vec2<f32>(size);
+    let fsize = p.frame.zw;
     let half = 0.5 * sqrt(fsize.x * fsize.x + fsize.y * fsize.y);
     let k = p.amount / half;
     let pos = vec2<f32>(xy) + vec2<f32>(0.5);
-    let d = pos - fsize * 0.5;
+    let d = pos - p.frame.xy - fsize * 0.5;
     var off = d * (k * field_scale(sqrt(d.x * d.x + d.y * d.y) / half));
     if (p.matte_on != 0.0) {
         off = off * matte_k(xy);

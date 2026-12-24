@@ -4,8 +4,9 @@ use super::{
 };
 use crate::decode::{CompJob, Cut};
 use crate::overlap::under_incoming;
+use lumit_core::grade::groups::seen_at;
 use lumit_core::group::retime::Moment;
-use lumit_core::model::{BlendMode, Composition, Layer, LayerKind};
+use lumit_core::model::{BlendMode, Composition, EffectInstance, EffectValue, Layer, LayerKind};
 use uuid::Uuid;
 
 pub(super) fn walk(
@@ -55,17 +56,19 @@ pub(super) fn walk(
     // same question the draw builder, the frame key and the occlusion cull all
     // ask, asked here too, on the rule the occlusion comment above states: a
     // layer that cannot be seen is a layer that is never decoded.
-    //
-    // Without it a comp with one soloed row still decoded every other visible
-    // row behind it. On a sixty-four-layer edit at full resolution that is
-    // dozens of simultaneous 4K decodes feeding a composite that draws one
-    // layer, which is the shape of a session that ends without a message.
     let any_solo = lumit_core::model::any_picture_solo(comp);
     enum Needed {
         Draw,
         Input,
         Environment,
     }
+    let read_by = |e: &EffectInstance| {
+        let rows = e.params.iter().filter_map(|p| match p.value {
+            EffectValue::Layer(id) => id.map(|id| (id, Needed::Input)),
+            _ => None,
+        });
+        rows.collect::<Vec<_>>()
+    };
     let mut wanted = std::collections::HashMap::new();
     for id in [comp.environment_source(t), comp.environment_backdrop(t)]
         .into_iter()
@@ -100,6 +103,8 @@ pub(super) fn walk(
     let mut rebuilt: Vec<Moment> = moments.iter().copied().map(Moment::plain).collect();
     let mut layer_moments = Vec::with_capacity(comp.layers.len());
     for (idx, l) in comp.layers.iter().enumerate() {
+        let worn = lumit_core::grade::groups::worn_at(doc, l, clocks.local_time(l, t));
+        let dressed = worn.as_ref().unwrap_or(l);
         flat &= !(l.is_3d() || l.switches.collapse || l.is_adjustment());
         // And the moments a Clone to points shows this layer at, and the ones
         // an effect on it shows its own input at, which on an adjustment
@@ -110,7 +115,9 @@ pub(super) fn walk(
         let own: Vec<Moment> = if l.switches.visible && !l.audio_only {
             std::iter::once(Moment::plain(t))
                 .chain(rebuilt.iter().copied())
-                .flat_map(|at| lumit_core::fx::moments::own_moments_at(comp, &clocks, l, &at, t))
+                .flat_map(|at| {
+                    lumit_core::fx::moments::own_moments_at(doc, comp, &clocks, l, &at, t)
+                })
                 .collect()
         } else {
             Vec::new()
@@ -124,7 +131,7 @@ pub(super) fn walk(
                 // And the earlier frames an Echo that follows this layer's
                 // motion builds it again at.
                 .chain(if l.switches.visible && !l.audio_only {
-                    lumit_core::fx::follow::times(comp, &clocks, l, t, t)
+                    lumit_core::fx::follow::times(comp, &clocks, dressed, t, t)
                 } else {
                     Vec::new()
                 })
@@ -149,7 +156,7 @@ pub(super) fn walk(
                 )
             };
             rebuilt.extend(
-                rebuild_offsets(l, lt, comp_dt, crosses)
+                rebuild_offsets(dressed, lt, comp_dt, crosses)
                     .into_iter()
                     .map(|(o, _)| Moment::plain(lumit_core::time::frames_on(t, o, comp_dt))),
             );
@@ -199,19 +206,19 @@ pub(super) fn walk(
             if !l.is_adjustment() {
                 wanted.entry(l.id).or_insert(Needed::Draw);
             }
-            for (_, src) in lumit_eval::matte::sources(comp, l) {
+            for (link, src) in lumit_eval::matte::sources(comp, l) {
                 wanted.insert(src.id, Needed::Input);
+                if link.source.folds_effects() && src.switches.fx {
+                    let seen = seen_at(doc, src, clocks.local_time(src, t));
+                    wanted.extend(seen.effects.iter().filter(|e| e.enabled).flat_map(read_by));
+                }
             }
             // Layer-input references (e.g. a DoF depth pass) decode
             // exactly like matte sources: the referenced layer is usually
             // hidden (you don't want the depth map rendering), but its
             // pixels still feed the effect, or a model's material.
             for e in lumit_core::model_material::and_effects(l).filter(|e| e.enabled) {
-                for p in &e.params {
-                    if let lumit_core::model::EffectValue::Layer(Some(id)) = p.value {
-                        wanted.insert(id, Needed::Input);
-                    }
-                }
+                wanted.extend(read_by(e));
                 // **A Node graph effect** (docs/impl/node-graph-comp.md §2.4)
                 // brings a whole comp's footage in through this layer's stack,
                 // so the graph it names is planned under the guard a Precomp
@@ -248,7 +255,8 @@ pub(super) fn walk(
             continue;
         }
         let lt = clocks.local_time(l, t);
-        for e in l.effects.iter().filter(|e| e.enabled) {
+        let seen = seen_at(doc, l, lt);
+        for e in seen.effects.iter().filter(|e| e.enabled) {
             nested_graph_jobs(ctx, e, lt, &graph_moments(idx, l), jobs, visited);
         }
     }
