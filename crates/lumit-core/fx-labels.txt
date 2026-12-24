@@ -534,6 +534,7 @@ Colour noise
 Colour over life
 Colour overlay
 Colour ramp
+Colour trails
 Colour variation
 Colour warper
 Colourise

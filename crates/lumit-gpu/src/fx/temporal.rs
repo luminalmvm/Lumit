@@ -29,6 +29,18 @@ struct EchoParams {
     /// Which tap this dispatch folds in (0 = one frame back): the exponent
     /// the per-pixel decay is raised to.
     tap: i32,
+    share: [f32; 4],
+}
+
+const SPLIT_COLOURS: u32 = 15;
+
+fn split_weights(k: usize, count: usize) -> [f32; 3] {
+    let u = 2.0 * k as f32 / count.max(1) as f32;
+    [
+        (1.0 - u).max(0.0),
+        1.0 - (u - 1.0).abs(),
+        (u - 1.0).max(0.0),
+    ]
 }
 
 /// Side of the square tiles the dominant-motion reduction works in, in pixels
@@ -168,7 +180,11 @@ impl FxEngine {
             mode,
             matte_on: f32::from(matted),
             tap,
+            share: [0.0; 4],
         };
+        let split = op.mode == SPLIT_COLOURS;
+        let count = op.weights.iter().filter(|w| **w > 0.0).count();
+        let mut total = split_weights(0, count);
         // acc := current (weight 0 add = a + n*0 = a), or current scaled by
         // the starting intensity, added onto a clear picture.
         let mut acc = work_texture(ctx, w, h, "fx-echo-acc");
@@ -204,6 +220,13 @@ impl FxEngine {
             let Some(tex) = neighbour(offset) else {
                 continue;
             };
+            let mut tap = params(weight, op.mode, i as i32, matte.is_some() && !split);
+            if split {
+                for (c, w) in split_weights(i + 1, count).into_iter().enumerate() {
+                    total[c] += w;
+                    tap.share[c] = if w > 0.0 { w / total[c] } else { 0.0 };
+                }
+            }
             let next = work_texture(ctx, w, h, "fx-echo-acc");
             self.dispatch_matted(
                 ctx,
@@ -214,20 +237,21 @@ impl FxEngine {
                 &next,
                 w,
                 h,
-                bytemuck::bytes_of(&params(weight, op.mode, i as i32, matte.is_some())),
+                bytemuck::bytes_of(&tap),
             );
             acc = next;
         }
         let out = work_texture(ctx, w, h, "fx-echo-out");
-        self.dispatch(
+        self.dispatch_matted(
             ctx,
             &self.echo_mix,
             &acc,
             current,
+            matte.filter(|_| split),
             &out,
             w,
             h,
-            bytemuck::bytes_of(&params(op.mix, 0, 0, false)),
+            bytemuck::bytes_of(&params(op.mix, 0, 0, split && matte.is_some())),
         );
         out
     }
@@ -254,6 +278,7 @@ impl FxEngine {
             mode,
             matte_on: 0.0,
             tap: 0,
+            share: [0.0; 4],
         };
         // mix(now, next, share): echo_mix lerps `other` toward `src`.
         let looped = match next {

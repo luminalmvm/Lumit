@@ -3780,7 +3780,10 @@ pub fn echo_matted(
     matte: &[f32],
 ) -> Vec<f32> {
     let mut out = current.to_vec();
+    let split = mode == SPLIT_COLOURS;
+    let count = weights.iter().filter(|w| **w > 0.0).count();
     for (px_idx, o) in out.chunks_exact_mut(4).enumerate() {
+        let mut total = split_weights(0, count);
         let mut acc = [
             current[px_idx * 4],
             current[px_idx * 4 + 1],
@@ -3796,6 +3799,16 @@ pub fn echo_matted(
             let Some((_, buf)) = neighbours.iter().find(|(oo, _)| *oo == offset) else {
                 continue;
             };
+            if split {
+                let n = &buf[px_idx * 4..px_idx * 4 + 4];
+                for (c, w) in split_weights(i + 1, count).into_iter().enumerate() {
+                    total[c] += w;
+                    let share = if w > 0.0 { w / total[c] } else { 0.0 };
+                    acc[c] += (n[c] - acc[c]) * share;
+                }
+                acc[3] = acc[3].max(n[3]);
+                continue;
+            }
             let mut weight = weight;
             for _ in 0..=i {
                 weight *= k;
@@ -3812,11 +3825,23 @@ pub fn echo_matted(
             ];
             acc = echo_blend(mode, acc, n);
         }
+        let mix = if split { mix * k } else { mix };
         for c in 0..4 {
             o[c] = current[px_idx * 4 + c] * (1.0 - mix) + acc[c] * mix;
         }
     }
     out
+}
+
+const SPLIT_COLOURS: u32 = 15;
+
+fn split_weights(k: usize, count: usize) -> [f32; 3] {
+    let u = 2.0 * k as f32 / count.max(1) as f32;
+    [
+        (1.0 - u).max(0.0),
+        1.0 - (u - 1.0).abs(),
+        (u - 1.0).max(0.0),
+    ]
 }
 
 /// One Echo combine mode (docs/08 §3.13, FX-17, T21): fold the weighted

@@ -18,7 +18,12 @@
 //! the old `Resolved::Echo` arm did; the §1.6 oracle is [`crate::fx::cpu::echo`],
 //! exercised directly from the lumit-gpu test, which can upload the neighbours.
 
-use crate::fx::{registry::EffectDef, registry::EffectMetadata, schema::EffectSchema};
+use crate::fx::presets::{EffectPreset, PresetValue};
+use crate::fx::{
+    registry::EffectDef,
+    registry::EffectMetadata,
+    schema::{EffectSchema, EnabledCond, EnabledWhen},
+};
 use lumit_fx_macros::Effect;
 
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
@@ -37,8 +42,10 @@ use lumit_fx_macros::Effect;
         "matte",
         "scales Decay per pixel: the trail dies away sooner where the matte is \
          dark and reaches its full length where it is white, so the ghosts are \
-         genuinely shorter rather than faded back",
+         genuinely shorter rather than faded back, while \
+         under Split colours it fades the split itself",
     ),
+    enabled_when = ECHO_WHEN,
 )]
 pub struct Echo {
     /// How far apart the echoes are, in seconds, as After Effects' Echo Time:
@@ -112,7 +119,8 @@ pub struct Echo {
             "Exclusion",
             "Subtract",
             "Divide",
-            "Blend"
+            "Blend",
+            "Split colours"
         ],
         default = 3,
         dividers_after = &[1]
@@ -148,6 +156,15 @@ impl Echo {
     /// them, which is Add with every weight shared out over the images.
     pub fn packed_with_start(self) -> ([f32; 16], f32, u32, f32) {
         let count = (self.echoes.round() as i32).clamp(1, 16);
+        if self.mode == SPLIT_COLOURS {
+            let weights = std::array::from_fn(|i| f32::from(u8::from((i as i32) < count)));
+            return (
+                weights,
+                1.0,
+                SPLIT_COLOURS,
+                (self.mix / 100.0).clamp(0.0, 1.0),
+            );
+        }
         let decay = self.decay.clamp(0.0, 1.0);
         let start = self.starting_intensity.clamp(0.0, 1.0);
         let blend = self.mode == BLEND;
@@ -174,6 +191,20 @@ impl Echo {
 const ADD: u32 = 2;
 /// The Blend operator's index, after the kernel's own fourteen.
 const BLEND: u32 = 14;
+const SPLIT_COLOURS: u32 = 15;
+
+const ECHO_WHEN: &[EnabledWhen] = &[
+    EnabledWhen {
+        param: "starting_intensity",
+        on: "mode",
+        cond: EnabledCond::ChoiceIsNot(SPLIT_COLOURS),
+    },
+    EnabledWhen {
+        param: "decay",
+        on: "mode",
+        cond: EnabledCond::ChoiceIsNot(SPLIT_COLOURS),
+    },
+];
 
 /// How far apart the echoes of `echo` are at layer time `lt`, in seconds, and
 /// whether its row says so: an instance saved before Echo time had none, and
@@ -197,6 +228,19 @@ pub struct EchoDef;
 impl EffectDef for EchoDef {
     fn schema(&self) -> &'static EffectSchema {
         &<Echo as EffectMetadata>::SCHEMA
+    }
+
+    fn presets(&self) -> &'static [EffectPreset] {
+        use PresetValue::{Choice, Float};
+        &[EffectPreset {
+            name: "Colour trails",
+            values: &[
+                ("mode", Choice(SPLIT_COLOURS)),
+                ("echoes", Float(2.0)),
+                ("echo_time", Float(-0.0833)),
+            ],
+            scope: None,
+        }]
     }
 }
 

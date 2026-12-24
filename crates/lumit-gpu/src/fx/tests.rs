@@ -3097,6 +3097,9 @@ fn wgsl_echo_matches_the_cpu_oracle() {
         (one_tap(0.7), 10, 1.0, 8),
         (one_tap(0.6), 11, 1.0, 8),
         (one_tap(0.5), 12, 1.0, 8),
+        (two_tap(1.0, 1.0), 15, 1.0, 2),
+        (two_tap(1.0, 1.0), 15, 0.6, 2),
+        (one_tap(1.0), 15, 1.0, 2),
     ] {
         let cpu = lumit_core::fx::cpu::echo(&current, &cpu_neighbours, weights, mode, mix);
         let op = EchoOp {
@@ -15701,6 +15704,30 @@ fn the_matte_scales_the_echo_decay() {
             tol: 2e-2,
         },
     );
+
+    let ones = weights_for(1.0);
+    let op = EchoOp {
+        weights: ones,
+        mode: 15,
+        ..op
+    };
+    let ramp: Vec<f32> = (0..w * h)
+        .flat_map(|i| [(i % w) as f32 / (w - 1) as f32; 4])
+        .collect();
+    let now = upload_linear_f32(&ctx, &current, w, h);
+    let matte = upload_linear_f32(&ctx, &ramp, w, h);
+    let out = fx.echo(&ctx, &now, &gpu_neighbours, w, h, Some(&matte), &op);
+    let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
+    let cpu = lumit_core::fx::cpu::echo_matted(&current, &cpu_neighbours, ones, 15, 1.0, &ramp);
+    assert!(worst_diff(&cpu, &gpu) < 2e-2);
+    let split = lumit_core::fx::cpu::echo(&current, &cpu_neighbours, ones, 15, 1.0);
+    for (i, px) in split.chunks_exact(4).enumerate() {
+        assert_eq!(
+            px[..3],
+            [current[i * 4], n1[i * 4 + 1], n2[i * 4 + 2]],
+            "two echoes take red from now, green from one back, blue from two"
+        );
+    }
 
     // **A half matte IS the half-decay trail.** `(decay·k)^(i+1)` factorises as
     // `decay^(i+1) · k^(i+1)`, which is why this is exact rather than close.

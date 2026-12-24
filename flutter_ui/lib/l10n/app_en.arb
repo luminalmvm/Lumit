@@ -40047,5 +40047,9 @@
   "fxSliceAngle": "Slice angle",
   "@fxSliceAngle": {
     "description": "Effect controls: a dial on Kaleidoscope, which way round the centre the slice of the picture is taken from."
+  },
+  "fxColourTrails": "Colour trails",
+  "@fxColourTrails": {
+    "description": "Effect presets: an Echo look where red, green and blue come from different moments, so movement leaves coloured trails."
   }
 }

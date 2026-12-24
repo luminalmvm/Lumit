@@ -3215,6 +3215,7 @@ Map<String, String> get _built => {
       "Bad sector": l10n.fxBadSector,
       "Black frame": l10n.fxBlackFrame,
       "Cold start": l10n.fxColdStart,
+      "Colour trails": l10n.fxColourTrails,
       "Crushed bits": l10n.fxCrushedBits,
       "Data rot": l10n.fxDataRot,
       "Echo split": l10n.fxEchoSplit,
