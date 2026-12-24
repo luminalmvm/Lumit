@@ -28,6 +28,7 @@ mod held;
 pub mod outputs;
 pub mod own_footage;
 mod sound_only;
+pub mod still;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 mod write;
@@ -1519,6 +1520,7 @@ pub fn start(
     let cancel = Arc::new(AtomicBool::new(false));
     let flag = cancel.clone();
     held::set(false);
+    still::clear();
     std::thread::spawn(move || {
         crate::model::stop_reads_with(Arc::clone(&flag));
         let stopped = Arc::clone(&flag);

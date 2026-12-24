@@ -4,8 +4,8 @@
 // the server and says there, once a second, what it is exporting and what it
 // could, so a phone can show it. A phone joins the account by scanning a code
 // this computer shows ([pair]), and the room says when one has. A phone may
-// start, cancel and remove exports through the room too, and have a finished
-// one sent as a preview, unless Settings says not to ([_command]).
+// change exports through the room too, and have a finished one sent as a
+// preview, unless Settings says not to ([_command]).
 //
 // Only names go up: the project's and each export's file, never a path, and
 // nothing a phone sends is used as one. Nothing here is on a rebuild path.
@@ -16,6 +16,9 @@ import 'dart:io' hide Platform;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show GestureBinding, PointerEvent;
+import 'package:flutter/services.dart' show HardwareKeyboard, KeyEvent;
+import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart'
     show workAreaFrames;
@@ -24,6 +27,7 @@ import 'package:lumit_flutter/shell/export_dialog_frb.dart'
     show exportDefaultPath;
 import 'package:lumit_flutter/shell/status_line_frb.dart'
     show statusLineExportStarted;
+import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:lumit_flutter/src/rust/api/state.dart' show ScopedChange;
@@ -72,8 +76,17 @@ class PhoneLine extends ChangeNotifier {
   StreamSubscription<ScopedChange>? _changes;
 
   /// When each export was first seen running, and first seen finished, in
-  /// unix seconds, by its id in the queue.
+  /// unix seconds, by its id in the queue. Time held moves the first one on.
   final Map<int, int> _ran = {}, _ended = {};
+
+  final Map<int, int> _held = {};
+
+  (ReviewSend, int)? _asked;
+
+  bool _watched = false;
+  int _beats = 0;
+
+  DateTime _used = DateTime.now();
 
   /// Set by [RemoteExports], which sends exports to the account's other
   /// computers and takes theirs: what it adds to what this computer says,
@@ -106,9 +119,22 @@ class PhoneLine extends ChangeNotifier {
     if (_started) return;
     _started = true;
     _changes = app.onChange.listen((_) => _comps = null);
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_touched);
+    HardwareKeyboard.instance.addHandler(_typed);
     account.addListener(_accountChanged);
     _accountChanged();
   }
+
+  void _touched(PointerEvent _) => _used = DateTime.now();
+
+  bool _typed(KeyEvent _) {
+    _used = DateTime.now();
+    return false;
+  }
+
+  bool get _here =>
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+      DateTime.now().difference(_used) < const Duration(minutes: 1);
 
   /// Another account, none, or Pro come or gone: the line there was is not
   /// this one's.
@@ -147,9 +173,13 @@ class PhoneLine extends ChangeNotifier {
       joined = true;
       socket.pingInterval = const Duration(seconds: 20);
       _said = null;
+      _watched = false;
       _say();
       // Once a second, which is as often as the server will hear one.
-      _beat = Timer.periodic(const Duration(seconds: 1), (_) => _say());
+      _beat = Timer.periodic(const Duration(seconds: 1), (_) {
+        _say();
+        if (_watched && _beats++ % 3 == 0) unawaited(_still());
+      });
       await for (final message in socket) {
         if (message is String) _heard(message);
       }
@@ -173,21 +203,26 @@ class PhoneLine extends ChangeNotifier {
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final items = exportQueueList();
     final ids = {for (final item in items) item.id};
-    _ran.removeWhere((id, _) => !ids.contains(id));
-    _ended.removeWhere((id, _) => !ids.contains(id));
+    for (final times in [_ran, _ended, _held]) {
+      times.removeWhere((id, _) => !ids.contains(id));
+    }
     final said = jsonEncode({
       'type': 'state',
       'platform': Platform.operatingSystem,
       'version': versionFromBootLine(lumitVersion()) ?? '',
       'project': projectNameFor(app.project?.path()),
       'queue': [
-        for (final item in items) _item(item, now),
+        for (final item in items)
+          if (!isReviewExport(item.path)) _item(item, now),
         ...?queueAlso?.call(),
       ],
       'compositions': _compositions(),
       // A small file, read again each time so a preset saved shows at once.
       'presets': [for (final preset in exportPresetList()) preset.name],
       'remote': workspace.phonesExport,
+      'does': const ['move', 'again', 'pause'],
+      'here': _here,
+      if (_sending() case final sending?) 'sending': sending,
       ...?sayAlso?.call(),
     });
     if (said == _said) return;
@@ -215,10 +250,30 @@ class PhoneLine extends ChangeNotifier {
     }
   }
 
+  Map<String, Object?>? _sending() {
+    final send = reviews.sending;
+    if (send == null) return null;
+    return {
+      'item': identical(_asked?.$1, send) ? _asked?.$2 : null,
+      'name': send.title,
+      'stage': send.waiting ? 'waiting' : send.stage.name,
+      'done': send.done,
+      'total': send.total,
+      if (send.failure != null) 'error': send.failure,
+      if (send.review case final review?) 'review': review.id,
+    };
+  }
+
   Map<String, Object?> _item(BridgeExportQueueItem item, int now) {
     final state = item.state;
+    final paused = state is BridgeExportQueueState_Running && state.paused;
     if (state is BridgeExportQueueState_Running) {
       _ran.putIfAbsent(item.id, () => now);
+    }
+    if (paused) {
+      _held.putIfAbsent(item.id, () => now);
+    } else if (_held.remove(item.id) case final since?) {
+      _ran.update(item.id, (began) => began + now - since);
     }
     if (state is BridgeExportQueueState_Done ||
         state is BridgeExportQueueState_Failed) {
@@ -239,11 +294,27 @@ class PhoneLine extends ChangeNotifier {
       },
       'frame': running?.frame.toInt() ?? 0,
       'total': running?.total.toInt() ?? 0,
+      if (paused) 'paused': true,
       'error': state is BridgeExportQueueState_Failed ? state.error : null,
       'started': _ran[item.id],
       'ended': _ended[item.id],
       ...?itemAlso?.call(item),
     };
+  }
+
+  Future<void> _still() async {
+    final running = exportQueueList()
+        .where((item) =>
+            item.state is BridgeExportQueueState_Running && item.job.isEmpty)
+        .firstOrNull;
+    if (running == null || isReviewExport(running.path)) return;
+    try {
+      final jpeg = await exportQueueStill(id: running.id);
+      if (jpeg == null) return;
+      send({'type': 'still', 'item': running.id, 'jpeg': base64Encode(jpeg)});
+    } catch (_) {
+      // The next one is a moment away.
+    }
   }
 
   void _heard(String message) {
@@ -273,6 +344,10 @@ class PhoneLine extends ChangeNotifier {
     if (j['type'] == 'command' && j['do'] == 'queue' && j['on'] is String) {
       unawaited(_queueOn(j));
       return;
+    }
+    if (j['type'] == 'watched') {
+      _watched = j['on'] == true;
+      _beats = 0;
     }
     if (j['type'] == 'library') onLibrary?.call();
     if (j['type'] == 'command') _command(j);
@@ -329,22 +404,47 @@ class PhoneLine extends ChangeNotifier {
       return null;
     }
     if (what == 'queue') return _queue(j);
-    if (what != 'cancel' && what != 'remove' && what != 'preview') {
-      return 'failed';
-    }
-    final item = exportQueueList().where((i) => i.id == j['item']).firstOrNull;
+    final items = exportQueueList();
+    final item = items.where((i) => i.id == j['item']).firstOrNull;
     if (item == null) return 'not_found';
-    if (what == 'preview') {
-      if (item.state is! BridgeExportQueueState_Done) return 'failed';
-      return preview(item.comp, item.compName, item.rangeStartFrame,
-          item.rangeEndFrame);
-    }
-    if (what == 'cancel') {
-      exportQueueCancel(id: item.id);
-      app.postNotice(l10n.phoneCancelledExport(item.compName));
-    } else {
-      exportQueueRemove(id: item.id);
-      app.postNotice(l10n.phoneRemovedExport(item.compName));
+    switch (what) {
+      case 'preview':
+        if (item.state is! BridgeExportQueueState_Done) return 'failed';
+        return preview(
+            item.comp, item.compName, item.rangeStartFrame, item.rangeEndFrame,
+            of: item.id);
+      case 'cancel':
+        exportQueueCancel(id: item.id);
+        app.postNotice(l10n.phoneCancelledExport(item.compName));
+      case 'remove':
+        exportQueueRemove(id: item.id);
+        app.postNotice(l10n.phoneRemovedExport(item.compName));
+      case 'pause' || 'resume':
+        if (item.state is! BridgeExportQueueState_Running) return 'failed';
+        exportQueuePause(id: item.id, paused: what == 'pause');
+        app.postNotice(what == 'pause'
+            ? l10n.phonePausedExport(item.compName)
+            : l10n.phoneResumedExport(item.compName));
+      case 'again':
+        if (item.state is! BridgeExportQueueState_Done &&
+                item.state is! BridgeExportQueueState_Failed ||
+            exportQueueAgain(id: item.id) == null) {
+          return 'failed';
+        }
+        exportQueueRemove(id: item.id);
+        exportQueueStart();
+        statusLineExportStarted.value++;
+        app.postNotice(l10n.phoneQueuedExport(item.compName));
+      case 'move':
+        final before = j['before'];
+        final from = items.indexOf(item);
+        final to = before == null
+            ? items.length
+            : items.indexWhere((i) => i.id == before);
+        if (to < 0) return 'not_found';
+        exportQueueMove(id: item.id, index: to > from ? to - 1 : to);
+      case _:
+        return 'failed';
     }
     return null;
   }
@@ -385,8 +485,9 @@ class PhoneLine extends ChangeNotifier {
     final area = j['range'] == 'whole' ? null : workAreaFrames(comp);
     final start = area?.start ?? 0;
     final end = area?.end ?? comp.durationFrames();
+    final int queued;
     try {
-      comp.queueExport(
+      queued = comp.queueExport(
           spec: presetExportSpec(
               preset: preset,
               stored: stored,
@@ -403,13 +504,7 @@ class PhoneLine extends ChangeNotifier {
     // A preview is its own export, made and sent the way Send as a preview
     // does it, behind this one in the queue.
     if (j['preview'] == true) {
-      unawaited(reviews.send(comp,
-          into: reviews.linkOf(comp),
-          title: settings.name,
-          edge: 1080,
-          start: start,
-          end: end,
-          project: project.path() ?? ''));
+      _send(comp, settings.name, start, end, queued);
     }
     return null;
   }
@@ -417,8 +512,9 @@ class PhoneLine extends ChangeNotifier {
   /// Send a finished export as a preview, the way [_queue] does: exported
   /// again at preview size, since the file itself may be any format and size.
   /// The composition is found by the id the queue or the job kept, and a
-  /// range left to the default is the work area.
-  String? preview(UuidValue id, String name, int startFrame, int endFrame) {
+  /// range left to the default is the work area. [of] is its id in the queue.
+  String? preview(UuidValue id, String name, int startFrame, int endFrame,
+      {required int of}) {
     final project = app.project;
     final comp = project == null
         ? null
@@ -430,28 +526,41 @@ class PhoneLine extends ChangeNotifier {
     if (comp == null) return 'no_project';
     // One send at a time, and the one under way would quietly take this one's place.
     final under = reviews.sending;
-    if (under != null && under.stage != SendStage.done && under.stage != SendStage.failed) return 'busy';
+    if (under != null &&
+        under.stage != SendStage.done &&
+        under.stage != SendStage.failed) {
+      return 'busy';
+    }
     final area = startFrame < 0 ? workAreaFrames(comp) : null;
     final start = area?.start ?? startFrame;
     final end = area?.end ?? endFrame;
-    unawaited(reviews.send(comp,
-        into: reviews.linkOf(comp),
-        title: name,
-        edge: 1080,
-        start: start,
-        end: end,
-        project: project!.path() ?? ''));
+    _send(comp, name, start, end, of);
     app.postNotice(l10n.phoneSentPreview(name));
     return null;
   }
 
-  /// A code for a phone to scan, at its address, and when it runs out. Asking
-  /// again replaces the one before.
-  Future<({String url, DateTime expires})> pair() async {
+  void _send(
+      CompositionReference comp, String title, int start, int end, int of) {
+    final under = reviews.sending;
+    unawaited(reviews.send(comp,
+        into: reviews.linkOf(comp),
+        title: title,
+        edge: 1080,
+        start: start,
+        end: end,
+        project: app.project?.path() ?? ''));
+    final send = reviews.sending;
+    if (send != null && !identical(send, under)) _asked = (send, of);
+  }
+
+  /// A code for a phone to scan, at its address, the same one to type in, and
+  /// when it runs out. Asking again replaces the one before.
+  Future<({String url, String short, DateTime expires})> pair() async {
     final j = await account.call('POST', '/v1/pair');
     final expires = j['expires'];
     return (
       url: '${j['url']}',
+      short: j['short'] is String ? j['short'] as String : '',
       expires: DateTime.fromMillisecondsSinceEpoch(
           (expires is int ? expires : 0) * 1000),
     );
@@ -484,7 +593,11 @@ class PhoneLine extends ChangeNotifier {
     _retry?.cancel();
     unawaited(_changes?.cancel());
     unawaited(_live?.close());
-    if (_started) account.removeListener(_accountChanged);
+    if (_started) {
+      account.removeListener(_accountChanged);
+      GestureBinding.instance.pointerRouter.removeGlobalRoute(_touched);
+      HardwareKeyboard.instance.removeHandler(_typed);
+    }
     super.dispose();
   }
 }
