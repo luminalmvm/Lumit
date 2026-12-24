@@ -356,9 +356,9 @@ List<TimelineAxis> cutAxesOf(CutTrack track, TimelineAxis axis) =>
     CutTrack? track, TimelineAxis axis, double x) {
   if (track == null || cutClock(track) == null) return (axis, x);
   final frame = axis.frameAtExact(x);
-  final on = cutAxesOf(track, axis)
-      .cast<ClockedAxis>()
-      .lastWhere((on) => on.run.from <= frame);
+  final all = cutAxesOf(track, axis).cast<ClockedAxis>();
+  final on = all.lastWhere((on) => on.run.from <= frame,
+      orElse: () => all.first);
   return (on, on.mirrored ? axis.width - x : x);
 }
 

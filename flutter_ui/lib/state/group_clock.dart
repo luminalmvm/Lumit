@@ -240,7 +240,12 @@ class GroupClock {
   }
 
   late final List<ShownSpan> runs =
-      spans(double.negativeInfinity, double.infinity);
+      _inComp(spans(double.negativeInfinity, double.infinity));
+
+  List<ShownSpan> _inComp(List<ShownSpan> all) => [
+        for (final s in all)
+          if (s.to > comp.first + _still && s.from < comp.last - _still) s,
+      ];
 
   double compWithin(double at, ShownSpan run) {
     Stretch? first;
@@ -264,10 +269,7 @@ class GroupClock {
   }
 
   List<ShownSpan> spansOrEdge(double inFrame, double outFrame) {
-    final all = [
-      for (final s in spans(inFrame, outFrame))
-        if (s.to > comp.first + _still && s.from < comp.last - _still) s,
-    ];
+    final all = _inComp(spans(inFrame, outFrame));
     if (all.isNotEmpty) return all;
     final edge = compAt(inFrame);
     return [
