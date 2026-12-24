@@ -880,13 +880,13 @@ Script: `lumit.lottie.import({ ... })`. MCP tool: `lottie_import`.
 
 ## svg.import
 
-Import an SVG as a comp of Shape layers, one for each part of the drawing, and say what didn't come across.
+Import an SVG or EPS as a comp of Shape layers, one for each part of the drawing, and say what didn't come across.
 
 Script: `lumit.svg.import({ ... })`. MCP tool: `svg_import`.
 
 | Argument | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `path` | string | yes | The .svg file |
+| `path` | string | yes | The .svg or .eps file |
 | `layers` | `"parts"`, `"paths"` |  | A layer for each top-level part (the default) or for each path |
 
 ## export.start

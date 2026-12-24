@@ -1134,7 +1134,13 @@ pub(super) fn driven_value(
         inputs: None,
     });
     let tap = lumit_render::audio_tap::DocumentAudio::new(&doc, comp, comp_time);
-    lumit_render::audio_tap::with_cached_audio(|| {
+    let seed = owner
+        .effects
+        .iter()
+        .chain(&owner.graph.nodes)
+        .filter(|e| e.id == *effect)
+        .any(|e| e.seed_at(param, comp_time).is_some());
+    let carried = lumit_render::audio_tap::with_cached_audio(|| {
         lumit_core::fx::drivers::driven_param(
             &owner.graph,
             *effect,
@@ -1143,6 +1149,10 @@ pub(super) fn driven_value(
             context,
             Some(&tap),
         )
+    });
+    carried.map(|v| match seed {
+        true => f64::from(lumit_core::model::EffectParam::whole_seed(v)),
+        false => v,
     })
 }
 

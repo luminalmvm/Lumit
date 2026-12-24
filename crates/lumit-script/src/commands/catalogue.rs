@@ -557,8 +557,8 @@ pub(super) const ALL: &[Command] = &[
     },
     Command {
         name: "svg.import",
-        summary: "Import an SVG as a comp of Shape layers, one for each part of the drawing, and say what didn't come across",
-        schema: r#"{"type":"object","properties":{"path":{"type":"string","description":"The .svg file"},"layers":{"enum":["parts","paths"],"description":"A layer for each top-level part (the default) or for each path"}},"required":["path"],"additionalProperties":false}"#,
+        summary: "Import an SVG or EPS as a comp of Shape layers, one for each part of the drawing, and say what didn't come across",
+        schema: r#"{"type":"object","properties":{"path":{"type":"string","description":"The .svg or .eps file"},"layers":{"enum":["parts","paths"],"description":"A layer for each top-level part (the default) or for each path"}},"required":["path"],"additionalProperties":false}"#,
     },
     Command {
         name: "export.start",
