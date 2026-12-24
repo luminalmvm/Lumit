@@ -342,3 +342,36 @@ fn solid_comp_renders_to_a_stable_shared_handle() {
         "the handle is stable while the comp size is unchanged"
     );
 }
+
+#[test]
+fn the_progress_bar_says_media_is_being_read_before_the_first_file_is() {
+    use crate::profile::{FrameProgress, RenderStage};
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let Some((_dir, clip)) = super::fixtures::footage_fixture() else {
+        eprintln!("skipping: no ffmpeg CLI");
+        return;
+    };
+    let mut doc = Document::new();
+    let item = push_footage_item(&mut doc, clip.to_str().unwrap());
+    let comp = push_comp(&mut doc, "Slow clip", 64, 48);
+    let layer = super::fixtures::matrix_layer("Clip", LayerKind::Footage { item }, 64, 48);
+    doc.comp_mut(comp).unwrap().layers.push(layer);
+    let doc = DocumentStore::new(doc).snapshot();
+    let said = std::sync::Arc::new(std::sync::Mutex::new(Vec::<FrameProgress>::new()));
+    let heard = said.clone();
+    r.set_progress_sink(Some(std::sync::Arc::new(move |p| {
+        heard.lock().unwrap().push(p);
+    })));
+    r.watch_frames(true);
+    r.clear_decoded();
+    r.render_preview(&doc, comp, 3, Quality::default(), 1.0)
+        .unwrap();
+    r.watch_frames(false);
+    r.set_progress_sink(None);
+    let said = said.lock().unwrap();
+    let reading = said.iter().find(|p| p.stage == RenderStage::Decoding);
+    assert_eq!(reading.map(|p| p.fraction), Some(0.05));
+}

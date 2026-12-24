@@ -33,21 +33,24 @@ pub const GLOW_GROUPS: &[ParamGroup] = &[ParamGroup {
     visible_when_lens_elements: None,
 }];
 
-const GLOW_WHEN: &[EnabledWhen] = &[EnabledWhen {
-    param: "edge_width",
-    on: "glow_from",
-    cond: EnabledCond::ChoiceIs(1),
-}];
+pub const GLOW_ENABLED_WHEN: &[EnabledWhen] = &[
+    EnabledWhen::switched("chromatic_samples", "chromatic_wavelength"),
+    EnabledWhen {
+        param: "edge_width",
+        on: "glow_from",
+        cond: EnabledCond::ChoiceIs(1),
+    },
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "glow",
     label = "Glow",
     version = 1,
+    enabled_when = GLOW_ENABLED_WHEN,
     category = Stylise,
     cost = Moderate,
     groups = GLOW_GROUPS,
-    enabled_when = GLOW_WHEN,
     // Radius is raw px@comp, unbounded above, so a tight %-diag padding
     // cannot be declared statically across every comp resolution — full-frame is
     // the safe static bound (mirroring Chromatic aberration's own px@comp

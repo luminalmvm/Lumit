@@ -133,6 +133,7 @@ pub(super) struct Art {
 pub(super) struct Frame<'v> {
     pub chain: Affine,
     pub outer: Vec<&'v Value>,
+    pub cut: bool,
     pub depth: u32,
 }
 
@@ -161,6 +162,7 @@ pub(super) fn contents(
     let frame = Frame {
         chain: Affine::IDENTITY,
         outer: Vec::new(),
+        cut: false,
         depth: 0,
     };
     Ok(walk(cx, path, &nodes, &frame)?.pieces())
@@ -179,6 +181,12 @@ fn walk<'v>(
     let mut level = Level {
         drawn: Vec::new(),
         blocks: Vec::new(),
+    };
+    let frame = &Frame {
+        chain: frame.chain,
+        outer: frame.outer.clone(),
+        cut: frame.cut || nodes.iter().any(|n| cuts(n)),
+        depth: frame.depth,
     };
     for (at, node) in nodes.iter().copied().enumerate() {
         if on(node.get("hd")) {
@@ -263,6 +271,15 @@ fn label(ty: &str) -> &'static str {
     }
 }
 
+fn cuts(node: &Value) -> bool {
+    !on(node.get("hd"))
+        && match text(node, "ty") {
+            Some("tm") => true,
+            Some("st" | "gs") => !super::read::list(node, "d").is_empty(),
+            _ => false,
+        }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn group<'v>(
     cx: &mut Cx<'_>,
@@ -304,6 +321,7 @@ fn group<'v>(
         let sub = Frame {
             chain: Affine::IDENTITY,
             outer: Vec::new(),
+            cut: false,
             depth: frame.depth + 1,
         };
         let mut art = sort(walk(cx, here, &nodes, &sub)?.pieces(), false);
@@ -334,6 +352,7 @@ fn group<'v>(
         .then(&Affine([sx, 0.0, 0.0, sy, 0.0, 0.0]))
         .then(&Affine([cos, sin, -sin, cos, 0.0, 0.0]))
         .then(&Affine::translation(v(&t.position_x), v(&t.position_y)));
+    let cut = frame.cut;
     let mut outer = frame.outer.clone();
     if let Some(tr) = tr {
         outer.push(tr);
@@ -341,6 +360,7 @@ fn group<'v>(
     let sub = Frame {
         chain: own.then(&frame.chain),
         outer,
+        cut,
         depth: frame.depth + 1,
     };
     let walked = walk(cx, here, &items, &sub)?;
@@ -455,7 +475,7 @@ fn shape(
     let fits =
         m[1].abs() < 1e-12 && m[2].abs() < 1e-12 && (m[0] - m[3]).abs() < 1e-12 && m[0] > 0.0;
     let reversed = num(node.get("d")) == Some(3.0);
-    if fits && !reversed {
+    if fits && !reversed && !(frame.cut && prim.kind == 0) {
         // A move and an even scale keep it the shape it is, with its numbers.
         let s = m[0];
         affine(&mut prim.position_x, s, m[4]);
@@ -476,6 +496,10 @@ fn shape(
     // across the keys that move it.
     let path_at = |t: f64| {
         let mut path = prim.path_at(t);
+        if prim.kind == 0 {
+            let corner = path.vertices.len() / 4;
+            path.vertices.rotate_left(corner);
+        }
         carry(&mut path, &chain);
         if reversed {
             path.vertices.reverse();
@@ -629,16 +653,44 @@ pub(super) fn affine(p: &mut Property, a: f64, b: f64) {
     }
 }
 
+fn outlined(fill: &mut Art, line: &Art) -> bool {
+    let (f, l) = (&mut fill.item, &line.item);
+    let one = f.stroke.is_none()
+        && l.fill.is_none()
+        && l.gradient == 0
+        && f.opacity == l.opacity
+        && f.path == l.path
+        && f.path_keys == l.path_keys
+        && f.primitive == l.primitive
+        && fill.mods == line.mods;
+    if one {
+        f.stroke.clone_from(&l.stroke);
+        f.stroke_width.clone_from(&l.stroke_width);
+        f.stroke_ends.clone_from(&l.stroke_ends);
+        f.dashes.clone_from(&l.dashes);
+        f.dash_offset.clone_from(&l.dash_offset);
+    }
+    one
+}
+
 /// The items as entries. A run combined into one shape takes its first item's
 /// modifiers, after the run so they act on all of it; a run with modifiers
 /// above other art goes in a group of its own, so they reach nothing else.
 fn entries(arts: Vec<Art>) -> Vec<ShapeEntry> {
     let mut runs: Vec<Vec<Art>> = Vec::new();
     for art in arts {
-        match runs.last_mut() {
-            Some(run) if art.item.combine != 0 => run.push(art),
-            _ => runs.push(vec![art]),
+        if let Some(run) = runs.last_mut() {
+            if art.item.combine != 0 {
+                run.push(art);
+                continue;
+            }
+            if let [fill] = &mut run[..] {
+                if outlined(fill, &art) {
+                    continue;
+                }
+            }
         }
+        runs.push(vec![art]);
     }
     let mut out = Vec::new();
     for mut run in runs {

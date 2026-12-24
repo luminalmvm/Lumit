@@ -666,11 +666,12 @@ fn marker_driven_flash_keys_the_window_it_reads() {
 }
 
 #[test]
-fn switching_a_plugin_off_renames_the_frames_it_draws() {
+fn switching_a_plugin_off_or_updating_it_renames_the_frames_it_draws() {
     use lumit_core::fx::registry::EffectDef;
     use lumit_core::fx::schema::{EffectSchema, EffectTraits};
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     static OFF: AtomicBool = AtomicBool::new(false);
+    static BUILD: AtomicU64 = AtomicU64::new(1);
     struct Plugin(&'static EffectSchema);
     impl EffectDef for Plugin {
         fn schema(&self) -> &'static EffectSchema {
@@ -678,6 +679,9 @@ fn switching_a_plugin_off_renames_the_frames_it_draws() {
         }
         fn switched_off(&self) -> bool {
             OFF.load(Ordering::SeqCst)
+        }
+        fn build(&self) -> u64 {
+            BUILD.load(Ordering::SeqCst)
         }
     }
     let blur = lumit_core::fx::builtins::schema("blur").unwrap();
@@ -704,4 +708,6 @@ fn switching_a_plugin_off_renames_the_frames_it_draws() {
     OFF.store(false, Ordering::SeqCst);
     assert_ne!(on, off);
     assert_eq!(on, key(&doc, &comp, 1.0));
+    BUILD.store(2, Ordering::SeqCst);
+    assert_ne!(on, key(&doc, &comp, 1.0));
 }

@@ -1,5 +1,6 @@
+use super::effects::curves::Curves;
 use super::effects::glow::Glow;
-use super::params::{ParamId, ResolvedStack, Unit, Value};
+use super::params::{ParamId, ResolvedFx, ResolvedStack, Unit, Value};
 use super::registry::EffectMetadata;
 
 const SPARE: f32 = 1.5;
@@ -53,7 +54,14 @@ pub const LOCAL: [&str; 46] = [
     "vibrancy",
 ];
 
-pub const FILL_EMPTY: [&str; 1] = ["matte_key"];
+#[must_use]
+pub fn fills_empty(op: &ResolvedFx<'_>) -> bool {
+    match op.def.schema().match_name {
+        "matte_key" => true,
+        "curves" => Curves::read(op.params).packed().t[4][0] > 0.0,
+        _ => false,
+    }
+}
 
 #[must_use]
 pub fn crop_reach(ops: &ResolvedStack) -> Option<[f32; 2]> {

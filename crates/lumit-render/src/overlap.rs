@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use lumit_core::fx::temporal::FlowWant;
 use lumit_core::group::retime::GroupClocks;
-use lumit_core::model::{Document, EffectInstance, Layer, LayerKind};
+use lumit_core::model::{CameraPose, Document, EffectInstance, Layer, LayerKind};
 use lumit_core::sequence::transition::{self, Side, Sweep};
 use lumit_core::sequence::{Clip, ClipSource, Shown};
 use lumit_gpu::composite::Blend;
@@ -79,6 +79,15 @@ pub(crate) fn drawn(doc: &Document, layer: &Layer, shown: Shown<'_>) -> bool {
             plays(outgoing)
                 || plays(incoming)
                 || transition::drawn_apart(doc, layer, outgoing, incoming)
+        }
+    }
+}
+
+pub(crate) fn decoded(shown: Shown<'_>) -> Shown<'_> {
+    match shown {
+        Shown::Nothing => Shown::Nothing,
+        Shown::One { clip, .. } | Shown::Two { incoming: clip, .. } => {
+            Shown::One { clip, gain: 1.0 }
         }
     }
 }
@@ -258,7 +267,7 @@ fn mix(draws: Vec<CompLayerDraw>, natural: (f32, f32), lt: f64) -> Picture {
 
 /// A footage or solid picture drawn once into one of its own size, so its
 /// colour has its alpha in it before a stack runs on it, as a comp clip's has.
-fn whole(layer: &Layer, picture: Picture, lt: f64) -> Picture {
+pub(crate) fn whole(layer: &Layer, picture: Picture, lt: f64) -> Picture {
     match picture.0 {
         DrawSource::Pixels { .. } => {
             let size = picture.1;
@@ -290,6 +299,45 @@ pub(crate) fn mixed(
             dissolved((doc, layer, lt), going, coming, own, run)
         }
     }
+}
+
+pub(crate) fn seen(
+    (doc, layer): (&Document, &Layer),
+    clips: &[Clip],
+    lt: f64,
+    natural: (f32, f32),
+    mut then: impl FnMut(&Clip) -> Option<Picture>,
+) -> Option<(Vec<CompLayerDraw>, Option<CameraPose>)> {
+    let picture = match lumit_core::sequence::shown_at(clips, lt) {
+        Shown::Nothing => None,
+        Shown::One { clip, gain } if plays(clip) => then(clip).map(|p| faded(layer, p, gain, lt)),
+        Shown::One { clip, .. } => then(clip),
+        Shown::Two {
+            outgoing, incoming, ..
+        } if !plays(outgoing) && !plays(incoming) => then(incoming),
+        Shown::Two {
+            outgoing,
+            incoming,
+            gain,
+            ..
+        } => match (then(outgoing), then(incoming)) {
+            (Some(going), Some(coming)) => Some(mixed(
+                (doc, layer),
+                (going, 1.0 - gain),
+                (coming, gain),
+                None,
+                lt,
+                |_, _, _| {},
+            )),
+            (Some(p), None) => Some(faded(layer, p, 1.0 - gain, lt)),
+            (None, Some(p)) => Some(faded(layer, p, gain, lt)),
+            (None, None) => None,
+        },
+    }?;
+    Some(match picture {
+        (DrawSource::Nested { draws, camera, .. }, size) if size == natural => (draws, camera),
+        other => (vec![part(layer, other, natural)], None),
+    })
 }
 
 pub(crate) fn faded(layer: &Layer, picture: Picture, share: f64, lt: f64) -> Picture {

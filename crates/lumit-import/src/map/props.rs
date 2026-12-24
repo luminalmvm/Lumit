@@ -109,18 +109,6 @@ pub(crate) fn still(props: &[Property], match_name: &str, axis: usize) -> Option
     }
 }
 
-/// A mask path key's side. A path has no value graph, so the ease shapes how
-/// fast the *shape* crosses to the next key rather than how fast a number
-/// does; hold and linear are the two that carry, and an eased path key is
-/// imported as the After Effects "easy ease" its influence describes.
-pub(crate) fn path_side(interp: Option<&str>) -> SideInterp {
-    match interp {
-        Some("HOLD") => SideInterp::Hold,
-        Some("BEZIER") => lumit_core::anim::EASY_EASE,
-        _ => SideInterp::Linear,
-    }
-}
-
 /// One axis of an After Effects property, as a Lumit [`LumProperty`].
 ///
 /// `fallback` is what a property that is absent or unreadable imports as, so a
@@ -237,6 +225,7 @@ pub(crate) fn from_node(
             .collect();
         out.sort_by_key(|k| k.time);
         out.dedup_by(|a, b| a.time == b.time);
+        super::keys::settle_mixed_sides(&mut out, along_path);
         if !out.is_empty() {
             conv.report.imported();
             return LumProperty {

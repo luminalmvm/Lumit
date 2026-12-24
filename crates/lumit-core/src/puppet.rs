@@ -1659,6 +1659,17 @@ fn apply_puppet_as<R: Raster>(
             (dst[2][1] - dst[0][1]) * inv_d,
             (dst[0][0] - dst[2][0]) * inv_d,
         );
+        let l2 = (
+            (dst[0][1] - dst[1][1]) * inv_d,
+            (dst[1][0] - dst[0][0]) * inv_d,
+        );
+        let least = [(l0x, l0y), (l1x, l1y), l2].map(|(x, y)| {
+            if x > 0.0 || (x == 0.0 && y > 0.0) {
+                -1e-9
+            } else {
+                1e-9
+            }
+        });
         for py in y0..y1 {
             let dy = py as f64 + 0.5 - dst[2][1];
             let (row0, row1) = (l0y * dy, l1y * dy);
@@ -1666,7 +1677,7 @@ fn apply_puppet_as<R: Raster>(
                 let dx = px as f64 + 0.5 - dst[2][0];
                 let l = [l0x * dx + row0, l1x * dx + row1, 0.0];
                 let l = [l[0], l[1], 1.0 - l[0] - l[1]];
-                if l[0] < -1e-9 || l[1] < -1e-9 || l[2] < -1e-9 {
+                if l.iter().zip(&least).any(|(l, least)| l < least) {
                     continue;
                 }
                 let sxp = l[0] * rest[0][0] + l[1] * rest[1][0] + l[2] * rest[2][0] - 0.5;
@@ -1697,9 +1708,14 @@ impl Raster for Rgba8 {
     const BYTES: usize = 4;
     fn sample_into(src: &[u8], w: usize, h: usize, x: f64, y: f64, out: &mut [u8]) {
         let texel = sample_rgba(src, w, h, x, y);
-        if out.len() == 4 {
-            out.copy_from_slice(&texel);
-        }
+        let Ok(out) = <&mut [u8; 4]>::try_from(out) else {
+            return;
+        };
+        *out = if out[3] == 0 || texel[3] == 255 {
+            texel
+        } else {
+            over(texel.map(f64::from), out.map(f64::from), 255.0).map(|v| v.round() as u8)
+        };
     }
 }
 
@@ -1714,11 +1730,23 @@ impl Raster for LinearF32 {
         if w == 0 || h == 0 || out.len() != 16 {
             return;
         }
-        let texel = bilinear(w, h, x, y, |i| f64::from(crate::pixels::f32_at(src, i)));
+        let mut texel = bilinear(w, h, x, y, |i| f64::from(crate::pixels::f32_at(src, i)));
+        let under: [f64; 4] = std::array::from_fn(|c| f64::from(crate::pixels::f32_at(out, c)));
+        if under[3] > 0.0 && texel[3] < 1.0 {
+            texel = over(texel, under, 1.0);
+        }
         for (slot, v) in out.chunks_exact_mut(4).zip(texel) {
             slot.copy_from_slice(&(v as f32).to_le_bytes());
         }
     }
+}
+
+fn over(front: [f64; 4], back: [f64; 4], full: f64) -> [f64; 4] {
+    let shown = back[3] * (1.0 - front[3] / full);
+    let alpha = front[3] + shown;
+    let mut out = std::array::from_fn(|c| (front[c] * front[3] + back[c] * shown) / alpha);
+    out[3] = alpha;
+    out
 }
 
 fn sample_rgba(src: &[u8], w: usize, h: usize, x: f64, y: f64) -> [u8; 4] {
@@ -2070,6 +2098,47 @@ mod tests {
             right_front[1] > right_front[0],
             "right in front should read blue, got {right_front:?}"
         );
+    }
+
+    #[test]
+    fn what_is_clear_in_front_of_a_fold_shows_what_is_behind() {
+        let (w, h) = (160usize, 40usize);
+        let mut src = vec![0u8; w * h * 4];
+        for y in 8..32 {
+            for x in 10..150 {
+                let px = (y * w + x) * 4;
+                if x < 80 {
+                    src[px..px + 4].copy_from_slice(&[255, 0, 0, 255]);
+                } else if (16..24).contains(&y) {
+                    src[px..px + 4].copy_from_slice(&[0, 0, 255, 128]);
+                }
+            }
+        }
+        let mesh = build_mesh(&rect(w, h, 10, 8, 150, 32), 160, 40, 12.0, 0.0).unwrap();
+        let fold = |p: &[f64; 2]| [p[0].min(160.0 - p[0]), p[1]];
+        let right = |p: &[f64; 2]| f64::from(p[0] > 80.0);
+        let solution = PuppetSolution {
+            vertices: mesh.vertices.iter().map(fold).collect(),
+            depth: mesh.vertices.iter().map(right).collect(),
+            inert: Vec::new(),
+            identity: false,
+        };
+        let mut plain = src.clone();
+        apply_puppet(&mut plain, 160, 40, 160.0, 40.0, &mesh, &solution);
+        let mut wide: Vec<u8> = (src.iter())
+            .flat_map(|v| (f32::from(*v) / 255.0).to_le_bytes())
+            .collect();
+        apply_puppet_f32(&mut wide, 160, 40, 160.0, 40.0, &mesh, &solution);
+        for (y, want) in [(12, [255, 0, 0, 255]), (20, [127, 0, 128, 255])] {
+            for x in 20..60 {
+                let at = (y * w + x) * 4;
+                assert_eq!(plain[at..at + 4], want, "{x}, {y}");
+                for (c, want) in want.iter().enumerate() {
+                    let got = crate::pixels::f32_at(&wide, at + c) * 255.0;
+                    assert!((got - *want as f32).abs() < 0.51, "{x}, {y}: {got}");
+                }
+            }
+        }
     }
 
     /// **9 — a bend pin turns its own region.** Vertices inside the extent

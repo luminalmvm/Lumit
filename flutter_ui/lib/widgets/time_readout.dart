@@ -25,9 +25,13 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'package:provider/provider.dart';
+
 import '../l10n/strings.dart';
+import '../state/app_state.dart' show LumitState;
 import 'clock_digits.dart';
 import 'controls.dart';
+import 'drag_escape.dart';
 
 /// The width of [characters] characters of [style], measured once per style
 /// and length.
@@ -175,12 +179,46 @@ class _TimeReadoutState extends State<TimeReadout>
   double _dragAccum = 0;
 
   int? _dragged;
+  int _dragFrom = 0;
 
   int get _low => widget.minFrame;
   int get _high => widget.maxFrame < _low ? _low : widget.maxFrame;
 
+  final DragEscape _escape = DragEscape();
+
+  Set<VoidCallback>? _held;
+
+  String _seeded = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(() {
+      if (!_focus.hasFocus) _leave();
+    });
+    _held = Provider.of<LumitState?>(context, listen: false)?.heldTyping;
+    _held?.add(_leave);
+  }
+
+  void _leave() {
+    if (!_editing || !mounted || !widget.commitOnLeave) return;
+    _controller.text == _seeded ? _cancel() : _commitTyped();
+  }
+
+  void _dropDrag() {
+    final from = _dragFrom;
+    setState(() => _dragged = null);
+    if (widget.onDragCancel case final cancel?) {
+      cancel();
+    } else {
+      widget.onDragLive?.call(from);
+    }
+  }
+
   @override
   void dispose() {
+    _held?.remove(_leave);
+    _escape.dispose();
     _controller.dispose();
     _focus.dispose();
     super.dispose();
@@ -229,7 +267,7 @@ class _TimeReadoutState extends State<TimeReadout>
     setState(() {
       _editing = true;
       _controller.clock = widget.clock;
-      _controller.text = text;
+      _seeded = _controller.text = text;
       // Selected, not merely placed: a readout is retyped far more often than
       // it is amended, and a caret at the end would make every edit start with
       // a select-all of its own.
@@ -323,13 +361,13 @@ class _TimeReadoutState extends State<TimeReadout>
                   // Clicking away finishes the edit rather than throwing it
                   // away: people leave a field by looking at the next thing.
                   onTapOutside: (_) =>
-                      widget.commitOnLeave ? _commitTyped() : _cancel(),
+                      widget.commitOnLeave ? _leave() : _cancel(),
                 ),
               ),
             ),
           )
         : Text(
-            widget.format(widget.frame),
+            widget.format(_dragged ?? widget.frame),
             style: widget.style,
             // Right-anchored, like every other number in the editor — and
             // here it is load-bearing rather than a convention. A readout's
@@ -362,10 +400,13 @@ class _TimeReadoutState extends State<TimeReadout>
             ? (_) {
                 _dragAccum = 0;
                 _dragged = null;
+                _dragFrom = widget.frame;
+                _escape.begin(_dropDrag);
               }
             : null,
         onHorizontalDragUpdate: widget.draggable
             ? (d) {
+                if (!_escape.running) return;
                 // Shift scrubs coarse (×10), Ctrl fine (×0.1) — with whole
                 // frames, fine means ten times the drag per frame.
                 _dragAccum += d.delta.dx * scrubFactor();
@@ -374,14 +415,15 @@ class _TimeReadoutState extends State<TimeReadout>
                 _dragAccum -= steps * _pixelsPerFrame;
                 final next =
                     ((_dragged ?? widget.frame) + steps).clamp(_low, _high);
-                _dragged = next;
-                (widget.onDragLive ?? widget.onCommit)(next);
+                setState(() => _dragged = next);
+                widget.onDragLive?.call(next);
               }
             : null,
         onHorizontalDragEnd: widget.draggable
             ? (_) {
+                if (!_escape.end()) return;
                 final last = _dragged;
-                _dragged = null;
+                setState(() => _dragged = null);
                 if (last != null) {
                   widget.onCommit(last);
                 } else if (!_editing) {
@@ -393,12 +435,7 @@ class _TimeReadoutState extends State<TimeReadout>
                 }
               }
             : null,
-        onHorizontalDragCancel: widget.draggable
-            ? () {
-                _dragged = null;
-                widget.onDragCancel?.call();
-              }
-            : null,
+        onHorizontalDragCancel: widget.draggable ? _escape.revert : null,
         child: Container(
           width: width,
           height: widget.well ? widget.wellFaceHeight : null,

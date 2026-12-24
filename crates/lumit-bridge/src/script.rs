@@ -693,7 +693,7 @@ impl Host for AppHost<'_> {
             .groups
             .borrow_mut()
             .entry(name.clone())
-            .or_insert_with(|| crate::export::queue_group(name.clone()));
+            .or_insert_with(|| crate::export::queue_group(name.clone(), true));
         let id = crate::export::queue_add_version(doc, comp, name, &spec, &path, ops, group)
             .map_err(ScriptError::Failed)?;
         crate::export::queue_start();

@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use lumit_core::anim::{evaluate, Animation, Keyframe, SideInterp};
-use lumit_core::model::{Composition, LayerKind, MatteChannel, ProjectItem};
+use lumit_core::model::{Composition, EffectValue, LayerKind, MatteChannel, ProjectItem};
 use lumit_core::shape::modifier::ShapeEntry;
 use lumit_core::time::Rational;
 use serde_json::{json, Value};
@@ -327,12 +327,14 @@ fn a_hidden_layers_moving_group_stays_hidden_and_its_repeater_and_way_round_hold
     let rect = json!({"ty": "rc", "d": 3, "p": still(json!([0, 0])), "s": still(json!([20, 10])),
         "r": still(json!(0))});
     let fill = json!({"ty": "fl", "c": still(json!([1, 0, 0, 1])), "o": still(json!(100)), "r": 1});
+    let line = json!({"ty": "st", "c": still(json!([0, 1, 0, 1])), "o": still(json!(100)),
+        "w": still(json!(2))});
     let copies = json!({"ty": "rp", "c": still(json!(3)), "o": still(json!(0)),
         "tr": {"p": {"a": 1, "k": [{"t": 0, "s": [10, 0]}, {"t": 30, "s": [30, 5]}]},
             "a": still(json!([0, 0])), "s": still(json!([100, 100])), "r": still(json!(0))}});
     let layer = |ind: u32, hidden: bool, r: Value| {
         json!({"ty": 4, "ind": ind, "hd": hidden, "ip": 0, "op": 60, "st": 0, "ks": {}, "shapes": [
-            {"ty": "gr", "it": [rect, fill, copies, turn(r, json!([7, 9]))]}]})
+            {"ty": "gr", "it": [rect, line, fill, copies, turn(r, json!([7, 9]))]}]})
     };
     let file = json!({"v": "5.7.4", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200,
         "layers": [layer(1, true, turning), layer(2, false, still(json!(90)))]});
@@ -364,9 +366,11 @@ fn a_hidden_layers_moving_group_stays_hidden_and_its_repeater_and_way_round_hold
             "{got:?}"
         );
     }
-    let points = &lumit_core::shape::modifier::items(contents)[0]
-        .path
-        .vertices;
+    let [drawn] = lumit_core::shape::modifier::items(contents)[..] else {
+        panic!("one shape, filled and outlined");
+    };
+    assert!(drawn.fill.is_some() && drawn.stroke.is_some());
+    let points = &drawn.path.vertices;
     let area: f64 = (0..points.len())
         .map(|i| (points[i].pos, points[(i + 1) % points.len()].pos))
         .map(|(a, b)| a.0 * b.1 - b.0 * a.1)
@@ -425,4 +429,54 @@ fn a_moving_groups_art_keeps_its_place_and_its_layers_fade_and_matte() {
         assert_eq!(layer.matte.unwrap().layer, drawn[2].id, "{}", layer.name);
         assert_eq!(layer.blend, lumit_core::model::BlendMode::Multiply);
     }
+}
+
+#[test]
+fn a_resized_picture_a_cut_rectangle_and_effects_land_as_a_player_draws_them() {
+    let still = |k: f64| json!({"a": 0, "k": k});
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    let effects = json!([
+        {"ty": 29, "nm": "Blur", "ef": [{"ty": 0, "v": still(10.0)}]},
+        {"ty": 25, "nm": "Shadow", "ef": [{"ty": 2, "v": {"a": 0, "k": [0, 0, 0, 1]}}, {"ty": 0, "v": still(255.0)},
+            {"ty": 0, "v": still(0.0)}, {"ty": 0, "v": still(5.0)}, {"ty": 0, "v": still(8.0)}]}
+    ]);
+    let picture = json!({"ty": 2, "ind": 1, "refId": "img", "ip": 0, "op": 60, "st": 0, "ks": {}, "ef": effects});
+    let cut = json!({"ty": 4, "ind": 2, "ip": 0, "op": 60, "st": 0, "ks": {}, "shapes": [
+        {"ty": "rc", "p": {"a": 0, "k": [0, 0]}, "s": {"a": 0, "k": [20, 10]}, "r": still(0.0)},
+        {"ty": "st", "c": {"a": 0, "k": [1, 0, 0, 1]}, "o": still(100.0), "w": still(2.0)},
+        {"ty": "tm", "s": still(0.0), "e": still(50.0), "o": still(0.0)}
+    ]});
+    let file = json!({"v": "5.7.4", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 100,
+        "assets": [{"id": "img", "w": 40, "h": 20, "p": format!("data:image/png;base64,{png}"), "e": 1}],
+        "layers": [picture, cut]});
+    let imported = import(file.to_string().as_bytes(), Path::new("logo.json")).unwrap();
+    let main = main_comp(&imported.items);
+    let LayerKind::Precomp { comp } = main.layers[0].kind else {
+        panic!("a precomp of the stated size");
+    };
+    let fitted = imported.items.iter().find_map(|i| match i {
+        ProjectItem::Composition(c) if c.id == comp => Some(c),
+        _ => None,
+    });
+    let fitted = fitted.unwrap();
+    assert_eq!((fitted.width, fitted.height), (40, 20));
+    let scale = &fitted.layers[0].transform.scale_x;
+    assert!((scale.value_at(0.0) - 4000.0).abs() < 1e-9);
+
+    let number = |fx: usize, id: &str| {
+        let params = &main.layers[0].effects[fx].params;
+        let value = &params.iter().find(|p| p.id == id).unwrap().value;
+        let EffectValue::Float(p) = value else {
+            panic!("a number");
+        };
+        p.value_at(0.0)
+    };
+    assert!((number(0, "radius") - 6.0).abs() < 1e-9);
+    assert!((number(1, "softness") - 4.0).abs() < 1e-9);
+
+    let LayerKind::Shape { contents } = &main.layers[1].kind else {
+        panic!("a shape layer");
+    };
+    let items = lumit_core::shape::modifier::items(contents);
+    assert_eq!(items[0].path.vertices[0].pos, (10.0, -5.0));
 }

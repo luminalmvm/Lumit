@@ -72,6 +72,10 @@ impl Seen {
         three_d || self.on_plane
     }
 
+    pub(super) fn blurs(&self, three_d: bool) -> bool {
+        self.camera_sees(three_d) && self.camera.dof.is_some()
+    }
+
     /// How many frame pixels one of a layer's own pixels covers at most:
     /// `world` places it in its own comp and `size` is its own size. A layer
     /// the camera sees counts the camera's magnification too, read only over

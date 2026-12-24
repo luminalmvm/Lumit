@@ -333,7 +333,7 @@ List<GraphChannel> graphChannels({
         out.add(GraphChannel(
           path: path,
           id: path,
-          label: '${entry.info.name} · Retime',
+          label: '${entry.info.name} · ${l10n.retime}',
           colourIndex: out.length,
           scalar: scalar,
           entry: entry,

@@ -626,8 +626,8 @@ class InterfaceSettings {
   /// Which weight the icon set draws at, or the style's own.
   IconSet iconSet;
 
-  /// Which room Lantern's cards stand in. Day by default, because the light
-  /// room is what the drawing draws. Read only while the shape is Lantern.
+  /// Which room Lantern's cards stand in, by theme by default. Read only while
+  /// the shape is Lantern.
   LanternRoom room;
 
   LabelCase labelCase;
