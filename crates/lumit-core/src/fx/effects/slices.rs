@@ -60,10 +60,10 @@ pub struct Slices {
     /// How far apart the strips set off, per cent of the cut.
     #[slider(
         min = 0.0,
-        max = 100.0,
+        max = 95.0,
         default = 40.0,
         hard_min = 0.0,
-        hard_max = 100.0,
+        hard_max = 95.0,
         unit = Percent
     )]
     pub stagger: f32,

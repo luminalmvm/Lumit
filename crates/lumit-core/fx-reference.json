@@ -13941,7 +13941,8 @@
           "default": 60.0,
           "slider_min": 0.0,
           "slider_max": 100.0,
-          "hard_min": 0.0
+          "hard_min": 0.0,
+          "hard_max": 100.0
         },
         {
           "id": "sub_scaling",
@@ -57701,9 +57702,9 @@
           "unit": "percent",
           "default": 40.0,
           "slider_min": 0.0,
-          "slider_max": 100.0,
+          "slider_max": 95.0,
           "hard_min": 0.0,
-          "hard_max": 100.0
+          "hard_max": 95.0
         },
         {
           "id": "random",
