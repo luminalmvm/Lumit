@@ -54,6 +54,12 @@ impl PupilWindow {
         )
     }
 
+    pub fn cap_share(&self) -> f32 {
+        let rays = self.rays().map(|n| n as f32);
+        let cells = (self.cells[0] * self.cells[1]) as f32;
+        (rays[0] * rays[1] / 256.0).min(1.0) / cells
+    }
+
     pub fn spacing(&self) -> f32 {
         self.step[0].max(self.step[1])
     }

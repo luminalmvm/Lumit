@@ -186,7 +186,7 @@ pub fn cpu_flare(
             let cell_area_px = window.step[0] * window.step[1] * to_buffer * to_buffer;
             let cells = window.cells.map(|n| n as usize);
             let rays = window.rays();
-            let cap_area_px = cell_area_px / (cells[0] * cells[1]) as f32;
+            let cap_area_px = cell_area_px * window.cap_share();
             // The iris mask per pupil corner, computed ONCE for the pair. It
             // does not depend on the wavelength — it is the shape of the hole
             // the light comes through — but it used to be recomputed inside

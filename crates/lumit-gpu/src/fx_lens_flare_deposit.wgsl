@@ -508,7 +508,7 @@ fn deposit(
             shape.soft,
             colour,
             win.cell_area_px,
-            win.cell_area_px / f32(cells.x * cells.y),
+            win.cell_area_px * min(f32(run.x * run.y) / 256.0, 1.0) / f32(cells.x * cells.y),
         );
         s.peak = s.peak / brightest();
         let b = box_of(s, 0u);
