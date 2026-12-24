@@ -152,9 +152,9 @@ jobs:
     if: fromJSON(needs.plan.outputs.jobs)['linux-render-1']
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    # RUST_BACKTRACE is in the script: here it would change the Rust cache's key.
     env: &software-renderer
       LUMIT_REQUIRE_GPU: 1
-      RUST_BACKTRACE: 1
     steps: &linux-render
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/linux
@@ -487,6 +487,8 @@ jobs:
       - run: cargo test --workspace --no-fail-fast
         env:
           RUST_BACKTRACE: 1
+      # The tests turn on features the app is built without.
+      - run: cargo check --workspace
       # Only the bridge is left to build. Asked for by name, it brings wgpu and
       # half the engine with it, with other features.
       - run: cargo build --workspace --lib --tests

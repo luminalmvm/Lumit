@@ -105,13 +105,14 @@ runs:
 
     # An artifact rather than a cache: a tag's run can't read what another tag's
     # cached, and the 10 GB the caches share pushed Intel's out between releases,
-    # which cost a release 100 minutes. A fork's are never used.
+    # which cost a release 100 minutes. A fork's are never used, and this file is in
+    # the name, so a keg built by another recipe isn't either.
     - name: Fetch the built keg
       id: cache
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
-        NAME: ffmpeg-8.1.2-${{ runner.os }}-${{ runner.arch }}-bump${{ inputs.cache-bump }}
+        NAME: ffmpeg-8.1.2-${{ runner.os }}-${{ runner.arch }}-bump${{ inputs.cache-bump }}-${{ hashFiles('.github/actions/ffmpeg8-macos/action.yml') }}
       run: |
         echo "name=$NAME" >> "$GITHUB_OUTPUT"
         run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=20&name=$NAME" --jq '

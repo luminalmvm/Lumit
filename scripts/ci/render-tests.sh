@@ -6,6 +6,7 @@
 # these programs build, so that the cached dependencies fit.
 set -euo pipefail
 part=$1 parts=$2
+export RUST_BACKTRACE=1
 names=$(cargo test --workspace --test all -- --list --format terse |
   sed -n 's/: test\r\{0,1\}$//p' | awk -v part="$part" -v parts="$parts" 'NR % parts == part % parts')
 test -n "$names"
