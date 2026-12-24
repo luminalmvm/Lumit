@@ -111,8 +111,16 @@ CODE = {
     "differs on macos": r"cfg[!(].*(macos|apple|linux|aarch64|x86)",
 }
 
+WINDOWS_RENDER = {
+    "tier": "merge",
+    "reads": ENGINE,
+    "early": only("vendor"),
+    "code": ("windows", only("crates/lumit-gpu", "crates/lumit-render")),
+}
 JOBS = {
     "linux": {"tier": "pr", "reads": ENGINE},
+    "linux-render-1": {"tier": "pr", "reads": ENGINE},
+    "linux-render-2": {"tier": "pr", "reads": ENGINE},
     "windows-lint": {
         "tier": "merge",
         "reads": ENGINE,
@@ -123,14 +131,10 @@ JOBS = {
         "tier": "merge",
         "reads": ENGINE,
         "early": only("vendor"),
-        "code": ("windows", Area(["crates"], ["crates/lumit-gpu", "crates/lumit-render"])),
+        "code": ("windows", only("crates")),
     },
-    "windows-render": {
-        "tier": "merge",
-        "reads": ENGINE,
-        "early": only("vendor"),
-        "code": ("windows", only("crates/lumit-gpu", "crates/lumit-render")),
-    },
+    "windows-render-1": WINDOWS_RENDER,
+    "windows-render-2": WINDOWS_RENDER,
     "macos-lint": {
         "tier": "merge",
         "reads": ENGINE,
@@ -151,6 +155,7 @@ JOBS = {
         ),
     },
     "dart": {"tier": "pr", "reads": APP + LABELS},
+    "frb": {"tier": "pr", "reads": ENGINE + APP},
     "app-linux": {"tier": "pr", "reads": ENGINE + APP},
     "deps": {
         "tier": "full",
@@ -326,8 +331,13 @@ def check_reads():
 
 
 def check_test_programs(files):
-    """Fail on a GPU or render test outside the one program each crate builds."""
+    """Fail on a GPU or render test outside the one program each crate builds, and on
+    a program whose name CI's two patterns for the rest would miss."""
     missed = []
+    for path, _ in files:
+        program = re.match(r"crates/[^/]+/tests/(\w+)", path)
+        if program and re.fullmatch("al?|al(?!l$).+", program[1]):
+            missed.append(f"{path} needs a name that ci.yml's --test patterns match")
     for tests in ("crates/lumit-gpu/tests/", "crates/lumit-render/tests/"):
         with open(f"{tests}all/main.rs", encoding="utf-8") as f:
             listed = set(re.findall(r"^mod (\w+);", f.read(), re.M))

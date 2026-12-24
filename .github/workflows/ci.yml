@@ -131,15 +131,48 @@ jobs:
         with:
           cache: linux
           save: ${{ github.event_name == 'push' || inputs.tier == 'full' }}
-      # The GPU tests share one device under a lock (lumit-gpu's test_support.rs),
-      # which is what lets a software rasteriser take them.
-      - run: cargo test --workspace --no-fail-fast
+      # Every test program but `all`, which the two jobs below share. plan.py
+      # fails on one these names would miss.
+      - run: cargo test --workspace --no-fail-fast --lib --bins --test '[!a]*' --test 'a[!l]*'
         env:
           RUST_BACKTRACE: 1
+      - run: cargo test --workspace --doc
+        if: ${{ !cancelled() }}
       - uses: ./.github/actions/proven
         with:
           job: linux
           key: ${{ fromJSON(needs.plan.outputs.jobs)['linux'] }}
+
+  # The GPU tests share one device under a lock (lumit-gpu's test_support.rs),
+  # which is what lets a software rasteriser take them. It also keeps them one at
+  # a time, so they are split over two machines.
+  linux-render-1:
+    name: render tests (Linux, 1 of 2)
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['linux-render-1']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: &software-renderer
+      LUMIT_REQUIRE_GPU: 1
+      RUST_BACKTRACE: 1
+    steps: &linux-render
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/linux
+        with:
+          cache: linux
+      - run: scripts/ci/render-tests.sh "${GITHUB_JOB##*-}" 2
+      - uses: ./.github/actions/proven
+        with:
+          job: ${{ github.job }}
+          key: ${{ fromJSON(needs.plan.outputs.jobs)[github.job] }}
+  linux-render-2:
+    name: render tests (Linux, 2 of 2)
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['linux-render-2']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: *software-renderer
+    steps: *linux-render
 
   checks:
     name: engine checks (Linux, web, release)
@@ -190,7 +223,7 @@ jobs:
           job: windows-lint
           key: ${{ fromJSON(needs.plan.outputs.jobs)['windows-lint'] }}
 
-  # These wait for the merge too, unless a pull request touches a file with
+  # These wait for the merge too, unless a pull request changes a function with
   # Windows-only code: they catch little that Linux misses, and take the longest.
   windows:
     name: engine tests (Windows)
@@ -206,8 +239,9 @@ jobs:
         with:
           save: ${{ github.event_name == 'push' || inputs.tier == 'full' }}
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace --exclude lumit-gpu --exclude lumit-render --no-fail-fast
+      - run: cargo test --workspace --no-fail-fast --lib --bins --test '[!a]*' --test 'a[!l]*'
         if: ${{ !cancelled() }}
+        shell: bash
         env:
           RUST_BACKTRACE: 1
       - uses: ./.github/actions/proven
@@ -217,24 +251,30 @@ jobs:
 
   # The same software renderer as the `linux` job, at several times the cost, so
   # it waits for the merge.
-  windows-render:
-    name: render tests (Windows)
+  windows-render-1:
+    name: render tests (Windows, 1 of 2)
     needs: plan
-    if: fromJSON(needs.plan.outputs.jobs)['windows-render']
+    if: fromJSON(needs.plan.outputs.jobs)['windows-render-1']
     runs-on: windows-latest
     timeout-minutes: 90
-    env:
-      LUMIT_REQUIRE_GPU: 1
-    steps:
+    env: *software-renderer
+    steps: &windows-render
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/windows
-      - run: cargo test -p lumit-gpu -p lumit-render --no-fail-fast
-        env:
-          RUST_BACKTRACE: 1
+      - run: scripts/ci/render-tests.sh "${GITHUB_JOB##*-}" 2
+        shell: bash
       - uses: ./.github/actions/proven
         with:
-          job: windows-render
-          key: ${{ fromJSON(needs.plan.outputs.jobs)['windows-render'] }}
+          job: ${{ github.job }}
+          key: ${{ fromJSON(needs.plan.outputs.jobs)[github.job] }}
+  windows-render-2:
+    name: render tests (Windows, 2 of 2)
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['windows-render-2']
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env: *software-renderer
+    steps: *windows-render
 
   # Like `windows-lint`, for a pull request that touches code only some platforms
   # compile. The rest wait for the merge: GitHub gives out five Macs at once.
@@ -283,15 +323,43 @@ jobs:
           job: dart
           key: ${{ fromJSON(needs.plan.outputs.jobs)['dart'] }}
 
-  app-linux:
-    name: interface tests and app (Linux)
+  frb:
+    name: interface tests (engine)
     needs: plan
-    if: fromJSON(needs.plan.outputs.jobs)['app-linux']
+    if: fromJSON(needs.plan.outputs.jobs)['frb']
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       # No card here, so the Viewer's zero-copy path has nothing to share and the
       # tests that wait for a frame skip.
+      LUMIT_NO_ZERO_COPY_VIEWER: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/linux
+        with:
+          rust: false
+      - uses: ./.github/actions/bridge-linux
+        with:
+          engine: ${{ needs.plan.outputs.engine }}
+      - uses: ./.github/actions/flutter
+      # Test files run as isolates of one process and share its engine. Opening a
+      # project clears that engine's registry, so the files that do it are tagged
+      # and run one at a time, in the next job.
+      - name: flutter test
+        working-directory: flutter_ui
+        run: flutter test --concurrency=4 $(../scripts/ci/dart-tests.sh engine)
+      - uses: ./.github/actions/proven
+        with:
+          job: frb
+          key: ${{ fromJSON(needs.plan.outputs.jobs)['frb'] }}
+
+  app-linux:
+    name: app (Linux)
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['app-linux']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
       LUMIT_NO_ZERO_COPY_VIEWER: 1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -304,14 +372,7 @@ jobs:
         with:
           engine: ${{ needs.plan.outputs.engine }}
       - uses: ./.github/actions/flutter
-      # Test files run as isolates of one process and share its engine. Opening a
-      # project clears that engine's registry, so the files that do it are tagged
-      # and run one at a time afterwards.
-      - name: flutter test
-        working-directory: flutter_ui
-        run: flutter test --concurrency=4 $(../scripts/ci/dart-tests.sh engine)
       - name: flutter test (files that open a project, one at a time)
-        if: ${{ !cancelled() }}
         working-directory: flutter_ui
         run: flutter test --concurrency=1 $(../scripts/ci/dart-tests.sh project)
       # The one step that compiles the Linux runner. WebKit's own sandbox is not
@@ -426,7 +487,9 @@ jobs:
       - run: cargo test --workspace --no-fail-fast
         env:
           RUST_BACKTRACE: 1
-      - run: cargo build -p lumit_bridge
+      # Only the bridge is left to build. Asked for by name, it brings wgpu and
+      # half the engine with it, with other features.
+      - run: cargo build --workspace --lib --tests
       - uses: ./.github/actions/flutter
       - name: Select the newest Xcode (26+ for the .icon)
         run: |
@@ -703,7 +766,7 @@ jobs:
   # an issue, and the next run that passes closes it.
   report:
     name: say what failed
-    needs: [plan, linux, checks, windows-lint, windows, windows-render, macos-lint, dart, app-linux, codegen, deps, macos, web, coverage, performance, ui-budget, no-media, ofx, ofx-fuzz]
+    needs: [plan, linux, linux-render-1, linux-render-2, checks, windows-lint, windows, windows-render-1, windows-render-2, macos-lint, dart, frb, app-linux, codegen, deps, macos, web, coverage, performance, ui-budget, no-media, ofx, ofx-fuzz]
     if: >-
       !cancelled() && contains(fromJSON('["refs/heads/main", "refs/heads/nightly"]'), github.ref) &&
       (github.event_name == 'push' || inputs.tier == 'full')
