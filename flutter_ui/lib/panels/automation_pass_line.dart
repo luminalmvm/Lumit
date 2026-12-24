@@ -64,6 +64,7 @@ class AutomationPassFeed {
     }
     _ticker?.dispose();
     _ticker = null;
+    _from = 0;
     _drawn = {};
     _targets.clear();
     if (points.value.isNotEmpty) points.value = const {};

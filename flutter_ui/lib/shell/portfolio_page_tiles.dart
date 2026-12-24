@@ -186,7 +186,8 @@ class _PortfolioTileState extends State<PortfolioTile> {
   bool _after(Offset global) {
     final box = context.findRenderObject();
     if (box is! RenderBox) return false;
-    return box.globalToLocal(global).dx > box.size.width / 2;
+    return (box.globalToLocal(global).dx > box.size.width / 2) !=
+        (Directionality.of(context) == TextDirection.rtl);
   }
 
   @override

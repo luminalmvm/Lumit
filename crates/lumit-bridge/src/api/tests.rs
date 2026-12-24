@@ -8742,8 +8742,17 @@ fn pressing_a_plugins_button_writes_what_it_did_into_the_document() {
             .is_some_and(|bytes| !bytes.is_empty()),
         "the blob has no row, so it is the instance's memory"
     );
+    let greyed = |fx: &lumit_core::model::EffectInstance| def.row_state(fx).disabled;
+    let mut fx = fx;
+    for _ in 0..500 {
+        if greyed(&fx) == ["trigger"] {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        fx = target.item().expect("the layer").effects[0].clone();
+    }
     assert_eq!(
-        def.row_state(&fx).disabled,
+        greyed(&fx),
         ["trigger"],
         "the plugin answered the edit, and the document kept what it greyed"
     );

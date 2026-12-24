@@ -339,7 +339,9 @@ class _ExpressionEditorState extends State<_ExpressionEditor> {
                 hint: widget.result == ExpressionResult.number
                     ? l10n.expressionHint
                     : null,
-                autofill: ExpressionAutofillGenerator(),
+                autofill: _draft.field1 == BridgeExpressionLanguage.rhai
+                    ? ExpressionAutofillGenerator()
+                    : null,
                 onCancelled: widget.onCancel,
               ),
             ),

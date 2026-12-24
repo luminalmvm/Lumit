@@ -678,9 +678,9 @@ pub fn layer_path(
     if target.id == owner.id || line.is_empty() {
         return line;
     }
-    let read = crate::expression::space::reader(context, comp.id, t);
+    let read = crate::expression::space::reader(context, comp.id, |_| t);
     let world = |l: &crate::model::Layer| {
-        crate::expression::space::space(&context.document, comp, l, t, &read).world
+        crate::expression::space::space(&context.document, comp, l, &|_| t, &read).world
     };
     let Some(back) = world(owner).invert() else {
         return MaskPolyline::default();

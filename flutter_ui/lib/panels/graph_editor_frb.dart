@@ -147,7 +147,7 @@ class GraphEditorFrb extends StatefulWidget {
   /// and leaves the other where it was, with no modifier held.
   final bool breakHandles;
 
-  /// Settings ▸ Interface ▸ Editing ▸ *Retime opens to Velocity*.
+  /// Settings ▸ Timeline ▸ Editing ▸ *Retime opens to speed*.
   ///
   /// On, a **Retime** channel's speed view becomes the Vegas envelope: one
   /// point per key whose height is the playback speed in per cent,

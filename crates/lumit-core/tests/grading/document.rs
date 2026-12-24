@@ -100,6 +100,10 @@ fn versions_groups_shared_nodes_and_memories_survive_save_and_undo() {
     let (n, op) = shared::share(&doc, s0, node, &[s1]).unwrap();
     let doc = step(&store, Some(op));
     assert_eq!(shared::users(&doc, n), vec![s0, s1]);
+    let (next, op) = groups::create(&doc, &[]).unwrap();
+    let after = store.commit(op).unwrap();
+    assert_eq!(groups::group(&after, next).unwrap().name, "Group 2");
+    store.undo().unwrap();
     assert_eq!(shared::add_ref(&doc, s1, n, None).unwrap().1, None);
     assert_eq!(
         groups::members(&doc, g),

@@ -309,7 +309,7 @@ List<MenuEntry> maskRows(BuildContext context, LumitState app, LumitUiState ui) 
           : () => ask(
                 title: l10n.maskFeather,
                 current: (m) => m.vertexFeather.firstOrNull ?? m.feather,
-                max: 5000,
+                max: 1000,
                 put: (m, v) => maskWith(m,
                     feather: v,
                     vertexFeather: [for (final _ in m.vertexFeather) v]),
@@ -359,6 +359,10 @@ List<MenuEntry> maskAndShapePathRows(LumitState app, LumitUiState ui) {
         app.notifyDocumentChanged();
       };
 
+  // A drawn path can be keyed, opened and closed; a rectangle or a star is
+  // made from its numbers and is always closed.
+  final drawn = shape?.item.primitive == null ? shape : null;
+
   // The playhead's *time* is asked for inside the press, never while the row
   // is drawn: the bar is rebuilt on a selection change, and a composition that
   // has gone under it must leave the menu disabled rather than throwing on the
@@ -378,11 +382,11 @@ List<MenuEntry> maskAndShapePathRows(LumitState app, LumitUiState ui) {
         })();
       };
     }
-    if (shape != null) {
+    if (drawn != null) {
       return () {
         try {
-          shape.layer.toggleShapePathKey(
-              id: shape.item.id,
+          drawn.layer.toggleShapePathKey(
+              id: drawn.item.id,
               time: comp.timeOfFrame(frame: ui.playheadFrame.value));
           app.notifyDocumentChanged();
         } catch (_) {}
@@ -391,9 +395,6 @@ List<MenuEntry> maskAndShapePathRows(LumitState app, LumitUiState ui) {
     return null;
   }
 
-  // A drawn path can be opened and closed; a rectangle or a star is made
-  // from its numbers and is always closed.
-  final drawn = shape?.item.primitive == null ? shape : null;
   bool closed() {
     final now = pickedMaskSet(ui);
     return now.isNotEmpty
@@ -463,6 +464,9 @@ const _placement = {
   BridgeTransformProp.positionX,
   BridgeTransformProp.positionY,
   BridgeTransformProp.positionZ,
+  BridgeTransformProp.poiX,
+  BridgeTransformProp.poiY,
+  BridgeTransformProp.poiZ,
 };
 
 /// What a transform property reads on a fresh layer

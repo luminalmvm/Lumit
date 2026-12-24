@@ -762,6 +762,11 @@ Map<String, String> get _built => {
       "Focal length (mm)": l10n.fxFocalLengthMm,
       "Classic": l10n.fxClassic,
       "Natural": l10n.fxNatural,
+      "Cinema": l10n.flareGroupCinema,
+      "Sci-fi": l10n.flareGroupSciFi,
+      "Stage": l10n.flareGroupStage,
+      "Sun": l10n.flareGroupSun,
+      "Subtle": l10n.flareGroupSubtle,
       "Clip radius": l10n.fxClipRadius,
       "Clip centre": l10n.fxClipCentre,
       "Red bias": l10n.fxRedBias,
@@ -4411,6 +4416,8 @@ String? effectBadge(String key, [String? detail]) {
       return l10n.badgeUnknownEffect;
     case 'classic_lost':
       return l10n.badgeClassicLost;
+    case 'file_unusable':
+      return l10n.badgeFileUnusable;
     // The one built-in that can wear a badge: a Custom shader whose text does
     // not compile (docs/impl/custom-shader.md §2.2). The compiler's own
     // sentence goes in the detail slot beneath, untranslated.

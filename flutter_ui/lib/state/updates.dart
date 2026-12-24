@@ -660,7 +660,8 @@ class UpdateService extends ChangeNotifier {
       };
 
   bool dueForCheck(int lastCheckedMillis) =>
-      _now() - lastCheckedMillis >= updateCheckInterval.inMilliseconds;
+      (_now() - lastCheckedMillis).abs() >=
+      updateCheckInterval.inMilliseconds;
 
   /// Ask GitHub what the newest release is.
   ///

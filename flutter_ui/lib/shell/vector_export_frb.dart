@@ -325,6 +325,12 @@ class _VectorWindowState extends State<_VectorWindow>
     }
     if (change.items) {
       setState(_readComps);
+      if (!_comps.any((r) => r.comp.internalid == _comp.internalid)) {
+        _changes?.cancel();
+        _debounce?.cancel();
+        widget.onClose();
+        return;
+      }
     }
     final layer = change.layer;
     final item = change.item;
@@ -410,9 +416,16 @@ class _VectorWindowState extends State<_VectorWindow>
 
   void _setPath(String text) {
     final typed = text.trim();
+    final ending = '.${_endings[_settings.format]!}';
+    final named = typed.isEmpty || typed.toLowerCase().endsWith(ending)
+        ? typed
+        : _endings.values.any((e) => typed.toLowerCase().endsWith('.$e'))
+            ? _withExtension(typed, ending.substring(1))
+            : '$typed$ending';
+    if (named != typed) _pathField.text = named;
     setState(() {
-      _path = typed.isEmpty ? null : typed;
-      _pathOwn = typed.isNotEmpty;
+      _path = named.isEmpty ? null : named;
+      _pathOwn = named.isNotEmpty;
       _writeError = null;
     });
   }

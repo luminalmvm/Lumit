@@ -74,6 +74,11 @@ impl<'a> GroupClocks<'a> {
         through(self.groups(layer), time)
     }
 
+    pub fn comp_time_from(&self, reader: Option<Uuid>, layer: Uuid, time: f64) -> f64 {
+        let on = reader.and_then(|reader| self.on(reader, time));
+        self.comp_time_at(layer, &Moment { time, on })
+    }
+
     pub fn local_time(&self, layer: &Layer, time: f64) -> f64 {
         crate::time::layer_time(self.comp_time(layer.id, time), layer.start_offset.0)
     }

@@ -343,17 +343,15 @@ class _LibraryWindowState extends State<LibraryWindow> {
       {bool extend = false, bool toggle = false}) {
     setState(() {
       _inSidebar = false;
-      if (extend && _anchor != null) {
-        final from = items.indexWhere((x) => x.key == _anchor);
-        final to = items.indexWhere((x) => x.key == e.key);
-        if (from >= 0 && to >= 0) {
-          _selected
-            ..clear()
-            ..addAll([
-              for (var i = math.min(from, to); i <= math.max(from, to); i++)
-                items[i].key
-            ]);
-        }
+      final from = items.indexWhere((x) => x.key == _anchor);
+      final to = items.indexWhere((x) => x.key == e.key);
+      if (extend && from >= 0 && to >= 0) {
+        _selected
+          ..clear()
+          ..addAll([
+            for (var i = math.min(from, to); i <= math.max(from, to); i++)
+              items[i].key
+          ]);
       } else if (toggle) {
         _selected.contains(e.key)
             ? _selected.remove(e.key)
@@ -400,8 +398,11 @@ class _LibraryWindowState extends State<LibraryWindow> {
               k, _library.entries.where((e) => e.kind == k).length))
             _Page.kind(k),
         if (_library.conflicts.isNotEmpty) const _Page.needsYou(),
-        const _Page.deleted(),
+        if (_listsDeleted) const _Page.deleted(),
       ];
+
+  bool get _listsDeleted =>
+      _library.syncing || _library.recentlyDeleted.isNotEmpty;
 
   KeyEventResult _key(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
@@ -1013,8 +1014,12 @@ class _LibraryWindowState extends State<LibraryWindow> {
                   _navRow(t, const _Page.needsYou(), l10n.libraryNeedsYou,
                       conflicts,
                       warn: true),
-                _navRow(t, const _Page.deleted(), l10n.libraryRecentlyDeleted,
-                    _library.recentlyDeleted.length),
+                if (_listsDeleted)
+                  _navRow(
+                      t,
+                      const _Page.deleted(),
+                      l10n.libraryRecentlyDeleted,
+                      _library.recentlyDeleted.length),
               ],
             ),
           ),
@@ -1044,8 +1049,8 @@ class _LibraryWindowState extends State<LibraryWindow> {
           decoration: BoxDecoration(
             color: on ? t.m.fill : null,
             border: on
-                ? Border(
-                    left: BorderSide(color: t.m.inkAt(0), width: _navTick))
+                ? BorderDirectional(
+                    start: BorderSide(color: t.m.inkAt(0), width: _navTick))
                 : null,
           ),
           child: Row(
@@ -1172,7 +1177,8 @@ class _LibraryWindowState extends State<LibraryWindow> {
                               renaming: _renaming == e.key,
                               renameText: _renameText,
                               renameFocus: _renameFocus,
-                              onRenamed: (name) => _finishRename(e, name),
+                              onRenamed: (name) =>
+                                  unawaited(_safe(_finishRename(e, name))),
                               onRenameCancelled: () =>
                                   setState(() => _renaming = null),
                               onTap: (extend, toggle) =>
@@ -1548,6 +1554,7 @@ class _DeletedRow extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTapDown: (_) => onTap(),
+      onDoubleTap: onRestore,
       onSecondaryTapDown: (d) => onMenu(d.globalPosition),
       child: HoverFill(
         child: AnimatedContainer(

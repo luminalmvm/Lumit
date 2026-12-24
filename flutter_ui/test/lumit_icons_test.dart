@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 // Prefixed: `icons.dart`'s enum is also called `LumitIcon`, and the widget that
 // draws one glyph owns that name here.
+import 'package:lumit_flutter/icons/icon_style.dart';
 import 'package:lumit_flutter/icons/icons.dart' as icons;
 import 'package:lumit_flutter/icons/lumit_icon.dart';
 import 'package:lumit_flutter/icons/lumit_icons.dart';
@@ -30,6 +31,21 @@ String _document(String body) => '<svg viewBox="0 0 16 16" fill="none" '
     'stroke-linejoin="round">$body</svg>';
 
 void main() {
+  test('the replaced count is icons, not files', () {
+    final dir = Directory.systemTemp.createTempSync('lumit-icons');
+    addTearDown(() {
+      IconStyle.folder = null;
+      IconStyle.reload();
+      dir.deleteSync(recursive: true);
+    });
+    for (final name in ['select', 'pointer', 'no-such-icon']) {
+      File('${dir.path}/$name.svg').writeAsStringSync('<svg></svg>');
+    }
+    IconStyle.folder = dir.path;
+    IconStyle.reload();
+    expect(IconStyle.overrideCount, 1);
+  });
+
   test(
       'every glyph in the source file reached the generated map, drawing and all',
       () {

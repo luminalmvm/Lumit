@@ -96,7 +96,7 @@ import 'timeline_bar_frb.dart'
 import 'timeline_clip.dart' show clipMarks;
 import 'timeline_extras_frb.dart';
 import 'timeline_key_lane_frb.dart';
-import 'timeline_lane_area_frb.dart' show commitKeyGesture;
+import 'timeline_lane_area_frb.dart' show SelectedKey, commitKeyGesture;
 import 'timeline_lane_bottom_bar_frb.dart';
 import 'timeline_layer_rows_frb.dart';
 import 'timeline_metrics_frb.dart';
@@ -860,7 +860,14 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     if (!mounted || ui == null) return false;
     final channels = _keyChannels(ui);
     final selection = _keysOnChannels(channels);
-    if (selection.isEmpty) return false;
+    final onClips = <String, List<SelectedKey>>{};
+    for (final place in audioKeyPlaces(_lastTracks, ui.model.fps, drawn: false)) {
+      if (place.row case FoldEffectParamRow(clip: _?)
+          when _laneKeys.value.contains('${place.rowId}#${place.index}')) {
+        (onClips[place.rowId] ??= []).add(place);
+      }
+    }
+    if (selection.isEmpty && onClips.isEmpty) return false;
     asOneUndoStep(
       Provider.of<LumitState>(context, listen: false).project,
       () {
@@ -869,6 +876,13 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
             tracks: _lastTracks,
             selected: _laneKeys.value,
             master: _masterKeys);
+        for (final places in onClips.values) {
+          moveLaneKeys(
+              entry: places.first.entry,
+              row: places.first.row,
+              times: {for (final place in places) place.index: null},
+              alsoMoving: {...onClips.keys});
+        }
       },
     );
     _laneKeys.value = {};
@@ -987,7 +1001,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       }
       if (!soundingLayerKinds.contains(kind)) continue;
       footageInfoOf(entry, asked)?.then((info) {
-        final pictured = info?.videoCodec != null;
+        if (info == null) return;
+        final pictured = info.videoCodec != null;
         if (!mounted || _hasPicture[id] == pictured) return;
         setState(() => _hasPicture[id] = pictured);
       });
@@ -3004,22 +3019,11 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   void _trimClips(CompositionReference comp,
       List<(AudioTrackRow, BridgeClip)> picked, int playhead,
       {required bool start, required bool ripple}) {
-    var result = BridgeCutResult.nothing;
-    asOneUndoStep(Provider.of<LumitState>(context, listen: false).project, () {
-      for (final (_, clip) in picked) {
-        if (clip.startFrame >= playhead || playhead >= clip.endFrame) continue;
-        result = _cut(() => comp.cutTrim(
-              clip: clip.id,
-              startFrame: start ? playhead : clip.startFrame,
-              endFrame: start ? clip.endFrame : playhead,
-              ripple: ripple,
-              linked: false,
-              overlap: _ui?.workspace.interface.cutAutoCrossfade ?? false,
-              transition: null,
-            ));
-      }
-    });
-    _afterCut(result);
+    _afterCut(_cut(() => comp.cutTrimTo(
+        clips: [for (final (_, clip) in picked) clip.id],
+        frame: playhead,
+        start: start,
+        ripple: ripple)));
   }
 
   void _razorCut(BridgeLayerEntry clicked, int frame) {

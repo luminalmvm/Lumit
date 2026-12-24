@@ -42,7 +42,7 @@ class GradeMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) => GestureDetector(
         behavior: HitTestBehavior.translucent,
-        onSecondaryTapDown: (d) => show(context, d.globalPosition, rows),
+        onSecondaryTapUp: (d) => show(context, d.globalPosition, rows),
         child: child,
       );
 

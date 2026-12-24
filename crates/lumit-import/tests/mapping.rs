@@ -811,6 +811,10 @@ fn a_motion_tile_is_measured_against_its_own_layer_not_the_composition() {
     assert_eq!((at("tile_width"), at("tile_height")), (2560.0, 1088.0));
     assert_eq!(at("output_width"), 3200.0);
     assert_eq!(at("output_height"), 1088.0);
+    assert!(matches!(
+        tile.param("horizontal_phase_shift"),
+        Some(EffectValue::Bool(true))
+    ));
 }
 
 #[test]

@@ -813,6 +813,7 @@ pub(crate) fn reveal_in_folder(path: &str) -> bool {
     if !path.exists() {
         return false;
     }
+    let folder = path.is_dir() && path.extension().is_none();
     // Quoted by hand. Explorer splits its switch on commas, and an argument is
     // only quoted for it when it holds a space, so a comma in a name with no
     // space in it opened the wrong folder. A Windows path cannot hold a quote.
@@ -820,19 +821,27 @@ pub(crate) fn reveal_in_folder(path: &str) -> bool {
     let launched = {
         use std::os::windows::process::CommandExt;
         std::process::Command::new("explorer")
-            .raw_arg(format!("/select,\"{}\"", path.display()))
+            .raw_arg(if folder {
+                format!("\"{}\"", path.display())
+            } else {
+                format!("/select,\"{}\"", path.display())
+            })
             .spawn()
     };
     #[cfg(target_os = "macos")]
     let launched = std::process::Command::new("open")
-        .arg("-R")
+        .args((!folder).then_some("-R"))
         .arg(path)
         .spawn();
     // Everything else opens the containing folder: `xdg-open` has no way to
     // ask for one file inside it, and an open folder is the point.
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let launched = std::process::Command::new("xdg-open")
-        .arg(path.parent().unwrap_or(path))
+        .arg(if folder {
+            path
+        } else {
+            path.parent().unwrap_or(path)
+        })
         .spawn();
     launched.is_ok()
 }

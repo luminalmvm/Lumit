@@ -684,9 +684,9 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
             decoration: t.m.barBox(
                 context, t.labelColour(widget.entry.info.label),
                 selected: picked),
-            alignment: Alignment.center,
             clipBehavior: Clip.hardEdge,
             child: Stack(
+              fit: StackFit.expand,
               children: [
                 // The clip's own sound, under its label and thumbnail: a cut
                 // is aimed at what you can see, and on a Sequence layer what

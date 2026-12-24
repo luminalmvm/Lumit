@@ -357,7 +357,7 @@ impl Edit<'_> {
     /// **Replace**: the source from `source_in` over `clip`, which keeps its
     /// row, its place and its length. `Limit` when the file runs out first.
     pub(super) fn replace(
-        self,
+        mut self,
         clip: Uuid,
         footage: &FootageReference,
         source_in: BridgeRational,
@@ -376,9 +376,21 @@ impl Edit<'_> {
             num: out.num(),
             den: out.den(),
         };
-        let span = Some((at, at.checked_add(length)?));
+        let end = at.checked_add(length)?;
+        let going = self.with_linked(&[clip], linked)?;
+        let mut kept = Vec::new();
+        for on in &self.rows {
+            let mut old = (on.clips.iter())
+                .filter(|c| going.contains(&c.id) && c.place_start == at && c.place_end() == end);
+            let Some(old) = old.next() else { continue };
+            let joins = |c: &&Clip| {
+                covers(c, at, end) && c.id != old.id && (follows(c, old) || follows(old, c))
+            };
+            let beside: Vec<Clip> = on.clips.iter().filter(joins).cloned().collect();
+            kept.push((on.id, old.clone(), beside));
+        }
         let (insert, at_frame) = (false, 0);
-        self.place(
+        self.place_only(
             Some(row),
             footage,
             source_in,
@@ -388,8 +400,24 @@ impl Edit<'_> {
             linked,
             with_picture,
             arrival,
-            span,
-        )
+            Some((at, end)),
+        )?;
+        for (on, old, beside) in kept {
+            let Some(r) = self.row_of(on) else { continue };
+            let clips = &mut self.rows[r].clips;
+            if clips.iter().any(|c| c.id == old.id) {
+                continue;
+            }
+            for c in clips.iter_mut() {
+                if let Some(whole) = beside.iter().find(|b| b.id == c.id) {
+                    *c = whole.clone();
+                } else if c.place_start == at && c.place_end() == end {
+                    c.transition = old.transition.clone();
+                }
+            }
+            clips.sort_by_key(|c| c.place_start);
+        }
+        self.commit()
     }
 
     /// **Fit to fill**: the source from `source_in` to `source_out` over the

@@ -12,7 +12,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/gestures.dart' show DragStartBehavior, kSecondaryButton;
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
@@ -280,25 +280,20 @@ class _GradeWarperMeshState extends State<GradeWarperMesh> {
       cursor: _hover == null
           ? SystemMouseCursors.basic
           : SystemMouseCursors.precise,
-      child: Listener(
-        onPointerDown: (e) {
-          if (e.buttons == kSecondaryButton) _reset(null);
+      child: GestureDetector(
+        supportedDevices: dragDevices,
+        behavior: HitTestBehavior.opaque,
+        // The point under the press, not where the drag was recognised.
+        dragStartBehavior: DragStartBehavior.down,
+        onPanStart: (d) => _start(d.localPosition),
+        onPanUpdate: (d) => _move(d.delta),
+        onPanEnd: (_) => _end(),
+        onPanCancel: _cancel,
+        onDoubleTapDown: (d) => tapped = _nearest(d.localPosition),
+        onDoubleTap: () {
+          if (tapped != null) _reset(tapped);
         },
-        child: GestureDetector(
-          supportedDevices: dragDevices,
-          behavior: HitTestBehavior.opaque,
-          // The point under the press, not where the drag was recognised.
-          dragStartBehavior: DragStartBehavior.down,
-          onPanStart: (d) => _start(d.localPosition),
-          onPanUpdate: (d) => _move(d.delta),
-          onPanEnd: (_) => _end(),
-          onPanCancel: _cancel,
-          onDoubleTapDown: (d) => tapped = _nearest(d.localPosition),
-          onDoubleTap: () {
-            if (tapped != null) _reset(tapped);
-          },
-          child: paint,
-        ),
+        child: paint,
       ),
     );
   }

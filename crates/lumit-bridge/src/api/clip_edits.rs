@@ -79,7 +79,7 @@ impl CompositionReference {
     }
 
     /// **Replace**: put the source from `source_in` over `clip`, which keeps
-    /// its row, its place and its length, as Overwrite would over that span.
+    /// its row, its place, its length and the dissolves either side of it.
     /// `Limit` when the file runs out first.
     #[frb(sync)]
     pub fn cut_replace(

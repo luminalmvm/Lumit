@@ -57,7 +57,7 @@ import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../panels/control_rows.dart' show addToControlsRow;
 import '../panels/cut_kinds.dart' show transitionMenu;
-import '../panels/effect_param_row_frb.dart' show byEffectLabel;
+import '../panels/effect_param_row_frb.dart' show byEffectLabel, effectHeading, effectSchema;
 import 'create_captions_dialog_frb.dart'
     show createCaptionsFrb, importCaptionsFrb;
 import '../panels/grade_clipboard.dart'
@@ -1167,7 +1167,10 @@ class LumitMenuBarFrb extends StatelessWidget {
       ));
     }
     for (final panel in Panel.values) {
-      if (panel == Panel.extension) continue;
+      if (panel == Panel.extension ||
+          (panel == Panel.debug && !panelVisible(ui.split, panel))) {
+        continue;
+      }
       commands.add(PaletteCommand(
         label: panel.title,
         category: l10n.palettePanels,
@@ -1230,13 +1233,12 @@ class LumitMenuBarFrb extends StatelessWidget {
     Future<void> applyPreset(BridgePresetInfo preset) async {
       final layer = ui.selectedLayer.value;
       if (layer == null) return;
-      try {
-        layer.pasteEffects(
-            text: await readEffectPreset(path: preset.path),
-            atFrame: ui.playheadFrame.value);
-      } catch (_) {
-        return;
-      }
+      final pick = ui.cutClip.value;
+      await EffectDragData.preset(preset.path, preset.name).landOn(layer,
+          clip: pick?.layer.internallayerId == layer.internallayerId
+              ? pick?.clip
+              : null,
+          atFrame: ui.playheadFrame.value);
       app.notifyDocumentChanged();
     }
 
@@ -1321,7 +1323,7 @@ class LumitMenuBarFrb extends StatelessWidget {
             FxConsoleEntry(
               label: engineLabel(effect.label),
               kind: FxConsoleKind.effect,
-              group: engineLabel(effect.categoryLabel),
+              group: effectHeading(effect),
               run: () => applyEffect(effect.name),
               favourite: ui.workspace.isFavouriteEffect(effect.name),
               onFavourite: () =>
@@ -2610,7 +2612,7 @@ List<MenuEntry> _effectMenu(
           action: 'effect.listen', checked: () => removedOnlyOn(ui)),
       MenuEntry.divider(),
       for (final group in _effectGroups().entries)
-        MenuEntry.submenu(engineLabel(group.key), [
+        MenuEntry.submenu(group.key, [
           for (final effect in group.value)
             MenuEntry(
               engineLabel(effect.label),
@@ -2767,18 +2769,24 @@ Widget menuEntryList(List<MenuEntry> items, VoidCallback close,
 
 /// Every built-in effect, grouped by its heading, each group sorted by name.
 ///
-/// Read once: the catalogue is fixed for the run, and the menu bar rebuilds on
-/// every document change — a bridge call per rebuild is exactly the cost the
-/// hover-hot paths are budgeted against.
-Map<String, List<BridgeEffectInfo>> _effectGroups() =>
-    _effectGroupsCache ??= () {
-      final groups = <String, List<BridgeEffectInfo>>{};
-      for (final effect in listEffects()) {
-        groups.putIfAbsent(effect.categoryLabel, () => []).add(effect);
-      }
-      return groups..forEach((_, effects) => effects.sort(byEffectLabel));
-    }();
+/// Read once for each state of the catalogue, not on every rebuild of the menu
+/// bar, which follows every document change.
+Map<String, List<BridgeEffectInfo>> _effectGroups() {
+  if (_groupsRead != effectSchema.generation) {
+    _groupsRead = effectSchema.generation;
+    _effectGroupsCache = null;
+    _driverGroupsCache = null;
+  }
+  return _effectGroupsCache ??= () {
+    final groups = <String, List<BridgeEffectInfo>>{};
+    for (final effect in listEffects()) {
+      groups.putIfAbsent(effectHeading(effect), () => []).add(effect);
+    }
+    return groups..forEach((_, effects) => effects.sort(byEffectLabel));
+  }();
+}
 
+int? _groupsRead;
 Map<String, List<BridgeEffectInfo>>? _effectGroupsCache;
 
 /// Every driver, the ones under one heading together and sorted by name. Read

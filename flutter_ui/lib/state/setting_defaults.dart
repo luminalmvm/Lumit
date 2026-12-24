@@ -62,6 +62,7 @@ final Map<String, Object?> shippedSettings = () {
     'keymap-wheel-dropperSample': BridgeWheelModifier.shift,
     'keymap-wheel-cameraDolly': BridgeWheelModifier.alt,
     'keymap-drag-break-handles': BridgeHandleModifier.alt,
+    'keymap-drag-cut': i.cutVegasDrags,
     'settings-icon-set': i.iconSet,
     'settings-project-thumbnails': i.projectThumbnails,
     'settings-layer-names-on-bars': i.layerNamesOnBars,

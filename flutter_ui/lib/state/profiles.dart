@@ -392,6 +392,7 @@ class ProfilesState extends ChangeNotifier {
         [engine.flares, '$home${sep}flares'],
         [engine.fonts, '$home${sep}fonts'],
         [engine.luts, '$home${sep}luts'],
+        [engine.templates, '$home${sep}templates'],
         [engine.exportPresets, '$home${sep}export-presets.json'],
       ]);
     } catch (_) {

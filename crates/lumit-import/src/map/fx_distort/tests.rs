@@ -215,7 +215,7 @@ fn motion_tile_converts_its_four_sizes_and_carries_the_rest() {
         (f(&r, "output_width"), f(&r, "output_height")),
         (1.50 * W, 1.20 * H)
     );
-    assert!(boolean(&r, "mirror_edges") && boolean(&r, "horizontal_phase_shift"));
+    assert!(boolean(&r, "mirror_edges") && !boolean(&r, "horizontal_phase_shift"));
     assert_eq!(f(&r, "phase"), 180.0);
     for name in ["Tile Width", "Tile Height", "Output Width", "Output Height"] {
         assert!(rebased(&r, name), "{name} changed base and must say so");

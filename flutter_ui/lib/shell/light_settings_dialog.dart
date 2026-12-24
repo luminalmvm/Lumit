@@ -353,7 +353,7 @@ class _LightSettingsBodyState extends State<_LightSettingsBody> {
                 t,
                 l10n.lightShowInBackground,
                 Align(
-                  alignment: Alignment.centerLeft,
+                  alignment: AlignmentDirectional.centerStart,
                   child: HouseCheckbox(
                     key: const ValueKey('light-background'),
                     value: _s.background,

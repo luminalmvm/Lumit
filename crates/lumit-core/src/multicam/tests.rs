@@ -112,6 +112,7 @@ fn footage_at_follows_the_angle_through_every_offset() {
     inner.fade_in.seconds = s(1);
     let mut cam = angle("Cam", vec![inner], false);
     cam.start_offset = crate::time::CompTime(s(1));
+    cam.volume_db = crate::anim::Property::fixed(-6.0);
     let mut mc = comp(vec![cam.clone()]);
     mc.set_multicam(Some(&Multicam::default()));
     let id = mc.id;
@@ -156,6 +157,7 @@ fn footage_at_follows_the_angle_through_every_offset() {
     assert_eq!(flat[0].effects[0].effect.match_name, "blur");
     assert!(flat[0].effects[0].enabled);
     assert_eq!(flat[0].fade_in.seconds, s(1));
+    assert_eq!(flat[0].gain_db.value_at(0.0), -6.0);
 
     let own = Clip::new(ClipSource::Footage(file), s(5), s(15), s(0), s(10));
     let cut = comp(vec![angle("Picture 1", vec![own.clone()], false)]);

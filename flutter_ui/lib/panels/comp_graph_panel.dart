@@ -62,6 +62,7 @@ import 'node_menus.dart';
 import 'effect_param_row_frb.dart'
     show
         EffectStackEditor,
+        effectHeading,
         compositingRowsOf,
         cachedListParameterGroups,
         instanceParameters,
@@ -758,7 +759,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
           kicker: _kickerOf(node),
           enabled: node.enabled && !node.missing,
           tick: fx,
-          twirl: fx,
+          twirl: fx && !value,
           rename: fx || node.kind == BridgeCompNodeKind.read,
           tinted: node.matchName == 'custom_shader' ||
               node.matchName == 'node_graph',
@@ -996,6 +997,14 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     final into = from.isInput ? from : to;
     if (out.node == into.node) return false;
     if (!compTypesFit(out.port.portType, into.port.portType)) return false;
+    if (into.port.portType == BridgePortType.depth &&
+        out.port.portType == BridgePortType.image &&
+        (_graph?.nodes.any((n) =>
+                compNodeKey(n.id) == into.node &&
+                n.matchName == 'lens_flare') ??
+            false)) {
+      return false;
+    }
     return !_wouldLoop(out.node, into.node);
   }
 
@@ -1335,11 +1344,12 @@ class _CompGraphPanelState extends State<CompGraphPanel>
       ...nodes,
     ]) {
       if (info.name == 'node_graph') continue;
+      if (info.name == 'scene_pass' || info.name == 'part_matte') continue;
       if (wire != null && !_fitsEntry(info, wire)) continue;
       entries.add(FxConsoleEntry(
         label: engineLabel(info.label),
         kind: FxConsoleKind.effect,
-        group: engineLabel(info.categoryLabel),
+        group: effectHeading(info),
         run: () => _addFx(info, at, wire: wire, insertOn: insertOn),
       ));
     }
@@ -2508,6 +2518,15 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     switch (data) {
       case FootageDragData(:final footage):
         _addRead([for (final clip in footage) ItemReference.footage(clip)], at);
+      case SolidDragData(:final solid):
+        _addRead([ItemReference.solid(solid)], at);
+      case ProjectItemsDragData(:final items):
+        _addRead([
+          for (final item in items)
+            if (item is! ItemReference_Folder &&
+                compItemId(item) != widget.comp.internalid)
+              item,
+        ], at);
       case CompDragData(comp: final dropped):
         // Never this graph itself: a box naming the comp it is in can only
         // ever degrade to a passthrough, and the console leaves it out too.
@@ -2724,7 +2743,10 @@ class _CompGraphPanelState extends State<CompGraphPanel>
         onWillAcceptWithDetails: (details) =>
             details.data is FootageDragData ||
             details.data is CompDragData ||
-            details.data is EffectDragData,
+            details.data is SolidDragData ||
+            details.data is ProjectItemsDragData ||
+            details.data is EffectDragData &&
+                (details.data as EffectDragData).presetPath == null,
         onAcceptWithDetails: (details) => _dropped(details.data, details.offset),
         builder: (context, candidate, _) => Listener(
           onPointerDown: (e) => _pressed(e, layout),

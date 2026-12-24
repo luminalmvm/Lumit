@@ -254,7 +254,13 @@ class CutTrackPainter extends CustomPainter {
         final box = Rect.fromLTWH(left, cutClipInset,
             max(1, width - (seam(i) ? 0 : 1)), size.height - cutClipInset * 2);
         _clipBox(canvas, clip, box, held, mark,
-            sound: sound, seamLeft: seam(i - 1), seamRight: seam(i));
+            sound: sound,
+            seamLeft: seam(i - 1),
+            seamRight: seam(i),
+            covered: switch (i > lo ? spans[i - lo - 1] : null) {
+              (_, final end) when end > span.$1 => axis.xOf(end) - left,
+              _ => 0,
+            });
         if (seam(i - 1)) _seam(canvas, box);
       }
       // Where two clips overlap the overlap is the transition, a dissolve
@@ -602,8 +608,12 @@ class CutTrackPainter extends CustomPainter {
 
   void _clipBox(Canvas canvas, BridgeClip clip, Rect box, CutDrag? held,
       CutHover? mark,
-      {required bool sound, bool seamLeft = false, bool seamRight = false}) {
+      {required bool sound,
+      bool seamLeft = false,
+      bool seamRight = false,
+      double covered = 0}) {
     final id = clip.id.toString();
+    final nameFrom = clipEdgeWidth + 4 + covered;
     // The clip's own colour where it has one, else its angle's, else its
     // track's.
     final label = switch (clip.label ?? clip.angle?.label) {
@@ -670,7 +680,7 @@ class CutTrackPainter extends CustomPainter {
           room: chips,
           from: _glyph(canvas, clip, box,
               ink: ink,
-              from: clipEdgeWidth + 4,
+              from: nameFrom,
               band: header > 0 ? header : null,
               ground: header == 0));
       _badges(canvas, clip, badges);
@@ -745,7 +755,7 @@ class CutTrackPainter extends CustomPainter {
         band: strip,
         room: chips,
         from: _glyph(canvas, clip, box,
-            ink: ink, from: clipEdgeWidth + 4, band: strip));
+            ink: ink, from: nameFrom, band: strip));
     _badges(canvas, clip, badges);
     _opacityLine(canvas, clip, box);
   }

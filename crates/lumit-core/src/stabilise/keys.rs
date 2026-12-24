@@ -201,7 +201,7 @@ pub fn bake(doc: &Arc<Document>, comp: Uuid, layer: Uuid, effect: Uuid) -> Optio
             current_depth: 0,
             inputs: None,
         };
-        let read = crate::expression::space::reader(&context, c.id, t);
+        let read = crate::expression::space::reader(&context, c.id, |_| t);
         let before = Moved {
             anchor: [read(l, &tr.anchor_x), read(l, &tr.anchor_y)],
             scale: [read(l, &tr.scale_x), read(l, &tr.scale_y)],

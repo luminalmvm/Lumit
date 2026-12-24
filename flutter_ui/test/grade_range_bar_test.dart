@@ -37,4 +37,34 @@ void main() {
       expect(wrote?.soft, closeTo(0.15, 0.001));
     }
   });
+
+  testWidgets('a range closed at the left end opens again', (tester) async {
+    GradeRange? wrote;
+    await tester.pumpWidget(Directionality(
+      textDirection: TextDirection.ltr,
+      child: ThemeScope(
+        theme: LumitTheme.dark(),
+        animationLevel: AnimationLevel.none,
+        showTooltips: false,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 200,
+            child: GradeRangeBar(
+              range: (low: 0, high: 0, soft: 0),
+              colours: const [Color(0xFF000000), Color(0xFFFFFFFF)],
+              enabled: true,
+              onStart: () {},
+              onLive: (_) {},
+              onCommit: (r) => wrote = r,
+              onCancel: () {},
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.dragFrom(const Offset(1, 5), const Offset(100, 0));
+    expect(wrote?.high, closeTo(0.5, 0.01));
+    expect(wrote?.low, 0);
+  });
 }

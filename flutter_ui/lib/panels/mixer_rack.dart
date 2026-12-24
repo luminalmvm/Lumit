@@ -57,6 +57,13 @@ class RackScope {
         for (final e in ui.model.heldLayers)
           if (e.info.kind == BridgeLayerKind.bus) e,
       ];
+
+  List<BridgeLayerEntry> sendable(BridgeLayerEntry entry) => [
+        for (final bus in buses)
+          if (bus.layer.internallayerId != entry.layer.internallayerId &&
+              !entry.info.sends.any((s) => s.bus == bus.layer.internallayerId))
+            bus,
+      ];
 }
 
 List<BridgeEffectInstanceInfo> inserts(BridgeLayerInfo info) => [
@@ -101,7 +108,9 @@ class RackSection extends StatelessWidget {
           : _RackRow(
               key: ValueKey<String>('${sends ? 'sends' : 'fx'}-count-$id'),
               empty: count == 0,
-              onTap: (row) {
+              onTap: sends && count == 0 && scope.sendable(entry).isEmpty
+                  ? null
+                  : (row) {
                 final box = row.findRenderObject();
                 if (box is! RenderBox) return;
                 showLumitPopup<void>(
@@ -347,7 +356,9 @@ class SendRows extends StatelessWidget {
     try {
       entry.layer.setAudioRoutes(output: entry.info.output, sends: sends);
     } catch (_) {
-      scope.app.postNotice(l10n.audioRouteRefused);
+      if (!entry.info.switches.locked) {
+        scope.app.postNotice(l10n.audioRouteRefused);
+      }
       return;
     }
     scope.onChanged();
@@ -410,12 +421,7 @@ class SendRows extends StatelessWidget {
     final box = row.findRenderObject();
     if (box is! RenderBox) return;
     final self = entry.layer.internallayerId;
-    final candidates = [
-      for (final bus in scope.buses)
-        if (bus.layer.internallayerId != self &&
-            !entry.info.sends.any((s) => s.bus == bus.layer.internallayerId))
-          bus,
-    ];
+    final candidates = scope.sendable(entry);
     showMenuAt<void>(
       context: row,
       position: box.localToGlobal(Offset(0, box.size.height)),
@@ -465,8 +471,9 @@ class SendRows extends StatelessWidget {
               name: names[send.bus] ?? '',
             ),
           ),
-        _addRow('send-add-${entry.layer.internallayerId}',
-            l10n.audioRouteSendTo, _add),
+        if (scope.sendable(entry).isNotEmpty)
+          _addRow('send-add-${entry.layer.internallayerId}',
+              l10n.audioRouteSendTo, _add),
       ],
     );
   }

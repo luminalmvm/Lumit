@@ -85,9 +85,10 @@ impl Collider {
                 });
             }
         }
-        let read = crate::expression::space::reader(context, comp.id, t);
-        let world =
-            |l: &Layer| crate::expression::space::space(&context.document, comp, l, t, &read).world;
+        let read = crate::expression::space::reader(context, comp.id, |_| t);
+        let world = |l: &Layer| {
+            crate::expression::space::space(&context.document, comp, l, &|_| t, &read).world
+        };
         let owner = world(owner);
         let Some(back) = owner.invert() else {
             return Collider::new(Vec::new(), owner, false);
@@ -176,8 +177,9 @@ impl Collider {
         context: &ExpressionContext,
         y: f64,
     ) -> Self {
-        let read = crate::expression::space::reader(context, comp.id, t);
-        let world = crate::expression::space::space(&context.document, comp, owner, t, &read).world;
+        let read = crate::expression::space::reader(context, comp.id, |_| t);
+        let world =
+            crate::expression::space::space(&context.document, comp, owner, &|_| t, &read).world;
         let floor = Place {
             m: [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]],
             t: (0.0, y, 0.0),

@@ -38,7 +38,6 @@ import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
-import 'package:lumit_flutter/src/rust/api/track.dart' show fireEffectAction;
 import 'package:lumit_flutter/src/rust/lib.dart' show F64Array4;
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
@@ -738,11 +737,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
       return;
     }
     if (picked.driver || layer == null) return;
-    try {
-      fireEffectAction(
-          layer: layer, effect: effect, param: param, frame: frame);
-    } catch (_) {
-    }
+    pressEffectAction(context, layer, effect, param, frame);
     setState(() => _pressed += 1);
   }
 
@@ -1700,6 +1695,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
         min: min ?? input.min,
         max: max ?? input.max,
         unit: unit ?? input.unit,
+        preview: input.preview,
       );
 
   /// One edited Input declaration, back into the wiring: one `setNodeGraph`,

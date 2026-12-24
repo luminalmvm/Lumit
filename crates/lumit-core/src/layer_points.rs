@@ -21,8 +21,8 @@ pub fn layer_points(
         current_depth: 0,
         inputs: None,
     };
-    let read = crate::expression::space::reader(&context, comp.id, t);
-    let space = crate::expression::space::space(doc, comp, layer, t, &read);
+    let read = crate::expression::space::reader(&context, comp.id, |_| t);
+    let space = crate::expression::space::space(doc, comp, layer, &|_| t, &read);
     points
         .iter()
         .map(|&p| (space.world.point(p), space.to_comp(p)))

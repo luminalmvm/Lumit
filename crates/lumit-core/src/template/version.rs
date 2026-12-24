@@ -377,17 +377,20 @@ pub fn row_name(
             .position(|c| matched_name(c) == wanted)
             .and_then(|at| cells.get(at));
         match (wanted.as_str(), cell) {
-            (_, Some(cell)) => made.push_str(cell.trim()),
+            (_, Some(cell)) => made.push_str(&cell.trim().replace(['/', '\\'], "_")),
             ("row", None) => made.push_str(&(row + 1).to_string()),
-            ("comp", None) => made.push_str(comp_name),
+            ("comp", None) => made.push_str(&comp_name.replace(['/', '\\'], "_")),
             ("date", None) => made.push_str(today),
             _ => made.push_str(&rest[open..=open + close]),
         }
         rest = &rest[open + close + 1..];
     }
     made.push_str(rest);
-    made.split(['/', '\\'])
+    let (folders, file) = made.rsplit_once(['/', '\\']).unwrap_or(("", &made));
+    folders
+        .split(['/', '\\'])
         .filter(|piece| !piece.trim().is_empty() && piece.trim() != "..")
+        .chain([file])
         .map(plain)
         .collect::<Vec<_>>()
         .join("/")
