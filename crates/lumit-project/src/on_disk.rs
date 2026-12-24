@@ -4,7 +4,7 @@ pub(crate) fn sync(file: &std::fs::File) -> std::io::Result<()> {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub(crate) fn sync(file: &lumit_ingress::files::Writer) -> std::io::Result<()> {
+pub(crate) fn sync(file: &std::fs::File) -> std::io::Result<()> {
     file.sync_all()
 }
 

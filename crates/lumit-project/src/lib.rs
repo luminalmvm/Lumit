@@ -427,6 +427,9 @@ pub fn save(doc: &Document, path: &Path) -> Result<(), ProjectError> {
         zip.start_file("project.json", opts)?;
         zip.write_all(serde_json::to_string(doc)?.as_bytes())?;
         let file = zip.finish()?;
+        #[cfg(target_arch = "wasm32")]
+        file.sync_all()?;
+        #[cfg(not(target_arch = "wasm32"))]
         on_disk::sync(&file)?;
         #[cfg(unix)]
         on_disk::keep_marks(path, &tmp);
