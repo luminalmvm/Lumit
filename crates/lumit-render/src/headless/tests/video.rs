@@ -413,3 +413,71 @@ fn video_decoded_smaller_matches_rgba() {
         }
     }
 }
+
+#[test]
+fn slowed_video_matches_rgba() {
+    use lumit_core::retime::{FlowParams, Interpolation, VectorDetail};
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let full = Quality::default();
+    let half = Quality { divisor: 2, ..full };
+    let bare = FlowParams {
+        hud_guard: false,
+        detail: VectorDetail::Low,
+        ..FlowParams::default()
+    };
+    let plain = FlowParams::default();
+    let rows = [
+        ("yuv420p", 10, full, &plain, 6),
+        ("yuv420p", 10, half, &plain, 6),
+        ("yuv420p", 7, full, &bare, 7),
+        ("yuv420p", -10, full, &plain, 6),
+        ("yuv420p10le", 10, full, &plain, 2),
+    ];
+    for (format, slower, quality, params, count) in rows {
+        let dir = tempfile::tempdir().unwrap();
+        let Some(file) = lumit_media::index::tests_support::fixture_as(dir.path(), format) else {
+            eprintln!("skipping {format}: no ffmpeg CLI for it");
+            continue;
+        };
+        let mut doc = Document::new();
+        let item = push_footage_item(&mut doc, file.to_str().unwrap());
+        let comp = push_comp(&mut doc, "Video", 320, 240);
+        let mut below = clip(item);
+        below.transform.rotation = Property::fixed(7.5);
+        below.retime = Some(match slower {
+            0.. => fixtures::ramp(0.0, 1.0, slower),
+            _ => fixtures::ramp(1.0, 0.0, -slower),
+        });
+        below.interpolation = Interpolation::Flow(params.clone());
+        layers(&mut doc, comp).push(below);
+        let doc = DocumentStore::new(doc).snapshot();
+        let mut run = |bypass: bool| {
+            r.clear_decoded();
+            r.parts.as_ref().unwrap().fx_cache.borrow_mut().clear();
+            let before = r.pool.probe_video(bypass);
+            let drawn: Vec<_> = (0..12)
+                .chain([3])
+                .map(|frame| r.render_preview(&doc, comp, frame, quality, 1.0).unwrap())
+                .collect();
+            let after = r.pool.probe_video(false);
+            let made = after.iter().sum::<usize>() - before.iter().sum::<usize>();
+            (drawn, made)
+        };
+        let (got, made) = run(false);
+        let (want, none) = run(true);
+        let name = format!(
+            "{format}, {slower} times slower, half size {}",
+            quality == half
+        );
+        assert_eq!(none, 0, "{name}: the old way used the card");
+        for (i, (got, want)) in got.iter().zip(&want).enumerate() {
+            let apart = got.0.iter().zip(&want.0).filter(|(a, b)| a != b).count();
+            assert_eq!(apart, 0, "{name}, picture {i}: bytes apart");
+        }
+        assert!(want[1] != want[2], "{name}: nothing moves");
+        assert_eq!(made, count, "{name}: frames converted on the card");
+    }
+}
