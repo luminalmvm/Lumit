@@ -1,4 +1,5 @@
 use lumit_core::anim::{Animation, Property as LumProperty};
+use lumit_core::shape::modifier::ModifierKind;
 use lumit_core::shape::primitive::ShapePrimitive;
 
 use super::super::fx_colour::affine;
@@ -8,7 +9,13 @@ pub(super) fn rectangle(drawn: &Drawn) -> Option<ShapePrimitive> {
     let Make::Rect { size, at, round } = &drawn.make else {
         return None;
     };
-    if drawn.reversed || drawn.trim.is_some() || !drawn.bakes.is_empty() {
+    if drawn.reversed
+        || drawn
+            .mods
+            .iter()
+            .any(|m| matches!(m, ModifierKind::Trim(_)))
+        || !drawn.bakes.is_empty()
+    {
         return None;
     }
     let fixed = |p: &LumProperty| match p.animation {

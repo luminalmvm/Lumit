@@ -190,8 +190,17 @@ pub(super) fn image(
         }
         path
     };
-    let path = path.to_string_lossy().into_owned();
     let item = Uuid::now_v7();
+    let held = cx.files.iter().find(|(file, _)| *file == path);
+    let size = match held {
+        Some((_, bytes)) => imagesize::blob_size(bytes),
+        None => imagesize::size(&path),
+    };
+    if let Ok(size) = size {
+        cx.sizes
+            .insert(item, (size.width as f64, size.height as f64));
+    }
+    let path = path.to_string_lossy().into_owned();
     cx.made.push(ProjectItem::Footage(FootageItem {
         id: item,
         name,

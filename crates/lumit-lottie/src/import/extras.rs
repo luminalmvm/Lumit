@@ -77,10 +77,10 @@ pub(super) fn effects(
                 float(cx, &here, &mut fx, "opacity", value(1), 100.0 / 255.0, 0.0)?;
                 float(cx, &here, &mut fx, "direction", value(2), 1.0, 0.0)?;
                 float(cx, &here, &mut fx, "distance", value(3), 1.0, 0.0)?;
-                float(cx, &here, &mut fx, "softness", value(4), 1.0, 0.0)?;
+                float(cx, &here, &mut fx, "softness", value(4), 0.5, 0.0)?;
             }
             _ => {
-                float(cx, &here, &mut fx, "radius", value(0), 1.0, 0.0)?;
+                float(cx, &here, &mut fx, "radius", value(0), 0.6, 0.0)?;
                 if num(value(1).and_then(|d| d.get("k"))).is_some_and(|d| d != 1.0) {
                     cx.approximated(here.property("Blur dimensions"), "Blur dimensions");
                 }

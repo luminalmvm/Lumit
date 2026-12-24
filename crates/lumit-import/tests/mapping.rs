@@ -1111,6 +1111,12 @@ fn shapes_keep_their_holes_dashes_roundness_and_last_key() {
         )
     };
     let fill = group("ADBE Vector Graphic - Fill", serde_json::json!([]));
+    let trim = |end: f64| {
+        group(
+            "ADBE Vector Filter - Trim",
+            serde_json::json!([node("ADBE Vector Trim End", end.into())]),
+        )
+    };
     let roots = [
         serde_json::json!([ellipse(50.0, 3.0), ellipse(100.0, 1.0), fill]),
         serde_json::json!([
@@ -1151,6 +1157,15 @@ fn shapes_keep_their_holes_dashes_roundness_and_last_key() {
                 ])
             )
         ]),
+        serde_json::json!([
+            ellipse(50.0, 1.0),
+            ellipse(100.0, 1.0),
+            group(
+                "ADBE Vector Graphic - Fill",
+                serde_json::json!([node("ADBE Vector Fill Opacity", 50.0.into())])
+            )
+        ]),
+        serde_json::json!([ellipse(100.0, 1.0), fill, trim(40.0), trim(50.0)]),
     ];
     let layers: Vec<serde_json::Value> = roots
         .iter()
@@ -1183,6 +1198,22 @@ fn shapes_keep_their_holes_dashes_roundness_and_last_key() {
         [0, 2],
         "the small one is cut from the large one"
     );
+    let faded = art("4");
+    assert_eq!(faded.iter().map(|i| i.combine).collect::<Vec<_>>(), [0, 1]);
+    let LayerKind::Shape { contents } = &layer(comp(&doc, "Main"), "5").kind else {
+        panic!("a shape layer");
+    };
+    let ends: Vec<f64> = contents
+        .iter()
+        .filter_map(|entry| match entry {
+            ShapeEntry::Modifier(m) => match &m.kind {
+                ModifierKind::Trim(trim) => Some(trim.end.value_at(0.0)),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ends, [40.0, 50.0]);
     let star = &art("1")[0];
     assert_eq!(star.dashes.len(), 2);
     assert!(star.dashes.iter().all(|d| d.value_at(0.0) == 20.0));

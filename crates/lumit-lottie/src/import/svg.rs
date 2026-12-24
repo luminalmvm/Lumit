@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use lumit_core::anim::Property;
 use lumit_core::edits::base_layer;
 use lumit_core::mask::Mask;
+use lumit_core::model::blending::CompBlending;
 use lumit_core::model::{
     BlendMode, Composition, Folder, Layer, LayerKind, LinearColour, MotionBlur, ProjectItem,
     TransformGroup,
@@ -123,7 +124,7 @@ pub fn import_as(bytes: &[u8], source: &Path, layers: SvgLayers) -> Result<Impor
         master_automation: Default::default(),
         loudness_target: None,
         lighting: Default::default(),
-        blending: Default::default(),
+        blending: CompBlending::Display,
         sound_mix: false,
         groups: Vec::new(),
         beat_grid: None,

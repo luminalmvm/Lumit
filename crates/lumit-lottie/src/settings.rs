@@ -86,7 +86,7 @@ pub struct Settings {
     pub minify: bool,
     /// The players the check judges against. Never changes the bytes written.
     pub players: Players,
-    /// An SVG plays on repeat, and a `.lottie` asks its player to loop.
+    /// An SVG plays on repeat.
     pub loop_playback: bool,
     /// The file's own name without its extension, which names the pictures
     /// written beside it (`stem_1.png`).

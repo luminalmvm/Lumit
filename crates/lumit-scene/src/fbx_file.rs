@@ -9,7 +9,7 @@ use crate::files::{find, obj_libraries, Reader, VERTEX_BYTES};
 use crate::{
     AlphaMode, Camera, Channel, Clip, Image, Interpolation, Light, LightKind, Material, Mesh,
     ModelScene, MorphTarget, Node, Path as Target, Primitive, Projection, SceneError, Skin,
-    Texture, TextureRef, Wrap,
+    Texture, TextureRef, UvTransform, Wrap,
 };
 
 pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
@@ -29,12 +29,7 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
             parent: node.parent.as_ref().map(|p| id(&p.element)),
             children: node.children.iter().map(|c| id(&c.element)).collect(),
             translation: v3(t.translation),
-            rotation: [
-                t.rotation.x as f32,
-                t.rotation.y as f32,
-                t.rotation.z as f32,
-                t.rotation.w as f32,
-            ],
+            rotation: quat(t.rotation),
             scale: v3(t.scale),
             mesh: node.mesh.as_ref().map(|m| id(&m.element)),
             camera: node.camera.as_ref().map(|c| id(&c.element)),
@@ -55,7 +50,9 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
 
     scene.skins = root.skin_deformers.iter().map(|s| skin(s, &id)).collect();
 
+    let mut parts = Vec::new();
     for mesh in &root.meshes {
+        let mut drawn = Vec::new();
         let mut corners = vec![0u32; mesh.max_face_triangles * 3];
         let mut primitives = Vec::new();
         let skin = mesh.skin_deformers.iter().next();
@@ -120,12 +117,49 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
                 .get(part.index as usize)
                 .map(|m| id(&m.element));
             primitives.push(p);
+            drawn.push(part.index as usize);
         }
+        parts.push(drawn);
         scene.meshes.push(Mesh {
             name: mesh.element.name.to_string(),
             primitives,
             ..Mesh::default()
         });
+    }
+
+    let mut dressed = std::collections::HashMap::new();
+    for (node, out) in root.nodes.iter().zip(&mut scene.nodes) {
+        let Some(at) = out.mesh.filter(|_| !node.materials.is_empty()) else {
+            continue;
+        };
+        let (Some(mesh), Some(parts)) = (scene.meshes.get(at), parts.get(at)) else {
+            continue;
+        };
+        let own: Vec<_> = parts
+            .iter()
+            .map(|&p| node.materials.get(p).map(|m| id(&m.element)))
+            .collect();
+        if mesh
+            .primitives
+            .iter()
+            .map(|p| p.material)
+            .eq(own.iter().copied())
+        {
+            continue;
+        }
+        if let Some(&copy) = dressed.get(&(at, own.clone())) {
+            out.mesh = Some(copy);
+            continue;
+        }
+        let corners: usize = mesh.primitives.iter().map(|p| p.positions.len()).sum();
+        r.take(corners * VERTEX_BYTES)?;
+        let mut copy = mesh.clone();
+        for (p, material) in copy.primitives.iter_mut().zip(&own) {
+            p.material = *material;
+        }
+        out.mesh = Some(scene.meshes.len());
+        dressed.insert((at, own), scene.meshes.len());
+        scene.meshes.push(copy);
     }
 
     scene.materials = root.materials.iter().map(|m| material(m, &id)).collect();
@@ -176,6 +210,7 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
         });
     }
     pack_metal_rough(r, &root, &mut scene, &id)?;
+    pack_opacity(r, &root, &mut scene, &id)?;
 
     scene.cameras = root
         .cameras
@@ -243,6 +278,9 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
         };
         for n in &baked.nodes {
             let node = n.typed_id as usize;
+            let Some(rest) = root.nodes.get(node).map(|n| &n.local_transform) else {
+                continue;
+            };
             let mut push = |path, times: Vec<f32>, values: Vec<f32>| {
                 clip.channels.push(Channel {
                     node,
@@ -252,21 +290,17 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
                     values,
                 });
             };
-            if !n.constant_translation {
-                let (t, v) = vec3_keys(&n.translation_keys);
+            let (t, v) = vec3_keys(&n.translation_keys);
+            if !n.constant_translation || moved(&v, &v3(rest.translation)) {
                 push(Target::Translation, t, v);
             }
-            if !n.constant_rotation {
+            let values: Vec<f32> = n.rotation_keys.iter().flat_map(|k| quat(k.value)).collect();
+            if !n.constant_rotation || moved(&values, &quat(rest.rotation)) {
                 let times = n.rotation_keys.iter().map(|k| k.time as f32).collect();
-                let values = n
-                    .rotation_keys
-                    .iter()
-                    .flat_map(|k| [k.value.x, k.value.y, k.value.z, k.value.w].map(|c| c as f32))
-                    .collect();
                 push(Target::Rotation, times, values);
             }
-            if !n.constant_scale {
-                let (t, v) = vec3_keys(&n.scale_keys);
+            let (t, v) = vec3_keys(&n.scale_keys);
+            if !n.constant_scale || moved(&v, &v3(rest.scale)) {
                 push(Target::Scale, t, v);
             }
         }
@@ -476,8 +510,89 @@ fn texture_of(map: &MaterialMap, id: &dyn Fn(&ufbx::Element) -> usize) -> Option
     Some(TextureRef {
         texture: id(&t.element),
         uv_set: 0,
-        transform: None,
+        transform: tiling(t),
     })
+}
+
+fn tiling(t: &ufbx::Texture) -> Option<UvTransform> {
+    let option = |name| t.element.props.find_prop(name).map(|p| p.value_vec4);
+    let (repeat, slide) = (option("s"), option("o"));
+    let [a, b, c, d, x, y] = if t.has_uv_transform {
+        let m = &t.uv_to_texture;
+        [m.m00, m.m01, m.m10, m.m11, m.m03, m.m13]
+    } else if repeat.is_some() || slide.is_some() {
+        let (u, v) = repeat.map_or((1.0, 1.0), |s| (s.x, if s.y == 0.0 { 1.0 } else { s.y }));
+        let (x, y) = slide.map_or((0.0, 0.0), |o| (o.x, o.y));
+        [u, 0.0, 0.0, v, x, y]
+    } else {
+        return None;
+    };
+    Some(UvTransform {
+        offset: [(x + b) as f32, (1.0 - y - d) as f32],
+        rotation: c.atan2(a) as f32,
+        scale: [
+            a.hypot(c) as f32,
+            ((a * d - b * c) / a.hypot(c).max(1e-9)) as f32,
+        ],
+    })
+}
+
+fn pack_opacity(
+    r: &mut Reader,
+    root: &ufbx::Scene,
+    scene: &mut ModelScene,
+    id: &dyn Fn(&ufbx::Element) -> usize,
+) -> Result<(), SceneError> {
+    for (m, out) in root.materials.iter().zip(scene.materials.iter_mut()) {
+        let Some(cut) = texture_of(&m.pbr.opacity, id) else {
+            continue;
+        };
+        let base = out.base_colour_texture;
+        if base.is_some_and(|b| b.texture == cut.texture) {
+            continue;
+        }
+        let picture = |t: Option<TextureRef>| scene.textures.get(t?.texture)?.image.as_ref();
+        let Some(mask) = picture(Some(cut)) else {
+            continue;
+        };
+        let colour = picture(base);
+        let size = |i: &Image| i.width as usize * i.height as usize;
+        let largest = colour.filter(|c| size(c) >= size(mask)).unwrap_or(mask);
+        let (w, h) = (largest.width as usize, largest.height as usize);
+        r.take(w * h * 4)?;
+        let channel = if mask.rgba8.chunks_exact(4).any(|p| p[3] < 255) {
+            3
+        } else {
+            0
+        };
+        let at = |i: &Image, x: usize, y: usize| {
+            let (iw, ih) = (i.width as usize, i.height as usize);
+            let k = (y * ih / h * iw + x * iw / w) * 4;
+            [i.rgba8[k], i.rgba8[k + 1], i.rgba8[k + 2], i.rgba8[k + 3]]
+        };
+        let mut rgba8 = Vec::with_capacity(w * h * 4);
+        for y in 0..h {
+            for x in 0..w {
+                let [red, green, blue, _] = colour.map_or([255; 4], |c| at(c, x, y));
+                rgba8.extend([red, green, blue, at(mask, x, y)[channel]]);
+            }
+        }
+        let holder = base.unwrap_or(cut);
+        let Some(mut texture) = scene.textures.get(holder.texture).cloned() else {
+            continue;
+        };
+        texture.image = Some(Image {
+            width: w as u32,
+            height: h as u32,
+            rgba8,
+        });
+        out.base_colour_texture = Some(TextureRef {
+            texture: scene.textures.len(),
+            ..holder
+        });
+        scene.textures.push(texture);
+    }
+    Ok(())
 }
 
 /// FBX keeps metalness and roughness as two pictures. Each material with
@@ -492,10 +607,8 @@ fn pack_metal_rough(
 ) -> Result<(), SceneError> {
     let mut packed = Vec::new();
     for (m, out) in root.materials.iter().zip(scene.materials.iter_mut()) {
-        let [metal, rough] = [&m.pbr.metalness, &m.pbr.roughness].map(|map| {
-            let t = texture_of(map, id)?;
-            scene.textures.get(t.texture)?.image.as_ref()
-        });
+        let named = [&m.pbr.metalness, &m.pbr.roughness].map(|map| texture_of(map, id));
+        let [metal, rough] = named.map(|t| scene.textures.get(t?.texture)?.image.as_ref());
         let Some((w, h)) = metal
             .or(rough)
             .map(|i| (i.width as usize, i.height as usize))
@@ -525,7 +638,7 @@ fn pack_metal_rough(
         out.metallic_roughness_texture = Some(TextureRef {
             texture: scene.textures.len() + packed.len() - 1,
             uv_set: 0,
-            transform: None,
+            transform: named.iter().flatten().find_map(|t| t.transform),
         });
         if metal.is_some() {
             out.metallic = 1.0;
@@ -706,6 +819,14 @@ fn pick<T: Copy>(values: &mut Vec<T>, keep: &[usize]) {
             .filter_map(|&v| values.get(v).copied())
             .collect();
     }
+}
+
+fn quat(q: ufbx::Quat) -> [f32; 4] {
+    [q.x as f32, q.y as f32, q.z as f32, q.w as f32]
+}
+
+fn moved(keys: &[f32], rest: &[f32]) -> bool {
+    keys.iter().zip(rest).any(|(k, r)| (k - r).abs() > 1e-6)
 }
 
 fn v3(v: ufbx::Vec3) -> [f32; 3] {

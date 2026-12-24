@@ -72,8 +72,14 @@ fn mask(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Mask> {
                     let frame = PathKeyframe {
                         time: conv.layer_time(key.t?),
                         path: bezier(&shape),
-                        interp_in: super::props::path_side(key.in_interp.as_deref()),
-                        interp_out: super::props::path_side(key.out_interp.as_deref()),
+                        interp_in: super::props::path_side(
+                            key.in_interp.as_deref(),
+                            key.in_ease.as_deref(),
+                        ),
+                        interp_out: super::props::path_side(
+                            key.out_interp.as_deref(),
+                            key.out_ease.as_deref(),
+                        ),
                     };
                     Some((frame, shape))
                 })

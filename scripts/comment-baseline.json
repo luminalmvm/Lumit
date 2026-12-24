@@ -1278,7 +1278,7 @@
   "crates/lumit-import/src/map/mod.rs": 148,
   "crates/lumit-import/src/map/props.rs": 82,
   "crates/lumit-import/src/map/shape_paths.rs": 32,
-  "crates/lumit-import/src/map/shapes.rs": 58,
+  "crates/lumit-import/src/map/shapes.rs": 57,
   "crates/lumit-import/src/map/styles.rs": 118,
   "crates/lumit-import/src/map/styles/tests.rs": 17,
   "crates/lumit-import/src/map/table.rs": 79,

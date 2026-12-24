@@ -113,10 +113,12 @@ pub(crate) fn still(props: &[Property], match_name: &str, axis: usize) -> Option
 /// fast the *shape* crosses to the next key rather than how fast a number
 /// does; hold and linear are the two that carry, and an eased path key is
 /// imported as the After Effects "easy ease" its influence describes.
-pub(crate) fn path_side(interp: Option<&str>) -> SideInterp {
+pub(crate) fn path_side(interp: Option<&str>, ease: Option<&[Ease]>) -> SideInterp {
     match interp {
         Some("HOLD") => SideInterp::Hold,
-        Some("BEZIER") => lumit_core::anim::EASY_EASE,
+        Some("BEZIER") => {
+            lumit_core::anim::ae_ease(Some(0.0), ease.and_then(|e| e.first()?.influence))
+        }
         _ => SideInterp::Linear,
     }
 }

@@ -133,6 +133,7 @@ pub(super) struct Art {
 pub(super) struct Frame<'v> {
     pub chain: Affine,
     pub outer: Vec<&'v Value>,
+    pub cut: bool,
     pub depth: u32,
 }
 
@@ -161,6 +162,7 @@ pub(super) fn contents(
     let frame = Frame {
         chain: Affine::IDENTITY,
         outer: Vec::new(),
+        cut: false,
         depth: 0,
     };
     Ok(walk(cx, path, &nodes, &frame)?.pieces())
@@ -179,6 +181,12 @@ fn walk<'v>(
     let mut level = Level {
         drawn: Vec::new(),
         blocks: Vec::new(),
+    };
+    let frame = &Frame {
+        chain: frame.chain,
+        outer: frame.outer.clone(),
+        cut: frame.cut || nodes.iter().any(|n| cuts(n)),
+        depth: frame.depth,
     };
     for (at, node) in nodes.iter().copied().enumerate() {
         if on(node.get("hd")) {
@@ -264,6 +272,15 @@ fn label(ty: &str) -> &'static str {
 }
 
 #[allow(clippy::too_many_arguments)]
+fn cuts(node: &Value) -> bool {
+    !on(node.get("hd"))
+        && match text(node, "ty") {
+            Some("tm") => true,
+            Some("st" | "gs") => !super::read::list(node, "d").is_empty(),
+            _ => false,
+        }
+}
+
 fn group<'v>(
     cx: &mut Cx<'_>,
     here: &ItemPath,
@@ -304,6 +321,7 @@ fn group<'v>(
         let sub = Frame {
             chain: Affine::IDENTITY,
             outer: Vec::new(),
+            cut: false,
             depth: frame.depth + 1,
         };
         let mut art = sort(walk(cx, here, &nodes, &sub)?.pieces(), false);
@@ -334,6 +352,7 @@ fn group<'v>(
         .then(&Affine([sx, 0.0, 0.0, sy, 0.0, 0.0]))
         .then(&Affine([cos, sin, -sin, cos, 0.0, 0.0]))
         .then(&Affine::translation(v(&t.position_x), v(&t.position_y)));
+    let cut = frame.cut;
     let mut outer = frame.outer.clone();
     if let Some(tr) = tr {
         outer.push(tr);
@@ -341,6 +360,7 @@ fn group<'v>(
     let sub = Frame {
         chain: own.then(&frame.chain),
         outer,
+        cut,
         depth: frame.depth + 1,
     };
     let walked = walk(cx, here, &items, &sub)?;
@@ -455,7 +475,7 @@ fn shape(
     let fits =
         m[1].abs() < 1e-12 && m[2].abs() < 1e-12 && (m[0] - m[3]).abs() < 1e-12 && m[0] > 0.0;
     let reversed = num(node.get("d")) == Some(3.0);
-    if fits && !reversed {
+    if fits && !reversed && !(frame.cut && prim.kind == 0) {
         // A move and an even scale keep it the shape it is, with its numbers.
         let s = m[0];
         affine(&mut prim.position_x, s, m[4]);
@@ -476,6 +496,10 @@ fn shape(
     // across the keys that move it.
     let path_at = |t: f64| {
         let mut path = prim.path_at(t);
+        if prim.kind == 0 {
+            let corner = path.vertices.len() / 4;
+            path.vertices.rotate_left(corner);
+        }
         carry(&mut path, &chain);
         if reversed {
             path.vertices.reverse();
