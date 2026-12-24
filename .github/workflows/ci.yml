@@ -270,7 +270,7 @@ jobs:
       - name: flutter test
         if: ${{ !cancelled() }}
         working-directory: flutter_ui
-        run: flutter test $(../scripts/ci/dart-tests.sh plain)
+        run: flutter test --concurrency=4 $(../scripts/ci/dart-tests.sh plain)
       - uses: ./.github/actions/proven
         with:
           job: dart
@@ -312,11 +312,11 @@ jobs:
       # and run one at a time afterwards.
       - name: flutter test
         working-directory: flutter_ui
-        run: flutter test --exclude-tags opens-project $(../scripts/ci/dart-tests.sh engine)
+        run: flutter test --concurrency=4 $(../scripts/ci/dart-tests.sh engine)
       - name: flutter test (files that open a project, one at a time)
         if: ${{ !cancelled() }}
         working-directory: flutter_ui
-        run: flutter test --tags opens-project --concurrency=1 $(../scripts/ci/dart-tests.sh engine)
+        run: flutter test --concurrency=1 $(../scripts/ci/dart-tests.sh project)
       # The one step that compiles the Linux runner. WebKit's own sandbox is not
       # always allowed on a hosted runner, so it is off here and nowhere else.
       - name: An extension's page on a real window
