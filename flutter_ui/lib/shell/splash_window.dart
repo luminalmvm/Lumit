@@ -66,6 +66,7 @@ class BootSplash {
 
   static const _channel = MethodChannel('lumit/window');
 
+  static bool _over = false;
   static BootSplash? _current;
 
   final double _scale;
@@ -110,11 +111,17 @@ class BootSplash {
       bool pro = false}) async {
     try {
       final scale = await _channel.invokeMethod<double>('splashScale');
-      if (scale == null || scale <= 0) return null;
+      if (_over || scale == null || scale <= 0) return null;
       final splash = BootSplash._(
           scale, await _picture(), await _lettering(theme?.mode == ThemeMode2.light), version, theme, still, pro)
         .._step = step;
       if (!await splash._draw()) return null;
+      if (_over) {
+        splash._closed = true;
+        splash._field?.dispose();
+        splash._field = null;
+        return null;
+      }
       if (!still && splash._art == null) {
         splash._ticker = Timer.periodic(
             const Duration(milliseconds: 33), (_) => splash._schedule());
@@ -139,6 +146,7 @@ class BootSplash {
   /// Take the splash down, if there is one, and let the main window show.
   /// Said whether or not a splash went up: the macOS window waits for it.
   static Future<void> handOver() async {
+    _over = true;
     final splash = _current;
     _current = null;
     splash?._closed = true;
@@ -169,7 +177,7 @@ class BootSplash {
 
   /// Paint the splash and hand it to the runner. False if it didn't show.
   Future<bool> _draw() async {
-    if (_closed) return false;
+    if (_closed || _over) return false;
     _drawing = true;
     _last = DateTime.now();
     try {
@@ -183,7 +191,7 @@ class BootSplash {
       // Premultiplied RGBA, which is what every runner's window wants.
       final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
       image.dispose();
-      if (bytes == null || _closed) return false;
+      if (bytes == null || _closed || _over) return false;
       return await _channel.invokeMethod<bool>('splash', {
             'width': width,
             'height': height,
