@@ -550,10 +550,11 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
         final x = shapeScalarOf(item, point.x);
         final y = shapeScalarOf(item, point.y);
         final to = _held?.key == key ? _to : null;
-        final p = (to ??
-                Offset(rampValueAt(x, comp, frame),
-                    rampValueAt(y, comp, frame))) -
-            box.artOrigin;
+        double at(BridgeScalar s) => s is BridgeScalar_Expression
+            ? sampledExpression(s, timeOfFrame(comp, frame), entry.layer,
+                _ui.model.heldRevision)
+            : rampValueAt(s, comp, frame);
+        final p = (to ?? Offset(at(x), at(y))) - box.artOrigin;
         if (!box.map.inFront(p.dx, p.dy)) continue;
         out.add(_Mark(
           entry.layer,
