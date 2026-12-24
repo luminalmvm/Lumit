@@ -2012,6 +2012,11 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             settings.wheelLoopsTabs = on;
             ui.workspace.settingsChanged();
           }),
+          _flag(t, 'settings-time-in-frames', l10n.settingsTimeInFrames,
+              value: settings.timeInFrames, set: (on) {
+            settings.timeInFrames = on;
+            ui.workspace.settingsChanged();
+          }),
           _row(
             t,
             l10n.settingsWireStyle,

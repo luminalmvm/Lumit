@@ -218,7 +218,7 @@ pub trait SourceStamper {
 
     /// What a library font family is drawn from, so a Text layer drawn before
     /// the font arrived is never served after it. `None` folds nothing.
-    fn font_identity(&self, _family: &str) -> Option<[u8; 32]> {
+    fn font_identity(&self, _family: &str, _face: &str) -> Option<[u8; 32]> {
         None
     }
 

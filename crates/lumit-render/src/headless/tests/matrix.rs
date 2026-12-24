@@ -645,6 +645,18 @@ fn depth_of_field_softens_the_layer_off_the_focus_plane() {
     collapsed.switches.three_d = true;
     collapsed.switches.collapse = true;
     nested_doc.comp_mut(comp_id).unwrap().layers.push(collapsed);
+    let mut beside = bare_doc.clone();
+    let mut off_frame = bare.clone();
+    off_frame.transform.position_x = Property::fixed(232.0);
+    beside.comp_mut(comp_id).unwrap().layers.push(off_frame);
+    let (lin, w, _) = r
+        .render_preview_linear(&Arc::new(beside), comp_id, 0, Quality::default())
+        .expect("a frame");
+    let spill = f64::from(lin[((ch / 2 * w + w - 1) * 4 + 3) as usize]);
+    assert!(
+        (0.1..0.6).contains(&spill),
+        "a soft layer just off the frame covers {spill} of the pixel at its edge"
+    );
     bare_doc.comp_mut(comp_id).unwrap().layers.push(bare);
     for (how, d) in [("straight", bare_doc), ("collapsed", nested_doc)] {
         let (lin, w, _) = r

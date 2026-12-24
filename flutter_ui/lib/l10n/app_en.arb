@@ -10139,6 +10139,10 @@
   "@keyInterpLinear": {
     "description": "Choice in the Keyframe interpolation dialogue: a straight line to the next keyframe."
   },
+  "keyInterpMixed": "Mixed",
+  "@keyInterpMixed": {
+    "description": "Shown in place of a choice in the Keyframe interpolation dialogue when the keyframes picked do not agree on it."
+  },
   "keyInterpOut": "Out",
   "@keyInterpOut": {
     "description": "Row label in the Keyframe interpolation dialogue, and at the foot of the Easing panel beside a bounce, elastic or back shape: the side the animation leaves by."
@@ -18688,6 +18692,10 @@
   "@settingsGroupSelection": {
     "description": "Settings window, Viewer: the heading over the setting for how a selection box drawn on the picture picks layers."
   },
+  "settingsTimeInFrames": "Show the playhead in frames",
+  "@settingsTimeInFrames": {
+    "description": "Settings window, Panels: a switch that makes the playhead clock of the Viewer and of every timeline show a frame number, such as 500, in place of a time, such as 00:00:20:00."
+  },
   "settingsHideControlsWhilePlaying": "Hide layer controls while playing",
   "@settingsHideControlsWhilePlaying": {
     "description": "Settings window, Viewer, under the Picture heading: a switch that takes the selected layers' boxes and handles off the picture during playback and brings them back when it stops. Layer controls is the Viewer's own name for them."
@@ -19391,7 +19399,7 @@
       }
     }
   },
-  "exportResolutionFraction": "One {divisor} · {width} × {height}",
+  "exportResolutionFraction": "1/{divisor} · {width} × {height}",
   "@exportResolutionFraction": {
     "description": "Export dialog: resolution: one half, third or quarter of the composition size. {divisor} is 2, 3 or 4.",
     "placeholders": {
@@ -20275,7 +20283,7 @@
   "@exportColourSpace": {
     "description": "Export dialog, Colour section: the space the file is written in — the export's final transform."
   },
-  "exportColourSpaceSrgb": "sRGB / Rec.709",
+  "exportColourSpaceSrgb": "sRGB / Rec. 709",
   "@exportColourSpaceSrgb": {
     "description": "Export dialog, Colour space list: the built-in transform, which is the same display encode the Viewer shows. Both standard names stay as they are."
   },
@@ -20535,6 +20543,10 @@
   "mixerLimiter": "Limiter",
   "@mixerLimiter": {
     "description": "Tooltip on the Master strip's LIM lamp while it is unlit: the safety limiter that stops the mix exceeding full scale."
+  },
+  "mixerLimiterLamp": "LIM",
+  "@mixerLimiterLamp": {
+    "description": "Mixer: the lamp on the Master strip that lights while the limiter holds the sound down. Short for limiter; there is room for about four letters."
   },
   "mixerLimiterClipped": "Limiter held",
   "@mixerLimiterClipped": {
@@ -21994,6 +22006,10 @@
   "badgePluginFailed": "This plugin did not render this frame",
   "@badgePluginFailed": {
     "description": "Calm badge at the top of an effect's card in the Effect controls panel, when an OFX plugin crashed, hung or refused. The layer still composites, showing the picture unchanged. The plugin's own words about what went wrong appear beneath it."
+  },
+  "badgeAudioPluginFailed": "This plugin did not process this sound",
+  "@badgeAudioPluginFailed": {
+    "description": "Calm badge at the top of an effect's card in the Effect controls panel, when an audio plugin crashed, hung or refused. The sound goes through unchanged. The plugin's own words about what went wrong appear beneath it."
   },
   "badgePluginDisabled": "This plugin is switched off",
   "@badgePluginDisabled": {
@@ -31003,7 +31019,7 @@
   },
   "liveDrivenBy": "{name} is driving Lumit",
   "@liveDrivenBy": {
-    "description": "Bottom strip, while another program is connected and can edit the open project. {name} is the name the program gives itself.",
+    "description": "Status line at the top, while another program is connected and can edit the open project. {name} is the name the program gives itself.",
     "placeholders": {
       "name": {
         "type": "String"
@@ -31012,15 +31028,15 @@
   },
   "liveDrivenByProgram": "A program is driving Lumit",
   "@liveDrivenByProgram": {
-    "description": "Bottom strip, while another program is connected and can edit the open project, and it has not given its name."
+    "description": "Status line at the top, while another program is connected and can edit the open project, and it has not given its name."
   },
   "liveDisconnect": "Disconnect",
   "@liveDisconnect": {
-    "description": "Button on the bottom strip beside liveDrivenBy. Cuts the connected program off."
+    "description": "Button on the status line beside liveDrivenBy. Cuts the connected program off."
   },
   "liveCouldNotStart": "Other programs could not be let in",
   "@liveCouldNotStart": {
-    "description": "Bottom-strip notice when turning on settingsLiveEndpoint failed."
+    "description": "Status line notice when turning on settingsLiveEndpoint failed."
   },
   "liveScript": "a script",
   "@liveScript": {

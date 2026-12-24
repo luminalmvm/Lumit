@@ -19,8 +19,10 @@
 // `crates/lumit-bridge/src/api/**` — a stale library fails loudly with a content
 // hash mismatch rather than misbehaving quietly.
 
+import 'dart:ffi' hide Size;
 import 'dart:io' hide Platform;
 
+import 'package:ffi/ffi.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -67,6 +69,10 @@ Future<void> initEngineForTests({BaseHandler? handler}) async {
       'Looked for: ${library.absolute.path}',
     );
   }
+  if (!Platform.environment.containsKey('LUMIT_USER_DIRS')) {
+    _setEnv('LUMIT_USER_DIRS',
+        Directory.systemTemp.createTempSync('lumit-dirs').path);
+  }
   await BridgeLib.init(
       externalLibrary: ExternalLibrary.open(_libraryPath), handler: handler);
   // A test must never reach the developer's own settings file. Any setter on
@@ -81,6 +87,23 @@ Future<void> initEngineForTests({BaseHandler? handler}) async {
   }
   _initialised = true;
 }
+
+void _setEnv(String name, String value) => using((arena) {
+      if (Platform.isWindows) {
+        DynamicLibrary.open('kernel32.dll').lookupFunction<
+                Int32 Function(Pointer<Utf16>, Pointer<Utf16>),
+                int Function(Pointer<Utf16>, Pointer<Utf16>)>(
+            'SetEnvironmentVariableW')(name.toNativeUtf16(allocator: arena),
+            value.toNativeUtf16(allocator: arena));
+      } else {
+        DynamicLibrary.process().lookupFunction<
+                Int32 Function(Pointer<Utf8>, Pointer<Utf8>, Int32),
+                int Function(Pointer<Utf8>, Pointer<Utf8>, int)>('setenv')(
+            name.toNativeUtf8(allocator: arena),
+            value.toNativeUtf8(allocator: arena),
+            1);
+      }
+    });
 
 bool get engineAvailable => File(_libraryPath).existsSync();
 

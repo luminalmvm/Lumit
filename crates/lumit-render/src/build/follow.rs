@@ -62,6 +62,80 @@ impl Extras {
     }
 }
 
+#[derive(Default)]
+pub(super) struct Spliced {
+    pub held: Option<f64>,
+    echoes: Vec<(i32, f64)>,
+}
+
+impl Spliced {
+    pub(super) fn of(
+        doc: &Document,
+        comp: &Composition,
+        clocks: &GroupClocks<'_>,
+        layer: &Layer,
+        (t, frame): (f64, f64),
+        spliced: bool,
+    ) -> Self {
+        let Some((at, how)) =
+            split(doc, layer).filter(|_| spliced && clocks.on(layer.id, t).is_none())
+        else {
+            return Self::default();
+        };
+        match how {
+            Follow::Hold => Self {
+                held: follow::times(doc, comp, clocks, layer, t, frame)
+                    .first()
+                    .map(|held| clocks.local_time_at(layer, held)),
+                ..Self::default()
+            },
+            Follow::Neighbours if window_is_the_echoes(layer, at) => {
+                let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+                let lt = clocks.local_time(layer, t);
+                let tail = follow::tail(layer, at, how);
+                let reads = follow::neighbour_moments(clocks, &tail, (t, frame), lt, dt);
+                Self {
+                    echoes: reads.into_iter().map(|(o, m, _)| (o, m.time)).collect(),
+                    ..Self::default()
+                }
+            }
+            _ => Self::default(),
+        }
+    }
+
+    pub(super) fn at(&self, offset: i32, t: f64, dt: f64) -> f64 {
+        let echo = self.echoes.iter().find(|(o, _)| *o == offset);
+        echo.map_or(t + f64::from(offset) * dt, |(_, at)| *at)
+    }
+}
+
+type Decoded = (i32, Arc<Vec<u8>>, u32, u32);
+
+impl Spliced {
+    pub(super) fn decoded(&self, now: &CompLayerPixels, t: f64, fps: f64) -> Vec<Decoded> {
+        let then = |(o, at): &(i32, f64)| {
+            let off = crate::plan::moment_offset(*at, t, 1.0 / fps.max(1.0));
+            let mut moments = now.shutter.iter();
+            let (_, p) = moments.find(|(m, _)| m.to_bits() == off.to_bits())?;
+            let p = p.as_deref()?;
+            Some((*o, Arc::clone(&p.rgba), p.width, p.height))
+        };
+        if self.echoes.is_empty() {
+            let frames = now.temporal.iter();
+            return frames
+                .map(|(o, rgba)| (*o, Arc::clone(rgba), now.width, now.height))
+                .collect();
+        }
+        self.echoes.iter().filter_map(then).collect()
+    }
+}
+
+fn window_is_the_echoes(layer: &Layer, at: usize) -> bool {
+    let mut others = layer.effects.clone();
+    others.remove(at);
+    !lumit_core::fx::temporal::stack_is_temporal(&others, true)
+}
+
 /// A copy of `comp` in which only `layer` draws, as [`follow::inner`] leaves
 /// it, with none of its own blend mode or Matte. The other layers stay,
 /// hidden, so a parent, an expression or a camera still finds them; cameras

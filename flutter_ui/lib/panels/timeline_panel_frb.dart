@@ -5599,6 +5599,10 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                                 onSelect: (top, bottom, _) =>
                                     _boxSelect(ui, rows, top, bottom),
                                 onEnd: () => _keepBoxed(ui),
+                                onCancel: () {
+                                  _boxing = null;
+                                  _publishRowSelection();
+                                },
                                 child: GestureDetector(
                                 key: const ValueKey('tl-outline-ground'),
                                 behavior: HitTestBehavior.translucent,

@@ -533,10 +533,10 @@ fn a_sapphire_dissolve_carries_its_amount_through_the_dissolve_curve() {
         vec![0.0, 50.0, 100.0],
         "each key's value went through the curve"
     );
-    for key in &keys {
+    for (key, speed) in keys.iter().zip([3.0, 6.0, 3.0 * 50.0 / 35.0]) {
         assert!(
-            matches!(key.interp_in, SideInterp::Bezier { speed, .. } if (speed - 3.0).abs() < 1e-9),
-            "the ease is the one After Effects drew, untouched"
+            matches!(key.interp_in, SideInterp::Bezier { speed: got, .. } if (got - speed).abs() < 1e-9),
+            "the ease keeps its shape over the new values"
         );
     }
     assert!(

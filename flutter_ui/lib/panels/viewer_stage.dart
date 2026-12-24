@@ -1174,7 +1174,9 @@ class ViewerStage extends StatelessWidget {
                         outline: t.surface0,
                         onChanged: onChanged,
                       ),
-                      if (uiState.pickedPart.value != null)
+                      if (uiState.pickedPart.value != null &&
+                          (wireframes ||
+                              uiState.tools.tool.group == ToolGroup.rotate))
                         ViewerPartGizmo(
                           comp: comp,
                           uiState: uiState,
@@ -1233,6 +1235,7 @@ class ViewerStage extends StatelessWidget {
                   uiState.model,
                   uiState.solveLanded,
                   uiState.playheadFrame,
+                  uiState.selectedLayers,
                 ]),
                 builder: (context, _) {
                   final cloud = _viewPose() == null ? _cloud() : null;
@@ -1270,7 +1273,11 @@ class ViewerStage extends StatelessWidget {
             Positioned.fill(
               child: ListenableBuilder(
                 listenable: Listenable.merge(
-                  [uiState.model, uiState.solveLanded],
+                  [
+                    uiState.model,
+                    uiState.solveLanded,
+                    uiState.selectedLayers,
+                  ],
                 ),
                 builder: (context, _) {
                   // Points are composition pixels on the comp's own picture:
@@ -1417,6 +1424,7 @@ class ViewerStage extends StatelessWidget {
             DropperLayer(
                 comp: comp,
                 uiState: uiState,
+                viewId: viewId,
                 fitted: fitted,
                 boxes: () => _boxes(locked: true)),
             // The rulers along the top and left edges, and the guides dragged

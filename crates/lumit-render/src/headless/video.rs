@@ -63,6 +63,22 @@ fn supported(doc: &Document, layer: &Layer, item: Uuid, t: f64) -> bool {
         && plain(doc, &layer.effects)
 }
 
+fn builds_below_again(doc: &Document, comp: &Composition, layer: &Layer, t: f64) -> bool {
+    use lumit_core::fx::{moments, temporal};
+    if !layer.is_adjustment() || !layer.switches.visible {
+        return false;
+    }
+    let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
+    let seen = &*lumit_core::grade::groups::seen_at(doc, layer, lt);
+    let _on = lumit_core::expression::OnLayer::of(seen, lt);
+    let (fx, on) = (&seen.effects, seen.switches.fx);
+    let markers = lumit_core::fx::markers::MarkerContext::for_layer(comp, seen);
+    temporal::stack_posterize(fx, on, lt).is_some()
+        || temporal::stack_accumulation_mb(fx, on, lt).is_some()
+        || temporal::stack_is_temporal(fx, on)
+        || moments::stack_own_moments(seen.id, fx, on, lt, &markers).is_some()
+}
+
 fn read_by_others(comp: &Composition, t: f64) -> HashSet<Uuid> {
     let mut read: HashSet<Uuid> = [comp.environment_source(t), comp.environment_backdrop(t)]
         .into_iter()
@@ -157,7 +173,11 @@ impl HeadlessRenderer {
         };
         let mut found: HashSet<Uuid> = jobs.iter().filter(fits).map(|j| j.layer).collect();
         if !found.is_empty() {
-            let read = read_by_others(comp, t);
+            let mut read = read_by_others(comp, t);
+            let mut layers = comp.layers.iter();
+            if layers.any(|l| builds_below_again(doc, comp, l, t)) {
+                read.extend(layers.map(|l| l.id));
+            }
             found.retain(|id| !read.contains(id));
         }
         let shared: HashSet<Uuid> = jobs

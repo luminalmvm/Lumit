@@ -331,13 +331,12 @@ pub fn motion_blur_forced(comp: &Composition, mb: crate::model::MotionBlur) -> C
 }
 
 #[must_use]
-pub fn precomp_shutter(
+pub fn layer_shutter(
     comp: &Composition,
     layer: &Layer,
-    nested: &Composition,
     clocks: &GroupClocks<'_>,
     t: f64,
-) -> Option<(AccumulationMbParams, Vec<(f64, f64)>)> {
+) -> Option<(AccumulationMbParams, Vec<f64>)> {
     if layer.is_adjustment() || t < 0.0 || t >= comp.duration.0.to_f64() {
         return None;
     }
@@ -348,20 +347,34 @@ pub fn precomp_shutter(
         return None;
     }
     let p = stack_accumulation_mb(effects, on, lt)?;
+    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let moments: Vec<_> = p
+        .sample_offsets()
+        .into_iter()
+        .map(|off| held_in(comp, t + off * dt))
+        .collect();
+    (!moments.is_empty()).then_some((p, moments))
+}
+
+#[must_use]
+pub fn precomp_shutter(
+    comp: &Composition,
+    layer: &Layer,
+    nested: &Composition,
+    clocks: &GroupClocks<'_>,
+    t: f64,
+) -> Option<(AccumulationMbParams, Vec<(f64, f64)>)> {
+    let (p, moments) = layer_shutter(comp, layer, clocks, t)?;
+    let _on = crate::expression::OnLayer::of(layer, clocks.local_time(layer, t));
     let nested_at =
         |at| crate::model::nested_source_time(layer, nested, clocks.local_time(layer, at));
     let now = nested_at(t);
     if now < 0.0 || now >= nested.duration.0.to_f64() {
         return None;
     }
-    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
-    let moments: Vec<_> = p
-        .sample_offsets()
-        .into_iter()
-        .map(|off| held_in(comp, t + off * dt))
-        .map(|at| (at, held_in(nested, nested_at(at))))
-        .collect();
-    (!moments.is_empty()).then_some((p, moments))
+    let moments = moments.into_iter();
+    let moments = moments.map(|at| (at, held_in(nested, nested_at(at))));
+    Some((p, moments.collect()))
 }
 
 /// The sub-frame offsets, in comp frames, each layer's **footage** is wanted at
@@ -387,6 +400,7 @@ pub fn precomp_shutter(
 /// by the same maths that made them. Visibility and span are read at `t_comp`,
 /// as the draw builder reads them for the draw itself.
 pub fn accumulation_shutter_offsets(
+    doc: &crate::model::Document,
     layers: &[Layer],
     clocks: &GroupClocks<'_>,
     t_comp: f64,
@@ -396,6 +410,8 @@ pub fn accumulation_shutter_offsets(
     for layer in layers {
         let live = layer.switches.visible && clocks.in_span(layer, t_comp);
         let lt = clocks.local_time(layer, t_comp);
+        let worn = crate::sequence::transition::read_at(doc, layer, lt).filter(|_| live);
+        let layer = worn.as_ref().unwrap_or(layer);
         let _on = crate::expression::OnLayer::of(layer, lt);
         let own = live
             .then(|| stack_accumulation_mb(&layer.effects, layer.switches.fx, lt))

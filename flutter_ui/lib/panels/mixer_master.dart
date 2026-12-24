@@ -477,7 +477,7 @@ class _LimiterLamp extends StatelessWidget {
                 borderRadius: BorderRadius.circular(t.tokens.rAction),
               ),
               child: Text(
-                'LIM',
+                l10n.mixerLimiterLamp,
                 style: t.mono.copyWith(
                   fontSize: 9,
                   color: Color.lerp(

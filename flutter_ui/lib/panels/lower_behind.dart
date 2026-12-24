@@ -109,10 +109,10 @@ class _LowerBehindFlyoutState extends State<LowerBehindFlyout> {
     });
   }
 
-  void _pick(BridgeLayerEntry source) {
+  void _pick(BridgeLayerEntry? source) {
     widget.dismiss();
     final app = Provider.of<LumitState>(context, listen: false);
-    final id = source.layer.internallayerId;
+    final id = source?.layer.internallayerId;
     var refused = false;
     asOneUndoStep(app.project, () {
       for (final t in widget.targets) {
@@ -120,7 +120,7 @@ class _LowerBehindFlyoutState extends State<LowerBehindFlyout> {
         try {
           final was = t.info.duck;
           if (was?.behind == id) continue;
-          t.layer.setDuck(duck: _duckFrom(was, id));
+          t.layer.setDuck(duck: id == null ? null : _duckFrom(was, id));
         } catch (_) {
           if (!t.info.switches.locked) refused = true;
         }
@@ -157,6 +157,14 @@ class _LowerBehindFlyoutState extends State<LowerBehindFlyout> {
                   child: duckSourceLabel(t, source,
                       ticked: current == source.layer.internallayerId),
                 ),
+              if (current != null) ...[
+                const MenuDivider(),
+                MenuRow(
+                  key: const ValueKey('audio-menu-duck-remove'),
+                  onPressed: () => _pick(null),
+                  child: MenuLabel(l10n.duckRemove),
+                ),
+              ],
             ],
           ),
         ),

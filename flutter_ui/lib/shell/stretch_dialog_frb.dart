@@ -16,7 +16,6 @@
 // beat-sync covenant — re-speeding one never moves its edges — so a
 // duration to type would be a promise the engine is right to refuse.
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:provider/provider.dart';
@@ -100,6 +99,7 @@ class _StretchBodyState extends State<_StretchBody> {
       minFrame: 1,
       maxFrame: 1000000,
       draggable: true,
+      onDragLive: _setFrames,
       onCommit: _setFrames,
     );
   }
@@ -108,17 +108,8 @@ class _StretchBodyState extends State<_StretchBody> {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final frames = widget.durationFrames;
-    return Focus(
-      autofocus: true,
-      onKeyEvent: (_, event) {
-        if (event is! KeyDownEvent) return KeyEventResult.ignored;
-        if (event.logicalKey != LogicalKeyboardKey.enter &&
-            event.logicalKey != LogicalKeyboardKey.numpadEnter) {
-          return KeyEventResult.ignored;
-        }
-        _confirm();
-        return KeyEventResult.handled;
-      },
+    return dialogEnter(
+      onEnter: _confirm,
       child: DialogFrame(
         width: 340,
         children: [

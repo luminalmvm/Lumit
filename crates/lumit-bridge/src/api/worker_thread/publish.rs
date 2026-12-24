@@ -23,6 +23,7 @@ pub(super) fn render_comp(
     // not pull either over to itself.
     let prefix = if req.active {
         state.last_shown = Some((req.view, req.comp.clone(), req.frame, req.scale));
+        state.fill_at = None;
         state.fill_exhausted = false;
         set_prefix(state, req.prefix);
         state.prefix

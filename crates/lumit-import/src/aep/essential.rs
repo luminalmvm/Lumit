@@ -220,6 +220,7 @@ pub(super) fn read_overrides(
     let plain = Ctx {
         params: None,
         has_source: false,
+        adjustment: false,
         in_effect: false,
         ..ctx
     };

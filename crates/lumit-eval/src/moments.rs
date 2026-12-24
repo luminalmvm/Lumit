@@ -38,6 +38,7 @@ pub(crate) fn feed_own_moments(
             h.update(b"below-then/");
             crate::lights::feed_view_then(h, doc, (comp, tau), (comp, tau), stamper);
             feed_below(h, doc, comp, below, tau, quality, stamper, visited)?;
+            h.update(&between_key(doc, comp, tau, stamper).to_le_bytes());
         }
     }
     if times.is_empty() {
@@ -336,7 +337,8 @@ fn feed_clip_moments(
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
     let at = comp.layers.iter().position(|l| l.id == layer.id);
     let clocks = GroupClocks::new(comp);
-    let shutter = lumit_core::fx::temporal::accumulation_shutter_offsets(&comp.layers, &clocks, t);
+    let shutter =
+        lumit_core::fx::temporal::accumulation_shutter_offsets(doc, &comp.layers, &clocks, t);
     let plays_comp = clips
         .iter()
         .any(|c| matches!(c.source, lumit_core::sequence::ClipSource::Comp(_)));
@@ -363,6 +365,9 @@ fn feed_clip_moments(
         crate::lights::feed_view_then(h, doc, (comp, tau), (comp, tau), stamper);
         let lt = clocks.local_time(layer, tau);
         feed_layer(h, doc, comp, layer, tau, lt, quality, stamper, visited)?;
+        if plays_comp {
+            h.update(&between_key(doc, comp, tau, stamper).to_le_bytes());
+        }
     }
     Some(())
 }

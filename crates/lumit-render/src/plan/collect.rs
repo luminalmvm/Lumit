@@ -320,7 +320,7 @@ pub(super) fn walk(
     // layer's footage is wanted at by the adjustments above it, in comp
     // frames. Empty everywhere in an ordinary comp.
     let shutter_offsets =
-        lumit_core::fx::temporal::accumulation_shutter_offsets(&comp.layers, &clocks, t);
+        lumit_core::fx::temporal::accumulation_shutter_offsets(doc, &comp.layers, &clocks, t);
     for (idx, layer) in comp.layers.iter().enumerate() {
         let Some(needed) = wanted.get(&layer.id) else {
             continue;
@@ -556,8 +556,8 @@ pub(super) fn walk(
                 for clip in showing(lt).into_iter().chain(at_moments).flatten() {
                     if !planned.contains(&clip.id) {
                         planned.push(clip.id);
-                        let times = (t, sample_times[idx], lt);
                         let at = [&times_at[..], &own_at(clip)].concat();
+                        let times = ((t, sample_times[idx], lt), &shutter_offsets[idx][..]);
                         comp_clips::plan(ctx, comp, layer, clip, times, &at, jobs, visited);
                     }
                 }
