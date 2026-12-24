@@ -33,6 +33,7 @@ pub(super) fn export(project: &Path, how: &Export, format: Format) -> Result<(),
     let beside = project_path
         .as_ref()
         .and_then(|p| p.parent().map(Path::to_path_buf))
+        .or_else(|| project.parent().map(Path::to_path_buf))
         .unwrap_or_default();
     let folder = match &how.out {
         Some(out) if comps.len() > 1 => {
