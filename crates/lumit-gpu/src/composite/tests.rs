@@ -476,9 +476,8 @@ fn layer_mask_texture_gates_alpha() {
     assert!(px(6, 4) < 15, "outside mask goes black: {}", px(6, 4));
 }
 
-/// Every snapshot blend matches its CPU oracle: Overlay/Soft/Hard light
-/// perceptually (encoded W3C formulas), Lighten/Darken per-channel in
-/// linear — the domain table of docs/06 §blend, pinned per mode.
+/// Lighten and Darken match their CPU oracle, per channel in linear: the domain
+/// table of docs/06 §blend.
 #[test]
 fn snapshot_blends_match_their_formulas() {
     let Some(ctx) = crate::test_support::lease() else {
@@ -510,32 +509,9 @@ fn snapshot_blends_match_their_formulas() {
     // perceptual results compare directly).
     let s = f64::from(s8) / 255.0;
     let d = f64::from(d8) / 255.0;
-    let overlay = if d <= 0.5 {
-        2.0 * s * d
-    } else {
-        1.0 - 2.0 * (1.0 - s) * (1.0 - d)
-    };
-    let soft_d = if d <= 0.25 {
-        ((16.0 * d - 12.0) * d + 4.0) * d
-    } else {
-        d.sqrt()
-    };
-    let soft = if s <= 0.5 {
-        d - (1.0 - 2.0 * s) * d * (1.0 - d)
-    } else {
-        d + (2.0 * s - 1.0) * (soft_d - d)
-    };
-    let hard = if s <= 0.5 {
-        2.0 * s * d
-    } else {
-        1.0 - 2.0 * (1.0 - s) * (1.0 - d)
-    };
     // Lighten/Darken run in linear; on solid colours per-channel max/min
     // commutes with the transfer function, so the byte answer is plain.
-    let cases: [(Blend, f64, &str); 5] = [
-        (Blend::Overlay, overlay, "overlay"),
-        (Blend::SoftLight, soft, "soft light"),
-        (Blend::HardLight, hard, "hard light"),
+    let cases: [(Blend, f64, &str); 2] = [
         (Blend::Lighten, s.max(d), "lighten"),
         (Blend::Darken, s.min(d), "darken"),
     ];

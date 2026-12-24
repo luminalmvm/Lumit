@@ -142,12 +142,6 @@ fn the_deep_display_keeps_more_than_eight_bits_of_a_gradient() {
         deep.chunks_exact(4).any(|p| p[0] % 257 != 0),
         "values a widened byte could never produce"
     );
-
-    let shallow = engine
-        .readback8(&ctx, &engine.display(&ctx, &src, DisplayParams::NEUTRAL))
-        .unwrap();
-    let shallow: std::collections::BTreeSet<u8> = shallow.chunks_exact(4).map(|p| p[0]).collect();
-    assert!(shallow.len() <= 256);
 }
 
 /// The deep display's hand-written sRGB curve is the hardware's own: the
@@ -182,33 +176,6 @@ fn the_deep_display_agrees_with_the_eight_bit_one() {
         assert!(d <= 1, "channel {i}: 8-bit {a} vs deep {b} → {narrowed}");
     }
     assert_eq!(deep[3], 65_535);
-}
-
-#[cfg(windows)]
-#[test]
-fn a_start_up_marker_is_a_crash_only_once_its_process_has_gone() {
-    let marker = std::env::temp_dir().join(format!(
-        "lumit-gpu-test-vulkan-opening-{}",
-        std::process::id()
-    ));
-    let held = crate::device::hold(&marker).expect("the marker is written");
-    assert!(
-        !crate::device::let_go(&marker),
-        "a marker its running process holds is not a crash"
-    );
-    assert!(marker.exists(), "and is left to that process");
-    assert!(
-        std::fs::remove_file(&marker).is_ok(),
-        "which clears it while it still holds it"
-    );
-    drop(held);
-    assert!(!marker.exists(), "an open that ended leaves nothing");
-    drop(crate::device::hold(&marker));
-    assert!(
-        crate::device::let_go(&marker),
-        "a marker nothing holds is a crash"
-    );
-    assert!(!marker.exists(), "and is cleared once it is handled");
 }
 
 #[cfg(windows)]

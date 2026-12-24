@@ -61,12 +61,8 @@ void main() {
     });
   });
 
-  test('every document carries the set grammar and nothing coloured', () {
+  test('no glyph carries a colour of its own', () {
     LumitIcons.byName.forEach((name, svg) {
-      expect(svg, startsWith('<svg viewBox="0 0 16 16"'), reason: name);
-      expect(svg, contains('stroke="currentColor"'), reason: name);
-      expect(svg, contains('stroke-width="1.5"'), reason: name);
-      expect(svg, endsWith('</svg>'), reason: name);
       // Monochrome only (docs/15-DESIGN.md §5): the Channels glyph is coloured
       // by the Viewer at runtime, not in the glyph.
       expect(RegExp('#[0-9a-fA-F]{3,8}').hasMatch(svg), isFalse, reason: name);

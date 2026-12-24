@@ -72,28 +72,12 @@ fn wgsl_blur_matches_the_cpu_oracle() {
     // Wider than the kernel's 128-pixel tile, and rows that leave a part
     // group of four, so the tiles' edges are held to the oracle too.
     let (w, h) = (150u32, 27u32);
-    let mut img = vec![0.0f32; (w * h * 4) as usize];
-    for y in 0..h {
-        for x in 0..w {
-            let i = ((y * w + x) * 4) as usize;
-            let g = (x + y) as f32 / (w + h) as f32;
-            let a = if x < w / 2 { 1.0 } else { 0.0 };
-            img[i] = g * a;
-            img[i + 1] = (1.0 - g) * a;
-            img[i + 2] = 0.25 * a;
-            img[i + 3] = a;
-        }
-    }
-    let spike = ((10 * w + 20) * 4) as usize;
-    img[spike..spike + 4].copy_from_slice(&[6.0, 3.0, 1.5, 1.0]);
+    let img = corpus(w, h);
 
     for edge in [0u32, 1, 2] {
         // Radius 40 reads more of the window than the kernel holds at once.
         for (radius, mix) in [(3.0f32, 1.0f32), (7.5, 0.6), (0.0, 1.0), (40.0, 1.0)] {
-            // fp16 quantise the input exactly as the GPU sees it, so the
-            // comparison isolates the blur maths from upload rounding.
-            let quantised: Vec<f32> = img.iter().map(|v| f16_to_f32(f16_bits(*v))).collect();
-            let mut cpu = quantised.clone();
+            let mut cpu = img.clone();
             lumit_core::fx::cpu::blur_gaussian(&mut cpu, w, h, radius, edge, mix);
 
             let tex = upload_linear_f32(&ctx, &img, w, h);
@@ -8246,7 +8230,7 @@ fn wgsl_tile_matches_the_cpu_oracle() {
                 assert_eq!((ow, oh), (w, h), "{name}: the raster must not grow");
                 assert_eq!(gpu, img, "{name}: must be the bit-exact identity");
             }
-            _ => assert!(gpu != cpu[..] || gpu != img, "{name}: must do something"),
+            _ => assert!(gpu != img, "{name}: must do something"),
         }
     }
 

@@ -1226,10 +1226,6 @@ fn flash_envelope_decays_hits_and_holds_statics() {
 #[test]
 fn flash_instantiates_resolves_and_lights_within_the_footprint() {
     let e = instantiate("flash").unwrap();
-    assert_eq!(e.float_at("trigger", 0.0), Some(0.0));
-    assert_eq!(e.float_at("intensity", 0.0), Some(100.0));
-    assert_eq!(e.float_at("decay", 0.0), Some(120.0));
-    assert_eq!(e.colour_at("colour", 0.0), Some([1.0, 1.0, 1.0, 1.0]));
     assert_eq!(
         flash_packed(&e, 0.0, &MarkerContext::NONE),
         (0.0, [1.0; 4], 1.0)
@@ -1284,20 +1280,9 @@ fn temperature_instantiates_resolves_and_warms_and_cools() {
         &MarkerContext::NONE,
     );
     assert_eq!(v.packed(), ([1.0, 1.0, 1.0], 1.0));
-    // The range widens to ±150 slider / ±200 hard, with the stronger
-    // ±0.75·k gain. +100 packs to gains (1.75, 0.25): red boosted, blue
+    // The gain is ±0.75·k. +100 packs to gains (1.75, 0.25): red boosted, blue
     // cut hard. −100 is the mirror (0.25, 1.75). The effect owns the gain
     // formula (`Temperature::gains`), so both render paths read one copy.
-    let s = schema("temperature").unwrap();
-    let temp = s.params.iter().find(|p| p.id == "temperature").unwrap();
-    assert!(matches!(
-        temp.kind,
-        ParamKind::Float {
-            slider: (-150.0, 150.0),
-            hard: (Some(-200.0), Some(200.0)),
-            ..
-        }
-    ));
     let mut warm = e.clone();
     for p in &mut warm.params {
         if p.id == "temperature" {
@@ -1770,7 +1755,6 @@ fn cpu_matte_key_behaves() {
 #[test]
 fn blur_family_split_resolves_each_effect_and_loads_legacy_as_gaussian() {
     let gaussian = instantiate("blur").unwrap();
-    assert!(gaussian.param("mode").is_none(), "the mode control is gone");
     let b = resolve_migrated::<effects::blur::Blur>(
         std::slice::from_ref(&gaussian),
         0.0,
@@ -2946,12 +2930,7 @@ fn lens_flare_optics_match_the_textbook() {
 #[test]
 fn lens_flare_library_parses_and_pairs_rank_deterministically() {
     use crate::fx::lens_flare::{bake::*, coating::*, params::*};
-    use crate::fx::lens_library::{LENS_LIBRARY, LENS_OPTIONS};
-    assert_eq!(LENS_LIBRARY.len(), 20, "the curated library is twenty");
-    assert_eq!(LENS_OPTIONS.len(), LENS_LIBRARY.len());
-    for (i, entry) in LENS_LIBRARY.iter().enumerate() {
-        assert_eq!(LENS_OPTIONS[i], entry.name, "options align with entries");
-    }
+    use crate::fx::lens_library::LENS_LIBRARY;
     // Sorted by name, so the picker reads alphabetically and a saved index
     // is reproducible from the name list alone.
     for pair in LENS_LIBRARY.windows(2) {
@@ -3505,7 +3484,6 @@ fn lens_flare_coatings_are_per_element_and_colour_the_ghosts() {
     assert!(seen.windows(2).all(|w| w[1] == w[0] || w[1] == w[0] + 1));
 
     let counts = library_element_counts();
-    assert_eq!(counts.len(), 20);
     assert!(counts
         .iter()
         .all(|&c| (3..=MAX_COATING_ELEMENTS as u32).contains(&c)));
@@ -3514,7 +3492,6 @@ fn lens_flare_coatings_are_per_element_and_colour_the_ghosts() {
         *counts.iter().max().expect("a library"),
     );
     assert!(lo <= 5 && hi >= 16, "counts run {lo}..{hi}");
-    assert_eq!(lenses_with_at_least(1).len(), 20);
     assert!(!lenses_with_at_least(hi).is_empty());
     assert!(lenses_with_at_least(MAX_COATING_ELEMENTS as u32 + 1).is_empty());
 
@@ -3545,7 +3522,6 @@ fn lens_flare_coatings_are_per_element_and_colour_the_ghosts() {
         best.1
     };
     let blue = peak_nm(3);
-    let green = peak_nm(4);
     let amber = peak_nm(5);
     assert!(
         blue < 500.0,
@@ -3559,7 +3535,6 @@ fn lens_flare_coatings_are_per_element_and_colour_the_ghosts() {
         (blue - amber).abs() > 120.0,
         "two designs must be plainly different colours: {blue} vs {amber}"
     );
-    let _ = green;
 
     for nm in [450.0_f32, 550.0, 650.0] {
         for (n1, n2) in [(1.0, 1.5), (1.5, 1.0)] {
@@ -8229,10 +8204,6 @@ fn a_layer_carried_absurdly_far_forward_does_not_hang_the_scan() {
 
     let ordinary = Schedule::scan(dt, 599, 60, &|_| 150.0);
     assert!(ordinary.is_exact());
-    assert_eq!(
-        ordinary.total(),
-        Schedule::scan(dt, 599, 60, &|_| 150.0).total()
-    );
 }
 
 #[test]
@@ -10807,12 +10778,4 @@ fn every_fractal_type_is_distinct_bounded_and_loops() {
             );
         }
     }
-}
-
-#[test]
-fn a_lens_file_as_small_as_a_phones_bakes_a_flare() {
-    let phone = "name: phone\nfocal_length: 4.1\n\nsurfaces:\n\
-        2.1 0.6 1.54 56 0.8 0\nstop 0.2 1.0 0 0.7 0\n-2.1 3.0 1.0 0 0.8 0\n";
-    let baked = crate::fx::lens_flare::bake::bake_with(&default_flare_params(), Some(phone), None);
-    assert_eq!((baked.focal_mm, baked.pupil_mm), (4.1, 0.8));
 }

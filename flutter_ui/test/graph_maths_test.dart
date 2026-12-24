@@ -547,7 +547,7 @@ void envelopeTests() {
       expect(out[2].value - out[1].value, closeTo(3 * 3, 1e-9));
     });
 
-    test('Flip mirrors about 100% and Thin drops only points that do nothing',
+    test('Thin drops only points that do nothing',
         () {
       final keys = [
         key(0, 1, 0.0),

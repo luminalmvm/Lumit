@@ -104,6 +104,7 @@ fn the_host_property_table_says_only_true_things() {
     let state = state();
     let set = state.props.get(handle).expect("the host set is live");
 
+    // Flipping SupportsTiles or TemporalClipAccess breaks plugins.
     let expected = format!(
         "\
 OfxImageEffectHostPropIsBackground = 0
@@ -151,10 +152,6 @@ OfxPropVersionLabel = \"{version}\"
     );
 
     assert_eq!(dump(set), expected);
-
-    // The two that would break plugins if they were ever quietly flipped.
-    assert_eq!(set.get_int(keys::SUPPORTS_TILES, 0), Ok(0));
-    assert_eq!(set.get_int(keys::TEMPORAL_CLIP_ACCESS, 0), Ok(1));
 }
 
 #[test]

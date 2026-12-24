@@ -550,10 +550,8 @@ mod tests {
 
     #[test]
     fn linear_zero_lands_on_a_grid_sample_rather_than_between_two() {
-        assert_eq!(CURVE_SAMPLES % 2, 1);
+        assert_eq!(CURVE_SAMPLES % 2, 1, "zero must be a grid point");
         assert_eq!(CURVE_SHAPER.forward_signed(0.0), 0.5);
-        let index = 0.5 * (CURVE_SAMPLES - 1) as f32;
-        assert_eq!(index, index.floor(), "zero must be a grid point");
 
         let chain = srgb_chain();
         let baked = bake(&chain, Shaper::DEFAULT).expect("bakes");

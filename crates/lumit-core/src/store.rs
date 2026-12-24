@@ -3092,7 +3092,7 @@ mod tests {
     /// the document is left exactly as it was.
     #[test]
     fn a_layer_op_on_a_node_graph_is_refused_and_so_is_a_graph_on_a_layer_comp() {
-        use crate::comp_graph::{CompGraph, GraphNode};
+        use crate::comp_graph::CompGraph;
 
         let (store, comp_id, seed) = doc_with_node_graph();
         let before = json(&store.snapshot());
@@ -3131,7 +3131,6 @@ mod tests {
             })
             .expect("a background is not a layer");
         assert_eq!(graph_of(&store, comp_id), seed);
-        let _ = GraphNode::Output { id: Uuid::now_v7() };
     }
 
     /// **Undo symmetry over a scripted run of graph edits** (§7 test 12): every
@@ -3141,7 +3140,7 @@ mod tests {
     /// the same failure on every machine.
     #[test]
     fn a_run_of_graph_edits_undoes_back_to_where_it_started() {
-        use crate::comp_graph::{CompGraph, GraphEdge, GraphNode};
+        use crate::comp_graph::{GraphEdge, GraphNode};
         use crate::graph::{INPUT_PORT, OUTPUT_PORT};
 
         let (store, comp_id, seed) = doc_with_node_graph();
@@ -3218,7 +3217,6 @@ mod tests {
             start,
             "every step walked back leaves the document as it began"
         );
-        let _: CompGraph = graph;
     }
 
     mod retime_property;

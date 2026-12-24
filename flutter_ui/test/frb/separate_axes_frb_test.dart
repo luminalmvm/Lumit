@@ -858,7 +858,6 @@ void main() {
         'Grazing',
       ]) {
         await chooseOn(tester, row, 'Reset');
-        await mountRows(tester, p);
       }
       expect(held(), fresh);
     });

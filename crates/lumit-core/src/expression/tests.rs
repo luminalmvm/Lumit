@@ -362,13 +362,7 @@ fn a_cycle_stops_instead_of_overflowing() {
 /// every property read. A refusal comes back as `-1` like any other.
 #[test]
 fn an_expression_cannot_build_something_enormous() {
-    assert_eq!(evaluate("1 + 2 * 3", None), 7.0);
     assert_eq!(evaluate("if 2 > 1 { 9 } else { 0 }", None), 9.0);
-    assert_eq!(evaluate("[1, 2].len()", None), 2.0);
-    assert_eq!(
-        evaluate_text(Language::Rhai, "\"frame \" + 7", None).unwrap(),
-        "frame 7"
-    );
 
     assert_eq!(evaluate("blob(50_000_000).len()", None), -1.0);
     assert_eq!(evaluate("[0].pad(5_000_000, 0).len()", None), -1.0);

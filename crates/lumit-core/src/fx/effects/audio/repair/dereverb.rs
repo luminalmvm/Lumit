@@ -577,7 +577,6 @@ mod tests {
         let tail_in = energy(&wet, 9_600, 28_800, 0);
         let tail_out = energy(&out, 9_600, 28_800, lat);
         let shorter = 10.0 * (tail_in / tail_out).log10();
-        eprintln!("found t60 {:?}", find_reverb_time(&wet, 2, rate));
         assert!(shorter > 6.0, "the tail came down only {shorter} dB");
         let burst_in = energy(&wet, 1_000, 6_000, 0);
         let burst_out = energy(&out, 1_000, 6_000, lat);

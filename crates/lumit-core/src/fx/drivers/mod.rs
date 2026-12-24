@@ -1766,14 +1766,7 @@ mod tests {
     }
 
     #[test]
-    fn smooth_of_a_ramp_is_the_ramp() {
-        // Colour cycle is the only driver whose output moves with time on its
-        // own and lands in a number... so build the ramp out of a Wiggle at a
-        // very low frequency instead, and check the calming rather than the
-        // exact line. The exact line is checked below with a static input.
-        let mut ramp = inst("colour_cycle");
-        set(&mut ramp, "rate", 0.0);
-
+    fn smooth_calms_a_wobble_and_passes_it_through_at_time_nought() {
         let mut s = inst("smooth");
         set(&mut s, "value", 7.5);
         set(&mut s, "time", 0.5);

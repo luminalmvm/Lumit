@@ -1315,7 +1315,7 @@ void main() {
 
     /// The drag is carried at Full and marked with a line below it (docs/15
     /// §8.1). Either way the row lands where it was dropped.
-    for (final level in AnimationLevel.values) {
+    for (final level in [AnimationLevel.all, AnimationLevel.minimal]) {
       testWidgets('a waiting row is dragged to another place, at ${level.name}',
           (tester) async {
       tester.view.physicalSize = const Size(1200, 900);

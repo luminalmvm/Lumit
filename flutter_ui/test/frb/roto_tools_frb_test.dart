@@ -448,8 +448,6 @@ void main() {
     testWidgets('a missing model says so and offers the Addons page',
         (tester) async {
       final w = withBrush();
-      expect(rotoFailureSentence(BridgeRotoFailure.modelMissing),
-          l10n.rotoFailedModelMissing);
       expect(rotoFailureSentence(BridgeRotoFailure.modelFailed),
           l10n.rotoFailedModelFailed);
       expect(rotoFailureSentence(BridgeRotoFailure.modelMissing),

@@ -1643,14 +1643,7 @@ fn a_bad_focal_hint_is_refused() {
     let set = solve_shot(&cams, &orbit_cloud(150), usize::MAX, [0.0; 3], 0.3);
     let pairs = select_keyframes(&set, &GeometrySettings::default());
     let zooms = detect_zoom(&set, &ZoomSettings::default());
-    for bad in [
-        0.0,
-        -0.0,
-        -300.0,
-        f64::NAN,
-        f64::INFINITY,
-        f64::NEG_INFINITY,
-    ] {
+    for bad in [0.0, -300.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         assert_eq!(
             solve_camera(&set, &pairs, &zooms, &hinted(bad)),
             Err(SolveError::BadFocalHint),

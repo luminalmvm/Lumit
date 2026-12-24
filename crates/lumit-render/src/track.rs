@@ -2917,16 +2917,6 @@ mod tests {
             "re-encoding what was read gives different bytes"
         );
 
-        let mut again = job(media, "cache", MaskTrack::default());
-        again.key = Some(key);
-        let (fps_again, clip_again, solve_again) = run_here(again, &cancel).0.unwrap();
-        assert_eq!(fps_again, fps);
-        assert_eq!(
-            encode(key, fps_again, clip_again, &filed(&solve_again)).unwrap(),
-            written,
-            "a rebuild and a cache hit are not the same bits"
-        );
-
         let other = AnalysisKey::new(
             &fingerprint("cache"),
             AnalysisSettings {

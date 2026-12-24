@@ -305,23 +305,6 @@ fn the_file_probes_and_indexes_as_a_still_of_its_own_size() {
 #[test]
 #[ignore = "needs a document named by LUMIT_AI_SAMPLE"]
 #[allow(clippy::unwrap_used, clippy::print_stdout)]
-fn a_sample_document_is_cut_along_its_sublayers() {
-    let path = std::env::var("LUMIT_AI_SAMPLE").unwrap();
-    let doc = open_sublayers_here(Path::new(&path), true).unwrap();
-    for layer in &doc.artboards[0].layers {
-        println!("{} runs {:?}", layer.name, layer.blends);
-        for s in &layer.sublayers {
-            println!("    sub {} {} {:?}", s.name, s.visible, s.parent);
-        }
-        for p in &layer.pieces {
-            println!("    piece {:?} {}", p.sublayer, p.blend);
-        }
-    }
-}
-
-#[test]
-#[ignore = "needs a document named by LUMIT_AI_SAMPLE"]
-#[allow(clippy::unwrap_used, clippy::print_stdout)]
 fn a_sample_document_s_pieces_make_up_its_layers() {
     let path = std::env::var("LUMIT_AI_SAMPLE").unwrap();
     let out = std::env::var("LUMIT_AI_OUT").unwrap();
@@ -400,40 +383,6 @@ fn a_sample_document_s_pieces_make_up_its_layers() {
             "{}: {} pieces, worst {worst:.1}, {far} pixels off",
             layer.name,
             layer.pieces.len()
-        );
-    }
-}
-
-#[test]
-#[ignore = "needs a document named by LUMIT_AI_SAMPLE"]
-#[allow(clippy::unwrap_used, clippy::print_stdout)]
-fn a_sample_document_s_paths_are_told_what_holds_them() {
-    let path = std::env::var("LUMIT_AI_SAMPLE").unwrap();
-    let doc = open_sublayers_here(Path::new(&path), true).unwrap();
-    for (index, layer) in doc.artboards[0].layers.iter().enumerate() {
-        let i = u32::try_from(index).unwrap();
-        let paths = read_paths_here(Path::new(&path), 0, Some(i), Some(OBJECTS)).unwrap();
-        let mut count = std::collections::BTreeMap::<Option<u32>, usize>::new();
-        for p in &paths {
-            *count.entry(p.owner).or_default() += 1;
-        }
-        let kinds = |k: AiKind| layer.sublayers.iter().filter(|s| s.kind == k).count();
-        println!(
-            "{}: {} paths, {} layers, {} groups, {} Live Paint; held {:?}",
-            layer.name,
-            paths.len(),
-            kinds(AiKind::Layer),
-            kinds(AiKind::Group),
-            kinds(AiKind::LivePaint),
-            count
-                .iter()
-                .map(|(o, n)| {
-                    let what = o.and_then(|o| layer.sublayers.get(o as usize));
-                    let name = what.map_or("-".to_owned(), |s| format!("{}{:?}", s.name, s.kind));
-                    format!("{name}:{n}")
-                })
-                .collect::<Vec<_>>()
-                .join(" ")
         );
     }
 }

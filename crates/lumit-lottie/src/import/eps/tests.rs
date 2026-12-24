@@ -143,7 +143,8 @@ fn a_clip_cuts_what_it_should_and_a_page_sized_one_is_dropped() {
         .find(|i| corners(i) == [150.0, 80.0, 170.0, 100.0]);
     assert!(whole.is_some(), "the box past the clip");
     let cut = art.iter().any(|i| corners(i) == [10.0, 10.0, 90.0, 90.0]);
-    assert!(cut || !layer.masks.is_empty(), "the clip");
+    assert!(cut, "the clip");
+    assert_eq!(art.len(), 3, "the page-sized clip leaves nothing");
 }
 
 #[test]

@@ -849,11 +849,6 @@ pub fn decoder_adapter(ids: (u32, u32)) -> Option<u32> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_default_adapter_reads() {
-        let _ = crate::adapter_ids().and_then(decoder_adapter);
-    }
-
     /// The whole point of the hop, proven end to end for both ways a frame can
     /// take: pixels written through wgpu come back out of the **legacy** share
     /// handle, opened on a separate D3D11 device exactly as ANGLE opens it

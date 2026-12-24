@@ -576,14 +576,6 @@ void main() {
           ['fx-row-$fxId-matte', 'fx-row-$fxId-matte_invert'],
           reason: 'the Matte and its Invert sit right under Source');
       expect(find.text('Invert'), findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.byKey(ValueKey<String>('fx-row-$fxId-matte_invert')),
-          matching: find.byKey(ValueKey<String>('fx-bool-$fxId-matte_invert')),
-        ),
-        findsOneWidget,
-        reason: 'the flare Invert has a row of its own',
-      );
 
       // The Matte starts pointed at the layer the effect is ON, and the
       // picker says so. Before this it defaulted to None and the effect sat

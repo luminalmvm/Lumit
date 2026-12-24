@@ -2294,8 +2294,6 @@ mod tests {
             "P3 is narrower than 2020, so 709 red should stay redder in it: {p3_red:?} vs {red:?}"
         );
         assert!(p3_red[0] < 1.0, "P3 red: {p3_red:?}");
-
-        assert_eq!(r2020.apply([0.3, 0.6, 0.9]), r2020.apply([0.3, 0.6, 0.9]));
     }
 
     #[test]
@@ -3086,15 +3084,6 @@ mod tests {
             reds.iter().any(|v| v % 257 != 0),
             "values no widened byte could produce"
         );
-
-        // The same frame at eight bits cannot, by construction — which is why
-        // widening it was a ceiling rather than an implementation.
-        let (shallow, _, _) = renderer
-            .render_preview(&doc, comp_id, 0, quality, 1.0)
-            .expect("the eight-bit read-back runs");
-        let shallow: std::collections::BTreeSet<u8> =
-            shallow.chunks_exact(4).map(|px| px[0]).collect();
-        assert!(shallow.len() <= 256);
     }
 
     /// The file says what it is. An mp4 carries a `colr` box in `nclx` form —

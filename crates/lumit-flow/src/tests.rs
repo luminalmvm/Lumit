@@ -650,33 +650,30 @@ fn gpu_matches_the_cpu_oracle() {
     };
     for (i, (a, b)) in scenes.iter().enumerate() {
         for set in [FlowSettings::default(), tuned] {
-            let (cf, _) = flow_pair_with(a, b, &set);
-            let (gf, _) = g.flow_pair_with(a, b, &set).unwrap();
+            let (cf, cg) = flow_pair_with(a, b, &set);
+            let (gf, gg) = g.flow_pair_with(a, b, &set).unwrap();
             let df = furthest_apart_where_nothing_left_the_frame(&cf, &gf);
             assert!(
                 df < 0.01,
                 "scene {i} ({:?} iters): fwd CPU/GPU diff {df}",
                 set.iterations
             );
+            if set.iterations != FlowSettings::default().iterations {
+                continue;
+            }
+            let dg = furthest_apart_where_nothing_left_the_frame(&cg, &gg);
+            assert!(dg < 0.01, "scene {i}: bwd CPU/GPU diff {dg}");
+            let same_valid = cf
+                .valid
+                .iter()
+                .zip(&gf.valid)
+                .filter(|(a, b)| a == b)
+                .count();
+            assert!(
+                same_valid as f64 / cf.valid.len() as f64 > 0.999,
+                "scene {i}: validity masks diverge"
+            );
         }
-        let (cf, cg) = flow_pair_with(a, b, &FlowSettings::default());
-        let (gf, gg) = g.flow_pair(a, b).unwrap();
-        let (df, dg) = (
-            furthest_apart_where_nothing_left_the_frame(&cf, &gf),
-            furthest_apart_where_nothing_left_the_frame(&cg, &gg),
-        );
-        assert!(df < 0.01, "scene {i}: fwd CPU/GPU diff {df}");
-        assert!(dg < 0.01, "scene {i}: bwd CPU/GPU diff {dg}");
-        let same_valid = cf
-            .valid
-            .iter()
-            .zip(&gf.valid)
-            .filter(|(a, b)| a == b)
-            .count();
-        assert!(
-            same_valid as f64 / cf.valid.len() as f64 > 0.999,
-            "scene {i}: validity masks diverge"
-        );
     }
 }
 
