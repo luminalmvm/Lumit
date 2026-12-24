@@ -157,7 +157,10 @@ pub(super) fn field(
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
+    use lumit_core::model::{Composition, FootageItem, LinearColour, MediaRef};
+    use lumit_core::time::{Duration, FrameRate, Rational};
     use lumit_scene::fixtures::volume;
+    use uuid::Uuid;
 
     fn puff(side: i32) -> Vec<u8> {
         let cells = [([0; 3], 0.5), ([side - 1; 3], 0.5)];
@@ -170,6 +173,89 @@ mod tests {
             std::fs::write(name(i), puff(*side)).unwrap();
         }
         name(0)
+    }
+
+    fn project(path: &Path) -> (Arc<Document>, Composition) {
+        let item = FootageItem {
+            id: Uuid::now_v7(),
+            name: "puff".into(),
+            media: MediaRef {
+                relative_path: String::new(),
+                absolute_path: path.to_string_lossy().into_owned(),
+                fingerprint: None,
+                extra: serde_json::Map::new(),
+            },
+            colour_space: None,
+            sequence: None,
+            extra: serde_json::Map::new(),
+            source_layer: None,
+            interpretation: Default::default(),
+        };
+        let span = Rational::new(1, 1).unwrap();
+        let kind = LayerKind::Model {
+            item: item.id,
+            settings: Default::default(),
+        };
+        let mut layer =
+            lumit_core::edits::base_layer("Puff".into(), kind, span, Default::default());
+        layer.switches.three_d = true;
+        layer.effects = vec![lumit_core::fx::builtins::instantiate("smoke").unwrap()];
+        let comp = Composition {
+            graph: None,
+            master_volume_db: 0.0,
+            master_keys: None,
+            master_automation: Default::default(),
+            loudness_target: None,
+            lighting: Default::default(),
+            blending: Default::default(),
+            sound_mix: false,
+            groups: Vec::new(),
+            beat_grid: None,
+            id: Uuid::now_v7(),
+            name: "Puff".into(),
+            width: 320,
+            height: 180,
+            frame_rate: FrameRate::new(30, 1).unwrap(),
+            duration: Duration(span),
+            background: LinearColour::BLACK,
+            work_area: None,
+            layers: vec![layer],
+            markers: Vec::new(),
+            motion_blur: Default::default(),
+            extra: serde_json::Map::new(),
+        };
+        let mut doc = Document::new();
+        doc.items.push(ProjectItem::Footage(item));
+        doc.items
+            .push(ProjectItem::Composition(comp.clone().into()));
+        (Arc::new(doc), comp)
+    }
+
+    #[test]
+    fn smoke_that_grows_stays_as_thick() {
+        let Some(ctx) = lumit_gpu::test_support::lease() else {
+            lumit_gpu::no_adapter();
+            return;
+        };
+        let fx = lumit_gpu::fx::FxEngine::new(&ctx);
+        let dir = tempfile::tempdir().unwrap();
+        let (doc, comp) = project(&write(dir.path(), &[10, 20, 40]));
+        let looks: Vec<_> = (0..3)
+            .map(|frame| {
+                let draws = super::super::smoke::volumes(&doc, &comp, f64::from(frame) / 30.0);
+                let drawn = super::super::smoke::walked_volumes(&fx, &ctx, &draws);
+                let look = drawn.first().expect("the smoke is drawn").look;
+                let across = glam::Vec3::from(look.from_box[0]).length();
+                (across, look.thickness, look.fire_gain, look.fire_light)
+            })
+            .collect();
+        assert!((looks[2].0 / looks[0].0 - 4.0).abs() < 1e-3, "it grows");
+        for look in &looks {
+            let same = |a: f32, b: f32| (a / b - 1.0).abs() < 1e-4;
+            assert!(same(look.1, looks[2].1), "{looks:?}");
+            assert!(same(look.2, looks[2].2), "{looks:?}");
+            assert!(same(look.3, looks[2].3), "{looks:?}");
+        }
     }
 
     #[test]

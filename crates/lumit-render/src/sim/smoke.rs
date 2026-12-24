@@ -736,11 +736,15 @@ fn file_volume(
     let world = crate::placement::world_placement(src.comp, src.layer, tc, context(src, tc));
     let size = (src.comp.width as f32, src.comp.height as f32);
     let (lo, hi) = (Vec3::from(bounds.min), Vec3::from(bounds.max));
-    let place = Mat4::from_cols_array_2d(&world)
-        * Mat4::from_cols_array_2d(&crate::model::model_to_comp(settings, &scene.bounds, size))
-        * Mat4::from_translation(lo)
-        * Mat4::from_scale((hi - lo).max(Vec3::splat(1e-6)));
-    let longest = [place.x_axis, place.y_axis, place.z_axis]
+    let to_comp = Mat4::from_cols_array_2d(&world)
+        * Mat4::from_cols_array_2d(&crate::model::model_to_comp(settings, &scene.bounds, size));
+    let boxed = |lo: Vec3, hi: Vec3| {
+        to_comp * Mat4::from_translation(lo) * Mat4::from_scale((hi - lo).max(Vec3::splat(1e-6)))
+    };
+    let place = boxed(lo, hi);
+    // The whole file's box and not this frame's, or smoke thins out as it grows.
+    let whole = boxed(scene.bounds.min.into(), scene.bounds.max.into());
+    let longest = [whole.x_axis, whole.y_axis, whole.z_axis]
         .map(|a| a.truncate().length())
         .into_iter()
         .fold(0.0, f32::max);
