@@ -40626,25 +40626,226 @@
           "slider_min": 0.0,
           "slider_max": 200000.0,
           "hard_min": 0.0
+        },
+        {
+          "id": "height",
+          "label": "Height",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 20000.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "altitude",
+          "label": "Altitude",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 40000.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "variety",
+          "label": "Height variety",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "anvil",
+          "label": "Anvil",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "soft_base",
+          "label": "Soft base",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "wisps",
+          "label": "Wisps",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "streaks",
+          "label": "Streaks",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "streak_direction",
+          "label": "Streak direction",
+          "kind": "angle",
+          "unit": "degrees",
+          "default": 0.0,
+          "dial_step": 15.0
+        },
+        {
+          "id": "ripples",
+          "label": "Ripples",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "patchiness",
+          "label": "Patchiness",
+          "kind": "float",
+          "unit": "percent",
+          "default": 70.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "contrast",
+          "label": "Contrast",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "sun_colour",
+          "label": "Sun colour",
+          "kind": "colour",
+          "unit": "raw",
+          "default": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "slider_min": 0.0,
+          "slider_max": 4.0
+        },
+        {
+          "id": "high_cloud",
+          "label": "High cloud",
+          "kind": "float",
+          "unit": "percent",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "high_cloud_height",
+          "label": "High cloud height",
+          "kind": "float",
+          "unit": "px",
+          "default": 8000.0,
+          "slider_min": 0.0,
+          "slider_max": 40000.0,
+          "hard_min": 0.0
         }
       ],
       "groups": [
         {
-          "label": "Shape",
+          "label": "Clouds",
           "params": [
             "coverage",
-            "coverage_map",
             "cloud_size",
+            "height",
+            "altitude",
+            "density"
+          ],
+          "collapsed": false
+        },
+        {
+          "label": "Shape",
+          "params": [
             "towering",
+            "variety",
             "rounding",
             "billows",
             "hardness",
+            "soft_base",
+            "anvil",
+            "wisps",
             "detail",
-            "detail_size",
-            "density",
+            "detail_size"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Pattern",
+          "params": [
+            "coverage_map",
+            "patchiness",
+            "ripples",
+            "streaks",
+            "streak_direction",
             "seed"
           ],
+          "collapsed": true
+        },
+        {
+          "label": "High cloud",
+          "params": [
+            "high_cloud",
+            "high_cloud_height"
+          ],
+          "collapsed": true
+        },
+        {
+          "label": "Light",
+          "params": [
+            "sun_direction",
+            "sun_elevation",
+            "sun_colour",
+            "contrast"
+          ],
           "collapsed": false
+        },
+        {
+          "label": "Sky light",
+          "params": [
+            "sky_light",
+            "sky_colour",
+            "silver_lining",
+            "softness"
+          ],
+          "collapsed": true
         },
         {
           "label": "Motion",
@@ -40653,19 +40854,7 @@
             "wind_direction",
             "evolution"
           ],
-          "collapsed": false
-        },
-        {
-          "label": "Light",
-          "params": [
-            "sun_direction",
-            "sun_elevation",
-            "sky_light",
-            "sky_colour",
-            "silver_lining",
-            "softness"
-          ],
-          "collapsed": false
+          "collapsed": true
         },
         {
           "label": "Quality",
@@ -40674,7 +40863,37 @@
             "endless",
             "fade_distance"
           ],
-          "collapsed": false
+          "collapsed": true
+        }
+      ],
+      "enabled_when": [
+        {
+          "param": "height",
+          "on": "endless",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "altitude",
+          "on": "endless",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "high_cloud",
+          "on": "endless",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "high_cloud_height",
+          "on": "high_cloud",
+          "cond": "not_nought"
+        },
+        {
+          "param": "streak_direction",
+          "on": "streaks",
+          "cond": "not_nought"
         }
       ],
       "matte_role": "none"

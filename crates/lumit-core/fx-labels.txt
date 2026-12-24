@@ -119,6 +119,7 @@ Animate
 Animate mesh
 Animation
 Anticlockwise
+Anvil
 Anywhere
 Aperture
 Apply to
@@ -456,6 +457,7 @@ Circle spin
 Circle width
 Circles
 Circular
+Cirrus
 City lights
 Clamp
 Clarity
@@ -492,6 +494,7 @@ Clone to points
 Closed
 Cloud
 Cloud size
+Clouds
 Cloudy
 Coarse
 Coat
@@ -956,6 +959,7 @@ Fade out
 Fade patch size
 Fade power
 Failing light
+Fair weather
 Falloff
 Fan
 Fan depth
@@ -1291,6 +1295,7 @@ Heavy
 Height
 Height map
 Height variation
+Height variety
 Hex
 Hexagons
 Hide behind
@@ -1299,6 +1304,8 @@ Hide green
 Hide red
 Hiding
 High
+High cloud
+High cloud height
 High cut
 High range
 High soft clip
@@ -1603,6 +1610,7 @@ Luma softness
 Luminance
 Luminance only
 Luminosity
+Mackerel sky
 Magenta
 Magentas
 Major line spacing
@@ -1899,6 +1907,7 @@ Particulate
 Parts
 Pass
 Passes
+Patchiness
 Patchy birth
 Patchy fade
 Patchy fade start
@@ -2199,6 +2208,7 @@ Ring size
 Ring wave
 Rings
 Ripple
+Ripples
 Rise
 Rising air
 Rising air width
@@ -2487,6 +2497,7 @@ Smudged
 Smudges
 Snow
 Soft
+Soft base
 Soft colour
 Soft edges
 Soft focus
@@ -2644,9 +2655,13 @@ Stock
 Stopped down
 Stops
 Store
+Storm
 Straight lines
 Strands
+Stratocumulus
+Stratus
 Streak
+Streak direction
 Streak length
 Streaked reflections
 Streaks
@@ -2694,9 +2709,11 @@ Subscale
 Subtract
 Subtract from layer
 Sum
+Sun colour
 Sun direction
 Sun elevation
 Sunburst
+Sunset
 Super 16
 Super 35
 Super 8
@@ -2809,6 +2826,7 @@ Torch
 Torn tape
 Towards the middle
 Towering
+Towering cumulus
 Toxic
 Trace the mask
 Traced
@@ -3061,6 +3079,7 @@ Wipe angle
 Wipe centre x
 Wipe centre y
 Wisp
+Wisps
 With particles
 With the emitter
 Word

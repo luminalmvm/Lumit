@@ -33296,6 +33296,82 @@
   "@fxSilverLining": {
     "description": "Effect controls: a control on Cloud: how brightly the clouds' edges glow when the sun is behind them."
   },
+  "fxCloudsGroup": "Clouds",
+  "@fxCloudsGroup": {
+    "description": "Effect controls: a group on Cloud: how much cloud there is, how big and how high."
+  },
+  "fxHeightVariety": "Height variety",
+  "@fxHeightVariety": {
+    "description": "Effect controls: a control on Cloud: how much the clouds differ in height."
+  },
+  "fxAnvil": "Anvil",
+  "@fxAnvil": {
+    "description": "Effect controls: a control on Cloud: how far the tops of tall clouds spread out into a flat anvil, as on a storm cloud."
+  },
+  "fxSoftBase": "Soft base",
+  "@fxSoftBase": {
+    "description": "Effect controls: a control on Cloud: how gradually the underside of the clouds thins away."
+  },
+  "fxWisps": "Wisps",
+  "@fxWisps": {
+    "description": "Effect controls: a control on Cloud: how much the clouds break into thin threads."
+  },
+  "fxStreakDirection": "Streak direction",
+  "@fxStreakDirection": {
+    "description": "Effect controls: a control on Cloud: the direction the clouds are drawn out in."
+  },
+  "fxRipples": "Ripples",
+  "@fxRipples": {
+    "description": "Effect controls: a control on Cloud: how much the cover breaks into rows of small puffs."
+  },
+  "fxPatchiness": "Patchiness",
+  "@fxPatchiness": {
+    "description": "Effect controls: a control on Cloud: how much the cover differs from one part of the sky to another."
+  },
+  "fxSunColour": "Sun colour",
+  "@fxSunColour": {
+    "description": "Effect controls: a control on Cloud: the colour and strength of the sunlight on the clouds."
+  },
+  "fxHighCloud": "High cloud",
+  "@fxHighCloud": {
+    "description": "Effect controls: a control and a group on Cloud: a second, thin layer of streaky cloud above the first."
+  },
+  "fxHighCloudHeight": "High cloud height",
+  "@fxHighCloudHeight": {
+    "description": "Effect controls: a control on Cloud: how far above the main clouds the high cloud sits."
+  },
+  "fxPresetFairWeather": "Fair weather",
+  "@fxPresetFairWeather": {
+    "description": "Effect controls: a preset of Cloud: small, separate white clouds on a fine day."
+  },
+  "fxPresetToweringCumulus": "Towering cumulus",
+  "@fxPresetToweringCumulus": {
+    "description": "Effect controls: a preset of Cloud: tall heaped clouds. Cumulus is the name of the cloud."
+  },
+  "fxPresetStormCloud": "Storm",
+  "@fxPresetStormCloud": {
+    "description": "Effect controls: a preset of Cloud: dark storm clouds with spreading tops."
+  },
+  "fxPresetStratocumulus": "Stratocumulus",
+  "@fxPresetStratocumulus": {
+    "description": "Effect controls: a preset of Cloud: a low, broken layer of rolls. The name of a cloud."
+  },
+  "fxPresetMackerelSky": "Mackerel sky",
+  "@fxPresetMackerelSky": {
+    "description": "Effect controls: a preset of Cloud: rows of small puffs high up, like the scales of a fish."
+  },
+  "fxPresetCirrus": "Cirrus",
+  "@fxPresetCirrus": {
+    "description": "Effect controls: a preset of Cloud: high, thin, streaky cloud. The name of a cloud."
+  },
+  "fxPresetStratus": "Stratus",
+  "@fxPresetStratus": {
+    "description": "Effect controls: a preset of Cloud: a flat grey layer that covers the sky. The name of a cloud."
+  },
+  "fxPresetSunset": "Sunset",
+  "@fxPresetSunset": {
+    "description": "Effect controls: a preset of Cloud: clouds lit orange by a low sun."
+  },
   "fxEndless": "Endless",
   "@fxEndless": {
     "description": "Effect controls: a control on Cloud: when on, the clouds carry on past the layer's box to the horizon."

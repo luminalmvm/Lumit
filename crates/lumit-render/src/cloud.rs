@@ -160,68 +160,135 @@ pub(crate) fn clouds(
     comp.layers
         .iter()
         .filter(|l| is_cloud_at(l, t))
-        .filter_map(|l| {
-            let inst = cloud::on_layer(l)?;
-            let src = Source::find(doc, comp.id, l.id, inst.id, NO_CLONE)?;
-            let lt = t - l.start_offset.0.to_f64();
-            let rows = rows_at(&src, lt)?;
-            let opacity = l
-                .transform
-                .opacity
-                .value_at_with_context(lt, crate::sim::smoke::context(&src, t))
-                as f32
-                / 100.0;
-            if !cloud::shows_gas(&rows, opacity) {
-                return None;
-            }
-            let place = crate::sim::smoke::box_place(&src, t);
-            let corner = |c: glam::Vec4| c.truncate().to_array();
-            let map = cloud::coverage_map(comp, l, inst).map(|m| m.id);
-            let material = &l.transform.material;
-            Some((
-                l.id,
-                CloudLayer {
-                    from_box: [
-                        corner(place.x_axis),
-                        corner(place.y_axis),
-                        corner(place.z_axis),
-                        corner(place.w_axis),
-                    ],
-                    coverage: rows.coverage / 100.0,
-                    cloud_size: rows.cloud_size,
-                    towering: rows.towering / 100.0,
-                    rounding: rows.rounding / 100.0,
-                    billows: rows.billows / 100.0,
-                    hardness: rows.hardness / 100.0,
-                    detail: rows.detail / 100.0,
-                    detail_size: rows.detail_size,
-                    density: rows.density,
-                    opacity,
-                    seed: rows.seed.max(0) as u32,
-                    wind_speed: rows.wind_speed,
-                    wind_direction: rows.wind_direction,
-                    evolution: rows.evolution,
-                    time: t,
-                    sun,
-                    sun_elevation: rows.sun_elevation,
-                    sun_direction: rows.sun_direction,
-                    sky_colour: [rows.sky_colour[0], rows.sky_colour[1], rows.sky_colour[2]],
-                    sky_light: rows.sky_light,
-                    silver_lining: rows.silver_lining,
-                    softness: rows.softness,
-                    quality: rows.quality,
-                    endless: rows.endless,
-                    fade_distance: rows.fade_distance,
-                    blur: l.switches.motion_blur,
-                    casts: material.casts_shadows != ShadowMode::Off,
-                    accepts: material.accepts_shadows != ShadowMode::Off,
-                    hidden: material.casts_shadows == ShadowMode::Only,
-                },
-                map,
-            ))
-        })
+        .flat_map(|l| cloud_layers((doc, comp, l), t, sun))
         .take(MAX_CLOUDS)
         .collect()
+}
+
+fn cloud_layers(
+    (doc, comp, l): (&Arc<Document>, &Composition, &Layer),
+    t: f64,
+    sun: Option<Sun>,
+) -> Vec<(uuid::Uuid, CloudLayer, Option<uuid::Uuid>)> {
+    let read = || {
+        let inst = cloud::on_layer(l)?;
+        let src = Source::find(doc, comp.id, l.id, inst.id, NO_CLONE)?;
+        let lt = t - l.start_offset.0.to_f64();
+        Some((inst, rows_at(&src, lt)?, src, lt))
+    };
+    let Some((inst, rows, src, lt)) = read() else {
+        return Vec::new();
+    };
+    let opacity = l
+        .transform
+        .opacity
+        .value_at_with_context(lt, crate::sim::smoke::context(&src, t)) as f32
+        / 100.0;
+    if !cloud::shows_gas(&rows, opacity) {
+        return Vec::new();
+    }
+    let place = crate::sim::smoke::box_place(&src, t);
+    let map = cloud::coverage_map(comp, l, inst).map(|m| m.id);
+    let material = &l.transform.material;
+    let low = CloudLayer {
+        from_box: placed(place, &rows),
+        coverage: rows.coverage / 100.0,
+        cloud_size: rows.cloud_size,
+        towering: rows.towering / 100.0,
+        rounding: rows.rounding / 100.0,
+        billows: rows.billows / 100.0,
+        hardness: rows.hardness / 100.0,
+        detail: rows.detail / 100.0,
+        detail_size: rows.detail_size,
+        density: rows.density,
+        opacity,
+        seed: rows.seed.max(0) as u32,
+        wind_speed: rows.wind_speed,
+        wind_direction: rows.wind_direction,
+        evolution: rows.evolution,
+        time: t,
+        sun,
+        sun_elevation: rows.sun_elevation,
+        sun_direction: rows.sun_direction,
+        sky_colour: [rows.sky_colour[0], rows.sky_colour[1], rows.sky_colour[2]],
+        sky_light: rows.sky_light,
+        silver_lining: rows.silver_lining,
+        softness: rows.softness,
+        quality: rows.quality,
+        endless: rows.endless,
+        fade_distance: rows.fade_distance,
+        variety: rows.variety / 100.0,
+        anvil: rows.anvil / 100.0,
+        soft_base: rows.soft_base / 100.0,
+        wisps: rows.wisps / 100.0,
+        streaks: rows.streaks / 100.0,
+        streak_direction: rows.streak_direction,
+        ripples: rows.ripples / 100.0,
+        patchiness: rows.patchiness / 100.0,
+        contrast: rows.contrast / 100.0,
+        sun_colour: [rows.sun_colour[0], rows.sun_colour[1], rows.sun_colour[2]],
+        blur: l.switches.motion_blur,
+        casts: material.casts_shadows != ShadowMode::Off,
+        accepts: material.accepts_shadows != ShadowMode::Off,
+        hidden: material.casts_shadows == ShadowMode::Only,
+    };
+    let high = above(&low, &rows).map(|high| (l.id, high, None));
+    [Some((l.id, low, map)), high]
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
+fn placed(place: glam::Mat4, rows: &Cloud) -> [[f32; 3]; 4] {
+    let [x, y, z, w] =
+        [place.x_axis, place.y_axis, place.z_axis, place.w_axis].map(glam::Vec4::truncate);
+    let down = y.normalize_or_zero();
+    if !rows.endless || (rows.height <= 0.0 && rows.altitude <= 0.0) {
+        return [x, y, z, w].map(Into::into);
+    }
+    let tall = if rows.height > 0.0 {
+        down * rows.height
+    } else {
+        y
+    };
+    let base = w + y - down * rows.altitude;
+    [x, tall, z, base - tall].map(Into::into)
+}
+
+fn above(low: &CloudLayer, rows: &Cloud) -> Option<CloudLayer> {
+    if rows.high_cloud <= 0.0 || !rows.endless {
+        return None;
+    }
+    let [x, y, z, w] = low.from_box.map(glam::Vec3::from);
+    let down = y.normalize_or_zero();
+    let size = low.cloud_size * 2.5;
+    let tall = down * (0.12 * size);
+    let base = w + y - down * rows.high_cloud_height;
+    Some(CloudLayer {
+        from_box: [x, tall, z, base - tall].map(Into::into),
+        coverage: rows.high_cloud / 100.0,
+        cloud_size: size,
+        towering: 0.6,
+        rounding: 0.0,
+        billows: 0.3,
+        hardness: 0.0,
+        detail: 1.0,
+        detail_size: size * 0.2,
+        density: 6.0,
+        seed: low.seed.wrapping_add(1),
+        wind_speed: low.wind_speed * 0.5,
+        quality: low.quality.min(1),
+        variety: 0.0,
+        anvil: 0.0,
+        soft_base: 1.0,
+        wisps: 1.0,
+        streaks: 0.8,
+        ripples: 0.0,
+        patchiness: 1.0,
+        contrast: 0.0,
+        casts: false,
+        ..low.clone()
+    })
 }
 
 fn takes(l: &CompLayerDraw) -> bool {
