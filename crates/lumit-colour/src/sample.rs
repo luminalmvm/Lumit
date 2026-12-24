@@ -295,7 +295,7 @@ impl Curve {
         let step = (self.domain[1] - self.domain[0]) / last as f32;
         let mut out = [0.0_f32; 3];
         for (c, o) in out.iter_mut().enumerate() {
-            let rising = self.slope(c) != Slope::Falling;
+            let rising = self.value(last, c) >= self.value(0, c);
             let y = rgb[c];
             let key = |i: usize| {
                 if rising {

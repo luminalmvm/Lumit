@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use super::*;
 use crate::{
+    anim::Animation,
     expression::ExpressionContext,
     graph::NodeRef,
     model::{EffectInstance, EffectNamespace, EffectValue},
@@ -459,6 +460,18 @@ pub fn hard_range(kind: &ParamKind) -> (Option<f64>, Option<f64>) {
     }
 }
 
+fn within_hard_range(p: &ParamSchema, v: f64) -> f64 {
+    let (lo, hi) = hard_range(&p.kind);
+    if p.unit == Unit::Degrees && lo == Some(-3600.0) && hi == Some(3600.0) && v.is_finite() {
+        return if v.abs() > 3600.0 { v % 360.0 } else { v };
+    }
+    // `max`/`min` rather than `clamp`, which panics on a reversed pair
+    // (14-ENGINEERING-RULES §4: no panics in an engine crate, even for
+    // a schema that could only be wrong by hand).
+    v.max(lo.unwrap_or(f64::NEG_INFINITY))
+        .min(hi.unwrap_or(f64::INFINITY))
+}
+
 /// Evaluate every parameter a migrated effect declares into the stack's arena
 /// (docs/impl/effect-registry.md §3, step 1).
 ///
@@ -499,9 +512,9 @@ pub fn hard_range(kind: &ParamKind) -> (Option<f64>, Option<f64>) {
 /// cannot tell the two apart. This is also the one walk drivers
 /// themselves resolve through, `node` naming which of the two they are.
 ///
-/// **And a driven number is held to the same hard range a typed one is**: the
-/// substitution below is clamped by [`hard_range`] before anything else
-/// touches it. A driver is arithmetic with no idea what it is
+/// **And a driven number is held to the same hard range a typed one is**, as
+/// is an expression's answer: the substitution below is clamped by
+/// [`hard_range`] before anything else touches it. A driver is arithmetic with no idea what it is
 /// wired to — an unwired Points sample answers `1e9` on purpose — so
 /// without this a wire could put a parameter somewhere no typed value can go
 /// and no kernel was written for. It is clamped *here* rather than in each
@@ -534,9 +547,12 @@ pub(super) fn resolve_into_arena(
     bags.set_derived(derived);
     bags.reserve(def.schema().params.len() + derived.len());
     let rows = super::rows::Rows::of(&e.params);
-    let float_of = |id: &str| -> Option<f64> {
+    let float_of = |id: &str| -> Option<(f64, bool)> {
         match rows.value(id)? {
-            EffectValue::Float(p) => Some(p.value_in(lt, &context)),
+            EffectValue::Float(p) => {
+                let written = matches!(p.animation, Animation::Expression(_));
+                Some((p.value_in(lt, &context), written))
+            }
             _ => None,
         }
     };
@@ -563,21 +579,26 @@ pub(super) fn resolve_into_arena(
         let number = driven
             .map(|v| f64::from(v.as_f32()))
             .or(from_lens)
-            .or_else(|| float_of(p.id).filter(|_| matches!(p.kind, ParamKind::Seed)));
+            .or_else(|| {
+                float_of(p.id)
+                    .map(|(v, _)| v)
+                    .filter(|_| matches!(p.kind, ParamKind::Seed))
+            });
         let driven_num = number.map(|v| {
-            if !matches!(node, NodeRef::Effect(_)) {
-                return v;
+            if matches!(node, NodeRef::Effect(_)) {
+                within_hard_range(p, v)
+            } else {
+                v
             }
-            let (lo, hi) = hard_range(&p.kind);
-            // `max`/`min` rather than `clamp`, which panics on a reversed pair
-            // (14-ENGINEERING-RULES §4: no panics in an engine crate, even for
-            // a schema that could only be wrong by hand).
-            v.max(lo.unwrap_or(f64::NEG_INFINITY))
-                .min(hi.unwrap_or(f64::INFINITY))
         });
         if let Some(v) = driven_num {
             wired.push((p.id, v));
         }
+        let own = || {
+            let (v, written) = float_of(p.id)?;
+            let held = written && matches!(node, NodeRef::Effect(_));
+            Some(if held { within_hard_range(p, v) } else { v })
+        };
         // A number the instance does not carry reads its declared default: a
         // project saved before the parameter existed simply renders.
         let spatial = |v: f64| -> f32 {
@@ -605,12 +626,12 @@ pub(super) fn resolve_into_arena(
             // adopting parameter's output cannot move.
             ParamKind::Float { default, .. }
             | ParamKind::Slider { default, .. }
-            | ParamKind::Angle { default, .. } => Value::Float(spatial(
-                driven_num.or_else(|| float_of(p.id)).unwrap_or(default),
-            )),
+            | ParamKind::Angle { default, .. } => {
+                Value::Float(spatial(driven_num.or_else(own).unwrap_or(default)))
+            }
             ParamKind::Int { default, .. } => Value::Int(
                 driven_num
-                    .or_else(|| float_of(p.id))
+                    .or_else(own)
                     .map_or(default as i32, |v| v.round() as i32),
             ),
             ParamKind::Bool { default } => Value::Bool(

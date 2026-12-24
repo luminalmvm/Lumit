@@ -28,6 +28,7 @@ struct Params {
 @group(0) @binding(1) var orig: texture_2d<f32>;
 @group(0) @binding(2) var dst: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(3) var<uniform> p: Params;
+@group(0) @binding(5) var between_texels: sampler;
 
 // The Matte (docs/08 §2.6), bound for every kernel on this layout and
 // read only under `matte_on` — bound to `src` when there is none, since a
@@ -40,30 +41,6 @@ struct Params {
 fn matte_k(xy: vec2<i32>) -> f32 {
     let m = textureLoad(matte, xy, 0);
     return clamp(m.r * 0.2126 + m.g * 0.7152 + m.b * 0.0722, 0.0, 1.0);
-}
-
-// Clamp-addressed bilinear sample at continuous pixel-centre coordinates
-// (== cpu::bilinear, same arithmetic order — and the classic kernel's).
-fn bilinear(sx: f32, sy: f32, size: vec2<i32>) -> vec4<f32> {
-    let fx = sx - 0.5;
-    let fy = sy - 0.5;
-    let x0 = floor(fx);
-    let y0 = floor(fy);
-    let tx = fx - x0;
-    let ty = fy - y0;
-    let x0i = i32(x0);
-    let y0i = i32(y0);
-    let c00 = textureLoad(
-        src, vec2<i32>(clamp(x0i, 0, size.x - 1), clamp(y0i, 0, size.y - 1)), 0);
-    let c10 = textureLoad(
-        src, vec2<i32>(clamp(x0i + 1, 0, size.x - 1), clamp(y0i, 0, size.y - 1)), 0);
-    let c01 = textureLoad(
-        src, vec2<i32>(clamp(x0i, 0, size.x - 1), clamp(y0i + 1, 0, size.y - 1)), 0);
-    let c11 = textureLoad(
-        src, vec2<i32>(clamp(x0i + 1, 0, size.x - 1), clamp(y0i + 1, 0, size.y - 1)), 0);
-    let top = c00 * (1.0 - tx) + c10 * tx;
-    let bottom = c01 * (1.0 - tx) + c11 * tx;
-    return top * (1.0 - ty) + bottom * ty;
 }
 
 @compute @workgroup_size(8, 8)
@@ -86,12 +63,13 @@ fn spectral_split(@builtin(global_invocation_id) gid: vec3<u32>) {
         off = off * matte_k(xy);
     }
     let o = textureLoad(src, xy, 0);
+    let per_px = 1.0 / vec2<f32>(size);
     var acc = vec3<f32>(0.0);
     for (var i = 0u; i < p.count; i++) {
         // The tap's offset fraction rides in the w lane (host-computed, so no
         // WGSL division re-derives it), the rgb weight in xyz.
         let t = p.basis[i].w;
-        let s = bilinear(pos.x + t * off.x, pos.y + t * off.y, size);
+        let s = textureSampleLevel(src, between_texels, (pos + t * off) * per_px, 0.0);
         acc = acc + p.basis[i].rgb * s.rgb;
     }
     let split = vec4<f32>(acc, o.a);

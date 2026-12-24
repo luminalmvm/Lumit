@@ -109,6 +109,13 @@ pub fn import(bytes: &[u8], source: &Path) -> Result<Imported, LottieError> {
         }
     };
 
+    let own = read::list(&root, "assets")
+        .iter()
+        .flat_map(|a| read::list(a, "layers"));
+    let end = layers.iter().chain(own).fold(0.0, |end: f64, l| {
+        let at = |key| read::num(l.get(key)).unwrap_or(0.0);
+        end.max(at("op") - at("st").min(0.0))
+    });
     let mut cx = Cx {
         clock,
         budget,
@@ -131,6 +138,9 @@ pub fn import(bytes: &[u8], source: &Path) -> Result<Imported, LottieError> {
             })
             .collect(),
         images: BTreeMap::new(),
+        sizes: BTreeMap::new(),
+        fitted: BTreeMap::new(),
+        end,
         comps: BTreeMap::new(),
         made: Vec::new(),
         files: Vec::new(),
@@ -194,6 +204,9 @@ struct Cx<'a> {
     assets: BTreeMap<String, &'a Value>,
     fonts: BTreeMap<String, (String, String)>,
     images: BTreeMap<String, Uuid>,
+    sizes: BTreeMap<Uuid, (f64, f64)>,
+    fitted: BTreeMap<String, Uuid>,
+    end: f64,
     /// Precomp assets already made into comps; `None` while one is being made,
     /// so a precomp that places itself is caught.
     comps: BTreeMap<String, Option<Uuid>>,

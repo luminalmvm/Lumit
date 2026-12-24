@@ -158,14 +158,21 @@ pub(super) fn lighting_op(
     let origin = place_point(&place, 0.0, 0.0, 0.0);
     let du = place_dir(&place, nw / w as f32, 0.0, 0.0);
     let dv = place_dir(&place, 0.0, nh / h as f32, 0.0);
+    let front = unit(cross(dv, du));
+    let towards_eye = if l.three_d {
+        (0..3).map(|k| (eye[k] - origin[k]) * front[k]).sum::<f32>()
+    } else {
+        -front[2]
+    };
     Some(lumit_gpu::fx::lighting::LightingOp {
         origin,
         du,
         dv,
-        // Wound so an untransformed layer faces the viewer: this model puts
-        // increasing z away from the camera, as After Effects does, so the
-        // side a light has to be on is the negative one.
-        normal: unit(cross(dv, du)),
+        normal: if towards_eye < 0.0 {
+            front.map(|n| -n)
+        } else {
+            front
+        },
         material: lumit_gpu::fx::lighting::LightingMaterial { eye, ..l.material },
         lights: l.lights.clone(),
         own_caster: None,

@@ -453,7 +453,11 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
     for (final id in _hosts.keys.where((id) => !wanted.contains(id)).toList()) {
       final host = _hosts.remove(id)!..dispose();
       dismissModalsIn(host.overlay.currentState);
-      WidgetsBinding.instance.addPostFrameCallback((_) => host.window.close());
+      final popup = lumitPopupView == host.window.viewId;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (popup) closeLumitPopups();
+        host.window.close();
+      });
     }
     // A window's title names its panels, which move in and out of it. Set
     // after the frame: the window tells its listeners, which build.
@@ -677,6 +681,8 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
   @override
   void didChangeViewFocus(ViewFocusEvent event) {
     if (event.state != ViewFocusState.focused) return;
+    final popup = lumitPopupView;
+    if (popup != null && popup != event.viewId) closeLumitPopups();
     if (event.viewId == _mainView) {
       _focusWindow(0);
       return;

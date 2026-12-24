@@ -129,7 +129,7 @@ pub enum AuxData<'a> {
         neighbours: &'a [(i32, Tex)],
     },
     FlowFields(&'a [(i32, Tex)], &'a [(i32, Tex)]),
-    Fetch(&'a dyn Fn(i32) -> Option<Tex>),
+    Fetch(lumit_gpu::fx::temporal::Fetching<'a>),
 }
 
 impl<'a> AuxSlot<'a> {
@@ -3525,7 +3525,10 @@ impl GpuEffect for Echo {
         fx.echo_fetching(
             ctx,
             tex,
-            &|offset| aux.neighbour(offset),
+            lumit_gpu::fx::temporal::Fetching {
+                frame: &|offset| aux.neighbour(offset),
+                at_once: aux.neighbours_at_once(),
+            },
             w,
             h,
             aux.matte(),

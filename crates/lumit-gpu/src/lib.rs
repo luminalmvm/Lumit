@@ -585,6 +585,12 @@ pub struct ColourEngine {
     linearise: std::sync::Mutex<
         std::collections::HashMap<wgpu::TextureFormat, std::sync::Arc<LinearisePair>>,
     >,
+    premultiplied: std::sync::Mutex<
+        std::collections::HashMap<
+            (wgpu::TextureFormat, &'static str),
+            std::sync::Arc<wgpu::RenderPipeline>,
+        >,
+    >,
     /// What [`Self::linearise`] is built from, kept so a format nobody has
     /// asked for yet can still be built later.
     shader: wgpu::ShaderModule,

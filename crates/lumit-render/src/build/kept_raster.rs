@@ -353,7 +353,7 @@ pub(crate) fn shape_art<'c>(
     // the raster factor off the texture, so they keep their size.
     let size = (natural_w, natural_h);
     let sight = super::region::seen_part((comp, layer), t_comp, context, seen, (size, shift));
-    let reach = super::region::reach((comp, layer), lt, context);
+    let reach = super::region::reach((comp, layer), lt, context, seen);
     let region = (reach.as_ref()).and_then(|reach| super::region::frame(&sight, size, reach));
     let k = super::region::whole_scale(sight.shown, size).min(
         reach

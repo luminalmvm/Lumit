@@ -20,8 +20,8 @@ it multiple times *within* a frame, then averages the
 results to generate the motion blur. Footage is sampled between its frames as
 well, so a clip playing under the effect blurs along with anything animated
 over it. The same holds for a clip on a Sequence layer, and for footage inside a
-Precomp layer or a clip that plays a composition. On a footage layer itself
-it blurs the motion inside that clip, and
+Precomp layer or a clip that plays a composition. On a footage layer itself,
+or on a clip in a Sequence layer, it blurs the motion inside that clip, and
 the motion blur switch adds the layer's own movement on top. On a Precomp layer,
 collapsed or not, it renders that composition at each moment, so everything moving
 inside blurs. The layer's own movement comes from the motion blur switch there too.

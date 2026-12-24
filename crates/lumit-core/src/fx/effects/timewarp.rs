@@ -17,7 +17,7 @@ use crate::fx::markers::MarkerContext;
 use crate::fx::{
     moments::OwnMoments, params::ParamId, params::Params, params::Value, presets::EffectPreset,
     presets::PresetValue, registry::EffectDef, registry::EffectMetadata, registry::ResolveCx,
-    schema::EffectSchema, schema::ParamGroup,
+    schema::EffectSchema, schema::EnabledWhen, schema::ParamGroup,
 };
 use crate::model::{EffectInstance, EffectValue};
 use lumit_fx_macros::Effect;
@@ -60,11 +60,17 @@ pub const TIMEWARP_GROUPS: &[ParamGroup] = &[
     },
 ];
 
+pub const TIMEWARP_ENABLED_WHEN: &[EnabledWhen] = &[
+    EnabledWhen::switched("shutter_angle", "motion_blur"),
+    EnabledWhen::switched("samples", "motion_blur"),
+];
+
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "timewarp",
     label = "Timewarp",
     version = 1,
+    enabled_when = TIMEWARP_ENABLED_WHEN,
     category = Temporal,
     cost = Heavy,
     roi = FullFrame,
@@ -297,11 +303,113 @@ impl Plane<'_> {
     }
 }
 
+const OFF_ABS: f32 = 3.0;
+const OFF_REL: f32 = 0.05;
+const OFF_MOST: f32 = 4.0;
+const SHARE_FLOOR: f32 = 1e-4;
+
+#[derive(Clone, Copy)]
+struct Passing {
+    m: [f32; 2],
+    off: [f32; 2],
+    there: [f32; 2],
+    bad: f32,
+}
+
+fn len(v: [f32; 2]) -> f32 {
+    (v[0] * v[0] + v[1] * v[1]).sqrt()
+}
+
+fn along(at: [f32; 2], m: [f32; 2], by: f32) -> [f32; 2] {
+    [at[0] + by * m[0], at[1] + by * m[1]]
+}
+
+fn cubic(t: f32) -> [f32; 4] {
+    let (t2, t3) = (t * t, t * t * t);
+    [
+        0.5 * (2.0 * t2 - t3 - t),
+        0.5 * (3.0 * t3 - 5.0 * t2 + 2.0),
+        0.5 * (4.0 * t2 - 3.0 * t3 + t),
+        0.5 * (t3 - t2),
+    ]
+}
+
+impl Plane<'_> {
+    fn motion(&self, at: [f32; 2]) -> [f32; 2] {
+        let f = self.sample(at[0], at[1]);
+        [f[0], f[1]]
+    }
+
+    fn holds(&self, at: [f32; 2]) -> bool {
+        let inside = |v: f32, n: usize| (-0.5..=n as f32 - 0.5).contains(&v);
+        inside(at[0], self.w) && inside(at[1], self.h)
+    }
+
+    fn sharp(&self, at: [f32; 2]) -> [f32; 4] {
+        let x = at[0].clamp(0.0, (self.w - 1) as f32);
+        let y = at[1].clamp(0.0, (self.h - 1) as f32);
+        let (across, down) = (cubic(x - x.floor()), cubic(y - y.floor()));
+        let near = |i: usize, j: usize| {
+            self.load(
+                x.floor() as i64 + i as i64 - 1,
+                y.floor() as i64 + j as i64 - 1,
+            )
+        };
+        let four = [near(1, 1), near(2, 1), near(1, 2), near(2, 2)];
+        std::array::from_fn(|c| {
+            let row = |j: usize| (0..4).map(|i| across[i] * near(i, j)[c]).sum::<f32>();
+            let sum = (0..4).map(|j| down[j] * row(j)).sum::<f32>();
+            let low = four.iter().fold(f32::MAX, |m, p| m.min(p[c]));
+            let high = four.iter().fold(f32::MIN, |m, p| m.max(p[c]));
+            sum.max(low).min(high)
+        })
+    }
+}
+
+fn passing([fwd, bwd]: [&Plane<'_>; 2], m: [f32; 2], at: [f32; 2], phase: f32) -> Passing {
+    let (pa, pb) = (along(at, m, -phase), along(at, m, 1.0 - phase));
+    let slack = OFF_REL * len(m) + OFF_ABS;
+    let (on, back) = (fwd.motion(pa), bwd.motion(pb));
+    let apart = [
+        len([on[0] - m[0], on[1] - m[1]]),
+        len([back[0] + m[0], back[1] + m[1]]),
+    ];
+    let there = [fwd.holds(pa), bwd.holds(pb)].map(f32::from);
+    let off = apart.map(|d| (d / slack).min(OFF_MOST));
+    Passing {
+        m,
+        off,
+        there,
+        bad: (0..2).map(|k| 1.0 + (off[k] - 1.0) * there[k]).sum(),
+    }
+}
+
+fn motion_through(fields: [&Plane<'_>; 2], at: [f32; 2], phase: f32) -> Passing {
+    let away = |m: [f32; 2]| [-m[0], -m[1]];
+    let on = fields[0].motion(at);
+    let back = away(fields[1].motion(at));
+    [
+        back,
+        fields[0].motion(along(at, on, -phase)),
+        away(fields[1].motion(along(at, back, 1.0 - phase))),
+    ]
+    .into_iter()
+    .fold(passing(fields, on, at, phase), |best, m| {
+        let next = passing(fields, m, at, phase);
+        if next.bad < best.bad {
+            next
+        } else {
+            best
+        }
+    })
+}
+
 /// Pixel motion, the CPU oracle `fx_timewarp.wgsl` is held to: the frame at
-/// `phase` between `a` and `b` (`w` by `h`), each moment carried along its
-/// measured motion and the two blended, each trusted where the other cannot
-/// see. `fwd` is the motion from `a` to `b` and `bwd` back, `fw` by `fh` as
-/// measured, as x, y in measured pixels and how far it is trusted.
+/// `phase` between `a` and `b` (`w` by `h`). Each pixel takes the motion that
+/// passes through it at that moment, and each moment is left out where it does
+/// not show it and its own motion there is trusted. `fwd` is the motion from
+/// `a` to `b` and `bwd` back, `fw` by `fh` as measured, as x, y in measured
+/// pixels and how far it is trusted.
 #[must_use]
 pub fn timewarp_synth(
     a: &[f32],
@@ -312,103 +420,41 @@ pub fn timewarp_synth(
     (fw, fh): (usize, usize),
     phase: f32,
 ) -> Vec<f32> {
-    const OCC_ABS: f32 = 1.5;
-    const OCC_REL: f32 = 0.05;
-    const EPS: f32 = 1e-4;
     if w == 0 || h == 0 || fw == 0 || fh == 0 {
         return Vec::new();
     }
     let (pa, pb) = (Plane { px: a, w, h }, Plane { px: b, w, h });
-    let (pf, pw) = (
-        Plane {
-            px: fwd,
-            w: fw,
-            h: fh,
-        },
-        Plane {
-            px: bwd,
-            w: fw,
-            h: fh,
-        },
-    );
-    let len = |x: f32, y: f32| (x * x + y * y).sqrt();
-    let unmatched = |f: [f32; 4], other: &Plane<'_>, x: f32, y: f32| -> f32 {
-        let g = other.sample(x + f[0], y + f[1]);
-        let thr = (OCC_REL * (len(f[0], f[1]) + len(g[0], g[1]))).max(OCC_ABS);
-        let fail: f32 = if len(f[0] + g[0], f[1] + g[1]) > thr {
-            1.0
-        } else {
-            0.0
-        };
-        fail.max(1.0 - f[2].clamp(0.0, 1.0))
-    };
-    let mut raw = vec![0.0f32; fw * fh * 4];
-    for y in 0..fh {
-        for x in 0..fw {
-            let i = (y * fw + x) * 4;
-            let (xi, yi) = (x as i64, y as i64);
-            raw[i] = unmatched(pf.load(xi, yi), &pw, x as f32, y as f32);
-            raw[i + 1] = unmatched(pw.load(xi, yi), &pf, x as f32, y as f32);
-        }
-    }
-    // Grown by a pixel, the test missing a boundary's own pixels, then
-    // averaged over 3 by 3 so the hand-over between the moments is gradual.
-    let raw = Plane {
-        px: &raw,
-        w: fw,
-        h: fh,
-    };
-    let mut grown = vec![0.0f32; fw * fh * 4];
-    for y in 0..fh as i64 {
-        for x in 0..fw as i64 {
-            let mut sum = [0.0f32; 2];
-            for cy in -1..=1 {
-                for cx in -1..=1 {
-                    let mut m = [0.0f32; 2];
-                    for dy in -1..=1 {
-                        for dx in -1..=1 {
-                            let v = raw.load(x + cx + dx, y + cy + dy);
-                            m = [m[0].max(v[0]), m[1].max(v[1])];
-                        }
-                    }
-                    sum = [sum[0] + m[0], sum[1] + m[1]];
-                }
-            }
-            let i = (y as usize * fw + x as usize) * 4;
-            grown[i] = sum[0] / 9.0;
-            grown[i + 1] = sum[1] / 9.0;
-        }
-    }
-    let grown = Plane {
-        px: &grown,
-        w: fw,
-        h: fh,
-    };
+    let [on, back] = [fwd, bwd].map(|px| Plane { px, w: fw, h: fh });
     let s = w as f32 / fw as f32;
-    let motion = |field: &Plane<'_>, x: f32, y: f32| -> [f32; 2] {
-        let f = field.sample(x / s, y / s);
-        [f[0] * s, f[1] * s]
-    };
     let mut out = vec![0.0f32; w * h * 4];
     for y in 0..h {
         for x in 0..w {
-            let (px, py) = (x as f32, y as f32);
-            let f0 = motion(&pf, px, py);
-            let f1 = motion(&pf, px - phase * f0[0], py - phase * f0[1]);
-            let b0 = motion(&pw, px, py);
-            let b1 = motion(&pw, px - (1.0 - phase) * b0[0], py - (1.0 - phase) * b0[1]);
-            let sa = pa.sample(px - phase * f1[0], py - phase * f1[1]);
-            let sb = pb.sample(px - (1.0 - phase) * b1[0], py - (1.0 - phase) * b1[1]);
-            let m = grown.sample(px / s, py / s);
+            let here = [x as f32, y as f32];
+            let at = here.map(|v| (v + 0.5) / s - 0.5);
+            let best = motion_through([&on, &back], at, phase);
+            let (from, onto) = (-phase, 1.0 - phase);
+            let sa = pa.sharp(along(here, best.m, from * s));
+            let sb = pb.sharp(along(here, best.m, onto * s));
+            let seen = best.off.map(|off| {
+                let t = ((off - 0.5 * OFF_MOST) / (0.5 * OFF_MOST)).clamp(0.0, 1.0);
+                1.0 - t * t * (3.0 - 2.0 * t)
+            });
+            let trust = [(&on, from), (&back, onto)].map(|(field, by)| {
+                let p = along(at, best.m, by);
+                field.sample(p[0], p[1])[2]
+            });
+            let kept: [f32; 2] = std::array::from_fn(|k| {
+                (1.0 - (1.0 - seen[k]) * trust[k]) * best.there[k] + SHARE_FLOOR
+            });
+            let (wa, wb) = ((1.0 - phase) * kept[0], phase * kept[1]);
+            let sure = 2.0 * (seen[0] * best.there[0] + seen[1] * best.there[1]);
+            let sure = sure.min(1.0);
             let (la, lb) = (pa.load(x as i64, y as i64), pb.load(x as i64, y as i64));
-            let wa = (1.0 - phase) * (1.0 - m[1]) + EPS;
-            let wb = phase * (1.0 - m[0]) + EPS;
-            let both = m[0] * m[1];
             let i = (y * w + x) * 4;
             for c in 0..4 {
                 let plain = la[c] * (1.0 - phase) + lb[c] * phase;
-                let warped = (wa * sa[c] + wb * sb[c]) / (wa + wb);
-                out[i + c] = warped * (1.0 - both) + plain * both;
+                let made = (wa * sa[c] + wb * sb[c]) / (wa + wb);
+                out[i + c] = plain * (1.0 - sure) + made * sure;
             }
         }
     }

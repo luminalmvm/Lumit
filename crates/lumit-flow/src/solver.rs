@@ -25,15 +25,10 @@ pub(crate) fn downsample(g: &Gray) -> Gray {
 /// Sobel gradients of `g`, normalised to intensity-per-pixel (÷8), clamped
 /// borders (impl note §1: Sobel gradient textures per level).
 pub(crate) fn sobel(g: &Gray) -> (Vec<f32>, Vec<f32>) {
-    sobel_slice(&g.data, g.w, g.h)
-}
-
-/// [`sobel`] on a bare scalar plane, so a caller holding plain `Vec<f32>`s
-/// (the refine loop's warped gradients) need not clone them into a `Gray`.
-pub(crate) fn sobel_slice(data: &[f32], w: usize, h: usize) -> (Vec<f32>, Vec<f32>) {
+    let (w, h) = (g.w, g.h);
     let mut gx = vec![0f32; w * h];
     let mut gy = vec![0f32; w * h];
-    let at = |x: usize, y: usize| data[y * w + x];
+    let at = |x: usize, y: usize| g.at(x, y);
     for y in 0..h {
         for x in 0..w {
             let xm = x.saturating_sub(1);
@@ -104,6 +99,11 @@ pub(crate) fn patch_origin(i: usize, dim: usize) -> usize {
     (i * STRIDE).min(dim - PATCH)
 }
 
+fn capped_light(off: f32) -> f32 {
+    let mean2 = off * off / 4096.0;
+    64.0 * mean2 * LIGHT_CAP2 / (mean2 + LIGHT_CAP2)
+}
+
 struct PatchField {
     npx: usize,
     npy: usize,
@@ -142,9 +142,12 @@ fn inverse_search(
             // cost test below).
             let (mut h11, mut h12, mut h22) = (0f32, 0f32, 0f32);
             let (mut sum_a, mut sum_a2) = (0f32, 0f32);
+            let (mut lean_x, mut lean_y) = (0f32, 0f32);
             for dy in 0..PATCH {
                 for dx in 0..PATCH {
                     let i = (y0 + dy) * w + (x0 + dx);
+                    lean_x += gx[i];
+                    lean_y += gy[i];
                     h11 += gx[i] * gx[i];
                     h12 += gx[i] * gy[i];
                     h22 += gy[i] * gy[i];
@@ -179,14 +182,16 @@ fn inverse_search(
             for (sx, sy) in cands {
                 let cu = sample_scalar(init_u, w, h, sx, sy);
                 let cv = sample_scalar(init_v, w, h, sx, sy);
-                let mut ssd = 0f32;
+                let (mut ssd, mut off) = (0f32, 0f32);
                 for dy in 0..PATCH {
                     for dx in 0..PATCH {
                         let i = (y0 + dy) * w + (x0 + dx);
                         let e = a.data[i] - b.sample((x0 + dx) as f32 + cu, (y0 + dy) as f32 + cv);
                         ssd += e * e;
+                        off += e;
                     }
                 }
+                let ssd = ssd - off * off / np + capped_light(off);
                 if ssd < cand_best {
                     cand_best = ssd;
                     u = cu;
@@ -203,7 +208,7 @@ fn inverse_search(
                 let mut best = f32::INFINITY;
                 for _ in 0..iterations {
                     // r = Σ g·(A(x) − B(x+u)); Δu = H⁻¹ r reduces the residual.
-                    let (mut r1, mut r2, mut cost) = (0f32, 0f32, 0f32);
+                    let (mut r1, mut r2, mut square, mut off) = (0f32, 0f32, 0f32, 0f32);
                     for dy in 0..PATCH {
                         for dx in 0..PATCH {
                             let i = (y0 + dy) * w + (x0 + dx);
@@ -211,9 +216,12 @@ fn inverse_search(
                                 a.data[i] - b.sample((x0 + dx) as f32 + u, (y0 + dy) as f32 + v);
                             r1 += gx[i] * e;
                             r2 += gy[i] * e;
-                            cost += e * e;
+                            square += e * e;
+                            off += e;
                         }
                     }
+                    let mean = off / np;
+                    let cost = square - off * mean + capped_light(off);
                     if cost >= best {
                         u = bu;
                         v = bv;
@@ -222,8 +230,16 @@ fn inverse_search(
                     best = cost;
                     bu = u;
                     bv = v;
-                    let du = (h22 * r1 - h12 * r2) / det;
-                    let dv = (h11 * r2 - h12 * r1) / det;
+                    let kept = LIGHT_CAP2 / (mean * mean + LIGHT_CAP2);
+                    let free = 1.0 - kept * kept;
+                    let (r1, r2) = (r1 - free * lean_x * mean, r2 - free * lean_y * mean);
+                    let damp = 0.01 * free * (h11 + h22);
+                    let k11 = h11 + damp - free * lean_x * lean_x / np;
+                    let k12 = h12 - free * lean_x * lean_y / np;
+                    let k22 = h22 + damp - free * lean_y * lean_y / np;
+                    let k = (k11 * k22 - k12 * k12).max(DET_MIN);
+                    let du = (k22 * r1 - k12 * r2) / k;
+                    let dv = (k11 * r2 - k12 * r1) / k;
                     u += du;
                     v += dv;
                     if du * du + dv * dv < CONV2 {
@@ -425,8 +441,9 @@ fn smooth(a: &Gray, u: &[f32], v: &[f32], flow_sigma2: f32) -> (Vec<f32>, Vec<f3
 /// Balancing the three is a system of equations too big to solve directly at
 /// video sizes, so it is swept iteratively: repeatedly nudge every pixel toward
 /// agreement with its neighbours and its own evidence, over-shooting each nudge
-/// slightly (the "over-relaxation" in SOR) because that converges in a handful
-/// of passes rather than dozens.
+/// slightly (the "over-relaxation" in SOR) because that converges in a few
+/// passes rather than dozens. The equations are formed once a round and swept
+/// a tile at a time, exactly as the shader does it.
 ///
 /// Returns the refined flow and a per-pixel validity: after this pass every
 /// pixel *has* an answer, so validity means "the residual says this answer is
@@ -436,135 +453,21 @@ fn refine(
     b: &Gray,
     u_in: &[f32],
     v_in: &[f32],
-    outer: usize,
+    rounds: usize,
     finest: bool,
 ) -> (Vec<f32>, Vec<f32>, Vec<u8>) {
     let (w, h) = (a.w, a.h);
     let n = w * h;
-    let (mut u, mut v) = (u_in.to_vec(), v_in.to_vec());
     if w < 3 || h < 3 {
-        return (u, v, vec![0; n]);
+        return (u_in.to_vec(), v_in.to_vec(), vec![0; n]);
     }
     let (ax, ay) = sobel(a);
-    // B's gradients once, not once per outer iteration: the frame never
-    // changes inside the loop, only where it is sampled.
-    let (bx, by) = sobel(b);
-    let idx = |x: usize, y: usize| y * w + x;
-
-    for _ in 0..outer {
-        // Warp B by the current flow and take its gradients there. The system
-        // below solves for the *increment* (du, dv) around this linearisation,
-        // which is what makes one sweep of a non-linear problem legitimate.
-        let mut bw = vec![0f32; n];
-        let mut bwx = vec![0f32; n];
-        let mut bwy = vec![0f32; n];
-        for y in 0..h {
-            for x in 0..w {
-                let i = idx(x, y);
-                let (sx, sy) = (x as f32 + u[i], y as f32 + v[i]);
-                bw[i] = b.sample(sx, sy);
-                bwx[i] = sample_scalar(&bx, w, h, sx, sy);
-                bwy[i] = sample_scalar(&by, w, h, sx, sy);
-            }
-        }
-        let mut du = vec![0f32; n];
-        let mut dv = vec![0f32; n];
-        let (bwxx, bwxy) = sobel_slice(&bwx, w, h);
-        let (bwyx, bwyy) = sobel_slice(&bwy, w, h);
-        // Red–black (checkerboard) sweeps rather than plain raster order.
-        //
-        // SOR wants each pixel to use its neighbours' *just-updated* values,
-        // which in raster order makes the sweep strictly sequential — every
-        // pixel waits for the one before it. On a checkerboard the four
-        // neighbours of any red pixel are all black, so a whole colour updates
-        // at once with no pixel reading another pixel of its own colour: the
-        // same algorithm, reordered into something a GPU can run a million
-        // threads of. The oracle is written this way so the WGSL can mirror it
-        // exactly and the 1e-3 parity contract still means something —
-        // a sequential oracle would have condemned the shader to disagree with
-        // it by construction.
-        for _ in 0..VR_SOR {
-            for colour in 0..2usize {
-                for y in 0..h {
-                    for x in 0..w {
-                        if (x + y) % 2 != colour {
-                            continue;
-                        }
-                        let i = idx(x, y);
-                        // Intensity constancy: Iz + Ix·du + Iy·dv ≈ 0.
-                        let iz = bw[i] - a.data[i];
-                        let (ix, iy) = (bwx[i], bwy[i]);
-                        let e_i = iz + ix * du[i] + iy * dv[i];
-                        // Normalised so a high-contrast pixel does not shout down a
-                        // low-contrast one (the paper's J̄ tensors).
-                        let n_i = 1.0 / (ix * ix + iy * iy + VR_ZETA2);
-                        let psi_i = VR_SIGMA * n_i / (2.0 * (e_i * e_i + VR_EPS2).sqrt());
-
-                        let gzx = bwx[i] - ax[i];
-                        let gzy = bwy[i] - ay[i];
-                        let e_gx = gzx + bwxx[i] * du[i] + bwxy[i] * dv[i];
-                        let e_gy = gzy + bwyx[i] * du[i] + bwyy[i] * dv[i];
-                        let n_g = 1.0
-                            / (bwxx[i] * bwxx[i]
-                                + bwxy[i] * bwxy[i]
-                                + bwyx[i] * bwyx[i]
-                                + bwyy[i] * bwyy[i]
-                                + VR_ZETA2);
-                        let psi_g =
-                            VR_GAMMA * n_g / (2.0 * (e_gx * e_gx + e_gy * e_gy + VR_EPS2).sqrt());
-
-                        // Data system: A·[du dv]ᵀ = b.
-                        let a11 = psi_i * ix * ix + psi_g * (bwxx[i] * bwxx[i] + bwyx[i] * bwyx[i]);
-                        let a12 = psi_i * ix * iy + psi_g * (bwxx[i] * bwxy[i] + bwyx[i] * bwyy[i]);
-                        let a22 = psi_i * iy * iy + psi_g * (bwxy[i] * bwxy[i] + bwyy[i] * bwyy[i]);
-                        let b1 = -(psi_i * ix * iz + psi_g * (bwxx[i] * gzx + bwyx[i] * gzy));
-                        let b2 = -(psi_i * iy * iz + psi_g * (bwxy[i] * gzx + bwyy[i] * gzy));
-
-                        // Smoothness: pull toward the neighbours' *total* flow, each
-                        // neighbour weighted by how smooth the field already is
-                        // across that edge. A strong flow discontinuity earns a low
-                        // weight, so a motion boundary survives instead of being
-                        // averaged away.
-                        let (mut s_acc_u, mut s_acc_v, mut s_wsum) = (0f32, 0f32, 0f32);
-                        for (nx, ny) in [
-                            (x.wrapping_sub(1), y),
-                            (x + 1, y),
-                            (x, y.wrapping_sub(1)),
-                            (x, y + 1),
-                        ] {
-                            if nx >= w || ny >= h {
-                                continue; // outside: no neighbour, no pull
-                            }
-                            let j = idx(nx, ny);
-                            let (dux, dvy) =
-                                (u[j] + du[j] - u[i] - du[i], v[j] + dv[j] - v[i] - dv[i]);
-                            let wgt = VR_ALPHA / (2.0 * (dux * dux + dvy * dvy + VR_EPS2).sqrt());
-                            s_wsum += wgt;
-                            s_acc_u += wgt * (u[j] + du[j] - u[i]);
-                            s_acc_v += wgt * (v[j] + dv[j] - v[i]);
-                        }
-
-                        // One SOR step per component, each using the other's current
-                        // value (Gauss–Seidel), over-relaxed by ω.
-                        let den_u = a11 + s_wsum;
-                        if den_u > 1e-12 {
-                            let target = (b1 - a12 * dv[i] + s_acc_u) / den_u;
-                            du[i] += VR_OMEGA * (target - du[i]);
-                        }
-                        let den_v = a22 + s_wsum;
-                        if den_v > 1e-12 {
-                            let target = (b2 - a12 * du[i] + s_acc_v) / den_v;
-                            dv[i] += VR_OMEGA * (target - dv[i]);
-                        }
-                    }
-                }
-            }
-        }
-        for i in 0..n {
-            u[i] += du[i];
-            v[i] += dv[i];
-        }
+    let (from, to) = (Sides::new(a), Sides::new(b));
+    let mut flow: Vec<[f32; 2]> = u_in.iter().zip(v_in).map(|(&u, &v)| [u, v]).collect();
+    for round in 0..rounds {
+        flow = refine_round(&from, &to, &flow, VR_TILE / 2 * (round % 2));
     }
+    let (u, v): (Vec<f32>, Vec<f32>) = flow.into_iter().map(|[u, v]| (u, v)).unzip();
 
     let (u, v) = match finest {
         true => pick(a, b, &u, &v),
@@ -576,13 +479,174 @@ fn refine(
     let mut valid = vec![0u8; n];
     for y in 0..h {
         for x in 0..w {
-            let i = idx(x, y);
+            let i = y * w + x;
             let r = b.sample(x as f32 + u[i], y as f32 + v[i]) - a.data[i];
             let contrast = (ax[i] * ax[i] + ay[i] * ay[i]).sqrt();
             valid[i] = u8::from(r.abs() <= VR_RESIDUAL_FLOOR + VR_RESIDUAL_REL * contrast);
         }
     }
     (u, v, valid)
+}
+
+/// A frame's luma and slopes as the shader keeps them, slopes in 16 bits.
+struct Sides {
+    w: usize,
+    h: usize,
+    of: Vec<[f32; 3]>,
+}
+
+impl Sides {
+    fn new(g: &Gray) -> Self {
+        let (gx, gy) = sobel(g);
+        let short = |v: f32| (v.clamp(-1.0, 1.0) * 32767.0).round() / 32767.0;
+        let slopes = gx.iter().zip(&gy);
+        let of = g.data.iter().zip(slopes);
+        Self {
+            w: g.w,
+            h: g.h,
+            of: of.map(|(&l, (&x, &y))| [l, short(x), short(y)]).collect(),
+        }
+    }
+
+    fn under(&self, x: f32, y: f32) -> [f32; 3] {
+        let (x, y) = (
+            x.clamp(0.0, (self.w - 1) as f32),
+            y.clamp(0.0, (self.h - 1) as f32),
+        );
+        let (x0, y0) = (x.floor() as usize, y.floor() as usize);
+        let (x1, y1) = ((x0 + 1).min(self.w - 1), (y0 + 1).min(self.h - 1));
+        let (fx, fy) = (x - x0 as f32, y - y0 as f32);
+        let at = |x: usize, y: usize| self.of[y * self.w + x];
+        let (tl, tr, bl, br) = (at(x0, y0), at(x1, y0), at(x0, y1), at(x1, y1));
+        std::array::from_fn(|k| {
+            (tl[k] * (1.0 - fx) + tr[k] * fx) * (1.0 - fy) + (bl[k] * (1.0 - fx) + br[k] * fx) * fy
+        })
+    }
+}
+
+const SIDE: usize = VR_TILE + 2;
+
+fn refine_round(from: &Sides, to: &Sides, flow: &[[f32; 2]], over: usize) -> Vec<[f32; 2]> {
+    use rayon::prelude::*;
+    let (w, h) = (from.w, from.h);
+    let across = (w + over).div_ceil(VR_TILE);
+    let tiles = across * (h + over).div_ceil(VR_TILE);
+    let start = |n: usize, k: usize| (n * VR_TILE + k) as isize - over as isize;
+    let swept: Vec<Vec<[f32; 2]>> = (0..tiles)
+        .into_par_iter()
+        .map(|t| refine_tile(from, to, flow, [start(t % across, 0), start(t / across, 0)]))
+        .collect();
+    let mut out = flow.to_vec();
+    for (t, held) in swept.iter().enumerate() {
+        for k in 0..VR_TILE * VR_TILE {
+            let (kx, ky) = (k % VR_TILE, k / VR_TILE);
+            let (x, y) = (start(t % across, kx), start(t / across, ky));
+            if x >= 0 && y >= 0 && x < w as isize && y < h as isize {
+                out[y as usize * w + x as usize] = held[(ky + 1) * SIDE + kx + 1];
+            }
+        }
+    }
+    out
+}
+
+#[derive(Clone, Copy, Default)]
+struct Equations {
+    a: [f32; 3],
+    b: [f32; 2],
+    ties: [f32; 4],
+}
+
+fn refine_tile(from: &Sides, to: &Sides, flow: &[[f32; 2]], start: [isize; 2]) -> Vec<[f32; 2]> {
+    let (w, h) = (from.w, from.h);
+    let last = [w as isize - 1, h as isize - 1];
+    let place = |i: usize| {
+        let (x, y) = ((i % SIDE) as isize - 1, (i / SIDE) as isize - 1);
+        (start[0] + x, start[1] + y)
+    };
+    let mut held = vec![[0f32; 2]; SIDE * SIDE];
+    let mut landed = vec![[0f32; 3]; SIDE * SIDE];
+    for i in 0..SIDE * SIDE {
+        let (x, y) = place(i);
+        let (x, y) = (x.clamp(0, last[0]) as usize, y.clamp(0, last[1]) as usize);
+        held[i] = flow[y * w + x];
+        landed[i] = to.under(x as f32 + held[i][0], y as f32 + held[i][1]);
+    }
+    let mut cells = Vec::with_capacity(VR_TILE * VR_TILE);
+    for ky in 1..=VR_TILE {
+        for kx in 1..=VR_TILE {
+            let i = ky * SIDE + kx;
+            let (x, y) = place(i);
+            if x < 0 || y < 0 || x > last[0] || y > last[1] {
+                continue;
+            }
+            let own = from.of[y as usize * w + x as usize];
+            let mut e = equations(&landed, i, own, held[i]);
+            let there = [x > 0, x < last[0], y > 0, y < last[1]];
+            for (k, j) in [i - 1, i + 1, i - SIDE, i + SIDE].into_iter().enumerate() {
+                let (dx, dy) = (held[j][0] - held[i][0], held[j][1] - held[i][1]);
+                if there[k] {
+                    e.ties[k] = 0.5 * VR_ALPHA / (dx * dx + dy * dy + VR_EPS2).sqrt();
+                }
+            }
+            let all_ties: f32 = e.ties.iter().sum();
+            e.a[0] += all_ties;
+            e.a[2] += all_ties;
+            cells.push((i, e));
+        }
+    }
+    // Red then black: the four neighbours of a red pixel are all black, so a
+    // whole colour steps at once and no pixel waits for another.
+    let (red, black): (Vec<_>, Vec<_>) = cells
+        .into_iter()
+        .partition(|&(i, _)| (i % SIDE + i / SIDE).is_multiple_of(2));
+    for _ in 0..VR_SWEEPS {
+        for (i, e) in red.iter().chain(&black) {
+            let i = *i;
+            let near = [held[i - 1], held[i + 1], held[i - SIDE], held[i + SIDE]];
+            let pull = |k: usize| -> f32 { (0..4).map(|n| e.ties[n] * near[n][k]).sum() };
+            let [mut u, mut v] = held[i];
+            u += VR_OMEGA / e.a[0].max(1e-12) * (e.b[0] + pull(0) - e.a[0] * u - e.a[1] * v);
+            v += VR_OMEGA / e.a[2].max(1e-12) * (e.b[1] + pull(1) - e.a[1] * u - e.a[2] * v);
+            held[i] = [u, v];
+        }
+    }
+    held
+}
+
+fn equations(landed: &[[f32; 3]], i: usize, own: [f32; 3], flow: [f32; 2]) -> Equations {
+    let slope = |i: usize, k: usize| landed[i][k + 1];
+    let second = |k: usize| {
+        let [tl, t, tr] = [i - SIDE - 1, i - SIDE, i - SIDE + 1].map(|i| slope(i, k));
+        let [bl, b, br] = [i + SIDE - 1, i + SIDE, i + SIDE + 1].map(|i| slope(i, k));
+        let (l, r) = (slope(i - 1, k), slope(i + 1, k));
+        [
+            ((tr + 2.0 * r + br) - (tl + 2.0 * l + bl)) / 8.0,
+            ((bl + 2.0 * b + br) - (tl + 2.0 * t + tr)) / 8.0,
+        ]
+    };
+    let ([xx, xy], [yx, yy]) = (second(0), second(1));
+    let [l, ix, iy] = landed[i];
+    let iz = l - own[0];
+    let (gx, gy) = (ix - own[1], iy - own[2]);
+    // Both terms are normalised so a high-contrast pixel does not shout down a
+    // low-contrast one (the paper's J̄ tensors).
+    let psi_i = 0.5 * VR_SIGMA / (ix * ix + iy * iy + VR_ZETA2) / (iz * iz + VR_EPS2).sqrt();
+    let bend = xx * xx + yx * yx + (xy * xy + yy * yy) + VR_ZETA2;
+    let psi_g = 0.5 * VR_GAMMA / bend / (gx * gx + gy * gy + VR_EPS2).sqrt();
+    let a = [
+        psi_i * ix * ix + psi_g * (xx * xx + yx * yx),
+        psi_i * ix * iy + psi_g * (xx * xy + yx * yy),
+        psi_i * iy * iy + psi_g * (xy * xy + yy * yy),
+    ];
+    let b = [
+        a[0] * flow[0] + a[1] * flow[1] - psi_i * iz * ix - psi_g * (xx * gx + yx * gy),
+        a[1] * flow[0] + a[2] * flow[1] - psi_i * iz * iy - psi_g * (xy * gx + yy * gy),
+    ];
+    Equations {
+        a,
+        b,
+        ties: [0.0; 4],
+    }
 }
 
 fn pick(a: &Gray, b: &Gray, u: &[f32], v: &[f32]) -> (Vec<f32>, Vec<f32>) {
@@ -709,12 +773,9 @@ pub(super) fn flow_core(
         let (tu, tv, tvalid) = densify(a, b, &patches, &du, &dv);
         let (su, sv) = smooth(a, &tu, &tv, set.flow_sigma2());
         if set.refine_iters > 0 {
-            // DIS part three. The paper runs more fixed-point
-            // iterations at finer scales — θ_vo = 1·(s+1), s counting down from
-            // the coarsest — because that is where the field has the most detail
-            // left to resolve and the most room to be wrong.
-            let scale_from_coarse = levels - lvl;
-            let outer = set.refine_iters as usize * scale_from_coarse;
+            // DIS part three, with a round more for each finer level as the
+            // paper has it, up to the few these sweeps need.
+            let outer = set.refine_iters as usize * (levels - lvl).min(VR_ROUNDS);
             let (ru, rv, rvalid) = refine(a, b, &su, &sv, outer, lvl == 0);
             du = ru;
             dv = rv;

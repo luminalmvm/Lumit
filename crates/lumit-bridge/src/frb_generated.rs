@@ -43208,6 +43208,7 @@ impl SseDecode for crate::api::export::BridgeExportQueueItem {
         let mut var_id = <u32>::sse_decode(deserializer);
         let mut var_group = <Option<u32>>::sse_decode(deserializer);
         let mut var_groupName = <String>::sse_decode(deserializer);
+        let mut var_byScript = <bool>::sse_decode(deserializer);
         let mut var_comp = <uuid::Uuid>::sse_decode(deserializer);
         let mut var_compName = <String>::sse_decode(deserializer);
         let mut var_path = <String>::sse_decode(deserializer);
@@ -43224,6 +43225,7 @@ impl SseDecode for crate::api::export::BridgeExportQueueItem {
             id: var_id,
             group: var_group,
             group_name: var_groupName,
+            by_script: var_byScript,
             comp: var_comp,
             comp_name: var_compName,
             path: var_path,
@@ -44048,6 +44050,7 @@ impl SseDecode for crate::api::export::BridgeFormatCaps {
         let mut var_bitRate = <bool>::sse_decode(deserializer);
         let mut var_audioBitRate = <bool>::sse_decode(deserializer);
         let mut var_audioDepths = <Vec<u32>>::sse_decode(deserializer);
+        let mut var_audioRates = <Vec<u32>>::sse_decode(deserializer);
         let mut var_metadata = <bool>::sse_decode(deserializer);
         let mut var_colourSpaces = <Vec<String>>::sse_decode(deserializer);
         let mut var_maxFps = <u32>::sse_decode(deserializer);
@@ -44062,6 +44065,7 @@ impl SseDecode for crate::api::export::BridgeFormatCaps {
             bit_rate: var_bitRate,
             audio_bit_rate: var_audioBitRate,
             audio_depths: var_audioDepths,
+            audio_rates: var_audioRates,
             metadata: var_metadata,
             colour_spaces: var_colourSpaces,
             max_fps: var_maxFps,
@@ -60700,6 +60704,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::export::BridgeExportQueueItem
             self.id.into_into_dart().into_dart(),
             self.group.into_into_dart().into_dart(),
             self.group_name.into_into_dart().into_dart(),
+            self.by_script.into_into_dart().into_dart(),
             self.comp.into_into_dart().into_dart(),
             self.comp_name.into_into_dart().into_dart(),
             self.path.into_into_dart().into_dart(),
@@ -61725,6 +61730,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::export::BridgeFormatCaps {
             self.bit_rate.into_into_dart().into_dart(),
             self.audio_bit_rate.into_into_dart().into_dart(),
             self.audio_depths.into_into_dart().into_dart(),
+            self.audio_rates.into_into_dart().into_dart(),
             self.metadata.into_into_dart().into_dart(),
             self.colour_spaces.into_into_dart().into_dart(),
             self.max_fps.into_into_dart().into_dart(),
@@ -73143,6 +73149,7 @@ impl SseEncode for crate::api::export::BridgeExportQueueItem {
         <u32>::sse_encode(self.id, serializer);
         <Option<u32>>::sse_encode(self.group, serializer);
         <String>::sse_encode(self.group_name, serializer);
+        <bool>::sse_encode(self.by_script, serializer);
         <uuid::Uuid>::sse_encode(self.comp, serializer);
         <String>::sse_encode(self.comp_name, serializer);
         <String>::sse_encode(self.path, serializer);
@@ -73785,6 +73792,7 @@ impl SseEncode for crate::api::export::BridgeFormatCaps {
         <bool>::sse_encode(self.bit_rate, serializer);
         <bool>::sse_encode(self.audio_bit_rate, serializer);
         <Vec<u32>>::sse_encode(self.audio_depths, serializer);
+        <Vec<u32>>::sse_encode(self.audio_rates, serializer);
         <bool>::sse_encode(self.metadata, serializer);
         <Vec<String>>::sse_encode(self.colour_spaces, serializer);
         <u32>::sse_encode(self.max_fps, serializer);

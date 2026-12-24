@@ -910,6 +910,7 @@ pub(super) fn feed_effect_stack(
             feed_f64(h, lt);
             let plugin = lumit_core::fx::catalogue::BUILTIN_DEFS.get(&e.effect.match_name);
             h.update(&[plugin.map_or(0, |def| 1 + u8::from(def.switched_off()))]);
+            h.update(&plugin.map_or(0, |def| def.build()).to_le_bytes());
         }
         if e.effect.namespace == lumit_core::model::EffectNamespace::Builtin {
             if let Some(s) = lumit_core::fx::builtins::schema(&e.effect.match_name) {

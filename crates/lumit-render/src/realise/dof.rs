@@ -137,8 +137,8 @@ pub(crate) fn model_lens(
 /// into the distance softens towards its far end. A parent's scale comes in
 /// through the placement.
 ///
-/// `None` for a sharp layer: no camera, no depth of field, a 2D layer, one
-/// wholly behind the eye or off the frame, or one blurred under half a pixel.
+/// `None` with no depth of field, for a 2D layer, or for one wholly behind the
+/// eye, blurred under half a pixel or off the frame with all of its blur.
 pub(super) fn dof_blur(
     camera: Option<lumit_core::model::CameraPose>,
     l: &crate::draw::CompLayerDraw,
@@ -174,15 +174,6 @@ pub(super) fn dof_blur(
         return None;
     }
     if corners.iter().all(|c| c.z > 0.0) {
-        let seen = corners.map(|c| (c.x * zoom / c.z, c.y * zoom / c.z));
-        let off = |f: &dyn Fn((f32, f32)) -> bool| seen.iter().all(|&p| f(p));
-        if off(&|p| p.0 < -cw * 0.5)
-            || off(&|p| p.0 > cw * 0.5)
-            || off(&|p| p.1 < -ch * 0.5)
-            || off(&|p| p.1 > ch * 0.5)
-        {
-            return None;
-        }
         // The widest blur on screen is at the nearest or farthest corner. A
         // layer reaching past the eye is left to the shader, as its nearest
         // part is no corner.
@@ -190,6 +181,15 @@ pub(super) fn dof_blur(
             .iter()
             .map(|c| k * zoom * (c.z - focus).abs() / c.z)
             .fold(0.0, f32::max);
+        let seen = corners.map(|c| (c.x * zoom / c.z, c.y * zoom / c.z));
+        let off = |f: &dyn Fn((f32, f32)) -> bool| seen.iter().all(|&p| f(p));
+        if off(&|p| p.0 < -cw * 0.5 - widest)
+            || off(&|p| p.0 > cw * 0.5 + widest)
+            || off(&|p| p.1 < -ch * 0.5 - widest)
+            || off(&|p| p.1 > ch * 0.5 + widest)
+        {
+            return None;
+        }
         if widest * render_scale < 0.5 {
             return None;
         }

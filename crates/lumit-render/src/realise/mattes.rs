@@ -117,23 +117,16 @@ impl Realiser<'_> {
             let mut acc: Option<wgpu::Texture> = None;
             for k in 0..n {
                 let Some(frame) = sample_at(k) else { continue };
-                acc = Some(self.fx.accumulate_shutter_step(
-                    &self.ctx,
-                    acc.as_ref(),
-                    &frame,
-                    &matte,
-                    tw,
-                    th,
-                    ab.anchor,
-                    n as f32,
-                    k,
-                ));
+                acc = Some(self.fx.with_headroom(&self.ctx, |fx| {
+                    let (ctx, acc, n) = (&self.ctx, acc.as_ref(), n as f32);
+                    fx.accumulate_shutter_step(ctx, acc, &frame, &matte, tw, th, ab.anchor, n, k)
+                }));
             }
             // `n` is not zero — the empty case returned above — so the loop ran
             // at least once unless every sample failed to render, which is the
             // plain below rather than a panic.
             match acc {
-                Some(acc) => acc,
+                Some(acc) => self.fx.at_working_depth(&self.ctx, acc),
                 None => return below.clone(),
             }
         } else {
@@ -207,18 +200,14 @@ impl Realiser<'_> {
             // as its own picture would be: log footage read as
             // sRGB gates by the wrong shape, and a matte is
             // nothing but a shape.
-            self.kept_input(&m.rgba, (m.tex_w, m.tex_h), m.format, &m.colour_space)
+            let size = (m.tex_w, m.tex_h);
+            self.kept_input(&m.rgba, size, m.format, &m.colour_space, !m.fx.is_empty())
         };
         // As for a layer input: a comp comes out at the render scale.
         let (lw, lh) = (linear.width(), linear.height());
         let linear = if m.fx.is_empty() {
             linear
         } else {
-            let linear = if m.nested.is_some() {
-                linear
-            } else {
-                self.fx.premultiply(&self.ctx, &linear)
-            };
             let tables = self.load_tables(&m.own.colour_tables);
             // The matte source's **own** baked pictures, uploaded exactly as
             // the layer-input path uploads a referenced layer's. Without them

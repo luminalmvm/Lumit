@@ -587,7 +587,7 @@ pub struct Side<'a> {
     /// Makes a [`LayerInput::Late`] list from its layer-input slot and how many
     /// points the op's stream holds. `None` leaves such a slot absent.
     pub late: Option<&'a dyn Fn(usize, usize) -> LayerInput>,
-    pub neighbour: Option<&'a dyn Fn(i32) -> Option<Tex>>,
+    pub neighbour: Option<lumit_gpu::fx::temporal::Fetching<'a>>,
     pub most: Option<[u32; 2]>,
 }
 
@@ -1390,7 +1390,7 @@ pub fn run_ops(
                     late_streams.push((slot, stream));
                 }
             }
-            tex = gpu.run_in_room(fx, ctx, &tex, [across, down], w, h, params, aux);
+            tex = crate::gpufx_headroom::run(gpu, fx, ctx, &tex, [across, down], w, h, params, aux);
             // A raster grown about its middle. The passes below and every op
             // after this one read texel by texel, so what they compare against
             // (the Blend row's input, the generic matte's input, the matte) is

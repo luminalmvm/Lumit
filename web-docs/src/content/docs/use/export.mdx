@@ -22,8 +22,9 @@ queue does the writing. A composition written as shapes and keys rather than pix
    it asks.
 
 **Composition ▸ Add to export queue…** (`Ctrl+M`) opens the same dialogue. **Export** sets
-the queue running; **Add to queue** leaves the item waiting for you to start it. A queue
-that is already running exports it in its turn.
+the queue running; **Add to queue** leaves the item waiting until you press **Export**, or
+**Start** in the queue. Once the queue has exported everything in it, it stops, and what
+you add next waits too. An item added while the queue is running is exported in its turn.
 
 **Export** on the [Timeline](/panels/timeline/)'s top line opens it too, and so does
 **Export…** on a composition's right-click menu in the [Project panel](/panels/project/).
@@ -164,7 +165,7 @@ encoded in software. On macOS every export is encoded in software.
 
 - **Format**: **Video**, **Image sequence** or **Audio only**, then the formats of that kind.
 - **Write to**: the file, chosen with **Browse…**. A change of format changes its
-  extension. A right-click on the file has **Copy path**, **Browse…** and **Show in
+  extension, and any setting the new format cannot write goes to one it can. A right-click on the file has **Copy path**, **Browse…** and **Show in
   folder**.
 - **Also write**: up to three more files from the same frames, each a video or an image
   sequence, written beside the file as `<file name><suffix>.<extension>`. **Add a file**
@@ -245,7 +246,7 @@ timecode, counted from the composition's [**Start timecode**](/use/compositions/
 ### Audio
 
 **Sound** is *Auto*, which writes the composition's sound, or *Off*. Beside it on the row
-are the sample rate (44.1, 48 or 96 kHz), the sample width (16 bit, 24 bit for PCM or
+are the sample rate (44.1, 48 or 96 kHz, or those of them the format takes), the sample width (16 bit, 24 bit for PCM or
 **32 bit float** for WAV alone), **Stereo** or **Mono** (folded down), and the bit rate
 of AAC sound (128, 192, 256 or 320 kb/s). They start at 48 kHz, 16 bit, stereo and
 320 kb/s.
@@ -348,7 +349,8 @@ A cancelled or failed export removes what it wrote: its file, the frames of a se
 caption files and its **Also write** files. An earlier export it was to replace is put back, with
 its frames, stems and captions. That one waits beside the new one, with `.earlier1` on the end of its name, until the export is done.
 
-- **Start** sets the waiting rows running, and greys while the queue is running.
+- **Start** sets the waiting rows running. It is greyed out while the queue is running and
+  when nothing is waiting.
 - **Add compositions…** queues several compositions at once. See
   [Add several compositions](#add-several-compositions).
 - **Drag a waiting row** to move it up or down. A row that is running, has run, or has
