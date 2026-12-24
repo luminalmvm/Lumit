@@ -7511,6 +7511,7 @@ pub fn scanlines(
         interlace,
         mix,
         &[],
+        [1.0, 0.0],
     );
 }
 
@@ -7537,17 +7538,17 @@ pub fn scanlines_matted(
     interlace: bool,
     mix: f32,
     matte: &[f32],
+    rows: [f32; 2],
 ) {
     if intensity == 0.0 {
         return;
     }
     let original = rgba.to_vec();
-    let period = period_px.max(1.0);
+    let period = period_px.max(1.0 / rows[0]);
     for y in 0..h {
         for x in 0..w {
             let i = ((y * w + x) * 4) as usize;
             let k = matte_strength(matte, i).max(SCANLINES_MIN_K);
-            let pos_y = y as f32 + 0.5;
             let mut c = [
                 original[i],
                 original[i + 1],
@@ -7555,15 +7556,13 @@ pub fn scanlines_matted(
                 original[i + 3],
             ];
 
-            let yp = pos_y + roll_px;
-            let cell = yp / (period / k);
-            let cell_floor = cell.floor();
-            let t = cell - cell_floor;
-            let odd = (cell_floor as i64).rem_euclid(2) != 0;
-            let bright = k <= SCANLINES_MIN_K || (t < 0.5) != (interlace && odd);
             // The dark half's base is black (band 0), so eff_mult is
             // 1 − intensity there and 1 on the bright half.
-            let band = if bright { 1.0 } else { 0.0 };
+            let band = if k <= SCANLINES_MIN_K {
+                1.0
+            } else {
+                super::effects::scanlines::lit(y, roll_px, period / k, interlace, rows)
+            };
             let eff_mult = 1.0 - intensity * (1.0 - band);
             c[0] *= eff_mult;
             c[1] *= eff_mult;

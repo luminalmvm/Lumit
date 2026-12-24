@@ -211,7 +211,7 @@ fn scanlines_packed(
     );
     let p = Params::new(&bag);
     let (i, r) = effects::scanlines::Scanlines::derived_of(p);
-    effects::scanlines::Scanlines::read(p).packed(i, r)
+    effects::scanlines::Scanlines::read(p).packed(i, r, [1.0, 0.0])
 }
 
 /// What a Depth of field instance hands its kernel: the [`cpu::DofParams`] the
@@ -5546,7 +5546,7 @@ fn a_derived_roll_moves_with_the_raster() {
     let packed = |ops: &ResolvedStack| {
         let p = ops.get(0).expect("the scanlines op").params;
         let (i, r) = effects::scanlines::Scanlines::derived_of(p);
-        effects::scanlines::Scanlines::read(p).packed(i, r)
+        effects::scanlines::Scanlines::read(p).packed(i, r, [1.0, 0.0])
     };
 
     let mut ops = resolve(1.0);
