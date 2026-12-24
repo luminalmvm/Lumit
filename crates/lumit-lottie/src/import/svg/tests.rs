@@ -256,3 +256,19 @@ fn a_picture_is_cut_by_every_clip_path_round_it() {
     let corner = |n: usize| picture.masks[2].path.vertices[n].pos;
     assert_eq!((corner(0), corner(2)), ((0.25, 0.25), (0.5, 0.5)));
 }
+
+#[test]
+fn a_clips_separate_shapes_all_show_whichever_way_they_are_drawn() {
+    use lumit_core::mask::MaskMode;
+    let got = read(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+            <clipPath id="c"><rect width="40" height="40"/>
+            <path d="M60 60 V100 H100 V60 Z M70 70 H90 V90 H70 Z"/></clipPath>
+            <g id="clipped" clip-path="url(#c)"><rect width="100" height="100"/></g>
+            <rect width="5" height="5"/></svg>"##,
+    );
+    let clipped = comp(&got).layers.iter().find(|l| l.name == "clipped");
+    let modes: Vec<_> = clipped.unwrap().masks.iter().map(|m| m.mode).collect();
+    assert_eq!(modes, [MaskMode::Add, MaskMode::Subtract, MaskMode::Add]);
+    assert!(got.report.is_empty(), "{:?}", got.report);
+}
