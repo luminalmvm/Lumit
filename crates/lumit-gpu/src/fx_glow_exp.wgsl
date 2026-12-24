@@ -20,6 +20,7 @@ struct Params {
 @group(0) @binding(1) var orig: texture_2d<f32>;
 @group(0) @binding(2) var dst: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(3) var<uniform> p: Params;
+@group(0) @binding(5) var pairs: sampler;
 
 @compute @workgroup_size(8, 8)
 fn glow_exp_down(@builtin(global_invocation_id) gid: vec3<u32>) {
@@ -28,14 +29,12 @@ fn glow_exp_down(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (xy.x >= size.x || xy.y >= size.y) {
         return;
     }
-    let n = vec2<i32>(textureDimensions(src));
+    let texel = 1.0 / vec2<f32>(textureDimensions(src));
     var j = xy.x;
-    var len = n.x;
     var from_at = p.came_from.x;
     var to_at = p.goes_to.x;
     if (p.axis == 1u) {
         j = xy.y;
-        len = n.y;
         from_at = p.came_from.y;
         to_at = p.goes_to.y;
     }
@@ -44,15 +43,17 @@ fn glow_exp_down(@builtin(global_invocation_id) gid: vec3<u32>) {
     let hi = i32(ceil(c + p.step)) - 1;
     var acc = vec4<f32>(0.0);
     var ws = 0.0;
-    for (var i = lo; i <= hi; i++) {
-        let wt = 1.0 - abs(f32(i) - c) / p.step;
+    for (var i = lo; i <= hi; i += 2) {
+        let near = max(1.0 - abs(f32(i) - c) / p.step, 0.0);
+        let far = max(1.0 - abs(f32(i + 1) - c) / p.step, 0.0);
+        let wt = near + far;
         if (wt > 0.0) {
-            let k = clamp(i, 0, len - 1);
-            var at = vec2<i32>(k, xy.y);
+            let k = f32(i) + far / wt;
+            var at = vec2<f32>(k, f32(xy.y));
             if (p.axis == 1u) {
-                at = vec2<i32>(xy.x, k);
+                at = vec2<f32>(f32(xy.x), k);
             }
-            acc += wt * textureLoad(src, at, 0);
+            acc += wt * textureSampleLevel(src, pairs, (at + 0.5) * texel, 0.0);
             ws += wt;
         }
     }
@@ -112,7 +113,7 @@ fn glow_exp_up(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (xy.x >= size.x || xy.y >= size.y) {
         return;
     }
-    let n = vec2<i32>(textureDimensions(src));
+    let texel = 1.0 / vec2<f32>(textureDimensions(src));
     let u = (f32(xy.x) - p.goes_to.x + 0.5) / p.step - 0.5 + p.came_from.x;
     let v = (f32(xy.y) - p.goes_to.y + 0.5) / p.step - 0.5 + p.came_from.y;
     let jx = floor(u);
@@ -123,14 +124,17 @@ fn glow_exp_up(@builtin(global_invocation_id) gid: vec3<u32>) {
         wx = b_spline(u - jx);
         wy = b_spline(v - jy);
     }
-    let sx = clamp(vec4<i32>(i32(jx)) + vec4<i32>(-1, 0, 1, 2), vec4<i32>(0), vec4<i32>(n.x - 1));
-    let sy = clamp(vec4<i32>(i32(jy)) + vec4<i32>(-1, 0, 1, 2), vec4<i32>(0), vec4<i32>(n.y - 1));
+    let mx = wx.y + wx.z;
+    let my = wy.y + wy.z;
+    let gx = vec3<f32>(wx.x, mx, wx.w);
+    let gy = vec3<f32>(wy.x, my, wy.w);
+    let x = (vec3<f32>(jx - 1.0, jx + wx.z / mx, jx + 2.0) + 0.5) * texel.x;
+    let y = (vec3<f32>(jy - 1.0, jy + wy.z / my, jy + 2.0) + 0.5) * texel.y;
     var acc = vec4<f32>(0.0);
-    for (var k = 0; k < 4; k++) {
-        acc += wy[k] * (wx.x * textureLoad(src, vec2<i32>(sx.x, sy[k]), 0)
-            + wx.y * textureLoad(src, vec2<i32>(sx.y, sy[k]), 0)
-            + wx.z * textureLoad(src, vec2<i32>(sx.z, sy[k]), 0)
-            + wx.w * textureLoad(src, vec2<i32>(sx.w, sy[k]), 0));
+    for (var k = 0; k < 3; k++) {
+        acc += gy[k] * (gx.x * textureSampleLevel(src, pairs, vec2<f32>(x.x, y[k]), 0.0)
+            + gx.y * textureSampleLevel(src, pairs, vec2<f32>(x.y, y[k]), 0.0)
+            + gx.z * textureSampleLevel(src, pairs, vec2<f32>(x.z, y[k]), 0.0));
     }
     var halo = vec4<f32>(0.0);
     if (p.first == 0u) {
