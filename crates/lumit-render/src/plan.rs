@@ -31,6 +31,7 @@ mod collect;
 pub(crate) mod comp_clips;
 mod media_source;
 mod moments;
+mod outside;
 pub(crate) mod puppet_reference;
 mod synthesis_key;
 
@@ -302,6 +303,7 @@ pub struct PlanContext<'a> {
     pub(crate) magnified: f32,
     pub(crate) chain: &'a [f32],
     pub(crate) between: &'a [f64],
+    pub(crate) filed: Option<f64>,
 }
 
 /// The neighbour frames a Precomp or adjustment layer's stack reads at layer
@@ -389,6 +391,7 @@ pub fn collect_comp_jobs(
     if let Some(graph) = &comp.graph {
         // Viewed on its own or placed as a Precomp layer, so a picture Input's
         // preview item is drawn and has to be decoded (§5.11).
+        let moments = if ctx.filed.is_some() { &[] } else { moments };
         collect_graph_jobs(ctx, comp, graph, t, moments, jobs, visited, false);
         return;
     }
@@ -609,8 +612,10 @@ fn nested_graph_jobs(
     let Some(nested) = ctx.doc.comp(named) else {
         return;
     };
+    let moments = if ctx.filed.is_some() { &[] } else { moments };
     let ctx = &PlanContext {
         between: &[],
+        filed: None,
         ..*ctx
     };
     visited.push(named);
@@ -673,6 +678,7 @@ pub(crate) fn planned(
         magnified: 1.0,
         chain: &[],
         between: &[],
+        filed: None,
     };
     let mut jobs = Vec::new();
     let mut visited = vec![comp.id];

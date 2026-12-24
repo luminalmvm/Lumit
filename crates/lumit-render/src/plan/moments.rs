@@ -1,6 +1,7 @@
 use lumit_core::model::{Composition, Document, Layer};
 use uuid::Uuid;
 
+use lumit_core::fx::follow::{self, Follow};
 use lumit_core::fx::temporal::held_in;
 use lumit_core::group::retime::{GroupClocks, Moment};
 
@@ -50,6 +51,56 @@ pub(super) fn of_nested(
         );
     }
     (out, between)
+}
+
+fn held_as(layer: &Layer) -> Option<Layer> {
+    let (at, how) = follow::split(layer).filter(|(_, how)| *how == Follow::Hold)?;
+    Some(follow::inner(layer, at, how))
+}
+
+fn held_at(comp: &Composition, clocks: &GroupClocks<'_>, layer: &Layer, t: f64) -> Option<f64> {
+    if clocks.on(layer.id, t).is_some() {
+        return None;
+    }
+    let times = follow::times(comp, clocks, layer, t, t);
+    times.first().map(|held| held.time)
+}
+
+pub(super) fn under_hold(
+    doc: &Document,
+    comp: &Composition,
+    clocks: &GroupClocks<'_>,
+    layer: &Layer,
+    t: f64,
+) -> Vec<Moment> {
+    let Some((held, at)) = held_as(layer).zip(held_at(comp, clocks, layer, t)) else {
+        return Vec::new();
+    };
+    let own =
+        lumit_core::fx::moments::own_moments_at(doc, comp, clocks, &held, &Moment::plain(at), t);
+    let mut out = follow::times(comp, clocks, &held, at, at);
+    out.extend(own);
+    out
+}
+
+pub(super) fn of_held_nested(
+    ctx: &PlanContext<'_>,
+    (comp, layer, nested): (&Composition, &Layer, &Composition),
+    clocks: &GroupClocks<'_>,
+    (t, lt, st): (f64, f64, f64),
+    others: &[Moment],
+) -> (Vec<f64>, Vec<f64>) {
+    let Some((mut held, at)) = held_as(layer).zip(held_at(comp, clocks, layer, t)) else {
+        return Default::default();
+    };
+    held.effects
+        .retain(|e| e.effect.match_name != "accumulation_mb");
+    let ctx = &PlanContext {
+        between: &[],
+        ..*ctx
+    };
+    let within = (comp, &held, nested);
+    of_nested(ctx, within, clocks, (at, lt, st), (others, &[]), false)
 }
 
 pub(super) fn shown_by(

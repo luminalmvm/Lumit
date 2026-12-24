@@ -70,8 +70,10 @@ pub(super) fn plan(
         return;
     }
     visited.push(nested_id);
+    let frame_st = |filed| clip.nested_time(nested, clocks.local_time(layer, filed));
     let ctx = &PlanContext {
         between: &between,
+        filed: ctx.filed.map(frame_st),
         ..*ctx
     };
     collect_comp_jobs(ctx, nested, st, &nested_moments, jobs, visited, false);

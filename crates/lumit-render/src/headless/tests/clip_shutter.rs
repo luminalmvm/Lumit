@@ -162,3 +162,93 @@ fn accumulation_on_a_footage_clip_is_a_layers_and_follows_its_mix() {
         );
     }
 }
+
+fn with(name: &str, set: &[(&str, f64)]) -> EffectInstance {
+    let mut e = lumit_core::fx::builtins::instantiate(name).expect("effect");
+    for p in &mut e.params {
+        if let Some((_, value)) = set.iter().find(|(id, _)| *id == p.id) {
+            p.value = EffectValue::Float(Property::fixed(*value));
+        }
+    }
+    e
+}
+
+#[test]
+fn a_held_layer_shows_the_frames_its_time_effects_read_and_is_never_empty() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let Some((_fixture_dir, file)) = footage_fixture() else {
+        eprintln!("skipping: no ffmpeg CLI to write the footage fixture");
+        return;
+    };
+    let (w, h) = (320u32, 240u32);
+    let (mut doc, comp_id, _) = matrix_base(w, h, LinearColour([1.0; 4]));
+    let inner = push_comp(&mut doc, "Inner", w, h);
+    let deep = push_comp(&mut doc, "Deep", w, h);
+    let item = push_footage_item(&mut doc, file.to_str().unwrap());
+    let mut footage = matrix_layer("Clip", LayerKind::Footage { item }, w, h);
+    footage.retime = Some(eight_times());
+    let nested = |comp| matrix_layer("Nested", LayerKind::Precomp { comp }, w, h);
+    doc.comp_mut(inner).unwrap().layers = vec![footage.clone()];
+    doc.comp_mut(deep).unwrap().layers = vec![nested(inner)];
+    let mut clip = Clip::new(
+        ClipSource::Footage(item),
+        seconds(0),
+        seconds(1),
+        seconds(0),
+        seconds(1),
+    );
+    clip.retime = Some(eight_times());
+    let row = matrix_layer("Row", LayerKind::Sequence { clips: vec![clip] }, w, h);
+    let mut draw = |layers: Vec<lumit_core::model::Layer>, frame: u64| -> Vec<u8> {
+        let mut doc = doc.clone();
+        doc.comp_mut(comp_id).unwrap().layers = layers;
+        r.render_rgba(&std::sync::Arc::new(doc), comp_id, frame, 1.0)
+            .expect("render")
+            .0
+    };
+    let hold = || with("posterize_time", &[("rate", 6.0)]);
+    let echo = || with("echo", &[("echoes", 4.0), ("decay", 0.7)]);
+    let layers = [
+        ("footage", footage),
+        ("a clip", row),
+        ("a Precomp", nested(inner)),
+        ("a Precomp in a Precomp", nested(deep)),
+    ];
+    for (name, layer) in layers {
+        let mut shown = |effects: Vec<EffectInstance>, frame| {
+            let mut layer = layer.clone();
+            layer.effects = effects;
+            draw(vec![layer], frame)
+        };
+        let plain = shown(vec![with("blur", &[("radius", 0.0)])], 5);
+        let (held, trail) = (shown(vec![hold()], 7), shown(vec![echo()], 5));
+        let few = plain.len() / 400;
+        assert!(far(&held, &plain) < few, "{name} holds its frame");
+        assert!(far(&trail, &plain) > few, "{name} leaves a trail");
+        for frame in [5, 7] {
+            let got = shown(vec![echo(), hold()], frame);
+            let off = far(&got, &trail);
+            assert!(off < few, "{name} at {frame} keeps its trail: {off}");
+        }
+        let mut above = matrix_layer("Above", LayerKind::Adjustment, w, h);
+        above.effects.push(hold());
+        for frame in [5, 7] {
+            shown_first(&mut draw, &layer);
+            let got = draw(vec![above.clone(), layer.clone()], frame);
+            let off = far(&got, &plain);
+            assert!(off < few, "{name} at {frame} is there under a hold: {off}");
+        }
+    }
+}
+
+fn shown_first(
+    draw: &mut impl FnMut(Vec<lumit_core::model::Layer>, u64) -> Vec<u8>,
+    layer: &lumit_core::model::Layer,
+) {
+    let mut layer = layer.clone();
+    layer.effects = vec![with("blur", &[("radius", 0.0)])];
+    draw(vec![layer], 5);
+}

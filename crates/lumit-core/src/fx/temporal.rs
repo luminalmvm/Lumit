@@ -84,10 +84,17 @@ pub fn stack_posterize(
         })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hold {
+    Own,
+    Above,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Sampled {
     pub time: f64,
     pub held_on_group: Option<f64>,
+    pub hold: Option<Hold>,
 }
 
 impl Sampled {
@@ -128,6 +135,7 @@ pub fn posterize_sample_times(
     t_comp: f64,
 ) -> Vec<Sampled> {
     let mut below_hold = t_comp;
+    let mut above = None;
     let mut out = Vec::with_capacity(layers.len());
     for layer in layers {
         let own = clocks.comp_time(layer.id, below_hold);
@@ -139,17 +147,20 @@ pub fn posterize_sample_times(
             None => Sampled {
                 time: below_hold,
                 held_on_group: None,
+                hold: above,
             },
             Some(p) if grouped => {
                 let held = posterize_held_time(own, p.rate, p.phase);
                 Sampled {
                     time: below_hold + (held - own),
                     held_on_group: Some(crate::time::layer_time(held, layer.start_offset.0)),
+                    hold: above.or(Some(Hold::Own)),
                 }
             }
             Some(p) => Sampled {
                 time: posterize_held_time(below_hold, p.rate, p.phase),
                 held_on_group: None,
+                hold: above.or(Some(Hold::Own)),
             },
         });
         // A Posterize carried by an ADJUSTMENT layer holds every layer beneath
@@ -159,6 +170,7 @@ pub fn posterize_sample_times(
         if let Some(p) = &here {
             if layer.is_adjustment() {
                 below_hold = posterize_held_time(below_hold, p.rate, p.phase);
+                above = Some(Hold::Above);
             }
         }
     }
