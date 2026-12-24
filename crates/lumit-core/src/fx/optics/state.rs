@@ -46,6 +46,7 @@ pub enum LensRole {
     RoundnessNow,
     RoundnessShare,
     EdgeSquash,
+    Swirl,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -128,6 +129,7 @@ impl LensState {
         let f = self.fstop.unwrap_or(l.reference_fstop);
         let authored = f * vignette::AUTHORED_FSTOP / l.reference_fstop.max(0.1);
         let at = |i: usize| seidel::fstop_scales(authored)[i] / seidel::fstop_scales(f)[i];
+        let open = (l.reference_fstop / f.max(0.1)).clamp(0.0, 1.0);
         Some(match role {
             LensRole::K1 => l.k1 * c * size.powi(2),
             LensRole::K2 => l.k2 * c * size.powi(4),
@@ -174,8 +176,10 @@ impl LensState {
             LensRole::RoundnessShare => self.character_value(LensRole::RoundnessNow)? / 100.0,
             LensRole::EdgeSquash => {
                 let clip = self.character_value(LensRole::Clip)?;
-                (70.0 * vignette::clip_at_fstop(clip, f)).clamp(0.0, 100.0)
+                let clipped = 70.0 * vignette::clip_at_fstop(clip, f);
+                clipped.max(100.0 * l.cat_eye * c * open).clamp(0.0, 100.0)
             }
+            LensRole::Swirl => (100.0 * l.swirl * c * open).clamp(0.0, 100.0),
             _ => return None,
         })
     }
