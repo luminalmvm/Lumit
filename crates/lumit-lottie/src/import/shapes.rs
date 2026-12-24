@@ -679,15 +679,18 @@ fn outlined(fill: &mut Art, line: &Art) -> bool {
 fn entries(arts: Vec<Art>) -> Vec<ShapeEntry> {
     let mut runs: Vec<Vec<Art>> = Vec::new();
     for art in arts {
-        match runs.last_mut().map(Vec::as_mut_slice) {
-            Some([fill]) if art.item.combine == 0 && outlined(fill, &art) => {}
-            Some(_) if art.item.combine != 0 => {
-                if let Some(run) = runs.last_mut() {
-                    run.push(art);
+        if let Some(run) = runs.last_mut() {
+            if art.item.combine != 0 {
+                run.push(art);
+                continue;
+            }
+            if let [fill] = &mut run[..] {
+                if outlined(fill, &art) {
+                    continue;
                 }
             }
-            _ => runs.push(vec![art]),
         }
+        runs.push(vec![art]);
     }
     let mut out = Vec::new();
     for mut run in runs {

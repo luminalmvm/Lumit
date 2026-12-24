@@ -475,6 +475,7 @@ pub(super) fn fill_separated(properties: &mut [Property], separated: &[String], 
                 found.map_or_else(
                     || Property {
                         match_name: own.clone(),
+                        value_type: Some("float".to_string()),
                         value: Some(json!(middle)),
                         ..Property::default()
                     },

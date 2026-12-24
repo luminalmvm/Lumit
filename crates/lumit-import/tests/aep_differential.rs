@@ -587,7 +587,7 @@ fn every_stored_property_value_matches_after_effects() {
     // above the 646 the file actually stores, and asserted here against After
     // Effects' own numbers.
     assert_eq!(
-        agreed, 775,
+        agreed, 776,
         "static property values recovered exactly from the .aep"
     );
     assert_eq!(exempt, 6, "the exempt leaves, enumerated in the module doc");
