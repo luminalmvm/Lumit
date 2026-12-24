@@ -682,7 +682,7 @@ class _BrightnessRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       child: Row(
         children: [
-          menuTick(false),
+          MenuTick(false),
           Text(l10n.scopeBrightness, style: t.bodyPrimary),
           const SizedBox(width: 12),
           HouseSlider(

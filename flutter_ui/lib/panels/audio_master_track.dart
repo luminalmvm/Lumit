@@ -207,7 +207,7 @@ class MasterTrack {
               ),
             ),
           ),
-          child: MenuLabel(l10n.audioAutomation, ticked: false),
+          child: MenuLabel(l10n.audioAutomation),
         ),
         MenuRow(
           key: const ValueKey<String>('atl-master-reset'),
@@ -218,7 +218,7 @@ class MasterTrack {
             onChanged();
           },
           child: MenuLabel(l10n.audioResetVolume,
-              enabled: changed, ticked: false),
+              enabled: changed),
         ),
         const MenuDivider(),
         ...loudnessMenuRows(

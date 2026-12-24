@@ -208,7 +208,7 @@ Widget presetMoveToRow({
           ),
         ),
       ),
-      child: MenuLabel(l10n.presetMoveTo, ticked: false),
+      child: MenuLabel(l10n.presetMoveTo),
     );
 
 /// Where a preset called [name] goes in the library, asking first before one

@@ -231,7 +231,7 @@ List<Widget> audioLayerRows({
       onRename();
     },
     child: MenuLabel(l10n.rename,
-        action: renameAction, ticked: false, enabled: canRename),
+        action: renameAction, enabled: canRename),
   );
   final lock = switchRow('lock', l10n.switchLock, switches.locked,
       () => flip(BridgeLayerSwitch.locked, !switches.locked),
@@ -246,7 +246,7 @@ List<Widget> audioLayerRows({
       ]);
       onChanged();
     },
-    child: MenuLabel(l10n.menuDetachAudio, ticked: false),
+    child: MenuLabel(l10n.menuDetachAudio),
   );
   final delete = MenuRow(
     key: const ValueKey<String>('audio-menu-delete'),
@@ -256,7 +256,7 @@ List<Widget> audioLayerRows({
       each((t) => t.layer.delete());
     },
     child: MenuLabel(l10n.delete,
-        action: 'edit.delete.selection', ticked: false, enabled: !locked),
+        action: 'edit.delete.selection', enabled: !locked),
   );
   if (pictureRow) {
     return [rename, detach, lock, const MenuDivider(), delete];
@@ -283,7 +283,7 @@ List<Widget> audioLayerRows({
         each((t) => t.layer.setVolumeDb(
             value: levelReset(t.info.volumeDb, onClock(comp, t.layer), frame)));
       },
-      child: MenuLabel(l10n.audioResetVolume, ticked: false, enabled: volumeOff),
+      child: MenuLabel(l10n.audioResetVolume, enabled: volumeOff),
     ),
     MenuRow(
       key: const ValueKey<String>('audio-menu-reset-pan'),
@@ -293,7 +293,7 @@ List<Widget> audioLayerRows({
         each((t) => t.layer.setPan(
             value: levelReset(t.info.pan, onClock(comp, t.layer), frame)));
       },
-      child: MenuLabel(l10n.audioResetPan, ticked: false, enabled: panOff),
+      child: MenuLabel(l10n.audioResetPan, enabled: panOff),
     ),
     if (targets.any((t) => t.info.audioGainDb != 0))
       MenuRow(
@@ -304,7 +304,7 @@ List<Widget> audioLayerRows({
             if (t.info.audioGainDb != 0) t.layer.setAudioGainDb(db: 0);
           });
         },
-        child: MenuLabel(l10n.clipResetGain, ticked: false),
+        child: MenuLabel(l10n.clipResetGain),
       ),
     if (!isBus)
       MenuRow(
@@ -314,7 +314,7 @@ List<Widget> audioLayerRows({
           await normaliseLayers(app, comp, normaliseTargetDb, sounding,
               then: onChanged);
         },
-        child: MenuLabel(l10n.audioNormalise, ticked: false),
+        child: MenuLabel(l10n.audioNormalise),
       ),
     // Several at once, moved by one change so their balance holds.
     if (!isBus && sounding.length > 1)
@@ -325,7 +325,7 @@ List<Widget> audioLayerRows({
           normaliseTogether(app, normaliseTargetDb,
               layers: sounding, then: onChanged);
         },
-        child: MenuLabel(l10n.audioNormaliseTogether, ticked: false),
+        child: MenuLabel(l10n.audioNormaliseTogether),
       ),
     // The clip menu's loudness list, over every clip of the picked layers. A
     // layer that is one file has no loudness call yet, so it needs clips.
@@ -333,7 +333,6 @@ List<Widget> audioLayerRows({
       loudnessRow(
         key: 'audio-menu-loudness',
         close: closeParent,
-        tickColumn: true,
         onLoudness: (lufs) => normaliseClips(app, lufs, [
           for (final t in sounding)
             for (final c in t.info.clips) (t.layer, c.id),
@@ -345,7 +344,6 @@ List<Widget> audioLayerRows({
       loudnessRow(
         key: 'audio-menu-loudness-together',
         close: closeParent,
-        tickColumn: true,
         label: l10n.audioNormaliseLoudnessTogether,
         onLoudness: (lufs) => normaliseTogether(app, lufs,
             layers: sounding, then: onChanged, loudness: true),
@@ -357,7 +355,7 @@ List<Widget> audioLayerRows({
           closeParent();
           detectCompBeats(app, comp, layer: entry.layer);
         },
-        child: MenuLabel(l10n.menuDetectBeats, ticked: false),
+        child: MenuLabel(l10n.menuDetectBeats),
       ),
     ...extra,
     const MenuDivider(),
@@ -392,7 +390,7 @@ List<Widget> audioLayerRows({
           ],
         ),
       ),
-      child: MenuLabel(l10n.audioAutomation, ticked: false),
+      child: MenuLabel(l10n.audioAutomation),
     ),
     SubmenuRow(
       key: const ValueKey<String>('audio-menu-duck'),
@@ -402,7 +400,7 @@ List<Widget> audioLayerRows({
           targets: targets,
           dismiss: dismiss,
           onChanged: onChanged),
-      child: MenuLabel(l10n.audioLowerBehind, ticked: false),
+      child: MenuLabel(l10n.audioLowerBehind),
     ),
     if (canDetach) detach,
     SubmenuRow(
@@ -410,7 +408,7 @@ List<Widget> audioLayerRows({
       closeParent: closeParent,
       submenu: (dismiss) => audioEffectFlyout(dismiss,
           (name) => each((t) => t.layer.addEffect(name: name))),
-      child: MenuLabel(l10n.audioAddEffect, ticked: false),
+      child: MenuLabel(l10n.audioAddEffect),
     ),
     const MenuDivider(),
     MenuRow(
@@ -423,7 +421,7 @@ List<Widget> audioLayerRows({
         onChanged();
       },
       child: MenuLabel(l10n.menuDuplicate,
-          action: duplicateAction, ticked: false, enabled: !locked),
+          action: duplicateAction, enabled: !locked),
     ),
     SubmenuRow(
       key: const ValueKey<String>('audio-menu-label'),
@@ -436,7 +434,7 @@ List<Widget> audioLayerRows({
           });
         }),
       ),
-      child: MenuLabel(l10n.tipLabelColour, ticked: false),
+      child: MenuLabel(l10n.tipLabelColour),
     ),
     const MenuDivider(),
     delete,
@@ -447,8 +445,7 @@ List<Widget> audioLayerRows({
 /// track keeps its pitch, and the picked clips' level brought to the Normalise
 /// target or back to 0 dB. A row given no action is left out, except Reset gain
 /// where [resetGainShown], which greys while no picked clip is off 0 dB.
-/// [tickColumn] leaves room for a tick on every row, for a menu whose rows all
-/// keep one. [onLoudness] normalises to a loudness, in LUFS, picked from a list.
+/// [onLoudness] normalises to a loudness, in LUFS, picked from a list.
 /// [onTogether], for a pick of several, moves them all by one change: null for
 /// the Normalise target, or a loudness in LUFS.
 List<Widget> soundClipRows({
@@ -460,7 +457,6 @@ List<Widget> soundClipRows({
   ValueChanged<double?>? onTogether,
   bool resetGainShown = false,
   VoidCallback? onResetGain,
-  bool tickColumn = false,
 }) {
   Widget row(String key, String label, VoidCallback? act, {bool? ticked}) =>
       MenuRow(
@@ -471,7 +467,7 @@ List<Widget> soundClipRows({
           act?.call();
         },
         child: MenuLabel(label,
-            ticked: ticked ?? (tickColumn ? false : null),
+            ticked: ticked,
             enabled: act != null),
       );
   return [
@@ -485,13 +481,11 @@ List<Widget> soundClipRows({
       loudnessRow(
           key: 'sound-clip-loudness',
           close: close,
-          tickColumn: tickColumn,
           onLoudness: onLoudness),
     if (onTogether != null && onLoudness != null)
       loudnessRow(
           key: 'sound-clip-loudness-together',
           close: close,
-          tickColumn: tickColumn,
           label: l10n.audioNormaliseLoudnessTogether,
           onLoudness: onTogether),
     if (resetGainShown) row('reset-gain', l10n.clipResetGain, onResetGain),
@@ -502,7 +496,6 @@ Widget loudnessRow({
   required String key,
   required VoidCallback close,
   required ValueChanged<double> onLoudness,
-  bool tickColumn = false,
   String? label,
 }) =>
     SubmenuRow(
@@ -527,8 +520,7 @@ Widget loudnessRow({
           ],
         ),
       ),
-      child: MenuLabel(label ?? l10n.audioNormaliseLoudness,
-          ticked: tickColumn ? false : null),
+      child: MenuLabel(label ?? l10n.audioNormaliseLoudness),
     );
 
 /// What a track head adds to [audioLayerRows], the same in the Cut and Audio
@@ -547,7 +539,7 @@ List<Widget> soundHeadRows({
   VoidCallback? resetHeight,
 }) {
   Widget row(String key, String label, VoidCallback? act,
-          {String? action, bool ticked = false}) =>
+          {String? action, bool? ticked}) =>
       MenuRow(
         key: ValueKey<String>('sound-head-$key'),
         enabled: act != null,
@@ -667,7 +659,7 @@ List<Widget> audioRouteRows({
           ],
         ),
       ),
-      child: MenuLabel(l10n.audioRouteOutput, ticked: false),
+      child: MenuLabel(l10n.audioRouteOutput),
     ),
     if (reachable.isNotEmpty)
       SubmenuRow(
@@ -705,7 +697,7 @@ List<Widget> audioRouteRows({
             ],
           ),
         ),
-        child: MenuLabel(l10n.audioRouteSendTo, ticked: false),
+        child: MenuLabel(l10n.audioRouteSendTo),
       ),
     if (info.sends.isNotEmpty)
       SubmenuRow(
@@ -736,7 +728,7 @@ List<Widget> audioRouteRows({
             ],
           ),
         ),
-        child: MenuLabel(l10n.audioSendMute, ticked: false),
+        child: MenuLabel(l10n.audioSendMute),
       ),
   ];
 }

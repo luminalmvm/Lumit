@@ -426,8 +426,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
             () => _invertKey(to),
             ticked: _inverted(to)),
         _row('grade-nodes-key-remove', l10n.gradeKeyRemove, close,
-            () => _rewire(null, null, drop: to.id, name: 'Remove key wire'),
-            ticked: false),
+            () => _rewire(null, null, drop: to.id, name: 'Remove key wire')),
       ];
 
   static int _choice(BridgeEffectInstanceInfo e, String id) {
@@ -725,11 +724,10 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
               close,
               () => _add(kind, after),
               enabled: group || canAddGradeNode(ui, kind),
-              ticked: false,
               action: 'grade.node.${kind.name}'),
       _row('grade-nodes-add-warper', l10n.gradeAddWarper, close,
           () => addGradeEffectNode(app, ui, colourWarperName, after: after),
-          enabled: canAddGradeEffect(ui), ticked: false),
+          enabled: canAddGradeEffect(ui)),
       if (!group)
         if (_sharedAddRow(close, after) case final row?) row,
     ];
@@ -755,7 +753,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
               for (final n in shared)
                 _row('grade-nodes-add-shared-${n.id}', n.name, dismiss,
                     () => _addShared(n.id, after),
-                    enabled: !uses(n), ticked: false),
+                    enabled: !uses(n)),
             ],
           ),
         ),
@@ -840,52 +838,43 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
             () => _bypass(e),
             ticked: !e.enabled),
         _row('grade-nodes-reset', l10n.gradeResetNode, close,
-            () => shared == null ? _reset(e.id) : _resetShared(shared),
-            ticked: false),
+            () => shared == null ? _reset(e.id) : _resetShared(shared)),
         _row('grade-nodes-rename', l10n.renameEllipsis, close,
-            () => setState(() => _renaming = e.id),
-            ticked: false),
+            () => setState(() => _renaming = e.id)),
         _row('grade-nodes-delete', l10n.gradeDeleteNode, close,
-            () => _delete(e.id),
-            ticked: false),
+            () => _delete(e.id)),
       ],
       [
         if (own && shared == null && gradeEffectNames.contains(e.name))
           _row('grade-nodes-share', l10n.gradeShareNode, close,
-              () => _share(e.id),
-              ticked: false),
+              () => _share(e.id)),
         if (shared != null)
           _row('grade-nodes-unshare', l10n.gradeUnshareNode, close,
-              () => _unshare(e, shared),
-              ticked: false),
+              () => _unshare(e, shared)),
       ],
       [
         if (own)
           _row('grade-nodes-cdl-import', l10n.gradeImportCdl, close,
-              () => importCdlFile(context, app, ui, after: e.id),
-              ticked: false),
+              () => importCdlFile(context, app, ui, after: e.id)),
         if (cdlNode != null && cdlExportable(cdlName))
           _row('grade-nodes-cdl-export', l10n.gradeExportCdl, close,
               () => exportCdlFile(app, ui, cdlNode,
-                  name: shared?.name ?? e.customName),
-              ticked: false),
+                  name: shared?.name ?? e.customName)),
       ],
       [
         if (own)
-          _row('grade-nodes-copy', l10n.gradeCopyNode, close, () => _copy(e.id),
-              ticked: false),
+          _row('grade-nodes-copy', l10n.gradeCopyNode, close, () => _copy(e.id)),
         if (own)
           _row('grade-nodes-paste', l10n.gradePasteNode, close,
               () => _paste(e.id),
-              enabled: _canPaste, ticked: false),
+              enabled: _canPaste),
         if (own && shot != null)
           _row('grade-nodes-look', l10n.gradeSaveLook, close,
               () => saveShotLook(context, app, ui, shot),
-              enabled: hasGrade(ui), ticked: false),
+              enabled: hasGrade(ui)),
         if (own)
           _row('grade-nodes-reveal', l10n.gradeRevealInEffectControls, close,
-              () => _reveal(e.id),
-              ticked: false),
+              () => _reveal(e.id)),
       ],
     ]);
   }
@@ -899,13 +888,12 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
         if (own)
           _row('grade-nodes-paste-end', l10n.gradePasteNode, close,
               () => _paste(null),
-              enabled: _canPaste, ticked: false),
+              enabled: _canPaste),
       ],
       [
         if (own && hasGrade(ui))
           _row('grade-nodes-reset-grade', l10n.gradeResetAll, close,
-              () => resetGrade(app, ui),
-              ticked: false),
+              () => resetGrade(app, ui)),
         if (own && hasGrade(ui))
           _row('grade-nodes-bypass-grade', l10n.gradeBypassAll, close,
               () => bypassGrade(app, ui),

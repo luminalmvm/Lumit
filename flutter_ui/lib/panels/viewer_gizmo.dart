@@ -3362,8 +3362,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
               submenu: (dismiss) => viewerLayerFlyout(
                   context, dismiss, top?.id ?? picked.first),
               child: MenuLabel(
-                  top == null ? l10n.menuLayer : names[top.id] ?? l10n.menuLayer,
-                  ticked: false),
+                  top == null ? l10n.menuLayer : names[top.id] ?? l10n.menuLayer),
             ),
           if (under.length > 1)
             viewerSub(
@@ -3724,7 +3723,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
             closeParent: close,
             submenu: (dismiss) =>
                 menuEntriesFlyout(transformRows(app, widget.uiState), dismiss),
-            child: MenuLabel(l10n.menuTransform, ticked: false),
+            child: MenuLabel(l10n.menuTransform),
           ),
         ];
       },

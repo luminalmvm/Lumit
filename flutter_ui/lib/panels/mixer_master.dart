@@ -167,7 +167,6 @@ class _MasterStripState extends State<MasterStrip> {
           current: _target,
           close: () => close(null),
           onChanged: widget.onChanged,
-          tickColumn: false,
         ),
         const MenuDivider(),
         ...meterRows(_ui, () => close(null)),

@@ -72,15 +72,15 @@ class ViewerMenuHost {
 
 typedef PathEnd = ({UuidValue layer, UuidValue path, int index, bool shape});
 
-/// One row of a Viewer menu. Null [pick] draws it disabled. [ticked] is the tick
-/// column, which every row in a Viewer menu keeps so the names share one edge.
+/// One row of a Viewer menu. Null [pick] draws it disabled. [ticked] is for a
+/// row that can be ticked.
 Widget viewerRow(
   String text,
   VoidCallback? pick,
   VoidCallback close, {
   String? id,
   String? action,
-  bool ticked = false,
+  bool? ticked,
 }) =>
     MenuRow(
       key: id == null ? null : ValueKey<String>(id),
@@ -111,7 +111,7 @@ Widget viewerSub(
           ),
         ),
       ),
-      child: MenuLabel(text, ticked: false),
+      child: MenuLabel(text),
     );
 
 class ViewerRightClick extends StatelessWidget {
@@ -784,7 +784,7 @@ void showViewerPictureMenu({
           closeParent: close,
           submenu: (dismiss) =>
               menuEntriesFlyout(_newLayerRows(context, app), dismiss),
-          child: MenuLabel(l10n.menuNew, ticked: false),
+          child: MenuLabel(l10n.menuNew),
         ),
         viewerRow(
             l10n.menuPaste,

@@ -2700,7 +2700,7 @@ void _showPaneMenu(
                 close(null);
                 onClose(pane);
               },
-              child: MenuLabel(l10n.closePanel, ticked: false),
+              child: MenuLabel(l10n.closePanel),
             ),
             if (others.isNotEmpty)
               MenuRow(
@@ -2709,7 +2709,7 @@ void _showPaneMenu(
                   close(null);
                   dock!._closeOthers(pane, group!);
                 },
-                child: MenuLabel(l10n.closeOtherPanels, ticked: false),
+                child: MenuLabel(l10n.closeOtherPanels),
               ),
             if (maximised != null)
               MenuRow(
@@ -2737,7 +2737,7 @@ void _showPaneMenu(
                   dock!._float(pane);
                 },
                 child: MenuLabel(l10n.panelToNewWindow,
-                    action: 'panel.float', ticked: false),
+                    action: 'panel.float'),
               ),
               if (groupFloats)
                 MenuRow(
@@ -2746,7 +2746,7 @@ void _showPaneMenu(
                     close(null);
                     dock!._float(pane, group: true);
                   },
-                  child: MenuLabel(l10n.groupToNewWindow, ticked: false),
+                  child: MenuLabel(l10n.groupToNewWindow),
                 ),
               if (floating != null)
                 MenuRow(
@@ -2756,7 +2756,7 @@ void _showPaneMenu(
                     dock!._dockPane(pane);
                   },
                   child: MenuLabel(l10n.panelToMainWindow,
-                      action: 'panel.dock', ticked: false),
+                      action: 'panel.dock'),
                 ),
               if (floating != null)
                 MenuRow(
@@ -2775,7 +2775,7 @@ void _showPaneMenu(
                 key: const ValueKey('tab-menu-add'),
                 closeParent: () => close(null),
                 submenu: (dismiss) => _addPanelMenu(dock, pane, dismiss),
-                child: MenuLabel(l10n.addPanel, ticked: false),
+                child: MenuLabel(l10n.addPanel),
               ),
             ],
             if (group != null) ...[
@@ -2818,7 +2818,7 @@ void _showPaneMenu(
                   close(null);
                   ui.resetLayout();
                 },
-                child: MenuLabel(l10n.menuResetWorkspace, ticked: false),
+                child: MenuLabel(l10n.menuResetWorkspace),
               ),
             ],
           ],

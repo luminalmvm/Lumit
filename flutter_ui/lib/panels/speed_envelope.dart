@@ -859,7 +859,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
           key: ValueKey<String>(key),
           enabled: enabled,
           onPressed: () => close(answer),
-          child: MenuLabel(label, ticked: false, enabled: enabled),
+          child: MenuLabel(label, enabled: enabled),
         );
     final picked = await showMenuAt<Object>(
       context: context,

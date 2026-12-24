@@ -408,7 +408,7 @@ class _MixerStripState extends State<MixerStrip> {
             });
             _changed();
           },
-          child: MenuLabel(l10n.mixerNewBus, ticked: false),
+          child: MenuLabel(l10n.mixerNewBus),
         ),
       ],
     );
