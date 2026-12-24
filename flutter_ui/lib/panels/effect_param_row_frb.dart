@@ -75,6 +75,7 @@ import 'param_row_menu.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'property_link.dart';
 import 'package:syntax_highlight/syntax_highlight.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 
 /// Where a **logarithmic** slider's thumb sits, and what it is worth there.
 ///
@@ -788,7 +789,7 @@ class EffectParamRowFrb extends StatelessWidget {
       for (var frame = info.inFrame;
           frame <= math.max(info.inFrame, info.outFrame - 1);
           frame++) {
-        final time = timeOfFrame(comp, frame);
+        final time = timeOfFrame(flatComp(comp), frame);
         final worked = _colourWorked(owner, value.field0, time);
         for (var i = 0; i < 4; i++) {
           keys[i].add(BridgeKeyframe(

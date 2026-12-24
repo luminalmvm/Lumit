@@ -43,6 +43,7 @@ import 'timeline_extras_frb.dart' show showMenuAt;
 import 'timeline_mask_rows_frb.dart' show RowButton;
 import 'layer_fold_frb.dart' show animatorsPath;
 import 'text_animator_rows_frb.dart';
+import 'package:lumit_flutter/state/comp_time.dart';
 
 // ---- Selectors ------------------------------------------------------------
 
@@ -685,7 +686,7 @@ class SelectorCurvePreview extends StatelessWidget {
         final seconds = comp == null
             ? 0.0
             : rationalSeconds(
-                comp.timeOfFrame(frame: ui.playheadFrame.value));
+                timeOfFrame(onClock(comp, layer), ui.playheadFrame.value));
         final live = liveSelector.value;
         final s = live != null &&
                 live.layer == layer?.internallayerId &&

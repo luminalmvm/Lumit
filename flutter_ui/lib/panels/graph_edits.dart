@@ -817,15 +817,20 @@ bool plantKeyOnChannels({
   required int fpsNum,
   required int fpsDen,
 }) {
-  final seconds = frame / (fps <= 0 ? 1 : fps);
   final edits = <GraphChannel, BridgeScalar>{};
   for (final channel in channels) {
     if (channel.isPath) continue;
     final keys = channel.keys;
     if (keys.isEmpty) continue;
-    if (keys.any((k) => keyHeldFrame(k, fps) == (frame + 1e-6).floor())) continue;
+    if (channel.keyedAt(frame, fps)) continue;
     edits[channel] = BridgeScalar.keyframed(withKeyAt(
-        keys, frame, evaluateKeys(keys, seconds), fps, fpsNum, fpsDen));
+        keys,
+        frame,
+        evaluateKeys(keys, channel.secondsAt(frame, fps)),
+        fps,
+        fpsNum,
+        fpsDen,
+        channel.on));
   }
   if (edits.isEmpty) return false;
   commitChannelEdits(edits);
@@ -1044,7 +1049,7 @@ List<double> selectedKeyFrames({
     final keys = channel.keys;
     for (var i = 0; i < keys.length; i++) {
       if (selectedKeys.contains('${channel.id}#$i')) {
-        out.add(keyFrame(keys[i], fps));
+        out.add(laneKeyFrame(keys[i], fps, channel.on));
       }
     }
   }
@@ -1090,7 +1095,7 @@ void moveSelectedKeys({
         next.add(keys[i]);
         continue;
       }
-      final was = keyFrame(keys[i], fps);
+      final was = laneKeyFrame(keys[i], fps, channel.on);
       final now = frameOf(channel, was);
       if (now == was && !swapSides) {
         next.add(keys[i]);
@@ -1104,7 +1109,7 @@ void moveSelectedKeys({
               retime: channel.retime || channel.groupRetime != null)
           : (keys[i].interpIn, keys[i].interpOut);
       next.add(BridgeKeyframe(
-        time: timeOfSubframe(now, fpsNum, fpsDen),
+        time: timeOfSubframe(now, fpsNum, fpsDen, channel.on),
         value: keys[i].value,
         interpIn: into,
         interpOut: out,

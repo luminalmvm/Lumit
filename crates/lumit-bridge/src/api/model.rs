@@ -432,6 +432,7 @@ impl LayerReference {
             })
             .ok_or(BridgeError::InvalidPreset)?;
         let (comp, layer) = (self.composition()?, self.item()?);
+        let at_frame = lumit_core::group::retime::shown_frame(&comp, layer.id, at_frame);
         let at = (comp.frame_rate.time_of_frame(at_frame.max(0)))
             .and_then(|t| t.delta(layer.start_offset))
             .map_err(|_| BridgeError::InvalidTime)?;
