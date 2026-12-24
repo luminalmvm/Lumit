@@ -382,7 +382,7 @@ these holds:
   style.
 - A visible layer in the nested composition uses a matte, is an adjustment layer with an
   enabled effect or a blend mode other than Normal, or carries
-  [Smoke and fire](/effects/generate/smoke-and-fire/).
+  [Smoke and fire](/effects/generate/smoke-and-fire/) or [Cloud](/effects/generate/cloud/).
 - The nested composition is a [node graph](/use/node-graphs/).
 
 ## Adjustment
@@ -493,7 +493,8 @@ model brings stay on beside it. The fixed 3D views leave the background out. A v
 other than **Final** ignore the light. A layer it reads is never drawn, its row says **source**
 and its eye does nothing.
 
-The 3D layers and models in a collapsed precomp take the lights of the composition it sits in.
+The 3D layers and models in a collapsed precomp take the lights of the composition it sits in. Its
+own lights still light them, but for an environment light, and its lights' beams don't show.
 
 **Material options**, beside Transform on a 3D layer, sets how it takes the lights:
 
