@@ -460,7 +460,7 @@ pub fn hard_range(kind: &ParamKind) -> (Option<f64>, Option<f64>) {
     }
 }
 
-fn within_hard_range(p: &ParamDef, v: f64) -> f64 {
+fn within_hard_range(p: &ParamSchema, v: f64) -> f64 {
     let (lo, hi) = hard_range(&p.kind);
     if p.unit == Unit::Degrees && lo == Some(-3600.0) && hi == Some(3600.0) && v.is_finite() {
         return if v.abs() > 3600.0 { v % 360.0 } else { v };
