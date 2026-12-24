@@ -863,3 +863,5 @@ fn position_alone_leaves_rotation_and_scale_as_they_were() {
         );
     }
 }
+
+mod placed;
