@@ -1905,7 +1905,7 @@
   "flutter_ui/lib/panels/graph_lens_guides.dart": 67,
   "flutter_ui/lib/panels/graph_maths.dart": 453,
   "flutter_ui/lib/panels/graph_menus.dart": 23,
-  "flutter_ui/lib/panels/graph_painters.dart": 13,
+  "flutter_ui/lib/panels/graph_painters.dart": 11,
   "flutter_ui/lib/panels/graph_panel.dart": 826,
   "flutter_ui/lib/panels/graph_ties.dart": 70,
   "flutter_ui/lib/panels/hierarchy_panel_frb.dart": 26,
