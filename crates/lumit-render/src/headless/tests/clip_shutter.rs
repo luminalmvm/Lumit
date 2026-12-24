@@ -253,6 +253,22 @@ fn shown_first(
     draw(vec![layer], 5);
 }
 
+fn slowed(
+    retime: Property,
+    members: &[&lumit_core::model::Layer],
+) -> lumit_core::group::LayerGroup {
+    lumit_core::group::LayerGroup {
+        id: Uuid::now_v7(),
+        name: "Slow".into(),
+        label: 0,
+        position: None,
+        pass_through: false,
+        retime: Some(retime),
+        members: members.iter().map(|l| l.id).collect(),
+        effects: Vec::new(),
+    }
+}
+
 #[test]
 fn datamosh_in_a_slowed_group_steps_the_groups_own_frames() {
     let Ok(mut r) = HeadlessRenderer::shared() else {
@@ -294,16 +310,7 @@ fn datamosh_in_a_slowed_group_steps_the_groups_own_frames() {
             layer.effects = effects;
             let comp = doc.comp_mut(comp_id).unwrap();
             if slow {
-                comp.groups.push(lumit_core::group::LayerGroup {
-                    id: Uuid::now_v7(),
-                    name: "Slow".into(),
-                    label: 0,
-                    position: None,
-                    pass_through: false,
-                    retime: Some(ramp(0.0, 0.5, 1)),
-                    members: vec![layer.id],
-                    effects: Vec::new(),
-                });
+                comp.groups.push(slowed(ramp(0.0, 0.5, 1), &[&layer]));
             }
             comp.layers = vec![layer];
             r.render_rgba(&std::sync::Arc::new(doc), comp_id, frame, 1.0)
@@ -317,4 +324,51 @@ fn datamosh_in_a_slowed_group_steps_the_groups_own_frames() {
         let off = far(&shown(mosh(), true, 20), &moshed);
         assert!(off < few, "{name} moshes as it does at full speed: {off}");
     }
+}
+
+#[test]
+fn a_row_of_compositions_read_as_a_matte_keeps_to_its_slowed_group() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (w, h) = (32u32, 32u32);
+    let (mut doc, comp_id, white) = matrix_base(w, h, LinearColour([1.0; 4]));
+    let full = push_comp(&mut doc, "Full", w, h);
+    let empty = push_comp(&mut doc, "Empty", w, h);
+    let solid = || matrix_layer("Solid", LayerKind::Solid { def: white }, w, h);
+    doc.comp_mut(full).unwrap().layers = vec![solid()];
+    doc.comp_mut(empty).unwrap().layers = Vec::new();
+    let half = Rational::new(1, 2).unwrap();
+    let clips = [(empty, 0), (full, 1)].map(|(comp, at)| {
+        let start = Rational::new(at, 2).unwrap();
+        Clip::new(ClipSource::Comp(comp), seconds(0), half, start, half)
+    });
+    let kind = LayerKind::Sequence {
+        clips: clips.into(),
+    };
+    let mut row = matrix_layer("Row", kind, w, h);
+    row.switches.visible = false;
+    let mut shown = solid();
+    shown.matte = Some(lumit_core::model::MatteRef {
+        layer: row.id,
+        channel: lumit_core::model::MatteChannel::Alpha,
+        inverted: false,
+        source: Default::default(),
+    });
+    let mut lit = |slow: bool, frame: u64| {
+        let mut doc = doc.clone();
+        let comp = doc.comp_mut(comp_id).unwrap();
+        comp.background = LinearColour::BLACK;
+        if slow {
+            comp.groups.push(slowed(ramp(0.0, 1.0, 2), &[&shown, &row]));
+        }
+        comp.layers = vec![shown.clone(), row.clone()];
+        let doc = std::sync::Arc::new(doc);
+        let (rgba, ..) = r.render_rgba(&doc, comp_id, frame, 1.0).expect("render");
+        rgba.chunks_exact(4).filter(|p| p[0] > 200).count()
+    };
+    let all = (w * h) as usize;
+    assert_eq!((lit(false, 10), lit(false, 25)), (0, all));
+    assert_eq!((lit(true, 20), lit(true, 50)), (0, all));
 }

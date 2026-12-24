@@ -1117,8 +1117,8 @@ fn comp_walk(
             let draws = comp_walk(
                 doc,
                 &within,
-                t_comp,
-                frame_t,
+                clocks.comp_time(src.id, t_comp),
+                clocks.comp_time(src.id, frame_t),
                 pixels_by_layer,
                 &mut visited_path.clone(),
                 keys,
