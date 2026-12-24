@@ -633,7 +633,6 @@ class GraphNodeCard extends StatelessWidget {
   Widget _socket(LumitTheme t, BridgePort port, {required bool isInput}) {
     final lit = snap?.isInput == isInput && snap?.port.id == port.id;
     return LumitTooltip(
-      // An output beside a control is drawn without its name.
       message: isInput || port.label.isEmpty
           ? graphPortWord(port.portType)
           : '${engineLabel(port.label)} · ${graphPortWord(port.portType)}',

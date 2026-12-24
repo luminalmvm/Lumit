@@ -613,7 +613,6 @@ class CutTrackPainter extends CustomPainter {
       bool seamRight = false,
       double covered = 0}) {
     final id = clip.id.toString();
-    // The name starts clear of a transition drawn over the head.
     final nameFrom = clipEdgeWidth + 4 + covered;
     // The clip's own colour where it has one, else its angle's, else its
     // track's.

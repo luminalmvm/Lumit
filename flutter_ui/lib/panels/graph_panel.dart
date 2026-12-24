@@ -675,8 +675,7 @@ GraphLayout _layoutOf(
         node.node is BridgeNodeRef_Source && node.inputs.isNotEmpty;
     // A Text layer's Source carries its animators' numbers as sockets and has
     // no twirl to open it by, so it stands open: a shut box draws only the
-    // sockets already wired, which would leave nothing to wire to. So does the
-    // Layer out, for its Volume.
+    // sockets already wired, which would leave nothing to wire to.
     final open = exposed.contains(key) ||
         isDriver ||
         node.node is BridgeNodeRef_Out ||

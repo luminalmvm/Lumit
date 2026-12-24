@@ -529,7 +529,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       _footageFrames[id] = null;
       footageInfoOf(entry, asked)?.then((info) {
         if (!mounted) return;
-        // A missing file keeps the eye: what it holds is not known.
         if (info == null) return;
         setState(() {
           _hasPicture[id] = info.videoCodec != null;
@@ -3147,7 +3146,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     );
   }
 
-  /// The graph on the picked lane keys, still picked.
   void _openKeysInGraph() {
     if (_graph) return;
     final paths = {

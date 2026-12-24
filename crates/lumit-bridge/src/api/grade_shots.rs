@@ -58,7 +58,6 @@ impl CompositionReference {
                 .map_or("", |i| names[i].1)
         };
 
-        // A reference to a group with nothing switched on in it grades nothing.
         let draws = |e: &EffectInstance| match lumit_core::fx::effects::grade_group::group_of(e) {
             Some(id) => lumit_core::grade::groups::group(&doc, id)
                 .is_some_and(|g| g.pre.iter().chain(&g.post).any(|e| e.enabled)),
@@ -297,7 +296,6 @@ pub(crate) fn shot_in(
         .filter(|l| gradeable(l))
         .ok_or(BridgeError::InvalidLayer)?;
     let clip = match (clip, &layer.kind) {
-        // A Sequence layer with no clip named is its own stack, over them all.
         (None, _) => None,
         (Some(id), LayerKind::Sequence { clips }) => Some(
             clips

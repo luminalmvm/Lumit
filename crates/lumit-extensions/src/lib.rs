@@ -701,8 +701,6 @@ fn copy_tree(from: &Path, to: &Path, depth: usize, room: &mut Room) -> Result<()
 
 static LET_GO: Mutex<Option<fn(&Path)>> = Mutex::new(None);
 
-/// Have `f` called with an extension's folder just before its files go or are
-/// replaced, and not for one that stays as it was.
 pub fn before_files_go(f: fn(&Path)) {
     if let Ok(mut let_go) = LET_GO.lock() {
         *let_go = Some(f);

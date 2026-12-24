@@ -526,7 +526,6 @@ class KeymapState extends ChangeNotifier {
   List<BridgeKeyBinding> bindingsFor(String chord) =>
       _byChord[chord] ?? const [];
 
-  /// Every chord [action] has in [context], first the one its row is known by.
   List<String> chordsOf(BridgeKeyContext context, String action) => [
         for (final MapEntry(key: chord, value: bindings) in _byChord.entries)
           if (chord.isNotEmpty &&

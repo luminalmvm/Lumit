@@ -4416,8 +4416,6 @@ String? effectBadge(String key, [String? detail]) {
       return l10n.badgeUnknownEffect;
     case 'classic_lost':
       return l10n.badgeClassicLost;
-    // A LUT or OCIO file transform whose file is gone or is not one it can
-    // use. The path is written beneath.
     case 'file_unusable':
       return l10n.badgeFileUnusable;
     // The one built-in that can wear a badge: a Custom shader whose text does

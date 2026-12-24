@@ -230,7 +230,6 @@ class DockWidget extends StatefulWidget {
   State<DockWidget> createState() => _DockWidgetState();
 }
 
-/// The pane the pointer last moved over.
 PaneId? pointedPane;
 
 /// What the keyboard asks of the dock, which is the one thing that knows

@@ -379,7 +379,6 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
         final greyed =
             disabledParams(fx.name, {for (final v in fx.values) v.id: v.value});
         for (final pair in cachedListPairs(fx.name)) {
-          // A greyed row is read by nothing, so it has no mark to drag.
           if (greyed.contains(pair.x)) continue;
           // Denoise's sample is a square, drawn by its own layer.
           if (fx.name == denoiseMatchName && pair.x == sampleX) continue;

@@ -6069,8 +6069,7 @@ impl LayerReference {
     /// parameter which layers are worth offering.
     ///
     /// Every synthetic kind draws except the three that carry no pixels at all: a
-    /// Camera (it *is* a viewpoint), a Light and a Null (a transform and nothing
-    /// else).
+    /// Camera (it *is* a viewpoint), a Light and a Null (a transform).
     /// Footage draws only when its container carries a video stream, so an
     /// audio-only clip answers false. An Audio layer answers false
     /// whatever its file holds — that is what the flag means. Probing costs an

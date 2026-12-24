@@ -693,7 +693,6 @@ class _CopyCardFrbState extends State<CopyCardFrb> {
             for (final channel in [field0.r, field0.g, field0.b, field0.a])
               if (channel case BridgeScalar_Keyframed(:final field0)) ...field0,
       ],
-      // Scrolls where the panel is too narrow for them all.
       actions: [
         Flexible(
             child: SingleChildScrollView(

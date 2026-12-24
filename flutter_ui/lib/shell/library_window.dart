@@ -401,7 +401,6 @@ class _LibraryWindowState extends State<LibraryWindow> {
         if (_listsDeleted) const _Page.deleted(),
       ];
 
-  /// Only an account keeps what was deleted.
   bool get _listsDeleted =>
       _library.syncing || _library.recentlyDeleted.isNotEmpty;
 

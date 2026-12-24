@@ -1344,7 +1344,6 @@ class _CompGraphPanelState extends State<CompGraphPanel>
       ...nodes,
     ]) {
       if (info.name == 'node_graph') continue;
-      // They read a layer, and a graph has none.
       if (info.name == 'scene_pass' || info.name == 'part_matte') continue;
       if (wire != null && !_fitsEntry(info, wire)) continue;
       entries.add(FxConsoleEntry(
@@ -2746,7 +2745,6 @@ class _CompGraphPanelState extends State<CompGraphPanel>
             details.data is CompDragData ||
             details.data is SolidDragData ||
             details.data is ProjectItemsDragData ||
-            // A preset is a layer's stack, and a graph has no layer.
             details.data is EffectDragData &&
                 (details.data as EffectDragData).presetPath == null,
         onAcceptWithDetails: (details) => _dropped(details.data, details.offset),

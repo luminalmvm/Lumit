@@ -3334,8 +3334,6 @@ class EffectSchemaMemo {
   static List<BridgeParamGroup> _listParameterGroups(String effect) =>
       listParameterGroups(effect: effect);
 
-  /// Moves whenever the catalogue may have changed, for a list made from it to
-  /// be made again.
   int generation = 0;
 
   List<BridgeEffectInfo>? _effects;
@@ -3386,8 +3384,6 @@ class EffectSchemaMemo {
 
 final EffectSchemaMemo effectSchema = EffectSchemaMemo();
 
-/// Press one of an effect's buttons, saying why when the engine refuses. A
-/// plugin's own refusal is on its badge already.
 void pressEffectAction(BuildContext context, LayerReference layer,
     UuidValue effect, String param, int frame) {
   try {
@@ -3405,11 +3401,8 @@ void pressEffectAction(BuildContext context, LayerReference layer,
   }
 }
 
-/// The names read so far, for an effect of a plugin switched off since.
 final Map<String, String> _labelsRead = {};
 
-/// The heading an effect is listed under. A plugin that declared no grouping
-/// brings none, so it is listed with the others of its kind.
 String effectHeading(BridgeEffectInfo effect) => effect.categoryLabel.isNotEmpty
     ? engineLabel(effect.categoryLabel)
     : effect.namespace == 'audio'

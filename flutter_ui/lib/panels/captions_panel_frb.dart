@@ -116,7 +116,6 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
 
   @override
   void dispose() {
-    // The save redraws panels, which nothing may while this one is taken down.
     _saveTyping(run: scheduleMicrotask);
     _later?.cancel();
     HardwareKeyboard.instance.removeHandler(_onKey);

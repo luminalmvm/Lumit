@@ -222,7 +222,6 @@ extension _Inspector on _FlareWindowState {
           ),
         );
       case BridgeFlareEdit.choice:
-        // Some controls leave out the first choice, as Dirt has no None.
         final first = c.hardMin.toInt().clamp(0, c.options.length - 1);
         final index = v.round().clamp(first, c.options.length - 1);
         if (c.options.length <= 3) {
