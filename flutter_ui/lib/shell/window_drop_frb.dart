@@ -67,11 +67,13 @@ class WindowDropFrb extends StatelessWidget {
           }
           if (!lumitModalOpen) unawaited(openPresetOrTheme(app, ui, paths));
           if (_inAnotherTarget(context, details.globalPosition)) return;
-          final rest = await importLottieFrb(
-              context, context.read<LumitState>(), paths);
-          if (!context.mounted) return;
-          final imported = await importDroppedPaths(context.read<LumitState>(),
-              rest.where((path) => !isScriptFile(path)).toList());
+          final state = context.read<LumitState>();
+          final imported = await asOneImport(state, () async {
+            final rest = await importLottieFrb(context, state, paths);
+            return context.mounted &&
+                await importDroppedPaths(
+                    state, rest.where((path) => !isScriptFile(path)).toList());
+          });
           if (imported) ui.frontPanel(Panel.project);
           if (context.mounted) await runDroppedScripts(context, paths);
         },

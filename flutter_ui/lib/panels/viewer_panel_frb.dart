@@ -62,7 +62,7 @@ import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../shell/dock_widget.dart' show DockOffTopLine, DockPaneHandle;
 import '../shell/model_settings_dialog.dart'
-    show modelLightNames, showDroppedModelSettingsFrb;
+    show showDroppedModelSettingsFrb;
 import '../shell/welcome_frb.dart' show EmptyStageFrb;
 import '../state/audio_notices.dart';
 import '../state/dock.dart';
@@ -95,7 +95,9 @@ import 'viewer_shape_layer.dart' show ShapeSpace;
 import 'viewer_zoom.dart';
 import 'angle_viewer_frb.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
-import 'layer_fold_frb.dart' show asOneUndoStep, startLayersAt;
+import 'layer_fold_frb.dart' show asOneUndoStep;
+import 'project_menu_frb.dart' show placeProjectItems;
+import 'project_row_frb.dart' show droppedProjectItems;
 
 // The Viewer used to be one file, and every panel, test and tool that wanted a
 // piece of it imported this one. Re-exported rather than made to chase the
@@ -1237,23 +1239,9 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
     try {
       asOneUndoStep(Provider.of<LumitState>(context, listen: false).project,
           () {
-        switch (data) {
-          case FootageDragData(:final footage):
-            placed.addAll(comp.addFootageLayers(
-                footage: footage,
-                asSequence: ui.workspace.interface.videoAsSequenceLayer,
-                row: 0,
-                arrival: ui.streamsArrival,
-                endToEnd: false,
-                lightNames: modelLightNames(),
-                startFrame: frame));
-          case SolidDragData(:final solid):
-            placed.add(comp.addSolidItemLayer(solid: solid, row: 0));
-            startLayersAt(comp, placed, frame);
-          case CompDragData(comp: final dropped):
-            placed.add(comp.addPrecompLayer(comp: dropped, row: 0));
-            startLayersAt(comp, placed, frame);
-        }
+        placed.addAll(placeProjectItems(
+            ui, comp, droppedProjectItems(data) ?? const [],
+            row: 0, frame: frame, endToEnd: false));
         if (at case (final x, final y)) {
           for (final layer in placed) {
             layer.setTransforms(props: const [

@@ -17,12 +17,10 @@ pub fn list_preset_groups() -> Vec<String> {
         return Vec::new();
     };
     // The stills' albums share the library and are no group of presets.
-    let stills = library.join(crate::api::stills::STILLS_FOLDER);
     let mut groups: Vec<String> = folders_under(&library)
         .iter()
-        .filter(|folder| !folder.starts_with(&stills))
         .filter_map(|folder| group_of(&library, folder))
-        .filter(|group| !group.is_empty())
+        .filter(|group| !group.is_empty() && !is_stills(group))
         .collect();
     if let Some(root) = shipped_dir() {
         for group in folders_under(&root)
@@ -174,6 +172,9 @@ pub(crate) fn group_of(library: &Path, folder: &Path) -> Option<String> {
 /// The folder a group names in the library. None when a step is not a plain
 /// name, so no group reaches outside the library.
 fn folder_of(library: &Path, group: &str) -> Option<PathBuf> {
+    if is_stills(group) {
+        return None;
+    }
     let mut folder = library.to_path_buf();
     for step in group.split('/').filter(|step| !step.is_empty()) {
         if !is_plain_name(step) {
@@ -182,6 +183,11 @@ fn folder_of(library: &Path, group: &str) -> Option<PathBuf> {
         folder.push(step);
     }
     Some(folder)
+}
+
+fn is_stills(group: &str) -> bool {
+    let first = group.split('/').find(|step| !step.is_empty());
+    first.is_some_and(|step| step.eq_ignore_ascii_case(crate::api::stills::STILLS_FOLDER))
 }
 
 /// A group's folder in the user's library, never the library itself.
@@ -305,4 +311,20 @@ fn same_effects(path: &Path, text: &str) -> bool {
     saved
         .and_then(|saved| plain(&saved))
         .is_some_and(|saved| plain(text) == Some(saved))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_stills_folder_is_no_preset_group() {
+        let library = Path::new("presets");
+        assert_eq!(folder_of(library, "stills"), None);
+        assert_eq!(folder_of(library, "Stills/One"), None);
+        assert_eq!(
+            folder_of(library, "Film/Stills"),
+            Some(library.join("Film/Stills"))
+        );
+    }
 }

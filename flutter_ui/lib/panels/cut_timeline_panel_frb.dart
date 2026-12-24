@@ -36,10 +36,10 @@ import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
-import 'package:lumit_flutter/src/rust/api/solid.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import '../shell/run_script_frb.dart' show isScriptFile;
 import 'project_panel_frb.dart' show importDroppedPaths;
+import 'project_row_frb.dart' show droppedProjectItems;
 import 'package:lumit_flutter/src/rust/api/streams.dart'
     show BridgeAudioStreams;
 import 'package:provider/provider.dart';
@@ -50,6 +50,7 @@ import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
+import '../shell/lottie_import_frb.dart' show importLottieFrb;
 import '../shell/menu_bar_frb.dart'
     show exportFrb, insertEmptyLayer, newLayerRow;
 import 'cut_buses.dart';
@@ -1168,7 +1169,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final ids = _selectedIds();
     if (ids.isEmpty) return;
     final rows = _candidateTracks();
-    final row = tracks > 0 ? rows.last : rows.first;
+    final row = tracks > 0
+        ? rows.lastWhere((row) => row.kind == rows.first.kind)
+        : rows.first;
     final at = _tracks.indexOf(row);
     final grabbed = row.clips.firstWhere(
         (clip) => _selected.contains(clip.id.toString()));
@@ -2010,6 +2013,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         index != null &&
         track != null &&
         tool == CutTool.select &&
+        !keys.isShiftPressed &&
+        !keys.isAltPressed &&
+        (!ctrlHeld() || _heard(track, hit.clip)) &&
         _onGainLine(track, index, hit.clip, at)) {
       final id = hit.clip.id.toString();
       _lastPressed = id;
@@ -3556,6 +3562,17 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// pointer when it can go there and on a new one below the rest when it
   /// cannot, at the frame under the pointer, its start or its end caught by
   /// what a clip move catches. Null for anything else.
+  int _itemFrames(LumitUiState ui, ItemReference item) {
+    final still = (5 * ui.model.fps).round();
+    return switch (item) {
+      ItemReference_Footage(:final field0) =>
+        ui.footageFramesHere(field0) ?? still,
+      ItemReference_Composition(:final field0) => ui.framesHere(field0),
+      ItemReference_Solid() => still,
+      _ => 0,
+    };
+  }
+
   CutLanding? _landingOf(Object? data, Offset global) {
     final ui = _ui;
     final at = _pointOnLanes(global);
@@ -3565,18 +3582,15 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     // drawn as long as a still lands.
     final still = (5 * fps).round();
     final (length, label, picture) = switch (data) {
-      FootageDragData(:final footage, :final label) => (
-          footage.fold<int>(
-              0, (n, f) => n + (ui.footageFramesHere(f) ?? still)),
+      FootageDragData(:final label) ||
+      CompDragData(:final label) ||
+      SolidDragData(:final label) =>
+        (
+          droppedProjectItems(data)!
+              .fold<int>(0, (n, item) => n + _itemFrames(ui, item)),
           label,
-          false,
+          data is! FootageDragData,
         ),
-      CompDragData(:final comp, :final label) => (
-          ui.framesHere(comp),
-          label,
-          true,
-        ),
-      SolidDragData(:final label) => (still, label, true),
       TemplateDragData(:final label, :final seconds) => (
           seconds > 0 ? (seconds * fps).round() : still,
           label,
@@ -3629,15 +3643,21 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final state = Provider.of<LumitState>(context, listen: false);
     final project = state.project;
     if (project == null) return;
+    final held = (
+      takes: HardwareKeyboard.instance.isAltPressed,
+      across: HardwareKeyboard.instance.isShiftPressed,
+    );
     UuidValue? idOf(ItemReference item) => switch (item) {
           ItemReference_Footage(:final field0) => field0.internalid,
           ItemReference_Composition(:final field0) => field0.internalid,
           _ => null,
         };
     final known = itemsIn(project.getItems()).map(idOf).toSet();
-    final imported = await importDroppedPaths(
-        state, paths.where((path) => !isScriptFile(path)).toList());
-    if (!imported || !mounted) return;
+    final rest = await importLottieFrb(
+        context, state, paths.where((path) => !isScriptFile(path)).toList(),
+        front: false);
+    if (rest.isNotEmpty) await importDroppedPaths(state, rest);
+    if (!mounted) return;
     final parts = {
       for (final item in itemsIn(project.getItems()))
         if (item is ItemReference_Composition && !known.contains(idOf(item)))
@@ -3645,25 +3665,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     };
     final fresh = [
       for (final item in itemsIn(project.getItems(), except: parts))
-        if (!known.contains(idOf(item))) item,
+        if (!known.contains(idOf(item)) && !item.isUsed()) item,
     ];
-    final footage = [
-      for (final item in fresh)
-        if (item case ItemReference_Footage(:final field0)) field0,
-    ];
-    final at = _pointOnLanes(global);
-    var frame = atFrame ??
-        (at == null ? _ui?.playheadFrame.value ?? 0 : _laneAxis.frameAt(at.dx));
-    asOneUndoStep(project, () {
-      for (final item in fresh) {
-        if (item case ItemReference_Composition(:final field0)) {
-          _dropComp(comp, field0, global, atFrame: frame);
-          frame += _ui?.framesHere(field0) ?? 0;
-        }
-      }
-    });
-    if (footage.isNotEmpty) {
-      await _dropFootage(comp, footage, global, atFrame: frame);
+    if (fresh.isNotEmpty) {
+      await _dropItems(comp, fresh, global, atFrame: atFrame, held: held);
     }
   }
 
@@ -3701,7 +3706,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// on a new track when it landed on none. Each item is one Cut call; the
   /// first refusal is said and stops the rest.
   Future<void> _dropFootage(CompositionReference comp,
-      List<FootageReference> footage, Offset global, {int? atFrame}) async {
+      List<FootageReference> footage, Offset global,
+      {int? atFrame, ({bool takes, bool across})? held}) async {
     final ui = _ui;
     if (ui == null) return;
     final at = _pointOnLanes(global);
@@ -3717,7 +3723,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final under = track == null || at == null
         ? null
         : cutClipGrabAt(track, _laneAxis, at.dx)?.clip;
-    if (under != null && HardwareKeyboard.instance.isAltPressed) {
+    if (under != null &&
+        (held?.takes ?? HardwareKeyboard.instance.isAltPressed)) {
       var result = BridgeCutResult.nothing;
       asOneUndoStep(Provider.of<LumitState>(context, listen: false).project,
           () {
@@ -3731,7 +3738,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     }
     // Shift lays each file on a track of its own, all at one frame, as
     // Vegas's Add across tracks.
-    final across = HardwareKeyboard.instance.isShiftPressed;
+    final across = held?.across ?? HardwareKeyboard.instance.isShiftPressed;
     final drops = <FootageDrop>[];
     for (final f in footage) {
       // The item's length is what the Project panel has usually probed
@@ -3759,20 +3766,72 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     }
   }
 
-  void _dropComp(
-      CompositionReference comp, CompositionReference dropped, Offset global,
-      {int? atFrame}) {
+  Future<void> _dropItems(
+      CompositionReference comp, List<ItemReference> items, Offset global,
+      {int? atFrame, ({bool takes, bool across})? held}) async {
     final ui = _ui;
     if (ui == null) return;
+    final footage = [
+      for (final item in items)
+        if (item case ItemReference_Footage(:final field0)) field0,
+    ];
+    if (!items.any((item) =>
+        item is ItemReference_Composition || item is ItemReference_Solid)) {
+      return _dropFootage(comp, footage, global, atFrame: atFrame, held: held);
+    }
+    final facts = <FootageReference, BridgeMediaInfo>{};
+    for (final f in footage) {
+      try {
+        final read = ui.itemFacts(f) ?? await f.mediaInfo();
+        if (read != null) facts[f] = read;
+      } catch (_) {}
+    }
+    if (!mounted) return;
     final at = _pointOnLanes(global);
     final index = at == null ? null : cutTrackAt(_tracks, at.dy, _tops);
     final track = index == null ? null : _tracks[index];
-    final target =
-        track?.kind == CutTrackKind.picture ? track!.entry.layer : null;
-    final frame = atFrame ??
+    var onto = track?.kind == CutTrackKind.picture ? track!.entry.layer : null;
+    var frame = atFrame ??
         (at == null ? ui.playheadFrame.value : _laneAxis.frameAt(at.dx));
-    _afterCut(_cut(() =>
-        comp.cutPlaceComp(target: target, comp: dropped, atFrame: frame)));
+    var result = BridgeCutResult.nothing;
+    var placed = false;
+    asOneUndoStep(Provider.of<LumitState>(context, listen: false).project, () {
+      for (final item in items) {
+        final CutPlaced done;
+        switch (item) {
+          case ItemReference_Footage(:final field0):
+            final read = facts[field0];
+            if (read == null) continue;
+            done = cutPlaceFootage(ui, comp, [(field0, read)],
+                target: onto, frame: frame);
+          case ItemReference_Composition() || ItemReference_Solid():
+            final landed = _cut(() => item is ItemReference_Composition
+                ? comp.cutPlaceComp(
+                    target: onto, comp: item.field0, atFrame: frame)
+                : comp.cutPlaceSolid(
+                    target: onto,
+                    solid: (item as ItemReference_Solid).field0,
+                    atFrame: frame));
+            final went = landed == BridgeCutResult.done;
+            done = (
+              result: landed,
+              placed: went,
+              onto: onto ?? (went ? comp.getLayers().firstOrNull : null),
+              frame: frame + _itemFrames(ui, item),
+            );
+          default:
+            continue;
+        }
+        result = done.result;
+        placed |= done.placed;
+        if (result != BridgeCutResult.done) break;
+        (onto, frame) = (done.onto, done.frame);
+      }
+    });
+    _afterCut(result);
+    if (placed && result != BridgeCutResult.done) {
+      _afterCut(BridgeCutResult.done);
+    }
   }
 
   Future<void> _dropTemplate(
@@ -3791,22 +3850,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         Provider.of<LumitState>(context, listen: false), ui, comp, path,
         target: target, frame: frame);
     if (mounted) _afterWrite();
-  }
-
-  void _dropSolid(
-      CompositionReference comp, SolidReference solid, Offset global,
-      {int? atFrame}) {
-    final ui = _ui;
-    if (ui == null) return;
-    final at = _pointOnLanes(global);
-    final index = at == null ? null : cutTrackAt(_tracks, at.dy, _tops);
-    final track = index == null ? null : _tracks[index];
-    final target =
-        track?.kind == CutTrackKind.picture ? track!.entry.layer : null;
-    final frame = atFrame ??
-        (at == null ? ui.playheadFrame.value : _laneAxis.frameAt(at.dx));
-    _afterCut(_cut(() =>
-        comp.cutPlaceSolid(target: target, solid: solid, atFrame: frame)));
   }
 
   Widget _landingBox(LumitTheme t, TimelineAxis axis, CutLanding landing) {
@@ -3977,13 +4020,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                 return;
               }
               switch (details.data) {
-                case FootageDragData(:final footage):
-                  await _dropFootage(comp, footage, details.offset,
+                case FootageDragData() || CompDragData() || SolidDragData():
+                  await _dropItems(
+                      comp, droppedProjectItems(details.data)!, details.offset,
                       atFrame: frame);
-                case CompDragData(comp: final dropped):
-                  _dropComp(comp, dropped, details.offset, atFrame: frame);
-                case SolidDragData(:final solid):
-                  _dropSolid(comp, solid, details.offset, atFrame: frame);
                 case TemplateDragData(:final path):
                   await _dropTemplate(comp, path, details.offset,
                       atFrame: frame);

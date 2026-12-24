@@ -523,7 +523,7 @@ impl CompositionReference {
 
     /// Extract or lift the frames under `spans`: with `ripple` every unlocked
     /// layer closes up and other layers are carried as a Cut ripple carries
-    /// them, without it the gaps stay. A transcribed Footage layer whose bar
+    /// them, without it the gaps stay. An unlocked Footage layer whose bar
     /// meets a span is made a Sequence layer first, in the same undo step. A sound clip's edge
     /// this makes gets a 2 ms fade where it has none, so the cut does not
     /// click.
@@ -535,7 +535,7 @@ impl CompositionReference {
     ) -> Result<BridgeCutResult, BridgeError> {
         cut(self, |mut edit| {
             let spans = times_of(edit.comp.frame_rate, &spans)?;
-            edit.convert_heard(&spans, &[])?;
+            edit.convert_met(&spans, &[])?;
             edit.take_spans(&spans, ripple)?;
             edit.commit()
         })
@@ -553,7 +553,7 @@ impl CompositionReference {
             let spans = times_of(edit.comp.frame_rate, &spans)?;
             // A Footage layer's words are copied as the clip it would become.
             // Nothing is committed, so it stays a Footage layer.
-            edit.convert_heard(&spans, &[])?;
+            edit.convert_met(&spans, &[])?;
             let held = edit.held_spans(&spans)?;
             let mut copied = COPIED.lock().map_err(|_| BridgeError::WriteFailed)?;
             *copied = Some((edit.of.project_id(), held));
@@ -571,7 +571,7 @@ impl CompositionReference {
         let result = cut(self, |mut edit| {
             let held = edit.copied()?;
             let at = edit.time(at_frame.max(0))?;
-            edit.convert_heard(&[], &[at])?;
+            edit.convert_met(&[], &[at])?;
             edit.insert_held(held, at, &mut end_frame)
         })?;
         Ok(BridgeCutPaste {
@@ -661,7 +661,7 @@ impl CompositionReference {
             if spans.is_empty() {
                 return Err(BridgeCutResult::Nothing.into());
             }
-            edit.convert_heard(&spans, &[])?;
+            edit.convert_met(&spans, &[])?;
             edit.take_spans(&spans, ripple)?;
             edit.commit()
         })

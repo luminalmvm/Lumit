@@ -970,7 +970,7 @@ class VolumeBandState extends State<VolumeBand> {
         _write(keys.isEmpty
             ? BridgeScalar.static_(_clamped(-_staticValue))
             : BridgeScalar.keyframed(
-                [for (final k in keys) _key(k, value: _clamped(-k.value))]));
+                [for (final k in keys) _flipped(k, _clamped(-k.value))]));
       case 'reset-all':
         if (keys.isNotEmpty || _staticValue != 0) {
           _write(const BridgeScalar.static_(0));
@@ -1068,6 +1068,17 @@ class VolumeBandState extends State<VolumeBand> {
       : value <= volumeBandFloorDb
           ? l10n.volumeNegInf
           : '${value.toStringAsFixed(1)} ${l10n.unitSymbolDb}';
+}
+
+BridgeKeyframe _flipped(BridgeKeyframe k, double value) {
+  BridgeSideInterp side(BridgeSideInterp s) => switch (s) {
+        BridgeSideInterp_Bezier(:final field0) => BridgeSideInterp.bezier(
+            BridgeBezierSide(
+                speed: -field0.speed, influence: field0.influence)),
+        _ => s,
+      };
+  return _key(k,
+      value: value, interpIn: side(k.interpIn), interpOut: side(k.interpOut));
 }
 
 BridgeKeyframe _key(BridgeKeyframe k,

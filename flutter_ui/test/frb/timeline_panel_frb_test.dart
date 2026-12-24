@@ -924,6 +924,49 @@ void main() {
           reason: 'Transform and the shape, each whole');
     });
 
+    testWidgets('every composition picked and dropped becomes a layer',
+        (tester) async {
+      final p = withComp();
+      final made = [
+        for (final name in ['One', 'Two'])
+          p.state.project!.newComposition(name: name),
+      ];
+      p.uiState.model.refresh();
+      await tester.pumpWidget(hostPanel(
+        child: const Row(
+          children: [
+            SizedBox(width: 300, child: ProjectPanelFrb()),
+            Expanded(child: TimelinePanelFrb()),
+          ],
+        ),
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(1400, 700),
+      ));
+      await tester.pump();
+      Finder row(int i) =>
+          find.byKey(ValueKey<String>('project-row-${made[i].internalid}'));
+      await tester.tap(row(0));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.tap(row(1));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump(const Duration(milliseconds: 400));
+
+      final gesture = await tester.startGesture(tester.getCenter(row(1)));
+      await tester.pump(const Duration(milliseconds: 200));
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(const Offset(40, 0));
+        await tester.pump();
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(p.comp.getLayers(), hasLength(2));
+
+      p.state.project!.undo();
+      expect(p.comp.getLayers(), isEmpty, reason: 'one drop, one undo');
+    });
+
     testWidgets('footage dropped on an empty Timeline offers a new comp',
         (tester) async {
       final p = freshProject();
@@ -1233,6 +1276,16 @@ void main() {
       expect(keys(), hasLength(2), reason: 'no key was added or lost');
       expect(keys().first.value, greaterThan(0),
           reason: 'the edit landed in the key under the playhead');
+
+      final held = keys();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester
+          .tap(find.byKey(const ValueKey<String>('kf-stopwatch-tl-retime')));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove expression'));
+      await tester.pumpAndSettle();
+      expect(keys(), held, reason: 'an expression just begun takes nothing');
     });
 
     testWidgets('editing an animated value edits the key under the playhead',

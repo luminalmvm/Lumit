@@ -1424,6 +1424,39 @@ void main() {
           reason: 'the rotation curve is still there beside the picked key');
     });
 
+    testWidgets('Ctrl-clicking a dashed curve picks it and plants nothing',
+        (tester) async {
+      final p = withLayer();
+      animateOpacity(p.comp, p.layer);
+      p.layer.setTransform(
+        prop: BridgeTransformProp.rotation,
+        value: BridgeScalar.keyframed([
+          for (final f in const [0, 100])
+            BridgeKeyframe(
+              time: p.comp.timeOfFrame(frame: f),
+              value: 40,
+              interpIn: const BridgeSideInterp.linear(),
+              interpOut: const BridgeSideInterp.linear(),
+            ),
+        ]),
+      );
+      p.uiState.model.refresh();
+      await mountGraph(tester, p);
+      await tester.tap(find.byKey(const ValueKey('graph-scope')));
+      await tester.pumpAndSettle();
+      final first = opacityKey(p.layer, 0)
+          .replaceFirst('opacity@opacity', 'rotation@rotation');
+      final a = tester.getCenter(find.byKey(ValueKey<String>(first)));
+      final b = tester.getCenter(
+          find.byKey(ValueKey<String>(first.replaceFirst('#0', '#1'))));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.tapAt(Offset(a.dx + (b.dx - a.dx) / 4, a.dy));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      final rotation = p.layer.getTransform().rotation as BridgeScalar_Keyframed;
+      expect(rotation.field0, hasLength(2));
+    });
+
     testWidgets('Reset takes an expression off with the keys under it',
         (tester) async {
       final p = withLayer();

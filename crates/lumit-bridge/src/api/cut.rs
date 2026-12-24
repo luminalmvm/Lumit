@@ -611,7 +611,19 @@ impl<'a> Edit<'a> {
             }
             row.clips = next;
         }
+        self.regroup_later(at, &regrouped);
         Ok(count)
+    }
+
+    #[frb(ignore)]
+    fn regroup_later(&mut self, at: Rational, regrouped: &[(Uuid, Uuid)]) {
+        for row in self.rows.iter_mut().filter(|row| !row.locked) {
+            for c in row.clips.iter_mut().filter(|c| c.place_start >= at) {
+                if let Some((_, new)) = regrouped.iter().find(|(old, _)| c.group == Some(*old)) {
+                    c.group = Some(*new);
+                }
+            }
+        }
     }
 
     /// Write the edit: one `Batch` of every row that changed, every layer a

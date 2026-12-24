@@ -1520,7 +1520,14 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
             Expanded(
               child: DragTarget<EffectDragData>(
                 onWillAcceptWithDetails: (details) => filter?.call(details.data.name) ?? true,
-                onAcceptWithDetails: (details) => addToGroup(details.data.name),
+                onAcceptWithDetails: (details) async {
+                  if (details.data.presetPath == null || layer == null) {
+                    return addToGroup(details.data.name);
+                  }
+                  await details.data.landOn(layer,
+                      group: gid, atFrame: ui.playheadFrame.value);
+                  ui.model.refreshIfMoved();
+                },
                 builder: (context, candidate, _) => DropZone(
                   weight: 1,
                   wash: 0.06,
@@ -3613,10 +3620,8 @@ class _EffectSection extends StatelessWidget {
     final write = onWritePair;
     if (values.isEmpty || write == null) return null;
     return () {
-      if (!style && !material && group == null && clip == null) {
-        for (final v in layer.seededDefaults(name: info.name)) {
-          if (values.containsKey(v.id)) values[v.id] = v.value;
-        }
+      for (final v in layer.seededDefaults(effect: id)) {
+        if (values.containsKey(v.id)) values[v.id] = v.value;
       }
       write(id, values);
     };

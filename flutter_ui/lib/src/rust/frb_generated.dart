@@ -2884,7 +2884,8 @@ abstract class BridgeLibApi extends BaseApi {
       {required LayerReference that,
       required String text,
       UuidValue? clip,
-      int? atFrame});
+      int? atFrame,
+      UuidValue? group});
 
   Future<List<BridgeClipLevel>> crateApiLayerLayerReferenceLoudnessClips(
       {required LayerReference that,
@@ -3071,7 +3072,7 @@ abstract class BridgeLibApi extends BaseApi {
       {required LayerReference that});
 
   List<BridgeParamValue> crateApiLayerLayerReferenceSeededDefaults(
-      {required LayerReference that, required String name});
+      {required LayerReference that, required UuidValue effect});
 
   void crateApiLayerLayerReferenceSetAdjustment(
       {required LayerReference that, required bool on_});
@@ -24437,7 +24438,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       {required LayerReference that,
       required String text,
       UuidValue? clip,
-      int? atFrame}) {
+      int? atFrame,
+      UuidValue? group}) {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
@@ -24445,6 +24447,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_encode_String(text, serializer);
         sse_encode_opt_Uuid(clip, serializer);
         sse_encode_opt_CastedPrimitive_i_64(atFrame, serializer);
+        sse_encode_opt_Uuid(group, serializer);
         return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 678)!;
       },
       codec: SseCodec(
@@ -24453,7 +24456,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
             sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError,
       ),
       constMeta: kCrateApiLayerLayerReferenceLoadPresetConstMeta,
-      argValues: [that, text, clip, atFrame],
+      argValues: [that, text, clip, atFrame, group],
       apiImpl: this,
     ));
   }
@@ -24461,7 +24464,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   TaskConstMeta get kCrateApiLayerLayerReferenceLoadPresetConstMeta =>
       const TaskConstMeta(
         debugName: "layer_reference_load_preset",
-        argNames: ["that", "text", "clip", "atFrame"],
+        argNames: ["that", "text", "clip", "atFrame", "group"],
       );
 
   @override
@@ -25671,12 +25674,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
 
   @override
   List<BridgeParamValue> crateApiLayerLayerReferenceSeededDefaults(
-      {required LayerReference that, required String name}) {
+      {required LayerReference that, required UuidValue effect}) {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_box_autoadd_layer_reference(that, serializer);
-        sse_encode_String(name, serializer);
+        sse_encode_Uuid(effect, serializer);
         return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 719)!;
       },
       codec: SseCodec(
@@ -25685,7 +25688,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
             sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError,
       ),
       constMeta: kCrateApiLayerLayerReferenceSeededDefaultsConstMeta,
-      argValues: [that, name],
+      argValues: [that, effect],
       apiImpl: this,
     ));
   }
@@ -25693,7 +25696,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   TaskConstMeta get kCrateApiLayerLayerReferenceSeededDefaultsConstMeta =>
       const TaskConstMeta(
         debugName: "layer_reference_seeded_defaults",
-        argNames: ["that", "name"],
+        argNames: ["that", "effect"],
       );
 
   @override

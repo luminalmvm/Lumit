@@ -3853,20 +3853,16 @@ String effectLabelOf(String name) {
   return name;
 }
 
-/// What Reset writes for [param] on the effect [effect] of [owner]'s own stack:
-/// where a new effect of that kind starts it, when that is not the schema's
-/// default. A Transform's anchor and position start at the layer's middle. Null
-/// for anything else, and for an effect the layer's stack does not hold, a
-/// clip's say. Asks the engine, so call it from a gesture, never while drawing.
+/// What Reset writes for [param] on the effect [effect] of [owner], of a clip
+/// on it or of a group: where a new effect of that kind starts it, when that is
+/// not the schema's default. A Transform's anchor and position start at the
+/// picture's middle. Null for anything else. Asks the engine, so call it from a gesture, never while drawing.
 BridgeEffectValue? seededStart(
     LumitUiState ui, UuidValue? owner, UuidValue effect, String param) {
   final entry = owner == null ? null : ui.model.byId(owner);
   if (entry == null) return null;
-  for (final fx in entry.info.effects) {
-    if (fx.id != effect) continue;
-    for (final seeded in entry.layer.seededDefaults(name: fx.name)) {
-      if (seeded.id == param) return seeded.value;
-    }
+  for (final seeded in entry.layer.seededDefaults(effect: effect)) {
+    if (seeded.id == param) return seeded.value;
   }
   return null;
 }

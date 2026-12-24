@@ -2,7 +2,9 @@
 
 use flutter_rust_bridge::frb;
 
+use lumit_core::model::{EffectInstance, LayerKind};
 use lumit_core::preset_parts::PresetParts;
+use uuid::Uuid;
 
 use crate::api::{
     effect::{
@@ -126,7 +128,10 @@ impl LayerReference {
             }
             _ => lumit_core::time::Rational::ZERO,
         };
-        let zero = self.item()?.start_offset.0;
+        let zero = match home {
+            InstanceHome::Group(_) => lumit_core::time::Rational::ZERO,
+            _ => self.item()?.start_offset.0,
+        };
         let at = self.composition()?.frame_rate;
         at.time_of_frame(at_frame.max(0))
             .and_then(|at| at.0.checked_sub(zero)?.checked_sub(start))
@@ -147,10 +152,8 @@ impl LayerReference {
             .get(preset as usize)
             .copied()
             .ok_or(BridgeError::InvalidEffect)?;
-        let comp = self.composition()?;
         let layer = self.item()?;
-        let (w, h) = lumit_text::seed::seed_size(&*self.document()?, &comp, &layer);
-        let raster = (f64::from(w), f64::from(h));
+        let raster = self.stack_raster(id)?;
         // A 3D model's material starts from its file's own values.
         let file = lumit_render::model_material::file_rows(&*self.document()?, &layer, id);
         let home = self.instance_home(&effect.effect)?;
@@ -168,20 +171,49 @@ impl LayerReference {
         })
     }
 
-    /// The rows a new `name` on this layer starts somewhere other than its
+    #[frb(ignore)]
+    fn stack_raster(&self, effect: Uuid) -> Result<(f64, f64), BridgeError> {
+        let holds = |effects: &[EffectInstance]| effects.iter().any(|e| e.id == effect);
+        let comp = self.composition()?;
+        let layer = self.item()?;
+        if let LayerKind::Sequence { clips } = &layer.kind {
+            if let Some(clip) = clips.iter().find(|c| holds(&c.effects)) {
+                return self.clip_picture_size(clip.id);
+            }
+        }
+        if comp.groups.iter().any(|g| holds(&g.effects)) {
+            return Ok((f64::from(comp.width), f64::from(comp.height)));
+        }
+        let (w, h) = lumit_text::seed::seed_size(&*self.document()?, &comp, &layer);
+        Ok((f64::from(w), f64::from(h)))
+    }
+
+    /// The rows a new effect like `effect` starts somewhere other than its
     /// schema says: the points it centres on the picture its stack runs on,
     /// as a Transform's anchor and position. Reset puts them back there.
     #[frb(sync)]
-    pub fn seeded_defaults(&self, name: String) -> Result<Vec<BridgeParamValue>, BridgeError> {
-        let (w, h) =
-            lumit_text::seed::seed_size(&*self.document()?, &*self.composition()?, &self.item()?);
+    pub fn seeded_defaults(&self, effect: Uuid) -> Result<Vec<BridgeParamValue>, BridgeError> {
+        let layer = self.item()?;
+        let comp = self.composition()?;
+        let clips = match &layer.kind {
+            LayerKind::Sequence { clips } => clips.as_slice(),
+            _ => &[],
+        };
+        let Some(name) = (layer.effects.iter())
+            .chain(clips.iter().flat_map(|c| &c.effects))
+            .chain(comp.groups.iter().flat_map(|g| &g.effects))
+            .find(|e| e.id == effect)
+            .map(|e| e.effect.match_name.clone())
+        else {
+            return Ok(Vec::new());
+        };
+        let (w, h) = self.stack_raster(effect)?;
         let plain = lumit_core::fx::builtins::instantiate(&name);
-        let seeded =
-            lumit_core::fx::builtins::instantiate_for_raster(&name, f64::from(w), f64::from(h));
+        let seeded = lumit_core::fx::builtins::instantiate_for_raster(&name, w, h);
         let (Some(plain), Some(seeded)) = (plain, seeded) else {
             return Ok(Vec::new());
         };
-        let fixed = |e: &lumit_core::model::EffectInstance, id: &str| {
+        let fixed = |e: &EffectInstance, id: &str| {
             e.params
                 .iter()
                 .find(|p| p.id == id)
@@ -212,7 +244,7 @@ impl LayerReference {
     pub fn save_preset_parts(
         &self,
         name: String,
-        effects: Vec<uuid::Uuid>,
+        effects: Vec<Uuid>,
         transform_keys: bool,
         text_animators: bool,
     ) -> Result<String, BridgeError> {
@@ -236,9 +268,7 @@ impl LayerReference {
                 Vec::new()
             },
             animators: match &layer.kind {
-                lumit_core::model::LayerKind::Text { document } if text_animators => {
-                    document.animators.clone()
-                }
+                LayerKind::Text { document } if text_animators => document.animators.clone(),
                 _ => Vec::new(),
             },
         };
@@ -263,7 +293,6 @@ impl LayerReference {
     /// double-count its offset. One commit, so one undo.
     #[frb(sync)]
     pub fn paste_effects(&self, text: String, at_frame: i64) -> Result<(), BridgeError> {
-        use lumit_core::model::{EffectInstance, LayerKind};
         use lumit_core::ops::Op;
 
         let preset =

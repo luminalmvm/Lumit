@@ -664,8 +664,8 @@ class Workspace extends ChangeNotifier {
   String? dockSetup;
 
   /// The display the video monitor was on with each set of displays, as
-  /// `[x, y, width, height]`, by [displaySetupOf]. A setup it was off with is
-  /// absent.
+  /// `[x, y, width, height]`, by [displaySetupOf], with a fifth number once it
+  /// is switched off there.
   Map<String, List<double>> videoMonitors = {};
   LumitColorScheme colorScheme = LumitColorScheme.dark;
   ThemeShape themeShape = ThemeShape.studio;
@@ -2385,7 +2385,8 @@ class Workspace extends ChangeNotifier {
   }
 
   void _sortUserWorkspaces() =>
-      userWorkspaces.sort((a, b) => a.name.compareTo(b.name));
+      userWorkspaces.sort(
+          (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
   static bool _writeUserWorkspace(UserWorkspace w) {
     try {
@@ -3152,7 +3153,7 @@ class Workspace extends ChangeNotifier {
         for (final e in monitors.entries)
           if (e.key is String &&
               e.value is List &&
-              (e.value as List).length == 4 &&
+              const [4, 5].contains((e.value as List).length) &&
               (e.value as List).every((n) => n is num))
             e.key as String: [
               for (final n in e.value as List) (n as num).toDouble()

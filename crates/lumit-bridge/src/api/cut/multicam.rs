@@ -214,6 +214,7 @@ impl Edit<'_> {
             }
             row.clips = next;
         }
+        self.regroup_later(at, &regrouped);
         Ok(cut)
     }
 

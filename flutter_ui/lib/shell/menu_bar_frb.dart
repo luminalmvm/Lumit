@@ -1309,6 +1309,8 @@ class LumitMenuBarFrb extends StatelessWidget {
                           try {
                             movePreset(path: preset.path, group: group);
                           } catch (_) {
+                            app.postNotice(l10n.libraryNotMoved(preset.name),
+                                error: true);
                           }
                           ui.presetsChanged.value++;
                         },
@@ -1916,7 +1918,7 @@ List<MenuSection> lumitMenus(
             MenuEntry.submenu(
                 l10n.shapeExpandAllCopies, expandAllCopiesRows(app, ui)),
             MenuEntry.submenu(l10n.menuTransform, transformRows(app, ui)),
-            ReplaceSourceEntry(() => replaceSourceRows(app, ui)),
+            ReplaceSourceEntry(() => replaceSourceRows(context, app, ui)),
             // Audio ▸ — what to do with the *sound* of a layer that has some.
             // Detach puts it on a row of its own, muting the picture's row, so it
             // can be cut and ridden in the audio surfaces without the picture
@@ -3144,15 +3146,17 @@ Future<bool> importFootageFrb(BuildContext context, LumitState app,
         if (!templates.contains(path)) path,
     ];
   }
-  picked = await importLottieFrb(context, app, picked);
   final projects = [
     for (final path in picked)
       if (path.toLowerCase().endsWith('.lum')) path,
   ];
-  var landed = await app.importFootagePaths([
-    for (final path in picked)
-      if (!projects.contains(path)) path,
-  ]);
+  var landed = await asOneImport(app, () async {
+    final rest = await importLottieFrb(context, app, [
+      for (final path in picked)
+        if (!projects.contains(path)) path,
+    ]);
+    return app.importFootagePaths(rest);
+  });
   for (final path in projects) {
     if (!context.mounted) break;
     final brought = await bringCompositionFrom(context, path,

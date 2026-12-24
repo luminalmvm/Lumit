@@ -163,6 +163,8 @@ Future<void> showExpressionEditor({
     if (keys != null) onCommit(keys);
   } else if (removed && onRemove != null) {
     onRemove();
+  } else if (removed && held != null && held is! BridgeScalar_Expression) {
+    if (kept != value) onCommit(held);
   } else if (removed) {
     // The number the expression was showing, so the picture does not move.
     onCommit(expressionTakenOff(

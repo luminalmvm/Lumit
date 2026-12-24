@@ -2944,21 +2944,36 @@ impl LayerReference {
     /// A file an effect reads has the path it had, and not its copy's in this
     /// machine's cache.
     pub(crate) fn leaving(&self) -> Result<Layer, BridgeError> {
-        let doc = {
-            let project = self.project()?;
-            let project = project.read().map_err(|_| BridgeError::ReadFailed)?;
-            project.store.snapshot()
-        };
-        // Only a packed project that was opened here holds such a path.
-        if doc.packed.values().all(|entry| entry.original.is_none()) {
-            return self.item();
-        }
-        let mut doc = (*doc).clone();
-        lumit_project::keep_original_paths(&mut doc);
-        doc.comp(self.comp_id)
+        self.leaving_document()?
+            .comp(self.comp_id)
             .and_then(|comp| comp.layers.iter().find(|l| l.id == self.layer_id))
             .cloned()
             .ok_or(BridgeError::InvalidLayer)
+    }
+
+    #[frb(ignore)]
+    fn leaving_document(&self) -> Result<Arc<lumit_core::model::Document>, BridgeError> {
+        let doc = self.document()?;
+        // Only a packed project that was opened here holds such a path.
+        if doc.packed.values().all(|entry| entry.original.is_none()) {
+            return Ok(doc);
+        }
+        let mut doc = (*doc).clone();
+        lumit_project::keep_original_paths(&mut doc);
+        Ok(Arc::new(doc))
+    }
+
+    #[frb(ignore)]
+    fn group_stack_holding(
+        &self,
+        ids: &[Uuid],
+    ) -> Result<Option<Vec<EffectInstance>>, BridgeError> {
+        let doc = self.leaving_document()?;
+        let groups = doc.comp(self.comp_id).map_or(&[][..], |comp| &comp.groups);
+        Ok(groups
+            .iter()
+            .find(|g| g.effects.iter().any(|e| ids.contains(&e.id)))
+            .map(|g| g.effects.clone()))
     }
 
     #[frb(sync)]
@@ -3057,7 +3072,10 @@ impl LayerReference {
     pub fn copy_effects(&self, effects: Vec<Uuid>) -> Result<String, BridgeError> {
         let layer = self.leaving()?;
         let graph = layer.graph;
-        let stack = crate::api::grade_shots::stack_holding(layer.effects, layer.kind, &effects);
+        let stack = match self.group_stack_holding(&effects)? {
+            Some(stack) => stack,
+            None => crate::api::grade_shots::stack_holding(layer.effects, layer.kind, &effects),
+        };
         let full = stack.clone();
         let effects = lumit_core::fx::effects::particulate::systems::with_members(&stack, &effects);
         let mut taken: Vec<_> = if effects.is_empty() {
@@ -3083,8 +3101,8 @@ impl LayerReference {
     }
 
     /// Serialise this layer's effect stack to `.lumfx` JSON: the whole of it,
-    /// or with `only` the one effect of that id, which may be on the layer or
-    /// on one of its clips.
+    /// or with `only` the one effect of that id, which may be on the layer, on
+    /// one of its clips or on a group.
     ///
     /// Returns the text rather than writing a file: choosing where something
     /// goes is the file picker's job, and the engine has no business opening one.
@@ -3100,7 +3118,8 @@ impl LayerReference {
                     lumit_core::model::LayerKind::Sequence { clips } => clips.as_slice(),
                     _ => &[],
                 };
-                let on_clips = clips.iter().flat_map(|c| &c.effects);
+                let on_group = self.group_stack_holding(&[id])?.unwrap_or_default();
+                let on_clips = clips.iter().flat_map(|c| &c.effects).chain(&on_group);
                 let found = layer.effects.iter().chain(on_clips).find(|e| e.id == id);
                 let found = found.cloned().ok_or(BridgeError::InvalidEffect)?;
                 lumit_core::fx::effects::particulate::systems::taken(&layer.effects, found)
@@ -3115,7 +3134,7 @@ impl LayerReference {
     }
 
     /// Append a `.lumfx` preset's effects to this layer's stack, or with
-    /// `clip` to that clip's own, as one op.
+    /// `clip` to that clip's own or with `group` to that group's, as one op.
     ///
     /// Each arrives with a **fresh** instance id: applying one preset to
     /// several layers must not give them effects that share an id, since an id
@@ -3130,6 +3149,7 @@ impl LayerReference {
         text: String,
         clip: Option<Uuid>,
         at_frame: Option<i64>,
+        group: Option<Uuid>,
     ) -> Result<(), BridgeError> {
         #[derive(serde::Deserialize)]
         struct Preset {
@@ -3146,7 +3166,10 @@ impl LayerReference {
             })
             .collect();
         self.migrate_in(&mut fresh, &|_, _| false)?;
-        let home = clip.map_or(InstanceHome::Effects, InstanceHome::Clip);
+        let home = clip
+            .map(InstanceHome::Clip)
+            .or(group.map(InstanceHome::Group))
+            .unwrap_or(InstanceHome::Effects);
         if let (Some(frame), Some(first)) = (at_frame, lumit_core::preset::first_key_time(&fresh)) {
             let delta = self
                 .own_time(&home, frame)?

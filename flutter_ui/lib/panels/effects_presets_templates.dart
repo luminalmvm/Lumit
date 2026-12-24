@@ -501,6 +501,10 @@ mixin _TemplateShelf on State<EffectsPresetsPanelFrb> {
           await renameTemplate(path: template.path, name: name));
     } catch (_) {
       // A name already taken, or a file that has gone: nothing changes.
+      if (mounted) {
+        context.read<LumitState>()
+            .postNotice(l10n.libraryNotRenamed(template.name), error: true);
+      }
       ui.presetsChanged.value++;
     }
   }
@@ -512,6 +516,8 @@ mixin _TemplateShelf on State<EffectsPresetsPanelFrb> {
       _moved(ui, template.path,
           moveTemplate(path: template.path, group: group));
     } catch (_) {
+      context.read<LumitState>()
+          .postNotice(l10n.libraryNotMoved(template.name), error: true);
       ui.presetsChanged.value++;
     }
   }

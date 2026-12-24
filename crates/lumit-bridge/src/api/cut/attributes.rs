@@ -75,26 +75,39 @@ fn laid(
 }
 
 impl Edit<'_> {
-    /// Give each named clip the attributes of the first clip copied.
-    /// `Nothing` when nothing is copied in this project.
+    /// Give each named clip the attributes of the first clip copied, sound to
+    /// sound and picture to picture. `Nothing` when nothing copied fits.
     pub(super) fn paste_attributes(mut self, clips: &[Uuid]) -> Cut {
-        let from = {
+        let [picture, sound] = {
             let copied = COPIED.lock().map_err(|_| BridgeError::ReadFailed)?;
             match copied.as_ref() {
                 Some((project, held)) if *project == self.of.project_id() => {
-                    held.first().map(|h| h.clip.clone())
+                    [false, true].map(|sound| {
+                        let first = held.iter().find(|h| h.sound == sound);
+                        first.map(|h| h.clip.clone())
+                    })
                 }
-                _ => None,
+                _ => [None, None],
             }
-        }
-        .ok_or(BridgeCutResult::Nothing)?;
+        };
+        let mut given_any = false;
         for id in clips {
             let (r, c) = self.find(*id)?;
             if self.rows[r].locked {
                 return Err(BridgeCutResult::Locked.into());
             }
+            let from = if self.rows[r].audio_only {
+                &sound
+            } else {
+                &picture
+            };
+            let Some(from) = from else { continue };
             let to = &mut self.rows[r].clips[c];
-            *to = given(&from, to).ok_or(BridgeCutResult::Uncuttable)?;
+            *to = given(from, to).ok_or(BridgeCutResult::Uncuttable)?;
+            given_any = true;
+        }
+        if !given_any {
+            return Err(BridgeCutResult::Nothing.into());
         }
         self.commit()
     }

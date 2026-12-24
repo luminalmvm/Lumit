@@ -217,12 +217,9 @@ class EffectCommands {
             if (!ids.contains(now.id) && !ids.contains(now.partOf)) continue;
             final params = now.id == info.id ? rows : instanceParameters(now);
             // A point a new effect centres on its layer goes back to that centre.
-            final seeded = style || !onStack && run.length == 1
-                ? const <String, BridgeEffectValue>{}
-                : {
-                    for (final v in on.seededDefaults(name: now.name))
-                      v.id: v.value
-                  };
+            final seeded = {
+              for (final v in on.seededDefaults(effect: now.id)) v.id: v.value
+            };
             for (final param in params) {
               if (seeded[param.id] ?? defaultEffectValue(param.kind)
                   case final value?) {
@@ -298,13 +295,15 @@ class EffectCommands {
     onStackChanged();
   }
 
-  void _copy(BuildContext context) {
+  bool _copy(BuildContext context) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     try {
       ui.copyEffectsToClipboard(
         layer.copyEffects(effects: ui.effectsToCopy(layer, info.id)),
       );
+      return true;
     } catch (_) {
+      return false;
     }
   }
 
@@ -506,8 +505,7 @@ class EffectCommands {
               [
                 if (copies) ...[
                   row('cut', l10n.menuCut, () {
-                    _copy(context);
-                    remove(context, here: true);
+                    if (_copy(context)) remove(context, here: true);
                   }, action: 'edit.cut', ticked: false, enabled: !locked),
                   row('copy', l10n.menuCopy, () => _copy(context),
                       action: 'edit.copy', ticked: false),

@@ -177,6 +177,16 @@ void main() {
       await ui.refreshDisplays();
     }
 
+    await plug([1920, 2560, 1280]);
+    final third = ui.displays.value.last.bounds;
+    ui.setVideoMonitor(third);
+    await ui.toggleVideoMonitor();
+    await ui.refreshDisplays();
+    expect(ui.videoMonitor.value, isNull);
+    await ui.toggleVideoMonitor();
+    expect(ui.videoMonitor.value, third);
+    ui.setVideoMonitor(null);
+
     await plug([1920, 2560]);
     setPanelVisible(workspace.dock, Panel.notes, true);
     floatPane(workspace.dock, Panel.notes.pane());

@@ -27,6 +27,9 @@ fn plain_row(layer: &Layer, comp: &Composition) -> bool {
         && comp.parent_of(layer).is_none()
         && layer.blend == lumit_core::model::BlendMode::Normal
         && !layer.switches.three_d
+        && layer.volume_db == lumit_core::anim::Property::zero()
+        && layer.pan == lumit_core::anim::Property::zero()
+        && layer.audio_gain_db == 0.0
 }
 
 impl Edit<'_> {
@@ -156,6 +159,10 @@ impl Edit<'_> {
         let matte = above
             .and_then(|above| above.matte)
             .filter(|m| from_layers.iter().all(|l| l.matte.as_ref() == Some(m)));
+        let routes = above
+            .map(|above| above.audio_routes.clone())
+            .filter(|r| from_layers.iter().all(|l| l.audio_routes == *r))
+            .unwrap_or_default();
         for row in &mut self.rows {
             row.clips.retain(|c| !chosen.contains(&c.id));
         }
@@ -178,6 +185,7 @@ impl Edit<'_> {
                 self.rows[row].at = at;
                 if let Some(layer) = &mut self.rows[row].fresh {
                     (layer.parent, layer.matte) = (parent, matte);
+                    layer.audio_routes = routes;
                 }
                 row
             }

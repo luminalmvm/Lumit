@@ -1245,6 +1245,11 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   }
 
   void _tapPane(Offset local, (double, double) range, double height) {
+    final hit = widget.penArmed ? null : _curveAt(local, range, height, within: 6);
+    if (ctrlHeld() && hit != null && _dashed(hit)) {
+      widget.onPick?.call(hit.path);
+      return;
+    }
     if (ctrlHeld() || widget.penArmed) {
       _addKeyAt(local, range, height);
       return;
@@ -1260,7 +1265,6 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       _addKeyAt(local, range, height);
       return;
     }
-    final hit = _curveAt(local, range, height, within: 6);
     if (hit != null && _dashed(hit)) {
       widget.onPick?.call(hit.path);
       return;

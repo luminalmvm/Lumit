@@ -36,7 +36,7 @@ import '../state/dock.dart';
 import '../state/file_dialogs.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
-import 'layer_fold_frb.dart' show startLayersAt;
+import 'layer_fold_frb.dart' show asOneUndoStep, startLayersAt;
 import 'project_columns_frb.dart';
 
 enum _ProjectMenuAction {
@@ -219,41 +219,48 @@ void addItemsToOpenComp(BuildContext context, List<ItemReference> items) {
   final ui = Provider.of<LumitUiState>(context, listen: false);
   final comp = ui.selectedComp;
   if (comp == null) return;
-  final project = Provider.of<LumitState>(context, listen: false).project;
-  final at = ui.playheadFrame.value;
-  project?.beginUndoGroup();
-  try {
-    final footage = [
-      for (final item in items)
-        if (item case ItemReference_Footage(:final field0)) field0,
-    ];
-    if (footage.isNotEmpty) {
-      final placed = comp.addFootageLayers(
+  asOneUndoStep(
+      Provider.of<LumitState>(context, listen: false).project,
+      () => showDroppedModelSettingsFrb(
+          context,
+          placeProjectItems(ui, comp, items,
+              row: 0, frame: ui.playheadFrame.value, endToEnd: true)));
+  ui.model.refresh();
+}
+
+List<LayerReference> placeProjectItems(
+    LumitUiState ui, CompositionReference comp, List<ItemReference> items,
+    {required int row, required int frame, required bool endToEnd}) {
+  final footage = [
+    for (final item in items)
+      if (item case ItemReference_Footage(:final field0)) field0,
+  ];
+  final placed = <LayerReference>[
+    if (footage.isNotEmpty)
+      ...comp.addFootageLayers(
           footage: footage,
           asSequence: ui.workspace.interface.videoAsSequenceLayer,
-          row: 0,
+          row: row,
           arrival: ui.streamsArrival,
-          endToEnd: true,
+          endToEnd: endToEnd,
           lightNames: modelLightNames(),
-          startFrame: at);
-      showDroppedModelSettingsFrb(context, placed);
-    }
-    for (final item in items) {
-      try {
-        final layer = switch (item) {
-          ItemReference_Composition(:final field0) =>
-            comp.addPrecompLayer(comp: field0, row: 0),
-          ItemReference_Solid(:final field0) =>
-            comp.addSolidItemLayer(solid: field0, row: 0),
-          _ => null,
-        };
-        if (layer != null) startLayersAt(comp, [layer], at);
-      } catch (_) {}
-    }
-  } finally {
-    project?.endUndoGroup();
+          startFrame: frame),
+  ];
+  for (final item in items.reversed) {
+    try {
+      final layer = switch (item) {
+        ItemReference_Composition(:final field0) =>
+          comp.addPrecompLayer(comp: field0, row: row),
+        ItemReference_Solid(:final field0) =>
+          comp.addSolidItemLayer(solid: field0, row: row),
+        _ => null,
+      };
+      if (layer == null) continue;
+      placed.add(layer);
+      startLayersAt(comp, [layer], frame);
+    } catch (_) {}
   }
-  ui.model.refresh();
+  return placed;
 }
 
 /// The project context menu.

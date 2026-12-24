@@ -468,6 +468,18 @@ void main() {
           .byKey(ValueKey<String>('project-menu-folder-${to.internalid}')));
       expect(to.getChildren(), hasLength(1));
       expect(shots.getChildren(), hasLength(1), reason: 'still in its folder');
+
+      final drag =
+          await tester.startGesture(tester.getCenter(rowText('Shots')));
+      await tester.pump(const Duration(milliseconds: 200));
+      for (var i = 0; i < 8; i++) {
+        await drag.moveBy(const Offset(-6, 0));
+        await tester.pump();
+      }
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(to.getChildren(), isEmpty, reason: 'dragged out to the left');
+      expect(shots.getChildren(), hasLength(1), reason: 'still in its folder');
     });
 
     testWidgets('the context menu deletes the whole selection', (tester) async {

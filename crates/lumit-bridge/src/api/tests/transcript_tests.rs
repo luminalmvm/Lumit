@@ -384,6 +384,11 @@ fn a_footage_layer_becomes_a_sequence_layer_when_its_words_are_cut() {
         layer: row.id(),
     })
     .expect("row gone");
+    let music = project
+        .import_footage("C:/clips/music.wav".into())
+        .expect("imported");
+    comp.add_audio_layer(&music, None).expect("placed");
+    let music = comp.get_layers().expect("layers").remove(0);
     comp.add_audio_layer(&footage, None).expect("placed");
     let layer = comp.get_layers().expect("layers").remove(0);
     let tokens = comp.cut_transcript(LOOK).expect("read").tokens;
@@ -392,6 +397,7 @@ fn a_footage_layer_becomes_a_sequence_layer_when_its_words_are_cut() {
     assert_eq!(done.expect("removed"), BridgeCutResult::Done);
     let cut = clips(&layer);
     assert_eq!(cut.len(), 2, "made a Sequence layer and cut");
+    assert_eq!(clips(&music).len(), 2, "and the music under it");
     let click = Rational::new(1, 500).expect("2 ms");
     assert_eq!(
         (cut[0].fade_out.seconds, cut[1].fade_in.seconds),

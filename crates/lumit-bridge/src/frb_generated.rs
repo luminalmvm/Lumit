@@ -24300,6 +24300,7 @@ fn wire__crate__api__layer__layer_reference_load_preset_impl(
             let api_text = <String>::sse_decode(&mut deserializer);
             let api_clip = <Option<uuid::Uuid>>::sse_decode(&mut deserializer);
             let api_at_frame = <Option<i64>>::sse_decode(&mut deserializer);
+            let api_group = <Option<uuid::Uuid>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, BridgeError>((move || {
                 let output_ok = crate::api::layer::LayerReference::load_preset(
@@ -24307,6 +24308,7 @@ fn wire__crate__api__layer__layer_reference_load_preset_impl(
                     api_text,
                     api_clip,
                     api_at_frame,
+                    api_group,
                 )?;
                 Ok(output_ok)
             })())
@@ -25800,11 +25802,11 @@ fn wire__crate__api__layer__layer_reference_seeded_defaults_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_that = <crate::api::layer::LayerReference>::sse_decode(&mut deserializer);
-            let api_name = <String>::sse_decode(&mut deserializer);
+            let api_effect = <uuid::Uuid>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, BridgeError>((move || {
                 let output_ok =
-                    crate::api::layer::LayerReference::seeded_defaults(&api_that, api_name)?;
+                    crate::api::layer::LayerReference::seeded_defaults(&api_that, api_effect)?;
                 Ok(output_ok)
             })())
         },

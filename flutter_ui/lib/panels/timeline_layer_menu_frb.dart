@@ -194,7 +194,7 @@ List<MenuEntry> layerMenuEntries(
     if (kind == BridgeLayerKind.text)
       MenuEntry.submenu(l10n.menuAnimateText, textPresetRows(app, ui)),
     if (canReplaceSource(entry))
-      ReplaceSourceEntry(() => replaceSourceRows(app, ui)),
+      ReplaceSourceEntry(() => replaceSourceRows(context, app, ui)),
     if (creates.isNotEmpty) MenuEntry.submenu(l10n.menuCreate, creates),
     // Not inside a node graph, whose rows the engine cannot name.
     if (ui.templateControls.offers(comp))

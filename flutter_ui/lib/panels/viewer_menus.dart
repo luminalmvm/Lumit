@@ -897,13 +897,7 @@ List<Widget> viewerSourceRows(
         id: 'source-menu-out', action: 'cut.mark.out'),
     viewerRow(
         l10n.viewerMenuClearMarks,
-        marked
-            ? () {
-                view.sourceIn = null;
-                view.sourceOut = null;
-                ui.views.touch();
-              }
-            : null,
+        marked ? () => ui.clearSourceMarks(view) : null,
         close,
         id: 'source-menu-clear'),
     viewerRow(l10n.sourceGoToIn, seekTo(view.sourceIn), close,
@@ -933,11 +927,8 @@ List<Widget> viewerSourceRows(
         },
         close,
         id: 'source-menu-reveal'),
-    viewerRow(l10n.viewerMenuCloseSource, () {
-      view.itemId = null;
-      view.sourceIn = null;
-      view.sourceOut = null;
-      ui.views.touch();
-    }, close, id: 'source-menu-close'),
+    viewerRow(
+        l10n.viewerMenuCloseSource, () => ui.clearSourceView(view), close,
+        id: 'source-menu-close'),
   ];
 }

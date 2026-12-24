@@ -1741,8 +1741,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   Future<void> _assemble() async {
     final project = _app.project;
     if (project == null) return;
-    final picked = _ui.selectedProjectItem.value;
-    final pickedFootage = picked is ItemReference_Footage ? picked.field0 : null;
+    final picked =
+        footageIn(_ui.selectedProjectItems.value).toSet().toList();
     final choice = await askTranscriptAssemble(
       context,
       openScript: () async {
@@ -1757,13 +1757,13 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
           return null;
         }
       },
-      hasSelectedItems: pickedFootage != null,
+      hasSelectedItems: picked.isNotEmpty,
       hasComposition: _comp != null,
     );
     if (choice == null || !mounted) return;
-    final footage = choice.allFootage || pickedFootage == null
+    final footage = choice.allFootage || picked.isEmpty
         ? footageIn(project.getItems()).toList()
-        : [pickedFootage];
+        : picked;
     final into = choice.intoNew ? null : _comp;
     BridgeAssembled made;
     try {

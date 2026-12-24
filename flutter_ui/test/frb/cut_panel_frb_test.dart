@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:io';
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/services.dart';
@@ -7,17 +9,23 @@ import 'package:lumit_flutter/main.dart' show LumitState;
 import 'package:lumit_flutter/panels/cut_pan_crop.dart';
 import 'package:lumit_flutter/panels/cut_timeline_lane.dart';
 import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
+import 'package:lumit_flutter/panels/cut_timeline_tracks.dart' show cutOpacityY;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/drag_payloads.dart';
+import 'package:lumit_flutter/state/file_dialogs.dart' show footageIn;
 import 'package:lumit_flutter/state/ui_state.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:lumit_flutter/widgets/controls.dart';
 
 import 'frb_test_support.dart';
+
+const _still =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 typedef _Cut = ({
   LumitState state,
@@ -264,6 +272,90 @@ void main() {
           closeTo(240 * painterOf(tester, layer).axis.perFrame, 0.5));
       await gesture.up();
       await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('every picked composition lands, end to end', (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSequenceLayer();
+      final other = compAt(p.state, 'Other', 24);
+      p.comp.cutPlaceComp(target: layer, comp: p.shot, atFrame: 700);
+      await mount(tester, p,
+          beside: Draggable<CompDragData>(
+            data: CompDragData(p.shot, '2 items', items: [
+              ItemReference.composition(p.shot),
+              ItemReference.composition(other),
+            ]),
+            hitTestBehavior: HitTestBehavior.opaque,
+            feedback: const SizedBox(width: 1, height: 1),
+            child: const SizedBox(
+                key: ValueKey('held'), width: 40, height: 40),
+          ));
+
+      final gesture = await tester
+          .startGesture(tester.getCenter(find.byKey(const ValueKey('held'))));
+      await gesture.moveBy(const Offset(0, 40));
+      await tester.pump();
+      await gesture.moveTo(clipAt(tester, layer, 20));
+      await tester.pump();
+      await gesture.up();
+      await tester.pump(const Duration(seconds: 1));
+
+      final clips = layer.getClips();
+      expect(clips, hasLength(3));
+      expect([for (final c in clips) c.endFrame - c.startFrame],
+          [240, 240, 240]);
+      expect(clips[1].startFrame, clips[0].endFrame);
+      p.state.project!.undo();
+      expect(layer.getClips(), hasLength(1));
+    });
+
+    testWidgets('sources land one after another past the end, marks clear',
+        (tester) async {
+      final p = withComp();
+      final folder = Directory.systemTemp.createTempSync('lumit-run').path;
+      final frames = [
+        for (var i = 1; i <= 3; i++)
+          (File('$folder/shot.000$i.png')..writeAsBytesSync(base64Decode(_still)))
+              .path,
+      ];
+      await tester.runAsync(() => p.state.importFootagePaths([frames.first]));
+      final run = footageIn(p.state.project!.getItems()).single;
+      await mount(tester, p);
+      final ui = p.uiState..openFootageView(run);
+      final view = ui.views.views.firstWhere((v) => v.itemId != null);
+      await settleFrb(tester, until: () => ui.itemFacts(run) != null);
+
+      view.sourceFrame = 1;
+      ui.markSource(view, markIn: true);
+      expect(run.trim().trimIn, isNotNull);
+      ui.clearSourceMarks(view);
+      expect(run.trim().trimIn, isNull);
+
+      ui.playheadFrame.value = 239;
+      ui.placeSource(view, insert: false);
+      final first = p.comp.getLayers().expand((l) => l.getClips()).single;
+      expect(ui.playheadFrame.value, first.endFrame);
+
+      ui.clearSourceView(view);
+      expect(ui.views.active?.id, isNot(view.id));
+    });
+
+    testWidgets('Shift on a level line adds to the selection', (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSequenceLayer();
+      for (final at in [0, 240]) {
+        p.comp.cutPlaceComp(target: layer, comp: p.shot, atFrame: at);
+      }
+      await mount(tester, p);
+      await tester.tapAt(clipAt(tester, layer, 60));
+      await tester.pump(const Duration(seconds: 1));
+      final lane = tester.getRect(laneOf(layer));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.tapAt(Offset(clipAt(tester, layer, 400).dx,
+          lane.top + cutOpacityY(1, lane.height)));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump(const Duration(seconds: 1));
+      expect(painterOf(tester, layer).selected, hasLength(2));
     });
   }, skip: !engineAvailable);
 }

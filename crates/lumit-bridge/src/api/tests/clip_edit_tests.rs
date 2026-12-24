@@ -75,6 +75,41 @@ fn a_folded_clip_stays_under_a_title_and_on_its_parent() {
     assert_eq!(after.len(), layers.len() + 3, "from {at}");
 }
 
+#[test]
+fn a_folded_clips_track_volume_acts_once() {
+    let (_project, comp, top, _) = cut_row(2);
+    let quiet = lumit_core::anim::Property::fixed(-6.0);
+    top.commit(Op::SetLayerVolume {
+        comp: top.comp_id,
+        layer: top.layer_id,
+        slot: None,
+        animation: quiet.animation.clone(),
+    })
+    .expect("set");
+    let first = row_clips(&top)[0].id;
+    let made = comp
+        .cut_clips_to_composition(vec![first], false, "Folded".into())
+        .expect("answered")
+        .expect("made");
+    let volumes = |c: &CompositionReference, holds: Option<Uuid>| {
+        let comp = c.composition().expect("comp");
+        let plays = |l: &&lumit_core::model::Layer| match (&l.kind, holds) {
+            (_, None) => true,
+            (LayerKind::Sequence { clips }, Some(id)) => {
+                clips.iter().any(|c| c.source == ClipSource::Comp(id))
+            }
+            _ => false,
+        };
+        let rows = comp.layers.iter().filter(plays);
+        rows.map(|l| l.volume_db.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(volumes(&made, None), [quiet]);
+    assert_eq!(
+        volumes(&comp, Some(made.id())),
+        [lumit_core::anim::Property::zero()]
+    );
+}
+
 /// A freeze cuts the clip at the playhead, holds that frame between the halves,
 /// and moves what follows later by the hold, with no source lost either side.
 #[test]
@@ -355,6 +390,38 @@ fn an_edit_leaves_a_shortened_composition_its_length() {
     let done = comp.cut_razor(vec![top], length / 2, true);
     assert_eq!(done.expect("cut"), BridgeCutResult::Done);
     assert_eq!(duration(), short);
+}
+
+#[test]
+fn a_cut_takes_the_rest_of_its_group_along() {
+    let (_project, comp, top, length) = cut_row(2);
+    let mut clips = row_clips(&top);
+    let group = Some(Uuid::now_v7());
+    clips[0].group = group;
+    clips[1].group = group;
+    put(&top, clips);
+    let done = comp.cut_razor(vec![top], length / 2, true);
+    assert_eq!(done.expect("cut"), BridgeCutResult::Done);
+    let groups: Vec<_> = row_clips(&top).iter().map(|c| c.group).collect();
+    assert_eq!(groups[0], group);
+    assert!(groups[1].is_some() && groups[1] != group);
+    assert_eq!(groups[1], groups[2]);
+}
+
+#[test]
+fn pasted_attributes_of_a_picture_leave_the_sound_alone() {
+    let (_project, comp, top, length) = cut_row(2);
+    let below = with_sound(&comp, &top, 0, length);
+    let ids: Vec<Uuid> = row_clips(&top).iter().map(|c| c.id).collect();
+    top.set_clip_speed(ids[0], 200.0, 200.0).expect("speed");
+    comp.cut_copy(vec![ids[0]], false).expect("copied");
+    let sound = row_clips(&below);
+    let done = comp.cut_paste_attributes(vec![ids[1], sound[0].id]);
+    assert_eq!(done.expect("pasted"), BridgeCutResult::Done);
+    assert_eq!(row_clips(&top)[1].constant_speed(), Some(2.0));
+    assert_eq!(row_clips(&below), sound);
+    let done = comp.cut_paste_attributes(vec![sound[0].id]);
+    assert_eq!(done.expect("answered"), BridgeCutResult::Nothing);
 }
 
 #[test]

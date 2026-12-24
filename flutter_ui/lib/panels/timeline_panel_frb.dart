@@ -59,7 +59,7 @@ import '../l10n/strings.dart';
 import '../shell/menu_bar_frb.dart'
     show copySelectionFrb, exportFrb, pasteSelectionFrb;
 import '../shell/model_settings_dialog.dart'
-    show modelLightNames, showDroppedModelSettingsFrb;
+    show showDroppedModelSettingsFrb;
 import '../shell/precompose_dialog_frb.dart' show showPrecomposeDialogFrb;
 import '../state/comp_model.dart';
 import '../state/comp_time.dart' show sampledScalar, timeOfFrame;
@@ -115,6 +115,8 @@ import 'stagger.dart';
 import 'timeline_razor.dart';
 import 'timeline_snap.dart' show SnapTarget, snappedDelta, snapSuspended;
 import 'layer_fold_frb.dart';
+import 'project_menu_frb.dart' show placeProjectItems;
+import 'project_row_frb.dart' show droppedProjectItems;
 import 'model_fold_rows.dart' show modelPartPath, modelPartReveal;
 import 'timeline_shape_rows_frb.dart' show deleteShapeEntriesAt;
 import 'template_place.dart' show placeTemplateInTimeline;
@@ -1676,15 +1678,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     _graphLens = GraphLens.speed;
     _publishEasingClaim();
   }
-
-  /// Settings ▸ Interface ▸ Editing ▸ *Video arrives as a Sequence layer*.
-  /// Forwarded to the engine, which decides whether this particular media is
-  /// something to cut.
-  bool _videoAsSequence(BuildContext context) =>
-      Provider.of<LumitUiState>(context, listen: false)
-          .workspace
-          .interface
-          .videoAsSequenceLayer;
 
   /// Settings ▸ Interface ▸ Editing ▸ *Retime opens to Speed*, which the
   /// Retiming workspace has on whatever the setting says.
@@ -4746,14 +4739,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     );
   }
 
-  void _addAt(CompositionReference comp, int frame,
-      LayerReference Function() make) {
-    try {
-      asOneUndoStep(Provider.of<LumitState>(context, listen: false).project,
-          () => startLayersAt(comp, [make()], frame));
-    } catch (_) {}
-  }
-
   BridgeLayerEntry? _layerUnder(List<LayerRow> rows,
       List<double> heights, Offset global, DensityTokens density) {
     final box = _dropArea.currentContext?.findRenderObject();
@@ -5230,22 +5215,17 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               final at = _dropIndex(
                   ui, rows, blockHeights, details.offset, t.density);
               switch (details.data) {
-                case FootageDragData(:final footage):
-                  final placed = comp.addFootageLayers(
-                      footage: footage,
-                      asSequence: _videoAsSequence(context),
-                      row: at,
-                      arrival: ui.streamsArrival,
-                      endToEnd: !HardwareKeyboard.instance.isShiftPressed,
-                      lightNames: modelLightNames(),
-                      startFrame: frame);
-                  showDroppedModelSettingsFrb(context, placed);
-                case CompDragData(comp: final dropped):
-                  _addAt(comp, frame,
-                      () => comp.addPrecompLayer(comp: dropped, row: at));
-                case SolidDragData(:final solid):
-                  _addAt(comp, frame,
-                      () => comp.addSolidItemLayer(solid: solid, row: at));
+                case FootageDragData() || CompDragData() || SolidDragData():
+                  asOneUndoStep(
+                      Provider.of<LumitState>(context, listen: false).project,
+                      () => showDroppedModelSettingsFrb(
+                          context,
+                          placeProjectItems(
+                              ui, comp, droppedProjectItems(details.data)!,
+                              row: at,
+                              frame: frame,
+                              endToEnd:
+                                  !HardwareKeyboard.instance.isShiftPressed)));
                 case TemplateDragData(:final path):
                   placeTemplateInTimeline(
                       Provider.of<LumitState>(context, listen: false),

@@ -2167,7 +2167,7 @@ fn a_preset_round_trips_with_fresh_instance_ids() {
 
     let second = comp.add_adjustment_layer(None).expect("a second layer");
     second
-        .load_preset(text.clone(), None, None)
+        .load_preset(text.clone(), None, None, None)
         .expect("loaded");
 
     let source = first.get_effects().expect("effects");
@@ -2177,7 +2177,9 @@ fn a_preset_round_trips_with_fresh_instance_ids() {
     assert_ne!(copy[0].id(), source[0].id(), "but its own instance");
 
     // Loading appends, so a second load stacks rather than replacing.
-    second.load_preset(text, None, None).expect("loaded again");
+    second
+        .load_preset(text, None, None, None)
+        .expect("loaded again");
     assert_eq!(second.get_effects().expect("effects").len(), 2);
 
     // …and it is one undo step per load.
@@ -5123,7 +5125,7 @@ fn a_keyed_preset_on_a_clip_starts_at_the_playhead() {
     let rate = comp.composition().expect("comp").frame_rate;
     let seconds = |frame| rate.time_of_frame(frame).expect("a time").0.to_f64();
     layer
-        .load_preset(text, Some(clip.id), Some(clip.start_frame + 30))
+        .load_preset(text, Some(clip.id), Some(clip.start_frame + 30), None)
         .expect("loaded");
     let loaded = layer.get_clip_effects(clip.id, true).expect("stack");
     let Ok(BridgeEffectValue::Float(BridgeScalar::Keyframed(keys))) =

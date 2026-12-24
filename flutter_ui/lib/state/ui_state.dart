@@ -2070,7 +2070,8 @@ class LumitUiState extends ChangeNotifier {
     final setup = displaySetup;
     if (setup.isEmpty) return;
     if (display == null) {
-      workspace.videoMonitors.remove(setup);
+      final was = workspace.videoMonitors[setup];
+      if (was != null) workspace.videoMonitors[setup] = [...was.take(4), 0];
     } else {
       workspace.videoMonitors[setup] = [
         display.left,
@@ -2138,7 +2139,7 @@ class LumitUiState extends ChangeNotifier {
     // The video monitor comes back on the display it was on with these
     // displays, and goes when its display has.
     final monitor = workspace.videoMonitors[setup];
-    final on = monitor == null
+    final on = monitor == null || monitor.length > 4
         ? null
         : Rect.fromLTWH(monitor[0], monitor[1], monitor[2], monitor[3]);
     videoMonitor.value =
@@ -4326,6 +4327,13 @@ class LumitUiState extends ChangeNotifier {
     views.touch();
   }
 
+  void clearSourceMarks(ViewerSurface view) {
+    view.sourceIn = null;
+    view.sourceOut = null;
+    _writeTrim(view);
+    views.touch();
+  }
+
   /// The item's marks as each footage view last read or wrote them, by view
   /// id, so an undo that changes them is told apart from marks a match frame
   /// put on the view itself.
@@ -4609,8 +4617,7 @@ class LumitUiState extends ChangeNotifier {
     if (!done) return;
     final placed =
         ((last + 1 - first) * info.rateDen / info.rateNum * model.fps).round();
-    final end = model.durationFrames - 1;
-    playheadFrame.value = end <= 0 ? at : (at + placed).clamp(0, end);
+    scrubTo(at + placed);
   }
 
   /// Each item's markers as its source view last read them, by item id,
@@ -4746,9 +4753,7 @@ class LumitUiState extends ChangeNotifier {
           arrival: streamsArrival,
         ));
     if (!done) return;
-    final placed = (marked.seconds * model.fps).round();
-    final end = model.durationFrames - 1;
-    playheadFrame.value = end <= 0 ? at : (at + placed).clamp(0, end);
+    scrubTo(at + (marked.seconds * model.fps).round());
   }
 
   /// A placing edit made by another panel, the Transcript panel's words going
@@ -4801,10 +4806,7 @@ class LumitUiState extends ChangeNotifier {
           arrival: streamsArrival,
         ));
     final work = done ? comp.getWorkArea() : null;
-    if (work == null) return;
-    final end = model.durationFrames - 1;
-    playheadFrame.value =
-        comp.frameAtTime(time: work.outPoint).clamp(0, end < 0 ? 0 : end);
+    if (work != null) scrubTo(comp.frameAtTime(time: work.outPoint));
   }
 
   /// A footage view's marked stretch as source times, unmarked ends reading

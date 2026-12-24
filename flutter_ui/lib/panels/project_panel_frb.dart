@@ -345,7 +345,12 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       _copied = const [];
       return _priorCopy?.call() ?? false;
     }
-    _copied = _picked;
+    _copyItems(_picked);
+    return true;
+  }
+
+  void _copyItems(List<ItemReference> items) {
+    _copied = items;
     _copiedNames = _copied.map(_nameOf).join('\n');
     _copiedFrom = Provider.of<LumitState>(context, listen: false)
         .project
@@ -353,7 +358,6 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     if (_copied.isNotEmpty) {
       unawaited(Clipboard.setData(ClipboardData(text: _copiedNames)));
     }
-    return true;
   }
 
   /// Taken and dropped: items do not move by cut and paste, and a layer in
@@ -1157,10 +1161,14 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
 
   Future<void> _dropped(List<String> paths) async {
     final state = Provider.of<LumitState>(context, listen: false);
-    final rest = await importLottieFrb(context, state, paths);
+    final imported = await asOneImport(state, () async {
+      final rest = await importLottieFrb(context, state, paths);
+      return mounted &&
+          await importDroppedPaths(
+              state, rest.where((path) => !isScriptFile(path)).toList());
+    });
     if (!mounted) return;
-    final footage = rest.where((path) => !isScriptFile(path)).toList();
-    if (await importDroppedPaths(state, footage)) _documentChanged();
+    if (imported) _documentChanged();
     if (mounted) await runDroppedScripts(context, paths);
   }
 
@@ -1626,7 +1634,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
           .every((t) => (_rowById[projectItemId(t)]?.depth ?? 0) == 0),
       // Until it is probed, a file might have sound.
       hasAudio: info == null || info.audioCodec != null,
-      onCopy: () => _copied = targets,
+      onCopy: () => _copyItems(targets),
       onPaste: _pasteAction(folder: folder),
       folderOpen: _filtering || !_closedFolders.contains(id),
       onToggleFolder: folder == null
@@ -2195,7 +2203,8 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       if (trail.length > 1) {
         _fileInto(trail[trail.length - 2], items);
       } else if (trail.isNotEmpty) {
-        eachInOneUndo(state, items, (item) => item.moveToRoot());
+        eachInOneUndo(
+            state, outermostItems(items), (item) => item.moveToRoot());
         _documentChanged();
       }
       return;
