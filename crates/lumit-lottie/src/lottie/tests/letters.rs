@@ -1,7 +1,10 @@
 use super::*;
 use crate::settings::TextMode;
+use lumit_core::captions::cues::{Cue, CueWord};
+use lumit_core::captions::Captions;
 use lumit_core::text::selector::SelectorBasis;
 use lumit_core::text::{Caps, TextAnimator};
+use serde_json::json;
 
 fn exported(document: TextDocument, text: TextMode) -> (Value, bool) {
     let title = base_layer(
@@ -69,4 +72,77 @@ fn a_text_layers_letters_are_exported_as_they_are_set() {
     for mode in [TextMode::Text, TextMode::Shapes] {
         assert!(exported(words(vec![half.clone()]), mode).1, "{mode:?}");
     }
+}
+
+fn caption(words: &[&str], start: f64, offset: Option<[f64; 2]>) -> Cue {
+    let step = 0.2;
+    Cue {
+        start: r(start),
+        end: r(start + 0.4),
+        words: words
+            .iter()
+            .enumerate()
+            .map(|(i, w)| CueWord {
+                text: (*w).into(),
+                start: r(start + step * i as f64),
+                end: r(start + step * (i + 1) as f64),
+                speaker: None,
+                emphasis: false,
+            })
+            .collect(),
+        breaks: Vec::new(),
+        label: None,
+        dashes: false,
+        item: None,
+        offset,
+        extra: serde_json::Map::new(),
+    }
+}
+
+#[test]
+fn a_caption_layers_captions_are_exported() {
+    let mut document = words(Vec::new());
+    document.text = String::new();
+    document.captions = Some(Arc::new(Captions {
+        source: None,
+        cues: vec![
+            caption(&["one"], 0.0, None),
+            caption(&["later"], 0.5, Some([10.0, 60.0])),
+        ],
+        language: String::new(),
+        limits: Default::default(),
+        speakers: Vec::new(),
+        extra: serde_json::Map::new(),
+    }));
+
+    let (title, _) = exported(document.clone(), TextMode::Text);
+    let keys = title["t"]["d"]["k"].as_array().unwrap();
+    let said: Vec<&str> = keys.iter().map(|k| k["s"]["t"].as_str().unwrap()).collect();
+    assert_eq!(said, ["one", "", "later", ""]);
+
+    let (title, _) = exported(document.clone(), TextMode::Shapes);
+    let groups = title["shapes"].as_array().unwrap();
+    assert_eq!(groups.len(), 2, "{groups:?}");
+    let last = |g: &Value| g["it"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(last(&groups[0])["p"]["k"], json!([10, 60]));
+    assert_eq!(last(&groups[1])["p"]["k"], json!([0, 0]));
+
+    let layer = base_layer(
+        "Title".into(),
+        LayerKind::Text { document },
+        r(1.0),
+        TransformGroup::default(),
+    );
+    let main = comp("Main", 400, 400, 1, vec![layer]);
+    let id = main.id;
+    let mut doc = Document::new();
+    doc.items.push(ProjectItem::Composition(main.into()));
+    let settings = Settings {
+        format: Format::Svg,
+        ..Settings::default()
+    };
+    let out = crate::export(&Arc::new(doc), id, &settings, &Stills).unwrap();
+    let svg = String::from_utf8(out.bytes).unwrap();
+    assert!(svg.contains("<path"), "{svg}");
+    assert!(svg.contains("translate(10,60)"), "{svg}");
 }

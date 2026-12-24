@@ -6,6 +6,29 @@ use lumit_core::model::TextDocument;
 use lumit_core::text::selector::{SelectorKind, SelectorMode, SelectorShape};
 use lumit_core::text::{GlyphXform, TextAnimator};
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct Said {
+    pub text: String,
+    pub moved: [f64; 2],
+}
+
+#[must_use]
+pub fn said(document: &TextDocument, context: Arc<ExpressionContext>) -> Said {
+    let (text, _, moved) = lumit_core::captions::show::spoken(document, context);
+    Said {
+        text: text.into_owned(),
+        moved,
+    }
+}
+
+#[must_use]
+pub fn change(document: &TextDocument) -> bool {
+    document.captions.is_some()
+        || document.expression.is_some()
+        || document.keys.is_some()
+        || document.number.is_some()
+}
+
 #[must_use]
 pub fn moved(
     context: &Arc<ExpressionContext>,
@@ -15,6 +38,10 @@ pub fn moved(
 ) -> Vec<GlyphXform> {
     let comp = context.comp.and_then(|id| context.document.comp(id));
     let layer = comp.and_then(|c| c.layers.iter().find(|l| Some(l.id) == context.layer));
+    let spoken = match &document.captions {
+        Some(captions) => lumit_core::captions::show::at(captions, context).words,
+        None => Vec::new(),
+    };
     match comp.zip(layer) {
         Some((comp, layer)) => lumit_core::text::ports::layer_glyph_xforms(
             &context.document,
@@ -23,9 +50,9 @@ pub fn moved(
             document,
             words,
             (context.comp_time, context.comp_time),
-            &[],
+            &spoken,
         ),
-        None => lumit_core::text::glyph_xforms(&document.animators, words, lt, &[]),
+        None => lumit_core::text::glyph_xforms(&document.animators, words, lt, &spoken),
     }
 }
 

@@ -25,7 +25,7 @@ use super::value::{Class, Clock};
 use crate::check::{arg, Feature, Place, Report};
 use crate::fit::{self, tolerance};
 use crate::keys::{Track, TrackKey};
-use crate::letters;
+use crate::letters::{self, Said};
 
 /// The most distinct texts an expression's words are written as. Past it the
 /// first text is held, and the check says so.
@@ -33,18 +33,18 @@ const MAX_TEXTS: usize = 120;
 
 /// The text the layer shows over each stretch of its time: (words, the
 /// layer time it starts showing them).
-fn texts(c: &Clock, document: &TextDocument) -> Vec<(String, f64)> {
+fn texts(c: &Clock, document: &TextDocument) -> Vec<(Said, f64)> {
     let times = c.times();
     let first = times.first().copied().unwrap_or(0.0);
-    if document.expression.is_none() && document.keys.is_none() && document.number.is_none() {
-        return vec![(document.text.clone(), first)];
+    if !letters::change(document) {
+        return vec![(letters::said(document, c.context(first)), first)];
     }
     c.baked.set(c.baked.get() || document.expression.is_some());
-    let mut out: Vec<(String, f64)> = Vec::new();
+    let mut out: Vec<(Said, f64)> = Vec::new();
     for lt in times {
-        let words = document.resolved_text(c.context(lt)).into_owned();
-        if out.last().is_none_or(|(w, _)| *w != words) {
-            out.push((words, lt));
+        let said = letters::said(document, c.context(lt));
+        if out.last().is_none_or(|(w, _)| *w != said) {
+            out.push((said, lt));
         }
     }
     out
@@ -57,7 +57,7 @@ pub fn shapes(
     place: &Place,
 ) -> Vec<Value> {
     let mut runs = texts(c, document);
-    if runs.len() > MAX_TEXTS {
+    if runs.len() > MAX_TEXTS && document.captions.is_none() {
         runs.truncate(1);
         report.changed(
             place,
@@ -67,9 +67,8 @@ pub fn shapes(
         );
     }
     if runs.len() == 1 {
-        let (words, start) = runs.swap_remove(0);
-        let mut it = drawn(c, document, &words, start, report, place);
-        let moved = lumit_core::captions::show::typed_side(document, &words);
+        let (Said { text, moved }, start) = runs.swap_remove(0);
+        let mut it = drawn(c, document, &text, start, report, place);
         if moved == [0.0; 2] {
             return it;
         }
@@ -83,9 +82,12 @@ pub fn shapes(
     let end = times.last().copied().unwrap_or(0.0);
     let starts: Vec<f64> = runs.iter().map(|r| r.1).collect();
     let mut out = Vec::with_capacity(runs.len());
-    for (n, (words, start)) in runs.iter().enumerate() {
+    for (n, (Said { text, moved }, start)) in runs.iter().enumerate() {
+        if text.is_empty() {
+            continue;
+        }
         let until = starts.get(n + 1).copied().unwrap_or(end);
-        let mut it = drawn(c, document, words, *start, report, place);
+        let mut it = drawn(c, document, text, *start, report, place);
         let mut keys = Vec::new();
         let hold = |seconds: f64, v: f64| TrackKey {
             seconds,
@@ -101,8 +103,7 @@ pub fn shapes(
         if n + 1 < runs.len() {
             keys.push(hold(until, 0.0));
         }
-        let moved = lumit_core::captions::show::typed_side(document, words);
-        let at = c.fmt.nums(&moved, Class::Px);
+        let at = c.fmt.nums(moved, Class::Px);
         it.push(identity(
             c.write(&Track { keys }, Class::Px, false, &[]),
             at,
@@ -307,9 +308,13 @@ fn recolour(items: &mut [Value], colour: &Value) {
 /// first words.
 fn laid(c: &Clock, document: &TextDocument) -> ((f64, f64), lumit_text::BlockLayout) {
     let runs = texts(c, document);
-    let first = runs
-        .first()
-        .map_or(document.text.as_str(), |r| r.0.as_str());
+    let said = runs
+        .iter()
+        .find(|r| !r.0.text.is_empty())
+        .or(runs.first())
+        .map(|r| &r.0);
+    let first = said.map_or(document.text.as_str(), |s| s.text.as_str());
+    let [dx, dy] = said.map_or([0.0; 2], |s| s.moved);
     let animated = !document.animators.is_empty() && !first.is_empty();
     let layout = lumit_text::layout(&TextBlock::of(document, first), animated);
     let x = match document.paragraph.align {
@@ -318,7 +323,7 @@ fn laid(c: &Clock, document: &TextDocument) -> ((f64, f64), lumit_text::BlockLay
         TextAlign::Centre => (layout.left + layout.right) / 2.0,
     };
     let baseline = layout.lines.first().map_or(0.0, |l| l.baseline);
-    ((f64::from(x), f64::from(baseline)), layout)
+    ((f64::from(x) + dx, f64::from(baseline) + dy), layout)
 }
 
 #[must_use]
@@ -380,9 +385,9 @@ pub fn document(
     let fc = c.host.display([fill[0], fill[1], fill[2]]);
     let keys: Vec<Value> = runs
         .iter()
-        .map(|(words, lt)| {
+        .map(|(said, lt)| {
             let mut s = Map::new();
-            s.insert("t".into(), Value::from(words.replace('\n', "\r")));
+            s.insert("t".into(), Value::from(said.text.replace('\n', "\r")));
             s.insert("s".into(), c.fmt.num(document.size, Class::Px));
             s.insert("f".into(), Value::from(font_name.clone()));
             s.insert("j".into(), Value::from(j));
