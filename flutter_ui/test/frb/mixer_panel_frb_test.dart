@@ -5,9 +5,14 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/audio_meters_feed.dart';
+import 'package:lumit_flutter/panels/graph_maths.dart' show keysOf, rationalSeconds;
+import 'package:lumit_flutter/panels/mixer_live.dart';
 import 'package:lumit_flutter/panels/mixer_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/audio.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 
 import 'frb_test_support.dart';
 
@@ -89,6 +94,44 @@ void main() {
       await gesture.up();
       await tester.pump(kDoubleTapTimeout);
       expect(p.comp.masterVolumeDb(), -7.0);
+    });
+
+    testWidgets('a fader let go in a slowed group keys the playhead',
+        (tester) async {
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(name: 'Mix');
+      comp.addSolidLayer();
+      final layer = comp.getLayers().single;
+      final fps = comp.fps();
+      BridgeScalar keyed(List<(int, double)> keys) => BridgeScalar.keyframed([
+            for (final (frame, value) in keys)
+              BridgeKeyframe(
+                  time: comp.timeOfFrame(frame: frame),
+                  value: value,
+                  interpIn: const BridgeSideInterp.linear(),
+                  interpOut: const BridgeSideInterp.linear()),
+          ]);
+      layer.setVolumeDb(value: keyed([(0, 0), (100, 0)]));
+      final group = comp.createLayerGroup(name: 'Slow');
+      comp.moveGroupEntries(
+          entries: [layer.internallayerId],
+          target: group,
+          drop: BridgeGroupDrop.inside);
+      comp.setGroupRetime(
+          group: group, enabled: true, value: keyed([(0, 0), (240, 120 / fps)]));
+      clearGroupClocks();
+      p.uiState.setSelectedComp(comp);
+      p.uiState.model.refresh();
+      p.uiState.playheadFrame.value = 80;
+      final entry = p.uiState.model.layers.single;
+      final on = onClock(comp, layer);
+      mixerTouch(on, volumeOf(entry), -6);
+      mixerRelease(on, volumeOf(entry), p.uiState);
+      p.uiState.model.refresh();
+      final keys = keysOf(p.uiState.model.layers.single.info.volumeDb);
+      expect(keys, hasLength(3));
+      expect(rationalSeconds(keys[1].time) * fps, closeTo(40, 1e-3));
+      clearGroupClocks();
     });
 
     testWidgets('sound a layer is given later gets its strip', (tester) async {
