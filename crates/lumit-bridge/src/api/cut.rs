@@ -13,6 +13,7 @@
 use std::sync::Mutex;
 
 use flutter_rust_bridge::frb;
+use lumit_core::group::retime::GroupClocks;
 use lumit_core::model::{AudioStreams, Composition, FootageItem, Layer, LayerKind, ProjectItem};
 use lumit_core::ops::Op;
 use lumit_core::sequence::{self, Clip, ClipSource, FadeShape};
@@ -31,6 +32,7 @@ use crate::api::{
 };
 
 mod attributes;
+mod clocks;
 pub(crate) mod fold;
 pub(crate) mod freeze;
 pub(crate) mod join;
@@ -385,15 +387,6 @@ impl<'a> Edit<'a> {
         Ok(self.comp.frame_rate.time_of_frame(frame)?.0)
     }
 
-    fn time_on(&self, row: Option<Uuid>, frame: i64) -> Cut<Rational> {
-        use lumit_core::group::retime::{moment_shown, GroupClocks};
-        let clocks = GroupClocks::new(&self.comp);
-        match row.and_then(|row| moment_shown(&self.comp, &clocks, row, frame)) {
-            Some(at) => Ok(at.0),
-            None => self.time(frame),
-        }
-    }
-
     fn nearest_frames(&self, length: Rational) -> Cut<Rational> {
         self.time(
             self.comp
@@ -566,22 +559,19 @@ impl<'a> Edit<'a> {
     /// carried the same way, keys and all. Refused whole if a moved clip
     /// would land on one that stayed.
     fn ripple(&mut self, at: Rational, delta: Rational) -> Cut {
-        self.ripple_by(|_, _| Ok((at, delta)))
+        self.ripple_by(|_, _, _| Ok((at, delta)))
     }
 
-    fn ripple_frames(&mut self, start: i64, end: i64) -> Cut {
-        self.ripple_by(|edit, id| {
-            let (from, to) = (edit.time_on(Some(id), start)?, edit.time_on(Some(id), end)?);
-            Ok((from.max(to), from.min(to).checked_sub(from.max(to))?))
-        })
-    }
-
-    fn ripple_by(&mut self, on: impl Fn(&Self, Uuid) -> Cut<(Rational, Rational)>) -> Cut {
+    fn ripple_by(
+        &mut self,
+        on: impl Fn(&Self, &GroupClocks, Uuid) -> Cut<(Rational, Rational)>,
+    ) -> Cut {
+        let clocks = GroupClocks::new(&self.comp);
         let ids = self.rows.iter().map(|row| row.id);
         let ids: Vec<Uuid> = ids.chain(self.comp.layers.iter().map(|l| l.id)).collect();
         let mut moves = Vec::with_capacity(ids.len());
         for id in ids {
-            moves.push(on(self, id)?);
+            moves.push(on(self, &clocks, id)?);
         }
         let mut moves = moves.into_iter();
         for (row, (at, delta)) in self.rows.iter_mut().zip(moves.by_ref()) {
@@ -948,21 +938,28 @@ impl<'a> Edit<'a> {
 
     fn delete(mut self, clips: &[Uuid], ripple: bool, linked: bool) -> Cut {
         let gone = self.chosen(clips, linked)?;
+        let holds = |row: &&Row| row.clips.iter().any(|c| gone.contains(&c.id));
+        let first = self.rows.iter().find(holds).map(|row| row.id);
+        let clocks = GroupClocks::new(&self.comp);
         let mut spans: Vec<(Rational, Rational)> = Vec::new();
+        for row in &self.rows {
+            for c in row.clips.iter().filter(|c| gone.contains(&c.id)) {
+                let on = |at| match first {
+                    Some(first) => self.on_clock(&clocks, Some(row.id), first, at),
+                    None => Ok(at),
+                };
+                let (a, b) = (on(c.place_start)?, on(c.place_end())?);
+                spans.push((a.min(b), a.max(b)));
+            }
+        }
         for row in &mut self.rows {
-            row.clips.retain(|c| {
-                let goes = gone.contains(&c.id);
-                if goes {
-                    spans.push((c.place_start, c.place_end()));
-                }
-                !goes
-            });
+            row.clips.retain(|c| !gone.contains(&c.id));
         }
         if ripple {
             // Spans that touch close as one, and the latest closes first so
             // an earlier one is still where it was read.
             for (start, end) in sequence::spoken::merged(spans).into_iter().rev() {
-                self.ripple(end, start.checked_sub(end)?)?;
+                self.ripple_from(first, end, start.checked_sub(end)?)?;
             }
         }
         self.commit()
@@ -1090,7 +1087,8 @@ impl<'a> Edit<'a> {
         }
         if let (true, false, Some(at)) = (how.ripple, copy, from_time) {
             // What followed the clips goes with them, by as much.
-            self.ripple(at, self.time(self.frame_up(delta)?)?)?;
+            let by = self.time(self.frame_up(delta)?)?;
+            self.ripple_from(Some(self.rows[from].id), at, by)?;
         }
         self.land(lifted, how.overlap)?;
         self.commit()
@@ -1143,13 +1141,14 @@ impl<'a> Edit<'a> {
         if ripple {
             // Everything after the clip's old end follows its change of
             // length, whichever edge made it.
-            self.ripple(was.place_end(), by_end.checked_sub(by_start)?)?;
+            let row = Some(self.rows[r].id);
+            self.ripple_from(row, was.place_end(), by_end.checked_sub(by_start)?)?;
         }
         self.commit()
     }
 
     fn trim_to(mut self, clips: &[Uuid], frame: i64, start: bool, ripple: bool) -> Cut {
-        let mut last: Option<(Rational, Rational)> = None;
+        let mut last: Option<(Uuid, Rational, Rational)> = None;
         for id in self.chosen(clips, false)? {
             let (r, c) = self.find(id)?;
             let at = self.time_on(Some(self.rows[r].id), frame)?;
@@ -1164,14 +1163,14 @@ impl<'a> Edit<'a> {
                 (Rational::ZERO, at.checked_sub(end)?)
             };
             let next = retrimmed(old, by_start, by_end, ripple).ok_or(BridgeCutResult::Limit)?;
-            if last.is_none_or(|(latest, _)| latest < end) {
-                last = Some((end, by_end.checked_sub(by_start)?));
+            if last.is_none_or(|(_, latest, _)| latest < end) {
+                last = Some((self.rows[r].id, end, by_end.checked_sub(by_start)?));
             }
             self.rows[r].clips[c] = next;
         }
-        let (end, by) = last.ok_or(BridgeCutResult::Nothing)?;
+        let (row, end, by) = last.ok_or(BridgeCutResult::Nothing)?;
         if ripple {
-            self.ripple(end, by)?;
+            self.ripple_from(Some(row), end, by)?;
         }
         self.commit()
     }
@@ -1212,7 +1211,8 @@ impl<'a> Edit<'a> {
             self.rows[r].clips[c] = next;
         }
         if ripple {
-            self.ripple(was.place_end(), by_end.checked_sub(by_start)?)?;
+            let row = Some(self.rows[r].id);
+            self.ripple_from(row, was.place_end(), by_end.checked_sub(by_start)?)?;
         }
         self.commit()
     }
@@ -1311,7 +1311,7 @@ impl<'a> Edit<'a> {
         let starts = row.clips.iter().map(|c| c.place_start);
         let end = starts.filter(|s| *s > at).min();
         let end = end.ok_or(BridgeCutResult::Nothing)?;
-        self.ripple(end, start.checked_sub(end)?)?;
+        self.ripple_from(Some(layer.id()), end, start.checked_sub(end)?)?;
         self.commit()
     }
 
@@ -1348,7 +1348,7 @@ impl<'a> Edit<'a> {
             gone += self.take_span(same[0].0, same[0].1, &rows, false)?;
         }
         if ripple {
-            self.ripple_frames(start_frame, end_frame)?;
+            self.ripple_from(None, end, start.checked_sub(end)?)?;
         } else if gone == 0 {
             return Err(BridgeCutResult::Nothing.into());
         }

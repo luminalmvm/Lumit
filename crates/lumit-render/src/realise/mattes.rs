@@ -97,29 +97,59 @@ impl Realiser<'_> {
             Some(frame)
         };
 
+        let shutter = crate::graph_draw::Shutter {
+            mix: ab.mix,
+            matte_channel: ab.matte_channel,
+            matte_invert: ab.matte_invert,
+            anchor: ab.anchor,
+        };
+        self.averaged((tw, th), n, sample_at, matte, &shutter, below)
+    }
+
+    pub(super) fn averaged(
+        &self,
+        (tw, th): (u32, u32),
+        n: usize,
+        mut sample_at: impl FnMut(usize) -> Option<wgpu::Texture>,
+        matte: Option<wgpu::Texture>,
+        shutter: &crate::graph_draw::Shutter,
+        below: &wgpu::Texture,
+    ) -> wgpu::Texture {
         let average = if let Some(matte) = matte {
             // Channel and Invert, once, before anything reads it. The
             // dispatch seam does this for every other effect; this one has no
             // dispatch, so it does it here.
-            let matte =
-                if lumit_core::fx::cpu::matte_needs_prepare(ab.matte_channel, ab.matte_invert) {
-                    self.fx.matte_prepare(
-                        &self.ctx,
-                        &matte,
-                        tw,
-                        th,
-                        ab.matte_channel,
-                        ab.matte_invert,
-                    )
-                } else {
-                    matte
-                };
+            let matte = if lumit_core::fx::cpu::matte_needs_prepare(
+                shutter.matte_channel,
+                shutter.matte_invert,
+            ) {
+                self.fx.matte_prepare(
+                    &self.ctx,
+                    &matte,
+                    tw,
+                    th,
+                    shutter.matte_channel,
+                    shutter.matte_invert,
+                )
+            } else {
+                matte
+            };
             let mut acc: Option<wgpu::Texture> = None;
             for k in 0..n {
                 let Some(frame) = sample_at(k) else { continue };
                 acc = Some(self.fx.with_headroom(&self.ctx, |fx| {
                     let (ctx, acc, n) = (&self.ctx, acc.as_ref(), n as f32);
-                    fx.accumulate_shutter_step(ctx, acc, &frame, &matte, tw, th, ab.anchor, n, k)
+                    fx.accumulate_shutter_step(
+                        ctx,
+                        acc,
+                        &frame,
+                        &matte,
+                        tw,
+                        th,
+                        shutter.anchor,
+                        n,
+                        k,
+                    )
                 }));
             }
             // `n` is not zero — the empty case returned above — so the loop ran
@@ -139,7 +169,7 @@ impl Realiser<'_> {
             }
             self.compositor.resolve(&self.ctx, &running)
         };
-        let (mode, mix) = ab.mix;
+        let (mode, mix) = shutter.mix;
         if mode != 0 {
             self.fx
                 .blend_mix(&self.ctx, below, &average, tw, th, mode, mix)

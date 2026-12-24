@@ -430,7 +430,7 @@ class _FxConsoleState extends State<_FxConsole> {
 
     final console = Focus(
       onKeyEvent: (node, event) {
-        if (event is! KeyDownEvent) return KeyEventResult.ignored;
+        if (event is KeyUpEvent) return KeyEventResult.ignored;
         switch (event.logicalKey) {
           case LogicalKeyboardKey.arrowDown:
             _step(1, matches);
@@ -438,8 +438,8 @@ class _FxConsoleState extends State<_FxConsole> {
           case LogicalKeyboardKey.arrowUp:
             _step(-1, matches);
             return KeyEventResult.handled;
-          case LogicalKeyboardKey.enter:
-          case LogicalKeyboardKey.numpadEnter:
+          case LogicalKeyboardKey.enter when event is KeyDownEvent:
+          case LogicalKeyboardKey.numpadEnter when event is KeyDownEvent:
             _runHighlighted(matches);
             return KeyEventResult.handled;
           // Escape is deliberately absent: [_escapeAnywhere] owns it, so it

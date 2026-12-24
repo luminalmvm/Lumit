@@ -72,6 +72,7 @@ pub(super) fn plan(
     visited.push(nested_id);
     let ctx = &PlanContext {
         between: &between,
+        inputs: None,
         ..*ctx
     };
     collect_comp_jobs(ctx, nested, st, &nested_moments, jobs, visited, false);

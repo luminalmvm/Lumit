@@ -295,18 +295,26 @@ pub(super) fn feed_effect_stack(
                             lumit_core::fx::effects::node_graph::overrides_of(e, g, None)
                         });
                         visited.push(id);
-                        let r = comp_key_viewed(
-                            doc,
-                            named,
-                            graph_lt,
-                            lumit_core::comp_graph::GraphView {
-                                values: &values,
-                                pictures_fed: true,
-                            },
-                            quality,
-                            stamper,
-                            visited,
-                        );
+                        let quiet = named
+                            .graph
+                            .as_ref()
+                            .filter(|g| lumit_core::comp_graph::time::reads_other_times(doc, g))
+                            .map_or_else(Vec::new, |g| {
+                                let host = (comp, marker_layer);
+                                let times = (t, graph_lt);
+                                let docs = doc.into();
+                                lumit_core::comp_graph::demands::host_values(
+                                    docs, host, e, g, times,
+                                )
+                            });
+                        let view = lumit_core::comp_graph::GraphView {
+                            values: &values,
+                            quiet: &quiet,
+                            pictures_fed: true,
+                        };
+                        let r = crate::graph_time_key::applied((comp, marker_layer), || {
+                            comp_key_viewed(doc, named, graph_lt, view, quality, stamper, visited)
+                        });
                         visited.pop();
                         h.update(&r?.0.to_le_bytes());
                         if let Some(graph) = &named.graph {

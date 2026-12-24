@@ -12,6 +12,7 @@ import 'package:lumit_flutter/state/tools.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
+import '../state/comp_time.dart' show onClock;
 import '../widgets/controls.dart' show ThemeScope, dragDevices;
 import '../widgets/drag_escape.dart';
 import 'effect_param_row_frb.dart' show EffectStackEditor;
@@ -520,7 +521,8 @@ class _ViewerParticleWiresState extends State<ViewerParticleWires> {
     if (r == null) return;
     final values = {
       for (final v in r.values)
-        v.row: _value(d.system.scalar(v.row), v.value, frame),
+        v.row:
+            _value(d.system.layer, d.system.scalar(v.row), v.value, frame),
     };
     final host = widget.host;
     if (host != null) {
@@ -538,10 +540,12 @@ class _ViewerParticleWiresState extends State<ViewerParticleWires> {
     });
   }
 
-  BridgeEffectValue _value(BridgeScalar? was, double v, int frame) =>
+  BridgeEffectValue _value(
+          LayerReference layer, BridgeScalar? was, double v, int frame) =>
       BridgeEffectValue.float(was == null
           ? BridgeScalar.static_(v)
-          : scalarWithValueAt(was, v, widget.comp, frame));
+          : scalarWithValueAt(
+              was, v, onClock(widget.comp, layer), frame));
 
   UuidValue _homeOf(_Drag d, String row) => particulateShared.contains(row)
       ? d.system.fx.partOf ?? d.system.fx.id

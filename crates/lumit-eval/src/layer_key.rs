@@ -183,10 +183,10 @@ pub(super) fn feed_layer_clocked(
     // it, where it was at each moment it reads, so that layer at each of
     // those moments is part of this frame's name: a key moved a frame back
     // changes the trail.
-    if let Some((at, how)) = lumit_core::fx::follow::split(layer) {
+    if let Some((at, how)) = lumit_core::fx::follow::split(doc, layer) {
         let above = lumit_core::fx::follow::inner(layer, at, how);
         h.update(b"follow/");
-        for (i, m) in lumit_core::fx::follow::times(comp, clocks, layer, t, t)
+        for (i, m) in lumit_core::fx::follow::times(doc, comp, clocks, layer, t, t)
             .into_iter()
             .enumerate()
         {

@@ -697,7 +697,9 @@ fn clip_colour(draws: &[CompLayerDraw]) -> [u8; 3] {
     match &draws.first().expect("the clip draws").source {
         DrawSource::Pixels { rgba, .. } => [rgba[0], rgba[1], rgba[2]],
         DrawSource::Graph(plan) => match plan.steps.first() {
-            Some(crate::draw::GraphStep::Read(read)) => clip_colour(std::slice::from_ref(&**read)),
+            Some(crate::graph_draw::GraphStep::Read(read)) => {
+                clip_colour(std::slice::from_ref(&**read))
+            }
             _ => panic!("the graph reads a clip"),
         },
         DrawSource::Nested { draws, .. } => clip_colour(draws),

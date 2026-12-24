@@ -111,7 +111,7 @@ impl Edit<'_> {
             ..from_here.duplicate()
         };
         self.razor(&razored, at, linked)?;
-        self.ripple(at, hold)?;
+        self.ripple_from(Some(self.rows[r].id), at, hold)?;
         self.rows[r].clips.push(frozen);
         self.commit()
     }

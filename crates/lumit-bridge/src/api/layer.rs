@@ -2483,7 +2483,7 @@ fn comp_time(r: BridgeRational) -> Result<lumit_core::time::Rational, BridgeErro
     lumit_core::time::Rational::new(r.num, r.den).map_err(|_| BridgeError::InvalidTime)
 }
 
-fn shown_moment(
+pub(crate) fn shown_moment(
     comp: &lumit_core::model::Composition,
     layer: Uuid,
     frame: i64,

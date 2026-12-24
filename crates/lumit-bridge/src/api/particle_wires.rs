@@ -85,10 +85,17 @@ impl LayerReference {
         staged: Vec<BridgeEffectInstance>,
     ) -> Result<Option<BridgeParticleWires>, BridgeError> {
         let doc = self.staged(&staged)?;
+        let frame = self.own_frame(&doc, at_frame);
         Ok(
-            lumit_render::sim::phys_box::wires(&doc, self.comp_id, self.layer_id, effect, at_frame)
+            lumit_render::sim::phys_box::wires(&doc, self.comp_id, self.layer_id, effect, frame)
                 .map(|(w, flat)| bridged(&w, flat)),
         )
+    }
+
+    pub(crate) fn own_frame(&self, doc: &Document, frame: i64) -> i64 {
+        doc.comp(self.comp_id).map_or(frame, |comp| {
+            lumit_core::group::retime::shown_frame(comp, self.layer_id, frame)
+        })
     }
 
     fn staged(&self, staged: &[BridgeEffectInstance]) -> Result<Arc<Document>, BridgeError> {
@@ -120,8 +127,9 @@ impl LayerReference {
             return Ok(None);
         };
         let mut doc = self.staged(&staged)?;
+        let frame = self.own_frame(&doc, at_frame);
         let wires = |doc: &Arc<Document>| {
-            lumit_render::sim::phys_box::wires(doc, self.comp_id, self.layer_id, effect, at_frame)
+            lumit_render::sim::phys_box::wires(doc, self.comp_id, self.layer_id, effect, frame)
         };
         let Some((w, flat)) = wires(&doc) else {
             return Ok(None);

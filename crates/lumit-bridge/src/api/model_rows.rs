@@ -216,8 +216,7 @@ impl LayerReference {
     ) -> Result<Option<BridgeModelPartPlace>, BridgeError> {
         let (doc, layer) = (self.snapshot()?, self.item()?);
         let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidComp)?;
-        let t = (comp.frame_rate.time_of_frame(at_frame.max(0)))
-            .map_err(|_| BridgeError::InvalidTime)?
+        let t = crate::api::layer::shown_moment(comp, layer.id, at_frame.max(0))?
             .0
             .to_f64();
         let place = lumit_render::model_motion::part_place(&doc, comp, &layer, part, t);

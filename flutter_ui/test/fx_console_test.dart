@@ -147,9 +147,11 @@ void main() {
         expect(row.top >= list.top && row.bottom <= list.bottom, isTrue);
       }
 
-      for (var i = 0; i < 20; i++) {
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
+      for (var i = 0; i < 19; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowDown);
       }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
       await tester.pump();
       shows('Effect 20');
       for (var i = 0; i < 21; i++) {

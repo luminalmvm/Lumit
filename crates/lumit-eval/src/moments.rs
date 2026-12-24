@@ -24,6 +24,7 @@ pub(crate) fn feed_own_moments(
 ) -> Option<()> {
     feed_clip_moments(h, doc, comp, layer, t, quality, stamper, visited)?;
     feed_shutter(h, (doc, comp), layer, t, quality, stamper, visited)?;
+    super::graph_time_key::feed_host(h, doc, comp, layer, t, quality, stamper, visited)?;
     let clocks = GroupClocks::new(comp);
     let times =
         lumit_core::fx::moments::own_moments_at(doc, comp, &clocks, layer, &Moment::plain(t), t);
@@ -217,7 +218,13 @@ fn feed_between(
         let item = match node {
             GraphNode::Read { item, .. } => Some(item),
             GraphNode::Input { input, .. } => input.preview.as_ref(),
-            _ => None,
+            GraphNode::Fx(inst) => {
+                if let Some((nested, _)) = lumit_core::comp_graph::time::applied(doc, inst) {
+                    within(h, doc, nested, t);
+                }
+                None
+            }
+            GraphNode::Output { .. } => None,
         };
         match item.and_then(|item| doc.item(*item)) {
             Some(ProjectItem::Composition(nested)) => within(h, doc, nested, t),
