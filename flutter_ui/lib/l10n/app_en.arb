@@ -40048,6 +40048,18 @@
   "@fxSliceAngle": {
     "description": "Effect controls: a dial on Kaleidoscope, which way round the centre the slice of the picture is taken from."
   },
+  "fxGlowFrom": "Glow from",
+  "@fxGlowFrom": {
+    "description": "Effect controls: a menu on Glow, what in the picture gives off light."
+  },
+  "fxBrightAreas": "Bright areas",
+  "@fxBrightAreas": {
+    "description": "Effect controls: a Glow from choice on Glow, anything brighter than the Threshold glows."
+  },
+  "fxEdgeGlow": "Edge glow",
+  "@fxEdgeGlow": {
+    "description": "Effect presets: a Glow look where the outlines in the picture glow."
+  },
   "fxColourTrails": "Colour trails",
   "@fxColourTrails": {
     "description": "Effect presets: an Echo look where red, green and blue come from different moments, so movement leaves coloured trails."

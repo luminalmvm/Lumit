@@ -6120,6 +6120,7 @@ fn every_parameter_declares_a_unit() {
             ("transform", "position_y"),
             ("crop", "feather"),
             ("cinematic_bars", "feather"),
+            ("glow", "edge_width"),
             ("glow", "radius"),
             ("lens_scatter", "glow_size"),
             ("lens_scatter", "filter_size"),

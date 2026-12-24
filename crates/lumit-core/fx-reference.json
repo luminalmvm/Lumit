@@ -6508,6 +6508,29 @@
       "category_slug": "stylise",
       "params": [
         {
+          "id": "glow_from",
+          "label": "Glow from",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Bright areas",
+            "Edges"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "edge_width",
+          "label": "Edge width",
+          "kind": "float",
+          "unit": "px",
+          "default": 2.0,
+          "slider_min": 0.0,
+          "slider_max": 20.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
           "id": "threshold",
           "label": "Threshold",
           "kind": "float",
@@ -6792,6 +6815,14 @@
             "chromatic_colour_3"
           ],
           "collapsed": true
+        }
+      ],
+      "enabled_when": [
+        {
+          "param": "edge_width",
+          "on": "glow_from",
+          "cond": "choice_is",
+          "value": 1
         }
       ],
       "matte": {

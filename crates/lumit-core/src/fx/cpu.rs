@@ -200,6 +200,7 @@ pub struct GlowHalo {
     /// off.
     pub rolloff: f32,
     pub halo_only: bool,
+    pub edge: Option<glow::GlowEdge>,
 }
 
 /// Red one way, green on its own pixel, blue the other: the three normalised
@@ -250,7 +251,10 @@ pub fn glow_shaped(
         return; // neutral: bit-exact identity (the WGSL twin matches)
     }
     let original = rgba.to_vec();
-    let seed = glow_seed(&original, halo.whole_colour, threshold, knee, matte);
+    let seed = match halo.edge {
+        Some(edge) => glow::glow_edge_seed(&original, w, h, halo, edge, threshold, knee, matte),
+        None => glow_seed(&original, halo.whole_colour, threshold, knee, matte),
+    };
     let mut light = if halo.falloff > 0.0 || halo.core > 0.0 {
         glow_exponential(
             &seed,

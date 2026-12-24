@@ -347,6 +347,7 @@ Break apart
 Breakup
 Breakup size
 Breathing
+Bright areas
 Bright point width
 Bright points
 Bright spots
@@ -822,6 +823,7 @@ Edge bloom
 Edge colour
 Edge fade
 Edge fix
+Edge glow
 Edge margin
 Edge mode
 Edge repeat
@@ -1196,6 +1198,7 @@ Glow
 Glow colour
 Glow distortion
 Glow falloff
+Glow from
 Glow intensity
 Glow on layers
 Glow opacity

@@ -3302,6 +3302,7 @@ impl GpuEffect for Glow {
                 rolloff: halo.rolloff,
                 halo_only: halo.halo_only,
                 whole_colour: halo.whole_colour,
+                edge: halo.edge.map(|e| (e.step, e.gain)),
             },
         )
     }

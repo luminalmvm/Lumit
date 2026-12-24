@@ -226,6 +226,7 @@ pub struct GlowOp {
     pub rolloff: f32,
     pub halo_only: bool,
     pub whole_colour: bool,
+    pub edge: Option<(i32, f32)>,
 }
 
 #[repr(C)]
@@ -243,6 +244,9 @@ pub(super) struct GlowParams {
     pub(super) rolloff: f32,
     pub(super) halo_only: f32,
     pub(super) whole_colour: f32,
+    pub(super) edge_gain: f32,
+    pub(super) edge_step: i32,
+    pub(super) _pad: [i32; 2],
 }
 
 /// A glow's halo: the gaussian at Falloff 0, round exponentials above it.

@@ -30,6 +30,78 @@ pub fn glow_seed(
     seed
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GlowEdge {
+    pub step: i32,
+    pub gain: f32,
+}
+
+impl GlowEdge {
+    #[must_use]
+    pub fn of(width_px: f32) -> Self {
+        let step = width_px.round().clamp(1.0, 100.0);
+        Self {
+            step: step as i32,
+            gain: width_px / step,
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn glow_edge_seed(
+    src: &[f32],
+    w: u32,
+    h: u32,
+    halo: &super::GlowHalo,
+    edge: GlowEdge,
+    threshold: f32,
+    knee: f32,
+    matte: &[f32],
+) -> Vec<f32> {
+    const AROUND: [(i32, i32); 8] = [
+        (-1, -1),
+        (0, -1),
+        (1, -1),
+        (-1, 0),
+        (1, 0),
+        (-1, 1),
+        (0, 1),
+        (1, 1),
+    ];
+    let mut seed = vec![0.0f32; src.len()];
+    for y in 0..h as i32 {
+        for x in 0..w as i32 {
+            let i = ((y * w as i32 + x) * 4) as usize;
+            let k = super::matte_strength(matte, i);
+            let mut lit = [0.0f32; 4];
+            lit.copy_from_slice(&src[i..i + 4]);
+            let (mut gx, mut gy) = ([0.0f32; 4], [0.0f32; 4]);
+            for (dx, dy) in AROUND {
+                let sx = (x + dx * edge.step).clamp(0, w as i32 - 1);
+                let sy = (y + dy * edge.step).clamp(0, h as i32 - 1);
+                let s = ((sy * w as i32 + sx) * 4) as usize;
+                for c in 0..4 {
+                    let v = src[s + c].max(0.0);
+                    lit[c] = lit[c].max(v);
+                    let root = v.sqrt();
+                    gx[c] += root * (dx * (2 - dy.abs())) as f32;
+                    gy[c] += root * (dy * (2 - dx.abs())) as f32;
+                }
+            }
+            let mut e: [f32; 4] =
+                std::array::from_fn(|c| (gx[c] * gx[c] + gy[c] * gy[c]).sqrt() * k);
+            if halo.whole_colour {
+                e = [e.into_iter().fold(0.0, f32::max); 4];
+            }
+            for c in 0..4 {
+                let strength = e[c].min(1.0) * glow_gate(e[c], threshold, knee);
+                seed[i + c] = lit[c] * strength * k * edge.gain;
+            }
+        }
+    }
+    seed
+}
+
 /// How far out a glow's gaussian is read, in σ. The kernel is down to e⁻¹⁸ of
 /// its peak there, so even a very bright highlight never shows the square the
 /// two passes would otherwise stop in.
