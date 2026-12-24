@@ -164,10 +164,6 @@ class MasterTrack {
             fpsDen: fpsExact.$2,
             height: lane.height,
             peaks: null,
-            originSeconds: 0,
-            secondsPerPixel: 0,
-            left: 0,
-            right: axis.width,
             style: style,
             selected: laneSelection(selected, lane.id),
             onSelectKey: (index, additive) =>

@@ -3775,7 +3775,7 @@ pub fn echo(
 ///
 /// `weights[i]` is still the whole-frame `decay^(i+1)` the host computed, and
 /// its being above zero is still what decides whether the tap runs at all (the
-/// GPU dispatches one pass per live tap, and a matte can only shorten a trail,
+/// GPU reads only the live taps, and a matte can only shorten a trail,
 /// never lengthen one). What this adds is the per-pixel factor: scaling Decay
 /// by `k` scales tap *i* by `k^(i+1)`, so the tap's weight is `weights[i]`
 /// multiplied by `k` exactly `i + 1` times — the running product, spelled the
@@ -3861,7 +3861,7 @@ fn split_weights(k: usize, count: usize) -> [f32; 3] {
 /// One Echo combine mode (docs/08 §3.13, FX-17, T21): fold the weighted
 /// neighbour tap `n` into the running accumulator `a`, both premultiplied
 /// linear RGBA. Written per channel with the exact arithmetic order the WGSL
-/// `echo_accumulate` twin uses, so the two agree bit-for-bit (§1.6). Indices
+/// `echo_blend` twin uses, so the two agree bit-for-bit (§1.6). Indices
 /// 0/1 are the effect-only compositing orders (Behind / In front); 2..=13 are
 /// the order-independent light-combine blend modes, each applied to all four
 /// channels in the working linear space (not the compositor's perceptual sRGB
@@ -5316,7 +5316,7 @@ pub struct DofParams {
     pub blade_normals: [[f32; 2]; MAX_BLADES],
     pub blade_count: u32,
     pub apothem2: f32,
-    /// 1 is the circle and takes the plain `r² ≤ coc²` test.
+    /// −1 star … 0 polygon … 1 circle.
     pub roundness: f32,
     pub rim: f32,
     pub aspect_scale: [f32; 2],
@@ -5381,21 +5381,14 @@ pub fn channel_of(rgba: &[f32], channel: u32) -> f32 {
 /// properly rather than dropping the effect; the bound case needs the depth
 /// texture and reaches the oracle through `lumit_gpu::fx::dof`.
 ///
-/// **Every added control contributes nothing at its neutral value, and the
-/// branches below are why**. Roundness 1 takes the plain circle test,
-/// Concentration 0 and Remove edge leak 0 take the *unweighted* accumulation,
-/// and Exposure 0 (power 1) takes the *unsplit* one — rather than multiplying
-/// every tap by one and splitting it at a threshold it never crosses. A
-/// weighted gather computes `Σ(c·w)/Σw`, which is not an identity in IEEE 754
-/// even when every `w` is 1; nor is `min(c,t) + max(c−t,0)` reliably `c`. At
-/// their defaults these three branches leave exactly the box-weighted disc
-/// average this effect has always computed, to the bit — which is what let the
-/// aperture land inside the shipped effect instead of beside it.
+/// **A tap counts by how much of its pixel the aperture covers.** In or out
+/// would step the edges of the discs, and make the blur jump in at 1 px. Exposure
+/// 0 (power 1) takes the *unsplit* average, as `min(c,t) + max(c−t,0)` is not
+/// reliably `c`.
 pub fn dof(rgba: &mut [f32], depth: Option<&[f32]>, w: u32, h: u32, p: &DofParams) {
     let wi = w as i32;
     let hi = h as i32;
     let original = rgba.to_vec();
-    let bound = depth.is_some();
 
     let depth_at = |dm: &[f32], i: usize| {
         let d = channel_of(&dm[i * 4..i * 4 + 4], p.depth_channel);
@@ -5421,11 +5414,8 @@ pub fn dof(rgba: &mut [f32], depth: Option<&[f32]>, w: u32, h: u32, p: &DofParam
 
     let falloff = |d: f32| dof_falloff(d, focus, p.range, p.gamma);
 
-    // The gather is unweighted unless something actually asks for weights, and
-    // then it is weighted for every tap. Two paths, not one path with a factor.
-    let weighted = p.rim != 0.0 || (p.remove_edge_leak > 0.0 && bound);
-    // Likewise the tonal split: at power 1 the mean is the plain arithmetic one
-    // and the split is skipped rather than performed and undone.
+    let reach = dof_reach(p);
+    // At power 1 the mean is the plain one, so the split is skipped.
     let tonal = p.bokeh_power != 1.0;
 
     for y in 0..hi {
@@ -5477,12 +5467,10 @@ pub fn dof(rgba: &mut [f32], depth: Option<&[f32]>, w: u32, h: u32, p: &DofParam
             };
             // In focus: the aperture is a point, so the pixel keeps itself,
             // untouched by the gather, the composite and Mix alike — which is
-            // also the only way a sharp pixel stays bit-exact under a weighted
-            // gather (a single weighted tap computes `(c·w)/w`).
+            // also the only way a sharp pixel stays bit-exact.
             if coc <= 0.0 {
                 continue;
             }
-            let coc2 = coc * coc;
             let ri = coc.ceil() as i32;
 
             // **Pass one: the brightest excess in the aperture, per channel** —
@@ -5511,8 +5499,9 @@ pub fn dof(rgba: &mut [f32], depth: Option<&[f32]>, w: u32, h: u32, p: &DofParam
             let mut peak = [0.0f32; 4];
             if tonal {
                 for dy in -ri..=ri {
+                    let row = dof_row(dy as f32, coc, reach, p);
                     for dx in -ri..=ri {
-                        if in_aperture_shape(dx as f32, dy as f32, coc2, p).is_none() {
+                        if dof_tap(&row, dx as f32, dy as f32, coc, p) <= 0.0 {
                             continue;
                         }
                         let (sx, sy) = if p.repeat_edge {
@@ -5536,10 +5525,12 @@ pub fn dof(rgba: &mut [f32], depth: Option<&[f32]>, w: u32, h: u32, p: &DofParam
             let mut acc_hi = [0.0f32; 4];
             let mut n = 0.0f32;
             for dy in -ri..=ri {
+                let row = dof_row(dy as f32, coc, reach, p);
                 for dx in -ri..=ri {
-                    let Some(r2) = in_aperture_shape(dx as f32, dy as f32, coc2, p) else {
+                    let mut wgt = dof_tap(&row, dx as f32, dy as f32, coc, p);
+                    if wgt <= 0.0 {
                         continue;
-                    };
+                    }
                     // Edge policy. Transparent contributes nothing *and keeps
                     // its weight*, so a gather running off the frame darkens
                     // toward the edge instead of brightening — the same reading
@@ -5550,28 +5541,19 @@ pub fn dof(rgba: &mut [f32], depth: Option<&[f32]>, w: u32, h: u32, p: &DofParam
                         let ox = x + dx;
                         let oy = y + dy;
                         if ox < 0 || oy < 0 || ox >= wi || oy >= hi {
-                            n += if weighted {
-                                tap_weight(r2, coc2, p)
-                            } else {
-                                1.0
-                            };
+                            n += wgt;
                             continue;
                         }
                         (ox, oy)
                     };
                     let si = ((sy * wi + sx) * 4) as usize;
 
-                    let mut wgt = if weighted {
-                        tap_weight(r2, coc2, p)
-                    } else {
-                        1.0
-                    };
                     // Edge leak: a tap sitting across a depth discontinuity, in
                     // *front* of this pixel, is sharp foreground colour bleeding
                     // into a defocused background — the standard artefact of
                     // gathering across an edge. Pull it back rather than drop
                     // it, so the suppression is continuous in the slider.
-                    if weighted && p.remove_edge_leak > 0.0 {
+                    if p.remove_edge_leak > 0.0 {
                         if let Some(dm) = depth {
                             let dt = depth_at(dm, (sy * wi + sx) as usize);
                             if (dt - d_centre).abs() > p.detect_edge_threshold && dt < d_centre {
@@ -5595,9 +5577,6 @@ pub fn dof(rgba: &mut [f32], depth: Option<&[f32]>, w: u32, h: u32, p: &DofParam
                                 acc_hi[c] += e.powf(p.bokeh_power) * wgt;
                             }
                         } else {
-                            // The historical accumulation, unchanged: one sum,
-                            // no split, and with `wgt` a literal 1 on the
-                            // unweighted path the multiply is exact.
                             acc_lo[c] += v * wgt;
                         }
                     }
@@ -5681,49 +5660,23 @@ pub fn dof_depth_view(d: f32, focus: f32, falloff: f32) -> f32 {
     }
 }
 
-/// Whether a tap at offset `(dx, dy)` falls inside the aperture — the bool half
-/// of [`in_aperture_shape`], public so the aperture's geometry can be tested
-/// directly. The scan box's correctness rests on every accepted tap lying inside
-/// the circle of radius `√coc2`, and that is a property of the shape, not of any
-/// picture it is run over.
+/// Whether the point `(dx, dy)` falls inside the aperture. Public so the
+/// aperture's geometry can be tested directly: the scan box is only right if the
+/// whole shape lies inside the circle of radius `√coc2`.
 pub fn dof_tap_inside(dx: f32, dy: f32, coc2: f32, p: &DofParams) -> bool {
-    in_aperture_shape(dx, dy, coc2, p).is_some()
+    aperture_r2(dx, dy, p) <= coc2
 }
 
-/// One tap's radial weight (Concentration). Written multiplicatively in `coc2`
-/// so there is no division and no guard at `coc = 0`; the weights are only ever
-/// used as a ratio, so the common `coc2` factor cancels in the mean.
+/// The `coc²` that puts the aperture's edge on the point `(dx, dy)`.
 ///
-/// 0 is the flat disc — but the caller branches around this entirely at 0
-/// rather than trusting `w = coc2` to cancel exactly, because it does not: a
-/// constant factor through a sum is not an IEEE identity.
-fn tap_weight(r2: f32, coc2: f32, p: &DofParams) -> f32 {
-    (coc2 + p.rim * (2.0 * r2 - coc2)).max(0.0)
-}
-
-/// The tap's deformed `r²` when it is inside the aperture, else `None`.
-///
-/// **Roundness 1 with no Deform is the plain circle, and takes the plain test.**
-/// That is not an optimisation, it is the back-compatibility guarantee: the
-/// polygon form multiplies both sides of the comparison by `apothem2`, and
-/// scaling both sides of a floating-point comparison by the same positive
-/// constant can change its answer on a boundary tap. The circle path is the
-/// literal `dx² + dy² ≤ coc²` this effect has always used, so the default
-/// aperture gathers exactly the taps it always gathered.
-///
-/// Below that, two things shape the region. **Roundness reaches below zero**:
-/// the same test with a negative coefficient rewards distance from the centre,
-/// so the edge midpoints pull in while the vertices stay exactly on the circle —
-/// a star, with no new maths and no branch. **Deform** multiplies the tap offset
-/// before the test, and its multipliers are always ≥ 1, so the aperture only
-/// ever shrinks on one axis. Both matter for the same reason: the region stays
-/// inscribed in the circle of confusion at every setting, so the `ceil(coc)`
-/// scan box — and the effect's declared ROI — remain correct bounds.
-fn in_aperture_shape(dx: f32, dy: f32, coc2: f32, p: &DofParams) -> Option<f32> {
-    if p.roundness >= 1.0 && p.aspect_scale[0] == 1.0 && p.aspect_scale[1] == 1.0 {
-        let r2 = dx * dx + dy * dy;
-        return (r2 <= coc2).then_some(r2);
-    }
+/// **Roundness reaches below zero**: a negative coefficient rewards distance
+/// from the centre, so the edge midpoints pull in while the vertices stay on the
+/// circle, which makes a star. **Deform** multiplies the offset first, and its
+/// multipliers are always ≥ 1, so the aperture only ever shrinks on one axis.
+/// The shape therefore stays inscribed in the circle of confusion at every
+/// setting, so the `ceil(coc)` scan box and the effect's declared ROI stay
+/// correct bounds.
+fn aperture_r2(dx: f32, dy: f32, p: &DofParams) -> f32 {
     let ax = dx * p.aspect_scale[0];
     let ay = dy * p.aspect_scale[1];
     let r2 = ax * ax + ay * ay;
@@ -5731,8 +5684,158 @@ fn in_aperture_shape(dx: f32, dy: f32, coc2: f32, p: &DofParams) -> Option<f32> 
     for n in p.blade_normals.iter().take(p.blade_count as usize) {
         m = m.max(ax * n[0] + ay * n[1]);
     }
-    let inside = (1.0 - p.roundness) * m * m + p.roundness * p.apothem2 * r2 <= p.apothem2 * coc2;
-    inside.then_some(r2)
+    (1.0 - p.roundness) * m * m / p.apothem2 + p.roundness * r2
+}
+
+/// Where a line across the aperture, `v` below its centre, starts and ends. The
+/// same place twice when it misses. Not for a star, which a line can cross twice.
+fn dof_line(v: f32, coc2: f32, p: &DofParams) -> [f32; 2] {
+    let c = p.roundness;
+    let y = v * p.aspect_scale[1];
+    if c >= 1.0 {
+        let h = (coc2 - y * y).max(0.0).sqrt() / p.aspect_scale[0];
+        return [-h, h];
+    }
+    let edge2 = p.apothem2 * coc2;
+    let mut low = -coc2.sqrt();
+    let mut high = -low;
+    for n in p.blade_normals.iter().take(p.blade_count as usize) {
+        let e = n[1] * y;
+        if c == 0.0 {
+            let gap = edge2.sqrt() - e;
+            if n[0].abs() < 3e-5 {
+                if gap < 0.0 {
+                    return [0.0; 2];
+                }
+            } else if n[0] > 0.0 {
+                high = high.min(gap / n[0]);
+            } else {
+                low = low.max(gap / n[0]);
+            }
+            continue;
+        }
+        // The blade's edge meets the line twice, but only the side it faces
+        // counts, unless the whole line is on that side.
+        let one_side = c * y * y < coc2 * n[0] * n[0];
+        if !one_side && e <= 0.0 {
+            continue;
+        }
+        let qa = (1.0 - c) * n[0] * n[0] + c * p.apothem2;
+        let qb = (1.0 - c) * n[0] * e;
+        let qc = (1.0 - c) * e * e + c * p.apothem2 * y * y - edge2;
+        let disc = qb * qb - qa * qc;
+        if qa < 1e-9 || disc < 0.0 {
+            if qc > 0.0 {
+                return [0.0; 2];
+            }
+            continue;
+        }
+        let root = disc.sqrt();
+        if !one_side || n[0] > 0.0 {
+            high = high.min((root - qb) / qa);
+        }
+        if !one_side || n[0] < 0.0 {
+            low = low.max((-root - qb) / qa);
+        }
+    }
+    [low, high.max(low)].map(|x| x / p.aspect_scale[0])
+}
+
+/// How far up and down the aperture reaches, as shares of its radius.
+pub fn dof_reach(p: &DofParams) -> [f32; 2] {
+    let [sx, sy] = p.aspect_scale;
+    if p.roundness >= 1.0 {
+        return [1.0 / sy; 2];
+    }
+    const PARTS: usize = 32;
+    let blades = p.blade_count as usize;
+    let mut reach = [0.0f32; 2];
+    for i in 0..blades * PARTS {
+        let (k, t) = (i / PARTS, (i % PARTS) as f32 / PARTS as f32);
+        let (a, b) = (p.blade_normals[k], p.blade_normals[(k + 1) % blades]);
+        let x = (a[0] + (b[0] - a[0]) * t) / sx;
+        let y = (a[1] + (b[1] - a[1]) * t) / sy;
+        let y = y / aperture_r2(x, y, p).max(1e-9).sqrt();
+        reach = [reach[0].max(-y), reach[1].max(y)];
+    }
+    reach
+}
+
+/// One line across a row of the aperture. A point `dx` along it weighs
+/// `flat + bend * dx * dx` (Concentration), its share of the row included.
+#[derive(Clone, Copy, Default)]
+struct DofLine {
+    low: f32,
+    high: f32,
+    flat: f32,
+    bend: f32,
+}
+
+impl DofLine {
+    fn new(v: f32, coc2: f32, share: f32, p: &DofParams) -> Self {
+        let [low, high] = dof_line(v, coc2, p);
+        let [sx, y] = [p.aspect_scale[0], v * p.aspect_scale[1]];
+        let (flat, bend) = if p.rim == 0.0 {
+            (1.0, 0.0)
+        } else {
+            (coc2 + p.rim * (2.0 * y * y - coc2), 2.0 * p.rim * sx * sx)
+        };
+        Self {
+            low,
+            high,
+            flat: flat * share,
+            bend: bend * share,
+        }
+    }
+
+    /// What the tap `dx` along weighs, over as much of it as the line covers.
+    fn tap(&self, dx: f32) -> f32 {
+        let (from, to) = ((dx - 0.5).max(self.low), (dx + 0.5).min(self.high));
+        if to <= from {
+            return 0.0;
+        }
+        self.flat * (to - from) + self.bend * (to.powi(3) - from.powi(3)) / 3.0
+    }
+}
+
+/// A row of the aperture: one line across its middle, or two where its edge may
+/// lie flat, within as much of the row as the aperture reaches.
+fn dof_row(dy: f32, coc: f32, reach: [f32; 2], p: &DofParams) -> [DofLine; 2] {
+    if p.roundness < 0.0 {
+        return Default::default();
+    }
+    let coc2 = coc * coc;
+    let y = dy.abs();
+    let inner = if p.roundness >= 1.0 {
+        0.87
+    } else {
+        0.5 * p.apothem2.sqrt()
+    };
+    if (y + 1.0) * p.aspect_scale[1] < inner * coc {
+        return [DofLine::new(dy, coc2, 1.0, p), DofLine::default()];
+    }
+    let (sign, reach) = if dy < 0.0 {
+        (-1.0, reach[0])
+    } else {
+        (1.0, reach[1])
+    };
+    let deep = (reach * coc + 0.5 - y).clamp(0.0, 1.0);
+    [0.25, 0.75].map(|t| DofLine::new((y - 0.5 + t * deep) * sign, coc2, 0.5 * deep, p))
+}
+
+/// What the tap `(dx, dy)` weighs, by how much of it the aperture covers.
+/// Counting it whole or not at all gives stepped discs, and a blur that jumps in
+/// at 1 px.
+fn dof_tap(row: &[DofLine; 2], dx: f32, dy: f32, coc: f32, p: &DofParams) -> f32 {
+    if p.roundness >= 0.0 {
+        return row[0].tap(dx) + row[1].tap(dx);
+    }
+    let cover = (coc + 0.5 - aperture_r2(dx, dy, p).max(0.0).sqrt()).clamp(0.0, 1.0);
+    if p.rim == 0.0 {
+        return cover;
+    }
+    let (ax, ay, coc2) = (dx * p.aspect_scale[0], dy * p.aspect_scale[1], coc * coc);
+    cover * (coc2 + p.rim * (2.0 * (ax * ax + ay * ay).min(coc2) - coc2))
 }
 
 /// Resolve a sample index under an edge policy; None = transparent.

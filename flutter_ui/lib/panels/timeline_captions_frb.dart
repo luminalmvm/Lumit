@@ -35,7 +35,7 @@ bool typeCaptionAtPlayhead(LumitUiState ui, LayerReference layer,
   final track = ui.captionTracks.track(layer.internallayerId.toString());
   if (track == null) return false;
   if (!ask || track.length == 0) return true;
-  final frame = ui.playheadFrame.value.toDouble();
+  final frame = ui.frameOn(layer).toDouble();
   final i = track.at(frame) ?? math.min(track.before(frame), track.length - 1);
   ui.captionSelection.requestTyping(layer.internallayerId, track.cues[i].index);
   return true;

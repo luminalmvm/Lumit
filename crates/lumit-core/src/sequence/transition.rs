@@ -819,7 +819,7 @@ pub fn drawn_apart(doc: &Document, layer: &Layer, outgoing: &Clip, incoming: &Cl
         } else {
             effects
         };
-        let split = crate::fx::follow::stack_split(effects);
+        let split = crate::fx::follow::stack_split(doc, effects);
         let shutter = crate::fx::temporal::stack_accumulation_mb(effects, true, 0.0);
         on && (shutter.is_some()
             || effects.iter().any(backdrop)

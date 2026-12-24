@@ -112,6 +112,16 @@ Equal source times on consecutive keys hold the picture. Decreasing source times
 play it backwards. The curve also controls the group's sound,
 and the pitch follows the speed.
 
+The rows of a layer in the group follow the composition's time. A key you add sits
+under the playhead and changes the frame on screen, and bars, clips, waveforms and
+markers stretch or shrink with the curve. When the group shows a moment more than
+once, its key appears at each place, and moving one moves them all. A held moment's
+key sits where the hold starts, and its keyframe button stays lit all through it. A key the group never shows waits, dimmed, at the
+nearest end.
+
+Clip edges land on the layer's own frames. Speed and acceleration readings are the
+layer's own, before the group changes them.
+
 A nested group reads its parent's time before applying its own curve. A matte
 outside the group keeps its own time. Turning off **Retime** removes the curve.
 

@@ -301,7 +301,14 @@ fn time_effects_on_a_layer_in_a_slowed_group_count_the_groups_frames() {
     let built_at = |comp: &crate::model::Composition, t: f64| -> Vec<f64> {
         let clocks = GroupClocks::new(comp);
         let layer = &comp.layers[0];
-        let moments = crate::fx::follow::times(comp, &clocks, layer, t, t);
+        let moments = crate::fx::follow::times(
+            &crate::model::Document::default(),
+            comp,
+            &clocks,
+            layer,
+            t,
+            t,
+        );
         moments
             .iter()
             .map(|m| clocks.local_time_at(layer, m))

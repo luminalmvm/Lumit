@@ -51,16 +51,21 @@ pub(super) fn of_nested(
     (out, between)
 }
 
-fn held_as(layer: &Layer) -> Option<Layer> {
-    let (at, how) = follow::split(layer).filter(|(_, how)| *how == Follow::Hold)?;
+fn held_as(doc: &Document, layer: &Layer) -> Option<Layer> {
+    let (at, how) = follow::split(doc, layer).filter(|(_, how)| *how == Follow::Hold)?;
     Some(follow::inner(layer, at, how))
 }
 
-fn held_at(comp: &Composition, clocks: &GroupClocks<'_>, layer: &Layer, t: f64) -> Option<f64> {
+fn held_at(
+    (doc, comp): (&Document, &Composition),
+    clocks: &GroupClocks<'_>,
+    layer: &Layer,
+    t: f64,
+) -> Option<f64> {
     if clocks.on(layer.id, t).is_some() {
         return None;
     }
-    let times = follow::times(comp, clocks, layer, t, t);
+    let times = follow::times(doc, comp, clocks, layer, t, t);
     times.first().map(|held| held.time)
 }
 
@@ -71,12 +76,12 @@ pub(super) fn under_hold(
     layer: &Layer,
     t: f64,
 ) -> Vec<Moment> {
-    let Some((held, at)) = held_as(layer).zip(held_at(comp, clocks, layer, t)) else {
+    let Some((held, at)) = held_as(doc, layer).zip(held_at((doc, comp), clocks, layer, t)) else {
         return Vec::new();
     };
     let own =
         lumit_core::fx::moments::own_moments_at(doc, comp, clocks, &held, &Moment::plain(at), t);
-    let mut out = follow::times(comp, clocks, &held, at, at);
+    let mut out = follow::times(doc, comp, clocks, &held, at, at);
     out.extend(own);
     out
 }
@@ -162,7 +167,9 @@ pub(super) fn of_held_nested(
     (t, lt, st): (f64, f64, f64),
     others: (&[Moment], &[Open]),
 ) -> (Vec<f64>, Vec<f64>) {
-    let Some((mut held, at)) = held_as(layer).zip(held_at(comp, clocks, layer, t)) else {
+    let Some((mut held, at)) =
+        held_as(ctx.doc, layer).zip(held_at((ctx.doc, comp), clocks, layer, t))
+    else {
         return Default::default();
     };
     held.effects

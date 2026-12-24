@@ -1,5 +1,5 @@
 use super::{
-    collect_comp_jobs, comp_clips, fit_texture, media_source, moment_filed, moments,
+    collect_comp_jobs, comp_clips, fit_texture, graph_time, media_source, moment_filed, moments,
     nested_graph_jobs, outside::outside_frame, puppet_reference, rebuild_offsets, PlanContext,
 };
 use crate::decode::{CompJob, Cut};
@@ -95,13 +95,19 @@ pub(super) fn walk(
     // at, as the layer and the comp time. It is the list the builder renders,
     // asked of the same code, so its footage is fetched at every one of them.
     // Gathered before the walk, which plans the graphs a layer applies too.
-    let clone_moments: Vec<(Uuid, Moment)> = comp
+    let mut between = ctx.between.to_vec();
+    let mut clone_moments: Vec<(Uuid, Moment)> = comp
         .layers
         .iter()
         .enumerate()
         .filter(|(idx, l)| drawn(*idx, l))
         .flat_map(|(_, l)| moments::shown_by(l, doc, comp, &clocks, t))
         .collect();
+    for (_, l) in comp.layers.iter().enumerate().filter(|(i, l)| drawn(*i, l)) {
+        let times = (t, moments);
+        let read = graph_time::read_elsewhen(ctx, comp, &clocks, l, times, &mut between);
+        clone_moments.extend(read);
+    }
     let comp_dt = 1.0 / comp.frame_rate.fps().max(1.0);
     // The times each layer is built again at: the ones this comp was handed,
     // and for a layer under an adjustment with a temporal stack, that
@@ -123,12 +129,11 @@ pub(super) fn walk(
         // At the frame and at each moment an adjustment above builds this
         // layer again at, as that rebuild draws the layer's own moments too.
         let own: Vec<Moment> = if l.switches.visible && !l.audio_only {
-            std::iter::once(Moment::plain(t))
-                .chain(rebuilt.iter().copied())
-                .flat_map(|at| {
-                    lumit_core::fx::moments::own_moments_at(doc, comp, &clocks, l, &at, t)
-                })
-                .collect()
+            let at = std::iter::once(Moment::plain(t)).chain(rebuilt.iter().copied());
+            let hosted = graph_time::hosted(ctx, comp, &clocks, l, (at.clone(), t));
+            between.extend(hosted.between);
+            let own = |at| lumit_core::fx::moments::own_moments_at(doc, comp, &clocks, l, &at, t);
+            at.flat_map(own).chain(hosted.own).collect()
         } else {
             Vec::new()
         };
@@ -141,7 +146,7 @@ pub(super) fn walk(
                 // And the earlier frames an Echo that follows this layer's
                 // motion builds it again at.
                 .chain(if l.switches.visible && !l.audio_only {
-                    lumit_core::fx::follow::times(comp, &clocks, dressed, t, t)
+                    lumit_core::fx::follow::times(doc, comp, &clocks, dressed, t, t)
                 } else {
                     Vec::new()
                 })
@@ -193,10 +198,16 @@ pub(super) fn walk(
     }
     let under: Vec<_> = under.iter().map(|&count| &rebuilt[..count]).collect();
     let shown = (&sample_times[..], &opened[..], &under[..]);
-    let across = moments::read_across(doc, comp, &clocks, t, shown);
+    let mut across = moments::read_across(doc, comp, &clocks, t, shown);
+    let held = (&sample_times[..], &opened[..]);
+    graph_time::under_adjustments(ctx, comp, &clocks, t, held, (&mut across, &mut between));
     for (into, across) in layer_moments.iter_mut().zip(&across) {
         into.extend(across);
     }
+    let ctx = &PlanContext {
+        between: &between,
+        ..*ctx
+    };
     // A layer out of its span now may be in it at one of those moments: a
     // clone at a moment a stamp shows, or the next shot on the frame before a
     // cut, which is the neighbour a temporal effect above the two reads. It
@@ -206,13 +217,13 @@ pub(super) fn walk(
             || opened[idx].iter().any(|open| clocks.in_span(l, open.time))
             || layer_moments[idx].iter().any(|at| clocks.in_span_at(l, at))
     };
-    // Those moments on a layer's own clock, which is the clock a graph it
-    // applies runs on.
-    let graph_moments = |idx: usize, l: &Layer| -> Vec<f64> {
-        layer_moments[idx]
-            .iter()
-            .map(|at| clocks.local_time_at(l, at))
-            .collect()
+    let hosts = graph_time::Hosts {
+        comp,
+        clocks: &clocks,
+        t,
+        stepped: &sample_times,
+        opened: &opened,
+        moments: &layer_moments,
     };
     for (idx, l) in comp.layers.iter().enumerate() {
         if occluder.is_some_and(|o| idx > o) {
@@ -267,13 +278,8 @@ pub(super) fn walk(
                 if e.effect.match_name != lumit_core::comp_graph::NODE_GRAPH {
                     continue;
                 }
-                let lt = lumit_core::fx::temporal::this_layer_effect_time(
-                    &l.effects,
-                    l.switches.fx,
-                    clocks.local_time(l, t),
-                    l.start_offset.0,
-                );
-                nested_graph_jobs(ctx, e, lt, &graph_moments(idx, l), jobs, visited);
+                let lt = lumit_core::fx::temporal::effect_time_on(l, clocks.local_time(l, t));
+                hosts.on_layer(ctx, (idx, l), e, lt, jobs, visited);
             }
         }
     }
@@ -292,7 +298,7 @@ pub(super) fn walk(
         let lt = clocks.local_time(l, t);
         let seen = seen_at(doc, l, lt);
         for e in seen.effects.iter().filter(|e| e.enabled) {
-            nested_graph_jobs(ctx, e, lt, &graph_moments(idx, l), jobs, visited);
+            hosts.on_layer(ctx, (idx, l), e, lt, jobs, visited);
         }
     }
     // **And the same effect on a live group's header** (docs/impl/
@@ -304,9 +310,7 @@ pub(super) fn walk(
         .iter()
         .filter(|g| lumit_core::group::header_live(g))
     {
-        for e in &group.effects {
-            nested_graph_jobs(ctx, e, t, &[], jobs, visited);
-        }
+        hosts.on_group(ctx, group, jobs, visited);
     }
     let any_hold = sampled.iter().any(|s| s.hold.is_some());
     let from_pixels = PlanContext { held: None, ..*ctx };
@@ -388,6 +392,7 @@ pub(super) fn walk(
             LayerKind::Sequence { clips } => {
                 let flow_neighbours =
                     lumit_core::fx::temporal::stack_flow_wants(&layer.effects, layer.switches.fx);
+                let measured = lumit_core::comp_graph::time::layer_measures_motion(doc, layer);
                 use lumit_core::retime::Interpolation;
                 use lumit_core::sequence::{Clip, ClipSource, Shown};
                 // The job for one clip at layer time `lt`, alone (a clip
@@ -421,7 +426,8 @@ pub(super) fn walk(
                     let sample_fps = flow.as_ref().and_then(|p| p.input_fps_at(lt));
                     // Flow decodes natively, and so does a layer whose stack
                     // measures motion, as a Footage layer's does.
-                    let target_width = if flow.is_some() || !flow_neighbours.is_empty() {
+                    let target_width = if flow.is_some() || !flow_neighbours.is_empty() || measured
+                    {
                         None
                     } else {
                         // Decode footage at shown size: the cache key asks the same in
@@ -742,9 +748,12 @@ pub(super) fn walk(
                         let at = lumit_core::model::nested_source_time(layer, nested, lt);
                         pair_at(lt).map_or(at, |(a, _, _)| a)
                     };
+                    let handed = graph_time::handed((comp, layer, nested), t);
+                    let handed = |at| handed(ctx, at);
                     let inner = PlanContext {
                         chain: &chain,
                         between: &between,
+                        inputs: Some(&handed),
                         filed: (!live || ctx.filed.is_some()).then(frame_st),
                         ..inner
                     };
@@ -856,7 +865,9 @@ pub(super) fn walk(
                 // a different measurement, not the same one smaller. Must match
                 // `Stamper::stamp`'s `native` exactly, or the frame's name lies
                 // about the width of the pixels in it.
-                let native = flow.is_some() || !flow_neighbours.is_empty();
+                let native = flow.is_some()
+                    || !flow_neighbours.is_empty()
+                    || lumit_core::comp_graph::time::layer_measures_motion(doc, layer);
                 let target_width = if native {
                     None
                 } else {

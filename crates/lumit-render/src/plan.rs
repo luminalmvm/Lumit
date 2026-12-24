@@ -29,6 +29,7 @@ use media_source::media_source;
 use uuid::Uuid;
 mod collect;
 pub(crate) mod comp_clips;
+mod graph_time;
 mod media_source;
 mod moments;
 mod outside;
@@ -304,6 +305,7 @@ pub struct PlanContext<'a> {
     pub(crate) chain: &'a [f32],
     pub(crate) between: &'a [f64],
     pub(crate) filed: Option<f64>,
+    pub inputs: Option<&'a dyn Fn(f64) -> Vec<(String, lumit_core::model::EffectValue)>>,
 }
 
 /// The neighbour frames a Precomp or adjustment layer's stack reads at layer
@@ -391,8 +393,29 @@ pub fn collect_comp_jobs(
     if let Some(graph) = &comp.graph {
         // Viewed on its own or placed as a Precomp layer, so a picture Input's
         // preview item is drawn and has to be decoded (§5.11).
-        let moments = if ctx.filed.is_some() { &[] } else { moments };
-        collect_graph_jobs(ctx, comp, graph, t, moments, jobs, visited, false);
+        let drawn: Vec<f64> = ctx.filed.map(|_| t).into_iter().collect();
+        let moments = &[&drawn, moments].concat();
+        let t = ctx.filed.unwrap_or(t);
+        let ctx = &PlanContext {
+            filed: None,
+            ..*ctx
+        };
+        if lumit_core::comp_graph::time::reads_other_times(ctx.doc, graph) {
+            let clock = lumit_core::comp_graph::time::Clock::of(comp);
+            let values = |at| ctx.inputs.map_or_else(Vec::new, |inputs| inputs(at));
+            let times = (t, moments);
+            graph_time::collect(
+                ctx,
+                (comp, graph),
+                (&values, false),
+                clock,
+                times,
+                jobs,
+                visited,
+            );
+        } else {
+            collect_graph_jobs(ctx, comp, graph, t, moments, jobs, visited, false);
+        }
         return;
     }
     collect::walk(ctx, comp, t, moments, jobs, visited, spliced);
@@ -463,7 +486,13 @@ fn collect_graph_jobs(
         // A nested Node graph box lowers the graph it names into this plan
         // (§2.3), so the inner Read boxes' footage is planned here too.
         if let lumit_core::comp_graph::GraphNode::Fx(inst) = node {
-            nested_graph_jobs(ctx, inst, t, moments, jobs, visited);
+            let host = graph_time::Host {
+                comp,
+                layer: None,
+                t,
+                between: &[],
+            };
+            nested_graph_jobs(ctx, &host, inst, t, moments, jobs, visited);
             continue;
         }
         let (id, item) = match node {
@@ -503,6 +532,10 @@ fn collect_graph_jobs(
                     continue;
                 }
                 visited.push(*nested_id);
+                let ctx = &PlanContext {
+                    inputs: None,
+                    ..*ctx
+                };
                 collect_comp_jobs(ctx, nested, t, moments, jobs, visited, false);
                 visited.pop();
             }
@@ -594,6 +627,7 @@ fn collect_graph_jobs(
 /// on, so its Reads of footage are fetched at those too.
 fn nested_graph_jobs(
     ctx: &PlanContext<'_>,
+    host: &graph_time::Host<'_>,
     inst: &lumit_core::model::EffectInstance,
     t: f64,
     moments: &[f64],
@@ -612,14 +646,31 @@ fn nested_graph_jobs(
     let Some(nested) = ctx.doc.comp(named) else {
         return;
     };
-    let moments = if ctx.filed.is_some() { &[] } else { moments };
     let ctx = &PlanContext {
         between: &[],
         filed: None,
+        inputs: None,
         ..*ctx
     };
     visited.push(named);
     match nested.graph.as_ref() {
+        Some(graph) if lumit_core::comp_graph::time::reads_other_times(ctx.doc, graph) => {
+            let ctx = &PlanContext {
+                between: host.between,
+                ..*ctx
+            };
+            let values = |at| host.values(ctx, inst, graph, at);
+            let (clock, times) = (host.clock(), (t, moments));
+            graph_time::collect(
+                ctx,
+                (nested, graph),
+                (&values, true),
+                clock,
+                times,
+                jobs,
+                visited,
+            );
+        }
         // Applied or nested, so every picture Input arrives on a socket and no
         // preview item is drawn or decoded (§5.11).
         Some(graph) => collect_graph_jobs(ctx, nested, graph, t, moments, jobs, visited, true),
@@ -679,6 +730,7 @@ pub(crate) fn planned(
         chain: &[],
         between: &[],
         filed: None,
+        inputs: None,
     };
     let mut jobs = Vec::new();
     let mut visited = vec![comp.id];

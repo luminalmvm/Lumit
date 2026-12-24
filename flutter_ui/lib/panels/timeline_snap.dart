@@ -30,6 +30,8 @@ import '../src/rust/api/beats.dart';
 import '../src/rust/api/composition.dart';
 import 'graph_maths.dart' show rationalSeconds;
 import 'timeline_beat_grid.dart';
+import 'timeline_extras_frb.dart' show ClockedAxis, TimelineAxis;
+import 'package:lumit_flutter/state/group_clock.dart';
 
 /// What a snap landed on. The kind is for the *indicator* — a snap to a marker
 /// and a snap to the playhead are the same arithmetic and different news.
@@ -279,20 +281,28 @@ List<SnapTarget> snapTargetsOf({
   }
   for (final entry in layers) {
     final info = entry.info;
-    out
-      ..add(SnapTarget(info.inFrame.toDouble(), SnapKind.layerIn))
-      ..add(SnapTarget(info.outFrame.toDouble(), SnapKind.layerOut));
+    final clock = clockOf(entry.layer);
+    void add(num frame, SnapKind kind) => clock == null
+        ? out.add(SnapTarget(frame.toDouble(), kind))
+        : out.addAll([
+            for (final s in clock.showings(frame.toDouble()))
+              SnapTarget(s.from, kind),
+          ]);
+    for (final s in shownSpans(entry, fps)) {
+      out
+        ..add(SnapTarget(s.from, SnapKind.layerIn))
+        ..add(SnapTarget(s.to, SnapKind.layerOut));
+    }
     for (final m in info.markers) {
-      out.add(SnapTarget(m.frame.toDouble(), SnapKind.marker));
+      add(m.frame, SnapKind.marker);
     }
     // A Sequence layer's cuts. A clip's start frame is already the comp frame
     // its box is drawn at, so it is taken as it stands: the row's start offset
     // is in it, and an in point is not the same thing. Its end too, which is
     // the next clip's start only where nothing lies between them.
     for (final clip in info.clips) {
-      out
-        ..add(SnapTarget(clip.startFrame.toDouble(), SnapKind.editPoint))
-        ..add(SnapTarget(clip.endFrame.toDouble(), SnapKind.editPoint));
+      add(clip.startFrame, SnapKind.editPoint);
+      add(clip.endFrame, SnapKind.editPoint);
     }
   }
   // One target per frame, however many lanes are keyed on it. A baked import
@@ -392,6 +402,37 @@ class HeldSnapTargets extends ListBase<SnapTarget> implements NearTargets {
 
   @override
   SnapTarget operator [](int index) => held[index];
+
+  @override
+  void operator []=(int index, SnapTarget value) =>
+      throw UnsupportedError('snap targets are read-only');
+}
+
+List<SnapTarget> onOwnClock(List<SnapTarget> targets, TimelineAxis axis) =>
+    axis is ClockedAxis ? _OwnTargets(targets, axis) : targets;
+
+class _OwnTargets extends ListBase<SnapTarget> {
+  _OwnTargets(this._targets, this._axis);
+
+  final List<SnapTarget> _targets;
+  final ClockedAxis _axis;
+
+  @override
+  int get length => _targets.length;
+
+  @override
+  set length(int _) => throw UnsupportedError('snap targets are read-only');
+
+  @override
+  SnapTarget operator [](int index) {
+    final target = _targets[index];
+    final run = _axis.run;
+    final shown = target.frame >= run.from && target.frame <= run.to;
+    return SnapTarget(
+        shown ? _axis.clock.ownAt(target.frame) : double.negativeInfinity,
+        target.kind,
+        minPerFrame: target.minPerFrame);
+  }
 
   @override
   void operator []=(int index, SnapTarget value) =>

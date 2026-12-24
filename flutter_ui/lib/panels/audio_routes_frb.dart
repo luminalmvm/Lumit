@@ -204,8 +204,9 @@ List<Widget> audioLayerRows({
   }
 
   final volumeOff =
-      targets.any((t) => levelMoved(t.info.volumeDb, comp, frame));
-  final panOff = targets.any((t) => levelMoved(t.info.pan, comp, frame));
+      targets.any((t) => levelMoved(t.info.volumeDb, onClock(comp, t.layer), frame));
+  final panOff =
+      targets.any((t) => levelMoved(t.info.pan, onClock(comp, t.layer), frame));
 
   Widget switchRow(String key, String label, bool ticked, VoidCallback act,
           {String? action}) =>
@@ -280,7 +281,7 @@ List<Widget> audioLayerRows({
       onPressed: () {
         closeParent();
         each((t) => t.layer.setVolumeDb(
-            value: levelReset(t.info.volumeDb, comp, frame)));
+            value: levelReset(t.info.volumeDb, onClock(comp, t.layer), frame)));
       },
       child: MenuLabel(l10n.audioResetVolume, ticked: false, enabled: volumeOff),
     ),
@@ -290,7 +291,7 @@ List<Widget> audioLayerRows({
       onPressed: () {
         closeParent();
         each((t) => t.layer.setPan(
-            value: levelReset(t.info.pan, comp, frame)));
+            value: levelReset(t.info.pan, onClock(comp, t.layer), frame)));
       },
       child: MenuLabel(l10n.audioResetPan, ticked: false, enabled: panOff),
     ),
@@ -310,7 +311,7 @@ List<Widget> audioLayerRows({
         key: const ValueKey<String>('audio-menu-normalise'),
         onPressed: () async {
           closeParent();
-          await normaliseLayers(app, comp, frame, normaliseTargetDb, sounding,
+          await normaliseLayers(app, comp, normaliseTargetDb, sounding,
               then: onChanged);
         },
         child: MenuLabel(l10n.audioNormalise, ticked: false),

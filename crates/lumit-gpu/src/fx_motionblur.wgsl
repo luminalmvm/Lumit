@@ -6,14 +6,9 @@
 //
 // The motion is a dense flow field (per-pixel forward vectors, in raster
 // pixels) the decode worker computed between the current source frame and the
-// next (§3.1). It arrives as an rgba32float texture the same size as the input:
+// next (§3.1), in half floats and the same size as the input:
 // .xy are the flow vectors, .z the per-pixel confidence in 0..1
-// (lumit_flow::confidence). binding 2 samples it.
-//
-// Bindings follow the shared three-sampled-input shape (the one Datamosh uses):
-// 0 the source — also the unprocessed original for the host Mix, since this is
-// a single pass — 1 the dominant-motion tiles from fx_mb_tilemax.wgsl, 2 the
-// flow field, 3 the storage output, 4 the uniform.
+// (lumit_flow::confidence).
 //
 //  * Each pixel gathers along its own vector and along the *dominant* motion of
 //    its 3x3 tile neighbourhood, so a fast object smears over what it passes.
@@ -44,14 +39,15 @@ struct Params {
 
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var tiles: texture_2d<f32>;
-@group(0) @binding(2) var flow: texture_2d<f32>;
-@group(0) @binding(3) var dst: texture_storage_2d<rgba16float, write>;
-@group(0) @binding(4) var<uniform> p: Params;
+@group(0) @binding(2) var dst: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(3) var<uniform> p: Params;
+@group(0) @binding(4) var flow: texture_2d<f32>;
+@group(0) @binding(5) var between_texels: sampler;
 
 // The Matte (docs/08 §2.6) on this kernel's own layout, read only
 // under `matte_on` — bound to `src` when there is none, since a texture
 // binding cannot be left empty.
-@group(0) @binding(5) var matte: texture_2d<f32>;
+@group(0) @binding(6) var matte: texture_2d<f32>;
 
 // This pixel's matte strength (== cpu::matte_strength): premultiplied Rec. 709
 // luma, clamped. The Channel pick and Invert already happened, once, at the
@@ -59,47 +55,6 @@ struct Params {
 fn matte_k(xy: vec2<i32>) -> f32 {
     let m = textureLoad(matte, xy, 0);
     return clamp(m.r * 0.2126 + m.g * 0.7152 + m.b * 0.0722, 0.0, 1.0);
-}
-
-// Clamp-addressed bilinear at continuous pixel-centre coordinates (== the
-// cpu::bilinear rule the reference uses, same arithmetic order): the texel at
-// index x covers [x, x+1), centre x+0.5; out-of-frame taps read the edge.
-fn bilinear_clamp(sx: f32, sy: f32, size: vec2<i32>) -> vec4<f32> {
-    let fx = sx - 0.5;
-    let fy = sy - 0.5;
-    let x0 = floor(fx);
-    let y0 = floor(fy);
-    let tx = fx - x0;
-    let ty = fy - y0;
-    let x0i = i32(x0);
-    let y0i = i32(y0);
-    let c00 = textureLoad(src, vec2<i32>(clamp(x0i, 0, size.x - 1), clamp(y0i, 0, size.y - 1)), 0);
-    let c10 = textureLoad(src, vec2<i32>(clamp(x0i + 1, 0, size.x - 1), clamp(y0i, 0, size.y - 1)), 0);
-    let c01 = textureLoad(src, vec2<i32>(clamp(x0i, 0, size.x - 1), clamp(y0i + 1, 0, size.y - 1)), 0);
-    let c11 = textureLoad(src, vec2<i32>(clamp(x0i + 1, 0, size.x - 1), clamp(y0i + 1, 0, size.y - 1)), 0);
-    let top = c00 * (1.0 - tx) + c10 * tx;
-    let bottom = c01 * (1.0 - tx) + c11 * tx;
-    return top * (1.0 - ty) + bottom * ty;
-}
-
-// The same rule over the flow field, returning (u, v, conf) — the CPU oracle's
-// bilinear_uv and bilinear_scalar read in this identical order.
-fn bilinear_flow3(sx: f32, sy: f32, size: vec2<i32>) -> vec3<f32> {
-    let fx = sx - 0.5;
-    let fy = sy - 0.5;
-    let x0 = floor(fx);
-    let y0 = floor(fy);
-    let tx = fx - x0;
-    let ty = fy - y0;
-    let x0i = i32(x0);
-    let y0i = i32(y0);
-    let c00 = textureLoad(flow, vec2<i32>(clamp(x0i, 0, size.x - 1), clamp(y0i, 0, size.y - 1)), 0).xyz;
-    let c10 = textureLoad(flow, vec2<i32>(clamp(x0i + 1, 0, size.x - 1), clamp(y0i, 0, size.y - 1)), 0).xyz;
-    let c01 = textureLoad(flow, vec2<i32>(clamp(x0i, 0, size.x - 1), clamp(y0i + 1, 0, size.y - 1)), 0).xyz;
-    let c11 = textureLoad(flow, vec2<i32>(clamp(x0i + 1, 0, size.x - 1), clamp(y0i + 1, 0, size.y - 1)), 0).xyz;
-    let top = c00 * (1.0 - tx) + c10 * tx;
-    let bottom = c01 * (1.0 - tx) + c11 * tx;
-    return top * (1.0 - ty) + bottom * ty;
 }
 
 // The highest-scoring tile of the 3x3 neighbourhood — Guertin's neighbour-max.
@@ -277,6 +232,7 @@ fn motion_blur(
         return;
     }
     let nf = f32(n);
+    let per_px = 1.0 / vec2<f32>(size);
     // Taps the cap leaves further apart than that would show as copies, so each
     // pixel shifts its own by a share of the gap.
     let loose = clamp(longest / (nf * 2.0) - 1.0, 0.0, 1.0);
@@ -295,7 +251,7 @@ fn motion_blur(
                 // what is there (§4's destination-flow fixed point, per tap).
                 // Only the own-direction taps bend — the dominant sweep is one
                 // direction by construction.
-                let m = bilinear_flow3(pos.x + 0.5 * t * sv.x, pos.y + 0.5 * t * sv.y, size);
+                let m = textureSampleLevel(flow, between_texels, (pos + 0.5 * t * sv) * per_px, 0.0);
                 dir = blended(m.xy, m.z, lend, sf);
             }
         }
@@ -304,12 +260,12 @@ fn motion_blur(
         let s = pos + off;
         // What the sample found there is moving by — the term that lets a fast
         // object reach out over a still one.
-        let tf = bilinear_flow3(s.x, s.y, size);
+        let tf = textureSampleLevel(flow, between_texels, s * per_px, 0.0);
         let len_tap = mb_len(blended(tf.xy, tf.z, lend, sf));
         let wt = mb_cone(d, len_tap)
             + mb_cone(d, len_sv)
             + 2.0 * mb_cylinder(d, len_tap) * mb_cylinder(d, len_sv);
-        acc += bilinear_clamp(s.x, s.y, size) * wt;
+        acc += textureSampleLevel(src, between_texels, s * per_px, 0.0) * wt;
         wsum += wt;
     }
     let v = acc / wsum;

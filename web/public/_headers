@@ -1,0 +1,5 @@
+# Astro names every file here after what is in it, so a changed file has a new
+# name and a kept copy is never out of date. A week and not for good, as a
+# missing file is answered with the same header.
+/_astro/*
+  Cache-Control: public, max-age=604800

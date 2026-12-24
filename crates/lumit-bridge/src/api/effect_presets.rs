@@ -132,8 +132,13 @@ impl LayerReference {
             InstanceHome::Group(_) => lumit_core::time::Rational::ZERO,
             _ => self.item()?.start_offset.0,
         };
-        let at = self.composition()?.frame_rate;
-        at.time_of_frame(at_frame.max(0))
+        let comp = self.composition()?;
+        let at_frame = match home {
+            InstanceHome::Group(_) => at_frame,
+            _ => lumit_core::group::retime::shown_frame(&comp, self.layer_id, at_frame),
+        };
+        comp.frame_rate
+            .time_of_frame(at_frame.max(0))
             .and_then(|at| at.0.checked_sub(zero)?.checked_sub(start))
             .map_err(|_| BridgeError::InvalidTime)
     }
@@ -310,7 +315,7 @@ impl LayerReference {
         }
         let at_comp = comp
             .frame_rate
-            .time_of_frame(at_frame.max(0))
+            .time_of_frame(lumit_core::group::retime::shown_frame(&comp, layer.id, at_frame).max(0))
             .map_err(|_| BridgeError::InvalidTime)?;
         let at_local = at_comp
             .delta(layer.start_offset)

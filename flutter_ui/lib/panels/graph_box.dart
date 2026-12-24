@@ -54,7 +54,7 @@ extension _GraphBox on GraphEditorFrbState {
       for (var i = 0; i < keys.length; i++) {
         if (!widget.selectedKeys.contains('${channel.id}#$i')) continue;
         final point = _keyPoint(channel, i, range, height, isOut: true);
-        final frame = keyFrame(keys[i], widget.fps);
+        final frame = _at(channel, keys[i]);
         count++;
         if (point.dx < left) left = point.dx;
         if (point.dx > right) right = point.dx;
@@ -143,8 +143,8 @@ extension _GraphBox on GraphEditorFrbState {
   }
 
   BridgeSideInterp _warped(KeyWarp? warp, BridgeSideInterp side,
-          {required bool timeOnly}) =>
-      warp?.sideOf(side, fps: widget.fps, timeOnly: timeOnly) ?? side;
+          {required bool timeOnly, double slope = 1}) =>
+      warp?.sideOf(side, fps: widget.fps / slope, timeOnly: timeOnly) ?? side;
 
   BridgeScalar Function(BridgeScalar)? _warpedHalf(
       KeyWarp? warp, Set<double> moved) {

@@ -92,7 +92,7 @@ fn gas_bake_flight(o: vec3<f32>, d: vec3<f32>, r: ptr<function, GasRng>) -> f32 
   let size = gas_cell_size();
   let lo = vec3<f32>(c.cache_lo.x, 0.0, c.cache_lo.z);
   let pace = d / size;
-  loop {
+  for (var turn = 0u; turn < 65536u; turn = turn + 1u) {
     if (!(t < seg.y)) { break; }
     let q = (o + d * t - lo) / size;
     let at = floor(q);

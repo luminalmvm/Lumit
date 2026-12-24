@@ -24,7 +24,6 @@ import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../shell/menu_animation_frb.dart' show selectedChannels;
 import '../shell/theme_name_dialog.dart';
-import '../state/comp_time.dart';
 import '../state/dock.dart' show Panel;
 import '../state/expression_language.dart';
 import '../state/file_dialogs.dart';
@@ -236,8 +235,8 @@ class _ExpressionsPanelFrbState extends State<ExpressionsPanelFrb> {
       );
     }
     final frame = ui.playheadFrame.value;
-    final time = timeOfFrame(comp, frame);
     final layer = on.entry.layer;
+    final time = ui.timeOn(layer, comp, frame);
     final asked = '${on.id}\n${_language.name}\n$frame\n${_code.text}';
     if (asked != _faultOf) {
       _faultOf = asked;
