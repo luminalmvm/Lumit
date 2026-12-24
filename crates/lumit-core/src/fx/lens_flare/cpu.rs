@@ -1,16 +1,43 @@
 use super::bake::{ghost_fresnel_number, ghost_mask, FlareBaked};
-use super::barrel::{barrel_grid, frame_walls, BARREL};
+use super::barrel::{barrel_grid, frame_walls, BARREL, BARREL_CELLS};
 use super::coating::fstop_scale;
-use super::deposit::{band_drift, ray_axes, splat_ray, Corner, DepositLevels};
+use super::deposit::{band_drift, ray_axes, rim_steps, splat_ray, Corner, DepositLevels, Rim};
+use super::glow::{Glow, Star, Veil};
 use super::grid::{detail_base, detail_lambda, effective_roundness, flare_pad_dims};
-use super::params::{
-    flare_blend, focus_shift_mm, quality_ladder, source_jitter, starburst_stamp_grid,
-    starburst_stamp_offset, FlareLight, LensFlareParams, STARBURST_FIELDS, STARBURST_RES,
-};
+use super::params::{flare_blend, focus_shift_mm, quality_ladder, FlareLight, LensFlareParams};
+use super::shape::ShapedLight;
 use super::spectral::{screen_transform, spectral_bands};
-use super::trace::{light_direction, starburst_field, trace_splat, trace_splat_spectral};
-use super::window::{ghost_grid, ghost_window, target_px, PupilWindow};
+use super::trace::{
+    light_direction, pupil_mask, pupil_room, trace_leans, trace_soft, trace_splat, Lean,
+    HOUSING_FADE,
+};
+use super::window::{ghost_grid, ghost_window, slide, soft_window, target_px, Probe, PupilWindow};
 use crate::fx::optics::sensor::{dust as sensor_dust, dust_at};
+
+/// What a soft light adds to a ray, in every band alike: how its cell's spread
+/// lands, px, and how the housing closes across it.
+#[derive(Clone, Copy, Debug, Default)]
+struct Soft {
+    smear: [[f32; 2]; 2],
+    closing: [f32; 2],
+}
+
+/// How far inside the iris a ray sits and how that moves across its cell's
+/// light, in the housing's own units so the tighter of the two can be kept.
+#[derive(Clone, Copy, Debug)]
+struct Iris {
+    room: f32,
+    closing: [f32; 2],
+}
+
+impl Default for Iris {
+    fn default() -> Self {
+        Self {
+            room: 1e6,
+            closing: [0.0; 2],
+        }
+    }
+}
 
 /// Render the ghost train alone into an RGB flare buffer (`w × h × 3`),
 /// mirroring the GPU chain: a REGULAR grid of rays over the pupil
@@ -26,8 +53,10 @@ pub fn cpu_flare(
     baked: &FlareBaked,
     w: u32,
     h: u32,
-    lights: &[FlareLight],
+    lights: &[impl Clone + Into<ShapedLight>],
 ) -> Vec<f32> {
+    let shaped: Vec<ShapedLight> = lights.iter().cloned().map(Into::into).collect();
+    let lights: Vec<FlareLight> = shaped.iter().map(|s| s.light).collect();
     // The rendered raster is the PADDED buffer: larger than the
     // base `w × h` when Squeeze/Scale under 1 will sample past it, with the
     // optics centred in it. The screen transform and the light direction's
@@ -58,7 +87,7 @@ pub fn cpu_flare(
     let pair_count = baked.pairs.len().min(p.max_ghosts as usize);
     let pupil_mm = baked.pupil_mm * stop_scale;
     let to_px = |pos: [f32; 2]| [pos[0] * st + rw as f32 / 2.0, rh as f32 / 2.0 - pos[1] * st];
-    let walls = frame_walls(baked, p, lights, w, h);
+    let walls = frame_walls(baked, p, &lights, w, h);
     let front_mm = baked.surfaces.first().map_or(0.0, |s| s.semi_ap_mm);
     let ratio = front_mm / pupil_mm;
     let wall_gain = p.extras.barrel * ratio * ratio;
@@ -71,10 +100,25 @@ pub fn cpu_flare(
     // The pair's iris mask per pupil corner — wavelength-independent, so it
     // is computed once a pair and read by every wavelength.
     let mut masks: Vec<f32> = Vec::new();
-    for light in lights {
+    let mut insides: Vec<Vec<f32>> = vec![Vec::new(); bands.len()];
+    let mut rooms: Vec<[f32; 2]> = Vec::new();
+    let mut irises: Vec<Iris> = Vec::new();
+    for ShapedLight { light, shape } in &shaped {
         if light.rgb[0] <= 0.0 && light.rgb[1] <= 0.0 && light.rgb[2] <= 0.0 {
             continue;
         }
+        let point = shape.is_point();
+        let leans_at = |pos: [f32; 2], shear: [[f32; 2]; 2]| {
+            [0, 1].map(|k| {
+                let mut by = [0.0; 2];
+                by[k] = shape.half[k];
+                let lean = Lean::of_light(pos, by, aspect, baked.focal_mm, p.extras.sensor_w_mm);
+                Lean {
+                    pos: Lean::of_pupil(shear[k].map(|v| v * pupil_mm)).pos,
+                    ..lean
+                }
+            })
+        };
         for (pi, pair) in baked
             .pairs
             .iter()
@@ -84,34 +128,56 @@ pub fn cpu_flare(
         {
             let is_barrel = pair[1] == BARREL;
             let window = if is_barrel {
-                PupilWindow::full(barrel_grid(base_side))
+                let mut full = PupilWindow::full(barrel_grid(base_side));
+                if !point {
+                    full.cells = [BARREL_CELLS; 2];
+                    full.origin = [-1.0; 2];
+                    full.step = [2.0 * BARREL_CELLS as f32 / full.side as f32; 2];
+                }
+                full
             } else {
                 let traced_nm = bands.get(bands.len() / 2).map_or(550.0, |b| b.traced_nm);
-                let land = |i: usize, j: usize, u: f32, v: f32| {
-                    let jit = source_jitter(i, j, 0, light.extent);
-                    trace_splat(
+                let probe = |u: [f32; 2], at: [f32; 2], shear| {
+                    let at = shape.pos(at);
+                    let [lx, ly] = leans_at(at, shear);
+                    let (pos, _, leans, fill) = trace_leans(
+                        baked,
+                        *pair,
+                        traced_nm,
+                        [u[0] * pupil_mm, u[1] * pupil_mm, baked.start_z_mm],
+                        light_direction(at, aspect, baked.focal_mm, p.extras.sensor_w_mm),
+                        [lx, ly, Lean::of_pupil([pupil_mm, 0.0])],
+                        p.coating,
+                        stop_scale,
+                        sensor_shift,
+                    )?;
+                    Some(Probe {
+                        at: to_px(pos),
+                        fill,
+                        reach: leans.map(|l| l[0].hypot(l[1]) * st),
+                    })
+                };
+                let land = |u: f32, v: f32| {
+                    let (pos, weight) = trace_splat(
                         baked,
                         *pair,
                         traced_nm,
                         [u * pupil_mm, v * pupil_mm, baked.start_z_mm],
-                        light_direction(
-                            [light.pos[0] + jit[0], light.pos[1] + jit[1]],
-                            aspect,
-                            baked.focal_mm,
-                            p.extras.sensor_w_mm,
-                        ),
+                        light_direction(light.pos, aspect, baked.focal_mm, p.extras.sensor_w_mm),
                         p.coating,
                         stop_scale,
                         sensor_shift,
-                    )
-                    .and_then(|(pos, weight)| (weight > 0.0).then(|| to_px(pos)))
+                    )?;
+                    (weight > 0.0).then(|| to_px(pos))
                 };
-                let Some(window) = ghost_window(
-                    land,
-                    (rw, rh),
-                    target_px(base_side, w, h),
-                    ghost_grid(base_side),
-                ) else {
+                let target = target_px(base_side, w, h);
+                let grid = ghost_grid(base_side);
+                let found = if point {
+                    ghost_window(land, (rw, rh), target, grid)
+                } else {
+                    soft_window(probe, (rw, rh), target, grid)
+                };
+                let Some(window) = found else {
                     continue;
                 };
                 window
@@ -119,6 +185,9 @@ pub fn cpu_flare(
             let side = window.side as usize;
             let to_buffer = pupil_mm * st;
             let cell_area_px = window.step[0] * window.step[1] * to_buffer * to_buffer;
+            let cells = window.cells.map(|n| n as usize);
+            let rays = window.rays();
+            let cap_area_px = cell_area_px * window.cap_share();
             // The iris mask per pupil corner, computed ONCE for the pair. It
             // does not depend on the wavelength — it is the shape of the hole
             // the light comes through — but it used to be recomputed inside
@@ -141,30 +210,121 @@ pub fn cpu_flare(
             let grid_step = window.spacing();
             masks.clear();
             masks.resize(side * side, 0.0);
+            irises.clear();
+            irises.resize(side * side, Iris::default());
             for j in 0..side {
                 for i in 0..side {
-                    let (u, v) = window.at(i, j);
+                    let cell = shape.cell(cells, i / rays[0], j / rays[1]);
+                    let (u, v) = window.at(i, j, cell.at);
+                    let mask_at = |u: f32, v: f32| {
+                        if baked.pupil.is_empty() {
+                            ghost_mask(
+                                u,
+                                v,
+                                p.blades,
+                                rot,
+                                roundness,
+                                p.aperture_softness,
+                                fresnel,
+                                grid_step,
+                            )
+                        } else {
+                            super::iris::pupil_at(&baked.pupil, u, v)
+                        }
+                    };
                     masks[j * side + i] = if is_barrel {
                         wall_gain
-                    } else if baked.pupil.is_empty() {
-                        ghost_mask(
-                            u,
-                            v,
-                            p.blades,
-                            rot,
-                            roundness,
-                            p.aperture_softness,
-                            fresnel,
-                            grid_step,
-                        )
+                    } else if point {
+                        mask_at(u, v)
                     } else {
-                        super::iris::pupil_at(&baked.pupil, u, v)
+                        // The cell's light crosses a stretch of the iris, so
+                        // it is read either side of the middle each way: as
+                        // an edge the splat carries when the iris is a shape,
+                        // and as an average when it is a picture.
+                        let [xx, xy, yy] = cell.blur.map(|b| b * std::f32::consts::SQRT_2);
+                        let ways = [[xx, xy], [xy, yy]].map(|w| slide(window.shear, w));
+                        if baked.pupil.is_empty() {
+                            let room = |u: f32, v: f32| {
+                                HOUSING_FADE
+                                    * pupil_room(
+                                        u,
+                                        v,
+                                        p.blades,
+                                        rot,
+                                        roundness,
+                                        p.aperture_softness,
+                                    )
+                            };
+                            irises[j * side + i] = Iris {
+                                room: room(u, v),
+                                closing: ways.map(|w| {
+                                    (room(u + w[0], v + w[1]) - room(u - w[0], v - w[1]))
+                                        * std::f32::consts::FRAC_1_SQRT_2
+                                        * 0.5
+                                }),
+                            };
+                            let edge =
+                                pupil_mask(u, v, p.blades, rot, roundness, p.aperture_softness);
+                            1.0 + mask_at(u, v) - edge
+                        } else {
+                            0.25 * ways
+                                .iter()
+                                .map(|w| mask_at(u + w[0], v + w[1]) + mask_at(u - w[0], v - w[1]))
+                                .sum::<f32>()
+                        }
                     };
                 }
             }
-            for (bi, (band, corners)) in bands.iter().zip(&mut traced).enumerate() {
+            let ray = |i: usize, j: usize| {
+                let cell = shape.cell(cells, i / rays[0], j / rays[1]);
+                let (u, v) = window.at(i, j, cell.at);
+                let reach = if is_barrel { front_mm } else { pupil_mm };
+                let origin = [u * reach, v * reach, baked.start_z_mm];
+                let near = u * u + v * v <= (1.0 + 1.5 * grid_step).powi(2);
+                (cell.lit() && near).then_some((cell, origin, shape.pos(cell.at)))
+            };
+            let trace = |band, origin, at, leans| {
+                trace_soft(
+                    baked,
+                    *pair,
+                    band,
+                    origin,
+                    light_direction(at, aspect, baked.focal_mm, p.extras.sensor_w_mm),
+                    leans,
+                    !point && !is_barrel,
+                    p.coating,
+                    stop_scale,
+                    sensor_shift,
+                )
+            };
+            let softs: Vec<Option<Soft>> = if point {
+                Vec::new()
+            } else {
+                use rayon::prelude::*;
+                (0..side * side)
+                    .into_par_iter()
+                    .map(|idx| {
+                        let (cell, origin, at) = ray(idx % side, idx / side)?;
+                        let leans = leans_at(at, window.shear);
+                        let l = trace(&bands[bands.len() / 2], origin, at, Some(leans))?;
+                        let [x, y] = l.leans.map(|v| [v[0] * st, -v[1] * st]);
+                        let [xx, xy, yy] = cell.blur;
+                        let [cx, cy] = l.closing;
+                        Some(Soft {
+                            smear: [
+                                [x[0] * xx + y[0] * xy, x[1] * xx + y[1] * xy],
+                                [x[0] * xy + y[0] * yy, x[1] * xy + y[1] * yy],
+                            ],
+                            closing: [cx * xx + cy * xy, cx * xy + cy * yy],
+                        })
+                    })
+                    .collect()
+            };
+            for ((band, corners), inside) in bands.iter().zip(&mut traced).zip(&mut insides) {
                 corners.clear();
                 corners.resize(side * side, None);
+                inside.clear();
+                inside.resize(side * side, 0.0);
                 // The corner traces in parallel — this is where the bake's
                 // time actually went (the auto-exposure thumbnail traces
                 // tens of thousands of rays through the whole prescription,
@@ -174,59 +334,31 @@ pub fn cpu_flare(
                 // exactly the order it read them — the output is
                 // bit-identical, only sooner (docs/14 determinism).
                 use rayon::prelude::*;
-                corners
-                    .par_iter_mut()
-                    .enumerate()
-                    .for_each(|(idx, corner)| {
-                        let (j, i) = (idx / side, idx % side);
-                        let (u, v) = window.at(i, j);
-                        // …unless it is so far outside the iris that no
-                        // cell touching it can hold ANY lit corner: the
-                        // mask is zero beyond radius 1, so corners past
-                        // one cell-diagonal beyond that never share a cell
-                        // with light, and tracing them would spend a fifth
-                        // of the frame's rays on the pupil square's dark
-                        // corners for bit-identical output.
-                        if u * u + v * v > (1.0 + 1.5 * grid_step).powi(2) {
-                            *corner = None;
-                            return;
-                        }
+                corners.par_iter_mut().zip(inside).enumerate().for_each(
+                    |(idx, (corner, inside))| {
                         // A masked-out corner still TRACES: its
                         // weight is zero but its geometry is real, so the
                         // cell it belongs to draws and the iris edge fades
                         // INSIDE the cell. Killing the ray instead killed
                         // the whole cell, and every iris-shaped ghost edge
                         // was quantised to the pupil grid.
-                        let mask = masks[idx];
-                        let reach = if is_barrel { front_mm } else { pupil_mm };
-                        let origin = [u * reach, v * reach, baked.start_z_mm];
-                        // **Each ray integrates the source itself**.
-                        // The ray takes its light from its own point of the
-                        // source's ±extent rectangle, so the source integral
-                        // is absorbed into the pupil quadrature rather than
-                        // replicating the whole pipeline per sample. A point
-                        // source offsets by zero and this is a no-op.
-                        let jit = source_jitter(i, j, bi, light.extent);
-                        let dir = light_direction(
-                            [light.pos[0] + jit[0], light.pos[1] + jit[1]],
-                            aspect,
-                            baked.focal_mm,
-                            p.extras.sensor_w_mm,
-                        );
-                        *corner = trace_splat_spectral(
-                            baked,
-                            *pair,
-                            band,
-                            origin,
-                            dir,
-                            p.coating,
-                            stop_scale,
-                            sensor_shift,
-                        )
-                        .map(|(pos, wt, rgb)| (to_px(pos), wt * mask, rgb));
-                    });
+                        let Some((_, origin, at)) = ray(idx % side, idx / side) else {
+                            return;
+                        };
+                        if !point && softs[idx].is_none() {
+                            return;
+                        }
+                        if let Some(l) = trace(band, origin, at, None) {
+                            *inside = l.room;
+                            let passed = if point { l.weight } else { 1.0 };
+                            *corner = Some((to_px(l.pos), passed * masks[idx], l.rgb));
+                        }
+                    },
+                );
             }
             for (bi, corners) in traced.iter().enumerate() {
+                rooms.clear();
+                rooms.extend(insides[bi].iter().zip(&irises).map(|(&r, i)| [r, i.room]));
                 // Per-ray splatting. Each traced ray deposits its
                 // pupil cell's flux over its own local footprint — the image
                 // of the launch cell under this ghost's map, read off the
@@ -243,20 +375,36 @@ pub fn cpu_flare(
                         if wgt <= 0.0 {
                             continue;
                         }
-                        let (a1, a2) = ray_axes(corners, side, i, j);
+                        let (a1, a2) = ray_axes(corners, side, rays, i, j);
+                        let share = shape.cell(cells, i / rays[0], j / rays[1]).rgb;
                         let flux = wgt * gain * cell_area_px;
+                        let soft = softs
+                            .get(j * side + i)
+                            .copied()
+                            .flatten()
+                            .unwrap_or_default();
+                        let iris = &irises[j * side + i];
+                        let rims = (!point).then(|| {
+                            [
+                                (0, insides[bi][j * side + i], soft.closing),
+                                (1, iris.room, iris.closing),
+                            ]
+                            .map(|(which, room, light)| Rim {
+                                room,
+                                grid: rim_steps(corners, &rooms, which, side, rays, i, j),
+                                light,
+                            })
+                        });
                         splat_ray(
                             &mut deposit,
                             pos,
                             a1,
                             a2,
                             band_drift(&traced, bi, j * side + i),
-                            [
-                                flux * rgb[0] * light.rgb[0],
-                                flux * rgb[1] * light.rgb[1],
-                                flux * rgb[2] * light.rgb[2],
-                            ],
-                            cell_area_px,
+                            soft.smear,
+                            [0, 1, 2].map(|c| flux * rgb[c] * light.rgb[c] * share[c]),
+                            cap_area_px,
+                            rims,
                         );
                     }
                 }
@@ -347,96 +495,6 @@ pub const MAX_BLUR_RADIUS_PX: u32 = 80;
 
 pub const SENSOR_DUST_SEED: u32 = 0;
 
-pub const GLARE_CORE_RAD: f32 = 0.02;
-pub const RING_ZERO: f32 = 3.831_706;
-pub const RING_REACH: f32 = 10.0;
-pub const RING_LAMBDA: [f32; 3] = [1.109, 1.0, 0.845];
-pub const BLOOM_BAND: f32 = 0.1;
-
-pub fn airy(x: f32) -> f32 {
-    let a = x.abs();
-    let j = if a <= 3.0 {
-        let y = (a / 3.0) * (a / 3.0);
-        2.0 * (0.5
-            + y * (-0.562_499_8
-                + y * (0.210_935_73
-                    + y * (-0.039_542_89
-                        + y * (0.004_433_19 + y * (-0.000_317_61 + y * 0.000_011_09))))))
-    } else {
-        let y = 3.0 / a;
-        let f = 0.797_884_6
-            + y * (0.000_001_56
-                + y * (0.016_596_67
-                    + y * (0.000_171_05
-                        + y * (-0.002_495_11 + y * (0.001_136_53 - y * 0.000_200_33)))));
-        let t = a - 2.356_194_5
-            + y * (0.124_996_12
-                + y * (0.000_056_5
-                    + y * (-0.006_378_79
-                        + y * (0.000_743_48 + y * (0.000_798_24 - y * 0.000_291_66)))));
-        2.0 * f * t.cos() / (a * a.sqrt())
-    };
-    j * j
-}
-
-struct Veil {
-    glare: f32,
-    rings: f32,
-    ring_rad: f32,
-    bloom: f32,
-    barrel: [f32; 3],
-    edges: u32,
-    focal_px: f32,
-    squeeze: f32,
-    fscale: f32,
-    w: f32,
-    h: f32,
-}
-
-impl Veil {
-    fn at(&self, px: f32, py: f32, l: &FlareLight) -> [f32; 3] {
-        let (lx, ly) = (l.pos[0] * self.w, l.pos[1] * self.h);
-        let rx = (px - lx) / self.squeeze;
-        let ry = py - ly;
-        let theta = (rx * rx + ry * ry).sqrt() / self.fscale / self.focal_px;
-        let g = GLARE_CORE_RAD / (theta + GLARE_CORE_RAD);
-        let mut base = self.glare * g * g;
-        if self.bloom > 0.0 {
-            let s = BLOOM_BAND * self.w.min(self.h);
-            let mut b = 0.0;
-            for e in 0..4u32 {
-                if self.edges & (1 << e) == 0 {
-                    continue;
-                }
-                let (out, inward, along) = match e {
-                    0 => (-lx, px, py - ly),
-                    1 => (lx - self.w, self.w - px, py - ly),
-                    2 => (-ly, py, px - lx),
-                    _ => (ly - self.h, self.h - py, px - lx),
-                };
-                let (o, t) = (out / s, along / (2.0 * s));
-                b += (-(o * o) - t * t - inward.max(0.0) / (0.5 * s)).exp();
-            }
-            base += self.bloom * b;
-        }
-        let mut v = [base; 3];
-        if self.barrel.iter().any(|&b| b > 0.0) {
-            let b = super::barrel::barrel_at(px, py, lx, ly, self.w, self.h, self.squeeze);
-            for ((o, k), b) in v.iter_mut().zip(self.barrel).zip(b) {
-                *o += k * b;
-            }
-        }
-        if self.rings > 0.0 && theta < RING_REACH * self.ring_rad {
-            for (c, out) in v.iter_mut().enumerate() {
-                let k = RING_ZERO * theta / (self.ring_rad * RING_LAMBDA[c]);
-                let a = airy(k * 0.9) + airy(k) + airy(k * 1.1);
-                *out += self.rings * a / 3.0;
-            }
-        }
-        [v[0] * l.rgb[0], v[1] * l.rgb[1], v[2] * l.rgb[2]]
-    }
-}
-
 /// The combine stage, mirrored by the WGSL combine kernel: `out = orig +
 /// intensity · (flare(scaled · squeezed) + starbursts)`, alpha saturating
 /// toward 1, Mix lerping against the untouched input. The Scale parameter
@@ -445,19 +503,6 @@ impl Veil {
 /// staying anchored on its light. `flare` is the ghost buffer at `fw × fh`
 /// (Draft renders it at half size; sampling is resolution-relative so both
 /// agree). Operates on the premultiplied working buffer in place.
-/// One starburst deposit in [`cpu_combine`]: where the sprite is
-/// centred (raster fraction), the colour it carries — the light's, times its
-/// share of the stamp grid — and the field terms for that position.
-struct SbStamp {
-    pos: [f32; 2],
-    rgb: [f32; 3],
-    ca: f32,
-    sa: f32,
-    s0: usize,
-    s1: usize,
-    ts: f32,
-}
-
 #[allow(clippy::too_many_arguments)]
 pub fn cpu_combine(
     rgba: &mut [f32],
@@ -468,57 +513,14 @@ pub fn cpu_combine(
     flare: &[f32],
     fw: u32,
     fh: u32,
-    lights: &[FlareLight],
+    lights: &[impl Clone + Into<ShapedLight>],
 ) {
     if p.intensity <= 0.0 || p.mix <= 0.0 {
         return;
     }
     let squeeze = p.anamorphic.clamp(0.25, 4.0);
     let fscale = p.scale.clamp(0.05, 20.0);
-    let sb_res = STARBURST_RES as usize;
-    let sb_half = 0.6 * fscale * w.min(h) as f32;
     let aspect = h as f32 / w.max(1) as f32;
-    // A bake always carries every slice; a hand-built one need not, and the
-    // sampler below indexes by slice. No slices, no starburst — the same
-    // labelled no-op an intensity of zero gives.
-    let sb_ready = baked.starburst.len() >= STARBURST_FIELDS * sb_res * sb_res * 3;
-    // The frame's starburst stamps: one per light for a point, a 3×3
-    // grid across the source for an area light — the shift-invariant
-    // convolution of the sprite with the source, in quadrature form (see
-    // [`starburst_stamp_grid`]). Each stamp's cat's-eye slice pair and sprite
-    // rotation belong to the STAMP, not to the light: a smeared
-    // starburst near the frame edge leans a little differently at each end of
-    // itself, which is the physical picture. All of it is a property of where
-    // the stamp is rather than of the pixel, so it is worked out once here
-    // where the shader must redo it per pixel.
-    let mut stamps: Vec<SbStamp> = Vec::new();
-    for l in lights {
-        if l.rgb[0] <= 0.0 && l.rgb[1] <= 0.0 && l.rgb[2] <= 0.0 {
-            continue;
-        }
-        let (nx, ny) = starburst_stamp_grid(l.extent);
-        let share = 1.0 / (nx * ny) as f32;
-        for iy in 0..ny {
-            for ix in 0..nx {
-                let pos = [
-                    l.pos[0] + starburst_stamp_offset(ix, nx) * l.extent[0],
-                    l.pos[1] + starburst_stamp_offset(iy, ny) * l.extent[1],
-                ];
-                let (fld, az) = starburst_field(pos, aspect);
-                let s = fld * (STARBURST_FIELDS - 1) as f32;
-                let s0 = (s.floor() as usize).min(STARBURST_FIELDS - 1);
-                stamps.push(SbStamp {
-                    pos,
-                    rgb: [l.rgb[0] * share, l.rgb[1] * share, l.rgb[2] * share],
-                    ca: az.cos(),
-                    sa: az.sin(),
-                    s0,
-                    s1: (s0 + 1).min(STARBURST_FIELDS - 1),
-                    ts: s - s0 as f32,
-                });
-            }
-        }
-    }
     // The flare buffer arrives PADDED: `cpu_flare` renders it at
     // `flare_pad_dims`, geometry centred, so the resolution-relative tap
     // only shifts by the border. Unpadded, the constant is zero and the
@@ -539,8 +541,15 @@ pub fn cpu_combine(
         w: w as f32,
         h: h as f32,
     };
-    let veil_on = (ex.glare > 0.0 || ex.rings > 0.0 || ex.edge_bloom > 0.0 || drawn_barrel > 0.0)
-        && veil.focal_px > 0.0;
+    let star = Star::new(
+        &baked.starburst,
+        p.starburst_intensity,
+        0.6 * fscale * w.min(h) as f32,
+        squeeze,
+        aspect,
+    );
+    let shaped: Vec<ShapedLight> = lights.iter().cloned().map(Into::into).collect();
+    let glow = Glow::new(&star, &veil, &shaped, w, h);
     let (dust, dust_depth) = sensor_dust(
         SENSOR_DUST_SEED,
         ex.sensor_dust * ex.dust_strength,
@@ -588,71 +597,13 @@ pub fn cpu_combine(
             let sx = cx + (x as f32 + 0.5 - cx) / (squeeze * fscale);
             let sy = cyc + (y as f32 + 0.5 - cyc) / fscale;
             let f = sample_flare(sx, sy);
-            // One starburst sprite per stamp, anchored on the stamp, sized by
-            // Scale, stretched by the squeeze, tinted by its share of the
-            // light. A point source has exactly one stamp at its own position
-            // carrying its whole colour, so it lands where it always did.
-            let mut sb = [0.0_f32; 3];
-            if p.starburst_intensity > 0.0 && sb_half > 0.0 && sb_ready {
-                for stamp in &stamps {
-                    let light_px = [stamp.pos[0] * w as f32, stamp.pos[1] * h as f32];
-                    let rel_x = x as f32 + 0.5 - light_px[0];
-                    let rel_y = y as f32 + 0.5 - light_px[1];
-                    // The cat's-eye: the sprite is turned so the
-                    // baked +x lean points along the stamp's own radial
-                    // direction, and read from the two field slices
-                    // bracketing the stamp's field fraction. On-axis the
-                    // fraction is 0 and the azimuth arbitrary — but slice 0
-                    // is very nearly round, so turning it changes nothing
-                    // and the picture stays continuous through the centre.
-                    let (ca, sa, s0, s1, ts) = (stamp.ca, stamp.sa, stamp.s0, stamp.s1, stamp.ts);
-                    let taken_x = rel_x / squeeze;
-                    let rot_x = taken_x * ca + rel_y * sa;
-                    let rot_y = -taken_x * sa + rel_y * ca;
-                    let u = rot_x / sb_half * 0.5 + 0.5;
-                    let v = rot_y / sb_half * 0.5 + 0.5;
-                    if !(0.0..=1.0).contains(&u) || !(0.0..=1.0).contains(&v) {
-                        continue;
-                    }
-                    let fx = u * (sb_res - 1) as f32;
-                    let fy = v * (sb_res - 1) as f32;
-                    let x0 = fx.floor() as usize;
-                    let y0 = fy.floor() as usize;
-                    let x1 = (x0 + 1).min(sb_res - 1);
-                    let y1 = (y0 + 1).min(sb_res - 1);
-                    let (tx, ty) = (fx - x0 as f32, fy - y0 as f32);
-                    // Slice-major, so a slice is one contiguous sprite: the
-                    // bilinear taps can never bleed into its neighbour.
-                    let tap = |slice: usize, c: usize| -> f32 {
-                        let base = slice * sb_res * sb_res * 3;
-                        let a = baked.starburst[base + (y0 * sb_res + x0) * 3 + c] * (1.0 - tx)
-                            + baked.starburst[base + (y0 * sb_res + x1) * 3 + c] * tx;
-                        let b = baked.starburst[base + (y1 * sb_res + x0) * 3 + c] * (1.0 - tx)
-                            + baked.starburst[base + (y1 * sb_res + x1) * 3 + c] * tx;
-                        a * (1.0 - ty) + b * ty
-                    };
-                    for (c, out_c) in sb.iter_mut().enumerate() {
-                        let val = tap(s0, c) * (1.0 - ts) + tap(s1, c) * ts;
-                        *out_c += val * p.starburst_intensity * stamp.rgb[c];
-                    }
-                }
-            }
-            let mut vl = [0.0_f32; 3];
-            if veil_on {
-                for l in lights {
-                    if l.rgb[0] <= 0.0 && l.rgb[1] <= 0.0 && l.rgb[2] <= 0.0 {
-                        continue;
-                    }
-                    let v = veil.at(x as f32 + 0.5, y as f32 + 0.5, l);
-                    vl = [vl[0] + v[0], vl[1] + v[1], vl[2] + v[2]];
-                }
-            }
+            let gl = glow.at(x as f32 + 0.5, y as f32 + 0.5);
             let d = dust_at(&dust, &dust_depth, x, y);
             let tint = ex.ghost_tint.map(|c| c * d);
             let add = [
-                (f[0] * tint[0] + sb[0] + vl[0]) * p.intensity,
-                (f[1] * tint[1] + sb[1] + vl[1]) * p.intensity,
-                (f[2] * tint[2] + sb[2] + vl[2]) * p.intensity,
+                (f[0] * tint[0] + gl[0]) * p.intensity,
+                (f[1] * tint[1] + gl[1]) * p.intensity,
+                (f[2] * tint[2] + gl[2]) * p.intensity,
             ];
             let i = ((y * w + x) * 4) as usize;
             let o = [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]];
