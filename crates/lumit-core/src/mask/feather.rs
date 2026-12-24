@@ -12,7 +12,56 @@ pub(super) struct Raster {
     pub sy: f64,
 }
 
-pub(super) fn expand(cov: &mut [u8], w: usize, h: usize, by: f32) {
+pub(super) fn pad(path: &BezierPath, to: Raster, reach: f32) -> u32 {
+    let mut over = f64::NEG_INFINITY;
+    for v in &path.vertices {
+        for (dx, dy) in [(0.0, 0.0), v.tan_in, v.tan_out] {
+            let (x, y) = ((v.pos.0 + dx) * to.sx, (v.pos.1 + dy) * to.sy);
+            for past in [-x, x - f64::from(to.w), -y, y - f64::from(to.h)] {
+                over = over.max(past);
+            }
+        }
+    }
+    if over < 0.0 {
+        return 0;
+    }
+    over.min(f64::from(reach.abs())).ceil() as u32 + 2
+}
+
+pub(super) fn padded(path: &BezierPath, to: Raster, pad: u32) -> (BezierPath, Raster) {
+    let mut placed = path.clone();
+    for v in &mut placed.vertices {
+        v.pos.0 += f64::from(pad) / to.sx;
+        v.pos.1 += f64::from(pad) / to.sy;
+    }
+    let (w, h) = (to.w + 2 * pad, to.h + 2 * pad);
+    (placed, Raster { w, h, ..to })
+}
+
+pub(super) fn cropped<T: Copy>(wide: Vec<T>, to: Raster, pad: u32) -> Vec<T> {
+    if pad == 0 {
+        return wide;
+    }
+    let (w, pad) = (to.w as usize, pad as usize);
+    if w == 0 {
+        return Vec::new();
+    }
+    wide.chunks_exact(w + 2 * pad)
+        .skip(pad)
+        .take(to.h as usize)
+        .flat_map(|row| row[pad..pad + w].iter().copied())
+        .collect()
+}
+
+pub(super) fn grown(path: &BezierPath, to: Raster, by: f32) -> Vec<u8> {
+    let pad = if by == 0.0 { 0 } else { pad(path, to, by) };
+    let (path, wide) = padded(path, to, pad);
+    let mut cov = rasterise(&path, wide.w, wide.h, wide.sx, wide.sy);
+    expand(&mut cov, wide.w as usize, wide.h as usize, by);
+    cropped(cov, to, pad)
+}
+
+fn expand(cov: &mut [u8], w: usize, h: usize, by: f32) {
     if by == 0.0 {
         return;
     }
@@ -31,7 +80,10 @@ pub(super) fn even(path: &BezierPath, to: Raster, expansion: f32, width: f32) ->
     let step = (radius / REACH).ceil().max(1.0);
     let radius = radius / step;
     let finer = step.min(FINER);
-    let pad = radius.ceil() as u32 + 2;
+    let mut pad = radius.ceil() as u32 + 2;
+    if expansion != 0.0 {
+        pad += (self::pad(path, to, expansion) as f32 / step).ceil() as u32;
+    }
     let cells = |n: u32| (n as f32 / step).ceil() as u32 + 2 * pad;
     let (gw, gh) = (cells(w), cells(h));
 
@@ -193,5 +245,34 @@ mod tests {
             last = middle;
         }
         assert!(last < 10, "still {last} in the middle");
+    }
+
+    #[test]
+    fn an_edge_outside_the_layer_still_moves_and_softens() {
+        let area = |m: &Mask| {
+            let cov = mask_coverage(m, 100, 100, 1.0, 1.0, 0.0);
+            cov.iter().map(|c| f64::from(*c) / 255.0).sum::<f64>()
+        };
+        for (x, y, w, h, by, feather, want) in [
+            (0.0, 0.0, 100.0, 100.0, -20.0, 0.0, 3600.0),
+            (-30.0, 0.0, 130.0, 200.0, -40.0, 0.0, 3000.0),
+            (-30.0, -50.0, 230.0, 200.0, -40.0, 4.0, 9000.0),
+            (-60.0, -50.0, 50.0, 200.0, 30.0, 0.0, 2000.0),
+        ] {
+            let mut m = Mask::rectangle(x, y, w, h);
+            m.expansion = Property::fixed(by);
+            m.feather = Property::fixed(feather);
+            let got = area(&m);
+            assert!(
+                (got - want).abs() < want * 0.05,
+                "{by} on {x},{y}: {got} for {want}"
+            );
+        }
+
+        let mut m = Mask::rectangle(0.0, 0.0, 100.0, 100.0);
+        m.vertex_feather = [0.0, 0.0, 60.0, 0.0].map(Property::fixed).to_vec();
+        let cov = mask_coverage(&m, 100, 100, 1.0, 1.0, 0.0);
+        let right = [10, 80].map(|y| cov[y * 100 + 96]);
+        assert!(right[0] > 200 && right[1] < 170, "{right:?}");
     }
 }

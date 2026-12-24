@@ -616,7 +616,11 @@ fn mask_coverage(mask: &Mask, w: u32, h: u32, sx: f64, sy: f64, t: f64) -> Vec<u
     let expansion = (finite(mask.expansion.value_at(t)) * scale) as f32;
     let to = feather::Raster { w, h, sx, sy };
     if let Some(at) = varying {
-        let mut widths = feather_map(&path, &at, w, h, sx, sy, scale);
+        let widest = at.iter().fold(uniform, |a, b| a.max(*b)) * scale;
+        let pad = feather::pad(&path, to, widest as f32 * 0.5 + expansion.abs());
+        let (placed, wide) = feather::padded(&path, to, pad);
+        let widths = feather_map(&placed, &at, wide.w, wide.h, sx, sy, scale);
+        let mut widths = feather::cropped(widths, to, pad);
         // A pixel the boundary walk never reached - a path entirely off the
         // raster - has no nearest width, and takes the uniform one.
         for width in widths.iter_mut().filter(|v| !v.is_finite()) {
@@ -627,15 +631,10 @@ fn mask_coverage(mask: &Mask, w: u32, h: u32, sx: f64, sy: f64, t: f64) -> Vec<u
     if feather > 0.0 {
         return feather::even(&path, to, expansion, feather);
     }
-    // Fast path: the overwhelmingly common mask is hard-edged and unexpanded,
-    // and must come back byte for byte as the rasteriser drew it. Expanding
-    // alone keeps a one-pixel ramp: that is exactly the antialiased edge the
-    // rasteriser would have drawn (coverage 0.5 at the edge, falling linearly
-    // over the pixel it crosses), so it slides a smooth edge rather than
-    // stamping a jagged one.
-    let mut cov = rasterise(&path, w, h, sx, sy);
-    feather::expand(&mut cov, w as usize, h as usize, expansion);
-    cov
+    // A hard-edged, unexpanded mask must come back byte for byte as the
+    // rasteriser drew it. Expanding alone keeps a one-pixel ramp, so it slides
+    // a smooth edge rather than stamping a jagged one.
+    feather::grown(&path, to, expansion)
 }
 
 /// The feather width, in **raster** pixels, at every pixel of a mask whose
