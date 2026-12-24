@@ -314,8 +314,8 @@ impl CloneToPoints {
     /// instance at layer time `lt`. Every other row is at its default.
     ///
     /// The planner, the builder and the draw all read them through here, so
-    /// they agree. A wire into Time step, Time samples or Max renders is not
-    /// followed: they keep to their own keyframes, as Trail's Samples does.
+    /// they agree. A wire into Seed, Time step, Time samples or Max renders is
+    /// not followed: they keep to their own keyframes, as Trail's Samples does.
     #[must_use]
     pub fn stored(e: &EffectInstance, lt: f64) -> Self {
         let mut c = Self::read(Params::EMPTY);

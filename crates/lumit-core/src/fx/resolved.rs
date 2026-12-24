@@ -559,7 +559,10 @@ pub(super) fn resolve_into_arena(
         // past its input slider would be a Remap that cannot remap. Nothing
         // escapes: a chain of drivers ends at an effect socket, and that is
         // where the clamp is.
-        let number = driven.map(|v| f64::from(v.as_f32())).or(from_lens);
+        let number = driven
+            .map(|v| f64::from(v.as_f32()))
+            .or(from_lens)
+            .or_else(|| float_of(p.id).filter(|_| matches!(p.kind, ParamKind::Seed)));
         let driven_num = number.map(|v| {
             if !matches!(node, NodeRef::Effect(_)) {
                 return v;
@@ -642,7 +645,12 @@ pub(super) fn resolve_into_arena(
                         .map(|c| c as f32),
                 ),
             },
-            ParamKind::Seed => Value::Int(e.seed_at(p.id, lt).map_or(0, |s| s as i32)),
+            ParamKind::Seed => Value::Int(
+                driven_num
+                    .map(crate::model::EffectParam::whole_seed)
+                    .or_else(|| e.seed_at(p.id, lt))
+                    .map_or(0, |s| s as i32),
+            ),
             // A File slot, a Layer binding and a mask's geometry are decided by
             // the *caller*, which is the only thing that knows which cube
             // loaded, which layer was rendered or which masks the layer carries
@@ -709,9 +717,8 @@ pub(super) fn resolve_into_arena(
     } else {
         let mut copy = e.clone();
         for p in &mut copy.params {
-            let v = wired.iter().find(|(id, _)| p.id == *id);
-            if let (EffectValue::Float(prop), Some((_, v))) = (&mut p.value, v) {
-                *prop = crate::anim::Property::fixed(*v);
+            if let Some((_, v)) = wired.iter().find(|(id, _)| p.id == *id) {
+                p.hold(*v);
             }
         }
         held = copy;

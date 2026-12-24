@@ -954,7 +954,7 @@ class EffectParamRowFrb extends StatelessWidget {
               '${effectPath('$ownerLayerId', '$effectId')}/${param.id}',
       // The row as a socket, for Drive with. The range decides how far a
       // drive moves it, and the number showing is where it starts from.
-      drive: scalars == null || _seed || currentLayer == null
+      drive: scalars == null || currentLayer == null
           ? null
           : () {
               final (low, high) = driveRange(param.kind);
@@ -963,7 +963,11 @@ class EffectParamRowFrb extends StatelessWidget {
                 instance: effectId,
                 port: param.id,
                 colour: !float,
-                current: () => float && driven == null ? read(scalars.first) : 0,
+                current: () => _seed
+                    ? (low + high) / 2
+                    : float && driven == null
+                        ? read(scalars.first)
+                        : 0,
                 low: low,
                 high: high,
               );

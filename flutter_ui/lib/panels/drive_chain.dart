@@ -240,7 +240,7 @@ bool _leaves(BridgeOutputRef from, UuidValue driver) => switch (from) {
     };
 
 /// A row's range, for how far a drive moves it: a slider's own, a number's
-/// soft one, and a turn for an angle.
+/// soft one, a turn for an angle, and a thousand for a seed.
 (double, double) driveRange(BridgeParamKind kind) => switch (kind) {
       BridgeParamKind_Slider(:final min, :final max) => (min, max),
       BridgeParamKind_Float(:final sliderMin, :final sliderMax) => (
@@ -252,6 +252,7 @@ bool _leaves(BridgeOutputRef from, UuidValue driver) => switch (from) {
           sliderMax.toDouble()
         ),
       BridgeParamKind_Angle() => (0, 360),
+      BridgeParamKind_Seed() => (0, 1000),
       _ => (0, 100),
     };
 
