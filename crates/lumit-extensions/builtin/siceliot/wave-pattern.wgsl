@@ -208,10 +208,27 @@ fn sc_ramp_over(t: f32, w: f32) -> vec4<f32> {
     }
     let from_t = sc_bend(clamp(t - w * 0.5, 0.0, 1.0));
     let to_t = sc_bend(clamp(t + w * 0.5, 0.0, 1.0));
-    let a = sc_stops(from_t);
-    let b = sc_stops(to_t);
-    return mix(a.low, b.low, clamp((to_t - b.low_at) / max(to_t - from_t, 1e-6), 0.0, 1.0));
+    var end = to_t;
+    var s = sc_stops(end);
+    var sum = vec4<f32>(0.0);
+    for (var i = 0; i < 4 && s.low_at > from_t; i += 1) {
+        sum += s.low * (end - s.low_at);
+        end = s.low_at;
+        s = sc_stops(end);
+    }
+    return (sum + s.low * max(end - from_t, 1e-6)) / max(to_t - from_t, 1e-6);
 }
+
+fn wp_mean() -> vec4<f32> {
+    let n = select(8, 16, p.interpolation == 2u);
+    var sum = vec4<f32>(0.0);
+    for (var i = 0; i < n; i += 1) {
+        let x = (f32(i) + 0.5) / f32(n);
+        sum += sc_ramp(select(x, 0.5 - 0.5 * cos(3.1415927 * x), p.profile == 0u));
+    }
+    return sum / f32(n);
+}
+
 fn shade(uv: vec2<f32>) -> vec4<f32> {
     let q = sx_turn(lumit_px(uv), p.centre, select(0.0, p.angle, p.kind == 0u));
     let len = max(p.wavelength, 1.0);
@@ -237,13 +254,13 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
     switch p.profile {
         case 1u: {
             let ends = clamp(0.5 - vec2<f32>(f, 1.0 - f) / w, vec2<f32>(0.0), vec2<f32>(0.5));
-            c = sc_ramp_over(mix(0.5, f, blur), w);
+            c = sc_ramp_over(f, w);
             if (ends.x + ends.y > 0.0) {
-                c = c * (1.0 - ends.x - ends.y) + sc_ramp(1.0) * ends.x + sc_ramp(0.0) * ends.y;
+                c = c * (1.0 - ends.x - ends.y) + sc_ramp(1.0) * ends.x + sc_ramp(1e-6) * ends.y;
             }
         }
         case 2u: {
-            c = sc_ramp_over(mix(0.5, 1.0 - abs(f * 2.0 - 1.0), blur), w * 2.0);
+            c = sc_ramp_over(1.0 - abs(f * 2.0 - 1.0), w * 2.0);
         }
         case 3u: {
             let a = n - w * 0.5;
@@ -252,8 +269,11 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
             c = mix(sc_ramp(0.0), sc_ramp(1.0), clamp(up / w, 0.0, 1.0));
         }
         default: {
-            c = sc_ramp_over(0.5 - 0.5 * cos(6.2831853 * n) * blur, 3.1415927 * abs(sin(6.2831853 * n)) * w);
+            c = sc_ramp_over(0.5 - 0.5 * cos(6.2831853 * n), 3.1415927 * abs(sin(6.2831853 * n)) * w);
         }
+    }
+    if (blur < 0.97 && p.profile != 3u) {
+        c = mix(wp_mean(), c, blur / 0.97);
     }
     return sx_paint(c, uv);
 }
