@@ -48,6 +48,7 @@ pub(super) fn reach(
     (comp, layer): (&Composition, &Layer),
     lt: f64,
     context: &Arc<ExpressionContext>,
+    seen: &Seen,
 ) -> Option<Reach> {
     let off = |e: &EffectInstance| {
         !e.enabled || !layer.switches.fx && layer.effects.iter().any(|own| own.id == e.id)
@@ -58,9 +59,7 @@ pub(super) fn reach(
         e.params.iter().any(this) && !off(e)
     };
     let shadowed = |l: &Layer| matches!(&l.kind, LayerKind::Light { light } if light.casts_shadows);
-    let blurred =
-        |l: &Layer| matches!(&l.kind, LayerKind::Camera { options, .. } if options.depth_of_field);
-    let lens = layer.switches.three_d && comp.layers.iter().any(blurred);
+    let lens = seen.blurs(layer.switches.three_d);
     let rows = (comp.layers.iter()).flat_map(lumit_core::model_material::and_effects);
     if layer.switches.three_d && comp.layers.iter().any(shadowed)
         || layer.puppet.is_some()
@@ -448,13 +447,51 @@ mod tests {
             edit(&mut layer);
             comp.layers.push(layer);
             let context = lumit_core::model::comp_context(&Arc::new(doc.clone()), &comp, 0.0);
-            super::reach((&comp, &comp.layers[0]), 0.0, &context).is_some()
+            let seen = super::Seen::own(crate::track::camera_pose(&doc, &comp, 0.0), &comp);
+            super::reach((&comp, &comp.layers[0]), 0.0, &context, &seen).is_some()
         };
         for name in ["twirl", "lens_flare"] {
             assert!(!framed(name, &|_| {}), "{name} on");
             assert!(framed(name, &|l| l.switches.fx = false), "{name}, fx off");
             assert!(framed(name, &|l| l.effects[0].enabled = false), "{name}");
         }
+    }
+
+    #[test]
+    fn art_the_camera_blurs_is_drawn_whole_inside_a_collapsed_precomp_too() {
+        let mut doc = Document::new();
+        let (comp, ops) = lumit_core::edits::new_comp_ops(&doc, Default::default(), None);
+        for op in &ops {
+            lumit_core::ops::apply(&mut doc, op).unwrap();
+        }
+        let mut comp = doc.comp(comp).unwrap().clone();
+        comp.layers
+            .push(crate::build::render_below_at_tests::text_layer(0.0));
+        let context = lumit_core::model::comp_context(&Arc::new(doc), &comp, 0.0);
+        let mut camera = lumit_core::camera::default_pose(1920.0, 1080.0);
+        let place = lumit_gpu::composite::place_matrix(
+            (0.0, 0.0),
+            (0.0, 0.0),
+            (100.0, 100.0),
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        );
+        let lens = |camera, three_d| {
+            let seen = super::Seen::own(camera, &comp).within(place, three_d);
+            super::reach((&comp, &comp.layers[0]), 0.0, &context, &seen)
+                .unwrap()
+                .lens
+        };
+        assert!(!lens(camera, true));
+        camera.dof = Some(lumit_core::model::CameraDof {
+            focus_distance: 100.0,
+            aperture: 50.0,
+            blur_level: 100.0,
+        });
+        assert!(lens(camera, true));
+        assert!(!lens(camera, false));
     }
 
     #[test]
