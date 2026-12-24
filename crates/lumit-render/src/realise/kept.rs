@@ -88,7 +88,7 @@ impl Realiser<'_> {
         if let Some((rgba, w, hh)) = &l.mask_cov {
             h.update(&w.to_le_bytes());
             h.update(&hh.to_le_bytes());
-            h.update(rgba);
+            h.update(rgba.as_slice());
         }
         Some(done(h))
     }
@@ -153,6 +153,12 @@ impl Realiser<'_> {
                 h.update(&tex_w.to_le_bytes());
                 h.update(&tex_h.to_le_bytes());
                 h.update(format!("{format:?}").as_bytes());
+            }
+            DrawSource::Video(src, _) => {
+                h.update(b"vid");
+                h.update(&src.width().to_le_bytes());
+                h.update(&src.height().to_le_bytes());
+                h.update(format!("{:?}", src.format()).as_bytes());
             }
             DrawSource::Nested {
                 width,

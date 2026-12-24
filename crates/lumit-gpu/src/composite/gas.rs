@@ -3,7 +3,7 @@ use super::{CompositeLayer, Compositor, Cut, LayerUniform, PipelineSet, Region, 
 use crate::fx::cloud::{shader_source, Gas};
 use crate::mesh::ModelPicture;
 use crate::pace::{tiles, Pace};
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 use glam::Mat4;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -106,11 +106,10 @@ impl Compositor {
                 } else {
                     shader_source(head, hard)
                 };
-                ctx.device
-                    .create_shader_module(wgpu::ShaderModuleDescriptor {
-                        label: Some(label),
-                        source: wgpu::ShaderSource::Wgsl(source.into()),
-                    })
+                ctx.device.own_shader(wgpu::ShaderModuleDescriptor {
+                    label: Some(label),
+                    source: wgpu::ShaderSource::Wgsl(source.into()),
+                })
             };
             (
                 module(

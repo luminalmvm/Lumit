@@ -58,7 +58,6 @@ struct Replay {
     sig: f32,
     // rad A Tc w / pi: what the light gives the image before its colour.
     e: f32,
-    spec: u32,
     // The tangent of the cone a point of the image is blurred over by the
     // light's size.
     cone: f32,
@@ -106,10 +105,15 @@ fn hl_spline(t: f32) -> vec4<f32> {
                      t3) / 6.0;
 }
 
+fn hl_within(i: i32, size: i32) -> vec4<f32> {
+    let at = vec4<i32>(i - 1, i, i + 1, i + 2);
+    return select(vec4<f32>(0.0), vec4<f32>(1.0),
+                  (at >= vec4<i32>(0)) & (at < vec4<i32>(size)));
+}
+
 // Level `level` (`dims` texels) at c in level-0 texels (level 0 is d0
 // texels): bilinear on the layer itself, a cubic B-spline on the halved
-// copies, so a wide blur has no blocks. Sizes come from the caller: FXC
-// cannot keep a loop round a texture's size query inside another loop.
+// copies, so a wide blur has no blocks. Sizes come from the caller.
 fn hl_level(which: u32, level: u32, c0: vec2<f32>, d0: vec2<f32>, dims: vec2<i32>) -> vec4<f32> {
     let c = c0 * vec2<f32>(dims) / d0;
     let q = c - 0.5;
@@ -122,34 +126,26 @@ fn hl_level(which: u32, level: u32, c0: vec2<f32>, d0: vec2<f32>, dims: vec2<i32
         let d = hl_texel(which, level, i + vec2<i32>(1, 1), dims);
         return mix(mix(a, b, f.x), mix(cc, d, f.x), f.y);
     }
-    let wx = hl_spline(f.x);
-    let wy = hl_spline(f.y);
-    if (all(i >= vec2<i32>(1)) && all(i + 2 < dims)) {
-        let near = vec2<f32>(wx.x + wx.y, wy.x + wy.y);
-        let far = vec2<f32>(wx.z + wx.w, wy.z + wy.w);
-        let size = vec2<f32>(dims);
-        let a = (vec2<f32>(i) - 0.5 + vec2<f32>(wx.y, wy.y) / near) / size;
-        let b = (vec2<f32>(i) + 1.5 + vec2<f32>(wx.w, wy.w) / far) / size;
-        return near.y * (near.x * hl_smooth(which, level, a)
-                         + far.x * hl_smooth(which, level, vec2<f32>(b.x, a.y)))
-            + far.y * (near.x * hl_smooth(which, level, vec2<f32>(a.x, b.y))
-                       + far.x * hl_smooth(which, level, b));
-    }
-    var acc = vec4<f32>(0.0);
-    for (var y = 0; y < 4; y = y + 1) {
-        var row = vec4<f32>(0.0);
-        for (var x = 0; x < 4; x = x + 1) {
-            row = row + wx[x] * hl_texel(which, level, i + vec2<i32>(x - 1, y - 1), dims);
-        }
-        acc = acc + wy[y] * row;
-    }
-    return acc;
+    // A texel outside is empty, so it weighs nothing and the pair it belongs to
+    // is read at the other's middle.
+    let wx = hl_spline(f.x) * hl_within(i.x, dims.x);
+    let wy = hl_spline(f.y) * hl_within(i.y, dims.y);
+    let near = vec2<f32>(wx.x + wx.y, wy.x + wy.y);
+    let far = vec2<f32>(wx.z + wx.w, wy.z + wy.w);
+    let size = vec2<f32>(dims);
+    let a = (vec2<f32>(i) - 0.5 + vec2<f32>(wx.y, wy.y) / max(near, vec2<f32>(1e-9))) / size;
+    let b = (vec2<f32>(i) + 1.5 + vec2<f32>(wx.w, wy.w) / max(far, vec2<f32>(1e-9))) / size;
+    return near.y * (near.x * hl_smooth(which, level, a)
+                     + far.x * hl_smooth(which, level, vec2<f32>(b.x, a.y)))
+        + far.y * (near.x * hl_smooth(which, level, vec2<f32>(a.x, b.y))
+                   + far.x * hl_smooth(which, level, b));
 }
 
 // The layer (which 0) or the Backdrop layer (1) at c, blurred over about
 // `r` texels and smeared along `fan` (one sigma, texels), read between two of
 // its halved copies. The smear is three reads, at -1, 0 and +1 times 0.987
-// fan, each blurred by a share of it so they join.
+// fan, each blurred by a share of it so they join, or one where it is far
+// narrower than the blur.
 fn hl_picture(which: u32, c: vec2<f32>, r0: f32, fan: vec2<f32>) -> vec4<f32> {
     var levels: u32;
     if (which == 0u) {
@@ -157,7 +153,9 @@ fn hl_picture(which: u32, c: vec2<f32>, r0: f32, fan: vec2<f32>) -> vec4<f32> {
     } else {
         levels = textureNumLevels(backdrop_mips);
     }
-    let r = sqrt(r0 * r0 + 0.35 * dot(fan, fan));
+    let fan2 = dot(fan, fan);
+    let taps = select(1u, holo_three(), fan2 > max(0.01, 0.04 * r0 * r0));
+    let r = sqrt(r0 * r0 + select(1.0, 0.35, taps > 1u) * fan2);
     let lod = clamp(log2(max(2.0 * r, 1.0)), 0.0, f32(levels));
     let l0 = u32(floor(lod));
     let f = lod - f32(l0);
@@ -168,7 +166,6 @@ fn hl_picture(which: u32, c: vec2<f32>, r0: f32, fan: vec2<f32>) -> vec4<f32> {
     let db = max(whole >> vec2<u32>(min(l0 + 1u, levels)), vec2<i32>(1));
     // Both levels and every read through one call.
     let nl = select(1u, holo_two(), two);
-    let taps = select(1u, holo_three(), dot(fan, fan) > 0.01);
     var a = vec4<f32>(0.0);
     var b = vec4<f32>(0.0);
     for (var k = 0u; k < nl * taps; k = k + 1u) {
@@ -366,7 +363,6 @@ fn hl_replay(t: vec3<f32>, b: vec3<f32>, n: vec3<f32>, v: vec3<f32>, y_mm: f32, 
              rad: f32, a: f32, r_ang: f32, spec: u32, wk: f32, colour: bool) -> Replay {
     var r: Replay;
     r.e = 0.0;
-    r.spec = spec;
     let lz = dot(l, n);
     let vz = dot(v, n);
     if (lz <= 0.0 || vz <= 0.0 || rad <= 0.0 || a <= 0.0) {
@@ -690,72 +686,56 @@ fn hl_pattern(q: vec2<f32>, kind: u32, smm: f32, inv_d: ptr<function, f32>) -> L
     return none;
 }
 
-// Every light's replay seen from x (metres on the sheet) toward v: the three
-// spots, the panel as one broad light, and the studio as one more around the
-// reference direction. `colour` adds each band's colour.
-struct Candidates {
-    r: array<Replay, 5>,
-};
-
-fn hl_candidates(sh: Sheet, x: vec3<f32>, v: vec3<f32>, y_mm: f32, wk: f32,
-                 colour: bool) -> Candidates {
-    var c: Candidates;
-    let t = sh.t;
-    let b = sh.b;
-    let n = sh.n;
-    // One call of the replay in a loop, so FXC compiles it once.
+// Light i's replay seen from x (metres on the sheet) toward v: the three
+// spots, the panel as one broad light, then the studio as one more around the
+// reference direction, `studio` bright. `colour` adds the band's colour.
+fn hl_light(sh: Sheet, i: u32, x: vec3<f32>, v: vec3<f32>, y_mm: f32, wk: f32, studio_: f32,
+            colour: bool) -> Replay {
     let spots = holo_spots();
-    for (var i = 0u; i < spots + 2u; i = i + 1u) {
-        var l: vec3<f32>;
-        var rad: f32;
-        var a: f32;
-        var r_ang: f32;
-        var spec = 0u;
-        if (i <= spots) {
-            let at = R_LIGHTS + 4u * i;
-            let lp = p.b[at];
-            let dv = lp.xyz - x;
-            let dist = length(dv);
-            l = dv / max(dist, 1e-6);
-            rad = lp.w;
-            spec = u32(p.b[at + 1u].w);
-            if (i < spots) {
-                let sa = clamp(p.b[at + 2u].x / max(dist, 1e-6), 1e-5, 0.999);
-                a = HC_PI * sa * sa * max(dot(l, n), 0.0);
-                r_ang = asin(sa);
-            } else {
-                // The panel, as one broad light.
-                let du = across(p.b[at + 2u].xyz, l, dist, sh.px);
-                let dw = across(p.b[at + 3u].xyz, l, dist, sh.px);
-                a = 4.0 * abs(du.x * dw.y - du.y * dw.x);
-                r_ang = sqrt(a / (HC_PI * max(dot(l, n), 0.05)));
-            }
-        } else {
-            // The studio, as one more light round the reference.
-            let rf = p.b[R_H_REFERENCE];
-            l = normalize(rf.x * t + rf.y * b + rf.z * n);
-            r_ang = 0.2;
-            rad = dot(surround(l, r_ang, 1u), HC_LUMA);
-            a = HC_PI * r_ang * r_ang;
+    var l: vec3<f32>;
+    var rad = studio_;
+    var a: f32;
+    var r_ang = HL_STUDIO;
+    var spec = 0u;
+    if (i <= spots) {
+        let at = R_LIGHTS + 4u * i;
+        let lp = p.b[at];
+        rad = lp.w;
+        if (rad <= 0.0) {
+            var none: Replay;
+            return none;
         }
-        // Written by constant index: FXC cannot keep a loop that writes an
-        // array at a counted one.
-        let r = hl_replay(t, b, n, v, y_mm, l, rad, a, r_ang, spec, wk, colour);
-        if (i == 0u) {
-            c.r[0] = r;
-        } else if (i == 1u) {
-            c.r[1] = r;
-        } else if (i == 2u) {
-            c.r[2] = r;
-        } else if (i == 3u) {
-            c.r[3] = r;
+        let dv = lp.xyz - x;
+        let dist = length(dv);
+        l = dv / max(dist, 1e-6);
+        spec = u32(p.b[at + 1u].w);
+        if (i < spots) {
+            let sa = clamp(p.b[at + 2u].x / max(dist, 1e-6), 1e-5, 0.999);
+            a = HC_PI * sa * sa * max(dot(l, sh.n), 0.0);
+            r_ang = asin(sa);
         } else {
-            c.r[4] = r;
+            // The panel, as one broad light.
+            let du = across(p.b[at + 2u].xyz, l, dist, sh.px);
+            let dw = across(p.b[at + 3u].xyz, l, dist, sh.px);
+            a = 4.0 * abs(du.x * dw.y - du.y * dw.x);
+            r_ang = sqrt(a / (HC_PI * max(dot(l, sh.n), 0.05)));
         }
+    } else {
+        // The studio, as one more light round the reference.
+        l = hl_reference(sh);
+        a = HC_PI * r_ang * r_ang;
     }
-    return c;
+    return hl_replay(sh.t, sh.b, sh.n, v, y_mm, l, rad, a, r_ang, spec, wk, colour);
 }
 
+const HL_STUDIO: f32 = 0.2;
+
+fn hl_reference(sh: Sheet) -> vec3<f32> {
+    let rf = p.b[R_H_REFERENCE];
+    return normalize(rf.x * sh.t + rf.y * sh.b + rf.z * sh.n);
+}
+
+// Each light's replay at the film's centre: its way, the studio's brightness.
 @compute @workgroup_size(1)
 fn hologram_centre() {
     var sh: Sheet;
@@ -765,32 +745,37 @@ fn hologram_centre() {
     let flat_foil = tipped(sh.t, sh.b, sh.n, vec2<f32>(0.0));
     sh.px.t = flat_foil.t;
     sh.px.b = flat_foil.b;
-    var mid = hl_candidates(sh, vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0), 0.0, 1.0, false).r;
-    for (var i = 0u; i < 5u; i = i + 1u) {
-        textureStore(centre_out, vec2<u32>(i, 0u), vec4<f32>(mid[i].dir, mid[i].e));
+    let studio_ = dot(surround(hl_reference(sh), HL_STUDIO, 1u), HC_LUMA);
+    for (var i = 0u; i < holo_spots() + 2u; i = i + 1u) {
+        let r = hl_light(sh, i, vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0), 0.0, 1.0, studio_, false);
+        textureStore(centre_out, vec2<u32>(i, 0u), vec4<f32>(r.dir.xy, studio_, r.e));
     }
 }
 
-fn hl_pick(all: ptr<function, array<Replay, 5>>, i: u32) -> Replay {
-    var one = (*all)[0];
-    if (i == 1u) {
-        one = (*all)[1];
-    } else if (i == 2u) {
-        one = (*all)[2];
-    } else if (i == 3u) {
-        one = (*all)[3];
-    } else if (i == 4u) {
-        one = (*all)[4];
-    }
-    return one;
-}
+struct Glows {
+    d0: vec3<f32>,
+    d1: vec3<f32>,
+    d2: vec3<f32>,
+    d3: vec3<f32>,
+    d4: vec3<f32>,
+    g0: vec3<f32>,
+    g1: vec3<f32>,
+    g2: vec3<f32>,
+    g3: vec3<f32>,
+    g4: vec3<f32>,
+};
 
 fn hl_middle(i: u32) -> vec4<f32> {
-    return textureLoad(centre, vec2<u32>(i, 0u), 0);
+    let m = textureLoad(centre, vec2<u32>(i, 0u), 0);
+    return vec4<f32>(m.xy, -sqrt(max(1.0 - dot(m.xy, m.xy), 0.0)), m.w);
 }
 
 @compute @workgroup_size(8, 8)
-fn hologram(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn hologram(@builtin(global_invocation_id) gid: vec3<u32>,
+            @builtin(workgroup_id) group: vec3<u32>,
+            @builtin(local_invocation_index) index: u32) {
+    hr_clear(index);
+    gather_relief(group.xy, index);
     let dims = textureDimensions(src);
     if (gid.x >= dims.x || gid.y >= dims.y) {
         return;
@@ -802,7 +787,7 @@ fn hologram(@builtin(global_invocation_id) gid: vec3<u32>) {
         textureStore(dst, xy, s * (1.0 - mix_amt));
         return;
     }
-    var sh = sheet_at(xy, vec4<f32>(0.0));
+    var sh = sheet_at(vec2<f32>(xy), vec4<f32>(0.0));
     var px = sh.px;
     let p_mm = sh.p_mm;
     let px_mm = p.b[R_SIZE].z;
@@ -842,7 +827,8 @@ fn hologram(@builtin(global_invocation_id) gid: vec3<u32>) {
     var acc: Acc;
     var hair = sh.hair;
     if (!back) {
-        acc = lit(px, sh.wear > 0.0, &hair);
+        var none: Slow;
+        acc = lit(px, sh.wear > 0.0, &hair, false, none);
     }
     var c = acc.lc + p.b[R_H_REPLAY].y * acc.lz + acc.lo;
 
@@ -859,26 +845,52 @@ fn hologram(@builtin(global_invocation_id) gid: vec3<u32>) {
     // colour. A light that gives no image here (behind the film, past the
     // film's edge of replay) has no direction to trace, so it is passed over
     // and the next light that does give one takes its place.
-    var reps = hl_candidates(sh, px.x, px.v, p_mm.y, wk, true).r;
+    var glows: Glows;
+    var ra: Replay;
+    var rb: Replay;
+    var lights = 0u;
     var first = 0u;
     var second = 0u;
     var best = -1.0;
     var next = -1.0;
-    for (var i = 0u; i < 5u; i = i + 1u) {
-        if (reps[i].e <= 0.0) {
+    let studio_ = textureLoad(centre, vec2<u32>(0u, 0u), 0).z;
+    for (var i = 0u; i < holo_spots() + 2u; i = i + 1u) {
+        let r = hl_light(sh, i, px.x, px.v, p_mm.y, wk, studio_, true);
+        if (r.e <= 0.0) {
             continue;
+        }
+        lights = lights | (1u << i);
+        let glow = r.e * r.band;
+        if (i == 0u) {
+            glows.d0 = r.dir;
+            glows.g0 = glow;
+        } else if (i == 1u) {
+            glows.d1 = r.dir;
+            glows.g1 = glow;
+        } else if (i == 2u) {
+            glows.d2 = r.dir;
+            glows.g2 = glow;
+        } else if (i == 3u) {
+            glows.d3 = r.dir;
+            glows.g3 = glow;
+        } else {
+            glows.d4 = r.dir;
+            glows.g4 = glow;
         }
         // Ranked at the centre; lights dark there are ranked by this pixel,
         // after every light that lights the centre.
-        let e = hl_middle(i).w + 1e-6 * reps[i].e;
+        let e = hl_middle(i).w + 1e-6 * r.e;
         if (e > best) {
             next = best;
             second = first;
+            rb = ra;
             best = e;
             first = i;
+            ra = r;
         } else if (e > next) {
             next = e;
             second = i;
+            rb = r;
         }
     }
     if (best >= 0.0) {
@@ -886,30 +898,45 @@ fn hologram(@builtin(global_invocation_id) gid: vec3<u32>) {
         // Draft traces the brightest light alone; the second then reuses its
         // image, as the others do.
         let has_b = next >= 0.0 && u32(p.b[R_QUALITY].z) > 1u;
-        let ra = hl_pick(&reps, first);
-        let rb = hl_pick(&reps, second);
         var also_a = vec3<f32>(0.0);
         var also_b = vec3<f32>(0.0);
         let mid_a = hl_middle(first);
         let mid_b = hl_middle(second);
-        for (var i = 0u; i < 5u; i = i + 1u) {
-            let ri = reps[i];
-            if (i == first || (has_b && i == second) || ri.e <= 0.0) {
-                continue;
+        var others = lights & ~(1u << first);
+        if (has_b) {
+            others = others & ~(1u << second);
+        }
+        for (var n = 0u; n < 5u && others != 0u; n = n + 1u) {
+            let i = firstTrailingBit(others);
+            others = others & (others - 1u);
+            var dir_i = glows.d0;
+            var glow = glows.g0;
+            if (i == 1u) {
+                dir_i = glows.d1;
+                glow = glows.g1;
+            } else if (i == 2u) {
+                dir_i = glows.d2;
+                glow = glows.g2;
+            } else if (i == 3u) {
+                dir_i = glows.d3;
+                glow = glows.g3;
+            } else if (i == 4u) {
+                dir_i = glows.d4;
+                glow = glows.g4;
             }
             // The nearer traced image, recoloured: its brightness in this
             // light's band. Nearer at the centre, or here where one of the
             // three gives no image at the centre.
             let mid_i = hl_middle(i);
             let at_mid = mid_i.w > 0.0 && mid_a.w > 0.0 && mid_b.w > 0.0;
-            let di = select(ri.dir, mid_i.xyz, at_mid);
+            let di = select(dir_i, mid_i.xyz, at_mid);
             let da = select(ra.dir, mid_a.xyz, at_mid);
             let db = select(rb.dir, mid_b.xyz, at_mid);
             let near_a = dot(di, da) >= dot(di, db) || !has_b;
             if (near_a) {
-                also_a = also_a + ri.e * ri.band;
+                also_a = also_a + glow;
             } else {
-                also_b = also_b + ri.e * ri.band;
+                also_b = also_b + glow;
             }
         }
         // Every trace in one loop: the brightest light's one or two views,

@@ -355,10 +355,13 @@ impl Schedule {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+type Ring = (u64, u32, [u32; 3]);
+
+#[derive(Debug, Default)]
 pub struct Cloud {
     cell: f32,
     bins: std::collections::HashMap<(i32, i32), Vec<[f32; 2]>>,
+    places: std::sync::RwLock<std::collections::HashMap<Ring, [f32; 2]>>,
 }
 
 impl Cloud {
@@ -370,7 +373,7 @@ impl Cloud {
     pub fn new(positions: impl IntoIterator<Item = [f32; 2]>) -> Self {
         let mut cloud = Self {
             cell: Self::CELL,
-            bins: std::collections::HashMap::new(),
+            ..Self::default()
         };
         for p in positions {
             if p.iter().all(|v| v.is_finite()) {
@@ -386,6 +389,18 @@ impl Cloud {
             (p[0] / self.cell).floor().clamp(-1e6, 1e6) as i32,
             (p[1] / self.cell).floor().clamp(-1e6, 1e6) as i32,
         )
+    }
+
+    pub(crate) fn place(&self, ring: Ring, find: impl FnOnce() -> [f32; 2]) -> [f32; 2] {
+        let known = self.places.read().ok();
+        if let Some(at) = known.and_then(|places| places.get(&ring).copied()) {
+            return at;
+        }
+        let at = find();
+        if let Ok(mut places) = self.places.write() {
+            places.insert(ring, at);
+        }
+        at
     }
 
     #[must_use]

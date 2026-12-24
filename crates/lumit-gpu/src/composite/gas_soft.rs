@@ -3,7 +3,7 @@ use super::{CompositeLayer, Compositor};
 use crate::fx::cloud::{shader_source, Gas};
 use crate::fx::volumetric::lens::LensFx;
 use crate::mesh::ModelPicture;
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 use glam::{Mat3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
@@ -107,7 +107,7 @@ impl Soft {
             label: Some("cloud-front"),
             entries: &[entry(0, uniform), entry(1, seen)],
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("cloud-front"),
             source: wgpu::ShaderSource::Wgsl(
                 shader_source("", include_str!("../cloud_front.wgsl")).into(),

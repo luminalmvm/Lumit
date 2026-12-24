@@ -17,7 +17,10 @@
 //! unchanged. That is what lets the panel treat "read the value, change one
 //! field, write it" as safe — the ordinary way every control in it works.
 
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicBool, AtomicU64, Ordering},
+    Arc,
+};
 
 use flutter_rust_bridge::frb;
 use lumit_core::{
@@ -349,6 +352,8 @@ pub struct BridgePluginScan {
     /// context this host cannot drive, a plugin the user switched off. Shown as
     /// a report, never as a dialogue.
     pub skipped: Vec<String>,
+    pub late: u32,
+    pub newly_silent: bool,
 }
 
 /// Which part of the plugin scan a [`BridgeScanProgress`] is from.
@@ -395,7 +400,10 @@ pub struct BridgeScanProgress {
 /// any moment.
 ///
 /// `progress` hears about each bundle as it is opened and each effect it adds.
-pub fn rescan_plugins(progress: Option<StreamSink<BridgeScanProgress>>) -> BridgePluginScan {
+pub fn rescan_plugins(
+    progress: Option<StreamSink<BridgeScanProgress>>,
+    again: bool,
+) -> BridgePluginScan {
     let say = |stage, bundle: &str, effect: &str, done: usize, total: usize| {
         if let Some(sink) = &progress {
             let _ = sink.add(BridgeScanProgress {
@@ -418,11 +426,12 @@ pub fn rescan_plugins(progress: Option<StreamSink<BridgeScanProgress>>) -> Bridg
     lumit_ofx::discover::set_disabled(&prefs.disabled);
     let options = lumit_ofx::discover::ScanOptions {
         disabled: prefs.disabled.clone(),
+        again,
         ..crate::api::extensions::scan_options(&prefs)
     };
     // The bundle being opened, so an effect it adds can be named beside it.
     let opening = std::cell::RefCell::new((String::new(), 0, 0));
-    let outcome = lumit_ofx::discover::scan_reporting(
+    let (outcome, late) = lumit_ofx::discover::start(
         &options,
         &mut |def| {
             let added = lumit_render::gpufx::ofx::register(def);
@@ -449,21 +458,16 @@ pub fn rescan_plugins(progress: Option<StreamSink<BridgeScanProgress>>) -> Bridg
             );
         },
     );
-    for line in outcome
-        .skipped
-        .iter()
-        .filter(|line| line.ends_with(lumit_ofx::discover::SET_ASIDE_LINE))
-    {
-        crate::faults::record(line);
-    }
     let mut scan = BridgePluginScan {
         registered: lfx_added
             .into_iter()
             .chain(outcome.registered.iter().map(|found| found.label.clone()))
             .collect(),
         skipped: lfx_skipped.into_iter().chain(outcome.skipped).collect(),
+        late: u32::try_from(outcome.late).unwrap_or(u32::MAX),
+        newly_silent: false,
     };
-    scan_audio_plugins(&prefs, &mut scan, &mut |binary, done, total| {
+    let audio = scan_audio_plugins(&prefs, &mut scan, &mut |binary, done, total| {
         say(
             BridgeScanStage::Audio,
             &bundle_name(binary),
@@ -472,18 +476,81 @@ pub fn rescan_plugins(progress: Option<StreamSink<BridgeScanProgress>>) -> Bridg
             total,
         );
     });
-    // Written beside plugins.json so someone whose plugin is missing can send
-    // us why. Only when something was turned away, so the last report stays.
-    if !scan.skipped.is_empty() {
-        if let Some(dir) = lumit_project::plugins::plugin_prefs_path()
-            .as_deref()
-            .and_then(std::path::Path::parent)
-        {
-            let _ = std::fs::create_dir_all(dir);
-            let _ = std::fs::write(dir.join("plugin-scan.txt"), scan.skipped.join("\n"));
-        }
+    keep_report(&scan.skipped);
+    SILENT.store(scan.late > 0, Ordering::Relaxed);
+    if let Ok(mut waiting) = LATE.lock() {
+        *waiting = Some(LateScan {
+            picture: late,
+            audio,
+            skipped: scan.skipped.clone(),
+        });
     }
     scan
+}
+
+struct LateScan {
+    picture: lumit_ofx::discover::late::Late,
+    audio: lumit_aplug::discover::ScanOutcome,
+    skipped: Vec<String>,
+}
+
+static SILENT: AtomicBool = AtomicBool::new(false);
+
+pub(crate) static AUDIO_FOUND: AtomicU64 = AtomicU64::new(0);
+
+static LATE: std::sync::Mutex<Option<LateScan>> = std::sync::Mutex::new(None);
+
+pub fn finish_plugin_scan() -> BridgePluginScan {
+    let waiting = LATE.lock().ok().and_then(|mut waiting| waiting.take());
+    let Some(mut waiting) = waiting else {
+        return BridgePluginScan::default();
+    };
+    if waiting.picture.is_empty() && waiting.audio.late.is_empty() {
+        return BridgePluginScan::default();
+    }
+    let mut scan = BridgePluginScan::default();
+    std::thread::scope(|scope| {
+        let audio = std::thread::Builder::new()
+            .name("aplug-late".to_owned())
+            .spawn_scoped(scope, || finish_audio_plugins(&waiting.audio));
+        let outcome = waiting
+            .picture
+            .finish(&mut lumit_render::gpufx::ofx::register, &mut |_, _, _| {});
+        scan.registered = outcome.registered.into_iter().map(|p| p.label).collect();
+        scan.skipped = outcome.skipped;
+        scan.late = u32::try_from(outcome.late).unwrap_or(u32::MAX);
+        scan.newly_silent = outcome.newly_silent;
+        if let Some(audio) = audio.ok().and_then(|audio| audio.join().ok()) {
+            scan.registered.extend(audio.registered);
+            scan.skipped.extend(audio.skipped);
+            scan.late = scan.late.saturating_add(audio.late);
+            scan.newly_silent |= audio.newly_silent;
+        }
+    });
+    for line in &scan.skipped {
+        if line.ends_with(lumit_ofx::discover::SET_ASIDE_LINE) {
+            crate::faults::record(line);
+        }
+    }
+    SILENT.store(scan.late > 0, Ordering::Relaxed);
+    waiting.skipped.extend(scan.skipped.iter().cloned());
+    keep_report(&waiting.skipped);
+    scan
+}
+
+fn keep_report(skipped: &[String]) {
+    // Written beside plugins.json so someone whose plugin is missing can send
+    // us why. Only when something was turned away, so the last report stays.
+    if skipped.is_empty() {
+        return;
+    }
+    if let Some(dir) = lumit_project::plugins::plugin_prefs_path()
+        .as_deref()
+        .and_then(std::path::Path::parent)
+    {
+        let _ = std::fs::create_dir_all(dir);
+        let _ = std::fs::write(dir.join("plugin-scan.txt"), skipped.join("\n"));
+    }
 }
 
 /// The **audio** half of a rescan: the machine's CLAP *and VST3* folders,
@@ -506,24 +573,64 @@ fn scan_audio_plugins(
     prefs: &lumit_project::plugins::PluginPrefs,
     scan: &mut BridgePluginScan,
     file: &mut dyn FnMut(&std::path::Path, usize, usize),
-) {
+) -> lumit_aplug::discover::ScanOutcome {
     lumit_aplug::ipc::broker::set_disabled(&prefs.disabled);
     // Cached modules are offered without being opened; a cache that does not
     // read is an empty one, and everything is described again.
     let mut cache: lumit_aplug::discover::ScanCache =
         serde_json::from_value(prefs.audio_cache.clone()).unwrap_or_default();
-    let outcome = lumit_aplug::discover::scan_brokered_reporting(
+    let mut outcome = lumit_aplug::discover::scan_brokered_reporting(
         &lumit_aplug::discover::search_paths(),
         &lumit_aplug::ipc::broker::session_disabled(),
         None,
         &mut cache,
         file,
     );
+    keep_audio_cache(&cache);
+    scan.registered.extend(offer_audio(&mut outcome));
+    scan.skipped.append(&mut outcome.skipped);
+    scan.late = scan
+        .late
+        .saturating_add(u32::try_from(outcome.late.len()).unwrap_or(u32::MAX));
+    outcome
+}
+
+fn finish_audio_plugins(first: &lumit_aplug::discover::ScanOutcome) -> BridgePluginScan {
+    if first.late.is_empty() {
+        return BridgePluginScan::default();
+    }
+    let prefs = lumit_project::plugins::PluginPrefs::load_default();
+    let mut cache: lumit_aplug::discover::ScanCache =
+        serde_json::from_value(prefs.audio_cache).unwrap_or_default();
+    let mut outcome = lumit_aplug::discover::ask_again(
+        &first.late,
+        &lumit_aplug::ipc::broker::session_disabled(),
+        None,
+        &mut cache,
+    );
+    keep_audio_cache(&cache);
+    let registered = offer_audio(&mut outcome);
+    if !registered.is_empty() {
+        AUDIO_FOUND.fetch_add(1, Ordering::Relaxed);
+    }
+    BridgePluginScan {
+        registered,
+        late: u32::try_from(outcome.late.len()).unwrap_or(u32::MAX),
+        newly_silent: first.newly_silent && !outcome.late.is_empty(),
+        skipped: outcome.skipped,
+    }
+}
+
+fn keep_audio_cache(cache: &lumit_aplug::discover::ScanCache) {
     // Read again so a switch flicked during the scan is not overwritten.
     let mut latest = lumit_project::plugins::PluginPrefs::load_default();
-    latest.audio_cache = serde_json::to_value(&cache).unwrap_or_default();
+    latest.audio_cache = serde_json::to_value(cache).unwrap_or_default();
     let _ = latest.save_default();
-    for found in outcome.found {
+}
+
+fn offer_audio(outcome: &mut lumit_aplug::discover::ScanOutcome) -> Vec<String> {
+    let mut registered = Vec::new();
+    for found in std::mem::take(&mut outcome.found) {
         // A rescan is not a second effect. `register` would refuse the name
         // anyway; asking first is what stops a rescan leaking the definition it
         // built on the way to being refused, since a catalogue entry is
@@ -538,10 +645,10 @@ fn scan_audio_plugins(
         // deliberately stopped short of: registering is what makes the layer's
         // stack able to hold one, and `open_audio` is what makes it sound.
         if lumit_core::fx::catalogue::BUILTIN_DEFS.register(found.def.leak()) {
-            scan.registered.push(found.label);
+            registered.push(found.label);
         }
     }
-    scan.skipped.extend(outcome.skipped);
+    registered
 }
 
 /// A plugin file's own name, without the folders a bundle keeps it in or its

@@ -22,11 +22,12 @@ struct Params {
 fn shade(uv: vec2<f32>) -> vec4<f32> {
     let here = lumit_sample(uv);
     let a = radians(p.angle);
-    // Distance from the band's middle line, measured along Angle.
     let d = abs(dot(lumit_px(uv) - p.centre, vec2<f32>(cos(a), sin(a))));
-    let half = max(p.width * 0.5, 1e-3);
-    let inner = half * (1.0 - p.softness / 100.0);
-    let band = 1.0 - smoothstep(inner, half + 1e-3, d);
+    let half = p.width * 0.5;
+    let px = 1.0 / max(lumit.comp_scale, 1e-6);
+    let inner = clamp(half * (1.0 - p.softness / 100.0), 0.0, max(half - 0.5 * px, 0.0));
+    // The band around the line along Angle; under a pixel wide, it fades out.
+    let band = (1.0 - smoothstep(inner, max(half + 1e-3, inner + px), d)) * clamp(p.width / px, 0.0, 1.0);
     let light = p.colour.rgb * p.colour.a * band * p.intensity / 100.0 * here.a;
     var rgb = here.rgb + light;
     if (p.mode == 1u) {

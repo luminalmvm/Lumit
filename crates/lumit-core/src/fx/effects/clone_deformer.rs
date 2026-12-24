@@ -38,6 +38,7 @@ use lumit_fx_macros::Effect;
 use super::clone_to_points::CloneToPoints;
 
 pub mod card;
+pub mod cover;
 pub mod fillet;
 pub mod laid;
 pub mod round;

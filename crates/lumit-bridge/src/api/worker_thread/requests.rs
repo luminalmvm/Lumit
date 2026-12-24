@@ -39,6 +39,9 @@ pub(super) fn handle_requests(
         // A frame that cannot be rendered is dropped, not fatal: the worker has
         // to survive to serve the next request.
         for request in pictures.into_iter().chain(scopes).chain(sample) {
+            if !(matches!(request, WorkerRequest::TraceScope(_)) && state.playback.is_some()) {
+                finish_showing(state);
+            }
             let outcome = match request {
                 // A newer picture for the same view stops this one part way.
                 #[cfg(any(windows, target_os = "macos"))]

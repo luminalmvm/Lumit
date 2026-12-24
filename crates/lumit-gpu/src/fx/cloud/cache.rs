@@ -6,7 +6,7 @@ use super::{
 use crate::fx::environment::{self, EnvironmentLight, EnvironmentMaps};
 use crate::fx::FxEngine;
 use crate::pace::Pace;
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 use bytemuck::Zeroable;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -136,7 +136,7 @@ impl Bake {
         });
         let source = shader_source("", include_str!("../../cloud_cache_bake.wgsl"))
             .replace("@group(1)", "@group(0)");
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("cloud-cache"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });

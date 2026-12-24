@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 use super::hologram::Halver;
 use super::lens_blur::{bind_layout, Slot};
@@ -168,7 +168,7 @@ impl Sums {
 
 impl HolographicFoilFx {
     pub(super) fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-holographic-foil"),
             source: wgpu::ShaderSource::Wgsl(super::at_depth(
                 working,
@@ -241,7 +241,7 @@ impl HolographicFoilFx {
                     entry_point: Some("holographic_foil"),
                     compilation_options: wgpu::PipelineCompilationOptions {
                         constants: &constants,
-                        ..Default::default()
+                        zero_initialize_workgroup_memory: false,
                     },
                     cache: None,
                 })

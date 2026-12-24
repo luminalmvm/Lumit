@@ -5,7 +5,7 @@ use super::{
 use crate::fx::lighting::{LightingKind, LightingLight};
 use crate::fx::FxEngine;
 use crate::pace::{tiles, Pace};
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 use bytemuck::Zeroable;
 use glam::Vec3;
 use wgpu::util::DeviceExt;
@@ -83,7 +83,7 @@ impl Bake {
         });
         let source = shader_source("", include_str!("../../cloud_shade.wgsl"))
             .replace("@group(1)", "@group(0)");
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("cloud-shade"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });

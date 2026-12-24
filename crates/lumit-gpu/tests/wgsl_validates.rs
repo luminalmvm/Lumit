@@ -134,7 +134,7 @@ fn every_wgsl_kernel_parses_and_validates() {
         } else {
             source
         };
-        let source = if source.contains("nt_fill(") {
+        let source = if source.contains("NcTiles") {
             format!("{NOISE_TILES}{source}")
         } else {
             source
