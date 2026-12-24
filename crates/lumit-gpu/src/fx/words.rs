@@ -214,7 +214,7 @@ impl Words {
                 self.held.push(Held {
                     key,
                     texture: texture.clone(),
-                    room: room,
+                    room,
                 });
             }
         }
