@@ -348,9 +348,10 @@ fn wrapped(document: &TextDocument, words: &str) -> String {
     if document.paragraph.box_width > 0.0 {
         let laid = lumit_text::layout(&TextBlock::of(document, words), false);
         for line in laid.lines.iter().skip(1).rev() {
+            let within = line.start < chars.len();
             match line.start.checked_sub(1).and_then(|k| chars.get_mut(k)) {
                 Some(before) if before.is_whitespace() => *before = '\n',
-                Some(_) if line.start < chars.len() => chars.insert(line.start, '\n'),
+                Some(_) if within => chars.insert(line.start, '\n'),
                 _ => {}
             }
         }
