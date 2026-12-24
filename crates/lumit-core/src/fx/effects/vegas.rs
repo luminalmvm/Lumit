@@ -43,7 +43,7 @@ use lumit_fx_macros::Effect;
     // mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
-        "scales Opacity per pixel: white draws the stroke in full, grey faintly,          black nothing at all",
+        "scales Opacity per pixel: white draws the stroke in full, grey faintly, black nothing at all",
     ),
 )]
 pub struct Vegas {

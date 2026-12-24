@@ -42,7 +42,7 @@ const MAX_FORKS: usize = 12;
     // mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
-        "scales the bolt's opacity per pixel: white draws the core and glow in          full, grey faintly, black nothing at all",
+        "scales the bolt's opacity per pixel: white draws the core and glow in full, grey faintly, black nothing at all",
     ),
 )]
 pub struct Lightning {

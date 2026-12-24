@@ -41,7 +41,7 @@ pub const RADIO_WAVES_ENABLED_WHEN: &[EnabledWhen] = &[EnabledWhen {
     // mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
-        "scales Opacity per pixel: white draws the waves in full, grey faintly,          black nothing at all",
+        "scales Opacity per pixel: white draws the waves in full, grey faintly, black nothing at all",
     ),
 )]
 pub struct RadioWaves {

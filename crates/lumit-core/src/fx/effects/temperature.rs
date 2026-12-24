@@ -15,7 +15,7 @@ use lumit_fx_macros::Effect;
     // mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
-        "scales Temperature toward 0 per pixel: white applies the full \
+        "scales Temperature and Tint toward 0 per pixel: white applies the full \
          shift, grey a milder one, black none",
     ),
 )]

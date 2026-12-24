@@ -360,7 +360,7 @@ impl std::fmt::Display for ShaderRefusal {
             ShaderRefusal::TooManyPrograms { limit } => write!(
                 f,
                 "this session has read {limit} different shaders, which is as many as Lumit \
-                 keeps; reopen the project to start again"
+                 keeps; restart Lumit to start again"
             ),
             ShaderRefusal::DuplicateId(id) => {
                 write!(f, "two parameters would both answer to `{id}`")

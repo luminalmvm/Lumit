@@ -771,7 +771,7 @@ pub fn source_for(graph: &serde_json::Value) -> Result<&'static str, &'static st
         if map.len() >= super::MAX_CACHED_PROGRAMS {
             return Err(
                 "this session has read as many different shader graphs as Lumit \
-                        keeps; reopen the project to start again",
+                        keeps; restart Lumit to start again",
             );
         }
     }

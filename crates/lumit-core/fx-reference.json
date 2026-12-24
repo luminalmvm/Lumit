@@ -3651,7 +3651,7 @@
       "groups": [],
       "matte": {
         "param": "matte",
-        "meaning": "scales Temperature toward 0 per pixel: white applies the full shift, grey a milder one, black none"
+        "meaning": "scales Temperature and Tint toward 0 per pixel: white applies the full shift, grey a milder one, black none"
       },
       "matte_role": "own"
     },
@@ -14585,7 +14585,7 @@
       "groups": [],
       "matte": {
         "param": "matte",
-        "meaning": "scales the bolt's opacity per pixel: white draws the core and glow in          full, grey faintly, black nothing at all"
+        "meaning": "scales the bolt's opacity per pixel: white draws the core and glow in full, grey faintly, black nothing at all"
       },
       "matte_role": "own"
     },
@@ -14852,7 +14852,7 @@
       ],
       "matte": {
         "param": "matte",
-        "meaning": "scales Opacity per pixel: white draws the waves in full, grey faintly,          black nothing at all"
+        "meaning": "scales Opacity per pixel: white draws the waves in full, grey faintly, black nothing at all"
       },
       "matte_role": "own"
     },
@@ -15071,7 +15071,7 @@
       ],
       "matte": {
         "param": "matte",
-        "meaning": "scales Opacity per pixel: white draws the stroke in full, grey faintly,          black nothing at all"
+        "meaning": "scales Opacity per pixel: white draws the stroke in full, grey faintly, black nothing at all"
       },
       "matte_role": "own"
     },
