@@ -225,6 +225,7 @@ pub struct AudioChain {
     pub offset_s: f64,
     /// Where the layer's comp starts on the mixed timeline.
     pub base_s: f64,
+    pub clock_s: f64,
     pub jobs: std::sync::OnceLock<Arc<Vec<AudioJob>>>,
 }
 
@@ -240,6 +241,7 @@ impl PartialEq for AudioChain {
             && self.graph == other.graph
             && self.offset_s == other.offset_s
             && self.base_s == other.base_s
+            && self.clock_s == other.clock_s
             && self.beat_grid() == other.beat_grid()
     }
 }

@@ -140,6 +140,7 @@ pub(super) fn open_links(
         });
         if let Some(processor) = crate::voice::open_audio(instance, def, &first, rate, offline) {
             place(chain, processor.as_ref(), start_frame, rate);
+            wind(chain, processor.as_ref(), start_frame, rate);
             opened.push((instance, def, processor));
         }
     }
@@ -154,6 +155,16 @@ pub(super) fn place(
 ) {
     let base = (chain.base_s * f64::from(rate)).round() as i64;
     processor.place(origin.saturating_sub(base), chain.beat_grid());
+}
+
+pub(super) fn wind(
+    chain: &AudioChain,
+    processor: &dyn lumit_core::fx::audio_chain::AudioProcessor,
+    at: i64,
+    rate: u32,
+) {
+    let clock = (chain.clock_s * f64::from(rate)).round() as i64;
+    processor.wind(at.saturating_sub(clock));
 }
 
 pub(super) fn file_badge(

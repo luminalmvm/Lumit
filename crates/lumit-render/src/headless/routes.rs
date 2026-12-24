@@ -253,6 +253,7 @@ impl Renewed {
                 graph: chain.graph.clone(),
                 offset_s: chain.offset_s,
                 base_s: chain.base_s,
+                clock_s: chain.clock_s,
                 jobs: Default::default(),
             });
         }
