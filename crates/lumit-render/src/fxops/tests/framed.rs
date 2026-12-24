@@ -33,7 +33,11 @@ fn an_effect_after_a_blur_measures_the_layer() {
         }
         inst
     };
-    let draw = |inst: &lumit_core::model::EffectInstance, room: u32| {
+    let draw = |inst: &lumit_core::model::EffectInstance, room: u32, grow: Option<u32>| {
+        let schedules = grow.map(|by| lumit_core::fx::points::schedule::PointsSchedule {
+            grow: [by; 2],
+            ..Default::default()
+        });
         let mut ops = lumit_core::fx::resolved::resolve_stack(
             std::slice::from_ref(inst),
             0.0,
@@ -57,7 +61,7 @@ fn an_effect_after_a_blur_measures_the_layer() {
             &[],
             &[],
             &[],
-            &[],
+            schedules.as_slice(),
             &Side::NONE,
             &[],
             None,
@@ -134,12 +138,12 @@ fn an_effect_after_a_blur_measures_the_layer() {
             _ => &[],
         };
         let inst = made(name, &[&set[..], more].concat());
-        let alone = draw(&inst, 0);
+        let alone = draw(&inst, 0, None);
         assert!(
             alone.iter().zip(&px).any(|(a, b)| (a - b).abs() > 0.1),
             "{name} does something"
         );
-        let after = draw(&inst, ROOM);
+        let after = draw(&inst, ROOM, None);
         let border = match name {
             "lens_dirt" => 4,
             "dof_pro" | "lens_scatter" => 16,
@@ -152,5 +156,16 @@ fn an_effect_after_a_blur_measures_the_layer() {
             .filter(|(i, (a, b))| within(*i, border) && (*a - *b).abs() > 0.02)
             .count();
         assert!(off <= alone.len() / 100, "{name}: {off} of {}", alone.len());
+    }
+    let lines = made(
+        "grid",
+        &[("kind", 1.0), ("position_x", 40.0), ("grid_size_x", 50.0)],
+    );
+    let alone = draw(&lines, 0, None);
+    assert_ne!(alone, px);
+    for (room, grow) in [(ROOM, 0), (0, ROOM), (ROOM, ROOM)] {
+        let after = draw(&lines, room, Some(grow));
+        let off = alone.iter().zip(&after).map(|(a, b)| (a - b).abs());
+        assert!(off.fold(0.0, f32::max) < 0.02, "grid {room} {grow}");
     }
 }

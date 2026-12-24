@@ -27,6 +27,21 @@ pub(super) fn slides(def: &dyn lumit_core::fx::registry::EffectDef, flat: bool) 
     )
 }
 
+pub(super) fn lines_in(
+    op: &lumit_core::fx::params::ResolvedFx<'_>,
+    flat: bool,
+    moved: [u32; 2],
+    unroomed: Option<(u32, u32)>,
+    (w, h): (u32, u32),
+) -> ([u32; 2], bool) {
+    let kind = lumit_core::fx::params::ParamId::new("kind");
+    let lines = op.def.schema().match_name == "grid" && op.params.choice(kind, 0) == 1;
+    let (before_w, before_h) = unroomed.filter(|_| lines).unwrap_or((w, h));
+    let room = [w.saturating_sub(before_w), h.saturating_sub(before_h)];
+    let by = [moved[0] + room[0] / 2, moved[1] + room[1] / 2];
+    (by, flat || lines)
+}
+
 pub(super) fn places_moved(
     def: &dyn lumit_core::fx::registry::EffectDef,
     p: lumit_core::fx::params::Params<'_>,

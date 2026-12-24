@@ -1174,9 +1174,10 @@ pub fn run_ops(
             &moved_paths[..]
         };
         // A points op's places are read through the camera, which has moved.
-        let moved_places = (moved != [0, 0] && slides(resolved.def, slot.is_none())).then(|| {
-            let mut entries = places_moved(resolved.def, resolved.params, moved);
-            let frame = frame_of(resolved.def.schema(), moved, tiled, w, h);
+        let (by, flat) = lines_in(&resolved, slot.is_none(), moved, unroomed, (w, h));
+        let moved_places = (by != [0, 0] && slides(resolved.def, flat)).then(|| {
+            let mut entries = places_moved(resolved.def, resolved.params, by);
+            let frame = frame_of(resolved.def.schema(), by, tiled, w, h);
             framed_in(&mut entries, frame);
             entries
         });
