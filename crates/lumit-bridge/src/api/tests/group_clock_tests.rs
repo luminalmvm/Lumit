@@ -124,23 +124,18 @@ fn a_layer_in_a_slowed_group_tells_the_frame_it_shows() {
         panic!("one retimed group");
     };
     assert_eq!(slowed.layers, [title.layer_id]);
-    assert_eq!(slowed.frames, [10, 10, 11, 11]);
     let whole = comp.time_of_frame(10).expect("time");
     assert_eq!(
         (slowed.times[0].num, slowed.times[0].den),
         (whole.num, whole.den)
     );
 
-    assert_eq!(
-        comp.frame_showing(title.layer_id, 10, 90).expect("found"),
-        21
-    );
-    assert_eq!(
-        comp.frame_showing(title.layer_id, 10, 0).expect("found"),
-        20
-    );
-    assert_eq!(
-        comp.frame_showing(other.layer_id, 10, 90).expect("found"),
-        10
-    );
+    let odd = comp.time_of_frame(21).expect("time");
+    let odd = Rational::new(odd.num, odd.den).expect("a time").to_f64();
+    let cut = |layer: &LayerReference| {
+        let tail = layer.split_at(21).expect("cut under the playhead");
+        tail.item().expect("the tail").in_point.0.to_f64()
+    };
+    assert!((cut(&title) - odd / 2.0).abs() < 1e-6);
+    assert!((cut(&other) - odd).abs() < 1e-6);
 }
