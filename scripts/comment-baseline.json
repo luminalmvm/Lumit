@@ -703,7 +703,7 @@
   "crates/lumit-core/src/fx/lens_flare/coating.rs": 200,
   "crates/lumit-core/src/fx/lens_flare/cpu.rs": 115,
   "crates/lumit-core/src/fx/lens_flare/deposit.rs": 144,
-  "crates/lumit-core/src/fx/lens_flare/detect.rs": 94,
+  "crates/lumit-core/src/fx/lens_flare/detect.rs": 93,
   "crates/lumit-core/src/fx/lens_flare/grid.rs": 62,
   "crates/lumit-core/src/fx/lens_flare/params.rs": 222,
   "crates/lumit-core/src/fx/lens_flare/spectral.rs": 51,
