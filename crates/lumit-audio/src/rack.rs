@@ -446,9 +446,13 @@ impl RackPuller {
                 }
             }
         }
+        let heard = match (&self.looping, usize::try_from(at)) {
+            (Some(span), Ok(at)) => span.frame(at) as i64,
+            _ => at,
+        };
         let processed = stream
             .as_mut()
-            .is_some_and(|s| s.process(&input, &mut output, at));
+            .is_some_and(|s| s.process(&input, &mut output, heard));
         let Some(pull) = self.racks.get_mut(r) else {
             return;
         };
@@ -632,6 +636,60 @@ mod tests {
                 line: std::iter::repeat_n(0.0, self.0 as usize * 2).collect(),
             }))
         }
+    }
+
+    struct Told;
+
+    impl RackStream for Told {
+        fn latency(&self) -> u32 {
+            0
+        }
+        fn tail(&self) -> u32 {
+            0
+        }
+        fn process(&mut self, _input: &[f32], output: &mut [f32], at: i64) -> bool {
+            output.fill(at as f32);
+            true
+        }
+        fn as_any_mut(&mut self) -> &mut dyn Any {
+            self
+        }
+    }
+
+    impl RackOpener for Told {
+        fn identity(&self) -> u64 {
+            1
+        }
+        fn open(&self, _rate: u32, _offline: bool) -> Option<Box<dyn RackStream>> {
+            Some(Box::new(Told))
+        }
+    }
+
+    #[test]
+    fn a_looped_rack_is_told_the_moment_that_is_heard() {
+        let plan = MixPlan {
+            nodes: vec![MixNode {
+                rack: Some(0),
+                ..MixNode::default()
+            }],
+            total_frames: 5_000,
+            racks: vec![PlanRack {
+                node: 0,
+                opener: Arc::new(Told),
+                ring: Arc::new(RackRing::new(48_000)),
+            }],
+            ..MixPlan::default()
+        }
+        .finish()
+        .unwrap();
+        let mut puller = RackPuller::new(48_000, false);
+        puller.looping = Some(Arc::new(crate::looping::Span {
+            first: 1_000,
+            end: 2_000,
+        }));
+        let mut out = vec![0.0; 6_000 * 2];
+        assert!(puller.output(&plan, 0, 1_000, &[], &mut out));
+        assert!(out.iter().all(|at| (1_000.0..2_000.0).contains(at)));
     }
 
     #[test]
