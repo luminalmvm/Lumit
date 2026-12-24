@@ -2453,7 +2453,7 @@ void asOneUndoStep(ProjectReference? project, void Function() body,
 bool moveLaneKeys({
   required BridgeLayerEntry entry,
   required LayerFoldRow row,
-  required Map<int, BridgeRational> times,
+  required Map<int, BridgeRational?> times,
   // Only a **group header's** row reads it: its list lives on the
   // comp, not the layer. Optional so the layer arms stay callable from tests
   // that hold no composition.
@@ -2463,7 +2463,7 @@ bool moveLaneKeys({
   if (times.isEmpty) return false;
 
   List<BridgeKeyframe>? movedBy(
-    Map<int, BridgeRational> times,
+    Map<int, BridgeRational?> times,
     List<BridgeKeyframe> keys,
   ) {
     if (times.keys.any((i) => i < 0 || i >= keys.length)) return null;
@@ -2476,7 +2476,7 @@ bool moveLaneKeys({
             interpIn: keys[i].interpIn,
             interpOut: keys[i].interpOut,
           )
-        else
+        else if (!times.containsKey(i))
           keys[i],
     ];
     // Strictly ascending, or nothing: the engine refuses a curve whose times
@@ -2563,7 +2563,7 @@ bool moveLaneKeys({
         };
         if (own.isEmpty) return s;
         final next = movedBy(own, keys);
-        return next == null ? null : withKeys(s, next, 0);
+        return next == null ? null : withKeys(s, next, keys.last.value);
       }
 
       for (final instance in stack) {
@@ -2620,7 +2620,7 @@ bool moveLaneKeys({
         }
         instance.setValue(
           id: param.id,
-          value: wrap(withKeys(scalar, next, 0)),
+          value: wrap(withKeys(scalar, next, keys.last.value)),
         );
         entry.layer.setEffects(effects: stack);
         return true;
@@ -2669,7 +2669,7 @@ bool moveLaneKeys({
           return entry.layer.moveMaskPathKey(
             id: mask.id,
             from: mask.pathKeys[index].time,
-            to: times.values.first,
+            to: times.values.first!,
           );
         }
         final next = moved(mask.pathKeys);
@@ -2699,7 +2699,7 @@ bool moveLaneKeys({
           return entry.layer.moveShapePathKey(
             id: item.id,
             from: item.pathKeys[index].time,
-            to: times.values.first,
+            to: times.values.first!,
           );
         }
         final next = moved(item.pathKeys);

@@ -351,9 +351,13 @@ class _ViewerRulersState extends State<ViewerRulers> {
     if (drag == null) return;
     final screen = viewerGuideScreen((at: drag.at, vertical: drag.vertical),
         picture: widget.picture, compSize: widget.compSize);
+    final band = widget.rulers ? viewerRulerBand : 0.0;
+    final stage = Offset.zero & (context.size ?? Size.infinite);
+    final seen = widget.picture.intersect(
+        Rect.fromLTRB(band, band, stage.right, stage.bottom));
     final inside = drag.vertical
-        ? screen >= widget.picture.left && screen <= widget.picture.right
-        : screen >= widget.picture.top && screen <= widget.picture.bottom;
+        ? screen >= seen.left && screen <= seen.right
+        : screen >= seen.top && screen <= seen.bottom;
     final out = [...widget.guides];
     if (drag.index == null) {
       if (!inside) return;

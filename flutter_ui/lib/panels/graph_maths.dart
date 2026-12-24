@@ -1639,25 +1639,33 @@ double envelopeSpeedAt(List<BridgeKeyframe> keys, double seconds) {
 
 /// One side of a key once time runs the other way. A curve that was climbing
 /// through the key is falling through it now, so a stored speed changes sign.
-BridgeSideInterp turnedSide(BridgeSideInterp side) => switch (side) {
+BridgeSideInterp turnedSide(BridgeSideInterp side, {bool retime = false}) =>
+    switch (side) {
       BridgeSideInterp_Bezier(:final field0) => BridgeSideInterp.bezier(
-          BridgeBezierSide(speed: -field0.speed, influence: field0.influence)),
+          BridgeBezierSide(
+              speed: -field0.speed,
+              influence: switch (retime ? speedCurveOf(side) : null) {
+                SpeedCurve.fast => _curveInfluence[SpeedCurve.slow]!,
+                SpeedCurve.slow => _curveInfluence[SpeedCurve.fast]!,
+                _ => field0.influence,
+              })),
       _ => side,
     };
 
 (BridgeSideInterp, BridgeSideInterp) turnedSides(
-        BridgeKeyframe key, BridgeKeyframe? before, BridgeKeyframe? after) =>
+        BridgeKeyframe key, BridgeKeyframe? before, BridgeKeyframe? after,
+        {bool retime = false}) =>
     (
       switch (key.interpOut) {
         BridgeSideInterp_Dynamic() => after == null
             ? const BridgeSideInterp.linear()
-            : turnedSide(after.interpIn),
-        final side => turnedSide(side),
+            : turnedSide(after.interpIn, retime: retime),
+        final side => turnedSide(side, retime: retime),
       },
       switch (before?.interpOut) {
         BridgeSideInterp_Dynamic(:final field0) =>
           BridgeSideInterp.dynamic_(reversedDynamicSide(field0)),
-        _ => turnedSide(key.interpIn),
+        _ => turnedSide(key.interpIn, retime: retime),
       },
     );
 
@@ -1673,7 +1681,7 @@ List<BridgeKeyframe> reversedKeys(
   return [
     for (var i = keys.length - 1; i >= 0; i--)
       if (turnedSides(keys[i], i > 0 ? keys[i - 1] : null,
-              i + 1 < keys.length ? keys[i + 1] : null)
+              i + 1 < keys.length ? keys[i + 1] : null, retime: true)
           case (final into, final out))
         BridgeKeyframe(
           time: timeOf(sum - rationalSeconds(keys[i].time)),

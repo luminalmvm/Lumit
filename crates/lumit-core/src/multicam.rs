@@ -508,8 +508,14 @@ pub fn flattened(doc: &Document, clip: &Clip) -> Option<Vec<Clip>> {
         if speed != Rational::ONE {
             piece = piece.stretched(at, at.checked_add(length).ok()?)?;
         }
-        let own_gain =
-            clip_gain::stretched(&piece.gain_db, Rational::ONE.checked_div(speed).ok()?)?;
+        let onto_row = offset.checked_sub(lo).ok()?;
+        let own_gain = clip_gain::stretched(
+            &clip_gain::joined(
+                &piece.gain_db,
+                &clip_gain::shifted(&layer.volume_db, onto_row),
+            ),
+            Rational::ONE.checked_div(speed).ok()?,
+        )?;
         // The angle clip's effects ran on the footage first, on its own clock,
         // then the angle row's on the row's, then the clip's on its own.
         let mut effects = stack(&a.effects, a.fx, lo.checked_sub(a0).ok()?)?;

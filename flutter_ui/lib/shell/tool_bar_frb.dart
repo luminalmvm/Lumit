@@ -1049,7 +1049,7 @@ class _Number extends StatelessWidget {
                 max: max,
                 suffix: suffix,
                 onChanged: (v) => onChanged(v.toDouble()),
-                stageLive: live == null,
+                stageLive: false,
                 onChangeLive: live == null ? null : (v) => live(v.toDouble()),
                 onDragCancel: onDragCancel,
               ),
