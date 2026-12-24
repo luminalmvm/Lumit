@@ -565,6 +565,7 @@ impl LayerReference {
     ) -> Result<(), BridgeError> {
         self.edit_shape_item(id, time, |item, time| {
             item.path = item.path_at(time.to_f64()).into_owned();
+            item.path_keys.clear();
             item.primitive = None;
         })
     }

@@ -1001,7 +1001,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       }
       if (!soundingLayerKinds.contains(kind)) continue;
       footageInfoOf(entry, asked)?.then((info) {
-        final pictured = info?.videoCodec != null;
+        if (info == null) return;
+        final pictured = info.videoCodec != null;
         if (!mounted || _hasPicture[id] == pictured) return;
         setState(() => _hasPicture[id] = pictured);
       });

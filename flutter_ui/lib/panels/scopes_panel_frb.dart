@@ -193,6 +193,19 @@ class _ScopesPanelFrbState extends State<ScopesPanelFrb> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _request());
   }
 
+  String? _inked;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final ink = scopeColoursFor(ThemeScope.of(context).theme,
+            themed: _ui.workspace.themedScopes)
+        .toString();
+    final repaint = _inked != null && _inked != ink;
+    _inked = ink;
+    if (repaint) _request(force: true);
+  }
+
   @override
   void dispose() {
     _ui.playheadFrame.removeListener(_request);

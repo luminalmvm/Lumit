@@ -131,8 +131,10 @@ Future<bool> showCompSettingsFrb({
   required CompositionReference comp,
 }) async {
   final project = Provider.of<LumitState>(context, listen: false).project;
-  final was = comp.lightingLikeAfterEffects();
-  final wasDisplay = comp.blendsInDisplay();
+  // A node graph has no layers to light or blend.
+  final graph = comp.isNodeGraph();
+  final was = graph ? null : comp.lightingLikeAfterEffects();
+  final wasDisplay = graph ? null : comp.blendsInDisplay();
   BridgeRational? start;
   void write(
       BridgeCompSettings settings, bool? likeAfterEffects, bool? display) {

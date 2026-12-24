@@ -607,7 +607,9 @@ class _ExpressionsPanelFrbState extends State<ExpressionsPanelFrb> {
               child: HouseTextField(
                 key: const ValueKey('expr-code'),
                 controller: _code,
-                autofill: ExpressionAutofillGenerator(),
+                autofill: _language == BridgeExpressionLanguage.rhai
+                    ? ExpressionAutofillGenerator()
+                    : null,
                 multiline: true,
                 indentOnTab: true,
                 topAlign: true,

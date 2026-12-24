@@ -33,7 +33,7 @@ import 'audio_streams_menu_frb.dart';
 import 'control_rows.dart' show layerControlRow;
 import 'cut_kinds.dart' show transitionMenu;
 import 'layer_fold_frb.dart' show asOneUndoStep, hasFlow;
-import 'retime_commands.dart' show canRetime, reverseRow, setRetime;
+import 'retime_commands.dart' show canFreezeAt, canRetime, reverseRow, setRetime;
 import 'sequence_view_frb.dart';
 import 'stagger_panel_frb.dart' show showStaggerPanel;
 import 'timeline_extras_frb.dart' show showLabelPicker;
@@ -173,7 +173,9 @@ List<MenuEntry> layerMenuEntries(
             editing(() => _stretch(context, app, ui, entry, unlocked))),
         MenuEntry(
             l10n.retimeFreeze,
-            editing(() {
+            !unlocked.any((e) => canFreezeAt(e, ui.playheadFrame.value))
+                ? null
+                : editing(() {
               final frame = ui.playheadFrame.value;
               final held = ui.workspace.interface.retimeHoldSeconds;
               final hold = (held * ui.model.fps).round();

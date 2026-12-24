@@ -255,7 +255,9 @@ class LumitState extends ChangeNotifier {
     final earlier =
         slot == null ? -1 : recentNotices.indexWhere((n) => n.slot == slot);
     if (earlier >= 0) {
-      recentNotices[earlier] = posted;
+      recentNotices
+        ..removeAt(earlier)
+        ..insert(0, posted);
       final held = notice.value;
       if (held != null && held.slot == slot) {
         _noticeWas = posted;
@@ -1392,8 +1394,25 @@ class LumitState extends ChangeNotifier {
     _compsCache = null;
 
     workerStream?.cancel();
-    workerStream =
-        opened.startWorker().listen((msg) => _onWorkerResponse.add(msg));
+    var noGraphics = false;
+    workerStream = opened.startWorker().listen((msg) {
+      noGraphics |= msg is WorkerResponse_NoGraphics;
+      _onWorkerResponse.add(msg);
+    }, onDone: () {
+      // The engine's render worker has finished for good — it could not build
+      // a renderer at all, or it faulted on every attempt at one. There will
+      // never be another frame on this stream, and *that* is what has to be
+      // said out loud: an editor whose preview has quietly stopped looks
+      // identical to one that is merely busy, and the opening card waits on the
+      // first reply for ever rather than admitting it is not coming.
+      try {
+        opened.revision();
+      } catch (_) {
+        return;
+      }
+      previewReady();
+      if (!noGraphics) postNotice(l10n.previewStopped);
+    });
 
     final sink = _pendingSink;
     if (sink != null) {

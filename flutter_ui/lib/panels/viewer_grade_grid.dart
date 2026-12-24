@@ -246,6 +246,7 @@ class _ViewerGradeGridState extends State<ViewerGradeGrid> {
           }
           final app = Provider.of<LumitState>(context, listen: false);
           final cells = _cells(app);
+          if (cells.isEmpty) return const SizedBox.shrink();
           final t = ThemeScope.of(context).theme;
           // Grades and versions change with the document, stills don't.
           final sign = '${_ui.model.revision}@${_ui.playheadFrame.value}';

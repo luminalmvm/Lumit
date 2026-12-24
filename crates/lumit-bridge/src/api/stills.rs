@@ -435,7 +435,15 @@ fn read_still(path: &Path) -> Result<StillFile, BridgeError> {
 #[frb(ignore)]
 fn info_of(path: &Path, still: StillFile) -> Result<BridgeStill, BridgeError> {
     let folder = path.parent().ok_or(BridgeError::InvalidItem)?;
-    let (_, png) = still_paths(folder, &stem_of(path)?);
+    let stem = stem_of(path)?;
+    let (_, png) = still_paths(folder, &stem);
+    // The number its files took reads after the name too, so two stills of one
+    // name can be told apart.
+    let number = safe_name(&still.name)
+        .ok()
+        .and_then(|name| stem.strip_prefix(&name).map(str::to_owned))
+        .filter(|rest| rest.trim_start().parse::<u32>().is_ok())
+        .unwrap_or_default();
     Ok(BridgeStill {
         path: path.to_string_lossy().into_owned(),
         png_path: png.to_string_lossy().into_owned(),
@@ -443,7 +451,7 @@ fn info_of(path: &Path, still: StillFile) -> Result<BridgeStill, BridgeError> {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default(),
-        name: still.name,
+        name: still.name + number.as_str(),
         label: still.label,
         project: still.project,
         comp: still.comp,

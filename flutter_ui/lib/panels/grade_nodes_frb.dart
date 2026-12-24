@@ -947,6 +947,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
 
   void _wheel(PointerSignalEvent event, ({double zoom, Offset at}) view) {
     if (event is! PointerScrollEvent) return;
+    view = _view ?? view;
     final zoom =
         (view.zoom * (wheelDelta(event) > 0 ? 0.9 : 1.1)).clamp(0.3, 2.0);
     // About the pointer: the spot under it stays under it.
@@ -1141,8 +1142,10 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
       onPointerSignal: (e) => _wheel(e, view),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onPanUpdate: (d) =>
-            setState(() => _view = (zoom: view.zoom, at: view.at + d.delta)),
+        onPanUpdate: (d) => setState(() {
+          final now = _view ?? view;
+          _view = (zoom: now.zoom, at: now.at + d.delta);
+        }),
         onTapUp: (_) {
           if (_double.tap()) setState(() => _view = null);
         },

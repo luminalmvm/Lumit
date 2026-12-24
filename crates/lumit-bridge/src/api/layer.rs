@@ -3119,7 +3119,10 @@ impl LayerReference {
                     _ => &[],
                 };
                 let on_group = self.group_stack_holding(&[id])?.unwrap_or_default();
-                let on_clips = clips.iter().flat_map(|c| &c.effects).chain(&on_group);
+                let on_clips = clips
+                    .iter()
+                    .flat_map(|c| c.effects.iter().chain(&c.transition))
+                    .chain(&on_group);
                 let found = layer.effects.iter().chain(on_clips).find(|e| e.id == id);
                 let found = found.cloned().ok_or(BridgeError::InvalidEffect)?;
                 lumit_core::fx::effects::particulate::systems::taken(&layer.effects, found)
@@ -6065,8 +6068,9 @@ impl LayerReference {
     /// [`Self::has_audio`], and what tells a matte or a layer-valued effect
     /// parameter which layers are worth offering.
     ///
-    /// Every synthetic kind draws except the two that carry no pixels at all: a
-    /// Camera (it *is* a viewpoint) and a Null (a transform and nothing else).
+    /// Every synthetic kind draws except the three that carry no pixels at all: a
+    /// Camera (it *is* a viewpoint), a Light and a Null (a transform and nothing
+    /// else).
     /// Footage draws only when its container carries a video stream, so an
     /// audio-only clip answers false. An Audio layer answers false
     /// whatever its file holds — that is what the flag means. Probing costs an
@@ -6079,7 +6083,7 @@ impl LayerReference {
             return Ok(false);
         }
         let item = match layer.kind {
-            K::Camera { .. } | K::Null => return Ok(false),
+            K::Camera { .. } | K::Light { .. } | K::Null => return Ok(false),
             K::Footage { item, .. } => item,
             // Solids, text, precomps, sequences and adjustments all draw.
             _ => return Ok(true),

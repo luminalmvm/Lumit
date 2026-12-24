@@ -312,15 +312,20 @@ class StyleSheet {
       final at =
           line(block.start + block[1]!.length - block[1]!.trimLeft().length);
       final props = <String, String>{};
+      final lines = <String, int>{};
+      var from = block.start + block[1]!.length + 1;
       for (final decl in block[2]!.split(';')) {
+        final here = line(from + decl.length - decl.trimLeft().length);
+        from += decl.length + 1;
         if (decl.trim().isEmpty) continue;
         final colon = decl.indexOf(':');
         if (colon < 0) {
-          problems.add(l10n.styleProblem(at, l10n.styleNoColon(decl.trim())));
+          problems.add(l10n.styleProblem(here, l10n.styleNoColon(decl.trim())));
           continue;
         }
-        props[decl.substring(0, colon).trim()] =
-            decl.substring(colon + 1).trim();
+        final name = decl.substring(0, colon).trim();
+        props[name] = decl.substring(colon + 1).trim();
+        lines[name] = here;
       }
       if (block[1]!.trim() == '@font-face') {
         final family =
@@ -343,7 +348,7 @@ class StyleSheet {
             if (k.startsWith('--')) {
               vars[_key(k)] = v;
             } else {
-              problems.add(l10n.styleProblem(at, l10n.styleRootDashes(k)));
+              problems.add(l10n.styleProblem(lines[k] ?? at, l10n.styleRootDashes(k)));
             }
           });
           continue;
@@ -358,7 +363,7 @@ class StyleSheet {
           if (_properties.contains(_key(k))) {
             known[_key(k)] = v;
           } else {
-            problems.add(l10n.styleProblem(at, l10n.styleNoProperty(k)));
+            problems.add(l10n.styleProblem(lines[k] ?? at, l10n.styleNoProperty(k)));
           }
         });
         rules.add(_Rule(selector, known, rules.length));

@@ -192,7 +192,10 @@ class ScopeGraticulePainter extends CustomPainter {
       // because the vertical is scaled to whatever the tallest bin happens to
       // be and a number on it would be a number about nothing.
       case ScopeKind.histogram:
-        final top = scale == ScopeScale.tenBit ? 1023 : 255;
+        final top = switch (scale) {
+          ScopeScale.percent => 100,
+          ScopeScale.tenBit => 1023,
+        };
         for (final frac in const [0.0, 0.25, 0.5, 0.75, 1.0]) {
           final x = plot.left + plot.width * frac;
           canvas.drawLine(Offset(x, plot.top), Offset(x, plot.bottom), paint);

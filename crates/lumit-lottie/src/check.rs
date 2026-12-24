@@ -195,7 +195,7 @@ pub fn missing_in(feature: Feature, ticked: Players) -> Players {
         Feature::MaskLightenDarken => Players::WEB.or(Players::WEB_CANVAS).or(MOBILE),
         Feature::MaskDifference => Players::WEB.or(Players::WEB_CANVAS).or(MOBILE),
         Feature::MaskExpansion => Players::WEB_CANVAS.or(MOBILE),
-        // Android and Flutter draw a luma matte as an alpha one; iOS has none.
+        // Android draws a luma matte as an alpha one, Flutter shows the matte itself; iOS has none.
         Feature::LumaMatte => MOBILE,
         Feature::OffsetPaths => MOBILE,
         // Per-dimension handles are read by lottie-web and ThorVG; the mobile

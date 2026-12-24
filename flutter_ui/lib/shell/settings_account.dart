@@ -486,19 +486,8 @@ class _BackupRow extends StatelessWidget {
                   value: backup.on,
                   onChanged: backup.setOn,
                 )
-              : LumitTooltip(
-                  message: l10n.backupNeedsPro,
-                  child: IgnorePointer(
-                    child: Opacity(
-                      opacity: 0.4,
-                      child: HouseToggle(
-                        key: const ValueKey('settings-backup-on'),
-                        value: false,
-                        onChanged: backup.setOn,
-                      ),
-                    ),
-                  ),
-                ),
+              : const ProGate(ProFeature.backup,
+                  key: ValueKey('settings-backup-pro')),
         );
       },
     );

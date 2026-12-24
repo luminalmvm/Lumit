@@ -1379,7 +1379,7 @@ const Map<SpeedCurve, double> _curveInfluence = {
   SpeedCurve.fast: 0.34,
   SpeedCurve.slow: 0.35,
   SpeedCurve.hold: 0.36,
-  SpeedCurve.smooth: 0.6,
+  SpeedCurve.smooth: 0.5,
   SpeedCurve.sharp: 0.12,
 };
 
@@ -1390,6 +1390,7 @@ SpeedCurve speedCurveOf(BridgeSideInterp side) {
   for (final MapEntry(:key, :value) in _curveInfluence.entries) {
     if ((side.field0.influence - value).abs() < 0.002) return key;
   }
+  if ((side.field0.influence - 0.6).abs() < 0.002) return SpeedCurve.smooth;
   return SpeedCurve.linear;
 }
 

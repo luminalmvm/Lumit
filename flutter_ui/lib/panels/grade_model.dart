@@ -802,7 +802,8 @@ mixin _GradeModel on State<GradePanelFrb> {
     if (shot == null) return false;
     return _scopeOn(shot) != null
         ? kind == GradeNodeKind.serial
-        : _engine.canAdd(kind, shot);
+        : _engine.canAdd(kind, shot) &&
+            (kind != GradeNodeKind.outside || _node?.name == correctionName);
   }
 
   void _reveal({bool whole = false}) {
@@ -987,7 +988,10 @@ mixin _GradeModel on State<GradePanelFrb> {
       // A row of the shot's own node, once there is one: a layer's rows can be
       // a template's controls, a clip's can't.
       control: switch ((at, _schema[id])) {
-        (final at?, final param?) when shot.clip == null && _shared == null =>
+        (final at?, final param?)
+            when shot.clip == null &&
+                _shared == null &&
+                _scopeOn(shot) == null =>
           switch (
               paramControlRow(shot.layer.internallayerId, at.id, param)) {
             final row? => ControlRow(comp, row),

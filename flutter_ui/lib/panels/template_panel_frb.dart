@@ -138,6 +138,14 @@ class _TemplatePanelFrbState extends State<TemplatePanelFrb> {
     var name = _compName;
     var texts = _texts;
     var ownMenus = _ownMenus;
+    if (comp?.internalid != _readComp) {
+      // Another composition's controls can have the same ids.
+      _picked.clear();
+      _openMenus.clear();
+      _anchor = _lead = _renaming = _renamingGroup = null;
+      _renamingOption = null;
+      _shutGroups.clear();
+    }
     if (moved) {
       _readComp = comp?.internalid;
       _readRevision = revision;

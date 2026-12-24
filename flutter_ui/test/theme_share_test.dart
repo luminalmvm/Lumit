@@ -4,6 +4,7 @@ import 'dart:io' hide Platform;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/state/workspace.dart';
 import 'package:lumit_flutter/theme/custom_theme.dart';
+import 'package:lumit_flutter/theme/style_sheet.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/theme/theme_file.dart';
 import 'package:lumit_flutter/theme/theme_tokens.dart';
@@ -25,6 +26,12 @@ Workspace _workspace(String name) {
 }
 
 void main() {
+  test('a problem names the line it is on', () {
+    final style = StyleSheet.parse(
+        'button {\n  radius: 4;\n  colr: red;\n}\n', name: 'Mine');
+    expect(style.problems.single, startsWith('Line 3:'));
+  });
+
   group('the theme file', () {
     test('a theme survives being written and read', () {
       final made = CustomTheme.from('Mine', LumitTheme.catppuccinMocha());

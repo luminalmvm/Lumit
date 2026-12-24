@@ -529,9 +529,10 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       _footageFrames[id] = null;
       footageInfoOf(entry, asked)?.then((info) {
         if (!mounted) return;
+        // A missing file keeps the eye: what it holds is not known.
+        if (info == null) return;
         setState(() {
-          _hasPicture[id] = info?.videoCodec != null;
-          if (info == null) return;
+          _hasPicture[id] = info.videoCodec != null;
           _footageFrames[id] = footageSourceFrames(info, fpsNum, fpsDen);
           // The answer changes the bounds, and the document has not moved:
           // forget the revision so the next build works them out again.
@@ -875,7 +876,11 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           );
         },
         onShift: (g, delta) {
-          comp.shiftGroup(group: g.id, delta: delta);
+          try {
+            comp.shiftGroup(group: g.id, delta: delta);
+          } catch (_) {
+            context.read<LumitState>().postNotice(l10n.layerIsLocked);
+          }
           ui.model.refresh();
         },
       );
@@ -3135,11 +3140,31 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       context: context,
       position: position,
       count: _selectedKeyCount,
-      onOpenGraph: () => _setMode(TimelineMode.graph),
+      onOpenGraph: _openKeysInGraph,
       onApply: _applyEaseRequest,
       onCopyEase: _copyEase,
       onPasteEase: _pasteEase,
     );
+  }
+
+  /// The graph on the picked lane keys, still picked.
+  void _openKeysInGraph() {
+    if (_graph) return;
+    final paths = {
+      for (final id in _laneKeySelection)
+        if (id.lastIndexOf('#') case final hash when hash > 0)
+          id.substring(0, hash),
+    };
+    final picked = _actionKeySelection(
+        _channelsAt(context.read<LumitUiState>(), [...paths]));
+    _selectedProperties
+      ..clear()
+      ..addAll(paths);
+    _graphKeySelection
+      ..clear()
+      ..addAll(picked);
+    _publishPropertySelection();
+    _setMode(TimelineMode.graph);
   }
 
   void _copyEase() {

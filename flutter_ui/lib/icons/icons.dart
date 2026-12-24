@@ -19,6 +19,7 @@ import 'package:flutter/widgets.dart';
 
 // Prefixed: the widget that draws one glyph of the new set is also called
 // `LumitIcon`, and the enum below owns that name here.
+import '../theme/theme.dart' show LumitTheme;
 import '../widgets/controls/motion.dart' show ToggleGlyph;
 import 'icon_style.dart';
 import 'lumit_icon.dart' as glyph;
@@ -307,6 +308,12 @@ Widget lumitToggle(LumitIcon icon,
 }
 
 String? glyphOf(LumitIcon icon) => _ownGlyph(icon);
+
+bool iconKeepsColours(LumitIcon icon, LumitTheme t) =>
+    switch (_ownGlyph(icon)) {
+      final own? => IconStyle.keepsColours(IconStyle.resolve(own, t)),
+      null => IconStyle.keepsColours(IconStyle.own(icon.name) ?? ''),
+    };
 
 String? _ownGlyph(LumitIcon icon) => switch (icon) {
       LumitIcon.pointer => LumitIcons.select,

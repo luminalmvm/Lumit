@@ -3469,7 +3469,7 @@ List<LayerFoldRow> layerFoldRows({
   // Contents first of the three: a shape layer's art *is* its picture, so it
   // comes before the masks that gate that picture and the effects that process
   // it (docs/06 render order).
-  if (info.shapeContents.isNotEmpty) {
+  if (info.kind == BridgeLayerKind.shape || info.shapeContents.isNotEmpty) {
     final contentsOpen = open.contains(contentsPath(id));
     rows.add(FoldGroupRow(
       path: contentsPath(id),
@@ -3520,12 +3520,19 @@ List<LayerFoldRow> layerFoldRows({
               rows.add(FoldShapePaintRow(item, ShapePaint.combine,
                   depth: depth + 1));
             }
-            // An item combined into the run in front of it lends its **path**
-            // and nothing else: the run is drawn once, with the paint of the
-            // item that starts it. Showing the rest of its rows would be a
-            // page of settings that change nothing, the same refusal a dash
-            // on a fill-only shape already gets.
-            if (item.combine != 0) continue;
+            // An item combined into the run in front of it lends its **path**,
+            // or the size of its drawn shape, and nothing else: the run is
+            // drawn once, with the paint of the item that starts it. Showing
+            // the rest of its rows would be a page of settings that change
+            // nothing, the same refusal a dash on a fill-only shape gets.
+            if (item.combine != 0) {
+              for (final value in item.primitive == null
+                  ? const [ShapeValue.path]
+                  : primitiveValues(item.primitive!.kind)) {
+                rows.add(FoldShapeValueRow(item, value, depth: depth + 1));
+              }
+              continue;
+            }
             // What the inside of the path is painted with comes first,
             // because it is what the rest of the rows modify. A shape with no
             // fill has no colour to show and nothing to ramp.

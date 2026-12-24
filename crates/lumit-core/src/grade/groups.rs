@@ -298,7 +298,7 @@ pub fn set_group(
 
 pub fn create(doc: &Document, shots: &[Shot]) -> Result<(Uuid, Op), GradeError> {
     let id = Uuid::now_v7();
-    let mut n = doc.grade_groups.len() + 1;
+    let mut n = doc.grade_groups.iter().filter(|g| !g.shared).count() + 1;
     while doc
         .grade_groups
         .iter()

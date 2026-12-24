@@ -116,7 +116,8 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
 
   @override
   void dispose() {
-    _commitTyping();
+    // The save redraws panels, which nothing may while this one is taken down.
+    _saveTyping(run: scheduleMicrotask);
     _later?.cancel();
     HardwareKeyboard.instance.removeHandler(_onKey);
     if (_ui.deleteClaim == _deleteClaim) _ui.deleteClaim = _priorDelete;
@@ -369,16 +370,20 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
   }
 
   void _commitTyping() {
+    if (_typing == null) return;
+    _saveTyping();
+    if (mounted) setState(() {});
+  }
+
+  void _saveTyping({void Function(VoidCallback)? run}) {
     final cue = _typing;
     final layer = _entry?.layer;
     if (cue == null) return;
     _typing = null;
     final text = _typeText.text.trim();
-    if (layer == null || text == _typed.trim()) {
-      if (mounted) setState(() {});
-      return;
-    }
-    _try(() => layer.setCueText(cue: cue, text: text));
+    if (layer == null || text == _typed.trim()) return;
+    void save() => _try(() => layer.setCueText(cue: cue, text: text));
+    run == null ? save() : run(save);
   }
 
   void _cancelTyping() => setState(() => _typing = null);

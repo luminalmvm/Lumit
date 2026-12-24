@@ -58,6 +58,12 @@ impl CompositionReference {
                 .map_or("", |i| names[i].1)
         };
 
+        // A reference to a group with nothing switched on in it grades nothing.
+        let draws = |e: &EffectInstance| match lumit_core::fx::effects::grade_group::group_of(e) {
+            Some(id) => lumit_core::grade::groups::group(&doc, id)
+                .is_some_and(|g| g.pre.iter().chain(&g.post).any(|e| e.enabled)),
+            None => true,
+        };
         let mut shots = Vec::new();
         for (row, layer) in comp.layers.iter().enumerate() {
             if !gradeable(layer) {
@@ -79,7 +85,7 @@ impl CompositionReference {
                     end_frame,
                     row: row as u32,
                     label: clip.and_then(|c| c.label).unwrap_or(layer.label),
-                    graded: grade.clone().any(|e| e.enabled),
+                    graded: grade.clone().any(|e| e.enabled && draws(e)),
                     colour_effects: grade.count() as u32,
                 });
             };
@@ -291,7 +297,7 @@ pub(crate) fn shot_in(
         .filter(|l| gradeable(l))
         .ok_or(BridgeError::InvalidLayer)?;
     let clip = match (clip, &layer.kind) {
-        (None, LayerKind::Sequence { .. }) => return Err(BridgeError::InvalidItem),
+        // A Sequence layer with no clip named is its own stack, over them all.
         (None, _) => None,
         (Some(id), LayerKind::Sequence { clips }) => Some(
             clips

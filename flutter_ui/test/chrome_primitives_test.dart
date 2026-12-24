@@ -89,4 +89,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(picks, 1);
   });
+
+  testWidgets('a switch keeps its knob inside its track right to left',
+      (tester) async {
+    await tester.pumpWidget(host(Directionality(
+      textDirection: TextDirection.rtl,
+      child: HouseToggle(value: true, onChanged: (_) {}),
+    )));
+    await tester.pumpAndSettle();
+    final track = tester.getRect(find.byType(AnimatedContainer));
+    final knob = tester.getRect(find.descendant(
+        of: find.byType(AnimatedSlide), matching: find.byType(Container)));
+    expect(knob.left, greaterThanOrEqualTo(track.left));
+    expect(knob.right, lessThan(track.center.dx));
+  });
 }

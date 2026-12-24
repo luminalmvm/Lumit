@@ -108,6 +108,9 @@ pub fn list_effects() -> Vec<BridgeEffectInfo> {
         .filter(|entry| entry.name != lumit_core::fx::effects::template::MATCH_NAME)
         // Nor is a grade group's reference: joining the group adds it.
         .filter(|entry| entry.name != lumit_core::fx::effects::grade_group::GRADE_GROUP)
+        // An empty set of Custom controls has no rows and no way to add one.
+        .filter(|entry| entry.name != "custom_controls")
+        .filter(|entry| !badge::switched_off(&entry.name))
         .collect()
 }
 
@@ -2776,6 +2779,7 @@ pub const BADGE_REASONS: &[&str] = &[
     "lfx_struck_off",
     "too_long",
     "classic_lost",
+    "file_unusable",
 ];
 
 /// What became of the shader one Custom shader instance holds

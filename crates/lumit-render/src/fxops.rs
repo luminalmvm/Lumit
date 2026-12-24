@@ -81,6 +81,15 @@ pub const TABLE_EFFECTS: [&str; 5] = [
 /// cache turned every path a session ever touched into a permanent upload.
 const LUT_CACHE_MAX: usize = 8;
 
+#[must_use]
+pub fn cube_of(path: &str) -> Option<lumit_core::lut::Lut3d> {
+    let text = std::fs::read(path).ok()?;
+    match lumit_core::lut::parse_cube(&lumit_core::text_file::text_of(&text)).ok()? {
+        lumit_core::lut::Lut::Cube3d(cube) => Some(cube),
+        lumit_core::lut::Lut::Cube1d(_) => None,
+    }
+}
+
 /// The parsed-and-uploaded `.cube` files a render can bind, keyed by **path and
 /// last-modified time** and bounded to [`LUT_CACHE_MAX`] entries, most recently
 /// used first (docs/impl/lut.md §4).
@@ -198,11 +207,7 @@ impl LutCache {
         // A stale entry for this path (the file was edited) is replaced, not
         // kept alongside: the old grade is exactly what nobody wants back.
         self.entries.retain(|(p, _, _)| p != path);
-        let text = std::fs::read(path).ok()?;
-        let text = lumit_core::text_file::text_of(&text);
-        let lumit_core::lut::Lut::Cube3d(l) = lumit_core::lut::parse_cube(&text).ok()? else {
-            return None;
-        };
+        let l = cube_of(path)?;
         let loaded = LoadedLut {
             texture: lumit_gpu::fx::common::upload_lut_3d(ctx, l.size as u32, &l.data),
             size: l.size as u32,

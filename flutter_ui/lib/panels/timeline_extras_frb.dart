@@ -4550,7 +4550,10 @@ class _RulerTicksPainter extends CustomPainter {
         d += step) {
       final x = axis.xOf((d - start) * fps);
       canvas.drawLine(Offset(x, 5), Offset(x, mid), paint);
-      _labelAt(d, label).paint(canvas, Offset(x + inset, 4));
+      final words = _labelAt(d, label);
+      final fits = x + inset + words.width <= size.width;
+      words.paint(
+          canvas, Offset(fits ? x + inset : x - inset - words.width, 4));
     }
   }
 

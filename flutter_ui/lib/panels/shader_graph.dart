@@ -464,6 +464,9 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
     _boxMenu(id, ask.at);
   }
 
+  Offset _clearSpot(Offset at) =>
+      graphClearSpot(at, [for (final b in _boxes()) b.rect]);
+
   bool Function()? _priorConsoleClaim;
 
   bool _consoleClaim() {
@@ -491,6 +494,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
   Future<void> _openConsole(Offset at,
       {bool byKey = false, Map<String, dynamic>? onWire}) async {
     if (_searching) return;
+    if (byKey) at = _clearSpot(at);
     setState(() => _searching = true);
     final kinds = _kinds ??= listShaderNodes();
     try {
@@ -1133,7 +1137,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
           : null,
       onAddNode: _selection.length == 1 ? _addAfterOf(id) : null,
       onCopy: resultAlone ? null : _copySelected,
-      onPaste: () => _paste(_toCanvas(const Offset(80, 80))),
+      onPaste: () => _paste(_clearSpot(_toCanvas(const Offset(80, 80)))),
       canPaste: _copied != null,
       onDuplicate: resultAlone ? null : _duplicateSelected,
       onDisconnectAll: !wired

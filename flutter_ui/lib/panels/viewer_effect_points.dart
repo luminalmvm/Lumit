@@ -36,6 +36,7 @@ import 'effect_param_row_frb.dart'
         EffectStackEditor,
         cachedListPairs,
         cachedListParameters,
+        disabledParams,
         scalarValueAt,
         seededStart;
 import 'graph_panel.dart' show drivenParamsOf;
@@ -375,7 +376,11 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
         final whole = (layerId == owner && picked.contains(fx.id)) ||
             rows.contains(path);
         final params = cachedListParameters(fx.name);
+        final greyed =
+            disabledParams(fx.name, {for (final v in fx.values) v.id: v.value});
         for (final pair in cachedListPairs(fx.name)) {
+          // A greyed row is read by nothing, so it has no mark to drag.
+          if (greyed.contains(pair.x)) continue;
           // Denoise's sample is a square, drawn by its own layer.
           if (fx.name == denoiseMatchName && pair.x == sampleX) continue;
           // A Correction's windows have handles of their own.

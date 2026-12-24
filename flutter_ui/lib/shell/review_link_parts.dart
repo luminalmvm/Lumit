@@ -455,7 +455,8 @@ class ReviewLinkRow extends StatelessWidget {
           decoration: BoxDecoration(
             color: chosen ? t.m.fill : t.m.wash.withValues(alpha: t.m.wash.a * lit),
             border: chosen
-                ? Border(left: BorderSide(color: t.m.inkAt(0), width: 2))
+                ? BorderDirectional(
+                    start: BorderSide(color: t.m.inkAt(0), width: 2))
                 : null,
           ),
           child: Row(

@@ -503,8 +503,12 @@ MenuEntry trackCameraRow(LumitState app, LumitUiState ui) => MenuEntry(
           }
           for (final fx in entry.layer.getInfo().effects) {
             if (fx.name != _cameraTrack) continue;
-            fireEffectAction(
-                layer: entry.layer, effect: fx.id, param: 'analyse');
+            try {
+              fireEffectAction(
+                  layer: entry.layer, effect: fx.id, param: 'analyse');
+            } catch (_) {
+              app.postNotice(l10n.actionNotStarted);
+            }
             return;
           }
         },

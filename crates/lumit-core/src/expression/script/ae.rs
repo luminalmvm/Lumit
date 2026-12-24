@@ -431,6 +431,13 @@ fn find_param(inst: &EffectInstance, name: &str) -> Option<(usize, Option<usize>
     if let Some(i) = crate::fx::effects::custom_controls::id_of(inst, name).and_then(at) {
         return Some((i, None));
     }
+    // An imported point came in as two controls, one for each way.
+    let half = |way: &str| {
+        crate::fx::effects::custom_controls::id_of(inst, &format!("{name} {way}")).and_then(at)
+    };
+    if let (Some(x), Some(y)) = (half("x"), half("y")) {
+        return Some((x, Some(y)));
+    }
     if let Some(def) = crate::fx::builtins::def(&inst.effect.match_name) {
         let schema = def.schema();
         let row = schema

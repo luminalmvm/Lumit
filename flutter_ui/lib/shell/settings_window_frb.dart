@@ -2797,7 +2797,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               if (mapping.control.kind == BridgeMidiKind.cc) ...[
                 const SizedBox(width: 6),
                 SizedBox(
-                  width: _ddNarrow,
+                  width: 190,
                   height: settingsControlHeight,
                   child: BareDropdown<BridgeMidiEncoding>(
                     value: mapping.encoding,
@@ -4851,7 +4851,11 @@ class _ChordCellState extends State<_ChordCell> {
         ? l10n.keymapPressAShortcut
         : chord.isEmpty
             ? l10n.keymapNotSet
-            : chordLabel(chord);
+            : {
+                chord,
+                ...widget.keymap
+                    .chordsOf(widget.binding.context, widget.binding.action),
+              }.map(chordLabel).join(' · ');
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [

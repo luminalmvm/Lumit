@@ -77,6 +77,27 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('the window closes with its composition', (tester) async {
+      final p = await open(tester);
+      p.state.project!.getItems().first.delete();
+      await settleFrb(tester,
+          until: () => find.text(l10n.vectorTitle).evaluate().isEmpty);
+      expect(find.text(l10n.vectorTitle), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a name typed without an ending gets one', (tester) async {
+      await open(tester);
+      final field = find.descendant(
+          of: find.byKey(const ValueKey<String>('vector-path')),
+          matching: find.byType(EditableText));
+      await tester.enterText(field, '/films/logo.v2');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(tester.widget<EditableText>(field).controller.text,
+          '/films/logo.v2.json');
+    });
+
     testWidgets('a file already there is asked about', (tester) async {
       await open(tester);
       final dir = Directory.systemTemp.createTempSync('lumit-vector');

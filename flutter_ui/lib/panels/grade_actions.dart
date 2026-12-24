@@ -631,6 +631,13 @@ Future<void> _solveOn(
     if (rows != null && rows.isNotEmpty) {
       _writeRows(ui, shot, id, rows, frame);
       wrote = true;
+      return;
+    }
+    app.postNotice(l10n.gradeNothingToRead);
+    if (node == null) {
+      shot.layer.setEffects(
+          effects: shotHandles(shot).where((h) => h.id() != id).toList(),
+          clip: shot.clip);
     }
   } catch (_) {
     // The shot went, or the solver had nothing to read.
