@@ -387,8 +387,8 @@ impl<'a> Edit<'a> {
 
     fn time_on(&self, row: Option<Uuid>, frame: i64) -> Cut<Rational> {
         use lumit_core::group::retime::{moment_shown, GroupClocks};
-        let clocks = GroupClocks::new(self.comp);
-        match row.and_then(|row| moment_shown(self.comp, &clocks, row, frame)) {
+        let clocks = GroupClocks::new(&self.comp);
+        match row.and_then(|row| moment_shown(&self.comp, &clocks, row, frame)) {
             Some(at) => Ok(at.0),
             None => self.time(frame),
         }
