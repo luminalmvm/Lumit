@@ -71,6 +71,7 @@ ENGINE = Area(
     extra=[
         "flutter_ui/assets/fonts",
         "web-docs/src/content/docs/reference/scripting.md",
+        "web/public/projects",
     ],
 )
 APP = only("flutter_ui")
