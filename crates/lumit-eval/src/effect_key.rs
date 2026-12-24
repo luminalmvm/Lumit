@@ -396,6 +396,10 @@ pub(super) fn feed_effect_stack(
             for beat in &markers.beats {
                 feed_f64(h, *beat);
             }
+            let clocks = lumit_core::group::retime::GroupClocks::new(comp);
+            for group in marker_layer.map_or(&[][..], |l| clocks.groups(l.id)) {
+                let _ = serde_json::to_writer(&mut *h, &group.retime);
+            }
         }
         // **A points history.** An effect that declares Trail's two rows reads
         // the stream wired into it again at earlier times, one for each

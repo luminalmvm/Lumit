@@ -1,0 +1,110 @@
+use super::*;
+use crate::anim::{Animation, Keyframe, Property, SideInterp};
+use crate::fx::markers::MarkerContext;
+use crate::group::{retime::GroupClocks, LayerGroup};
+use crate::markers::Marker;
+use crate::time::Rational;
+
+struct Knocks;
+
+impl AudioTap for Knocks {
+    fn samples(&self, _: Uuid, _: f64, _: f64, _: &mut Vec<f32>) -> Option<f64> {
+        None
+    }
+
+    fn onsets(
+        &self,
+        _: Option<Uuid>,
+        _: Option<Uuid>,
+        _: u32,
+        until: f64,
+        _: &dyn Fn(f64) -> f64,
+        out: &mut Vec<(f64, f32)>,
+    ) -> bool {
+        out.extend([(1.0, 1.0), (3.0, 1.0)]);
+        out.retain(|(t, _)| *t <= until);
+        true
+    }
+
+    fn levels(
+        &self,
+        _: Option<Uuid>,
+        _: Option<Uuid>,
+        _: u32,
+        until: f64,
+        out: &mut Vec<(f64, f32)>,
+    ) -> bool {
+        out.extend((0..8).map(|i| (f64::from(i) * 0.5, f32::from(u8::from(i == 2 || i == 6)))));
+        out.retain(|(t, _)| *t <= until);
+        true
+    }
+}
+
+#[test]
+fn beats_reach_a_layer_in_a_retimed_group_when_they_are_heard() {
+    let key = |s: i64, value: f64| Keyframe {
+        time: Rational::new(s, 1).unwrap(),
+        value,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    };
+    for speed in [0.5, 2.0] {
+        let context = staged(Vec::new(), LayerGraph::default());
+        let mut doc = (*context.document).clone();
+        let comp = doc.comp_mut(context.comp.unwrap()).unwrap();
+        for s in [1, 3] {
+            let at = Rational::new(s, 1).unwrap();
+            comp.markers.push(Marker::beat(Uuid::now_v7(), at, 1.0));
+        }
+        let member = context.layer.unwrap();
+        comp.groups.push(LayerGroup {
+            id: Uuid::now_v7(),
+            name: "Retimed".into(),
+            label: 0,
+            position: None,
+            pass_through: false,
+            retime: Some(Property {
+                animation: Animation::Keyframed(vec![key(0, 0.0), key(5, 5.0 * speed)]),
+                ..Property::fixed(0.0)
+            }),
+            members: vec![member],
+            effects: Vec::new(),
+        });
+        let comp = comp.clone();
+        let context = Arc::new(ExpressionContext {
+            document: Arc::new(doc),
+            ..(*context).clone()
+        });
+        for events in [
+            beat_trigger::EVENTS_MARKERS,
+            beat_trigger::EVENTS_DETECTED,
+            beat_trigger::EVENTS_LEVEL,
+        ] {
+            let mut node = inst("beat_trigger");
+            set_choice(&mut node, "events", events);
+            let read =
+                |port, t: f64| driver_out(&node, port, t * speed, context.clone(), Some(&Knocks));
+            let counts = [0.9, 1.0, 2.9, 3.0].map(|t| read("count", t));
+            assert_eq!(counts, [0.0, 1.0, 1.0, 2.0], "{events} at {speed}");
+            let pulses = [0.9, 1.0, 3.0].map(|t| read("pulse", t));
+            assert_eq!(pulses, [0.0, 1.0, 1.0], "{events} at {speed}");
+        }
+        let layer = comp.layers.iter().find(|l| l.id == member).unwrap();
+        let heard = vec![speed, 3.0 * speed];
+        assert_eq!(MarkerContext::for_layer(&comp, layer).beats, heard);
+        let clocks = GroupClocks::new(&comp);
+        let own = clocks.on_clock(&comp, clocks.on(member, 1.0));
+        assert_eq!(MarkerContext::for_layer(&own, layer).beats, heard);
+        let mut typed = comp.clone();
+        typed.duration = crate::time::Duration(Rational::new(4, 1).unwrap());
+        typed.beat_grid = Some(crate::markers::BeatGrid {
+            by_hand: true,
+            ..crate::markers::BeatGrid::new(30.0, Rational::new(1, 1).unwrap())
+        });
+        assert_eq!(MarkerContext::for_layer(&typed, layer).beats, heard);
+        typed
+            .markers
+            .retain(|m| m.time.0 != Rational::new(3, 1).unwrap());
+        assert_eq!(MarkerContext::for_layer(&typed, layer).beats, heard);
+    }
+}

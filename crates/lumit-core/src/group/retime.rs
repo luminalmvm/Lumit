@@ -6,6 +6,7 @@ use uuid::Uuid;
 use super::{order::GroupOrder, LayerGroup};
 use crate::anim::{Animation, Property};
 use crate::model::{Composition, Layer};
+use crate::time::Rational;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Moment {
@@ -70,10 +71,7 @@ impl<'a> GroupClocks<'a> {
     }
 
     pub fn comp_time(&self, layer: Uuid, time: f64) -> f64 {
-        self.groups(layer)
-            .iter()
-            .filter_map(|group| group.retime.as_ref())
-            .fold(time, |time, curve| curve.value_at(time))
+        through(self.groups(layer), time)
     }
 
     pub fn local_time(&self, layer: &Layer, time: f64) -> f64 {
@@ -123,10 +121,7 @@ impl<'a> GroupClocks<'a> {
         Some(On {
             layer,
             depth,
-            frame: groups
-                .iter()
-                .filter_map(|group| group.retime.as_ref())
-                .fold(frame, |time, curve| curve.value_at(time)),
+            frame: through(groups, frame),
             tag: (1.0 + (id.as_u128() & 0xffff) as f64) * f64::from(1 << 20),
         })
     }
@@ -143,8 +138,22 @@ impl<'a> GroupClocks<'a> {
                 group.retime = None;
             }
         }
+        for marker in &mut comp.markers {
+            let own = through(off, marker.time.0.to_f64());
+            if let Ok(own) = Rational::from_f64_on_grid(own, Rational::FLICK_DEN) {
+                marker.time.0 = own;
+            }
+        }
+        comp.markers.sort_by_key(|marker| marker.time.0);
         Cow::Owned(comp)
     }
+}
+
+fn through(groups: &[&LayerGroup], time: f64) -> f64 {
+    groups
+        .iter()
+        .filter_map(|group| group.retime.as_ref())
+        .fold(time, |time, curve| curve.value_at(time))
 }
 
 pub fn active(group: &LayerGroup) -> bool {

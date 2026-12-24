@@ -28,6 +28,7 @@ use crate::fx::{
     registry::EffectMetadata, registry::Signature, schema::EffectSchema, schema::EnabledCond,
     schema::EnabledWhen, schema::Port, schema::PortType,
 };
+use crate::group::retime::GroupClocks;
 use lumit_fx_macros::Effect;
 
 pub const MATCH_NAME: &str = "beat_trigger";
@@ -241,16 +242,18 @@ fn events(cx: &DriverCx<'_>, p: &BeatTrigger) -> (f64, Vec<f64>) {
     }
     // The sound runs on the comp's clock, this layer on its own.
     let offset = own.map_or(0.0, |l| l.start_offset.0.to_f64());
+    let clocks = GroupClocks::new(comp);
+    let retimed = own.filter(|l| !clocks.groups(l.id).is_empty());
+    let local = |t: f64| retimed.map_or(t - offset, |l| clocks.local_time(l, t));
+    let until = retimed.map_or(lt + offset, |_| comp.duration.0.to_f64());
     let at = |id: &str, comp_t: f64, or: f32| {
-        cx.inst
-            .float_at(id, comp_t - offset)
-            .unwrap_or(f64::from(or))
+        cx.inst.float_at(id, local(comp_t)).unwrap_or(f64::from(or))
     };
     let mut found = Vec::new();
     let mut events = Vec::new();
     if p.events == EVENTS_DETECTED {
         let sensitivity = |t: f64| at("sensitivity", t, p.sensitivity);
-        if tap.onsets(layer, clip, p.band, lt + offset, &sensitivity, &mut found) {
+        if tap.onsets(layer, clip, p.band, until, &sensitivity, &mut found) {
             // Of two beats closer than the gap, the stronger stands: the
             // Beats panel's own rule.
             let mut kept: Vec<(f64, f32)> = Vec::with_capacity(found.len());
@@ -264,9 +267,9 @@ fn events(cx: &DriverCx<'_>, p: &BeatTrigger) -> (f64, Vec<f64>) {
                     _ => kept.push(beat),
                 }
             }
-            events.extend(kept.iter().map(|(t, _)| t - offset));
+            events.extend(kept.iter().map(|(t, _)| local(*t)));
         }
-    } else if tap.levels(layer, clip, p.band, lt + offset, &mut found) {
+    } else if tap.levels(layer, clip, p.band, until, &mut found) {
         let mut below = true;
         let mut last: Option<f64> = None;
         for (t, level) in found {
@@ -275,11 +278,14 @@ fn events(cx: &DriverCx<'_>, p: &BeatTrigger) -> (f64, Vec<f64>) {
                 last.is_none_or(|l| fps <= 0.0 || t - l >= at("hold_off", t, p.hold_off) / fps);
             if over && below && ready {
                 last = Some(t);
-                events.push(t - offset);
+                events.push(local(t));
             }
             below = !over;
         }
     }
     events.retain(|e| *e <= lt);
+    if retimed.is_some() {
+        events.sort_by(f64::total_cmp);
+    }
     (fps, events)
 }
