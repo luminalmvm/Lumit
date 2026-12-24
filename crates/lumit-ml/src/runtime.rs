@@ -69,6 +69,12 @@ pub(crate) fn took(provider: &'static str) {
     let _ = TAKEN.set(provider);
 }
 
+#[must_use]
+pub fn other_provider() -> Option<&'static str> {
+    let other = if provider() == CPU { PROVIDER } else { CPU };
+    (other != provider()).then_some(other)
+}
+
 static TAKEN: OnceLock<&'static str> = OnceLock::new();
 
 /// The environment variable that turns "no model runtime" from a skip into a

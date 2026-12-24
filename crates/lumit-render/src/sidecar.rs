@@ -51,6 +51,16 @@ pub(crate) fn write(dir: &Path, name: &str, bytes: &[u8]) {
     }
 }
 
+pub(crate) fn newest<K>(dir: &Path, names: impl Iterator<Item = (K, String)>) -> Option<K> {
+    names
+        .filter_map(|(key, name)| {
+            let written = std::fs::metadata(dir.join(name)).ok()?.modified().ok()?;
+            Some((key, written))
+        })
+        .reduce(|best, next| if next.1 > best.1 { next } else { best })
+        .map(|(key, _)| key)
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {

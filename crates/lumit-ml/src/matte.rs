@@ -274,10 +274,15 @@ pub fn installed(arch: MatteArch) -> bool {
 /// pack at all, and installing the runtime renames them.
 #[must_use]
 pub fn identity(arch: MatteArch) -> Option<[u8; 32]> {
+    identity_on(arch, runtime::provider())
+}
+
+#[must_use]
+pub fn identity_on(arch: MatteArch, provider: &str) -> Option<[u8; 32]> {
     if matches!(runtime::status(), runtime::RuntimeStatus::Missing) {
         return None;
     }
-    installed_pack(arch).map(|installed| store::identity(&installed.manifest))
+    installed_pack(arch).map(|installed| store::identity_on(&installed.manifest, provider))
 }
 
 /// The installed matte pack of that family, or `None` when none is installed.

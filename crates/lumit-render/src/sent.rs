@@ -20,12 +20,16 @@ use crate::{planes, roto, sidecar, track};
 pub fn files(doc: &Document) -> Vec<(Uuid, PathBuf)> {
     let mut out = Vec::new();
     if let Some(dir) = planes::cache_dir() {
-        let jobs = planes::warm_jobs(doc).into_iter();
-        out.extend(jobs.filter_map(|job| Some((job.instance, dir.join(job.key?.file_name())))));
+        out.extend(planes::warm_jobs(doc).into_iter().filter_map(|job| {
+            let key = planes::filed::filed(&dir, &job).or(job.key)?;
+            Some((job.instance, dir.join(key.file_name())))
+        }));
     }
     if let Some(dir) = roto::cache_dir() {
-        let jobs = roto::warm_jobs(doc).into_iter();
-        out.extend(jobs.filter_map(|job| Some((job.instance, dir.join(job.key?.file_name())))));
+        out.extend(roto::warm_jobs(doc).into_iter().filter_map(|job| {
+            let key = roto::filed::filed(&dir, &job).or(job.key)?;
+            Some((job.instance, dir.join(key.file_name())))
+        }));
     }
     if let Some(dir) = track::cache_dir() {
         let jobs = tracks(doc).into_iter();

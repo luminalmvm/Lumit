@@ -217,6 +217,11 @@ pub fn find(task: Task) -> Option<Installed> {
 /// and a pack can change them without changing its version.
 #[must_use]
 pub fn identity(manifest: &Manifest) -> [u8; 32] {
+    identity_on(manifest, runtime::provider())
+}
+
+#[must_use]
+pub fn identity_on(manifest: &Manifest, provider: &str) -> [u8; 32] {
     let mut out = [0u8; 32];
     if let Some(platform) = manifest.platform() {
         for download in &platform.downloads {
@@ -227,7 +232,7 @@ pub fn identity(manifest: &Manifest) -> [u8; 32] {
     }
     let (provider, numbers) = match manifest.model.as_ref().map(|model| &model.arch) {
         Some(Arch::DeepFilter(names)) => (runtime::CPU, serde_json::to_string(names).ok()),
-        _ => (runtime::provider(), None),
+        _ => (provider, None),
     };
     let mut fold = 0xcbf2_9ce4_8422_2325_u64;
     let parts = [manifest.id.as_str(), manifest.version.as_str(), provider];
@@ -277,7 +282,7 @@ pub fn installed_identity(task: Task) -> Option<[u8; 32]> {
             }
         }
     }
-    let answer = named_pack(task);
+    let answer = installed_identity_on(task, provider);
     // Taken again rather than held across the reading above: the first reading
     // of a run walks the addons folder, and no other thread may be made to
     // wait on that (14-ENGINEERING-RULES §1.3).
@@ -303,7 +308,8 @@ type Known = Option<(u64, &'static str, Vec<(Task, Option<[u8; 32]>)>)>;
 
 static KNOWN: Mutex<Known> = Mutex::new(None);
 
-fn named_pack(task: Task) -> Option<[u8; 32]> {
+#[must_use]
+pub fn installed_identity_on(task: Task, provider: &str) -> Option<[u8; 32]> {
     // A pack with nothing to run it paints nothing, so those frames are the
     // built-in engine's and have to be named as the built-in engine's. The
     // moment the runtime arrives the folder's generation moves and the key
@@ -311,7 +317,7 @@ fn named_pack(task: Task) -> Option<[u8; 32]> {
     if matches!(runtime::status(), runtime::RuntimeStatus::Missing) {
         return None;
     }
-    find(task).map(|installed| identity(&installed.manifest))
+    find(task).map(|installed| identity_on(&installed.manifest, provider))
 }
 
 fn read(path: &Path) -> Option<Installed> {

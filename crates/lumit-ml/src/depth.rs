@@ -89,10 +89,15 @@ pub fn installed(wanted: DepthFamily) -> bool {
 
 #[must_use]
 pub fn identity(wanted: DepthFamily) -> Option<[u8; 32]> {
+    identity_on(wanted, runtime::provider())
+}
+
+#[must_use]
+pub fn identity_on(wanted: DepthFamily, provider: &str) -> Option<[u8; 32]> {
     if matches!(runtime::status(), runtime::RuntimeStatus::Missing) {
         return None;
     }
-    installed_pack(wanted).map(|installed| store::identity(&installed.manifest))
+    installed_pack(wanted).map(|installed| store::identity_on(&installed.manifest, provider))
 }
 
 impl Depth {

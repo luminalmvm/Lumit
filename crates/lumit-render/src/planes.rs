@@ -119,12 +119,8 @@ impl PlaneSettings {
             // answers with the largest pack of the task, so with two families
             // installed every run would be named after one of them and
             // updating the other would rename nothing.
-            identity: match task {
-                PlaneTask::Depth => lumit_ml::depth::identity(depth_family(rows.model)),
-                PlaneTask::Matte => lumit_ml::matte::identity(matte_arch(rows.model)),
-            }
-            .unwrap_or_default(),
-            provider: provider_code(),
+            identity: filed::identity(task, rows.model, lumit_ml::runtime::provider()),
+            provider: provider_code(lumit_ml::runtime::provider()),
             downsample: rows.detail,
         })
     }
@@ -153,8 +149,8 @@ pub fn ml_task(task: PlaneTask) -> lumit_ml::manifest::Task {
 /// and the one the platform asks for first before that (§7): an answer made on
 /// the processor because the accelerator would not register is never served
 /// under the accelerator's name.
-fn provider_code() -> u32 {
-    match lumit_ml::runtime::provider() {
+fn provider_code(provider: &str) -> u32 {
+    match provider {
         "DirectML" => 1,
         "CoreML" => 2,
         _ => 0,
@@ -217,7 +213,14 @@ impl PlaneKey {
     fn named(media_hash: &blake3::Hasher, settings: PlaneSettings, rendered: bool) -> Self {
         let mut media = [0u8; 16];
         media.copy_from_slice(&media_hash.finalize().as_bytes()[..16]);
+        PlaneKey {
+            media,
+            run: Self::run_of(settings),
+            rendered,
+        }
+    }
 
+    fn run_of(settings: PlaneSettings) -> [u8; 16] {
         let mut h = blake3::Hasher::new();
         h.update(b"lumit-planes/run/");
         h.update(&FORMAT_VERSION.to_le_bytes());
@@ -225,11 +228,7 @@ impl PlaneKey {
         settings.feed(&mut h);
         let mut run = [0u8; 16];
         run.copy_from_slice(&h.finalize().as_bytes()[..16]);
-        PlaneKey {
-            media,
-            run,
-            rendered,
-        }
+        run
     }
 
     fn prefix(&self) -> String {
@@ -1065,10 +1064,10 @@ pub(crate) fn run(job: PlaneJob, cancel: &AtomicBool) {
     // What a cancelled run left behind, when this Analyse is the one that
     // carries on from it.
     let mut resume = None;
-    if let Some(hit) = key
-        .zip(dir.as_deref())
-        .and_then(|(key, d)| read_sidecar(d, key))
-    {
+    let found = dir
+        .as_deref()
+        .and_then(|d| Some((d, filed::filed(d, &job)?)));
+    if let Some(hit) = found.and_then(|(d, key)| read_sidecar(d, key)) {
         // A whole run answers anybody, and a partial one answers a warm pass.
         // An **Analyse** over a partial run falls through instead, which is the
         // resume a cancelled run is owed.
@@ -1090,7 +1089,7 @@ pub(crate) fn run(job: PlaneJob, cancel: &AtomicBool) {
         // of what makes a plane what it is, so they are offered to the run that
         // carries on from them. What may actually be kept is [`analyse`]'s to
         // say. A comp's are not offered, for the reason above.
-        resume = (!rendered).then_some(hit);
+        resume = (!rendered && key == found.map(|(_, key)| key)).then_some(hit);
     }
     if !job.analyse {
         // A warm pass found nothing. That is not a failure and must not look
@@ -1413,6 +1412,7 @@ pub fn warm(jobs: Vec<PlaneJob>) {
 }
 
 pub mod blend;
+pub(crate) mod filed;
 mod folder;
 mod lazy;
 pub mod steady;
