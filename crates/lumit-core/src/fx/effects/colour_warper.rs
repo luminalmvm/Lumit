@@ -224,4 +224,8 @@ impl EffectDef for ColourWarperDef {
             px.copy_from_slice(&out);
         }
     }
+
+    fn stays_on_art(&self) -> bool {
+        true
+    }
 }
