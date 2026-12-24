@@ -527,6 +527,7 @@ impl FxEngine {
             wave_warp: kernel!("wavewarp", "fx-wave-warp", "wave_warp"),
             bezier_warp: kernel!("bezierwarp", "fx-bezier-warp", "bezier_warp"),
             mesh_warp: kernel!("meshwarp", "fx-mesh-warp", "mesh_warp"),
+            mesh_places: kernel!("meshwarp", "fx-mesh-warp", "mesh_places"),
             warp: kernel!("warp", "fx-warp", "warp"),
             roughen_edges: pipeline(&roughen_edges_mod, "fx-roughen-edges", "roughen_edges"),
             median: kernel!("median", "fx-median", "median"),

@@ -1,12 +1,12 @@
 // Mesh warp: the picture bent by a grid of points, as After Effects' Mesh Warp.
-// Mirrors lumit_core::fx::effects::mesh_warp op for op (§1.6: the CPU is the
+// Mirrors lumit_core::fx::effects::mesh_warp (§1.6: the CPU is the
 // oracle).
 //
 // The crossings are fractions of the frame, row by row, each with its row and
-// column handle. Each cell is a bicubic Bezier patch, and every pixel solves it
-// backwards by Newton's method: from its own place first, then from the
-// crossing nearest it and the two beside that one. Outside the bent grid is
-// transparent.
+// column handle. Each cell is a bicubic Bezier patch, solved backwards by
+// Newton's method: one place in every 8 by 8 first, and the pixels between four
+// that agree from there. Any other pixel starts from its own place, then from the
+// crossing nearest it and the two beside that. Off the grid is transparent.
 
 struct Params {
     rows: u32,
@@ -23,7 +23,7 @@ struct Params {
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
-@group(0) @binding(1) var orig: texture_2d<f32>;
+@group(0) @binding(1) var solved: texture_2d<f32>;
 @group(0) @binding(2) var dst: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(3) var<uniform> p: Params;
 @group(0) @binding(4) var matte: texture_2d<f32>;
@@ -32,6 +32,10 @@ const MIN_DET: f32 = 1e-12;
 const MAX_RESIDUAL_PX: f32 = 1.0;
 const SNAP_PX: f32 = 1e-3;
 const SETTLED: f32 = 1e-5;
+const NEARLY: f32 = 5e-4;
+const AGREE: f32 = 0.01;
+const APART: i32 = 8;
+const UNSOLVED: f32 = -9.0;
 
 fn tap(x: i32, y: i32, size: vec2<i32>) -> vec4<f32> {
     let inside = x >= 0 && x < size.x && y >= 0 && y < size.y;
@@ -111,26 +115,29 @@ fn surface(u: f32, v: f32) -> Surface {
     return out;
 }
 
+fn step_to(sf: Surface, t: vec2<f32>) -> vec3<f32> {
+    let f = sf.s - t;
+    let det = sf.su.x * sf.sv.y - sf.su.y * sf.sv.x;
+    let inv = 1.0 / det;
+    return vec3<f32>(
+        (f.x * sf.sv.y - f.y * sf.sv.x) * inv,
+        (sf.su.x * f.y - sf.su.y * f.x) * inv,
+        det);
+}
+
 fn solve(start: vec2<f32>, t: vec2<f32>) -> vec2<f32> {
-    var u = start.x;
-    var v = start.y;
+    var uv = start;
     for (var k = 0u; k < p.steps; k = k + 1u) {
-        let sf = surface(u, v);
-        let f = sf.s - t;
-        let det = sf.su.x * sf.sv.y - sf.su.y * sf.sv.x;
-        if (abs(det) < MIN_DET) {
+        let d = step_to(surface(uv.x, uv.y), t);
+        if (abs(d.z) < MIN_DET) {
             break;
         }
-        let inv = 1.0 / det;
-        let du = (f.x * sf.sv.y - f.y * sf.sv.x) * inv;
-        let dv = (sf.su.x * f.y - sf.su.y * f.x) * inv;
-        u = u - du;
-        v = v - dv;
-        if (max(abs(du), abs(dv)) < SETTLED) {
+        uv = uv - d.xy;
+        if (max(abs(d.x), abs(d.y)) < SETTLED) {
             break;
         }
     }
-    return vec2<f32>(u, v);
+    return uv;
 }
 
 fn past_the_grid(t: vec2<f32>) -> bool {
@@ -144,12 +151,59 @@ fn past_the_grid(t: vec2<f32>) -> bool {
     return false;
 }
 
-fn lands(uv: vec2<f32>, t: vec2<f32>, fw: f32, fh: f32) -> bool {
-    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
-        return false;
+fn misses(uv: vec2<f32>, t: vec2<f32>) -> f32 {
+    let off = abs(surface(uv.x, uv.y).s - t) * p.frame.zw;
+    return max(off.x, off.y);
+}
+
+fn on_grid(uv: vec2<f32>) -> bool {
+    return uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0;
+}
+
+fn lands(uv: vec2<f32>, t: vec2<f32>) -> bool {
+    return on_grid(uv) && misses(uv, t) <= MAX_RESIDUAL_PX;
+}
+
+@compute @workgroup_size(8, 8)
+fn mesh_places(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let at = vec2<i32>(gid.xy);
+    if (any(at >= vec2<i32>(textureDimensions(dst)))) {
+        return;
     }
-    let s = surface(uv.x, uv.y).s;
-    return max(abs((s.x - t.x) * fw), abs((s.y - t.y) * fh)) <= MAX_RESIDUAL_PX;
+    let t = (vec2<f32>(at * APART) - p.frame.xy) / p.frame.zw;
+    let uv = solve(t, t);
+    var kept = vec4<f32>(UNSOLVED);
+    if (all(abs(uv - 0.5) < vec2<f32>(1.0)) && misses(uv, t) <= MAX_RESIDUAL_PX) {
+        let whole = round(uv * 1024.0) / 1024.0;
+        kept = vec4<f32>(whole, uv - whole);
+    }
+    textureStore(dst, at, kept);
+}
+
+fn from_neighbours(xy: vec2<i32>, t: vec2<f32>) -> vec3<f32> {
+    let c = xy / APART;
+    let part = (vec2<f32>(xy - c * APART) + 0.5) / f32(APART);
+    let a = textureLoad(solved, c, 0);
+    let b = textureLoad(solved, c + vec2<i32>(1, 0), 0);
+    let d = textureLoad(solved, c + vec2<i32>(0, 1), 0);
+    let e = textureLoad(solved, c + vec2<i32>(1, 1), 0);
+    if (min(min(a.x, b.x), min(d.x, e.x)) < -1.0) {
+        return vec3<f32>(0.0);
+    }
+    let kept = mix(mix(a, b, part.x), mix(d, e, part.x), part.y);
+    var uv = kept.xy + kept.zw;
+    for (var k = 0; k < 3; k = k + 1) {
+        let by = step_to(surface(uv.x, uv.y), t);
+        let far = max(abs(by.x), abs(by.y));
+        if (abs(by.z) < MIN_DET || !(far < AGREE)) {
+            break;
+        }
+        uv = uv - by.xy;
+        if (far < NEARLY) {
+            return vec3<f32>(uv, select(0.0, 1.0, on_grid(uv)));
+        }
+    }
+    return vec3<f32>(0.0);
 }
 
 @compute @workgroup_size(8, 8)
@@ -167,12 +221,17 @@ fn mesh_warp(@builtin(global_invocation_id) gid: vec3<u32>) {
     let px = f32(xy.x) + 0.5;
     let py = f32(xy.y) + 0.5;
     let t = vec2<f32>((px - ox) / fw, (py - oy) / fh);
-    if (past_the_grid(t)) {
+    let near = from_neighbours(xy, t);
+    var uv = near.xy;
+    var found = near.z > 0.0;
+    if (!found && past_the_grid(t)) {
         textureStore(dst, xy, o * (1.0 - p.mix_amt));
         return;
     }
-    var uv = solve(t, t);
-    var found = lands(uv, t, fw, fh);
+    if (!found) {
+        uv = solve(t, t);
+        found = lands(uv, t);
+    }
     if (!found) {
         // From the crossing nearest the pixel, for a point dragged far.
         var best = 3.4e38;
@@ -202,7 +261,7 @@ fn mesh_warp(@builtin(global_invocation_id) gid: vec3<u32>) {
                 f32(clamp(c + dc, 0, i32(p.cols))) / f32(p.cols),
                 f32(clamp(r + dr, 0, i32(p.rows))) / f32(p.rows));
             uv = solve(start, t);
-            found = lands(uv, t, fw, fh);
+            found = lands(uv, t);
         }
     }
     var v4 = vec4<f32>(0.0);

@@ -290,6 +290,7 @@ pub struct FxEngine {
     /// Mesh warp: the picture bent by a grid of points, inverted per pixel
     /// by Newton's method as Bezier warp is.
     mesh_warp: engine::Pipeline,
+    mesh_places: engine::Pipeline,
     warp: engine::Pipeline,
     /// Roughen edges (docs/08 §3.57), the second pass: the blurred alpha re-cut
     /// at a threshold the §3.37 fractal field wobbles. The blur itself is

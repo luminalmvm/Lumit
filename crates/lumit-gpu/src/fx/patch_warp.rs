@@ -194,17 +194,30 @@ impl FxEngine {
                 params.pts[i * 2 + 1] = [v[0], v[1], 0.0, 0.0];
             }
         }
+        let [pw, ph] = [w, h].map(|side| (side - 1) / 8 + 2);
+        let places = work_texture(ctx, pw, ph, "fx-mesh-warp-places");
+        self.dispatch(
+            ctx,
+            &self.mesh_places,
+            src,
+            src,
+            &places,
+            pw,
+            ph,
+            bytemuck::bytes_of(&params),
+        );
         self.dispatch_matted(
             ctx,
             &self.mesh_warp,
             src,
-            src,
+            &places,
             matte,
             &out,
             w,
             h,
             bytemuck::bytes_of(&params),
         );
+        ctx.recycle(places);
         out
     }
 }
