@@ -63,14 +63,16 @@ pub fn register(path: PathBuf, opened: Opened) {
         .collect();
     entries.sort_by_key(|e| e.pts);
     entries.dedup_by_key(|e| e.pts);
-    let mut deltas: Vec<i64> = entries.windows(2).map(|w| w[1].pts - w[0].pts).collect();
-    deltas.sort_unstable();
+    let ticks = i32::try_from(opened.ticks.max(1)).unwrap_or(i32::MAX);
+    let video = opened.probe.video.as_ref();
+    let rate = video.map_or((0, 1), |v| (v.fps_num, v.fps_den));
+    let (entries, vfr, median_delta) = crate::index::evenly(entries, (1, ticks), rate);
     let index = FrameIndex {
         timebase_num: 1,
-        timebase_den: i32::try_from(opened.ticks.max(1)).unwrap_or(i32::MAX),
+        timebase_den: ticks,
         entries,
-        vfr: false,
-        median_delta: deltas.get(deltas.len() / 2).copied().unwrap_or(0),
+        vfr,
+        median_delta,
         fingerprint: fingerprint.clone(),
         interpret: Default::default(),
     };
