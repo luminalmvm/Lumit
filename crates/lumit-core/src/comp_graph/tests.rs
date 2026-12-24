@@ -453,7 +453,7 @@ fn a_shift_reaches_every_neighbour_and_a_window_never_nests() {
     let shift = fx_with("time_offset", "offset", 1.0);
     let outer = fx("motion_blur");
     let out = GraphNode::Output { id: Uuid::now_v7() };
-    let (read_id, inner_id, out_id) = (read.id(), inner.id(), out.id());
+    let read_id = read.id();
     let edges = vec![
         wire(&read, OUTPUT_PORT.id, &inner, INPUT_PORT.id),
         wire(&inner, OUTPUT_PORT.id, &shift, INPUT_PORT.id),
@@ -462,20 +462,33 @@ fn a_shift_reaches_every_neighbour_and_a_window_never_nests() {
     ];
     let graph = built(vec![read, inner, shift, outer, out], edges);
 
-    let demands = graph.time_demands(out_id, 4.0, &|inst, at| {
-        crate::fx::temporal::input_times(inst, at, 0.5)
-    });
+    let (doc, host) = (crate::model::Document::new(), comp());
+    let clock = super::time::Clock {
+        dt: 0.5,
+        ..super::time::Clock::of(&host)
+    };
+    let asked = super::demands::demands(
+        super::demands::Docs {
+            doc: &doc,
+            shared: None,
+        },
+        (&host, &graph),
+        (&[], false),
+        clock,
+        super::time::At::new(4.0, 4.0),
+        &[],
+    );
     let times = |node: Uuid| -> Vec<f64> {
-        let mut ts: Vec<f64> = demands
+        let mut ts: Vec<f64> = asked
+            .reads
             .iter()
-            .filter(|(n, _)| *n == node)
-            .map(|(_, at)| *at)
+            .filter(|v| v.node == node)
+            .map(|v| v.at.t)
             .collect();
         ts.sort_by(f64::total_cmp);
         ts
     };
-    assert_eq!(times(inner_id), vec![5.0, 5.5]);
-    assert_eq!(times(read_id), vec![5.0, 5.5]);
+    assert_eq!(times(read_id), vec![4.5, 5.0, 5.5]);
 }
 
 #[test]

@@ -3,7 +3,7 @@ use lumit_core::comp_graph::{CompGraph, GraphInput, GraphNode, InputKind};
 use lumit_core::fx::drivers::audio_level::SOURCE_THIS_COMP;
 use lumit_core::model::{EffectInstance, EffectValue};
 
-fn effect(name: &str, floats: &[(&str, f64)], choices: &[(&str, u32)]) -> EffectInstance {
+pub(super) fn effect(name: &str, floats: &[(&str, f64)], choices: &[(&str, u32)]) -> EffectInstance {
     let mut e = lumit_core::fx::builtins::instantiate(name).unwrap();
     for p in &mut e.params {
         if let Some((_, v)) = floats.iter().find(|(id, _)| *id == p.id) {
@@ -32,7 +32,7 @@ fn spectrum(along: u32) -> EffectInstance {
     )
 }
 
-fn chain(first: GraphNode, boxes: Vec<EffectInstance>) -> CompGraph {
+pub(super) fn chain(first: GraphNode, boxes: Vec<EffectInstance>) -> CompGraph {
     let out = Uuid::now_v7();
     let mut from = first.id();
     let mut nodes = vec![first];
@@ -57,7 +57,7 @@ fn chain(first: GraphNode, boxes: Vec<EffectInstance>) -> CompGraph {
     }
 }
 
-fn applied(doc: &mut Document, w: u32, h: u32, boxes: Vec<EffectInstance>) -> EffectInstance {
+pub(super) fn applied(doc: &mut Document, w: u32, h: u32, boxes: Vec<EffectInstance>) -> EffectInstance {
     let picture = GraphNode::Input {
         id: Uuid::now_v7(),
         input: GraphInput {

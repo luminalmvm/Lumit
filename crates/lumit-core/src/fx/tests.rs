@@ -610,51 +610,54 @@ fn dof_near_far_override_and_fall_back_to_the_aperture_master() {
     );
 }
 
-/// The times **one box** asks its input at (node-graph-comp.md §5.2), one
-/// family at a time. `dt` is half a second here, so a frame offset and a
-/// second are never the same number by accident.
 #[test]
-fn input_times_are_the_boxs_own_time_and_the_frames_it_reads() {
-    let dt = 0.5;
-    let times = |match_name: &str| input_times(&instantiate(match_name).unwrap(), 4.0, dt);
+fn a_box_reads_its_input_at_the_times_its_effect_needs() {
+    use crate::comp_graph::time::{box_times, At, Clock};
+    let clock = Clock {
+        dt: 0.5,
+        start: Rational::ZERO,
+        end: None,
+    };
+    let markers = crate::fx::markers::MarkerContext::NONE;
+    let of = |inst: &EffectInstance, t: f64| box_times(inst, &At::new(t, t), &clock, &markers);
+    let named = |name: &str| instantiate(name).unwrap();
+    let around = |name: &str| -> Vec<f64> {
+        let times = of(&named(name), 4.0).neighbours;
+        times.iter().map(|(_, at, _)| at.t).collect()
+    };
+    assert!(of(&named("blur"), 4.0).plain());
+    assert_eq!(around("motion_blur"), vec![4.5]);
+    assert_eq!(around("datamosh"), vec![3.5]);
+    let mut echo = named("echo");
+    set_float(&mut echo, "echoes", 16.0);
+    let trail = of(&echo, 4.0).neighbours;
+    assert_eq!(trail.len(), 16);
+    let stack = crate::fx::follow::neighbour_times(std::slice::from_ref(&echo), 4.0, 4.0, 0.5);
+    assert!(trail.iter().map(|n| n.1.t).eq(stack.iter().map(|n| n.1)));
+    assert!(box_times(&echo, &At::new(3.5, 4.0), &clock, &markers).plain());
+    echo.enabled = false;
+    assert!(of(&echo, 4.0).plain());
 
-    assert_eq!(times("blur"), vec![4.0]);
-
-    let echo = times("echo");
-    assert_eq!(echo[0], 4.0);
-    assert_eq!(echo.len(), 17, "the frame itself and sixteen behind it");
-    assert_eq!(echo[1], 3.5);
-    assert_eq!(echo[16], 4.0 - 16.0 * dt);
-
-    assert_eq!(times("motion_blur"), vec![4.0, 4.5]);
-    assert_eq!(times("datamosh"), vec![4.0, 3.5]);
-
-    // Posterize time holds: the grid time alone, and no second entry, because
-    // what it shows is that frame and not a blend of two.
-    let mut post = instantiate("posterize_time").unwrap();
+    let mut post = named("posterize_time");
     set_float(&mut post, "rate", 2.0);
-    assert_eq!(input_times(&post, 4.3, dt), vec![4.0]);
+    assert_eq!(of(&post, 4.3).moved, Some(At::new(4.0, 4.0)));
+    let mut shift = named("time_offset");
+    set_float(&mut shift, "offset", -1.25);
+    assert_eq!(of(&shift, 4.0).moved, Some(At::new(2.75, 2.75)));
+    let still = box_times(&shift, &At::new(3.5, 4.0), &clock, &markers);
+    assert_eq!(still.moved, Some(At::new(2.25, 2.75)));
 
-    let acc = instantiate("accumulation_mb").unwrap();
+    let acc = named("accumulation_mb");
     let want = crate::fx::temporal::stack_accumulation_mb(std::slice::from_ref(&acc), true, 4.0)
         .expect("the effect resolves")
         .sample_offsets();
-    let got = input_times(&acc, 4.0, dt);
-    assert_eq!(got.len(), want.len() + 1);
-    assert_eq!(got[0], 4.0);
-    assert_eq!(got[1], 4.0 + want[0] * dt);
-
-    let mut shift = instantiate("time_offset").unwrap();
-    set_float(&mut shift, "offset", -1.25);
-    assert_eq!(input_times(&shift, 4.0, dt), vec![2.75]);
-
-    let mut off = instantiate("echo").unwrap();
-    off.enabled = false;
-    assert_eq!(input_times(&off, 4.0, dt), vec![4.0]);
+    let (_, got) = of(&acc, 4.0).samples.expect("a shutter");
+    assert_eq!(got.len(), want.len());
+    assert!(got[0].sample && got[0].t == 4.0 + want[0] * 0.5);
 }
 
 #[test]
-fn a_node_graph_effects_demands_join_the_layers_window() {
+fn a_node_graph_effect_asks_for_its_layer_at_other_times() {
     use crate::comp_graph::{CompGraph, GraphEdge, GraphInput, GraphNode, InputKind};
     use crate::graph::{INPUT_PORT, OUTPUT_PORT};
     use crate::model::{Document, ProjectItem};
@@ -709,16 +712,27 @@ fn a_node_graph_effects_demands_join_the_layers_window() {
     crate::fx::effects::node_graph::bind(&mut inst, graph_comp_id, &graph);
     layer.effects = vec![inst];
 
-    let dt = 0.04;
-    let window = layer_temporal_window(&doc, &layer, 1.0, dt);
-    assert_eq!(
-        window,
-        (-16..=0).collect::<Vec<i32>>(),
-        "the graph's Echo reads the layer's own sixteen frames back"
-    );
+    let clocks = crate::group::retime::GroupClocks::new(&comp);
+    let docs = crate::comp_graph::demands::Docs {
+        doc: &doc,
+        shared: None,
+    };
+    let asked = |layer: &Layer| {
+        let now = crate::group::retime::Moment::plain(1.0);
+        crate::comp_graph::demands::host_moments(docs, &comp, &clocks, layer, &now, 1.0)
+    };
+    let mut times: Vec<f64> = asked(&layer).iter().map(|m| m.moment.time).collect();
+    times.sort_by(f64::total_cmp);
+    let dt = 1.0 / comp.frame_rate.fps();
+    let one = [instantiate("echo").unwrap()];
+    let stack = crate::fx::follow::neighbour_times(&one, 1.0, 1.0, dt);
+    let mut want: Vec<f64> = stack.iter().map(|n| n.1).collect();
+    want.sort_by(f64::total_cmp);
+    assert_eq!(times, want, "one for each echo the Echo in the graph shows");
+    assert!(crate::fx::follow::split(&doc, &layer).is_some());
 
     layer.effects = vec![instantiate("blur").unwrap()];
-    assert_eq!(layer_temporal_window(&doc, &layer, 1.0, dt), vec![0]);
+    assert!(asked(&layer).is_empty());
 }
 
 #[test]

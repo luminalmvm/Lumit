@@ -1,5 +1,12 @@
 use super::*;
 
+struct CompRead {
+    draws: Vec<CompLayerDraw>,
+    camera: lumit_core::model::CameraPose,
+    key: Option<u128>,
+    t: f64,
+}
+
 impl GraphLower<'_> {
     /// What a background analysis filed for one box at this frame, and the
     /// Read step it was made from: a Roto brush's matte or a planes-tier
@@ -12,9 +19,8 @@ impl GraphLower<'_> {
     /// footage has anything filed.
     pub(super) fn baked_for(
         &self,
-        graph: &lumit_core::comp_graph::CompGraph,
+        scope: &Scope<'_>,
         inst: &lumit_core::model::EffectInstance,
-        steps: &[Landed],
     ) -> (
         Option<crate::draw::RotoMatteDraw>,
         Option<crate::draw::PlaneDraw>,
@@ -24,11 +30,9 @@ impl GraphLower<'_> {
         if !brush && lumit_core::planes::task_of(inst).is_none() {
             return (None, None, None);
         }
-        let found = graph.read_behind(inst.id).and_then(|(read, _)| {
-            let step = steps
-                .iter()
-                .find(|(id, port, _)| *id == read && port == lumit_core::graph::OUTPUT_PORT.id)
-                .and_then(|(_, _, step)| *step)?;
+        let found = scope.graph.read_behind(inst.id).and_then(|(read, _)| {
+            let port = lumit_core::graph::OUTPUT_PORT.id;
+            let step = scope.landed(&self.at, read, port).flatten()?;
             // Nought for an item with no frames of its own, which is what a
             // layer of one reads too.
             let frame = self
@@ -54,14 +58,13 @@ impl GraphLower<'_> {
     /// consumer reads as the transparent an unwired socket reads.
     pub(super) fn read_step(
         &self,
-        graph_comp: &lumit_core::model::Composition,
+        scope: &Scope<'_>,
         id: Uuid,
         item: Uuid,
-        visited: &mut Vec<Uuid>,
         plan: &mut GraphDraw,
     ) -> Option<usize> {
         use lumit_core::model::LayerKind;
-        let mut layer = lumit_core::comp_graph::read_layer(id, self.doc.item(item)?, graph_comp)?;
+        let mut layer = lumit_core::comp_graph::read_layer(id, self.doc.item(item)?, scope.comp)?;
         // **A Read box has no in and out points**: its picture is there
         // whenever the graph is asked. The synthetic layer wears the graph
         // comp's span, and the fetch below gates a solid, a text or a shape on
@@ -72,54 +75,21 @@ impl GraphLower<'_> {
         }
         let (source, natural) = match &layer.kind {
             LayerKind::Precomp { comp: nested_id } => {
-                if visited.contains(nested_id) {
-                    return None;
-                }
                 let nested = self.doc.comp(*nested_id)?;
-                visited.push(*nested_id);
-                let draws = match nested.graph.as_ref() {
-                    Some(graph) => vec![graph_comp_draw(
-                        self,
-                        nested,
-                        graph,
-                        lumit_core::comp_graph::GraphView::DEFAULTS,
-                        visited,
-                    )],
-                    None => comp_walk(
-                        self.doc,
-                        nested,
-                        self.t,
-                        self.frame_t,
-                        self.pixels_by_layer,
-                        visited,
-                        self.keys,
-                        false,
-                        Walk {
-                            clone: self.clone,
-                            rebuild: self.sampled,
-                            sampled: self.sampled,
-                            magnified: self.magnified,
-                            ..Walk::PLAIN
-                        },
-                        None,
-                    ),
-                };
-                visited.pop();
+                let read = self.comp_read(scope, nested, true)?;
                 (
                     DrawSource::Nested {
                         width: nested.width,
                         height: nested.height,
                         background: [0.0, 0.0, 0.0, 0.0],
-                        draws,
-                        camera: Some(crate::track::camera_pose(self.doc, nested, self.t)),
+                        draws: read.draws,
+                        camera: Some(read.camera),
                         // The comp's own name, whichever graph reads it - so a
                         // Read of a comp is cached exactly as a Precomp layer
                         // of it is.
-                        key: self
-                            .keys
-                            .and_then(|k| k.nested_key(self.doc, nested, self.t)),
+                        key: read.key,
                         paint: Vec::new(),
-                        paint_time: self.t,
+                        paint_time: read.t,
                         flow: None,
                         scale: 1.0,
                     },
@@ -137,6 +107,9 @@ impl GraphLower<'_> {
                         (lp.natural_w as f32, lp.natural_h as f32),
                         lp.format,
                     ),
+                    None if scope.timed && matches!(layer.kind, LayerKind::Footage { .. }) => {
+                        return None
+                    }
                     None => (self.pixels_for)(&layer)?,
                 };
                 (
@@ -157,54 +130,114 @@ impl GraphLower<'_> {
         Some(plan.steps.len() - 1)
     }
 
+    fn comp_read(
+        &self,
+        scope: &Scope<'_>,
+        nested: &lumit_core::model::Composition,
+        picture: bool,
+    ) -> Option<CompRead> {
+        if scope.path.contains(&nested.id) {
+            return None;
+        }
+        let fps = nested.frame_rate.fps().max(1.0);
+        let (t, frame_t) = match scope.timed {
+            true => self.at.read(Some(nested.duration.0.to_f64()), 1.0 / fps)?,
+            false => (self.t, self.frame_t),
+        };
+        let at = self.at.placed(t, frame_t);
+        let rebuild = self.sampled || (scope.timed && at.still());
+        let forced = match at.forced.filter(|_| scope.timed) {
+            Some(mb) => Some(lumit_core::fx::temporal::motion_blur_forced(nested, mb)),
+            None if scope.timed && at.sample => crate::cloud::sharp_sample(nested),
+            None => None,
+        };
+        let pixels = if scope.timed {
+            self.raw
+        } else {
+            self.pixels_by_layer
+        };
+        let key = self
+            .keys
+            .filter(|_| picture && forced.is_none())
+            .filter(|_| {
+                !scope.timed
+                    || !at.still()
+                    || rebuilt_as_itself(self.doc, nested, t, frame_t, pixels, (0, false))
+            });
+        let key = key.and_then(|k| k.nested_key(self.doc, nested, t));
+        let nested = forced.as_ref().unwrap_or(nested);
+        let mut path = scope.path.clone();
+        path.push(nested.id);
+        let mut draws = match nested.graph.as_ref() {
+            Some(graph) => {
+                let draw = |lower: &GraphLower<'_>| {
+                    let view = lumit_core::comp_graph::GraphView::DEFAULTS;
+                    vec![graph_comp_draw(lower, nested, graph, view, &path)]
+                };
+                if at == self.at {
+                    draw(self)
+                } else {
+                    self.with_at(at, draw)
+                }
+            }
+            None => comp_walk(
+                self.doc,
+                nested,
+                t,
+                frame_t,
+                pixels,
+                &mut path,
+                self.keys,
+                false,
+                Walk {
+                    clone: self.clone,
+                    rebuild,
+                    sampled: self.sampled,
+                    magnified: self.magnified,
+                    ..Walk::PLAIN
+                },
+                None,
+            ),
+        };
+        if scope.timed && at.still() {
+            strip_temporal_inputs(&mut draws);
+        }
+        Some(CompRead {
+            draws,
+            camera: crate::track::camera_pose(self.doc, nested, t),
+            key,
+            t,
+        })
+    }
+
     /// A Read's Depth output: the comp it reads, walked as for its picture and
     /// drawn as distance. `None`, which reads as no depth, for anything that is
     /// not a layered comp.
     pub(super) fn depth_step(
         &self,
-        graph_comp: &lumit_core::model::Composition,
+        scope: &Scope<'_>,
         id: Uuid,
         item: Uuid,
-        visited: &mut Vec<Uuid>,
         plan: &mut GraphDraw,
     ) -> Option<usize> {
-        let layer = lumit_core::comp_graph::read_layer(id, self.doc.item(item)?, graph_comp)?;
+        let layer = lumit_core::comp_graph::read_layer(id, self.doc.item(item)?, scope.comp)?;
         let lumit_core::model::LayerKind::Precomp { comp: nested_id } = layer.kind else {
             return None;
         };
         let nested = self.doc.comp(nested_id)?;
-        if visited.contains(&nested_id) || nested.graph.is_some() {
+        if nested.graph.is_some() {
             return None;
         }
-        visited.push(nested_id);
-        let draws = comp_walk(
-            self.doc,
-            nested,
-            self.t,
-            self.frame_t,
-            self.pixels_by_layer,
-            visited,
-            self.keys,
-            false,
-            Walk {
-                clone: self.clone,
-                rebuild: self.sampled,
-                sampled: self.sampled,
-                magnified: self.magnified,
-                ..Walk::PLAIN
-            },
-            None,
-        );
-        visited.pop();
+        let read = self.comp_read(scope, nested, false)?;
         plan.steps.push(GraphStep::SceneDepth(Box::new(
             crate::draw::NestedInputDraw {
                 width: nested.width,
                 height: nested.height,
                 background: [0.0, 0.0, 0.0, 0.0],
-                draws,
-                camera: Some(crate::track::camera_pose(self.doc, nested, self.t)),
+                draws: read.draws,
+                camera: Some(read.camera),
                 key: None,
-                px_per_metre: nested.px_per_metre(self.t),
+                px_per_metre: nested.px_per_metre(read.t),
                 read: crate::passes::depth_read(),
                 trace_layers: false,
                 paint: Vec::new(),
@@ -274,158 +307,42 @@ impl GraphLower<'_> {
     /// into this plan. In Feedback each time is handed the picture the time
     /// before made, and in Copies each is handed the start's own and laid
     /// over the ones before it.
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn repeat_step(
         &self,
-        graph_comp: &lumit_core::model::Composition,
-        graph: &lumit_core::comp_graph::CompGraph,
-        view: lumit_core::comp_graph::GraphView<'_>,
-        r: &lumit_core::comp_graph::Repeat,
-        end: &lumit_core::model::EffectInstance,
-        steps: &[Landed],
-        (drivers, projection): (
-            &lumit_core::fx::drivers::ResolvedDrivers,
-            &lumit_core::comp_graph::Projection,
+        scope: &Scope<'_>,
+        (r, end): (
+            &lumit_core::comp_graph::Repeat,
+            &lumit_core::model::EffectInstance,
         ),
-        diag: f32,
-        context: &Arc<ExpressionContext>,
-        visited: &mut Vec<Uuid>,
+        passes: lumit_core::comp_graph::passes::Passes,
         plan: &mut GraphDraw,
     ) -> Option<usize> {
-        use lumit_core::comp_graph::GraphNode;
-        use lumit_core::fx::effects::repeat::{
-            Element, FOR_PATHS, FOR_POINTS, MODE_COPIES, POINTS_PORT, SHAPES_PORT,
-        };
-        use lumit_core::fx::params::ParamId;
-        let landed = |node: Uuid, port: &str| {
-            steps
-                .iter()
-                .find(|(id, out, _)| *id == node && out == port)
-                .and_then(|(_, _, step)| *step)
-        };
-        let into = graph
-            .wire_into(r.start, lumit_core::graph::INPUT_PORT.id)
-            .and_then(|(from, port)| landed(*from, port));
-        let markers = lumit_core::fx::markers::MarkerContext::for_comp(graph_comp);
-        let rows = lumit_core::fx::resolved::resolve_instance(
-            end,
-            drivers,
-            self.t,
-            diag,
-            1.0,
-            &markers,
-            context.clone(),
-        );
-        let p = rows.iter().next().map(|op| op.params);
-        let times = p.map_or(0, |p| p.int(ParamId::new("times"), 4)).max(0) as u32;
-        // What each time is handed: a point of the stream on the start's
-        // Points socket, a path of the Read on its Shapes socket, or nothing.
-        let source = |port: &str| graph.wire_into(r.start, port);
-        let elements: Option<Vec<Element>> = match p
-            .map_or(0, |p| p.choice(ParamId::new("for_each"), 0))
-        {
-            FOR_POINTS => {
-                let stream = source(POINTS_PORT).and_then(|(from, _)| {
-                    lumit_core::fx::drivers::effect_stream_in(
-                        &projection.drivers,
-                        *from,
-                        self.t,
-                        context.clone(),
-                        Some(self.audio),
-                        lumit_core::fx::points::Projection::FLAT,
-                        Some(&projection.effects),
-                        self.clone,
-                    )
-                });
-                Some(stream.map_or_else(Vec::new, |s| {
-                    (0..s.len())
-                        .map(|i| {
-                            let c = s.colour.get(i).copied().unwrap_or([1.0; 4]);
-                            let a = if c[3] > 0.0 { c[3] } else { 1.0 };
-                            Element {
-                                at: s.projected(i),
-                                size: s.size.get(i).copied().unwrap_or(0.0),
-                                rotation: s.rotation.get(i).copied().unwrap_or(0.0).to_degrees(),
-                                colour: [c[0] / a, c[1] / a, c[2] / a, c[3]],
-                            }
-                        })
-                        .collect()
-                }))
-            }
-            FOR_PATHS => {
-                let item = source(SHAPES_PORT).and_then(|(from, _)| match graph.node(*from) {
-                    Some(GraphNode::Read { item, .. }) => Some(*item),
-                    _ => None,
-                });
-                let size = [plan.width as f32, plan.height as f32];
-                Some(item.map_or_else(Vec::new, |item| {
-                    lumit_core::comp_graph::read_paths(context, item, size, self.t)
-                        .into_iter()
-                        .map(|[l, t, r, b]| Element {
-                            at: [(l + r) * 0.5, (t + b) * 0.5],
-                            size: (r - l).max(b - t),
-                            ..Element::default()
-                        })
-                        .collect()
-                }))
-            }
-            _ => None,
-        };
-        let times = elements
-            .as_ref()
-            .map_or(times, |e| u32::try_from(e.len()).unwrap_or(u32::MAX));
-        let element = |k: u32| {
-            elements
-                .as_ref()
-                .and_then(|e| e.get(k as usize).copied())
-                .unwrap_or_default()
-        };
-        let copies = p.map_or(0, |p| p.choice(ParamId::new("mode"), 0)) == MODE_COPIES;
-        let blend = p.map_or(0, |p| p.choice(ParamId::new("copies_blend"), 0));
-        let Some(GraphNode::Fx(start)) = graph.node(r.start) else {
+        let into = scope.wired(&self.at, r.start, lumit_core::graph::INPUT_PORT.id);
+        let (count, copies, mode) = (passes.count, passes.copies, passes.blend);
+        let Some(of) = Loop::new(scope, r, end).filter(|_| count > 0) else {
             return into;
         };
-        let (inner, fed) = graph.repeat_graph(r);
-        let outside: Vec<Option<usize>> = fed.iter().map(|(n, port)| landed(*n, port)).collect();
+        of.keep_passes(&self.at, passes);
         let (mut last, mut laid) = (into, None);
-        for k in 0..times {
+        for k in 0..count {
             // A document must not be able to ask for more steps than this,
             // however many times it repeats.
             if plan.steps.len() >= MAX_REPEAT_STEPS {
                 break;
             }
-            let mut values = view.values.to_vec();
-            let more = lumit_core::comp_graph::repeat_values(start, self.t, k, times, &element(k));
-            values.extend(more);
-            let mut feeds = vec![GraphFeed::Step(if copies { into } else { last })];
-            feeds.extend(outside.iter().map(|s| GraphFeed::Step(*s)));
-            let out = self.lower(
-                graph_comp,
-                &inner,
-                lumit_core::comp_graph::GraphView {
-                    values: &values,
-                    pictures_fed: true,
-                },
-                &mut feeds,
-                visited,
-                plan,
-            );
-            last = out;
+            last = self.pass(&of, k, plan);
             laid = match laid {
                 Some(below) if copies => {
                     plan.steps.push(GraphStep::Merge {
-                        a: out,
+                        a: last,
                         b: Some(below),
-                        mode: blend,
+                        mode,
                         opacity: 100.0,
                     });
                     Some(plan.steps.len() - 1)
                 }
-                _ => out,
+                _ => last,
             };
-        }
-        if times == 0 {
-            return into;
         }
         if copies {
             laid
@@ -440,73 +357,70 @@ impl GraphLower<'_> {
     /// A comp that is missing, is not a node graph, or is already on the
     /// visited path hands on the box's own input, which is the passthrough a
     /// dangling reference degrades to everywhere else.
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn nested_step(
         &self,
+        scope: &Scope<'_>,
         inst: &lumit_core::model::EffectInstance,
-        graph: &lumit_core::comp_graph::CompGraph,
-        id: Uuid,
         input: Option<usize>,
         (mode, mix): (u32, f32),
-        steps: &[Landed],
-        drivers: &lumit_core::fx::drivers::ResolvedDrivers,
-        visited: &mut Vec<Uuid>,
+        (drivers, quiet): (
+            &lumit_core::fx::drivers::ResolvedDrivers,
+            Option<&graph_time::Quiet>,
+        ),
         plan: &mut GraphDraw,
     ) -> Option<usize> {
         use lumit_core::comp_graph::InputKind;
         // Missing, cyclic, or naming a comp that is not a node graph: the box
         // hands on what it was given, which is the degrade a dangling
         // reference gets everywhere else.
-        let Some(inner_id) = lumit_core::fx::effects::node_graph::comp_of(inst) else {
-            return input;
-        };
-        if visited.contains(&inner_id) {
-            return input;
-        }
-        let Some(inner_comp) = self.doc.comp(inner_id) else {
+        let Some(inner_comp) = lumit_core::fx::effects::node_graph::comp_of(inst)
+            .filter(|id| !scope.path.contains(id))
+            .and_then(|id| self.doc.comp(id))
+        else {
             return input;
         };
         let Some(inner) = inner_comp.graph.as_ref() else {
             return input;
         };
-        let socket = |port: &str| -> Option<usize> {
-            let (from, from_port) = graph.wire_into(id, port)?;
-            steps
-                .iter()
-                .find(|(node, out, _)| node == from && out == from_port)
-                .and_then(|(_, _, step)| *step)
-        };
         // The box's own sockets, in the inner Inputs' order: the first picture
         // Input is `input`, every further one is a socket named by its id.
-        let mut feeds = Vec::new();
-        for picture in inner.inputs().filter(|i| i.kind == InputKind::Picture) {
-            feeds.push(GraphFeed::Step(if feeds.is_empty() {
-                input
-            } else {
-                socket(&picture.id)
-            }));
-        }
+        let pictures: Vec<&str> = inner
+            .inputs()
+            .filter(|i| i.kind == InputKind::Picture)
+            .map(|i| i.id.as_str())
+            .collect();
+        let feed = |lower: &GraphLower<'_>, nth: usize, plan: &mut GraphDraw| {
+            let port = match nth {
+                0 => lumit_core::graph::INPUT_PORT.id,
+                n => pictures.get(n)?,
+            };
+            lower.port(scope, inst.id, port, plan)
+        };
         let overrides =
             lumit_core::fx::effects::node_graph::overrides_of(inst, inner, Some(drivers));
-        visited.push(inner_id);
+        let quiet = self.quiet_values(quiet, inst, inner);
+        let mut path = scope.path.clone();
+        path.push(inner_comp.id);
         let out = self.lower(
-            inner_comp,
-            inner,
-            lumit_core::comp_graph::GraphView {
-                values: &overrides,
-                // Nested as a box: its picture Inputs are the box's own
-                // sockets, so no preview item stands in.
-                pictures_fed: true,
-            },
-            &mut feeds,
-            visited,
+            &Scope::new(
+                (inner_comp, inner),
+                lumit_core::comp_graph::GraphView {
+                    values: &overrides,
+                    quiet: &quiet,
+                    // Nested as a box: its picture Inputs are the box's own
+                    // sockets, so no preview item stands in.
+                    pictures_fed: true,
+                },
+                Some(&feed),
+                path,
+                scope.timed,
+            ),
             plan,
         );
-        visited.pop();
         // An inner graph with nothing wired to its Output passes the picture
         // on, as the same graph applied to a layer does.
         let out = out.or(input);
-        let matte = socket(lumit_core::graph::MATTE_PORT.id);
+        let matte = scope.wired(&self.at, inst.id, lumit_core::graph::MATTE_PORT.id);
         if matte.is_none() && mode == 0 && mix >= 1.0 {
             return out;
         }

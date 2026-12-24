@@ -7,6 +7,7 @@ use lumit_core::model::{
 use lumit_core::time::{CompTime, Duration, FrameRate, Rational};
 
 mod graph_host;
+mod graph_time;
 mod temporal_precomp;
 
 struct StubStamper;

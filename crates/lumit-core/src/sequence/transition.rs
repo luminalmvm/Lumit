@@ -819,7 +819,7 @@ pub fn drawn_apart(doc: &Document, layer: &Layer, outgoing: &Clip, incoming: &Cl
         } else {
             effects
         };
-        let split = crate::fx::follow::stack_split(effects);
+        let split = crate::fx::follow::stack_split(doc, effects);
         on && (effects.iter().any(backdrop)
             || split.is_some_and(|(_, how)| layer || how != crate::fx::follow::Follow::Neighbours)
             || layer

@@ -30,10 +30,13 @@ use crate::graph::looks::BoxLooks;
 use crate::graph::{INPUT_PORT, MATTE_PORT, OUTPUT_PORT};
 use crate::model::{Composition, Document, EffectInstance, EffectValue, Layer, ProjectItem};
 
+pub mod demands;
+pub mod passes;
 mod project;
 mod repeat;
 #[cfg(test)]
 mod tests;
+pub mod time;
 mod validate;
 
 /// The socket a value Input hands its number or colour out of. The id and the
@@ -705,12 +708,14 @@ pub struct GraphView<'a> {
     /// The host's values, by Input id, as `node_graph::overrides_of` reads them
     /// off the instance.
     pub values: &'a [(String, EffectValue)],
+    pub quiet: &'a [(String, EffectValue)],
     pub pictures_fed: bool,
 }
 
 impl GraphView<'_> {
     pub const DEFAULTS: GraphView<'static> = GraphView {
         values: &[],
+        quiet: &[],
         pictures_fed: false,
     };
 }

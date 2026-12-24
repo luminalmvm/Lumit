@@ -93,6 +93,7 @@ mod gpufx_srgb_curve;
 mod gpufx_timewarp;
 mod gpufx_tv_signal;
 pub mod grade_lut;
+pub mod graph_draw;
 mod grid_lines;
 mod haze;
 pub mod headless;

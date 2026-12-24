@@ -261,6 +261,38 @@ pub(super) fn index_of(id: Uuid, seen: &Layer, stored: &Layer) -> usize {
         .unwrap_or(seen.effects.len())
 }
 
+pub(super) fn own_picture_at(
+    doc: &Arc<Document>,
+    comp: &Composition,
+    (at, frame_t): (Moment, f64),
+    frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
+    (visited, keys): (&[Uuid], Option<&dyn NestedKeyer>),
+    by: For,
+    (owner, upto): (Uuid, Uuid),
+) -> Option<DofInputDraw> {
+    let mut probe = Probe::Own {
+        owner,
+        upto,
+        found: None,
+    };
+    comp_walk(
+        doc,
+        &GroupClocks::new(comp).on_clock(comp, at.on),
+        at.time,
+        frame_t,
+        frame_pixels,
+        &mut visited.to_vec(),
+        keys,
+        true,
+        by.walk(&at, frame_t),
+        Some(&mut probe),
+    );
+    match probe {
+        Probe::Own { found, .. } => found,
+        _ => None,
+    }
+}
+
 /// Effect `e` on layer `owner`'s pictures at the moments its stack names at
 /// comp time `t`, first first, each made by walking the comp again at that
 /// moment. Absent unless `e` is the effect in its stack that shows them.
@@ -291,37 +323,26 @@ pub(super) fn own_moments_pictures(
     };
     let start = layer.start_offset.0.to_f64();
     let on = clocks.on(owner, by.on.map_or(frame_t, |on| on.frame));
-    let within = clocks.on_clock(comp, on);
     let picture = |at: f64| -> LayerInputDraw {
         let at = Moment {
             time: at + start,
             on,
         };
-        let mut probe = Probe::Own {
-            owner,
-            upto: e.id,
-            found: None,
+        let by = For {
+            rebuild: true,
+            ..by
         };
-        comp_walk(
+        let from = (visited, keys);
+        own_picture_at(
             doc,
-            &within,
-            at.time,
-            frame_t,
+            comp,
+            (at, frame_t),
             frame_pixels,
-            &mut visited.to_vec(),
-            keys,
-            true,
-            For {
-                rebuild: true,
-                ..by
-            }
-            .walk(&at, frame_t),
-            Some(&mut probe),
-        );
-        match probe {
-            Probe::Own { found: Some(d), .. } => LayerInputDraw::Layer(d),
-            _ => LayerInputDraw::Absent,
-        }
+            from,
+            by,
+            (owner, e.id),
+        )
+        .map_or(LayerInputDraw::Absent, LayerInputDraw::Layer)
     };
     LayerInputDraw::Several(moments.times().into_iter().map(picture).collect())
 }

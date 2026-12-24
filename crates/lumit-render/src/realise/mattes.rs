@@ -100,23 +100,43 @@ impl Realiser<'_> {
             Some(frame)
         };
 
+        let shutter = crate::graph_draw::Shutter {
+            mix: ab.mix,
+            matte_channel: ab.matte_channel,
+            matte_invert: ab.matte_invert,
+            anchor: ab.anchor,
+        };
+        self.averaged((tw, th), n, sample_at, matte, &shutter, below)
+    }
+
+    pub(super) fn averaged(
+        &self,
+        (tw, th): (u32, u32),
+        n: usize,
+        mut sample_at: impl FnMut(usize) -> Option<wgpu::Texture>,
+        matte: Option<wgpu::Texture>,
+        shutter: &crate::graph_draw::Shutter,
+        below: &wgpu::Texture,
+    ) -> wgpu::Texture {
         let average = if let Some(matte) = matte {
             // Channel and Invert, once, before anything reads it. The
             // dispatch seam does this for every other effect; this one has no
             // dispatch, so it does it here.
-            let matte =
-                if lumit_core::fx::cpu::matte_needs_prepare(ab.matte_channel, ab.matte_invert) {
-                    self.fx.matte_prepare(
-                        &self.ctx,
-                        &matte,
-                        tw,
-                        th,
-                        ab.matte_channel,
-                        ab.matte_invert,
-                    )
-                } else {
-                    matte
-                };
+            let matte = if lumit_core::fx::cpu::matte_needs_prepare(
+                shutter.matte_channel,
+                shutter.matte_invert,
+            ) {
+                self.fx.matte_prepare(
+                    &self.ctx,
+                    &matte,
+                    tw,
+                    th,
+                    shutter.matte_channel,
+                    shutter.matte_invert,
+                )
+            } else {
+                matte
+            };
             let mut acc: Option<wgpu::Texture> = None;
             for k in 0..n {
                 let Some(frame) = sample_at(k) else { continue };
@@ -127,7 +147,7 @@ impl Realiser<'_> {
                     &matte,
                     tw,
                     th,
-                    ab.anchor,
+                    shutter.anchor,
                     n as f32,
                     k,
                 ));
@@ -149,14 +169,14 @@ impl Realiser<'_> {
             }
             self.compositor.resolve(&self.ctx, &running)
         };
-        if ab.mix >= 1.0 {
+        if shutter.mix >= 1.0 {
             average
         } else {
             self.compositor.accumulate(
                 &self.ctx,
                 tw,
                 th,
-                &[(below, 1.0 - ab.mix), (&average, ab.mix)],
+                &[(below, 1.0 - shutter.mix), (&average, shutter.mix)],
             )
         }
     }

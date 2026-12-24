@@ -1,12 +1,12 @@
 use super::{
-    collect_comp_jobs, comp_clips, fit_texture, media_source, moment_filed, moments,
-    nested_graph_jobs, puppet_reference, rebuild_offsets, PlanContext,
+    collect_comp_jobs, comp_clips, fit_texture, graph_time, media_source, moment_filed, moments,
+    nested_graph_jobs, outside::outside_frame, puppet_reference, rebuild_offsets, PlanContext,
 };
 use crate::decode::{CompJob, Cut};
 use crate::overlap::under_incoming;
 use lumit_core::grade::groups::seen_at;
 use lumit_core::group::retime::Moment;
-use lumit_core::model::{BlendMode, Composition, EffectInstance, EffectValue, Layer, LayerKind};
+use lumit_core::model::{Composition, EffectInstance, EffectValue, Layer, LayerKind};
 use uuid::Uuid;
 
 pub(super) fn walk(
@@ -87,13 +87,19 @@ pub(super) fn walk(
     // at, as the layer and the comp time. It is the list the builder renders,
     // asked of the same code, so its footage is fetched at every one of them.
     // Gathered before the walk, which plans the graphs a layer applies too.
-    let clone_moments: Vec<(Uuid, Moment)> = comp
+    let mut between = ctx.between.to_vec();
+    let mut clone_moments: Vec<(Uuid, Moment)> = comp
         .layers
         .iter()
         .enumerate()
         .filter(|(idx, l)| drawn(*idx, l))
         .flat_map(|(_, l)| moments::shown_by(l, doc, comp, &clocks, t))
         .collect();
+    for (_, l) in comp.layers.iter().enumerate().filter(|(i, l)| drawn(*i, l)) {
+        let times = (t, moments);
+        let read = graph_time::read_elsewhen(ctx, comp, &clocks, l, times, &mut between);
+        clone_moments.extend(read);
+    }
     let comp_dt = 1.0 / comp.frame_rate.fps().max(1.0);
     // The times each layer is built again at: the ones this comp was handed,
     // and for a layer under an adjustment with a temporal stack, that
@@ -113,12 +119,11 @@ pub(super) fn walk(
         // At the frame and at each moment an adjustment above builds this
         // layer again at, as that rebuild draws the layer's own moments too.
         let own: Vec<Moment> = if l.switches.visible && !l.audio_only {
-            std::iter::once(Moment::plain(t))
-                .chain(rebuilt.iter().copied())
-                .flat_map(|at| {
-                    lumit_core::fx::moments::own_moments_at(doc, comp, &clocks, l, &at, t)
-                })
-                .collect()
+            let at = std::iter::once(Moment::plain(t)).chain(rebuilt.iter().copied());
+            let hosted = graph_time::hosted(ctx, comp, &clocks, l, (at.clone(), t));
+            between.extend(hosted.between);
+            let own = |at| lumit_core::fx::moments::own_moments_at(doc, comp, &clocks, l, &at, t);
+            at.flat_map(own).chain(hosted.own).collect()
         } else {
             Vec::new()
         };
@@ -131,7 +136,7 @@ pub(super) fn walk(
                 // And the earlier frames an Echo that follows this layer's
                 // motion builds it again at.
                 .chain(if l.switches.visible && !l.audio_only {
-                    lumit_core::fx::follow::times(comp, &clocks, dressed, t, t)
+                    lumit_core::fx::follow::times(doc, comp, &clocks, dressed, t, t)
                 } else {
                     Vec::new()
                 })
@@ -162,6 +167,10 @@ pub(super) fn walk(
             );
         }
     }
+    let ctx = &PlanContext {
+        between: &between,
+        ..*ctx
+    };
     // A layer out of its span now may be in it at one of those moments: a
     // clone at a moment a stamp shows, or the next shot on the frame before a
     // cut, which is the neighbour a temporal effect above the two reads. It
@@ -178,6 +187,23 @@ pub(super) fn walk(
             .iter()
             .map(|at| clocks.local_time_at(l, at))
             .collect()
+    };
+    let graph_jobs = |(idx, l): (usize, &Layer),
+                      e: &EffectInstance,
+                      lt: f64,
+                      jobs: &mut Vec<CompJob>,
+                      visited: &mut Vec<Uuid>| {
+        let mixed = layer_moments[idx]
+            .iter()
+            .filter(|m| moments::mixes(ctx.between, m));
+        let between: Vec<f64> = mixed.map(|m| clocks.local_time_at(l, m)).collect();
+        let host = graph_time::Host {
+            comp,
+            layer: Some(l),
+            t,
+            between: &between,
+        };
+        nested_graph_jobs(ctx, &host, e, lt, &graph_moments(idx, l), jobs, visited);
     };
     for (idx, l) in comp.layers.iter().enumerate() {
         if occluder.is_some_and(|o| idx > o) {
@@ -238,7 +264,7 @@ pub(super) fn walk(
                     clocks.local_time(l, t),
                     l.start_offset.0,
                 );
-                nested_graph_jobs(ctx, e, lt, &graph_moments(idx, l), jobs, visited);
+                graph_jobs((idx, l), e, lt, jobs, visited);
             }
         }
     }
@@ -257,7 +283,7 @@ pub(super) fn walk(
         let lt = clocks.local_time(l, t);
         let seen = seen_at(doc, l, lt);
         for e in seen.effects.iter().filter(|e| e.enabled) {
-            nested_graph_jobs(ctx, e, lt, &graph_moments(idx, l), jobs, visited);
+            graph_jobs((idx, l), e, lt, jobs, visited);
         }
     }
     // **And the same effect on a live group's header** (docs/impl/
@@ -269,8 +295,14 @@ pub(super) fn walk(
         .iter()
         .filter(|g| lumit_core::group::header_live(g))
     {
+        let host = graph_time::Host {
+            comp,
+            layer: None,
+            t,
+            between: &[],
+        };
         for e in &group.effects {
-            nested_graph_jobs(ctx, e, t, &[], jobs, visited);
+            nested_graph_jobs(ctx, &host, e, t, &[], jobs, visited);
         }
     }
     // Posterize Time (docs/08 §3.25, FX-1): a layer covered by a live
@@ -694,9 +726,12 @@ pub(super) fn walk(
                         }
                     }
                     let chain: Vec<f32> = ctx.chain.iter().copied().chain(relative).collect();
+                    let handed = graph_time::handed((comp, layer, nested), t);
+                    let handed = |at| handed(ctx, at);
                     let inner = PlanContext {
                         chain: &chain,
                         between: &between,
+                        inputs: Some(&handed),
                         ..inner
                     };
                     // A rebuild at another moment is made from pixels, so a
@@ -937,53 +972,4 @@ pub(super) fn walk(
             }
         }
     }
-}
-
-fn outside_frame(comp: &Composition, layer: &Layer, lt: f64, width: u32, height: u32) -> bool {
-    let tr = &layer.transform;
-    if layer.parent.is_some()
-        || layer.switches.motion_blur
-        || layer.blend != BlendMode::Normal
-        || !layer.effects.is_empty()
-        || !layer.styles.is_empty()
-        || !layer.graph.is_empty()
-        || layer.matte.is_some()
-        || !layer.masks.is_empty()
-        || !layer.paint.is_empty()
-        || layer.puppet.is_some()
-        || !tr.orient.is_off()
-        || [
-            &tr.position_x,
-            &tr.position_y,
-            &tr.anchor_x,
-            &tr.anchor_y,
-            &tr.scale_x,
-            &tr.scale_y,
-            &tr.rotation,
-            &tr.opacity,
-        ]
-        .iter()
-        .any(|p| matches!(p.animation, lumit_core::anim::Animation::Expression(_)))
-    {
-        return false;
-    }
-    let p = tr.placement_at(lt, true, &|v| v.value_at(lt));
-    let m = lumit_gpu::composite::place_matrix(
-        (p.position.0 as f32, p.position.1 as f32),
-        (p.anchor.0 as f32, p.anchor.1 as f32),
-        (p.scale.0 as f32, p.scale.1 as f32),
-        p.rotation_deg.2 as f32,
-        0.0,
-        0.0,
-        0.0,
-    );
-    let outside = |i: usize, side: u32| {
-        let x = m[0][i] * width as f32;
-        let y = m[1][i] * height as f32;
-        let origin = m[3][i];
-        let slack = 1.0 + 32.0 * f32::EPSILON * (origin.abs() + x.abs() + y.abs());
-        origin + x.max(0.0) + y.max(0.0) < -slack
-            || origin + x.min(0.0) + y.min(0.0) > side as f32 + slack
-    };
-    outside(0, comp.width) || outside(1, comp.height)
 }
