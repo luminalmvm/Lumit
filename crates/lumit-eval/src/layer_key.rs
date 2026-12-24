@@ -192,6 +192,7 @@ pub(super) fn feed_layer_clocked(
         {
             let llt = clocks.local_time_at(layer, &m);
             h.update(&(i as u32).to_le_bytes());
+            h.update(&[u8::from(clocks.in_span_at(layer, &m))]);
             let whole = comp;
             let comp = &*clocks.on_clock(comp, m.on);
             let seen = (whole, m.beside(t));

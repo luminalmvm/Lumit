@@ -70,3 +70,14 @@ fn a_still_frame_that_shows_movement_beside_it_has_its_own_name() {
     }
     assert!(missed.is_empty(), "{missed:#?}");
 }
+
+#[test]
+fn an_echo_is_named_by_the_echoes_that_reach_the_layer() {
+    let doc = Document::new();
+    let mut layer = text_layer("still", 1.0, 10.0, 0.0);
+    layer.effects.push(instantiate("echo").unwrap());
+    let comp = comp_with(vec![layer]);
+    let frame = |n: f64| key(&doc, &comp, n / 60.0);
+    assert_ne!(frame(61.0), frame(200.0));
+    assert_eq!(frame(200.0), frame(201.0));
+}
