@@ -34,7 +34,7 @@ pub(crate) struct Region {
 impl Sight {
     pub(super) fn seen(&self, reach: &Reach) -> Option<Part> {
         let [x, y] = reach.across;
-        let part = self.part.filter(|_| !reach.lens)?;
+        let part = self.part?;
         Some([part[0] - x, part[1] - y, part[2] + x, part[3] + y])
     }
 }
