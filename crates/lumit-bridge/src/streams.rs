@@ -120,7 +120,7 @@ pub(crate) fn split_layer(
         return None;
     }
     let split_off =
-        |other: &&Layer| other.id != layer.id && other.audio_only && beside(layer, other);
+        |other: &&Layer| other.id != layer.id && other.audio_only && beside(comp, layer, other);
     let heard = || {
         let mut beside = comp.layers.iter().filter(split_off);
         beside.find(|other| other.switches.audible)
@@ -132,7 +132,7 @@ pub(crate) fn split_layer(
     let apart: Vec<u32> = comp
         .layers
         .iter()
-        .filter(|other| other.id != layer.id && other.audio_only && beside(layer, other))
+        .filter(|other| other.id != layer.id && other.audio_only && beside(comp, layer, other))
         .flat_map(|other| other.audio_streams.places().to_vec())
         .collect();
     // The layer keeps the first of its streams whatever is beside it.
@@ -170,16 +170,35 @@ pub(crate) fn split_layer(
     Some((ops, made))
 }
 
-/// Whether two Footage layers are the same file started at the same moment:
-/// what a split leaves side by side, and what a merge can fold together
-/// without moving any sound in time.
-fn beside(layer: &Layer, other: &Layer) -> bool {
+/// Whether two Footage layers are the same stretch of one file, which a merge
+/// can fold together without moving any sound. A sound that runs past a cut
+/// goes with the picture it is under for longest.
+fn beside(comp: &Composition, layer: &Layer, other: &Layer) -> bool {
+    let shared = overlap(layer, other);
+    let (sound, picture) = if layer.audio_only {
+        (layer, other)
+    } else {
+        (other, layer)
+    };
+    let nearer = |l: &Layer| !l.audio_only && same_take(sound, l) && overlap(sound, l) > shared;
+    same_take(layer, other)
+        && shared > 0.0
+        && (sound.audio_only == picture.audio_only || !comp.layers.iter().any(nearer))
+}
+
+fn same_take(layer: &Layer, other: &Layer) -> bool {
     match (&layer.kind, &other.kind) {
         (LayerKind::Footage { item }, LayerKind::Footage { item: theirs }) => {
             item == theirs && layer.start_offset == other.start_offset
         }
         _ => false,
     }
+}
+
+fn overlap(layer: &Layer, other: &Layer) -> f64 {
+    let from = layer.in_point.0.max(other.in_point.0);
+    let to = layer.out_point.0.min(other.out_point.0);
+    to.to_f64() - from.to_f64()
 }
 
 /// **Merge audio streams**, for a Footage layer: one row sounds the streams
@@ -201,7 +220,7 @@ pub(crate) fn merge_layer(comp: &Composition, layer: &Layer, count: usize) -> Op
     if !matches!(layer.kind, LayerKind::Footage { .. }) {
         return None;
     }
-    let beside = |other: &&Layer| beside(layer, other);
+    let beside = |other: &&Layer| beside(comp, layer, other);
     let pictured = || {
         comp.layers
             .iter()
@@ -413,5 +432,46 @@ mod tests {
         apply(&mut doc, ops);
         let layers = &doc.comp(comp_id).unwrap().layers;
         assert_eq!(layers[0].audio_streams.places(), [0, 1]);
+    }
+
+    #[test]
+    fn each_half_of_a_cut_recording_keeps_its_own_sounds() {
+        let streams = [stream(None), stream(None)];
+        let (mut doc, comp_id, first) = recording();
+        let at = |n, d| lumit_core::time::CompTime(Rational::new(n, d).unwrap());
+        let second = Uuid::now_v7();
+        {
+            let comp = doc.comp_mut(comp_id).unwrap();
+            let mut half = comp.layers[0].clone();
+            half.id = second;
+            half.in_point = at(2, 1);
+            comp.layers[0].out_point = at(2, 1);
+            comp.layers.push(half);
+        }
+        let split = |doc: &mut Document, id: Uuid| {
+            let comp = doc.comp(comp_id).unwrap().clone();
+            let layer = comp.layers.iter().find(|l| l.id == id).unwrap();
+            let (ops, made) = split_layer(&comp, layer, &streams).unwrap();
+            apply(doc, ops);
+            made[0]
+        };
+        let one = split(&mut doc, first);
+        let two = split(&mut doc, second);
+        let comp = doc.comp_mut(comp_id).unwrap();
+        let late = comp.layers.iter_mut().find(|l| l.id == one).unwrap();
+        late.out_point = at(5, 2);
+
+        let comp = comp.clone();
+        let layer = comp.layers.iter().find(|l| l.id == second).unwrap();
+        let ops = merge_layer(&comp, layer, streams.len()).unwrap();
+        apply(&mut doc, ops);
+        let ids: Vec<Uuid> = doc
+            .comp(comp_id)
+            .unwrap()
+            .layers
+            .iter()
+            .map(|l| l.id)
+            .collect();
+        assert!(ids.contains(&one) && !ids.contains(&two));
     }
 }
