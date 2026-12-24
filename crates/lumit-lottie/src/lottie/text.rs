@@ -286,19 +286,16 @@ fn drawn(
 }
 
 fn recolour(items: &mut [Value], colour: &Value) {
+    let is = |item: &Value, ty: &str| item.get("ty").and_then(Value::as_str) == Some(ty);
+    let of = |ty: &str| items.iter().find(|i| is(i, ty)).and_then(|i| i.get("c"));
+    let thick = of("fl").is_some() && of("fl") == of("st");
     for item in items {
-        match item.get("ty").and_then(Value::as_str) {
-            Some("fl") => {
-                if let Some(m) = item.as_object_mut() {
-                    m.insert("c".into(), colour.clone());
-                }
+        if is(item, "fl") || (thick && is(item, "st")) {
+            if let Some(m) = item.as_object_mut() {
+                m.insert("c".into(), colour.clone());
             }
-            Some("gr") => {
-                if let Some(Value::Array(inner)) = item.get_mut("it") {
-                    recolour(inner, colour);
-                }
-            }
-            _ => {}
+        } else if let Some(Value::Array(inner)) = item.get_mut("it") {
+            recolour(inner, colour);
         }
     }
 }

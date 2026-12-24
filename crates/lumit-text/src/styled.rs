@@ -36,7 +36,7 @@ use ink::{lay_whole, paint};
 use shape::{carets, Row};
 use wrap::{breaks, lines_of};
 
-const MAX_SIZE: f32 = 2000.0;
+pub(crate) const MAX_SIZE: f32 = 2000.0;
 /// The most pixels a block is allowed to ask for, so a long title at a huge
 /// size can't ask for gigabytes (docs/14 §5).
 const MAX_AREA: f64 = 8192.0 * 8192.0;
@@ -47,7 +47,7 @@ const SCRIPT_SHIFT: f32 = 0.333;
 const SMALL_CAPS_SCALE: f32 = 0.7;
 /// How far faux italic leans: the tangent of 12 degrees.
 const FAUX_SLANT: f32 = 0.2126;
-const FAUX_BOLD: f32 = 0.04;
+pub(crate) const FAUX_BOLD: f32 = 0.04;
 
 struct Placed {
     glyph: u32,

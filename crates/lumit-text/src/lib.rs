@@ -234,16 +234,21 @@ pub fn shape_items(
     let style = block.style;
     let stroked = style.stroke_on && style.stroke_width > 0.0;
     let under = stroked && style.fill_on && !style.stroke_over;
-    let run = |glyph: &GlyphOutline, fill: bool, stroke: bool| {
+    let outline = (style.stroke, style.stroke_width * shrink);
+    let bold = (style.faux_bold && style.fill_on).then(|| {
+        let size = f64::from(block.size.clamp(1.0, styled::MAX_SIZE));
+        (block.fill, size * shrink * f64::from(styled::FAUX_BOLD))
+    });
+    let run = |glyph: &GlyphOutline, fill: bool, stroke: Option<(LinearColour, f64)>| {
         let items = glyph.contours.iter().enumerate().map(|(i, contour)| {
             let name = glyph.ch.to_string();
             let mut item = lumit_core::shape::ShapeItem::filled(name, contour.clone(), block.fill);
             if !fill {
                 item.fill = None;
             }
-            if stroke {
-                item.stroke = Some(lumit_core::shape::colour::still(style.stroke));
-                item.stroke_width = lumit_core::anim::Property::fixed(style.stroke_width * shrink);
+            if let Some((colour, width)) = stroke {
+                item.stroke = Some(lumit_core::shape::colour::still(colour));
+                item.stroke_width = lumit_core::anim::Property::fixed(width);
             }
             item.combine = u32::from(i > 0) * 4;
             ShapeEntry::Item(item)
@@ -254,9 +259,13 @@ pub fn shape_items(
     for glyph in glyphs {
         let mut items: Vec<ShapeEntry> = Vec::new();
         if under {
-            items.extend(run(&glyph, false, true));
+            items.extend(run(&glyph, false, Some(outline)));
         }
-        items.extend(run(&glyph, style.fill_on, stroked && !under));
+        let over = (stroked && !under).then_some(outline);
+        items.extend(run(&glyph, style.fill_on, bold.or(over)));
+        if bold.is_some() && over.is_some() {
+            items.extend(run(&glyph, false, over));
+        }
         let name = glyph.ch.to_string();
         groups.push(ShapeEntry::Group(ShapeGroup::new(name, items)));
     }

@@ -803,3 +803,32 @@ fn a_see_through_bold_letter_is_one_shade_all_through() {
         assert!((126..=130).contains(&most), "{most}");
     }
 }
+
+#[test]
+fn a_faux_bold_letters_outline_is_as_thick_as_the_letter() {
+    let paragraph = ParagraphStyle::default();
+    let bold = TextStyle {
+        faux_bold: true,
+        ..kerned()
+    };
+    let widths = |style: &TextStyle| -> Vec<f64> {
+        let items = crate::shape_items(&block("I", style, &paragraph), None, 0.0);
+        lumit_core::shape::modifier::items(&items)
+            .iter()
+            .filter(|i| i.stroke.is_some())
+            .map(|i| i.stroke_width.value_at(0.0))
+            .collect()
+    };
+    let near = |a: Vec<f64>, b: &[f64]| {
+        a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-3)
+    };
+    assert!(widths(&kerned()).is_empty());
+    assert!(near(widths(&bold), &[72.0 * 0.04]));
+    let outlined = TextStyle {
+        stroke_on: true,
+        stroke_over: true,
+        stroke_width: 9.0,
+        ..bold
+    };
+    assert!(near(widths(&outlined), &[72.0 * 0.04, 9.0]));
+}

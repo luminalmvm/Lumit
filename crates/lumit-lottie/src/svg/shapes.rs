@@ -313,7 +313,11 @@ impl Svg<'_> {
                 opacity
             }
             None => {
-                let colour = self.colour(scope, layer, ch);
+                let filled = item.fill.as_ref().is_some_and(|fill| fill == ch);
+                let colour = match tint.filter(|_| filled) {
+                    Some(t) => t.clone(),
+                    None => self.colour(scope, layer, ch),
+                };
                 let tol = [tolerance::CHANNEL; 3];
                 self.attr(tag, "stroke", &colour, &hex);
                 self.animate(animations, "stroke", &colour, &tol, &hex);

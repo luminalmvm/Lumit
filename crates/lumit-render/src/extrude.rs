@@ -196,8 +196,9 @@ fn pieces(layer: &Layer, lt: f64, context: &Arc<ExpressionContext>) -> Vec<Piece
                 let filled: Vec<_> = filled.collect();
                 // The outline's width as the letters were set, which Shrink to
                 // fit narrows along with them.
-                let stroke = items.iter().find(|i| i.stroke.is_some());
-                let stroke = stroke.map_or(style.stroke_width, |i| i.stroke_width.value_at(lt));
+                let widths = items.iter().filter(|i| i.stroke.is_some());
+                let widths = widths.map(|i| i.stroke_width.value_at(lt));
+                let stroke = widths.reduce(f64::max).unwrap_or(style.stroke_width);
                 let mut contours: Vec<Vec<[f64; 2]>> = if filled.is_empty() {
                     let width = stroke;
                     (items.iter())
@@ -214,7 +215,11 @@ fn pieces(layer: &Layer, lt: f64, context: &Arc<ExpressionContext>) -> Vec<Piece
                     let flat = filled
                         .iter()
                         .map(|i| lumit_core::extrude::flattened(&i.path));
-                    let outline = if style.stroke_on { stroke } else { 0.0 };
+                    let outline = if style.stroke_on || style.faux_bold {
+                        stroke
+                    } else {
+                        0.0
+                    };
                     let flat = flat.collect::<Vec<_>>();
                     lumit_core::shape::solid::with_stroke(&flat, outline, None, lt)
                 };
