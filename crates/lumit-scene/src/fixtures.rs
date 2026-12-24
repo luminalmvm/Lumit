@@ -222,8 +222,10 @@ pub fn scene(
     s
 }
 
+pub type Cells<'a> = &'a [([i32; 3], f32)];
+
 #[must_use]
-pub fn volume(grids: &[(&str, f64, &[([i32; 3], f32)])]) -> Vec<u8> {
+pub fn volume(grids: &[(&str, f64, Cells)]) -> Vec<u8> {
     fn name(out: &mut Vec<u8>, text: &str) {
         out.extend((text.len() as u32).to_le_bytes());
         out.extend(text.as_bytes());

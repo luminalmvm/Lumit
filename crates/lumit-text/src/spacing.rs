@@ -155,10 +155,10 @@ fn tracked(
         let letters = line.carets.len().saturating_sub(1);
         let mut pushed = vec![0.0f32; letters + 1];
         let mut total = 0.0;
-        for k in 1..letters {
+        for (k, pushed) in pushed.iter_mut().enumerate().take(letters).skip(1) {
             let gain = xforms.get(line.start + k - 1).map_or(0.0, |x| x.tracking);
             total += if gain.is_finite() { gain * em } else { 0.0 };
-            pushed[k] = total;
+            *pushed = total;
         }
         pushed[letters] = total;
         for (caret, by) in line.carets.iter_mut().zip(pushed) {
