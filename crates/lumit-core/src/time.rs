@@ -316,12 +316,15 @@ impl FrameRate {
     ///
     /// After Effects reports 23.976023976023978 for what is really 24000/1001, and
     /// a project that stored the decimal would drift a frame every twenty minutes.
-    /// So an NTSC-family rate is recognised first (the decimal times 1001/1000
-    /// comes out whole), then a whole rate, and anything else is kept to a
+    /// So a whole rate is recognised first, then an NTSC-family one (the decimal
+    /// times 1001/1000 comes out whole), and anything else is kept to a
     /// thousandth — which covers the hand-typed rates AE also allows.
     pub fn from_decimal(fps: f64) -> Option<Self> {
         if !fps.is_finite() || fps <= 0.0 || fps > 10_000.0 {
             return None;
+        }
+        if (fps - fps.round()).abs() < 1e-9 {
+            return Self::new(fps.round() as u32, 1).ok();
         }
         // The tolerance is loose (a thousandth of a frame) because the decimal
         // arrives rounded — a capture may say 29.97 rather than the full
@@ -330,9 +333,6 @@ impl FrameRate {
         let ntsc = fps * 1.001;
         if (ntsc - ntsc.round()).abs() < 1e-3 && ntsc.round() >= 1.0 {
             return Self::new((ntsc.round() as u32).saturating_mul(1000), 1001).ok();
-        }
-        if (fps - fps.round()).abs() < 1e-9 {
-            return Self::new(fps.round() as u32, 1).ok();
         }
         Self::new((fps * 1000.0).round() as u32, 1000).ok()
     }
@@ -393,6 +393,16 @@ mod tests {
 
     fn rat(n: i64, d: i64) -> Rational {
         Rational::new(n, d).unwrap()
+    }
+
+    #[test]
+    fn a_decimal_rate_is_the_rate_it_was_written_for() {
+        let pair = |fps| FrameRate::from_decimal(fps).map(|r| (r.num(), r.den()));
+        assert_eq!(pair(23.976), Some((24_000, 1001)));
+        assert_eq!(pair(30_000.0 / 1001.0), Some((30_000, 1001)));
+        for whole in [1, 25, 30, 999, 1000] {
+            assert_eq!(pair(f64::from(whole)), Some((whole, 1)));
+        }
     }
 
     #[test]

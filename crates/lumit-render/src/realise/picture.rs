@@ -13,6 +13,9 @@ impl Realiser<'_> {
         h: u32,
     ) -> wgpu::Texture {
         let uploaded = upload_roto_matte(&self.ctx, m);
+        if let Some(place) = &m.place {
+            return self.baked_texture(&uploaded, place, w, h);
+        }
         if (m.width, m.height) == (w, h) {
             return uploaded;
         }

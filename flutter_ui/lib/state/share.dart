@@ -531,6 +531,12 @@ class ShareState extends ChangeNotifier {
     if (online != null) _readOnline();
     roster.value++;
     notifyListeners();
+    // Back with the host, which has forgotten what this person was looking
+    // at: said again, though nothing here has changed since it was last said.
+    if (!now) {
+      _sent = null;
+      _send();
+    }
   }
 
   /// The server said something of the project that [online] holds: whether
@@ -545,12 +551,6 @@ class ShareState extends ChangeNotifier {
     writable = now;
     roster.value++;
     notifyListeners();
-    // Back with the host, which has forgotten what this person was looking
-    // at: said again, though nothing here has changed since it was last said.
-    if (!now) {
-      _sent = null;
-      _send();
-    }
   }
 
   /// Take the guest the list knows as [person] out of the project. For the

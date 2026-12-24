@@ -64,6 +64,7 @@ struct TurbulentDisplaceParams {
     /// Was Invert; the seam applies it once instead. Always 0.
     _pad1: f32,
     bulge: f32,
+    frame: [f32; 4],
 }
 
 /// One resolved Tile (docs/08 §3.39). Mirrors `lumit_core::fx::cpu::TileParams`.
@@ -376,6 +377,7 @@ struct WaveWarpParams {
     /// 1 = scale Wave height by the matte.
     matte_on: f32,
     _pad1: u32,
+    frame: [f32; 4],
 }
 
 /// One resolved Warp (docs/08 §3.56). Mirrors
@@ -454,6 +456,20 @@ impl FxEngine {
         matte: Option<&wgpu::Texture>,
         op: &WaveWarpOp,
     ) -> wgpu::Texture {
+        self.wave_warp_in(ctx, src, w, h, matte, op, [0.0, 0.0, w as f32, h as f32])
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn wave_warp_in(
+        &self,
+        ctx: &GpuContext,
+        src: &wgpu::Texture,
+        w: u32,
+        h: u32,
+        matte: Option<&wgpu::Texture>,
+        op: &WaveWarpOp,
+        frame: [f32; 4],
+    ) -> wgpu::Texture {
         let out = work_texture(ctx, w, h, "fx-wave-warp-out");
         self.dispatch_matted(
             ctx,
@@ -475,6 +491,7 @@ impl FxEngine {
                 shape: op.shape,
                 matte_on: f32::from(matte.is_some()),
                 _pad1: 0,
+                frame,
             }),
         );
         out
@@ -736,6 +753,20 @@ impl FxEngine {
         matte: Option<&wgpu::Texture>,
         op: &TurbulentDisplaceOp,
     ) -> wgpu::Texture {
+        self.turbulent_displace_in(ctx, src, w, h, matte, op, [0.0, 0.0, w as f32, h as f32])
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn turbulent_displace_in(
+        &self,
+        ctx: &GpuContext,
+        src: &wgpu::Texture,
+        w: u32,
+        h: u32,
+        matte: Option<&wgpu::Texture>,
+        op: &TurbulentDisplaceOp,
+        frame: [f32; 4],
+    ) -> wgpu::Texture {
         let out = work_texture(ctx, w, h, "fx-turbdisplace-out");
         self.dispatch_matted(
             ctx,
@@ -761,6 +792,7 @@ impl FxEngine {
                 matte_on: f32::from(matte.is_some()),
                 _pad1: 0.0,
                 bulge: op.bulge,
+                frame,
             }),
         );
         out

@@ -435,6 +435,37 @@ fn a_sidecar_whose_numbers_do_not_hold_together_is_refused() {
 }
 
 #[test]
+fn a_long_run_that_fills_the_frame_is_read_back() {
+    let (width, height, count) = (1_920_u32, 1_080_u32, 2_100_i64);
+    let lz4 = lz4_flex::compress_prepend_size(&vec![255_u8; 1_920 * 1_080]);
+    let run = record_to_run(Record {
+        key: [0_u8; 32],
+        width,
+        height,
+        fps: 60.0,
+        clip_frames: 2_100,
+        made_with: String::new(),
+        frames: (0..count)
+            .map(|frame| FrameRecord {
+                frame,
+                chain: [1_u8; 32],
+                bbox: [0, 0, width, height],
+                lz4: lz4.clone(),
+            })
+            .collect(),
+    })
+    .expect("a run");
+    let key = RotoKey {
+        media: [0_u8; 16],
+        run: [0_u8; 16],
+        rendered: false,
+    };
+    let bytes = encode(key, &run).expect("encodes");
+    let back = decode(&bytes, None).expect("a run Lumit wrote is one it reads");
+    assert_eq!(back.frames.len(), 2_100);
+}
+
+#[test]
 fn a_cancel_keeps_the_prefix_it_finished() {
     let _guard = serially();
     set_test_cache_dir(None);

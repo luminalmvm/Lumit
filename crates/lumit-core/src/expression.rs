@@ -30,6 +30,7 @@ use crate::model::Document;
 use rhai::{exported_module, Dynamic, Engine, Scope};
 use uuid::Uuid;
 
+pub(crate) mod ahead;
 pub mod channel;
 mod comp;
 pub mod content;
@@ -743,6 +744,7 @@ pub fn evaluate_property_at(
     t: f64,
 ) -> f64 {
     let context = context.or_else(|| on_layer(t));
+    let (context, t, _restore) = ahead::taken(context, t);
     if Language::of(extra) == Language::JavaScript {
         let mut slot = Slot::read(extra);
         let own = crate::anim::keys_kept_in(extra).map(|keys| {
@@ -756,12 +758,7 @@ pub fn evaluate_property_at(
             javascript_number(expression, context.as_deref(), slot)
         });
     }
-    match Language::of(extra) {
-        Language::Rhai => convert_result(eval_dynamic(expression, context, &[]), Slot::read(extra)),
-        Language::JavaScript => {
-            javascript_number(expression, context.as_deref(), Slot::read(extra))
-        }
-    }
+    convert_result(eval_dynamic(expression, context, &[]), Slot::read(extra))
 }
 
 /// Evaluate an expression for its **words** rather than its number — what a

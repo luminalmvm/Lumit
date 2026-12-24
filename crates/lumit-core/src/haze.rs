@@ -144,7 +144,7 @@ impl LightHaze {
             scatter: v(&self.scatter).clamp(-100.0, 100.0),
             noise: v(&self.noise).max(0.0),
             noise_size: v(&self.noise_size).max(0.0),
-            drift: (read(&self.noise_speed) * lt) as f32,
+            drift: (self.noise_speed.mean_rate(0.0, lt, read(&self.noise_speed)) * lt) as f32,
         }
     }
 }

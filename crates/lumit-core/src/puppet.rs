@@ -1680,7 +1680,6 @@ fn apply_puppet_as<R: Raster>(
     }
 }
 
-/// Bilinear sample of a premultiplied RGBA buffer at pixel-index coordinates.
 /// How one raster's pixels are read and written by the warp.
 ///
 /// The warp itself is geometry — triangles, barycentric coordinates, a
@@ -1715,18 +1714,9 @@ impl Raster for LinearF32 {
         if w == 0 || h == 0 || out.len() != 16 {
             return;
         }
-        let fx = x.clamp(0.0, (w - 1) as f64);
-        let fy = y.clamp(0.0, (h - 1) as f64);
-        let (x0, y0) = (fx.floor() as usize, fy.floor() as usize);
-        let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
-        let (tx, ty) = (fx - x0 as f64, fy - y0 as f64);
-        let (i00, i10) = ((y0 * w + x0) * 4, (y0 * w + x1) * 4);
-        let (i01, i11) = ((y1 * w + x0) * 4, (y1 * w + x1) * 4);
-        for (c, slot) in out.chunks_exact_mut(4).enumerate() {
-            let g = |i: usize| f64::from(crate::pixels::f32_at(src, i + c));
-            let top = g(i00) * (1.0 - tx) + g(i10) * tx;
-            let bot = g(i01) * (1.0 - tx) + g(i11) * tx;
-            slot.copy_from_slice(&((top * (1.0 - ty) + bot * ty) as f32).to_le_bytes());
+        let texel = bilinear(w, h, x, y, |i| f64::from(crate::pixels::f32_at(src, i)));
+        for (slot, v) in out.chunks_exact_mut(4).zip(texel) {
+            slot.copy_from_slice(&(v as f32).to_le_bytes());
         }
     }
 }
@@ -1735,21 +1725,28 @@ fn sample_rgba(src: &[u8], w: usize, h: usize, x: f64, y: f64) -> [u8; 4] {
     if w == 0 || h == 0 {
         return [0; 4];
     }
+    bilinear(w, h, x, y, |i| f64::from(src.get(i).copied().unwrap_or(0)))
+        .map(|v| v.round().clamp(0.0, 255.0) as u8)
+}
+
+fn bilinear(w: usize, h: usize, x: f64, y: f64, g: impl Fn(usize) -> f64) -> [f64; 4] {
     let fx = x.clamp(0.0, (w - 1) as f64);
     let fy = y.clamp(0.0, (h - 1) as f64);
     let (x0, y0) = (fx.floor() as usize, fy.floor() as usize);
     let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
     let (tx, ty) = (fx - x0 as f64, fy - y0 as f64);
-    let (i00, i10) = ((y0 * w + x0) * 4, (y0 * w + x1) * 4);
-    let (i01, i11) = ((y1 * w + x0) * 4, (y1 * w + x1) * 4);
-    let mut out = [0u8; 4];
-    for (c, o) in out.iter_mut().enumerate() {
-        let g = |i: usize| f64::from(src.get(i + c).copied().unwrap_or(0));
-        let top = g(i00) * (1.0 - tx) + g(i10) * tx;
-        let bot = g(i01) * (1.0 - tx) + g(i11) * tx;
-        *o = (top * (1.0 - ty) + bot * ty).round().clamp(0.0, 255.0) as u8;
-    }
-    out
+    let at = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)].map(|(x, y)| (y * w + x) * 4);
+    let mix = |v: [f64; 4]| {
+        (v[0] * (1.0 - tx) + v[1] * tx) * (1.0 - ty) + (v[2] * (1.0 - tx) + v[3] * tx) * ty
+    };
+    let cover = at.map(|i| g(i + 3));
+    let alpha = mix(cover);
+    let even = alpha <= 0.0 || cover.iter().all(|a| *a == cover[0]);
+    std::array::from_fn(|c| match (c, even) {
+        (3, _) => alpha,
+        (_, true) => mix(at.map(|i| g(i + c))),
+        (_, false) => mix(std::array::from_fn(|k| g(at[k] + c) * cover[k])) / alpha,
+    })
 }
 
 /// How many meshes and factorisations are held. Small on purpose: the cost of a
@@ -2235,6 +2232,8 @@ mod tests {
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod float_raster_tests {
     use super::*;
+
+    mod edges;
 
     fn plate(v: f32, a: f32) -> Vec<u8> {
         let mut out = Vec::new();

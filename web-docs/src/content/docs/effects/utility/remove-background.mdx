@@ -70,7 +70,8 @@ In the Effect Controls panel:
   On a node graph box, **Layer in to out** is the whole composition.
 - **Save to folder**: a folder each matte is also saved to as an 8-bit greyscale PNG,
   named by source frame (`matte_000123.png`). On BiRefNet, frames already in the folder
-  are read back rather than analysed again. Robust Video Matting reads every frame and
+  are read back rather than analysed again, unless they came from another clip, another
+  model or a composition. Robust Video Matting reads every frame and
   writes over them.
 
 ## The status line

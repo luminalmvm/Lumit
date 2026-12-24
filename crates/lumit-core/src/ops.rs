@@ -25,6 +25,8 @@ mod switch;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum OpError {
+    #[error("a value is not a number that can be saved")]
+    NotFinite,
     #[error("unknown item")]
     UnknownItem,
     #[error("unknown composition")]

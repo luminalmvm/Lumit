@@ -681,7 +681,7 @@ impl GpuEffect for RadialBlur {
         aux: AuxSlot<'_>,
     ) -> Tex {
         let (centre_px, amount_px, kind, edge, mix) =
-            effects::radial_blur::RadialBlur::read(p).packed();
+            effects::radial_blur::RadialBlur::read(p).packed_in(p, w, h);
         fx.radial_blur(
             ctx,
             tex,
@@ -998,8 +998,7 @@ impl GpuEffect for CustomShader {
         let layer_input = aux.layer_input();
         // UV 0 to 1 spans the frame. On a node graph box whose picture
         // reaches past it, the room either side is below 0 and above 1.
-        let [fx0, fy0, fw, fh] =
-            lumit_core::fx::schema::frame_rect(p).unwrap_or([0.0, 0.0, w as f32, h as f32]);
+        let [fx0, fy0, fw, fh] = effects::vignette::frame_in(p, w, h);
         let header = Self::header(
             [fx0 as u32, fy0 as u32],
             [fw as u32, fh as u32],
@@ -1550,8 +1549,7 @@ impl GpuEffect for TurbulentDisplace {
         aux: AuxSlot<'_>,
     ) -> Tex {
         let t = effects::turbulent_displace::TurbulentDisplace::read(p).packed();
-        // It claims its matte, which scales the displacement in the kernel.
-        fx.turbulent_displace(
+        fx.turbulent_displace_in(
             ctx,
             tex,
             w,
@@ -1574,6 +1572,7 @@ impl GpuEffect for TurbulentDisplace {
                 mix: t.mix,
                 bulge: t.bulge,
             },
+            effects::vignette::frame_in(p, w, h),
         )
     }
 }
@@ -1872,7 +1871,7 @@ impl GpuEffect for WaveWarp {
     ) -> Tex {
         let travel = p.float(effects::wave_warp::WaveWarp::DERIVED_TRAVEL, 0.0);
         let v = effects::wave_warp::WaveWarp::read(p).packed(travel);
-        fx.wave_warp(
+        fx.wave_warp_in(
             ctx,
             tex,
             w,
@@ -1889,6 +1888,7 @@ impl GpuEffect for WaveWarp {
                 inv_pin_band: v.inv_pin_band,
                 mix: v.mix,
             },
+            effects::vignette::frame_in(p, w, h),
         )
     }
 }
@@ -2755,7 +2755,7 @@ impl GpuEffect for StyleGradientOverlay {
         p: Params<'_>,
         _aux: AuxSlot<'_>,
     ) -> Tex {
-        let d = lumit_core::fx::styles::defs::GradientOverlay::read(p).packed(w, h);
+        let d = lumit_core::fx::styles::defs::GradientOverlay::read(p).packed_in(p, w, h);
         let d = d.in_display(effects::gradient::in_display(p));
         fx.gradient(ctx, tex, w, h, &gradient_op(&d))
     }

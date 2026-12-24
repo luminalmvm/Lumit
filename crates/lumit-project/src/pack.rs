@@ -504,7 +504,7 @@ pub(crate) fn save_packed_with(
         // The old file may be the one being replaced, and Windows will not
         // rename over a file somebody has open.
         drop(zips);
-        fs::rename(&tmp, path)?;
+        lumit_ingress::files::rename(&tmp, path)?;
         Ok(Packed {
             packed,
             files: count,
@@ -566,7 +566,7 @@ fn write_out(
             let _ = fs::remove_file(&part);
             return Err(e);
         }
-        fs::rename(&part, &out)?;
+        lumit_ingress::files::rename(&part, &out)?;
         written += 1;
     }
     Ok(written)

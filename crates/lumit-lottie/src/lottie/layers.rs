@@ -5,6 +5,7 @@
 
 use lumit_core::anim::{Animation, Property};
 use lumit_core::model::{art_shift, placement, BlendMode, Composition, Layer, LayerKind};
+use lumit_core::motion_path::{self, MotionPath};
 use lumit_core::orient::{flat_turn, Orient};
 use serde_json::{json, Map, Value};
 
@@ -15,7 +16,7 @@ use crate::fit::{self, tolerance};
 use crate::keys::Track;
 use crate::settings::TextMode;
 use crate::time::Timebase;
-use crate::walk::{Out, Role};
+use crate::walk::{drivers_left_out, Out, Role};
 use crate::LottieError;
 
 const PRECOMP: u8 = 0;
@@ -223,6 +224,7 @@ fn left_out(cx: &mut Ctx, comp: &Composition, l: &Layer, place: &Place) {
             Vec::new(),
         );
     }
+    drivers_left_out(l, place, r);
     if l.puppet.is_some() {
         r.left_out(
             place,
@@ -302,7 +304,8 @@ fn transform(c: &Clock, l: &Layer, shift: (f64, f64), lift: Lift) -> Value {
             .take_while(|_| !c.host.cancelled())
             .any(|lt| lifted(lt) != base);
     let (px, py) = (&tr.position_x, &tr.position_y);
-    let position = if lift_moves {
+    let curved = tr.motion_path == MotionPath::Curved && (Clock::moves(px) || Clock::moves(py));
+    let position = if lift_moves || curved {
         let axis = |p: &Property, d: usize| {
             if matches!(p.animation, Animation::Expression(_)) {
                 c.baked.set(true);
@@ -310,7 +313,8 @@ fn transform(c: &Clock, l: &Layer, shift: (f64, f64), lift: Lift) -> Value {
             let track = c.sampled(
                 |lt| {
                     let by = lifted(lt);
-                    vec![c.value(p, lt) + if d == 0 { by.0 } else { by.1 }]
+                    let at = motion_path::position(tr, lt, !l.is_3d(), &|p| c.value(p, lt));
+                    vec![if d == 0 { at.0 + by.0 } else { at.1 + by.1 }]
                 },
                 &[tolerance::PIXELS],
             );
@@ -338,7 +342,12 @@ fn transform(c: &Clock, l: &Layer, shift: (f64, f64), lift: Lift) -> Value {
             (0.0, placement(l, lt + offset, &read).rotation_deg.2)
         })
     } else if tr.orient == Orient::AlongPath {
-        turned(c, |lt| (c.value(&tr.rotation, lt), flat_turn(tr, lt)))
+        turned(c, |lt| {
+            (
+                c.value(&tr.rotation, lt),
+                flat_turn(tr, lt, &|p| c.value(p, lt)),
+            )
+        })
     } else {
         c.prop(&[&tr.rotation], Class::Deg, tolerance::DEGREES)
     };

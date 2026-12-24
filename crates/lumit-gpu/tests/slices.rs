@@ -33,6 +33,7 @@ fn params(t: f32, vertical: bool, incoming: bool, random: bool, smear: f32) -> S
         smear,
         seed: 11,
         mix: 1.0,
+        frame: [0, 0, 64, 36],
     }
 }
 
@@ -52,7 +53,13 @@ fn wgsl_slices_matches_the_cpu_oracle() {
     smooth.count = 2;
     let mut mixed = params(0.5, false, true, true, 0.1);
     mixed.mix = 0.4;
+    let mut roomy = params(0.45, false, false, false, 0.075);
+    roomy.frame = [10, 6, 44, 24];
+    let mut roomy_down = params(0.45, true, true, false, 0.075);
+    roomy_down.frame = [10, 6, 44, 24];
     for (name, p) in [
+        ("in room", roomy),
+        ("down in room", roomy_down),
         ("across", params(0.45, false, false, false, 0.075)),
         ("across incoming", params(0.45, false, true, false, 0.075)),
         ("down", params(0.6, true, false, false, 0.075)),
@@ -78,6 +85,7 @@ fn wgsl_slices_matches_the_cpu_oracle() {
             smear: p.smear,
             seed: p.seed,
             mix: p.mix,
+            frame: p.frame,
         };
         let out = fx.slices(&ctx, &tex, w, h, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).expect("readback");

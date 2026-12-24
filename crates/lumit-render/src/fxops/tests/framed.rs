@@ -13,7 +13,11 @@ fn an_effect_after_a_blur_measures_the_layer() {
     let fx = ctx.fx();
     let across = |i: u32| 0.4 + i as f32 / SIDE as f32 * 0.5;
     let px: Vec<f32> = (0..SIDE * SIDE)
-        .flat_map(|i| [across(i % SIDE), across(i / SIDE), 0.6, 1.0])
+        .flat_map(|i| {
+            let (x, y) = (i % SIDE, i / SIDE);
+            let inside = (8..SIDE - 8).contains(&x) && (8..SIDE - 8).contains(&y);
+            [across(x), across(y), 0.6, 1.0].map(|c| if inside { c } else { 0.0 })
+        })
         .collect();
     let made = |name, set: &[(&str, f64)]| {
         let side = f64::from(SIDE);
@@ -69,6 +73,10 @@ fn an_effect_after_a_blur_measures_the_layer() {
             })
             .collect::<Vec<f32>>()
     };
+    let within = |i: usize, border: u32| {
+        let (x, y) = (i as u32 / 4 % SIDE, i as u32 / 4 / SIDE);
+        x.min(y).min(SIDE - 1 - x.max(y)) >= border
+    };
     for (name, set) in [
         ("crop", [("left", 25.0), ("bottom", 12.5)]),
         ("vignette", [("amount", 0.9), ("radius", 0.4)]),
@@ -89,18 +97,59 @@ fn an_effect_after_a_blur_measures_the_layer() {
         ("luma_fade", [("completion", 50.0), ("pattern", 2.0)]),
         ("mood_lighting", [("intensity", 90.0), ("style", 1.0)]),
         ("warp", [("bend", 60.0), ("edge", 0.0)]),
+        ("wave_warp", [("wave_height", 40.0), ("pinning", 1.0)]),
+        ("turbulent_displace", [("amount", 40.0), ("size", 30.0)]),
+        ("chromatic_aberration", [("amount", 60.0), ("centre", 40.0)]),
+        ("radial_blur", [("amount", 40.0), ("edge", 0.0)]),
+        (
+            "lens_aberrations",
+            [("field_curvature", 1.0), ("coma", 1.0)],
+        ),
+        ("lens_dirt", [("intensity", 1.0), ("ambient", 1.0)]),
+        ("dof_pro", [("focus_m", 0.3), ("fstop", 1.0)]),
+        ("lens_flare", [("light_x", 30.0), ("light_y", 40.0)]),
+        ("lens_scatter", [("glow", 2.0), ("glow_reach", 10.0)]),
+        ("hologram", [("mix", 100.0), ("sheet_width", 60.0)]),
+        (
+            "energy_line",
+            [("core_distortion", 20.0), ("distortion_size", 30.0)],
+        ),
+        ("holographic_foil", [("mix", 100.0), ("sheet_width", 100.0)]),
+        (
+            "style_gradient_overlay",
+            [("scale", 100.0), ("angle", 90.0)],
+        ),
+        ("sprite_flare", [("light_x", 30.0), ("light_y", 40.0)]),
+        ("move", [("completion", 40.0), ("distance", 90.0)]),
+        ("slices", [("completion", 40.0), ("count", 5.0)]),
+        ("jolt", [("ease_out", 1000.0), ("random_origin", 100.0)]),
+        ("audio_spectrum", [("from_x", 20.0), ("to_x", 70.0)]),
+        (
+            "clone_deformer",
+            [("position_x", 40.0), ("position_y", 60.0)],
+        ),
     ] {
-        let inst = made(name, &set);
+        let more: &[(&str, f64)] = match name {
+            "jolt" => &[("edge", 0.0), ("blur_amount", 0.0)],
+            _ => &[],
+        };
+        let inst = made(name, &[&set[..], more].concat());
         let alone = draw(&inst, 0);
         assert!(
             alone.iter().zip(&px).any(|(a, b)| (a - b).abs() > 0.1),
             "{name} does something"
         );
         let after = draw(&inst, ROOM);
+        let border = match name {
+            "lens_dirt" => 4,
+            "dof_pro" | "lens_scatter" => 16,
+            _ => 0,
+        };
         let off = alone
             .iter()
             .zip(&after)
-            .filter(|(a, b)| (*a - *b).abs() > 0.02)
+            .enumerate()
+            .filter(|(i, (a, b))| within(*i, border) && (*a - *b).abs() > 0.02)
             .count();
         assert!(off <= alone.len() / 100, "{name}: {off} of {}", alone.len());
     }

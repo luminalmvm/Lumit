@@ -1,5 +1,6 @@
 use super::*;
 
+mod edges;
 mod perceptual;
 mod place_matrix;
 

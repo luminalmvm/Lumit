@@ -481,6 +481,7 @@ impl Realiser<'_> {
                 tw,
                 th,
                 (l.opacity / 100.0).clamp(0.0, 1.0),
+                background,
             );
             acc = Some(match particles {
                 Some(ref colour) => self.overlay(

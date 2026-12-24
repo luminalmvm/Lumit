@@ -127,6 +127,8 @@ fn corner_pin(@builtin(global_invocation_id) gid: vec3<u32>) {
             sy = matte_toward(sy, py, k);
         }
         v = bilinear_edge(sx, sy, size);
+    } else if (p.matte_on != 0.0) {
+        v = o * (1.0 - matte_k(xy));
     }
     textureStore(dst, xy, o * (1.0 - p.mix_amt) + v * p.mix_amt);
 }

@@ -661,7 +661,7 @@ fn pass_through_multiply_and_mattes_match_the_export() {
     assert!(multiplied[0] < bg[0]);
     let on_clear = rgb(&isolated, width, 15, 15);
     assert_ne!(multiplied, on_clear);
-    assert_eq!(on_clear[0], 0);
+    assert!(on_clear[0] > bg[0], "over nothing it keeps its own colour");
     assert_eq!(rgb(&preview, width, 7, 15), bg);
     assert_ne!(rgb(&preview, width, 45, 15), bg);
     assert_eq!(rgb(&preview, width, 37, 15), bg);
@@ -849,7 +849,7 @@ fn a_live_group_is_the_precompose_it_claims_to_be() {
         "ungrouped, Multiply must darken the plate: {centre:?}"
     );
     assert!(
-        rgb(&g, w, 32, 32)[0] == 0,
+        rgb(&g, w, 32, 32)[0].abs_diff(188) <= 1,
         "grouped with a live header, the member composites in isolation (§3)"
     );
 }
@@ -965,4 +965,38 @@ fn a_nested_group_keeps_its_own_effects() {
         alone,
         "a live outer group that changes nothing"
     );
+}
+
+#[test]
+fn a_collapsed_precomp_wears_its_pass_through_group_effects() {
+    let mut doc = Document::new();
+    let grey = Uuid::now_v7();
+    doc.items
+        .push(solid(grey, "grey", [0.1, 0.1, 0.1, 1.0], 24, 24));
+    let nested = comp_of("nested", vec![placed("grey", grey, 20.0, 20.0)], Vec::new());
+    let mut precomp = layer("precomp", LayerKind::Precomp { comp: nested.id });
+    precomp.switches.collapse = true;
+    let mut header = group(&[precomp.id], vec![effect("exposure", &[("stops", 2.0)])]);
+    header.pass_through = true;
+    let comp = comp_of("Collapsed", vec![precomp], vec![header]);
+    let id = comp.id;
+    doc.items.push(ProjectItem::Composition(nested.into()));
+    doc.items.push(ProjectItem::Composition(comp.into()));
+    let mut ordinary = doc.clone();
+    ordinary.comp_mut(id).unwrap().layers[0].switches.collapse = false;
+    let mut plain = doc.clone();
+    plain.comp_mut(id).unwrap().groups[0].effects[0].enabled = false;
+    let Ok(mut r) = lumit_render::headless::HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let mut middle = |doc: Document| {
+        let (picture, width, _) = r
+            .render_preview(&Arc::new(doc), id, 0, Quality::default(), 1.0)
+            .unwrap();
+        rgb(&picture, width, 32, 32)
+    };
+    let (collapsed, ordinary, plain) = (middle(doc), middle(ordinary), middle(plain));
+    assert!(ordinary[0] > plain[0] + 40, "{ordinary:?} {plain:?}");
+    assert_eq!(collapsed, ordinary);
 }

@@ -18,6 +18,7 @@ import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/drag_payloads.dart';
 import 'package:lumit_flutter/state/file_dialogs.dart' show footageIn;
 import 'package:lumit_flutter/state/ui_state.dart';
+import 'package:lumit_flutter/state/viewer_views.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:lumit_flutter/widgets/controls.dart';
@@ -323,6 +324,7 @@ void main() {
       await mount(tester, p);
       final ui = p.uiState..openFootageView(run);
       final view = ui.views.views.firstWhere((v) => v.itemId != null);
+      ui.views.views.add(ViewerSurface(id: 'comp', engineId: 9));
       await settleFrb(tester, until: () => ui.itemFacts(run) != null);
 
       view.sourceFrame = 1;

@@ -2582,8 +2582,8 @@ pub fn corner_pin_matted(rgba: &mut [f32], w: u32, h: u32, p: &CornerPinParams, 
             let u = p.inv[0][0] * px + p.inv[0][1] * py + p.inv[0][2];
             let t = p.inv[1][0] * px + p.inv[1][1] * py + p.inv[1][2];
             let d = p.inv[2][0] * px + p.inv[2][1] * py + p.inv[2][2];
+            let k = matte_strength(matte, i);
             let v = if d > 0.0 {
-                let k = matte_strength(matte, i);
                 bilinear_edge(
                     &original,
                     w,
@@ -2593,7 +2593,7 @@ pub fn corner_pin_matted(rgba: &mut [f32], w: u32, h: u32, p: &CornerPinParams, 
                     p.edge,
                 )
             } else {
-                [0.0f32; 4]
+                std::array::from_fn(|c| original[i + c] * (1.0 - k))
             };
             for c in 0..4 {
                 rgba[i + c] = original[i + c] * (1.0 - p.mix) + v[c] * p.mix;
@@ -3373,11 +3373,11 @@ pub fn bezier_warp_matted(rgba: &mut [f32], w: u32, h: u32, p: &BezierWarpParams
             }
             let (back, _, _) = coons(&p.pts, u, v);
             let miss = (back[0] - px).abs().max((back[1] - py).abs());
-            let v4 = if !(0.0..=1.0).contains(&u)
-                || !(0.0..=1.0).contains(&v)
-                || miss > BEZ_MAX_RESIDUAL_PX
-            {
-                [0.0f32; 4]
+            let k = matte_strength(matte, i);
+            let inside = (0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v);
+            let lost = miss.is_nan() || miss > BEZ_MAX_RESIDUAL_PX;
+            let v4 = if lost || (!inside && k >= 1.0) {
+                std::array::from_fn(|c| original[i + c] * (1.0 - k))
             } else {
                 let mut sx = ox + u * fw;
                 let mut sy = oy + v * fh;
@@ -3385,7 +3385,6 @@ pub fn bezier_warp_matted(rgba: &mut [f32], w: u32, h: u32, p: &BezierWarpParams
                     sx = px;
                     sy = py;
                 }
-                let k = matte_strength(matte, i);
                 bilinear_edge(
                     &original,
                     w,
@@ -4726,7 +4725,7 @@ pub fn blend_mix(processed: &mut [f32], input: &[f32], mode: u32, mix: f32) {
             processed[i + 2],
             processed[i + 3],
         ];
-        let b = blend_pixel(mode, d, s);
+        let b = super::blend_over::pixel(mode, d, s);
         for c in 0..4 {
             processed[i + c] = d[c] * (1.0 - mix) + b[c] * mix;
         }
@@ -7305,7 +7304,7 @@ pub fn scanlines_matted(
     for y in 0..h {
         for x in 0..w {
             let i = ((y * w + x) * 4) as usize;
-            let period = period / matte_strength(matte, i).max(SCANLINES_MIN_K);
+            let k = matte_strength(matte, i).max(SCANLINES_MIN_K);
             let pos_y = y as f32 + 0.5;
             let mut c = [
                 original[i],
@@ -7315,11 +7314,11 @@ pub fn scanlines_matted(
             ];
 
             let yp = pos_y + roll_px;
-            let cell = yp / period;
+            let cell = yp / (period / k);
             let cell_floor = cell.floor();
             let t = cell - cell_floor;
             let odd = (cell_floor as i64).rem_euclid(2) != 0;
-            let bright = (t < 0.5) != (interlace && odd);
+            let bright = k <= SCANLINES_MIN_K || (t < 0.5) != (interlace && odd);
             // The dark half's base is black (band 0), so eff_mult is
             // 1 − intensity there and 1 on the bright half.
             let band = if bright { 1.0 } else { 0.0 };

@@ -49,7 +49,7 @@ pub(super) fn reach(
         || crate::puppet::previewing(layer.id).is_some()
         || comp.effects().chain(rows).any(reads_this)
         || comp.feeds_environment(layer.id)
-        || in_an_effected_group(comp, layer)
+        || lumit_core::group::effects_pass_to(comp, layer.id)
     {
         return None;
     }
@@ -87,18 +87,6 @@ pub(super) fn reach(
         across = [across[0] + f64::from(x), across[1] + f64::from(y)];
     }
     Some(across)
-}
-
-fn in_an_effected_group(comp: &Composition, layer: &Layer) -> bool {
-    let acts =
-        |g: &lumit_core::group::LayerGroup| g.pass_through && g.effects.iter().any(|e| e.enabled);
-    comp.groups.iter().any(acts)
-        && lumit_core::group::order::GroupOrder::live_spans(comp)
-            .iter()
-            .filter(|(_, group)| acts(group))
-            .filter_map(|(span, _)| comp.layers.get(span.start..span.end))
-            .flatten()
-            .any(|l| l.id == layer.id)
 }
 
 pub(super) fn seen_part(

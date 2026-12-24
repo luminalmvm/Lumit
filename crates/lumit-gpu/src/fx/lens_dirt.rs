@@ -43,6 +43,7 @@ pub struct LensDirtOp {
     pub curvature: f32,
     /// 0..1.
     pub mix: f32,
+    pub frame: [f32; 2],
 }
 
 #[repr(C)]
@@ -83,6 +84,7 @@ struct Params {
     listed: u32,
     soft_pattern: u32,
     norm: [f32; 4],
+    corner: [f32; 4],
 }
 
 pub(super) struct LensDirtFx {
@@ -248,7 +250,7 @@ impl FxEngine {
         };
         let (qw, qh) = (w.div_ceil(4), h.div_ceil(4));
         let (lw, lh) = (w.div_ceil(8), h.div_ceil(8));
-        let diag = (w as f32).hypot(h as f32);
+        let diag = op.frame[0].hypot(op.frame[1]);
         let k = diag / 1000.0;
         let sigma = op.spread * diag / 32.0;
         let ubuf = ctx
@@ -291,6 +293,7 @@ impl FxEngine {
                     listed: lists(op, k),
                     soft_pattern: u32::from(op.defocus * k >= 6.0),
                     norm: spread_norms(sigma),
+                    corner: [0.5 * op.frame[0] / k, 0.5 * op.frame[1] / k, 0.0, 0.0],
                 }),
                 usage: wgpu::BufferUsages::UNIFORM,
             });

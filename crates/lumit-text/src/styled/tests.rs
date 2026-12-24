@@ -573,6 +573,44 @@ fn a_thrown_styled_letter_reaches_past_its_room() {
 }
 
 #[test]
+fn spaced_and_blurred_letters_are_not_cut_off() {
+    let drawn = |b: &TextBlock<'_>, xforms: &[GlyphXform], grow| match b.plain() {
+        true => crate::animated::rasterise_line_grown(b.text, b.size, b.fill, xforms, grow),
+        false => rasterise_zoomed(b, xforms, 1.0, None, grow),
+    };
+    let paragraph = ParagraphStyle::default();
+    let (styled, plain) = (kerned(), TextStyle::default());
+    for style in [&styled, &plain] {
+        for blur in [0.0, 60.0] {
+            let b = block("ABABAB", style, &paragraph);
+            let x = GlyphXform {
+                tracking: if blur > 0.0 { 0.0 } else { 900.0 },
+                blur,
+                ..GlyphXform::default()
+            };
+            let xforms = vec![x; 6];
+            let reach = crate::animated::overhang(&b, &xforms);
+            let wide = reach.map(|r| r + 400);
+            let ink = |grow| {
+                let r = drawn(&b, &xforms, grow);
+                r.rgba
+                    .iter()
+                    .skip(3)
+                    .step_by(4)
+                    .map(|a| u64::from(*a))
+                    .sum::<u64>()
+            };
+            let (near, far) = (ink(reach), ink(wide));
+            assert!(
+                far.abs_diff(near) < far / 10_000,
+                "{blur} {reach:?} {}: {near} of {far}",
+                b.plain()
+            );
+        }
+    }
+}
+
+#[test]
 fn right_to_left_words_wrap_and_keep_their_order_among_left_to_right_ones() {
     let style = kerned();
     let boxed = ParagraphStyle {

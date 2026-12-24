@@ -53,6 +53,7 @@ struct CombineParams {
     barrel_b: f32,
     dust: array<vec4<f32>, 16>,
     dust_depth: array<vec4<f32>, 4>,
+    frame: vec4<f32>,
 };
 
 @group(0) @binding(0) var src_tex: texture_2d<f32>;
@@ -296,26 +297,28 @@ fn veil_at(px: f32, py: f32, light: Light) -> vec3<f32> {
     let g = GLARE_CORE_RAD / (theta + GLARE_CORE_RAD);
     var base = cp.glare * g * g;
     if (cp.bloom > 0.0) {
-        let s = BLOOM_BAND * min(cp.w, cp.h);
+        let s = BLOOM_BAND * min(cp.frame.z, cp.frame.w);
+        let near = cp.frame.xy;
+        let far = near + cp.frame.zw;
         var b = 0.0;
         for (var e = 0u; e < 4u; e = e + 1u) {
             if ((cp.edges & (1u << e)) == 0u) {
                 continue;
             }
-            var beyond = ly - cp.h;
-            var inward = cp.h - py;
+            var beyond = ly - far.y;
+            var inward = far.y - py;
             var along = px - lx;
             if (e == 0u) {
-                beyond = -lx;
-                inward = px;
+                beyond = near.x - lx;
+                inward = px - near.x;
                 along = py - ly;
             } else if (e == 1u) {
-                beyond = lx - cp.w;
-                inward = cp.w - px;
+                beyond = lx - far.x;
+                inward = far.x - px;
                 along = py - ly;
             } else if (e == 2u) {
-                beyond = -ly;
-                inward = py;
+                beyond = near.y - ly;
+                inward = py - near.y;
             }
             let o = beyond / s;
             let t = along / (2.0 * s);
@@ -401,7 +404,11 @@ fn combine(@builtin(global_invocation_id) gid: vec3<u32>) {
                     // Turn the sprite so the baked +x cat's-eye lean points
                     // along the stamp's own radial direction (rotation by
                     // -azimuth).
-                    let fa = starburst_field(sp_x, sp_y, cp.h / cp.w);
+                    let fa = starburst_field(
+                        0.5 + (sp_x - 0.5) * cp.w / cp.frame.z,
+                        0.5 + (sp_y - 0.5) * cp.h / cp.frame.w,
+                        cp.frame.w / cp.frame.z,
+                    );
                     let ca = cos(fa.y);
                     let sa = sin(fa.y);
                     let taken_x = rel_x / cp.squeeze;

@@ -279,6 +279,64 @@ fn a_keyed_character_offset_changes_the_solid_letters() {
 }
 
 #[test]
+fn solid_letters_sliding_along_a_path_are_motion_blurred() {
+    if HeadlessRenderer::shared().is_err() {
+        lumit_gpu::no_adapter();
+        return;
+    }
+    let key = |second: i64, value: f64| Keyframe {
+        time: Rational::new(second, 1).unwrap(),
+        value,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    };
+    let picture = |blurred: bool| {
+        let (mut doc, id) = comp();
+        let corner = |x: f64| Vertex {
+            pos: (x, 100.0),
+            tan_in: (0.0, 0.0),
+            tan_out: (0.0, 0.0),
+        };
+        let mut line = lumit_core::mask::Mask::rectangle(0.0, 0.0, 300.0, 100.0);
+        line.path = BezierPath {
+            vertices: vec![corner(0.0), corner(300.0)],
+            closed: false,
+        };
+        let document = TextDocument {
+            text: "I".into(),
+            expression: None,
+            keys: None,
+            number: None,
+            size: 120.0,
+            fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
+            path: Some(line.id),
+            path_offset: Property {
+                animation: Animation::Keyframed(vec![key(0, 40.0), key(1, 1240.0)]),
+                extra: serde_json::Map::new(),
+            },
+            animators: Vec::new(),
+            style: Box::default(),
+            paragraph: Default::default(),
+            captions: None,
+            extra: serde_json::Map::new(),
+        };
+        let mut layer = base(&doc, id, "Title", LayerKind::Text { document });
+        layer.masks = vec![line];
+        layer.switches.motion_blur = blurred;
+        layer.transform.material.geometry = geometry(30.0, 4.0);
+        add(&mut doc, id, layer);
+        lit(&mut doc, id);
+        doc.comp_mut(id).unwrap().motion_blur.enabled = true;
+        let mut shared = HeadlessRenderer::shared().unwrap();
+        let (rgba, ..) = shared.render_rgba(&Arc::new(doc), id, 4, 1.0).unwrap();
+        rgba
+    };
+    let (sharp, blurred) = (picture(false), picture(true));
+    assert!(ink(&sharp).2 > 0, "the letter draws");
+    assert_ne!(sharp, blurred);
+}
+
+#[test]
 fn overlapping_fills_keep_their_order_when_turned() {
     if HeadlessRenderer::shared().is_err() {
         lumit_gpu::no_adapter();

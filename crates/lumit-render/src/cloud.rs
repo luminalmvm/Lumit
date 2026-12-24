@@ -32,7 +32,10 @@ fn rows_at(src: &Source<'_>, lt: f64) -> Option<Cloud> {
         &lumit_core::fx::markers::MarkerContext::NONE,
         src.context(tc),
     );
-    Some(Cloud::read(stack.get(0)?.params))
+    let params = stack.get(0)?.params;
+    let mut rows = Cloud::read(params);
+    rows.wind_speed = params.float(Cloud::DERIVED_WIND, rows.wind_speed);
+    Some(rows)
 }
 
 pub(crate) fn is_cloud_at(l: &Layer, t: f64) -> bool {

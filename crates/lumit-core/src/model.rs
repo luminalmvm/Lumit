@@ -2082,6 +2082,7 @@ pub fn collapse_state(doc: &Document, comp: &Composition, layer: &Layer, lt: f64
         // on the nested comp's raster, which splicing never produces.
         || (layer.switches.fx
             && (layer.effects.iter().chain(&layer.styles)).any(|e| e.enabled))
+        || crate::group::effects_pass_to(comp, layer.id)
         || layer.matte.is_some()
         // Flow makes its frame from two nested pictures.
         || matches!(layer.interpolation, crate::retime::Interpolation::Flow(_))

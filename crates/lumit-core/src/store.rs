@@ -581,6 +581,7 @@ impl DocumentStore {
         if self.staging.take(&op) {
             return Ok(self.snapshot());
         }
+        let op = crate::finite::finite(op)?;
         let mut journal = self.journal.lock();
         let mut doc = Document::clone(&self.snapshot());
         let (op, inverse) = match was {
