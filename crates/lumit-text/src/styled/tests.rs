@@ -733,3 +733,48 @@ fn an_accent_stays_over_its_letter_along_a_path() {
     let apart = middle(top..top + sixth).abs_diff(middle(foot - sixth..foot));
     assert!(apart < 12, "{apart} px apart");
 }
+
+#[test]
+fn letters_spread_from_the_side_they_line_up_on_and_their_box_goes_with_them() {
+    use lumit_core::text::TextAlign;
+    let style = TextStyle {
+        plate_on: true,
+        plate: LinearColour([1.0, 0.0, 0.0, 1.0]),
+        ..kerned()
+    };
+    let bounds = |align, tracking, red: bool| {
+        let paragraph = ParagraphStyle {
+            align,
+            ..ParagraphStyle::default()
+        };
+        let b = block("SPREAD", &style, &paragraph);
+        let x = GlyphXform {
+            tracking,
+            ..GlyphXform::default()
+        };
+        let grow = [600; 4];
+        let r = rasterise_zoomed(&b, &[x; 6], 1.0, None, grow);
+        let lit = |p: &[u8]| p[3] > 128 && ((p[1] < 128) == red);
+        let columns = (0..r.width).filter(|x| {
+            (0..r.height).any(|y| lit(&r.rgba[((y * r.width + x) * 4) as usize..][..4]))
+        });
+        let columns: Vec<u32> = columns.collect();
+        [columns[0], columns[columns.len() - 1]].map(|x| x as f32)
+    };
+    for (align, left, right) in [
+        (TextAlign::Left, 0.0, 1.0),
+        (TextAlign::Centre, -0.5, 0.5),
+        (TextAlign::Right, -1.0, 0.0),
+    ] {
+        let added = 5.0 * 72.0 * 0.4;
+        for red in [false, true] {
+            let (still, spread) = (bounds(align, 0.0, red), bounds(align, 400.0, red));
+            let moved = [spread[0] - still[0], spread[1] - still[1]];
+            let wanted = [added * left, added * right];
+            assert!(
+                (0..2).all(|i| (moved[i] - wanted[i]).abs() < 2.0),
+                "{align:?}, box {red}: moved {moved:?}, wanted {wanted:?}"
+            );
+        }
+    }
+}

@@ -608,17 +608,12 @@ fn placements(
 ) -> Vec<(usize, Transform, GlyphXform)> {
     let mut out = Vec::with_capacity(laid.glyphs.len());
     let mut flat = 0.0f32;
-    // Tracking an animator adds: the room after each letter pushes on the
-    // letters after it on its line (along a path, all of them).
+    // Along a path, the tracking an animator adds after each letter pushes
+    // on every letter after it. On straight lines [`respace`] has done it.
     let em = laid.size / 1000.0;
-    let (mut tracked, mut on_line) = (0.0f32, usize::MAX);
+    let mut tracked = 0.0f32;
     for (i, glyph) in laid.glyphs.iter().enumerate() {
-        if matches!(run, Run::Straight { .. }) && glyph.line != on_line {
-            on_line = glyph.line;
-            tracked = 0.0;
-        }
-        let shift = tracked;
-        let flat_x = flat + shift;
+        let flat_x = flat + tracked;
         flat += glyph.advance;
         let x = xforms.get(glyph.ch).copied().unwrap_or_default();
         if x.tracking.is_finite() {
@@ -634,10 +629,6 @@ fn placements(
         let own = glyph_matrix(glyph, laid, slanted).then_translate(glyph.nudge, 0.0);
         let own = columns::stand(laid, glyph).map_or(own, |stand| columns::after(&own, &stand));
         let matrix = animated(own, glyph.advance, &x);
-        let matrix = match run {
-            Run::Straight { .. } => matrix.then_translate(shift, 0.0),
-            Run::Along { .. } => matrix,
-        };
         let placed = columns::after(&matrix, &place);
         let placed = match run {
             Run::Straight {
