@@ -29,6 +29,7 @@ use super::paths::PathValue;
 use super::{Scope, Svg};
 use crate::check::{arg, Place};
 use crate::fit::tolerance;
+use crate::ramp::Ramp;
 use crate::LottieError;
 
 const MAX_BAKE_BYTES: usize = 2 * 1024 * 1024;
@@ -221,7 +222,7 @@ impl Svg<'_> {
         if evenodd {
             tag.push_str(" fill-rule=\"evenodd\"");
         }
-        self.paint(scope, layer, item, fill, &mut tag, &mut animations);
+        self.paint(scope, layer, item, place, fill, &mut tag, &mut animations);
         tag.push_str(&extra);
         if animations.is_empty() {
             tag.push_str("/>");
@@ -259,11 +260,13 @@ impl Svg<'_> {
         PathValue::Steps(steps)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn paint(
         &mut self,
         scope: &Scope<'_>,
         layer: &Layer,
         item: &ShapeItem,
+        place: &Place,
         tint: Option<&Value>,
         tag: &mut String,
         animations: &mut String,
@@ -278,17 +281,18 @@ impl Svg<'_> {
                 v.get(2).copied().unwrap_or(0.0),
             ])
         };
+        let fill = Ramp::fill(self.doc, scope.comp, item, &mut self.report, place);
         match item.fill_shown() {
             None => tag.push_str(" fill=\"none\""),
-            Some(_) if item.gradient != 0 => {
-                let id = self.gradient(scope, layer, item);
+            Some(_) if fill.is_some() => {
+                let id = fill.map_or_else(String::new, |r| self.gradient(scope, layer, &r));
                 let _ = write!(tag, " fill=\"url(#{id})\"");
                 self.opacity_attr("fill-opacity", &opacity, tag, animations);
             }
             Some(ch) => {
                 let colour = match tint {
                     Some(t) => t.clone(),
-                    None => self.colour(scope, layer, [&ch[0], &ch[1], &ch[2]]),
+                    None => self.colour(scope, layer, ch),
                 };
                 self.attr(tag, "fill", &colour, &hex);
                 self.animate(animations, "fill", &colour, &[tolerance::CHANNEL; 3], &hex);
@@ -303,15 +307,24 @@ impl Svg<'_> {
         if matches!(&width, Value::Still(w) if w.first().is_none_or(|w| *w <= 0.0)) {
             return;
         }
-        let colour = self.colour(scope, layer, [&ch[0], &ch[1], &ch[2]]);
-        self.attr(tag, "stroke", &colour, &hex);
-        self.animate(
-            animations,
-            "stroke",
-            &colour,
-            &[tolerance::CHANNEL; 3],
-            &hex,
-        );
+        let alpha = match Ramp::outline(self.doc, scope.comp, item, &mut self.report, place) {
+            Some(ramp) => {
+                let id = self.gradient(scope, layer, &ramp);
+                let _ = write!(tag, " stroke=\"url(#{id})\"");
+                opacity
+            }
+            None => {
+                let filled = item.fill.as_ref().is_some_and(|fill| fill == ch);
+                let colour = match tint.filter(|_| filled) {
+                    Some(t) => t.clone(),
+                    None => self.colour(scope, layer, ch),
+                };
+                let tol = [tolerance::CHANNEL; 3];
+                self.attr(tag, "stroke", &colour, &hex);
+                self.animate(animations, "stroke", &colour, &tol, &hex);
+                self.times(scope, layer, &ch[3], &opacity)
+            }
+        };
         let px = |v: &[f64]| self.px(v.first().copied().unwrap_or(0.0).max(0.0));
         self.attr(tag, "stroke-width", &width, &px);
         self.animate(
@@ -321,7 +334,6 @@ impl Svg<'_> {
             &[tolerance::PIXELS],
             &px,
         );
-        let alpha = self.times(scope, layer, &ch[3], &opacity);
         self.opacity_attr("stroke-opacity", &alpha, tag, animations);
         let ends = item.stroke_ends.as_deref();
         tag.push_str(&line_ends(ends));
@@ -528,7 +540,7 @@ impl Svg<'_> {
             let line = lumit_core::shape::outline_at(frozen, lt);
             let (x0, y0) =
                 lumit_core::shape::contents_bounds(frozen, lt).map_or((0.0, 0.0), |b| (b.0, b.1));
-            self.polyline_d(&lines(&line, x0, y0), false)
+            self.polyline_d(&lines(&line, x0, y0))
         };
         if !moves {
             return Ok(Some(PathValue::Steps(vec![(

@@ -93,9 +93,7 @@ impl BlackAndWhite {
             self.tint_colour[2],
         ];
         let tl = t[0] * cpu::LUMA[0] + t[1] * cpu::LUMA[1] + t[2] * cpu::LUMA[2];
-        // A tint of pure black has no hue to give, so it falls back to neutral
-        // rather than dividing by zero (docs/14 §4).
-        let inv = if tl > 1e-6 { 1.0 / tl } else { 0.0 };
+        // A tint of pure black has no hue to give, so it falls back to neutral.
         cpu::BlackAndWhiteParams {
             // Red, yellow, green, cyan, blue, magenta — the order the
             // decomposition indexes them in.
@@ -107,7 +105,11 @@ impl BlackAndWhite {
                 self.blues / 100.0,
                 self.magentas / 100.0,
             ],
-            tint: [t[0] * inv, t[1] * inv, t[2] * inv],
+            tint: if tl > 1e-6 {
+                t.map(|c| c / tl)
+            } else {
+                [1.0; 3]
+            },
             // A float rather than a bool so the kernel multiplies instead of
             // branching.
             tint_on: f32::from(u8::from(self.tint)),

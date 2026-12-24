@@ -1118,6 +1118,34 @@ impl<'a> Edit<'a> {
         self.commit()
     }
 
+    fn trim_to(mut self, clips: &[Uuid], frame: i64, start: bool, ripple: bool) -> Cut {
+        let at = self.time(frame)?;
+        let mut last: Option<(Rational, Rational)> = None;
+        for id in self.chosen(clips, false)? {
+            let (r, c) = self.find(id)?;
+            let old = &self.rows[r].clips[c];
+            let (from, end) = (old.place_start, old.place_end());
+            if at <= from || end <= at {
+                continue;
+            }
+            let (by_start, by_end) = if start {
+                (at.checked_sub(from)?, Rational::ZERO)
+            } else {
+                (Rational::ZERO, at.checked_sub(end)?)
+            };
+            let next = retrimmed(old, by_start, by_end, ripple).ok_or(BridgeCutResult::Limit)?;
+            if last.is_none_or(|(latest, _)| latest < end) {
+                last = Some((end, by_end.checked_sub(by_start)?));
+            }
+            self.rows[r].clips[c] = next;
+        }
+        let (end, by) = last.ok_or(BridgeCutResult::Nothing)?;
+        if ripple {
+            self.ripple(end, by)?;
+        }
+        self.commit()
+    }
+
     fn stretch(
         mut self,
         clip: Uuid,
@@ -1569,6 +1597,17 @@ impl CompositionReference {
                 transition,
             )
         })
+    }
+
+    #[frb(sync)]
+    pub fn cut_trim_to(
+        &self,
+        clips: Vec<Uuid>,
+        frame: i64,
+        start: bool,
+        ripple: bool,
+    ) -> Result<BridgeCutResult, BridgeError> {
+        cut(self, |edit| edit.trim_to(&clips, frame, start, ripple))
     }
 
     /// Stretch a clip so its edges land on `start_frame` and `end_frame`: it

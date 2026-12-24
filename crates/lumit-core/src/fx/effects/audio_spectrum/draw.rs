@@ -108,12 +108,12 @@ pub(super) fn places(
 ) -> Vec<Place> {
     let from = [s.from_x, s.from_y];
     let to = [s.to_x, s.to_y];
-    let base = if !path.is_empty() {
-        path.clone()
+    let (base, scale) = if !path.is_empty() {
+        (path.clone(), px_scale)
     } else if s.shape == SHAPE_RING {
-        circle(from, to)
+        (circle(from, to), 1.0)
     } else {
-        line(from, to)
+        (line(from, to), 1.0)
     };
     let length = base.length();
     if length <= 0.0 || count == 0 {
@@ -132,7 +132,7 @@ pub(super) fn places(
             let p = base.point_at(far);
             let t = base.tangent_at(far);
             Place {
-                point: [p[0] * px_scale, p[1] * px_scale],
+                point: [p[0] * scale, p[1] * scale],
                 // Left of the way along: up the frame on a line that runs across,
                 // and away from the middle on the circle above.
                 out: [t[1], -t[0]],
@@ -162,7 +162,7 @@ pub fn laid_out(
         }
         levels[(i * levels.len() / count).min(levels.len() - 1)]
     };
-    let height = s.height.max(0.0) * px_scale;
+    let height = s.height.max(0.0);
     let inside = rgb(s.inside_colour);
     let outside = rgb(s.outside_colour);
     let spread = s.hue_spread;
@@ -218,7 +218,7 @@ pub fn laid_out(
             }
         }
     }
-    let half = (s.thickness.max(0.0) * px_scale) / 2.0;
+    let half = s.thickness.max(0.0) / 2.0;
     let edge = (half * 2.0 * (s.softness / 100.0).clamp(0.0, 1.0)).max(1.0);
     let tiles = bins(&out, half + edge / 2.0 + 1.0, w, h);
     let mut pieces = Vec::with_capacity(out.segs.len() * 3);

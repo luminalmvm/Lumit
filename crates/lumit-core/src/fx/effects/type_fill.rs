@@ -308,11 +308,11 @@ impl TypeFill {
 
     #[must_use]
     #[allow(clippy::cast_precision_loss, clippy::cast_sign_loss)]
-    pub fn row_bands(&self, height: f32, px_scale: f32) -> Vec<[f32; 2]> {
+    pub fn row_bands(&self, height: f32) -> Vec<[f32; 2]> {
         let n = self.rows.clamp(1, 400) as usize;
-        let gap = (self.row_gap * px_scale).max(0.0);
+        let gap = self.row_gap.max(0.0);
         let grid = if self.grid_height > 0.0 {
-            (self.grid_height * px_scale).min(height)
+            self.grid_height.min(height)
         } else {
             height
         };
@@ -347,8 +347,8 @@ impl TypeFill {
     /// How far row `r` slides sideways, raster px: Row shift, the other way
     /// on odd rows with Alternate rows.
     #[must_use]
-    pub fn row_offset(&self, r: usize, px_scale: f32) -> f32 {
-        let shift = self.row_shift * px_scale;
+    pub fn row_offset(&self, r: usize) -> f32 {
+        let shift = self.row_shift;
         if self.alternate_rows && r % 2 == 1 {
             -shift
         } else {
@@ -436,21 +436,20 @@ impl TypeFill {
         free: &[Vec<[f32; 2]>],
         natural: &[f32],
         width: f32,
-        px_scale: f32,
     ) -> Vec<Piece> {
         let n = natural.len();
         if n == 0 {
             return Vec::new();
         }
-        let gap = (self.word_gap * px_scale).max(0.0);
-        let least = (self.min_width * px_scale).max(1.0);
+        let gap = self.word_gap.max(0.0);
+        let least = self.min_width.max(1.0);
         let mut out = Vec::new();
         for (r, band) in bands.iter().enumerate() {
             let height = band[1] - band[0];
             if height <= 0.0 {
                 continue;
             }
-            for (k, column) in self.columns(r, natural, width, gap, self.row_offset(r, px_scale)) {
+            for (k, column) in self.columns(r, natural, width, gap, self.row_offset(r)) {
                 if self.cut_words {
                     if column[1] - column[0] >= least {
                         out.push(Piece {
@@ -601,18 +600,17 @@ impl TypeFill {
         reach: &[Vec<Option<[f32; 2]>>],
         natural: &[f32],
         width: f32,
-        px_scale: f32,
     ) -> Vec<Piece> {
         if natural.is_empty() {
             return Vec::new();
         }
-        let gap = (self.word_gap * px_scale).max(0.0);
-        let least = (self.min_width * px_scale).max(1.0);
+        let gap = self.word_gap.max(0.0);
+        let least = self.min_width.max(1.0);
         let scale = (self.piece_scale / 100.0).clamp(0.0, 1.0);
         let mut out = Vec::new();
         for (r, row) in reach.iter().enumerate() {
             let spans = runs(row);
-            for (k, column) in self.columns(r, natural, width, gap, self.row_offset(r, px_scale)) {
+            for (k, column) in self.columns(r, natural, width, gap, self.row_offset(r)) {
                 for span in &spans {
                     #[allow(clippy::cast_precision_loss)]
                     let (s0, s1) = (span[0] as f32, span[1] as f32);

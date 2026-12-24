@@ -165,7 +165,12 @@ impl DecodedFrame {
                 format: PixelFormat::Srgb8,
                 ..self
             },
-            _ => self,
+            PixelFormat::LinearF32 => Self {
+                rgba: srgb8_of(&srgb16_of_linear(&self.rgba)),
+                format: PixelFormat::Srgb8,
+                ..self
+            },
+            PixelFormat::Srgb8 => self,
         }
     }
 }
@@ -175,6 +180,20 @@ mod tests {
     use super::*;
 
     type Case<'a> = (&'a [u8], usize, fn(&[u8]) -> Vec<u8>);
+
+    #[test]
+    fn a_float_picture_narrows_to_eight_bits() {
+        let floats = [0.215_861, 1.0, 4.0, 0.5].map(f32::to_le_bytes).concat();
+        let frame = DecodedFrame {
+            width: 1,
+            height: 1,
+            rgba: floats,
+            format: PixelFormat::LinearF32,
+        };
+        let narrow = frame.narrowed();
+        assert_eq!(narrow.rgba, [128, 255, 255, 128]);
+        assert_eq!(narrow.format, PixelFormat::Srgb8);
+    }
 
     #[test]
     fn a_big_picture_comes_out_as_its_parts_do() {

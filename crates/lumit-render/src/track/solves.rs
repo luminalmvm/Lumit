@@ -45,7 +45,7 @@ pub(super) fn retain(keep: impl Fn(&Uuid) -> bool) {
 impl CameraSolveStore for Store {
     fn solved_range(&self, media: Uuid, at: f64) -> Option<SolvedRange> {
         let fps = held().read().ok()?.get(&media)?.first()?.fps;
-        let solved = nearest(media, (at * fps).round() as i64)?;
+        let solved = nearest(media, lumit_core::pixels::nearest_frame(at, fps) as i64)?;
         Some(SolvedRange {
             fps: solved.fps,
             first_frame: solved.first_frame,

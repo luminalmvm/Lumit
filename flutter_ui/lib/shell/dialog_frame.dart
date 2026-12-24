@@ -95,7 +95,20 @@ class DialogFrame extends StatelessWidget {
     final column = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: children,
+      children: children.length < 3 || children.any((c) => c is Flexible)
+          ? children
+          : [
+              children.first,
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: children.sublist(1, children.length - 1),
+                  ),
+                ),
+              ),
+              children.last,
+            ],
     );
     return SizedBox(
       width: width,
@@ -401,9 +414,9 @@ Widget dialogGroup(
               ),
             ),
           ),
-          Positioned(
+          PositionedDirectional(
             top: -6,
-            left: 10,
+            start: 10,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Text(t.kickerCase(title),

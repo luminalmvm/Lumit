@@ -255,7 +255,9 @@ class LumitState extends ChangeNotifier {
     final earlier =
         slot == null ? -1 : recentNotices.indexWhere((n) => n.slot == slot);
     if (earlier >= 0) {
-      recentNotices[earlier] = posted;
+      recentNotices
+        ..removeAt(earlier)
+        ..insert(0, posted);
       final held = notice.value;
       if (held != null && held.slot == slot) {
         _noticeWas = posted;
@@ -346,6 +348,18 @@ class LumitState extends ChangeNotifier {
       _askingUnsaved = false;
     }
   }
+
+  Future<bool> askBeforeQuitting() async {
+    if (_askingQuit) return false;
+    _askingQuit = true;
+    try {
+      return await askQuitExporting?.call() ?? true;
+    } finally {
+      _askingQuit = false;
+    }
+  }
+
+  bool _askingQuit = false;
 
   /// Where the user's project template is, or null when they have none. Set
   /// by the shell, which holds the setting. Null until there is one.
@@ -1392,8 +1406,19 @@ class LumitState extends ChangeNotifier {
     _compsCache = null;
 
     workerStream?.cancel();
-    workerStream =
-        opened.startWorker().listen((msg) => _onWorkerResponse.add(msg));
+    var noGraphics = false;
+    workerStream = opened.startWorker().listen((msg) {
+      noGraphics |= msg is WorkerResponse_NoGraphics;
+      _onWorkerResponse.add(msg);
+    }, onDone: () {
+      try {
+        opened.revision();
+      } catch (_) {
+        return;
+      }
+      previewReady();
+      if (!noGraphics) postNotice(l10n.previewStopped);
+    });
 
     final sink = _pendingSink;
     if (sink != null) {

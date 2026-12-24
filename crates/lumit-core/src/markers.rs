@@ -119,11 +119,11 @@ pub struct BeatGrid {
     pub by_hand: bool,
 }
 
-type LocalBeatsKey = (u64, Rational, FrameRate, Rational, Rational);
+type BeatTimesKey = (u64, Rational, FrameRate, Rational);
 
 impl BeatGrid {
     const FASTEST_BPM: f64 = 1000.0;
-    const KEPT_LOCAL_BEATS: usize = 256;
+    const KEPT_BEAT_TIMES: usize = 256;
 
     pub fn new(bpm: f64, phase: Rational) -> Self {
         Self {
@@ -157,13 +157,13 @@ impl BeatGrid {
             .collect()
     }
 
-    pub fn local_beats(&self, rate: FrameRate, duration: Duration, offset: Rational) -> Arc<[f64]> {
-        static KEPT: OnceLock<Mutex<HashMap<LocalBeatsKey, Arc<[f64]>>>> = OnceLock::new();
+    pub fn beat_times(&self, rate: FrameRate, duration: Duration) -> Arc<[f64]> {
+        static KEPT: OnceLock<Mutex<HashMap<BeatTimesKey, Arc<[f64]>>>> = OnceLock::new();
         if !self.by_hand {
             return Arc::from([]);
         }
         let kept = KEPT.get_or_init(Default::default);
-        let key = (self.bpm.to_bits(), self.phase, rate, duration.0, offset);
+        let key = (self.bpm.to_bits(), self.phase, rate, duration.0);
         if let Some(found) = kept.lock().ok().and_then(|k| k.get(&key).cloned()) {
             return found;
         }
@@ -171,10 +171,10 @@ impl BeatGrid {
             .beat_frames(rate, duration)
             .into_iter()
             .filter_map(|frame| rate.time_of_frame(frame).ok())
-            .map(|t| crate::time::layer_time(t.0.to_f64(), offset))
+            .map(|t| t.0.to_f64())
             .collect();
         if let Ok(mut kept) = kept.lock() {
-            if kept.len() >= Self::KEPT_LOCAL_BEATS {
+            if kept.len() >= Self::KEPT_BEAT_TIMES {
                 kept.clear();
             }
             kept.insert(key, Arc::clone(&beats));

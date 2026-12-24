@@ -142,6 +142,7 @@ impl Broker {
             next_instance: 1,
             next_slot: 0,
             strikes: 0,
+            lost: false,
             disabled: false,
             shipments: 0,
             restarts: 0,

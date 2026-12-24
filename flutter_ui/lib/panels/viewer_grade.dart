@@ -357,7 +357,8 @@ class ViewerReferenceLayer extends StatelessWidget {
     final g = uiState.grade;
     void move(double by) {
       if (length <= 0) return;
-      g.compareAt.value = ((at + by) / length).clamp(0.0, 1.0);
+      at += by;
+      g.compareAt.value = (at / length).clamp(0.0, 1.0);
     }
 
     return MouseRegion(
@@ -642,7 +643,7 @@ class _ViewerGradeToolsState extends State<ViewerGradeTools> {
   LumitUiState get _ui => widget.uiState;
   GradeTarget get _g => _ui.grade;
   late final Listenable _matteInputs = Listenable.merge(
-      [_g.matte, _g.matteBackdrop, _g.shot, _g.node, _g.scope, _ui.model]);
+      [_g.matte, _g.matteBackdrop, _g.shot, _g.node, _g.scope, _ui.model, _ui.views]);
 
   @override
   void initState() {
@@ -673,7 +674,16 @@ class _ViewerGradeToolsState extends State<ViewerGradeTools> {
   /// The engine's matte view for this view, as `ui.grade.matte` and the
   /// current node say. A node with no key, or none, turns it off.
   void _syncMatte() {
-    if (!mounted || !_active) return;
+    if (!mounted) return;
+    if (!_active) {
+      if (_sent case (final mode, _, _, _)? when mode != GradeMatte.off) {
+        _engine.setMatteView(widget.comp, _sentShot!, null, GradeMatte.off,
+            view: widget.viewId);
+        _sent = null;
+        _ui.requestFrame(changed: widget.viewId);
+      }
+      return;
+    }
     final shot = _g.shot.value;
     final node = shot == null ? null : gradeNodeOf(_ui, shot);
     var mode = _g.matte.value;

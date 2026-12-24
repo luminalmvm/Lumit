@@ -366,6 +366,50 @@ fn time_effects_follow_the_layers_own_motion() {
 }
 
 #[test]
+fn a_cut_layer_shows_the_moments_before_its_cut() {
+    let cut = CompTime(Rational::new(1, 2).unwrap());
+    let t = 0.65;
+    let draw = |effects, moving: bool, second_half: bool| {
+        let (mut doc, mut comp) = moving_solid(effects);
+        if !moving {
+            comp.layers[0].transform.position_x = lumit_core::anim::Property::fixed(40.0);
+        }
+        if second_half {
+            comp.layers[0].in_point = cut;
+        }
+        *doc.comp_mut(comp.id).unwrap() = comp.clone();
+        let map: HashMap<Uuid, &CompLayerPixels> = HashMap::new();
+        let doc = std::sync::Arc::new(doc);
+        let draws = build_comp_draws(&doc, &comp, t, &map, &mut vec![comp.id]);
+        assert_eq!(draws.len(), 1);
+        draws.into_iter().next().unwrap()
+    };
+    let x_of = |d: &crate::draw::CompLayerDraw| match &d.source {
+        crate::draw::DrawSource::Nested { draws, .. } => draws[0].position.0,
+        _ => panic!("the layer, placed"),
+    };
+    for moving in [false, true] {
+        let warp = || vec![effect_with("timewarp", &[("speed", 50.0)])];
+        for second_half in [false, true] {
+            let shown = draw(warp(), moving, second_half);
+            let crate::draw::LayerInputDraw::Several(pictures) = &shown.dof_inputs[0] else {
+                panic!("Timewarp reads pictures");
+            };
+            assert!(!pictures.is_empty());
+            for p in pictures {
+                let crate::draw::LayerInputDraw::Layer(p) = p else {
+                    panic!("moving {moving}, cut {second_half}: a moment is blank");
+                };
+                assert!(!moving || !p.nested.as_ref().unwrap().draws.is_empty());
+            }
+        }
+    }
+    let held = || vec![effect_with("posterize_time", &[("rate", 2.5)])];
+    let (whole, half) = (draw(held(), true, false), draw(held(), true, true));
+    assert_eq!(x_of(&whole), x_of(&half), "held from before the cut");
+}
+
+#[test]
 fn echo_time_spaces_the_echoes() {
     for spacing in [-0.1, 0.1] {
         let (doc, comp) = moving_solid(vec![effect_with(
@@ -392,4 +436,72 @@ fn echo_time_spaces_the_echoes() {
             );
         }
     }
+}
+
+#[test]
+fn an_expression_on_a_time_effect_reads_its_own_layer_and_the_comps_time() {
+    use lumit_core::model::{EffectValue, FootageItem, MediaRef, ProjectItem};
+    let mut warp = effect_with("timewarp", &[]);
+    for p in &mut warp.params {
+        match (p.id.as_str(), &mut p.value) {
+            ("adjust", v) => *v = EffectValue::Choice(1),
+            ("source_frame", EffectValue::Float(f)) => {
+                f.animation =
+                    lumit_core::anim::Animation::Expression("(time - cut_in) * 15.0".into());
+            }
+            _ => {}
+        }
+    }
+    let (mut doc, mut comp) = moving_solid(vec![warp]);
+    let start = CompTime(Rational::new(1, 4).unwrap());
+    comp.layers[0].start_offset = start;
+    comp.layers[0].in_point = start;
+    let keep = |doc: &mut Document, comp: &Composition| {
+        *doc.comp_mut(comp.id).unwrap() = comp.clone();
+        std::sync::Arc::new(doc.clone())
+    };
+    let t = 0.65;
+    let map: HashMap<Uuid, &CompLayerPixels> = HashMap::new();
+    let shared = keep(&mut doc, &comp);
+    let draws = build_comp_draws(&shared, &comp, t, &map, &mut vec![comp.id]);
+    let crate::draw::LayerInputDraw::Several(pictures) = &draws[0].dof_inputs[0] else {
+        panic!("Timewarp reads pictures of the placed layer");
+    };
+    let crate::draw::LayerInputDraw::Layer(shown) = &pictures[0] else {
+        panic!("a picture");
+    };
+    let x = shown.nested.as_ref().unwrap().draws[0].position.0;
+    assert!((x - 32.0).abs() < 1e-3, "six frames in: {x}");
+
+    let item = Uuid::now_v7();
+    doc.items.push(ProjectItem::Footage(FootageItem {
+        sequence: None,
+        id: item,
+        name: "clip".into(),
+        media: MediaRef {
+            relative_path: "clip.mp4".into(),
+            absolute_path: "/clip.mp4".into(),
+            fingerprint: None,
+            extra: serde_json::Map::new(),
+        },
+        extra: serde_json::Map::new(),
+        colour_space: None,
+        source_layer: None,
+        interpretation: Default::default(),
+    }));
+    comp.layers[0].kind = LayerKind::Footage { item };
+    let probe = crate::source::SourceProbe::Video {
+        fps: 30.0,
+        width: 64,
+        height: 64,
+        frames: 300,
+        audio: false,
+    };
+    let probes: HashMap<_, _> = [(item, probe)].into_iter().collect();
+    let shared = keep(&mut doc, &comp);
+    let quality = crate::plan::Quality::default();
+    let jobs = crate::plan::plan_comp_frame_held(&shared, &comp, t, quality, &probes, None);
+    let kept = jobs.iter().flat_map(|j| &j.shutter);
+    let frames: Vec<_> = kept.map(|s| s.source_frame).collect();
+    assert!(frames.contains(&6), "fetched {frames:?}");
 }

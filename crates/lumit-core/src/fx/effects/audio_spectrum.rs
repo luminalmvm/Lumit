@@ -300,7 +300,7 @@ pub struct AudioSpectrum {
 }
 
 impl AudioSpectrum {
-    /// Raster pixels per comp pixel, for the path and the rows in px@comp.
+    /// Raster pixels per comp pixel, for the path.
     pub const DERIVED_PX_SCALE: ParamId = ParamId::new("derived.px_scale");
 }
 
@@ -384,8 +384,7 @@ impl EffectDef for AudioSpectrumDef {
         if s.along != ALONG_SHAPE {
             return [0.0, 0.0];
         }
-        let px_scale = p.float(AudioSpectrum::DERIVED_PX_SCALE, 1.0);
-        let reach = (s.height.max(0.0) + s.thickness.max(0.0)) * px_scale + 2.0;
+        let reach = s.height.max(0.0) + s.thickness.max(0.0) + 2.0;
         [reach, reach]
     }
 

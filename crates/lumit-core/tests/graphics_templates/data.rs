@@ -551,8 +551,10 @@ fn a_rows_file_name_comes_from_its_cells() {
     assert_eq!(name("{Unknown} x", 0, None), "{Unknown} x");
     assert_eq!(name("a {Title", 0, None), "a {Title");
     assert_eq!(name("...", 0, None), "row");
-    assert_eq!(name("{Notes}", 1, None), "");
+    assert_eq!(name("{Notes}", 1, None), "row");
     assert_eq!(name("{Title}{row}", 5, None), "{Title}6");
+    let slashed = |comp: &str| version::row_name("{comp}/{row}", comp, &data, 0, None, "");
+    assert_eq!(slashed("AC/DC"), "AC_DC/1");
 
     assert_eq!(
         version::cell_file("jobs/rows.csv", "logo.png"),

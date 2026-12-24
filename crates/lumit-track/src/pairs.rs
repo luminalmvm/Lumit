@@ -169,6 +169,7 @@ pub fn estimate_pair(
             confidence: settings.confidence,
             seed,
             sample: 7,
+            keep_closer_refit: false,
         },
         fundamental_seven_point,
         fundamental_eight_point,
@@ -186,6 +187,7 @@ pub fn estimate_pair(
             // an independent search.
             seed: mix(seed ^ 0x5DEE_CE66_D2FF_9C41),
             sample: 4,
+            keep_closer_refit: false,
         },
         |sample, out| {
             out.clear();
@@ -297,9 +299,10 @@ pub fn homography_ransac(
             max_iterations: settings.max_iterations,
             confidence: settings.confidence,
             // The same second stream `estimate_pair` gives its homography, so
-            // the two agree frame for frame where both are run.
+            // the two draw the same samples where both are run.
             seed: mix(seed_for(from, to, pts.len()) ^ 0x5DEE_CE66_D2FF_9C41),
             sample: 4,
+            keep_closer_refit: true,
         },
         |sample, out| {
             out.clear();
@@ -385,11 +388,13 @@ pub(crate) struct Budget {
     pub(crate) confidence: f64,
     pub(crate) seed: u64,
     pub(crate) sample: usize,
+    pub(crate) keep_closer_refit: bool,
 }
 
 pub(crate) struct Fit {
     pub(crate) model: Mat3,
     pub(crate) inliers: Vec<usize>,
+    cost: f64,
 }
 
 /// LO-RANSAC: minimal samples, a fixed iteration cap, a deterministic early
@@ -454,7 +459,7 @@ where
                 continue;
             }
             // Local optimisation: re-fit on everything that agreed, and keep
-            // going while that keeps growing the agreement. This is what makes
+            // going while that keeps fitting better. This is what makes
             // LO-RANSAC converge in tens of samples where plain RANSAC needs
             // thousands.
             let mut improved = candidate;
@@ -465,7 +470,12 @@ where
                     break;
                 };
                 let next = score(&m, pts, budget.thr, &residual);
-                if next.inliers.len() <= improved.inliers.len() {
+                let better = if budget.keep_closer_refit {
+                    next.cost < improved.cost
+                } else {
+                    next.inliers.len() > improved.inliers.len()
+                };
+                if !better {
                     break;
                 }
                 improved = next;
@@ -492,15 +502,20 @@ where
     Res: Fn(&Mat3, &Correspondence) -> f64,
 {
     let mut inliers = Vec::new();
+    let mut cost = 0.0;
     for (i, c) in pts.iter().enumerate() {
         let r = residual(model, c);
         if r.is_finite() && r <= thr {
             inliers.push(i);
+            cost += r * r;
+        } else {
+            cost += thr * thr;
         }
     }
     Fit {
         model: *model,
         inliers,
+        cost,
     }
 }
 
@@ -629,5 +644,49 @@ impl Raster {
             [0.0, 1.0 / self.s, self.cy],
             [0.0, 0.0, 1.0],
         ]
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_clean_surface_is_fitted_to_all_of_its_points() {
+        let unit = |k: u64| (mix(k) >> 11) as f64 / (1u64 << 53) as f64;
+        let settings = GeometrySettings::default();
+        let corners = [
+            [200.0, 100.0],
+            [320.0, 100.0],
+            [200.0, 200.0],
+            [320.0, 200.0],
+        ];
+        for frame in 1..60u64 {
+            let slide = [3.0 * frame as f64, 1.0];
+            let pts: Vec<Correspondence> = (0..150u64)
+                .map(|i| {
+                    let from = [
+                        200.0 + 120.0 * unit(4 * i + 1),
+                        100.0 + 100.0 * unit(4 * i + 2),
+                    ];
+                    let noise = |k: u64| 0.3 * (unit((frame << 32) + 4 * i + k) - 0.5);
+                    let to = [from[0] + slide[0] + noise(1), from[1] + slide[1] + noise(2)];
+                    Correspondence {
+                        id: i as u32,
+                        from,
+                        to,
+                    }
+                })
+                .collect();
+            let (h, inliers) =
+                homography_ransac(&pts, (1280, 720), 0, frame as i64, &settings).unwrap();
+            assert_eq!(inliers.len(), pts.len());
+            for c in corners {
+                let got = geom::project(&h, c).unwrap();
+                let off = (got[0] - c[0] - slide[0]).hypot(got[1] - c[1] - slide[1]);
+                assert!(off < 0.12, "frame {frame}: {off} px out at {c:?}");
+            }
+        }
     }
 }

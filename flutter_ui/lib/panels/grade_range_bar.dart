@@ -84,7 +84,8 @@ class _GradeRangeBarState extends State<GradeRangeBar> {
     if (below && (dSoftLow < reach || dSoftHigh < reach)) {
       _grip = _Grip.soft;
       _softLow = dSoftLow == dSoftHigh ? x < lowX : dSoftLow < dSoftHigh;
-    } else if (dLow < reach && dLow <= dHigh) {
+    } else if (dLow < reach &&
+        (dLow < dHigh || (dLow == dHigh && x < lowX))) {
       _grip = _Grip.low;
     } else if (dHigh < reach) {
       _grip = _Grip.high;

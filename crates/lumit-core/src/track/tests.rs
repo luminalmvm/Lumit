@@ -231,6 +231,55 @@ fn a_link_resolves_through_a_precomp_to_the_tracked_layer_inside() {
     );
 }
 
+fn slowed(members: &[Uuid]) -> crate::group::LayerGroup {
+    crate::group::LayerGroup {
+        id: Uuid::now_v7(),
+        name: "Slow".into(),
+        label: 0,
+        position: None,
+        pass_through: false,
+        retime: Some(retime(&[(0, 0.0), (120, 2.0)])),
+        members: members.to_vec(),
+        effects: Vec::new(),
+    }
+}
+
+#[test]
+fn a_tracked_shot_in_a_slowed_group_is_read_at_the_groups_moment() {
+    let media = Uuid::now_v7();
+    let shot = tracked(layer("shot", LayerKind::Footage { item: media }, 2));
+    let mut inner = comp("inner", vec![shot]);
+    inner.groups = vec![slowed(&[inner.layers[0].id])];
+    let nested = layer("inner", LayerKind::Precomp { comp: inner.id }, 2);
+    let outer = comp("outer", vec![camera(Some(nested.id)), nested]);
+    let doc = Arc::new(document(vec![inner.clone(), outer.clone()]));
+    let store = Synthetic::new(media);
+    let (t, tracked) = (20.0 / 30.0, inner.layers[0].id);
+    let got = camera_pose_at(&doc, &outer, t, &store).unwrap();
+    assert_eq!(got.pose, Synthetic::pose(10));
+    let shown = tracked_solved_frame(&doc, &inner, tracked, t, &store);
+    assert_eq!(shown, Some((media, 10, false)));
+
+    let shot = planar(layer("shot", LayerKind::Footage { item: media }, 2));
+    let effect = shot.effects[0].id;
+    let target = layer("screen", LayerKind::Null, 2);
+    let (tracked, target_id) = (shot.id, target.id);
+    let store = SyntheticPlane { track: effect };
+    for (members, frame) in [(vec![tracked], 10), (vec![target_id, tracked], 20)] {
+        let mut c = comp("main", vec![target.clone(), shot.clone()]);
+        c.groups = vec![slowed(&members)];
+        let id = c.id;
+        let doc = document(vec![c]);
+        let op = corner_pin_from_track(&doc, id, tracked, effect, target_id, &store);
+        let Some(Op::SetLayerEffects { effects, .. }) = op else {
+            panic!("a pin");
+        };
+        let want = SyntheticPlane::quad(frame)[0][0];
+        let got = pin_value(&effects, CORNER_PIN_POINTS[0].0, t);
+        assert!((got - want).abs() < 1e-6, "{got} for {want}");
+    }
+}
+
 #[test]
 fn an_unresolvable_link_holds_and_says_which_kind_of_unresolvable() {
     let media = Uuid::now_v7();
@@ -863,3 +912,5 @@ fn position_alone_leaves_rotation_and_scale_as_they_were() {
         );
     }
 }
+
+mod placed;

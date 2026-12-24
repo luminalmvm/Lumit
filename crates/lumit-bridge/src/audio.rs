@@ -490,14 +490,19 @@ fn heard_at(st: &AudioState, timeline: bool) -> Option<(f64, bool)> {
 
 /// The prepare worker: build and install one comp's mix, then drain the
 /// mailbox. Never holds the audio lock across a probe, decode, or mix.
-fn run_prepare(mut comp: Uuid, mut doc: Arc<Document>, mut seq: u64) {
+fn run_prepare(comp: Uuid, doc: Arc<Document>, seq: u64) {
+    prepare_with(comp, doc, seq, prepare_once);
+}
+
+fn prepare_with(mut comp: Uuid, mut doc: Arc<Document>, mut seq: u64, once: engine::Prepare) {
     let mut exact = false;
     loop {
         lumit_audio::hurry_this_thread(!exact);
-        let rough = prepare_once(comp, &doc, seq, exact) | lumit_media::sequence::stamps_moved();
+        let rough = engine::kept_alive(|| once(comp, &doc, seq, exact))
+            | lumit_media::sequence::stamps_moved();
         let next = {
             let mut st = lock();
-            st.polishing = false;
+            (st.polishing, st.build) = (false, None);
             match st.pending_prepare.take() {
                 Some(next) => Some((next, false)),
                 None => {

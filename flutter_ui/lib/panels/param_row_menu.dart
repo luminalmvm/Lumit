@@ -386,9 +386,10 @@ List<Widget> paramControlRows(
   if (!controls.offers(control.comp)) return const [];
   final isControl = controls.controlFor(control.row) != null;
   // Only the Timeline has rows selected. Elsewhere it is the row pressed.
-  final rows = ParamRowPath.of(context) == null
-      ? [control.row, ...control.also]
-      : withSelectedControlRows(ui, control.row);
+  final inTimeline = ParamRowPath.of(context) != null;
+  final rows = inTimeline
+      ? withSelectedControlRows(ui, control.row)
+      : [control.row, ...control.also];
   return [
     _row(
       'param-menu-control',
@@ -397,7 +398,7 @@ List<Widget> paramControlRows(
         close();
         isControl ? controls.remove(rows) : controls.add(rows);
       },
-      action: isControl ? null : 'template.controls.add',
+      action: isControl || !inTimeline ? null : 'template.controls.add',
       tickColumn: tickColumn,
     ),
   ];

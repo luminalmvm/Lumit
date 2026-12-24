@@ -1,0 +1,103 @@
+use std::sync::Arc;
+
+use lumit_core::anim::{Animation, Property};
+use lumit_core::expression::ExpressionContext;
+use lumit_core::model::TextDocument;
+use lumit_core::text::selector::{SelectorKind, SelectorMode, SelectorShape};
+use lumit_core::text::{GlyphXform, TextAnimator};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Said {
+    pub text: String,
+    pub moved: [f64; 2],
+}
+
+#[must_use]
+pub fn said(document: &TextDocument, context: Arc<ExpressionContext>) -> Said {
+    let (text, _, moved) = lumit_core::captions::show::spoken(document, context);
+    Said {
+        text: text.into_owned(),
+        moved,
+    }
+}
+
+#[must_use]
+pub fn change(document: &TextDocument) -> bool {
+    document.captions.is_some()
+        || document.expression.is_some()
+        || document.keys.is_some()
+        || document.number.is_some()
+}
+
+#[must_use]
+pub fn moved(
+    context: &Arc<ExpressionContext>,
+    document: &TextDocument,
+    words: &str,
+    lt: f64,
+) -> Vec<GlyphXform> {
+    let comp = context.comp.and_then(|id| context.document.comp(id));
+    let layer = comp.and_then(|c| c.layers.iter().find(|l| Some(l.id) == context.layer));
+    let spoken = match &document.captions {
+        Some(captions) => lumit_core::captions::show::at(captions, context).words,
+        None => Vec::new(),
+    };
+    match comp.zip(layer) {
+        Some((comp, layer)) => lumit_core::text::ports::layer_glyph_xforms(
+            &context.document,
+            comp,
+            layer,
+            document,
+            words,
+            (context.comp_time, context.comp_time),
+            &spoken,
+        ),
+        None => lumit_core::text::glyph_xforms(&document.animators, words, lt, &spoken),
+    }
+}
+
+#[must_use]
+pub fn beyond_outlines(letters: &[GlyphXform]) -> bool {
+    let plain = GlyphXform::default();
+    letters.iter().any(|x| {
+        x.depth != plain.depth
+            || x.turn != plain.turn
+            || x.plate != plain.plate
+            || x.axes != plain.axes
+            || x.skew != plain.skew
+            || x.tracking != plain.tracking
+            || x.blur != plain.blur
+            || x.char_offset != plain.char_offset
+    })
+}
+
+fn still(p: &Property, v: f64) -> bool {
+    matches!(p.animation, Animation::Static(s) if s == v)
+}
+
+#[must_use]
+pub fn beyond_a_text_layer(a: &TextAnimator) -> bool {
+    let s = &a.selector;
+    let zero = [
+        &a.position_z,
+        &a.rotation_x,
+        &a.rotation_y,
+        &a.box_opacity,
+        &a.skew,
+        &a.tracking,
+        &a.blur,
+        &a.character_offset,
+    ];
+    let shape = matches!(
+        s.shape,
+        SelectorShape::Smooth | SelectorShape::Bounce | SelectorShape::Custom
+    );
+    !a.selectors.is_empty()
+        || a.follow.is_some()
+        || !a.axes.is_empty()
+        || s.kind != SelectorKind::Range
+        || s.mode != SelectorMode::Range
+        || s.invert
+        || shape
+        || zero.iter().any(|p| !still(p, 0.0))
+}
