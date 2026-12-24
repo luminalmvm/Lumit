@@ -58,7 +58,7 @@ def only(*paths):
     return Area(within=paths)
 
 
-CI = only(".github/workflows/ci.yml", ".github/actions", "scripts/ci")
+CI = Area([".github/workflows/ci.yml", ".github/actions", "scripts/ci"], ["scripts/ci/report.sh"])
 # The whole repository but for what the engine never reads, so a new folder
 # counts until someone says otherwise. `check_reads` holds this to the code.
 ENGINE = Area(
@@ -74,6 +74,9 @@ ENGINE = Area(
         "web-docs/src/content/docs/reference/scripting.md",
         "web/public/projects",
     ],
+)
+LINUX_BUILD = only(
+    ".github/actions/bridge-linux", ".github/actions/linux", "scripts/ci/cargo-profile.sh"
 )
 APP = only("flutter_ui")
 # The Dart tests that hold the interface to the engine's own strings.
@@ -351,7 +354,7 @@ def main():
     jobs = {job: key for job, (key, _) in verdict.items() if key}
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
         out.write(f"jobs={json.dumps(jobs)}\n")
-        out.write(f"engine={digest(files, ENGINE)}\n")
+        out.write(f"engine={digest(files, ENGINE + LINUX_BUILD)}\n")
 
 
 if __name__ == "__main__":
