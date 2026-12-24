@@ -59,7 +59,7 @@ fn a_lens_file_as_small_as_a_phones_bakes_a_flare() {
 #[test]
 fn a_flare_from_lights_takes_the_tint_and_the_white_switch() {
     use effects::lens_flare::LensFlare;
-    use lens_flare::params::{manual_light, FlareLight};
+    use lens_flare::params::{manual_light, FlareLight, LensFlareParams};
     let light = FlareLight {
         pos: [10.0, 10.0],
         rgb: [2.0, 1.0, 0.5],
@@ -70,7 +70,7 @@ fn a_flare_from_lights_takes_the_tint_and_the_white_switch() {
     let mut p = LensFlare::read(Params::EMPTY).packed(lights, 1);
     p.source = 2;
     p.extras.hood = 0.0;
-    let rgb = |p| manual_light(p, 100, 100)[0].rgb;
+    let rgb = |p: &LensFlareParams| manual_light(p, 100, 100)[0].rgb;
     assert_eq!(rgb(&p), light.rgb);
     p.light_tint = [0.5, 1.0, 0.0];
     assert_eq!(rgb(&p), [1.0, 1.0, 0.0]);
