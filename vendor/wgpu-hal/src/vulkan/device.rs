@@ -328,7 +328,16 @@ impl gpu_alloc::MemoryDevice<vk::DeviceMemory> for super::DeviceShared {
             return Ok(memory);
         }
 
-        match unsafe { self.raw.allocate_memory(&info, None) } {
+        let mut made = unsafe { self.raw.allocate_memory(&info, None) };
+        if made == Err(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY) {
+            let spare = self.kept_memory.lock().drain();
+            if !spare.is_empty() {
+                self.free_device_memory(spare);
+                made = unsafe { self.raw.allocate_memory(&info, None) };
+            }
+        }
+
+        match made {
             Ok(memory) => {
                 self.memory_allocations_counter.add(1);
                 if flags.is_empty() {

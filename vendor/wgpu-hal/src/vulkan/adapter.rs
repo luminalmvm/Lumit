@@ -1762,6 +1762,17 @@ impl super::Adapter {
                 0
             };
 
+        let card_memory = match self.phd_capabilities.properties.device_type {
+            vk::PhysicalDeviceType::DISCRETE_GPU => mem_properties
+                .memory_heaps_as_slice()
+                .iter()
+                .filter(|heap| heap.flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL))
+                .map(|heap| heap.size)
+                .max()
+                .unwrap_or(0),
+            _ => 0,
+        };
+
         let kept_mapped_types = memory_types.iter().enumerate().fold(0, |u, (i, mem)| {
             if mem
                 .property_flags
@@ -2010,6 +2021,7 @@ impl super::Adapter {
             kept_memory: Mutex::new(super::kept::KeptMemory::new(
                 kept_memory_types,
                 kept_mapped_types,
+                card_memory,
             )),
             pipeline_cache: parking_lot::RwLock::new(vk::PipelineCache::null()),
         });

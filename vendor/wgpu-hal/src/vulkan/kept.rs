@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 const SMALLEST: u64 = 16 << 20;
 const SMALLEST_MAPPED: u64 = 8 << 20;
-const MOST: u64 = 512 << 20;
+const MOST_ON_CARD: std::ops::RangeInclusive<u64> = (512 << 20)..=(1 << 30);
 const MOST_MAPPED: u64 = 256 << 20;
 const KEEP: Duration = Duration::from_secs(2);
 
@@ -11,15 +11,17 @@ const KEEP: Duration = Duration::from_secs(2);
 pub(super) struct KeptMemory {
     types: u32,
     mapped_types: u32,
+    most: u64,
     live: rustc_hash::FxHashMap<vk::DeviceMemory, (u64, u32, bool)>,
     spare: Vec<(vk::DeviceMemory, u64, u32, Instant)>,
 }
 
 impl KeptMemory {
-    pub(super) fn new(types: u32, mapped_types: u32) -> Self {
+    pub(super) fn new(types: u32, mapped_types: u32, card: u64) -> Self {
         Self {
             types,
             mapped_types,
+            most: (card / 16).clamp(*MOST_ON_CARD.start(), *MOST_ON_CARD.end()),
             ..Self::default()
         }
     }
@@ -74,7 +76,7 @@ impl KeptMemory {
         };
         self.spare.push((memory, size, memory_type, now));
         let mapped = self.is_mapped_type(memory_type);
-        let most = if mapped { MOST_MAPPED } else { MOST };
+        let most = if mapped { MOST_MAPPED } else { self.most };
         let alike = |of: &Self, at: usize| of.is_mapped_type(of.spare[at].2) == mapped;
         let mut held: u64 = (0..self.spare.len())
             .filter(|&at| alike(self, at))
