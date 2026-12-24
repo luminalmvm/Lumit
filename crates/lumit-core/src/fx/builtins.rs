@@ -198,14 +198,6 @@ const FRAME_POINTS: &[(&str, &[&str])] = &[
 /// [`instantiate`] keeps the pure schema defaults (tests, presets).
 pub fn instantiate_for_raster(match_name: &str, w: f64, h: f64) -> Option<EffectInstance> {
     let mut inst = instantiate(match_name)?;
-    if match_name == "particulate" {
-        for p in &mut inst.params {
-            p.value = match p.id.as_str() {
-                "in_scene" => EffectValue::Bool(true),
-                _ => continue,
-            };
-        }
-    }
     if match_name == "transform" {
         for p in &mut inst.params {
             let v = match p.id.as_str() {

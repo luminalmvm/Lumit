@@ -9,8 +9,8 @@ sidebar:
 one for each side of the loop and the last at the first position. Give two
 keys different Z values. Set the motion path to **Curved**.
 
-**2. Draw the loop.** Add [Particulate](/effects/generate/particulate/) to a black
-solid. Leave **Composition camera** on. Set **Shape** to **Mask path**, **Follow**
+**2. Draw the loop.** Choose **Layer ▸ New ▸ Particles** for a layer with
+[Particulate](/effects/generate/particulate/) on it. Leave **Composition camera** on. Set **Shape** to **Mask path**, **Follow**
 to **Motion path** and **Path layer** to the Null. Set **Birth rate** to 0.
 
 **3. Twist the lines.** In **Strands**, set **Strands** to 24, **Bundle radius** to
@@ -36,7 +36,7 @@ lumit.layer.write({comp, layer: path.id, fields: {transform: {motion_path: "curv
 const layer = "Light";
 const effect = lumit.effect.add({comp, layer, effect: "particulate"}).id;
 for (const [param, value] of Object.entries({
-  emitter_shape: 7, path_from: 2, motion_path_layer: path.id, physical_rate: 0,
+  in_scene: true, emitter_shape: 7, path_from: 2, motion_path_layer: path.id, physical_rate: 0,
   strand_count: 24, strand_radius: 30, strand_twist: 3
 })) {
   lumit.effect.set({comp, layer, effect, param, value});
