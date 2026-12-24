@@ -8,6 +8,7 @@ use crate::model::{
 
 const PARTICLES: &str = "particulate";
 const ON_ORIGINAL: &str = "composite_on_original";
+const IN_SCENE: &str = "in_scene";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SceneLayer {
@@ -48,6 +49,7 @@ impl SceneLayer {
         let (w, h) = (f64::from(comp.width), f64::from(comp.height));
         let mut effect = crate::fx::builtins::instantiate_for_raster(self.effect(), w, h)?;
         if self == Self::Particles {
+            systems::set_bool(&mut effect, IN_SCENE, true);
             systems::set_bool(&mut effect, ON_ORIGINAL, false);
             systems::set_bool(&mut effect, STAY_BEHIND, true);
             systems::set_bool(&mut effect, HIT_ALL, true);
@@ -72,6 +74,12 @@ fn first_system(layer: &Layer) -> Option<&EffectInstance> {
                 .find(|e| e.effect.match_name == PARTICLES)
         })
         .flatten()
+}
+
+pub fn start_on(kind: &LayerKind, fresh: &mut EffectInstance) {
+    if matches!(kind, LayerKind::Null) && fresh.effect.match_name == PARTICLES {
+        systems::set_bool(fresh, IN_SCENE, true);
+    }
 }
 
 pub fn suit(layer: &Layer, arriving: &mut [EffectInstance], beside: bool) {

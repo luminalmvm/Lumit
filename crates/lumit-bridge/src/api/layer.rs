@@ -7002,6 +7002,7 @@ impl LayerReference {
         // A blur or a glow on a shape or a line of text starts with Repeat
         // edge pixels off, so it spreads out of the art as it lands.
         lumit_core::fx::builtins::spread_on_art(&mut instance, &self.item()?.kind);
+        lumit_core::scene_layer::start_on(&self.item()?.kind, &mut instance);
         // An Extract channels lands knowing what its layer's file holds, for
         // the same reason: the useful state is a fact about where it was
         // dropped, and making the user press Reload before the effect can do

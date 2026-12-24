@@ -559,6 +559,7 @@ fn physical_hands_out_its_particles() {
     use lumit_core::graph::{Edge, InputRef, NodeRef, OutputRef};
     let (plain, comp) = project(|e| {
         *e = lumit_core::fx::builtins::instantiate_for_raster("particulate", 480.0, 270.0).unwrap();
+        set(e, "in_scene", EffectValue::Bool(true));
         float(e, "emitter_position_x", 240.0);
         float(e, "emitter_position_y", 200.0);
     });
@@ -609,6 +610,7 @@ fn a_group_of_two_draws_as_their_stack_and_reopens() {
     let layer = &mut stack.comp_mut(comp).unwrap().layers[0];
     let mut head =
         lumit_core::fx::builtins::instantiate_for_raster("particulate", 480.0, 270.0).unwrap();
+    set(&mut head, "in_scene", EffectValue::Bool(true));
     set(&mut head, "atmosphere_model", EffectValue::Choice(1));
     let mut other = head.clone();
     other.id = Uuid::now_v7();
