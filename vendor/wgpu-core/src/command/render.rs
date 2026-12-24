@@ -1711,10 +1711,10 @@ impl Global {
             tracker.buffers.set_size(indices.buffers.size());
             tracker.textures.set_size(indices.textures.size());
 
-            // On Vulkan a pass whose barriers are known goes in the open command
+            // On Vulkan and Metal a pass whose barriers are known goes in the open command
             // buffer straight after them. Beginning a command buffer costs more
             // than most passes.
-            let ahead = (device.backend() == wgt::Backend::Vulkan
+            let ahead = (matches!(device.backend(), wgt::Backend::Vulkan | wgt::Backend::Metal)
                 && texture_memory_actions.has_no_discards()
                 && pending_query_resets.is_empty())
             .then(|| scope_ahead(device, pass, &base.commands, snatch_guard))
