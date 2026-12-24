@@ -119,7 +119,7 @@ mod tests {
             position: None,
             pass_through: true,
             retime: Some(Property {
-                animation: Animation::Keyframed(keys.collect::<Vec<_>>().into()),
+                animation: Animation::Keyframed(keys.collect()),
                 ..Property::zero()
             }),
             members: Vec::new(),
