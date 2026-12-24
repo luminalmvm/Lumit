@@ -263,7 +263,7 @@ fn a_hard_falloff_covers_the_whole_shape() {
     let (w, h) = (16u32, 12u32);
     let draw = |shape: &str| {
         let mut source =
-            include_str!("../../lumit-extensions/builtin/siceliot/falloff.wgsl").to_owned();
+            include_str!("../../../lumit-extensions/builtin/siceliot/falloff.wgsl").to_owned();
         for (from, to) in [
             (
                 "@default(\"Circle\") Shape",
@@ -307,7 +307,7 @@ fn a_light_sweep_thinner_than_a_pixel_fades_with_its_width() {
     let img = [0.0, 0.0, 0.0, 1.0].repeat((w * h) as usize);
     let light = |width: &str| {
         let source = with(
-            include_str!("../../lumit-extensions/builtin/siceliot/light-sweep.wgsl"),
+            include_str!("../../../lumit-extensions/builtin/siceliot/light-sweep.wgsl"),
             &[
                 ("@default(960, 540)", "@default(8, 6)"),
                 ("@default(30) Angle", "@default(0) Angle"),
@@ -331,7 +331,7 @@ fn lighting_with_no_length_casts_no_shadow() {
     };
     let (w, h) = (16u32, 12u32);
     let source = with(
-        include_str!("../../lumit-extensions/builtin/siceliot/lighting.wgsl"),
+        include_str!("../../../lumit-extensions/builtin/siceliot/lighting.wgsl"),
         &[(
             "@default(400) @unit(px) Length",
             "@default(0) @unit(px) Length",
@@ -353,7 +353,7 @@ fn a_conical_gradient_with_no_width_draws_nothing() {
     let img = [0.0, 0.0, 0.0, 1.0].repeat((w * h) as usize);
     let alpha = |end_centre: &str, end_radius: &str| -> Vec<f32> {
         let source = with(
-            include_str!("../../lumit-extensions/builtin/siceliot/conical-gradient.wgsl"),
+            include_str!("../../../lumit-extensions/builtin/siceliot/conical-gradient.wgsl"),
             &[
                 (
                     "@default(960, 540) Start centre",
@@ -389,7 +389,7 @@ fn a_sweep_gradient_of_one_colour_shows_no_seam() {
     let (w, h) = (16u32, 12u32);
     let img = [0.0, 0.0, 0.0, 1.0].repeat((w * h) as usize);
     let source = with(
-        include_str!("../../lumit-extensions/builtin/siceliot/sweep-gradient.wgsl"),
+        include_str!("../../../lumit-extensions/builtin/siceliot/sweep-gradient.wgsl"),
         &[
             ("@default(960, 540)", "@default(4, 5.8)"),
             (
@@ -414,7 +414,7 @@ fn a_colour_thinner_than_a_pixel_keeps_its_share() {
     let (w, h) = (16u32, 12u32);
     let img = [0.0, 0.0, 0.0, 1.0].repeat((w * h) as usize);
     let source = with(
-        include_str!("../../lumit-extensions/builtin/siceliot/sweep-gradient.wgsl"),
+        include_str!("../../../lumit-extensions/builtin/siceliot/sweep-gradient.wgsl"),
         &[
             ("@default(960, 540)", "@default(8, 5.8)"),
             (
@@ -444,7 +444,7 @@ fn waves_finer_than_a_pixel_even_out_to_the_whole_ramp() {
     let img = [0.0, 0.0, 0.0, 1.0].repeat((w * h) as usize);
     for profile in ["Saw", "Triangle"] {
         let source = with(
-            include_str!("../../lumit-extensions/builtin/siceliot/wave-pattern.wgsl"),
+            include_str!("../../../lumit-extensions/builtin/siceliot/wave-pattern.wgsl"),
             &[
                 (
                     "@default(\"Sine\") Profile",
