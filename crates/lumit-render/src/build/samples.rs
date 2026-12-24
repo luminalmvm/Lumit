@@ -8,6 +8,7 @@ pub(super) fn own_shutter_average(
     lp: &CompLayerPixels,
     lt: f64,
 ) -> Arc<Vec<u8>> {
+    let _on = lumit_core::expression::OnLayer::of(layer, lt);
     let offsets = match lumit_core::fx::temporal::stack_accumulation_mb(
         &layer.effects,
         layer.switches.fx,
@@ -303,6 +304,7 @@ pub(super) fn pixels_at_moment<'a>(
 /// effect that is not sampled in time at the frame's own time. A stack that
 /// asks for none of those is the same either way.
 pub(super) fn plain_stack(layer: &lumit_core::model::Layer, lt: f64) -> bool {
+    let _on = lumit_core::expression::OnLayer::of(layer, lt);
     let fx_on = layer.switches.fx;
     let fx = &layer.effects;
     fx.iter().chain(&layer.styles).all(|e| e.sample_temporally)
@@ -362,7 +364,7 @@ pub(super) fn rebuilt_as_itself(
     }
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
     let offset = crate::plan::moment_offset(t, frame_t, dt);
-    let any_solo = comp.layers.iter().any(|l| l.switches.solo);
+    let any_solo = lumit_core::model::any_picture_solo(comp);
     let occluder = lumit_core::occlusion::occluder_index(doc, comp, t);
     let shown_apart = shown_apart || comp.layers.iter().any(shows_other_moments);
     comp.layers.iter().enumerate().all(|(idx, layer)| {
@@ -506,6 +508,22 @@ mod tests {
             source_key: 0,
             source_frame: 0,
             blend: None,
+        }
+    }
+
+    #[test]
+    fn a_soloed_sound_hides_no_layer_from_a_rebuild() {
+        use crate::build::render_below_at_tests::{comp_with, text_layer};
+        let mut held = text_layer(0.0);
+        held.effects = vec![lumit_core::fx::builtins::instantiate("posterize_time").unwrap()];
+        let mut music = text_layer(0.0);
+        music.audio_only = true;
+        let doc = lumit_core::model::Document::new();
+        let mut comp = comp_with(30, vec![held, music]);
+        for solo in [false, true] {
+            comp.layers[1].switches.solo = solo;
+            let itself = rebuilt_as_itself(&doc, &comp, 0.5, 0.5, &Default::default(), (0, false));
+            assert!(!itself, "solo {solo}");
         }
     }
 

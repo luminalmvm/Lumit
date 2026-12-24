@@ -86,17 +86,14 @@ impl Realiser<'_> {
         let sample_at = |k: usize| -> Option<wgpu::Texture> {
             let (draws, camera) = ab.samples.get(k)?;
             let frame = self.realise(*camera, width, height, background, draws);
-            // Hand this sample's work to the card and wait for it before
-            // starting the next. A frame is one batch, and nothing a batch
-            // allocates comes back until it has run: with the N samples inside
-            // it, every sample's intermediates stayed alive together. Eight
-            // samples over one 1080p layer held 2.1 GB against 200 MB for the
-            // frame alone, which is enough to take a card down. Waiting per
-            // sample keeps one sample's scratch alive at a time. The wait costs
-            // the overlap between encoding a sample and drawing the last, small
-            // beside N full renders.
-            self.ctx.flush();
-            self.ctx.settle();
+            // Hand this sample's work to the card, no more than a batch behind.
+            // A frame is one batch, and nothing a batch allocates comes back
+            // until it has run: with the N samples inside it, every sample's
+            // intermediates stayed alive together. Eight samples over one
+            // 1080p layer held 2.1 GB against 200 MB for the frame alone,
+            // which is enough to take a card down. A card short of memory is
+            // waited for after every sample.
+            self.ctx.flush_paced();
             Some(frame)
         };
 
@@ -149,15 +146,15 @@ impl Realiser<'_> {
             }
             self.compositor.resolve(&self.ctx, &running)
         };
-        if ab.mix >= 1.0 {
+        let (mode, mix) = ab.mix;
+        if mode != 0 {
+            self.fx
+                .blend_mix(&self.ctx, below, &average, tw, th, mode, mix)
+        } else if mix >= 1.0 {
             average
         } else {
-            self.compositor.accumulate(
-                &self.ctx,
-                tw,
-                th,
-                &[(below, 1.0 - ab.mix), (&average, ab.mix)],
-            )
+            self.compositor
+                .accumulate(&self.ctx, tw, th, &[(below, 1.0 - mix), (&average, mix)])
         }
     }
 

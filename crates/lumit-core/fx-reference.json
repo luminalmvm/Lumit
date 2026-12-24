@@ -3651,7 +3651,7 @@
       "groups": [],
       "matte": {
         "param": "matte",
-        "meaning": "scales Temperature toward 0 per pixel: white applies the full shift, grey a milder one, black none"
+        "meaning": "scales Temperature and Tint toward 0 per pixel: white applies the full shift, grey a milder one, black none"
       },
       "matte_role": "own"
     },
@@ -10229,7 +10229,7 @@
         },
         {
           "id": "horizontal_phase_shift",
-          "label": "Horizontal phase shift",
+          "label": "Vertical phase shift",
           "kind": "bool",
           "unit": "raw",
           "default": false
@@ -14782,7 +14782,7 @@
       "groups": [],
       "matte": {
         "param": "matte",
-        "meaning": "scales the bolt's opacity per pixel: white draws the core and glow in          full, grey faintly, black nothing at all"
+        "meaning": "scales the bolt's opacity per pixel: white draws the core and glow in full, grey faintly, black nothing at all"
       },
       "matte_role": "own"
     },
@@ -15049,7 +15049,7 @@
       ],
       "matte": {
         "param": "matte",
-        "meaning": "scales Opacity per pixel: white draws the waves in full, grey faintly,          black nothing at all"
+        "meaning": "scales Opacity per pixel: white draws the waves in full, grey faintly, black nothing at all"
       },
       "matte_role": "own"
     },
@@ -15268,7 +15268,7 @@
       ],
       "matte": {
         "param": "matte",
-        "meaning": "scales Opacity per pixel: white draws the stroke in full, grey faintly,          black nothing at all"
+        "meaning": "scales Opacity per pixel: white draws the stroke in full, grey faintly, black nothing at all"
       },
       "matte_role": "own"
     },
@@ -30612,6 +30612,32 @@
         }
       ],
       "groups": [],
+      "enabled_when": [
+        {
+          "param": "x_frequency",
+          "on": "x_wave",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "x_phase",
+          "on": "x_wave",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "y_frequency",
+          "on": "y_wave",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "y_phase",
+          "on": "y_wave",
+          "cond": "choice_is_not",
+          "value": 0
+        }
+      ],
       "matte_role": "strength"
     },
     {
@@ -37462,39 +37488,10 @@
           "default": 0.0,
           "slider_min": -1.0,
           "slider_max": 1.0
-        },
-        {
-          "id": "matte",
-          "label": "Matte",
-          "kind": "layer",
-          "unit": "raw",
-          "self_default": false
-        },
-        {
-          "id": "matte_invert",
-          "label": "Invert",
-          "kind": "bool",
-          "unit": "raw",
-          "default": false
-        },
-        {
-          "id": "matte_channel",
-          "label": "Channel",
-          "kind": "choice",
-          "unit": "raw",
-          "default": 0,
-          "options": [
-            "Luminance",
-            "Alpha",
-            "Red",
-            "Green",
-            "Blue"
-          ],
-          "dividers_after": []
         }
       ],
       "groups": [],
-      "matte_role": "strength"
+      "matte_role": "none"
     },
     {
       "slug": "accumulation-motion-blur",
@@ -47939,8 +47936,16 @@
         {
           "param": "seed",
           "on": "grain",
-          "cond": "bool_is",
-          "value": true
+          "cond": "or",
+          "value": {
+            "cond": "or",
+            "or": "weave",
+            "value": {
+              "cond": "bool_is",
+              "or": "flicker",
+              "value": true
+            }
+          }
         },
         {
           "param": "weave_amount",
@@ -57568,10 +57573,26 @@
           "cond": "layer_set"
         },
         {
+          "param": "pattern",
+          "on": "matte",
+          "cond": "layer_unset"
+        },
+        {
+          "param": "pattern_scale",
+          "on": "matte",
+          "cond": "layer_unset"
+        },
+        {
           "param": "pattern_scale",
           "on": "pattern",
           "cond": "choice_is_not",
           "value": 0
+        },
+        {
+          "param": "pattern_scale",
+          "on": "pattern",
+          "cond": "choice_is_not",
+          "value": 5
         }
       ],
       "matte": {
@@ -58140,39 +58161,10 @@
           "kind": "bool",
           "unit": "raw",
           "default": false
-        },
-        {
-          "id": "matte",
-          "label": "Matte",
-          "kind": "layer",
-          "unit": "raw",
-          "self_default": false
-        },
-        {
-          "id": "matte_invert",
-          "label": "Invert",
-          "kind": "bool",
-          "unit": "raw",
-          "default": false
-        },
-        {
-          "id": "matte_channel",
-          "label": "Channel",
-          "kind": "choice",
-          "unit": "raw",
-          "default": 0,
-          "options": [
-            "Luminance",
-            "Alpha",
-            "Red",
-            "Green",
-            "Blue"
-          ],
-          "dividers_after": []
         }
       ],
       "groups": [],
-      "matte_role": "strength"
+      "matte_role": "none"
     },
     {
       "slug": "gain",

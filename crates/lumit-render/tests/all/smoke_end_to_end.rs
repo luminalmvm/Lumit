@@ -183,8 +183,13 @@ fn a_stop_leaves_a_particle_fed_walk_right() {
     assert!(r.render_rgba(&doc, id, 50, 1.0).unwrap().0 == whole);
 }
 
+pub static BAKES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn a_baked_frame_is_the_walked_frame() {
+    let _alone = BAKES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (doc, id, layer, effect) = project(ColourDepth::Sixteen, 2);
     let Some(walked) = walked_alone(&doc, id, 44) else {
         lumit_gpu::no_adapter();

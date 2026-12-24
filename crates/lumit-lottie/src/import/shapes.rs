@@ -18,8 +18,8 @@
 //! - **A group that stands still** is worked into the points of its paths.
 //! - **A group that moves** can't be, as Lumit's groups have no transform. It
 //!   becomes a Shape layer of its own, parented to a Null that carries the
-//!   group's transform (and one for each group round it), placed directly
-//!   above its layer.
+//!   group's transform (and one for each group round it), placed above or
+//!   below its layer as the Lottie draws it.
 //! - Trim paths, Repeater and Offset paths are Lumit's own modifiers. Round
 //!   corners, pucker and bloat, zig zag, twist and anything newer are left
 //!   out and named in the report.
@@ -46,9 +46,72 @@ pub(super) struct Split {
     pub name: String,
     /// A transform for each group it sits in, outermost first, its own last.
     pub nulls: Vec<TransformGroup>,
-    pub contents: Vec<ShapeEntry>,
     pub opacity: Property,
-    pub inner: Vec<Split>,
+    pub art: Sorted,
+}
+
+pub(super) struct Sorted {
+    pub contents: Vec<ShapeEntry>,
+    pub above: Vec<Split>,
+    pub below: Vec<Split>,
+}
+
+impl Split {
+    pub fn dim(&mut self, by: &Property) -> bool {
+        let mut whole = dim(&mut self.opacity, by);
+        for inner in self.art.above.iter_mut().chain(&mut self.art.below) {
+            whole &= inner.dim(by);
+        }
+        whole
+    }
+}
+
+pub(super) enum Piece {
+    Art(Box<Art>),
+    Moving(Split),
+}
+
+pub(super) fn sort(pieces: Vec<Piece>, together: bool) -> Sorted {
+    fn flush(run: &mut Vec<Art>, above: &mut Vec<Split>) {
+        if let Some(first) = run.first() {
+            above.push(Split {
+                name: first.item.name.clone(),
+                nulls: Vec::new(),
+                opacity: Property::fixed(100.0),
+                art: Sorted {
+                    contents: entries(std::mem::take(run)),
+                    above: Vec::new(),
+                    below: Vec::new(),
+                },
+            });
+        }
+    }
+    let (mut home, mut run) = (Vec::new(), Vec::new());
+    let (mut above, mut below) = (Vec::new(), Vec::new());
+    let mut passed = false;
+    for piece in pieces {
+        match piece {
+            Piece::Art(art) if together || !passed => home.push(*art),
+            Piece::Art(art) => run.push(*art),
+            Piece::Moving(split) if home.is_empty() => below.push(split),
+            Piece::Moving(split) => {
+                passed = true;
+                flush(&mut run, &mut above);
+                above.push(split);
+            }
+        }
+    }
+    flush(&mut run, &mut above);
+    above.reverse();
+    below.reverse();
+    if home.is_empty() {
+        std::mem::swap(&mut above, &mut below);
+    }
+    Sorted {
+        contents: entries(home),
+        above,
+        below,
+    }
 }
 
 #[derive(Clone)]
@@ -70,7 +133,6 @@ pub(super) struct Art {
 pub(super) struct Frame<'v> {
     pub chain: Affine,
     pub outer: Vec<&'v Value>,
-    pub fade: f64,
     pub depth: u32,
 }
 
@@ -78,15 +140,15 @@ pub(super) struct Frame<'v> {
 /// later in that list, and its items, bottom first.
 struct Level {
     drawn: Vec<Drawn>,
-    blocks: Vec<(usize, Vec<Art>)>,
+    blocks: Vec<(usize, Vec<Piece>)>,
 }
 
 impl Level {
     /// The items, bottom first: a paint later in the list draws under one
     /// before it.
-    fn arts(mut self) -> Vec<Art> {
+    fn pieces(mut self) -> Vec<Piece> {
         self.blocks.sort_by_key(|b| std::cmp::Reverse(b.0));
-        self.blocks.into_iter().flat_map(|(_, arts)| arts).collect()
+        self.blocks.into_iter().flat_map(|(_, p)| p).collect()
     }
 }
 
@@ -94,17 +156,14 @@ pub(super) fn contents(
     cx: &mut Cx<'_>,
     path: &ItemPath,
     shapes: &[Value],
-) -> Result<(Vec<ShapeEntry>, Vec<Split>), LottieError> {
-    let mut splits = Vec::new();
+) -> Result<Vec<Piece>, LottieError> {
     let nodes: Vec<&Value> = shapes.iter().collect();
     let frame = Frame {
         chain: Affine::IDENTITY,
         outer: Vec::new(),
-        fade: 1.0,
         depth: 0,
     };
-    let level = walk(cx, path, &nodes, &frame, &mut splits)?;
-    Ok((entries(level.arts()), splits))
+    Ok(walk(cx, path, &nodes, &frame)?.pieces())
 }
 
 fn walk<'v>(
@@ -112,7 +171,6 @@ fn walk<'v>(
     path: &ItemPath,
     nodes: &[&'v Value],
     frame: &Frame<'v>,
-    splits: &mut Vec<Split>,
 ) -> Result<Level, LottieError> {
     if frame.depth > MAX_DEPTH {
         return Err(lumit_ingress::IngressError::Depth { limit: MAX_DEPTH }.into());
@@ -133,7 +191,7 @@ fn walk<'v>(
             .to_owned();
         let here = path.property(&name);
         match ty {
-            "gr" => group(cx, &here, &name, node, at, nodes, frame, splits, &mut level)?,
+            "gr" => group(cx, &here, &name, node, at, nodes, frame, &mut level)?,
             "sh" | "rc" | "el" | "sr" => {
                 if let Some(drawn) = shape(cx, &here, &name, node, ty, frame)? {
                     level.drawn.push(drawn);
@@ -141,7 +199,9 @@ fn walk<'v>(
             }
             "fl" | "st" | "gf" | "gs" => {
                 let arts = paints::paint(cx, &here, &name, node, ty, &level.drawn, &frame.chain)?;
-                level.blocks.push((at, arts));
+                level
+                    .blocks
+                    .push((at, arts.into_iter().map(Box::new).map(Piece::Art).collect()));
             }
             "tm" | "rp" | "op" => {
                 if let Some(kind) = modifier(cx, &here, node, ty, &frame.chain, level.drawn.len())?
@@ -151,8 +211,8 @@ fn walk<'v>(
                     for d in &mut level.drawn {
                         d.mods.push(kind.clone());
                     }
-                    for (_, arts) in &mut level.blocks {
-                        for art in arts.iter_mut() {
+                    for piece in level.blocks.iter_mut().flat_map(|(_, p)| p) {
+                        if let Piece::Art(art) = piece {
                             art.mods.push(kind.clone());
                         }
                     }
@@ -212,7 +272,6 @@ fn group<'v>(
     at: usize,
     siblings: &[&'v Value],
     frame: &Frame<'v>,
-    splits: &mut Vec<Split>,
     level: &mut Level,
 ) -> Result<(), LottieError> {
     let items: Vec<&'v Value> = super::read::list(node, "it").iter().collect();
@@ -242,28 +301,29 @@ fn group<'v>(
                 .copied()
                 .filter(|s| !matches!(text(s, "ty"), Some("gr" | "sh" | "rc" | "el" | "sr"))),
         );
-        let mut inner = Vec::new();
         let sub = Frame {
             chain: Affine::IDENTITY,
             outer: Vec::new(),
-            fade: 1.0,
             depth: frame.depth + 1,
         };
-        let walked = walk(cx, here, &nodes, &sub, &mut inner)?;
+        let mut art = sort(walk(cx, here, &nodes, &sub)?.pieces(), false);
+        for inner in art.above.iter_mut().chain(&mut art.below) {
+            if !inner.dim(&t.opacity) {
+                cx.row(here.clone(), Outcome::Adjusted, Reason::ShapePaintKeptStill);
+            }
+        }
         let mut nulls = Vec::with_capacity(frame.outer.len() + 1);
         for o in &frame.outer {
             nulls.push(layers::transform(cx, here, Some(o))?);
         }
         nulls.push(t.clone());
-        let mut opacity = t.opacity;
-        affine(&mut opacity, frame.fade, 0.0);
-        splits.push(Split {
+        let split = Split {
             name: name.to_owned(),
             nulls,
-            contents: entries(walked.arts()),
-            opacity,
-            inner,
-        });
+            opacity: t.opacity,
+            art,
+        };
+        level.blocks.push((at, vec![Piece::Moving(split)]));
         return Ok(());
     }
 
@@ -278,35 +338,39 @@ fn group<'v>(
     if let Some(tr) = tr {
         outer.push(tr);
     }
-    let still_fade = match t.opacity.animation {
-        Animation::Static(o) => o / 100.0,
-        _ => 1.0,
-    };
     let sub = Frame {
         chain: own.then(&frame.chain),
         outer,
-        fade: frame.fade * still_fade,
         depth: frame.depth + 1,
     };
-    let walked = walk(cx, here, &items, &sub, splits)?;
+    let walked = walk(cx, here, &items, &sub)?;
     let drawn = walked.drawn.clone();
-    let mut arts = walked.arts();
-    for art in &mut arts {
-        match &t.opacity.animation {
-            Animation::Static(o) => affine(&mut art.item.opacity, o / 100.0, 0.0),
-            _ => match art.item.opacity.animation {
-                Animation::Static(own) => {
-                    let mut faded = t.opacity.clone();
-                    affine(&mut faded, own / 100.0, 0.0);
-                    art.item.opacity = faded;
-                }
-                _ => cx.row(here.clone(), Outcome::Adjusted, Reason::ShapePaintKeptStill),
-            },
+    let mut pieces = walked.pieces();
+    for piece in &mut pieces {
+        let whole = match piece {
+            Piece::Art(art) => dim(&mut art.item.opacity, &t.opacity),
+            Piece::Moving(split) => split.dim(&t.opacity),
+        };
+        if !whole {
+            cx.row(here.clone(), Outcome::Adjusted, Reason::ShapePaintKeptStill);
         }
     }
     level.drawn.extend(drawn);
-    level.blocks.push((at, arts));
+    level.blocks.push((at, pieces));
     Ok(())
+}
+
+fn dim(p: &mut Property, by: &Property) -> bool {
+    match (&p.animation, &by.animation) {
+        (_, Animation::Static(o)) => affine(p, o / 100.0, 0.0),
+        (Animation::Static(own), _) => {
+            let own = own / 100.0;
+            *p = by.clone();
+            affine(p, own, 0.0);
+        }
+        _ => return false,
+    }
+    true
 }
 
 fn shape(

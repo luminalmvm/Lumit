@@ -2592,12 +2592,12 @@ fn wgsl_scanlines_matches_the_cpu_oracle() {
             roll_px: case.roll_px,
             interlace: case.interlace,
             mix: case.mix,
+            rows: [1.0, 0.0],
         };
         let out = fx.scanlines(&ctx, &tex, w, h, None, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
 
         let worst = worst_f16_ulp(&cpu, &gpu);
-        eprintln!("scanlines {}: worst {worst} ulp", case.name);
         assert!(worst <= 2, "{}: worst {worst} fp16 ULP", case.name);
         if case.name == "neutral-intensity0" {
             assert_eq!(gpu, img, "{}: must be the bit-exact passthrough", case.name);
@@ -14449,6 +14449,7 @@ fn the_matte_widens_the_scanline_period() {
         roll_px: 2.5,
         interlace: true,
         mix: 1.0,
+        rows: [1.0, 0.0],
     };
     let run = |px: &mut [f32], m: &[f32]| {
         lumit_core::fx::cpu::scanlines_matted(
@@ -14461,6 +14462,7 @@ fn the_matte_widens_the_scanline_period() {
             op.interlace,
             op.mix,
             m,
+            op.rows,
         );
     };
     check_matte_claim(

@@ -788,6 +788,7 @@ class _HistoryState extends State<_History> {
   /// The first rows come in one after another, until the list is scrolled.
   bool _fresh = true;
   bool _asking = false;
+  bool _askAgain = false;
 
   int _sent = 0;
 
@@ -866,14 +867,21 @@ class _HistoryState extends State<_History> {
     // in from the Lumit Pro window is the first chance to ask at all.
     final sent = _backup.versionsSent != _sent;
     _sent = _backup.versionsSent;
-    if (sent || (_versions == null && _error == null)) unawaited(_load());
+    if (sent || (!_asking && _versions == null && _error == null)) {
+      unawaited(_load());
+    }
     setState(() {});
   }
 
   Future<void> _load() async {
     final id = _id;
-    if (id == null || !_account.signedIn || _asking) return;
+    if (id == null || !_account.signedIn) return;
+    if (_asking) {
+      _askAgain = true;
+      return;
+    }
     _asking = true;
+    _askAgain = false;
     try {
       final onDisk = _open ? _backup.onDisk() : Future<String?>.value();
       final (project, versions) = await _backup.history(id);
@@ -901,6 +909,7 @@ class _HistoryState extends State<_History> {
       });
     } finally {
       _asking = false;
+      if (_askAgain && mounted) unawaited(_load());
     }
   }
 

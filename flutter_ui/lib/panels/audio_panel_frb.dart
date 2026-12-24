@@ -254,7 +254,11 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
                     _selectedLayer(context, t, ui, comp, sounding),
               ),
               _beatsHeading(context, t, ui, comp),
-              if (_beatsOpen) _beats(context, t, ui, comp, sounding),
+              if (_beatsOpen)
+                _beats(context, t, ui, comp, [
+                  for (final entry in sounding)
+                    if (entry.info.kind != BridgeLayerKind.bus) entry,
+                ]),
             ],
           ),
         );

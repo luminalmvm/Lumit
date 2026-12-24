@@ -72,6 +72,7 @@ fn volume_bake_static_gain_and_animated_envelope() {
         pan: Property::zero(),
         offset_s: 0.0,
         fade: None,
+        driven: None,
         chain: None,
         retime: None,
         scope: None,
@@ -88,6 +89,7 @@ fn volume_bake_static_gain_and_animated_envelope() {
         pan: Property::zero(),
         offset_s: 0.0,
         fade: None,
+        driven: None,
         chain: None,
         retime: None,
         scope: None,
@@ -109,6 +111,7 @@ fn volume_bake_static_gain_and_animated_envelope() {
         pan: Property::fixed(lumit_audio::mix::PAN_FULL),
         offset_s: 0.0,
         fade: None,
+        driven: None,
         chain: None,
         retime: None,
         scope: None,
@@ -370,6 +373,7 @@ fn rack_of(effects: Vec<lumit_core::model::EffectInstance>) -> Arc<AudioChain> {
         graph: lumit_core::graph::LayerGraph::default(),
         offset_s: 0.0,
         base_s: 0.0,
+        jobs: Default::default(),
     })
 }
 

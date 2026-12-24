@@ -762,6 +762,11 @@ Map<String, String> get _built => {
       "Focal length (mm)": l10n.fxFocalLengthMm,
       "Classic": l10n.fxClassic,
       "Natural": l10n.fxNatural,
+      "Cinema": l10n.flareGroupCinema,
+      "Sci-fi": l10n.flareGroupSciFi,
+      "Stage": l10n.flareGroupStage,
+      "Sun": l10n.flareGroupSun,
+      "Subtle": l10n.flareGroupSubtle,
       "Clip radius": l10n.fxClipRadius,
       "Clip centre": l10n.fxClipCentre,
       "Red bias": l10n.fxRedBias,
@@ -1939,7 +1944,6 @@ Map<String, String> get _built => {
       "Horizontal blocks": l10n.fxHorizontalBlocks,
       "Horizontal channel": l10n.fxHorizontalChannel,
       "Horizontal distortion": l10n.fxHorizontalDistortion,
-      "Horizontal phase shift": l10n.fxHorizontalPhaseShift,
       "How to treat": l10n.fxHowToTreat,
       "Hue and saturation": l10n.fxHueAndSaturation,
       "Hue shift": l10n.fxHueShift,
@@ -2810,6 +2814,7 @@ Map<String, String> get _built => {
       "Vertical blocks": l10n.fxVerticalBlocks,
       "Vertical channel": l10n.fxVerticalChannel,
       "Vertical distortion": l10n.fxVerticalDistortion,
+      "Vertical phase shift": l10n.fxVerticalPhaseShift,
       "Vibrancy": l10n.fxVibrancy,
       "View": l10n.fxView,
       "Vignette": l10n.fxVignette,
@@ -4421,6 +4426,8 @@ String? effectBadge(String key, [String? detail]) {
       return l10n.badgeUnknownEffect;
     case 'classic_lost':
       return l10n.badgeClassicLost;
+    case 'file_unusable':
+      return l10n.badgeFileUnusable;
     // The one built-in that can wear a badge: a Custom shader whose text does
     // not compile (docs/impl/custom-shader.md §2.2). The compiler's own
     // sentence goes in the detail slot beneath, untranslated.

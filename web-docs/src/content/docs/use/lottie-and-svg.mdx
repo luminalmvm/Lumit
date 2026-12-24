@@ -92,8 +92,8 @@ frame, and Enter exports.
 | | |
 | --- | --- |
 | Shapes | Paths, rectangles, ellipses, stars and polygons, fills, strokes, dashes, gradients, trim paths, repeaters, offset paths, Morph |
-| Text | Outlines, or text naming its font |
-| Layers | Shape, text, solid, null, picture and precomp layers, parenting and Retime |
+| Text | Outlines, or text naming its font, and the captions of a caption layer |
+| Layers | Shape, text, solid, null, picture and precomp layers, copies of a graphics template with their own values, parenting and Retime |
 | Masks and mattes | Every mask mode, and alpha and luma mattes, inverted or not. In an SVG, Lighten, Darken and Difference masks draw as Add |
 | Keys | Every key with its easing, exactly. Expressions are baked into keys. Bounce, elastic and back stretches are written as bezier keys |
 | Effects | Drop shadow, Gaussian blur, Levels, Transform and Set matte, and Fill, Tint, Tritone and Stroke in a Lottie |
@@ -104,9 +104,10 @@ while nothing in them moves.
 
 :::note[Left out]
 Cameras, lights, 3D models and 3D shapes, adjustment layers, Sequence layers, node graph
-compositions, the words of a caption layer, video, motion blur, layer styles, paint, puppet
+compositions, video, motion blur, layer styles, paint, puppet
 pins, stroke taper, cap roundness and every other effect. An effect's Blend and Matte rows,
-and drivers. A layer group's effects and Retime. A matte's own matte. Twist, Deform and
+and drivers. A layer group's effects and Retime. A matte's own matte. Keys on a
+template copy's values, which stay as they start. Twist, Deform and
 Smooth that move, and a subtract or intersect that moves. Gradients, dashes and intersect on
 the shapes of a Morph. Twist, Deform and Smooth below a Morph in a Lottie. A second Morph in
 a group, its shapes drawn as they are. Text animators on text that follows a path. Mask

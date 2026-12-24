@@ -4,6 +4,7 @@
 // against it. The palette's ranking is pure and is tested as a function, because
 // what matters about it is which command comes first — not how it is drawn.
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
@@ -629,6 +630,19 @@ void main() {
       expect(answer, isNull, reason: 'the window waits for the answer');
       await cancel();
       expect(answer, AppExitResponse.cancel);
+
+      final exporting = Completer<bool>();
+      var asked = 0;
+      state.askQuitExporting = () {
+        asked++;
+        return exporting.future;
+      };
+      final first = tester.binding.handleRequestAppExit();
+      expect(await quit(), AppExitResponse.cancel);
+      expect(asked, 1);
+      exporting.complete(false);
+      await tester.pumpAndSettle();
+      expect(await first, AppExitResponse.cancel);
 
       var stopped = 0;
       state.askQuitExporting = () async => true;

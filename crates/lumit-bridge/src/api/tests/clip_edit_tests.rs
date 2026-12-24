@@ -412,6 +412,7 @@ fn a_cut_takes_the_rest_of_its_group_along() {
 
 #[test]
 fn pasted_attributes_of_a_picture_leave_the_sound_alone() {
+    let _clipboard = clipboard();
     let (_project, comp, top, length) = cut_row(2);
     let below = with_sound(&comp, &top, 0, length);
     let ids: Vec<Uuid> = row_clips(&top).iter().map(|c| c.id).collect();
@@ -428,6 +429,7 @@ fn pasted_attributes_of_a_picture_leave_the_sound_alone() {
 
 #[test]
 fn pasted_attributes_from_a_backwards_clip_stay_inside_the_footage() {
+    let _clipboard = clipboard();
     let (_project, comp, top, _) = cut_row(2);
     let ids: Vec<Uuid> = row_clips(&top).iter().map(|c| c.id).collect();
     top.set_clip_speed(ids[0], -100.0, -100.0).expect("turned");
@@ -532,4 +534,43 @@ fn a_clips_effects_are_keyed_from_the_clips_start() {
         at(&InstanceHome::Effects),
         Rational::new(2, 1).expect("2 s")
     );
+}
+
+#[test]
+fn trimming_linked_clips_to_the_playhead_closes_the_gap_once() {
+    let (project, comp, top, length) = cut_row(2);
+    let below = with_sound(&comp, &top, 0, length);
+    let ids = vec![row_clips(&top)[0].id, row_clips(&below)[0].id];
+    let done = comp.cut_trim_to(ids, 5, true, true);
+    assert_eq!(done.expect("trimmed"), BridgeCutResult::Done);
+    assert_eq!(
+        row_frames(&top),
+        [(0, length - 5), (length - 5, 2 * length - 5)]
+    );
+    assert_eq!(row_frames(&below), [(0, length - 5)]);
+    project.undo().expect("undone");
+    assert_eq!(row_frames(&top), [(0, length), (length, 2 * length)]);
+}
+
+#[test]
+fn replacing_a_clip_keeps_the_dissolves_either_side() {
+    let (_project, comp, top, length) = cut_row(3);
+    let by = comp.composition().expect("comp").frame_rate;
+    let mut clips = row_clips(&top);
+    for (n, clip) in clips.iter_mut().enumerate() {
+        let start = n as i64 * (length - 4);
+        clip.place_start = by.time_of_frame(start).expect("a time").0;
+    }
+    put(&top, clips.clone());
+    let joined = row_frames(&top);
+    let lumit_core::sequence::ClipSource::Footage(id) = clips[1].source else {
+        panic!("a footage clip");
+    };
+    let project = top.project_id;
+    let from = BridgeRational { num: 0, den: 1 };
+    let footage = FootageReference { project, id };
+    let done = comp.cut_replace(clips[1].id, &footage, from, true, true, None);
+    assert_eq!(done.expect("replaced"), BridgeCutResult::Done);
+    assert_eq!(row_frames(&top), joined);
+    assert_ne!(row_clips(&top)[1].id, clips[1].id);
 }

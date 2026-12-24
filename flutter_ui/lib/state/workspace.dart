@@ -1753,6 +1753,9 @@ class Workspace extends ChangeNotifier {
       ? ThemeChoice.custom(activeCustomTheme!.name)
       : ThemeChoice.builtIn(colorScheme);
 
+  LumitColorScheme get baseScheme =>
+      activeCustomTheme?.baseScheme ?? colorScheme;
+
   void choose(ThemeChoice choice) {
     final custom = choice.customName;
     if (custom != null) {
@@ -1811,7 +1814,7 @@ class Workspace extends ChangeNotifier {
   /// name first.
   String duplicateActiveTheme() {
     final name = availableThemeName('${themeChoice.label} copy');
-    saveCustomTheme(CustomTheme.from(name, theme));
+    saveCustomTheme(CustomTheme.from(name, theme, base: baseScheme));
     return name;
   }
 

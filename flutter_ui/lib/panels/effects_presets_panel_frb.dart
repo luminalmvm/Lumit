@@ -71,7 +71,8 @@ import '../state/file_dialogs.dart';
 import '../state/template_library.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
-import 'effect_param_row_frb.dart' show byEffectLabel, effectMatches;
+import 'effect_param_row_frb.dart'
+    show byEffectLabel, effectHeading, effectMatches, effectSchema;
 import 'expressions_panel_frb.dart' show panelBar;
 import 'preset_save.dart';
 import 'template_place.dart';
@@ -241,15 +242,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
       // that knows the word for that — audio plugins deliberately declare none
       // (neither standard has OFX's menu path), so the one Audio plugins group
       // sits beside the OFX ones (AP5).
-      final heading = effect.categoryLabel.isEmpty
-          ? (effect.namespace == _audioNamespace
-              ? l10n.effectsAudioPlugins
-              : l10n.effectsPlugins)
-          : engineLabel(effect.categoryLabel);
-      if (needle.isNotEmpty && !effectMatches(effect, heading, needle)) {
-        continue;
-      }
-      grouped.putIfAbsent(effect.category, () => []).add(effect);
+      final heading = effectHeading(effect);
       // A named heading always wins, as it does in the Add-effect menu: the
       // Audio group holds Lumit's own effects and the installed plugins
       // together, the built-ins bring the engine's Audio heading and the
@@ -260,6 +253,10 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
       } else {
         headings.putIfAbsent(effect.category, () => heading);
       }
+      if (needle.isNotEmpty && !effectMatches(effect, heading, needle)) {
+        continue;
+      }
+      grouped.putIfAbsent(effect.category, () => []).add(effect);
     }
     for (final effects in grouped.values) {
       effects.sort(byEffectLabel);
@@ -616,11 +613,12 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
 
         return [
           if (library != null) ...[
-            MenuRow(
-              key: const ValueKey('preset-group-new'),
-              onPressed: () => run(() => _newGroup(library)),
-              child: Text(l10n.presetNewGroup),
-            ),
+            if (library.isEmpty || own)
+              MenuRow(
+                key: const ValueKey('preset-group-new'),
+                onPressed: () => run(() => _newGroup(library)),
+                child: Text(l10n.presetNewGroup),
+              ),
             if (library.isEmpty) ...[
               MenuRow(
                 key: const ValueKey('preset-group-save'),
@@ -1252,6 +1250,7 @@ class _EffectRow extends StatelessWidget {
                           .selectedComp
                           ?.audioPrepare();
                     }
+                    effectSchema.forget();
                     onCatalogueChanged();
                   },
                   child: MenuLabel(l10n.switchPluginOff, ticked: false),

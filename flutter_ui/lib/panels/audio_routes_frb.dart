@@ -107,6 +107,12 @@ bool levelMoved(BridgeScalar scalar, CompositionReference comp, int frame) =>
         : sampledScalar(scalar, timeOfFrame(comp, frame))) !=
     0;
 
+BridgeScalar levelReset(
+        BridgeScalar scalar, CompositionReference comp, int frame) =>
+    scalar is BridgeScalar_Expression
+        ? const BridgeScalar.static_(0)
+        : scalarWithValueAt(scalar, 0, comp, frame);
+
 Widget audioEffectFlyout(VoidCallback dismiss, ValueChanged<String> onAdd) {
   final effects = [
     for (final e in listEffects())
@@ -274,7 +280,7 @@ List<Widget> audioLayerRows({
       onPressed: () {
         closeParent();
         each((t) => t.layer.setVolumeDb(
-            value: scalarWithValueAt(t.info.volumeDb, 0, comp, frame)));
+            value: levelReset(t.info.volumeDb, comp, frame)));
       },
       child: MenuLabel(l10n.audioResetVolume, ticked: false, enabled: volumeOff),
     ),
@@ -284,7 +290,7 @@ List<Widget> audioLayerRows({
       onPressed: () {
         closeParent();
         each((t) => t.layer.setPan(
-            value: scalarWithValueAt(t.info.pan, 0, comp, frame)));
+            value: levelReset(t.info.pan, comp, frame)));
       },
       child: MenuLabel(l10n.audioResetPan, ticked: false, enabled: panOff),
     ),

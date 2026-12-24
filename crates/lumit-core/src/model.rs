@@ -2634,9 +2634,10 @@ impl Composition {
     /// for which camera is active has to serve both readings.
     #[must_use]
     pub fn active_camera(&self, t: f64) -> Option<&Layer> {
+        let clocks = crate::group::retime::GroupClocks::new(self);
         self.layers
             .iter()
-            .find(|l| crate::precomp_camera::active(l, t))
+            .find(|l| crate::precomp_camera::active(l, clocks.comp_time(l.id, t)))
     }
 
     /// The active camera's placement at comp time `t`, read off its **own**
@@ -2650,11 +2651,12 @@ impl Composition {
     /// No document is to hand here, so expressions that read another layer
     /// don't work; the render reads [`crate::track::camera_pose_at`].
     pub fn camera_pose(&self, t: f64) -> Option<CameraPose> {
-        let camera = self.active_camera(t)?;
-        let context = timed_context(self, t);
+        let comp = &*crate::group::retime::stilled(self, t);
+        let camera = comp.active_camera(t)?;
+        let context = timed_context(comp, t);
         let read = context_reader(&context, t);
         let pose = stored_camera_pose(camera, t, &read)?;
-        let space = parent_space(self, camera, t, &read, None);
+        let space = parent_space(comp, camera, t, &read, None);
         Some(space.map_or(pose, |space| space.pose(pose)))
     }
 
@@ -2681,7 +2683,8 @@ impl Composition {
         solves: Solves<'_>,
         mixing: u32,
     ) -> Vec<ResolvedLight> {
-        self.layers
+        let comp = &*crate::group::retime::stilled(self, t);
+        comp.layers
             .iter()
             .filter_map(|l| {
                 let LayerKind::Light { light } = &l.kind else {
@@ -2700,7 +2703,7 @@ impl Composition {
                 let gain = (at(&light.intensity) / 100.0) as f32;
                 let half = light.size.each_ref().map(|p| (at(p) / 2.0).max(0.0));
                 let tint = light.colour_at(lt, mixing, at).map(|c| (c as f32).max(0.0));
-                let eye = eye_in_comp(self, l, t, read, solves);
+                let eye = eye_in_comp(comp, l, t, read, solves);
                 Some(ResolvedLight {
                     kind: light.kind,
                     position: (eye.position.0, eye.position.1),

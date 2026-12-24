@@ -237,6 +237,7 @@ pub struct Broker {
     next_instance: InstanceId,
     next_slot: Slot,
     strikes: u32,
+    lost: bool,
     pub(crate) disabled: bool,
     shipments: usize,
     restarts: usize,
@@ -660,7 +661,14 @@ impl Broker {
                 Err(Fault::Refused(format!("{action}: {message}")))
             }
             Ok(reply) => {
-                self.strikes = 0;
+                let kept = matches!(
+                    message,
+                    HostMessage::ParamSnapshot { .. } | HostMessage::CreateInstance { .. }
+                );
+                if !(kept && self.lost) {
+                    self.strikes = 0;
+                    self.lost = false;
+                }
                 Ok(reply)
             }
             Err(fault) => {
@@ -832,6 +840,7 @@ impl Broker {
 
     fn strike(&mut self, process_is_suspect: bool) {
         self.strikes = self.strikes.saturating_add(1);
+        self.lost = process_is_suspect;
         if self.strikes >= STRIKES_BEFORE_DISABLED {
             self.disabled = true;
             self.kill();
@@ -865,6 +874,7 @@ impl Broker {
         if !self.is_parked() {
             return Ok(());
         }
+        crate::gpu::note_adapter(&mut self.config.env);
         self.respawn()
     }
 

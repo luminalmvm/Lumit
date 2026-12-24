@@ -737,6 +737,7 @@ class _ExportDialogState extends State<_ExportDialog> {
   /// rows saying the section did nothing, and a dead control says it better
   /// and in less room.
   bool get _picture => _caps.video || _images;
+  bool get _sounds => _caps.audio && (_audio || !_picture);
 
   /// The span in comp frames, end exclusive.
   (int, int) get _range => switch (_span) {
@@ -787,8 +788,7 @@ class _ExportDialogState extends State<_ExportDialog> {
     // multiply out, so the estimate simply is not offered — a file with a
     // picture whose rate nobody set has no size anyone can state.
     if (_caps.video && _bitrateBps <= 0) return line;
-    final bits = (_caps.video ? _bitrateBps : 0) +
-        (_audio && _caps.audio ? _audioRate : 0);
+    final bits = (_caps.video ? _bitrateBps : 0) + (_sounds ? _audioRate : 0);
     if (bits <= 0) return line;
     // Megabytes under a gigabyte, and nothing at all under a megabyte: an
     // estimate of nought is no estimate.
@@ -1051,7 +1051,7 @@ class _ExportDialogState extends State<_ExportDialog> {
             l10n.exportReadingVideoRate('${(_bitrateBps / 1e6).round()}'),
         ],
       ExportSection.colour => [_colourSpaceLabel(_colourSpace)],
-      ExportSection.audio => _audio && _caps.audio
+      ExportSection.audio => _sounds
           ? [
               _sampleRateLabel(_audioSampleRate),
               _audioChannels == 1 ? l10n.exportAudioMono : l10n.exportAudioStereo,
@@ -2065,8 +2065,8 @@ class _ExportDialogState extends State<_ExportDialog> {
   /// goes dead entire rather than offering four rows that write nothing.
   Widget _audioGroup(LumitTheme t) {
     final dim = !_caps.audio;
-    final off = _audio ? null : l10n.tipExportAudioOff;
-    final live = _caps.audio && _audio;
+    final off = _audio || !_picture ? null : l10n.tipExportAudioOff;
+    final live = _sounds;
     return _group(
       t,
       ExportSection.audio,
@@ -2104,7 +2104,7 @@ class _ExportDialogState extends State<_ExportDialog> {
                   value: _audioSampleRate,
                   options: _sampleRates,
                   label: _sampleRateLabel,
-                  onChanged: _caps.audio && _audio
+                  onChanged: _sounds
                       ? (r) => _edit(() => _audioSampleRate = r)
                       : null,
                 ),
@@ -2130,10 +2130,9 @@ class _ExportDialogState extends State<_ExportDialog> {
                       : d >= 24
                           ? l10n.exportAudio24Bit
                           : l10n.exportAudio16Bit,
-                  onChanged:
-                      _caps.audio && _caps.audioDepths.length > 1 && _audio
-                          ? (d) => _edit(() => _audioDepth = d)
-                          : null,
+                  onChanged: _sounds && _caps.audioDepths.length > 1
+                      ? (d) => _edit(() => _audioDepth = d)
+                      : null,
                 ),
               ),
             ),
@@ -2149,7 +2148,7 @@ class _ExportDialogState extends State<_ExportDialog> {
                   options: const [2, 1],
                   label: (c) =>
                       c == 1 ? l10n.exportAudioMono : l10n.exportAudioStereo,
-                  onChanged: _caps.audio && _audio
+                  onChanged: _sounds
                       ? (c) => _edit(() => _audioChannels = c)
                       : null,
                 ),
@@ -2167,7 +2166,7 @@ class _ExportDialogState extends State<_ExportDialog> {
                   value: _audioRate,
                   options: _audioRates,
                   label: (r) => l10n.exportReadingAudioRate('${r ~/ 1000}'),
-                  onChanged: _caps.audioBitRate && _audio
+                  onChanged: _caps.audioBitRate && _sounds
                       ? (r) => _edit(() => _audioRate = r)
                       : null,
                 ),

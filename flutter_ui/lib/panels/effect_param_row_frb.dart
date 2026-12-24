@@ -30,6 +30,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import 'package:lumit_flutter/src/rust/api/shape.dart' show BridgeGradientStop;
 import 'package:lumit_flutter/src/rust/api/template.dart' show BridgeRowRef;
+import 'package:lumit_flutter/src/rust/api/track.dart' show fireEffectAction;
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/effect_colour_pairs.dart';
 import 'package:lumit_flutter/src/rust/api/colour_expression.dart';
@@ -1424,19 +1425,6 @@ class EffectParamRowFrb extends StatelessWidget {
         if (value case BridgeEffectValue_Shape(:final field0)) {
           return Row(mainAxisSize: MainAxisSize.min, children: [
             Text(l10n.fxShapePointCount(field0.length), style: t.small),
-            if (field0.isNotEmpty)
-              LumitTooltip(
-                message: l10n.tipResetParameter,
-                child: HouseButton(
-                  key: ValueKey<String>('fx-shape-reset-$id-${param.id}'),
-                  frameless: true,
-                  small: true,
-                  padding: const EdgeInsets.all(1),
-                  onPressed: () => _set(const BridgeEffectValue.shape([])),
-                  child: LumitIcon(LumitIcons.reset,
-                      size: 12, colour: t.textMuted),
-                ),
-              ),
           ]);
         }
         return Text('—', style: t.small);
@@ -2048,7 +2036,7 @@ class EffectParamRowFrb extends StatelessWidget {
         .rangeSliders;
     if (!rangeSliders || !sliderTrack) return field;
 
-    final both = Row(
+    Widget both(double width) => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         field,
@@ -2064,7 +2052,7 @@ class EffectParamRowFrb extends StatelessWidget {
           min: log ? 0.0 : min,
           max: log ? 1.0 : max,
           showValue: false,
-          width: 78,
+          width: width,
           commitOnRelease: true,
           onCancel: EffectStackEditor.abandon,
           onChangeLive: animated
@@ -2077,9 +2065,10 @@ class EffectParamRowFrb extends StatelessWidget {
         ),
       ],
     );
-    return LayoutBuilder(
-        builder: (context, box) =>
-            box.maxWidth < effectCellWidth + 6 + 78 ? field : both);
+    return LayoutBuilder(builder: (context, box) {
+      final room = box.maxWidth - effectCellWidth - 6;
+      return room < 60 ? field : both(math.min(room, 78));
+    });
   }
 
   /// A number in degrees with the dial under it (docs/07 §6).
@@ -3195,6 +3184,11 @@ class EffectPointRowFrb extends StatelessWidget {
         child: fxTwoColumnRow(
           context: context,
           name: label,
+          controlNeeds: 2 * effectCellWidth +
+              (onToggleLink == null ? 0 : 18 + effectRiderGap) +
+              effectRiderGap +
+              unitRiderWidth(t, xParam.unit) +
+              (pickPixels == null ? 0 : dropperWidth + effectRiderGap),
           keyframeControls: keyframes == null ? null : greyed(keyframes),
           control: greyed(control),
           lane: sx == null || sy == null
@@ -3351,6 +3345,8 @@ class EffectSchemaMemo {
   static List<BridgeParamGroup> _listParameterGroups(String effect) =>
       listParameterGroups(effect: effect);
 
+  int generation = 0;
+
   List<BridgeEffectInfo>? _effects;
   final Map<String, List<BridgeParamInfo>> _parameters = {};
   final Map<String, List<BridgeParamGroup>> _groups = {};
@@ -3371,6 +3367,7 @@ class EffectSchemaMemo {
   /// Drop everything read, so the next question asks the engine again. An
   /// extension installed or removed changes which effects there are.
   void forget() {
+    generation++;
     _effects = null;
     _parameters.clear();
     _groups.clear();
@@ -3397,6 +3394,31 @@ class EffectSchemaMemo {
 }
 
 final EffectSchemaMemo effectSchema = EffectSchemaMemo();
+
+void pressEffectAction(BuildContext context, LayerReference layer,
+    UuidValue effect, String param, int frame) {
+  try {
+    fireEffectAction(
+        layer: layer, effect: effect, param: param, frame: frame);
+  } catch (_) {
+    final said = switch (param) {
+      'pin' || 'transform_keys' => l10n.actionNeedsPinLayer,
+      'analyse' || 'propagate' || 'bake' || 'learn' => l10n.actionNotStarted,
+      _ => null,
+    };
+    if (said != null) {
+      Provider.of<LumitState>(context, listen: false).postNotice(said);
+    }
+  }
+}
+
+final Map<String, String> _labelsRead = {};
+
+String effectHeading(BridgeEffectInfo effect) => effect.categoryLabel.isNotEmpty
+    ? engineLabel(effect.categoryLabel)
+    : effect.namespace == 'audio'
+        ? l10n.effectsAudioPlugins
+        : l10n.effectsPlugins;
 
 /// The order a category's effects are listed in wherever one is chosen from:
 /// alphabetical by the label on the row. The engine's own order is the order
@@ -3855,9 +3877,13 @@ String? optionNoteOf(String effect, String param, int option) =>
 /// The engine makes the same join in `fx::def`, and for the same reason.
 String effectLabelOf(String name) {
   if (name == 'model_material') return l10n.fxMaterial;
+  if (name == 'custom_controls') return engineLabel('Custom controls');
   for (final info in effectSchema.effectsFor(name)) {
-    if (info.name == name) return engineLabel(info.label);
+    if (info.name == name) {
+      return engineLabel(_labelsRead[name] = info.label);
+    }
   }
+  if (_labelsRead[name] case final label?) return engineLabel(label);
   for (final style in styleCatalogue()) {
     if (style.name == name) return engineLabel(style.label);
   }

@@ -156,6 +156,11 @@ pub mod discover {
 
     pub fn set_enabled(_identifier: &str, _enabled: bool) {}
 
+    #[must_use]
+    pub fn is_disabled(_identifier: &str) -> bool {
+        false
+    }
+
     pub fn set_disabled(_list: &BTreeSet<String>) {}
 
     pub fn remember_empty_bundles_in(_file: PathBuf) {}

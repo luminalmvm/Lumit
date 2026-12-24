@@ -99,3 +99,59 @@ fn a_wire_into_the_radius_rounds_the_outlines() {
     assert_ne!(rounded(0.0, None), rounded(20.0, None));
     assert_eq!(rounded(0.0, Some(20.0)), rounded(20.0, None));
 }
+
+#[test]
+fn a_masked_title_is_cut_out_at_its_own_size() {
+    let title = lumit_core::model::TextDocument {
+        text: "HEH".into(),
+        expression: None,
+        keys: None,
+        number: None,
+        size: 40.0,
+        fill: LinearColour([1.0; 4]),
+        path: None,
+        path_offset: lumit_core::anim::Property::zero(),
+        animators: vec![lumit_core::text::TextAnimator::new("A")],
+        captions: None,
+        style: Box::default(),
+        paragraph: Default::default(),
+        extra: Default::default(),
+    };
+    let block = lumit_text::TextBlock::of(&title, "HEH");
+    let drawn = lumit_text::rasterise(&block, &[lumit_core::text::GlyphXform::default(); 3]);
+    let drawn = [drawn.width as f32, drawn.height as f32];
+
+    let mut doc = Document::new();
+    let settings = lumit_core::edits::CompSettings::default();
+    let (comp, ops) = lumit_core::edits::new_comp_ops(&doc, settings, None);
+    for op in &ops {
+        apply(&mut doc, op).unwrap();
+    }
+    let end = doc.comp(comp).unwrap().duration.0;
+    let layer = |name: &str, kind| {
+        lumit_core::edits::base_layer(name.into(), kind, end, Default::default())
+    };
+    let mut words = layer("words", LayerKind::Text { document: title });
+    words.masks = vec![lumit_core::mask::Mask::rectangle(0.0, 0.0, 30.0, 30.0)];
+    let mut owner = layer("owner", LayerKind::Shape { contents: vec![] });
+    let mut cut = instantiate("clone_deformer").unwrap();
+    set(
+        &mut cut,
+        lumit_core::fx::effects::clone_deformer::BOOLEAN_LAYER,
+        EffectValue::Layer(Some(words.id)),
+    );
+    owner.effects = vec![cut];
+    let id = owner.id;
+    for layer in [words, owner] {
+        let layer = Box::new(layer);
+        let index = 0;
+        apply(&mut doc, &Op::AddLayer { comp, index, layer }).unwrap();
+    }
+    let doc = Arc::new(doc);
+    let comp = doc.comp(comp).unwrap();
+    let owner = comp.layers.iter().find(|l| l.id == id).unwrap();
+    let flat = lumit_core::fx::points::Projection::FLAT;
+    let none = lumit_core::fx::drivers::NO_CLONE;
+    let (_, boolean) = carriage(&doc, comp, owner, 0, 0.0, 0.0, flat, &Silence, none);
+    assert_eq!(boolean.unwrap().size, drawn);
+}

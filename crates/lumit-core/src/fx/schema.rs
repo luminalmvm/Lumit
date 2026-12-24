@@ -781,9 +781,18 @@ pub fn frame_rect(p: super::params::Params<'_>) -> Option<[f32; 4]> {
     }
 }
 
-/// The x and y pairs in pixels that are a distance and not a place on the
-/// picture, by the name they share: Offset's Shift.
-const DISTANCES: &[&str] = &["shift"];
+/// Whether an x and y pair in pixels is a distance and not a place on the
+/// picture, by the name the two share: Offset's Shift.
+fn is_distance(effect: &str, stem: &str) -> bool {
+    match stem {
+        "shift" | "spacing" | "jitter" | "grid_size" | "padding" => true,
+        "emitter_speed" | "arc_drift" | "force_offset" | "wind" => true,
+        "atmosphere_offset" | "beam_offset" => true,
+        "offset" => matches!(effect, "clone_to_points" | "label_points" | "vary_points"),
+        "position" => effect == "transform_points",
+        _ => false,
+    }
+}
 
 /// The id of the Blend choice injected beside every Mix slider: how
 /// the effect's result combines with its input, by index into
@@ -975,8 +984,9 @@ impl EffectSchema {
                 .iter()
                 .any(|row| row.id == id && row.unit == Unit::Px)
         };
-        self.pairs()
-            .filter(move |pair| px(pair.x) && px(pair.y) && !DISTANCES.contains(&pair.stem))
+        self.pairs().filter(move |pair| {
+            px(pair.x) && px(pair.y) && !is_distance(self.match_name, pair.stem)
+        })
     }
 
     #[must_use]

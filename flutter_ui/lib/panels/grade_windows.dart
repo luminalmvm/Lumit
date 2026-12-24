@@ -187,7 +187,8 @@ mixin _GradeWindows on _GradeModel, _GradePrimaries {
     // follow one shot's picture.
     final ready = enabled &&
         _GradeModel._engine.trackingReady &&
-        gradeScopeOf(ui) == null;
+        gradeScopeOf(ui) == null &&
+        _shared == null;
     final at = _trackAt;
     final running = _track != null;
     return Padding(

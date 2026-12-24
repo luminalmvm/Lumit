@@ -31,6 +31,7 @@
 //! Threads: one reads and reconnects, each connection has a writer, and a
 //! new snapshot is stored from a thread of its own.
 
+mod looking;
 mod patience;
 
 use crate::activity::{self, Activity, By, Note, Sitting, NOTES_A_BATCH, NOTE_LENGTH};
@@ -1445,8 +1446,7 @@ struct Inner {
     /// last lost. It may have taken them all the same, and a copy that
     /// closes before finding out has to be able to ask.
     doubt: Mutex<Vec<u64>>,
-    /// What this end is looking at, if the others have not been told yet.
-    presence: Mutex<Option<Presence>>,
+    presence: looking::Looking,
     /// What this end last said, while it is changing something, and when.
     /// It is said again every [`SAID_AGAIN`], or the others let go.
     said: Mutex<Option<(Presence, Instant)>>,
@@ -1506,7 +1506,7 @@ impl Member {
 
     /// Tell the others what this end is looking at. Latest wins.
     pub fn set_presence(&self, presence: Presence) {
-        *self.inner.presence.lock() = Some(presence.tidied());
+        self.inner.presence.at(presence.tidied());
     }
 
     /// Say `body` to the person numbered `to`. Let go of when there is no
@@ -1946,7 +1946,7 @@ impl Inner {
             link: Mutex::new(None),
             line: Mutex::new(line),
             doubt: Mutex::new(Vec::new()),
-            presence: Mutex::new(None),
+            presence: looking::Looking::default(),
             said: Mutex::new(None),
             changing: Mutex::new(Vec::new()),
             people: Mutex::new(Vec::new()),
@@ -2149,12 +2149,10 @@ impl Inner {
         self.tell_people(people);
     }
 
-    /// Who is here, from the server's list of them. Each keeps what they
-    /// were last seen looking at. A name that does not open is left empty
-    /// and its person kept. The server marks each: 1 for the host, 2 for
-    /// someone who can only look, and 3 for both.
+    /// Who is here, from the server's list of them. A name that does not
+    /// open is left empty and its person kept. The server marks each: 1 for
+    /// the host, 2 for someone who can only look, and 3 for both.
     fn seated(&self, mut bytes: &[u8]) -> Option<Vec<Person>> {
-        let name = self.seat.keys().name;
         let count = u32::from_le_bytes(number(&mut bytes)?);
         let mut people = self.people.lock();
         let mut now = Vec::new();
@@ -2164,7 +2162,8 @@ impl Inner {
             let mark = take(&mut bytes, 1)?.first().copied()?;
             let length = u16::from_le_bytes(number(&mut bytes)?);
             let sealed = take(&mut bytes, usize::from(length))?;
-            let named = open(&name, b"name", sealed).and_then(|name| String::from_utf8(name).ok());
+            let named = open(&self.seat.keys().name, b"name", sealed)
+                .and_then(|name| String::from_utf8(name).ok());
             let was = people.iter().find(|p| p.id == id);
             now.push(Person {
                 id,
@@ -2175,6 +2174,7 @@ impl Inner {
                 look: mark & 2 != 0,
             });
         }
+        self.presence.seated(&people, &now);
         people.clone_from(&now);
         Some(now)
     }
@@ -2293,8 +2293,7 @@ impl Inner {
             return None;
         }
         let mut said = self.said.lock();
-        let fresh = self.presence.lock().take();
-        let presence = match fresh {
+        let presence = match self.presence.untold() {
             Some(presence) => presence,
             None => {
                 let (presence, at) = said.as_ref()?;
@@ -3189,6 +3188,7 @@ impl Inner {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
+    mod newcomers;
     use super::*;
     use crate::invite::from_letters;
     use crate::set_online_door;

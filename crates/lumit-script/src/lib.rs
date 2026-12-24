@@ -514,6 +514,14 @@ pub fn dispatch(host: &dyn Host, name: &str, args: Value) -> Result<Value, Scrip
     commands::run(host, None, name, args)
 }
 
+pub fn dispatch_without_files(
+    host: &dyn Host,
+    name: &str,
+    args: Value,
+) -> Result<Value, ScriptError> {
+    commands::run(host, Some(&reach::Reach::default()), name, args)
+}
+
 /// Run `run` as one undo step: whatever it commits is undone together, and
 /// taken back straight away when it fails or is stopped, so a run that went
 /// wrong leaves nothing half done and nothing to redo.

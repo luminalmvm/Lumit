@@ -22,7 +22,7 @@ use uuid::Uuid;
 
 use super::samples::pixels_at_moment;
 use super::{
-    analysed_frame, blend_of, comp_walk, moments::picture_of, strip_temporal_inputs, Walk,
+    analysed_frame, blend_of, comp_walk, moments, moments::picture_of, strip_temporal_inputs, Walk,
 };
 use crate::decode::CompLayerPixels;
 use crate::draw::{CompLayerDraw, DrawSource, Extras, LayerInputDraw};
@@ -143,9 +143,13 @@ pub(super) fn wrap(
         with.on.map_or(frame_t, |on| on.frame),
     );
     let mut walk = |tau: Moment, rebuild: bool| {
+        let mut within = clocks.on_clock(&inner, tau.on);
+        if how != Follow::Neighbours {
+            within = moments::reaching(within, layer.id, tau.time);
+        }
         comp_walk(
             doc,
-            &clocks.on_clock(&inner, tau.on),
+            &within,
             tau.time,
             frame_t,
             pixels_by_layer,
@@ -180,13 +184,14 @@ pub(super) fn wrap(
         draws
     };
     let flow_below: Vec<_> = if how == Follow::Neighbours {
-        follow::neighbour_times(&tail, t, lt, dt)
+        let frame = with.on.map_or(frame_t, |on| on.frame);
+        follow::neighbour_moments(&clocks, &tail, (t, frame), lt, dt)
             .into_iter()
             .map(|(offset, tau, measure)| {
                 (
                     offset,
-                    then(Moment::plain(tau)),
-                    Some(crate::track::camera_pose(doc, comp, tau)),
+                    then(tau),
+                    Some(crate::track::camera_pose(doc, comp, tau.beside(frame_t))),
                     measure.into_iter().collect(),
                 )
             })
@@ -214,6 +219,7 @@ pub(super) fn wrap(
     let markers = lumit_core::fx::markers::MarkerContext::for_layer(comp, layer);
     let nearer = (moments.len() > 1)
         .then(|| {
+            let _on = lumit_core::expression::OnLayer::of(layer, lt);
             lumit_core::fx::moments::stack_own_moments(layer.id, &tail.effects, true, lt, &markers)
         })
         .flatten()
@@ -238,7 +244,7 @@ pub(super) fn wrap(
                 .into_iter()
                 .enumerate()
                 .map(|(i, tau)| {
-                    let at = tau.beside(t);
+                    let at = tau.beside(frame_t);
                     let camera = Some(crate::track::camera_pose(doc, comp, at));
                     let draws = then(tau);
                     if i == nearer {

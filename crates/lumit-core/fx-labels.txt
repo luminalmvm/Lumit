@@ -1339,7 +1339,6 @@ Horizontal blocks
 Horizontal channel
 Horizontal distortion
 Horizontal flare
-Horizontal phase shift
 Horizontal shift
 Horizontal step per stroke
 Horizontal stretch
@@ -2954,6 +2953,7 @@ Vertical axis
 Vertical blocks
 Vertical channel
 Vertical distortion
+Vertical phase shift
 Vertical shift
 Vertical stretch
 Very high

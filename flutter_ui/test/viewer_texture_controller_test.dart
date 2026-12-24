@@ -40,6 +40,24 @@ MethodChannel fakeRunner(Object? Function(int call) drawn) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('a texture registered as its view closes is handed back', () async {
+    const channel = MethodChannel(ViewerTextureController.channelName);
+    final released = <Object?>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'register') return 7;
+      if (call.method == 'unregister') {
+        released.add((call.arguments as Map)['textureId']);
+      }
+      return null;
+    });
+    final controller = ViewerTextureController(channel: channel);
+    final registering = controller.ensureRegistered(1, 640, 360);
+    await controller.dispose();
+    expect(await registering, isNull);
+    expect(released, [7]);
+  });
+
   test('a runner that never reports a draw is flagged, not switched off',
       () async {
     final controller =

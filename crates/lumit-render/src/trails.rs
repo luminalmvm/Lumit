@@ -124,14 +124,26 @@ fn sprite_name(d: &DofInputDraw) -> Option<u128> {
         || !d.colour_tables.is_empty()
         || d.roto_mattes.iter().any(Option::is_some)
         || d.planes.iter().any(Option::is_some)
+        || !d.points_schedules.is_empty()
     {
         return None;
     }
     let mut h = blake3::Hasher::new();
-    match &d.nested {
-        Some(nested) => h.update(&nested.key?.to_le_bytes()),
-        None => h.update(&d.rgba),
-    };
+    if let Some(nested) = &d.nested {
+        h.update(&nested.key?.to_le_bytes());
+        h.update(format!("{:?} {:?}", nested.background, nested.read).as_bytes());
+        for stroke in &nested.paint {
+            let ends = [&stroke.start, &stroke.end].map(|p| p.value_at(nested.paint_time));
+            h.update(format!("{ends:?} {stroke:?}").as_bytes());
+        }
+        if let Some((cover, w, height)) = &nested.mask_cov {
+            h.update(format!("mask {w} {height}").as_bytes());
+            h.update(cover);
+        }
+    } else {
+        h.update(&d.rgba);
+    }
+    h.update(format!("{:?} {:?}", d.flare_lens_files, d.mask_paths).as_bytes());
     h.update(&d.tex_w.to_le_bytes());
     h.update(&d.tex_h.to_le_bytes());
     h.update(format!("{:?} {:?}", d.format, d.colour_space).as_bytes());
@@ -623,4 +635,68 @@ pub(crate) fn draw(
         ctx.recycle(atlas);
     }
     out
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+    use crate::draw::NestedInputDraw;
+
+    #[test]
+    fn a_precomp_sprite_is_named_by_its_mask_and_paint() {
+        let sprite = |mask: Option<u8>, end: Option<f64>| {
+            let stroke = end.map(|end| {
+                serde_json::from_value(serde_json::json!({
+                    "id": uuid::Uuid::nil(), "name": "Brush", "points": [[0.0, 0.0], [9.0, 0.0]],
+                    "colour": lumit_core::model::LinearColour::BLACK, "width": 4.0,
+                    "hardness": 1.0, "opacity": 100.0, "mode": "Paint", "end": end,
+                }))
+                .unwrap()
+            });
+            let nested = NestedInputDraw {
+                width: 4,
+                height: 4,
+                background: [0.0; 4],
+                draws: Vec::new(),
+                camera: None,
+                key: Some(1),
+                px_per_metre: 1.0,
+                read: None,
+                trace_layers: false,
+                paint: stroke.into_iter().collect(),
+                paint_time: 0.0,
+                mask_cov: mask.map(|v| (Arc::new(vec![v; 16]).into(), 4, 4)),
+            };
+            sprite_name(&DofInputDraw {
+                rgba: Default::default(),
+                tex_w: 4,
+                tex_h: 4,
+                format: lumit_media::decode::PixelFormat::Srgb8,
+                fx: Default::default(),
+                colour_tables: Vec::new(),
+                flare_lens_files: Vec::new(),
+                roto_mattes: Vec::new(),
+                planes: Vec::new(),
+                nested: Some(Box::new(nested)),
+                colour_space: None,
+                natural: [4.0, 4.0],
+                place: None,
+                graph_fx: Vec::new(),
+                points_schedules: Vec::new(),
+                mask_paths: Vec::new(),
+            })
+            .unwrap()
+        };
+        let names = [
+            sprite(None, None),
+            sprite(Some(255), None),
+            sprite(Some(90), None),
+            sprite(None, Some(100.0)),
+            sprite(None, Some(50.0)),
+        ];
+        for (n, name) in names.iter().enumerate() {
+            assert!(!names[..n].contains(name), "{n}: {names:?}");
+        }
+    }
 }
