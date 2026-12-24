@@ -24,8 +24,6 @@ fn near(got: [f64; 2], want: [f64; 2], what: &str) {
     );
 }
 
-/// Large footage fitted into the comp, and a pinned layer that is itself moved
-/// and scaled: the pin's corners still land on the surface as the comp shows it.
 #[test]
 fn a_corner_pin_lands_on_the_surface_wherever_both_layers_sit() {
     let media = Uuid::now_v7();
@@ -56,8 +54,6 @@ fn a_corner_pin_lands_on_the_surface_wherever_both_layers_sit() {
     }
 }
 
-/// A layer put on the surface's centre stays on it, with the shot scaled and
-/// moving and the layer hung from a turned parent.
 #[test]
 fn transform_keys_stay_on_the_surface_wherever_both_layers_sit() {
     let media = Uuid::now_v7();

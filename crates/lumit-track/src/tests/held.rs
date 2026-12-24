@@ -1,7 +1,5 @@
 use super::*;
 
-/// A camera that orbits, stays in one place for `hold` frames while it turns by
-/// `pan`, then orbits on.
 fn held(hold: usize, pan: f64) -> Vec<Camera> {
     (0..40 + hold)
         .map(|i| {

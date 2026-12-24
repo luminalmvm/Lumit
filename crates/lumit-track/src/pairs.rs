@@ -390,8 +390,6 @@ pub(crate) struct Budget {
 pub(crate) struct Fit {
     pub(crate) model: Mat3,
     pub(crate) inliers: Vec<usize>,
-    /// Squared residuals, each no more than an outlier's, so two fits that
-    /// agree with the same points can still be told apart.
     cost: f64,
 }
 
@@ -645,8 +643,6 @@ impl Raster {
 mod tests {
     use super::*;
 
-    /// Every point agrees to a third of a pixel, so any four of them already
-    /// agree with the rest. The answer still has to come from all of them.
     #[test]
     fn a_clean_surface_is_fitted_to_all_of_its_points() {
         let unit = |k: u64| (mix(k) >> 11) as f64 / (1u64 << 53) as f64;

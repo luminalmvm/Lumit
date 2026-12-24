@@ -27,7 +27,6 @@ pub struct DenseVolume {
     pub pitch: u32,
     /// Where its box is, in model space.
     pub bounds: Bounds,
-    /// The box of the smoke alone, which is what places it in the layer.
     pub smoke: Bounds,
 }
 
@@ -114,8 +113,6 @@ pub fn read_dense(path: &FilePath, gain: f32) -> Result<DenseVolume, SceneError>
         .unwrap_or_else(|_| Err(fail(path, "the file is damaged")))
 }
 
-/// The first grid by name that holds one number a cell. The reader lists them
-/// in a different order each time.
 fn first_grid(reader: &VdbReader<Cursor<Vec<u8>>>) -> Option<String> {
     let grids = reader.grid_descriptors.iter();
     grids
@@ -124,7 +121,6 @@ fn first_grid(reader: &VdbReader<Cursor<Vec<u8>>>) -> Option<String> {
         .min()
 }
 
-/// A grid's index space to model space: its scale, then where cell nought is.
 type Place = ([f64; 3], [f64; 3]);
 
 type Box3 = ([i64; 3], [i64; 3]);
@@ -238,7 +234,6 @@ impl Grid {
         }
     }
 
-    /// As [`Self::each`], in the cells of a grid placed `on`.
     fn each_on(&self, on: Place, f: &mut dyn FnMut([i64; 3], f32, i64)) {
         let own = self.place();
         if own == on {
