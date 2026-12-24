@@ -28,15 +28,15 @@ pub(crate) fn feed_lights(
             h.update(&lumit_core::fx::effects::smoke::definition(
                 doc, comp, layer, e,
             ));
-            let _ = serde_json::to_writer(&mut *h, e);
-            let _ = serde_json::to_writer(&mut *h, &layer.transform);
+            lumit_core::feed_json::feed_json(h, e);
+            lumit_core::feed_json::feed_json(h, &layer.transform);
             feed_f64(h, layer.source_time_at(lt));
         }
         if let Some(e) = lumit_core::fx::effects::cloud::on_layer(layer) {
             let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
             h.update(b"cloud/");
-            let _ = serde_json::to_writer(&mut *h, e);
-            let _ = serde_json::to_writer(&mut *h, &layer.transform);
+            lumit_core::feed_json::feed_json(h, e);
+            lumit_core::feed_json::feed_json(h, &layer.transform);
             feed_f64(h, layer.source_time_at(lt));
             if let Some(map) = lumit_core::fx::effects::cloud::coverage_map(comp, layer, e) {
                 let mt = lumit_core::time::layer_time(t, map.start_offset.0);

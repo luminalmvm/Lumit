@@ -16,6 +16,7 @@ pub mod edits;
 pub mod environment;
 pub mod expression;
 pub mod extrude;
+pub mod feed_json;
 pub mod file_layer;
 mod finite;
 pub mod fx;

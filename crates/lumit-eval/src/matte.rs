@@ -39,7 +39,7 @@ pub(super) fn feed_masks(h: &mut blake3::Hasher, layer: &Layer, lt: f64) {
         h.update(b"nomask");
     } else {
         h.update(b"masks");
-        let _ = serde_json::to_writer(&mut *h, &*without_colours(&layer.masks));
+        lumit_core::feed_json::feed_json(h, &*without_colours(&layer.masks));
         for mask in layer.masks.iter().filter(|m| m.path_is_animated()) {
             h.update(b"maskpath");
             let path = mask.path_at(lt);
