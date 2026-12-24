@@ -203,4 +203,8 @@ impl EffectDef for LevelsDef {
         let (r, mix) = Levels::read(p).packed();
         cpu::levels(rgba, r, mix);
     }
+
+    fn stays_on_art(&self) -> bool {
+        true
+    }
 }
