@@ -736,7 +736,7 @@ pub struct AudioJobsBuilder {
     fold: bool,
 }
 
-static AUDIO_STREAMS: LazyLock<Mutex<HashMap<Uuid, (PathBuf, u32)>>> =
+static AUDIO_STREAMS: LazyLock<Mutex<HashMap<Uuid, (lumit_media::audio::SoundSource, u32)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// The Precomp layer's **bus** chain: its rack, where the stack holds

@@ -163,10 +163,8 @@ pub(crate) fn push_footage_item(doc: &mut Document, name: &str) -> Uuid {
 /// nothing about anybody else's.
 pub(crate) fn seed_has_audio(doc: &Document, item: Uuid) {
     if let Some(ProjectItem::Footage(f)) = doc.item(item) {
-        AUDIO_STREAMS
-            .lock()
-            .unwrap()
-            .insert(item, (footage_path(f), 1));
+        let sound = lumit_media::audio::SoundSource::file(footage_path(f));
+        AUDIO_STREAMS.lock().unwrap().insert(item, (sound, 1));
     }
 }
 

@@ -425,3 +425,22 @@ fn an_expression_on_a_retime_moves_the_sound_as_it_moves_the_picture() {
         assert!((heard - shown).abs() < 1e-9, "{heard} heard, {shown} shown");
     }
 }
+
+#[test]
+fn a_clip_saved_over_with_sound_is_heard() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("clip.wav");
+    std::fs::write(&path, b"no sound yet").unwrap();
+    let item = Uuid::now_v7();
+    let mut asked = AudioJobsBuilder::default();
+    assert_eq!(asked.item_audio_streams(item, &path), 0);
+
+    let mut wav = b"RIFF\x84\x03\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+    wav.extend_from_slice(&48_000_u32.to_le_bytes());
+    wav.extend_from_slice(&96_000_u32.to_le_bytes());
+    wav.extend_from_slice(b"\x02\0\x10\0data\x60\x03\0\0");
+    wav.resize(908, 0);
+    std::fs::write(&path, wav).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    assert_eq!(asked.item_audio_streams(item, &path), 1);
+}

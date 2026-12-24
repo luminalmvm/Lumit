@@ -827,7 +827,7 @@ impl AudioJobsBuilder {
     }
 
     /// How many audio streams footage `item` at `path` carries, cached so each
-    /// file is probed for audio at most once across a session.
+    /// file is probed for audio once, and again only if it is saved over.
     ///
     /// The memo is [`AUDIO_STREAMS`] — **per process, not per builder**: a builder
     /// is made afresh wherever the question is asked (the timeline asking each
@@ -836,8 +836,10 @@ impl AudioJobsBuilder {
     /// probe is an FFmpeg open. Per builder, "once a session" was a sentence
     /// this comment made rather than a thing that happened.
     pub fn item_audio_streams(&mut self, item: Uuid, path: &Path) -> u32 {
+        let sound = lumit_media::audio::SoundSource::file(path);
         if let Ok(memo) = AUDIO_STREAMS.lock() {
-            if let Some((_, count)) = memo.get(&item).filter(|(at, _)| at == path) {
+            let held = memo.get(&item).filter(|(of, _)| of.path == path);
+            if let Some((_, count)) = held.filter(|(of, _)| *of == sound || !sound.is_there()) {
                 return *count;
             }
         }
@@ -852,7 +854,7 @@ impl AudioJobsBuilder {
             .map(|p| p.audio_streams().count() as u32)
             .unwrap_or(0);
         if let Ok(mut memo) = AUDIO_STREAMS.lock() {
-            memo.insert(item, (path.to_path_buf(), count));
+            memo.insert(item, (sound, count));
         }
         count
     }
