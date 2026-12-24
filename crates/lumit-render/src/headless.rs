@@ -35,6 +35,7 @@ use lumit_core::model::{Composition, Document, FootageItem, LayerKind, ProjectIt
 // "half size" is (it moved into lumit-gpu when the composite itself started
 // running at the preview scale; the rounding is unchanged).
 use lumit_gpu::composite::scaled_size;
+use lumit_media::audio::SoundSource;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -720,7 +721,7 @@ pub struct AudioJobsBuilder {
     fold: bool,
 }
 
-static AUDIO_STREAMS: LazyLock<Mutex<HashMap<Uuid, (PathBuf, u32)>>> =
+static AUDIO_STREAMS: LazyLock<Mutex<HashMap<Uuid, (SoundSource, u32)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// The Precomp layer's **bus** chain: its rack, where the stack holds

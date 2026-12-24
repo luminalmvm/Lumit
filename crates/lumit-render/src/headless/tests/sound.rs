@@ -425,3 +425,28 @@ fn an_expression_on_a_retime_moves_the_sound_as_it_moves_the_picture() {
         assert!((heard - shown).abs() < 1e-9, "{heard} heard, {shown} shown");
     }
 }
+
+#[test]
+fn a_file_saved_again_with_sound_is_heard() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shot.mov");
+    std::fs::write(&path, b"a file still being written").unwrap();
+    let mut doc = Document::new();
+    let shot = push_footage_item(&mut doc, &path.to_string_lossy());
+    let heard = || AudioJobsBuilder::new().item_audio_streams(shot, &path);
+    assert_eq!(heard(), 0);
+
+    let data = [0u8; 9600];
+    let mut wav = b"RIFF".to_vec();
+    wav.extend((36 + data.len() as u32).to_le_bytes());
+    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    wav.extend(48_000u32.to_le_bytes());
+    wav.extend(96_000u32.to_le_bytes());
+    wav.extend(b"\x02\0\x10\0data");
+    wav.extend((data.len() as u32).to_le_bytes());
+    wav.extend(data);
+    std::fs::write(&path, wav).unwrap();
+    // What a file was is held for half a second.
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    assert_eq!(heard(), 1);
+}
