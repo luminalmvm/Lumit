@@ -126,11 +126,12 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
         toward = v / max(dist, 1e-3);
         reach = min(p.length, dist);
     }
-    var shadow = p.shadow_colour.a * (1.0 - here.a);
-    if (shadow > 0.0 && reach > 0.0) {
+    let room = p.shadow_colour.a * (1.0 - here.a);
+    var shadow = 0.0;
+    if (room > 0.0 && reach > 0.0) {
         let start = uv * lumit_size() + vec2<f32>(lumit.roi_offset);
         let fade = p.fade / 100.0 / max(p.length * lumit.comp_scale, 1e-3);
-        shadow *= li_block(start, toward, reach * lumit.comp_scale, fade);
+        shadow = room * li_block(start, toward, reach * lumit.comp_scale, fade);
     }
     var k = 1.0;
     if (p.light == 0u) {

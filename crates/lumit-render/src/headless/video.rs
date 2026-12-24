@@ -14,7 +14,9 @@ fn plain(effects: &[EffectInstance]) -> bool {
     let from_the_picture = |e: &EffectInstance| {
         let known = BUILTIN_DEFS.get(&e.effect.match_name);
         e.effect.namespace == EffectNamespace::Builtin
-            && known.is_some_and(|def| def.schema().traits.temporal == [0])
+            && known.is_some_and(|def| {
+                def.schema().traits.temporal == [0] && !def.wants_own_moments(e, Uuid::nil())
+            })
             && e.effect.match_name != lumit_core::roto::ROTO_BRUSH
             && e.effect.match_name != lumit_core::comp_graph::NODE_GRAPH
             && lumit_core::planes::task_of(e).is_none()
