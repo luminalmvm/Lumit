@@ -4,6 +4,7 @@ mod centre_pixel;
 mod clip_cadence;
 mod clip_effects;
 mod clip_wipes;
+mod cloud_in_the_scene;
 mod collapse_motion_blur;
 mod colour_depths;
 mod content_expressions;

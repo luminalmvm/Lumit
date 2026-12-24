@@ -1,6 +1,48 @@
-use super::{finite, CloudLayer, GasView, GpuGas};
+use super::{finite, CloudLayer, Gas, GasView, GpuGas};
+use crate::fx::volumetric::lens::MOST_TEXELS;
+use glam::Vec3;
 
 pub const SHUTTER_MOST: usize = 32;
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub(crate) struct Lens {
+    pub(crate) reach: f32,
+    pub(crate) focus: f32,
+    pub(crate) widest: f32,
+}
+
+impl Gas {
+    pub(crate) fn ahead(&self) -> bool {
+        self.lens.is_some() || self.samples > 1
+    }
+}
+
+pub(super) fn lens(view: &GasView, clouds: &[&CloudLayer]) -> Option<Lens> {
+    let lens = view.lens?;
+    let reach = lens.reach / view.pixel[0].max(1e-6);
+    let wide = |t: f32| reach * (t - lens.focus).abs() / t.max(1e-3);
+    let depth =
+        |p: Vec3| (p - Vec3::from(view.eye)).dot(Vec3::from(view.forward)) / view.zoom.max(1e-3);
+    let mut widest = 0.0f32;
+    for c in clouds {
+        if c.endless {
+            widest = MOST_TEXELS;
+            continue;
+        }
+        let [x, y, z, o] = c.from_box.map(Vec3::from);
+        for k in 0..8u8 {
+            let on = |bit: u8| f32::from(k >> bit & 1);
+            let t = depth(o + x * on(0) + y * on(1) + z * on(2));
+            widest = widest.max(if t > 0.0 { wide(t) } else { MOST_TEXELS });
+        }
+    }
+    let widest = widest.min(MOST_TEXELS);
+    (reach > 0.0 && widest >= 0.5).then_some(Lens {
+        reach,
+        focus: lens.focus,
+        widest,
+    })
+}
 
 pub(super) fn blown(c: &CloudLayer, t: f64) -> [f64; 3] {
     let wind = f64::from(finite(c.wind_speed, 0.0)) * t;
