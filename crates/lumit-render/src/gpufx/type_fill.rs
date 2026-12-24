@@ -231,11 +231,17 @@ impl GpuEffect for TypeFill {
                 continue;
             };
             let name = (piece.word, step(piece));
-            let at = set.iter().position(|(n, _)| *n == name).unwrap_or_else(|| {
-                let wide = 2f32.powf(name.1 as f32 / 4.0);
-                set.push((name, look.word(*k, wide, word)));
-                set.len() - 1
-            });
+            let at = match set.iter().position(|(n, _)| *n == name) {
+                Some(at) => at,
+                None => {
+                    let word = look.word(*k, 2f32.powf(name.1 as f32 / 4.0), word);
+                    if word.drawing.px.is_empty() {
+                        continue;
+                    }
+                    set.push((name, word));
+                    set.len() - 1
+                }
+            };
             let placed = set
                 .get(at)
                 .and_then(|(_, word)| Placed::boxed(&word.drawing, piece.rect, None))
@@ -259,5 +265,66 @@ impl GpuEffect for TypeFill {
             }
             None => tex.clone(),
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use lumit_core::fx::params::{ParamId, ShortText, Value};
+    use lumit_core::fx::points::schedule::PointsSchedule;
+
+    #[test]
+    fn a_word_with_nothing_to_draw_leaves_the_others() {
+        let Some(gpu) = lumit_gpu::test_support::lease() else {
+            lumit_gpu::no_adapter();
+            return;
+        };
+        let doc = serde_json::json!({"text": "", "size": 40.0, "fill": [1.0, 1.0, 1.0, 1.0]});
+        let doc: Box<TextDocument> = serde_json::from_value(doc).unwrap();
+        let blank = Look::of(&doc).word(1.0, 1.0, "\u{200b}");
+        assert!(
+            blank.drawing.px.is_empty(),
+            "the word has something to draw"
+        );
+        let schedule = PointsSchedule {
+            label: Some(doc),
+            ..PointsSchedule::default()
+        };
+        let aux = AuxSlot::new(
+            super::super::AuxData::None,
+            None,
+            None,
+            &[],
+            &[],
+            Some(&schedule),
+            uuid::Uuid::nil(),
+            0.0,
+        );
+        let (w, h) = (320u32, 90u32);
+        let clear = vec![0.0; (w * h * 4) as usize];
+        let ink = |words: &str| -> f32 {
+            let tex = lumit_gpu::fx::common::upload_linear_f32(&gpu, &clear, w, h);
+            let set = [
+                (ParamId::new("words"), Value::Text(ShortText::new(words))),
+                (ParamId::new("rows"), Value::Int(1)),
+                (
+                    ParamId::new("column_widths"),
+                    Value::Text(ShortText::new("1")),
+                ),
+            ];
+            let out = TypeFill.run(gpu.fx(), &gpu, &tex, w, h, Params::new(&set), aux);
+            lumit_gpu::fx::common::readback_linear_f32(&gpu, &out, w, h)
+                .unwrap()
+                .chunks_exact(4)
+                .map(|px| px[3])
+                .sum()
+        };
+        assert!(ink("Flood|Grid") > 100.0);
+        assert!(
+            ink("Flood|\u{200b}|Grid") > 100.0,
+            "the blank word took the rest"
+        );
     }
 }

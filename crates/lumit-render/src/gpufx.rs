@@ -5237,7 +5237,11 @@ impl GpuEffect for LabelPoints {
                 continue;
             };
             drawn.entry((label.text.as_str(), k)).or_insert_with(|| {
-                set.push(look.label(px_scale * octave_size(k), &label.text));
+                let word = look.label(px_scale * octave_size(k), &label.text);
+                if word.drawing.px.is_empty() {
+                    return usize::MAX;
+                }
+                set.push(word);
                 set.len() - 1
             });
         }
