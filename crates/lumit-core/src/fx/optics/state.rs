@@ -64,6 +64,7 @@ pub struct LensState {
 
 impl LensState {
     pub fn at(doc: &Arc<Document>, comp: &Composition, t: f64) -> Option<Self> {
+        let comp = &*crate::group::retime::stilled(comp, t);
         let camera = comp.active_camera(t)?;
         let LayerKind::Camera { zoom, options, .. } = &camera.kind else {
             return None;

@@ -37,10 +37,11 @@ pub(crate) fn add(
 ) {
     let named = crate::cloud::take_maps(draws, doc, comp, t, pixels_by_layer);
     let volumes = crate::sim::smoke::volumes(doc, comp, t);
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
     let clouded: Vec<uuid::Uuid> = comp
         .layers
         .iter()
-        .filter(|l| crate::cloud::is_cloud_at(l, t))
+        .filter(|l| crate::cloud::is_cloud_at(l, clocks.comp_time(l.id, t)))
         .map(|l| l.id)
         .collect();
     // A smoke layer's own picture never shows, only its box does.

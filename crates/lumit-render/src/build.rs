@@ -3134,14 +3134,15 @@ fn comp_walk(
                                 d.flow_fields = lp.flow_fields.clone();
                                 return;
                             }
-                            let offsets =
-                                crate::overlap::own_neighbours(doc, layer, clip, t_comp, dt);
+                            let offsets = crate::overlap::own_neighbours(
+                                doc, layer, clip, &clocks, t_comp, dt,
+                            );
                             d.flow_below = offsets
                                 .into_iter()
                                 .filter(|_| !with.rebuild)
                                 .filter_map(|(o, measure)| {
                                     let at = t_comp + f64::from(o) * dt;
-                                    let lt = lumit_core::time::layer_time(at, layer.start_offset.0);
+                                    let lt = clocks.local_time(layer, at);
                                     match picture(clip, (lt, at), None, true)? {
                                         (DrawSource::Nested { draws, camera, .. }, _) => {
                                             Some((o, draws, camera, measure))
@@ -3158,9 +3159,9 @@ fn comp_walk(
                 if let DrawSource::Nested { paint, .. } = &mut source {
                     paint.clone_from(&layer.paint);
                 }
-                let mut offsets = crate::overlap::neighbours(doc, layer, t_comp, dt);
+                let mut offsets = crate::overlap::neighbours(doc, layer, &clocks, t_comp, dt);
                 let at = |o: i32| t_comp + f64::from(o) * dt;
-                let lt_at = |o: i32| lumit_core::time::layer_time(at(o), layer.start_offset.0);
+                let lt_at = |o: i32| clocks.local_time(layer, at(o));
                 if let Some(Shown::One { clip, gain }) = comp_clips {
                     if let Some(nested) = lumit_core::multicam::nested_for(doc, clip) {
                         let names = |o| match lumit_core::sequence::shown_at(clips, lt_at(o)) {

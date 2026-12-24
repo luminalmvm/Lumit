@@ -149,6 +149,37 @@ impl<'a> GroupClocks<'a> {
     }
 }
 
+#[must_use]
+pub fn stilled(comp: &Composition, t: f64) -> Cow<'_, Composition> {
+    let clocks = GroupClocks::new(comp);
+    if clocks.is_empty() {
+        return Cow::Borrowed(comp);
+    }
+    let grid = |s: f64| Rational::from_f64_on_grid(s, Rational::FLICK_DEN).ok();
+    let mut still = comp.clone();
+    for (layer, own) in still.layers.iter_mut().zip(&comp.layers) {
+        let shown = clocks.in_span(own, t);
+        let by = t - clocks.comp_time(own.id, t);
+        let moved = |at: Rational| grid(by).and_then(|by| at.checked_add(by).ok());
+        let (Some(start), Some(from), Some(to)) = (
+            moved(own.start_offset.0),
+            moved(own.in_point.0),
+            moved(own.out_point.0),
+        ) else {
+            continue;
+        };
+        (layer.start_offset.0, layer.in_point.0, layer.out_point.0) = (start, from, to);
+        if (from.to_f64() <= t && t < to.to_f64()) != shown {
+            let (from, to) = if shown { (-1.0, 1.0) } else { (1.0, 2.0) };
+            if let (Some(from), Some(to)) = (grid(t + from), grid(t + to)) {
+                (layer.in_point.0, layer.out_point.0) = (from, to);
+            }
+        }
+    }
+    still.groups.iter_mut().for_each(|g| g.retime = None);
+    Cow::Owned(still)
+}
+
 fn through(groups: &[&LayerGroup], time: f64) -> f64 {
     groups
         .iter()

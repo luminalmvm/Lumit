@@ -147,10 +147,12 @@ pub(crate) fn clouds(
             let axis = crate::build::shading::lighting_light(l, false).axis;
             (axis.map(|v| -v), l.colour)
         });
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
     comp.layers
         .iter()
-        .filter(|l| is_cloud_at(l, t))
-        .filter_map(|l| {
+        .map(|l| (l, clocks.comp_time(l.id, t)))
+        .filter(|(l, t)| is_cloud_at(l, *t))
+        .filter_map(|(l, t)| {
             let inst = cloud::on_layer(l)?;
             let src = Source::find(doc, comp.id, l.id, inst.id, NO_CLONE)?;
             let lt = t - l.start_offset.0.to_f64();

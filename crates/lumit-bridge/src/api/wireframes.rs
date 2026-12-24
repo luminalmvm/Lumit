@@ -460,6 +460,7 @@ impl CompositionReference {
             .map_err(|_| BridgeError::InvalidComp)?
             .0
             .to_f64();
+        let comp = &*lumit_core::group::retime::stilled(comp, t);
         let (w, h) = (f64::from(comp.width), f64::from(comp.height));
         let mut out = BridgeWireframes {
             layers: Vec::new(),

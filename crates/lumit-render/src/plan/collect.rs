@@ -488,7 +488,7 @@ pub(super) fn walk(
                 let seen = seen.as_ref().unwrap_or(&comp.layers[idx]);
                 let drawn = !seen.is_adjustment() && crate::overlap::drawn(doc, seen, shown);
                 let drawn_now = drawn && sample_times[idx] == t;
-                let own = crate::overlap::neighbours(doc, seen, t, comp_dt);
+                let own = crate::overlap::neighbours(doc, seen, &clocks, t, comp_dt);
                 let own = own.into_iter().filter(|_| drawn_now);
                 moments.extend(own.map(|(o, _)| {
                     let at = lt_of(t + f64::from(o) * comp_dt);
@@ -500,8 +500,9 @@ pub(super) fn walk(
                     } if drawn_now => [Some(outgoing), Some(incoming)],
                     _ => [None, None],
                 };
-                let own_of =
-                    |clip: &Clip| crate::overlap::own_neighbours(doc, seen, clip, t, comp_dt);
+                let own_of = |clip: &Clip| {
+                    crate::overlap::own_neighbours(doc, seen, clip, &clocks, t, comp_dt)
+                };
                 let own_at = |clip: &Clip| {
                     let own = apart.into_iter().flatten().filter(|c| c.id == clip.id);
                     let own = own

@@ -198,6 +198,12 @@ pub fn camera_pose_of(
     t: f64,
     store: &dyn CameraSolveStore,
 ) -> Option<LinkedPose> {
+    let still = crate::group::retime::stilled(comp, t);
+    let layer = match &still {
+        std::borrow::Cow::Owned(c) => c.layers.iter().find(|l| l.id == layer.id),
+        std::borrow::Cow::Borrowed(_) => Some(layer),
+    }?;
+    let comp = &*still;
     let mut linked = own_camera_pose_of(doc, comp, layer, t, store)?;
     let context = crate::model::comp_context(doc, comp, t);
     let read = crate::model::context_reader(&context, t);

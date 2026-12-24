@@ -144,3 +144,49 @@ fn a_shutter_in_a_slowed_group_stays_open_to_the_layers_end() {
     };
     assert_eq!([1.0, 3.0, 4.5].map(open), [true, true, false]);
 }
+
+#[test]
+fn a_light_in_a_retimed_group_moves_and_ends_on_the_groups_clock() {
+    let key = |s: i64, value: f64| Keyframe {
+        time: Rational::new(s, 1).unwrap(),
+        value,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    };
+    let keyed = |keys: Vec<Keyframe>| Property {
+        animation: Animation::Keyframed(keys),
+        ..Property::fixed(0.0)
+    };
+    let context = staged(Vec::new(), LayerGraph::default());
+    let doc = (*context.document).clone();
+    let mut comp = doc.comp(context.comp.unwrap()).unwrap().clone();
+    let light = Box::new(crate::model::LightDef::default());
+    let mut layer = crate::edits::base_layer(
+        "Light".into(),
+        crate::model::LayerKind::Light { light },
+        Rational::new(2, 1).unwrap(),
+        Default::default(),
+    );
+    layer.transform.position_x = keyed(vec![key(0, 0.0), key(2, 200.0)]);
+    let member = layer.id;
+    comp.layers = vec![layer];
+    comp.groups = vec![LayerGroup {
+        id: Uuid::now_v7(),
+        name: "Slowed".into(),
+        label: 0,
+        position: None,
+        pass_through: false,
+        retime: Some(keyed(vec![key(0, 0.0), key(8, 4.0)])),
+        members: vec![member],
+        effects: Vec::new(),
+    }];
+    let doc = Arc::new(doc);
+    let lit = |t: f64| {
+        let context = crate::model::comp_context(&doc, &comp, t);
+        let read = crate::model::context_reader(&context, t);
+        let lights = comp.lights_at(t, &read, None, crate::oklab::RGB);
+        lights.first().map(|l| l.position.0.round())
+    };
+    let seen = [1.0, 3.0, 4.0].map(lit);
+    assert_eq!(seen, [Some(50.0), Some(150.0), None]);
+}

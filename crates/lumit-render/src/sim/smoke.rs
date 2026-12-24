@@ -122,12 +122,12 @@ pub(crate) fn volumes(
     comp: &lumit_core::model::Composition,
     t: f64,
 ) -> Vec<VolumeDraw> {
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
     comp.layers
         .iter()
         .filter(|l| {
             l.switches.visible
-                && t >= l.in_point.0.to_f64()
-                && t < l.out_point.0.to_f64()
+                && clocks.in_span(l, t)
                 && smoke::on_layer(l).is_some()
                 && (!matches!(l.kind, LayerKind::Model { .. })
                     || super::volume_file_path(doc, l).is_some())
@@ -135,6 +135,7 @@ pub(crate) fn volumes(
         .filter_map(|l| {
             let inst = smoke::on_layer(l)?;
             let src = Source::find(doc, comp.id, l.id, inst.id, NO_CLONE)?;
+            let t = clocks.comp_time(l.id, t);
             let lt = t - l.start_offset.0.to_f64();
             let rows = rows_at(&src, lt)?;
             let place = box_place(&src, t);

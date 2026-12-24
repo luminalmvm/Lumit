@@ -10,6 +10,7 @@
 use std::sync::Arc;
 
 use lumit_core::fx::temporal::FlowWant;
+use lumit_core::group::retime::GroupClocks;
 use lumit_core::model::{Document, EffectInstance, Layer, LayerKind};
 use lumit_core::sequence::transition::{self, Side, Sweep};
 use lumit_core::sequence::{Clip, ClipSource, Shown};
@@ -85,13 +86,14 @@ pub(crate) fn drawn(doc: &Document, layer: &Layer, shown: Shown<'_>) -> bool {
 pub(crate) fn neighbours(
     doc: &Document,
     layer: &Layer,
+    clocks: &GroupClocks<'_>,
     t: f64,
     dt: f64,
 ) -> Vec<(i32, Vec<(i32, FlowWant)>)> {
     let LayerKind::Sequence { clips } = &layer.kind else {
         return Vec::new();
     };
-    let lt = |o: i32| lumit_core::time::layer_time(t + f64::from(o) * dt, layer.start_offset.0);
+    let lt = |o: i32| clocks.local_time(layer, t + f64::from(o) * dt);
     let ids = |lt: f64| match lumit_core::sequence::shown_at(clips, lt) {
         Shown::Nothing => [None, None],
         Shown::One { clip, .. } => [Some(clip.id), None],
@@ -119,12 +121,13 @@ pub(crate) fn own_neighbours(
     doc: &Document,
     layer: &Layer,
     clip: &Clip,
+    clocks: &GroupClocks<'_>,
     t: f64,
     dt: f64,
 ) -> Vec<(i32, Vec<(i32, FlowWant)>)> {
     let mut own = layer.clone();
     (own.effects, own.switches.fx) = (transition::stack_of(doc, layer, clip), true);
-    let lt = |o: i32| lumit_core::time::layer_time(t + f64::from(o) * dt, layer.start_offset.0);
+    let lt = |o: i32| clocks.local_time(layer, t + f64::from(o) * dt);
     let crosses = |o| !clip.contains(lt(o)) || cut_inside(doc, clip, lt(0), lt(o));
     let mut offsets = crate::plan::rebuild_offsets(&own, lt(0), dt, crosses);
     offsets.retain(|(o, _)| clip.contains(lt(*o)));

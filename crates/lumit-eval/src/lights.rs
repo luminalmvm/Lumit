@@ -21,9 +21,10 @@ pub(crate) fn feed_lights(
 ) -> Option<()> {
     // A box of smoke is read from its whole walk, whose rows and sources all feed
     // this name. Its layer may have no picture for the rest of this walk to notice.
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
     for layer in &comp.layers {
         if let Some(e) = lumit_core::fx::effects::smoke::on_layer(layer) {
-            let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
+            let lt = clocks.local_time(layer, t);
             h.update(b"smoke/");
             h.update(&lumit_core::fx::effects::smoke::definition(
                 doc, comp, layer, e,
@@ -33,13 +34,13 @@ pub(crate) fn feed_lights(
             feed_f64(h, layer.source_time_at(lt));
         }
         if let Some(e) = lumit_core::fx::effects::cloud::on_layer(layer) {
-            let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
+            let lt = clocks.local_time(layer, t);
             h.update(b"cloud/");
             let _ = serde_json::to_writer(&mut *h, e);
             let _ = serde_json::to_writer(&mut *h, &layer.transform);
             feed_f64(h, layer.source_time_at(lt));
             if let Some(map) = lumit_core::fx::effects::cloud::coverage_map(comp, layer, e) {
-                let mt = lumit_core::time::layer_time(t, map.start_offset.0);
+                let mt = clocks.local_time(map, t);
                 feed_layer(h, doc, comp, map, t, mt, quality, stamper, visited)?;
             }
         }
@@ -128,7 +129,7 @@ pub(crate) fn feed_lights(
             .iter()
             .filter(|l| l.id == e.source || Some(l.id) == shown)
         {
-            let lt = lumit_core::time::layer_time(t, source.start_offset.0);
+            let lt = clocks.local_time(source, t);
             super::moments::feed_own_moments(h, doc, comp, source, t, quality, stamper, visited)?;
             feed_layer(h, doc, comp, source, t, lt, quality, stamper, visited)?;
         }
