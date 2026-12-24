@@ -489,18 +489,14 @@ Script: `lumit.clip.add({ ... })`. MCP tool: `clip_add`.
 | `gain_keys[].time` | integer or `{num, den}` | yes | A frame on the comp's rate, or exact seconds |
 | `gain_keys[].value` | number | yes |  |
 | `gain_keys[].interp` | `"linear"`, `"hold"` |  |  |
-| `gain_keys[].in` | `"linear"`, `"hold"`, `"auto"`, `"clamped"` or `{speed, influence}` or `{type, direction, amplitude, period}` or list of `{speed, influence}` |  | Linear, hold, auto or clamped, an ease, a list with an ease for each value, or, on out, a back, bounce or elastic |
+| `gain_keys[].in` | `"linear"`, `"hold"`, `"auto"`, `"clamped"` or `{speed, influence}` or list of `{speed, influence}` |  | Linear, hold, auto or clamped, an ease, or a list with an ease for each value |
 | `gain_keys[].in.speed` | number |  | Units a second |
 | `gain_keys[].in.influence` | number (0.1 to 1000) |  | Per cent of the span |
-| `gain_keys[].in.type` | `"back"`, `"bounce"`, `"elastic"` | yes |  |
-| `gain_keys[].in.direction` | `"in"`, `"out"`, `"in_out"` | yes |  |
-| `gain_keys[].in.amplitude` | number |  | A multiple of the usual strength, 1 when left out |
-| `gain_keys[].in.period` | number |  | Elastic's period as a fraction of the span, or a tenth of the number of bounces for a bounce, 0.3 when left out |
-| `gain_keys[].out` | `"linear"`, `"hold"`, `"auto"`, `"clamped"` or `{speed, influence}` or `{type, direction, amplitude, period}` or list of `{speed, influence}` |  | Linear, hold, auto or clamped, an ease, a list with an ease for each value, or, on out, a back, bounce or elastic |
+| `gain_keys[].out` | `"linear"`, `"hold"`, `"auto"`, `"clamped"` or `{speed, influence}` or `{type, direction, amplitude, period}` or list of `{speed, influence}` |  | Linear, hold, auto or clamped, an ease, a list with an ease for each value, or a back, bounce or elastic |
 | `gain_keys[].out.speed` | number |  | Units a second |
 | `gain_keys[].out.influence` | number (0.1 to 1000) |  | Per cent of the span |
-| `gain_keys[].out.type` | `"back"`, `"bounce"`, `"elastic"` | yes |  |
-| `gain_keys[].out.direction` | `"in"`, `"out"`, `"in_out"` | yes |  |
+| `gain_keys[].out.type` | `"back"`, `"bounce"`, `"elastic"` |  |  |
+| `gain_keys[].out.direction` | `"in"`, `"out"`, `"in_out"` |  |  |
 | `gain_keys[].out.amplitude` | number |  | A multiple of the usual strength, 1 when left out |
 | `gain_keys[].out.period` | number |  | Elastic's period as a fraction of the span, or a tenth of the number of bounces for a bounce, 0.3 when left out |
 | `fade_in` | object |  |  |
@@ -530,18 +526,14 @@ Script: `lumit.clip.set({ ... })`. MCP tool: `clip_set`.
 | `gain_keys[].time` | integer or `{num, den}` | yes | A frame on the comp's rate, or exact seconds |
 | `gain_keys[].value` | number | yes |  |
 | `gain_keys[].interp` | `"linear"`, `"hold"` |  |  |
-| `gain_keys[].in` | `"linear"`, `"hold"`, `"auto"`, `"clamped"` or `{speed, influence}` or `{type, direction, amplitude, period}` or list of `{speed, influence}` |  | Linear, hold, auto or clamped, an ease, a list with an ease for each value, or, on out, a back, bounce or elastic |
+| `gain_keys[].in` | `"linear"`, `"hold"`, `"auto"`, `"clamped"` or `{speed, influence}` or list of `{speed, influence}` |  | Linear, hold, auto or clamped, an ease, or a list with an ease for each value |
 | `gain_keys[].in.speed` | number |  | Units a second |
 | `gain_keys[].in.influence` | number (0.1 to 1000) |  | Per cent of the span |
-| `gain_keys[].in.type` | `"back"`, `"bounce"`, `"elastic"` | yes |  |
-| `gain_keys[].in.direction` | `"in"`, `"out"`, `"in_out"` | yes |  |
-| `gain_keys[].in.amplitude` | number |  | A multiple of the usual strength, 1 when left out |
-| `gain_keys[].in.period` | number |  | Elastic's period as a fraction of the span, or a tenth of the number of bounces for a bounce, 0.3 when left out |
-| `gain_keys[].out` | `"linear"`, `"hold"`, `"auto"`, `"clamped"` or `{speed, influence}` or `{type, direction, amplitude, period}` or list of `{speed, influence}` |  | Linear, hold, auto or clamped, an ease, a list with an ease for each value, or, on out, a back, bounce or elastic |
+| `gain_keys[].out` | `"linear"`, `"hold"`, `"auto"`, `"clamped"` or `{speed, influence}` or `{type, direction, amplitude, period}` or list of `{speed, influence}` |  | Linear, hold, auto or clamped, an ease, a list with an ease for each value, or a back, bounce or elastic |
 | `gain_keys[].out.speed` | number |  | Units a second |
 | `gain_keys[].out.influence` | number (0.1 to 1000) |  | Per cent of the span |
-| `gain_keys[].out.type` | `"back"`, `"bounce"`, `"elastic"` | yes |  |
-| `gain_keys[].out.direction` | `"in"`, `"out"`, `"in_out"` | yes |  |
+| `gain_keys[].out.type` | `"back"`, `"bounce"`, `"elastic"` |  |  |
+| `gain_keys[].out.direction` | `"in"`, `"out"`, `"in_out"` |  |  |
 | `gain_keys[].out.amplitude` | number |  | A multiple of the usual strength, 1 when left out |
 | `gain_keys[].out.period` | number |  | Elastic's period as a fraction of the span, or a tenth of the number of bounces for a bounce, 0.3 when left out |
 | `fade_in` | object |  |  |
@@ -582,18 +574,14 @@ Script: `lumit.layer.keys({ ... })`. MCP tool: `layer_keys`.
 | `keys[].time` | integer or `{num, den}` | yes | A frame on the comp's rate, or exact seconds |
 | `keys[].value` | number or list of 2 numbers or list of 2 to 3 numbers or list of 3 numbers | yes | Z is left as it is when there are two; X, Y and Z, in After Effects' order |
 | `keys[].interp` | `"linear"`, `"hold"` |  |  |
-| `keys[].in` | `"linear"`, `"hold"`, `"auto"`, `"clamped"` or `{speed, influence}` or `{type, direction, amplitude, period}` or list of `{speed, influence}` |  | Linear, hold, auto or clamped, an ease, a list with an ease for each value, or, on out, a back, bounce or elastic |
+| `keys[].in` | `"linear"`, `"hold"`, `"auto"`, `"clamped"` or `{speed, influence}` or list of `{speed, influence}` |  | Linear, hold, auto or clamped, an ease, or a list with an ease for each value |
 | `keys[].in.speed` | number |  | Units a second |
 | `keys[].in.influence` | number (0.1 to 1000) |  | Per cent of the span |
-| `keys[].in.type` | `"back"`, `"bounce"`, `"elastic"` | yes |  |
-| `keys[].in.direction` | `"in"`, `"out"`, `"in_out"` | yes |  |
-| `keys[].in.amplitude` | number |  | A multiple of the usual strength, 1 when left out |
-| `keys[].in.period` | number |  | Elastic's period as a fraction of the span, or a tenth of the number of bounces for a bounce, 0.3 when left out |
-| `keys[].out` | `"linear"`, `"hold"`, `"auto"`, `"clamped"` or `{speed, influence}` or `{type, direction, amplitude, period}` or list of `{speed, influence}` |  | Linear, hold, auto or clamped, an ease, a list with an ease for each value, or, on out, a back, bounce or elastic |
+| `keys[].out` | `"linear"`, `"hold"`, `"auto"`, `"clamped"` or `{speed, influence}` or `{type, direction, amplitude, period}` or list of `{speed, influence}` |  | Linear, hold, auto or clamped, an ease, a list with an ease for each value, or a back, bounce or elastic |
 | `keys[].out.speed` | number |  | Units a second |
 | `keys[].out.influence` | number (0.1 to 1000) |  | Per cent of the span |
-| `keys[].out.type` | `"back"`, `"bounce"`, `"elastic"` | yes |  |
-| `keys[].out.direction` | `"in"`, `"out"`, `"in_out"` | yes |  |
+| `keys[].out.type` | `"back"`, `"bounce"`, `"elastic"` |  |  |
+| `keys[].out.direction` | `"in"`, `"out"`, `"in_out"` |  |  |
 | `keys[].out.amplitude` | number |  | A multiple of the usual strength, 1 when left out |
 | `keys[].out.period` | number |  | Elastic's period as a fraction of the span, or a tenth of the number of bounces for a bounce, 0.3 when left out |
 | `expression` | string |  | A JavaScript expression, as After Effects writes them |
@@ -614,7 +602,7 @@ Script: `lumit.markers.set({ ... })`. MCP tool: `markers_set`.
 | `markers[].id` | string |  | An existing marker's id, to keep what it was |
 | `markers[].time` | integer or `{num, den}` | yes | A frame on the comp's rate, or exact seconds |
 | `markers[].label` | string |  |  |
-| `markers[].colour` | integer (0 to 255) |  |  |
+| `markers[].colour` | integer (0 to 255) |  | Its place in the label palette, from 0 |
 | `markers[].duration` | integer |  | Frames it spans |
 | `markers[].chapter` | boolean |  | Whether it starts a chapter |
 | `markers[].beat` | number (0 to 1) |  | Makes it a beat marker with this confidence, as Detect beats does. Beat trigger fires on beat markers |
@@ -707,23 +695,19 @@ Script: `lumit.effect.set({ ... })`. MCP tool: `effect_set`.
 | `enabled` | boolean |  |  |
 | `name` | string or null |  | The name it shows, or null for the effect's own |
 | `param` | string |  | A control's id or name. After Effects' match name for one, such as ADBE Gaussian Blur 2-0001, takes After Effects' values and converts them as importing does |
-| `value` | any |  | A number, a list for a point or a colour, true or false for a switch, or a menu option's label or number from 0. A text row takes a string, a file its path, a mask or layer its name or id. Null clears a file, mask or layer. A gradient takes a list of stops with position in per cent, colour and optional opacity |
+| `value` | any |  | A number, a list for a point or a colour, true or false for a switch, or a menu option's label or number from 0. A text row takes a string, a file its path, a mask or layer its name or id. Null clears a file, mask or layer. A gradient takes a list of stops with position in per cent, colour and optional opacity. A curve takes a list of [x, y] points from 0 to 1, an outline one from -1 to 1 across its box |
 | `keys` | list |  |  |
 | `keys[].time` | integer or `{num, den}` | yes | A frame on the comp's rate, or exact seconds |
 | `keys[].value` | number or list of 1 to 4 numbers | yes |  |
 | `keys[].interp` | `"linear"`, `"hold"` |  |  |
-| `keys[].in` | `"linear"`, `"hold"`, `"auto"`, `"clamped"` or `{speed, influence}` or `{type, direction, amplitude, period}` or list of `{speed, influence}` |  | Linear, hold, auto or clamped, an ease, a list with an ease for each value, or, on out, a back, bounce or elastic |
+| `keys[].in` | `"linear"`, `"hold"`, `"auto"`, `"clamped"` or `{speed, influence}` or list of `{speed, influence}` |  | Linear, hold, auto or clamped, an ease, or a list with an ease for each value |
 | `keys[].in.speed` | number |  | Units a second |
 | `keys[].in.influence` | number (0.1 to 1000) |  | Per cent of the span |
-| `keys[].in.type` | `"back"`, `"bounce"`, `"elastic"` | yes |  |
-| `keys[].in.direction` | `"in"`, `"out"`, `"in_out"` | yes |  |
-| `keys[].in.amplitude` | number |  | A multiple of the usual strength, 1 when left out |
-| `keys[].in.period` | number |  | Elastic's period as a fraction of the span, or a tenth of the number of bounces for a bounce, 0.3 when left out |
-| `keys[].out` | `"linear"`, `"hold"`, `"auto"`, `"clamped"` or `{speed, influence}` or `{type, direction, amplitude, period}` or list of `{speed, influence}` |  | Linear, hold, auto or clamped, an ease, a list with an ease for each value, or, on out, a back, bounce or elastic |
+| `keys[].out` | `"linear"`, `"hold"`, `"auto"`, `"clamped"` or `{speed, influence}` or `{type, direction, amplitude, period}` or list of `{speed, influence}` |  | Linear, hold, auto or clamped, an ease, a list with an ease for each value, or a back, bounce or elastic |
 | `keys[].out.speed` | number |  | Units a second |
 | `keys[].out.influence` | number (0.1 to 1000) |  | Per cent of the span |
-| `keys[].out.type` | `"back"`, `"bounce"`, `"elastic"` | yes |  |
-| `keys[].out.direction` | `"in"`, `"out"`, `"in_out"` | yes |  |
+| `keys[].out.type` | `"back"`, `"bounce"`, `"elastic"` |  |  |
+| `keys[].out.direction` | `"in"`, `"out"`, `"in_out"` |  |  |
 | `keys[].out.amplitude` | number |  | A multiple of the usual strength, 1 when left out |
 | `keys[].out.period` | number |  | Elastic's period as a fraction of the span, or a tenth of the number of bounces for a bounce, 0.3 when left out |
 | `expression` | string |  | A JavaScript expression, as After Effects writes them |
@@ -774,18 +758,14 @@ Script: `lumit.model.set({ ... })`. MCP tool: `model_set`.
 | `keys[].time` | integer or `{num, den}` | yes | A frame on the comp's rate, or exact seconds |
 | `keys[].value` | number or list of 1 to 4 numbers | yes |  |
 | `keys[].interp` | `"linear"`, `"hold"` |  |  |
-| `keys[].in` | `"linear"`, `"hold"`, `"auto"`, `"clamped"` or `{speed, influence}` or `{type, direction, amplitude, period}` or list of `{speed, influence}` |  | Linear, hold, auto or clamped, an ease, a list with an ease for each value, or, on out, a back, bounce or elastic |
+| `keys[].in` | `"linear"`, `"hold"`, `"auto"`, `"clamped"` or `{speed, influence}` or list of `{speed, influence}` |  | Linear, hold, auto or clamped, an ease, or a list with an ease for each value |
 | `keys[].in.speed` | number |  | Units a second |
 | `keys[].in.influence` | number (0.1 to 1000) |  | Per cent of the span |
-| `keys[].in.type` | `"back"`, `"bounce"`, `"elastic"` | yes |  |
-| `keys[].in.direction` | `"in"`, `"out"`, `"in_out"` | yes |  |
-| `keys[].in.amplitude` | number |  | A multiple of the usual strength, 1 when left out |
-| `keys[].in.period` | number |  | Elastic's period as a fraction of the span, or a tenth of the number of bounces for a bounce, 0.3 when left out |
-| `keys[].out` | `"linear"`, `"hold"`, `"auto"`, `"clamped"` or `{speed, influence}` or `{type, direction, amplitude, period}` or list of `{speed, influence}` |  | Linear, hold, auto or clamped, an ease, a list with an ease for each value, or, on out, a back, bounce or elastic |
+| `keys[].out` | `"linear"`, `"hold"`, `"auto"`, `"clamped"` or `{speed, influence}` or `{type, direction, amplitude, period}` or list of `{speed, influence}` |  | Linear, hold, auto or clamped, an ease, a list with an ease for each value, or a back, bounce or elastic |
 | `keys[].out.speed` | number |  | Units a second |
 | `keys[].out.influence` | number (0.1 to 1000) |  | Per cent of the span |
-| `keys[].out.type` | `"back"`, `"bounce"`, `"elastic"` | yes |  |
-| `keys[].out.direction` | `"in"`, `"out"`, `"in_out"` | yes |  |
+| `keys[].out.type` | `"back"`, `"bounce"`, `"elastic"` |  |  |
+| `keys[].out.direction` | `"in"`, `"out"`, `"in_out"` |  |  |
 | `keys[].out.amplitude` | number |  | A multiple of the usual strength, 1 when left out |
 | `keys[].out.period` | number |  | Elastic's period as a fraction of the span, or a tenth of the number of bounces for a bounce, 0.3 when left out |
 | `expression` | string |  | A JavaScript expression, as After Effects writes them |
@@ -880,13 +860,13 @@ Script: `lumit.lottie.import({ ... })`. MCP tool: `lottie_import`.
 
 ## svg.import
 
-Import an SVG as a comp of Shape layers, one for each part of the drawing, and say what didn't come across.
+Import an SVG or EPS as a comp of Shape layers, one for each part of the drawing, and say what didn't come across.
 
 Script: `lumit.svg.import({ ... })`. MCP tool: `svg_import`.
 
 | Argument | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `path` | string | yes | The .svg file |
+| `path` | string | yes | The .svg or .eps file |
 | `layers` | `"parts"`, `"paths"` |  | A layer for each top-level part (the default) or for each path |
 
 ## export.start

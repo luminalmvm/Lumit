@@ -37,6 +37,7 @@ import '../widgets/edge_fade.dart';
 import '../widgets/layer_picker.dart';
 import '../widgets/name_direction.dart';
 import 'timeline_beat_grid.dart';
+import '../widgets/tab_wheel.dart';
 import 'timeline_metrics_frb.dart'
     show TimelineMode, laneKeyHalf, positionOf;
 import 'layer_link.dart';
@@ -92,7 +93,7 @@ class CompTabsFrb extends StatelessWidget {
     final comps = _openComps(selected);
     if (comps.isEmpty) return const SizedBox.shrink();
 
-    return dockTopLine(context, (room) => Container(
+    return _wheeled(comps, dockTopLine(context, (room) => Container(
       height: t.density.headerStrip,
       color: t.m.panel,
       foregroundDecoration: BoxDecoration(
@@ -156,8 +157,17 @@ class CompTabsFrb extends StatelessWidget {
           ),
         ],
       ),
-    ));
+    )));
   }
+
+  Widget _wheeled(List<(CompositionReference, String)> comps, Widget line) =>
+      TabWheel(
+        count: comps.length,
+        front: () => comps.indexWhere(
+            (c) => c.$1.internalid == uiState.selectedComp?.internalid),
+        onFront: (i) => uiState.setSelectedComp(comps[i].$1),
+        child: line,
+      );
 
   /// The open comps in the strip's own order. Served from LumitState's cached
   /// walk: the item tree is only re-read when the engine says it changed
@@ -190,7 +200,7 @@ class CompTabsFrb extends StatelessWidget {
     if (comps.isEmpty) return const SizedBox.shrink();
     final mode = this.mode;
     final onMode = this.onMode;
-    return dockTopLine(context, (room) => Container(
+    return _wheeled(comps, dockTopLine(context, (room) => Container(
       height: lanternTimelineLine,
       color: t.m.panel,
       padding: const EdgeInsets.symmetric(horizontal: 10) + room,
@@ -311,7 +321,7 @@ class CompTabsFrb extends StatelessWidget {
           ),
         ],
       ),
-    ));
+    )));
   }
 
   Widget _strip(
@@ -320,10 +330,13 @@ class CompTabsFrb extends StatelessWidget {
     List<(CompositionReference, String)> comps,
     UuidValue? selected,
   ) {
-    return ListView(
+    return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       hitTestBehavior: HitTestBehavior.deferToChild,
-      children: _tabs(context, t, comps, selected),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: _tabs(context, t, comps, selected),
+      ),
     );
   }
 

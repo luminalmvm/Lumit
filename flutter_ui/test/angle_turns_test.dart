@@ -125,6 +125,23 @@ void main() {
       return seen;
     }
 
+    testWidgets('dragging the turns through zero loses none',
+        (tester) async {
+      final seen = await mount(tester, 30 * 360 + 30);
+      final gesture = await tester.startGesture(tester
+          .getCenter(find.byKey(const ValueKey<String>('angle-turns-t'))));
+      for (var i = 0; i < 60; i++) {
+        await gesture.moveBy(const Offset(-1, 0));
+        await tester.pump();
+      }
+      await gesture.up();
+      await tester.pump();
+      expect(seen.last, lessThan(0));
+      expect([
+        for (var i = 1; i < seen.length; i++) (seen[i - 1] - seen[i]).round()
+      ], everyElement(anyOf(0, 360)));
+    });
+
     /// Scrubbing the degrees box from 350 up through 360 used to send the
     /// turns box racing: the box runs on from its own last tick, so it
     /// reported 361, 362, and the row added the turn it had just gained on

@@ -490,7 +490,11 @@ fn a_time_effect_works_inside_a_collapsed_precomp() {
         "datamosh",
         "motion_blur",
     ] {
-        let effect = lumit_core::fx::builtins::instantiate(name).unwrap();
+        let mut effect = lumit_core::fx::builtins::instantiate(name).unwrap();
+        if name == "motion_blur" {
+            let shutter = effect.params.iter_mut().find(|p| p.id == "shutter_angle");
+            shutter.unwrap().value = EffectValue::Float(Property::fixed(720.0));
+        }
         let mut doc = doc.clone();
         doc.comp_mut(inner).unwrap().layers[0].effects = vec![effect];
         let direct = shown(&doc, inner);

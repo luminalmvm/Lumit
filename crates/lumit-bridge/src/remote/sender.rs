@@ -175,6 +175,13 @@ impl Remote {
         let _ = std::fs::create_dir_all(&dir);
         let document = dir.join("document.json");
         let manifest = dir.join("manifest.json");
+        if let Snapshot::Job(old) = &from {
+            let old = job::folder(&self.root, *old);
+            if std::fs::copy(old.join("document.json"), &document).is_err() {
+                return self.give_up(id, "failed");
+            }
+            let _ = std::fs::copy(old.join("manifest.json"), &manifest);
+        }
         let (found, needs) = match from {
             Snapshot::Project {
                 doc,
@@ -191,21 +198,9 @@ impl Remote {
                 let found = files::needed(&doc, job.comp, &project_dir, bakes.as_deref());
                 (found, needs::of(&doc, job.comp))
             }
-            Snapshot::Job(old) => {
-                let old = job::folder(&self.root, old);
-                let copied = std::fs::copy(old.join("document.json"), &document).is_ok()
-                    && std::fs::copy(old.join("manifest.json"), &manifest).is_ok();
-                let Some(found) = listed(&manifest).filter(|_| copied) else {
-                    return self.give_up(id, "failed");
-                };
-                (
-                    found,
-                    serde_json::from_value(job.needs.clone()).unwrap_or_default(),
-                )
-            }
             // Only a manifest written whole. One cut short by a crash, or
             // never written, is worked out again.
-            Snapshot::Kept => match listed(&manifest) {
+            Snapshot::Kept | Snapshot::Job(_) => match listed(&manifest) {
                 Some(found) => (
                     found,
                     serde_json::from_value(job.needs.clone()).unwrap_or_default(),
@@ -677,6 +672,9 @@ impl Remote {
             moving.remove(&job.job);
         }
         self.update(job.job, |j| {
+            if sequence {
+                j.base.clone_from(&base);
+            }
             j.landing = landing;
             (j.bytes, j.size) = (0, size);
             // Kept apart from a file already there: named as it lands.
@@ -746,7 +744,9 @@ impl Remote {
         };
         let mut key = [0u8; 32];
         getrandom::fill(&mut key).map_err(|_| BridgeError::WriteFailed)?;
-        let path = if old.landed.is_empty() {
+        let path = if !old.base.is_empty() {
+            old.base.clone()
+        } else if old.landed.is_empty() {
             old.path.clone()
         } else {
             old.landed.first().cloned().unwrap_or_default()
@@ -785,6 +785,7 @@ impl Remote {
             fetching: false,
             landing: Vec::new(),
             landed: Vec::new(),
+            base: String::new(),
             paused: false,
             ..job
         };

@@ -2359,13 +2359,17 @@
   "@svgImportTitle": {
     "description": "Title of the question asked when an SVG file is imported."
   },
+  "epsImportTitle": "Import EPS",
+  "@epsImportTitle": {
+    "description": "Title of the question asked when an EPS file is imported. The answers are the same two as for an SVG."
+  },
   "svgImportParts": "Layer per group",
   "@svgImportParts": {
-    "description": "Button: one shape layer for each top-level part (group or layer) of the SVG drawing."
+    "description": "Button: one shape layer for each top-level part (group or layer) of the SVG or EPS drawing."
   },
   "svgImportPaths": "Layer per path",
   "@svgImportPaths": {
-    "description": "Button: one shape layer for each path of the SVG drawing."
+    "description": "Button: one shape layer for each path of the SVG or EPS drawing."
   },
   "fileTypeFootage": "Footage",
   "@fileTypeFootage": {
@@ -8972,6 +8976,31 @@
   "@graphFlattenHandle": {
     "description": "Graph editor, right-click on a tangent handle: lays the handle flat, so the curve comes to rest as it passes through the key."
   },
+  "graphFlipValues": "Flip values",
+  "@graphFlipValues": {
+    "description": "Graph editor, right-click on a selected keyframe or on the box round several: turns them upside down, so the highest value becomes the lowest."
+  },
+  "graphCentrePivot": "Centre pivot",
+  "@graphCentrePivot": {
+    "description": "Graph editor, right-click on the box round several selected keyframes: puts the box's pivot back in its middle."
+  },
+  "graphPivotTip": "Pivot",
+  "@graphPivotTip": {
+    "description": "Graph editor: tooltip on the small mark in the middle of the box round several selected keyframes. Dragging it sets the point the keyframes scale, skew, flip and reverse about."
+  },
+  "graphBoxCornerTip": "Scale time and value",
+  "@graphBoxCornerTip": {
+    "description": "Graph editor: tooltip on a corner of the box round several selected keyframes. Dragging it scales them in time and in value together."
+  },
+  "graphBoxSideTip": "Scale time, or skew with {key}",
+  "@graphBoxSideTip": {
+    "description": "Graph editor: tooltip on the left or right edge of the box round several selected keyframes. Dragging it scales them in time, and dragging it with the key held tilts them. {key} is a modifier key's name, Alt or Ctrl.",
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
   "graphHideCurve": "Hide",
   "@graphHideCurve": {
     "description": "Graph editor, right-click on a curve: takes the curve off the plot without changing it. Ticked while it is hidden."
@@ -9125,6 +9154,10 @@
   "keyReverseTheSelectedKeyframes": "Reverse the selected keyframes",
   "@keyReverseTheSelectedKeyframes": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column. Plays the selected keyframes backwards in time over the same stretch."
+  },
+  "keyFlipTheSelectedKeyframesValues": "Flip the selected keyframes' values",
+  "@keyFlipTheSelectedKeyframesValues": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. Turns the selected keyframes upside down in the graph editor, so the highest value becomes the lowest."
   },
   "keyEffectControls": "Effect controls",
   "@keyEffectControls": {
@@ -10109,6 +10142,10 @@
   "keyInterpLinear": "Linear",
   "@keyInterpLinear": {
     "description": "Choice in the Keyframe interpolation dialogue: a straight line to the next keyframe."
+  },
+  "keyInterpMixed": "Mixed",
+  "@keyInterpMixed": {
+    "description": "Shown in place of a choice in the Keyframe interpolation dialogue when the keyframes picked do not agree on it."
   },
   "keyInterpOut": "Out",
   "@keyInterpOut": {
@@ -18659,6 +18696,14 @@
   "@settingsGroupSelection": {
     "description": "Settings window, Viewer: the heading over the setting for how a selection box drawn on the picture picks layers."
   },
+  "settingsTimeInFrames": "Show the playhead in frames",
+  "@settingsTimeInFrames": {
+    "description": "Settings window, Panels: a switch that makes the playhead clock of the Viewer and of every timeline show a frame number, such as 500, in place of a time, such as 00:00:20:00."
+  },
+  "settingsHideControlsWhilePlaying": "Hide layer controls while playing",
+  "@settingsHideControlsWhilePlaying": {
+    "description": "Settings window, Viewer, under the Picture heading: a switch that takes the selected layers' boxes and handles off the picture during playback and brings them back when it stops. Layer controls is the Viewer's own name for them."
+  },
   "settingsBoxSelect": "Selection box",
   "@settingsBoxSelect": {
     "description": "Settings window, Viewer, under the Selection heading: whether a box dragged on the picture picks the layers wholly inside it or every layer it touches."
@@ -19358,7 +19403,7 @@
       }
     }
   },
-  "exportResolutionFraction": "One {divisor} · {width} × {height}",
+  "exportResolutionFraction": "1/{divisor} · {width} × {height}",
   "@exportResolutionFraction": {
     "description": "Export dialog: resolution: one half, third or quarter of the composition size. {divisor} is 2, 3 or 4.",
     "placeholders": {
@@ -19689,6 +19734,39 @@
   "compSamples": "Samples",
   "@compSamples": {
     "description": "New composition / Composition settings dialog: label beside the shutter angle: the fewest sub-frame samples a moving blurred layer is drawn at."
+  },
+  "setComps": "Set compositions",
+  "@setComps": {
+    "description": "Title of the window that changes chosen settings on several compositions at once, and the undo step's name."
+  },
+  "setCompsEllipsis": "Set compositions…",
+  "@setCompsEllipsis": {
+    "description": "Composition menu and Project panel right-click menu: opens the Set compositions window."
+  },
+  "setCompsWidth": "Width",
+  "@setCompsWidth": {
+    "description": "Set compositions window: tick box for changing the width of every composition."
+  },
+  "setCompsHeight": "Height",
+  "@setCompsHeight": {
+    "description": "Set compositions window: tick box for changing the height of every composition."
+  },
+  "setCompsBefore": "Before",
+  "@setCompsBefore": {
+    "description": "Set compositions window: heading over the column that shows what each setting is now, before Apply."
+  },
+  "setCompsNested": "Include nested compositions",
+  "@setCompsNested": {
+    "description": "Set compositions window: tick box that also changes the compositions used inside the chosen ones, all the way down."
+  },
+  "setCompsCount": "{count, plural, =1{1 composition} other{{count} compositions}}",
+  "@setCompsCount": {
+    "description": "Set compositions window, bottom line: how many compositions Apply will change.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "compSamplesTo": "to",
   "@compSamplesTo": {
@@ -20209,7 +20287,7 @@
   "@exportColourSpace": {
     "description": "Export dialog, Colour section: the space the file is written in — the export's final transform."
   },
-  "exportColourSpaceSrgb": "sRGB / Rec.709",
+  "exportColourSpaceSrgb": "sRGB / Rec. 709",
   "@exportColourSpaceSrgb": {
     "description": "Export dialog, Colour space list: the built-in transform, which is the same display encode the Viewer shows. Both standard names stay as they are."
   },
@@ -20469,6 +20547,10 @@
   "mixerLimiter": "Limiter",
   "@mixerLimiter": {
     "description": "Tooltip on the Master strip's LIM lamp while it is unlit: the safety limiter that stops the mix exceeding full scale."
+  },
+  "mixerLimiterLamp": "LIM",
+  "@mixerLimiterLamp": {
+    "description": "Mixer: the lamp on the Master strip that lights while the limiter holds the sound down. Short for limiter; there is room for about four letters."
   },
   "mixerLimiterClipped": "Limiter held",
   "@mixerLimiterClipped": {
@@ -21432,6 +21514,10 @@
   "@settingsQuantiseSound": {
     "description": "Settings window, Timeline page: the name of one setting. On, a sound clip dragged in the Cut or Audio timeline lands on a whole frame. Off, it goes where the pointer puts it, between frames. On by default."
   },
+  "settingsWheelLoopsTabs": "Scroll wheel loops through tabs",
+  "@settingsWheelLoopsTabs": {
+    "description": "A setting: the scroll wheel over a row of panel or composition tabs goes from the last tab to the first and back, rather than stopping at the ends."
+  },
   "settingsMarkerLines": "Marker lines",
   "@settingsMarkerLines": {
     "description": "Settings window, Appearance page, Panels group: the name of one setting - whether each composition marker draws a thin line down through the rows of the Timeline, the Cut timeline and the Audio timeline. On by default."
@@ -21924,6 +22010,10 @@
   "badgePluginFailed": "This plugin did not render this frame",
   "@badgePluginFailed": {
     "description": "Calm badge at the top of an effect's card in the Effect controls panel, when an OFX plugin crashed, hung or refused. The layer still composites, showing the picture unchanged. The plugin's own words about what went wrong appear beneath it."
+  },
+  "badgeAudioPluginFailed": "This plugin did not process this sound",
+  "@badgeAudioPluginFailed": {
+    "description": "Calm badge at the top of an effect's card in the Effect controls panel, when an audio plugin crashed, hung or refused. The sound goes through unchanged. The plugin's own words about what went wrong appear beneath it."
   },
   "badgePluginDisabled": "This plugin is switched off",
   "@badgePluginDisabled": {
@@ -30933,7 +31023,7 @@
   },
   "liveDrivenBy": "{name} is driving Lumit",
   "@liveDrivenBy": {
-    "description": "Bottom strip, while another program is connected and can edit the open project. {name} is the name the program gives itself.",
+    "description": "Status line at the top, while another program is connected and can edit the open project. {name} is the name the program gives itself.",
     "placeholders": {
       "name": {
         "type": "String"
@@ -30942,15 +31032,15 @@
   },
   "liveDrivenByProgram": "A program is driving Lumit",
   "@liveDrivenByProgram": {
-    "description": "Bottom strip, while another program is connected and can edit the open project, and it has not given its name."
+    "description": "Status line at the top, while another program is connected and can edit the open project, and it has not given its name."
   },
   "liveDisconnect": "Disconnect",
   "@liveDisconnect": {
-    "description": "Button on the bottom strip beside liveDrivenBy. Cuts the connected program off."
+    "description": "Button on the status line beside liveDrivenBy. Cuts the connected program off."
   },
   "liveCouldNotStart": "Other programs could not be let in",
   "@liveCouldNotStart": {
-    "description": "Bottom-strip notice when turning on settingsLiveEndpoint failed."
+    "description": "Status line notice when turning on settingsLiveEndpoint failed."
   },
   "liveScript": "a script",
   "@liveScript": {
@@ -40087,5 +40177,41 @@
   "fxUpperBound": "Upper bound",
   "@fxUpperBound": {
     "description": "Effect controls — a slider on TV signal's pixel sort, in percent: cells above it stay out of the runs"
+  },
+  "fxKaleidoscope": "Kaleidoscope",
+  "@fxKaleidoscope": {
+    "description": "Effect name in the Add effect menu: a slice of the picture turned and mirrored round a centre."
+  },
+  "fxSliceAngle": "Slice angle",
+  "@fxSliceAngle": {
+    "description": "Effect controls: a dial on Kaleidoscope, which way round the centre the slice of the picture is taken from."
+  },
+  "fxGlowFrom": "Glow from",
+  "@fxGlowFrom": {
+    "description": "Effect controls: a menu on Glow, what in the picture gives off light."
+  },
+  "fxBrightAreas": "Bright areas",
+  "@fxBrightAreas": {
+    "description": "Effect controls: a Glow from choice on Glow, anything brighter than the Threshold glows."
+  },
+  "fxEdgeGlow": "Edge glow",
+  "@fxEdgeGlow": {
+    "description": "Effect presets: a Glow look where the outlines in the picture glow."
+  },
+  "fxColourTrails": "Colour trails",
+  "@fxColourTrails": {
+    "description": "Effect presets: an Echo look where red, green and blue come from different moments, so movement leaves coloured trails."
+  },
+  "fxFloorReflection": "Floor reflection",
+  "@fxFloorReflection": {
+    "description": "Effect presets: a Mirror look, the picture reflected below itself and fading away."
+  },
+  "fxPullIntoFocus": "Pull into focus",
+  "@fxPullIntoFocus": {
+    "description": "Effect presets: a Depth of field pro move from out of focus to sharp."
+  },
+  "fxPullOutOfFocus": "Pull out of focus",
+  "@fxPullOutOfFocus": {
+    "description": "Effect presets: a Depth of field pro move from sharp to out of focus."
   }
 }

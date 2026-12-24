@@ -955,7 +955,7 @@ class EffectParamRowFrb extends StatelessWidget {
               '${effectPath('$ownerLayerId', '$effectId')}/${param.id}',
       // The row as a socket, for Drive with. The range decides how far a
       // drive moves it, and the number showing is where it starts from.
-      drive: scalars == null || _seed || currentLayer == null
+      drive: scalars == null || currentLayer == null
           ? null
           : () {
               final (low, high) = driveRange(param.kind);
@@ -964,7 +964,11 @@ class EffectParamRowFrb extends StatelessWidget {
                 instance: effectId,
                 port: param.id,
                 colour: !float,
-                current: () => float && driven == null ? read(scalars.first) : 0,
+                current: () => _seed
+                    ? (low + high) / 2
+                    : float && driven == null
+                        ? read(scalars.first)
+                        : 0,
                 low: low,
                 high: high,
               );
@@ -1222,14 +1226,21 @@ class EffectParamRowFrb extends StatelessWidget {
     // Driven: the field shows what the wire carries at this frame (the
     // engine samples it in the row's place), not what the row holds.
     if (driven case (noStream: false, driver: _, type: _)
-        when currentLayer != null && value is BridgeEffectValue_Float) {
-      value = BridgeEffectValue.float(BridgeScalar.static_(
-          sampleScalarWithContext(
-              scalar: value.field0,
+        when currentLayer != null) {
+      BridgeScalar carried(BridgeScalar held) =>
+          BridgeScalar.static_(sampleScalarWithContext(
+              scalar: held,
               time: timeOfFrame(comp, frame),
               layer: currentLayer!,
               row: BridgeExpressionRow.effect(
-                  effect: effectId, param: param.id))));
+                  effect: effectId, param: param.id)));
+      value = switch (value) {
+        BridgeEffectValue_Float(:final field0) =>
+          BridgeEffectValue.float(carried(field0)),
+        BridgeEffectValue_Seed(:final field0) =>
+          BridgeEffectValue.seed(carried(field0)),
+        _ => value,
+      };
     }
 
     // A driven parameter is a line of code, not a number to drag, so it gets

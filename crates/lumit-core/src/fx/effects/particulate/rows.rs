@@ -439,6 +439,8 @@ pub const PARTICULATE_GROUPS: &[ParamGroup] = &[
     ),
 ];
 
+const ON_ORIGINAL: &str = "composite_on_original";
+
 fn on_camera(e: &crate::model::EffectInstance) -> bool {
     e.effect.match_name == "particulate"
         && matches!(
@@ -494,13 +496,9 @@ pub fn set_three_d(comp: uuid::Uuid, layer: &crate::model::Layer, three_d: bool)
         return set;
     }
     let mut effects = layer.effects.clone();
-    for p in effects
-        .iter_mut()
-        .filter(|e| on_camera(e))
-        .flat_map(|e| e.params.iter_mut())
-        .filter(|p| p.id == "in_scene")
-    {
-        p.value = crate::model::EffectValue::Bool(false);
+    for e in effects.iter_mut().filter(|e| on_camera(e)) {
+        super::systems::set_bool(e, "in_scene", false);
+        flat_again(e);
     }
     Op::Batch {
         ops: vec![
@@ -515,6 +513,7 @@ pub fn set_three_d(comp: uuid::Uuid, layer: &crate::model::Layer, three_d: bool)
 }
 
 const MADE_3D: &str = "made_3d";
+const HID_PICTURE: &str = "hid_picture";
 
 pub fn take_extra(
     to: &mut crate::model::EffectInstance,
@@ -523,6 +522,7 @@ pub fn take_extra(
     use crate::fx::effects::stabilise::{DROPPED_FOR_KEY, DROPPED_KEY};
     for key in [
         MADE_3D,
+        HID_PICTURE,
         super::systems::PART_OF,
         DROPPED_KEY,
         DROPPED_FOR_KEY,
@@ -531,6 +531,40 @@ pub fn take_extra(
         extra.extend(to.extra.remove_entry(key));
     }
     to.extra = extra;
+}
+
+fn flat_again(e: &mut crate::model::EffectInstance) {
+    if e.extra.remove(HID_PICTURE).is_some() {
+        super::systems::set_bool(e, ON_ORIGINAL, true);
+    }
+}
+
+fn only_the_camera_changed(
+    a: &crate::model::EffectInstance,
+    b: &crate::model::EffectInstance,
+) -> bool {
+    on_camera(a) != on_camera(b)
+        && (a.params.iter())
+            .filter(|p| p.id != "in_scene")
+            .all(|p| b.param(&p.id).is_none_or(|v| *v == p.value))
+}
+
+fn hide_or_show_picture(layer: &crate::model::Layer, effects: &mut [crate::model::EffectInstance]) {
+    for e in effects {
+        let was = layer.effects.iter().find(|b| b.id == e.id);
+        if super::systems::part_of(e).is_some()
+            || !was.is_some_and(|b| only_the_camera_changed(b, e))
+        {
+            continue;
+        }
+        let shown = e.param(ON_ORIGINAL) == Some(&crate::model::EffectValue::Bool(true));
+        if !on_camera(e) {
+            flat_again(e);
+        } else if shown {
+            super::systems::set_bool(e, ON_ORIGINAL, false);
+            e.extra.insert(HID_PICTURE.into(), true.into());
+        }
+    }
 }
 
 /// The op that gives `layer` in `comp` the effect stack `effects`. An effect
@@ -543,6 +577,7 @@ pub fn set_effects(
     mut effects: Vec<crate::model::EffectInstance>,
 ) -> crate::ops::Op {
     use crate::ops::Op;
+    hide_or_show_picture(layer, &mut effects);
     let before: Vec<_> = layer
         .effects
         .iter()
@@ -674,15 +709,77 @@ mod tests {
     use crate::ops::Op;
 
     #[test]
-    fn a_new_particulate_uses_the_camera_and_an_old_one_stays_flat() {
+    fn a_new_particulate_starts_flat_but_not_on_a_null() {
         use crate::fx::builtins::{backfill_builtin_params, instantiate, instantiate_for_raster};
-        let fresh = instantiate_for_raster("particulate", 1920.0, 1080.0).unwrap();
+        use crate::scene_layer::start_on;
+        let mut fresh = instantiate_for_raster("particulate", 1920.0, 1080.0).unwrap();
         assert!(fresh.param("engine").is_none());
+        start_on(&LayerKind::Adjustment, &mut fresh);
+        assert!(!super::on_camera(&fresh));
+        start_on(&LayerKind::Null, &mut fresh);
         assert!(super::on_camera(&fresh));
         let mut saved = instantiate("particulate").unwrap();
         saved.params.retain(|p| p.id != "in_scene");
         backfill_builtin_params(std::slice::from_mut(&mut saved));
         assert!(!super::on_camera(&saved));
+    }
+
+    #[test]
+    fn the_camera_hides_the_layers_picture_and_a_preset_keeps_its_own() {
+        use crate::fx::effects::particulate::systems::set_bool;
+        use crate::model::EffectInstance;
+        let comp = uuid::Uuid::now_v7();
+        let mut layer = crate::edits::base_layer(
+            "Clip".into(),
+            LayerKind::Adjustment,
+            crate::time::Rational::new(1, 1).unwrap(),
+            Default::default(),
+        );
+        layer.effects = vec![crate::fx::builtins::instantiate("particulate").unwrap()];
+        let shows =
+            |e: &EffectInstance| e.param(super::ON_ORIGINAL) == Some(&EffectValue::Bool(true));
+        let given = |op: Op| {
+            let ops = match op {
+                Op::Batch { ops } => ops,
+                one => vec![one],
+            };
+            ops.into_iter()
+                .find_map(|op| match op {
+                    Op::SetLayerEffects { effects, .. } => Some(effects),
+                    _ => None,
+                })
+                .expect("the stack is set")
+        };
+        let after = |layer: &crate::model::Layer, edit: &dyn Fn(&mut EffectInstance)| {
+            let mut effects = layer.effects.clone();
+            edit(&mut effects[0]);
+            given(super::set_effects(comp, layer, effects))
+        };
+
+        let on = after(&layer, &|e| set_bool(e, "in_scene", true));
+        assert!(!shows(&on[0]), "the picture is hidden");
+        let mut in_3d = layer.clone();
+        in_3d.effects = on;
+        in_3d.switches.three_d = true;
+        let shown = after(&in_3d, &|e| set_bool(e, super::ON_ORIGINAL, true));
+        assert!(shows(&shown[0]), "it can be shown again");
+        assert!(shows(
+            &after(&in_3d, &|e| set_bool(e, "in_scene", false))[0]
+        ));
+        assert!(shows(&given(super::set_three_d(comp, &in_3d, false))[0]));
+
+        let preset = after(&layer, &|e| {
+            set_bool(e, "in_scene", true);
+            e.params
+                .iter_mut()
+                .find(|p| p.id == "particle_size")
+                .unwrap()
+                .value = EffectValue::Float(crate::anim::Property::fixed(3.0));
+        });
+        assert!(
+            shows(&preset[0]),
+            "a preset keeps the look it was made with"
+        );
     }
 
     #[test]

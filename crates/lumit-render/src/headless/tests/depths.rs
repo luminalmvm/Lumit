@@ -46,10 +46,17 @@ fn an_effect_that_works_past_white_or_in_small_shares_holds_at_eight_bits() {
             ],
         ),
     ] {
-        cases.push((effect(name, &set), colour));
+        cases.push((vec![effect(name, &set)], colour));
+        if name == "echo" {
+            cases.push((vec![effect("blur", &[]), effect(name, &set)], colour));
+        }
     }
-    for (effect, colour) in cases {
-        let name = effect.effect.match_name.clone();
+    for (effects, colour) in cases {
+        let name = effects.last().unwrap().effect.match_name.clone();
+        let (w, h) = match name.as_str() {
+            "timewarp" => (480, 270),
+            _ => (w, h),
+        };
         let (mut doc, comp, solid) = matrix_base(w, h, LinearColour(colour));
         let inner = push_comp(&mut doc, "Inner", w, h);
         let mut mover = matrix_layer("Mover", LayerKind::Solid { def: solid }, w, h);
@@ -61,11 +68,13 @@ fn an_effect_that_works_past_white_or_in_small_shares_holds_at_eight_bits() {
                 interp_out: SideInterp::Linear,
             };
             mover.transform.position_x.animation =
-                Animation::Keyframed(vec![key(0, 0.0), key(1, 240.0)]);
+                Animation::Keyframed(vec![key(0, 0.0), key(1, 600.0)]);
+            mover.transform.scale_x = Property::fixed(12.5);
+            mover.transform.scale_y = Property::fixed(25.0);
         }
         doc.comp_mut(inner).unwrap().layers = vec![mover];
         let mut layer = matrix_layer("Art", LayerKind::Precomp { comp: inner }, w, h);
-        layer.effects.push(effect);
+        layer.effects = effects;
         let white = Uuid::now_v7();
         let mut def = doc.items.iter().find_map(|i| match i {
             ProjectItem::Solid(s) => Some(s.clone()),
@@ -84,16 +93,10 @@ fn an_effect_that_works_past_white_or_in_small_shares_holds_at_eight_bits() {
                 .0
         };
         let (eight, sixteen) = (at(ColourDepth::Eight), at(ColourDepth::Sixteen));
-        assert!(sixteen.iter().any(|v| *v > 8 && *v < 250), "{name} draws");
-        let far = eight
-            .iter()
-            .zip(&sixteen)
-            .filter(|(a, b)| a.abs_diff(**b) > 8);
-        let far = far.count();
-        assert!(
-            far <= sixteen.len() / 100,
-            "{name}: {far} of {}",
-            sixteen.len()
-        );
+        let part_lit = sixteen.iter().filter(|v| (9..250).contains(*v)).count();
+        assert!(part_lit > 100, "{name} draws {part_lit}");
+        let both = eight.iter().zip(&sixteen);
+        let far = both.filter(|(a, b)| a.abs_diff(**b) > 8).count();
+        assert!(far * 20 <= part_lit, "{name}: {far} of {part_lit}");
     }
 }

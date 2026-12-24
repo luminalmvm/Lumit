@@ -29,6 +29,8 @@ pub(super) fn badge_of(effect: &EffectInstance) -> (Option<String>, Option<Strin
             (Some("too_long".to_owned()), None)
         } else if name == "particulate" {
             (Some("shader_failed".to_owned()), Some(why))
+        } else if lumit_core::fx::builtins::audio_plugin_id(name).is_some() {
+            (Some("audio_plugin_failed".to_owned()), Some(why))
         } else {
             (Some("plugin_failed".to_owned()), Some(why))
         };

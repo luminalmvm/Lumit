@@ -109,6 +109,20 @@ void main() {
               onChanged: written.add,
             ),
         HouseSlider);
+    await drop(
+        (set) => TimeReadout(
+              frame: shown.toInt(),
+              format: (f) => '$f',
+              parse: int.tryParse,
+              widthChars: 6,
+              style: LumitTheme.dark().mono,
+              minFrame: 0,
+              maxFrame: 1000,
+              draggable: true,
+              onDragLive: (v) => set(() => shown = v),
+              onCommit: written.add,
+            ),
+        TimeReadout);
   });
 
   testWidgets('shift makes the drag coarse: ten units per pixel',

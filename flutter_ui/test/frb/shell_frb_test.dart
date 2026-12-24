@@ -269,6 +269,7 @@ void main() {
         'viewer': [
           'settings-smooth-zoomed-viewer',
           'settings-show-tone-map',
+          'settings-hide-controls-while-playing',
           'settings-invert-orbit-across',
           'settings-invert-orbit-up-down',
         ],
@@ -929,7 +930,9 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('export-type-audioOnly')));
       await tester.pumpAndSettle();
-      expect(live('export-audio'), isTrue);
+      expect(live('export-audio'), isFalse,
+          reason: 'a sound file always has its sound');
+      expect(live('export-audio-sample-rate'), isTrue);
       expect(live('export-channels'), isFalse,
           reason: 'a sound file has no picture to put channels in');
       expect(find.byKey(const ValueKey('export-fps')), findsOneWidget);
@@ -955,21 +958,25 @@ void main() {
               .onPressed,
           isNotNull);
 
-      // Sixteen bits in an mp4: the Depth row is dead for exactly this reason,
-      // so the refusal is reached through a preset instead — a stored spec is
-      // not filtered by the dialog on the way in.
-      await tester.tap(find.byKey(const ValueKey('export-type-imageSequence')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('export-depth')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('16 bit').last);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('export-type-video')));
-      await tester.pumpAndSettle();
+      Future<void> press(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
 
-      expect(find.textContaining('16-bit'), findsOneWidget,
-          reason:
-              "the engine's own words, in the footer where the summary was");
+      await press(find.byKey(const ValueKey('export-type-imageSequence')));
+      await press(find.byKey(const ValueKey('export-depth')));
+      await press(find.text('16 bit').last);
+      await press(find.byKey(const ValueKey('export-type-video')));
+      expect(
+          tester
+              .widget<HouseButton>(find.byKey(const ValueKey('export-start')))
+              .onPressed,
+          isNotNull,
+          reason: 'sixteen bits go back to the eight an mp4 holds');
+
+      await press(find.byKey(const ValueKey('export-also-add')));
+      await press(find.byKey(const ValueKey('export-type-audioOnly')));
       expect(
           tester
               .widget<HouseButton>(find.byKey(const ValueKey('export-start')))
@@ -1275,6 +1282,7 @@ void main() {
         BridgeExportQueueItem(
           id: id,
           groupName: '',
+          byScript: false,
           comp: UuidValue.fromString('00000000-0000-0000-0000-000000000000'),
           compName: name,
           path: 'C:/exports/$name.mp4',

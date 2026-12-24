@@ -75,7 +75,7 @@ folds the other pickers into one mark.
 | **Grid**, **Reference**, **Matte view** | A chip each, while a [grading](/use/grading/) grid, a reference or the matte view is set. See [Grading tools](#grading-tools). |
 | **Exposure** | The number shows on hover, or while it isn't zero. Drag the number; click the mark to go back to zero. |
 | **Transport** | First frame, previous frame, play or pause, next frame, last frame. |
-| **Clock** | The playhead's time, counted from the composition's [**Start timecode**](/use/compositions/). Click it to type one; a time past either end clamps. |
+| **Clock** | The playhead's time, counted from the composition's [**Start timecode**](/use/compositions/). Click it to [type one](/panels/timeline/#typing-a-time); a time past either end clamps. |
 | **Loop** | What playback does at the end of the work area: loop, play once, or ping-pong. Click to step through the three. Each has a mark of its own, ping-pong's two arrows passing. |
 | **Reading** | The composition's size. While the preview is made smaller than the composition, the size reads as the pair, source → preview, in the warning colour. |
 
@@ -294,6 +294,9 @@ the marks.
   works out.
 - A keyed half takes a key at the playhead.
 - The drag is one undo step.
+- The [Gradient](/effects/generate/gradient/) effect's Start and End are joined by a line.
+  So are the two points of a shape's gradient, while one of its rows is selected. Both snap
+  as a path's points do. See [Gradient fills](/use/shapes/#gradient-fills).
 
 A selected [Mesh warp](/effects/distortion/mesh-warp/#in-the-viewer) draws its grid over
 the layer the same way, and its points and handles drag.
@@ -493,8 +496,11 @@ A new view starts on what the panel's first view shows. Click a view to make it 
 panels follow its composition. `Ctrl+Shift+.` and `Ctrl+Shift+,` step to the next and
 previous view.
 
-One view plays. While the playhead is moved, every view of that composition follows it. A
-view of another composition holds the frame that composition was left on.
+Playback runs in the active view. Where that is a view of a file, it runs in another view of
+the composition. The other visible views of that composition play along at the rate there is
+time for, twice a second or less on a heavy one.
+While the playhead is moved, every view of the composition follows it. A view of another
+composition holds the frame that composition was left on.
 
 An item opened from the Project panel lands in the active view. Where that is locked it
 takes another unlocked view, then an empty place in the layout. With every view locked and

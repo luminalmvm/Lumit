@@ -141,6 +141,88 @@ void main() {
       near(boxOf(tester, shape).corners.first, now.corners.first);
     });
 
+    testWidgets("a picked fill's gradient drags from the picture",
+        (tester) async {
+      final p = withComp();
+      final item = shapeItemWith(_square(),
+          gradient: 1,
+          gradientColour: _square().fill,
+          gradientStartX: const BridgeScalar.static_(450),
+          gradientStartY: const BridgeScalar.static_(320),
+          gradientEndX: BridgeScalar.keyframed([
+            BridgeKeyframe(
+                time: p.comp.timeOfFrame(frame: 0),
+                value: 540,
+                interpIn: const BridgeSideInterp.linear(),
+                interpOut: const BridgeSideInterp.linear())
+          ]),
+          gradientEndY: const BridgeScalar.static_(260));
+      final shape = p.comp.addShapeLayer(name: 'Square', contents: [item]);
+      final parent = p.comp.addNullLayer();
+      shape.setParent(parent: parent.internallayerId, frame: 0);
+      parent.setTransform(
+          prop: BridgeTransformProp.rotation,
+          value: const BridgeScalar.static_(20));
+      p.uiState
+        ..playheadFrame.value = 30
+        ..setSelection([shape]);
+      p.uiState.tools.snapping = false;
+      await mount(tester, p);
+      Finder mark(ShapeValue end) => find.byKey(ValueKey<String>(
+          'viewer-fx-point-${shape.internallayerId}/${item.id}/${end.name}'));
+      BridgeShapeItem now() => shape.getShapeContents().items.single;
+      final row = '${shape.internallayerId}/contents/${item.id}';
+
+      p.uiState.selectedProperties.value = ['$row/strokeColour'];
+      await tester.pump();
+      expect(mark(ShapeValue.gradientStartX), findsNothing);
+      p.uiState.selectedProperties.value = ['$row/gradientStops'];
+      await tester.pump();
+
+      final map = boxOf(tester, shape).map;
+      final stage = tester.getTopLeft(find.byType(ViewerGizmoLayer));
+      near(tester.getCenter(mark(ShapeValue.gradientStartX)),
+          stage + map.toScreen(50, 120));
+
+      Future<TestGesture> pull(ShapeValue end) async {
+        final hand = await tester.startGesture(tester.getCenter(mark(end)),
+            kind: PointerDeviceKind.mouse);
+        for (var i = 0; i < 4; i++) {
+          await hand.moveBy(const Offset(5, 3));
+          await tester.pump();
+        }
+        return hand;
+      }
+
+      final from = tester.getCenter(mark(ShapeValue.gradientEndX));
+      final to = map.layerOf(map.toScreen(140, 60) + const Offset(20, 12));
+      final hand = await pull(ShapeValue.gradientEndX);
+      near(tester.getCenter(mark(ShapeValue.gradientEndX)),
+          from + const Offset(20, 12));
+      await hand.up();
+      await tester.pumpAndSettle();
+      final keys = (now().gradientEndX as BridgeScalar_Keyframed).field0;
+      expect(keys, hasLength(2), reason: 'a keyed half takes a key');
+      expect(keys.last.value, closeTo(400 + to.dx, 0.05));
+      expect((now().gradientEndY as BridgeScalar_Static).field0,
+          closeTo(200 + to.dy, 0.05));
+      p.state.project!.undo();
+      expect(now().gradientEndX, item.gradientEndX);
+      expect(now().gradientEndY, item.gradientEndY,
+          reason: 'both halves are one undo step');
+
+      p.uiState.model.refresh();
+      await tester.pump();
+      final dropped = await pull(ShapeValue.gradientStartX);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await dropped.moveBy(const Offset(9, 9));
+      await dropped.up();
+      await tester.pumpAndSettle();
+      expect(now().gradientStartX, item.gradientStartX);
+      near(tester.getCenter(mark(ShapeValue.gradientStartX)),
+          stage + map.toScreen(50, 120));
+    });
+
     testWidgets('a widening outline keeps the box round the picture',
         (tester) async {
       final p = withComp();

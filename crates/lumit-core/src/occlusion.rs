@@ -72,6 +72,7 @@ pub fn occluder_index(doc: &Document, comp: &Composition, t: f64) -> Option<usiz
         // never one of the layers above one that could spoil the cull.
         !l.audio_only
             && l.switches.visible
+            && !l.graph.out_unwired
             && t >= l.in_point.0.to_f64()
             && t < l.out_point.0.to_f64()
             && (!any_solo || l.switches.solo)
@@ -407,8 +408,11 @@ mod tests {
 
     #[test]
     fn a_full_frame_opaque_solid_occludes_what_is_under_it() {
-        let (doc, comp) = scene();
+        let (doc, mut comp) = scene();
         assert_eq!(occluder_index(&doc, &comp, 1.0), Some(0));
+        comp.layers[0].graph.out_unwired = true;
+        assert_eq!(occluder_index(&doc, &comp, 1.0), None);
+        comp.layers[0].graph.out_unwired = false;
     }
 
     #[test]
@@ -448,6 +452,10 @@ mod tests {
                 }),
             ),
             ("hidden", Box::new(|c| c.layers[0].switches.visible = false)),
+            (
+                "nothing plugged into its Layer out",
+                Box::new(|c| c.layers[0].graph.out_unwired = true),
+            ),
             (
                 "puppet",
                 Box::new(|c| {

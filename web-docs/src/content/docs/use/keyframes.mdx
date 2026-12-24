@@ -112,6 +112,10 @@ with several selected the last row reads **Delete keyframes**.
 **Reverse**, or `Alt+R`, needs several keyframes selected. It plays them backwards over the
 same stretch of time. A bounce, elastic or back shape swaps in for out.
 
+In the graph editor **Flip values**, or `Alt+F`, turns several selected keyframes upside
+down: the highest value becomes the lowest, and the easing turns with it. See
+[the selection box](/panels/graph-editor/#the-selection-box).
+
 ## Interpolation
 
 Each side of a keyframe has its own interpolation:
@@ -239,9 +243,9 @@ Set keyframe skips a row driven by an expression and a row on a locked layer. A
 
 **In** and **Out** each take **Linear**, **Bezier**, **Hold** or **Automatic**. **Out**
 also takes the nine [bounce, elastic and back shapes](#bounce-and-elastic), under
-**Bounce…**, **Elastic…** and **Back…**. The dialogue
-opens on the first selected row's keyframe, and **Apply** or `Enter` writes both sides to
-every keyframe under the playhead.
+**Bounce…**, **Elastic…** and **Back…**. A side reads **Mixed** where the keyframes
+under the playhead differ. **Apply** or `Enter` writes the sides you picked to every one
+of those keyframes, and leaves the other side of each as it was.
 
 <Shot file="keyframes-interpolation-dialog.webp" caption="Keyframe interpolation, with Bezier on both sides." />
 

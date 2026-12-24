@@ -112,11 +112,14 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                 // after this one was SCHEDULED, not after it went out, so the
                 // rate holds however untidy each individual present is.
                 let period = std::time::Duration::from_secs_f64(1.0 / playback.fps.max(1.0));
-                playback.next_present_due = Some(crate::playback::next_present_due(
+                let (catching_up, due) = crate::playback::catch_up_due(
+                    playback.catching_up,
                     playback.next_present_due,
                     now,
                     period,
-                ));
+                );
+                playback.catching_up = catching_up;
+                playback.next_present_due = Some(due);
                 state.present_due = playback.next_present_due;
             }
             // Playback moves the playhead: keep the idle fill's anchor with
@@ -127,9 +130,13 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                 playback.source_frame(frame),
                 playback.scale,
             ));
+            state.fill_at = None;
             state.fill_exhausted = false;
             // Not on a reverse leg, which the jog sounds: no forward mix.
-            if matches!(playback.mode, BridgePlaybackMode::EveryFrame) && !playback.reverse {
+            if matches!(playback.mode, BridgePlaybackMode::EveryFrame)
+                && !playback.reverse
+                && playback.catching_up.is_none()
+            {
                 chase_audio(playback, frame, late);
             }
             let present_started = web_time::Instant::now();
@@ -624,7 +631,8 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                         // this is the only place that knows both halves: what the
                         // worker measured, and whether the clock has run away from
                         // it regardless (`observed_cost`).
-                        if matches!(playback.mode, BridgePlaybackMode::Adaptive) {
+                        let held_up = std::mem::take(&mut playback.held_up);
+                        if matches!(playback.mode, BridgePlaybackMode::Adaptive) && !held_up {
                             crate::realtime::observe(
                                 playback.observed_cost(cost),
                                 playback.fps,

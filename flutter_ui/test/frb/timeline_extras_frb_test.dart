@@ -70,6 +70,21 @@ void main() {
       await tester.pump();
       expect(p.uiState.selectedComp?.internalid, p.comp.internalid);
       expect(tab, findsOneWidget, reason: 'switching away keeps the tab open');
+
+      Future<void> wheel() async {
+        await tester.sendEventToBinding(PointerScrollEvent(
+            position: tester.getCenter(tab),
+            scrollDelta: const Offset(0, 100)));
+        await tester.pump();
+      }
+
+      await wheel();
+      expect(p.uiState.selectedComp?.internalid, second.internalid);
+      await wheel();
+      expect(p.uiState.selectedComp?.internalid, second.internalid);
+      p.uiState.workspace.interface.wheelLoopsTabs = true;
+      await wheel();
+      expect(p.uiState.selectedComp?.internalid, p.comp.internalid);
     });
 
     testWidgets('closing a comp tab keeps the comp and fronts a neighbour',

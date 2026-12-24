@@ -1136,7 +1136,13 @@ pub(super) fn driven_value(
         inputs: None,
     });
     let tap = lumit_render::audio_tap::DocumentAudio::new(&doc, comp, comp_time);
-    lumit_render::audio_tap::with_cached_audio(|| {
+    let seed = owner
+        .effects
+        .iter()
+        .chain(&owner.graph.nodes)
+        .filter(|e| e.id == *effect)
+        .any(|e| e.seed_at(param, comp_time).is_some());
+    let carried = lumit_render::audio_tap::with_cached_audio(|| {
         lumit_core::fx::drivers::driven_param(
             &owner.graph,
             *effect,
@@ -1145,6 +1151,10 @@ pub(super) fn driven_value(
             context,
             Some(&tap),
         )
+    });
+    carried.map(|v| match seed {
+        true => f64::from(lumit_core::model::EffectParam::whole_seed(v)),
+        false => v,
     })
 }
 
@@ -2769,6 +2779,7 @@ pub struct BridgeEffectInstanceInfo {
 /// the import report's reasons and the colour config's refusals.
 pub const BADGE_REASONS: &[&str] = &[
     "plugin_failed",
+    "audio_plugin_failed",
     "plugin_disabled",
     "plugin_missing",
     "unknown_effect",

@@ -56,10 +56,13 @@ class _TheirBarPainter extends BoxPainter {
       canvas.drawRect(offset & size, paint);
     }
     final band = size.height / bar.colours.length;
+    final left = configuration.textDirection == TextDirection.rtl
+        ? offset.dx + size.width - bar.width
+        : offset.dx;
     for (var i = 0; i < bar.colours.length; i++) {
       paint.color = bar.colours[i];
       canvas.drawRect(
-        Rect.fromLTWH(offset.dx, offset.dy + band * i, bar.width, band),
+        Rect.fromLTWH(left, offset.dy + band * i, bar.width, band),
         paint,
       );
     }
@@ -370,10 +373,10 @@ class _HeldForState extends State<HeldFor> {
                   Opacity(opacity: by == null ? 1 : 0.5, child: widget.child),
             ),
             if (by != null)
-              Positioned(
+              PositionedDirectional(
                 key: ValueKey<String>('held-${names.first}'),
-                left: widget.leading ? 4 : null,
-                right: widget.leading ? null : 0,
+                start: widget.leading ? 4 : null,
+                end: widget.leading ? null : 0,
                 top: 0,
                 bottom: 0,
                 child: Center(child: _HeldName(by)),

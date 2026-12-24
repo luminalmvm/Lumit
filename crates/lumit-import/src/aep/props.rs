@@ -138,14 +138,16 @@ pub(crate) struct Ctx<'a> {
     /// from a topic heading, and they carry the plug-in's own parameter names.
     pub params: Option<&'a ParamTypes>,
     pub effects: Option<&'a Definitions>,
-    /// `cdta`'s internal timebase: keyframe times are a count of these per
-    /// second.
+    /// Keyframe times are a count of these per second of the layer's own time.
     pub timebase: f64,
+    /// Composition seconds for each second of the layer's own time.
+    pub stretch: f64,
     pub comp: (f64, f64),
     pub layer: (f64, f64),
     /// Whether the layer has a source item at all. A shape, text or null layer
     /// stores its anchor in raw pixels; a footage layer stores a fraction.
     pub has_source: bool,
+    pub adjustment: bool,
     /// The layer's start time in seconds — keyframe times are stored relative
     /// to it and reported by scripting in comp time.
     pub start: f64,
@@ -158,6 +160,7 @@ pub(crate) struct Ctx<'a> {
     /// here, where the map is known, rather than left for a reader that has
     /// no way to tell the two apart.
     pub layers: Option<&'a std::collections::HashMap<u32, u32>>,
+    pub masks: Option<&'a [u32]>,
 }
 
 impl Ctx<'_> {
@@ -166,12 +169,15 @@ impl Ctx<'_> {
             params: None,
             effects: None,
             timebase,
+            stretch: 1.0,
             comp: size,
             layer: size,
             has_source: false,
+            adjustment: false,
             start: 0.0,
             in_effect: false,
             layers: None,
+            masks: None,
         }
     }
 }
@@ -179,6 +185,20 @@ impl Ctx<'_> {
 pub(crate) struct Read {
     pub properties: Vec<Property>,
     pub skipped: Vec<Unreadable>,
+}
+
+pub(crate) fn mask_ids(group: &Chunk<'_>) -> Vec<u32> {
+    let parade = (runs(group).into_iter()).find(|(name, _)| name == "ADBE Mask Parade");
+    let Some((_, chunks)) = parade else {
+        return Vec::new();
+    };
+    (chunks.iter().filter(|chunk| chunk.is_list(b"tdgp")))
+        .flat_map(runs)
+        .filter_map(|(_, chunks)| {
+            let facts = chunks.iter().find(|chunk| chunk.id == *b"mkif")?;
+            u32_at(facts.body, 8)
+        })
+        .collect()
 }
 
 /// Read one `LIST tdgp`'s children into capture [`Property`] nodes.
@@ -200,7 +220,7 @@ pub(crate) fn read_group(group: &Chunk<'_>, ctx: Ctx<'_>) -> Read {
             out.properties.push(node);
         }
     }
-    fill_separated(&mut out.properties, &separated);
+    fill_separated(&mut out.properties, &separated, ctx.comp);
     out
 }
 
@@ -413,17 +433,41 @@ fn read_subgroup(
         }
     }
 
+    let mask = (run.iter())
+        .find(|chunk| chunk.id == *b"mkif")
+        .map(|chunk| read_mask(chunk.body, &inside));
+    if mask.is_some() && ctx.has_source {
+        whole_frame_mask(&mut read.properties, ctx.layer);
+    }
     Property {
         match_name: Some(match_name.to_string()),
         name: display_name(&inside),
         enabled: Some(enabled),
-        mask: run
-            .iter()
-            .find(|chunk| chunk.id == *b"mkif")
-            .map(|chunk| read_mask(chunk.body, &inside)),
+        mask,
         group: Some(read.properties),
         ..Property::default()
     }
+}
+
+fn whole_frame_mask(rows: &mut Vec<Property>, (width, height): (f64, f64)) {
+    const SHAPE: &str = "ADBE Mask Shape";
+    let blank = |p: &Property| p.value.is_none() && p.keyframes.is_none() && p.unreadable.is_none();
+    if (rows.iter()).any(|p| p.match_name.as_deref() == Some(SHAPE) && !blank(p)) {
+        return;
+    }
+    rows.retain(|p| p.match_name.as_deref() != Some(SHAPE));
+    let still = [[0.0; 2]; 4];
+    rows.push(Property {
+        match_name: Some(SHAPE.to_string()),
+        value_type: Some("shape".to_string()),
+        value: Some(json!({
+            "vertices": [[0.0, 0.0], [0.0, height], [width, height], [width, 0.0]],
+            "in_tangents": still,
+            "out_tangents": still,
+            "closed": true,
+        })),
+        ..Property::default()
+    });
 }
 
 /// An effect instance: its parameters are an ordinary group, its display name
@@ -449,6 +493,7 @@ pub(super) fn read_effect(
         .filter(|types| !types.is_empty());
     let inner = Ctx {
         in_effect: true,
+        layer: if ctx.adjustment { ctx.comp } else { ctx.layer },
         params: own.as_ref().or_else(|| ctx.effects?.get(match_name)),
         ..ctx
     };
@@ -488,10 +533,7 @@ fn with_defaults(mut children: Vec<Property>, ctx: Ctx<'_>) -> Vec<Property> {
             continue;
         }
         let colour = *value_type == "colour";
-        let scale = match raw.len() {
-            3 => vec![ctx.layer.0, ctx.layer.1, ctx.layer.1],
-            n => scale_of(name, colour, n, ctx),
-        };
+        let scale = scale_of(name, colour, raw.len(), ctx);
         children.push(Property {
             match_name: Some(name.clone()),
             name: Some(param.label.clone()).filter(|l| !l.trim().is_empty()),
@@ -733,7 +775,7 @@ fn read_path(shap: &Chunk<'_>, ctx: Ctx<'_>, mask: bool) -> serde_json::Value {
     let (width, height) = match (mask, ctx.has_source) {
         (false, _) => (1.0, 1.0),
         (true, true) => ctx.layer,
-        (true, false) => ctx.comp,
+        (true, false) => (1.0, 1.0),
     };
     let at = |index: usize| {
         let (x, y) = points
@@ -837,7 +879,11 @@ fn read_leaf(
     // capture's vocabulary has its own word for each.
     if let Some(reference) = inside.iter().find(|chunk| chunk.id == *b"tdli") {
         node.value_type = Some("mask".to_string());
-        node.value = Some(json!(i32_at(reference.body, 0).unwrap_or_default()));
+        let id = u32_at(reference.body, 0).unwrap_or_default();
+        node.value = Some(json!(match ctx.masks {
+            Some(ids) => ids.iter().position(|own| *own == id).map_or(0, |at| at + 1),
+            None => id as usize,
+        }));
         return node;
     }
     if let Some(reference) = inside.iter().find(|chunk| chunk.id == *b"tdpi") {
@@ -955,7 +1001,12 @@ fn read_leaf(
     if animated {
         match keyframes(&inside, dimensions, colour, spatial, &scale, ctx) {
             Ok(mut keys) => {
-                resolve_ease(&mut keys, spatial);
+                resolve_ease(
+                    &mut keys,
+                    ctx.stretch,
+                    spatial,
+                    no_value || match_name == "ADBE Orientation",
+                );
                 node.keyframes = Some(keys);
                 return node;
             }
@@ -1006,13 +1057,13 @@ fn scale_of(match_name: &str, colour: bool, dimensions: usize, ctx: Ctx<'_>) -> 
         return vec![100.0; dimensions];
     }
     if match_name == "ADBE Anchor Point" && ctx.has_source {
-        return vec![ctx.layer.0, ctx.layer.1, 1.0];
+        return vec![ctx.layer.0, ctx.layer.1, ctx.layer.1];
     }
-    if ctx.in_effect && !colour && dimensions == 2 {
+    if ctx.in_effect && !colour && (2..=3).contains(&dimensions) {
         // `layer` is the comp's size for a layer with no source of its own —
         // a shape, a text, a null — which is the frame After Effects draws
         // those at and exactly what `map::Conv::size` falls back to.
-        return vec![ctx.layer.0, ctx.layer.1];
+        return vec![ctx.layer.0, ctx.layer.1, ctx.layer.1];
     }
     Vec::new()
 }
