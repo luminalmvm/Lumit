@@ -209,3 +209,41 @@ fn closing_time_in_a_slowed_group_moves_the_other_tracks_by_what_is_seen() {
     assert_eq!(starts(&slow), [0, length, 2 * length]);
     assert_eq!(starts(&plain), [4 * length]);
 }
+
+#[test]
+fn particle_handles_stand_where_a_slowed_group_shows_them() {
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let comp = project.new_composition("Scene".into(), None).expect("comp");
+    let layer = comp.add_solid_layer(None).expect("a solid");
+    layer.add_effect("particulate".into()).expect("particles");
+    let mut effects = layer.item().expect("layer").effects;
+    let effect = effects[0].id;
+    let mut rows = effects[0].params.iter_mut();
+    let row = rows.find(|p| p.id == "emitter_position_x");
+    row.expect("the emitter's row").value =
+        EffectValue::Float(keyed(SideInterp::Linear, [(0, 0.0), (10, 500.0)]));
+    layer
+        .commit(Op::SetLayerEffects {
+            comp: comp.id,
+            layer: layer.layer_id,
+            effects,
+        })
+        .expect("a moving emitter");
+
+    let wires = |frame| {
+        let read = layer.get_particle_wires(effect, frame, Vec::new());
+        read.expect("read").expect("wires").handles
+    };
+    let (early, late) = (wires(30), wires(60));
+    assert_ne!(early, late);
+
+    let group = comp.group_layers(vec![layer.layer_id], "Slow".into());
+    layer
+        .commit(Op::SetGroupRetime {
+            comp: comp.id,
+            group: group.expect("grouped"),
+            retime: Some(keyed(SideInterp::Linear, [(0, 0.0), (10, 5.0)])),
+        })
+        .expect("slowed");
+    assert_eq!(wires(60), early);
+}
