@@ -141,3 +141,74 @@ fn a_layer_on_a_curved_path_is_measured_where_it_is() {
         "{at:?} {want:?}"
     );
 }
+
+#[test]
+fn measure_reads_a_shapes_width_from_its_expression() {
+    let (context, ..) = one_tap(None, Vec::new(), LayerGraph::default(), true);
+    let doc = (*context.document).clone();
+    let mut comp = doc.comp(context.comp.unwrap()).unwrap().clone();
+    let red = crate::model::LinearColour([1.0, 0.0, 0.0, 1.0]);
+    let path = crate::mask::Mask::rectangle(200.0, 200.0, 100.0, 100.0).path;
+    let mut art = crate::shape::ShapeItem::filled("Box", path, red);
+    art.primitive = serde_json::from_value(serde_json::json!({
+        "kind": 0, "position_x": 250.0, "position_y": 250.0, "height": 100.0,
+        "width": { "animation": { "Expression": "100 + time * 40" } },
+    }))
+    .ok();
+    let layer = &mut comp.layers[0];
+    layer.start_offset = CompTime(Rational::new(1, 1).unwrap());
+    layer.kind = crate::model::LayerKind::Shape {
+        contents: vec![crate::shape::modifier::ShapeEntry::Item(art)],
+    };
+    let rect = measure::layer_rect(&doc, &comp, &comp.layers[0], 2.0, &context);
+    assert_eq!(rect, Some([0.0, 0.0, 180.0, 100.0]));
+}
+
+struct Quiet;
+
+impl AudioTap for Quiet {
+    fn samples(&self, _: Uuid, _: f64, _: f64, _: &mut Vec<f32>) -> Option<f64> {
+        None
+    }
+
+    fn levels(
+        &self,
+        _: Option<Uuid>,
+        _: Option<Uuid>,
+        _: u32,
+        until: f64,
+        out: &mut Vec<(f64, f32)>,
+    ) -> bool {
+        let steps = [0.0, 0.1, 0.0, 0.5, 0.0];
+        out.extend(steps.iter().zip(0u8..).map(|(v, i)| (f64::from(i), *v)));
+        out.retain(|(t, _)| *t <= until);
+        true
+    }
+}
+
+#[test]
+fn a_wire_into_beat_triggers_threshold_is_read() {
+    let (mut math, mut beats, blur) = (inst("math"), inst("beat_trigger"), inst("blur"));
+    set_choice(&mut beats, "events", beat_trigger::EVENTS_LEVEL);
+    set(&mut beats, "threshold", 0.2);
+    let mut count = |wire: Option<f64>| {
+        let mut edges = vec![edge(&beats, "count", NodeRef::Effect(blur.id), "radius")];
+        if let Some(v) = wire {
+            set(&mut math, "a", v);
+            edges.push(edge(&math, "value", NodeRef::Driver(beats.id), "threshold"));
+        }
+        let graph = LayerGraph {
+            edges,
+            nodes: vec![math.clone(), beats.clone()],
+            ..LayerGraph::default()
+        };
+        let context = staged(vec![blur.clone()], graph.clone());
+        resolve_drivers(&graph, 4.5, context, Some(&Quiet))
+            .param(NodeRef::Effect(blur.id), ParamId::new("radius"))
+            .expect("the wire carries something")
+            .as_f32()
+    };
+    assert_eq!(count(None), 1.0);
+    assert_eq!(count(Some(0.05)), 2.0);
+    assert_eq!(count(Some(0.9)), 0.0);
+}

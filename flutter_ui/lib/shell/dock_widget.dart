@@ -230,6 +230,8 @@ class DockWidget extends StatefulWidget {
   State<DockWidget> createState() => _DockWidgetState();
 }
 
+PaneId? pointedPane;
+
 /// What the keyboard asks of the dock, which is the one thing that knows
 /// how big each panel is and where each window stands. Each answers whether
 /// anything moved.
@@ -3104,6 +3106,7 @@ class _PaneChrome extends StatelessWidget {
         // Any press claims focus for this panel, before the content handles
         // the event (the egui edge follows the last click the same way).
         onPointerDown: (_) => activePanel.value = pane,
+        onPointerHover: (_) => pointedPane = pane,
         child: GestureDetector(
           behavior: HitTestBehavior.translucent,
           child: frosted(

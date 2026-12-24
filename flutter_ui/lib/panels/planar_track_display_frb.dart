@@ -148,10 +148,10 @@ class _PlanarTrackDisplayFrbState extends State<PlanarTrackDisplayFrb>
 
   void _sayIfRunning(bool running) {
     final effect = widget.effectId;
-    final was = bakesRunning.value;
-    if (was.contains(effect) == running) return;
+    if (bakesRunning.value.contains(effect) == running) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      bakesRunning.value = running ? {...was, effect} : ({...was}..remove(effect));
+      final now = {...bakesRunning.value};
+      bakesRunning.value = running ? (now..add(effect)) : (now..remove(effect));
     });
   }
 

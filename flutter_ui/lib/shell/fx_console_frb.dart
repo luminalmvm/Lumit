@@ -332,7 +332,7 @@ class _FxConsoleState extends State<_FxConsole> {
     // the group order.
     final buckets = <String?, List<FxConsoleEntry>>{};
     for (final entry in fxConsoleMatches(widget.model.entries, _query.text)) {
-      if (_category != null && entry.group != _category) continue;
+      if (_category != null && _headingOf(entry) != _category) continue;
       (buckets[_headingOf(entry)] ??= []).add(entry);
     }
     return [for (final bucket in buckets.values) ...bucket];
@@ -719,7 +719,11 @@ class _FxConsoleState extends State<_FxConsole> {
               widget.onClose();
               entry.run();
             },
-            child: MenuLabel(l10n.effectAddToSelected, ticked: false),
+            child: MenuLabel(
+                entry.kind == FxConsoleKind.composition
+                    ? l10n.graphOpenComp
+                    : l10n.effectAddToSelected,
+                ticked: false),
           ),
           if (entry.onFavourite case final star?)
             MenuRow(

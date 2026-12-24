@@ -52,7 +52,7 @@ pub(super) fn carriage(
                 )
             }
             _ => {
-                let (w, h) = lumit_core::fx::builtins::picture_size(doc, comp, l);
+                let (w, h) = lumit_text::seed::seed_size(doc, comp, l);
                 (
                     lumit_core::mask::mask_path_at(&l.masks, None, true, llt),
                     [w as f32, h as f32],
@@ -137,8 +137,9 @@ pub(super) fn carriage(
             .filter(|s| !s.is_empty())?;
             stream.projection = projection;
             let (at, points) = ((t_comp, t_comp), Some(stream.len()));
+            let _on = lumit_core::expression::OnLayer::at(context.clone(), lt);
             let planned = CloneToPoints::planned(x, doc, comp, &clocks, at, lt, points);
-            let (fw, fh) = lumit_core::fx::builtins::picture_size(doc, comp, layer);
+            let (fw, fh) = lumit_text::seed::seed_size(doc, comp, layer);
             let pictures: Vec<(d::Outline, [f32; 2])> = planned
                 .iter()
                 .map(|p| {
@@ -181,7 +182,7 @@ pub(super) fn carriage(
     let Some(copies) = copies else {
         return (None, boolean);
     };
-    let (fw, fh) = lumit_core::fx::builtins::picture_size(doc, comp, layer);
+    let (fw, fh) = lumit_text::seed::seed_size(doc, comp, layer);
     let frame = [fw as f32, fh as f32];
     let deformer = |x: &lumit_core::model::EffectInstance| {
         let rows = rows_of(x);

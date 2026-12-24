@@ -196,7 +196,8 @@ Widget viewerCompareSeam(BuildContext context, LumitTheme t, double width,
         behavior: HitTestBehavior.opaque,
         onHorizontalDragUpdate: (d) {
           if (width <= 0) return;
-          onDivider(((x + d.delta.dx) / width).clamp(0.0, 1.0));
+          x += d.delta.dx;
+          onDivider((x / width).clamp(0.0, 1.0));
         },
         onDoubleTap: () => onDivider(0.5),
         onSecondaryTapUp: (d) {

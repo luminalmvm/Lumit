@@ -222,8 +222,8 @@ extension _Inspector on _FlareWindowState {
           ),
         );
       case BridgeFlareEdit.choice:
-        final index =
-            v.round().clamp(0, math.max(0, c.options.length - 1)).toInt();
+        final first = c.hardMin.toInt().clamp(0, c.options.length - 1);
+        final index = v.round().clamp(first, c.options.length - 1);
         if (c.options.length <= 3) {
           return _row(
             t,
@@ -251,7 +251,7 @@ extension _Inspector on _FlareWindowState {
             child: BareDropdown<int>(
               key: ValueKey('flare-choice-${c.key}'),
               value: index,
-              options: [for (var i = 0; i < c.options.length; i++) i],
+              options: [for (var i = first; i < c.options.length; i++) i],
               label: (i) => engineLabel(c.options[i]),
               onChanged: (i) => _set(e, c, i),
             ),

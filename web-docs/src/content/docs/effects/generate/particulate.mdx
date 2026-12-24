@@ -64,10 +64,10 @@ the composition's motion blur in the same undo step. See also [Presets](#presets
 
 ### As its own layer
 
-**Layer ▸ New ▸ Particles** makes a layer that is nothing but particles. It has a place in
-the composition's 3D space and no picture of its own, so nothing has to be hidden behind it.
-Its anchor point is the emitter: move, turn, scale, key or parent the layer and the particles
-are born from there. **Stay behind** is on, so those in the air are left where they are as it
+**Layer ▸ New ▸ Particles** makes a layer that is nothing but particles, the way to put them
+in a 3D scene. It has a place in the composition's 3D space and no picture of its own, so
+nothing has to be hidden behind it. Its anchor point is the emitter: move, turn, scale, key
+or parent the layer and the particles are born from there. **Stay behind** is on, so those in the air are left where they are as it
 moves. **All 3D layers** is on, so they bounce off the 3D layers round them.
 
 A preset applied in Effect controls or in the particle designer keeps its emitter on the
@@ -616,7 +616,7 @@ In the Effect Controls panel:
 - **Arc glow width** is editable while **Shape** is set to Line.
 - **Arc glow brightness** is editable while **Shape** is set to Line.
 - **Arc glow colour** is editable while **Shape** is set to Line.
-- **Strands** is editable while **Shape** is set to Line.
+- **Arc › Strands** is editable while **Shape** is set to Line.
 - **Tip wander** is editable while **Shape** is set to Line.
 - **Bend** is editable while **Shape** is set to Line.
 - **Arc jaggedness** is editable while **Shape** is set to Line.
@@ -890,7 +890,7 @@ In the Effect Controls panel:
 - **Arc glow width** is editable while **Arc** is anything but Off.
 - **Arc glow brightness** is editable while **Arc** is anything but Off.
 - **Arc glow colour** is editable while **Arc** is anything but Off.
-- **Strands** is editable while **Arc** is anything but Off.
+- **Arc › Strands** is editable while **Arc** is anything but Off.
 - **Tip wander** is editable while **Arc** is anything but Off.
 - **Bend** is editable while **Arc** is anything but Off.
 - **Arc jaggedness** is editable while **Arc** is anything but Off.
@@ -917,21 +917,21 @@ In the Effect Controls panel:
 - **Drift z** is editable while **Arc** is anything but Off.
 - **Ends move apart** is editable while **Arc** is anything but Off.
 - **Motion repeats every** is editable while **Arc** is anything but Off.
-- **Bundle radius** is editable while **Strands** is not 0.
-- **Twist** is editable while **Strands** is not 0.
-- **Turn** is editable while **Strands** is not 0.
-- **Spread** is editable while **Strands** is not 0.
-- **Width** is editable while **Strands** is not 0.
-- **Taper in** is editable while **Strands** is not 0.
-- **Taper out** is editable while **Strands** is not 0.
-- **Trim start** is editable while **Strands** is not 0.
-- **Trim end** is editable while **Strands** is not 0.
-- **Trim offset** is editable while **Strands** is not 0.
-- **Trim spread** is editable while **Strands** is not 0.
-- **Brightness** is editable while **Strands** is not 0.
-- **Seed** is editable while **Strands** is not 0.
-- **Start colour** is editable while **Strands** is not 0.
-- **End colour** is editable while **Strands** is not 0.
+- **Bundle radius** is editable while **Strands › Strands** is not 0.
+- **Twist** is editable while **Strands › Strands** is not 0.
+- **Turn** is editable while **Strands › Strands** is not 0.
+- **Strands › Spread** is editable while **Strands › Strands** is not 0.
+- **Width** is editable while **Strands › Strands** is not 0.
+- **Taper in** is editable while **Strands › Strands** is not 0.
+- **Taper out** is editable while **Strands › Strands** is not 0.
+- **Trim start** is editable while **Strands › Strands** is not 0.
+- **Trim end** is editable while **Strands › Strands** is not 0.
+- **Trim offset** is editable while **Strands › Strands** is not 0.
+- **Trim spread** is editable while **Strands › Strands** is not 0.
+- **Strands › Brightness** is editable while **Strands › Strands** is not 0.
+- **Strands › Seed** is editable while **Strands › Strands** is not 0.
+- **Start colour** is editable while **Strands › Strands** is not 0.
+- **Strands › End colour** is editable while **Strands › Strands** is not 0.
 - **Use seconds** is editable while **Use seconds** is on, or **Ribbon length** is not 0.
 - **Ribbon duration** is editable while **Use seconds** is on.
 - **Ribbon length** is editable while **Use seconds** is off.
@@ -998,7 +998,7 @@ In the Effect Controls panel:
 - **Height** is editable while **Follow** is set to Motion path.
 - **Height** is editable while **Hug surface** names a layer.
 - **Follow path** is editable while **Shape** is set to Mask path.
-- **Strands** is editable while **Shape** is set to Mask path.
+- **Strands › Strands** is editable while **Shape** is set to Mask path.
 - **Layer sets density** is editable while **Shape** is anything but Layer.
 - **Matte** is an input to an effect, scaling the strength. **Invert** inverts the mattes for calculating strength.
 
@@ -1014,10 +1014,12 @@ In the Effect Controls panel:
   drawn, each over the ones above it. Off, the particles are drawn on the layer and stop at
   its edge, which on a shape or text layer is the edge of the art and on a 3D shape layer
   its outline. A 3D layer moves the finished picture as a flat card. No camera
-  changes how they look. It is on for a new Particulate and every preset, and off on an
-  effect saved before it existed. Turning it on puts a 2D layer in 3D. Turning it off takes
-  the layer out of 3D again, unless its transform, its material or another effect needs 3D.
-  A layer that was in 3D before stays in 3D.
+  changes how they look. It is off for a new Particulate, and on for every preset and on a
+  [Particles layer](#as-its-own-layer). **New Particles layer**, shown while it is off, makes
+  one. Turning it on puts a 2D layer in 3D and hides the layer's own picture. Tick
+  **Composite on original** to see the picture again. Turning it off brings the picture back
+  and takes the layer out of 3D, unless its transform, its material or another effect needs
+  3D. A layer that was in 3D before stays in 3D.
   Switching the layer's 3D off turns it off. It is greyed on an adjustment layer.
 - **Stay behind**: on, particles stay where they were born in the composition while the layer
   moves, turns or scales, or a layer it is parented to does, so a moving emitter leaves a
@@ -1031,9 +1033,9 @@ In the Effect Controls panel:
   the [Gradient](/effects/generate/gradient/) effect.
 - **Seed**: changes the randomness. Particles already alive change at a Seed keyframe.
 - **Composite on original**: on, the particles are drawn over the layer's own picture. Off,
-  the layer is clear wherever no particle is. With Composition camera on, the picture stays
-  where the layer sits in the scene, under the particles and their reflections. Other
-  3D layers can still hide particles behind them.
+  the layer is clear wherever no particle is. Turning Composition camera on switches it off.
+  With both on, the picture stays where the layer sits in the scene, under the particles and
+  their reflections. Other 3D layers can still hide particles behind them.
 - **Mix**: how much of the result replaces the picture underneath.
 - **Blend**: how the particles composite with the layer they are drawn over.
 - **Matte** and **Invert** drive the strength of the effect from another layer's brightness.

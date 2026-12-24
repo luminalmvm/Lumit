@@ -525,7 +525,9 @@ class _CameraSettingsBodyState extends State<_CameraSettingsBody> {
 
   Widget _fStopRow(LumitTheme t) => _aperture == null || _zoom == null
       ? _animated(t, 'fstop')
-      : SizedBox(
+      : Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: SizedBox(
           width: cameraWell,
           height: dialogControlHeight,
           child: DragValueField(
@@ -541,6 +543,7 @@ class _CameraSettingsBodyState extends State<_CameraSettingsBody> {
                 cameraApertureForFStop(fStop: v.toDouble(), zoom: _zoom ?? 0)),
             onChangeLive: (v) => _setAperture(
                 cameraApertureForFStop(fStop: v.toDouble(), zoom: _zoom ?? 0)),
+          ),
           ),
         );
 

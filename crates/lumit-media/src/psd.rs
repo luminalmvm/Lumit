@@ -713,7 +713,7 @@ fn layer_record<R: Read + Seek>(
                     // A drawn copy of a mask that is switched off is off too.
                     let drawn = |m: &&mut Mask| (disabled || shape.is_soft()) && m.rendered;
                     if let Some(mask) = mask.as_mut().filter(drawn) {
-                        mask.disabled = true;
+                        mask.undraw(channels.iter().any(|c| c.id == -3));
                     }
                     outline = (!disabled).then_some(shape);
                 }

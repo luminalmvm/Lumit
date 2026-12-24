@@ -16,7 +16,7 @@ use lumit_core::text::{orientation::VerticalAlign, GlyphXform, Kerning, Script, 
 use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::MetadataProvider;
-use zeno::{Angle, Command, Fill, Join, Mask, PathBuilder, Stroke, Transform};
+use zeno::{Angle, Command, Fill, Join, PathBuilder, Stroke, Transform};
 
 use crate::animated::animator_margin;
 use crate::fonts::Face;
@@ -25,16 +25,18 @@ use crate::{BlockLayout, BlockLine, GlyphOutline, RasterText, TextBlock};
 mod axes;
 mod bidi;
 mod columns;
-mod plate;
+mod ink;
+pub(crate) mod plate;
 pub(crate) mod reach;
 mod shape;
 pub(crate) mod window;
 mod wrap;
 use axes::{face_of, respace};
+use ink::{lay_whole, paint};
 use shape::{carets, Row};
 use wrap::{breaks, lines_of};
 
-const MAX_SIZE: f32 = 2000.0;
+pub(crate) const MAX_SIZE: f32 = 2000.0;
 /// The most pixels a block is allowed to ask for, so a long title at a huge
 /// size can't ask for gigabytes (docs/14 §5).
 const MAX_AREA: f64 = 8192.0 * 8192.0;
@@ -45,7 +47,7 @@ const SCRIPT_SHIFT: f32 = 0.333;
 const SMALL_CAPS_SCALE: f32 = 0.7;
 /// How far faux italic leans: the tangent of 12 degrees.
 const FAUX_SLANT: f32 = 0.2126;
-const FAUX_BOLD: f32 = 0.04;
+pub(crate) const FAUX_BOLD: f32 = 0.04;
 
 struct Placed {
     glyph: u32,
@@ -465,8 +467,17 @@ fn lay_at(block: &TextBlock<'_>, face: &Face, shrink: Option<f32>, upright: bool
 }
 
 pub(crate) fn layout(block: &TextBlock<'_>, animated: bool) -> BlockLayout {
+    layout_set(block, animated, &[])
+}
+
+pub(crate) fn layout_set(
+    block: &TextBlock<'_>,
+    animated: bool,
+    xforms: &[GlyphXform],
+) -> BlockLayout {
     let face = face_of(block);
-    let laid = lay(block, &face);
+    let mut laid = lay(block, &face);
+    respace(&mut laid, &face, xforms, block);
     let margin = if animated {
         animator_margin(laid.full)
     } else {
@@ -608,17 +619,12 @@ fn placements(
 ) -> Vec<(usize, Transform, GlyphXform)> {
     let mut out = Vec::with_capacity(laid.glyphs.len());
     let mut flat = 0.0f32;
-    // Tracking an animator adds: the room after each letter pushes on the
-    // letters after it on its line (along a path, all of them).
+    // Along a path, the tracking an animator adds after each letter pushes
+    // on every letter after it. On straight lines [`respace`] has done it.
     let em = laid.size / 1000.0;
-    let (mut tracked, mut on_line) = (0.0f32, usize::MAX);
+    let mut tracked = 0.0f32;
     for (i, glyph) in laid.glyphs.iter().enumerate() {
-        if matches!(run, Run::Straight { .. }) && glyph.line != on_line {
-            on_line = glyph.line;
-            tracked = 0.0;
-        }
-        let shift = tracked;
-        let flat_x = flat + shift;
+        let flat_x = flat + tracked;
         flat += glyph.advance;
         let x = xforms.get(glyph.ch).copied().unwrap_or_default();
         if x.tracking.is_finite() {
@@ -634,10 +640,6 @@ fn placements(
         let own = glyph_matrix(glyph, laid, slanted).then_translate(glyph.nudge, 0.0);
         let own = columns::stand(laid, glyph).map_or(own, |stand| columns::after(&own, &stand));
         let matrix = animated(own, glyph.advance, &x);
-        let matrix = match run {
-            Run::Straight { .. } => matrix.then_translate(shift, 0.0),
-            Run::Along { .. } => matrix,
-        };
         let placed = columns::after(&matrix, &place);
         let placed = match run {
             Run::Straight {
@@ -648,83 +650,6 @@ fn placements(
         out.push((i, placed, x));
     }
     out
-}
-
-/// Lay `colour` over one straight-alpha pixel by `alpha`.
-fn over(px: &mut [u8], colour: [u8; 3], alpha: f32) {
-    let under = f32::from(px[3]) / 255.0;
-    let out = alpha + under * (1.0 - alpha);
-    if out <= 0.0 {
-        return;
-    }
-    for (c, top) in colour.iter().enumerate() {
-        let mixed = (f32::from(*top) * alpha + f32::from(px[c]) * under * (1.0 - alpha)) / out;
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        {
-            px[c] = mixed.round().clamp(0.0, 255.0) as u8;
-        }
-    }
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    {
-        px[3] = (out * 255.0).round().clamp(0.0, 255.0) as u8;
-    }
-}
-
-fn paint<'s>(
-    rgba: &mut [u8],
-    (w, h): (u32, u32),
-    path: &[Command],
-    matrix: Transform,
-    style: impl Into<zeno::Style<'s>>,
-    colour: [u8; 4],
-    opacity: f32,
-) -> Option<[u32; 4]> {
-    let alpha = f32::from(colour[3]) / 255.0 * opacity.clamp(0.0, 1.0);
-    if alpha <= 0.0 {
-        return None;
-    }
-    let (mask, at) = Mask::new(path)
-        .style(style)
-        .transform(Some(matrix))
-        .render();
-    #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)] // clipped to the raster
-    let rect = [
-        at.left.clamp(0, w as i32) as u32,
-        at.top.clamp(0, h as i32) as u32,
-        (i64::from(at.left) + i64::from(at.width)).clamp(0, i64::from(w)) as u32,
-        (i64::from(at.top) + i64::from(at.height)).clamp(0, i64::from(h)) as u32,
-    ];
-    for row in 0..at.height {
-        let Some(y) = i64::from(at.top)
-            .checked_add(i64::from(row))
-            .filter(|y| (0..i64::from(h)).contains(y))
-        else {
-            continue;
-        };
-        for col in 0..at.width {
-            let x = i64::from(at.left) + i64::from(col);
-            if x < 0 || x >= i64::from(w) {
-                continue;
-            }
-            let coverage = mask
-                .get((row * at.width + col) as usize)
-                .copied()
-                .unwrap_or(0);
-            if coverage == 0 {
-                continue;
-            }
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let i = (y as usize * w as usize + x as usize) * 4;
-            if let Some(px) = rgba.get_mut(i..i + 4) {
-                over(
-                    px,
-                    [colour[0], colour[1], colour[2]],
-                    f32::from(coverage) / 255.0 * alpha,
-                );
-            }
-        }
-    }
-    Some(rect)
 }
 
 fn glyph_path(
@@ -792,6 +717,7 @@ fn draw(
     };
 
     let mut scratch: Vec<u8> = Vec::new();
+    let mut whole: Vec<u8> = Vec::new();
     for &(lower, upper) in passes {
         let (fill_now, stroke_now) = if style.stroke_over {
             (lower, upper)
@@ -816,31 +742,63 @@ fn draw(
             if blurred && scratch.is_empty() {
                 scratch = vec![0u8; rgba.len()];
             }
+            let see_through = x.opacity < 1.0 || fill[3] < 255;
+            if style.faux_bold && see_through && whole.is_empty() {
+                whole = vec![0u8; rgba.len()];
+            }
             let mut inked: Option<[u32; 4]> = None;
-            let mut ink = |rgba: &mut [u8], how: zeno::Style<'static>, colour: [u8; 4]| {
-                if let Some(r) = paint(rgba, (w, h), path, matrix, how, colour, x.opacity) {
-                    inked = Some(inked.map_or(r, |a| {
-                        [
-                            a[0].min(r[0]),
-                            a[1].min(r[1]),
-                            a[2].max(r[2]),
-                            a[3].max(r[3]),
-                        ]
-                    }));
-                }
+            let mut cover = |rect: Option<[u32; 4]>| {
+                inked = match (inked, rect) {
+                    (Some(a), Some(b)) => Some(crate::blur::joined(a, b)),
+                    (a, b) => a.or(b),
+                };
             };
+            let size = (w, h);
             let target: &mut Vec<u8> = if blurred { &mut scratch } else { &mut rgba };
             if stroked && stroke_now && !style.stroke_over {
-                ink(target, outline.into(), stroke_colour);
+                cover(paint(
+                    target,
+                    size,
+                    path,
+                    matrix,
+                    outline,
+                    stroke_colour,
+                    x.opacity,
+                ));
             }
-            if style.fill_on && fill_now {
-                if style.faux_bold {
-                    ink(target, bold.into(), fill);
+            if style.fill_on && fill_now && style.faux_bold && see_through {
+                let solid = [fill[0], fill[1], fill[2], 255];
+                let thick = paint(&mut whole, size, path, matrix, bold, solid, 1.0);
+                let plain = paint(&mut whole, size, path, matrix, Fill::NonZero, solid, 1.0);
+                let alpha = f32::from(fill[3]) / 255.0 * x.opacity.clamp(0.0, 1.0);
+                for rect in [thick, plain].into_iter().flatten() {
+                    lay_whole(target, &mut whole, w, rect, alpha);
+                    cover(Some(rect));
                 }
-                ink(target, Fill::NonZero.into(), fill);
+            } else if style.fill_on && fill_now {
+                if style.faux_bold {
+                    cover(paint(target, size, path, matrix, bold, fill, x.opacity));
+                }
+                cover(paint(
+                    target,
+                    size,
+                    path,
+                    matrix,
+                    Fill::NonZero,
+                    fill,
+                    x.opacity,
+                ));
             }
             if stroked && stroke_now && style.stroke_over {
-                ink(target, outline.into(), stroke_colour);
+                cover(paint(
+                    target,
+                    size,
+                    path,
+                    matrix,
+                    outline,
+                    stroke_colour,
+                    x.opacity,
+                ));
             }
             if let (true, Some(rect)) = (blurred, inked) {
                 crate::blur::blur_over(&mut scratch, &mut rgba, (w, h), rect, blur);
@@ -914,16 +872,18 @@ pub(crate) fn outlines(
     block: &TextBlock<'_>,
     path: Option<&MaskPolyline>,
     offset: f32,
+    xforms: &[GlyphXform],
 ) -> (Vec<GlyphOutline>, f64) {
     let face = face_of(block);
     let Some(font) = face.font() else {
         return (Vec::new(), 1.0);
     };
     let path = path.filter(|p| !p.is_empty());
-    let laid = match path {
+    let mut laid = match path {
         Some(_) => lay_at(block, &face, None, false),
         None => lay(block, &face),
     };
+    respace(&mut laid, &face, xforms, block);
     let run = match path {
         Some(path) => Run::Along { path, offset },
         None => Run::Straight {
@@ -946,6 +906,8 @@ pub(crate) fn outlines(
             let p = matrix.transform_point(zeno::Point::new(x, y));
             (f64::from(p.x), f64::from(p.y))
         });
+        let place = glyph.place.and_then(|p| laid.places.get(p));
+        let location = place.map_or(location, |f| LocationRef::new(f.normalized_coords()));
         if outline
             .draw(DrawSettings::unhinted(Size::unscaled(), location), &mut pen)
             .is_err()

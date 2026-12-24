@@ -810,7 +810,8 @@ class _ColourDropdown extends StatelessWidget {
                 ]),
               ),
         ],
-        if (showToneMap)
+        if (showToneMap) ...[
+          const MenuDivider(),
           MenuRow(
             key: const ValueKey('viewer-tone-map'),
             onPressed: () {
@@ -822,6 +823,7 @@ class _ColourDropdown extends StatelessWidget {
               Text(l10n.viewerColourToneMap),
             ]),
           ),
+        ],
         if (project != null) ...[
           const MenuDivider(),
           MenuRow(

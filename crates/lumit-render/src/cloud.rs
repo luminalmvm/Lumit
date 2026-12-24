@@ -157,10 +157,12 @@ pub(crate) fn clouds(
                 shadow: l.shadow_darkness,
             }
         });
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
     comp.layers
         .iter()
-        .filter(|l| is_cloud_at(l, t))
-        .flat_map(|l| cloud_layers((doc, comp, l), t, sun))
+        .map(|l| (l, clocks.comp_time(l.id, t)))
+        .filter(|(l, t)| is_cloud_at(l, *t))
+        .flat_map(|(l, t)| cloud_layers((doc, comp, l), t, sun))
         .take(MAX_CLOUDS)
         .collect()
 }

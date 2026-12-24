@@ -247,7 +247,8 @@ fn motion_tile(fx: &mut Fx<'_, '_>) {
     fx.carry(5, "output_height", Unit::Scale(comp_h / 100.0));
     fx.toggle(6, "mirror_edges");
     fx.carry(7, "phase", Unit::Direct);
-    fx.toggle(8, "horizontal_phase_shift");
+    let across = fx.still(8).is_some_and(|value| value != 0.0);
+    fx.set("horizontal_phase_shift", EffectValue::Bool(!across));
 }
 
 /// AE `ADBE Offset` → Offset (docs/11 §5): AE's "Shift Center To" is a

@@ -35,6 +35,21 @@ pub(crate) fn sound_window(
     }
 }
 
+pub(crate) fn heard_window(
+    doc: &Arc<Document>,
+    comp: &lumit_core::model::Composition,
+    layer: &lumit_core::model::Layer,
+    fx: &EffectInstance,
+    t: f64,
+    half: f64,
+) -> (Vec<f32>, u32) {
+    let (mono, rate) = read_span(doc, comp, layer, t - half, t + half);
+    let stereo: Vec<f32> = mono.iter().flat_map(|s| [*s, *s]).collect();
+    let heard = ahead_of(doc, comp, layer, fx, &stereo, t - half, rate);
+    let mono = heard.chunks(2).map(|c| c.iter().sum::<f32>() / 2.0);
+    (mono.collect(), rate)
+}
+
 /// `window` as `columns` pairs of its lowest and highest sample.
 pub(crate) fn columns(window: &[f32], columns: usize) -> Vec<f64> {
     let per = window.len().div_ceil(columns.max(1)).max(1);
@@ -134,6 +149,7 @@ pub(crate) fn ahead_of(
         graph: layer.graph.clone(),
         offset_s: layer.start_offset.0.to_f64(),
         base_s: 0.0,
+        jobs: Default::default(),
     };
     let start = (at * f64::from(rate)).round() as i64;
     match lumit_render::mix::bake::chain_bake(&chain, stereo, start, rate, true) {

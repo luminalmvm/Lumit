@@ -5,33 +5,24 @@
 
 use std::fmt::Write;
 
-use lumit_core::anim::Property;
+use lumit_core::anim::Animation;
 use lumit_core::model::Layer;
-use lumit_core::shape::{GradientStop, ShapeItem, MAX_GRADIENT_STOPS};
 
 use super::anim::{self, Value};
 use super::shapes::{pick, still};
 use super::{Scope, Svg};
+use crate::colour::Mixed;
 use crate::fit::tolerance;
+use crate::ramp::{Point, Ramp};
 
 impl Svg<'_> {
-    pub(super) fn gradient(
-        &mut self,
-        scope: &Scope<'_>,
-        layer: &Layer,
-        item: &ShapeItem,
-    ) -> String {
+    pub(super) fn gradient(&mut self, scope: &Scope<'_>, layer: &Layer, ramp: &Ramp<'_>) -> String {
         let id = self.id("g");
-        let radial = item.gradient == 2;
+        let radial = ramp.radial;
         let geometry = self.value(
             scope,
             layer,
-            &[
-                &item.gradient_start_x,
-                &item.gradient_start_y,
-                &item.gradient_end_x,
-                &item.gradient_end_y,
-            ],
+            &[ramp.start[0], ramp.start[1], ramp.end[0], ramp.end[1]],
             &[tolerance::PIXELS; 4],
         );
         let mut tag = String::new();
@@ -66,6 +57,14 @@ impl Svg<'_> {
                     &f,
                 );
             }
+            let focal = self.focal(scope, layer, ramp, &geometry);
+            for (attr, d) in [("fx", 0usize), ("fy", 1)] {
+                let Some(focal) = &focal else { continue };
+                let f = |v: &[f64]| self.px(v.get(d).copied().unwrap_or(0.0));
+                self.attr(&mut tag, attr, focal, &f);
+                let tol = [tolerance::PIXELS; 2];
+                self.animate(&mut animations, attr, focal, &tol, &f);
+            }
         } else {
             let _ = write!(
                 tag,
@@ -88,21 +87,17 @@ impl Svg<'_> {
 
         // The stops: every one of them, at every frame when any moves, so
         // stops that pass each other stay in order.
-        let moves = item
-            .fill_shown()
-            .is_some_and(|c| c.iter().any(|p| !still(p)))
-            || !still(&item.gradient_start_opacity)
-            || !still(&item.gradient_end_opacity)
-            || item.gradient_colour.iter().flatten().any(|p| !still(p))
-            || item.gradient_stops.iter().any(|s| {
-                !still(&s.position) || !still(&s.opacity) || s.colour.iter().any(|p| !still(p))
-            });
+        let driven = ramp
+            .colours()
+            .any(|p| matches!(p.animation, Animation::Expression(_)));
+        let still = ramp.colours().all(still);
         let clock = Svg::layer_clock(scope, layer);
         let display = |c: [f64; 3]| self.host.display(c);
-        if !moves {
-            let points = points(item, 0.0);
-            let splits = splits(std::slice::from_ref(&points), &display);
-            for s in stops(&points, &splits, &display) {
+        let mixed = |pair: [[f64; 3]; 2], u: f64| ramp.shown(pair, u, &display);
+        if still {
+            let points = ramp.points(0.0, &|p| p.value_at(0.0));
+            let splits = crate::colour::splits(std::slice::from_ref(&points), &mixed);
+            for s in stops(&points, &splits, &mixed) {
                 write_stop(self, &mut tag, &s, "");
             }
         } else {
@@ -112,13 +107,18 @@ impl Svg<'_> {
                 .grid
                 .iter()
                 .enumerate()
-                .map(|(i, t)| points(item, clock.at(i, *t)))
+                .map(|(i, t)| {
+                    let lt = clock.at(i, *t);
+                    if !driven {
+                        return ramp.points(lt, &|p| p.value_at(lt));
+                    }
+                    let context = self.context(scope, layer, scope.clock.at(i, *t));
+                    ramp.points(lt, &|p| p.value_at_with_context(lt, context.clone()))
+                })
                 .collect();
-            let splits = splits(&moments, &display);
-            let frames: Vec<Vec<[f64; 5]>> = moments
-                .iter()
-                .map(|p| stops(p, &splits, &display))
-                .collect();
+            let splits = crate::colour::splits(&moments, &mixed);
+            let frames: Vec<Vec<[f64; 5]>> =
+                moments.iter().map(|p| stops(p, &splits, &mixed)).collect();
             let count = frames.iter().map(Vec::len).min().unwrap_or(0);
             for k in 0..count {
                 let samples: Vec<Vec<f64>> = frames
@@ -172,6 +172,37 @@ impl Svg<'_> {
         self.defs.push_str(&tag);
         id
     }
+
+    fn focal(
+        &mut self,
+        scope: &Scope<'_>,
+        layer: &Layer,
+        ramp: &Ramp<'_>,
+        geometry: &Value,
+    ) -> Option<Value> {
+        if matches!(ramp.highlight[0].animation, Animation::Static(v) if v == 0.0) {
+            return None;
+        }
+        let tol = [tolerance::PERCENT, tolerance::DEGREES];
+        let lit = self.value(scope, layer, &ramp.highlight, &tol);
+        let at = |t: f64| {
+            let (g, h) = (geometry.at(t), lit.at(t));
+            let get = |v: &[f64], i: usize| v.get(i).copied().unwrap_or(0.0);
+            let turn = (get(&g, 3) - get(&g, 1)).atan2(get(&g, 2) - get(&g, 0));
+            let turn = turn + get(&h, 1).to_radians();
+            let off = (get(&h, 0) / 100.0).clamp(-0.99, 0.99) * radius(&g);
+            vec![get(&g, 0) + turn.cos() * off, get(&g, 1) + turn.sin() * off]
+        };
+        if geometry.is_still() && lit.is_still() {
+            return Some(Value::Still(at(0.0)));
+        }
+        let samples = self.span.grid.iter().map(|t| at(*t)).collect();
+        Some(Value::sampled(
+            &self.span.grid,
+            samples,
+            &[tolerance::PIXELS; 2],
+        ))
+    }
 }
 
 /// A gradient stop: `[offset, r, g, b, alpha]`, with its animations inside.
@@ -194,100 +225,26 @@ fn write_stop(svg: &Svg<'_>, out: &mut String, s: &[f64; 5], animations: &str) {
     }
 }
 
-/// One of a gradient's own stops: where it is, 0 to 1, and its linear colour
-/// and alpha.
-type Point = (f64, [f64; 4]);
-
-fn splits(moments: &[Vec<Point>], display: &dyn Fn([f64; 3]) -> [f64; 3]) -> Vec<Vec<f64>> {
-    let colours: Vec<Vec<[f64; 3]>> = moments
-        .iter()
-        .map(|m| m.iter().map(|(_, c)| [c[0], c[1], c[2]]).collect())
-        .collect();
-    crate::colour::splits(&colours, display)
-}
-
 /// `points` as `[offset, r, g, b, alpha]` in display colour, with stops
 /// mixed in linear light at `splits` between each two, as Lumit's ramp
 /// mixes them.
-fn stops(
-    points: &[Point],
-    splits: &[Vec<f64>],
-    display: &dyn Fn([f64; 3]) -> [f64; 3],
-) -> Vec<[f64; 5]> {
-    let shown = |at: f64, c: [f64; 4]| -> [f64; 5] {
-        let [r, g, b] = display([c[0], c[1], c[2]]);
-        [at, r, g, b, c[3].clamp(0.0, 1.0)]
-    };
+fn stops(points: &[Point], splits: &[Vec<f64>], mixed: Mixed<'_>) -> Vec<[f64; 5]> {
+    let shown = |at: f64, [r, g, b]: [f64; 3], alpha: f64| [at, r, g, b, alpha.clamp(0.0, 1.0)];
     let mut out = Vec::new();
     for (i, pair) in points.windows(2).enumerate() {
-        let [(a_at, a), (b_at, b)] = pair else {
+        let [(a_at, a, a_alpha), (b_at, b, b_alpha)] = pair else {
             continue;
         };
         if i == 0 {
-            out.push(shown(*a_at, *a));
+            out.push(shown(*a_at, mixed([*a, *b], 0.0), *a_alpha));
         }
         for u in splits.get(i).into_iter().flatten() {
-            let mix: [f64; 4] = std::array::from_fn(|j| a[j] + (b[j] - a[j]) * u);
-            out.push(shown(a_at + (b_at - a_at) * u, mix));
+            let alpha = a_alpha + (b_alpha - a_alpha) * u;
+            out.push(shown(a_at + (b_at - a_at) * u, mixed([*a, *b], *u), alpha));
         }
-        out.push(shown(*b_at, *b));
+        out.push(shown(*b_at, mixed([*a, *b], 1.0), *b_alpha));
     }
     out
-}
-
-fn points(item: &ShapeItem, lt: f64) -> Vec<Point> {
-    let faded = |p: &Property| p.value_at(lt).clamp(0.0, 100.0) / 100.0;
-    let from = item
-        .fill_shown()
-        .map(|c| lumit_core::shape::colour::at(c, lt))
-        .unwrap_or(lumit_core::model::LinearColour::BLACK)
-        .0
-        .map(f64::from);
-    let to = item
-        .gradient_colour
-        .as_ref()
-        .map_or(lumit_core::model::LinearColour::BLACK, |c| {
-            lumit_core::shape::colour::at(c, lt)
-        })
-        .0
-        .map(f64::from);
-    let mut between: Vec<(f64, &GradientStop)> = item
-        .gradient_stops
-        .iter()
-        .take(MAX_GRADIENT_STOPS)
-        .map(|s| (s.position.value_at(lt), s))
-        .filter(|(at, _)| at.is_finite())
-        .collect();
-    between.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut points: Vec<(f64, [f64; 4])> = Vec::with_capacity(between.len() + 2);
-    points.push((
-        0.0,
-        [
-            from[0],
-            from[1],
-            from[2],
-            from[3] * faded(&item.gradient_start_opacity),
-        ],
-    ));
-    for (at, stop) in between {
-        let c = lumit_core::shape::colour::at(&stop.colour, lt)
-            .0
-            .map(f64::from);
-        points.push((
-            (at.clamp(0.0, 100.0)) / 100.0,
-            [c[0], c[1], c[2], c[3] * faded(&stop.opacity)],
-        ));
-    }
-    points.push((
-        1.0,
-        [
-            to[0],
-            to[1],
-            to[2],
-            to[3] * faded(&item.gradient_end_opacity),
-        ],
-    ));
-    points
 }
 
 fn radius(v: &[f64]) -> f64 {

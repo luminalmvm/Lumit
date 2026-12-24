@@ -479,7 +479,12 @@ class _HouseToggleState extends State<HouseToggle> {
                     curve: scope.motion.toggle.curve,
                     offset: Offset(
                         widget.value
-                            ? (_width - _knob - 2 * _inset) / _knob
+                            ? (_width - _knob - 2 * _inset) /
+                                _knob *
+                                (Directionality.of(context) ==
+                                        TextDirection.rtl
+                                    ? -1
+                                    : 1)
                             : 0,
                         0),
                     child: Container(

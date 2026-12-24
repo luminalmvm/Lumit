@@ -501,6 +501,7 @@ pub fn make_stabilised_precomp(
         },
     )
     .map_err(BridgeError::OpError)?;
+    lumit_render::passes::follow_link_copies(&doc, &with_copy, &mut ops);
 
     // The original plays as filmed, so it gives its Stabilise up.
     let mut original = item.effects.clone();
@@ -588,7 +589,7 @@ pub(crate) fn press(
                 .map_err(|_| BridgeError::InvalidTime)?
                 .0
                 .to_f64();
-            let lt = lumit_core::time::layer_time(t, item.start_offset.0).max(0.0);
+            let lt = lumit_core::group::retime::shown_at(&comp, item, t).max(0.0);
             let mut inst = fx.clone();
             set(
                 &mut inst,

@@ -39,8 +39,10 @@ use web_time::{Duration, Instant};
 use crate::api::export::BridgeExportSpec;
 
 mod analyses;
+mod making;
 pub(crate) mod names;
 
+use making::made;
 use names::{file_name, sent_whole};
 
 pub(crate) static LIMITS: LazyLock<Arc<Limits>> = LazyLock::new(|| Arc::new(Limits::default()));
@@ -253,31 +255,6 @@ fn has_fields(path: &Path) -> bool {
         .is_ok_and(|f| f.fields != lumit_media::interpret::Fields::Off)
 }
 
-/// Encode a stand-in of `source` at `dest`, to one side first so a file at
-/// `dest` is always a whole one.
-#[cfg(feature = "media")]
-fn encode(
-    source: &Path,
-    dest: &Path,
-    parts: Option<&[(usize, usize)]>,
-    smaller: Smaller,
-    stop: &AtomicBool,
-) -> bool {
-    let Some(folder) = dest.parent() else {
-        return false;
-    };
-    let name = dest.file_name().unwrap_or_default().to_string_lossy();
-    let making = folder.join(format!("making-{name}"));
-    let made = std::fs::create_dir_all(folder).is_ok()
-        && standin::transcode(source, &making, parts, smaller, stop, &mut |_, _| {}).is_ok()
-        && !stop.load(Ordering::Relaxed)
-        && lumit_ingress::files::rename(&making, dest).is_ok();
-    if !made {
-        let _ = std::fs::remove_file(&making);
-    }
-    made
-}
-
 #[cfg(not(feature = "media"))]
 fn moves(_: &FootageItem, _: &Path) -> bool {
     false
@@ -297,11 +274,6 @@ fn frames_of(_: &Path) -> Option<u64> {
 
 #[cfg(not(feature = "media"))]
 fn has_fields(_: &Path) -> bool {
-    false
-}
-
-#[cfg(not(feature = "media"))]
-fn encode(_: &Path, _: &Path, _: Option<&[(usize, usize)]>, _: Smaller, _: &AtomicBool) -> bool {
     false
 }
 
@@ -405,7 +377,7 @@ impl Footage for Carrier {
                 let smaller = smaller_for(item, &path);
                 let dest = made_path(self.root.as_deref(), item, smaller)?
                     .with_extension(standin::extension(&path));
-                (dest.is_file() || encode(&path, &dest, None, smaller, stop)).then_some(dest)
+                made(&path, &dest, None, smaller, stop).then_some(dest)
             }
             (Wanted::Part { first, count, .. }, state) => {
                 let mut dest = parts_path(self.root.as_deref(), item, &[(*first, *count)])?;
@@ -427,7 +399,7 @@ impl Footage for Carrier {
                     && own(&path)
                     && within
                     && moves(item, &path)
-                    && encode(&path, &dest, Some(&runs), Smaller::NOT, stop))
+                    && made(&path, &dest, Some(&runs), Smaller::NOT, stop))
                 .then_some(dest)
             }
             (Wanted::Original { .. }, Here::Original(path)) if give && own(&path) => Some(path),

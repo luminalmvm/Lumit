@@ -86,6 +86,7 @@ pub fn own_moments_at(
     let on = clocks.on(layer.id, frame).or(at.on);
     let layer = &*crate::grade::groups::seen_at(doc, layer, lt);
     let markers = crate::fx::markers::MarkerContext::for_layer(comp, layer);
+    let _on = crate::expression::OnLayer::of(layer, lt);
     stack_own_moments(layer.id, &layer.effects, layer.switches.fx, lt, &markers).map_or_else(
         Vec::new,
         |(_, m)| {

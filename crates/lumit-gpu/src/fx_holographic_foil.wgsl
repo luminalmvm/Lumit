@@ -44,6 +44,9 @@ override MATERIAL: u32 = 0u;
 // in about half the time.
 override FULL: bool = true;
 
+// Whether each group of pixels shares its slow light and its scratches.
+override SHARES: bool = true;
+
 const F_MATTE: u32 = 1u;
 const F_HEIGHT: u32 = 2u;
 const F_MASK: u32 = 4u;
@@ -975,7 +978,8 @@ fn sheet_mm(at: vec2<f32>) -> vec2<f32> {
 // when a group is too wide for its scratches to be gathered together.
 fn relief_corner(xy: vec2<i32>) -> vec2<f32> {
     let rel = p.b[R_RELIEF];
-    if (rel.x > 0.5 || rel.y == 0.0 || has(F_HEIGHT) || 8.0 * p.b[R_SIZE].z > HR_CELL * rel.z) {
+    if (!SHARES || rel.x > 0.5 || rel.y == 0.0 || has(F_HEIGHT)
+        || 8.0 * p.b[R_SIZE].z > HR_CELL * rel.z) {
         return vec2<f32>(-1e9);
     }
     let first = (xy / 8) * 8;
@@ -1571,8 +1575,8 @@ fn slow_weights(t: f32) -> vec4<f32> {
 
 // Whether a cubic across a group follows the sheet, missing only ripple too low to show.
 fn calm_sheet(group: vec2<u32>) -> bool {
-    if (MATERIAL == 1u || (FULL && (p.b[R_RELIEF_MORE].y > 0.0 || p.b[R_BEVEL].x > 0.0
-                                    || (p.flags.x & F_FULL) != 0u))) {
+    if (FULL && (p.b[R_RELIEF_MORE].y > 0.0 || p.b[R_BEVEL].x > 0.0
+                 || (p.flags.x & F_FULL) != 0u)) {
         return false;
     }
     let rel = p.b[R_RELIEF];
@@ -1598,7 +1602,6 @@ fn calm_sheet(group: vec2<u32>) -> bool {
     return miss < 0.01 * px_mm;
 }
 
-// The element whose slow light is held: the grating, or flakes' or dots' field.
 fn calm_element(sh: Sheet) -> Px {
     var px = sh.px;
     if (MATERIAL == 2u) {
@@ -1678,11 +1681,13 @@ fn held_slow(index: u32) -> Slow {
 fn holographic_foil(@builtin(global_invocation_id) gid: vec3<u32>,
                     @builtin(workgroup_id) group: vec3<u32>,
                     @builtin(local_invocation_index) index: u32) {
-    if (index == 0u) {
-        atomicStore(&seen, 0u);
-        atomicStore(&restless, 0u);
+    if (SHARES) {
+        if (index == 0u) {
+            atomicStore(&seen, 0u);
+            atomicStore(&restless, 0u);
+        }
+        hr_clear(index);
     }
-    hr_clear(index);
     let dims = textureDimensions(src);
     let xy = vec2<i32>(gid.xy);
     let inside = all(gid.xy < dims);
@@ -1690,11 +1695,14 @@ fn holographic_foil(@builtin(global_invocation_id) gid: vec3<u32>,
     if (inside) {
         s = textureLoad(src, xy, 0);
     }
-    if (s.a > 0.0) {
-        atomicStore(&seen, 1u);
+    var calm = false;
+    if (SHARES) {
+        if (s.a > 0.0) {
+            atomicStore(&seen, 1u);
+        }
+        gather_relief(group.xy, index);
+        calm = hold_slow(group.xy, index);
     }
-    gather_relief(group.xy, index);
-    let calm = hold_slow(group.xy, index);
     if (!inside) {
         return;
     }

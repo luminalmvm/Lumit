@@ -115,13 +115,17 @@ impl RotoKey {
     ) -> Self {
         let mut media = [0u8; 16];
         media.copy_from_slice(&media_hash.finalize().as_bytes()[..16]);
-        let mut run = [0u8; 16];
-        run.copy_from_slice(&lumit_core::roto::key_hash(block, settings)[..16]);
         RotoKey {
             media,
-            run,
+            run: Self::run_of(block, settings),
             rendered,
         }
+    }
+
+    fn run_of(block: &RotoBlock, settings: RotoSettings) -> [u8; 16] {
+        let mut run = [0u8; 16];
+        run.copy_from_slice(&lumit_core::roto::key_hash(block, settings)[..16]);
+        run
     }
 
     fn prefix(&self) -> String {
@@ -1023,11 +1027,8 @@ pub(crate) fn run(job: RotoJob, cancel: &AtomicBool) {
     let key = job.key;
     let dir = cache_dir();
 
-    if let Some(hit) = key
-        .zip(dir.as_deref())
-        .filter(|_| !job.rereads())
-        .and_then(|(key, d)| read_sidecar(d, key))
-    {
+    let found = dir.as_deref().filter(|_| !job.rereads());
+    if let Some(hit) = found.and_then(|d| read_sidecar(d, filed::filed(d, &job)?)) {
         // A whole run answers anybody, and a partial one answers a warm pass
         // and a stop-after ask it already reaches. A **Propagate** over a
         // partial run falls through instead: the resume §6 promises, with the
@@ -1607,6 +1608,8 @@ pub fn warm(jobs: Vec<RotoJob>) {
             }
         });
 }
+
+pub(crate) mod filed;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

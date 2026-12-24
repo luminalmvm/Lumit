@@ -223,16 +223,14 @@ pub(crate) fn register_effects() -> (Vec<String>, Vec<String>) {
     (added, skipped)
 }
 
-/// Stop the plugin processes of the installed extension `id`'s OFX bundles,
-/// so its files can be replaced or deleted. Its OFX effects answer identity
-/// until Lumit starts again.
+/// Have an extension's OFX plugin processes stopped when its files are about
+/// to be replaced or deleted. Its OFX effects answer identity until Lumit
+/// starts again. One whose install or removal is refused keeps running.
 #[frb(ignore)]
-fn release(id: &str) {
-    for installed in lumit_extensions::scan() {
-        if installed.manifest.id == id {
-            lumit_ofx::discover::stop_brokers(&installed.path);
-        }
-    }
+fn release_when_replaced() {
+    lumit_extensions::before_files_go(|place| {
+        lumit_ofx::discover::stop_brokers(place);
+    });
 }
 
 /// The plugin scan's standard options, with the OFX bundles every installed
@@ -336,9 +334,7 @@ pub fn extension_inspect_package(path: String) -> BridgeExtensionOutcome {
 #[must_use]
 pub fn extension_install(folder: String) -> BridgeExtensionOutcome {
     let folder = Path::new(&folder);
-    if let Ok(manifest) = lumit_extensions::inspect(folder) {
-        release(&manifest.id);
-    }
+    release_when_replaced();
     let installed = lumit_extensions::install(folder);
     if let Ok(installed) = &installed {
         offer_bundles(std::slice::from_ref(installed));
@@ -355,9 +351,7 @@ pub fn extension_install(folder: String) -> BridgeExtensionOutcome {
 #[must_use]
 pub fn extension_install_package(path: String, folder: Option<String>) -> BridgeExtensionOutcome {
     let (path, into) = (Path::new(&path), folder.as_deref().map(Path::new));
-    if let Ok(manifest) = lumit_extensions::package::read_package(path) {
-        release(&manifest.id);
-    }
+    release_when_replaced();
     let installed = lumit_extensions::package::install_package(path, into);
     if let Ok(installed) = &installed {
         offer_bundles(std::slice::from_ref(installed));
@@ -406,7 +400,7 @@ pub enum BridgeExtensionRemoval {
 /// Not sync: a folder of pictures takes a moment to delete.
 #[must_use]
 pub fn extension_remove(id: String) -> BridgeExtensionRemoval {
-    release(&id);
+    release_when_replaced();
     let removed = match lumit_extensions::remove(&id) {
         Ok(()) => BridgeExtensionRemoval::Removed,
         Err(ExtensionError::Missing) => BridgeExtensionRemoval::Missing,

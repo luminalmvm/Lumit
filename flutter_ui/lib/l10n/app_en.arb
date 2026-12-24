@@ -2072,7 +2072,7 @@
   "@easingNameYours": {
     "description": "Easing editor: the placeholder in the field that appears when a drawn shape is being saved, or one of the user's own is being renamed. The field is narrow — keep it to three or four words."
   },
-  "easingNeedsTheValueLens": "Value lens only",
+  "easingNeedsTheValueLens": "Value graph only",
   "@easingNeedsTheValueLens": {
     "description": "Easing panel: the tooltip on a greyed Apply button, saying why it cannot be pressed. The graph editor is showing its speed lens, and a shape is drawn against value travel. Keep it to one short sentence — it sits in a narrow panel."
   },
@@ -6731,8 +6731,8 @@
   "@fxHorizontal": {
     "description": "Effect controls — a Displacement option on Turbulent displace, and an Orientation option on Lens distort."
   },
-  "fxHorizontalPhaseShift": "Horizontal phase shift",
-  "@fxHorizontalPhaseShift": {
+  "fxVerticalPhaseShift": "Vertical phase shift",
+  "@fxVerticalPhaseShift": {
     "description": "Effect controls — a control on Tile."
   },
   "fxHighlights": "Highlights",
@@ -13026,9 +13026,9 @@
   "@settingsRetimeValuesInSeconds": {
     "description": "Settings window: the name of one setting."
   },
-  "settingsShowTheToneMapButton": "Show the tone map button",
+  "settingsShowTheToneMapButton": "Show Tone mapping",
   "@settingsShowTheToneMapButton": {
-    "description": "Settings window: the name of one setting."
+    "description": "Settings window: the name of the setting that adds a Tone mapping row to the Viewer's colour pipeline menu."
   },
   "settingsSmoothThePictureWhenZoomed": "Smooth the picture when zoomed in",
   "@settingsSmoothThePictureWhenZoomed": {
@@ -14017,7 +14017,7 @@
   "@tipLabelNoColour": {
     "description": "Tooltip on the neutral colour chip in the Project panel's row menu, when no folder above the item has a colour: picking it leaves the item untagged. One or two words."
   },
-  "tipLaneView": "Lane view",
+  "tipLaneView": "Layer view",
   "@tipLaneView": {
     "description": "Tooltip: show layers as bars against time. One or two words."
   },
@@ -20842,7 +20842,7 @@
       }
     }
   },
-  "graphKeyHint": "f{frame} · {value} · {inPct} / {outPct} %",
+  "graphKeyHint": "F{frame} · {value} · {inPct} / {outPct} %",
   "@graphKeyHint": {
     "description": "Graph editor: the small readout pill beside the one selected keyframe, saying which frame it sits on, the value it holds, and the influence of its incoming and outgoing eases in per cent. Very small mono type; the middle dots separate the parts.",
     "placeholders": {
@@ -21965,6 +21965,10 @@
   "badgeLfxStruckOff": "This effect is switched off until Lumit restarts",
   "@badgeLfxStruckOff": {
     "description": "Calm badge at the top of an effect's card in the Effect controls panel, for an extension's shader effect that was running when the graphics card stopped responding twice. Lumit switched it off for the rest of this run; the layer still composites, showing the picture unchanged."
+  },
+  "badgeFileUnusable": "This file is missing or can’t be used",
+  "@badgeFileUnusable": {
+    "description": "Calm badge at the top of a LUT or OCIO file transform effect's card in the Effect controls panel, when its file is missing, cannot be read or is not a kind the effect can use, such as a 1D LUT. The layer still composites, showing the picture unchanged. The file's path appears beneath it."
   },
   "badgeShaderFailed": "This shader did not compile",
   "@badgeShaderFailed": {
@@ -23426,6 +23430,22 @@
   "groupDuplicateRefused": "The group could not be duplicated.",
   "@groupDuplicateRefused": {
     "description": "Notice after a group copy fails"
+  },
+  "actionNeedsPinLayer": "Pick a Pin layer and analyse the shot first.",
+  "@actionNeedsPinLayer": {
+    "description": "Notice when Create corner pin or Create transform keys on Planar track is pressed and nothing can be made, because the Pin layer row is empty or the shot has not been analysed."
+  },
+  "actionNotStarted": "Couldn’t start. Another analysis may be running, or the file can’t be read.",
+  "@actionNotStarted": {
+    "description": "Notice when Analyse, Propagate, Bake or Learn on an effect is pressed and the engine refuses, because one analysis is already running or the layer's media cannot be read."
+  },
+  "rotationOrderNeedsNumbers": "An expression drives a rotation, so the order can’t change.",
+  "@rotationOrderNeedsNumbers": {
+    "description": "Notice when 'Rotate X, then Y, then Z' is chosen while an expression works out one of the layer's rotations."
+  },
+  "controlsFull": "A template can hold 256 controls.",
+  "@controlsFull": {
+    "description": "Notice when Add to controls is chosen on a graphics template that already has as many controls as one can hold."
   },
   "layerIsLocked": "The layer is locked. Unlock it first.",
   "@layerIsLocked": {
@@ -25351,7 +25371,7 @@
   "@tourNext": {
     "description": "Guided tour: button on a step's card that moves to the step after. One word."
   },
-  "tourProjectBody": "Everything in the project is listed here. Import footage with the button at the bottom, double-clicking, or drop files onto the panel.",
+  "tourProjectBody": "Everything in the project is listed here. Import footage with the button at the bottom, by double-clicking, or by dropping files onto the panel.",
   "@tourProjectBody": {
     "description": "Guided tour: the card beside the Project panel. Two sentences at most."
   },
@@ -25363,7 +25383,7 @@
   "@tourToolsTitle": {
     "description": "Guided tour: title of the card beside the tool bar."
   },
-  "tourToolsBody": "Click a tool to pick it. A tool with a mark in its corner has more behind it. Accessed by right-clicking or holding the button.",
+  "tourToolsBody": "Click a tool to pick it. A tool with a mark in its corner has more behind it. Right-click or hold the button to see them.",
   "@tourToolsBody": {
     "description": "Guided tour: the card beside the tool bar. The mark is the small triangle in a tool button's corner. Two sentences at most."
   },
@@ -26601,7 +26621,7 @@
       }
     }
   },
-  "extensionCanPanel": "Show its own panel, and a line at the bottom of the window",
+  "extensionCanPanel": "Show its own panel, and a line at the top of the window",
   "@extensionCanPanel": {
     "description": "Last line of the It can list in the extension install question, shown for every extension."
   },
@@ -35661,6 +35681,10 @@
   "@gradeLutExported": {
     "description": "Notice when the shot's grade has been written as a LUT."
   },
+  "gradeNothingToRead": "There was no picture to read",
+  "@gradeNothingToRead": {
+    "description": "Notice when Auto balance, Match to or Match chart could not work out a grade, because the shot has no picture at that frame. Nothing was changed."
+  },
   "gradeLutFailed": "The LUT could not be written",
   "@gradeLutFailed": {
     "description": "Notice when writing the LUT failed, for instance a folder that will not take the file."
@@ -36506,7 +36530,7 @@
   },
   "textAnimatorAdvanced": "Advanced",
   "@textAnimatorAdvanced": {
-    "description": "Twirl over a selector's less used rows: Based on, Mode, Shape, the eases, Units and Randomize order."
+    "description": "Twirl over a selector's less used rows: Based on, Mode, Shape, the eases, Units and Randomise order."
   },
   "textAnimatorModeIntersect": "Intersect",
   "@textAnimatorModeIntersect": {
@@ -36544,7 +36568,7 @@
   "@textAnimatorUnitsIndex": {
     "description": "Option in a Range selector's Units: letters (or words, or lines) counted from 0."
   },
-  "textAnimatorRandomize": "Randomize order",
+  "textAnimatorRandomize": "Randomise order",
   "@textAnimatorRandomize": {
     "description": "Row label of a checkbox: a Range selector reaches the letters in an order of their own for each Seed."
   },
@@ -39403,6 +39427,26 @@
   "fxNatural": "Natural",
   "@fxNatural": {
     "description": "Effect controls — a slider on Vignette's Lens model: how much of a lens's natural falloff towards the edges to apply."
+  },
+  "flareGroupCinema": "Cinema",
+  "@flareGroupCinema": {
+    "description": "Flare window: a group of built-in flares, those of anamorphic and cinema lenses."
+  },
+  "flareGroupSciFi": "Sci-fi",
+  "@flareGroupSciFi": {
+    "description": "Flare window: a group of built-in flares, those of science fiction films."
+  },
+  "flareGroupStage": "Stage",
+  "@flareGroupStage": {
+    "description": "Flare window: a group of built-in flares, those of stage lights."
+  },
+  "flareGroupSun": "Sun",
+  "@flareGroupSun": {
+    "description": "Flare window: a group of built-in flares, those of the sun."
+  },
+  "flareGroupSubtle": "Subtle",
+  "@flareGroupSubtle": {
+    "description": "Flare window: a group of built-in flares, the faint ones."
   },
   "fxClipRadius": "Clip radius",
   "@fxClipRadius": {

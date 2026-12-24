@@ -1451,7 +1451,8 @@ class LumitUiState extends ChangeNotifier {
     }
   }
 
-  void requestFrame() {
+  void requestFrame({int? changed}) {
+    _askedFor.remove(changed);
     if (playing.value) return;
     if (viewerSuspended.value) return;
     _releaseClosedViews();
@@ -1527,7 +1528,7 @@ class LumitUiState extends ChangeNotifier {
         (_drafting(view) ? 0.5 : 1);
     final stamp = '${comp.internalid}/$frame/$scale/${model.heldRevision}/'
         '${view.look.stops}/${view.look.toneMap}/${view.region}/'
-        '${view.colourView}/$viewerPrefixStamp';
+        '${view.colourView}/${view.id == views.activeId ? viewerPrefixStamp : ''}';
     if (!force && _askedFor[view.engineId] == stamp) return;
     _askedFor[view.engineId] = stamp;
     // Its 3D view first, should it have moved to a comp it looks at another
@@ -1882,7 +1883,9 @@ class LumitUiState extends ChangeNotifier {
   /// back. **Not part of the arrangement**: it is a way of looking at one for
   /// a moment, so it is not written down and a restart opens as it was.
   void toggleMaximisedPane([PaneId? pane]) {
-    final want = pane ?? activePane.value;
+    final want = pane != null && panesIn(workspace.dock).contains(pane)
+        ? pane
+        : activePane.value;
     if (want == null) return;
     maximisedPane.value =
         shownMaximised(workspace.dock, maximisedPane.value, want) ? null : want;
@@ -3275,7 +3278,8 @@ class LumitUiState extends ChangeNotifier {
     // the controls file has no other way to reach the store.
     modalPlacementStore = this.workspace;
     templateControls.follow(model, () => _selectedComp,
-        edited: _app.notifyDocumentChanged);
+        edited: _app.notifyDocumentChanged,
+        full: () => _app.postNotice(l10n.controlsFull));
     selectedLayer.addListener(_syncSelection);
     selectedLayers.addListener(_noteClickOrder);
     this.workspace.presetApplied.addListener(_onPresetApplied);
@@ -3367,7 +3371,7 @@ class LumitUiState extends ChangeNotifier {
           unawaited(showWindow());
           return AppExitResponse.cancel;
         }
-        if (!(await _app.askQuitExporting?.call() ?? true)) {
+        if (!await _app.askBeforeQuitting()) {
           return AppExitResponse.cancel;
         }
         // The window stays open while the question is up. The platform waits
@@ -3465,7 +3469,6 @@ class LumitUiState extends ChangeNotifier {
         _askFactsAgain();
       }
     });
-    var noGraphics = false;
     sub = state.onWorkerResponse.listen((msg) {
       // The opening card waits for the first frame and its bar follows that
       // frame. Every frame asked for ends with a finished report, so a first
@@ -3553,7 +3556,6 @@ class LumitUiState extends ChangeNotifier {
         case WorkerResponse_DeviceReset():
           state.postNotice(l10n.graphicsDeviceReset);
         case WorkerResponse_NoGraphics():
-          noGraphics = true;
           state.postNotice(l10n.graphicsUnavailable,
               error: true, sticky: true);
         case WorkerResponse_PlainStart(:final untilDriverChanges):
@@ -3564,15 +3566,6 @@ class LumitUiState extends ChangeNotifier {
         case WorkerResponse_FrameOverBudget(:final field0):
           onFrameOverBudget?.call(field0);
       }
-    }, onDone: () {
-      // The engine's render worker has finished for good — it could not build
-      // a renderer at all, or it faulted on every attempt at one. There will
-      // never be another frame on this stream, and *that* is what has to be
-      // said out loud: an editor whose preview has quietly stopped looks
-      // identical to one that is merely busy, and the opening card waits on the
-      // first reply for ever rather than admitting it is not coming.
-      state.previewReady();
-      if (!noGraphics) state.postNotice(l10n.previewStopped);
     });
   }
 
@@ -5958,6 +5951,8 @@ class LumitUiState extends ChangeNotifier {
       // playhead and its selection all belong to a project no longer loaded.
       openComps.clear();
       clearSelection();
+      selectedProjectItem.value = null;
+      selectedProjectItems.value = const [];
       playheadFrame.value = 0;
       viewerLooks.clear();
       grade.compareWith(null);
@@ -5970,9 +5965,14 @@ class LumitUiState extends ChangeNotifier {
       // project content, and their engine ids belong to a worker that has
       // stopped (docs/impl/multi-viewer.md §4.2).
       views.restore(null, null);
+      for (final controller in _controllers.values) {
+        unawaited(controller.dispose());
+      }
       _controllers.clear();
       _viewTextures.clear();
       _askedFor.clear();
+      _viewportAsked.clear();
+      _viewportWaiting.clear();
       _pushedCamera.clear();
       // Another project's colour config names another project's views.
       _colourView = null;

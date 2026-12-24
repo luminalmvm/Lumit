@@ -225,6 +225,7 @@ pub struct AudioChain {
     pub offset_s: f64,
     /// Where the layer's comp starts on the mixed timeline.
     pub base_s: f64,
+    pub jobs: std::sync::OnceLock<Arc<Vec<AudioJob>>>,
 }
 
 /// As [`DrivenVolume`]'s: two chains that would process the same sound compare
@@ -233,7 +234,8 @@ impl PartialEq for AudioChain {
     fn eq(&self, other: &Self) -> bool {
         self.comp == other.comp
             && self.layer == other.layer
-            && (Arc::ptr_eq(&self.doc, &other.doc) || !expressed(&self.effects))
+            && (Arc::ptr_eq(&self.doc, &other.doc)
+                || !(expressed(&self.effects) || expressed(&self.graph.nodes) || self.hears()))
             && self.effects == other.effects
             && self.graph == other.graph
             && self.offset_s == other.offset_s
@@ -248,31 +250,50 @@ impl AudioJob {
         use lumit_core::anim::{Animation, Property};
         let worked_out = |p: &Property| matches!(p.animation, Animation::Expression(_));
         let clip = |fade: &Option<ClipFade>| fade.as_ref().is_some_and(|f| worked_out(&f.gain));
-        let wired = self.driven.as_ref().map(|d| &d.graph.nodes[..]);
+        let wired =
+            |d: &Option<Arc<DrivenVolume>>| d.as_ref().is_some_and(|d| expressed(&d.graph.nodes));
         [&self.volume, &self.pan].into_iter().any(worked_out)
             || clip(&self.fade)
-            || self
-                .carriers
-                .iter()
-                .any(|c| worked_out(&c.volume) || worked_out(&c.pan) || clip(&c.fade))
-            || wired.is_some_and(expressed)
+            || self.carriers.iter().any(|c| {
+                worked_out(&c.volume) || worked_out(&c.pan) || clip(&c.fade) || wired(&c.driven)
+            })
+            || wired(&self.driven)
     }
 }
 
 #[must_use]
 pub fn expressed(effects: &[lumit_core::model::EffectInstance]) -> bool {
     use lumit_core::{anim::Animation, model::EffectValue};
+    const READERS: [&str; 4] = ["expression", "measure", "layer_points", "points_sample"];
     let mut rows = effects.iter().flat_map(|e| &e.params);
     rows.any(|p| {
         matches!(&p.value, EffectValue::Float(v)
             if matches!(v.animation, Animation::Expression(_)))
-    })
+    }) || effects
+        .iter()
+        .any(|e| READERS.contains(&e.effect.match_name.as_str()))
 }
 
 impl AudioChain {
     #[must_use]
     pub fn beat_grid(&self) -> Option<lumit_core::markers::BeatGrid> {
         self.doc.comp(self.comp).and_then(|comp| comp.beat_grid)
+    }
+
+    #[must_use]
+    pub fn hears(&self) -> bool {
+        const HEARERS: [&str; 2] = ["audio_level", "beat_trigger"];
+        let mut nodes = self.graph.nodes.iter();
+        nodes.any(|n| HEARERS.contains(&n.effect.match_name.as_str()))
+    }
+
+    pub(super) fn tap(&self, t_comp: f64) -> Option<crate::audio_tap::DocumentAudio<'_>> {
+        use crate::audio_tap::DocumentAudio;
+        let comp = self.doc.comp(self.comp).filter(|_| self.hears())?;
+        let jobs = self
+            .jobs
+            .get_or_init(|| Arc::clone(DocumentAudio::pre_duck(&self.doc, comp, t_comp).jobs()));
+        Some(DocumentAudio::pre_duck_with(&self.doc, comp, t_comp, jobs))
     }
 }
 
@@ -394,6 +415,7 @@ pub struct Carrier {
     /// The ramps and the level of the Sequence clip a nested comp plays
     /// through, on everything the comp sounds. `None` for a Precomp layer.
     pub fade: Option<ClipFade>,
+    pub driven: Option<Arc<DrivenVolume>>,
     /// The Precomp layer's own **rack**, where it holds anything that sounds:
     /// the bus chain (docs/09 §3.1). Everything arriving through this
     /// carrier is summed first and run through it, and this carrier's Volume
