@@ -483,7 +483,8 @@ impl Hub {
         if self.fetch(&wanted, None) {
             return;
         }
-        if self.patient && self.links.lock().is_empty() {
+        let held = |item| !self.holders(item).is_empty();
+        if self.patient && (self.links.lock().is_empty() || wanted.item().is_some_and(held)) {
             self.wait(wanted);
         } else {
             self.footage.told(News::Refused { wanted });
@@ -494,6 +495,12 @@ impl Hub {
         let mut waiting = self.waiting.lock();
         if !waiting.contains(&wanted) {
             waiting.push(wanted);
+        }
+    }
+
+    fn ask_or_wait(self: &Arc<Self>, peer: u32, wanted: Wanted) {
+        if !self.ask(peer, wanted.clone()) {
+            self.wait(wanted);
         }
     }
 
@@ -649,7 +656,7 @@ impl Hub {
                 std::mem::take(&mut *self.waiting.lock())
             };
             for wanted in again.into_iter().chain(waited) {
-                self.ask(peer, wanted);
+                self.ask_or_wait(peer, wanted);
             }
             self.ask_more(peer);
             receiver.patience(QUIET);
