@@ -611,3 +611,88 @@ fn the_effect_kernel_reads_a_table_as_the_display_pass_does() {
         }
     }
 }
+
+#[test]
+fn an_environment_follows_the_projects_working_space() {
+    use lumit_core::model::{LightDef, LightKind, WorkingSpace};
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        eprintln!("no adapter here, skipping");
+        return;
+    };
+    let matrix =
+        lumit_colour::matrix::rgb_to_rgb(&lumit_colour::matrix::AP1, &lumit_colour::matrix::AP0)
+            .unwrap();
+    let rows: Vec<String> = matrix
+        .chunks(4)
+        .take(3)
+        .map(|r| format!("{}, {}, {}, 0", r[0], r[1], r[2]))
+        .collect();
+    let config = format!(
+        r"
+ocio_profile_version: 2
+roles:
+  aces_interchange: ap0
+  scene_linear: acescg
+displays:
+  sRGB:
+    - !<View> {{name: Raw, colorspace: acescg}}
+colorspaces:
+  - !<ColorSpace>
+    name: ap0
+  - !<ColorSpace>
+    name: acescg
+    to_scene_reference: !<MatrixTransform> {{matrix: [{}, 0, 0, 0, 1]}}
+",
+        rows.join(", ")
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.ocio");
+    std::fs::write(&path, config).unwrap();
+
+    let (doc, comp) = reference_comp(Some(&path));
+    let mut doc = (*doc).clone();
+    if let Some(ProjectItem::Composition(c)) = doc.items.iter_mut().find(|item| item.id() == comp) {
+        let c = std::sync::Arc::make_mut(c);
+        for layer in &mut c.layers {
+            layer.switches.visible = false;
+        }
+        let mut light = LightDef {
+            kind: LightKind::Environment,
+            ..LightDef::default()
+        };
+        light.environment.source = Some(c.layers[0].id);
+        light.environment.background = true;
+        let mut layer = c.layers[0].clone();
+        layer.id = Uuid::now_v7();
+        layer.switches.visible = true;
+        layer.kind = LayerKind::Light {
+            light: Box::new(light),
+        };
+        c.layers.insert(0, layer);
+    }
+    let mut shown = |space: WorkingSpace| {
+        let mut doc = doc.clone();
+        doc.colour.working_space = space;
+        let doc = std::sync::Arc::new(doc);
+        r.sync_colour(&doc);
+        assert!(r.colour().loaded().is_some_and(|l| l.usable()));
+        r.set_colour_view(None);
+        r.set_colour_output(None);
+        let drawn = r.render_preview(&doc, comp, 0, Quality::default(), 1.0);
+        drawn.unwrap().0
+    };
+    let ours = shown(WorkingSpace::default());
+    let theirs = shown(WorkingSpace::ConfigSceneLinear);
+    assert!(
+        ours[0] > ours[2] + 40,
+        "the picture shows: {:?}",
+        &ours[..4]
+    );
+    let most = ours.iter().zip(&theirs).map(|(a, b)| a.abs_diff(*b)).max();
+    assert!(
+        most <= Some(3),
+        "{most:?}: {:?} {:?}",
+        &ours[..4],
+        &theirs[..4]
+    );
+}
