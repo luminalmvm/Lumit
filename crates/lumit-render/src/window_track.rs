@@ -111,7 +111,9 @@ fn follow(
         }
         report(i, total);
         // The frame showing at that moment, as the planar track picks it.
-        let n = (t * fps).round().max(0.0).min(last as f64) as usize;
+        let n = lumit_core::pixels::nearest_frame(*t, fps)
+            .max(0.0)
+            .min(last as f64) as usize;
         let Some(luma) = frames.luma(n) else {
             end = WindowEnd::Lost;
             break;

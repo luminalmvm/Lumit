@@ -414,7 +414,7 @@ fn solved_frame(
     if !range.fps.is_finite() || range.fps <= 0.0 || range.last_frame < range.first_frame {
         return None;
     }
-    let asked = (st * range.fps).round();
+    let asked = crate::pixels::nearest_frame(st, range.fps);
     // Past `i64`'s reach is past any solve's reach, and saturating is the same
     // answer as clamping would have been.
     #[allow(clippy::cast_possible_truncation)]

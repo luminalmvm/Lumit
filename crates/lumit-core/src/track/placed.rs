@@ -88,7 +88,7 @@ pub(super) fn quads(
         if !st.is_finite() {
             continue;
         }
-        let asked = (st * range.fps).round();
+        let asked = crate::pixels::nearest_frame(st, range.fps);
         #[allow(clippy::cast_possible_truncation)]
         let asked = asked.clamp(i64::MIN as f64, i64::MAX as f64) as i64;
         let Some(quad) =

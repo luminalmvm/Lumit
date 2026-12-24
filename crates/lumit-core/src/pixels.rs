@@ -597,6 +597,13 @@ pub fn dissolve_f32(top: &mut [u8], under: Option<&[u8]>, gain: f64) {
     }
 }
 
+const HALF_WAY: f64 = 1e-6;
+
+#[must_use]
+pub fn nearest_frame(source_time: f64, fps: f64) -> f64 {
+    (source_time * fps + HALF_WAY).round()
+}
+
 /// Which source frame(s) show `source_time` seconds of footage at `fps` over
 /// `frames` frames. Nearest → `(frame, None)`. Blend → `(floor, Some((ceil,
 /// weight)))` where `weight` is how far past `floor` the moment sits (0 at the
@@ -616,8 +623,8 @@ pub fn frame_pick(
     if !blend {
         // Nearest shows the native frame at the source time — conform is a
         // blend/flow concept and never applies here.
-        let pos = (source_time * fps).max(0.0);
-        return ((pos.round() as usize).min(last), None);
+        let near = nearest_frame(source_time, fps).max(0.0);
+        return ((near as usize).min(last), None);
     }
     // The sampling rate: a conform rate below the native one makes
     // flow bracket source frames spaced further apart — real motion for
@@ -628,9 +635,11 @@ pub fn frame_pick(
         _ => fps,
     };
     let v = (source_time * r).max(0.0);
+    let on = v.round();
+    let v = if (v - on).abs() < HALF_WAY { on } else { v };
     let floor_v = v.floor();
     let w = (v - floor_v) as f32;
-    let to_native = |vi: f64| (((vi / r) * fps).round().max(0.0) as usize).min(last);
+    let to_native = |vi: f64| (nearest_frame(vi / r, fps).max(0.0) as usize).min(last);
     let a = to_native(floor_v);
     let b = to_native(floor_v + 1.0);
     if a == b || w <= 0.0 {
@@ -705,6 +714,31 @@ mod tests {
         let (c, w) = b.unwrap();
         assert_eq!(c, 31);
         assert!((w - 0.51).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_moment_half_way_between_two_frames_always_shows_the_later() {
+        for (num, den, speed) in [
+            (30, 1, 1.0),
+            (25, 1, 1.0),
+            (30_000, 1001, 1.0),
+            (25, 1, 0.5),
+            (30_000, 1001, 0.5),
+        ] {
+            let native = crate::time::FrameRate::new(num, den).unwrap();
+            let doubled = if speed == 1.0 { num * 2 } else { num };
+            let comp = crate::time::FrameRate::new(doubled, den).unwrap();
+            for frame in 0..6000 {
+                let t = comp.time_of_frame(frame).unwrap().0.to_f64() * speed;
+                let shown = usize::try_from((frame + 1) / 2).unwrap();
+                let picked = frame_pick(t, native.fps(), 9000, false, None);
+                assert_eq!(picked, (shown, None), "{num}/{den} at {speed}: {frame}");
+                if frame % 2 == 0 {
+                    let mixed = frame_pick(t, native.fps(), 9000, true, None);
+                    assert_eq!(mixed, (shown, None), "{num}/{den} at {speed}: {frame}");
+                }
+            }
+        }
     }
 
     #[test]

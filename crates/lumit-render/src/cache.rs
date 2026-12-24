@@ -297,7 +297,8 @@ impl Stamper<'_> {
             return Some((format!("audio#{}", media.relative_path), 0));
         }
         let (fps, width, _height, frames) = probe.video()?;
-        let source_frame = ((lt * fps).round().max(0.0) as usize).min(frames.saturating_sub(1));
+        let source_frame = (lumit_core::pixels::nearest_frame(lt, fps).max(0.0) as usize)
+            .min(frames.saturating_sub(1));
         // Key at the SPECIFIED resolution: draft frames are never cached, so
         // the content-hash key always represents the settled resolution.
         let settled = Quality {

@@ -107,7 +107,7 @@ impl Reader<'_> {
         };
         let lock = (choice(inst, "result", 0) == RESULT_NO_MOTION).then(|| {
             let src = self.layer.source_time_at(self.float("reference", 0.0, 0.0));
-            (src * rate).round() as i64
+            crate::pixels::nearest_frame(src, rate) as i64
         });
         let edges = match choice(inst, "edges", EDGES_DEFAULT) {
             0 => Edges::Show,
@@ -164,7 +164,7 @@ impl Reader<'_> {
         let mut seen = vec![false; times.len()];
         for n in first_frame..last_frame {
             let lt = crate::time::layer_time(n as f64 / fps, layer.start_offset.0);
-            let at = (layer.source_time_at(lt) * rate).round() as i64 - a.first;
+            let at = crate::pixels::nearest_frame(layer.source_time_at(lt), rate) as i64 - a.first;
             if let Some(i) = usize::try_from(at)
                 .ok()
                 .filter(|&i| i < times.len() && !seen[i])

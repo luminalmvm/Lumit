@@ -46,7 +46,8 @@ pub fn pair(
     let first = at.floor();
     let phase = (at - first) as f32;
     let last = ((nested.duration.0.to_f64() * native).ceil() - 1.0).max(0.0);
-    let on_frame = |v: f64| ((v / rate) * native).round().clamp(0.0, last) / native;
+    let on_frame =
+        |v: f64| crate::pixels::nearest_frame(v / rate, native).clamp(0.0, last) / native;
     let (a, b) = (on_frame(first), on_frame(first + 1.0));
     (phase > 0.0 && a < b).then_some((a, b, phase))
 }
