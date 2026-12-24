@@ -178,6 +178,10 @@ fn run_plan(
         return None;
     }
     kept.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let casts = |l: &CompLayerDraw| l.lights.iter().any(|g| g.shadow_darkness > 0.0);
+    if layers.iter().any(casts) {
+        lumit_core::largest_picture::keep(&mut kept, MAX_SHADOW_CASTERS);
+    }
     kept.truncate(MAX_SHADOW_CASTERS);
     kept.sort_by_key(|k| k.1);
     let mut own = vec![None; layers.len()];

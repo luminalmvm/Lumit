@@ -268,7 +268,7 @@ impl Realiser<'_> {
         );
         // The shafts: every casting 3D layer cuts every light that casts.
         let shadowed = lights.iter().any(|(l, _)| l.shadow_darkness > 0.0);
-        let casting: Vec<(&wgpu::Texture, CasterPlane)> = layers
+        let mut casting: Vec<(&wgpu::Texture, CasterPlane)> = layers
             .iter()
             .zip(textures)
             .zip(grown)
@@ -281,9 +281,9 @@ impl Realiser<'_> {
                     && l.material.casts_shadows != LightingShadows::Off
                     && l.opacity > 0.0
             })
-            .take(MAX_SHADOW_CASTERS)
             .map(|((l, t), g)| (t, caster_plane(t, l, *g)))
             .collect();
+        lumit_core::largest_picture::keep(&mut casting, MAX_SHADOW_CASTERS);
         let longest = casting
             .iter()
             .map(|(t, _)| t.width().max(t.height()))
