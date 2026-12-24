@@ -322,3 +322,26 @@ fn downsampling_weights_colour_by_alpha() {
     let want = [1.0f32, 0.0, 0.0, 0.25].map(f32::to_le_bytes).concat();
     assert_eq!(small.rgba, want);
 }
+
+#[test]
+fn a_painted_mask_outlives_a_vector_mask() {
+    for depth in [8, 16] {
+        let mut outline = vector_mask(&[(0.0, 0.0), (0.5, 0.0), (0.5, 1.0)]);
+        outline.1[7] = 0x04;
+        let layer = Layer {
+            mask: Some(([0, 0, 1, 3], 0, vec![0, 0, 255])),
+            mask_flags: 0x08,
+            painted_mask: Some(([0, 0, 1, 2], 0, vec![255, 0])),
+            blocks: vec![outline],
+            ..Layer::solid("Masked", [0, 0, 1, 3], RED)
+        };
+        let frame = pixels(&document(3, 1, depth, &[layer]), 0);
+        let size = frame.rgba.len() / 3;
+        let clear = |x: usize| {
+            frame.rgba[(x + 1) * size - size / 4..(x + 1) * size]
+                .iter()
+                .all(|b| *b == 0)
+        };
+        assert_eq!([0, 1, 2].map(clear), [false, true, true]);
+    }
+}

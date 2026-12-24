@@ -15,6 +15,8 @@ pub(super) struct Mask {
     pub(super) rendered: bool,
     pub(super) own: Softness,
     pub(super) vector: Softness,
+    pub(super) channel: i16,
+    painted: Option<(Rect, u8, bool)>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -37,6 +39,12 @@ impl Mask {
         let rect = r.rect()?;
         let default = r.u8()?;
         let flags = r.u8()?;
+        let painted = if r.pos()? + 18 <= end {
+            let (flags, default) = (r.u8()?, r.u8()?);
+            Some((r.rect()?, default, flags & 0x02 != 0))
+        } else {
+            None
+        };
         let (own, vector) = soft(r, flags, end).unwrap_or_default();
         Ok(Self {
             rect,
@@ -45,7 +53,20 @@ impl Mask {
             rendered: flags & 0x08 != 0,
             own,
             vector,
+            channel: -2,
+            painted,
         })
+    }
+
+    pub(super) fn undraw(&mut self, kept: bool) {
+        self.rendered = false;
+        match self.painted.filter(|_| kept) {
+            Some((rect, default, disabled)) => {
+                (self.rect, self.default, self.disabled) = (rect, default, disabled);
+                self.channel = -3;
+            }
+            None => self.disabled = true,
+        }
     }
 }
 
@@ -56,9 +77,6 @@ fn soft<R: Read + Seek>(
 ) -> Result<(Softness, Softness), MediaError> {
     if flags & 0x10 == 0 {
         return Ok(Default::default());
-    }
-    if r.pos()? + 18 <= end {
-        r.skip(18)?;
     }
     let params = r.u8()?;
     let mut read = |density: u8, feather: u8| -> Result<Softness, MediaError> {

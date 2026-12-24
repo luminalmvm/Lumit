@@ -46,7 +46,7 @@ pub(super) fn layer_rgba<R: Read + Seek>(
     }
 
     if let Some(mut mask) = layer.mask.filter(|m| !m.disabled) {
-        if let Some(channel) = layer.channels.iter().find(|c| c.id == -2) {
+        if let Some(channel) = layer.channels.iter().find(|c| c.id == mask.channel) {
             let plane = if mask.rect.is_empty() {
                 Vec::new()
             } else {
