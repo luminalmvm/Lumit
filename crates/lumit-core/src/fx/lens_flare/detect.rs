@@ -2,19 +2,27 @@ use super::params::{FlareLight, DETECT_TILE, MAX_SOURCES};
 use super::shape::{ShapeSums, ShapedLight, SHAPE_SPARE};
 
 /// The soft threshold gate: 0 at and below `threshold`, 1 at
-/// `threshold + softness`, smoothstep between. **One-sided by decision**: the
-/// threshold is the absolute scene-linear luma a pixel must EXCEED to flare
-/// at all. At 1.0 only over-range highlights flare; at 0.0 anything brighter
-/// than black does — and black itself never flares, which the earlier
-/// symmetric gate (open from `threshold - softness`) got wrong: at threshold
-/// 0 it let pure black through at half strength. Softness softens the onset
-/// *above* the line, never below it.
+/// `threshold + softness`, smoothstep between. Never open below the threshold,
+/// so black doesn't flare at a threshold of 0.
 pub fn threshold_gate(luma: f32, threshold: f32, softness: f32) -> f32 {
     if softness <= 0.0 {
         return f32::from(luma > threshold);
     }
     let t = ((luma - threshold) / softness).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
+}
+
+/// The [`threshold_gate`]'s width for a Threshold softness: the softness itself
+/// below white, where footage's clipped whites must flare in full, and the
+/// whole threshold at a quarter from white up. Two dim things crossing just
+/// past white would otherwise flash a whole flare on.
+pub fn threshold_fade(threshold: f32, softness: f32) -> f32 {
+    let wider = if threshold >= 1.0 {
+        4.0 * threshold
+    } else {
+        1.0 + 3.0 * threshold.max(0.0).powi(16)
+    };
+    softness.max(0.0) * wider
 }
 
 /// Matte-mode source detection (impl note §6), the CPU twin of the WGSL
