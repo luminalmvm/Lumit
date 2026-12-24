@@ -280,6 +280,7 @@ pub fn default_keymap() -> Keymap {
         row(Nodes, "F", "nodes.frame.selected"),
         row(Nodes, "Shift+F", "nodes.frame.all"),
         row(Nodes, "Mod+D", "effect.duplicate"),
+        row(Viewer, "Mod+D", "layer.duplicate"),
         row(Viewer, "Shift+/", "viewer.zoom.fit"),
         row(Viewer, "Mod+=", "viewer.zoom.in"),
         row(Viewer, "Mod+-", "viewer.zoom.out"),
