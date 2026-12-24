@@ -370,6 +370,11 @@ when the Precomp layer is scaled up. An ordinary Precomp layer shown larger than
 composition, by its own scale, a parent's or the camera, has the composition drawn at that
 size, up to about 4096 × 4096 pixels. Past that it is drawn at that size and scaled.
 
+Inside a collapsed precomp, [Echo](/effects/temporal/echo/),
+[Motion blur](/effects/temporal/motion-blur/), [Timewarp](/effects/temporal/timewarp/) and
+[Posterize time](/effects/temporal/posterize-time/) see what moves in a layer's picture, but not
+the layer's own Position, Scale and Rotation keys.
+
 The switch does nothing, and the layer draws as an ordinary Precomp layer, while any of
 these holds:
 
