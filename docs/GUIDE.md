@@ -171,7 +171,7 @@ A job shown as skipped had nothing to do. A change to `web-docs/` alone skips CI
 | | `frb` | the Flutter tests that load the engine |
 | | `app-linux` | the Flutter tests that open a project, an extension's page on a real window, a release build |
 | | `codegen` | regenerates the bridge and fails on any diff |
-| Changes in or beside `cfg` code for that system | `windows-lint`, `macos-lint` | clippy on Windows and on a Mac |
+| Files with `cfg` code for that system | `windows-lint`, `macos-lint` | clippy on Windows and on a Mac |
 | Pushes to `main` and `nightly` | `windows` | clippy, and the same tests as `linux` |
 | | `windows-render-1`, `-2` | the same tests as `linux-render-1` and `-2` |
 | | `macos` | the engine's tests, and the app with an extension's page |
@@ -183,8 +183,8 @@ A job shown as skipped had nothing to do. A change to `web-docs/` alone skips CI
 | | `ofx`, `ofx-fuzz` | the OFX host against real plugins, and under ASan |
 | | `deps` | licences, advisories, sources |
 
-A pull request that touches what a later job is about, such as `Cargo.lock` for `deps` or a function with
-`cfg(windows)` in it for `windows`, runs it early.
+A pull request that touches what a later job is about, such as `Cargo.lock` for `deps` or a change in or
+beside `cfg(windows)` code for `windows`, runs it early.
 
 When the checks after a merge or the daily ones fail, `report` opens an issue that names the jobs and the
 pull requests merged since they last passed. It closes the issue when they pass again. A job that GitHub
