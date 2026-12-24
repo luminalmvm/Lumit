@@ -6,6 +6,7 @@
 @group(1) @binding(25) var gas_cache_out: texture_storage_3d<rgba16float, write>;
 
 const GAS_FINE: i32 = 4;
+const GAS_INCH: f32 = 0.002;
 
 struct GasRng { s: u32 };
 
@@ -73,6 +74,14 @@ fn gas_bake_density(q: vec3<f32>, r: ptr<function, GasRng>) -> f32 {
   return f32((word >> (8u * u32(v.x % 4))) & 255u) * ((1.0 - GAS_ALBEDO * GAS_PEAK) / 255.0);
 }
 
+fn gas_bake_jump(q: vec3<f32>, pace: vec3<f32>, clear: f32) -> f32 {
+  let safe = select(pace, vec3<f32>(1e-12), abs(pace) < vec3<f32>(1e-12));
+  let at = floor(q);
+  let wall = select(at - (clear - 1.0) - GAS_INCH, at + clear + GAS_INCH, safe > vec3<f32>(0.0));
+  let out = (wall - q) / safe;
+  return min(out.x, min(out.y, out.z));
+}
+
 fn gas_bake_flight(o: vec3<f32>, d: vec3<f32>, r: ptr<function, GasRng>) -> f32 {
   let c = gas.clouds[0];
   let sigma = c.shape.w;
@@ -83,10 +92,8 @@ fn gas_bake_flight(o: vec3<f32>, d: vec3<f32>, r: ptr<function, GasRng>) -> f32 
   let size = gas_cell_size();
   let lo = vec3<f32>(c.cache_lo.x, 0.0, c.cache_lo.z);
   let pace = d / size;
-  let safe = select(pace, vec3<f32>(1e-12), abs(pace) < vec3<f32>(1e-12));
-  let inch = 1e-3 * min(size.x, min(size.y, size.z));
   loop {
-    if (t >= seg.y) { break; }
+    if (!(t < seg.y)) { break; }
     let q = (o + d * t - lo) / size;
     let at = floor(q);
     var cell = vec3<i32>(at);
@@ -99,8 +106,7 @@ fn gas_bake_flight(o: vec3<f32>, d: vec3<f32>, r: ptr<function, GasRng>) -> f32 
     }
     let clear = f32(gas_cache_occ[2u * gas_cell_count() + gas_cell_index(vec3<u32>(cell))]);
     if (clear > 0.0) {
-      let out = (select(at - (clear - 1.0), at + clear, d > vec3<f32>(0.0)) - q) / safe;
-      t += max(min(out.x, min(out.y, out.z)), 0.0) + inch;
+      t += gas_bake_jump(q, pace, clear);
       continue;
     }
     t += -log(1.0 - gas_rnd(r)) / sigma;
