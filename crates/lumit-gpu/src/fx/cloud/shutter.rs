@@ -1,4 +1,4 @@
-use super::{finite, CloudLayer, GasView, GpuGas};
+use super::{finite, CloudLayer, Gas, GasView, GpuGas};
 use crate::fx::volumetric::lens::MOST_TEXELS;
 use glam::Vec3;
 
@@ -9,6 +9,12 @@ pub(crate) struct Lens {
     pub(crate) reach: f32,
     pub(crate) focus: f32,
     pub(crate) widest: f32,
+}
+
+impl Gas {
+    pub(crate) fn ahead(&self) -> bool {
+        self.lens.is_some() || self.samples > 1
+    }
 }
 
 pub(super) fn lens(view: &GasView, clouds: &[&CloudLayer]) -> Option<Lens> {

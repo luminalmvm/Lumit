@@ -280,8 +280,8 @@ impl Compositor {
             })
         };
         let (add_from_a, add_from_b) = (add_bind(&a_view), add_bind(&b_view));
-        let soft = gas.filter(|g| g.lens.is_some()).zip(middle.as_ref());
-        let soft = soft.map(|(g, m)| self.gas_front(ctx, g, &g.whole, (tw, th), Front::Plane(m)));
+        let soft = gas.filter(|g| g.ahead()).zip(middle.as_ref());
+        let soft = soft.map(|(g, m)| self.gas_front(ctx, g, &g.whole, (tw, th), Front::Moving(m)));
         let mut encoder = ctx.encoder("mb-average");
         // The running sum starts at zero.
         encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

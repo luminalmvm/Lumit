@@ -1,5 +1,6 @@
 struct Front {
   over_w: vec4<f32>,
+  corner: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> front: Front;
@@ -17,15 +18,16 @@ fn vs_front(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
 
 @fragment
 fn fs_front(@builtin(position) pos: vec4<f32>) -> Fronted {
-  let q = gas_pixel(pos.xy);
-  var over_w = dot(front.over_w.xyz, vec3<f32>(pos.xy, 1.0));
+  let at = pos.xy + front.corner.xy;
+  let q = gas_pixel(at);
+  var over_w = dot(front.over_w.xyz, vec3<f32>(at, 1.0));
   if (front.over_w.w > 1.5) {
     let size = vec2<f32>(textureDimensions(front_depth));
-    let at = q / vec2<f32>(gas.right.w, gas.down.w) * size;
-    over_w = abs(textureLoad(front_depth, clamp(vec2<i32>(at), vec2<i32>(0), vec2<i32>(size) - 1), 0).r);
+    let texel = q / vec2<f32>(gas.right.w, gas.down.w) * size;
+    over_w = abs(textureLoad(front_depth, clamp(vec2<i32>(texel), vec2<i32>(0), vec2<i32>(size) - 1), 0).r);
   }
   let far = select(1e20, 1.0 / max(over_w, 1e-20), over_w > 1e-20);
-  let blurred = front.over_w.w < 0.5 && gas.shutter.x > 0.5;
+  let blurred = gas.shutter.x > 0.5;
   let n = select(1u, u32(gas.shutter.x), blurred);
   var sum = vec4<f32>(0.0);
   var middle = 0.0;

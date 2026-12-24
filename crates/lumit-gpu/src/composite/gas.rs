@@ -82,7 +82,7 @@ impl Compositor {
         gas: Option<&Gas>,
         marches: usize,
     ) -> Vec<[u32; 4]> {
-        if gas.is_none_or(|g| g.lens.is_some()) || marches == 0 {
+        if gas.is_none_or(|g| g.ahead()) || marches == 0 {
             return vec![[0, 0, size.0, size.1]];
         }
         let each = self.gases.pace.units().min(MOST_IN_ONE);
@@ -98,7 +98,7 @@ impl Compositor {
         ctx: &GpuContext,
         gas: &Gas,
     ) -> &(wgpu::ShaderModule, wgpu::ShaderModule) {
-        let soft = gas.lens.is_some();
+        let soft = gas.ahead();
         self.gases.modules[usize::from(soft)].get_or_init(|| {
             let module = |label: &str, head: &str, hard: &str, blurred: &str| {
                 let source = if soft {
@@ -135,9 +135,10 @@ impl Compositor {
         first: &wgpu::BindGroupLayout,
         gas: &Gas,
     ) -> wgpu::PipelineLayout {
-        let second = match gas.lens {
-            Some(_) => &self.gas_soft(ctx, gas).layout,
-            None => &gas.layout,
+        let second = if gas.ahead() {
+            &self.gas_soft(ctx, gas).layout
+        } else {
+            &gas.layout
         };
         ctx.device
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -178,7 +179,7 @@ impl Compositor {
         };
         match self.gases.sets.lock() {
             Ok(mut sets) => Arc::clone(
-                sets.entry((samples, format, cut, gas.lens.is_some()))
+                sets.entry((samples, format, cut, gas.ahead()))
                     .or_insert_with(build),
             ),
             Err(_) => build(),
@@ -204,7 +205,7 @@ impl Compositor {
         };
         match self.gases.joins.lock() {
             Ok(mut sets) => Arc::clone(
-                sets.entry((samples, ctx.working(), gas.lens.is_some()))
+                sets.entry((samples, ctx.working(), gas.ahead()))
                     .or_insert_with(build),
             ),
             Err(_) => build(),
@@ -243,7 +244,7 @@ impl Compositor {
         };
         match self.gases.base.lock() {
             Ok(mut map) => map
-                .entry((ctx.working(), gas.lens.is_some()))
+                .entry((ctx.working(), gas.ahead()))
                 .or_insert_with(build)
                 .clone(),
             Err(_) => build(),
@@ -325,12 +326,12 @@ impl Compositor {
         let target_view = view(&target);
         let (w, h) = (below.width(), below.height());
         let soft = gas
-            .lens
-            .map(|_| self.gas_front(ctx, gas, &gas.group, (w, h), Front::Base));
+            .ahead()
+            .then(|| self.gas_front(ctx, gas, &gas.group, (w, h), Front::Base));
         let paced = Paced {
             targets: &[(&target_view, wgpu::Color::TRANSPARENT)],
             within: [0, 0, w, h],
-            marches: u64::from(gas.samples),
+            marches: 1,
         };
         let draw = |pass: &mut wgpu::RenderPass<'_>| {
             pass.set_pipeline(&pipeline);

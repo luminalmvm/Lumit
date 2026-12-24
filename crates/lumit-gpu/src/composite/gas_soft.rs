@@ -22,6 +22,7 @@ pub(super) struct Soft {
 pub(super) enum Front<'a> {
     Base,
     Plane(&'a [[f32; 4]; 4]),
+    Moving(&'a [[f32; 4]; 4]),
     Depth(&'a wgpu::Texture),
 }
 
@@ -29,7 +30,7 @@ fn over_w(front: Front<'_>, (w, h): (f32, f32)) -> [f32; 4] {
     match front {
         Front::Base => [0.0; 4],
         Front::Depth(_) => [0.0, 0.0, 0.0, 2.0],
-        Front::Plane(m) => {
+        Front::Plane(m) | Front::Moving(m) => {
             let m = Mat4::from_cols_array_2d(m);
             let part = |k: usize| Vec3::new(m.col(k).x, m.col(k).y, m.col(k).w);
             let to_screen = Mat3::from_cols(part(0), part(1), part(3));
@@ -87,6 +88,11 @@ impl Soft {
             view_dimension: wgpu::TextureViewDimension::D2,
             multisampled: false,
         };
+        let uniform = wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        };
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -95,21 +101,11 @@ impl Soft {
         };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("composite-gas-soft"),
-            entries: &[entry(0, seen)],
+            entries: &[entry(0, seen), entry(1, uniform)],
         });
         let front_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("cloud-front"),
-            entries: &[
-                entry(
-                    0,
-                    wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                ),
-                entry(1, seen),
-            ],
+            entries: &[entry(0, uniform), entry(1, seen)],
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("cloud-front"),
@@ -203,7 +199,7 @@ impl Compositor {
         size: (u32, u32),
         layers: impl Iterator<Item = (&'a CompositeLayer<'a>, Option<&'a ModelPicture>, Mat4)>,
     ) -> Vec<Option<wgpu::BindGroup>> {
-        let Some(gas) = gas.filter(|g| g.lens.is_some()) else {
+        let Some(gas) = gas.filter(|g| g.ahead()) else {
             return Vec::new();
         };
         layers
@@ -228,13 +224,19 @@ impl Compositor {
         front: Front<'_>,
     ) -> wgpu::BindGroup {
         let soft = self.gas_soft(ctx, gas);
-        let (light, middle) = (target(ctx, size), target(ctx, size));
+        let lens = gas.lens.unwrap_or_default();
+        let [left, top, wide, tall] = bounds(front, size, lens.widest);
+        let held = (wide.max(1), tall.max(1));
+        let (light, middle) = (target(ctx, held), target(ctx, held));
         let views = [&light, &middle].map(|t| t.create_view(&Default::default()));
         let uniform = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("cloud-front"),
-                contents: bytemuck::bytes_of(&over_w(front, (size.0 as f32, size.1 as f32))),
+                contents: bytemuck::bytes_of(&[
+                    over_w(front, (size.0 as f32, size.1 as f32)),
+                    [left as f32, top as f32, 0.0, 0.0],
+                ]),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
         let depth = match front {
@@ -257,12 +259,6 @@ impl Compositor {
                 },
             ],
         });
-        let lens = gas.lens.unwrap_or_default();
-        let marches = match front {
-            Front::Base => gas.samples,
-            _ => 1,
-        };
-        let within = bounds(front, size, lens.widest);
         let targets = [
             (
                 &views[0],
@@ -277,8 +273,8 @@ impl Compositor {
         ];
         let paced = Paced {
             targets: &targets,
-            within,
-            marches: u64::from(marches),
+            within: [0, 0, wide, tall],
+            marches: u64::from(gas.samples),
         };
         self.gas_paced(ctx, &paced, |pass| {
             pass.set_pipeline(&soft.front);
@@ -287,18 +283,27 @@ impl Compositor {
             pass.draw(0..3, 0..1);
         });
         let numbers = [lens.reach, lens.focus, lens.widest, 0.0, 1.0, 0.0, 0.0, 0.0];
-        let blurred = soft
-            .lens
-            .soft(ctx, (&light, &middle, &soft.farthest), numbers);
+        let blurred = match gas.lens {
+            Some(_) => soft
+                .lens
+                .soft(ctx, (&light, &middle, &soft.farthest), numbers),
+            None => light,
+        };
         ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("composite-gas-soft"),
             layout: &soft.layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(
-                    &blurred.create_view(&Default::default()),
-                ),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(
+                        &blurred.create_view(&Default::default()),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: uniform.as_entire_binding(),
+                },
+            ],
         })
     }
 }
