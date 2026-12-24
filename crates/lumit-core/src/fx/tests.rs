@@ -5121,134 +5121,70 @@ fn a_legacy_dof_resolves_to_the_neutral_aperture() {
     );
 }
 
-// **The fold's load-bearing promise**: at the shipped defaults the
-// gather computes exactly the box-weighted disc average this effect computed
-// before it grew an aperture, a tonal mean or a weighting — to the bit, not to a
-// tolerance.
-//
-// That is the whole licence for folding the Bokeh control surface *into* Depth
-// of field rather than shipping it beside it as a second effect, so it is pinned
-// on the arithmetic rather than asserted in a comment. The reference below is
-// the historical kernel written out longhand; both sides are f32, so the
-// comparison is exact equality and not a ULP bound. Any drift in the branches
-// that skip the weighting, the split or the polygon test fails here.
+// Each tap counts by how much of its pixel the aperture covers, so discs have
+// smooth edges and the blur grows from nothing. One lit pixel draws the
+// aperture, which is held against the same shape cut into 16 by 16 parts.
 #[test]
-fn the_default_aperture_is_the_historical_disc_bit_for_bit() {
-    let (w, h) = (24u32, 18u32);
-    let (wi, hi) = (w as i32, h as i32);
-    let n = (w * h) as usize;
-
-    let mut img = vec![0.0f32; n * 4];
-    let mut depth = vec![0.0f32; n * 4];
-    for y in 0..hi {
-        for x in 0..wi {
-            let i = (y * wi + x) as usize;
-            let t = (x as f32 * 0.37 + y as f32 * 0.11).sin() * 0.5 + 0.5;
-            img[i * 4] = t * 3.0;
-            img[i * 4 + 1] = 1.0 - t;
-            img[i * 4 + 2] = t * t;
-            img[i * 4 + 3] = 1.0;
-            depth[i * 4] = x as f32 / (wi - 1) as f32;
-            depth[i * 4 + 3] = 1.0;
-        }
-    }
-
-    let (focus, range, near, far, mix) = (0.5f32, 0.1f32, 6.0f32, 6.0f32, 1.0f32);
-    let (blade_normals, apothem2) = crate::fx::maths::aperture_blades(6, 0.0);
-    let p = cpu::DofParams {
-        focus,
-        range,
-        near_aperture: near,
-        far_aperture: far,
-        blade_normals,
-        blade_count: 6,
-        apothem2,
-        roundness: 1.0,
-        rim: 0.0,
-        aspect_scale: [1.0, 1.0],
-        threshold: 1.0,
-        bokeh_power: 1.0,
-        repeat_edge: true,
-        // Red explicitly: this test pins the GATHER, and the depth below is
-        // written to red alone. Which channel is read by default is a different
-        // question, asked in `dof_declares_the_folded_aperture_surface`.
-        depth_channel: 2,
-        depth_invert: false,
-        use_focus_point: false,
-        focus_point: [0.0, 0.0],
-        gamma: 1.0,
-        remove_edge_leak: 0.0,
-        detect_edge_threshold: 0.1,
-        display: 0,
-        mix,
+fn depth_of_field_draws_the_true_shape_of_the_aperture() {
+    const PARTS: i32 = 16;
+    let (w, h) = (21u32, 21u32);
+    let mut img = vec![0.0f32; (w * h * 4) as usize];
+    let mid = ((10 * w + 10) * 4) as usize;
+    img[mid..mid + 4].fill(1.0);
+    let draw = |p: &cpu::DofParams| {
+        let mut out = img.clone();
+        cpu::dof(&mut out, None, w, h, p);
+        out
     };
-    let mut got = img.clone();
-    cpu::dof(&mut got, Some(&depth), w, h, &p);
-
-    let mut want = img.clone();
-    for y in 0..hi {
-        for x in 0..wi {
-            let pi = (y * wi + x) as usize;
-            let d = depth[pi * 4];
-            let dist = (d - focus).abs();
-            let denom = (1.0f32 - range).max(1e-4);
-            let e = ((dist - range) / denom).clamp(0.0, 1.0);
-            let s = e * e * (3.0 - 2.0 * e);
-            let ap = if d < focus { near } else { far };
-            let coc = ap * s;
-            let coc2 = coc * coc;
-            let ri = coc.ceil() as i32;
-            let mut acc = [0.0f32; 4];
-            let mut wsum = 0.0f32;
-            for dy in -ri..=ri {
-                for dx in -ri..=ri {
-                    let r2 = (dx * dx + dy * dy) as f32;
-                    if r2 <= coc2 {
-                        let sx = (x + dx).clamp(0, wi - 1);
-                        let sy = (y + dy).clamp(0, hi - 1);
-                        let si = ((sy * wi + sx) * 4) as usize;
-                        for c in 0..4 {
-                            acc[c] += img[si + c];
-                        }
-                        wsum += 1.0;
-                    }
-                }
-            }
-            for c in 0..4 {
-                let v = acc[c] / wsum;
-                want[pi * 4 + c] = img[pi * 4 + c] * (1.0 - mix) + v * mix;
+    let (blade_normals, apothem2) = aperture_blades(6, 10.0);
+    let shaped = |coc: f32, roundness: f32, aspect_scale: [f32; 2]| cpu::DofParams {
+        blade_normals,
+        apothem2,
+        roundness,
+        aspect_scale,
+        repeat_edge: false,
+        ..neutral_dof(coc, coc, [0.0; 2])
+    };
+    let shapes = [
+        ("circle", 1.0, [1.0, 1.0], 0.15),
+        ("hexagon", 0.0, [1.0, 1.0], 0.15),
+        ("rounded hexagon", 0.5, [1.0, 1.0], 0.15),
+        ("squeezed circle", 1.0, [1.0, 1.7], 0.15),
+        ("star", -1.0, [1.0, 1.0], 0.7),
+    ];
+    for (name, roundness, squeeze, close) in shapes {
+        for coc in [0.7f32, 1.0, 2.4, 5.5, 9.0] {
+            let p = shaped(coc, roundness, squeeze);
+            let got = draw(&p);
+            let cover = |x: i32, y: i32| {
+                let at = |i: i32| (i as f32 + 0.5) / PARTS as f32 - 0.5;
+                let inside = (0..PARTS * PARTS).filter(|&i| {
+                    let (dx, dy) = (x as f32 + at(i % PARTS), y as f32 + at(i / PARTS));
+                    cpu::dof_tap_inside(-dx, -dy, coc * coc, &p)
+                });
+                inside.count() as f32 / (PARTS * PARTS) as f32
+            };
+            let inside: Vec<f32> = (0..441).map(|i| cover(i % 21 - 10, i / 21 - 10)).collect();
+            let area: f32 = inside.iter().sum();
+            for (i, want) in inside.iter().enumerate() {
+                let got = got[i * 4] * area;
+                assert!(
+                    (got - want).abs() < close,
+                    "{name} {coc} px, pixel {i}: {got} of it counted, {want} of it inside"
+                );
             }
         }
-    }
-
-    assert_eq!(
-        got, want,
-        "the shipped defaults must reproduce the historical disc bit for bit"
-    );
-
-    // And each control on its own really does change the picture, so the
-    // equality above is a property of the neutrals rather than of a gather that
-    // ignores them.
-    for changed in [
-        cpu::DofParams {
-            roundness: 0.0,
-            ..p
-        },
-        cpu::DofParams { rim: 0.7, ..p },
-        cpu::DofParams {
-            threshold: 0.5,
-            bokeh_power: 4.0,
-            ..p
-        },
-        cpu::DofParams {
-            aspect_scale: [1.0, 2.0],
-            roundness: 0.0,
-            ..p
-        },
-    ] {
-        let mut other = img.clone();
-        cpu::dof(&mut other, Some(&depth), w, h, &changed);
-        assert_ne!(other, want, "a shaped aperture must change the picture");
+        let steps: Vec<f32> = (0..=30)
+            .map(|i| draw(&shaped(i as f32 * 0.05, roundness, squeeze))[mid])
+            .collect();
+        assert_eq!(steps[0], 1.0, "{name}: no blur at all");
+        for (i, pair) in steps.windows(2).enumerate() {
+            assert!(
+                (pair[0] - pair[1]).abs() < 0.2,
+                "{name}: the blur jumps from {pair:?} by {} px",
+                (i + 1) as f32 * 0.05
+            );
+        }
     }
 }
 
