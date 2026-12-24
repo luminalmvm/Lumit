@@ -53,4 +53,38 @@ void main() {
     expect(inner.getSettings().fpsNum, was.fpsNum);
     expect(outer.getSettings().fpsNum, was.fpsNum);
   });
+
+  testWidgets('shortening the open comp brings the playhead back inside',
+      (tester) async {
+    tester.view.physicalSize = const Size(1000, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final p = freshProject();
+    final comp = p.state.project!.newComposition(name: 'Open');
+    p.uiState.setSelectedComp(comp);
+    p.uiState.playheadFrame.value = comp.durationFrames() - 1;
+
+    await tester.pumpWidget(hostPanel(
+      child: Builder(
+        builder: (context) => GestureDetector(
+          key: const ValueKey('open'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => showSetCompsFrb(context: context, comps: [comp]),
+          child: const SizedBox(width: 200, height: 40),
+        ),
+      ),
+      state: p.state,
+      uiState: p.uiState,
+      size: const Size(1000, 800),
+    ));
+    await tester.tap(find.byKey(const ValueKey('open')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.byKey(const ValueKey('set-comps-duration')), '00:00:01:00');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('set-comps-apply')));
+    await tester.pumpAndSettle();
+
+    expect(p.uiState.playheadFrame.value, comp.durationFrames() - 1);
+  });
 }

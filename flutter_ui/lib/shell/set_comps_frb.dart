@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
@@ -110,7 +112,9 @@ Future<bool> showSetCompsFrb({
           }
         }, name: l10n.setComps);
         if (at != null && open != null) {
-          ui.playheadFrame.value = open.nearestFrameAtTime(time: at);
+          ui.playheadFrame.value = open
+              .nearestFrameAtTime(time: at)
+              .clamp(0, math.max(0, open.durationFrames() - 1));
         }
         close(true);
       },
