@@ -3886,7 +3886,8 @@ fn comp_walk(
         // exactly what the stack runs on (`op_keys` folds in the raster size,
         // so the render scale is covered).
         let names = raster_names.borrow();
-        let fx_input_key = fx_key::draw_key(doc, layer, pixels_by_layer, &names, lt, &source)
+        let (at, px) = ((lt, with.sampled), pixels_by_layer);
+        let fx_input_key = fx_key::draw_key(doc, layer, px, &names, at, &source)
             .filter(|_| accumulation_below.is_none());
         drop(names);
         // Decoded neighbour frames for a temporal effect (echo), carried from
