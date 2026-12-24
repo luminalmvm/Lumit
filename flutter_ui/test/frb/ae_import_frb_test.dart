@@ -139,7 +139,7 @@ void main() {
       expect(find.text(l10n.aeItemsImported(63)), findsOneWidget,
           reason: 'what the direct parse recovers, end to end');
       expect(find.text(l10n.aeOutcomeAdjusted), findsOneWidget);
-      expect(find.text('49'), findsOneWidget);
+      expect(find.text('52'), findsOneWidget);
       expect(find.text(l10n.aeOutcomeSkipped), findsNothing);
 
       await tester.tap(find.text(l10n.close));

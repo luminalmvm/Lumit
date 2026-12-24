@@ -206,7 +206,7 @@ pub(super) fn read_retimed(
     let mut table: Vec<f64> = (0..=frames / step + 1)
         .map(|c| {
             let t = (start_frame as f64 + (c * step) as f64) / r;
-            let s = retimed.map.value_at(t - retimed.origin_s);
+            let s = retimed.source_at(t);
             match retimed.held {
                 Some((lo, hi)) if s < lo || s > hi => f64::NAN,
                 _ => s * r + zero,

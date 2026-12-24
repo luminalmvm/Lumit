@@ -9,7 +9,7 @@ use lumit_gpu::device::Fault;
 use lumit_media::encode::BitDepth;
 use uuid::Uuid;
 
-use super::{captions, frame, held, ExportEvent, ExportSpec};
+use super::{captions, frame, held, Channels, ExportEvent, ExportSpec};
 use crate::headless::Present;
 use crate::mix::mixdown::audio_samples_through;
 
@@ -76,6 +76,7 @@ pub(super) fn renderer(
     // of one transform in the delivery path, which is the exact structure the
     // preview-equals-export promise forbids.
     renderer.set_colour_output(spec.colour_space.ocio_name().map(str::to_owned));
+    renderer.set_transparent_background(spec.channels == Channels::RgbAlpha);
     renderer.ledger().mark_export();
     Ok(renderer)
 }
@@ -166,8 +167,8 @@ pub(super) fn frames(
         // The two arms differ only in how wide a channel is: a sixteen-bit
         // export reads the composite back at sixteen bits and stays there, so
         // the extra width is the pipeline's own rather than a stretched byte.
-        let render = |renderer: &mut crate::headless::HeadlessRenderer,
-                      src: usize|
+        let draw = |renderer: &mut crate::headless::HeadlessRenderer,
+                    src: usize|
          -> Result<Rendered, String> {
             // Only started here: the pixels are collected by `finish` below
             // once the next frame is on its way.
@@ -193,8 +194,9 @@ pub(super) fn frames(
                 .start_preview_wide(doc, comp_id, src as u64, quality, wide)
                 .map(|(pending, _, _)| Rendered::Wide(pending))
         };
-        let finish = |renderer: &mut crate::headless::HeadlessRenderer,
-                      frame: Rendered|
+        let collect = |renderer: &mut crate::headless::HeadlessRenderer,
+                       frame: Rendered,
+                       packs: &[&frame::Pack]|
          -> Result<Packed, String> {
             Ok(match frame {
                 Rendered::Bytes(packed) => packed,
@@ -206,18 +208,43 @@ pub(super) fn frames(
                             planes,
                         }
                     } else {
-                        pack_all(&packs, bytes, |p, px| p.frame(px))
+                        pack_all(packs, bytes, |p, px| p.frame(px))
                     }
                 }
                 Rendered::Wide(pending) if depth == BitDepth::Sixteen => {
                     let px = renderer.finish_preview16(pending)?;
-                    pack_all(&packs, px, |p, px| p.frame(px))
+                    pack_all(packs, px, |p, px| p.frame(px))
                 }
                 Rendered::Wide(pending) => {
                     let px = renderer.finish_preview_linear(pending)?;
-                    pack_all(&packs, px, |p, px| p.float(px))
+                    pack_all(packs, px, |p, px| p.float(px))
                 }
             })
+        };
+        let (clear, solid): (Vec<_>, Vec<_>) = packs
+            .iter()
+            .copied()
+            .partition(|p: &&frame::Pack| p.carries_alpha());
+        let render = |renderer: &mut crate::headless::HeadlessRenderer,
+                      src: usize|
+         -> Result<Rendered, String> {
+            if clear.is_empty() || solid.is_empty() {
+                return draw(renderer, src);
+            }
+            let mut looks = Vec::with_capacity(2);
+            for (transparent, packs) in [(false, &solid), (true, &clear)] {
+                renderer.set_transparent_background(transparent);
+                let drawn = draw(renderer, src)?;
+                looks.push(collect(renderer, drawn, packs)?.files.into_iter());
+            }
+            let mut look = |p: &&frame::Pack| looks[usize::from(p.carries_alpha())].next();
+            Ok(Rendered::Bytes(Packed {
+                files: packs.iter().filter_map(&mut look).collect(),
+                planes: false,
+            }))
+        };
+        let finish = |renderer: &mut crate::headless::HeadlessRenderer, frame: Rendered| {
+            collect(renderer, frame, &packs)
         };
         // A frame the card could not draw comes back black or half drawn, so
         // each is watched, and one it had no room for is drawn again once the
@@ -229,6 +256,7 @@ pub(super) fn frames(
          -> Result<Result<Rendered, String>, String> {
             renderer.watch_faults();
             let over_before = renderer.frames_over_budget();
+            let _ = crate::gpufx::ofx::take_missed();
             let frame = render(renderer, src);
             // A frame bigger than the whole budget is still drawn, but if the
             // card then had no room, that is the reason given.
@@ -242,7 +270,9 @@ pub(super) fn frames(
                     (Err(why), Some(over)) if why != crate::cancel::CANCELLED => {
                         Ok(Err(over.to_string()))
                     }
-                    (frame, _) => frame.map(Ok),
+                    (frame, _) => {
+                        frame.map(|f| crate::gpufx::ofx::take_missed().map_or(Ok(f), Err))
+                    }
                 },
             }
         };

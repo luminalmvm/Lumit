@@ -17,7 +17,7 @@ pub(super) fn below_picture(
     (t, frame_t): (f64, f64),
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
     visited: &[Uuid],
-    (clone, on, magnified): ((u32, u32), Option<On>, f32),
+    (clone, on, magnified, sampled): ((u32, u32), Option<On>, f32, bool),
 ) -> DofInputDraw {
     let below = comp.layers.get(idx + 1..).unwrap_or(&[]);
     let (draws, camera) = below_draws_cloned(
@@ -31,6 +31,7 @@ pub(super) fn below_picture(
         &mut visited.to_vec(),
         (clone, on, magnified),
         None,
+        sampled,
     );
     picture_of(comp, draws, camera, t)
 }
@@ -78,6 +79,7 @@ pub(super) fn picture_of(
 pub(super) struct For {
     pub(super) clone: (u32, u32),
     pub(super) rebuild: bool,
+    pub(super) sampled: bool,
     pub(super) on: Option<On>,
     pub(super) magnified: f32,
 }
@@ -87,15 +89,18 @@ impl For {
         Self {
             clone: walk.clone,
             rebuild: walk.rebuild,
+            sampled: walk.sampled,
             on: walk.on,
             magnified: walk.magnified,
         }
     }
 
-    pub(super) fn walk(self, at: &Moment) -> Walk<'static> {
+    pub(super) fn walk(self, at: &Moment, frame_t: f64) -> Walk<'static> {
         Walk {
             clone: self.clone,
             rebuild: self.rebuild,
+            sampled: self.sampled,
+            shifted: *at != Moment::plain(frame_t) || self.on.is_some(),
             on: at.on.or(self.on),
             magnified: self.magnified,
             apart: true,
@@ -129,7 +134,7 @@ pub(super) fn picture_at(
         &mut visited.to_vec(),
         keys,
         true,
-        by.walk(&at),
+        by.walk(&at, frame_t),
         Some(&mut probe),
     );
     match probe {
@@ -221,7 +226,7 @@ pub(super) fn model_pass(
     layer: &lumit_core::model::Layer,
     (t, frame_t): (f64, f64),
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
-    (visited, clone, on): (&[Uuid], (u32, u32), Option<On>),
+    (visited, by): (&[Uuid], For),
     read: lumit_core::fx::effects::scene_pass::SceneRead,
 ) -> LayerInputDraw {
     let mut bare = layer.clone();
@@ -238,8 +243,9 @@ pub(super) fn model_pass(
         None,
         frame_pixels,
         &mut visited.to_vec(),
-        (clone, on, 1.0),
+        (by.clone, by.on, 1.0),
         None,
+        by.sampled,
     );
     let mut input = picture_of(comp, draws, camera, t);
     if let Some(n) = input.nested.as_mut() {
@@ -301,7 +307,7 @@ pub(super) fn own_moments_pictures(
                 rebuild: true,
                 ..by
             }
-            .walk(&at),
+            .walk(&at, frame_t),
             Some(&mut probe),
         );
         match probe {

@@ -98,6 +98,15 @@ pub(crate) fn sharp_in_samples(comp: &mut Composition) {
     }
 }
 
+pub(crate) fn sharp_sample(comp: &Composition) -> Option<Composition> {
+    let any = comp.layers.iter().any(|l| cloud::on_layer(l).is_some());
+    any.then(|| {
+        let mut comp = comp.clone();
+        sharp_in_samples(&mut comp);
+        comp
+    })
+}
+
 pub(crate) fn shutter(
     doc: &Arc<Document>,
     comp: &Composition,

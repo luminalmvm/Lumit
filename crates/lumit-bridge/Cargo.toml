@@ -142,6 +142,9 @@ roxmltree = "0.21"
 # dedicated video memory. Pinned to the 0.58 lumit-gpu's shared-texture path
 # already links, so the workspace resolves one copy rather than two.
 web-time = "1"
+[target.'cfg(windows)'.dependencies]
+mimalloc = { version = "0.1", default-features = false }
+
 [target.'cfg(windows)'.dependencies.windows]
 version = "0.58"
 default-features = false
@@ -198,6 +201,8 @@ libc = "0.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 ruzstd = "0.9"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSObjCRuntime", "NSProcessInfo", "NSString"] }
 
 [dev-dependencies]
 tempfile = "3"

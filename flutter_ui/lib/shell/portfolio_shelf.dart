@@ -1,3 +1,4 @@
+import '../state/os_keys.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -155,11 +156,11 @@ class PortfolioShelfState extends State<PortfolioShelf> {
       }
     }
 
-    if (keys.isControlPressed && k == LogicalKeyboardKey.keyF) {
+    if (ctrlHeld() && k == LogicalKeyboardKey.keyF) {
       find();
       return KeyEventResult.handled;
     }
-    if (keys.isControlPressed || keys.isAltPressed) {
+    if (ctrlHeld() || keys.isAltPressed) {
       return KeyEventResult.ignored;
     }
     switch (k) {

@@ -26,7 +26,6 @@ import '../icons/lumit_icons.dart';
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../shell/dialog_frame.dart';
-import '../shell/menu_bar_frb.dart' show undoFrb;
 import '../shell/over_budget_window.dart';
 import '../state/file_dialogs.dart';
 import '../state/preview_throttle.dart';
@@ -118,7 +117,7 @@ Future<bool> showParticleDesigner({
   }
   if (used == true) return true;
   if (landed && (project?.appliedSteps() ?? 0) > steps) {
-    undoFrb(app);
+    app.undo();
   } else {
     home.draw?.call(home.read());
   }

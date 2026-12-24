@@ -104,7 +104,7 @@ fn source(px: f32, py: f32, size: vec2<i32>) -> vec2<f32> {
         let dy = py - cy;
         // atan2(x, -y) is "from straight up, clockwise" on a raster whose y
         // grows downward — §3.46 and §3.47's reading.
-        let turns = atan2(dx, -dy) / TAU;
+        let turns = atan2(dx, select(-dy, -1.0, dx == 0.0 && dy == 0.0)) / TAU;
         return vec2<f32>((turns - floor(turns)) * fw, sqrt(dx * dx + dy * dy) / radius * fh);
     }
     let theta = px / fw * TAU;

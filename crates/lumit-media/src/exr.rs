@@ -136,6 +136,47 @@ pub fn is_exr(path: &Path) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("exr"))
 }
 
+struct Window {
+    width: usize,
+    height: usize,
+    left: i64,
+    top: i64,
+}
+
+impl Window {
+    fn of(
+        shared: &exr::meta::header::ImageAttributes,
+        own: &exr::meta::header::LayerAttributes,
+        data: exr::math::Vec2<usize>,
+    ) -> Result<Self, MediaError> {
+        let display = shared.display_window;
+        let (width, height) = (display.size.width(), display.size.height());
+        if width == 0 || height == 0 {
+            return Ok(Self {
+                width: data.width(),
+                height: data.height(),
+                left: 0,
+                top: 0,
+            });
+        }
+        let limit = Ceilings::DEFAULT.dimension;
+        let needed = width.max(height) as u64;
+        if needed > limit {
+            return Err(MediaError::TooLarge(IngressError::Dimension {
+                needed,
+                limit,
+            }));
+        }
+        let from = |data: i32, display: i32| i64::from(data) - i64::from(display);
+        Ok(Self {
+            width,
+            height,
+            left: from(own.layer_position.x(), display.position.x()),
+            top: from(own.layer_position.y(), display.position.y()),
+        })
+    }
+}
+
 /// Every channel this file holds, in the order the file lists them.
 ///
 /// Names are the file's own, layer prefix and all — `R`, `Z`, `N.X`,
@@ -206,12 +247,7 @@ pub fn read_channels(
         .layer_data
         .first()
         .ok_or_else(|| MediaError::Ffmpeg("the EXR holds no layers".into()))?;
-    let width = u32::try_from(layer.size.width()).unwrap_or(0);
-    let height = u32::try_from(layer.size.height()).unwrap_or(0);
-    let px = checked_usize(lumit_ingress::checked_area(
-        layer.size.width() as u64,
-        layer.size.height() as u64,
-    )?)?;
+    let window = Window::of(&image.attributes, &layer.attributes, layer.size)?;
 
     // Each slot's samples, by reference into the decoded layer: a channel named
     // twice is read once per slot, a slot naming nothing costs nothing, and
@@ -235,22 +271,34 @@ pub fn read_channels(
     });
 
     let interleaved = checked_usize(checked_raster_bytes(
-        layer.size.width() as u64,
-        layer.size.height() as u64,
+        window.width as u64,
+        window.height as u64,
         4,
         4,
     )?)?;
     let mut rgba = budget.vec_with_capacity::<u8>(interleaved)?;
-    for i in 0..px {
-        for (slot, plane) in planes.iter().enumerate() {
-            let default = if slot == 3 { 1.0f32 } else { 0.0 };
-            let v = plane.map_or(default, |samples| sample_at(samples, i));
-            rgba.extend_from_slice(&v.to_le_bytes());
+    let inside = |at: usize, start: i64, size: usize| {
+        usize::try_from(at as i64 - start)
+            .ok()
+            .filter(|v| *v < size)
+    };
+    for y in 0..window.height {
+        let row = inside(y, window.top, layer.size.height());
+        for x in 0..window.width {
+            let at = row.zip(inside(x, window.left, layer.size.width()));
+            for (slot, plane) in planes.iter().enumerate() {
+                let v = match (plane, at) {
+                    (Some(samples), Some((y, x))) => sample_at(samples, y * layer.size.width() + x),
+                    (None, _) if slot == 3 => 1.0,
+                    _ => 0.0,
+                };
+                rgba.extend_from_slice(&v.to_le_bytes());
+            }
         }
     }
     Ok(DecodedFrame {
-        width,
-        height,
+        width: u32::try_from(window.width).unwrap_or(0),
+        height: u32::try_from(window.height).unwrap_or(0),
         rgba,
         format: PixelFormat::LinearF32,
     })
@@ -378,10 +426,16 @@ pub fn pass_size(src: &crate::sequence::MediaSource) -> Option<(u32, u32)> {
     let meta = header_of(src.on_disk()).ok()?;
     let passes = passes_in(&meta);
     let pass = pick(&passes, src.render_pass.as_deref())?;
-    let size = meta.headers.get(pass.part)?.layer_size;
+    let header = meta.headers.get(pass.part)?;
+    let window = Window::of(
+        &header.shared_attributes,
+        &header.own_attributes,
+        header.layer_size,
+    )
+    .ok()?;
     Some((
-        u32::try_from(size.width()).ok()?,
-        u32::try_from(size.height()).ok()?,
+        u32::try_from(window.width).ok()?,
+        u32::try_from(window.height).ok()?,
     ))
 }
 
@@ -418,6 +472,13 @@ pub fn read_pass(path: &Path, wanted: Option<&str>) -> Result<DecodedFrame, Medi
             limit: ceiling,
         }));
     }
+
+    let window = Window::of(
+        &header.shared_attributes,
+        &header.own_attributes,
+        header.layer_size,
+    )?;
+    let (w, h) = (window.width, window.height);
 
     let mut slots: [Option<usize>; 4] = [None; 4];
     if let [(only, _)] = pass.channels.as_slice() {
@@ -485,8 +546,17 @@ pub fn read_pass(path: &Path, wanted: Option<&str>) -> Result<DecodedFrame, Medi
                     }
                     None => continue,
                 }
-                let from = (at.position.1 * w + at.position.0) * 16;
-                let Some(row) = rgba.get_mut(from..from + n * 16) else {
+                let left = window.left + at.position.0 as i64;
+                let (Ok(y), Ok(x), Ok(cut)) = (
+                    usize::try_from(window.top + at.position.1 as i64),
+                    usize::try_from(left.max(0)),
+                    usize::try_from((-left).max(0)),
+                ) else {
+                    continue;
+                };
+                let shown = n.saturating_sub(cut).min(w.saturating_sub(x));
+                let from = (y * w + x) * 16;
+                let Some(row) = rgba.get_mut(from..from + shown * 16) else {
                     continue;
                 };
                 for (slot, _) in slots
@@ -494,7 +564,7 @@ pub fn read_pass(path: &Path, wanted: Option<&str>) -> Result<DecodedFrame, Medi
                     .enumerate()
                     .filter(|(_, c)| **c == Some(at.channel))
                 {
-                    for (px, v) in row.chunks_exact_mut(16).zip(&float) {
+                    for (px, v) in row.chunks_exact_mut(16).zip(float.iter().skip(cut)) {
                         px[slot * 4..slot * 4 + 4].copy_from_slice(&v.to_le_bytes());
                     }
                 }
@@ -652,6 +722,49 @@ mod tests {
         .unwrap();
         let pixel = [12.5_f32, 0.25, 0.0, 1.0].map(f32::to_le_bytes).concat();
         assert_eq!(frame.rgba, pixel.repeat(4));
+    }
+
+    #[test]
+    fn a_cropped_or_overscanned_render_sits_where_ffmpeg_puts_it() {
+        use exr::prelude::*;
+
+        let dir = tempfile::tempdir().unwrap();
+        for (place, size, frame) in [
+            (Vec2(4, 3), (3, 2), (8, 6)),
+            (Vec2(-2, -1), (8, 6), (4, 3)),
+            (Vec2(-1, 2), (3, 9), (6, 5)),
+            (Vec2(0, 0), (4, 3), (4, 3)),
+        ] {
+            let file = dir.path().join("render.exr");
+            let samples: Vec<f32> = (0..size.0 * size.1).map(|i| i as f32 + 1.0).collect();
+            let of = |name: &str| AnyChannel::new(name, FlatSamples::F32(samples.clone()));
+            let part = Layer::new(
+                size,
+                LayerAttributes::default().with_position(place),
+                Encoding::FAST_LOSSLESS,
+                AnyChannels::sort(["A", "B", "G", "R"].map(of).into_iter().collect()),
+            );
+            Image::new(ImageAttributes::with_size(frame), part)
+                .write()
+                .to_file(&file)
+                .unwrap();
+
+            let src = crate::sequence::MediaSource::file(&file);
+            assert!(!reads_pass(&src));
+            let index = crate::index::build_frame_index(&src).unwrap();
+            let mut decoder = crate::decode::VideoDecoder::open(&src, index).unwrap();
+            let theirs = decoder.frame_rgba(0, None).unwrap();
+            let shown = ["R", "G", "B", "A"].map(|c| Some(c.to_string()));
+            for ours in [
+                read_pass(&file, None).unwrap(),
+                read_channels(&file, &shown).unwrap(),
+            ] {
+                assert_eq!((ours.width, ours.height), (theirs.width, theirs.height));
+                assert!(ours.rgba == theirs.rgba, "{place:?} {size:?} in {frame:?}");
+            }
+            let named = Some((frame.0 as u32, frame.1 as u32));
+            assert_eq!(pass_size(&src), named);
+        }
     }
 
     #[test]

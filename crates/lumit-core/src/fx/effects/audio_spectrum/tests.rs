@@ -11,9 +11,13 @@ use crate::fx::markers::MarkerContext;
 use crate::fx::registry::AudioTap;
 use crate::model::EffectValue;
 
-struct Tone(f64);
+struct Tone(f64, Option<f64>);
 
 impl AudioTap for Tone {
+    fn fps(&self) -> Option<f64> {
+        self.1
+    }
+
     fn samples(&self, _: uuid::Uuid, _: f64, _: f64, _: &mut Vec<f32>) -> Option<f64> {
         None
     }
@@ -52,7 +56,7 @@ fn context() -> Arc<ExpressionContext> {
 fn a_tone_lights_the_band_it_is_in() {
     let mut e = instance();
     set(&mut e, "bands", 32.0);
-    let levels = reading(&e, 0.0, 30.0, &context(), Some(&Tone(1000.0)));
+    let levels = reading(&e, 0.0, 30.0, &context(), Some(&Tone(1000.0, None)));
     assert_eq!(levels.len(), 32);
     let (loudest, peak) =
         levels.iter().enumerate().fold(
@@ -79,13 +83,23 @@ fn a_waveform_reads_signed_samples_and_no_sound_is_silence() {
             p.value = EffectValue::Choice(SHAPE_WAVEFORM);
         }
     }
-    let wave = reading(&e, 0.0, 30.0, &context(), Some(&Tone(90.0)));
+    let wave = reading(&e, 0.0, 30.0, &context(), Some(&Tone(90.0, None)));
     assert!(
         wave.iter().any(|s| *s > 0.5) && wave.iter().any(|s| *s < -0.5),
         "{wave:?}"
     );
     let quiet = reading(&e, 0.0, 30.0, &context(), None);
     assert!(quiet.iter().all(|s| *s == 0.0));
+}
+
+#[test]
+fn smoothing_is_counted_in_the_frames_of_the_comp_that_is_heard() {
+    let mut e = instance();
+    set(&mut e, "smoothing", 4.0);
+    let read = |fps, heard| reading(&e, 0.0, fps, &context(), Some(&Tone(1000.0, heard)));
+    assert_ne!(read(10.0, None), read(60.0, None));
+    assert_eq!(read(10.0, Some(24.0)), read(60.0, Some(24.0)));
+    assert_eq!(read(10.0, Some(24.0)), read(24.0, None));
 }
 
 #[test]
@@ -171,7 +185,7 @@ fn the_points_socket_hands_on_the_tips() {
         id,
         0.0,
         context,
-        Some(&Tone(1000.0)),
+        Some(&Tone(1000.0, None)),
         crate::fx::points::Projection::FLAT,
         Some(std::slice::from_ref(&e)),
         crate::fx::drivers::NO_CLONE,

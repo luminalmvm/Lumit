@@ -363,7 +363,8 @@ class _PortfolioCardState extends State<PortfolioCard> {
 
   bool _esc(KeyEvent event) {
     if (event is KeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.escape) {
+        event.logicalKey == LogicalKeyboardKey.escape &&
+        !composingInField) {
       _put = true;
     }
     return false;

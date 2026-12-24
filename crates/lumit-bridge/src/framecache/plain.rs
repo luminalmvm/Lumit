@@ -29,8 +29,14 @@ pub(super) fn of(held: &HeldFrame) -> Option<Arc<Vec<u8>>> {
     Some(plain)
 }
 
-pub(super) fn owned(held: &HeldFrame) -> Option<Vec<u8>> {
-    of(held).map(|plain| plain.as_ref().clone())
+pub(super) fn rgba(held: &HeldFrame) -> Option<Vec<u8>> {
+    let mut bytes = of(held)?.as_ref().clone();
+    if held.bgra {
+        for px in bytes.chunks_exact_mut(4) {
+            px.swap(0, 2);
+        }
+    }
+    Some(bytes)
 }
 
 pub(super) fn forget() {

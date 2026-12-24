@@ -23,6 +23,8 @@ pub(super) struct Walk<'a> {
     /// for every frame of both windows, only to throw it away.
     pub(super) rebuild: bool,
     pub(super) apart: bool,
+    pub(super) sampled: bool,
+    pub(super) shifted: bool,
     /// How a collapsed precomp's layers are seen: through the camera of the
     /// comp it was collapsed into, in that comp's frame, inside the collapsed
     /// layers' placement. `None` is this comp's own.
@@ -41,6 +43,8 @@ impl Walk<'static> {
         values: &[],
         rebuild: false,
         apart: false,
+        sampled: false,
+        shifted: false,
         seen_through: None,
         magnified: 1.0,
         video: None,
@@ -82,7 +86,9 @@ impl super::motion_blur::Through<'_> {
                 None => parent,
             });
             d.temporal_below = None;
-            d.accumulation_below = None;
+            if matches!(d.source, crate::draw::DrawSource::Adjust) {
+                d.accumulation_below = None;
+            }
             d.flow_below = Vec::new();
         }
     }

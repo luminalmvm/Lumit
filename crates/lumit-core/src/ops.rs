@@ -37,7 +37,7 @@ pub enum OpError {
     BadIndex,
     #[error("invalid span: out point must be after in point")]
     InvalidSpan,
-    #[error("invalid parent: would form a cycle, self-parent, or unknown layer")]
+    #[error("invalid parent: would form a cycle or self-parent")]
     InvalidParent,
     #[error("the layer is locked")]
     LayerLocked,
@@ -563,8 +563,8 @@ pub enum Op {
         matte: Option<MatteRef>,
     },
     /// Point a layer at another layer as its transform parent (or clear it,
-    /// with `None`). A self-parent or a parent that would form a cycle, or a
-    /// parent not in the comp, is rejected (`OpError::InvalidParent`).
+    /// with `None`). A self-parent or a parent that would form a cycle is
+    /// rejected (`OpError::InvalidParent`). One not in the comp reads as none.
     SetLayerParent {
         comp: Uuid,
         layer: Uuid,
@@ -1162,6 +1162,16 @@ fn is_locked(doc: &Document, comp: Uuid, layer: Uuid) -> bool {
         .is_some_and(|l| l.switches.locked)
 }
 
+fn work_area_within(
+    work_area: Option<(CompTime, CompTime)>,
+    duration: Duration,
+) -> Option<(CompTime, CompTime)> {
+    let within = |t: CompTime| t.clamp(CompTime::ZERO, CompTime(duration.0));
+    work_area
+        .map(|(a, b)| (within(a), within(b)))
+        .filter(|(a, b)| b > a)
+}
+
 pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
     // **The lock is enforced here, not in the interface**. The Timeline
     // already refused the *gestures* — the bar, the razor, rename, reorder,
@@ -1351,9 +1361,19 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 return Err(OpError::InvalidSpan);
             }
             groups::add_layer(c, *index, &systems::settled(layer))?;
-            Ok(Op::RemoveLayer {
-                comp: *comp,
-                layer: layer.id,
+            let (comp, id) = (*comp, layer.id);
+            let remove = Op::RemoveLayer { comp, layer: id };
+            Ok(if layer.switches.locked {
+                let unlock = Op::SetLayerLocked {
+                    comp,
+                    layer: id,
+                    locked: false,
+                };
+                Op::Batch {
+                    ops: vec![unlock, remove],
+                }
+            } else {
+                remove
             })
         }
         Op::RemoveLayer { comp, layer } => {
@@ -1979,22 +1999,14 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             // simply stop at the edge, since the panel draws what the document
             // says. A span that survives the clamp with nothing left is refused
             // rather than stored empty.
-            let end = crate::time::CompTime(c.duration.0);
-            let work_area = match work_area {
-                None => None,
-                Some((a, b)) => {
-                    let a = (*a).clamp(crate::time::CompTime::ZERO, end);
-                    let b = (*b).clamp(crate::time::CompTime::ZERO, end);
-                    if b <= a {
-                        return Err(OpError::InvalidSpan);
-                    }
-                    Some((a, b))
-                }
-            };
-            let previous = std::mem::replace(&mut c.work_area, work_area);
+            let kept = work_area_within(*work_area, c.duration);
+            if work_area.is_some() && kept.is_none() {
+                return Err(OpError::InvalidSpan);
+            }
+            let previous = std::mem::replace(&mut c.work_area, kept);
             Ok(Op::SetWorkArea {
                 comp: *comp,
-                work_area: previous,
+                work_area: work_area_within(previous, c.duration),
             })
         }
         Op::SetCompMarkers { comp, markers } => {
@@ -2061,9 +2073,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 return Err(OpError::UnknownLayer);
             }
             if let Some(p) = parent {
-                if !c.layers.iter().any(|l| l.id == *p)
-                    || crate::model::parenting_would_cycle(c, *layer, *p)
-                {
+                if crate::model::parenting_would_cycle(c, *layer, *p) {
                     return Err(OpError::InvalidParent);
                 }
             }
@@ -2634,7 +2644,20 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 duration: std::mem::replace(&mut c.duration, *duration),
                 background: std::mem::replace(&mut c.background, *background),
             };
-            Ok(inverse)
+            let kept = work_area_within(c.work_area, *duration);
+            if kept == c.work_area {
+                return Ok(inverse);
+            }
+            let work_area = std::mem::replace(&mut c.work_area, kept);
+            Ok(Op::Batch {
+                ops: vec![
+                    inverse,
+                    Op::SetWorkArea {
+                        comp: *comp,
+                        work_area,
+                    },
+                ],
+            })
         }
         // The two composition commands are *built* out of the ops that already
         // exist and applied as one batch. Nothing here mutates a
@@ -2812,6 +2835,7 @@ pub fn move_to_folder_ops(doc: &Document, item: Uuid, folder: Uuid) -> Option<Ve
 #[must_use]
 pub fn delete_item_ops(doc: &Document, item: Uuid) -> Option<Vec<Op>> {
     use crate::comp_graph::GraphNode;
+    use crate::fx::effects::template::let_go;
     use crate::model::{applies_graph, layer_names_item, EffectInstance, LayerKind};
     use crate::sequence::ClipSource;
 
@@ -2856,6 +2880,9 @@ pub fn delete_item_ops(doc: &Document, item: Uuid) -> Option<Vec<Op>> {
                     .map(|c| {
                         let mut c = c.clone();
                         c.takes.retain(|t| lives(&t.source));
+                        if let Some(inputs) = &mut c.inputs {
+                            let_go(inputs, &gone);
+                        }
                         c
                     })
                     .collect();
@@ -2875,12 +2902,22 @@ pub fn delete_item_ops(doc: &Document, item: Uuid) -> Option<Vec<Op>> {
                     comp: comp.id,
                     layer: layer.id,
                 });
-            } else if let Some(effects) = kept_effects(&layer.effects) {
-                ops.push(Op::SetLayerEffects {
-                    comp: comp.id,
-                    layer: layer.id,
-                    effects,
-                });
+            } else {
+                if let Some(effects) = kept_effects(&layer.effects) {
+                    ops.push(Op::SetLayerEffects {
+                        comp: comp.id,
+                        layer: layer.id,
+                        effects,
+                    });
+                }
+                let mut inputs = layer.graph_inputs.clone();
+                if inputs.as_mut().is_some_and(|i| let_go(i, &gone)) {
+                    ops.push(Op::SetLayerGraphInputs {
+                        comp: comp.id,
+                        layer: layer.id,
+                        inputs: inputs.map(Box::new),
+                    });
+                }
             }
         }
         for group in &comp.groups {

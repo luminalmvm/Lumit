@@ -90,6 +90,19 @@ void main() {
     double staticOf(BridgeScalar scalar) =>
         scalar is BridgeScalar_Static ? scalar.field0 : double.nan;
 
+    test('cutting two effects is one undo step', () {
+      final p = withComp();
+      final layer = p.comp.addSolidLayer();
+      layer.addEffect(name: 'blur');
+      layer.addEffect(name: 'glow');
+      p.uiState.setEffectSelection(
+          layer, [for (final e in layer.getEffects()) e.getInfo().id]);
+      expect(cutSelectionFrb(p.state, p.uiState), isTrue);
+      expect(layer.getEffects(), isEmpty);
+      p.state.project!.undo();
+      expect(layer.getEffects(), hasLength(2));
+    });
+
     testWidgets('Layer ▸ Transform ▸ Reset puts every property back',
         (tester) async {
       final p = withComp();
@@ -123,6 +136,41 @@ void main() {
       expect(staticOf(after.opacity), 100);
     });
 
+    testWidgets('the centring rows count the parent and a turn in depth',
+        (tester) async {
+      final p = withComp();
+      final parent = p.comp.addSolidLayer(), child = p.comp.addSolidLayer();
+      child.setParent(parent: parent.internallayerId, frame: 0);
+      void set(LayerReference l, BridgeTransformProp prop, double v) =>
+          l.setTransform(prop: prop, value: BridgeScalar.static_(v));
+      set(parent, BridgeTransformProp.positionX, 100);
+      set(parent, BridgeTransformProp.scaleX, 50);
+      p.uiState.setSelection([child]);
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      await choose(tester, 'Layer', 'Centre in view', under: 'Transform');
+      final up = parent.getTransform();
+      final x = 100 +
+          (staticOf(child.getTransform().positionX) - staticOf(up.anchorX)) *
+              0.5;
+      expect(x, closeTo(p.comp.getSettings().width / 2, 0.01));
+
+      final turned = p.comp.addSolidLayer();
+      turned.setSwitch(switch_: BridgeLayerSwitch.threeD, on_: true);
+      set(turned, BridgeTransformProp.rotationY, 90);
+      final was = turned.getTransform();
+      set(turned, BridgeTransformProp.anchorX, 0);
+      p.uiState.setSelection([turned]);
+      await settle(tester, p);
+      await choose(tester, 'Layer', 'Centre anchor point', under: 'Transform');
+      final now = turned.getTransform();
+      expect(staticOf(now.anchorX), closeTo(staticOf(was.anchorX), 0.01));
+      expect(staticOf(now.positionX), closeTo(staticOf(was.positionX), 0.01),
+          reason: 'its width runs along z, so the pivot moves in depth');
+      expect(
+          staticOf(now.positionZ).abs(), closeTo(staticOf(was.anchorX), 0.01));
+    });
+
     testWidgets('Layer ▸ Transform ▸ Flip horizontally flips all of them',
         (tester) async {
       final p = withComp();
@@ -138,6 +186,20 @@ void main() {
       expect(staticOf(b.getTransform().scaleX), -100);
       expect(staticOf(a.getTransform().scaleY), 100,
           reason: 'a horizontal flip leaves the other axis alone');
+    });
+
+    testWidgets('3D layer sets a mixed selection all one way', (tester) async {
+      final p = withComp();
+      final a = p.comp.addSolidLayer(), b = p.comp.addSolidLayer();
+      a.setSwitch(switch_: BridgeLayerSwitch.threeD, on_: true);
+      p.uiState.setSelection([a, b]);
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      await choose(tester, 'Layer', '3D layer');
+      p.uiState.model.refresh();
+      expect(
+          {for (final e in p.uiState.model.layers) e.info.switches.threeD},
+          hasLength(1));
     });
 
     testWidgets('Layer ▸ Blending mode sets the mode, and the steps walk it',

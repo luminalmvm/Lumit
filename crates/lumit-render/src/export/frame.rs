@@ -215,6 +215,10 @@ impl Pack {
         self.size == self.cropped && self.cropped == self.comp && self.colour.is_none() && !straight
     }
 
+    pub(super) fn carries_alpha(&self) -> bool {
+        self.channels == Channels::RgbAlpha
+    }
+
     pub(super) fn frame<C: Channel>(&self, px: Vec<C>) -> Vec<u8> {
         let px = self.crop.apply(px, self.comp.0, self.comp.1, 4);
         let px = if self.size == self.cropped {

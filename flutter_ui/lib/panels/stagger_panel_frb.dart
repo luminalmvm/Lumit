@@ -135,7 +135,7 @@ class _StaggerPanelFrbState extends State<StaggerPanelFrb> {
         entry.info.kind == BridgeLayerKind.bus) {
       return;
     }
-    double frameOf(BridgeKeyframe key) => rationalSeconds(key.time) * fps;
+    double frameOf(BridgeKeyframe key) => laneKeyFrame(key, fps);
     final level = evaluateScalar(opacity, (rising ? to : from) / fps);
     BridgeKeyframe key(int frame, double value) => BridgeKeyframe(
           time: timeOfSubframe(frame.toDouble(), fpsNum, fpsDen),

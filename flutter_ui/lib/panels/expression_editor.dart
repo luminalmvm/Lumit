@@ -92,6 +92,15 @@ Future<void> showExpressionEditor({
   var removed = false;
   var converted = false;
   final ui = Provider.of<LumitUiState>(context, listen: false);
+  final typing = Provider.of<LumitState?>(context, listen: false)?.heldTyping;
+  var kept = value;
+  void keep() {
+    if (draft == kept) return;
+    kept = draft;
+    onCommit(draft);
+  }
+
+  typing?.add(keep);
   await showLumitPopup<void>(
     context: context,
     position: over.topLeft,
@@ -145,6 +154,7 @@ Future<void> showExpressionEditor({
             },
     ),
   );
+  typing?.remove(keep);
   if (converted && onConvert != null) {
     onConvert(draft);
   } else if (converted) {
@@ -163,13 +173,11 @@ Future<void> showExpressionEditor({
             layer: layer,
             held: held ?? value,
             row: row)));
-  } else if (draft != value) {
+  } else if (!cancelled) {
+    keep();
+  } else if (kept != value || (draft != value && onLive != null)) {
     // A cancelled edit that was previewed has to be written back over it.
-    if (!cancelled) {
-      onCommit(draft);
-    } else if (onLive != null) {
-      onCommit(value);
-    }
+    onCommit(value);
   }
 }
 

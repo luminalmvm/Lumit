@@ -21,6 +21,8 @@
 
 import 'package:flutter/services.dart';
 
+import 'controls/text_field.dart' show composingInField;
+
 /// The rungs, in the order Escape climbs them: earlier wins.
 enum EscapeRung {
   /// A gesture in flight — a drag, a pick, a path being drawn, a chord being
@@ -90,5 +92,6 @@ abstract final class EscapeLadder {
   static bool _onKey(KeyEvent event) =>
       event is KeyDownEvent &&
       event.logicalKey == LogicalKeyboardKey.escape &&
+      !composingInField &&
       press();
 }

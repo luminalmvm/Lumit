@@ -613,7 +613,7 @@ fn lights_at(cx: &ResolveCx<'_>, comp: &Composition, mode: u32, d: f64) -> Vec<F
 /// join its frame key, so a still flare is cached once for its whole span.
 pub fn moves_with_time(e: &EffectInstance) -> bool {
     let flickers = match e.param("flicker") {
-        Some(EffectValue::Float(p)) => p.is_animated() || p.value_at(0.0) > 0.0,
+        Some(EffectValue::Float(p)) => p.moves() || p.value_at(0.0) > 0.0,
         _ => false,
     };
     flickers

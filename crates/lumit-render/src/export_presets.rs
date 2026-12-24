@@ -119,7 +119,10 @@ impl PresetLibrary {
         }
         let text =
             serde_json::to_string_pretty(&self.user).map_err(|e| format!("export presets: {e}"))?;
-        std::fs::write(path, text).map_err(|e| format!("export presets: {e}"))
+        let part = path.with_extension("part");
+        std::fs::write(&part, text)
+            .and_then(|()| std::fs::rename(&part, path))
+            .map_err(|e| format!("export presets: {e}"))
     }
 
     pub fn save_default(&self) -> Result<(), String> {

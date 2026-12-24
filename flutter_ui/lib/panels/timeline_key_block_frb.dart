@@ -1,4 +1,5 @@
 
+import '../state/os_keys.dart';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -150,7 +151,7 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
   bool get _whole =>
       widget.magnet &&
       !snapSuspended(
-          controlPressed: HardwareKeyboard.instance.isControlPressed);
+          controlPressed: ctrlHeld());
 
   /// Commit a finished stretch: every touched row re-timed, the whole set one
   /// undo step.
@@ -552,7 +553,7 @@ class _KeyBlockMoveGrabState extends State<KeyBlockMoveGrab> {
     var by = _deltaPx / perFrame;
     if (widget.magnet &&
         !snapSuspended(
-            controlPressed: HardwareKeyboard.instance.isControlPressed)) {
+            controlPressed: ctrlHeld())) {
       by = by.roundToDouble();
     }
     final back = block.first < 0 ? 0.0 : -block.first;
