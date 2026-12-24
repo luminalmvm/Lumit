@@ -33,7 +33,7 @@ fn recovers_a_known_rotation() {
 }
 
 #[test]
-fn occlusion_mask_matches_a_sliding_square() {
+fn a_sliding_square_leaves_no_ghost_at_its_edges() {
     let (w, h) = (384, 288);
     let (sq_x, sq_y, sq) = (96usize, 64usize, 144usize);
     // Diagonal slide: a motion-parallel silhouette edge is aperture-blind
@@ -64,28 +64,32 @@ fn occlusion_mask_matches_a_sliding_square() {
             }
         })
     };
-    let a = scene(0, 0);
-    let b = scene(dx, dy);
-    let (f, g) = flow_pair_with(&a, &b, &FlowSettings::default());
-    // The raw §2 test is what accuracy is measured on; the 1 px dilation
-    // is a synthesis-safety margin whose perimeter alone would eat the
-    // whole IoU error budget of a strip this size.
-    let occ_a = occlusion_raw(&f, &g);
-    let (mut inter, mut uni) = (0usize, 0usize);
+    let to_rgba = |g: Gray| -> Vec<u8> {
+        let level = |v: &f32| [(v * 255.0).round().clamp(0.0, 255.0) as u8; 4];
+        g.data.iter().flat_map(level).collect()
+    };
+    let [a, truth, b] = [0, 1, 2].map(|k| to_rgba(scene(k * dx / 2, k * dy / 2)));
+    let set = FlowSettings {
+        hud_guard: false,
+        ..FlowSettings::default()
+    };
+    let made = FlowEngine::cpu().interpolate_at(&a, &b, w, h, 0.5, &set);
+    let (mut sum, mut n) = (0.0f64, 0usize);
     for y in 0..h {
         for x in 0..w {
-            let truth = in_sq(x, y, sq_x + dx, sq_y + dy) && !in_sq(x, y, sq_x, sq_y);
-            let got = occ_a[y * w + x] == 1;
-            if truth && got {
-                inter += 1;
-            }
-            if truth || got {
-                uni += 1;
+            let swept = in_sq(x, y, sq_x, sq_y) != in_sq(x, y, sq_x + dx, sq_y + dy);
+            if swept {
+                let i = (y * w + x) * 4;
+                sum += (f64::from(made[i]) - f64::from(truth[i])).abs();
+                n += 1;
             }
         }
     }
-    let iou = inter as f64 / uni.max(1) as f64;
-    assert!(iou >= 0.9, "occlusion IoU too low: {iou}");
+    let off = sum / n as f64;
+    assert!(
+        off < 8.0,
+        "the swept band is {off} levels from the true frame"
+    );
 }
 
 #[test]
@@ -177,9 +181,9 @@ fn the_fallback_knob_chooses_blend_or_nearest_where_both_are_occluded() {
     let dead = || FlowField {
         w,
         h,
-        u: vec![0.0; n],
+        u: vec![1000.0; n],
         v: vec![0.0; n],
-        valid: vec![0; n],
+        valid: vec![1; n],
     };
     let blend = synthesize_with(
         &a,
@@ -228,16 +232,17 @@ fn the_fallback_knob_chooses_blend_or_nearest_where_both_are_occluded() {
 fn refinement_recovers_motion_in_untextured_regions() {
     let (w, h) = (192, 192);
     let (dx, dy) = (4.0f32, 2.0f32);
-    let scene = |ox: f32, oy: f32| {
+    let scene = |ox: f32, oy: f32, grain: u32| {
         render(w, h, move |x, y| {
             let (sx, sy) = (x - ox, y - oy);
             let band = ((sy - 96.0) / 40.0).abs().min(1.0);
             let detail = perlin(sx, sy, 21) + 0.3 * detail(sx, sy, 22);
-            0.5 * (1.0 - band) + band * detail + 0.01 * (sx * 0.05).sin()
+            let noise = 0.02 * (hash01(x as i32, y as i32, grain) - 0.5);
+            0.5 * (1.0 - band) + band * detail + 0.01 * (sx * 0.05).sin() + noise
         })
     };
-    let a = scene(0.0, 0.0);
-    let b = scene(dx, dy);
+    let a = scene(0.0, 0.0, 31);
+    let b = scene(dx, dy, 32);
     let epe_in_band = |set: &FlowSettings| {
         let f = flow_with(&a, &b, set);
         let (mut sum, mut n) = (0.0f64, 0usize);
@@ -257,10 +262,22 @@ fn refinement_recovers_motion_in_untextured_regions() {
     });
     let with = epe_in_band(&FlowSettings::default());
     assert!(
-        with < without,
+        with < 0.5 * without,
         "variational refinement should improve untextured regions: \
          with {with} vs without {without}"
     );
+}
+
+#[test]
+fn a_flash_is_not_read_as_motion() {
+    let (w, h) = (192, 192);
+    let (dx, dy) = (7.3f32, -3.9f32);
+    let wall = |x: f32, y: f32| 0.6 + 0.12 * perlin(x, y, 4);
+    let a = render(w, h, wall);
+    let b = render(w, h, |x, y| 1.15 * wall(x - dx, y - dy));
+    let f = flow_with(&a, &b, &FlowSettings::default());
+    let epe = mean_epe(&f, 24, |_, _| (dx, dy));
+    assert!(epe < 0.3, "a brighter frame moved the field: {epe}");
 }
 
 /// GPU synthesis agrees with the CPU oracle to within a few 8-bit steps.
@@ -295,7 +312,12 @@ fn gpu_synthesis_matches_the_cpu_within_tolerance() {
     let gb = render(w, h, |x, y| perlin(x - 4.0, y - 2.0, 51));
     let (a, b) = (to_rgba(&ga), to_rgba(&gb));
     let set = FlowSettings::default();
-    let gpu = on_card.interpolate_at(&a, &b, w, h, 0.5, &set);
+    // Asked of the card by name: `interpolate_at` would quietly take the
+    // processor's answer if a kernel failed to build.
+    let pair = on_card
+        .pair_of_frames(&a, &b, (w, h), crate::between::Depth::Eight, &set)
+        .expect("the card measures the pair");
+    let gpu = on_card.paint(&pair, 0.5, &set).expect("the card paints");
     let cpu = FlowEngine::cpu().interpolate_at(&a, &b, w, h, 0.5, &set);
     let (mut worst, mut sum) = (0i32, 0i64);
     for (g, c) in gpu.iter().zip(&cpu) {
@@ -584,6 +606,17 @@ fn mean_abs_diff(a: &FlowField, b: &FlowField) -> f32 {
     (sum / (2 * n) as f64) as f32
 }
 
+fn furthest_apart_where_nothing_left_the_frame(a: &FlowField, b: &FlowField) -> f32 {
+    let mut worst = 0f32;
+    for y in 12..a.h - 12 {
+        for i in y * a.w + 12..(y + 1) * a.w - 12 {
+            let (du, dv) = ((a.u[i] - b.u[i]).abs(), (a.v[i] - b.v[i]).abs());
+            worst = worst.max(du).max(dv);
+        }
+    }
+    worst
+}
+
 #[test]
 fn gpu_matches_the_cpu_oracle() {
     let Some((_lease, mut g)) = gpu_flow() else {
@@ -619,18 +652,21 @@ fn gpu_matches_the_cpu_oracle() {
         for set in [FlowSettings::default(), tuned] {
             let (cf, _) = flow_pair_with(a, b, &set);
             let (gf, _) = g.flow_pair_with(a, b, &set).unwrap();
-            let df = mean_abs_diff(&cf, &gf);
+            let df = furthest_apart_where_nothing_left_the_frame(&cf, &gf);
             assert!(
-                df < 1e-3,
+                df < 0.01,
                 "scene {i} ({:?} iters): fwd CPU/GPU diff {df}",
                 set.iterations
             );
         }
         let (cf, cg) = flow_pair_with(a, b, &FlowSettings::default());
         let (gf, gg) = g.flow_pair(a, b).unwrap();
-        let (df, dg) = (mean_abs_diff(&cf, &gf), mean_abs_diff(&cg, &gg));
-        assert!(df < 1e-3, "scene {i}: fwd CPU/GPU diff {df}");
-        assert!(dg < 1e-3, "scene {i}: bwd CPU/GPU diff {dg}");
+        let (df, dg) = (
+            furthest_apart_where_nothing_left_the_frame(&cf, &gf),
+            furthest_apart_where_nothing_left_the_frame(&cg, &gg),
+        );
+        assert!(df < 0.01, "scene {i}: fwd CPU/GPU diff {df}");
+        assert!(dg < 0.01, "scene {i}: bwd CPU/GPU diff {dg}");
         let same_valid = cf
             .valid
             .iter()

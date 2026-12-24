@@ -22,6 +22,7 @@
 use std::sync::{Arc, Weak};
 
 use lumit_core::fx::temporal::FlowWant;
+use lumit_gpu::fx::temporal::{Fetching, ECHOES_A_PASS};
 
 use crate::draw::{CompLayerDraw, DrawSource};
 use crate::gpufx::{AuxData, AuxKind, AuxSlot};
@@ -31,7 +32,7 @@ const KEPT_SHARE: u64 = 4;
 impl AuxSlot<'_> {
     pub fn neighbour(self, offset: i32) -> Option<wgpu::Texture> {
         match self.data {
-            AuxData::Fetch(fetch) => fetch(offset),
+            AuxData::Fetch(fetch) => (fetch.frame)(offset),
             _ => self
                 .neighbours()
                 .iter()
@@ -39,6 +40,22 @@ impl AuxSlot<'_> {
                 .map(|(_, t)| t.clone()),
         }
     }
+
+    pub fn neighbours_at_once(self) -> usize {
+        match self.data {
+            AuxData::Fetch(fetch) => fetch.at_once,
+            _ => ECHOES_A_PASS,
+        }
+    }
+}
+
+pub(super) fn fetching<'a>(
+    l: &CompLayerDraw,
+    frame: &'a dyn Fn(i32) -> Option<wgpu::Texture>,
+) -> Fetching<'a> {
+    let rebuilt = !l.flow_below.is_empty();
+    let at_once = if rebuilt { 1 } else { ECHOES_A_PASS };
+    Fetching { frame, at_once }
 }
 
 pub(super) fn one_at_a_time(l: &CompLayerDraw) -> bool {
@@ -105,12 +122,7 @@ impl super::Realiser<'_> {
             if raw {
                 return self.engine.upload_srgb8(&self.ctx, &rgba, w, h);
             }
-            let tex = self.upload_source(&rgba, w, h, format, colour_space);
-            if premultiply {
-                self.fx.premultiply(&self.ctx, &tex)
-            } else {
-                tex
-            }
+            self.upload_source(&rgba, w, h, format, colour_space, premultiply)
         };
         let read = (w, h, format, colour_space.clone(), raw, premultiply);
         self.kept_picture((pixels, name), read, upload)
@@ -145,10 +157,11 @@ impl super::Realiser<'_> {
         (w, h): (u32, u32),
         format: lumit_media::decode::PixelFormat,
         colour_space: &Option<String>,
+        premultiply: bool,
     ) -> wgpu::Texture {
-        let read = (w, h, format, colour_space.clone(), false, false);
+        let read = (w, h, format, colour_space.clone(), false, premultiply);
         self.kept_picture((rgba, rgba.raster_name()), read, || {
-            self.upload_source(&rgba.transient(), w, h, format, colour_space)
+            self.upload_source(&rgba.transient(), w, h, format, colour_space, premultiply)
         })
     }
 

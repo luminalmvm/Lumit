@@ -324,7 +324,7 @@ fn haze_pipeline(
     entry: &str,
 ) -> wgpu::ComputePipeline {
     let layout = ctx.effect_layout(entry, layouts);
-    ctx.compute_pipeline(entry, Some(&layout), module, entry)
+    ctx.compute_pipeline_uncleared(entry, Some(&layout), module, entry)
 }
 
 impl HazeTextures {

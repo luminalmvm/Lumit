@@ -33,6 +33,8 @@ const CORE_SOFT: f32 = 2.0;
 @group(0) @binding(6) var keep: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(2) var dst: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(3) var<uniform> p: P;
+@group(0) @binding(10) var lines: texture_2d<f32>;
+@group(0) @binding(11) var between: sampler;
 
 fn at(t: texture_2d<f32>, origin: vec2<i32>, x: i32, y: i32, lw: i32, lh: i32, side: i32) -> vec4<f32> {
     return textureLoad(t, origin + vec2<i32>(clamp(x, 0, lw - 1) + side * lw, clamp(y, 0, lh - 1)), 0);
@@ -288,14 +290,20 @@ fn tap_at(t: texture_2d<f32>, side: i32, lw: i32, lh: i32, pos: vec2<f32>) -> ve
     return top + (bottom - top) * f.y;
 }
 
+fn line_at(side: i32, lw: i32, lh: i32, pos: vec2<f32>) -> vec4<f32> {
+    let in_own_half = clamp(pos, vec2<f32>(0.0), vec2<f32>(f32(lw), f32(lh)) - 1.0);
+    let at = in_own_half + vec2<f32>(f32(side * lw), 0.0) + 0.5;
+    return textureSampleLevel(lines, between, at / vec2<f32>(textureDimensions(lines)), 0.0);
+}
+
 fn streak_tap(side: i32, lw: i32, lh: i32, pos: vec2<f32>, off: vec2<f32>) -> vec4<f32> {
     let rainbow = p.wg2.y;
-    let g = tap_at(src, side, lw, lh, pos - off);
+    let g = line_at(side, lw, lh, pos - off);
     if (rainbow == 0.0) {
         return g;
     }
-    let r = tap_at(src, side, lw, lh, pos - off * (1.0 + rainbow));
-    let b = tap_at(src, side, lw, lh, pos - off * (1.0 - rainbow));
+    let r = line_at(side, lw, lh, pos - off * (1.0 + rainbow));
+    let b = line_at(side, lw, lh, pos - off * (1.0 - rainbow));
     return vec4<f32>(r.r, g.g, b.b, g.a);
 }
 

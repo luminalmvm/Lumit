@@ -2,7 +2,11 @@ use std::sync::OnceLock;
 
 use crate::GpuContext;
 
+use super::hologram::{Copies, Halver};
 use super::{work_texture, FxEngine};
+
+pub(super) const HALVINGS: u32 = 7;
+const EVERY_HALVING_IS_WHOLE: u32 = 1 << HALVINGS;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LensAberrationsOp {
@@ -15,6 +19,7 @@ pub struct LensAberrationsOp {
     pub squeeze: f32,
     pub pupil: [[f32; 4]; 48],
     pub count: u32,
+    pub taps_lie_apart: bool,
     pub mix: f32,
     pub half: f32,
 }
@@ -33,25 +38,32 @@ struct Params {
     mix_amt: f32,
     count: u32,
     half: f32,
-    _pad: [u32; 2],
+    levels: u32,
+    _pad: u32,
+    copies_per_px: [f32; 2],
+    _pad1: [f32; 2],
 }
 
-pub(super) type LazyLensAberrations = OnceLock<(wgpu::ComputePipeline, wgpu::Sampler)>;
+type Built = (wgpu::ComputePipeline, wgpu::Sampler, Halver);
 
-pub(super) fn build(ctx: &GpuContext) -> (wgpu::ComputePipeline, wgpu::Sampler) {
+pub(super) type LazyLensAberrations = OnceLock<Built>;
+
+pub(super) fn build(ctx: &GpuContext) -> Built {
     let device = &ctx.device;
     let module = ctx.effect_shader(
         "fx-lens-aberrations",
         include_str!("../fx_lens_aberrations.wgsl"),
     );
-    let pipeline = ctx.compute_pipeline("fx-lens-aberrations", None, &module, "lens_aberrations");
+    let pipeline =
+        ctx.compute_pipeline_uncleared("fx-lens-aberrations", None, &module, "lens_aberrations");
     let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
         label: Some("fx-lens-aberrations"),
         mag_filter: wgpu::FilterMode::Linear,
         min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::FilterMode::Linear,
         ..Default::default()
     });
-    (pipeline, sampler)
+    (pipeline, sampler, Halver::new(device))
 }
 
 impl FxEngine {
@@ -67,7 +79,14 @@ impl FxEngine {
         if op.mix == 0.0 || [op.spherical, op.coma, op.astig_x, op.astig_y, op.field] == [0.0; 5] {
             return src.clone();
         }
-        let (pipeline, sampler) = self.lens_aberrations.get_or_init(|| build(ctx));
+        let (pipeline, sampler, halver) = self.lens_aberrations.get_or_init(|| build(ctx));
+        let (copies, [pw, ph]) = if op.taps_lie_apart {
+            let padded = [w, h].map(|n| n.next_multiple_of(EVERY_HALVING_IS_WHOLE));
+            let kind = Copies::WholeSizeToFewTexels;
+            (halver.mips(ctx, src, padded[0], padded[1], kind), padded)
+        } else {
+            (src.clone(), [w, h])
+        };
         let out = work_texture(ctx, w, h, "fx-lens-aberrations-out");
         let params = Params {
             pupil: op.pupil,
@@ -81,7 +100,10 @@ impl FxEngine {
             mix_amt: op.mix,
             count: op.count,
             half: op.half,
-            _pad: [0; 2],
+            levels: (copies.mip_level_count() - 1).min(HALVINGS),
+            _pad: 0,
+            copies_per_px: [1.0 / pw as f32, 1.0 / ph as f32],
+            _pad1: [0.0; 2],
         };
         let ubuf = ctx
             .device
@@ -113,6 +135,12 @@ impl FxEngine {
                 wgpu::BindGroupEntry {
                     binding: 3,
                     resource: ubuf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(
+                        &copies.create_view(&Default::default()),
+                    ),
                 },
             ],
         });
