@@ -483,7 +483,7 @@ fn a_time_effect_works_inside_a_collapsed_precomp() {
         r.render_rgba(&doc, comp, 5, 1.0).unwrap().0
     };
     let plain = shown(&doc, outer);
-    for name in ["echo", "posterize_time", "datamosh"] {
+    for name in ["echo", "posterize_time", "datamosh", "motion_blur"] {
         let effect = lumit_core::fx::builtins::instantiate(name).unwrap();
         let mut doc = doc.clone();
         doc.comp_mut(inner).unwrap().layers[0].effects = vec![effect];
