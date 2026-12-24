@@ -40039,5 +40039,13 @@
   "fxUpperBound": "Upper bound",
   "@fxUpperBound": {
     "description": "Effect controls — a slider on TV signal's pixel sort, in percent: cells above it stay out of the runs"
+  },
+  "fxKaleidoscope": "Kaleidoscope",
+  "@fxKaleidoscope": {
+    "description": "Effect name in the Add effect menu: a slice of the picture turned and mirrored round a centre."
+  },
+  "fxSliceAngle": "Slice angle",
+  "@fxSliceAngle": {
+    "description": "Effect controls: a dial on Kaleidoscope, which way round the centre the slice of the picture is taken from."
   }
 }

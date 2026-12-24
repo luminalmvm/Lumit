@@ -73,6 +73,7 @@ pub mod intersection_points;
 pub mod invert;
 pub mod iris_wipe;
 pub mod jolt;
+pub mod kaleidoscope;
 pub mod label_drawing;
 pub mod label_points;
 pub mod lens_aberrations;

@@ -417,6 +417,7 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &Tile,
     &Offset,
     &Mirror,
+    &crate::gpufx_kaleidoscope::KaleidoscopeFx,
     &crate::gpufx_lens::LensDistort,
     &crate::gpufx_lens::LensAberrations,
     &crate::gpufx_camera_sensor::CameraSensor,

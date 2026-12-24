@@ -1430,6 +1430,7 @@ Jitter z
 Jolt
 Jolts only
 Jumpy
+Kaleidoscope
 Keep apart
 Keep blur length
 Keep edges
@@ -2449,6 +2450,7 @@ Skip core
 Sky colour
 Sky light
 Sky sparkle
+Slice angle
 Slice end
 Slice glitch
 Slice repeat
