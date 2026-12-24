@@ -239,6 +239,23 @@ def check_reads():
     return missed
 
 
+def check_test_programs(files):
+    """Fail on a GPU or render test outside the one program each crate builds."""
+    missed = []
+    for tests in ("crates/lumit-gpu/tests/", "crates/lumit-render/tests/"):
+        with open(f"{tests}all/main.rs", encoding="utf-8") as f:
+            listed = set(re.findall(r"^mod (\w+);", f.read(), re.M))
+        for path, _ in files:
+            if not path.startswith(tests):
+                continue
+            folder, _, name = path[len(tests):].partition("/")
+            if folder != "all":
+                missed.append(f"{path} goes in {tests}all/")
+            elif "/" not in name and name.removesuffix(".rs") not in listed | {"main"}:
+                missed.append(f"{tests}all/main.rs needs `mod {name.removesuffix('.rs')};`")
+    return missed
+
+
 def covers(area, target):
     if os.path.isfile(target):
         return target in area
@@ -263,6 +280,9 @@ def main():
     event = os.environ["GITHUB_EVENT_NAME"]
     tier = os.environ.get("TIER") or {"push": "merge"}.get(event, "pr")
     files = tree("HEAD")
+    missed = check_test_programs(files)
+    if missed:
+        sys.exit("\n".join(missed))
     base = tree("HEAD^1") if event == "pull_request" and tier == "pr" else None
     always = []
     if event == "push" and os.environ["GITHUB_REF"] == "refs/heads/main":

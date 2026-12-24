@@ -95,7 +95,7 @@ timing, playback, GPU budgets and the Flutter bridge.
 ```powershell
 .\scripts\quick-test.ps1 -Crate lumit-keymap
 .\scripts\quick-test.ps1 -Crate lumit-keymap -Filter after_effects -Reuse
-.\scripts\quick-test.ps1 -Crate lumit-gpu -Test wgsl_validates
+.\scripts\quick-test.ps1 -Crate lumit-gpu -Test all -Filter wgsl_validates
 .\scripts\with-temp-target.ps1 { .\scripts\check.ps1 }
 ```
 
@@ -133,7 +133,10 @@ a target directory between checkouts or run a blanket clean on a shared machine.
 - After changing a script command, run
   `cargo test -p lumit-script regenerate_scripting_reference -- --ignored` and commit the
   manual's `reference/scripting.md`.
-- `crates/lumit-gpu/tests/wgsl_validates.rs` checks every shader compiles. The CPU-oracle
+- `lumit-gpu` and `lumit-render` build their tests as one program each, since a program per file
+  costs CI a link and a start-up every time. A new file goes in `tests/all/` with a `mod` line in
+  its `main.rs`.
+- `crates/lumit-gpu/tests/all/wgsl_validates.rs` checks every shader compiles. The CPU-oracle
   tests check they're right, and those need a GPU.
 - GPU tests share one device per process and run one at a time. No adapter means a skip,
   unless `LUMIT_REQUIRE_GPU=1`.
