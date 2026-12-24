@@ -182,12 +182,18 @@ impl SharedIoSurface {
     /// Copy the finished display texture (`Bgra8UnormSrgb`) into the shared
     /// texture and block until the GPU has finished, so the frame is complete
     /// before Flutter is told it is ready. `display` must match this texture's
-    /// dimensions (the caller recreates on a size change). Identical to the
-    /// Windows and Linux siblings' `present`.
+    /// dimensions. wgpu's own copy goes through an sRGB view of the surface,
+    /// which a virtual Mac can't do, so it is only for when the other fails.
     pub fn present(&self, gpu: &GpuContext, display: &wgpu::Texture) {
         // The frame that produced `display` may still be sitting in the
         // batch; a copy of work that has not been submitted copies nothing.
         gpu.flush();
+        if !gpu.device_lost() {
+            gpu.device.poll(wgpu::Maintain::Wait);
+            if self.copy_finished(display) {
+                return;
+            }
+        }
         let mut encoder = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -220,15 +226,19 @@ impl SharedIoSurface {
         let copied = handed.filter(|_| !gpu.device_lost()).is_some_and(|index| {
             let wait = wgpu::Maintain::WaitForSubmissionIndex(index.clone());
             gpu.forget_finished(gpu.device.poll(wait));
-            // SAFETY: `display` outlives the copy, which finishes before this returns.
-            unsafe {
-                display.as_hal::<wgpu::hal::api::Metal, _, _>(|from| {
-                    from.is_some_and(|from| self.blit(Some(from.raw_handle())))
-                })
-            }
+            self.copy_finished(display)
         });
         if !copied {
             self.present(gpu, display);
+        }
+    }
+
+    fn copy_finished(&self, display: &wgpu::Texture) -> bool {
+        // SAFETY: `display` outlives the copy, which finishes before this returns.
+        unsafe {
+            display.as_hal::<wgpu::hal::api::Metal, _, _>(|from| {
+                from.is_some_and(|from| self.blit(Some(from.raw_handle())))
+            })
         }
     }
 
