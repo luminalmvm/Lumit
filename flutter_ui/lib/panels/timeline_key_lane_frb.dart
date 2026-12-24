@@ -991,6 +991,7 @@ List<Widget> keyMenuRows({
   VoidCallback? onJoinHandles,
   bool canJoinHandles = true,
   VoidCallback? onReverse,
+  VoidCallback? onFlip,
   VoidCallback? onCopy,
   VoidCallback? onPaste,
   required VoidCallback onCopyEase,
@@ -1067,6 +1068,8 @@ List<Widget> keyMenuRows({
     if (onReverse != null)
       row('reverse', l10n.easingReverse, many ? onReverse : null,
           action: 'graph.reverse'),
+    if (onFlip != null)
+      row('flip', l10n.graphFlipValues, onFlip, action: 'graph.flip'),
     const MenuDivider(),
     if (onCopy != null) row('copy', l10n.menuCopy, onCopy, action: 'edit.copy'),
     if (onPaste != null)
@@ -1100,6 +1103,8 @@ List<Widget> channelKeyMenuRows(
   VoidCallback? onSpeed,
   VoidCallback? onCopy,
   VoidCallback? onPaste,
+  VoidCallback? onFlip,
+  double? reverseAbout,
   required VoidCallback onDelete,
   String keyPrefix = 'key-menu',
 }) {
@@ -1152,7 +1157,9 @@ List<Widget> channelKeyMenuRows(
             selectedKeys: keys,
             fps: fps,
             fpsNum: fpsNum,
-            fpsDen: fpsDen))),
+            fpsDen: fpsDen,
+            about: reverseAbout))),
+    onFlip: onFlip,
     onCopy: onCopy,
     onPaste: onPaste,
     onCopyEase: () {

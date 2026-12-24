@@ -169,6 +169,7 @@ pub fn estimate_pair(
             confidence: settings.confidence,
             seed,
             sample: 7,
+            keep_closer_refit: false,
         },
         fundamental_seven_point,
         fundamental_eight_point,
@@ -186,6 +187,7 @@ pub fn estimate_pair(
             // an independent search.
             seed: mix(seed ^ 0x5DEE_CE66_D2FF_9C41),
             sample: 4,
+            keep_closer_refit: false,
         },
         |sample, out| {
             out.clear();
@@ -297,9 +299,10 @@ pub fn homography_ransac(
             max_iterations: settings.max_iterations,
             confidence: settings.confidence,
             // The same second stream `estimate_pair` gives its homography, so
-            // the two agree frame for frame where both are run.
+            // the two draw the same samples where both are run.
             seed: mix(seed_for(from, to, pts.len()) ^ 0x5DEE_CE66_D2FF_9C41),
             sample: 4,
+            keep_closer_refit: true,
         },
         |sample, out| {
             out.clear();
@@ -385,6 +388,7 @@ pub(crate) struct Budget {
     pub(crate) confidence: f64,
     pub(crate) seed: u64,
     pub(crate) sample: usize,
+    pub(crate) keep_closer_refit: bool,
 }
 
 pub(crate) struct Fit {
@@ -466,7 +470,12 @@ where
                     break;
                 };
                 let next = score(&m, pts, budget.thr, &residual);
-                if next.cost >= improved.cost {
+                let better = if budget.keep_closer_refit {
+                    next.cost < improved.cost
+                } else {
+                    next.inliers.len() > improved.inliers.len()
+                };
+                if !better {
                     break;
                 }
                 improved = next;

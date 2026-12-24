@@ -110,6 +110,10 @@ pub enum LottieError {
     TooLarge(String),
     #[error("This file isn't an SVG.")]
     NotSvg,
+    #[error("This file isn't an EPS.")]
+    NotEps,
+    #[error("This EPS file couldn't be read: PostScript error {0}.")]
+    BadEps(String),
 }
 
 pub fn export(

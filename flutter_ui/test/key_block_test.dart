@@ -1,8 +1,54 @@
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/graph_maths.dart' show evaluateKeys;
 import 'package:lumit_flutter/panels/key_block.dart';
+import 'package:lumit_flutter/panels/key_warp.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart';
 
 void main() {
+  test('a warped block draws the warped curve between its keys', () {
+    BridgeKeyframe key(double frame, double value, KeyWarp? by) {
+      BridgeSideInterp side(double speed) {
+        final s = BridgeSideInterp.bezier(
+            BridgeBezierSide(speed: speed, influence: 0.4));
+        return by?.sideOf(s, fps: 10) ?? s;
+      }
+
+      return BridgeKeyframe(
+        time: BridgeRational(
+            num: ((by?.frameOf(frame) ?? frame) * 100).round(), den: 1000),
+        value: by?.valueOf(frame, value) ?? value,
+        interpIn: side(-12),
+        interpOut: side(30),
+      );
+    }
+
+    List<BridgeKeyframe> curve([KeyWarp? by]) =>
+        [key(10, 20, by), key(50, 80, by)];
+
+    for (final warp in const [
+      KeyWarp(atValue: 50, value: -1),
+      KeyWarp(atFrame: 10, atValue: 20, time: 1.5, value: 0.5),
+      KeyWarp(atFrame: 50, skew: 2),
+    ]) {
+      for (final frame in [17.0, 30.0, 44.0]) {
+        final was = evaluateKeys(curve(), frame / 10);
+        final now = evaluateKeys(curve(warp), warp.frameOf(frame) / 10);
+        expect(now, closeTo(warp.valueOf(frame, was), 1e-3));
+      }
+    }
+  });
+
+  test('an even corner drag scales both ways by one amount', () {
+    final (time, value) = cornerScale(
+        reach: (100, -50), travel: (50, -25), perFrame: 2, even: true);
+    expect(time, closeTo(1.5, 1e-9));
+    expect(value, time);
+    final (least, _) = cornerScale(
+        reach: (100, -50), travel: (-400, 0), perFrame: 2, even: false);
+    expect(least, minBlockSpan / 50, reason: 'time never turns round');
+  });
+
   group('KeyStretch', () {
     test('scales every key proportionally between the two ends', () {
       const s = KeyStretch(keys: {}, anchor: 0, from: 100, to: 200);

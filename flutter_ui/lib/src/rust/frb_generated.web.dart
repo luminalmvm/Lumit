@@ -453,6 +453,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeLightSettings dco_decode_box_autoadd_bridge_light_settings(dynamic raw);
 
   @protected
+  BridgeLottieImport dco_decode_box_autoadd_bridge_lottie_import(dynamic raw);
+
+  @protected
   BridgeLoudnessTarget dco_decode_box_autoadd_bridge_loudness_target(
       dynamic raw);
 
@@ -3142,6 +3145,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dynamic raw);
 
   @protected
+  BridgeLottieImport? dco_decode_opt_box_autoadd_bridge_lottie_import(
+      dynamic raw);
+
+  @protected
   BridgeLoudnessTarget? dco_decode_opt_box_autoadd_bridge_loudness_target(
       dynamic raw);
 
@@ -3795,6 +3802,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeLightSettings sse_decode_box_autoadd_bridge_light_settings(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeLottieImport sse_decode_box_autoadd_bridge_lottie_import(
       SseDeserializer deserializer);
 
   @protected
@@ -6992,6 +7003,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeLottieImport? sse_decode_opt_box_autoadd_bridge_lottie_import(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeLoudnessTarget? sse_decode_opt_box_autoadd_bridge_loudness_target(
       SseDeserializer deserializer);
 
@@ -7682,6 +7697,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_light_settings(
       BridgeLightSettings self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_lottie_import(
+      BridgeLottieImport self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_loudness_target(
@@ -11096,6 +11115,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_light_settings(
       BridgeLightSettings? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_lottie_import(
+      BridgeLottieImport? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_loudness_target(

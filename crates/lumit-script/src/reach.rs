@@ -397,6 +397,62 @@ mod tests {
         } else {
             assert_eq!(script_folder(Path::new("/go.jsx")), None);
         }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            let beside = dir.join("beside");
+            let own = folder.join("worldpass");
+            std::fs::create_dir_all(&beside).unwrap();
+            std::fs::write(beside.join("a.txt"), "a").unwrap();
+            std::fs::write(own.join("a.txt"), "a").unwrap();
+            symlink(beside.join("new.txt"), folder.join("new.txt")).unwrap();
+            symlink(beside.join("new"), folder.join("new")).unwrap();
+            symlink(beside.join("a.txt"), folder.join("there.txt")).unwrap();
+            symlink("..", folder.join("up")).unwrap();
+            symlink(beside.join("deep"), folder.join("deep")).unwrap();
+            std::fs::create_dir_all(beside.join("deep")).unwrap();
+            symlink(own.join("a.txt"), folder.join("mine.txt")).unwrap();
+            symlink(&folder, dir.join("linked")).unwrap();
+            for name in [
+                "new.txt",
+                "new/x.txt",
+                "there.txt",
+                "deep/x.txt",
+                "up/x.txt",
+            ] {
+                assert_eq!(reach.writable(&folder.join(name)), None, "{name}");
+                assert!(!inside(&folder.join(name), std::slice::from_ref(&folder)));
+            }
+            for name in [
+                "there.txt",
+                "up/beside/a.txt",
+                "deep/../a.txt",
+                "up/script/../beside/a.txt",
+            ] {
+                assert!(!reach.reads(&folder.join(name)), "{name}");
+            }
+            for name in [
+                "out.txt",
+                "made/later/out.txt",
+                "worldpass/a.txt",
+                "mine.txt",
+            ] {
+                assert_eq!(reach.writable(&folder.join(name)), Some(folder.join(name)));
+                assert!(inside(&folder.join(name), std::slice::from_ref(&folder)));
+            }
+            for name in ["worldpass/../worldpass/a.txt", "./mine.txt", "worldpass"] {
+                assert!(reach.reads(&folder.join(name)), "{name}");
+            }
+            let linked = Reach {
+                folder: script_folder(&dir.join("linked/go.jsx")),
+                files: vec![beside.join("a.txt").canonicalize().unwrap()],
+                ..Reach::default()
+            };
+            assert!(linked.reads(&dir.join("linked/worldpass/a.txt")));
+            assert!(linked.writable(&dir.join("linked/out.txt")).is_some());
+            assert!(linked.reads(&beside.join("a.txt")));
+            assert!(linked.reads(&folder.join("there.txt")));
+        }
         let home = std::env::home_dir().unwrap();
         assert_eq!(script_folder(&home.join("go.jsx")), None);
         let _ = std::fs::remove_dir_all(&dir);

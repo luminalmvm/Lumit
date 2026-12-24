@@ -117,6 +117,7 @@ import 'backups_window.dart';
 import 'bring_composition_frb.dart';
 import 'command_palette_frb.dart';
 import 'comp_settings_frb.dart';
+import 'set_comps_frb.dart';
 import 'dock_widget.dart' show panelGroups;
 import 'fx_console_context.dart';
 import 'flowchart_frb.dart';
@@ -1749,6 +1750,16 @@ List<MenuSection> lumitMenus(
             MenuEntry(l10n.compositionSettingsEllipsis,
                 comp == null ? null : () => compSettingsFrb(context, app),
                 action: 'comp.settings'),
+            MenuEntry(
+                l10n.setCompsEllipsis,
+                comp == null
+                    ? null
+                    : () async {
+                        if (await showSetCompsFrb(
+                            context: context, comps: [comp])) {
+                          app.notifyDocumentChanged();
+                        }
+                      }),
             MenuEntry(
                 l10n.menuDuplicateComposition,
                 comp == null

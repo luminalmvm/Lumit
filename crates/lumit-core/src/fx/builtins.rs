@@ -198,14 +198,6 @@ const FRAME_POINTS: &[(&str, &[&str])] = &[
 /// [`instantiate`] keeps the pure schema defaults (tests, presets).
 pub fn instantiate_for_raster(match_name: &str, w: f64, h: f64) -> Option<EffectInstance> {
     let mut inst = instantiate(match_name)?;
-    if match_name == "particulate" {
-        for p in &mut inst.params {
-            p.value = match p.id.as_str() {
-                "in_scene" => EffectValue::Bool(true),
-                _ => continue,
-            };
-        }
-    }
     if match_name == "transform" {
         for p in &mut inst.params {
             let v = match p.id.as_str() {
@@ -296,8 +288,14 @@ pub fn instantiate_for_raster(match_name: &str, w: f64, h: f64) -> Option<Effect
             // are lengths, not positions, so they need no centring.
             ("twirl" | "spherize" | "ripple" | "iris_wipe", "centre_x") => w * 0.5,
             ("twirl" | "spherize" | "ripple" | "iris_wipe", "centre_y") => h * 0.5,
-            ("radial_wipe" | "lens_distort" | "mirror" | "radio_waves", "centre_x") => w * 0.5,
-            ("radial_wipe" | "lens_distort" | "mirror" | "radio_waves", "centre_y") => h * 0.5,
+            (
+                "radial_wipe" | "lens_distort" | "mirror" | "kaleidoscope" | "radio_waves",
+                "centre_x",
+            ) => w * 0.5,
+            (
+                "radial_wipe" | "lens_distort" | "mirror" | "kaleidoscope" | "radio_waves",
+                "centre_y",
+            ) => h * 0.5,
             // The Point control is the same default once more: a fresh
             // crosshair belongs in the middle of the frame, which is the only
             // guess that is never absurd, and a schema constant cannot know the

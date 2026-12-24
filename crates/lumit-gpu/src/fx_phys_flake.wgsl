@@ -279,6 +279,8 @@ fn phys_flake_sample(base: u32, size: u32, u: f32, v: f32) -> vec2<f32> {
     return vec2<f32>(alpha, shade);
 }
 
+const PHYS_FLAKE_MOST: f32 = 8192.0;
+
 fn phys_flake_quad(job: PhysFlakeTask, x: f32, y: f32, along: vec2<f32>, side: vec2<f32>, z: f32, sum: f32, first: u32, lanes: u32) -> f32 {
     let wmin = max(job.blur * 0.7, 0.7);
     var lg = along;
@@ -327,15 +329,24 @@ fn phys_flake_quad(job: PhysFlakeTask, x: f32, y: f32, along: vec2<f32>, side: v
     let lh = i32(phys_level_dim(phys_view.size.y, job.level));
     let ex = abs(l.x) + abs(sd.x) + 1.0;
     let ey = abs(l.y) + abs(sd.y) + 1.0;
-    let x0 = max(i32(floor(x - ex)), 0);
-    let x1 = min(lw - 1, i32(ceil(x + ex)));
-    let y0 = max(i32(floor(y - ey)), 0);
-    let y1 = min(lh - 1, i32(ceil(y + ey)));
-    let bw = x1 - x0 + 1;
-    let bh = y1 - y0 + 1;
-    if (bw <= 0 || bh <= 0) {
+    var x0 = max(i32(floor(x - ex)), 0);
+    var x1 = min(lw - 1, i32(ceil(x + ex)));
+    var y0 = max(i32(floor(y - ey)), 0);
+    var y1 = min(lh - 1, i32(ceil(y + ey)));
+    if (x1 < x0 || y1 < y0) {
         return 0.0;
     }
+    if (sum <= 0.0) {
+        if (ex * ey > PHYS_FLAKE_MOST) {
+            return abs(lg.x * sh.y - lg.y * sh.x) * 4.0 * phys_flake_mean(job.shape).x;
+        }
+        x0 = i32(floor(x - ex));
+        x1 = i32(ceil(x + ex));
+        y0 = i32(floor(y - ey));
+        y1 = i32(ceil(y + ey));
+    }
+    let bw = x1 - x0 + 1;
+    let bh = y1 - y0 + 1;
     let lay = phys_level_base(job.level);
     let tx = taps.radius * taps.back[0];
     let ty = taps.radius * taps.back[1];

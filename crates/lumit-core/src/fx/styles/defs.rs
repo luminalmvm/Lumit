@@ -829,7 +829,7 @@ impl EffectDef for StrokeStyleDef {
     fn spread_px(&self, p: Params<'_>) -> [f32; 2] {
         let stroke = StrokeStyle::read(p).packed();
         let reach = if stroke.opacity > 0.0 && stroke.mix > 0.0 {
-            stroke.grow_px
+            stroke.grow_px.min(cpu::MATTE_MORPH_MAX_PX)
         } else {
             0.0
         };

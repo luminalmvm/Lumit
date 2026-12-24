@@ -874,6 +874,7 @@ impl Broker {
         if !self.is_parked() {
             return Ok(());
         }
+        crate::gpu::note_adapter(&mut self.config.env);
         self.respawn()
     }
 

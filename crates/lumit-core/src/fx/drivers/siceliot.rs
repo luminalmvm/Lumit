@@ -137,7 +137,7 @@ impl EffectDef for StaggerDef {
 pub fn stagger(p: &Stagger, norm: f32) -> f32 {
     let mut t = if p.reverse { 1.0 - norm } else { norm };
     t += p.offset / 100.0;
-    t = if p.looped {
+    t = if p.looped && !(0.0..=1.0).contains(&t) {
         t - t.floor()
     } else {
         t.clamp(0.0, 1.0)
@@ -699,6 +699,7 @@ mod tests {
         assert!((stagger(&r, 0.0) - 50.0).abs() < 1e-3);
         let mut l = s;
         l.looped = true;
+        assert!((stagger(&l, 1.0) - 50.0).abs() < 1e-3);
         l.offset = 50.0;
         assert!(
             (stagger(&l, 0.75) - 20.0).abs() < 0.5,

@@ -416,6 +416,7 @@ impl FxEngine {
             particles,
             lens_flare,
             kept: Default::default(),
+            headroom: None,
             // wgpu zeroes workgroup memory first unless told not to: one thread
             // stores all of it while the rest wait, and FXC takes seconds over it.
             // The blur writes every slot before it reads one.
@@ -515,6 +516,7 @@ impl FxEngine {
             tile: kernel!("tile", "fx-tile", "tile"),
             offset: kernel!("offset", "fx-offset", "offset"),
             mirror: kernel!("mirror", "fx-mirror", "mirror"),
+            kaleidoscope: kernel!("kaleidoscope", "fx-kaleidoscope", "kaleidoscope"),
             lens_distort: kernel!("lensdistort", "fx-lens-distort", "lens_distort"),
             corner_pin: kernel!("cornerpin", "fx-corner-pin", "corner_pin"),
             stabilise: pipeline(&stabilise_mod, "fx-stabilise", "stabilise"),

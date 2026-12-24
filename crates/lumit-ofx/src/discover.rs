@@ -375,6 +375,17 @@ pub fn start(
     let mut scans = Vec::with_capacity(binaries.len());
     let mut asked = Vec::new();
     let mut silent = BTreeSet::new();
+    let ready = |binary: &PathBuf| {
+        let list = known.as_ref().map(|(list, _)| list);
+        list.is_some_and(|list| list.holds(binary))
+            || cache.as_ref().is_some_and(|cache| cache.holds(binary))
+            || !options.again && list.is_some_and(|list| list.slow_holds(binary))
+    };
+    if !binaries.iter().all(ready) {
+        if let Some(cache) = &mut cache {
+            cache.settle(cache::CARD_WAIT);
+        }
+    }
     for binary in &binaries {
         let list = known.as_ref().map(|(list, _)| list);
         let scan = if list.is_some_and(|list| list.holds(binary)) {
@@ -482,6 +493,9 @@ pub fn start(
     late.known = known;
     late.keep();
     if late.is_empty() {
+        if let Some(cache) = late.cache.take() {
+            cache.settle_later();
+        }
         late = Late::default();
     }
     renote_paths();
@@ -641,12 +655,13 @@ fn scan_through_broker(
         return;
     }
     let shared = Arc::new(SharedBroker::new(broker));
+    let written = stamp(binary);
     let made: Vec<Made> = descriptors
         .par_iter()
         .enumerate()
         .map(|(index, descriptor)| {
             let plugin = u32::try_from(index).unwrap_or(u32::MAX);
-            make(descriptor, options, &|context| {
+            make(descriptor, options, written, &|context| {
                 Arc::new(BrokerHost::new(Arc::clone(&shared), plugin, context))
             })
         })
@@ -695,6 +710,7 @@ fn scan_in_process(
             .push(skip_line(binary, "it holds no effect this host can drive"));
         return;
     }
+    let written = stamp(binary);
     for described in &report.effects {
         let host = |_context| -> Arc<dyn PluginHost> {
             // A bundle that opened once opens again; if it somehow does not,
@@ -708,7 +724,7 @@ fn scan_in_process(
                 Err(_) => Arc::new(Absent),
             }
         };
-        let made = make(&described.descriptor, options, &host);
+        let made = make(&described.descriptor, options, written, &host);
         offer(binary, &described.descriptor, made, register, outcome);
     }
 }
@@ -764,6 +780,7 @@ enum Made {
 fn make(
     descriptor: &PluginDescriptor,
     options: &ScanOptions,
+    written: Option<(u64, u128)>,
     host: &dyn Fn(Context) -> Arc<dyn PluginHost>,
 ) -> Made {
     let identifier = &descriptor.identifier;
@@ -787,7 +804,12 @@ fn make(
         identifier: identifier.clone(),
         inner: host(context),
     });
-    Made::Ready(OfxEffectDef::new(descriptor, schema, gated).leak())
+    let mut def = OfxEffectDef::new(descriptor, schema, gated);
+    let (length, written) = written.unwrap_or_default();
+    let mut bytes = length.to_le_bytes().to_vec();
+    bytes.extend(written.to_le_bytes());
+    def.build = crate::ipc::shm::hash_bytes(&bytes);
+    Made::Ready(def.leak())
 }
 
 fn offer(

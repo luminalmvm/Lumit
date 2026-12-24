@@ -384,6 +384,7 @@ fn a_3d_solid_hides_the_particles_in_the_scene_behind_it() {
     );
     let mut fx = lumit_core::fx::builtins::instantiate_for_raster("particulate", 1920.0, 1080.0)
         .expect("particulate is a built-in");
+    set(&mut fx, "in_scene", EffectValue::Bool(true));
     set(&mut fx, "seed", EffectValue::Seed(7));
     let (doc, comp) = project(vec![fx]);
     let mut doc = Arc::unwrap_or_clone(doc);
@@ -496,6 +497,7 @@ fn a_mesh_in_the_scene_draws_its_shape_and_its_particles() {
             f64::from(H),
         )
         .expect("particulate");
+        set(&mut fx, "in_scene", EffectValue::Bool(true));
         fx.enabled = on;
         mesh.effects = vec![fx];
         c.layers.insert(0, mesh);
@@ -835,4 +837,47 @@ fn footage_under_a_glow_stays_behind_a_nearer_layer() {
         .0;
     let red = picture.chunks_exact(4).filter(|p| p[0] > 8).count();
     assert_eq!(red, 0, "the red footage shows through the nearer card");
+}
+
+#[test]
+fn a_flake_gets_no_brighter_as_it_leaves_the_frame() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let mut brightest = |y: f64| {
+        let mut fx =
+            lumit_core::fx::builtins::instantiate_for_raster("particulate", 1920.0, 1080.0)
+                .expect("particulate is a built-in");
+        for (id, v) in [
+            ("seed", EffectValue::Seed(7)),
+            ("in_scene", EffectValue::Bool(true)),
+            ("emitter_position_y", f(y)),
+            ("emitter_size", f(0.0)),
+            ("particle_speed", f(0.0)),
+            ("turbulence", f(0.0)),
+            ("weight", f(0.0)),
+            ("glow", f(0.0)),
+            ("particle_shape", EffectValue::Choice(1)),
+            ("flake", EffectValue::Choice(1)),
+            ("particle_size", f(120.0)),
+            ("composite_on_original", EffectValue::Bool(false)),
+        ] {
+            set(&mut fx, id, v);
+        }
+        let (doc, comp) = project(vec![fx]);
+        let (px, _, _) = r
+            .render_preview_linear(&doc, comp, 30, Default::default())
+            .expect("the flakes render");
+        px.chunks_exact(4).map(|p| p[1]).fold(0.0, f32::max)
+    };
+    let inside = brightest(540.0);
+    assert!(inside > 0.0, "the flakes show");
+    for y in [1060.0, 1080.0, 1100.0, 1120.0] {
+        let leaving = brightest(y);
+        assert!(
+            leaving < 1.3 * inside,
+            "{leaving} at {y} against {inside} inside"
+        );
+    }
 }

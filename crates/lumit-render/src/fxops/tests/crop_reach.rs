@@ -199,17 +199,28 @@ fn an_effect_leaves_an_empty_picture_empty() {
         for p in inst.params.iter_mut().filter(|p| p.id == "blend") {
             p.value = EffectValue::Choice(seed);
         }
+        for p in inst.params.iter_mut().filter(|_| seed % 2 == 1) {
+            if let EffectValue::Curve(points) = &mut p.value {
+                points[0][1] = 0.3;
+            }
+        }
         Some(inst)
     };
     let fills = |name: &&str| {
         (0..24).filter_map(|seed| blended(name, seed)).any(|inst| {
-            let (px, ..) = drawn(ctx.fx(), &ctx, &blank, 64, &resolved(inst));
-            px.iter().any(|v| *v != 0.0)
+            let ops = resolved(inst);
+            let (px, ..) = drawn(ctx.fx(), &ctx, &blank, 64, &ops);
+            let filled = px.iter().any(|v| *v != 0.0);
+            let told = ops
+                .iter()
+                .any(|op| lumit_core::fx::crop_reach::fills_empty(&op));
+            assert!(told || !filled, "{name} filled an empty picture");
+            filled
         })
     };
     let filled: Vec<&str> = lumit_core::fx::crop_reach::LOCAL
         .into_iter()
         .filter(fills)
         .collect();
-    assert_eq!(filled, lumit_core::fx::crop_reach::FILL_EMPTY);
+    assert_eq!(filled, ["curves", "matte_key"]);
 }

@@ -35,6 +35,8 @@ pub(super) struct DriveArgs {
     expression: Option<String>,
 }
 
+const SEED_TOP: f64 = 1000.0;
+
 pub(super) fn drive(host: &dyn Host, a: DriveArgs) -> Result<Value, ScriptError> {
     let store = host.store();
     let doc = store.snapshot();
@@ -59,6 +61,7 @@ pub(super) fn drive(host: &dyn Host, a: DriveArgs) -> Result<Value, ScriptError>
         .find(|p| p.id == port)
         .and_then(|p| match &p.value {
             EffectValue::Float(p) => Some(p.value_at(0.0)),
+            EffectValue::Seed(_) => Some(SEED_TOP / 2.0),
             _ => None,
         })
         .unwrap_or(0.0);
@@ -201,6 +204,7 @@ fn top_of(kind: &ParamKind) -> f64 {
     match kind {
         ParamKind::Float { slider, .. } => slider.1,
         ParamKind::Slider { range, .. } => range.1,
+        ParamKind::Seed => SEED_TOP,
         _ => 100.0,
     }
 }
