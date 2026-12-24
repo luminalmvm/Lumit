@@ -349,6 +349,18 @@ class LumitState extends ChangeNotifier {
     }
   }
 
+  Future<bool> askBeforeQuitting() async {
+    if (_askingQuit) return false;
+    _askingQuit = true;
+    try {
+      return await askQuitExporting?.call() ?? true;
+    } finally {
+      _askingQuit = false;
+    }
+  }
+
+  bool _askingQuit = false;
+
   /// Where the user's project template is, or null when they have none. Set
   /// by the shell, which holds the setting. Null until there is one.
   String? Function()? projectTemplate;

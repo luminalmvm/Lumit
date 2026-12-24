@@ -217,7 +217,7 @@ Future<void> _askAboutRestart(
   if (!context.mounted) return;
   if (updates.installQuits) {
     final app = context.read<LumitState?>();
-    if (!(await app?.askQuitExporting?.call() ?? true)) return;
+    if (!(await app?.askBeforeQuitting() ?? true)) return;
     await app?.stopExporting?.call();
   }
   await updates.install();
