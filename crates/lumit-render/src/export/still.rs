@@ -76,6 +76,7 @@ fn shrink(frame: &[u8], (w, h): (u32, u32)) -> Option<Still> {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
