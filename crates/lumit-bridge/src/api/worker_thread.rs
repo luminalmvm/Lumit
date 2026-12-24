@@ -539,9 +539,8 @@ pub struct RenderItemRequest {
 pub struct PlayRequest {
     pub comp: CompositionReference,
     pub from: u64,
-    /// Which Viewer view plays. Only this one's frames are published while the
-    /// transport runs; the others hold the picture they were last given
-    /// (docs/impl/multi-viewer.md §2.5).
+    /// Which Viewer view plays. Only this one's frames are published by the
+    /// transport; the frontend asks for the others' as it runs.
     pub view: u32,
     pub mode: BridgePlaybackMode,
     pub scale: f32,
@@ -652,6 +651,8 @@ struct Playback {
     /// included. Reset by one late picture. The sound needs
     /// [`AUDIO_REALTIME_FRAMES`] of these before it starts again.
     on_time_run: u32,
+    catching_up: Option<crate::playback::CatchUp>,
+    held_up: bool,
     /// Until when the audio clock is not to be believed, because the sound
     /// has just been moved and the move may not have landed yet.
     audio_settles: Option<web_time::Instant>,

@@ -223,12 +223,12 @@ fn render_the_five_distort_effects() {
             m.packed()
         };
         let mut sym = lin.clone();
-        let (c, n, mx) = mirror(fw * 0.5, fh * 0.5, 0.0);
-        cpu::mirror(&mut sym, w, h, c, n, mx);
+        let (c, n, f, mx) = mirror(fw * 0.5, fh * 0.5, 0.0);
+        cpu::mirror(&mut sym, w, h, c, n, f, mx);
         write("9-mirror-vertical", &to_srgb(&sym));
         let mut diag = lin.clone();
-        let (c, n, mx) = mirror(fw * 0.4, fh * 0.6, 45.0);
-        cpu::mirror(&mut diag, w, h, c, n, mx);
+        let (c, n, f, mx) = mirror(fw * 0.4, fh * 0.6, 45.0);
+        cpu::mirror(&mut diag, w, h, c, n, f, mx);
         write("10-mirror-diagonal", &to_srgb(&diag));
 
         let lens = |fov: f32, reverse: bool| {

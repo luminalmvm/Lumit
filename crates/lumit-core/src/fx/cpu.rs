@@ -200,6 +200,7 @@ pub struct GlowHalo {
     /// off.
     pub rolloff: f32,
     pub halo_only: bool,
+    pub edge: Option<glow::GlowEdge>,
 }
 
 /// Red one way, green on its own pixel, blue the other: the three normalised
@@ -250,7 +251,10 @@ pub fn glow_shaped(
         return; // neutral: bit-exact identity (the WGSL twin matches)
     }
     let original = rgba.to_vec();
-    let seed = glow_seed(&original, halo.whole_colour, threshold, knee, matte);
+    let seed = match halo.edge {
+        Some(edge) => glow::glow_edge_seed(&original, w, h, halo, edge, threshold, knee, matte),
+        None => glow_seed(&original, halo.whole_colour, threshold, knee, matte),
+    };
     let mut light = if halo.falloff > 0.0 || halo.core > 0.0 {
         glow_exponential(
             &seed,
@@ -2430,7 +2434,15 @@ pub fn offset_matted(rgba: &mut [f32], w: u32, h: u32, shift: [f32; 2], mix: f32
 /// `(cos, sin)` of Angle (§1.6). Samples that land outside the frame read as
 /// transparent — a repeat there would smear the border pixel into a fan.
 /// Mix 0 is the bit-exact identity.
-pub fn mirror(rgba: &mut [f32], w: u32, h: u32, centre: [f32; 2], normal: [f32; 2], mix: f32) {
+pub fn mirror(
+    rgba: &mut [f32],
+    w: u32,
+    h: u32,
+    centre: [f32; 2],
+    normal: [f32; 2],
+    fade: f32,
+    mix: f32,
+) {
     let original = rgba.to_vec();
     for y in 0..h {
         for x in 0..w {
@@ -2443,7 +2455,8 @@ pub fn mirror(rgba: &mut [f32], w: u32, h: u32, centre: [f32; 2], normal: [f32; 
             } else {
                 (px, py)
             };
-            let v = bilinear_edge(&original, w, h, sx, sy, 0);
+            let left = (1.0 - d.max(0.0) * fade).max(0.0);
+            let v = bilinear_edge(&original, w, h, sx, sy, 0).map(|v| v * (left * left));
             for c in 0..4 {
                 rgba[i + c] = original[i + c] * (1.0 - mix) + v[c] * mix;
             }
@@ -3780,7 +3793,10 @@ pub fn echo_matted(
     matte: &[f32],
 ) -> Vec<f32> {
     let mut out = current.to_vec();
+    let split = mode == SPLIT_COLOURS;
+    let count = weights.iter().filter(|w| **w > 0.0).count();
     for (px_idx, o) in out.chunks_exact_mut(4).enumerate() {
+        let mut total = split_weights(0, count);
         let mut acc = [
             current[px_idx * 4],
             current[px_idx * 4 + 1],
@@ -3796,6 +3812,16 @@ pub fn echo_matted(
             let Some((_, buf)) = neighbours.iter().find(|(oo, _)| *oo == offset) else {
                 continue;
             };
+            if split {
+                let n = &buf[px_idx * 4..px_idx * 4 + 4];
+                for (c, w) in split_weights(i + 1, count).into_iter().enumerate() {
+                    total[c] += w;
+                    let share = if w > 0.0 { w / total[c] } else { 0.0 };
+                    acc[c] += (n[c] - acc[c]) * share;
+                }
+                acc[3] = acc[3].max(n[3]);
+                continue;
+            }
             let mut weight = weight;
             for _ in 0..=i {
                 weight *= k;
@@ -3813,11 +3839,23 @@ pub fn echo_matted(
             acc = echo_blend(mode, acc, n);
             acc[3] = acc[3].min(1.0);
         }
+        let mix = if split { mix * k } else { mix };
         for c in 0..4 {
             o[c] = current[px_idx * 4 + c] * (1.0 - mix) + acc[c] * mix;
         }
     }
     out
+}
+
+const SPLIT_COLOURS: u32 = 15;
+
+fn split_weights(k: usize, count: usize) -> [f32; 3] {
+    let u = 2.0 * k as f32 / count.max(1) as f32;
+    [
+        (1.0 - u).max(0.0),
+        1.0 - (u - 1.0).abs(),
+        (u - 1.0).max(0.0),
+    ]
 }
 
 /// One Echo combine mode (docs/08 §3.13, FX-17, T21): fold the weighted

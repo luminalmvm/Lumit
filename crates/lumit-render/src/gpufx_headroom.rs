@@ -2,7 +2,7 @@ use lumit_core::fx::params::Params;
 use lumit_gpu::fx::FxEngine;
 use lumit_gpu::GpuContext;
 
-use crate::gpufx::{AuxSlot, GpuEffect};
+use crate::gpufx::{AuxData, AuxSlot, GpuEffect};
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run(
@@ -16,9 +16,19 @@ pub(crate) fn run(
     p: Params<'_>,
     aux: AuxSlot<'_>,
 ) -> wgpu::Texture {
-    let draw = |fx: &FxEngine| gpu.run_in_room(fx, ctx, tex, room, w, h, p, aux);
-    match gpu.match_name() {
-        "film" | "timewarp" | "echo" => fx.at_working_depth(ctx, fx.with_headroom(ctx, draw)),
-        _ => draw(fx),
+    let draw = |fx: &FxEngine, aux: AuxSlot<'_>| gpu.run_in_room(fx, ctx, tex, room, w, h, p, aux);
+    if !matches!(gpu.match_name(), "film" | "timewarp" | "echo") {
+        return draw(fx, aux);
     }
+    let outside = ctx.working();
+    let drawn = fx.with_headroom(ctx, |fx| {
+        let AuxData::Fetch(fetch) = aux.data else {
+            return draw(fx, aux);
+        };
+        let fetch = |offset| ctx.working_in(outside, || fetch(offset));
+        let mut inner: AuxSlot<'_> = aux;
+        inner.data = AuxData::Fetch(&fetch);
+        draw(fx, inner)
+    });
+    fx.at_working_depth(ctx, drawn)
 }

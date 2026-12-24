@@ -17,6 +17,7 @@
 //! lens effects can follow it.
 
 use crate::fx::optics::aperture::Aperture;
+use crate::fx::presets::{EffectPreset, PresetValue};
 use crate::fx::{
     builtins::CHANNEL_OPTIONS, lens_blur, params::Value, registry::DriverCx, registry::EffectDef,
     registry::EffectMetadata, registry::Signature, schema::EffectSchema, schema::EnabledCond,
@@ -641,6 +642,28 @@ impl EffectDef for DofProDef {
 
     fn schema(&self) -> &'static EffectSchema {
         &<DofPro as EffectMetadata>::SCHEMA
+    }
+
+    fn presets(&self) -> &'static [EffectPreset] {
+        use PresetValue::{Float, Keys};
+        &[
+            EffectPreset {
+                name: "Pull into focus",
+                values: &[
+                    ("focus_m", Float(0.5)),
+                    ("far_blur", Keys(&[(0.0, 1.0), (1.0, 0.0)])),
+                ],
+                scope: None,
+            },
+            EffectPreset {
+                name: "Pull out of focus",
+                values: &[
+                    ("focus_m", Float(0.5)),
+                    ("far_blur", Keys(&[(0.0, 0.0), (1.0, 1.0)])),
+                ],
+                scope: None,
+            },
+        ]
     }
 
     fn view(&self) -> Option<&'static str> {

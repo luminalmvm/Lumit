@@ -90,7 +90,7 @@ const List<(String, int, int)> compRatePresets = [
 /// The whole frames the drawing's Preset list offers: a name, a size and a
 /// rate. The names are proper nouns of the trade and are not translated; the
 /// row reads "HD 1080p · 25" through one arb pattern.
-const List<(String, int, int, int, int)> _compPresets = [
+const List<(String, int, int, int, int)> compPresets = [
   ('HD 1080p', 1920, 1080, 25, 1),
   ('HD 1080p', 1920, 1080, 30, 1),
   ('HD 1080p', 1920, 1080, 60, 1),
@@ -510,7 +510,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
   (String, int, int, int, int)? get _compPreset {
     final rate = parseRate(_fps.text);
     if (rate == null) return null;
-    for (final preset in _compPresets) {
+    for (final preset in compPresets) {
       if (preset.$2 == _width &&
           preset.$3 == _height &&
           preset.$4 == rate.$1 &&
@@ -686,7 +686,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
       t,
       id: 'comp-preset',
       value: current,
-      options: [null, ..._compPresets],
+      options: [null, ...compPresets],
       label: (preset) => preset == null
           ? l10n.custom
           : l10n.compPresetLabel(preset.$1, formatRate(preset.$4, preset.$5)),

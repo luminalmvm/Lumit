@@ -65,9 +65,12 @@ void main() {
       boxSelect: BoxSelect.crossing,
       invertOrbitAcross: true,
       invertOrbitUpDown: true,
+      hideControlsWhilePlaying: true,
       easingInPopup: true,
       layerNamesOnBars: true,
       markerLines: false,
+      wheelLoopsTabs: true,
+      timeInFrames: true,
       cutAutoRipple: true,
       cutAutoCrossfade: true,
       cutSpeedLines: true,
@@ -136,9 +139,12 @@ void main() {
     expect(back.boxSelect, BoxSelect.crossing);
     expect(back.invertOrbitAcross, isTrue);
     expect(back.invertOrbitUpDown, isTrue);
+    expect(back.hideControlsWhilePlaying, isTrue);
     expect(back.easingInPopup, isTrue);
     expect(back.layerNamesOnBars, isTrue);
     expect(back.markerLines, isFalse);
+    expect(back.wheelLoopsTabs, isTrue);
+    expect(back.timeInFrames, isTrue);
     expect(back.cutAutoRipple, isTrue);
     expect(back.cutAutoCrossfade, isTrue);
     expect(back.cutSpeedLines, isTrue);
@@ -186,7 +192,7 @@ void main() {
     expect(back.newKeyframes, NewKeyframes.hold);
     // Every field is one of the above: a new one added without a line here is
     // a setting nothing checks survives the file.
-    expect(all.toJson().keys.length, 72);
+    expect(all.toJson().keys.length, 75);
   });
 
   // The whole first-run rule in two lines: no file means ask, a file means

@@ -532,6 +532,8 @@ class InterfaceSettings {
   bool invertOrbitAcross;
   bool invertOrbitUpDown;
 
+  bool hideControlsWhilePlaying;
+
   /// Whether the graph editor's **Easing…** button opens the shape editor as a
   /// popup over the footer, rather than docking the Easing panel.
   ///
@@ -560,6 +562,10 @@ class InterfaceSettings {
   /// the line is what lets a clip's edge be read against that frame without
   /// looking up.
   bool markerLines;
+
+  bool wheelLoopsTabs;
+
+  bool timeInFrames;
 
   /// Whether each footage row in the Project panel carries its poster frame
   /// in place of the type glyph.
@@ -699,9 +705,12 @@ class InterfaceSettings {
     this.boxSelect = BoxSelect.window,
     this.invertOrbitAcross = false,
     this.invertOrbitUpDown = false,
+    this.hideControlsWhilePlaying = false,
     this.easingInPopup = false,
     this.layerNamesOnBars = false,
     this.markerLines = true,
+    this.wheelLoopsTabs = false,
+    this.timeInFrames = false,
     this.projectThumbnails = false,
     this.timelineMinimap = false,
     this.compact = false,
@@ -777,9 +786,12 @@ class InterfaceSettings {
         'box_select': boxSelect.name,
         'invert_orbit_across': invertOrbitAcross,
         'invert_orbit_up_down': invertOrbitUpDown,
+        'hide_controls_while_playing': hideControlsWhilePlaying,
         'easing_in_popup': easingInPopup,
         'layer_names_on_bars': layerNamesOnBars,
         'marker_lines': markerLines,
+        'wheel_loops_tabs': wheelLoopsTabs,
+        'time_in_frames': timeInFrames,
         'project_thumbnails': projectThumbnails,
         'timeline_minimap': timelineMinimap,
         'compact': compact,
@@ -907,6 +919,8 @@ class InterfaceSettings {
             BoxSelect.window,
         invertOrbitAcross: j['invert_orbit_across'] as bool? ?? false,
         invertOrbitUpDown: j['invert_orbit_up_down'] as bool? ?? false,
+        hideControlsWhilePlaying:
+            j['hide_controls_while_playing'] as bool? ?? false,
         // Absent means off: the panel is the default, and the popup
         // this replaced never shipped in a release, so no settings file can be
         // asking for it by silence.
@@ -920,6 +934,8 @@ class InterfaceSettings {
         // Absent means on: the lines are the default, and a settings file
         // written before this field existed adopts them.
         markerLines: j['marker_lines'] as bool? ?? true,
+        wheelLoopsTabs: j['wheel_loops_tabs'] as bool? ?? false,
+        timeInFrames: j['time_in_frames'] as bool? ?? false,
         // Absent means off: the glyph is what every file written before this
         // field existed was drawing.
         projectThumbnails: j['project_thumbnails'] as bool? ?? false,

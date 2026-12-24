@@ -48,11 +48,14 @@ import '../widgets/share_marks.dart';
 import '../widgets/swipe_zoom.dart';
 import 'graph_maths.dart';
 import 'key_block.dart';
+import 'key_warp.dart';
 import 'layer_fold_frb.dart';
 import 'timeline_extras_frb.dart';
 import 'timeline_key_lane_frb.dart'
     show channelKeyMenuRows, dynamicEaseMenuRows, keyMenuWidth;
 import 'timeline_snap.dart';
+import 'viewer_snap.dart' show snapViewerDrag;
+import 'viewer_tool_cursor.dart' show paintAnchorMark;
 import 'graph_channels.dart';
 import 'graph_clipboard.dart';
 import 'graph_edits.dart';
@@ -72,6 +75,7 @@ export 'graph_edits.dart';
 export 'graph_key_fields.dart';
 export 'graph_painters.dart';
 
+part 'graph_box.dart';
 part 'graph_menus.dart';
 
 /// How wide a keyframe's grab target is, and a tangent handle's. Both are
@@ -87,15 +91,6 @@ const double _handleGrab = 18;
 /// move the pointer's meaning under a still hand.
 const double _keyGlyph = 10;
 const double _selectedKeyGlyph = 12;
-
-/// How thick a **transform box** edge's grab is (§6.2): a strip this wide,
-/// centred on the edge and running its whole length.
-///
-/// Narrower than a key's own target ([_keyGrab]) on purpose. The box's edges
-/// run through the very keys at its extremes, and the keys are drawn *over*
-/// the box, so a key at a corner keeps every gesture it has and the edge is
-/// grabbable everywhere else along its length (P5).
-const double _boxGrab = 10;
 
 const double _listClearance = 32;
 
@@ -320,60 +315,6 @@ class _KeyDrag {
 typedef _KeyMove = (double frame, double value) Function(
     GraphChannel channel, double frame, double value);
 
-/// A drag on the **selection transform box** (§6.2, docs/07 §5.3): which of
-/// the box's two axes the grabbed handle scales, which edge is in hand, and
-/// how far the pointer has taken it.
-///
-/// The box spans the selected keys in time and in value; a handle scales the
-/// selection about the **opposite** edge, so the edge you are not holding is
-/// the one that stays put — a stretch rather than a move, exactly as a lane
-/// block's handle behaves.
-class _BoxDrag {
-  /// Which axis this edge scales: the left and right edges scale **time**, the
-  /// top and bottom edges scale **value**. One axis each, so the box answers
-  /// "how long" and "how far" as two separate questions — which is how the
-  /// study describes the gesture, and what keeps the anchor unambiguous.
-  final bool time;
-
-  final bool start;
-
-  /// The end that stays put and the end that was grabbed — frames on the time
-  /// axis, **pixels** on the value axis (see [scaledAbout]).
-  final double anchor;
-  final double from;
-
-  /// Everything the pointer has travelled, `Shift` or no `Shift` — the same
-  /// bargain [_KeyDrag] strikes, so letting the modifier go mid-drag gives the
-  /// suppressed travel back rather than losing it.
-  double rawDx = 0;
-  double rawDy = 0;
-
-  _BoxDrag({
-    required this.time,
-    required this.start,
-    required this.anchor,
-    required this.from,
-  });
-
-  /// The travel along the axis this edge scales. The other axis is ignored
-  /// outright: an edge is a one-dimensional grab, and following the pointer
-  /// sideways as well would make the box a move as well as a scale.
-  double get travel => time ? rawDx : rawDy;
-
-  /// `Shift` on this box **rounds what the scale
-  /// lands on** — whole frames in time, whole numbers in value — with the
-  /// readout pill saying live what those numbers are. (The axis lock the same
-  /// sentence of the study describes belongs to the box's other gesture, the
-  /// *slide*, which is the key drag `Shift` already constrains — see
-  /// [_KeyDrag].)
-  ///
-  /// `Ctrl` is deliberately not the taper docs/07 §5.3 once named: it already
-  /// suspends the magnet on every other drag in this panel, and the taper has
-  /// no drawing, no recorded arithmetic and no second gesture asking for it.
-  /// See docs/impl/timeline-interaction.md §6.2.
-  static bool get shiftHeld => HardwareKeyboard.instance.isShiftPressed;
-}
-
 class _HandleDrag {
   final GraphChannel channel;
   final int index;
@@ -521,6 +462,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   _CentreDrag? _centreDrag;
 
   _BoxDrag? _boxDrag;
+  _BoxPivot? _pivot;
+  Offset _pivotAt = Offset.zero;
 
   Set<String> _moveMates = const {};
 
@@ -829,6 +772,21 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   }
 
   void deleteSelectedKeys() => _deleteSelection();
+
+  double? get pivotFrame => _pivotNow?.frame;
+
+  /// Turns the selected keyframes upside down about the box's pivot, or its
+  /// middle.
+  void flipValues() {
+    final box = _boxOf(_range(), _paneSize.height);
+    if (box == null) return;
+    final warp = KeyWarp(
+      atValue: _pivotNow?.value ?? (box.low + box.high) / 2,
+      value: -1,
+    );
+    _moveMates = rowMatesOf(widget.channels, widget.selectedKeys);
+    _landWarp(_editsFor(_warpMove(warp), warp: warp));
+  }
 
   void panBy(Offset delta) {
     final c = widget.hScroll;
@@ -1623,7 +1581,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   /// key put where the gesture puts it, per channel. Read twice — once per
   /// preview tick and once by the release — so the picture during the drag is
   /// made of exactly the values the commit will write.
-  (Map<GraphChannel, BridgeScalar>, Set<String>) _editsFor(_KeyMove move) {
+  (Map<GraphChannel, BridgeScalar>, Set<String>) _editsFor(_KeyMove move,
+      {KeyWarp? warp}) {
     final edits = <GraphChannel, BridgeScalar>{};
     final newSelection = <String>{};
     final refused = <String>{};
@@ -1659,8 +1618,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                 ? keys[i].time
                 : timeOfSubframe(frame, widget.fpsNum, widget.fpsDen),
             value: mate ? keys[i].value : value,
-            interpIn: keys[i].interpIn,
-            interpOut: keys[i].interpOut,
+            interpIn: _warped(warp, keys[i].interpIn, timeOnly: mate || channel.isPath),
+            interpOut: _warped(warp, keys[i].interpOut, timeOnly: mate || channel.isPath),
           ),
           !mate,
         ));
@@ -1682,7 +1641,10 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         continue;
       }
       edits[channel] = BridgeScalar.keyframed([for (final p in placed) p.$2]);
-      edits.addAll(linkedHalvesFollowing(channel, keys, moved));
+      edits.addAll(linkedHalvesFollowing(channel, keys, moved,
+          turned: _warpedHalf(warp, {
+            for (final i in moving) rationalSeconds(keys[i].time),
+          })));
       for (var i = 0; i < placed.length; i++) {
         if (placed[i].$3) newSelection.add('${channel.id}#$i');
       }
@@ -1753,141 +1715,6 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       y = _yOf(dot.shownSpeed, range, height);
     }
     return Offset(x, y);
-  }
-
-  /// Where the box stands: the selected keys' extent on screen, the gesture in
-  /// flight already folded in, with the frames its badge counts.
-  ///
-  /// Null unless there is a block to draw — **two or more** selected keys in
-  /// the **value** lens. One key is a key: it has its own drag and its own
-  /// readout pill, and a box round it would say "0 f". The speed lens draws a
-  /// key as two dots with a speed each, which is a different reading and not a
-  /// value extent to scale.
-  ({Rect rect, int count, double first, double last})? _boxOf(
-      (double, double) range, double height) {
-    if (widget.lens != GraphLens.value) return null;
-    var left = double.infinity, right = -double.infinity;
-    var top = double.infinity, bottom = -double.infinity;
-    var first = double.infinity, last = -double.infinity;
-    var count = 0;
-    for (final channel in _channels) {
-      final keys = _shownKeys(channel);
-      for (var i = 0; i < keys.length; i++) {
-        if (!widget.selectedKeys.contains('${channel.id}#$i')) continue;
-        final point = _keyPoint(channel, i, range, height, isOut: true);
-        final frame = keyFrame(keys[i], widget.fps);
-        count++;
-        if (point.dx < left) left = point.dx;
-        if (point.dx > right) right = point.dx;
-        if (point.dy < top) top = point.dy;
-        if (point.dy > bottom) bottom = point.dy;
-        if (frame < first) first = frame;
-        if (frame > last) last = frame;
-      }
-    }
-    if (!KeyBlock.isBlock(count) || !left.isFinite || !top.isFinite) {
-      return null;
-    }
-    return (
-      rect: Rect.fromLTRB(left, top, right, bottom),
-      count: count,
-      first: first,
-      last: last,
-    );
-  }
-
-  /// The box's scale, as the move it makes to every key it holds.
-  ///
-  /// **About the opposite edge**: the anchor is the edge the hand is *not*
-  /// holding, so a key's distance from it is what gets multiplied — which is
-  /// what makes this a scale rather than a slide (docs/07 §5.3).
-  /// Time is scaled in frames; value is scaled in **pixels**, so that under
-  /// Normalise — where every curve has its own range — the whole selection
-  /// still scales by the one amount the hand asked for.
-  _KeyMove _boxMove(_BoxDrag box, (double, double) range, double height) {
-    final perFrame = widget.axis.perFrame;
-    final round = _BoxDrag.shiftHeld;
-    if (box.time) {
-      // Clamped exactly as a lane stretch is: a box pulled through its own
-      // anchor would turn the selection back to front in time, which is
-      // Reverse's job and not a scale's.
-      final to = clampStretch(
-        anchor: box.anchor,
-        from: box.from,
-        to: box.from + (perFrame <= 0 ? 0 : box.travel / perFrame),
-      );
-      return (channel, frame, value) {
-        var f =
-            scaledAbout(anchor: box.anchor, from: box.from, to: to, at: frame);
-        if (widget.magnet || round) f = f.roundToDouble();
-        return (f.clamp(0.0, widget.frames.toDouble()), value);
-      };
-    }
-    final to = box.from + box.travel;
-    return (channel, frame, value) {
-      if (height <= 0) return (frame, value);
-      // Value is scaled in **pixels**, so that under Normalise — where every
-      // curve is drawn against its own range — the whole selection still
-      // scales by the one amount the hand asked for.
-      final own = range;
-      var v = _valueAt(
-        scaledAbout(
-            anchor: box.anchor,
-            from: box.from,
-            to: to,
-            at: _yOf(value, own, height)),
-        own,
-        height,
-      );
-      if (round) v = v.roundToDouble();
-      return (frame, v);
-    };
-  }
-
-  void _startBoxDrag(
-    ({Rect rect, int count, double first, double last}) box, {
-    required bool time,
-    required bool start,
-  }) {
-    setState(() {
-      _moveMates = rowMatesOf(widget.channels, widget.selectedKeys);
-      _boxDrag = _BoxDrag(
-        time: time,
-        start: start,
-        // The value axis runs the other way on screen: the *top* of the box is
-        // the largest value, so a value edge and its anchor are read off the
-        // rectangle rather than off the values.
-        anchor: time
-            ? (start ? box.last : box.first)
-            : (start ? box.rect.bottom : box.rect.top),
-        from: time
-            ? (start ? box.first : box.last)
-            : (start ? box.rect.top : box.rect.bottom),
-      );
-      _frozen = _range();
-    });
-    _escape.begin(_abandonDrag);
-  }
-
-  void _commitBoxDrag((double, double) range, double height) {
-    final box = _boxDrag;
-    final commit = _escape.end();
-    setState(() {
-      _boxDrag = null;
-      _frozen = null;
-    });
-    // The commit is the last word on this gesture: a preview tick still held
-    // would put the provisional picture back on top of it.
-    _preview.cancel();
-    if (!commit || box == null || box.travel == 0) return;
-    final (edits, newSelection) = _editsFor(_boxMove(box, range, height));
-    if (edits.isEmpty) return;
-    commitChannelEdits(edits);
-    widget.selectedKeys
-      ..clear()
-      ..addAll(newSelection);
-    widget.onSelectionChanged();
-    widget.onChanged();
   }
 
   BridgeKeyframe? _neighbour(
@@ -2456,8 +2283,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   _KeyMove? _activeMove() {
     final range = _range();
     final height = _paneSize.height;
-    final box = _boxDrag;
-    if (box != null) return _boxMove(box, range, height);
+    if (_boxDrag != null) return _warpMove(_activeWarp!);
     final drag = _keyDrag;
     if (drag == null || (drag.dxPx == 0 && drag.dyPx == 0)) return null;
     return _keyDragMove(drag, range, height);
@@ -2483,6 +2309,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       GraphChannel channel, List<BridgeKeyframe> keys) {
     final move = _activeMove();
     if (move == null) return keys;
+    final warp = _activeWarp;
     List<BridgeKeyframe>? moved;
     for (var i = 0; i < keys.length; i++) {
       final id = '${channel.id}#$i';
@@ -2503,8 +2330,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         // put it (M28): the value that lands and the pixels the Viewer shows
         // have always clamped, and only the line drawn on the way did not.
         value: mate ? key.value : channel.clampToBounds(value),
-        interpIn: key.interpIn,
-        interpOut: key.interpOut,
+        interpIn: _warped(warp, key.interpIn, timeOnly: mate || channel.isPath),
+        interpOut: _warped(warp, key.interpOut, timeOnly: mate || channel.isPath),
       );
     }
     if (moved == null) return keys;
@@ -3362,168 +3189,6 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         ),
       ),
     ];
-  }
-
-  /// The **selection transform box** (§6.2, docs/07 §5.3): the same hairline
-  /// box the lanes draw round a block of keys, spanning the selection in time
-  /// *and* value, with a grab on each of its four edges.
-  ///
-  /// An edge scales one axis about the opposite edge — left and right scale
-  /// time, top and bottom scale value. `Shift` snaps what the scale lands on
-  /// to whole frames and whole numbers, the readout pill saying live what
-  /// those are. One undo step, and `Escape` puts it all back (P3).
-  ///
-  /// **No corner grabs.** The box's corners stand exactly on the selection's
-  /// extreme keys — with two keys selected they *are* those keys — so a corner
-  /// grab would either swallow the key's own drag or sit unreachable beneath
-  /// it (P5). The two axes are scaled in two gestures instead, which is the
-  /// same arithmetic and costs one extra drag.
-  List<Widget> _transformBox(
-      LumitTheme t, (double, double) range, double height, double paneWidth) {
-    final box = _boxOf(range, height);
-    if (box == null) return const [];
-    final r = box.rect;
-    final live = _boxDrag;
-    return [
-      // The box itself takes no pointer: it covers the keys it holds, and one
-      // that ate their clicks would make a selected key the one key that
-      // cannot be picked up again. Its edges are the separate grabs below.
-      Positioned(
-        key: const ValueKey<String>('graph-transform-box'),
-        left: r.left,
-        top: r.top,
-        width: r.width,
-        height: r.height,
-        child: IgnorePointer(
-          child: DecoratedBox(
-            decoration: BoxDecoration(border: Border.all(color: t.textPrimary)),
-          ),
-        ),
-      ),
-      _boxHandle(box,
-          name: 'graph-box-left',
-          time: true,
-          start: true,
-          range: range,
-          height: height),
-      _boxHandle(box,
-          name: 'graph-box-right',
-          time: true,
-          start: false,
-          range: range,
-          height: height),
-      _boxHandle(box,
-          name: 'graph-box-top',
-          time: false,
-          start: true,
-          range: range,
-          height: height),
-      _boxHandle(box,
-          name: 'graph-box-bottom',
-          time: false,
-          start: false,
-          range: range,
-          height: height),
-      Positioned(
-        key: const ValueKey<String>('graph-box-badge'),
-        left: r.right + 6,
-        top: r.top - 1,
-        child: IgnorePointer(
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-            decoration: BoxDecoration(
-              color: t.m.raised,
-              borderRadius: BorderRadius.circular(t.tokens.rSm),
-            ),
-            child: Text(
-              l10n.keyBlockBadge(
-                  box.count,
-                  KeyBlock(first: box.first, last: box.last, count: box.count)
-                      .spanFrames),
-              style: t.mono.copyWith(fontSize: 9, color: t.textPrimary),
-            ),
-          ),
-        ),
-      ),
-      // The live readout, under the hand while the scale runs and gone on
-      // release (P1). It reads the frames the box now spans and the values its
-      // top and bottom now stand at — against the pane's own value axis, which
-      // is the axis the gutter's numbers label.
-      if (live != null)
-        Positioned(
-          key: const ValueKey<String>('graph-box-hint'),
-          left: r.left + 8 + 132 > paneWidth ? r.left - 8 - 132 : r.left + 8,
-          top: r.bottom + 4,
-          child: IgnorePointer(
-            child: HintPill(
-              text: l10n.graphBoxHint(
-                box.first.round(),
-                box.last.round(),
-                graphNumberText(_valueAt(r.bottom, range, height)),
-                graphNumberText(_valueAt(r.top, range, height)),
-              ),
-            ),
-          ),
-        ),
-    ];
-  }
-
-  Widget _boxHandle(
-    ({Rect rect, int count, double first, double last}) box, {
-    required String name,
-    required bool time,
-    required bool start,
-    required (double, double) range,
-    required double height,
-  }) {
-    final r = box.rect;
-    // The strip's length never falls below a grab's own width: a selection
-    // whose keys all hold the same value has a box with no height, and an edge
-    // nobody can put a pointer on is an edge that is not there (P5).
-    final w = time ? _boxGrab : (r.width < _boxGrab ? _boxGrab : r.width);
-    final h = time ? (r.height < _boxGrab ? _boxGrab : r.height) : _boxGrab;
-    return Positioned(
-      key: ValueKey<String>(name),
-      left: time
-          ? (start ? r.left : r.right) - _boxGrab / 2
-          : r.center.dx - w / 2,
-      top: time
-          ? r.center.dy - h / 2
-          : (start ? r.top : r.bottom) - _boxGrab / 2,
-      width: w,
-      height: h,
-      child: MouseRegion(
-        cursor: time
-            ? SystemMouseCursors.resizeLeftRight
-            : SystemMouseCursors.resizeUpDown,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          supportedDevices: dragDevices,
-          // From the down rather than from the slop, as the lanes' own block
-          // handles are: a precision grab that starts a pointer's width behind
-          // the cursor stays behind it for the whole gesture.
-          dragStartBehavior: DragStartBehavior.down,
-          onPanStart: (_) => _startBoxDrag(box, time: time, start: start),
-          onPanUpdate: (d) {
-            if (!_escape.running) return;
-            setState(() {
-              _boxDrag
-                ?..rawDx += d.delta.dx
-                ..rawDy += d.delta.dy;
-            });
-            final live = _boxDrag;
-            if (live != null) {
-              _previewDrag(_editsFor(_boxMove(live, range, height)).$1);
-            }
-          },
-          onPanEnd: (_) => _commitBoxDrag(range, height),
-          onPanCancel: () {
-            _escape.end();
-            _abandonDrag();
-          },
-        ),
-      ),
-    );
   }
 
   /// The drawing's **value hint pill**, riding beside the one key in hand:

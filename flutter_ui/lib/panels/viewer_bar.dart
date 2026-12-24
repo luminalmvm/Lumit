@@ -12,14 +12,13 @@ import '../icons/icons.dart';
 import '../l10n/strings.dart';
 import '../shell/dock_widget.dart' show DockWindowGround, dockTopLine;
 import '../state/settings.dart' show LoopMode;
-import '../state/timecode.dart';
 import '../state/viewer_view.dart'
     show ModelDisplayRow, ViewerCameraCommand, ViewerView;
 import '../state/workspace.dart' show ViewerLook;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
-import '../widgets/time_readout.dart';
+import '../widgets/playhead_clock.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'viewer_camera.dart' show activeCameraAt;
 import 'viewer_menus.dart';
@@ -397,6 +396,8 @@ class _Exposure extends StatefulWidget {
 
 class _ExposureState extends State<_Exposure> {
   bool _hover = false;
+  bool _pressed = false;
+  bool _typing = false;
 
   @override
   Widget build(BuildContext context) {
@@ -421,15 +422,25 @@ class _ExposureState extends State<_Exposure> {
             tip: engaged ? l10n.tipViewerExposureReset : l10n.tipViewerExposure,
           ),
         ),
-        if (engaged || _hover || widget.always) ...[
+        if (engaged || _hover || _pressed || _typing || widget.always) ...[
           // One edge to allow for rather than two: the exposure is text.
           SizedBox(width: viewerBarGap - viewerMarkEdge),
           LumitTooltip(
             message: l10n.tipViewerExposure,
-            child: _ExposureField(
-                stops: widget.stops,
-                onStops: widget.onStops,
-                onLive: widget.onLive),
+            child: Listener(
+              onPointerDown: (_) => setState(() => _pressed = true),
+              onPointerUp: (_) => setState(() => _pressed = false),
+              onPointerCancel: (_) => setState(() => _pressed = false),
+              child: Focus(
+                canRequestFocus: false,
+                skipTraversal: true,
+                onFocusChange: (has) => setState(() => _typing = has),
+                child: _ExposureField(
+                    stops: widget.stops,
+                    onStops: widget.onStops,
+                    onLive: widget.onLive),
+              ),
+            ),
           ),
         ],
       ]),
@@ -558,35 +569,32 @@ List<Widget> viewerTransportMarks(
     // either end of the composition lands on that end.
     // The one part of the transport that moves while playing.
     if (clock)
-      Builder(
-        builder: (context) => ViewerRightClick(
+      Builder(builder: (context) {
+        final ui = Provider.of<LumitUiState>(context, listen: false);
+        return ViewerRightClick(
           rows: (close) => viewerClockRows(
-              Provider.of<LumitUiState>(context, listen: false),
+              ui,
               settings,
               comp,
               onSeek,
               close),
-          child: ValueListenableBuilder<int>(
-            valueListenable: playhead,
-            builder: (context, frame, _) => TimeReadout(
+          child: ListenableBuilder(
+            listenable: Listenable.merge([playhead, ui.workspace]),
+            builder: (context, _) => playheadClock(
               key: const ValueKey('viewer-timecode'),
-              frame: frame,
-              format: (f) => timecodeOf(f + startFrame, settings),
-              widthChars: timecodeChars(settings.fpsNum, settings.fpsDen),
+              frame: playhead.value,
+              startFrame: startFrame,
+              lastFrame: _lastFrameOf(settings),
+              fpsNum: settings.fpsNum,
+              fpsDen: settings.fpsDen,
+              inFrames: ui.workspace.interface.timeInFrames,
               style: t.mono.copyWith(fontSize: clockSize, color: t.textPrimary),
-              parse: (text) => switch (
-                  framesOfTimecode(text, settings.fpsNum, settings.fpsDen)) {
-                final f? => f - startFrame,
-                null => null,
-              },
               onCommit: onSeek,
-              minFrame: 0,
-              maxFrame: _lastFrameOf(settings),
               tooltip: l10n.tipFrameOnScreen,
             ),
           ),
-        ),
-      ),
+        );
+      }),
   ];
 }
 
@@ -1273,9 +1281,6 @@ class _SnapshotShowButton extends StatelessWidget {
     );
   }
 }
-
-String timecodeOf(int frame, BridgeCompSettings settings) =>
-    timecodeOfRate(frame, settings.fpsNum, settings.fpsDen);
 
 /// The length of a comp in frames, from its settings alone.
 ///
