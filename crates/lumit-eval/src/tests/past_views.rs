@@ -81,3 +81,28 @@ fn an_echo_is_named_by_the_echoes_that_reach_the_layer() {
     assert_ne!(frame(61.0), frame(200.0));
     assert_eq!(frame(200.0), frame(201.0));
 }
+
+#[test]
+fn a_flash_is_named_by_what_is_left_of_its_hit() {
+    let doc = Document::new();
+    let flashed = |trigger: Property| {
+        let mut fx = instantiate("flash").unwrap();
+        for p in fx.params.iter_mut().filter(|p| p.id == "trigger") {
+            p.value = lumit_core::model::EffectValue::Float(trigger.clone());
+        }
+        let mut layer = text_layer("still", 0.0, 10.0, 0.0);
+        layer.effects.push(fx);
+        comp_with(vec![layer])
+    };
+    let mut hit = moving_between();
+    if let Animation::Keyframed(keys) = &mut hit.animation {
+        keys.truncate(1);
+        keys[0].value = 1.0;
+    }
+    let comp = flashed(hit);
+    let frame = |n: f64| key(&doc, &comp, n / 60.0);
+    assert_ne!(frame(181.0), frame(184.0));
+    assert_eq!(frame(100.0), frame(101.0));
+    let held = flashed(Property::fixed(1.0));
+    assert_eq!(key(&doc, &held, 3.0), key(&doc, &held, 3.1));
+}

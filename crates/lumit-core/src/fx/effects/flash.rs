@@ -11,7 +11,7 @@
 
 use crate::fx::markers::flash_nth;
 use crate::fx::{
-    cpu, markers::flash_beat_envelope, markers::flash_envelope, params::ParamId, params::Params,
+    cpu, markers::flash_beat_envelope, markers::manual_flash, params::ParamId, params::Params,
     params::Value, registry::EffectDef, registry::EffectMetadata, registry::ResolveCx,
     schema::EffectSchema,
 };
@@ -177,13 +177,7 @@ impl EffectDef for FlashDef {
                 let phase = fl("phase").unwrap_or(0.0);
                 flash_beat_envelope(cx.markers, lt, duration, fade, nth, phase)
             }
-            _ => {
-                let decay_s = (fl("decay").unwrap_or(120.0) / 1000.0).max(0.0);
-                match e.param("trigger") {
-                    Some(EffectValue::Float(p)) => flash_envelope(p, lt, decay_s),
-                    _ => 0.0,
-                }
-            }
+            _ => manual_flash(e, lt, &fl),
         };
         let intensity = fl("intensity").unwrap_or(100.0).max(0.0) / 100.0;
         push(

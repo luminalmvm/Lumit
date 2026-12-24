@@ -925,8 +925,7 @@ pub(super) fn feed_effect_stack(
                 // that resolution reads. The window, not the
                 // whole marker list: a marker edit that cannot change
                 // this frame's envelope leaves its key alone. A
-                // Manual-mode Flash reports no window at all and keeps
-                // its time-free keys — no over-invalidation.
+                // Manual-mode Flash is named by how much of its hits is left.
                 if s.traits.beat_input {
                     let ctx = mctx.get_or_insert_with(|| match marker_layer {
                         Some(l) => lumit_core::fx::markers::MarkerContext::for_layer(comp, l),
@@ -948,6 +947,11 @@ pub(super) fn feed_effect_stack(
                                 }
                             }
                         }
+                    } else if e.effect.match_name == "flash" {
+                        let read = |id: &str| e.float_at_with_context(id, lt, context.clone());
+                        let left = lumit_core::fx::markers::manual_flash(e, lt, &read) as f32;
+                        h.update(b"fx-hit");
+                        h.update(&left.to_le_bytes());
                     }
                 }
             }

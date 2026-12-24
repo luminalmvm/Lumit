@@ -27,6 +27,15 @@ pub fn flash_envelope(trigger: &Property, t: f64, decay_s: f64) -> f64 {
     }
 }
 
+#[must_use]
+pub fn manual_flash(e: &EffectInstance, t: f64, read: &dyn Fn(&str) -> Option<f64>) -> f64 {
+    let decay_s = (read("decay").unwrap_or(120.0) / 1000.0).max(0.0);
+    match e.param("trigger") {
+        Some(EffectValue::Float(p)) => flash_envelope(p, t, decay_s),
+        _ => 0.0,
+    }
+}
+
 /// What one hit is worth `elapsed` seconds after it: 1 on the hit, falling to
 /// 1/e over `decay_s`. With no decay it is the hit's own instant and nothing
 /// after. Flash's Manual hits and the Beat trigger driver's Envelope.
@@ -160,7 +169,7 @@ pub fn marker_window(e: &EffectInstance, lt: f64, markers: &MarkerContext) -> Op
         _ => 0,
     };
     if mode != 1 && mode != 2 {
-        return None; // Manual: no marker input, no time in the key
+        return None;
     }
     let nth = if mode == 2 { flash_nth(e, lt) } else { 1 };
     let phase = e.float_at("phase", lt).unwrap_or(0.0);
