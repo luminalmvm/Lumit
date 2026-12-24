@@ -131,6 +131,7 @@ pub fn cpu_flare(
                 let mut full = PupilWindow::full(barrel_grid(base_side));
                 if !point {
                     full.cells = [BARREL_CELLS; 2];
+                    full.origin = [-1.0; 2];
                     full.step = [2.0 * BARREL_CELLS as f32 / full.side as f32; 2];
                 }
                 full

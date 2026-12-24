@@ -308,12 +308,14 @@ fn cut(s_in: Splat, s_det: f32, a: Rim, b: Rim, g1: vec2<f32>, g2: vec2<f32>, m:
     s.room = rim.room;
     let most = 3.0 * (abs(s.slope.x) + abs(s.slope.y));
     s.live = s.room + most + 0.5 * HOUSING_FADE * (s.wide - 1.0) > 0.0;
+    if (s.room - most >= 0.5 * HOUSING_FADE * (s.wide + 1.0)) {
+        s.wide = 0.0;
+    }
     return s;
 }
 
 fn fade_px(s: Splat, det: f32) -> f32 {
-    let most = 3.0 * (abs(s.slope.x) + abs(s.slope.y));
-    if (s.wide <= 0.0 || s.room - most >= 0.5 * HOUSING_FADE * (s.wide + 1.0)) {
+    if (s.wide <= 0.0) {
         return 1e30;
     }
     let across = vec2<f32>(

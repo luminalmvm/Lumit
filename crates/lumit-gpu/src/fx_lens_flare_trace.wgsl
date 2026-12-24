@@ -1055,13 +1055,14 @@ fn aim(@builtin(global_invocation_id) gid: vec3<u32>) {
     w.cells_y = 1u;
     if (combo.bounce_b >= tp.surface_count) {
         var step = 2.0 / f32(max(tp.barrel_side, 2u) - 1u);
+        w.u0 = -1.0 - 0.5 * step;
         if (soft) {
             w.cells_x = BARREL_CELLS;
             w.cells_y = BARREL_CELLS;
             step = 2.0 * f32(BARREL_CELLS) / f32(tp.barrel_side);
+            w.u0 = -1.0;
         }
-        w.u0 = -1.0;
-        w.v0 = -1.0;
+        w.v0 = w.u0;
         w.du = step;
         w.dv = step;
         w.side = tp.barrel_side;
@@ -1096,10 +1097,10 @@ fn aim(@builtin(global_invocation_id) gid: vec3<u32>) {
     let want = u32(ceil(min(reach * stretch / tp.target_px, g1))) + 1u;
     let side = clamp((want + 7u) / 8u * 8u, 16u, tp.grid);
     let step = 2.0 / f32(n - 1u);
-    w.u0 = (lo.x - 1.0) * step - 1.0;
-    w.v0 = (lo.y - 1.0) * step - 1.0;
     w.du = cells.x * step / f32(side - 1u);
     w.dv = cells.y * step / f32(side - 1u);
+    w.u0 = (lo.x - 1.0) * step - 1.0 - 0.5 * w.du;
+    w.v0 = (lo.y - 1.0) * step - 1.0 - 0.5 * w.dv;
     w.side = side;
     w.cell_area_px = w.du * w.dv * mm * mm;
     windows[gid.x] = w;

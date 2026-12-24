@@ -30,9 +30,10 @@ pub(crate) struct Probe {
 impl PupilWindow {
     pub fn full(side: u32) -> Self {
         let side = side.max(2);
+        let step = 2.0 / (side - 1) as f32;
         Self {
-            origin: [-1.0; 2],
-            step: [2.0 / (side - 1) as f32; 2],
+            origin: [-1.0 - 0.5 * step; 2],
+            step: [step; 2],
             side,
             cells: [1; 2],
             shear: [[0.0; 2]; 2],
@@ -140,9 +141,10 @@ pub(crate) fn ghost_window(
     let stretch = widest / (widest - 2.0).max(1.0);
     let want = (across * stretch / target).min((grid - 1) as f32).ceil() as u32 + 1;
     let side = (want.div_ceil(8) * 8).clamp(16, grid.max(16));
+    let steps = cells.map(|c| c * step / (side - 1) as f32);
     Some(PupilWindow {
-        origin: lo.map(|l| (l as f32 - 1.0) * step - 1.0),
-        step: cells.map(|c| c * step / (side - 1) as f32),
+        origin: [0, 1].map(|k| (lo[k] as f32 - 1.0) * step - 1.0 - 0.5 * steps[k]),
+        step: steps,
         side,
         cells: [1; 2],
         shear: [[0.0; 2]; 2],

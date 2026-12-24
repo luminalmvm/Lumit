@@ -549,7 +549,7 @@ impl FxEngine {
         let windows = (combos.len() as u32).div_ceil(bands);
         let step = 2.0 / (grid - 1) as f32;
         let full = GpuWindow {
-            origin: [-1.0; 2],
+            origin: [-1.0 - 0.5 * step; 2],
             step: [step; 2],
             side: grid,
             cell_area_px: 0.0,
