@@ -88,6 +88,10 @@ impl EffectDef for LutDef {
     fn schema(&self) -> &'static EffectSchema {
         &<Lut as EffectMetadata>::SCHEMA
     }
+
+    fn stays_on_art(&self) -> bool {
+        true
+    }
 }
 
 /// The LUT on the CPU, given its cube: `fx_lut.wgsl`'s `lut_apply` step for
