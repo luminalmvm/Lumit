@@ -493,8 +493,11 @@ A new view starts on what the panel's first view shows. Click a view to make it 
 panels follow its composition. `Ctrl+Shift+.` and `Ctrl+Shift+,` step to the next and
 previous view.
 
-One view plays. While the playhead is moved, every view of that composition follows it. A
-view of another composition holds the frame that composition was left on.
+Playback runs in the active view. Where that is a view of a file, it runs in another view of
+the composition. The other visible views of that composition play along at the rate there is
+time for, twice a second or less on a heavy one.
+While the playhead is moved, every view of the composition follows it. A view of another
+composition holds the frame that composition was left on.
 
 An item opened from the Project panel lands in the active view. Where that is locked it
 takes another unlocked view, then an empty place in the layout. With every view locked and
