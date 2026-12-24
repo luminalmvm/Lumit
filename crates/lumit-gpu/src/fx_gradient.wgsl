@@ -132,7 +132,7 @@ fn gradient(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
     } else if (p.shape == 2u) {
         // y grows downwards, so a growing angle turns clockwise.
-        let turns = (atan2(dy, dx) - p.shape_k.x) / 6.2831855;
+        let turns = (atan2(dy, select(dx, 1.0, dx == 0.0 && dy == 0.0)) - p.shape_k.x) / 6.2831855;
         t = turns - floor(turns);
     } else {
         t = (dx * p.start_axis.z + dy * p.start_axis.w) * p.inv_len2;

@@ -85,14 +85,14 @@ pub(super) fn is_hash(hash: &str) -> bool {
 }
 
 /// A path another computer gave, as one that stays inside the folder it is
-/// joined to. `None` for anything that would leave it.
+/// joined to, in names this one can write. `None` if it would leave it.
 pub(super) fn inside(path: &str) -> Option<PathBuf> {
     let mut out = PathBuf::new();
     for part in path.split(['/', '\\']) {
-        if part.is_empty() || part == "." || part == ".." || part.contains(':') {
+        if part.is_empty() || part == "." || part == ".." {
             return None;
         }
-        out.push(part);
+        out.push(crate::footage::names::allowed(part));
     }
     (!out.as_os_str().is_empty()).then_some(out)
 }
@@ -119,11 +119,10 @@ pub(super) fn local_path(path: &str) -> Option<PathBuf> {
 
 pub(super) fn name_of(path: &str) -> String {
     let name = path.rsplit(['/', '\\']).next().unwrap_or_default();
-    if inside(name).is_some() {
-        name.to_owned()
-    } else {
-        "file".to_owned()
-    }
+    inside(name).map_or_else(
+        || "file".to_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    )
 }
 
 /// Hash the file at `path` whole, saying how far it has got. `None` when it
@@ -269,28 +268,11 @@ pub(super) struct Found {
     pub from: PathBuf,
 }
 
-pub(super) fn reached(doc: &Document, comp: Uuid) -> BTreeSet<Uuid> {
-    let mut reached = BTreeSet::new();
-    let mut next = vec![comp];
-    while let Some(id) = next.pop() {
-        let Some(found) = doc.comp(id) else {
-            continue;
-        };
-        if reached.insert(id) {
-            next.extend(crate::edits::nested_comps(doc, found));
-        }
-    }
-    reached
-}
-
 /// `doc` with only what an export of `comp` reaches: its compositions and
 /// the footage they show. The rest of the project is never read by it.
 pub(super) fn trimmed(doc: &Document, comp: Uuid) -> Document {
-    let reached = reached(doc, comp);
-    let used: HashSet<Uuid> = doc
-        .comp(comp)
-        .map(|c| lumit_core::model::comp_footage_items(doc, c))
-        .unwrap_or_default()
+    let reached = crate::edits::reached_comps(doc, comp);
+    let used: HashSet<Uuid> = crate::edits::reached_footage(doc, comp)
         .into_iter()
         .collect();
     let mut trimmed = doc.clone();

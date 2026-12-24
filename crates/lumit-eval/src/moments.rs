@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
 use lumit_core::group::retime::{GroupClocks, Moment};
-use lumit_core::model::{Composition, Document};
+use lumit_core::model::{Composition, Document, Layer};
+use lumit_core::retime::Interpolation;
 use uuid::Uuid;
 
-use super::{feed_f64, feed_layer, Quality, SourceStamper};
+use super::{feed_f64, feed_interp, feed_layer, feed_planes, feed_roto, Quality, SourceStamper};
 
 /// **The moments an effect shows its own input at** (Timewarp,
 /// `lumit_core::fx::moments`): the layer built again at each, or on an
@@ -22,6 +23,7 @@ pub(crate) fn feed_own_moments(
     visited: &mut Vec<Uuid>,
 ) -> Option<()> {
     feed_clip_moments(h, doc, comp, layer, t, quality, stamper, visited)?;
+    feed_shutter(h, (doc, comp), layer, t, quality, stamper, visited)?;
     let clocks = GroupClocks::new(comp);
     let times = lumit_core::fx::moments::own_moments_at(comp, &clocks, layer, &Moment::plain(t), t);
     if times.is_empty() {
@@ -56,6 +58,213 @@ pub(crate) fn feed_own_moments(
         }
     }
     Some(())
+}
+
+#[must_use]
+pub fn between_key(
+    doc: &Arc<Document>,
+    comp: &Composition,
+    t: f64,
+    stamper: &dyn SourceStamper,
+) -> u128 {
+    let mut h = blake3::Hasher::new();
+    feed_between(&mut h, doc, comp, t, stamper, &mut vec![comp.id]);
+    let mut k = [0u8; 16];
+    k.copy_from_slice(&h.finalize().as_bytes()[..16]);
+    u128::from_le_bytes(k)
+}
+
+pub(crate) fn memo_tag(quality: Quality, visited: &[Uuid]) -> u32 {
+    quality.divisor | (u32::from(visited.contains(&Uuid::nil())) << 31)
+}
+
+fn feed_shutter(
+    h: &mut blake3::Hasher,
+    (doc, comp): (&Arc<Document>, &Composition),
+    layer: &lumit_core::model::Layer,
+    t: f64,
+    quality: Quality,
+    stamper: &dyn SourceStamper,
+    visited: &mut Vec<Uuid>,
+) -> Option<()> {
+    let lumit_core::model::LayerKind::Precomp { comp: id } = layer.kind else {
+        return Some(());
+    };
+    let Some(nested) = doc
+        .comp(id)
+        .filter(|_| !crate::key_memo::seen(visited, &id))
+    else {
+        return Some(());
+    };
+    if visited.contains(&Uuid::nil()) {
+        return Some(());
+    }
+    let clocks = GroupClocks::new(comp);
+    let Some((p, moments)) =
+        lumit_core::fx::temporal::precomp_shutter(comp, layer, nested, &clocks, t)
+    else {
+        return Some(());
+    };
+    h.update(b"shutter/");
+    for (at, nt) in moments {
+        let lt = clocks.local_time(layer, at);
+        let placed = lumit_core::template::placed::for_layer(doc, comp, layer, lt, at, None);
+        let doc = placed.as_ref().unwrap_or(doc);
+        let nested = doc.comp(nested.id).unwrap_or(nested);
+        let forced = p
+            .forced_layer_mb()
+            .map(|mb| lumit_core::fx::temporal::motion_blur_forced(nested, mb));
+        let shown = forced.as_ref().unwrap_or(nested);
+        visited.extend([id, Uuid::nil()]);
+        let name = super::comp_key_visited(doc, shown, nt, quality, stamper, visited);
+        let values = layer
+            .graph_inputs
+            .as_ref()
+            .filter(|i| lumit_core::fx::effects::template::comp_of(i).is_none());
+        let inputs = values.map_or(Some(()), |inputs| {
+            super::feed_effect_stack(
+                h,
+                true,
+                std::slice::from_ref(inputs),
+                Some((layer, clocks.comp_time(layer.id, t))),
+                comp,
+                doc,
+                t,
+                nt,
+                quality,
+                stamper,
+                visited,
+                true,
+            )
+        });
+        visited.truncate(visited.len() - 2);
+        inputs?;
+        if let Some(inputs) = values {
+            let key = super::instance_key(doc, nested, inputs, nt, quality, stamper)?;
+            h.update(&key.to_le_bytes());
+        }
+        h.update(&name?.0.to_le_bytes());
+        h.update(&between_key(doc, nested, nt, stamper).to_le_bytes());
+    }
+    Some(())
+}
+
+fn feed_between(
+    h: &mut blake3::Hasher,
+    doc: &Arc<Document>,
+    comp: &Composition,
+    t: f64,
+    stamper: &dyn SourceStamper,
+    visited: &mut Vec<Uuid>,
+) {
+    use lumit_core::comp_graph::GraphNode;
+    use lumit_core::model::{LayerKind, ProjectItem};
+    use lumit_core::sequence::{shown_at, ClipSource, Shown};
+    use lumit_core::template::placed;
+    let mut within = |h: &mut blake3::Hasher, doc: &Arc<Document>, nested: &Composition, t| {
+        if !visited.contains(&nested.id) {
+            visited.push(nested.id);
+            feed_between(h, doc, nested, t, stamper, visited);
+            visited.pop();
+        }
+    };
+    for node in comp.graph.iter().flat_map(|graph| &graph.nodes) {
+        let item = match node {
+            GraphNode::Read { item, .. } => Some(item),
+            GraphNode::Input { input, .. } => input.preview.as_ref(),
+            _ => None,
+        };
+        match item.and_then(|item| doc.item(*item)) {
+            Some(ProjectItem::Composition(nested)) => within(h, doc, nested, t),
+            Some(ProjectItem::Footage(f)) => feed_position(h, f.id, t, None, stamper),
+            _ => {}
+        }
+    }
+    let clocks = GroupClocks::new(comp);
+    for layer in comp.layers.iter().filter(|l| clocks.in_span(l, t)) {
+        let lt = clocks.local_time(layer, t);
+        match &layer.kind {
+            LayerKind::Footage { item } => {
+                let shown = Some((layer, &layer.interpolation, lt));
+                feed_position(h, *item, layer.source_time_at(lt), shown, stamper);
+            }
+            LayerKind::Precomp { comp: id } => {
+                let placed = placed::for_layer(doc, comp, layer, lt, t, None);
+                let doc = placed.as_ref().unwrap_or(doc);
+                if let Some(nested) = doc.comp(*id) {
+                    let at = lumit_core::model::nested_source_time(layer, nested, lt);
+                    within(h, doc, nested, at);
+                }
+            }
+            LayerKind::Sequence { clips } => {
+                let shown = match shown_at(clips, lt) {
+                    Shown::Nothing => [None, None],
+                    Shown::One { clip, .. } => [Some(clip), None],
+                    Shown::Two {
+                        outgoing, incoming, ..
+                    } => [Some(outgoing), Some(incoming)],
+                };
+                for clip in shown.into_iter().flatten() {
+                    if let ClipSource::Footage(item) = clip.source {
+                        let shown = Some((layer, &clip.interpolation, lt));
+                        feed_position(h, item, clip.held_source_time(lt), shown, stamper);
+                        continue;
+                    }
+                    let placed = placed::for_clip(doc, comp, layer, clip, lt, t);
+                    let doc = placed.as_ref().unwrap_or(doc);
+                    if let Some(nested) = lumit_core::multicam::nested_for(doc, clip) {
+                        within(h, doc, &nested, clip.nested_time(&nested, lt));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+pub(crate) fn flow_pair(
+    layer: &Layer,
+    nested: &Composition,
+    (lt, comp_fps): (f64, f64),
+    visited: &[Uuid],
+) -> Option<(f64, f64, f32)> {
+    if visited.contains(&Uuid::nil()) {
+        return None;
+    }
+    lumit_core::precomp_flow::pair(layer, nested, lt, comp_fps)
+}
+
+fn feed_position(
+    h: &mut blake3::Hasher,
+    item: Uuid,
+    at: f64,
+    shown: Option<(&Layer, &Interpolation, f64)>,
+    stamper: &dyn SourceStamper,
+) {
+    let Some(fps) = stamper.source_fps(item).filter(|fps| *fps > 0.0) else {
+        return;
+    };
+    if let Some((_, flow @ Interpolation::Flow(_), lt)) = shown {
+        feed_interp(h, flow, lt, stamper);
+        feed_f64(h, at);
+    }
+    let v = (at * fps).max(0.0);
+    let (floor, part) = (v.floor(), v.fract() as f32);
+    let frame = |v: f64| stamper.stamp(item, v / fps, false);
+    let pair = [frame(floor), frame(floor + 1.0)];
+    if part > 0.0 && pair[0] != pair[1] {
+        h.update(b"between/");
+        h.update(item.as_bytes());
+        for (identity, frame) in pair.into_iter().flatten() {
+            h.update(identity.as_bytes());
+            h.update(&frame.to_le_bytes());
+            if let Some((layer, ..)) = shown {
+                feed_roto(h, layer, frame, stamper);
+                feed_planes(h, layer, frame, stamper);
+            }
+        }
+        h.update(&part.to_le_bytes());
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

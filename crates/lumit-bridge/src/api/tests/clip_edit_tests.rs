@@ -186,3 +186,34 @@ fn a_linked_sound_fades_across_the_pictures_overlap() {
     let heard = row_clips(&below).remove(0);
     assert_eq!(heard.fade_out.seconds, lumit_core::time::Rational::ZERO);
 }
+
+#[test]
+fn a_wipe_put_over_a_dissolve_takes_its_fade_away() {
+    let (_, comp, _, _) = cut_row(1);
+    let second = comp.add_solid_layer(None).expect("a layer");
+    let first = comp.add_solid_layer(None).expect("a layer");
+    let span = |from: i64, to: i64| {
+        let time = |num| BridgeRational { num, den: 1 };
+        crate::api::layer::BridgeSpan {
+            in_point: time(from),
+            out_point: time(to),
+            start_offset: time(from),
+        }
+    };
+    first.set_span(span(0, 2)).expect("moved");
+    second.set_span(span(1, 3)).expect("moved");
+    let opacity = || {
+        let item = first.item().expect("read");
+        [1.2, 1.5, 1.8].map(|t| item.transform.opacity.value_at(t).round())
+    };
+    for (kind, seen) in [
+        ("blur", [80.0, 50.0, 20.0]),
+        ("directional_blur", [100.0, 50.0, 0.0]),
+        ("linear_wipe", [100.0, 100.0, 100.0]),
+    ] {
+        assert!(comp
+            .transition_between(first.layer_id, second.layer_id, kind.into(), None)
+            .expect("put there"));
+        assert_eq!(opacity(), seen, "{kind}");
+    }
+}

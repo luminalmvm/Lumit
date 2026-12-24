@@ -66,7 +66,7 @@ fn radio_waves(@builtin(global_invocation_id) gid: vec3<u32>) {
     let o = textureLoad(src, xy, 0);
     let rel = vec2<f32>(f32(xy.x) + 0.5, f32(xy.y) + 0.5) - p.centre_vertex.xy;
     let r = sqrt(dot(rel, rel));
-    let phi = atan2(rel.y, rel.x) + PI * 0.5;
+    let phi = atan2(rel.y, select(rel.x, 1.0, all(rel == vec2<f32>(0.0)))) + PI * 0.5;
     let period = p.normal_period_rot.z;
     let rotation = p.normal_period_rot.w;
     let spin = p.spin_time_step_exp.x;

@@ -19,6 +19,8 @@ use crate::index::FrameIndex;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::sequence::MediaSource;
 #[cfg(not(target_arch = "wasm32"))]
+use crate::undated::Count;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::MediaError;
 #[cfg(not(target_arch = "wasm32"))]
 use rsmpeg::avcodec::{AVCodec, AVCodecContext};
@@ -33,6 +35,8 @@ use rsmpeg::swscale::SwsContext;
 #[cfg(not(target_arch = "wasm32"))]
 use rsmpeg::UnsafeDerefMut;
 
+#[cfg(not(target_arch = "wasm32"))]
+mod damaged;
 #[cfg(not(target_arch = "wasm32"))]
 mod fields;
 #[cfg(not(target_arch = "wasm32"))]
@@ -116,6 +120,9 @@ pub struct VideoDecoder {
     stream_index: i32,
     index: FrameIndex,
     next_sequential: Option<usize>,
+    damage: damaged::Damage,
+    undated: bool,
+    seek_lead: i64,
     /// The picture handed out last, with its pts. A conformed variable frame
     /// rate index names the same picture for several frames running, and the
     /// decoder has already moved past it by the second ask.
@@ -294,14 +301,13 @@ impl VideoDecoder {
         let mut index = index;
         index.interpret = src.interpret;
         let input = crate::probe::open_input(&src)?;
-        let (stream_index, par) = input
+        let (stream_index, par, codec) = input
             .streams()
             .iter()
             .find(|s| s.codecpar().codec_type == ffi::AVMEDIA_TYPE_VIDEO)
-            .map(|s| (s.index, s.codecpar().clone()))
+            .map(|s| (s.index, s.codecpar().clone(), crate::alpha::decoder(s)))
             .ok_or(MediaError::NoStreams)?;
-        let codec = rsmpeg::avcodec::AVCodec::find_decoder(par.codec_id)
-            .ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
+        let codec = codec.ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
         // Hardware first; a context that fails to open with the device attached
         // is rebuilt fresh in software (fallback, not error â€” Â§4).
         let (decoder, device) = open_codec_ctx(&codec, &par, device, false)
@@ -311,8 +317,10 @@ impl VideoDecoder {
             u32::try_from(par.height).unwrap_or(0),
         );
         let own = crate::probe::stand_in_size(input.metadata(), coded);
-        let turns = crate::probe::quarter_turns(&par);
+        let turns = crate::exif::quarter_turns(&src, &par);
         let run = src.run().map(|(run, _)| (run, src.path.clone()));
+        let undated = crate::undated::is_undated(&input, par.codec_id);
+        let seek_lead = crate::undated::seek_lead(&input, &par, index.median_delta);
         Ok(Self {
             input,
             decoder,
@@ -320,6 +328,9 @@ impl VideoDecoder {
             stream_index,
             index,
             next_sequential: Some(0),
+            damage: Default::default(),
+            undated,
+            seek_lead,
             last: None,
             seeks: 0,
             resume_threads_at: None,
@@ -526,8 +537,11 @@ impl VideoDecoder {
     }
 
     fn note_frame(&self, n: usize, unreadable: bool) {
-        if let Some((run, source)) = &self.run {
-            crate::sequence::note_frame(source, || run.file_at(n), unreadable);
+        match &self.run {
+            Some((run, source)) => {
+                crate::sequence::note_frame(source, || run.file_at(n), unreadable);
+            }
+            None => self.note_lost(n),
         }
     }
 
@@ -544,7 +558,7 @@ impl VideoDecoder {
     /// Decode exactly frame `n` and hand back the picture both taps convert
     /// from, hardware frames transferred to system memory and brought to the
     /// samples software gives ([`hw::to_software_layout`]).
-    fn decode_exact_once(&mut self, n: usize) -> Result<AVFrame, MediaError> {
+    fn walk_to(&mut self, n: usize) -> Result<Option<AVFrame>, MediaError> {
         let want_pts = self
             .index
             .pts_of_frame(n)
@@ -555,13 +569,13 @@ impl VideoDecoder {
         // as it was.
         if let Some((pts, frame)) = &self.last {
             if *pts == want_pts {
-                return Ok(frame.clone());
+                return Ok(Some(frame.clone()));
             }
         }
 
         #[cfg(windows)]
         self.detach_if_moved()?;
-        let key = self.index.nearest_keyframe_at_or_before(n);
+        let key = self.sound_keyframe(n);
 
         // **Seek only when it actually saves work.** The decoder is already
         // positioned somewhere; a seek costs a backwards jump *and* a
@@ -602,22 +616,34 @@ impl VideoDecoder {
                 .index
                 .pts_of_frame(key)
                 .ok_or_else(|| MediaError::Ffmpeg("index inconsistent".into()))?;
+            let target = (key_pts - self.seek_lead).max(key_pts.min(0));
             self.input
-                .seek(self.stream_index, key_pts, ffi::AVSEEK_FLAG_BACKWARD as i32)?;
+                .seek(self.stream_index, target, ffi::AVSEEK_FLAG_BACKWARD as i32)?;
             self.decoder.flush_buffers();
             self.next_sequential = Some(key);
             self.seeks += 1;
+            self.damage.sought();
         }
 
         let mut may_be_leftover = need_seek || restart;
+        let mut walk = damaged::Walk::new(may_be_leftover);
+        let from = self.next_sequential.filter(|_| self.undated);
+        let mut arriving = Count::new(&self.index, from, may_be_leftover);
         loop {
-            let frame = self.next_decoded_frame()?;
+            let frame = match self.next_decoded_frame() {
+                Ok(frame) => frame,
+                Err(e) => return self.past_damage(n, key, walk, Err(e)),
+            };
             let leftover = std::mem::take(&mut may_be_leftover);
+            let counted = arriving.next(&self.index);
             let pts = if frame.pts != ffi::AV_NOPTS_VALUE {
                 frame.pts
             } else {
-                frame.best_effort_timestamp
+                counted.unwrap_or(frame.best_effort_timestamp)
             };
+            if self.missed_keyframe(key, &mut walk, pts) {
+                return Ok(None);
+            }
             #[cfg(lumit_ffmpeg_vulkan)]
             if frame.format == ffi::AV_PIX_FMT_VULKAN && !self.video_verified {
                 if self.index.pts_of_frame(key) == Some(pts) {
@@ -633,40 +659,18 @@ impl VideoDecoder {
                 self.next_sequential = Some(n + 1);
                 let frame = self.handed_out(n, frame)?;
                 self.last = Some((want_pts, frame.clone()));
-                return Ok(frame);
+                self.damage.stood_in = false;
+                return Ok(Some(frame));
             }
             if pts > want_pts {
                 if leftover {
+                    walk.dropped = true;
                     continue;
                 }
-                return Err(MediaError::Ffmpeg(format!(
-                    "seek overshot: wanted pts {want_pts}, got {pts}"
-                )));
+                return self.past_damage(n, key, walk, Ok((pts, frame)));
             }
-        }
-    }
-
-    fn next_decoded_frame(&mut self) -> Result<AVFrame, MediaError> {
-        loop {
-            match self.decoder.receive_frame() {
-                Ok(frame) => return Ok(frame),
-                Err(rsmpeg::error::RsmpegError::DecoderDrainError)
-                | Err(rsmpeg::error::RsmpegError::DecoderFlushedError) => {}
-                Err(e) => return Err(e.into()),
-            }
-            loop {
-                match self.input.read_packet()? {
-                    Some(packet) => {
-                        if packet.stream_index == self.stream_index {
-                            self.decoder.send_packet(Some(&packet))?;
-                            break;
-                        }
-                    }
-                    None => {
-                        self.decoder.send_packet(None)?;
-                        break;
-                    }
-                }
+            if self.decoder.hw_device_ctx.is_null() {
+                walk.before = Some(frame);
             }
         }
     }

@@ -80,6 +80,11 @@ pub(crate) fn picture_size(
     item: Uuid,
 ) -> Result<(u32, u32), BridgeError> {
     match doc.item(item) {
+        Some(ProjectItem::Composition(c))
+            if c.id == comp.id || crate::edits::nests(doc, c, comp.id) =>
+        {
+            Err(BridgeError::InvalidComp)
+        }
         Some(ProjectItem::Composition(c)) => Ok((c.width, c.height)),
         Some(ProjectItem::Footage(footage)) => {
             let holder = CompositionReference {

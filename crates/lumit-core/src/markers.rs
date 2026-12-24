@@ -7,8 +7,10 @@
 //! Some you drop yourself; the beat ones Lumit works out from the music. When
 //! you edit, times can *snap* to the nearest marker so cuts land on the beat.
 
-use crate::time::{CompTime, Rational};
+use crate::time::{CompTime, Duration, FrameRate, Rational};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 use uuid::Uuid;
 
 /// Where a marker came from. `Beat` carries a 0..1 confidence (its onset
@@ -113,15 +115,71 @@ pub struct BeatGrid {
     pub phase: Rational,
     #[serde(default = "BeatGrid::four", skip_serializing_if = "BeatGrid::is_four")]
     pub beats_per_bar: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_hand: bool,
 }
 
+type LocalBeatsKey = (u64, Rational, FrameRate, Rational, Rational);
+
 impl BeatGrid {
+    const FASTEST_BPM: f64 = 1000.0;
+    const KEPT_LOCAL_BEATS: usize = 256;
+
     pub fn new(bpm: f64, phase: Rational) -> Self {
         Self {
             bpm,
             phase,
             beats_per_bar: Self::four(),
+            by_hand: false,
         }
+    }
+
+    pub fn moved_back(self, by: Rational) -> Result<Self, crate::time::TimeError> {
+        Ok(Self {
+            phase: self.phase.checked_sub(by)?,
+            ..self
+        })
+    }
+
+    pub fn beat_frames(&self, rate: FrameRate, duration: Duration) -> Vec<i64> {
+        if !self.by_hand || !self.holds() || self.bpm > Self::FASTEST_BPM {
+            return Vec::new();
+        }
+        let phase = self.phase.to_f64();
+        let seconds = duration.0.to_f64();
+        let end = seconds * rate.fps();
+        let first = (-phase * self.bpm / 60.0).floor();
+        let count = (seconds * self.bpm / 60.0).ceil() as u64 + 2;
+        (0..=count)
+            .map(|i| ((phase + (first + i as f64) * 60.0 / self.bpm) * rate.fps()).round())
+            .filter(|frame| *frame >= 0.0 && *frame < end)
+            .map(|frame| frame as i64)
+            .collect()
+    }
+
+    pub fn local_beats(&self, rate: FrameRate, duration: Duration, offset: Rational) -> Arc<[f64]> {
+        static KEPT: OnceLock<Mutex<HashMap<LocalBeatsKey, Arc<[f64]>>>> = OnceLock::new();
+        if !self.by_hand {
+            return Arc::from([]);
+        }
+        let kept = KEPT.get_or_init(Default::default);
+        let key = (self.bpm.to_bits(), self.phase, rate, duration.0, offset);
+        if let Some(found) = kept.lock().ok().and_then(|k| k.get(&key).cloned()) {
+            return found;
+        }
+        let beats: Arc<[f64]> = self
+            .beat_frames(rate, duration)
+            .into_iter()
+            .filter_map(|frame| rate.time_of_frame(frame).ok())
+            .map(|t| crate::time::layer_time(t.0.to_f64(), offset))
+            .collect();
+        if let Ok(mut kept) = kept.lock() {
+            if kept.len() >= Self::KEPT_LOCAL_BEATS {
+                kept.clear();
+            }
+            kept.insert(key, Arc::clone(&beats));
+        }
+        beats
     }
 
     pub fn holds(&self) -> bool {
@@ -308,8 +366,14 @@ mod tests {
         assert!(saved.get("beats_per_bar").is_none());
         let opened: BeatGrid = serde_json::from_value(saved).unwrap();
         assert_eq!(opened.beats_per_bar, 4);
+        assert!(!opened.by_hand);
+        assert!(serde_json::to_value(opened)
+            .unwrap()
+            .get("by_hand")
+            .is_none());
         let three = BeatGrid {
             beats_per_bar: 3,
+            by_hand: true,
             ..old
         };
         let saved = serde_json::to_value(three).unwrap();

@@ -68,7 +68,7 @@ fn iris_wipe(@builtin(global_invocation_id) gid: vec3<u32>) {
     let dy = f32(xy.y) + 0.5 - p.centre.y;
     // From straight up, clockwise, on a raster whose y grows downward, then
     // de-rotated so the sector's first vertex sits on the +x axis.
-    let phi = atan2(dy, dx) + PI * 0.5 - p.rotation;
+    let phi = atan2(dy, select(dx, 1.0, dx == 0.0 && dy == 0.0)) + PI * 0.5 - p.rotation;
     let r = sqrt(dx * dx + dy * dy);
     let a = abs(phi - p.period * floor(phi / p.period + 0.5));
     let point = vec2<f32>(r * cos(a), r * sin(a));

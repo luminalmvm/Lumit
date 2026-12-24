@@ -502,6 +502,7 @@ void main() {
     ({Widget host, List<String> notices, List<int> saves}) harness(
       UpdateService service, {
       required bool dirty,
+      bool saveWorks = true,
     }) {
       final notices = <String>[];
       final saves = <int>[];
@@ -511,7 +512,7 @@ void main() {
             context,
             updates: service,
             notice: (message, {bool error = false}) => notices.add(message),
-            projectIsDirty: () => dirty,
+            projectIsDirty: () => dirty && (saves.isEmpty || !saveWorks),
             saveProject: () async => saves.add(1),
           ),
         ),
@@ -560,6 +561,22 @@ void main() {
       expect(quits, hasLength(1));
     });
 
+    testWidgets('a save that is cancelled or fails keeps Lumit open',
+        (tester) async {
+      final quits = <int>[];
+      final service = await _readyService(scratch, quit: () => quits.add(1));
+      final h = harness(service, dirty: true, saveWorks: false);
+      await tester.pumpWidget(h.host);
+      await tester.tap(find.byKey(const ValueKey('host-press')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('update-save-restart')));
+      await tester.pumpAndSettle();
+
+      expect(h.saves, hasLength(1));
+      expect(quits, isEmpty);
+      expect(service.stage, UpdateStage.ready);
+    });
+
     testWidgets(
         'a release with something to say says it before the restart question',
         (tester) async {
@@ -601,7 +618,8 @@ will not look the same as it did in 0.3.
 - Something else entirely
 ''';
 
-Future<UpdateService> _readyService(Directory scratch, {String? notes}) async {
+Future<UpdateService> _readyService(Directory scratch,
+    {String? notes, void Function()? quit}) async {
   final body = utf8.encode('installer');
   final service = _service(
     platform: 'windows',
@@ -612,7 +630,7 @@ Future<UpdateService> _readyService(Directory scratch, {String? notes}) async {
     download: (url, into, {required onProgress, required cancelled}) async =>
         into.writeAsBytesSync(body),
     launch: (file, _) async {},
-    quit: () {},
+    quit: quit,
   );
   await service.check();
   await service.downloadUpdate();

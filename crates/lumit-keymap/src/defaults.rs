@@ -528,6 +528,7 @@ const UNBOUND: &[(KeyContext, &str)] = &[
     (KeyContext::Panels, "panel.dock"),
     (KeyContext::Global, "layer.stabilise"),
     (KeyContext::Global, "portfolio.open"),
+    (KeyContext::Global, "playback.stop"),
 ];
 
 /// Defaults that were later given another key: Ctrl+D added the default
@@ -688,6 +689,7 @@ pub fn after_effects_preset() -> Keymap {
 /// - **G** groups the picked clips and **U** takes them out of their group.
 ///   Slide keeps no key, as Vegas slides with Ctrl+Alt held.
 /// - **M** adds a marker, anywhere.
+/// - **Enter** stops playback in place. Stopped, it is each panel's own again.
 /// - **Mod+Q**, **Mod+Shift+Q** and **Mod+Alt+Shift+Q** add an empty Audio,
 ///   Sequence or Adjustment layer, anywhere. Not on a Mac, where Cmd+Q quits
 ///   and Cmd+Shift+Q logs out before Lumit hears either.
@@ -697,8 +699,7 @@ pub fn after_effects_preset() -> Keymap {
 /// as it does everywhere else. Scale, Masks and Audio are revealed with
 /// Shift held instead.
 ///
-/// Every binding re-points an action id the app already ships; the preset
-/// adds no new actions and no user-facing strings of its own.
+/// Every binding re-points an action id the app already ships.
 #[must_use]
 pub fn vegas_preset() -> Keymap {
     use KeyContext::{Cut, Global, Timeline};
@@ -735,6 +736,7 @@ pub fn vegas_preset() -> Keymap {
         (Cut, "G", "cut.group"),
         (Cut, "U", "cut.ungroup"),
         (Global, "M", "marker.add"),
+        (Global, "Enter", "playback.stop"),
         (Timeline, "Shift+M", "reveal.masks"),
         (Timeline, "Shift+S", "reveal.scale"),
         (Timeline, "S", "layer.split"),

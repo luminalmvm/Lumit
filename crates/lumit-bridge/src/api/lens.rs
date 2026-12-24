@@ -220,7 +220,10 @@ pub fn save_user_lens(lens: BridgeLens, path: Option<String>) -> Result<String, 
             p
         }
     };
-    std::fs::write(&target, text).map_err(|_| BridgeError::WriteFailed)?;
+    let part = target.with_extension("part");
+    std::fs::write(&part, text)
+        .and_then(|()| std::fs::rename(&part, &target))
+        .map_err(|_| BridgeError::WriteFailed)?;
     Ok(target.to_string_lossy().into_owned())
 }
 
