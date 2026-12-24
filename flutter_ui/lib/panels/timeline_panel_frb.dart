@@ -3577,6 +3577,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           fps: ui.model.fps,
           fpsNum: fpsNum,
           fpsDen: fpsDen,
+          about: _graphPane.currentState?.pivotFrame,
         );
       });
       ui.model.refresh();
@@ -3594,6 +3595,10 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
 
     if (!_graph) return false;
 
+    if (action == 'graph.flip') {
+      _graphPane.currentState?.flipValues();
+      return true;
+    }
     if (action == 'graph.fit') {
       _fitGraph();
       return true;

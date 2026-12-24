@@ -96,12 +96,39 @@ void main() {
       pair[0].mode = ViewMode.footage;
       pair[0].itemId = 'item-a';
       views.front(pair[0].id);
-      expect(views.previewing?.id, pair[1].id,
+      expect(views.leading(null)?.id, pair[1].id,
           reason: 'the picture goes to the composition view beside it');
 
       pair[1].mode = ViewMode.footage;
-      expect(views.previewing?.id, pair[0].id,
+      expect(views.leading(null)?.id, pair[0].id,
           reason: 'with nowhere better it is the active one, as before');
+    });
+
+    test('the active view leads unless another view of the comp is named', () {
+      final views = viewsWith(1);
+      final viewer = views.forPane(Panel.viewer.pane()).single;
+      const pane = (panel: Panel.viewer, instance: 1);
+      final viewport = views.forPane(pane).single;
+      views.viewportPanes.add(pane);
+      viewer.compId = viewport.compId = 'comp-a';
+      views.front(viewport.id);
+      expect(views.leading('comp-a')?.id, viewport.id);
+      expect(views.leading('comp-a', shown: (v) => v == viewer)?.id, viewer.id,
+          reason: 'one that is hidden gives way');
+      expect(views.leading('comp-a', shown: (_) => false)?.id, viewport.id);
+      views.front(viewer.id);
+      expect(views.leading('comp-a')?.id, viewer.id);
+      viewer.mode = ViewMode.footage;
+      expect(views.leading('comp-a')?.id, viewport.id);
+      viewer.mode = ViewMode.composition;
+      viewer.compId = 'comp-b';
+      expect(views.leading('comp-a')?.id, viewport.id);
+      views.alwaysPreviewId = viewer.id;
+      expect(views.leading('comp-a')?.id, viewport.id);
+      viewer.compId = 'comp-a';
+      expect(views.leading('comp-a')?.id, viewer.id);
+      views.alwaysPreviewId = viewport.id;
+      expect(views.leading('comp-a')?.id, viewport.id);
     });
 
     test('both halves round-trip, and each drops what the other does not name',

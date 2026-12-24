@@ -677,6 +677,13 @@ class ProjectReference {
       BridgeLib.instance.api
           .crateApiProjectProjectReferenceImportBlender(that: this, path: path);
 
+  Future<BridgeLottieImport?> importEps(
+          {required String path,
+          required bool perPath,
+          RustStreamSink<double>? onProgress}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceImportEps(
+          that: this, path: path, perPath: perPath, onProgress: onProgress);
+
   /// Import each of `paths`, as one undo step: a layered file as a
   /// composition ([`Self::import_layers`]) and any other as footage
   /// ([`Self::import_footage`]). This is the call the Import command makes.

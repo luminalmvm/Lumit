@@ -285,7 +285,7 @@ fn frame_at(
         inputs: None,
     });
     let audio = crate::audio_tap::DocumentAudio::new(doc, comp, tc);
-    let row = |id: &str, or: f64| -> f32 {
+    let driven = |id: &str| {
         lumit_core::fx::drivers::driven_param(
             &layer.graph,
             effect,
@@ -294,8 +294,11 @@ fn frame_at(
             Arc::clone(&context),
             Some(&audio),
         )
-        .or_else(|| inst.float_at_with_context(id, lt, Arc::clone(&context)))
-        .unwrap_or(or) as f32
+    };
+    let row = |id: &str, or: f64| -> f32 {
+        driven(id)
+            .or_else(|| inst.float_at_with_context(id, lt, Arc::clone(&context)))
+            .unwrap_or(or) as f32
     };
     let stream = lumit_core::fx::drivers::effect_stream_in(
         &layer.graph,
@@ -351,7 +354,10 @@ fn frame_at(
         feather: (row("feather", 100.0) / 100.0).clamp(0.0, 1.0),
         projection: projection.map(|p| p.m),
         carry,
-        seed: inst.seed_at("seed", lt).unwrap_or(0),
+        seed: driven("seed")
+            .map(lumit_core::model::EffectParam::whole_seed)
+            .or_else(|| inst.seed_at("seed", lt))
+            .unwrap_or(0),
     })
 }
 

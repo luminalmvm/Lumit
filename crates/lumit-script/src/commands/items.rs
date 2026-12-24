@@ -378,13 +378,13 @@ pub(super) fn svg_import(
     a: SvgArgs,
 ) -> Result<Value, ScriptError> {
     use lumit_lottie::import::svg::SvgLayers;
-    let svg = a
+    let taken = a
         .path
         .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("svg"));
-    if !svg {
+        .is_some_and(|e| e.eq_ignore_ascii_case("svg") || e.eq_ignore_ascii_case("eps"));
+    if !taken {
         return Err(ScriptError::BadArgs(format!(
-            "{} is not an .svg file.",
+            "{} is not an .svg or .eps file.",
             a.path.display()
         )));
     }

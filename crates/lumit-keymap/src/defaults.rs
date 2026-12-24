@@ -275,6 +275,7 @@ pub fn default_keymap() -> Keymap {
         row(Graph, "Shift+F9", "graph.ease.in"),
         row(Graph, "Mod+Shift+F9", "graph.ease.out"),
         row(Graph, "Alt+R", "graph.reverse"),
+        row(Graph, "Alt+F", "graph.flip"),
         row(Graph, "F", "graph.fit"),
         row(Graph, "Shift+F", "graph.frame.all"),
         row(Nodes, "F", "nodes.frame.selected"),

@@ -2944,4 +2944,5 @@ mod tests {
     mod other_times;
     mod refused_expression;
     mod slowing;
+    mod wired_seed;
 }

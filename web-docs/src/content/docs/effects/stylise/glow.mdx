@@ -15,7 +15,8 @@ Glow is a [Stylise](/effects/#stylise) effect.
 
 ## What it does
 
-Parts of the image brighter than the threshold emit a glow.
+Parts of the image brighter than the threshold emit a glow. It can come from the edges in the
+picture instead.
 
 ## Parameters
 
@@ -23,6 +24,8 @@ Parts of the image brighter than the threshold emit a glow.
 
 | Parameter | Control | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
+| **Glow from** | Dropdown | Bright areas · Edges | Bright areas | - |
+| **Edge width** | Slider | 0 to 20; up to 100 | 2 | Pixels at composition size |
 | **Threshold** | Slider | 0 to 4; higher | 0.8 | - |
 | **Threshold on** | Dropdown | Brightest channel · Each channel | Brightest channel | - |
 | **Softness** | Slider | 0 to 1 | 0.25 | - |
@@ -50,13 +53,19 @@ Parts of the image brighter than the threshold emit a glow.
 In the Effect Controls panel:
 
 - **Chromatic aberration** groups **Amount**, **Angle**, **Wavelength**, **Samples**, **Colour 1**, **Colour 2**, **Colour 3**, and starts closed.
+- **Edge width** is editable while **Glow from** is set to Edges.
 - **Matte** gates which pixels may seed the halo, before the bright pass: light only escapes from where the matte is bright, but it still spills outward across dark matte — which fading the finished glow cannot do. **Invert** reads that matte inverted.
 
 {/* END GENERATED */}
 
 ## What each control does
 
-- **Threshold**: how bright a pixel must be before it blooms.
+- **Glow from** is what blooms. **Bright areas** is anything brighter than the Threshold.
+  **Edges** is the outlines in the picture, each in the colour of its brighter side. The
+  edge of a shape or a line of text counts as one.
+- **Edge width**: how wide a line each edge blooms from.
+- **Threshold**: how bright a pixel must be before it blooms. With **Edges** it is how
+  strong an edge must be.
 - **Threshold on** is what the Threshold is held against. **Brightest channel** judges a
   pixel by the brightest of its red, green and blue, and one that passes blooms with all of
   its light, in its own colour. **Each channel** holds red, green and blue against the
@@ -90,6 +99,12 @@ In the Effect Controls panel:
 
 A Glow saved before **Threshold on** and **Core** were added keeps **Each channel** and a
 Core of 0, so it looks as it did.
+
+## Presets
+
+**Edge glow**, on the effect's menu under **Presets**, sets **Glow from** to **Edges** with
+a lower **Threshold** and a wider **Radius**. Turn on **Halo only** for the glowing lines
+alone.
 
 ## Related
 

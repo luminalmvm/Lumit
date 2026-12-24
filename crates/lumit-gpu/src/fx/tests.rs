@@ -336,6 +336,7 @@ fn wgsl_matted_glow_seeds_only_inside_the_matte_and_spills_past_it() {
         rolloff: 0.0,
         halo_only: false,
         whole_colour: false,
+        edge: None,
     };
     for invert in [false, true] {
         let quantised: Vec<f32> = img.iter().map(|v| f16_to_f32(f16_bits(*v))).collect();
@@ -2202,6 +2203,7 @@ fn wgsl_glow_matches_the_cpu_oracle() {
             rolloff: 0.0,
             halo_only: false,
             whole_colour: false,
+            edge: None,
         };
         let out = fx.glow(&ctx, &tex, w, h, None, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
@@ -2279,6 +2281,8 @@ fn wgsl_glow_falloff_and_fringe_match_the_cpu_oracle() {
         ("core-alone", 60.0, 0.0, 0.0, 0.0, false, 16),
         ("core-tiny", 3.0, 2.0, 0.0, 0.0, false, 16),
         ("whole-colour", 8.0, 0.0, 0.0, 0.0, false, 16),
+        ("edges", 8.0, 0.0, 0.0, 0.0, false, 16),
+        ("edges-each", 8.0, 1.0, 0.0, 0.0, false, 16),
         ("wavelength", 8.0, 0.0, 3.0, 0.0, true, 16),
         ("wavelength-few", 8.0, 2.0, 4.0, -60.0, true, 5),
     ] {
@@ -2297,7 +2301,10 @@ fn wgsl_glow_falloff_and_fringe_match_the_cpu_oracle() {
             rolloff: if name == "both" { 0.6 } else { 0.0 },
             halo_only: name == "halo",
             core: if name.starts_with("core") { 0.5 } else { 0.0 },
-            whole_colour: name.starts_with("core") || name == "whole-colour",
+            whole_colour: name.starts_with("core") || matches!(name, "whole-colour" | "edges"),
+            edge: name
+                .starts_with("edges")
+                .then(|| lumit_core::fx::cpu::glow::GlowEdge::of(2.6)),
         };
         let mut cpu = img.clone();
         lumit_core::fx::cpu::glow_shaped(&mut cpu, w, h, &halo, 0.8, 0.5, 1.0, [1.0; 4], 1.0, &[]);
@@ -2339,6 +2346,7 @@ fn wgsl_glow_falloff_and_fringe_match_the_cpu_oracle() {
             rolloff: halo.rolloff,
             halo_only: halo.halo_only,
             whole_colour: halo.whole_colour,
+            edge: halo.edge.map(|e| (e.step, e.gain)),
         };
         let out = fx.glow(&ctx, &tex, w, h, None, &op);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
@@ -2351,6 +2359,65 @@ fn wgsl_glow_falloff_and_fringe_match_the_cpu_oracle() {
         let gpu2 = readback_linear_f32(&ctx, &out2, w, h).unwrap();
         assert_eq!(gpu, gpu2, "{name}: GPU glow must be bit-stable");
     }
+}
+
+#[test]
+fn a_glow_from_edges_lights_the_outline_and_not_the_middle() {
+    let Some(ctx) = crate::test_support::lease() else {
+        crate::no_adapter();
+        return;
+    };
+    let fx = ctx.fx();
+    let (w, h) = (48u32, 24u32);
+    let square = |rgb: [f32; 3]| -> Vec<f32> {
+        (0..w * h)
+            .flat_map(|i| {
+                let inside = (4..44).contains(&(i % w)) && (4..20).contains(&(i / w));
+                if inside {
+                    [rgb[0], rgb[1], rgb[2], 1.0]
+                } else {
+                    [0.0; 4]
+                }
+            })
+            .collect()
+    };
+    let half: Vec<f32> = (0..w * h)
+        .flat_map(|i| [f32::from(i % w < w / 2); 4])
+        .collect();
+    let halo = lumit_core::fx::cpu::GlowHalo {
+        radius_px: 1.0,
+        whole_colour: true,
+        edge: Some(lumit_core::fx::cpu::glow::GlowEdge::of(1.0)),
+        ..Default::default()
+    };
+    let op = GlowOp {
+        shape: glow_shape(1.0, 0.0, 0.0, w, h),
+        fringe: None,
+        threshold: 0.8,
+        knee: 0.25,
+        intensity: 1.0,
+        tint: [1.0; 4],
+        mix: 1.0,
+        rolloff: 0.0,
+        halo_only: false,
+        whole_colour: true,
+        edge: halo.edge.map(|e| (e.step, e.gain)),
+    };
+    let img = square([0.5, 0.25, 0.125]);
+    let mut cpu = img.clone();
+    lumit_core::fx::cpu::glow_shaped(&mut cpu, w, h, &halo, 0.8, 0.25, 1.0, [1.0; 4], 1.0, &half);
+    let tex = upload_linear_f32(&ctx, &img, w, h);
+    let matte = upload_linear_f32(&ctx, &half, w, h);
+    let out = fx.glow(&ctx, &tex, w, h, Some(&matte), &op);
+    let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
+    assert!(worst_diff(&cpu, &gpu) < 5e-3);
+    let at = |x: u32, y: u32| ((y * w + x) * 4) as usize;
+    assert_eq!(gpu[at(12, 12)], 0.5, "the flat middle must not glow");
+    assert!(
+        gpu[at(12, 3)] > 0.1,
+        "the outline must light what is beside it"
+    );
+    assert_eq!(gpu[at(36, 3)], 0.0, "a black matte must hold an edge dark");
 }
 
 /// The §1.6 oracle for Block glitch (docs/08 §3.12, split out of the old
@@ -3105,6 +3172,9 @@ fn wgsl_echo_matches_the_cpu_oracle() {
         (one_tap(0.7), 10, 1.0, 8),
         (one_tap(0.6), 11, 1.0, 8),
         (one_tap(0.5), 12, 1.0, 8),
+        (two_tap(1.0, 1.0), 15, 1.0, 2),
+        (two_tap(1.0, 1.0), 15, 0.6, 2),
+        (one_tap(1.0), 15, 1.0, 2),
     ] {
         let cpu = lumit_core::fx::cpu::echo(&current, &cpu_neighbours, weights, mode, mix);
         let op = EchoOp {
@@ -8296,6 +8366,8 @@ fn wgsl_mirror_matches_the_cpu_oracle() {
     diagonal.angle = 45.0;
     let mut back = base;
     back.angle = 180.0;
+    let mut fading = base;
+    fading.fade = 9.0;
     let mut off_centre = base;
     off_centre.centre_x = 6.0;
     let mut faded = base;
@@ -8309,13 +8381,14 @@ fn wgsl_mirror_matches_the_cpu_oracle() {
         ("diagonal", diagonal),
         ("reversed", back),
         ("off-centre", off_centre),
+        ("fading", fading),
         ("mixed", faded),
         ("mix-zero", none),
     ] {
-        let (centre, normal, mix) = m.packed();
+        let (centre, normal, fade, mix) = m.packed();
         let mut cpu = img.clone();
-        lumit_core::fx::cpu::mirror(&mut cpu, w, h, centre, normal, mix);
-        let out = fx.mirror(&ctx, &tex, w, h, centre, normal, mix);
+        lumit_core::fx::cpu::mirror(&mut cpu, w, h, centre, normal, fade, mix);
+        let out = fx.mirror(&ctx, &tex, w, h, centre, normal, fade, mix);
         let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
         let worst = worst_diff(&cpu, &gpu);
         eprintln!("mirror {name}: worst {worst}");
@@ -8327,9 +8400,9 @@ fn wgsl_mirror_matches_the_cpu_oracle() {
         }
     }
 
-    let (centre, normal, mix) = base.packed();
+    let (centre, normal, fade, mix) = base.packed();
     let mut done = img.clone();
-    lumit_core::fx::cpu::mirror(&mut done, w, h, centre, normal, mix);
+    lumit_core::fx::cpu::mirror(&mut done, w, h, centre, normal, fade, mix);
     for y in 0..h {
         for x in 0..w {
             let a = ((y * w + x) * 4) as usize;
@@ -8381,8 +8454,8 @@ fn every_tap_outside_the_frame_reads_transparent() {
         ([16.0, h as f32 + 4.25], [0.0, -1.0]),
     ] {
         let mut cpu = img.clone();
-        lumit_core::fx::cpu::mirror(&mut cpu, w, h, centre, normal, 1.0);
-        let out = fx.mirror(&ctx, &tex, w, h, centre, normal, 1.0);
+        lumit_core::fx::cpu::mirror(&mut cpu, w, h, centre, normal, 0.0, 1.0);
+        let out = fx.mirror(&ctx, &tex, w, h, centre, normal, 0.0, 1.0);
         assert_eq!(
             cpu, empty,
             "mirror {centre:?}: the CPU reference must be empty"
@@ -15711,6 +15784,30 @@ fn the_matte_scales_the_echo_decay() {
             tol: 2e-2,
         },
     );
+
+    let ones = weights_for(1.0);
+    let op = EchoOp {
+        weights: ones,
+        mode: 15,
+        ..op
+    };
+    let ramp: Vec<f32> = (0..w * h)
+        .flat_map(|i| [(i % w) as f32 / (w - 1) as f32; 4])
+        .collect();
+    let now = upload_linear_f32(&ctx, &current, w, h);
+    let matte = upload_linear_f32(&ctx, &ramp, w, h);
+    let out = fx.echo(&ctx, &now, &gpu_neighbours, w, h, Some(&matte), &op);
+    let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
+    let cpu = lumit_core::fx::cpu::echo_matted(&current, &cpu_neighbours, ones, 15, 1.0, &ramp);
+    assert!(worst_diff(&cpu, &gpu) < 2e-2);
+    let split = lumit_core::fx::cpu::echo(&current, &cpu_neighbours, ones, 15, 1.0);
+    for (i, px) in split.chunks_exact(4).enumerate() {
+        assert_eq!(
+            px[..3],
+            [current[i * 4], n1[i * 4 + 1], n2[i * 4 + 2]],
+            "two echoes take red from now, green from one back, blue from two"
+        );
+    }
 
     // **A half matte IS the half-decay trail.** `(decay·k)^(i+1)` factorises as
     // `decay^(i+1) · k^(i+1)`, which is why this is exact rather than close.
