@@ -202,8 +202,8 @@ impl lumit_eval::SourceStamper for Stamper<'_> {
 
     /// What a library font's files hold, for a Text layer drawn with one, so
     /// the frames drawn before it arrived or after it left are not served.
-    fn font_identity(&self, family: &str) -> Option<[u8; 32]> {
-        lumit_text::fonts::library_identity(family)
+    fn font_identity(&self, family: &str, face: &str) -> Option<[u8; 32]> {
+        lumit_text::fonts::library_identity(family, face)
     }
 
     fn stamp(&self, item: Uuid, lt: f64, native: bool) -> Option<(String, u64)> {

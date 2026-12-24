@@ -270,6 +270,7 @@ struct Registry {
     /// Those files, so one is never added twice.
     files: Vec<PathBuf>,
     loaded: HashMap<(String, String), Arc<Face>>,
+    present: HashMap<(String, String), bool>,
     /// The families the library's fonts made, each with what its files hold,
     /// as a frame key reads it. Only looked up, so the map's order decides
     /// nothing.
@@ -302,6 +303,7 @@ fn registry() -> &'static Mutex<Registry> {
             }),
             files: Vec::new(),
             loaded: HashMap::new(),
+            present: HashMap::new(),
             library: HashMap::new(),
             generation: 0,
             library_files: HashMap::new(),
@@ -370,6 +372,7 @@ pub fn use_library(folder: Option<&Path>) {
         .filter_map(|id| registry.system.family_name(id).map(str::to_owned))
         .collect();
     registry.loaded.clear();
+    registry.present.clear();
     registry.generation = registry.generation.wrapping_add(1);
     EPOCH.fetch_add(1, Ordering::AcqRel);
     drop(registry);
@@ -432,21 +435,37 @@ pub fn library_families() -> Vec<String> {
 /// What the library's files of `family` hold, when that family is drawn from
 /// the library, for a frame key to fold in. A text layer drawn before its font
 /// arrived, or after it left, is then named apart from one drawn with it.
-/// `None` for a family the system or a file has, and one fixed mark for a
-/// family nobody has, which is drawn with the stand-in.
+/// `None` for a face the system or a file has, and a fixed mark for a face or
+/// a family nobody has, which is drawn with a stand-in.
 #[must_use]
-pub fn library_identity(family: &str) -> Option<[u8; 32]> {
+pub fn library_identity(family: &str, face: &str) -> Option<[u8; 32]> {
     if family.is_empty() {
         return None;
     }
-    let mut registry = registry().lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(id) = registry.system.family_id(family) {
-        return registry.library.get(&id).copied();
+    let mut known = registry().lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(id) = known.system.family_id(family) {
+        if let Some(held) = known.library.get(&id) {
+            return Some(*held);
+        }
+    } else if !family.eq_ignore_ascii_case(INTER) && known.registered.family_id(family).is_none() {
+        return Some(*blake3::hash(b"stand-in").as_bytes());
     }
-    if family.eq_ignore_ascii_case(INTER) || registry.registered.family_id(family).is_some() {
+    if face.is_empty() {
         return None;
     }
-    Some(*blake3::hash(b"stand-in").as_bytes())
+    let key = (family.to_owned(), face.to_owned());
+    let generation = known.generation;
+    let had = known.present.get(&key).copied();
+    drop(known);
+    let present = had.unwrap_or_else(|| {
+        let found = installed(family, face);
+        let mut registry = registry().lock().unwrap_or_else(PoisonError::into_inner);
+        if registry.generation == generation {
+            registry.present.insert(key, found);
+        }
+        found
+    });
+    (!present).then(|| *blake3::hash(b"stand-in face").as_bytes())
 }
 
 #[must_use]
@@ -547,6 +566,7 @@ pub fn register_file(path: &Path) -> Vec<String> {
     registry.files.push(path.to_path_buf());
     let named = |family: &str| added.iter().any(|a| a.eq_ignore_ascii_case(family));
     registry.loaded.retain(|(family, _), _| !named(family));
+    registry.present.retain(|(family, _), _| !named(family));
     registry.generation = registry.generation.wrapping_add(1);
     EPOCH.fetch_add(1, Ordering::AcqRel);
     drop(registry);
@@ -783,7 +803,7 @@ mod tests {
         use_library(Some(&folder));
         assert_eq!(library_families(), vec![family.clone()]);
         assert!(families().contains(&family));
-        let held = library_identity(&family);
+        let held = library_identity(&family, "");
         assert!(held.is_some());
         assert!(
             !Arc::ptr_eq(&face(&family, ""), &builtin()),
@@ -812,7 +832,7 @@ mod tests {
         use_library(Some(&folder));
         assert!(epoch() > before, "the epoch moves");
         assert!(library_families().is_empty());
-        assert_ne!(library_identity(&family), held);
+        assert_ne!(library_identity(&family, ""), held);
         if !installed {
             assert!(
                 Arc::ptr_eq(&face(&family, ""), &builtin()),
@@ -825,5 +845,16 @@ mod tests {
             assert_ne!(with.rgba, without.rgba, "drawn in a different font");
         }
         use_library(None);
+    }
+
+    #[test]
+    fn text_set_in_a_weight_that_is_not_installed_is_named_apart() {
+        for face in ["", "Regular", "Bold", "black"] {
+            assert_eq!(library_identity("Inter", face), None, "{face}");
+        }
+        let missing = library_identity("Inter", "Not a weight");
+        assert!(missing.is_some());
+        assert_eq!(library_identity("Inter", "Not a weight"), missing);
+        assert_ne!(library_identity("Nobody has this", ""), missing);
     }
 }

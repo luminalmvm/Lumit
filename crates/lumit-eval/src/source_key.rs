@@ -123,7 +123,8 @@ pub(super) fn feed_source(
             }
 
             // A font from the library names the files it was drawn from.
-            if let Some(font) = stamper.font_identity(&document.style.family) {
+            let style = &document.style;
+            if let Some(font) = stamper.font_identity(&style.family, &style.face) {
                 h.update(b"libfont/");
                 h.update(&font);
             }
