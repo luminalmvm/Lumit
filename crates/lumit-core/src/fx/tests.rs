@@ -921,7 +921,7 @@ fn cpu_echo_blend_modes_combine_a_single_tap() {
 
     assert_eq!(run(0), vec![0.5, 0.5, 0.5, 1.0]);
     assert_eq!(run(1), vec![0.25, 0.25, 0.25, 1.0]);
-    assert_eq!(run(2), vec![0.75, 0.75, 0.75, 2.0]);
+    assert_eq!(run(2), vec![0.75, 0.75, 0.75, 1.0]);
     assert_eq!(run(3), vec![0.625, 0.625, 0.625, 1.0]);
     assert_eq!(run(4), vec![0.125, 0.125, 0.125, 1.0]);
     assert_eq!(run(5), vec![0.25, 0.25, 0.25, 1.0]);
@@ -932,6 +932,9 @@ fn cpu_echo_blend_modes_combine_a_single_tap() {
     assert_eq!(run(11), vec![0.5, 0.5, 0.5, 0.0]);
     assert_eq!(run(12), vec![0.25, 0.25, 0.25, 0.0]);
     assert_eq!(run(13), vec![2.0, 2.0, 2.0, 1.0]);
+    weights[0] = 0.5;
+    let faded = cpu::echo(&current, &[(-1, &neighbour)], weights, 13, 1.0);
+    assert_eq!(faded, vec![4.0, 4.0, 4.0, 1.0]);
 }
 
 #[test]

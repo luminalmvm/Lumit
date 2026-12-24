@@ -3811,6 +3811,7 @@ pub fn echo_matted(
                 buf[base + 3] * weight,
             ];
             acc = echo_blend(mode, acc, n);
+            acc[3] = acc[3].min(1.0);
         }
         for c in 0..4 {
             o[c] = current[px_idx * 4 + c] * (1.0 - mix) + acc[c] * mix;

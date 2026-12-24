@@ -121,7 +121,9 @@ fn echo_accumulate(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
     }
     let n = textureLoad(other, p, 0) * weight;
-    textureStore(dst, p, echo_blend(params.mode, a, n));
+    var out = echo_blend(params.mode, a, n);
+    out.a = min(out.a, 1.0);
+    textureStore(dst, p, out);
 }
 
 @compute @workgroup_size(8, 8)
