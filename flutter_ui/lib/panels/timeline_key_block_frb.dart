@@ -679,6 +679,8 @@ class LaneKeysPainter extends CustomPainter {
   /// drawn as a ring round the key's mark. Empty outside a shared project.
   final List<(int, Color, int)> rings;
 
+  final Set<int> unseen;
+
   const LaneKeysPainter({
     required this.frames,
     required this.selected,
@@ -691,6 +693,7 @@ class LaneKeysPainter extends CustomPainter {
     this.hovered,
     this.hoverOf,
     this.rings = const [],
+    this.unseen = const {},
   }) : super(repaint: hoverOf);
 
   @override
@@ -713,6 +716,7 @@ class LaneKeysPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = corner * 2
       ..strokeJoin = StrokeJoin.round;
+    final faint = Paint()..color = colour.withValues(alpha: colour.a * 0.35);
     var lastX = double.negativeInfinity;
     var lastShape = (KeyShape.diamond, KeyShape.diamond);
     for (var i = 0; i < frames.length; i++) {
@@ -722,7 +726,9 @@ class LaneKeysPainter extends CustomPainter {
           ? caught
           : i == hovered
               ? under
-              : plain;
+              : unseen.contains(i)
+                  ? faint
+                  : plain;
       final (into, out) = shapes == null || i >= shapes!.length
           ? (KeyShape.diamond, KeyShape.diamond)
           : shapes![i];
@@ -778,6 +784,7 @@ class LaneKeysPainter extends CustomPainter {
       old.hoverOf != hoverOf ||
       !listEquals(old.rings, rings) ||
       !listEquals(old.shapes, shapes) ||
+      !setEquals(old.unseen, unseen) ||
       old.axis.frames != axis.frames ||
       old.axis.width != axis.width;
 

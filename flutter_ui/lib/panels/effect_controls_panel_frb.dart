@@ -36,6 +36,7 @@
 // one undo entry rather than one per tick, which is the whole reason the staged
 // shape exists.
 
+import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/workspace.dart' show showColourMixingRows;
 import 'dart:async';
 
@@ -474,6 +475,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
   final RowFilter _filter = RowFilter();
   final ScrollController _scroll = ScrollController();
   List<UuidValue> _boxedOnto = const [];
+  (LayerReference, List<UuidValue>)? _beforeBox;
 
   void _onSearchRequested() {
     if (_boundUi?.searchRequestIsFor(Panel.effectControls) ?? false) {
@@ -1026,6 +1028,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     LayerReference layer,
     UuidValue clipId,
   ) {
+    comp = onClock(comp, layer);
     final ui = Provider.of<LumitUiState>(context, listen: false);
     return ListenableBuilder(
       listenable: ui.model,
@@ -1074,6 +1077,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
             ),
             Expanded(
               child: FxKeyStripHost(
+                on: comp,
                 spanStart: first,
                 spanFrames: length < 1 ? 1 : length,
                 child: ListView(
@@ -1125,6 +1129,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     LayerReference layer,
     UuidValue clipId,
   ) {
+    comp = onClock(comp, layer);
     final ui = Provider.of<LumitUiState>(context, listen: false);
     return ListenableBuilder(
       listenable: ui.model,
@@ -1198,6 +1203,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
               // The keyframe strip spans the clip, and the keys cross on the
               // comp's clock, so its lanes need no offset.
               child: FxKeyStripHost(
+                on: comp,
                 spanStart: span.$1,
                 spanFrames: span.$2,
                 child: DragTarget<EffectDragData>(
@@ -1352,7 +1358,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         playhead,
         _folds,
         _filter.needle,
-        comp.internalid,
+        comp,
         l10n.localeName,
         [
           for (final p in first.rows.derivedParams)
@@ -1657,6 +1663,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
           ui.playheadFrame.value,
           ui.model.byId(layer.internallayerId),
           _layersRead(ui.model.layers),
+          onClock(comp, layer),
           if (ui.workspace.interface.transformInEffectControls)
             ui.model.revision,
         ],
@@ -1671,6 +1678,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     LayerReference layer,
     int playhead,
   ) {
+    comp = onClock(comp, layer);
     final ui = Provider.of<LumitUiState>(context, listen: false);
     var entry = ui.model.byId(layer.internallayerId);
     if (entry == null) {
@@ -1718,6 +1726,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         )),
         Expanded(
           child: FxKeyStripHost(
+            on: comp,
             of: layer.internallayerId,
             spanStart: info.inFrame,
             spanFrames: info.outFrame - info.inFrame < 1
@@ -1749,11 +1758,22 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                 onSecondaryTapUp: (d) => stackMenu(d.globalPosition),
                 child: RowMarquee(
                   scroll: _scroll,
-                  onStart: (additive) => _boxedOnto = additive &&
-                          ui.selectedEffectsLayer?.internallayerId ==
-                              layer.internallayerId
-                      ? ui.selectedEffects.value
-                      : const [],
+                  onStart: (additive) {
+                    _beforeBox = (
+                      ui.selectedEffectsLayer ?? layer,
+                      ui.selectedEffects.value
+                    );
+                    _boxedOnto = additive &&
+                            ui.selectedEffectsLayer?.internallayerId ==
+                                layer.internallayerId
+                        ? ui.selectedEffects.value
+                        : const [];
+                  },
+                  onCancel: () {
+                    if (_beforeBox case (final layer, final effects)?) {
+                      ui.setEffectSelection(layer, effects);
+                    }
+                  },
                   onSelect: (top, bottom, rows) => _boxSelect(ui, layer, rows),
                   child: ListView(
                   controller: _scroll,
@@ -2227,7 +2247,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         filter,
         fx.hideDisabledRows && showAllEffectRows,
         layer.internallayerId,
-        comp.internalid,
+        comp,
         ui.workspace.themedEffectGraphs,
         ui.workspace.curvePlotSize,
         // The language every label on the card is in. It is a global rather

@@ -385,6 +385,15 @@ impl<'a> Edit<'a> {
         Ok(self.comp.frame_rate.time_of_frame(frame)?.0)
     }
 
+    fn time_on(&self, row: Option<Uuid>, frame: i64) -> Cut<Rational> {
+        use lumit_core::group::retime::{moment_shown, GroupClocks};
+        let clocks = GroupClocks::new(&self.comp);
+        match row.and_then(|row| moment_shown(&self.comp, &clocks, row, frame)) {
+            Some(at) => Ok(at.0),
+            None => self.time(frame),
+        }
+    }
+
     fn nearest_frames(&self, length: Rational) -> Cut<Rational> {
         self.time(
             self.comp
@@ -557,11 +566,32 @@ impl<'a> Edit<'a> {
     /// carried the same way, keys and all. Refused whole if a moved clip
     /// would land on one that stayed.
     fn ripple(&mut self, at: Rational, delta: Rational) -> Cut {
-        for row in self.rows.iter_mut().filter(|r| !r.locked) {
+        self.ripple_by(|_, _| Ok((at, delta)))
+    }
+
+    fn ripple_frames(&mut self, start: i64, end: i64) -> Cut {
+        self.ripple_by(|edit, id| {
+            let (from, to) = (edit.time_on(Some(id), start)?, edit.time_on(Some(id), end)?);
+            Ok((from.max(to), from.min(to).checked_sub(from.max(to))?))
+        })
+    }
+
+    fn ripple_by(&mut self, on: impl Fn(&Self, Uuid) -> Cut<(Rational, Rational)>) -> Cut {
+        let ids = self.rows.iter().map(|row| row.id);
+        let ids: Vec<Uuid> = ids.chain(self.comp.layers.iter().map(|l| l.id)).collect();
+        let mut moves = Vec::with_capacity(ids.len());
+        for id in ids {
+            moves.push(on(self, id)?);
+        }
+        let mut moves = moves.into_iter();
+        for (row, (at, delta)) in self.rows.iter_mut().zip(moves.by_ref()) {
+            if row.locked {
+                continue;
+            }
             row.clips =
                 sequence::shift_from(&row.clips, at, delta).ok_or(BridgeCutResult::Overlap)?;
         }
-        for layer in &mut self.comp.layers {
+        for (layer, (at, delta)) in self.comp.layers.iter_mut().zip(moves) {
             let sequence = matches!(layer.kind, LayerKind::Sequence { .. });
             if sequence || layer.switches.locked || layer.in_point.0 < at {
                 continue;
@@ -1119,10 +1149,10 @@ impl<'a> Edit<'a> {
     }
 
     fn trim_to(mut self, clips: &[Uuid], frame: i64, start: bool, ripple: bool) -> Cut {
-        let at = self.time(frame)?;
         let mut last: Option<(Rational, Rational)> = None;
         for id in self.chosen(clips, false)? {
             let (r, c) = self.find(id)?;
+            let at = self.time_on(Some(self.rows[r].id), frame)?;
             let old = &self.rows[r].clips[c];
             let (from, end) = (old.place_start, old.place_end());
             if at <= from || end <= at {
@@ -1305,8 +1335,21 @@ impl<'a> Edit<'a> {
         if rows.iter().any(|r| self.rows[*r].locked) {
             return Err(BridgeCutResult::Locked.into());
         }
-        let gone = self.take_span(start, end, &rows, ripple)?;
-        if !ripple && gone == 0 {
+        let mut spans: Vec<(Rational, Rational, usize)> = Vec::new();
+        for r in rows {
+            let id = Some(self.rows[r].id);
+            let (from, to) = (self.time_on(id, start_frame)?, self.time_on(id, end_frame)?);
+            spans.push((from.min(to), from.max(to), r));
+        }
+        spans.sort_by_key(|(from, to, _)| (*from, *to));
+        let mut gone = 0;
+        for same in spans.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
+            let rows: Vec<usize> = same.iter().map(|(_, _, r)| *r).collect();
+            gone += self.take_span(same[0].0, same[0].1, &rows, false)?;
+        }
+        if ripple {
+            self.ripple_frames(start_frame, end_frame)?;
+        } else if gone == 0 {
             return Err(BridgeCutResult::Nothing.into());
         }
         self.commit()
@@ -1871,14 +1914,14 @@ impl CompositionReference {
             .store
             .snapshot();
         let comp = self.composition()?;
-        let at = comp.frame_rate.time_of_frame(frame);
-        let at = at.map_err(|_| BridgeError::InvalidTime)?.0;
+        let clocks = lumit_core::group::retime::GroupClocks::new(&comp);
         // Through a dissolve, the incoming clip is the one on top.
         let under = |l: &Layer| {
             let LayerKind::Sequence { clips } = &l.kind else {
                 return None;
             };
-            let local = at.checked_sub(l.start_offset.0).ok()?;
+            let at = lumit_core::group::retime::moment_shown(&comp, &clocks, l.id, frame)?;
+            let local = at.0.checked_sub(l.start_offset.0).ok()?;
             let there = |c: &&Clip| c.place_start <= local && local < c.place_end();
             let clip = clips.iter().filter(there).max_by_key(|c| c.place_start)?;
             lumit_core::multicam::footage_at(&doc, clip, local)

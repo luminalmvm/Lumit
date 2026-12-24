@@ -32,6 +32,7 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:uuid/uuid.dart';
 
@@ -405,7 +406,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
         : shapeTargets(widget.uiState, only: box.id).firstOrNull;
     return held == null
         ? paintOfTools(tools)
-        : paintOfShape(shownShape(held), tools, held.layer, widget.comp,
+        : paintOfShape(shownShape(held), tools, held.layer, onClock(widget.comp, held.layer),
             widget.uiState.playheadFrame.value);
   }
 
@@ -803,8 +804,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   void _carryOn(LayerBox box, _Carrying carrying, List<BridgeVertex> path,
       bool closed) {
     final points = carrying.turned ? _turned(path) : path;
-    final at =
-        widget.comp.timeOfFrame(frame: widget.uiState.playheadFrame.value);
+    final at = widget.uiState.timeOn(box.layer, widget.comp);
     try {
       asOneUndoStep(widget.state.project, () {
       if (carrying.shape) {

@@ -67,13 +67,15 @@ fn mask(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Mask> {
         .and_then(|node| node.keyframes.as_deref())
         .map(|keys| {
             keys.iter()
-                .filter_map(|key| {
+                .enumerate()
+                .filter_map(|(at, key)| {
+                    let (interp_in, interp_out) = super::keys::path_sides(keys, at);
                     let shape: Shape = serde_json::from_value(key.v.clone()?).ok()?;
                     let frame = PathKeyframe {
                         time: conv.layer_time(key.t?),
                         path: bezier(&shape),
-                        interp_in: super::props::path_side(key.in_interp.as_deref()),
-                        interp_out: super::props::path_side(key.out_interp.as_deref()),
+                        interp_in,
+                        interp_out,
                     };
                     Some((frame, shape))
                 })

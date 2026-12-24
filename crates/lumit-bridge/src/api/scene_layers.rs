@@ -62,8 +62,9 @@ impl LayerReference {
     #[frb(sync)]
     pub fn stand_on_emitter(&self, at_frame: i64) -> Result<bool, BridgeError> {
         let layer = self.item()?;
-        let at = self
-            .composition()?
+        let comp = self.composition()?;
+        let at_frame = lumit_core::group::retime::shown_frame(&comp, layer.id, at_frame);
+        let at = comp
             .frame_rate
             .time_of_frame(at_frame.max(0))
             .and_then(|t| t.delta(layer.start_offset))

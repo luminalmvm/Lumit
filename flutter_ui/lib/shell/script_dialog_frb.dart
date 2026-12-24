@@ -7,7 +7,6 @@
 
 import 'dart:convert';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/script.dart';
 
@@ -234,17 +233,8 @@ class _ScriptWindowState extends State<ScriptWindow> {
     final t = ThemeScope.of(context).theme;
     final tree = widget.tree;
     final ok = _find(tree, (c) => c['role'] == 'ok' && c['enabled'] != false);
-    return Focus(
-      autofocus: true,
-      onKeyEvent: (_, event) {
-        if (event is! KeyDownEvent || ok == null) return KeyEventResult.ignored;
-        if (event.logicalKey != LogicalKeyboardKey.enter &&
-            event.logicalKey != LogicalKeyboardKey.numpadEnter) {
-          return KeyEventResult.ignored;
-        }
-        _press(ok['id'] as String);
-        return KeyEventResult.handled;
-      },
+    return dialogEnter(
+      onEnter: ok == null ? null : () => _press(ok['id'] as String),
       child: ConstrainedBox(
         constraints: const BoxConstraints(minWidth: 240),
         child: IntrinsicWidth(

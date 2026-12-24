@@ -233,6 +233,9 @@ impl HeadlessRenderer {
                 && crate::plan::same_decode(&r.jobs, &jobs)
         );
         let planned = jobs.len() as u32;
+        if let Some(w) = watcher.as_ref().filter(|_| planned > 0 && !reusable) {
+            w.decoded(0, planned);
+        }
         #[cfg(not(target_arch = "wasm32"))]
         let raw = if !reusable && watcher.as_ref().is_none_or(|w| !w.timing()) {
             self.video_layers(doc, comp, t, &jobs, quality, present)

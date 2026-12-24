@@ -20,7 +20,7 @@ use lumit_core::shape::colour;
 use lumit_core::shape::ends::{StrokeEnds, MITRE_LIMIT};
 use lumit_core::shape::geometry::Affine;
 use lumit_core::shape::modifier::{
-    Deform, ModifierKind, Offset, Repeater, ShapeEntry, ShapeGroup, ShapeModifier, Trim,
+    ModifierKind, Offset, Repeater, ShapeEntry, ShapeGroup, ShapeModifier, Trim,
 };
 use lumit_core::shape::ShapeItem;
 use lumit_core::time::Rational;
@@ -105,6 +105,7 @@ struct Xf {
     position: [LumProperty; 2],
     scale: [LumProperty; 2],
     rotation: LumProperty,
+    faded: bool,
 }
 
 /// A path as it was made, with the transforms of the groups it sits in, the
@@ -115,13 +116,11 @@ struct Drawn {
     make: Make,
     reversed: bool,
     chain: Vec<Xf>,
-    trim: Option<[LumProperty; 3]>,
+    mods: Vec<ModifierKind>,
     /// Operators worked into the points, each after this many of the
     /// innermost group transforms, which is the space it was in.
     bakes: Vec<(usize, Bake)>,
     merge: Option<(usize, u32)>,
-    offset: Option<LumProperty>,
-    wiggle: Option<Deform>,
     copies: Vec<(usize, usize, Repeater)>,
 }
 
@@ -134,14 +133,22 @@ enum Reach {
 impl Drawn {
     fn meet(&mut self, level: usize, reach: &Reach) {
         match reach {
-            Reach::Trim(trim) => self.trim = Some(trim.clone()),
+            Reach::Trim([start, end, offset]) => self.mods.push(ModifierKind::Trim(Trim {
+                start: start.clone(),
+                end: end.clone(),
+                offset: offset.clone(),
+                extra: serde_json::Map::new(),
+            })),
             Reach::Path(Op::Bake(bake)) => {
                 let depth = self.chain.len().saturating_sub(level);
                 self.bakes.push((depth, bake.clone()));
             }
             Reach::Path(Op::Merge(mode)) => self.merge = Some((level, *mode)),
-            Reach::Path(Op::Offset(amount, _)) => self.offset = Some(amount.clone()),
-            Reach::Path(Op::Wiggle(deform)) => self.wiggle = Some(deform.clone()),
+            Reach::Path(Op::Offset(amount, _)) => self.mods.push(ModifierKind::Offset(Offset {
+                amount: amount.clone(),
+                extra: serde_json::Map::new(),
+            })),
+            Reach::Path(Op::Wiggle(deform)) => self.mods.push(ModifierKind::Deform(deform.clone())),
         }
     }
 }
@@ -332,19 +339,19 @@ fn walk(
                         "The expression",
                     );
                 }
-                let keys: Vec<PathKeyframe> = shape
-                    .keyframes
-                    .as_deref()
-                    .unwrap_or_default()
+                let ae_keys = shape.keyframes.as_deref().unwrap_or_default();
+                let keys: Vec<PathKeyframe> = ae_keys
                     .iter()
-                    .filter_map(|key| {
+                    .enumerate()
+                    .filter_map(|(at, key)| {
+                        let (interp_in, interp_out) = super::keys::path_sides(ae_keys, at);
                         let ae: crate::capture::Shape =
                             serde_json::from_value(key.v.clone()?).ok()?;
                         Some(PathKeyframe {
                             time: conv.layer_time(key.t?),
                             path: super::masks::bezier(&ae),
-                            interp_in: super::props::path_side(key.in_interp.as_deref()),
-                            interp_out: super::props::path_side(key.out_interp.as_deref()),
+                            interp_in,
+                            interp_out,
                         })
                     })
                     .collect();
@@ -382,11 +389,9 @@ fn walk(
                 make,
                 reversed: still_value(props, "ADBE Vector Shape Direction", 1.0) == 3.0,
                 chain: chain.to_vec(),
-                trim: None,
+                mods: Vec::new(),
                 bakes: Vec::new(),
                 merge: None,
-                offset: None,
-                wiggle: None,
                 copies: Vec::new(),
             };
             for (level, reach) in below(at) {
@@ -454,7 +459,7 @@ fn walk(
             .collect();
         if !match_name_of(node).ends_with("Stroke") {
             let even_odd = still_value(props, "ADBE Vector Fill Rule", 1.0) == 2.0;
-            holes(&mut painted, even_odd);
+            holes(&mut painted, even_odd, chain.iter().any(|x| x.faded));
         }
         let mut merged = Vec::new();
         for (mut art, mode) in painted {
@@ -508,7 +513,7 @@ fn dashes(
     (out, one(conv, path, list, "ADBE Vector Stroke Offset", 0.0))
 }
 
-fn holes(painted: &mut [(Art, Option<u32>)], even_odd: bool) {
+fn holes(painted: &mut [(Art, Option<u32>)], even_odd: bool, faded: bool) {
     if painted.len() < 2 || painted.iter().any(|(_, merge)| merge.is_some()) {
         return;
     }
@@ -534,6 +539,12 @@ fn holes(painted: &mut [(Art, Option<u32>)], even_odd: bool) {
         .map(area)
         .fold(0.0, |a: f64, b| if b.abs() > a.abs() { b } else { a });
     if !even_odd && painted.iter().all(|p| area(p) * largest >= 0.0) {
+        if painted.iter().all(|(art, _)| art.mods.is_empty())
+            && (faded || see_through(&painted[0].0.item))
+            && crossing(painted)
+        {
+            painted.iter_mut().for_each(|p| p.1 = Some(1));
+        }
         return;
     }
     painted.sort_by(|a, b| area(b).abs().total_cmp(&area(a).abs()));
@@ -547,6 +558,42 @@ fn holes(painted: &mut [(Art, Option<u32>)], even_odd: bool) {
             2
         });
     }
+}
+
+fn see_through(item: &ShapeItem) -> bool {
+    let whole = |p: &LumProperty| matches!(p.animation, Animation::Static(v) if v >= 100.0);
+    let ends = [&item.gradient_start_opacity, &item.gradient_end_opacity];
+    let stops = item.gradient_stops.iter().map(|s| &s.opacity);
+    !whole(&item.opacity) || (item.gradient != 0 && !ends.into_iter().chain(stops).all(whole))
+}
+
+fn crossing(painted: &[(Art, Option<u32>)]) -> bool {
+    let boxes: Vec<_> = painted
+        .iter()
+        .map(|(art, _)| {
+            let mut frame = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+            let item = &art.item;
+            for path in item.path_keys.iter().map(|k| &k.path).chain([&item.path]) {
+                for v in &path.vertices {
+                    for (dx, dy) in [(0.0, 0.0), v.tan_in, v.tan_out] {
+                        let (x, y) = (v.pos.0 + dx, v.pos.1 + dy);
+                        frame = [
+                            frame[0].min(x),
+                            frame[1].min(y),
+                            frame[2].max(x),
+                            frame[3].max(y),
+                        ];
+                    }
+                }
+            }
+            frame
+        })
+        .collect();
+    boxes.iter().enumerate().any(|(i, a)| {
+        boxes[i + 1..]
+            .iter()
+            .any(|b| a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3])
+    })
 }
 
 fn paint(conv: &mut Conv<'_>, node: &Property, drawn: &Drawn, chain: &[Xf]) -> Option<Art> {
@@ -629,26 +676,10 @@ fn paint(conv: &mut Conv<'_>, node: &Property, drawn: &Drawn, chain: &[Xf]) -> O
         item.gradient_end_x = moved(&|t| place(chain, end, t).0);
         item.gradient_end_y = moved(&|t| place(chain, end, t).1);
     }
-    // In the order Lumit's shape items always took them.
-    let mut mods = Vec::new();
-    if let Some(deform) = drawn.wiggle.clone() {
-        mods.push(ModifierKind::Deform(deform));
-    }
-    if let Some(amount) = drawn.offset.clone() {
-        mods.push(ModifierKind::Offset(Offset {
-            amount,
-            extra: serde_json::Map::new(),
-        }));
-    }
-    if let Some([start, end, offset]) = drawn.trim.clone() {
-        mods.push(ModifierKind::Trim(Trim {
-            start,
-            end,
-            offset,
-            extra: serde_json::Map::new(),
-        }));
-    }
-    (!item.path.vertices.is_empty()).then_some(Art { item, mods })
+    (!item.path.vertices.is_empty()).then(|| Art {
+        item,
+        mods: drawn.mods.clone(),
+    })
 }
 
 fn repeat(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> Repeater {
@@ -660,7 +691,7 @@ fn repeat(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> Repeater 
     if axis(1).is_some_and(|y| axis(0).is_some_and(|x| (x - y).abs() > 1e-9)) {
         not_carried(conv, path, "Uneven Scale");
     }
-    let copies = one(conv, path, props, "ADBE Vector Repeater Copies", 3.0);
+    let copies = one(conv, path, props, "ADBE Vector Repeater Copies", 1.0);
     let offset = one(conv, path, props, "ADBE Vector Repeater Offset", 0.0);
     let [ax, ay] = pair(
         conv,
@@ -935,6 +966,8 @@ fn xf(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> Xf {
         position: baked_pair(conv, path, props, "ADBE Vector Position", [0.0, 0.0]),
         scale: baked_pair(conv, path, props, "ADBE Vector Scale", [100.0, 100.0]),
         rotation: baked(conv, path, props, "ADBE Vector Rotation", 0.0),
+        faded: keyed(props, "ADBE Vector Group Opacity")
+            || still_value(props, "ADBE Vector Group Opacity", 100.0) < 100.0,
     }
 }
 

@@ -62,6 +62,7 @@ import '../widgets/controls.dart';
 import 'menu_bar_frb.dart'
     show MenuEntry, showMenuEntries, workspaceEntryRows, workspaceRows;
 import 'settings_window_frb.dart' show SettingsPage, showSettingsWindowFrb;
+import 'package:lumit_flutter/state/group_clock.dart';
 
 /// How tall the strip is, and how wide and tall one tool button is.
 ///
@@ -906,7 +907,7 @@ class _ShapeOptionsState extends State<_ShapeOptions> {
         }
         final shape = shownShape(targets.first);
         Widget live() => _row(ui, targets,
-            paintOfShape(shape, widget.tools.paintOf(widget.group), targets.first.layer, comp,
+            paintOfShape(shape, widget.tools.paintOf(widget.group), targets.first.layer, onClock(comp, targets.first.layer),
                 ui.playheadFrame.value));
         final moves = [
           for (final colour in [shape.fill, shape.stroke])

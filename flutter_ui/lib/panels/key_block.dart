@@ -78,22 +78,26 @@ class KeyStretch {
   /// every other gesture.
   final Map<String, double>? fan;
 
+  final double? near;
+
   const KeyStretch({
     required this.keys,
     required this.anchor,
     required this.from,
     required this.to,
   })  : shift = 0,
+        near = null,
         fan = null;
 
-  const KeyStretch.shift({required this.keys, required double by})
+  const KeyStretch.shift({required this.keys, required double by, this.near})
       : anchor = 0,
         from = 0,
         to = 0,
         shift = by,
         fan = null;
 
-  const KeyStretch.fan({required this.keys, required Map<String, double> byRow})
+  const KeyStretch.fan(
+      {required this.keys, required Map<String, double> byRow, this.near})
       : anchor = 0,
         from = 0,
         to = 0,
@@ -130,6 +134,7 @@ class KeyStretch {
     // started on one lands on one. Rounding again would be the only thing that
     // could pull a key off the shape the selection was holding.
     if (shift != 0) return frame + shift;
+    if (to == from) return frame;
     final moved = scaledAbout(anchor: anchor, from: from, to: to, at: frame);
     if (!whole) return moved;
     // **The dragged end lands exactly where the drag put it.** [to] is the

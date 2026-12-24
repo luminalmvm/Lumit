@@ -38,7 +38,7 @@ pub(super) fn time_of(record: &[u8], ctx: Ctx<'_>) -> f64 {
     } else {
         ctx.timebase
     };
-    ctx.start + units / base
+    ctx.start + units / base * ctx.stretch
 }
 
 /// Every keyframe of one property.
@@ -107,11 +107,13 @@ pub(super) fn keyframes(
                     let values = doubles(payload.get(8..).unwrap_or_default());
                     // One ease for the whole property, which is what the DOM
                     // returns for a spatial one.
-                    ease_into(&mut key, &values, 1, &[]);
+                    ease_into(&mut key, &values, 1, scale.get(1..).unwrap_or_default());
                     let take = |from: usize| -> Option<Vec<f64>> {
-                        Some(values.get(5 + from * axes..5 + (from + 1) * axes)?.to_vec())
+                        let stored = values.get(5 + from * axes..5 + (from + 1) * axes)?;
+                        let by = scale.iter().copied().chain(std::iter::repeat(1.0));
+                        Some(stored.iter().zip(by).map(|(v, k)| v * k).collect())
                     };
-                    key.v = take(0).and_then(|v| resolve(&v, axes, false, scale));
+                    key.v = take(0).map(|v| json!(v));
                     key.in_tangent = take(1);
                     key.out_tangent = take(2);
                     let flags = u8_at(payload, 3).unwrap_or_default();
@@ -132,7 +134,7 @@ pub(super) fn keyframes(
 }
 
 /// After Effects' default keyframe influence: a sixth of the segment.
-pub(super) const DEFAULT_INFLUENCE: f64 = 100.0 / 6.0;
+pub(crate) const DEFAULT_INFLUENCE: f64 = 100.0 / 6.0;
 
 /// Finish the ease the file only half-stores.
 ///
@@ -152,8 +154,11 @@ pub(super) const DEFAULT_INFLUENCE: f64 = 100.0 / 6.0;
 /// A spatial property's speed is the *length* of the velocity, one number for
 /// the whole property; every other multi-dimensional one gets a number per
 /// axis.
-pub(super) fn resolve_ease(keys: &mut [Keyframe], spatial: bool) {
-    let times: Vec<f64> = keys.iter().map(|key| key.t.unwrap_or_default()).collect();
+pub(super) fn resolve_ease(keys: &mut [Keyframe], stretch: f64, spatial: bool, whole: bool) {
+    follow_neighbours(keys);
+    let times: Vec<f64> = (keys.iter())
+        .map(|key| key.t.unwrap_or_default() / stretch)
+        .collect();
     let values: Vec<Vec<f64>> = keys.iter().map(|key| axes_of(key.v.as_ref())).collect();
     let interps: Vec<(String, String)> = keys
         .iter()
@@ -228,6 +233,34 @@ pub(super) fn resolve_ease(keys: &mut [Keyframe], spatial: bool) {
                     };
                     Some(default(speeds, width(&keys[index])))
                 }
+                "BEZIER" if keys[index].auto_bezier == Some(true) => {
+                    let (low, high) = (index.saturating_sub(1), (index + 1).min(keys.len() - 1));
+                    let speeds = if neighbour.is_none() {
+                        Vec::new()
+                    } else if whole {
+                        vec![1.0]
+                    } else {
+                        let axes = |at: usize| values[at].as_slice();
+                        let handle =
+                            |tangent: &'_ Option<Vec<f64>>| tangent.clone().unwrap_or_default();
+                        if spatial {
+                            let length: f64 = (low..high)
+                                .map(|at| {
+                                    let (out, into) = (
+                                        handle(&keys[at].out_tangent),
+                                        handle(&keys[at + 1].in_tangent),
+                                    );
+                                    path_length(axes(at), &out, axes(at + 1), &into)
+                                })
+                                .sum();
+                            vec![length / (times[high] - times[low]).max(f64::MIN_POSITIVE)]
+                        } else {
+                            let still = (axes(low), &[][..]);
+                            segment_speed(times[high] - times[low], still, (axes(high), &[]), false)
+                        }
+                    };
+                    Some(default(speeds, width(&keys[index])))
+                }
                 // A bezier key at either end of the run has no segment on its
                 // outward side, so the stored speed there is not a speed.
                 "BEZIER" if neighbour.is_none() => {
@@ -258,6 +291,19 @@ pub(super) fn resolve_ease(keys: &mut [Keyframe], spatial: bool) {
                 }
             }
         }
+    }
+}
+
+fn follow_neighbours(keys: &mut [Keyframe]) {
+    for index in 0..keys.len() {
+        if keys[index].spatial_auto_bezier != Some(true) {
+            continue;
+        }
+        let low = axes_of(keys[index.saturating_sub(1)].v.as_ref());
+        let high = axes_of(keys[(index + 1).min(keys.len() - 1)].v.as_ref());
+        let out: Vec<f64> = low.iter().zip(&high).map(|(a, b)| (b - a) / 6.0).collect();
+        keys[index].in_tangent = Some(out.iter().map(|c| -c).collect());
+        keys[index].out_tangent = Some(out);
     }
 }
 
@@ -396,7 +442,7 @@ pub(super) fn ease_into(key: &mut Keyframe, values: &[f64], axes: usize, scale: 
 /// A dimension-separated property keeps its animation on one follower per axis,
 /// and the DOM reports the followers under the leader as well as beside it. So
 /// once a group is read, a separated leader collects its followers.
-pub(super) fn fill_separated(properties: &mut [Property], separated: &[String]) {
+pub(super) fn fill_separated(properties: &mut [Property], separated: &[String], comp: (f64, f64)) {
     if separated.is_empty() {
         return;
     }
@@ -417,14 +463,26 @@ pub(super) fn fill_separated(properties: &mut [Property], separated: &[String]) 
         if !separated.contains(&name) {
             continue;
         }
-        let mine: Vec<Property> = followers
-            .iter()
-            .filter(|(leader, _)| *leader == name)
-            .map(|(_, follower)| follower.clone())
-            .collect();
-        if mine.is_empty() {
+        if !followers.iter().any(|(leader, _)| *leader == name) {
             continue;
         }
+        let untouched = [comp.0 / 2.0, comp.1 / 2.0, 0.0];
+        let mine: Vec<Property> = (0..)
+            .zip(untouched)
+            .map(|(axis, middle)| {
+                let own = Some(format!("{name}_{axis}"));
+                let found = followers.iter().find(|(_, node)| node.match_name == own);
+                found.map_or_else(
+                    || Property {
+                        match_name: own.clone(),
+                        value_type: Some("float".to_string()),
+                        value: Some(json!(middle)),
+                        ..Property::default()
+                    },
+                    |(_, node)| node.clone(),
+                )
+            })
+            .collect();
         // Scripting does not report the leader's own keys once the dimensions
         // are separated: the followers are the animation, and reading the
         // leader is how a moving layer imports as a still one.

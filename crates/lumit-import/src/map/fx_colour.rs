@@ -298,15 +298,12 @@ impl<'a> Fx<'a> {
             return;
         };
         let at = self.at.clone();
-        let mut handles_left_behind = false;
-        let mut lane = |conv: &mut Conv<'_>, axis: usize, linearise: bool| {
+        let lane = |conv: &mut Conv<'_>, axis: usize, linearise: bool| {
             let p = from_node(conv, &at, node, axis, f64::from(u8::from(axis == 3)));
             if !linearise {
                 return p;
             }
-            let (p, adjusted) = map_values(p, |v| f64::from(srgb_to_linear(v)));
-            handles_left_behind |= adjusted;
-            p
+            map_values(p, |v| f64::from(srgb_to_linear(v)))
         };
         let value = EffectValue::Colour([
             lane(conv, 0, true),
@@ -314,14 +311,6 @@ impl<'a> Fx<'a> {
             lane(conv, 2, true),
             lane(conv, 3, false),
         ]);
-        if handles_left_behind {
-            let param = display_name(node, ae_id).to_string();
-            self.approx_named(
-                conv,
-                &param,
-                "scene-linear light, with its keyframe handles still shaped for display values",
-            );
-        }
         self.set(lumit_id, value);
     }
 
@@ -489,38 +478,38 @@ pub(super) fn affine(p: LumProperty, k: f64, c: f64) -> LumProperty {
     }
 }
 
-/// A conversion that is not a straight line — a colour crossing into
-/// scene-linear light. Every *value* is exact; a bezier handle's speed is in
-/// the old units and cannot be rescaled by one factor, so the second return
-/// says whether one was left behind and the caller reports it.
-pub(super) fn map_values(p: LumProperty, f: impl Fn(f64) -> f64) -> (LumProperty, bool) {
-    let mut left_behind = false;
+/// A conversion that is not a straight line, such as a colour crossing into
+/// scene-linear light. Each span keeps its ease: a handle's speed changes by
+/// what the conversion did to the distance between its keys.
+pub(super) fn map_values(p: LumProperty, f: impl Fn(f64) -> f64) -> LumProperty {
     let animation = match p.animation {
         Animation::Static(v) => Animation::Static(f(v)),
-        Animation::Keyframed(keys) => Animation::Keyframed(
-            keys.into_iter()
-                .map(|key| {
-                    for side in [key.interp_in, key.interp_out] {
-                        if matches!(side, SideInterp::Bezier { speed, .. } if speed.abs() > 1e-9) {
-                            left_behind = true;
-                        }
+        Animation::Keyframed(keys) => {
+            let mut out = keys.clone();
+            for (key, was) in out.iter_mut().zip(&keys) {
+                key.value = f(was.value);
+            }
+            for at in 1..keys.len() {
+                let was = keys[at].value - keys[at - 1].value;
+                if was.abs() < 1e-12 {
+                    continue;
+                }
+                let by = (out[at].value - out[at - 1].value) / was;
+                let (before, after) = out.split_at_mut(at);
+                for side in [&mut before[at - 1].interp_out, &mut after[0].interp_in] {
+                    if let SideInterp::Bezier { speed, .. } = side {
+                        *speed *= by;
                     }
-                    Keyframe {
-                        value: f(key.value),
-                        ..key
-                    }
-                })
-                .collect(),
-        ),
+                }
+            }
+            Animation::Keyframed(out)
+        }
         other => other,
     };
-    (
-        LumProperty {
-            animation,
-            extra: p.extra,
-        },
-        left_behind,
-    )
+    LumProperty {
+        animation,
+        extra: p.extra,
+    }
 }
 
 /// "Gaussian Blur" → **Gaussian blur** (docs/08 §3.8). One control carries the
@@ -657,15 +646,8 @@ fn glow(
     // arrives as 153); Lumit's is scene-linear light.
     if let Some(leaf) = fx.leaf("ADBE Glo2-0002") {
         let p = from_node(conv, &fx.at.clone(), leaf, 0, 153.0);
-        let (p, handles) = map_values(p, |v| f64::from(srgb_to_linear(v / 255.0)));
+        let p = map_values(p, |v| f64::from(srgb_to_linear(v / 255.0)));
         fx.set("threshold", EffectValue::Float(p));
-        if handles {
-            fx.approx_named(
-                conv,
-                "Glow Threshold",
-                "scene-linear light, with its keyframe handles still shaped for display values",
-            );
-        }
     }
     fx.float(conv, "ADBE Glo2-0003", "radius", 1.0, 0.0);
     fx.float(conv, "ADBE Glo2-0004", "intensity", 1.0, 0.0);

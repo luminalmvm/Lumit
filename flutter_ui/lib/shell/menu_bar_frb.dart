@@ -1997,7 +1997,6 @@ List<MenuSection> lumitMenus(
                     : () => normaliseLayers(
                           app,
                           comp,
-                          ui.playheadFrame.value,
                           ui.workspace.normaliseTargetDb,
                           [
                             for (final e in selectedEntries(ui))
@@ -2651,9 +2650,9 @@ List<MenuEntry> _effectMenu(
 /// Freeze frame on the selection, greyed when nothing picked has a frame at
 /// the playhead to hold.
 VoidCallback? freezeRow(BuildContext context, LumitUiState ui) {
-  final frame = ui.playheadFrame.value;
   final can = retimeClips(ui).isNotEmpty ||
-      retimeTargets(ui).any((entry) => canFreezeAt(entry, frame));
+      retimeTargets(ui)
+          .any((entry) => canFreezeAt(entry, ui.frameOn(entry.layer)));
   return can ? () => holdHere(context, ui) : null;
 }
 
@@ -2666,7 +2665,7 @@ VoidCallback? rampRow(BuildContext context, LumitUiState ui) {
   final targets = retimeTargets(ui);
   final can = clips.isNotEmpty
       ? clips.any((c) => frame >= c.clip.startFrame && frame < c.clip.endFrame)
-      : targets.any((e) => frame >= e.info.inFrame && frame < e.info.outFrame);
+      : targets.any((e) => ui.covers(e));
   if (!can) return null;
   return () {
     final size = MediaQuery.sizeOf(context);

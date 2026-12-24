@@ -143,6 +143,7 @@ class _AudioFadeLayerState extends State<AudioFadeLayer> {
   @override
   void dispose() {
     _escape.dispose();
+    if (_grab != null) widget.onStage?.call(null, null);
     super.dispose();
   }
 
@@ -183,7 +184,9 @@ class _AudioFadeLayerState extends State<AudioFadeLayer> {
   /// How far the drag has travelled in whole frames, with the magnet applied -
   /// taken afresh from the raw travel, as every other drag here does it.
   int _shiftOf(_FadeGrab held) => snappedDelta(
-        rawFrames: widget.axis.framesOfPx(held.at.dx - held.from.dx),
+        rawFrames: widget.axis.travel(
+            widget.axis.xOf(_edgeOf(held.clip, held.into)),
+            widget.axis.drag(held.at.dx - held.from.dx)),
         perFrame: widget.axis.perFrame,
         sources: [_edgeOf(held.clip, held.into)],
         targets: widget.snapTargets,
@@ -261,6 +264,7 @@ class _AudioFadeLayerState extends State<AudioFadeLayer> {
             );
 
   void _up(PointerUpEvent event) {
+    if (!mounted) return;
     final held = _grab;
     final commit = _escape.end();
     setState(() => _grab = null);
@@ -403,11 +407,12 @@ class _AudioFadeLayerState extends State<AudioFadeLayer> {
       left: widget.axis.xOf(_edgeOf(held.clip, held.into) + shift) + 8,
       top: 2,
       child: IgnorePointer(
-        child: Text(
+        child: Upright(
+            child: Text(
           '${_secondsOf(held, shift).toStringAsFixed(2)} '
           '${l10n.unitSymbolSeconds}',
           style: t.mono.copyWith(fontSize: 9, color: t.textPrimary),
-        ),
+        )),
       ),
     );
   }
@@ -458,7 +463,8 @@ class ClipFadePainter extends CustomPainter {
         final u = i / steps;
         final gain = clipFadeGain(ramp.shape, ramp.into ? u : 1 - u);
         final point =
-            Offset(left + (right - left) * u, bottom - gain * (bottom - top));
+            Offset(axis.xOf(ramp.from + (ramp.to - ramp.from) * u),
+                bottom - gain * (bottom - top));
         if (i == 0) {
           curve.moveTo(point.dx, point.dy);
         } else {

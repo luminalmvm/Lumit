@@ -3,6 +3,8 @@
 // picture. Built from the menu bar's own rows, so a row here runs the same
 // code as the Layer and Edit menus and wears the same chord.
 
+import 'dart:math' as math;
+
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -42,6 +44,7 @@ import 'timeline_group_row_frb.dart'
         moveToGroupEntries;
 import 'timeline_razor.dart' show splitSelectionAtPlayhead;
 import 'transform_rows_frb.dart' show hasThreeDSwitch;
+import 'package:lumit_flutter/state/group_clock.dart';
 
 /// Front the Project panel with [item] picked in it. Picking a layer fronts
 /// Effect controls, so the pick alone would land behind that tab.
@@ -173,7 +176,7 @@ List<MenuEntry> layerMenuEntries(
             editing(() => _stretch(context, app, ui, entry, unlocked))),
         MenuEntry(
             l10n.retimeFreeze,
-            !unlocked.any((e) => canFreezeAt(e, ui.playheadFrame.value))
+            !unlocked.any((e) => canFreezeAt(e, ui.frameOn(e.layer)))
                 ? null
                 : editing(() {
               final frame = ui.playheadFrame.value;
@@ -736,6 +739,23 @@ void _trimToWorkArea(LumitState app, LumitUiState ui,
   asOneUndoStep(app.project, () {
     for (final e in unlocked) {
       final span = e.info.span;
+      if (clockOf(e.layer) case final clock?) {
+        final (from, to) = ownSpan(e, ui.model.fps);
+        final (low, high) = clock.ownWindow(start.toDouble(), end.toDouble());
+        final on = ClockedComp(comp, clock, e.layer);
+        if (math.min(high, to) <= math.max(low, from)) continue;
+        if (low <= from && high >= to) continue;
+        try {
+          e.layer.setSpan(
+            span: BridgeSpan(
+              inPoint: low > from ? on.timeOfOwn(low) : span.inPoint,
+              outPoint: high < to ? on.timeOfOwn(high) : span.outPoint,
+              startOffset: span.startOffset,
+            ),
+          );
+        } catch (_) {}
+        continue;
+      }
       final newIn = e.info.inFrame < start ? start : e.info.inFrame;
       final newOut = e.info.outFrame > end ? end : e.info.outFrame;
       if (newOut <= newIn) continue;

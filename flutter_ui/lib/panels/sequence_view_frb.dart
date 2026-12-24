@@ -31,6 +31,7 @@ import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart' show UuidValue;
 
 import '../l10n/strings.dart';
+import '../state/group_clock.dart' show compFrameOf;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/escape_ladder.dart';
@@ -299,9 +300,12 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     // Clip-local placed seconds start at the clip's own place_start, which is
     // the clock `clipAudioPeaks` buckets in.
     final localStart = rationalSeconds(clip.placeStart);
+    double at(double x) => axis is ClockedAxis
+        ? localStart + (axis.frameAtExact(x) - clip.startExact) / widget.fps
+        : localStart + (x - left) * secondsPerPixel;
     final request = WaveformRequest.forView(
-      startSeconds: localStart + (from - left) * secondsPerPixel,
-      endSeconds: localStart + (to - left) * secondsPerPixel,
+      startSeconds: at(from),
+      endSeconds: at(to),
       pixels: to - from,
     );
     if (request == null) return;
@@ -337,10 +341,15 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
 
   double _xOf(int frame) => widget.axis.xOf(frame);
 
-  int _draggedFrames(double dx) {
-    final perFrame = widget.axis.perFrame;
-    return perFrame <= 0 ? 0 : (dx / perFrame).round();
-  }
+  int _draggedFrames(({BridgeClip clip, _Grab grab, double dx}) drag) =>
+      widget.axis
+          .travel(
+              _xOf((drag.grab == _Grab.end
+                      ? drag.clip.endFrame
+                      : drag.clip.startFrame)
+                  .toInt()),
+              drag.dx)
+          .round();
 
   @override
   Widget build(BuildContext context) {
@@ -453,7 +462,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   (int, int) _drawnSpan(BridgeClip clip) {
     final drag = _drag;
     final moving = drag != null && drag.clip.id == clip.id;
-    final shift = moving ? _draggedFrames(drag.dx) : 0;
+    final shift = moving ? _draggedFrames(drag) : 0;
     return (
       clip.startFrame.toInt() + (moving && drag.grab != _Grab.end ? shift : 0),
       clip.endFrame.toInt() + (moving && drag.grab != _Grab.start ? shift : 0),
@@ -585,13 +594,13 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     // moves the box over material that stays put, which is the whole point of
     // the outline.
     final shift =
-        moving && drag.grab == _Grab.body ? _draggedFrames(drag.dx) : 0;
+        moving && drag.grab == _Grab.body ? _draggedFrames(drag) : 0;
     final start = reachStart.toInt() + shift;
     final end = reachEnd.toInt() + shift;
     final clipStart = clip.startFrame.toInt() +
-        (moving && drag.grab != _Grab.end ? _draggedFrames(drag.dx) : 0);
+        (moving && drag.grab != _Grab.end ? _draggedFrames(drag) : 0);
     final clipEnd = clip.endFrame.toInt() +
-        (moving && drag.grab != _Grab.start ? _draggedFrames(drag.dx) : 0);
+        (moving && drag.grab != _Grab.start ? _draggedFrames(drag) : 0);
     if (clipStart <= start && clipEnd >= end) return null;
 
     final left = _xOf(start);
@@ -625,7 +634,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     _wantThumb(clip);
     final drag = _drag;
     final moving = drag != null && drag.clip.id == clip.id;
-    final shift = moving ? _draggedFrames(drag.dx) : 0;
+    final shift = moving ? _draggedFrames(drag) : 0;
     final start = clip.startFrame.toInt() +
         (moving && drag.grab != _Grab.end ? shift : 0);
     final end = clip.endFrame.toInt() +
@@ -696,24 +705,27 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                   Positioned.fill(
                     child: CustomPaint(
                       key: ValueKey<String>('seq-wave-${clip.id}'),
-                      painter: WaveformPainter(
+                      painter: joinedPainter([
+                        for (final piece in clipPieces(
+                            widget.axis, start, end, left, width))
+                          WaveformPainter(
                         peaks: peaks,
                         // Canvas x 0 is the clip's own left edge, and its
                         // placed clock starts at `place_start` — so a slid
                         // clip carries its wave with it and nothing refetches.
-                        originSeconds: originSeconds,
+                        originSeconds: widget.fps <= 0
+                            ? originSeconds
+                            : originSeconds + piece.origin / widget.fps,
                         secondsPerPixel:
-                            widget.axis.perFrame <= 0 || widget.fps <= 0
-                                ? 0.0
-                                : 1 / (widget.axis.perFrame * widget.fps),
-                        left: 0,
-                        right: width,
+                            widget.fps <= 0 ? 0 : piece.step / widget.fps,
+                        left: piece.left,
+                        right: piece.right,
                         colours: t.waveform,
                         style: widget.style,
                         gainDb:
                             clip.gainDb + widget.entry.info.audioGainDb,
                         full: t.error,
-                      ),
+                      )]),
                     ),
                   ),
                 // The frame this clip opens on, so a row of cuts can be told
@@ -728,7 +740,8 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                 if (_thumbs[clip.id.toString()] case final image?)
                   Padding(
                     padding: const EdgeInsets.all(1),
-                    child: RawImage(image: image, fit: BoxFit.contain),
+                    child: Upright(
+                        child: RawImage(image: image, fit: BoxFit.contain)),
                   ),
                 Positioned.fill(
                   key: ValueKey<String>('seq-clip-edge-${clip.id}'),
@@ -859,9 +872,8 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     }
     final now = track?.clip(clip.id.toString());
     if (track == null || now == null) return;
-    final perFrame = widget.axis.perFrame;
     final frame =
-        now.startFrame.toDouble() + (perFrame <= 0 ? 0 : x / perFrame);
+        widget.axis.frameAtExact(_xOf(now.startFrame.toInt()) + x);
     await openCutClipMenu(ui, comp, track, now, frame, global,
         extra: (close) => [
               MenuRow(
@@ -901,7 +913,9 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     final comp = widget.comp;
     if (comp == null) return;
     _edit(() {
-      final paste = comp.cutPaste(atFrame: frame, target: widget.entry.layer);
+      final paste = comp.cutPaste(
+          atFrame: compFrameOf(widget.entry.layer, frame),
+          target: widget.entry.layer);
       return paste.result;
     });
   }
@@ -949,7 +963,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     final drag = _drag;
     setState(() => _drag = null);
     if (drag == null) return;
-    final shift = _draggedFrames(drag.dx);
+    final shift = _draggedFrames(drag);
     if (shift == 0) return;
     final layer = widget.entry.layer;
     switch (drag.grab) {

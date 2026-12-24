@@ -75,6 +75,24 @@ void main() {
       expect(shut, hasLength(2));
       expect(keysOfRows((shut.first as FoldGroupRow).inside), hasLength(1));
     });
+
+    test('keys sharing a mark keep the side they agree on', () {
+      FoldVolumeRow row(BridgeSideInterp out) => FoldVolumeRow(
+          depth: 2,
+          scalar: BridgeScalar.keyframed([
+            BridgeKeyframe(
+                time: const BridgeRational(num: 1, den: 1),
+                value: 0,
+                interpIn: const BridgeSideInterp.hold(),
+                interpOut: out),
+          ]));
+      const hold = BridgeSideInterp.hold();
+      List<(KeyShape, KeyShape)> marks(BridgeSideInterp a, BridgeSideInterp b) =>
+          [for (final k in keysOfRows([row(a), row(b)])) keyShapeOf(k)];
+      expect(marks(hold, hold), [(KeyShape.square, KeyShape.square)]);
+      expect(marks(hold, const BridgeSideInterp.linear()),
+          [(KeyShape.square, KeyShape.diamond)]);
+    });
   });
 
   /// **Animation ▸ Reveal properties with keyframes / with animation / all

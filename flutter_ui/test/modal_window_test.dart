@@ -1,9 +1,11 @@
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/timeline_extras_frb.dart' show showMenuAt;
 import 'package:lumit_flutter/state/workspace.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
@@ -89,6 +91,24 @@ void main() {
 
     expect(tester.getCenter(body) - centred, const Offset(50, 30),
         reason: 'it opens where it was left');
+  });
+
+  testWidgets('a window closes the menu it opens over', (tester) async {
+    await tester.pumpWidget(host(id: 'test-window'));
+    final from = tester.element(find.byKey(const ValueKey('open')));
+    unawaited(showMenuAt<void>(
+        context: from,
+        position: const Offset(10, 10),
+        rows: (_) => [MenuRow(onPressed: () {}, child: const Text('row'))]));
+    await tester.pump();
+    expect(find.text('row'), findsOneWidget);
+    unawaited(showLumitModal<void>(
+        context: from, builder: (_) => const Text('over')));
+    await tester.pump();
+    expect(find.text('over'), findsOneWidget);
+    expect(find.text('row'), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
   });
 
   testWidgets('the corner grip resizes, and the top-left edge stays put',

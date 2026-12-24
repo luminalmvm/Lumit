@@ -139,7 +139,8 @@ fn a_shutter_in_a_slowed_group_stays_open_to_the_layers_end() {
     }];
     let open = |t: f64| {
         let clocks = GroupClocks::new(&comp);
-        let all = crate::fx::temporal::accumulation_shutter_offsets(&comp.layers, &clocks, t);
+        let doc = crate::model::Document::new();
+        let all = crate::fx::temporal::accumulation_shutter_offsets(&doc, &comp.layers, &clocks, t);
         !all[0].is_empty()
     };
     assert_eq!([1.0, 3.0, 4.5].map(open), [true, true, false]);

@@ -85,7 +85,6 @@ void _writeClips(List<(LayerReference, BridgeClipLevel)> levels) {
 Future<void> normaliseLayers(
   LumitState app,
   CompositionReference comp,
-  int frame,
   double targetDb,
   List<BridgeLayerEntry> targets, {
   required void Function() then,

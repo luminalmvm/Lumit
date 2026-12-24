@@ -565,6 +565,8 @@ class InterfaceSettings {
 
   bool wheelLoopsTabs;
 
+  bool timeInFrames;
+
   /// Whether each footage row in the Project panel carries its poster frame
   /// in place of the type glyph.
   ///
@@ -624,8 +626,8 @@ class InterfaceSettings {
   /// Which weight the icon set draws at, or the style's own.
   IconSet iconSet;
 
-  /// Which room Lantern's cards stand in. Day by default, because the light
-  /// room is what the drawing draws. Read only while the shape is Lantern.
+  /// Which room Lantern's cards stand in, by theme by default. Read only while
+  /// the shape is Lantern.
   LanternRoom room;
 
   LabelCase labelCase;
@@ -708,6 +710,7 @@ class InterfaceSettings {
     this.layerNamesOnBars = false,
     this.markerLines = true,
     this.wheelLoopsTabs = false,
+    this.timeInFrames = false,
     this.projectThumbnails = false,
     this.timelineMinimap = false,
     this.compact = false,
@@ -788,6 +791,7 @@ class InterfaceSettings {
         'layer_names_on_bars': layerNamesOnBars,
         'marker_lines': markerLines,
         'wheel_loops_tabs': wheelLoopsTabs,
+        'time_in_frames': timeInFrames,
         'project_thumbnails': projectThumbnails,
         'timeline_minimap': timelineMinimap,
         'compact': compact,
@@ -931,6 +935,7 @@ class InterfaceSettings {
         // written before this field existed adopts them.
         markerLines: j['marker_lines'] as bool? ?? true,
         wheelLoopsTabs: j['wheel_loops_tabs'] as bool? ?? false,
+        timeInFrames: j['time_in_frames'] as bool? ?? false,
         // Absent means off: the glyph is what every file written before this
         // field existed was drawing.
         projectThumbnails: j['project_thumbnails'] as bool? ?? false,

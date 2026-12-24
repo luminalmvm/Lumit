@@ -44,6 +44,7 @@ mixin _GradeHdr on _GradeModel, _GradePrimaries {
       };
 
   String? _zoneHeld;
+  final DragEscape _zoneEscape = DragEscape();
 
   /// The range in hand while the strip's drag runs, in stops.
   double _zoneAt = 0;
@@ -265,6 +266,10 @@ mixin _GradeHdr on _GradeModel, _GradePrimaries {
             _zoneHeld = z;
             _zoneAt = _float('hdr_${z}_range');
           });
+          _zoneEscape.begin(() {
+            setState(() => _zoneHeld = null);
+            _touchCancel();
+          });
         },
         onHorizontalDragUpdate: (d) {
           final z = _zoneHeld;
@@ -279,16 +284,12 @@ mixin _GradeHdr on _GradeModel, _GradePrimaries {
         },
         onHorizontalDragEnd: (_) {
           final z = _zoneHeld;
-          if (z == null) return;
+          if (!_zoneEscape.end() || z == null) return;
           final at = _zoneAt;
           setState(() => _zoneHeld = null);
           _writeFloat('hdr_${z}_range', at);
         },
-        onHorizontalDragCancel: () {
-          if (_zoneHeld == null) return;
-          setState(() => _zoneHeld = null);
-          _touchCancel();
-        },
+        onHorizontalDragCancel: _zoneEscape.revert,
         child: MouseRegion(
             cursor: SystemMouseCursors.resizeLeftRight, child: strip),
       );

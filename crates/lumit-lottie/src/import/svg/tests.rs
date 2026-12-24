@@ -272,3 +272,27 @@ fn a_clips_separate_shapes_all_show_whichever_way_they_are_drawn() {
     assert_eq!(modes, [MaskMode::Add, MaskMode::Subtract, MaskMode::Add]);
     assert!(got.report.is_empty(), "{:?}", got.report);
 }
+
+#[test]
+fn a_dash_is_measured_against_the_length_a_path_says_it_has() {
+    let imported = read(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none" stroke="red">
+        <path d="M10 10h40v40h-40z" pathLength="1" stroke-dasharray=".25 1" stroke-dashoffset="-.5"/>
+        <path id="line" d="M0 0h50" pathLength="100" transform="scale(2)" stroke-dasharray="100"/>
+        </svg>"#,
+    );
+    let layers = &comp(&imported).layers;
+    let dashes = |n: usize| {
+        let item = items(contents(&layers[n]))[0];
+        let mut all: Vec<f64> = item
+            .dashes
+            .iter()
+            .map(|d| d.value_at(0.0).round())
+            .collect();
+        all.push(item.dash_offset.value_at(0.0).round());
+        (layers[n].name.clone(), all)
+    };
+    assert_eq!(dashes(1), ("Path 1".into(), vec![40.0, 160.0, -80.0]));
+    assert_eq!(dashes(0).0, "line");
+    assert_eq!(dashes(0).1.first(), Some(&100.0));
+}
