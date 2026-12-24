@@ -445,3 +445,21 @@ fn a_caption_after_a_files_last_goes_before_the_next_files() {
     assert_eq!(index.expect("added"), 1);
     assert_eq!(texts(&layer), ["one", "added", "two"]);
 }
+
+#[test]
+fn a_caption_moved_by_hand_becomes_shapes_where_it_is() {
+    let layer = captioned("en", vec![word("Hello.", 0, 500)]);
+    let corner = || {
+        let made = layer.create_shapes(2, false).expect("shapes");
+        let place = made.item().expect("the shapes").transform;
+        [
+            place.position_x.value_at(0.0) - place.anchor_x.value_at(0.0),
+            place.position_y.value_at(0.0) - place.anchor_y.value_at(0.0),
+        ]
+    };
+    let [x, y] = corner();
+    layer.set_cue_offset(0, 100.0, -40.0).expect("moved");
+    let [moved_x, moved_y] = corner();
+    assert!((moved_x - x - 100.0).abs() < 1e-6, "{x} then {moved_x}");
+    assert!((moved_y - y + 40.0).abs() < 1e-6, "{y} then {moved_y}");
+}

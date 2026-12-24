@@ -41,14 +41,15 @@ pub(super) fn path(
             lumit_core::shape::outline_at(contents, lt)
         }
         (SOURCE_TEXT, LayerKind::Text { document }) => {
-            let words = document.resolved_text(Arc::new(ExpressionContext {
+            let context = Arc::new(ExpressionContext {
                 document: doc.clone(),
                 comp: Some(comp.id),
                 layer: Some(layer.id),
                 comp_time: t_comp,
                 current_depth: 0,
                 inputs: None,
-            }));
+            });
+            let (words, _, [dx, dy]) = lumit_core::captions::show::spoken(document, context);
             let spine = document
                 .path
                 .map(|id| mask_path_at(&layer.masks, Some(id), false, lt))
@@ -62,7 +63,6 @@ pub(super) fn path(
             // The outline is measured from the letters' own corner, and the
             // layer draws them from its origin.
             // Words an expression gives sit where the typed words' side was.
-            let [dx, dy] = lumit_core::captions::show::typed_side(document, &words);
             if let Some((x0, y0, ..)) = lumit_core::shape::contents_bounds(&items, lt) {
                 for p in &mut run.points {
                     p[0] += (x0 + dx) as f32;

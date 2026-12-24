@@ -119,18 +119,16 @@ pub(crate) fn text_art(
         let project = project.read().map_err(|_| BridgeError::ReadFailed)?;
         project.store.snapshot()
     };
-    let words = document
-        .resolved_text(std::sync::Arc::new(
-            lumit_core::expression::ExpressionContext {
-                document: doc,
-                comp: Some(source.comp_id),
-                layer: Some(source.layer_id),
-                comp_time,
-                current_depth: 0,
-                inputs: None,
-            },
-        ))
-        .into_owned();
+    let context = lumit_core::expression::ExpressionContext {
+        document: doc,
+        comp: Some(source.comp_id),
+        layer: Some(source.layer_id),
+        comp_time,
+        current_depth: 0,
+        inputs: None,
+    };
+    let (words, _, [dx, dy]) =
+        lumit_core::captions::show::spoken(document, std::sync::Arc::new(context));
     // A line on a path converts curved, placed by the rasteriser's own walk.
     let spine = document
         .path
@@ -143,7 +141,6 @@ pub(crate) fn text_art(
     );
     // Words an expression gives sit where the typed words' side was, so the art's
     // corner is that far from the layer's own.
-    let [dx, dy] = lumit_core::captions::show::typed_side(document, &words);
     Ok((items, (-dx, -dy)))
 }
 

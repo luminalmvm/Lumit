@@ -236,10 +236,9 @@ pub fn layer_rect(
             }
             // The words this layer shows at `t`, which an expression may write.
             // One level deeper, so a text that measures itself stops.
-            let words = document.resolved_text(own);
+            let (words, _, [dx, dy]) = crate::captions::show::spoken(document, own);
             // Centred or right-aligned words an expression gives sit where the
             // typed words' side was, as the picture draws them.
-            let [dx, dy] = crate::captions::show::typed_side(document, &words);
             crate::text::words_box(document, &words)
                 .map(|b| [b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy])
         }
