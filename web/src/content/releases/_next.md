@@ -37,7 +37,9 @@ section below, and when the release note is written the lines move into it.
 - Glow is even at the edge of the frame at every Radius, where a light touching the edge could glow brighter or dimmer there as Radius changed. A very wide halo with **Falloff** on, and Energy line's, no longer gathers extra light in the corners.
 - Radial blur's Spin follows a true circle, where a large Amount bent outwards, so large spins look different.
 - Mosaic's blocks are the average of every pixel in them, where they were taken from a few, so their colours can change slightly.
-- Motion blur, Datamosh and Optical flow slow motion follow the edges of moving things more closely, so they can look slightly different.
+- Motion blur, Datamosh, Timewarp, Denoise and Optical flow slow motion measure movement more accurately, in plain areas, at the edges of moving things and through flashes, so they can look slightly different. They also measure it much faster.
+- Optical flow slow motion and Timewarp make cleaner frames, where a faint ghost of the other frame could show beside something moving, and those frames are sharper.
+- Lens aberrations stays smooth at a large Size, where a small bright light broke up into separate dots.
 - Smoke and fire is rebuilt. Fire and smoke are far more detailed and draw much faster, fires throw off embers, the camera's depth of field blurs them, the effect has more than twice as many controls and 18 presets, and existing smoke and fire looks different. Bake any baked simulation again.
 - Smoke and fire goes round the layers its Collision rows name, where it passed through them.
 - Particulate and Smoke and fire with **All 3D layers** on now hit built-in 3D shapes, extruded text and extruded Shape layers, where they passed through them. Particles light those shapes and Model layers too. Particulate's **Floor** gives way to a level layer it hits below it.
