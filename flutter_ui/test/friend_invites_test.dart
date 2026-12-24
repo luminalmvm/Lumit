@@ -95,6 +95,17 @@ void main() {
     expect(account.checks, 5);
   });
 
+  _checks('a check that never ends is given up after a minute',
+      (tester, account, invites) async {
+    account.held = Completer();
+    unawaited(invites.check());
+    await tester.pump();
+    expect(account.checks, 2);
+    account.held = null;
+    await _minutes(tester, 3);
+    expect(account.checks, greaterThan(3));
+  });
+
   _checks('one check at a time, and a dismissed invite stays gone',
       (tester, account, invites) async {
     final keys = await inviteKeys(Uint8List.fromList(List.filled(32, 7)));
