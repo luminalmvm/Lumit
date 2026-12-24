@@ -25,6 +25,7 @@ use uuid::Uuid;
 
 use crate::{
     expression::ExpressionContext,
+    group::{retime::GroupClocks, LayerGroup},
     model::{Composition, Document, Layer, LayerKind, TextDocument},
     sequence::ClipSource,
     text::SpokenWord,
@@ -557,10 +558,10 @@ pub fn spans(
     end: f64,
     stop: &dyn Fn() -> bool,
 ) -> Vec<Cue> {
-    let layer = context
-        .comp
-        .and_then(|id| context.document.comp(id))
-        .and_then(|c| c.layers.iter().find(|l| Some(l.id) == context.layer));
+    let comp = context.comp.and_then(|id| context.document.comp(id));
+    let layer = comp.and_then(|c| c.layers.iter().find(|l| Some(l.id) == context.layer));
+    let clocks = comp.map(GroupClocks::new).unwrap_or_default();
+    let groups = layer.map_or(&[][..], |l| clocks.groups(l.id));
     let (from, to, offset) = layer.map_or((f64::MIN, f64::MAX, 0.0), |l| {
         (
             l.in_point.0.to_f64(),
@@ -575,8 +576,9 @@ pub fn spans(
             return Vec::new();
         }
         let next = times.get(i + 1).copied().unwrap_or(end);
-        let shown = if t >= from && t < to {
-            moment.comp_time = t;
+        let own = layer.map_or(t, |l| clocks.comp_time(l.id, t));
+        let shown = if own >= from && own < to {
+            moment.comp_time = own;
             at(captions, &moment)
         } else {
             Shown::default()
@@ -594,8 +596,32 @@ pub fn spans(
         }
     }
     out.into_iter()
-        .filter_map(|(shown, start, end)| cue_in_comp_time(captions, &shown, start, end, offset))
+        .filter_map(|(mut shown, start, end)| {
+            for word in shown.words.iter_mut().filter(|_| !groups.is_empty()) {
+                let said = |own: f64| outside(groups, (start, end), own + offset) - offset;
+                let (a, b) = (said(word.start), said(word.end));
+                (word.start, word.end) = (a.min(b), a.max(b));
+            }
+            cue_in_comp_time(captions, &shown, start, end, offset)
+        })
         .collect()
+}
+
+fn outside(groups: &[&LayerGroup], (lo, hi): (f64, f64), own: f64) -> f64 {
+    let Some((group, inner)) = groups.split_first() else {
+        return own;
+    };
+    let Some(curve) = &group.retime else {
+        return outside(inner, (lo, hi), own);
+    };
+    let (a, b) = (curve.value_at(lo), curve.value_at(hi));
+    let at = outside(inner, (a.min(b), a.max(b)), own);
+    let end = if (at - a).abs() <= (at - b).abs() {
+        lo
+    } else {
+        hi
+    };
+    inverse(curve, lo, hi, at, lo).unwrap_or(end)
 }
 
 fn cue_in_comp_time(

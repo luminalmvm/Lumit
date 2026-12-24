@@ -572,6 +572,43 @@ fn linked_captions_are_heard_through_a_clip_of_a_composition() {
     }
 }
 
+#[test]
+fn captions_in_a_retimed_group_are_written_when_they_are_seen() {
+    let held = captions(
+        None,
+        vec![cue(
+            None,
+            vec![word("One", 1000, 1500), word("two", 1500, 2000)],
+        )],
+    );
+    let text = caption_layer(held.clone());
+    let id = text.id;
+    let mut twice = crate::anim::Property::fixed(0.0);
+    twice.animation = crate::anim::Animation::Keyframed(vec![key(0, 0.0), key(5, 10.0)]);
+    let mut nest = comp("Main", vec![text]);
+    nest.groups.push(crate::group::LayerGroup {
+        id: Uuid::now_v7(),
+        name: "Fast".into(),
+        label: 0,
+        position: None,
+        pass_through: false,
+        retime: Some(twice),
+        members: vec![id],
+        effects: Vec::new(),
+    });
+    let comp = nest.id;
+    let doc = holding(vec![nest]);
+    let times: Vec<f64> = (0..20).map(|f| f64::from(f) * 0.125).collect();
+    let written = spans(&held, &context(&doc, comp, id, 0.0), &times, 2.5, &|| false);
+    let times = |start: Rational, end: Rational| (start.to_f64(), end.to_f64());
+    assert_eq!(written.len(), 1, "{written:?}");
+    assert_eq!(times(written[0].start, written[0].end), (0.5, 1.0));
+    let words: Vec<_> = (written[0].words.iter())
+        .map(|w| times(w.start, w.end))
+        .collect();
+    assert_eq!(words, vec![(0.5, 0.75), (0.75, 1.0)]);
+}
+
 fn layer_named(name: &str, item: Uuid) -> Layer {
     layer(name, LayerKind::Footage { item })
 }
