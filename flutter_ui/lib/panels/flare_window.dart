@@ -269,6 +269,7 @@ class _FlareWindowState extends State<FlareWindow>
   int? _dragFrom;
   int? _dragAt;
   double _dragDy = 0;
+  (String, int) _beforeDrag = ('', 0);
 
   final _addKey = GlobalKey();
   final _shareKey = GlobalKey();
@@ -281,7 +282,8 @@ class _FlareWindowState extends State<FlareWindow>
     if (_frame) unawaited(_askStill());
     _escape = EscapeLadder.register(EscapeRung.popup, () {
       if (_dragFrom != null) {
-        final (json, selected) = _undo.removeLast();
+        final (json, selected) = _beforeDrag;
+        _dragAt = _dragFrom;
         _endDrag();
         _restore(json, selected);
         return true;
@@ -326,16 +328,29 @@ class _FlareWindowState extends State<FlareWindow>
     final now = DateTime.now();
     if (coalesce == null ||
         coalesce != _coalesce ||
-        now.difference(_coalesceAt) > const Duration(seconds: 1)) {
-      _undo.add((jsonEncode(_design), _selected));
-      _redo.clear();
-      if (_undo.length > 200) _undo.removeAt(0);
+        !_stepHeld &&
+            now.difference(_coalesceAt) > const Duration(seconds: 1)) {
+      _keepStep((jsonEncode(_design), _selected));
     }
     _coalesce = coalesce;
     _coalesceAt = now;
     setState(fn);
     _requestPreview();
     _drawViewer();
+  }
+
+  void _keepStep((String, int) before) {
+    _undo.add(before);
+    _redo.clear();
+    if (_undo.length > 200) _undo.removeAt(0);
+  }
+
+  bool _stepHeld = false;
+
+  void _holdStep(bool held) {
+    _stepHeld = held;
+    if (held) _coalesce = null;
+    _coalesceAt = DateTime.now();
   }
 
   void _drawViewer() {

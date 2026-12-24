@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/flare_window.dart';
 import 'package:lumit_flutter/src/rust/api/flare.dart';
+import 'package:lumit_flutter/widgets/controls.dart';
 import 'package:lumit_flutter/widgets/escape_ladder.dart';
 
 import 'frb_test_support.dart';
@@ -39,7 +40,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
-  testWidgets('Escape drops a rename or a row drag and not the window',
+  testWidgets('Escape drops a rename or a row drag, and a slider drag undoes in one',
       (tester) async {
     tester.view.physicalSize = const Size(1400, 900);
     tester.view.devicePixelRatio = 1;
@@ -89,6 +90,33 @@ void main() {
     await tester.pump();
     expect(name(), was);
     expect(closed, 0);
+
+    Future<void> undo() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+    }
+
+    final slider = find.byType(HouseSlider).first;
+    double value() => tester.widget<HouseSlider>(slider).value;
+    final start = value();
+    final drag = await tester.startGesture(tester.getCenter(slider));
+    await drag.moveBy(const Offset(30, 0));
+    await tester.pump();
+    await tester
+        .runAsync(() => Future<void>.delayed(const Duration(milliseconds: 1100)));
+    await drag.moveBy(const Offset(10, 0));
+    await drag.up();
+    await tester.pump();
+    expect(value(), isNot(start));
+    final still = await tester.startGesture(
+        tester.getCenter(find.byKey(const ValueKey('flare-grip-0'))));
+    await still.moveBy(const Offset(0, 5));
+    await still.up();
+    await tester.pump();
+    await undo();
+    expect(value(), start);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));
   });
