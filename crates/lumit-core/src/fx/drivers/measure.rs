@@ -206,6 +206,12 @@ pub fn layer_rect(
     context: &ExpressionContext,
 ) -> Option<[f64; 4]> {
     let lt = crate::time::layer_time(t, layer.start_offset.0);
+    let own = Arc::new(ExpressionContext {
+        layer: Some(layer.id),
+        comp_time: t,
+        ..context.increase_depth()
+    });
+    let _on = crate::expression::OnLayer::at(Arc::clone(&own), lt);
     let frame = |w: u32, h: u32| Some([0.0, 0.0, f64::from(w), f64::from(h)]);
     let footage = |item| {
         let size = FOOTAGE.read().ok().and_then(|s| s.get(&item).copied());
@@ -230,11 +236,7 @@ pub fn layer_rect(
             }
             // The words this layer shows at `t`, which an expression may write.
             // One level deeper, so a text that measures itself stops.
-            let words = document.resolved_text(Arc::new(ExpressionContext {
-                layer: Some(layer.id),
-                comp_time: t,
-                ..context.increase_depth()
-            }));
+            let words = document.resolved_text(own);
             // Centred or right-aligned words an expression gives sit where the
             // typed words' side was, as the picture draws them.
             let [dx, dy] = crate::captions::show::typed_side(document, &words);

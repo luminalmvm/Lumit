@@ -141,3 +141,25 @@ fn a_layer_on_a_curved_path_is_measured_where_it_is() {
         "{at:?} {want:?}"
     );
 }
+
+#[test]
+fn measure_reads_a_shapes_width_from_its_expression() {
+    let (context, ..) = one_tap(None, Vec::new(), LayerGraph::default(), true);
+    let doc = (*context.document).clone();
+    let mut comp = doc.comp(context.comp.unwrap()).unwrap().clone();
+    let red = crate::model::LinearColour([1.0, 0.0, 0.0, 1.0]);
+    let path = crate::mask::Mask::rectangle(200.0, 200.0, 100.0, 100.0).path;
+    let mut art = crate::shape::ShapeItem::filled("Box", path, red);
+    art.primitive = serde_json::from_value(serde_json::json!({
+        "kind": 0, "position_x": 250.0, "position_y": 250.0, "height": 100.0,
+        "width": { "animation": { "Expression": "100 + time * 40" } },
+    }))
+    .ok();
+    let layer = &mut comp.layers[0];
+    layer.start_offset = CompTime(Rational::new(1, 1).unwrap());
+    layer.kind = crate::model::LayerKind::Shape {
+        contents: vec![crate::shape::modifier::ShapeEntry::Item(art)],
+    };
+    let rect = measure::layer_rect(&doc, &comp, &comp.layers[0], 2.0, &context);
+    assert_eq!(rect, Some([0.0, 0.0, 180.0, 100.0]));
+}
