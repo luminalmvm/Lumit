@@ -328,6 +328,7 @@ impl super::Device {
             shared: Arc::new(super::AdapterShared::new(raw)),
             features,
             counters: Default::default(),
+            refused: Default::default(),
         }
     }
 
@@ -341,6 +342,11 @@ impl super::Device {
 
     pub fn raw_device(&self) -> &Mutex<metal::Device> {
         &self.shared.device
+    }
+
+    /// What Metal said when it gave up on a piece of this device's work.
+    pub fn refused(&self) -> &std::sync::OnceLock<String> {
+        &self.refused
     }
 }
 
@@ -1460,7 +1466,10 @@ impl crate::Device for super::Device {
             None
         };
         Ok(super::Fence {
-            completion: Arc::default(),
+            completion: Arc::new(super::Completion {
+                refused: Arc::clone(&self.refused),
+                ..Default::default()
+            }),
             pending_command_buffers: Vec::new(),
             shared_event,
         })

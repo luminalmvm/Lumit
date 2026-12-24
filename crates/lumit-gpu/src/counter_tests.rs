@@ -23,3 +23,23 @@ fn a_destroyed_device_reports_itself_lost() {
     assert!(ctx.device_lost(), "a destroyed device is lost");
     assert!(handle.device_lost(), "and so is every handle on it");
 }
+
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+#[test]
+fn work_metal_gives_up_on_loses_the_device() {
+    let Some(ctx) = crate::test_support::lease() else {
+        no_adapter();
+        return;
+    };
+    ctx.settle();
+    assert!(!ctx.device_lost(), "work that finished loses nothing");
+    let told = unsafe {
+        ctx.device.as_hal::<wgpu::hal::api::Metal, _, _>(|device| {
+            device.is_some_and(|device| device.refused().set("a test".into()).is_ok())
+        })
+    };
+    assert!(told, "nothing had been refused before");
+    ctx.settle();
+    assert!(ctx.device_lost(), "the next look at the card hears of it");
+}
