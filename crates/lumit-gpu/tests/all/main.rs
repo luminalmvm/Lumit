@@ -6,6 +6,7 @@ mod exec_skeleton;
 mod flicker;
 mod jolt;
 mod light_leak;
+mod lost_card;
 mod luma_fade;
 mod models;
 mod phys_air;
