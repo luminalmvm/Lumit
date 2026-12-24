@@ -566,11 +566,32 @@ impl<'a> Edit<'a> {
     /// carried the same way, keys and all. Refused whole if a moved clip
     /// would land on one that stayed.
     fn ripple(&mut self, at: Rational, delta: Rational) -> Cut {
-        for row in self.rows.iter_mut().filter(|r| !r.locked) {
+        self.ripple_by(|_, _| Ok((at, delta)))
+    }
+
+    fn ripple_frames(&mut self, start: i64, end: i64) -> Cut {
+        self.ripple_by(|edit, id| {
+            let (from, to) = (edit.time_on(Some(id), start)?, edit.time_on(Some(id), end)?);
+            Ok((from.max(to), from.min(to).checked_sub(from.max(to))?))
+        })
+    }
+
+    fn ripple_by(&mut self, on: impl Fn(&Self, Uuid) -> Cut<(Rational, Rational)>) -> Cut {
+        let ids = self.rows.iter().map(|row| row.id);
+        let ids: Vec<Uuid> = ids.chain(self.comp.layers.iter().map(|l| l.id)).collect();
+        let mut moves = Vec::with_capacity(ids.len());
+        for id in ids {
+            moves.push(on(self, id)?);
+        }
+        let mut moves = moves.into_iter();
+        for (row, (at, delta)) in self.rows.iter_mut().zip(moves.by_ref()) {
+            if row.locked {
+                continue;
+            }
             row.clips =
                 sequence::shift_from(&row.clips, at, delta).ok_or(BridgeCutResult::Overlap)?;
         }
-        for layer in &mut self.comp.layers {
+        for (layer, (at, delta)) in self.comp.layers.iter_mut().zip(moves) {
             let sequence = matches!(layer.kind, LayerKind::Sequence { .. });
             if sequence || layer.switches.locked || layer.in_point.0 < at {
                 continue;
@@ -1314,8 +1335,21 @@ impl<'a> Edit<'a> {
         if rows.iter().any(|r| self.rows[*r].locked) {
             return Err(BridgeCutResult::Locked.into());
         }
-        let gone = self.take_span(start, end, &rows, ripple)?;
-        if !ripple && gone == 0 {
+        let mut spans: Vec<(Rational, Rational, usize)> = Vec::new();
+        for r in rows {
+            let id = Some(self.rows[r].id);
+            let (from, to) = (self.time_on(id, start_frame)?, self.time_on(id, end_frame)?);
+            spans.push((from.min(to), from.max(to), r));
+        }
+        spans.sort_by_key(|(from, to, _)| (*from, *to));
+        let mut gone = 0;
+        for same in spans.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
+            let rows: Vec<usize> = same.iter().map(|(_, _, r)| *r).collect();
+            gone += self.take_span(same[0].0, same[0].1, &rows, false)?;
+        }
+        if ripple {
+            self.ripple_frames(start_frame, end_frame)?;
+        } else if gone == 0 {
             return Err(BridgeCutResult::Nothing.into());
         }
         self.commit()

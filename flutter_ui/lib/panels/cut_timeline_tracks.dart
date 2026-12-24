@@ -18,9 +18,10 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 
+import '../state/group_clock.dart';
 import 'clip_fades.dart' show clipFadeEdge;
 import 'timeline_bar_frb.dart' show BarGrab, barGrabAt;
-import 'timeline_extras_frb.dart' show TimelineAxis;
+import 'timeline_extras_frb.dart' show ClockedAxis, TimelineAxis;
 import 'timeline_snap.dart' show SnapTarget;
 
 /// The tools the strip offers, in the strip's order. Select moves and trims
@@ -339,6 +340,41 @@ int? cutTrackAt(List<CutTrack> tracks, double y, List<double> tops) {
 const double cutTrackMinScale = 0.5;
 const double cutTrackMaxScale = 4;
 
+GroupClock? cutClock(CutTrack track) =>
+    track.bus ? null : clockOf(track.entry.layer);
+
+List<TimelineAxis> cutAxesOf(CutTrack track, TimelineAxis axis) =>
+    switch (cutClock(track)) {
+      null => [axis],
+      final clock => [
+          for (final run in clock.runs)
+            ClockedAxis(axis, clock, run, mirrored: run.backwards),
+        ],
+    };
+
+(TimelineAxis, double) cutAxisAt(
+    CutTrack? track, TimelineAxis axis, double x) {
+  if (track == null || cutClock(track) == null) return (axis, x);
+  final frame = axis.frameAtExact(x);
+  final on = cutAxesOf(track, axis)
+      .cast<ClockedAxis>()
+      .lastWhere((on) => on.run.from <= frame);
+  return (on, on.mirrored ? axis.width - x : x);
+}
+
+(double, double) cutOwnWindow(CutTrack track, double from, double to) =>
+    cutClock(track)?.ownWindow(from, to) ?? (from, to);
+
+double cutShownAt(CutTrack track, num own, {num? near}) =>
+    cutClock(track)?.compAt(own.toDouble(), near: near?.toDouble()) ??
+    own.toDouble();
+
+(double, double) cutShownSpan(CutTrack track, BridgeClip clip) {
+  final (a, b) = (clip.startFrame.toDouble(), clip.endFrame.toDouble());
+  final shown = cutClock(track)?.spansOrEdge(a, b);
+  return shown == null ? (a, b) : (shown.first.from, shown.last.to);
+}
+
 /// Where a clip's box begins and how wide it is drawn: never under two pixels,
 /// so a clip of one frame is still something the pointer can find.
 (double, double) cutClipBox(TimelineAxis axis, num start, num end) {
@@ -554,6 +590,7 @@ int cutRippleOf(CutDrag? drag) {
 /// The clip standing on frame [at] of [track], or null on empty room. Where
 /// two sound clips overlap in a crossfade, the later one, as a press finds.
 BridgeClip? cutClipUnder(CutTrack track, int at) {
+  at = cutClock(track)?.ownAt(at.toDouble()).floorNear ?? at;
   final (lo, hi) = track.window(at, at);
   for (var i = hi - 1; i >= lo; i--) {
     final clip = track.clips[i];
@@ -570,6 +607,14 @@ BridgeClip? cutClipUnder(CutTrack track, int at) {
 int? cutEditPointNear(CutTrack track, int at, {required bool before}) {
   final clips = track.clips;
   if (clips.isEmpty) return null;
+  if (cutClock(track) case final clock?) {
+    final all = [
+      for (final clip in clips)
+        for (final edge in [clip.startFrame, clip.endFrame])
+          for (final s in clock.showings(edge.toDouble())) s.from.floorNear,
+    ].where((frame) => before ? frame < at : frame > at);
+    return all.isEmpty ? null : all.reduce(before ? max : min);
+  }
   var lo = 0;
   var hi = clips.length;
   while (lo < hi) {
