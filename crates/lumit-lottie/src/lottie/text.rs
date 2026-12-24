@@ -16,7 +16,7 @@ use lumit_core::anim::Animation;
 use lumit_core::model::TextDocument;
 use lumit_core::shape::modifier::ShapeEntry;
 use lumit_core::text::selector::{SelectorBasis, SelectorShape};
-use lumit_core::text::{GlyphXform, TextAlign};
+use lumit_core::text::{Caps, GlyphXform, TextAlign};
 use lumit_text::TextBlock;
 use serde_json::{json, Map, Value};
 
@@ -25,6 +25,7 @@ use super::value::{Class, Clock};
 use crate::check::{arg, Feature, Place, Report};
 use crate::fit::{self, tolerance};
 use crate::keys::{Track, TrackKey};
+use crate::letters;
 
 /// The most distinct texts an expression's words are written as. Past it the
 /// first text is held, and the check says so.
@@ -67,7 +68,7 @@ pub fn shapes(
     }
     if runs.len() == 1 {
         let (words, start) = runs.swap_remove(0);
-        let mut it = letters(c, document, &words, start, report, place);
+        let mut it = drawn(c, document, &words, start, report, place);
         let moved = lumit_core::captions::show::typed_side(document, &words);
         if moved == [0.0; 2] {
             return it;
@@ -84,7 +85,7 @@ pub fn shapes(
     let mut out = Vec::with_capacity(runs.len());
     for (n, (words, start)) in runs.iter().enumerate() {
         let until = starts.get(n + 1).copied().unwrap_or(end);
-        let mut it = letters(c, document, words, *start, report, place);
+        let mut it = drawn(c, document, words, *start, report, place);
         let mut keys = Vec::new();
         let hold = |seconds: f64, v: f64| TrackKey {
             seconds,
@@ -125,7 +126,7 @@ fn identity(opacity: Value, at: Value) -> Value {
 
 /// `words` as one group per letter, read at layer time `lt` for anything
 /// that isn't sampled.
-fn letters(
+fn drawn(
     c: &Clock,
     document: &TextDocument,
     words: &str,
@@ -188,16 +189,15 @@ fn letters(
         c.times()
             .into_iter()
             .take_while(|_| !c.host.cancelled())
-            .map(|t| {
-                (
-                    t,
-                    lumit_core::text::glyph_xforms(&document.animators, words, t, &[]),
-                )
-            })
+            .map(|t| (t, letters::moved(&c.context(t), document, words, t)))
             .collect()
     } else {
         Vec::new()
     };
+    if samples.iter().any(|(_, xs)| letters::beyond_outlines(xs)) {
+        let english = "Text animators".into();
+        report.changed(place, "text_animators", english, Vec::new());
+    }
 
     let chars: Vec<char> = words.chars().collect();
     let mut cursor = 0usize;
@@ -393,6 +393,14 @@ pub fn document(
                     .num(style.leading.unwrap_or(document.size * 1.2), Class::Px),
             );
             s.insert("ls".into(), c.fmt.num(style.baseline_shift, Class::Px));
+            let caps = match style.caps {
+                Caps::Normal => 0,
+                Caps::All => 1,
+                Caps::Small => 2,
+            };
+            if caps > 0 {
+                s.insert("ca".into(), Value::from(caps));
+            }
             s.insert("fc".into(), c.fmt.nums(&fc, Class::Unit));
             if style.stroke_on && style.stroke_width > 0.0 {
                 let sc = style.stroke.0.map(f64::from);
@@ -416,9 +424,16 @@ pub fn document(
             Vec::new(),
         );
     }
-    let animators: Vec<Value> = document
-        .animators
-        .iter()
+    let counting: Vec<_> = lumit_core::text::weights::counting_animators(&document.animators)
+        .into_iter()
+        .map(|i| &document.animators[i])
+        .collect();
+    if counting.iter().any(|a| letters::beyond_a_text_layer(a)) {
+        let english = "Text animators".into();
+        report.changed(place, "text_animators", english, Vec::new());
+    }
+    let animators: Vec<Value> = counting
+        .into_iter()
         .map(|a| {
             let sel = &a.selector;
             let mut m = Map::new();
@@ -427,10 +442,15 @@ pub fn document(
                 "s".into(),
                 json!({
                     "t": 0,
-                    "xe": {"a": 0, "k": 0},
-                    "ne": {"a": 0, "k": 0},
-                    "a": {"a": 0, "k": 100},
-                    "b": if sel.basis == SelectorBasis::Words { 3 } else { 1 },
+                    "xe": c.prop(&[&sel.ease_high], Class::Px, tolerance::PERCENT),
+                    "ne": c.prop(&[&sel.ease_low], Class::Px, tolerance::PERCENT),
+                    "a": c.prop(&[&a.amount], Class::Px, tolerance::PERCENT),
+                    "b": match sel.basis {
+                        SelectorBasis::Characters => 1,
+                        SelectorBasis::CharactersExcludingSpaces => 2,
+                        SelectorBasis::Words => 3,
+                        SelectorBasis::Lines => 4,
+                    },
                     "rn": 0,
                     "sh": match sel.shape {
                         SelectorShape::Ramp => 2,

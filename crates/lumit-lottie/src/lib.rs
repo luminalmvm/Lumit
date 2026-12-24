@@ -37,6 +37,7 @@ mod driven;
 pub mod fit;
 pub mod import;
 pub mod keys;
+mod letters;
 pub mod lottie;
 mod picture;
 pub mod settings;

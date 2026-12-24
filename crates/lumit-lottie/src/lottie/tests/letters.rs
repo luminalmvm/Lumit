@@ -1,0 +1,72 @@
+use super::*;
+use crate::settings::TextMode;
+use lumit_core::text::selector::SelectorBasis;
+use lumit_core::text::{Caps, TextAnimator};
+
+fn exported(document: TextDocument, text: TextMode) -> (Value, bool) {
+    let title = base_layer(
+        "Title".into(),
+        LayerKind::Text { document },
+        r(1.0),
+        TransformGroup::default(),
+    );
+    let main = comp("Main", 400, 400, 1, vec![title]);
+    let id = main.id;
+    let mut doc = Document::new();
+    doc.items.push(ProjectItem::Composition(main.into()));
+    let settings = Settings {
+        text,
+        ..Settings::default()
+    };
+    let out = crate::export(&Arc::new(doc), id, &settings, &Stills).unwrap();
+    let json: Value = serde_json::from_slice(&out.bytes).unwrap();
+    let changed = crate::check::Outcome::Changed;
+    let told = |i: &crate::check::Issue| i.reason == "text_animators" && i.outcome == changed;
+    (
+        layer(&json["layers"], "Title").clone(),
+        out.issues.iter().any(told),
+    )
+}
+
+fn words(animators: Vec<TextAnimator>) -> TextDocument {
+    TextDocument {
+        text: "Lumit".into(),
+        expression: None,
+        keys: None,
+        number: None,
+        size: 40.0,
+        fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
+        path: None,
+        path_offset: Property::zero(),
+        animators,
+        captions: None,
+        style: Box::default(),
+        paragraph: Default::default(),
+        extra: serde_json::Map::new(),
+    }
+}
+
+#[test]
+fn a_text_layers_letters_are_exported_as_they_are_set() {
+    let mut off = TextAnimator::new("Off");
+    off.position_y = Property::fixed(90.0);
+    off.enabled = false;
+    let mut half = TextAnimator::new("Half");
+    half.position_y = Property::fixed(30.0);
+    half.amount = Property::fixed(50.0);
+    half.selector.basis = SelectorBasis::Lines;
+    let mut document = words(vec![off, half.clone()]);
+    document.style.caps = Caps::All;
+    let (title, told) = exported(document, TextMode::Text);
+    let animators = title["t"]["a"].as_array().unwrap();
+    assert_eq!(animators.len(), 1);
+    assert_eq!(animators[0]["s"]["a"]["k"], 50);
+    assert_eq!(animators[0]["s"]["b"], 4);
+    assert_eq!(title["t"]["d"]["k"][0]["s"]["ca"], 1);
+    assert!(!told);
+
+    half.blur = Property::fixed(12.0);
+    for mode in [TextMode::Text, TextMode::Shapes] {
+        assert!(exported(words(vec![half.clone()]), mode).1, "{mode:?}");
+    }
+}

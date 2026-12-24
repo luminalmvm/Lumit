@@ -166,9 +166,15 @@ impl Svg<'_> {
             .iter()
             .enumerate()
             .map(|(i, t)| {
-                lumit_core::text::glyph_xforms(&document.animators, text, clock.at(i, *t), &[])
+                let context = self.context(scope, layer, scope.clock.at(i, *t));
+                crate::letters::moved(&context, document, text, clock.at(i, *t))
             })
             .collect();
+        if frames.iter().any(|f| crate::letters::beyond_outlines(f)) {
+            let english = String::from("Text animators");
+            self.report
+                .changed(place, "text_animators", english, Vec::new());
+        }
         let fill = document.fill.0.map(f64::from);
         // The outlines are laid out as if nothing moved; an animated line
         // sits a margin in from the layer's edge.

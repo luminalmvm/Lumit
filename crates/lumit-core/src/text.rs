@@ -39,7 +39,7 @@ pub mod selector;
 mod spoken;
 #[cfg(test)]
 mod tests;
-mod weights;
+pub mod weights;
 
 use selector::{Near, RangeSelector, SelectorBasis, SelectorKind};
 use weights::glyph_xforms_near;

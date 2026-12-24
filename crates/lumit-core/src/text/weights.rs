@@ -235,7 +235,7 @@ pub(super) fn glyph_xforms_near(
 /// The animators that count: those switched on, and of those only the
 /// soloed ones while any is.
 #[must_use]
-fn counting_animators(animators: &[TextAnimator]) -> Vec<usize> {
+pub fn counting_animators(animators: &[TextAnimator]) -> Vec<usize> {
     let solo = animators.iter().any(|a| a.enabled && a.solo);
     (0..animators.len())
         .filter(|&i| animators[i].enabled && (!solo || animators[i].solo))
