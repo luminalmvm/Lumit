@@ -422,6 +422,7 @@ pub(super) fn wrap(
         temporal_below: None,
         accumulation_below: None,
         flow_below,
+        before: None,
         in_scene: None,
     })
 }

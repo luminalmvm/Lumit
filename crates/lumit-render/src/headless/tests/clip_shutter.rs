@@ -273,8 +273,13 @@ fn datamosh_in_a_slowed_group_steps_the_groups_own_frames() {
         let row = Clip::new(source, seconds(0), seconds(1), seconds(0), seconds(1));
         matrix_layer("Row", LayerKind::Sequence { clips: vec![row] }, w, h)
     };
+    let mut masked = footage.clone();
+    let mut mask = lumit_core::mask::Mask::rectangle(120.0, 80.0, 60.0, 60.0);
+    mask.expansion = ramp(0.0, 200.0, 1);
+    masked.masks = vec![mask];
     let layers = [
         ("footage", footage),
+        ("masked footage", masked),
         (
             "a Precomp",
             matrix_layer("Nested", LayerKind::Precomp { comp: inner }, w, h),
