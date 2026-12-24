@@ -385,3 +385,57 @@ fn a_camera_and_a_light_on_a_turned_null_see_what_their_poses_say() {
         );
     }
 }
+
+#[test]
+fn a_mirrored_or_turned_card_is_lit_on_the_side_that_shows() {
+    use lumit_core::model::{LightDef, LightKind};
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let mut doc = Document::new();
+    let comp_id = push_comp(&mut doc, "Scene", 64, 64);
+    let card = Uuid::now_v7();
+    doc.items.push(ProjectItem::Solid(SolidDef {
+        id: card,
+        name: "Card".into(),
+        colour: LinearColour([0.1, 0.1, 0.1, 1.0]),
+        width: 40,
+        height: 40,
+        extra: serde_json::Map::new(),
+    }));
+    let kind = LayerKind::Light {
+        light: Box::new(LightDef {
+            kind: LightKind::Point,
+            falloff_px: Property::fixed(400.0),
+            ..LightDef::default()
+        }),
+    };
+    let mut light = matrix_layer("Light", kind, 64, 64);
+    light.transform = TransformGroup::default();
+    light.transform.position_x = Property::fixed(32.0);
+    light.transform.position_y = Property::fixed(32.0);
+    let mut middle = |three_d: bool, scale: f64, turn: f64, light_z: f64| {
+        let mut l = matrix_layer("Card", LayerKind::Solid { def: card }, 40, 40);
+        l.switches.three_d = three_d;
+        l.transform.position_x = Property::fixed(32.0);
+        l.transform.position_y = Property::fixed(32.0);
+        l.transform.scale_x = Property::fixed(scale);
+        l.transform.rotation_y = Property::fixed(turn);
+        let mut light = light.clone();
+        light.transform.position_z = Property::fixed(light_z);
+        let mut doc = doc.clone();
+        doc.comp_mut(comp_id).unwrap().layers = vec![light, l];
+        let frame = r.render_rgba(&Arc::new(doc), comp_id, 0, 1.0).unwrap().0;
+        frame[(32 * 64 + 32) * 4]
+    };
+    let plain = middle(true, 100.0, 0.0, -60.0);
+    let unlit = middle(true, 100.0, 0.0, 60.0);
+    assert!(plain > unlit + 20, "{plain} beside {unlit}");
+    for (three_d, scale, turn) in [(true, -100.0, 0.0), (true, 100.0, 180.0)] {
+        assert!(middle(three_d, scale, turn, -60.0).abs_diff(plain) <= 1);
+        assert!(middle(three_d, scale, turn, 60.0).abs_diff(unlit) <= 1);
+    }
+    let flat = middle(false, 100.0, 0.0, -60.0);
+    assert!(middle(false, -100.0, 0.0, -60.0).abs_diff(flat) <= 1);
+}

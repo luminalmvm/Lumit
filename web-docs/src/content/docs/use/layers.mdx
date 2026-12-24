@@ -432,8 +432,8 @@ left alone. The first 3D model dropped into a composition with no lights brings 
 <Shot file="layers-light-settings.webp" caption="Light settings for a spot light, with Point of interest ticked." />
 
 A light is placed by its ordinary transform, so it animates and parents like anything
-else. A layer takes light on its front, so a floor lies flat at X rotation -90. Which layers
-it shades is per layer: **Accepts lights**, on by default, in a 3D
+else. It shades the side of a layer that faces the camera, so a light behind the layer
+does nothing to it. Which layers it shades is per layer: **Accepts lights**, on by default, in a 3D
 layer's **Material options** and on the layer's right-click menu in the Timeline.
 
 A light adds to the picture, so a layer no light reaches is left as it is. **Lights start
