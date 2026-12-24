@@ -23,6 +23,7 @@
 //! Runs on whichever thread asks, never the UI thread: a transcode is as
 //! long as the clip.
 
+use crate::made_ahead::made_ahead;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -254,64 +255,74 @@ pub fn transcode(
     let black: Vec<u8> = empty.repeat(first.rgba.len() / 4);
     let mut held = first.rgba;
     let mut fed = 0usize;
-    for n in 0..total {
-        if cancel.load(Ordering::Relaxed) {
-            return Ok(());
+    let read = |n: usize| {
+        if n == 0 || !kept(n) || held_over(n) {
+            return None;
         }
-        if !kept(n) {
-            encoder.write_rgba(&black).map_err(|e| e.to_string())?;
-        } else {
-            if n > 0 && !held_over(n) {
-                // A frame that will not decode in passing is asked for once
-                // more from a decoder opened afresh. One that still will not,
-                // as the tail of a recording cut short does not, is the frame
-                // before it again: the file has to have every frame, and a
-                // held one is the least wrong thing to put there.
-                let again = |n: usize| {
-                    let mut fresh =
-                        lumit_media::decode::VideoDecoder::open(source, index.clone()).ok()?;
-                    let frame = fresh.frame_rgba(n, across).ok()?;
-                    Some((fresh, frame))
-                };
-                match decoder.frame_rgba(n, across) {
-                    Ok(frame) => held = frame.narrowed().rgba,
-                    Err(_) => {
-                        if let Some((fresh, frame)) = again(n) {
-                            decoder = fresh;
-                            held = frame.narrowed().rgba;
-                        }
+        // A frame that will not decode in passing is asked for once
+        // more from a decoder opened afresh. One that still will not,
+        // as the tail of a recording cut short does not, is the frame
+        // before it again: the file has to have every frame, and a
+        // held one is the least wrong thing to put there.
+        let again = || {
+            let mut fresh = lumit_media::decode::VideoDecoder::open(source, index.clone()).ok()?;
+            let frame = fresh.frame_rgba(n, across).ok()?;
+            Some((fresh, frame))
+        };
+        let frame = match decoder.frame_rgba(n, across) {
+            Ok(frame) => frame,
+            Err(_) => {
+                let (fresh, frame) = again()?;
+                decoder = fresh;
+                frame
+            }
+        };
+        Some(frame.narrowed().rgba)
+    };
+    let whole = made_ahead(total, read, |frames| -> Result<bool, String> {
+        for (n, fresh) in frames.iter().enumerate() {
+            if cancel.load(Ordering::Relaxed) {
+                return Ok(false);
+            }
+            if !kept(n) {
+                encoder.write_rgba(&black).map_err(|e| e.to_string())?;
+            } else {
+                held = fresh.unwrap_or(held);
+                if held.len() != black.len() {
+                    return Err(format!("stand-in frame {n} changed size"));
+                }
+                encoder.write_rgba(&held).map_err(|e| e.to_string())?;
+            }
+            if let Some(sound) = &sound {
+                let upto =
+                    (((n + 1) as f64 / fps.max(1.0)) * f64::from(SOUND_RATE)).round() as usize;
+                let upto = (upto * 2).min(sound.samples.len());
+                if upto > fed {
+                    encoder
+                        .write_audio(&sound.samples[fed..upto])
+                        .map_err(|e| e.to_string())?;
+                    fed = upto;
+                }
+                let upto = (((n + 1) as f64 / fps.max(1.0)) * f64::from(SOUND_RATE)).round() as u64;
+                for (place, (reader, at)) in more_sound.iter_mut().enumerate() {
+                    let frames = usize::try_from(upto.saturating_sub(*at)).unwrap_or(0);
+                    // A stream that stops decoding is silence from there on, as a
+                    // stream that ends early is.
+                    let (read, _) = reader.read(*at, frames, true).unwrap_or_default();
+                    *at = upto;
+                    if !read.is_empty() {
+                        encoder
+                            .write_audio_stream(place + 1, &read)
+                            .map_err(|e| e.to_string())?;
                     }
                 }
             }
-            if held.len() != black.len() {
-                return Err(format!("stand-in frame {n} changed size"));
-            }
-            encoder.write_rgba(&held).map_err(|e| e.to_string())?;
+            progress(n + 1, total);
         }
-        if let Some(sound) = &sound {
-            let upto = (((n + 1) as f64 / fps.max(1.0)) * f64::from(SOUND_RATE)).round() as usize;
-            let upto = (upto * 2).min(sound.samples.len());
-            if upto > fed {
-                encoder
-                    .write_audio(&sound.samples[fed..upto])
-                    .map_err(|e| e.to_string())?;
-                fed = upto;
-            }
-            let upto = (((n + 1) as f64 / fps.max(1.0)) * f64::from(SOUND_RATE)).round() as u64;
-            for (place, (reader, at)) in more_sound.iter_mut().enumerate() {
-                let frames = usize::try_from(upto.saturating_sub(*at)).unwrap_or(0);
-                // A stream that stops decoding is silence from there on, as a
-                // stream that ends early is.
-                let (read, _) = reader.read(*at, frames, true).unwrap_or_default();
-                *at = upto;
-                if !read.is_empty() {
-                    encoder
-                        .write_audio_stream(place + 1, &read)
-                        .map_err(|e| e.to_string())?;
-                }
-            }
-        }
-        progress(n + 1, total);
+        Ok(true)
+    })?;
+    if !whole {
+        return Ok(());
     }
     if let Some(sound) = sound.as_ref().filter(|sound| sound.samples.len() > fed) {
         encoder

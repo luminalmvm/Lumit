@@ -8,6 +8,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:lumit_flutter/panels/effect_param_row_frb.dart'
     show effectSchema;
+import 'package:lumit_flutter/src/rust/api/effect.dart'
+    show finishPluginScan, rescanPlugins;
 import 'package:lumit_flutter/src/rust/api/extensions.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/workspace.dart';
@@ -34,6 +36,40 @@ class ExtensionService extends ChangeNotifier {
   /// Moves on whenever an extension is installed over itself, so its panel
   /// loads the new page.
   int generation = 0;
+
+  int silentPlugins = 0;
+  bool scanningPlugins = false;
+  VoidCallback? onPluginsFound;
+  VoidCallback? onPluginsSilent;
+
+  Future<void> finishPlugins() => _pluginScan(() async => 0);
+
+  Future<void> scanPluginsAgain() => _pluginScan(
+      () async => (await rescanPlugins(again: true)).registered.length);
+
+  Future<void> _pluginScan(Future<int> Function() first) async {
+    if (scanningPlugins) return;
+    scanningPlugins = true;
+    notifyListeners();
+    var found = 0;
+    var news = false;
+    try {
+      await effectSchema.scanned(() async {
+        found = await first();
+        if (found > 0) onPluginsFound?.call();
+        final rest = await finishPluginScan();
+        found += rest.registered.length;
+        silentPlugins = rest.late_;
+        news = rest.newlySilent;
+      });
+      if (found > 0) onPluginsFound?.call();
+    } catch (_) {
+      // No engine to ask, as in a widget test.
+    }
+    scanningPlugins = false;
+    notifyListeners();
+    if (news) onPluginsSilent?.call();
+  }
 
   int _reads = 0;
 

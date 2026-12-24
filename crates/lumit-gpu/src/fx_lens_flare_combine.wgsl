@@ -111,12 +111,18 @@ fn combine(@builtin(global_invocation_id) gid: vec3<u32>) {
     let pos = vec2<f32>(xy) + vec2<f32>(0.5);
     let glowing = tap_glow(pos / f32(glow_step())) + glow_points(pos);
     var d = 1.0;
-    for (var i = 0u; i < 16u; i = i + 1u) {
-        let depth = cp.dust_depth[i >> 2u][i & 3u];
-        if (depth > 0.0) {
-            let s = cp.dust[i];
-            let t = clamp((s.z - distance(pos, s.xy)) * s.w, 0.0, 1.0);
-            d = d * (1.0 - depth * t * t * (3.0 - 2.0 * t));
+    for (var i = 0u; i < 16u; i = i + 4u) {
+        let depths = cp.dust_depth[i >> 2u];
+        if (all(depths <= vec4<f32>(0.0))) {
+            continue;
+        }
+        for (var j = 0u; j < 4u; j = j + 1u) {
+            let depth = depths[j];
+            if (depth > 0.0) {
+                let s = cp.dust[i + j];
+                let t = clamp((s.z - distance(pos, s.xy)) * s.w, 0.0, 1.0);
+                d = d * (1.0 - depth * t * t * (3.0 - 2.0 * t));
+            }
         }
     }
     let add = (f * (vec3<f32>(cp.tint_r, cp.tint_g, cp.tint_b) * d) + glowing) * cp.intensity;

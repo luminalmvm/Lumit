@@ -186,6 +186,7 @@ impl DecodePool {
         if groups.is_empty() {
             return ready;
         }
+        let _decoding = crate::prefetch::Decoding::begin();
         on_card::refresh(&mut self.decoders);
         let mut pending = 0;
         for g in &mut groups {

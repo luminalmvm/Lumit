@@ -17,11 +17,9 @@
 //! [`DiskIo::used_bytes`], for the meter.
 //!
 //! **Channel order.** Frames are composited in BGRA on the Windows and macOS
-//! zero-copy paths and RGBA everywhere else, but a `.kfr` file is always RGBA —
-//! one canonical order on disk, so a cache is not silently unreadable on the
-//! next platform. The swizzle that costs is therefore paid *here*, on this
-//! thread, in both directions: a store converts before compressing, and a load
-//! converts back to whatever order the caller asked for.
+//! zero-copy paths and RGBA everywhere else. A `.kfr` file says which it holds,
+//! so a frame goes down and comes back as it is on the machine that made it,
+//! and a load on another platform converts it.
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -36,7 +34,7 @@ pub enum Cmd {
     /// parking). Any previously open cache is closed; the cap survives.
     SetRoot(Option<PathBuf>),
     /// Park a rendered frame (write-behind). `bgra` describes the bytes given,
-    /// not the file: the file is always RGBA. `cost_ms` and `scale_q` are what
+    /// which may be packed ([`lumit_cache::pack`]). `cost_ms` and `scale_q` are what
     /// the index ranks the frame by when the cap has to take something
     /// (docs/06 §5.3) — a frame that was dear to render is worth keeping over a
     /// cheap one of the same size.
@@ -232,6 +230,19 @@ impl DiskIo {
     }
 }
 
+fn in_order(
+    mut frame: lumit_cache::disk::DiskFrame,
+    bgra: bool,
+) -> Option<lumit_cache::disk::DiskFrame> {
+    if frame.bgra != bgra {
+        let plain = lumit_cache::pack::pixels(&frame.bytes, frame.width, frame.height)?;
+        frame.bytes = plain.into_owned();
+        swizzle_rb(&mut frame.bytes);
+        frame.bgra = bgra;
+    }
+    Some(frame)
+}
+
 fn swizzle_rb(bytes: &mut [u8]) {
     for px in bytes.chunks_exact_mut(4) {
         px.swap(0, 2);
@@ -372,31 +383,25 @@ pub fn spawn() -> DiskIo {
                             done(hash);
                             continue;
                         };
-                        // One order on disk (see the module note); the swizzle is
-                        // this thread's to pay, never the renderer's. The bytes
-                        // are shared with the memory tier, thus a swizzle needs
-                        // its own copy. Only the two zero-copy platforms pay for
-                        // that copy, and they pay for it on this thread.
-                        let swizzled = bgra.then(|| {
-                            let mut owned = bytes.as_ref().clone();
-                            swizzle_rb(&mut owned);
-                            owned
-                        });
-                        c.store(lumit_cache::disk::Parked {
+                        let gone = c.store(lumit_cache::disk::Parked {
                             hash,
                             width,
                             height,
-                            rgba: swizzled.as_deref().unwrap_or(bytes.as_ref()),
+                            bytes: &bytes,
+                            bgra,
                             cost_ms,
                             scale_q,
                         });
-                        // The store may have evicted to stay under the cap, so
-                        // the mirror is refreshed from the index rather than just
-                        // gaining this hash — otherwise the cache bar would go on
-                        // promising frames the cap has taken.
+                        // The store may have evicted to stay under the cap, this
+                        // frame included, and the cache bar must not go on
+                        // promising those.
                         if let Ok(mut k) = known_worker.lock() {
-                            k.clear();
-                            k.extend(c.known_hashes());
+                            if c.contains(hash) {
+                                k.insert(hash);
+                            }
+                            for hash in &gone {
+                                k.remove(hash);
+                            }
                         }
                         // After the mirror, so a producer that sees the frame
                         // leave the queue also sees it on disk — never a moment
@@ -412,13 +417,11 @@ pub fn spawn() -> DiskIo {
                                 std::panic::catch_unwind(|| lumit_cache::disk::parse_kfr(&bytes))
                                     .ok()
                                     .flatten()
+                                    .and_then(|f| in_order(f, bgra))
                             };
                             match read.and_then(parse) {
                                 Some(f) => {
-                                    let mut bytes = f.rgba;
-                                    if bgra {
-                                        swizzle_rb(&mut bytes);
-                                    }
+                                    let bytes = f.bytes;
                                     let _ = sent.send(LoadedFrame {
                                         hash,
                                         width: f.width,
@@ -538,7 +541,7 @@ mod tests {
             .expect("the parked frame comes back");
         assert_eq!(got.hash, 42);
         assert_eq!((got.width, got.height), (8, 4));
-        assert_eq!(got.bytes, bytes);
+        assert_eq!(lumit_cache::pack::pixels(&got.bytes, 8, 4).unwrap(), bytes);
         assert!(io.contains(42), "and the mirror knows it is parked");
         let (used, entries) = io.stats();
         assert!(used > 0 && entries == 1);
@@ -597,7 +600,8 @@ mod tests {
             .loaded
             .recv_timeout(std::time::Duration::from_secs(5))
             .expect("a corrupt file is discarded and parked afresh");
-        assert_eq!(again.bytes, bytes);
+        let back = lumit_cache::pack::pixels(&again.bytes, 8, 4).unwrap();
+        assert_eq!(&back[..], &bytes[..]);
 
         // A missing frame sends nothing back, so nothing says the clear is done.
         // Its own time on a busy machine, then, which is what the wait is for.

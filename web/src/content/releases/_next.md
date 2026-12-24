@@ -57,3 +57,11 @@ section below, and when the release note is written the lines move into it.
 - Trimming or extending the start of a clip keeps its keys at the same moment in the footage, where they moved with the clip's start.
 - A Precomp layer used as a matte, or picked in an effect's Layer row, is now cut to its own masks, so those pictures can change. As a matte it shows its own paint too.
 - In a group with Retime, counters, captions, text animators and expressions now follow the group's time, where they read the composition's. So do Clone to points' time offsets, Time loop, Particulate's sprites, parents and motion blur, so those layers can look different.
+- Warps such as Twirl, Ripple, Polar coordinates, Warp, Corner pin, Displacement map and Turbulent displace stay smooth where they shrink the picture, where fine detail broke up and shimmered. Transform does the same when it scales a picture down.
+- A long Motion blur is a smooth streak, where it could show separate copies of a fast edge.
+- Halftone averages the picture under each cell and its marks join as they grow, so it flickers less. Dark areas and very small cells can look darker.
+- Voronoi, Stripes, Woodgrain, Wave pattern, Bend, Sphere, Cylinder and the gradient textures have smooth edges, where they were jagged.
+- Lighting's long shadows are smooth. Inner shadow at a large Size reaches in from every edge of a layer that fills the frame, where it missed the top and bottom.
+- Hatch, Contours and DisplaceX draw properly in an 8-bit project, where their lines and edges broke up.
+- A Precomp layer with a mask and motion blur moves its mask with it, where the mask stayed still while the layer blurred.
+- Shapes and text in a composition that Time loop draws at another moment stay sharp when it's shown larger than its own size.

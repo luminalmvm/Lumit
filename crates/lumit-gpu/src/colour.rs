@@ -1,4 +1,5 @@
 use super::*;
+use crate::OwnShaders;
 
 impl DisplayParams {
     /// What every export, every read-back oracle and the linearise pass use.
@@ -43,18 +44,16 @@ impl ColourEngine {
         // The OCIO sampler is prepended rather than included: WGSL has no
         // modules, and the effects' kernel prepends the same file, which is
         // what makes an effect and the display pass one implementation.
-        let shader = ctx
-            .device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("colour"),
-                source: wgpu::ShaderSource::Wgsl(
-                    concat!(
-                        include_str!("ocio_sample.wgsl"),
-                        include_str!("colour.wgsl")
-                    )
-                    .into(),
-                ),
-            });
+        let shader = ctx.device.own_shader(wgpu::ShaderModuleDescriptor {
+            label: Some("colour"),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(
+                    include_str!("ocio_sample.wgsl"),
+                    include_str!("colour.wgsl")
+                )
+                .into(),
+            ),
+        });
         let layout = ctx
             .device
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -248,6 +247,8 @@ impl ColourEngine {
             linear_sampler,
             neutral_buf: view_uniform(ctx, "colour-view-neutral", DisplayParams::NEUTRAL),
             view_buf: view_uniform(ctx, "colour-view", DisplayParams::NEUTRAL),
+            packer: std::sync::OnceLock::new(),
+            yuv_packer: std::sync::OnceLock::new(),
         }
     }
 

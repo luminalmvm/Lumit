@@ -5,7 +5,7 @@
 
 use super::particulate::{scan_len, ParticulateOp, EVAL_WORKGROUP, SCAN_BLOCK, SCAN_HEAD};
 use super::{work_texture, FxEngine};
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 /// [`ParticulateOp::blend`]'s Add and Screen, which the card's own blending
 /// draws in any order.
@@ -65,21 +65,19 @@ const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 impl ScenePipelines {
     fn new(fx: &FxEngine, ctx: &GpuContext) -> Self {
-        let module = ctx
-            .device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("fx-particulate-scene"),
-                source: wgpu::ShaderSource::Wgsl(
-                    [
-                        include_str!("../fx_noise_core.wgsl"),
-                        include_str!("../fx_blend_core.wgsl"),
-                        include_str!("../fx_particulate.wgsl"),
-                        include_str!("../fx_particulate_scene.wgsl"),
-                    ]
-                    .concat()
-                    .into(),
-                ),
-            });
+        let module = ctx.device.own_shader(wgpu::ShaderModuleDescriptor {
+            label: Some("fx-particulate-scene"),
+            source: wgpu::ShaderSource::Wgsl(
+                [
+                    include_str!("../fx_noise_core.wgsl"),
+                    include_str!("../fx_blend_core.wgsl"),
+                    include_str!("../fx_particulate.wgsl"),
+                    include_str!("../fx_particulate_scene.wgsl"),
+                ]
+                .concat()
+                .into(),
+            ),
+        });
         let entry = |binding, visibility, ty| wgpu::BindGroupLayoutEntry {
             binding,
             visibility,

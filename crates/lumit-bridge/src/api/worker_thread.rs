@@ -16,7 +16,7 @@ use dropper::sample_layer_alone;
 use dropper::soloed;
 use frame_watch::{profile_of, watched};
 #[cfg(not(target_arch = "wasm32"))]
-use scope::trace_scope;
+use scope::{trace_scope, trace_shown};
 use uuid::Uuid;
 use views::{close_view, ground_of, set_view, viewed_kept, viewed_through, Viewed};
 #[cfg(target_arch = "wasm32")]
@@ -667,6 +667,8 @@ struct Playback {
     /// [`present_ring_frame`] — beside `costs`' renders. The pace report's
     /// numbers (see [`Self::report_pace`]).
     present_costs: crate::playback::CostWindow,
+    showing: Option<lumit_render::headless::Showing>,
+    tracing: bool,
     /// When the pace was last printed, so the report stays sparse.
     pace_reported: web_time::Instant,
 }

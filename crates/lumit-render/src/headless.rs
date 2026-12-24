@@ -574,6 +574,7 @@ pub struct DemotedFrame {
     pub bgra: bool,
     pub cost_ms: u32,
     pub provenance: FrameProvenance,
+    pub still_on_card: bool,
 }
 
 pub struct Promotion<'a> {
@@ -581,10 +582,11 @@ pub struct Promotion<'a> {
     pub bgra: bool,
     pub width: u32,
     pub height: u32,
-    /// Display-encoded bytes, exactly `width * height * 4` of them.
+    /// Display-encoded bytes, plain or packed ([`lumit_cache::pack`]).
     pub bytes: &'a [u8],
     pub cost_ms: u32,
     pub provenance: FrameProvenance,
+    pub kept_below: bool,
 }
 
 impl DemotedFrame {
@@ -598,6 +600,7 @@ impl DemotedFrame {
             bytes: &self.rgba,
             cost_ms: self.cost_ms,
             provenance: self.provenance,
+            kept_below: true,
         }
     }
 }
@@ -606,6 +609,7 @@ impl DemotedFrame {
 /// textures are 4 bytes per pixel in either channel order.
 struct FrameTexture {
     texture: std::sync::Arc<wgpu::Texture>,
+    handed: Option<wgpu::SubmissionIndex>,
     provenance: FrameProvenance,
     /// True when this frame is known to be held below as well — because it
     /// arrived by being promoted UP the ladder
@@ -637,6 +641,7 @@ pub struct PrefetchWant {
     pub source: lumit_media::sequence::MediaSource,
     pub frame: usize,
     pub target_width: Option<u32>,
+    pub planes: Option<(u32, u32)>,
 }
 
 /// A frame composited and display-encoded but not yet shown, still on the
@@ -653,10 +658,21 @@ pub struct PreparedFrame {
     /// what tells the pool of textures for re-use that a present still needs
     /// this one ([`HeadlessRenderer::upload_frame_texture`]).
     texture: std::sync::Arc<wgpu::Texture>,
+    #[cfg_attr(
+        not(all(target_os = "macos", feature = "shared-texture-macos")),
+        allow(dead_code)
+    )]
+    handed: Option<wgpu::SubmissionIndex>,
     /// How far a node graph composition's picture reaches past the frame, for
     /// the Viewer's outline. `None` for every other frame.
     reach: Option<crate::realise::Reach>,
     cut: bool,
+}
+
+#[must_use]
+pub struct Showing {
+    #[cfg(all(windows, feature = "shared-texture"))]
+    on_card: lumit_gpu::shared::showing::Showing,
 }
 
 impl PreparedFrame {
@@ -752,7 +768,7 @@ pub(crate) fn bus_chain_of(
 /// finished frame lands in differs, which is what keeps preview and export the
 /// same picture.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Present {
+pub(crate) enum Present {
     Rgba8,
     Bgra8,
     Rgba16,

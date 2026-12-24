@@ -108,16 +108,18 @@ pub(super) fn of(
     placed: lumit_gpu::composite::MbSample,
     pre: Option<Place>,
 ) -> Option<Room> {
-    let crate::draw::DrawSource::Pixels { tex_w, tex_h, .. } = source else {
-        return None;
+    let (tex_w, tex_h) = match source {
+        crate::draw::DrawSource::Pixels { tex_w, tex_h, .. } => (*tex_w, *tex_h),
+        crate::draw::DrawSource::Video(src, _) => (src.width(), src.height()),
+        _ => return None,
     };
-    if !lumit_core::fx::room::wanted(layer) || *tex_w == 0 || *tex_h == 0 {
+    if !lumit_core::fx::room::wanted(layer) || tex_w == 0 || tex_h == 0 {
         return None;
     }
     effect_room(
         (comp.width as f32, comp.height as f32),
         raster(placed, pre),
         natural,
-        (*tex_w, *tex_h),
+        (tex_w, tex_h),
     )
 }

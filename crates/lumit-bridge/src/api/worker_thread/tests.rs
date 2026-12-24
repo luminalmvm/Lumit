@@ -602,15 +602,10 @@ fn a_shed_reads_back_every_frame_it_lets_go_of() {
     );
 }
 
-#[test]
-fn the_fill_keeps_going_into_memory_once_the_card_is_full() {
-    // "Held in memory" is a claim about the process-wide cache, and a test
-    // clearing it two threads over made frame 7 vanish between the fill
-    // and the assertion.
-    let _cache = crate::framecache::test_guard();
-    let (project, comp) = project_with_solid_of(50);
+fn project_with_turning_solid(frames: i64) -> (crate::api::project::ProjectReference, Uuid) {
+    let (project, comp) = project_with_solid_of(frames);
     // A still solid names every frame the same (content keying), so the
-    // solid turns: fifty frames, fifty names.
+    // solid turns.
     {
         let layer = {
             let state = project.state().expect("state");
@@ -629,6 +624,69 @@ fn the_fill_keeps_going_into_memory_once_the_card_is_full() {
             })
             .expect("animated");
     }
+    (project, comp)
+}
+
+#[test]
+fn a_frame_on_the_card_and_the_disk_is_not_held_in_memory_too() {
+    let _cache = crate::framecache::test_guard();
+    let (project, comp) = project_with_turning_solid(50);
+    let Some(mut state) = worker_state(project) else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("a folder for the disk tier");
+    let root = Some(dir.path().to_path_buf());
+    state.seen_disk_location.1 = root.clone();
+    state
+        .disk
+        .tx
+        .send(lumit_render::diskio::Cmd::SetRoot(root))
+        .expect("the disk thread");
+    let twenty = 64 * 32 * 4 * 20;
+    crate::framecache::clear();
+    crate::framecache::set_budget(twenty);
+    state.renderer.set_frame_texture_budget(twenty);
+    let mut stream = crate::frb_generated::StreamSink::deserialize("0".into());
+    state.last_shown = Some((0, CompositionReference::new(state.project.id, comp), 7, 1.0));
+    state.fill_exhausted = false;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let mut quiet = 0;
+    while quiet < 50 && std::time::Instant::now() < deadline {
+        super::idle_fill(&mut state, &mut stream);
+        state.backup_exhausted = false;
+        super::idle_backup(&mut state);
+        super::drain_demotions(&mut state);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        let settled = state.fill_exhausted && state.renderer.demotions_in_flight() == 0;
+        quiet = if settled { quiet + 1 } else { 0 };
+    }
+    let document = state.project.state().expect("state");
+    let document = document.read().expect("read").store.snapshot();
+    let held = (0..50u64)
+        .filter(|&frame| {
+            let key = state
+                .renderer
+                .frame_key(&document, comp, frame, still_quality(1.0))
+                .expect("nameable");
+            state
+                .renderer
+                .has_frame_texture(key, super::zero_copy_wants_bgra())
+                || crate::framecache::contains(key)
+        })
+        .count();
+    crate::framecache::clear();
+    crate::framecache::set_budget(crate::framecache::DEFAULT_BUDGET_BYTES);
+    let lost = state.renderer.demotions_failed() + state.renderer.demotions_dropped();
+    assert!(held as u64 + lost >= 38, "{held} of 50 held, {lost} let go");
+}
+
+#[test]
+fn the_fill_keeps_going_into_memory_once_the_card_is_full() {
+    // "Held in memory" is a claim about the process-wide cache, and a test
+    // clearing it two threads over made frame 7 vanish between the fill
+    // and the assertion.
+    let _cache = crate::framecache::test_guard();
+    let (project, comp) = project_with_turning_solid(50);
     let Some(mut state) = worker_state(project) else {
         return;
     };

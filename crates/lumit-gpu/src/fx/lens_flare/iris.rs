@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use super::tables::{float_atlas, FlareBand, GpuGlass, PackedReflectance, STAR_LEVELS};
 use crate::fx::lens_blur::{bind_layout, Slot};
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 const SIDE: u32 = 256;
 const FIELDS: u32 = 8;
@@ -78,7 +78,7 @@ pub(super) struct IrisFx {
 
 impl IrisFx {
     pub(super) fn new(device: &wgpu::Device) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-lens-flare-iris"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../../fx_lens_flare_iris.wgsl").into()),
         });

@@ -47,24 +47,41 @@ struct Params {
     paint: u32,
 };
 
+// Distances in hundreds of pixels keep the powers inside f32's range.
+fn mp_pull(q: vec2<f32>, at: vec2<f32>, influence: f32) -> f32 {
+    let d = max(distance(q, at) / 100.0, 1e-3);
+    return max(influence, 0.0) / 100.0 * pow(d, -p.power);
+}
+
 fn shade(uv: vec2<f32>) -> vec4<f32> {
     let q = lumit_px(uv);
-    let n = clamp(p.points, 2, 6);
-    let pts = array<vec2<f32>, 6>(p.point_1, p.point_2, p.point_3, p.point_4, p.point_5, p.point_6);
-    let cols = array<vec4<f32>, 6>(p.colour_1, p.colour_2, p.colour_3, p.colour_4, p.colour_5, p.colour_6);
-    let infl = array<f32, 6>(p.influence_1, p.influence_2, p.influence_3, p.influence_4, p.influence_5, p.influence_6);
-    var sum = vec4<f32>(0.0);
-    var total = 0.0;
-    for (var i = 0; i < n; i += 1) {
-        // Distances in hundreds of pixels keep the powers inside f32's range.
-        let d = max(distance(q, pts[i]) / 100.0, 1e-3);
-        let w = max(infl[i], 0.0) / 100.0 / pow(d, p.power);
-        sum += lumit_premult(cols[i]) * w;
+    let w1 = mp_pull(q, p.point_1, p.influence_1);
+    let w2 = mp_pull(q, p.point_2, p.influence_2);
+    var sum = lumit_premult(p.colour_1) * w1 + lumit_premult(p.colour_2) * w2;
+    var total = w1 + w2;
+    if (p.points > 2) {
+        let w = mp_pull(q, p.point_3, p.influence_3);
+        sum += lumit_premult(p.colour_3) * w;
+        total += w;
+    }
+    if (p.points > 3) {
+        let w = mp_pull(q, p.point_4, p.influence_4);
+        sum += lumit_premult(p.colour_4) * w;
+        total += w;
+    }
+    if (p.points > 4) {
+        let w = mp_pull(q, p.point_5, p.influence_5);
+        sum += lumit_premult(p.colour_5) * w;
+        total += w;
+    }
+    if (p.points > 5) {
+        let w = mp_pull(q, p.point_6, p.influence_6);
+        sum += lumit_premult(p.colour_6) * w;
         total += w;
     }
     var c = select(vec4<f32>(0.0), sum / total, total > 0.0);
     if (p.paint == 0u) {
-        c *= lumit_sample(uv).a;
+        c *= lumit_load(vec2<i32>(floor(uv * lumit_size()))).a;
     }
     return c;
 }
