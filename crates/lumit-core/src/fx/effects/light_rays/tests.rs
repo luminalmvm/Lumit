@@ -139,9 +139,6 @@ fn the_rays_never_light_past_the_room_reach_within_gives() {
     let (w, h) = (40u32, 24u32);
     let diag = (w as f32).hypot(h as f32);
     let picture = [0.0, 0.0, w as f32, h as f32];
-    // Each is the only one to catch some way of measuring the room wrong: a rise
-    // that isn't a curve, a source off centre, one to the left, one past the far
-    // corner, and the shimmer left out.
     for ((sx, sy), length, shimmer) in [
         ((20.0, 12.0), 2.0, 0.0),
         ((3.0, 20.0), 0.3, 0.0),

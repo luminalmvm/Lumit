@@ -5,7 +5,6 @@ use lumit_core::model::{
 use lumit_core::time::{Duration, FrameRate, Rational};
 use std::collections::HashMap;
 
-/// Ten seconds of a 64 by 64 clip at 60 frames a second.
 const CLIP: crate::source::SourceProbe = crate::source::SourceProbe::Video {
     fps: 60.0,
     width: 64,
