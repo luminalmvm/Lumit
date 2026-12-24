@@ -88,8 +88,8 @@ impl super::motion_blur::Through<'_> {
             d.temporal_below = None;
             if matches!(d.source, crate::draw::DrawSource::Adjust) {
                 d.accumulation_below = None;
+                d.flow_below = Vec::new();
             }
-            d.flow_below = Vec::new();
         }
     }
 }
