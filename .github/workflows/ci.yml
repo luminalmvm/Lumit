@@ -175,6 +175,23 @@ jobs:
           job: checks
           key: ${{ fromJSON(needs.plan.outputs.jobs)['checks'] }}
 
+  windows-lint:
+    name: clippy (Windows)
+    needs: plan
+    if: fromJSON(needs.plan.outputs.jobs)['windows-lint']
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/windows
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - uses: ./.github/actions/proven
+        with:
+          job: windows-lint
+          key: ${{ fromJSON(needs.plan.outputs.jobs)['windows-lint'] }}
+
+  # These wait for the merge too, unless a pull request touches a file with
+  # Windows-only code: they catch little that Linux misses, and take the longest.
   windows:
     name: engine tests (Windows)
     needs: plan

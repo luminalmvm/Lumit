@@ -165,13 +165,13 @@ A job shown as skipped had nothing to do. A change to `web-docs/` alone skips CI
 |---|---|---|
 | Every pull request and push | `plan` | fmt, comment lines, colours outside the theme, panics in `lumit-bridge/src/api` |
 | | `linux` | the engine's tests, GPU tests on lavapipe with `LUMIT_REQUIRE_GPU=1` |
-| | `windows` | clippy, and the engine's tests but for `lumit-gpu` and `lumit-render` |
 | | `checks` | clippy `-D warnings`, the bridge without media, a release and a browser compile |
-| | `macos-lint` | clippy on a Mac |
+| | `windows-lint`, `macos-lint` | clippy on Windows and on a Mac |
 | | `dart` | analyze, and the Flutter tests that need no engine |
 | | `app-linux` | the rest of the Flutter tests, an extension's page on a real window, a release build |
 | | `codegen` | regenerates the bridge and fails on any diff |
-| Pushes to `main` and `nightly` | `windows-render` | the `lumit-gpu` and `lumit-render` tests, on lavapipe |
+| Pushes to `main` and `nightly` | `windows` | clippy, and the engine's tests but for `lumit-gpu` and `lumit-render` |
+| | `windows-render` | the `lumit-gpu` and `lumit-render` tests, on lavapipe |
 | | `macos` | the engine's tests, and the app with an extension's page |
 | | `web` | the browser build, which `main` deploys |
 | Once a day, and releases | `performance` | `lumit-bench` against the runner's baseline, fails at 1.6x worse |
@@ -181,7 +181,8 @@ A job shown as skipped had nothing to do. A change to `web-docs/` alone skips CI
 | | `ofx`, `ofx-fuzz` | the OFX host against real plugins, and under ASan |
 | | `deps` | licences, advisories, sources |
 
-A pull request that touches what a later job is about, such as `Cargo.lock` for `deps`, runs it early.
+A pull request that touches what a later job is about, such as `Cargo.lock` for `deps` or a file with
+`cfg(windows)` for `windows`, runs it early.
 To run a tier by hand: `gh workflow run ci.yml --ref <branch> -f tier=merge`, or `full`.
 
 ## 3. Strings, design and the frontend

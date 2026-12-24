@@ -12,7 +12,8 @@ left out when:
 Tiers: `pr` runs on every pull request, `merge` adds the slower platform jobs
 on a push to main or nightly, `full` adds the measurements once a day, on
 release pull requests and by hand. `early` brings a later job into a pull
-request that touches the paths it names.
+request that touches the paths it names, and `windows_code` into one that touches
+a file there with code only Windows compiles.
 
     plan.py                 write the plan for this run to GITHUB_OUTPUT
     plan.py --explain REF   print what a pull request from REF's parent would run
@@ -101,8 +102,19 @@ NOTHING = only()
 
 JOBS = {
     "linux": {"tier": "pr", "reads": ENGINE},
-    "windows": {"tier": "pr", "reads": ENGINE},
-    "windows-render": {"tier": "merge", "reads": ENGINE, "early": only("vendor")},
+    "windows-lint": {"tier": "pr", "reads": ENGINE},
+    "windows": {
+        "tier": "merge",
+        "reads": ENGINE,
+        "early": only("vendor"),
+        "windows_code": Area(within=["crates"], without=["crates/lumit-gpu", "crates/lumit-render"]),
+    },
+    "windows-render": {
+        "tier": "merge",
+        "reads": ENGINE,
+        "early": only("vendor"),
+        "windows_code": only("crates/lumit-gpu", "crates/lumit-render"),
+    },
     "macos-lint": {"tier": "pr", "reads": ENGINE},
     "checks": {"tier": "pr", "reads": ENGINE},
     "codegen": {
@@ -138,6 +150,8 @@ JOBS = {
     "ofx-fuzz": {"tier": "full", "reads": ENGINE, "early": OFX},
 }
 TIERS = ["pr", "merge", "full"]
+# A platform's own job runs the same clippy, so its lint job stands aside.
+COVERED = {"windows-lint": "windows", "macos-lint": "macos"}
 # A quoted path that climbs out of its own folder, from the folder it lands in.
 ESCAPES = re.compile(r"""["'](?:\.{0,2}/)*\.\./((?:[A-Za-z_][\w.-]*/)[^"'$]*)["']""")
 
@@ -151,6 +165,15 @@ def tree(ref):
         (path, meta)
         for meta, path in (line.split("\t", 1) for line in out.split("\0") if line)
     )
+
+
+def windows_code(ref):
+    """The files at `ref` that hold code only Windows compiles."""
+    out = subprocess.run(
+        ["git", "grep", "-lzE", r"cfg[!(].*windows", ref, "--", "crates"],
+        capture_output=True,
+    ).stdout.decode("utf-8", "surrogateescape")
+    return {line.split(":", 1)[1] for line in out.split("\0") if line}
 
 
 def digest(files, area, salt=""):
@@ -186,7 +209,7 @@ def proven(job, key):
     )
 
 
-def plan(tier, files, base, always=(), seen=proven):
+def plan(tier, files, base, always=(), seen=proven, windows=frozenset()):
     """Every job's (key or None, reason)."""
     rank = TIERS.index(tier)
     ci_changed = base is not None and digest(files, CI) != digest(base, CI)
@@ -194,23 +217,31 @@ def plan(tier, files, base, always=(), seen=proven):
     def changed(area):
         return base is None or ci_changed or digest(files, area) != digest(base, area)
 
+    touched = {path for path, _ in set(files) - set(base or files)} & windows
+
+    def comes_early(spec):
+        return changed(spec.get("early", NOTHING)) or any(
+            path in spec.get("windows_code", NOTHING) for path in touched
+        )
+
     wanted, verdict = {}, {}
     for job, spec in JOBS.items():
         key = digest(files, spec["reads"] + CI, job)
         due = TIERS.index(spec["tier"]) <= rank
-        early = base is not None and not due and not ci_changed and changed(spec.get("early", NOTHING))
+        early = base is not None and not due and not ci_changed and comes_early(spec)
         if job in always:
             verdict[job] = (key, "always runs here")
-        elif job == "macos-lint" and rank >= TIERS.index("merge"):
-            verdict[job] = (None, "the macos job covers it")
+        elif job in COVERED and rank >= TIERS.index("merge"):
+            verdict[job] = (None, f"the {COVERED[job]} job covers it")
         elif not due and not early:
             verdict[job] = (None, f"runs at the {spec['tier']} tier")
         elif not changed(spec["reads"]):
             verdict[job] = (None, "nothing it reads has changed")
         else:
             wanted[job] = key
-    if "macos" in wanted and wanted.pop("macos-lint", None):
-        verdict["macos-lint"] = (None, "the macos job covers it")
+    for lint, whole in COVERED.items():
+        if whole in wanted and wanted.pop(lint, None):
+            verdict[lint] = (None, f"the {whole} job covers it")
     with ThreadPoolExecutor(8) as pool:
         done = dict(zip(wanted, pool.map(lambda j: seen(j, wanted[j]), wanted)))
     for job, key in wanted.items():
@@ -272,7 +303,9 @@ def report(verdict):
 def main():
     if sys.argv[1:2] == ["--explain"]:
         ref = sys.argv[2]
-        print(report(plan("pr", tree(ref), tree(ref + "^1"), seen=lambda *_: False)))
+        print(report(plan(
+            "pr", tree(ref), tree(ref + "^1"), seen=lambda *_: False, windows=windows_code(ref),
+        )))
         return
     missed = check_reads()
     if missed:
@@ -289,7 +322,7 @@ def main():
         always.append("web")
     if tier == "full":
         always.append("deps")
-    verdict = plan(tier, files, base, always)
+    verdict = plan(tier, files, base, always, windows=windows_code("HEAD"))
     text = f"### What this run needs ({tier})\n\n{report(verdict)}"
     print(text)
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
