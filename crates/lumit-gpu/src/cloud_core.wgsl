@@ -455,7 +455,7 @@ fn gas_light_fitted(i: u32, p: vec3<f32>, cs: f32, sky_up: vec3<f32>, past: f32,
   let first = (1.0 - min(s, 1.0)) * broad + min(s, 1.0) * gas_mie(cs, 1.0) + max(s - 1.0, 0.0) * gas_hg(cs, 0.9);
   let sun = first * single + c.sun_col.w * ((1.0 - single) * scatter + diffuse);
   let deep = gas_deep(i, taus.xy, b);
-  return (gas_sunlit(i, sun, deep.x) * past + 0.555026 * sky_up * deep.y) * GAS_ALBEDO;
+  return (gas_sunlit(i, sun, deep.x) * past + (0.311 * exp(-0.1 * taus.y) + 0.975 * exp(-0.4 * taus.y)) * sky_up * deep.y) * GAS_ALBEDO;
 }
 
 fn gas_span(i: u32, o: vec3<f32>, d: vec3<f32>) -> vec2<f32> {

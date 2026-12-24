@@ -325,6 +325,26 @@ fn advance(
 
 impl FxEngine {
     #[allow(clippy::too_many_arguments)]
+    fn stand_in(
+        &self,
+        keys: &[Vec<u8>],
+        maps: Option<&Arc<EnvironmentMaps>>,
+        found: &mut [Option<wgpu::Texture>],
+    ) {
+        let Ok(kept) = self.cloud.caches.lock() else {
+            return;
+        };
+        for (key, slot) in keys.iter().zip(found) {
+            if slot.is_none() {
+                *slot = kept
+                    .iter()
+                    .filter(|k| k.key.len() == key.len() && same_env(k.env.as_ref(), maps))
+                    .min_by_key(|k| k.key.iter().zip(key).filter(|(a, b)| a != b).count())
+                    .map(|k| k.texture.clone());
+            }
+        }
+    }
+
     pub(super) fn cloud_caches(
         &self,
         ctx: &GpuContext,
@@ -353,6 +373,7 @@ impl FxEngine {
             Err(_) => vec![None; keys.len()],
         };
         let super::CloudLight::Final { stop, report } = light else {
+            self.stand_in(&keys, maps, &mut found);
             return Some(found);
         };
         let count = bakes.len();
@@ -432,6 +453,7 @@ impl FxEngine {
             });
         }
         if found.iter().any(Option::is_none) {
+            self.stand_in(&keys, maps, &mut found);
             self.cloud.substitutions.fetch_add(1, Ordering::Relaxed);
             self.cloud.generation.fetch_add(1, Ordering::Relaxed);
         }

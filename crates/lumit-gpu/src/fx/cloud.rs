@@ -19,6 +19,7 @@ pub mod shutter;
 pub const MAX_CLOUDS: usize = 4;
 
 const STEP_SCALES: [f32; 4] = [3.0, 1.0, 0.5, 0.25];
+const DRAFT_STEP: f32 = 2.0;
 const MARCH_CAP: f32 = 16384.0;
 const PROTOTYPE_SCALE: f64 = 3000.0;
 const SPARE_BYTES: u64 = 128 << 20;
@@ -536,7 +537,7 @@ impl FxEngine {
                 break;
             }
             let map = maps.get(k).and_then(Option::as_ref);
-            let Some((mut cloud, bake, n)) = gpu_cloud(c, map.is_some()) else {
+            let Some((cloud, bake, n)) = gpu_cloud(c, map.is_some()) else {
                 continue;
             };
             drawn.push(map);
@@ -545,8 +546,7 @@ impl FxEngine {
             let sf = cloud.scale[0] / PROTOTYPE_SCALE as f32;
             let mut q = STEP_SCALES[(c.quality as usize).min(STEP_SCALES.len() - 1)];
             if matches!(light, CloudLight::Draft) {
-                q = STEP_SCALES[0];
-                cloud.look[3] = 0.0;
+                q = q.max(DRAFT_STEP);
             }
             steps = [steps[0].min(6.0 * sf * q), steps[1].min(0.004 * q)];
             gpu.clouds[count] = cloud;
