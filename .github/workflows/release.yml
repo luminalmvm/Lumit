@@ -270,6 +270,11 @@ jobs:
         if: contains(env.RELEASE_VERSION, '-nightly.')
         shell: bash
         run: bash scripts/stamp-nightly.sh "${RELEASE_VERSION#v}"
+      # In one build: left to Flutter, Cargo compiles the engine twice.
+      - name: Build the engine and the programs beside it
+        run: |
+          cargo build --release -p lumit_bridge -p lumit-ofx-broker -p lumit-aplug-broker -p lumit-media-broker -p lumit-cli
+          echo "LUMIT_PREBUILT_BRIDGE=$PWD/target/release/liblumit_bridge.so" >> "$GITHUB_ENV"
       - name: flutter build linux
         working-directory: flutter_ui
         run: |
@@ -403,6 +408,11 @@ jobs:
         if: contains(env.RELEASE_VERSION, '-nightly.')
         shell: bash
         run: bash scripts/stamp-nightly.sh "${RELEASE_VERSION#v}"
+      # In one build: left to Flutter, Cargo compiles the engine twice.
+      - name: Build the engine and the programs beside it
+        run: |
+          cargo build --release -p lumit_bridge -p lumit-ofx-broker -p lumit-aplug-broker -p lumit-media-broker -p lumit-cli
+          echo "LUMIT_PREBUILT_BRIDGE=$PWD/target/release/liblumit_bridge.so" >> "$GITHUB_ENV"
       - name: flutter build linux
         working-directory: flutter_ui
         run: |
