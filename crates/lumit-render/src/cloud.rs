@@ -4,10 +4,13 @@ use std::sync::Arc;
 use lumit_core::fx::drivers::NO_CLONE;
 use lumit_core::fx::effects::cloud::{self, Cloud};
 use lumit_core::fx::registry::EffectMetadata;
-use lumit_core::model::{Composition, Document, Layer, LightKind, ResolvedLight};
+use lumit_core::model::{Composition, Document, Layer, LightKind, ResolvedLight, ShadowMode};
 use lumit_gpu::fx::cloud::map::{CloudMap, MAP_SIDE};
+use lumit_gpu::fx::cloud::shade::CloudShades;
 use lumit_gpu::fx::cloud::shutter::SHUTTER_MOST;
-use lumit_gpu::fx::cloud::{CloudLayer, CloudLight, Gas, GasView, MAX_CLOUDS};
+use lumit_gpu::fx::cloud::{CloudLayer, CloudLight, Gas, GasView, Sun, MAX_CLOUDS};
+use lumit_gpu::fx::lighting::LightingShadows;
+use lumit_gpu::mesh::shadow::ShadowMaps;
 
 use crate::draw::{CompLayerDraw, DrawSource};
 use crate::realise::Realiser;
@@ -125,11 +128,14 @@ pub(crate) fn shutter(
         return Vec::new();
     }
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let camera = |at: f64| comp.active_camera(at).map(|l| l.id);
+    let own = camera(t);
     blur.offsets(blur.samples.min(SHUTTER_MOST as u32))
         .into_iter()
         .map(|off| {
             let at = t + off * dt;
-            (at, crate::track::camera_pose(doc, comp, at))
+            let seen = if camera(at) == own { at } else { t };
+            (at, crate::track::camera_pose(doc, comp, seen))
         })
         .collect()
 }
@@ -145,7 +151,11 @@ pub(crate) fn clouds(
         .find(|l| l.kind == LightKind::Parallel)
         .map(|l| {
             let axis = crate::build::shading::lighting_light(l, false).axis;
-            (axis.map(|v| -v), l.colour)
+            Sun {
+                to_sun: axis.map(|v| -v),
+                colour: l.colour,
+                shadow: l.shadow_darkness,
+            }
         });
     let clocks = lumit_core::group::retime::GroupClocks::new(comp);
     comp.layers
@@ -169,6 +179,7 @@ pub(crate) fn clouds(
             let place = crate::sim::smoke::box_place(&src, t);
             let corner = |c: glam::Vec4| c.truncate().to_array();
             let map = cloud::coverage_map(comp, l, inst).map(|m| m.id);
+            let material = &l.transform.material;
             Some((
                 l.id,
                 CloudLayer {
@@ -204,12 +215,35 @@ pub(crate) fn clouds(
                     endless: rows.endless,
                     fade_distance: rows.fade_distance,
                     blur: l.switches.motion_blur,
+                    casts: material.casts_shadows != ShadowMode::Off,
+                    accepts: material.accepts_shadows != ShadowMode::Off,
+                    hidden: material.casts_shadows == ShadowMode::Only,
                 },
                 map,
             ))
         })
         .take(MAX_CLOUDS)
         .collect()
+}
+
+fn takes(l: &CompLayerDraw) -> bool {
+    l.three_d
+        && l.material.accepts_shadows != LightingShadows::Off
+        && l.lights.iter().any(|g| g.shadow_darkness > 0.0)
+}
+
+fn airy(haze: &crate::haze::HazeLights) -> bool {
+    haze.lights
+        .iter()
+        .any(|(l, h)| h.amount > 0.0 && l.shadow_darkness > 0.0)
+}
+
+fn shades(haze: &crate::haze::HazeLights) -> bool {
+    haze.clouds.iter().any(CloudLayer::casts_shadow)
+}
+
+pub(crate) fn shades_any(haze: Option<&crate::haze::HazeLights>, layers: &[CompLayerDraw]) -> bool {
+    haze.is_some_and(shades) && layers.iter().any(takes)
 }
 
 impl Realiser<'_> {
@@ -236,6 +270,77 @@ impl Realiser<'_> {
         self.fx.cloud_map(&self.ctx, key, &picture)
     }
 
+    pub(crate) fn with_cloud_shades(
+        &self,
+        models: Option<ShadowMaps>,
+        haze: Option<&crate::haze::HazeLights>,
+        layers: &[CompLayerDraw],
+        grown: &[(f32, f32)],
+        view: ([f32; 3], (u32, u32)),
+    ) -> Option<ShadowMaps> {
+        let clouds = haze.and_then(|h| self.cloud_shades(h, layers, grown, view));
+        ShadowMaps::joined(models, clouds)
+    }
+
+    fn cloud_shades(
+        &self,
+        haze: &crate::haze::HazeLights,
+        layers: &[CompLayerDraw],
+        grown: &[(f32, f32)],
+        (eye, (width, height)): ([f32; 3], (u32, u32)),
+    ) -> Option<CloudShades> {
+        let airy = airy(haze);
+        if !shades(haze) || !crate::model::display().takes_shadows() {
+            return None;
+        }
+        let mut receivers: Vec<[f32; 3]> = Vec::new();
+        let seen = |l: &&CompLayerDraw| takes(l) || (airy && l.three_d);
+        for (l, g) in layers.iter().zip(grown).filter(|(l, _)| seen(l)) {
+            match crate::model_layer::corners(l) {
+                Some(model) => receivers.extend(model),
+                None => receivers.extend(crate::realise::lighting::corners_in_3d(l, *g)),
+            }
+        }
+        if airy {
+            let (w, h) = (width as f32, height as f32);
+            if receivers.is_empty() {
+                receivers.push([w * 0.5, h * 0.5, 0.0]);
+            }
+            let reach = w.max(h);
+            let end = |f: fn(f32, f32) -> f32, from: f32| {
+                [0, 1, 2].map(|k| receivers.iter().map(|p| p[k]).fold(from, f))
+            };
+            let (lo, hi) = (end(f32::min, f32::MAX), end(f32::max, f32::MIN));
+            receivers.extend((0..8).map(|k| {
+                [0, 1, 2].map(|a| {
+                    if k & (1 << a) == 0 {
+                        lo[a] - reach
+                    } else {
+                        hi[a] + reach
+                    }
+                })
+            }));
+            receivers.push(eye);
+        }
+        if receivers.is_empty() {
+            return None;
+        }
+        let maps = self.cloud_maps(haze);
+        self.fx.cloud_shades(
+            &self.ctx,
+            (&haze.clouds, &maps),
+            &receivers,
+            self.render_scale,
+        )
+    }
+
+    fn cloud_maps(&self, haze: &crate::haze::HazeLights) -> Vec<Option<CloudMap>> {
+        haze.maps
+            .iter()
+            .map(|m| m.as_deref().map(|d| self.cloud_map(d)))
+            .collect()
+    }
+
     pub(crate) fn cloud_gas(
         &self,
         haze: &crate::haze::HazeLights,
@@ -248,11 +353,7 @@ impl Realiser<'_> {
         if clouds.is_empty() {
             return None;
         }
-        let maps: Vec<Option<CloudMap>> = haze
-            .maps
-            .iter()
-            .map(|m| m.as_deref().map(|d| self.cloud_map(d)))
-            .collect();
+        let maps = self.cloud_maps(haze);
         let pose = camera.unwrap_or_else(|| {
             lumit_core::camera::default_pose(f64::from(width), f64::from(height))
         });
@@ -268,6 +369,7 @@ impl Realiser<'_> {
             }
         };
         let (ftw, fth) = lumit_gpu::composite::scaled_size(width, height, self.render_scale);
+        let lens = crate::haze::lens(&pose);
         let view_of = |pose: &lumit_core::model::CameraPose| {
             let [right, down, forward] = lumit_core::camera::axes(pose.rotation_deg);
             GasView {
@@ -289,6 +391,7 @@ impl Realiser<'_> {
                     0.0,
                     0.0,
                 ],
+                lens,
             }
         };
         let view = view_of(&pose);

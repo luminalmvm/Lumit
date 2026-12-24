@@ -50,7 +50,7 @@ mod planes;
 mod subtitles;
 pub mod webp;
 #[cfg(not(target_arch = "wasm32"))]
-use ahead::Ahead;
+use ahead::{Ahead, Picked};
 #[cfg(not(target_arch = "wasm32"))]
 use planes::{
     blank_frame, copy_pixels_into, copy_planar_f32_into, f32_to_i16, f32_to_i32, frame_len,
@@ -1032,17 +1032,16 @@ fn send_picture(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn pick_encoder(
-    video: &VideoSettings,
-    global_header: bool,
-) -> Option<(AVCodecContext, &'static str)> {
+fn pick_encoder(video: &VideoSettings, global_header: bool) -> Option<Picked> {
     // The ladder: prove each rung with a test encode, then open the real
     // context; a rung that proves but won't re-open also falls through.
-    let mut opened: Option<AVCodecContext> = None;
+    let mut opened: Option<(AVCodecContext, Option<Vec<u8>>)> = None;
     let picked = pick_first_working(encoder_candidates(video.codec), |name| {
-        match test_encode(name, video).and_then(|()| build_video_ctx(name, video, global_header)) {
-            Ok(ctx) => {
-                opened = Some(ctx);
+        let ready = test_encode(name, video)
+            .and_then(|headers| Ok((build_video_ctx(name, video, global_header)?, headers)));
+        match ready {
+            Ok(ready) => {
+                opened = Some(ready);
                 true
             }
             Err(e) => {
@@ -1055,7 +1054,9 @@ fn pick_encoder(
             }
         }
     });
-    opened.zip(picked)
+    opened
+        .zip(picked)
+        .map(|((ctx, headers), name)| (ctx, name, headers))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1066,7 +1067,7 @@ fn open_video(
     ahead: Option<Ahead>,
 ) -> Result<VideoTrack, MediaError> {
     let ready = ahead.and_then(|ahead| ahead.take(video, global_header));
-    let (ctx, encoder) = ready
+    let (ctx, encoder, driver_headers) = ready
         .or_else(|| pick_encoder(video, global_header))
         .ok_or_else(|| {
             MediaError::Ffmpeg(format!(
@@ -1081,6 +1082,9 @@ fn open_video(
         && matches!(output.oformat().name().to_bytes(), b"mp4" | b"mov");
     {
         let mut par = ctx.extract_codecpar();
+        if let Some(headers) = driver_headers.filter(|_| global_header) {
+            crate::vaapi::set_headers(&mut par, &headers)?;
+        }
         if apple_hevc {
             // SAFETY: `par` is a fresh copy this function owns, and the tag is
             // a plain field the muxer reads when the header is written.
@@ -1311,24 +1315,41 @@ fn build_video_ctx(
 /// NVIDIA driver, or the driver can be out of sessions). Errors mean "next
 /// rung, please", never a failed export.
 #[cfg(not(target_arch = "wasm32"))]
-fn test_encode(name: &str, v: &VideoSettings) -> Result<(), MediaError> {
+fn test_encode(name: &str, v: &VideoSettings) -> Result<Option<Vec<u8>>, MediaError> {
+    let mut headers = None;
+    let mut keep = |packet: &[u8]| {
+        if name == "hevc_vaapi" && headers.is_none() {
+            headers = crate::vaapi::hevc_headers(packet);
+        }
+    };
     let mut ctx = build_video_ctx(name, v, false)?;
     let blank = blank_frame(pix_fmt_for(v.codec, name), v.width, v.height)?;
     for n in 0..16 {
         let mut frame = crate::vaapi::to_device(&mut ctx, blank.clone())?;
         frame.set_pts(n);
         ctx.send_frame(Some(&frame))?;
-        discard_packets(&mut ctx, false)?;
+        read_packets(&mut ctx, false, &mut keep)?;
     }
     ctx.send_frame(None)?;
-    discard_packets(&mut ctx, true)
+    read_packets(&mut ctx, true, &mut keep)?;
+    Ok(headers)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn discard_packets(ctx: &mut AVCodecContext, at_eof: bool) -> Result<(), MediaError> {
+fn read_packets(
+    ctx: &mut AVCodecContext,
+    at_eof: bool,
+    seen: &mut impl FnMut(&[u8]),
+) -> Result<(), MediaError> {
     loop {
         match ctx.receive_packet() {
-            Ok(_) => {}
+            Ok(packet) => {
+                if let (false, Ok(len)) = (packet.data.is_null(), usize::try_from(packet.size)) {
+                    // SAFETY: the packet owns `size` readable bytes at `data`.
+                    #[allow(unsafe_code)]
+                    seen(unsafe { std::slice::from_raw_parts(packet.data, len) });
+                }
+            }
             Err(rsmpeg::error::RsmpegError::EncoderDrainError) if !at_eof => return Ok(()),
             Err(rsmpeg::error::RsmpegError::EncoderDrainError)
             | Err(rsmpeg::error::RsmpegError::EncoderFlushedError) => return Ok(()),

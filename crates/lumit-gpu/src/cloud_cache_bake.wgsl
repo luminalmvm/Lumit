@@ -275,7 +275,9 @@ fn gas_cache_trace(@builtin(global_invocation_id) id0: vec3<u32>) {
   let cell = gas_cell_index(id);
   if (gas_cache_occ[gas_cell_count() + cell] == 0u) { return; }
   let p = gas_cell_centre(id);
-  var a: array<vec2<f32>, 9>;
+  let base = cell * 5u;
+  var a: array<vec4<f32>, 5>;
+  for (var j = 0u; j < 5u; j = j + 1u) { a[j] = gas_cache_acc[base + j]; }
   for (var i = 0u; i < gas_cache_run.y; i = i + 1u) {
     var r: GasRng;
     r.s = gas_pcg(cell * 9781u + gas_pcg((gas_cache_run.x + i) * 6271u + 1u));
@@ -285,14 +287,13 @@ fn gas_cache_trace(@builtin(global_invocation_id) id0: vec3<u32>) {
     let w = vec3<f32>(rr * cos(ph), z, rr * sin(ph));
     let l = gas_bake_path(p, w, &r);
     let y = gas_sh9(w);
-    for (var j = 0u; j < 9u; j = j + 1u) { a[j] += l * y[j]; }
+    a[0] += l.x * vec4<f32>(y[0], y[1], y[2], y[3]);
+    a[1] += l.x * vec4<f32>(y[4], y[5], y[6], y[7]);
+    a[2] += vec4<f32>(l.x * y[8], l.y * vec3<f32>(y[0], y[1], y[2]));
+    a[3] += l.y * vec4<f32>(y[3], y[4], y[5], y[6]);
+    a[4] += l.y * vec4<f32>(y[7], y[8], 0.0, 0.0);
   }
-  let base = cell * 5u;
-  gas_cache_acc[base] += vec4<f32>(a[0].x, a[1].x, a[2].x, a[3].x);
-  gas_cache_acc[base + 1u] += vec4<f32>(a[4].x, a[5].x, a[6].x, a[7].x);
-  gas_cache_acc[base + 2u] += vec4<f32>(a[8].x, a[0].y, a[1].y, a[2].y);
-  gas_cache_acc[base + 3u] += vec4<f32>(a[3].y, a[4].y, a[5].y, a[6].y);
-  gas_cache_acc[base + 4u] += vec4<f32>(a[7].y, a[8].y, 0.0, 0.0);
+  for (var j = 0u; j < 5u; j = j + 1u) { gas_cache_acc[base + j] = a[j]; }
 }
 
 @compute @workgroup_size(4, 4, 4)

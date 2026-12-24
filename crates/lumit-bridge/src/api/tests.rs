@@ -4720,6 +4720,11 @@ fn row_frames(row: &LayerReference) -> Vec<(i64, i64)> {
     frames
 }
 
+fn clipboard() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(|p| p.into_inner())
+}
+
 /// A composition with one picture Sequence layer holding clips of seconds
 /// one to three of a file, end to end: the layer, and a clip's length in
 /// frames.
@@ -4811,6 +4816,7 @@ fn a_transition_overlaps_two_clips_and_its_edge_drags() {
 /// leaves its place and its trim in.
 #[test]
 fn paste_attributes_gives_the_look_and_keeps_the_place() {
+    let _clipboard = clipboard();
     use crate::api::cut::BridgeCutResult;
     let (_project, comp, top, join) = cut_row(2);
     let ids: Vec<Uuid> = row_clips(&top).iter().map(|c| c.id).collect();
@@ -4999,6 +5005,7 @@ fn a_cut_through_a_group_leaves_two_groups() {
 /// no layer to land on it makes one for the picture and one for the sound.
 #[test]
 fn a_paste_links_the_copies_to_each_other_and_answers_where_they_end() {
+    let _clipboard = clipboard();
     use crate::api::cut::BridgeCutResult;
     let (project, comp, top, length) = cut_row(1);
     // A sound row holding a clip of the same length, linked to the picture.
