@@ -446,7 +446,6 @@ fn a_file_saved_again_with_sound_is_heard() {
     wav.extend((data.len() as u32).to_le_bytes());
     wav.extend(data);
     std::fs::write(&path, wav).unwrap();
-    // What a file was is held for half a second.
     std::thread::sleep(std::time::Duration::from_millis(600));
     assert_eq!(heard(), 1);
 }

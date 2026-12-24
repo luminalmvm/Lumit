@@ -738,7 +738,6 @@ fn file_volume(
         to_comp * Mat4::from_translation(lo) * Mat4::from_scale((hi - lo).max(Vec3::splat(1e-6)))
     };
     let place = boxed(lo, hi);
-    // The whole file's box and not this frame's, or smoke thins out as it grows.
     let whole = boxed(scene.bounds.min.into(), scene.bounds.max.into());
     let longest = [whole.x_axis, whole.y_axis, whole.z_axis]
         .map(|a| a.truncate().length())

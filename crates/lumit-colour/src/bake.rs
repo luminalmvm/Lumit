@@ -265,8 +265,6 @@ pub fn bake(chain: &Chain, shaper: Shaper) -> Result<Artefact> {
     bake_cube(chain, table_domain(chain).unwrap_or(shaper))
 }
 
-/// The even spacing a chain that opens with a 3D table is sampled at: the
-/// table's own, so its samples are met rather than read between.
 fn table_domain(chain: &Chain) -> Option<Shaper> {
     let Some(Op::Lut3d { cube }) = chain.ops.first() else {
         return None;

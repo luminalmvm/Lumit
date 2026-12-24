@@ -1,10 +1,3 @@
-//! The region a planar or point track is confined to, moving with what is
-//! followed.
-//!
-//! The shape is drawn on one frame, and the tracker ends any feature that
-//! leaves its region. Held where it was drawn, the region would end every one
-//! of them as soon as the surface had crossed it.
-
 use crate::exclude::ExclusionMask;
 use crate::planar::{
     point_outlines, quad_outline, PlanarSettings, PlaneSteps, PointSettings, PointSteps, Quad,
@@ -16,19 +9,14 @@ enum Shape {
     Points(PointSteps, f64),
 }
 
-/// Drives a [`Tracker`]'s region from its own answer so far: set the region,
-/// push a frame, then [`Self::follow`] it.
 pub struct MovingRegion {
     shape: Shape,
     reference: i64,
-    /// Where the corners or points were on the last frame, and are expected to
-    /// be on the next.
     last: Vec<[f64; 2]>,
     next: Vec<[f64; 2]>,
 }
 
 impl MovingRegion {
-    /// The region of [`crate::planar::solve_planar`]'s surface.
     #[must_use]
     pub fn surface(
         reference: i64,
@@ -44,7 +32,6 @@ impl MovingRegion {
         }
     }
 
-    /// The region of [`crate::planar::solve_points`]' search boxes.
     #[must_use]
     pub fn points(
         reference: i64,
@@ -71,8 +58,6 @@ impl MovingRegion {
         ExclusionMask::from_contours(outlines, true)
     }
 
-    /// Move the region to where the shape should be on the frame after `frame`,
-    /// which the tracker has just been given. `false` once it is lost.
     pub fn follow(&mut self, tracker: &Tracker, frame: i64) -> bool {
         if frame <= self.reference {
             return true;
@@ -107,7 +92,6 @@ mod tests {
     const FRAMES: i64 = 40;
     const STEP: [f64; 2] = [8.0, 1.0];
 
-    /// A textured card on a plain wall, crossing the frame.
     fn card(frame: i64) -> Vec<f32> {
         let hash = |i: i64, j: i64| {
             let h = mix((i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (j as u64));

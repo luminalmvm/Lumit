@@ -1,8 +1,6 @@
 use super::*;
 use lumit_track::moving::MovingRegion;
 
-/// The region that follows what a planar or point track follows, and none for a
-/// job that is not confined to one.
 fn moving_region(kind: JobKind, first: i64, size: (usize, usize)) -> Option<MovingRegion> {
     match kind {
         JobKind::Planar { quad } => Some(MovingRegion::surface(

@@ -1,6 +1,5 @@
 use super::*;
 
-/// A textured card that slides right across a plain frame.
 struct Card;
 
 const CARD: Quad = [[30.0, 90.0], [130.0, 90.0], [30.0, 190.0], [130.0, 190.0]];

@@ -108,7 +108,6 @@ pub(super) fn places(
 ) -> Vec<Place> {
     let from = [s.from_x, s.from_y];
     let to = [s.to_x, s.to_y];
-    // The rows are in this raster's pixels already, and only the path is not.
     let (base, scale) = if !path.is_empty() {
         (path.clone(), px_scale)
     } else if s.shape == SHAPE_RING {

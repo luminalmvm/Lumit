@@ -1,6 +1,3 @@
-//! A tracked surface placed on the comp, and carried from there into the
-//! layer its keys are written to.
-
 use std::sync::Arc;
 
 use uuid::Uuid;
@@ -11,10 +8,8 @@ use crate::stabilise::motion::{apply, invert, Mat3};
 use crate::stabilise::place::layer_to_comp;
 use crate::time::Rational;
 
-/// The surface at one comp frame, in comp pixels.
 #[derive(Clone, Copy)]
 pub(super) struct Sample {
-    /// The target layer's own time, which its keys are at.
     pub time: Rational,
     at: f64,
     frame: i64,
@@ -26,13 +21,10 @@ fn carried(m: &Mat3, quad: Quad) -> Option<Quad> {
     Some([a?, b?, c?, d?])
 }
 
-/// `sample`'s corners in the pixels `space` takes to the comp's at its moment.
 pub(super) fn onto(sample: &Sample, space: impl Fn(f64) -> Option<Mat3>) -> Option<Quad> {
     carried(&invert(&space(sample.at)?)?, sample.quad)
 }
 
-/// The track's first frame, placed as the comp places it when it shows that
-/// frame, or the nearest one it does show.
 pub(super) fn reference(
     doc: &Arc<Document>,
     c: &Composition,

@@ -27,14 +27,10 @@ impl lumit_cache::ByteSized for Frame {
 
 type Stamp = Option<(u64, SystemTime)>;
 
-/// A file as it was when read, so one written again is read again, and what
-/// its heat was multiplied by.
 type File = (PathBuf, Stamp, u32);
 
 static KEPT: Mutex<Option<lumit_cache::ByteLru<File, Frame>>> = Mutex::new(None);
 
-/// A file's frames, until its folder changes, and what their heat is multiplied
-/// by, until one of the three it is read from does.
 #[derive(Default)]
 struct FrameList {
     folder: Stamp,
