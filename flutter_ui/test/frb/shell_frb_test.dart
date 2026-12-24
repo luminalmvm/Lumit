@@ -4,17 +4,20 @@
 // against it. The palette's ranking is pure and is tested as a function, because
 // what matters about it is which command comes first — not how it is drawn.
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, MethodChannel;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/shell/command_palette_frb.dart';
 import 'package:lumit_flutter/shell/export_dialog_frb.dart';
 import 'package:lumit_flutter/shell/export_queue_frb.dart';
+import 'package:lumit_flutter/shell/menu_bar_frb.dart' show saveProjectFrb;
 import 'package:lumit_flutter/shell/recovery_dialog_frb.dart';
 import 'package:lumit_flutter/shell/settings_window_frb.dart';
 import 'package:lumit_flutter/shell/activity.dart';
@@ -194,6 +197,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(
           find.byKey(const ValueKey('settings-disk-folder')), findsOneWidget);
+
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/file_selector'),
+          (call) async => '/a/cache');
+      addTearDown(() => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+              const MethodChannel('plugins.flutter.io/file_selector'), null));
+      await tester.tap(find.byKey(const ValueKey('settings-disk-scope')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('This project').last);
+      await tester.pumpAndSettle();
+      final own = p.state.project!.cacheLocation();
+      expect((own?.location, own?.folder),
+          (BridgeCacheLocation.custom, '/a/cache'));
 
       // Leave the engine on its default, since the location is process-wide.
       setDiskCacheLocation(location: BridgeCacheLocation.appData, folder: '');
@@ -496,6 +513,58 @@ void main() {
         isNull,
       );
     });
+
+    testWidgets('an autosave that will not open leaves the edits to restore',
+        (tester) async {
+      final p = freshProject();
+      final dir = Directory.systemTemp.createTempSync('lumit-recover-bad');
+      final path = '${dir.path}/scene.lum';
+      await tester.runAsync(() => p.state.project!.save(path: path));
+      p.state.project!.newComposition(name: 'Scene');
+      final autosave = p.state.project!.autosave(projectPath: path, keep: 3);
+      File(autosave).writeAsStringSync('not a project');
+      expect(p.state.project!.endedBadly(), isTrue);
+
+      await tester.pumpWidget(hostPanel(
+        child: Builder(builder: (context) {
+          return HouseButton(
+            key: const ValueKey('recover'),
+            onPressed: () => showRecoveryDialogFrb(
+                context: context,
+                state: p.state,
+                projectPath: path,
+                crashed: true),
+            child: const Text('Recover'),
+          );
+        }),
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(700, 600),
+      ));
+      await tester.tap(find.byKey(const ValueKey('recover')));
+      await tester.pumpAndSettle();
+      final button = find.byKey(const ValueKey('recover-autosave'));
+      await tester.tap(button);
+      await tester.pump(const Duration(seconds: 1));
+      expect(button, findsNothing);
+      await settleFrb(tester, until: () => button.evaluate().isNotEmpty);
+      expect(button, findsOneWidget);
+      expect(p.state.project!.endedBadly(), isTrue);
+    });
+
+    testWidgets('saving an autosave asks where to', (tester) async {
+      final p = freshProject();
+      final dir = Directory.systemTemp.createTempSync('lumit-save-autosave');
+      final path = '${dir.path}/scene.lum';
+      final copy = '${dir.path}/autosaves/scene.autosave-1.lum';
+      Directory('${dir.path}/autosaves').createSync();
+      await tester.runAsync(() async {
+        await p.state.project!.save(path: copy);
+        await saveProjectFrb(p.state, p.uiState, picker: () async => path);
+      });
+      expect(p.state.project!.path(), path);
+      expect(p.uiState.workspace.recentProjects.first, path);
+    });
   }, skip: !engineAvailable);
 
   group('Unsaved changes (frb)', () {
@@ -530,6 +599,9 @@ void main() {
       await tester.pump();
       expect(identical(state.project, clean), isFalse);
       expect(question, findsNothing);
+      state.busyCancel.value = () {};
+      expect(await quit(), AppExitResponse.cancel);
+      state.busyCancel.value = null;
       expect(await quit(), AppExitResponse.exit);
 
       state.project!.newComposition(name: 'Scene');
@@ -558,6 +630,27 @@ void main() {
       expect(answer, isNull, reason: 'the window waits for the answer');
       await cancel();
       expect(answer, AppExitResponse.cancel);
+
+      final exporting = Completer<bool>();
+      var asked = 0;
+      state.askQuitExporting = () {
+        asked++;
+        return exporting.future;
+      };
+      final first = tester.binding.handleRequestAppExit();
+      expect(await quit(), AppExitResponse.cancel);
+      expect(asked, 1);
+      exporting.complete(false);
+      await tester.pumpAndSettle();
+      expect(await first, AppExitResponse.cancel);
+
+      var stopped = 0;
+      state.askQuitExporting = () async => true;
+      state.stopExporting = () async => stopped++;
+      tester.binding.handleRequestAppExit().then((a) => answer = a);
+      await tester.pumpAndSettle();
+      await cancel();
+      expect(stopped, 0);
 
       final dir = Directory.systemTemp.createTempSync('lumit-unsaved');
       addTearDown(() => dir.deleteSync(recursive: true));
@@ -890,7 +983,10 @@ void main() {
 
     testWidgets('a preset saves, applies and is forgotten again',
         (tester) async {
-      await open(tester);
+      final target = '${Directory.systemTemp.path}/kept.mp4';
+      await open(tester, picker: () async => target);
+      await tester.tap(find.byKey(const ValueKey('export-choose')));
+      await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const ValueKey('export-preset-more')));
       await tester.pumpAndSettle();
@@ -920,6 +1016,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('PNG image sequence'), findsOneWidget,
           reason: 'the preset carried the format it was saved with');
+      expect(find.text('kept.png'), findsOneWidget,
+          reason: 'and the file is named for it');
 
       await tester.tap(find.byKey(const ValueKey('export-preset-more')));
       await tester.pumpAndSettle();
@@ -931,6 +1029,50 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('export-close')));
       await tester.pumpAndSettle();
+    });
+
+    testWidgets('a preset with no size or rate of its own takes the comp\'s',
+        (tester) async {
+      await open(tester);
+      Future<void> tap(Finder at) async {
+        await tester.ensureVisible(at);
+        await tester.pumpAndSettle();
+        await tester.tap(at);
+        await tester.pumpAndSettle();
+      }
+
+      Future<BridgeExportSpec> saved(String name) async {
+        await tap(find.byKey(const ValueKey('export-preset-save-as')));
+        await tester.enterText(
+            find.byKey(const ValueKey('export-preset-name')), name);
+        await tap(find.byKey(const ValueKey('export-preset-save')));
+        addTearDown(() => exportPresetDelete(name: name));
+        return exportPresetGet(name: name)!;
+      }
+
+      for (final preset in ['YouTube 1440p60', 'Master']) {
+        await tap(find.byKey(const ValueKey('export-preset')));
+        await tap(find.text(preset).last);
+      }
+      final own = await saved('Own size');
+      expect((own.width, own.height, own.fps), (0, 0, 0.0));
+
+      await tap(find.byKey(const ValueKey('export-resize')));
+      expect((await saved('Resized')).width, greaterThan(0));
+      for (final width in ['854', '1920']) {
+        await tap(find.byKey(const ValueKey('export-resize-width')));
+        await tester.enterText(
+            find.descendant(
+                of: find.byKey(const ValueKey('export-resize-width')),
+                matching: find.byType(EditableText)),
+            width);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+      }
+      final resized = await saved('Resized again');
+      expect((resized.width, resized.height), (1920, 1080));
+
+      await tap(find.byKey(const ValueKey('export-close')));
     });
 
     /// Every row that was drawn dead is a setting now. Changing each one and
@@ -1264,6 +1406,11 @@ void main() {
       expect(find.byType(WelcomeScreenFrb), findsOneWidget);
       expect(find.byType(LumitAppView), findsNothing,
           reason: 'and the shell is not behind it');
+
+      await tester.runAsync(() => p.state.openProject('/nowhere/none.lum'));
+      await tester.pump(const Duration(seconds: 1));
+      expect(
+          find.text(l10n.couldNotOpen('/nowhere/none.lum')), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('welcome-card-new')));
       await tester.pumpAndSettle();

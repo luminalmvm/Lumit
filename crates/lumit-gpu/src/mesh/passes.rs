@@ -8,7 +8,7 @@ use super::setup::{texture_entry, uniform_entry};
 use super::{DrawUniform, GpuModel, Vertex, DEPTH};
 use crate::composite::scaled_size;
 use crate::fx::FxEngine;
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 use glam::{Mat3, Mat4, Vec3};
 use lumit_scene::pose::Pose;
 use lumit_scene::ModelScene;
@@ -99,7 +99,7 @@ const PLANE: usize = 2;
 impl PassFx {
     fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let shader = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("mesh-pass"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../mesh_pass.wgsl").into()),
         });
@@ -218,11 +218,7 @@ enum PassDraw<'a> {
     Part(u32, usize, usize, bool),
 }
 
-type Drawn<'a> = (
-    &'a PassModel<'a>,
-    Arc<GpuModel>,
-    Vec<(wgpu::BindGroup, bool, bool, wgpu::BindGroup)>,
-);
+type Drawn<'a> = (&'a PassModel<'a>, Arc<GpuModel>, Vec<super::look::Surface>);
 
 impl FxEngine {
     /// One pass of a scene at render size, in the working format, or sixteen
@@ -297,7 +293,7 @@ impl FxEngine {
                     f32::from(u8::from(mirrored)),
                     id,
                 );
-                let both = mirrored || materials.get(p.material).is_some_and(|m| m.2);
+                let both = mirrored || materials.get(p.material).is_some_and(|m| m.double);
                 draws.push((m.group, PassDraw::Part(offset, which, k, both)));
             }
         }
@@ -497,12 +493,8 @@ impl FxEngine {
                         let material = drawn
                             .zip(p)
                             .and_then(|((_, _, all), p)| all.get(p.material));
-                        if let (
-                            Some((_, model, _)),
-                            Some(p),
-                            Some((look, _, _, samplers)),
-                            Some(pose),
-                        ) = (drawn, p, material, posed.get(*m))
+                        if let (Some((_, model, _)), Some(p), Some(surface), Some(pose)) =
+                            (drawn, p, material, posed.get(*m))
                         {
                             if bound != Some(*m) {
                                 bound = Some(*m);
@@ -514,8 +506,8 @@ impl FxEngine {
                             }
                             pass.set_pipeline(&pipelines[usize::from(*both)]);
                             pass.set_bind_group(0, &frame_group, &[*offset]);
-                            pass.set_bind_group(1, look, &[]);
-                            pass.set_bind_group(2, samplers, &[]);
+                            pass.set_bind_group(1, &surface.group, &[]);
+                            pass.set_bind_group(2, &surface.samplers, &[]);
                             let base = pose.bind(&mut pass, p, 0, &mut rest);
                             pass.draw_indexed(p.first..p.first + p.count, base, 0..1);
                         }

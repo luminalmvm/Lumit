@@ -282,8 +282,10 @@ pub fn is_lottie_file(path: String) -> bool {
     if ext != "json" {
         return false;
     }
-    let Ok(json) = lumit_ingress::read_capped(path, lumit_lottie::import::LIMITS.bytes) else {
-        return false;
+    let json = match lumit_ingress::read_capped(path, lumit_lottie::import::LIMITS.bytes) {
+        Ok(json) => json,
+        Err(lumit_ingress::IngressError::FileTooLarge { .. }) => return true,
+        Err(_) => return false,
     };
     let json = json.strip_prefix("\u{feff}".as_bytes()).unwrap_or(&json);
     if json.trim_ascii_start().first() != Some(&b'{') {

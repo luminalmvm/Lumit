@@ -40,6 +40,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -63,6 +64,7 @@ import 'transform_rows_frb.dart' show writeScalar;
 import 'viewer_gizmo.dart';
 import 'viewer_shape_layer.dart' show ShapeSpace;
 import 'viewer_tool_cursor.dart';
+import '../widgets/drag_escape.dart';
 import '../widgets/escape_ladder.dart';
 import 'viewer_layer_map.dart';
 
@@ -197,7 +199,7 @@ int characterIndexOf(String text, int utf16) {
   return characters;
 }
 
-int utf16OffsetOf(String text, int characters) {
+int utf16OffsetOf(String text, int characters, {bool forward = false}) {
   var offset = 0;
   var seen = 0;
   for (final rune in text.runes) {
@@ -205,14 +207,15 @@ int utf16OffsetOf(String text, int characters) {
     offset += rune > 0xFFFF ? 2 : 1;
     seen++;
   }
-  return offset;
+  final within = CharacterRange.at(text, offset);
+  return within.stringBeforeLength + (forward ? within.current.length : 0);
 }
 
 /// The word round UTF-16 offset [at] in [text], which a double-click selects.
 /// A run of letters and digits, a run of spaces, or one other character.
 TextSelection wordAround(String text, int at) {
   if (text.isEmpty) return const TextSelection.collapsed(offset: 0);
-  final word = RegExp(r'[\p{L}\p{N}_]', unicode: true);
+  final word = RegExp(r'[\p{L}\p{M}\p{N}_]', unicode: true);
   final space = RegExp(r'\s');
   int classOf(int i) {
     final c = text[i];
@@ -224,15 +227,12 @@ TextSelection wordAround(String text, int at) {
   final i = at.clamp(0, text.length - 1);
   final kind = classOf(i);
   if (kind == 2) {
-    // A character outside the basic plane, an emoji for one, is two code
-    // units here. Half of one is no character at all, and typing over it
-    // leaves the other half behind.
-    bool high(int at) => (text.codeUnitAt(at) & 0xFC00) == 0xD800;
-    bool low(int at) => (text.codeUnitAt(at) & 0xFC00) == 0xDC00;
-    var (from, to) = (i, i + 1);
-    if (low(i) && i > 0 && high(i - 1)) from--;
-    if (high(i) && to < text.length && low(to)) to++;
-    return TextSelection(baseOffset: from, extentOffset: to);
+    // An emoji is several code units here. Part of one is no character at
+    // all, and typing over it leaves the rest behind.
+    final whole = CharacterRange.at(text, i, i + 1);
+    final from = whole.stringBeforeLength;
+    return TextSelection(
+        baseOffset: from, extentOffset: from + whole.current.length);
   }
   var start = i;
   var end = i + 1;
@@ -344,6 +344,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
   /// the box new text will wrap to.
   bool _dragAllowed(int buttons) => buttons == kPrimaryButton;
 
+  final DragEscape _boxEscape = DragEscape();
   Offset? _boxFrom;
   Offset? _boxTo;
 
@@ -351,11 +352,14 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
 
   void _dragStart(Offset at) {
     if (_pressOnText) return _dragTo(at);
+    _boxEscape.begin(_dropBox);
     setState(() {
       _boxFrom = _lastClickPos ?? at;
       _boxTo = at;
     });
   }
+
+  void _dropBox() => setState(() => _boxFrom = _boxTo = null);
 
   void _dragUpdate(Offset at) {
     if (_boxFrom == null) return _dragTo(at);
@@ -364,6 +368,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
 
   void _dragEnd() {
     _dragUnit = null;
+    _boxEscape.end();
     final from = _boxFrom;
     final to = _boxTo;
     if (from == null || to == null) return;
@@ -409,7 +414,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
   /// field and not here: a handler here cannot keep a key from the field, and
   /// the field would move its own caret after the engine's had been placed.
   bool _onKey(KeyEvent event) {
-    if (!_editingNow || event is KeyUpEvent) return false;
+    if (!_editingNow || composingInField) return false;
     if (event is! KeyDownEvent) return false;
     final keys = HardwareKeyboard.instance;
     final enter = event.logicalKey == LogicalKeyboardKey.enter ||
@@ -444,37 +449,48 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
         (vertical ? LogicalKeyboardKey.arrowRight : LogicalKeyboardKey.arrowUp);
     final down = key ==
         (vertical ? LogicalKeyboardKey.arrowLeft : LogicalKeyboardKey.arrowDown);
-    final home = key == LogicalKeyboardKey.home;
-    final end = key == LogicalKeyboardKey.end;
+    final keys = HardwareKeyboard.instance;
+    final command = defaultTargetPlatform == TargetPlatform.macOS &&
+        !vertical &&
+        keys.isMetaPressed &&
+        !keys.isControlPressed &&
+        !keys.isAltPressed;
+    final erase = command && key == LogicalKeyboardKey.backspace;
+    final home = erase ||
+        key == LogicalKeyboardKey.home ||
+        command && key == LogicalKeyboardKey.arrowLeft;
+    final end = key == LogicalKeyboardKey.end ||
+        command && key == LogicalKeyboardKey.arrowRight;
     final left = key ==
         (vertical ? LogicalKeyboardKey.arrowUp : LogicalKeyboardKey.arrowLeft);
     final right = key ==
         (vertical ? LogicalKeyboardKey.arrowDown : LogicalKeyboardKey.arrowRight);
     if (!(up || down || home || end || left || right)) return false;
-    final keys = HardwareKeyboard.instance;
-    if (keys.isControlPressed || keys.isMetaPressed || keys.isAltPressed) {
+    if (!(command && (home || end)) &&
+        (keys.isControlPressed || keys.isMetaPressed || keys.isAltPressed)) {
       return false;
     }
     final block = _block;
     final selection = _controller.selection;
     if (block == null || !selection.isValid) return false;
+    if (erase && !selection.isCollapsed) return false;
     final text = _controller.text;
     final here =
         caretPlace(block, characterIndexOf(text, selection.extentOffset));
     final line = block.lines[here.line];
     final int target;
-    if (left || right) {
-      final index = characterIndexOf(text, selection.extentOffset);
+    final index = characterIndexOf(text, selection.extentOffset);
+    if (home) {
+      target = line.start;
+    } else if (end) {
+      target = line.start + line.carets.length - 1;
+    } else if (left || right) {
       final length = characterIndexOf(text, text.length);
       final step =
           caretBeside(block, index, right: right, length: length) ??
               (vertical ? (index + (right ? 1 : -1)).clamp(0, length) : null);
       if (step == null) return false;
       target = step;
-    } else if (home) {
-      target = line.start;
-    } else if (end) {
-      target = line.start + line.carets.length - 1;
     } else if (up && here.line == 0) {
       target = 0;
     } else if (down && here.line == block.lines.length - 1) {
@@ -483,7 +499,12 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
       final next = block.lines[here.line + (down ? 1 : -1)];
       target = next.start + nearestGapOn(next, here.x);
     }
-    final offset = utf16OffsetOf(text, target);
+    final offset = utf16OffsetOf(text, target, forward: target > index);
+    if (erase) {
+      _controller.value = _controller.value
+          .replaced(TextRange(start: offset, end: selection.extentOffset), '');
+      return true;
+    }
     _controller.selection = keys.isShiftPressed
         ? selection.extendTo(TextPosition(offset: offset))
         : TextSelection.collapsed(offset: offset);
@@ -543,6 +564,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     HardwareKeyboard.instance.removeHandler(_onKey);
     _escapeRelease?.call();
     _escapeRelease = null;
+    _boxEscape.dispose();
     widget.state.heldTyping.remove(_finish);
     _clearLive();
     _tick.cancel();
@@ -668,7 +690,10 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
                   ..onStart = ((d) => _dragStart(d.localPosition))
                   ..onUpdate = ((d) => _dragUpdate(d.localPosition))
                   ..onEnd = ((_) => _dragEnd())
-                  ..onCancel = (() => setState(() => _boxFrom = _boxTo = null)),
+                  ..onCancel = (() {
+                    _boxEscape.end();
+                    _dropBox();
+                  }),
               ),
               TapGestureRecognizer:
                   GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
@@ -1014,6 +1039,9 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     // Keyed words are typed at the playhead: the edit opens on the word shown
     // there, and the preview and the write treat it as the layer's own words.
     final keyed = document.keys != null;
+    if (keyed && widget.uiState.playing.value) {
+      widget.uiState.stopPlayback(restorePlayhead: false);
+    }
     final text = keyed
         ? layer.textAt(frame: widget.uiState.playheadFrame.value)
         : document.text;

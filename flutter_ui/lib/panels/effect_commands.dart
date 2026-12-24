@@ -23,12 +23,19 @@ import '../l10n/strings.dart';
 import '../state/clipboard.dart';
 import '../state/external_links.dart';
 import '../state/layer_bounds.dart' show geometryOptionsNames;
+import '../state/workspace.dart' show writeWhole;
 import '../widgets/controls.dart';
 import 'control_rows.dart' show layerControlRow;
 import 'effect_param_row_frb.dart';
 import 'layer_fold_frb.dart' show asOneUndoStep;
 import 'param_row_menu.dart' show menuGroups;
 import 'preset_save.dart' show askPresetName, presetPathFor;
+
+typedef PickedEffect = ({
+  LayerReference layer,
+  BridgeEffectInstanceInfo info,
+  bool style,
+});
 
 /// One effect, on whichever list holds it, and everything its menu can do.
 ///
@@ -45,6 +52,7 @@ class EffectCommands {
     this.material = false,
     this.group,
     this.clip,
+    this.picked,
   });
 
   final BridgeEffectInstanceInfo info;
@@ -67,6 +75,8 @@ class EffectCommands {
   final UuidValue? group;
   final UuidValue? clip;
 
+  final List<PickedEffect> Function()? picked;
+
   bool get onStack => !style && !inputs && group == null && clip == null;
 
   List<BridgeEffectInstance> instances() {
@@ -81,21 +91,36 @@ class EffectCommands {
     };
   }
 
-  /// This effect and the rest of the picked run it's part of, in stack order.
-  /// A style, the Inputs and a group's or a clip's effect are never in a run.
-  List<BridgeEffectInstance> _handles(BuildContext context) {
-    if (!onStack) {
+  /// This effect and the ones picked with it, from [picked] where the surface
+  /// picks across layers. The Inputs, a group's and a clip's are never in a run.
+  List<PickedEffect> _run(BuildContext context, {bool here = false}) {
+    final held = here ? const <PickedEffect>[] : picked?.call() ?? const [];
+    if (held.any((p) => p.info.id == info.id)) return held;
+    final alone = [(layer: layer, info: info, style: style)];
+    if (!onStack) return alone;
+    final ui = Provider.of<LumitUiState>(context, listen: false);
+    final ids = ui.effectsToCopy(layer, info.id);
+    final entry = ui.model.byId(layer.internallayerId);
+    final run = [
+      for (final e in entry?.info.effects ?? const <BridgeEffectInstanceInfo>[])
+        if (ids.contains(e.id)) (layer: layer, info: e, style: false),
+    ];
+    return run.any((p) => p.info.id == info.id) ? run : alone;
+  }
+
+  List<(LayerReference, BridgeEffectInstance)> _handles(BuildContext context,
+      {bool here = false}) {
+    final run = _run(context, here: here);
+    if (run.length == 1) {
       return [
-        for (final candidate in instances())
-          if (candidate.id() == info.id) candidate,
+        for (final e in instances())
+          if (e.id() == info.id) (layer, e),
       ];
     }
-    final ids = Provider.of<LumitUiState>(context, listen: false)
-        .effectsToCopy(layer, info.id)
-        .toSet();
     return [
-      for (final candidate in layer.getEffects())
-        if (ids.contains(candidate.getInfo().id)) candidate,
+      for (final (on, style) in {for (final p in run) (p.layer, p.style)})
+        for (final e in style ? on.getStyles() : on.getEffects())
+          if (run.any((p) => p.info.id == e.id())) (on, e),
     ];
   }
 
@@ -106,7 +131,15 @@ class EffectCommands {
         info.rowOptions,
       );
 
-  bool get atDefault {
+  bool get atDefault => _atDefault(info, layer, rows);
+
+  bool _runAtDefault(BuildContext context) => _run(context).every((p) =>
+      p.info.id == info.id
+          ? atDefault
+          : _atDefault(p.info, p.layer, instanceParameters(p.info)));
+
+  static bool _atDefault(BridgeEffectInstanceInfo info, LayerReference layer,
+      List<BridgeParamInfo> rows) {
     final held = {for (final v in info.values) v.id: v.value};
     for (final param in rows) {
       final fallback = defaultEffectValue(param.kind);
@@ -122,12 +155,15 @@ class EffectCommands {
   }
 
   /// Run [op] on each of the handles, in stack order, as one undo step.
-  void withEach(BuildContext context, void Function(BridgeEffectInstance) op,
-      {bool reversed = false, String? name}) {
-    final handles = _handles(context);
+  void withEach(BuildContext context,
+      void Function(LayerReference layer, BridgeEffectInstance effect) op,
+      {bool reversed = false, bool here = false, String? name}) {
+    final handles = _handles(context, here: here);
     asOneUndoStep(Provider.of<LumitState>(context, listen: false).project, () {
-      for (final handle in reversed ? handles.reversed : handles) {
-        op(handle);
+      for (final (on, handle) in reversed ? handles.reversed : handles) {
+        try {
+          op(on, handle);
+        } catch (_) {}
       }
     }, name: name);
   }
@@ -135,7 +171,7 @@ class EffectCommands {
   /// On or off. All of them take this effect's new state rather than each
   /// flipping its own, so a run of mixed ticks comes out even.
   void setEnabled(BuildContext context, bool on) {
-    withEach(context, (e) => layer.setEffectEnabled(effect: e, enabled: on));
+    withEach(context, (layer, e) => layer.setEffectEnabled(effect: e, enabled: on));
     onStackChanged();
   }
 
@@ -166,40 +202,47 @@ class EffectCommands {
       onStackChanged();
       return;
     }
-    final run = {for (final e in _handles(context)) e.id()};
-    final stack = instances();
-    for (final instance in stack) {
-      final head = instance.getInfo().partOf;
-      if (!run.contains(instance.id()) && !run.contains(head)) continue;
-      final name = instance.getInfo().name;
-      final params =
-          instance.id() == info.id ? rows : cachedListParameters(name);
-      // A point a new effect centres on its layer goes back to that centre.
-      final seeded = onStack
-          ? {for (final v in layer.seededDefaults(name: name)) v.id: v.value}
-          : const <String, BridgeEffectValue>{};
-      for (final param in params) {
-        if (seeded[param.id] ?? defaultEffectValue(param.kind)
-            case final value?) {
-          instance.setValue(id: param.id, value: value);
+    final run = _run(context);
+    final ids = {for (final p in run) p.info.id};
+    asOneUndoStep(Provider.of<LumitState>(context, listen: false).project, () {
+      for (final (on, style) in {for (final p in run) (p.layer, p.style)}) {
+        try {
+          final stack = run.length == 1
+              ? instances()
+              : style
+                  ? on.getStyles()
+                  : on.getEffects();
+          for (final instance in stack) {
+            final now = instance.getInfo();
+            if (!ids.contains(now.id) && !ids.contains(now.partOf)) continue;
+            final params = now.id == info.id ? rows : instanceParameters(now);
+            // A point a new effect centres on its layer goes back to that centre.
+            final seeded = {
+              for (final v in on.seededDefaults(effect: now.id)) v.id: v.value
+            };
+            for (final param in params) {
+              if (seeded[param.id] ?? defaultEffectValue(param.kind)
+                  case final value?) {
+                instance.setValue(id: param.id, value: value);
+              }
+            }
+          }
+          on.setEffects(effects: stack);
+        } catch (_) {
+          // The stack changed under us; re-reading is the recovery.
         }
       }
-    }
-    try {
-      layer.setEffects(effects: stack);
-    } catch (_) {
-      // The stack changed under us; re-reading is the recovery.
-    }
+    });
     onStackChanged();
   }
 
-  void remove(BuildContext context) {
+  void remove(BuildContext context, {bool here = false}) {
     final names = [
-      for (final e in _handles(context))
+      for (final (_, e) in _handles(context, here: here))
         e.getInfo().customName ?? effectLabelOf(e.getInfo().name),
     ];
-    withEach(context, (e) => layer.removeEffect(effect: e),
-        name: deleteStepName(names));
+    withEach(context, (layer, e) => layer.removeEffect(effect: e),
+        here: here, name: deleteStepName(names));
     onStackChanged();
   }
 
@@ -207,7 +250,7 @@ class EffectCommands {
     final at = Provider.of<LumitUiState>(context, listen: false)
         .playheadFrame
         .value;
-    withEach(context, (e) {
+    withEach(context, (layer, e) {
       if (e.getInfo().name != info.name) return;
       layer.applyEffectPreset(effect: e, preset: preset, atFrame: at);
     });
@@ -227,7 +270,7 @@ class EffectCommands {
       return;
     }
     if (!context.mounted) return;
-    withEach(context, (e) {
+    withEach(context, (layer, e) {
       if (e.getInfo().name != info.name) return;
       try {
         layer.applySavedPreset(effect: e, text: text, atFrame: at);
@@ -252,13 +295,15 @@ class EffectCommands {
     onStackChanged();
   }
 
-  void _copy(BuildContext context) {
+  bool _copy(BuildContext context) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     try {
       ui.copyEffectsToClipboard(
         layer.copyEffects(effects: ui.effectsToCopy(layer, info.id)),
       );
+      return true;
     } catch (_) {
+      return false;
     }
   }
 
@@ -273,12 +318,16 @@ class EffectCommands {
     if (path == null) return;
     final name = path.split(RegExp(r'[/\\]')).last.replaceAll('.$kind', '');
     try {
-      File(path).writeAsStringSync(material
+      writeWhole(File(path), material
           ? materialPreset(
               material: instances().firstWhere((e) => e.id() == info.id),
               name: name)
           : layer.savePreset(name: name, only: info.id));
     } catch (_) {
+      if (context.mounted) {
+        Provider.of<LumitState>(context, listen: false)
+            .postNotice(l10n.particleSaveFailed, error: true);
+      }
       return;
     }
     ui.presetsChanged.value++;
@@ -349,6 +398,12 @@ class EffectCommands {
     final count = stack.length;
     final id = info.id;
     final ui = Provider.of<LumitUiState>(context, listen: false);
+    final run = onStack ? ui.effectsToCopy(layer, id).toSet() : {id};
+    final picks = [
+      for (final (i, e) in stack.indexed)
+        if (run.contains(e.id())) i
+    ];
+    final (first, last) = (picks.first, picks.last);
     final locked =
         ui.model.byId(layer.internallayerId)?.info.switches.locked ?? false;
     final presets = [
@@ -393,11 +448,12 @@ class EffectCommands {
       // ends up in front of the others: an upward move therefore takes the
       // bottom-most first and a downward one the topmost, and either way the
       // run arrives together with its own order intact.
-      withEach(context, (e) => layer.reorderEffect(effect: e, newIndex: to),
-          reversed: to <= index);
+      withEach(context, (layer, e) => layer.reorderEffect(effect: e, newIndex: to),
+          reversed: to <= index, here: true);
       onStackChanged();
     }
 
+    final resting = _runAtDefault(context);
     showLumitPopup<void>(
       context: context,
       position: at,
@@ -434,7 +490,7 @@ class EffectCommands {
                       enabled: !locked),
                 if (!material)
                   row('reset', l10n.reset, () => reset(context),
-                      enabled: !atDefault && !locked,
+                      enabled: !resting && !locked,
                       ticked: inputs ? null : false),
                 if (onOff != null)
                   row(
@@ -449,8 +505,7 @@ class EffectCommands {
               [
                 if (copies) ...[
                   row('cut', l10n.menuCut, () {
-                    _copy(context);
-                    remove(context);
+                    if (_copy(context)) remove(context, here: true);
                   }, action: 'edit.cut', ticked: false, enabled: !locked),
                   row('copy', l10n.menuCopy, () => _copy(context),
                       action: 'edit.copy', ticked: false),
@@ -494,14 +549,14 @@ class EffectCommands {
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            if (index > 0) ...[
-                              step('up', l10n.moveUp, index - 1),
+                            if (first > 0)
+                              step('up', l10n.moveUp, first - 1),
+                            if (last >= picks.length)
                               step('top', l10n.moveToTop, 0),
-                            ],
-                            if (index < count - 1) ...[
-                              step('down', l10n.moveDown, index + 1),
+                            if (last < count - 1)
+                              step('down', l10n.moveDown, last + 1),
+                            if (first < count - picks.length)
                               step('bottom', l10n.moveToBottom, count - 1),
-                            ],
                           ],
                         ),
                       );

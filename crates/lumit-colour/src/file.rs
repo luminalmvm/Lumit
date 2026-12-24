@@ -21,7 +21,8 @@ const TABLE_FILE_BYTES: u64 = 256 << 20;
 /// Read a table file into a chain. `path` is used for the grammar and for the
 /// sentence any refusal shows.
 pub fn load(path: &Path) -> Result<Chain> {
-    let text = lumit_ingress::read_to_string_capped(path, TABLE_FILE_BYTES)?;
+    let text = lumit_ingress::read_capped(path, TABLE_FILE_BYTES)?;
+    let text = lumit_core::text_file::text_of(&text);
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -93,6 +94,13 @@ pub fn parse(name: &str, extension: &str, text: &str) -> Result<Chain> {
     })
 }
 
+pub(crate) fn graded(mut chain: Chain, asc: bool) -> Chain {
+    if let ([Op::Cdl { params, .. }], true) = (&mut chain.ops[..], asc) {
+        params.clamp = true;
+    }
+    chain
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
@@ -131,6 +139,15 @@ mod tests {
             &chain.ops[0],
             Op::Cdl { params, .. } if params.slope == [1.1, 1.0, 0.9]
         ));
+
+        let cdl = format!(
+            r#"<ColorDecisionList xmlns="urn:ASC:CDL:v1.01">
+          <InputDescription>Log</InputDescription>
+          <ViewingDescription>A projector</ViewingDescription>
+          <ColorDecision><MediaRef ref="A001C001.mov"/>{cc}</ColorDecision></ColorDecisionList>"#
+        );
+        let chain = parse("shot.cdl", "cdl", &cdl).expect("parses");
+        assert_eq!(chain.ops.len(), 1);
 
         let err = parse("empty.cdl", "cdl", "<ColorDecisionList/>");
         assert!(matches!(err, Err(ColourError::Parse { .. })), "{err:?}");

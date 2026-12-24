@@ -149,19 +149,16 @@ void _swapGrade(GradeShot shot, Set<UuidValue> old, String text, int frame) {
   final handles = stack();
   var at = handles.indexWhere((h) => old.contains(h.id()));
   if (at < 0) at = handles.length;
-  for (final h in handles) {
-    if (old.contains(h.id())) layer.removeEffect(effect: h);
-  }
-  final kept = {
-    for (final h in handles)
-      if (!old.contains(h.id())) h.id(),
-  };
+  final kept = {for (final h in handles) h.id()};
   clip == null
       ? layer.pasteEffects(text: text, atFrame: frame)
-      : layer.loadPreset(text: text, clip: clip);
+      : layer.loadPreset(text: text, clip: clip, atFrame: frame);
   for (final h in stack()) {
     if (kept.contains(h.id())) continue;
     layer.reorderEffect(effect: h, newIndex: at);
     at++;
+  }
+  for (final h in handles) {
+    if (old.contains(h.id())) layer.removeEffect(effect: h);
   }
 }

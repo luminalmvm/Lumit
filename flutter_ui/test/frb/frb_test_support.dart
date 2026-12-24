@@ -75,6 +75,10 @@ Future<void> initEngineForTests({BaseHandler? handler}) async {
   // why settings kept resetting between builds.
   Workspace.storeOverride =
       '${Directory.systemTemp.createTempSync('lumit-ws').path}/workspace.json';
+  if (Platform.isMacOS) {
+    Directory(Workspace.stylesFolder()).createSync(recursive: true);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+  }
   _initialised = true;
 }
 
@@ -274,9 +278,9 @@ class _StopsPreviewProgressState extends State<_StopsPreviewProgress> {
 /// the first answer is not necessarily the last one, and settling has to be
 /// iterative rather than a single sleep.
 ///
-/// [until] stops the loop early once the thing under test has appeared; the
-/// caller still asserts it, so this returns quietly on exhaustion rather than
-/// failing with a message that would only duplicate the caller's `reason`.
+/// [until] stops the loop early once the thing under test has appeared, and the
+/// caller still asserts it. [maxRounds] allows about five seconds for that. It
+/// only costs time when a test is about to fail, and a busy CI runner is slow.
 ///
 /// The same deadlock catches asynchronous `dart:io` — `await
 /// Directory.systemTemp.createTemp(…)` in a `testWidgets` body hangs the test
@@ -291,7 +295,7 @@ Future<void> settleFrb(
   bool Function()? until,
   Duration slice = const Duration(milliseconds: 20),
   int minRounds = 4,
-  int maxRounds = 40,
+  int maxRounds = 250,
 }) async {
   for (var round = 0; round < maxRounds; round++) {
     await tester.runAsync(() => Future<void>.delayed(slice));
@@ -404,3 +408,27 @@ List<String> _keysUnder(WidgetTester tester, String key) => [
           .evaluate())
         (element.widget.key! as ValueKey<String>).value,
     ];
+
+String silentWavFile() {
+  final file = File(
+      '${Directory.systemTemp.createTempSync('lumit-relink').path}/back.wav');
+  final out = BytesBuilder();
+  void u16(int v) => out.add([v & 0xff, v >> 8]);
+  void u32(int v) =>
+      out.add([v & 0xff, v >> 8 & 0xff, v >> 16 & 0xff, v >> 24]);
+  out.add('RIFF'.codeUnits);
+  u32(36 + 800);
+  out.add('WAVEfmt '.codeUnits);
+  u32(16);
+  u16(1);
+  u16(1);
+  u32(8000);
+  u32(8000);
+  u16(1);
+  u16(8);
+  out.add('data'.codeUnits);
+  u32(800);
+  out.add(List.filled(800, 128));
+  file.writeAsBytesSync(out.takeBytes());
+  return file.path;
+}

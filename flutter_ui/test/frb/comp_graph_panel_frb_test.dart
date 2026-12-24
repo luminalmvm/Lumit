@@ -33,6 +33,8 @@ import 'package:lumit_flutter/shell/menu_bar_frb.dart'
 import 'package:lumit_flutter/src/rust/api/comp_graph.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/graph.dart' show BridgePortType;
+import 'package:lumit_flutter/src/rust/api/wire_tie.dart';
 import 'package:lumit_flutter/src/rust/lib.dart' show F64Array4;
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/drag_payloads.dart';
@@ -795,6 +797,142 @@ void main() {
       expect(p.graph.getNodeGraphTies(), hasLength(1));
     });
 
+    testWidgets('a picked tie is let go when the Node panel picks a box',
+        (tester) async {
+      final p = withGraph();
+      final read = seedRead(p.graph, p.state, const Offset(40, 40));
+      final blur = seedFx(p.graph, 'blur', const Offset(500, 40));
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      await wire(tester, read, 'output', blur, 'input');
+      final a = tester.getCenter(socket(read, 'output'));
+      final b = tester.getCenter(socket(blur, 'input'));
+      final key = p.graph.getNodeGraph().wiring.edges.single;
+      p.graph.setNodeGraphTies(ties: [
+        BridgeWireTie(
+            x: 300, y: 60, wires: ['node:${key.to}/${key.toPort}'], point: true),
+      ]);
+      p.uiState.model.refresh();
+      await tester.pumpAndSettle();
+      expect(p.graph.getNodeGraphTies(), hasLength(1));
+      final state = tester.state(find.byType(CompGraphPanel)) as dynamic;
+      final tie = p.graph.getNodeGraphTies().single;
+      final origin = tester.getCenter(socket(read, 'output'));
+      expect(a, origin);
+      expect(b, isNot(origin));
+      final box = tester.getTopLeft(card(blur));
+      await tester.tapAt(box + Offset(tie.x - 500, tie.y - 40));
+      await tester.pump();
+      expect(state.tieView().lit, 0);
+
+      p.uiState.activePane.value = Panel.graph.pane();
+      p.uiState.compGraphPickAsk.value = (id: blur);
+      await tester.pump();
+      expect(p.uiState.deleteClaim!(), isTrue);
+      await tester.pump();
+      expect(card(blur), findsNothing);
+      expect(card(read), findsOneWidget);
+    });
+
+    testWidgets('Escape puts a pulled wire and a dragged box back',
+        (tester) async {
+      final p = withGraph();
+      final read = seedRead(p.graph, p.state, const Offset(40, 40));
+      final blur = seedFx(p.graph, 'blur', const Offset(500, 40));
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      await wire(tester, read, 'output', blur, 'input');
+      final was = tester.getTopLeft(card(blur));
+      for (final from in [
+        tester.getCenter(socket(blur, 'input')),
+        was + const Offset(40, 8),
+      ]) {
+        final press = await tester.startGesture(from);
+        await press.moveBy(const Offset(-80, 200));
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await press.moveBy(const Offset(-10, 20));
+        await tester.pump();
+        await press.up();
+        await tester.pumpAndSettle();
+        expect(p.graph.getNodeGraph().wiring.edges, hasLength(1));
+        expect(tester.getTopLeft(card(blur)), was);
+      }
+    });
+
+    testWidgets('a new Input never takes a deleted one\'s id', (tester) async {
+      final p = withGraph();
+      await mount(tester, p);
+      p.uiState.activePane.value = Panel.graph.pane();
+      Future<String> add() async {
+        p.uiState.consoleClaim!();
+        await tester.pump();
+        final word = compInputKindWord(BridgeInputKind.number);
+        await tester.enterText(
+            find.byKey(const ValueKey('fx-console-query')), word);
+        await tester.pump();
+        await tester
+            .tap(find.byKey(ValueKey<String>('fx-console-item-$word')).first);
+        await tester.pump();
+        return p.graph.getNodeGraph().wiring.inputs.single.input.id;
+      }
+
+      final first = await add();
+      expect(p.uiState.deleteClaim!(), isTrue);
+      await tester.pump();
+      expect(p.graph.getNodeGraph().wiring.inputs, isEmpty);
+      expect(await add(), isNot(first));
+    });
+
+    testWidgets('a wired Input takes a new Kind and drops the wire',
+        (tester) async {
+      final p = withGraph();
+      final input = seedInput(p.graph, const Offset(60, 40));
+      final blur = seedFx(p.graph, 'blur', const Offset(300, 40));
+      final w = p.graph.getNodeGraph().wiring;
+      final port = p.graph
+          .getNodeGraph()
+          .nodes
+          .firstWhere((n) => n.id == blur)
+          .inputs
+          .firstWhere((s) => s.portType == BridgePortType.number)
+          .id;
+      p.graph.setNodeGraph(
+        instances: p.graph.getNodeGraphInstances(),
+        wiring: BridgeCompWiring(
+          reads: w.reads,
+          inputs: w.inputs,
+          output: w.output,
+          edges: [
+            BridgeCompEdge(
+                from: input, fromPort: 'value', to: blur, toPort: port),
+          ],
+          layout: w.layout,
+          exposed: w.exposed,
+          groups: w.groups,
+        ),
+      );
+      p.uiState.model.refresh();
+      await mount(tester, p,
+          child: const Row(children: [
+            SizedBox(width: 600, child: GraphPanelFrb()),
+            Expanded(child: NodePanelFrb()),
+          ]));
+      await tester.tapAt(tester.getCenter(card(input)));
+      await tester.pump();
+      tester
+          .widget<BareDropdown<BridgeInputKind>>(
+              find.byKey(const ValueKey('node-input-kind')))
+          .onChanged!(BridgeInputKind.colour);
+      await tester.pump();
+      final now = p.graph.getNodeGraph().wiring;
+      expect(now.inputs.single.input.kind, BridgeInputKind.colour);
+      expect(now.inputs.single.input.default_.toList(), [1, 1, 1, 1]);
+      expect(now.edges, isEmpty);
+      p.state.project!.undo();
+      expect(p.graph.getNodeGraph().wiring.edges, hasLength(1));
+    });
+
     testWidgets('an Input box draws its five facts, and the label commits',
         (tester) async {
       final p = withGraph();
@@ -843,6 +981,40 @@ void main() {
             .text,
         'Amount',
       );
+    });
+
+    testWidgets('a name being typed goes to its own Input when another is picked',
+        (tester) async {
+      final p = withGraph();
+      final first = seedInput(p.graph, const Offset(60, 40));
+      final second = seedInput(p.graph, const Offset(60, 300));
+      p.uiState.model.refresh();
+      await mount(
+        tester,
+        p,
+        child: const Row(children: [
+          SizedBox(width: 600, child: GraphPanelFrb()),
+          Expanded(child: NodePanelFrb()),
+        ]),
+      );
+      String label(UuidValue id) => p.graph
+          .getNodeGraph()
+          .wiring
+          .inputs
+          .firstWhere((i) => i.id == id)
+          .input
+          .label;
+
+      await tester.tapAt(tester.getCenter(card(first)));
+      await tester.pump();
+      await tester.enterText(
+          find.byKey(const ValueKey('node-input-label')), 'Wobble');
+      await tester.tapAt(tester.getCenter(card(second)));
+      await tester.pump();
+      await tester.pump();
+      expect(p.uiState.compGraphNode.value?.id, second);
+      expect(label(first), 'Wobble');
+      expect(label(second), 'Amount');
     });
 
     /// A nested graph's Inputs are rows on the box that applies it (§1.5), so

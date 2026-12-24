@@ -24,6 +24,7 @@ import 'expression_editor.dart' show expressionTakenOff;
 import 'graph_channels.dart' show graphChannels;
 import 'keyframe_controls_frb.dart';
 import 'property_link.dart';
+import '../state/comp_time.dart' show timeOfFrame;
 import '../state/expression_language.dart' show PropertyRef;
 import '../state/template_controls.dart' show ControlRow;
 import 'control_rows.dart' show withSelectedControlRows;
@@ -203,12 +204,20 @@ ParamMenu scalarRowMenu(
   List<double>? defaults,
   void Function(BuildContext, Offset, List<Widget> Function(VoidCallback))? host,
   ControlRow? control,
+  LayerReference? layer,
+  double scale = 1,
 }) {
   final scalars = keys.scalars;
   final held = scalars.any((s) => s is BridgeScalar_Expression);
   final path = ParamRowPath.of(context);
-  final playhead =
-      Provider.of<LumitUiState>(context, listen: false).playheadFrame;
+  final ui = Provider.of<LumitUiState>(context, listen: false);
+  final playhead = rowPlayhead(context);
+  layer ??= ui.model.layers
+      .where((e) =>
+          path?.split('/').first == e.layer.internallayerId.toString())
+      .firstOrNull
+      ?.layer;
+  final on = layer;
   return ParamMenu(
     host: host,
     control: control,
@@ -222,12 +231,17 @@ ParamMenu scalarRowMenu(
           for (final (i, s) in scalars.indexed)
             s is! BridgeScalar_Static || (s.field0 - defaults[i]).abs() > 1e-5,
         ].any((differs) => differs),
-    copy: held ? null : () => copiedAxes(keys.valuesAtFrame(playhead.value)),
+    copy: held
+        ? null
+        : () => copiedAxes(
+            [for (final v in keys.valuesAtFrame(playhead.value)) v * scale]),
     paste: held
         ? null
         : (text) {
             final n = pastedAxes(text, scalars.length);
-            if (n != null) keys.writeValuesAt(n, playhead.value);
+            if (n != null) {
+              keys.writeValuesAt([for (final v in n) v / scale], playhead.value);
+            }
           },
     // A press on a row in the fold-out has already picked it, and these work
     // on the picked property, as the Animation menu's own row does.
@@ -242,7 +256,13 @@ ParamMenu scalarRowMenu(
         ? null
         : () => keys.onWrite([
               expressionTakenOff(
-                  scalars.single, keys.valuesAtFrame(playhead.value).first),
+                  scalars.single,
+                  on == null
+                      ? keys.valuesAtFrame(playhead.value).first
+                      : sampleScalarWithContext(
+                          scalar: scalars.single,
+                          time: timeOfFrame(keys.comp, playhead.value),
+                          layer: on)),
             ]),
     graphPath: held ? null : path,
   );
@@ -296,7 +316,7 @@ List<Widget> paramKeyRows(
   final keys = menu.keys;
   if (keys == null) return const [];
   final playhead =
-      Provider.of<LumitUiState>(context, listen: false).playheadFrame;
+      rowPlayhead(context);
   final frame = playhead.value;
   return [
     _row(
@@ -366,9 +386,10 @@ List<Widget> paramControlRows(
   if (!controls.offers(control.comp)) return const [];
   final isControl = controls.controlFor(control.row) != null;
   // Only the Timeline has rows selected. Elsewhere it is the row pressed.
-  final rows = ParamRowPath.of(context) == null
-      ? [control.row, ...control.also]
-      : withSelectedControlRows(ui, control.row);
+  final inTimeline = ParamRowPath.of(context) != null;
+  final rows = inTimeline
+      ? withSelectedControlRows(ui, control.row)
+      : [control.row, ...control.also];
   return [
     _row(
       'param-menu-control',
@@ -377,7 +398,7 @@ List<Widget> paramControlRows(
         close();
         isControl ? controls.remove(rows) : controls.add(rows);
       },
-      action: isControl ? null : 'template.controls.add',
+      action: isControl || !inTimeline ? null : 'template.controls.add',
       tickColumn: tickColumn,
     ),
   ];
@@ -585,7 +606,7 @@ Future<void> showParamMenu(
 List<Widget> _rows(
     BuildContext context, ParamMenu menu, VoidCallback done, String? clip, int? mixing) {
   final ui = Provider.of<LumitUiState>(context, listen: false);
-  final playhead = ui.playheadFrame;
+  final playhead = rowPlayhead(context);
   final keys = menu.keys;
   final frame = playhead.value;
   // A row the graph has no curve for can't go there, and the Animation menu's

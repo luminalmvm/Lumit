@@ -125,3 +125,33 @@ fn intersection_points_finds_each_crossing_once() {
     assert!((found[0][0] - 5.0).abs() < 1e-3 && (found[0][1] - 10.0).abs() < 1e-3);
     assert!((found[1][0] - 10.0).abs() < 1e-3 && (found[1][1] - 5.0).abs() < 1e-3);
 }
+
+#[test]
+fn a_trail_keeps_its_tails_below_sort_distribution() {
+    use effects::sort_points::SortPoints;
+    use effects::trail::Trail;
+    let samples = moving_samples(6, 0.1);
+    let mixed: Vec<_> = samples
+        .iter()
+        .map(|s| SortPoints::read(Params::EMPTY).apply(s))
+        .collect();
+    assert_ne!(mixed[0].id, samples[0].id, "the order is another one");
+    for style in 0..3 {
+        let trail = Trail {
+            style,
+            ..Trail::read(Params::EMPTY)
+        };
+        let dabs = |samples: &[PointsStream]| {
+            let (out, tails) = trail.tail(samples);
+            let ends = |i: usize| tails.get(i).map(|t| t.map(f32::to_bits));
+            let mut dabs: Vec<_> = (0..out.len())
+                .map(|i| (out.id[i], out.position[i].map(f32::to_bits), ends(i)))
+                .collect();
+            dabs.sort_unstable();
+            dabs
+        };
+        let whole = dabs(&samples);
+        assert!(whole.len() > samples[0].len());
+        assert!(dabs(&mixed) == whole, "style {style}");
+    }
+}

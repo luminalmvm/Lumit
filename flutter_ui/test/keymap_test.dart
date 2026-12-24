@@ -6,6 +6,7 @@
 // the engine matches chords as strings — a `Space` that arrives as `space` is
 // simply an unbound key, and the shortcut silently does nothing.
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/state/keymap.dart';
@@ -78,6 +79,16 @@ void main() {
         'Mod+Alt+T',
         reason: 'Ctrl is the primary modifier off macOS',
       );
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      final onMac = [
+        for (final mod in [
+          LogicalKeyboardKey.metaLeft,
+          LogicalKeyboardKey.controlLeft,
+        ])
+          await chordFor(tester, LogicalKeyboardKey.keyS, holding: [mod]),
+      ];
+      debugDefaultTargetPlatformOverride = null;
+      expect(onMac, ['Mod+S', null], reason: 'Ctrl+S is not S on a Mac');
     });
 
     testWidgets('a modifier pressed alone yields no chord', (tester) async {

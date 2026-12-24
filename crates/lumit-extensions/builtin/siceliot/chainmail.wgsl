@@ -31,7 +31,7 @@ fn sx_turn(px: vec2<f32>, centre: vec2<f32>, degrees: f32) -> vec2<f32> {
 
 fn sx_paint(c: vec4<f32>, uv: vec2<f32>) -> vec4<f32> {
     if (p.paint == 0u) {
-        return c * lumit_sample(uv).a;
+        return c * lumit_load(vec2<i32>(floor(uv * lumit_size()))).a;
     }
     return c;
 }
@@ -65,28 +65,24 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
     // The grid-B rings first; then each A ring nearby. An A ring crosses each
     // B ring twice in the same quarter of its turn: it passes over in the first
     // half of every quarter and under in the second, so the two link.
+    var under = 0.0;
     for (var j = -1; j <= 1; j += 1) {
         for (var i = -1; i <= 1; i += 1) {
-            let o = vec2<f32>(f32(i), f32(j)) * step;
-            let b = cm_ring(q, gb + o);
-            out = mix(out, cm_lit(b.y), b.x);
+            let b = cm_ring(q, gb + vec2<f32>(f32(i), f32(j)) * step);
+            if (b.x > 0.0) {
+                out = mix(out, cm_lit(b.y), b.x);
+                under = max(under, b.x);
+            }
         }
     }
     for (var j = -1; j <= 1; j += 1) {
         for (var i = -1; i <= 1; i += 1) {
             let c = ga + vec2<f32>(f32(i), f32(j)) * step;
             let a = cm_ring(q, c);
-            let d = q - c;
-            if (fract(atan2(d.y, d.x) / 1.5707963) < 0.5) {
-                out = mix(out, cm_lit(a.y), a.x);
-            } else {
-                var under = 0.0;
-                for (var m = -1; m <= 1; m += 1) {
-                    for (var n = -1; n <= 1; n += 1) {
-                        under = max(under, cm_ring(q, gb + vec2<f32>(f32(n), f32(m)) * step).x);
-                    }
-                }
-                out = mix(out, cm_lit(a.y), a.x * (1.0 - under));
+            if (a.x > 0.0) {
+                let d = q - c;
+                let over = fract(atan2(d.y, d.x) / 1.5707963) < 0.5;
+                out = mix(out, cm_lit(a.y), a.x * select(1.0 - under, 1.0, over));
             }
         }
     }

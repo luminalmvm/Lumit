@@ -111,19 +111,21 @@ impl LightLeakParams {
 impl LightLeak {
     /// Layer time, seconds. Never a panel row.
     pub const DERIVED_TIME: ParamId = ParamId::new("derived.time");
+    pub const DERIVED_DRIFT: ParamId = ParamId::new("derived.drift");
 
     #[must_use]
     pub fn packed(self, p: Params<'_>, w: u32, h: u32) -> LightLeakParams {
         let t = p.float(Self::DERIVED_TIME, 0.0);
+        let [left, top, fw, fh] = super::vignette::frame_in(p, w, h);
         let amount = self.amount.max(0.0) / 100.0;
         let size = (self.size / 100.0).max(1e-3);
         let (sin, cos) = f64::from(self.angle).to_radians().sin_cos();
-        let z = t * self.drift.max(0.0);
+        let z = t * p.float(Self::DERIVED_DRIFT, self.drift).max(0.0);
         let tint = |c: [f32; 4]| [c[0] * amount, c[1] * amount, c[2] * amount];
         LightLeakParams {
             normal: [cos as f32 / size, sin as f32 / size],
-            centre: [w as f32 * 0.5, h as f32 * 0.5],
-            inv_h: 1.0 / (h.max(1) as f32),
+            centre: [left + fw * 0.5, top + fh * 0.5],
+            inv_h: 1.0 / fh.max(1.0),
             z: [z, z * 1.7],
             colour: tint(self.colour),
             colour_2: tint(self.colour_2),
@@ -194,6 +196,9 @@ impl EffectDef for LightLeakDef {
 
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         push(LightLeak::DERIVED_TIME, Value::Float(cx.lt as f32));
+        if let Some(rate) = (cx.inst).mean_rate("drift", (0.0, cx.lt), cx.context.clone()) {
+            push(LightLeak::DERIVED_DRIFT, Value::Float(rate as f32));
+        }
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {

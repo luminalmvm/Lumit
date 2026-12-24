@@ -59,4 +59,8 @@ impl EffectDef for TintDef {
         let (black, white, mix) = Tint::read(p).packed();
         cpu::tint(rgba, black, white, mix);
     }
+
+    fn stays_on_art(&self) -> bool {
+        true
+    }
 }

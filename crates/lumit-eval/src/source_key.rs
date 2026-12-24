@@ -235,7 +235,7 @@ pub(super) fn feed_source(
             //
             // On Flow between two frames the picture is made from both, so
             // both are named, with how far along and the Flow settings.
-            let pair = lumit_core::precomp_flow::pair(layer, nested, lt, comp_fps);
+            let pair = crate::moments::flow_pair(layer, nested, (lt, comp_fps), visited);
             let st = pair.map_or_else(
                 || lumit_core::model::nested_source_time(layer, nested, lt),
                 |(a, _, _)| a,
@@ -542,7 +542,7 @@ fn flow_effective_at<'a>(
 /// this frame, since a propagation landing changes the picture and no row of
 /// the document. A brush whose seed row says **Segment** also carries which
 /// pack read the base frame (docs/impl/addons.md §7).
-fn feed_roto(
+pub(super) fn feed_roto(
     h: &mut blake3::Hasher,
     layer: &lumit_core::model::Layer,
     frame: u64,
@@ -587,7 +587,7 @@ fn feed_brush(
 ///
 /// Emits nothing for a layer with no such effect, which is every layer of every
 /// project written before this existed.
-fn feed_planes(
+pub(super) fn feed_planes(
     h: &mut blake3::Hasher,
     layer: &lumit_core::model::Layer,
     frame: u64,
@@ -663,7 +663,7 @@ pub(super) fn feed_graph_analyses(
 }
 
 /// Callers hash the sub-frame `source_time` *after* this.
-fn feed_interp(
+pub(super) fn feed_interp(
     h: &mut blake3::Hasher,
     i: &lumit_core::retime::Interpolation,
     lt: f64,
@@ -748,6 +748,13 @@ pub(super) fn feed_placement(
         feed_f64(h, read(p));
     }
     feed_depth(h, tr, lt, &read);
+    let _on = lumit_core::expression::OnLayer::at(context.clone(), lt);
+    let (dx, dy) = lumit_core::model::art_shift(layer, lt);
+    if (dx, dy) != (0.0, 0.0) {
+        h.update(b"art-shift/");
+        feed_f64(h, dx);
+        feed_f64(h, dy);
+    }
 }
 
 /// A layer's Orientation, Anchor Z and Scale Z at layer time `lt`, each read
@@ -760,7 +767,7 @@ pub(super) fn feed_depth(
     lt: f64,
     read: &dyn Fn(&lumit_core::anim::Property) -> f64,
 ) {
-    orient::feed(h, tr, lt);
+    orient::feed(h, tr, lt, read);
     let (x, y, z) = tr.orientation_at(lt, read);
     let values = [x, y, z, read(&tr.anchor_z), read(&tr.scale_z)];
     if values != [0.0, 0.0, 0.0, 0.0, 100.0] || tr.after_effects_order {

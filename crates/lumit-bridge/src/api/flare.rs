@@ -10,6 +10,7 @@ use lumit_core::fx::flare::raster;
 use lumit_core::pixels::srgb_encode;
 
 use crate::api::composition::CompositionReference;
+use crate::api::presets::same_file;
 use crate::api::state::BridgeRenderedFrame;
 use crate::api::{effect::BridgeEffectInstance, BridgeError};
 
@@ -212,6 +213,15 @@ fn user_flares() -> Vec<(String, std::path::PathBuf, Design)> {
             Some((design.name.clone(), path, design))
         })
         .collect();
+    let names: Vec<String> = out.iter().map(|(name, _, _)| name.clone()).collect();
+    for (name, path, design) in &mut out {
+        if names.iter().filter(|n| *n == name).count() > 1 {
+            if let Some(stem) = path.file_stem() {
+                *name = stem.to_string_lossy().into_owned();
+                design.name.clone_from(name);
+            }
+        }
+    }
     out.sort_by_key(|(name, _, _)| name.to_lowercase());
     out
 }
@@ -240,7 +250,11 @@ pub fn flare_presets() -> Vec<BridgeFlarePreset> {
 }
 
 /// A file stem for `name`, numbered when the name is taken.
-fn fresh_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
+fn fresh_path(
+    dir: &std::path::Path,
+    name: &str,
+    own: Option<&std::path::Path>,
+) -> std::path::PathBuf {
     let stem: String = name
         .chars()
         .map(|c| {
@@ -253,7 +267,7 @@ fn fresh_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
         .collect();
     let mut p = dir.join(format!("{stem}.flare"));
     let mut n = 2;
-    while p.exists() {
+    while p.exists() && !own.is_some_and(|own| same_file(own, &p)) {
         p = dir.join(format!("{stem} {n}.flare"));
         n += 1;
     }
@@ -262,19 +276,29 @@ fn fresh_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
 
 /// Write `design` to the user's folder under its name and answer the name it
 /// was saved as, which is numbered when the name was taken.
-fn write_user_flare(mut design: Design) -> Result<String, BridgeError> {
+fn write_user_flare(
+    mut design: Design,
+    own: Option<&std::path::Path>,
+) -> Result<String, BridgeError> {
     let name = design.name.trim().to_owned();
     if name.is_empty() {
         return Err(BridgeError::EmptyName);
     }
     let dir = lumit_project::flares_dir().ok_or(BridgeError::WriteFailed)?;
     std::fs::create_dir_all(&dir).map_err(|_| BridgeError::WriteFailed)?;
-    let path = fresh_path(&dir, &name);
+    let path = fresh_path(&dir, &name, own);
     design.name = path
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or(name);
-    std::fs::write(&path, design.to_json()).map_err(|_| BridgeError::WriteFailed)?;
+    let kept = own.filter(|own| same_file(own, &path));
+    std::fs::write(kept.unwrap_or(&path), design.to_json())
+        .and_then(|()| match (kept, own) {
+            (Some(kept), _) => std::fs::rename(kept, &path),
+            (None, Some(own)) => std::fs::remove_file(own),
+            (None, None) => Ok(()),
+        })
+        .map_err(|_| BridgeError::WriteFailed)?;
     Ok(design.name)
 }
 
@@ -285,7 +309,7 @@ fn write_user_flare(mut design: Design) -> Result<String, BridgeError> {
 /// [`BridgeError::EmptyName`] for a blank name, [`BridgeError::WriteFailed`]
 /// when the folder cannot be written.
 pub fn save_flare(json: String) -> Result<String, BridgeError> {
-    write_user_flare(Design::parse(&json).ok_or(BridgeError::ReadFailed)?)
+    write_user_flare(Design::parse(&json).ok_or(BridgeError::ReadFailed)?, None)
 }
 
 fn user_flare_path(name: &str) -> Result<std::path::PathBuf, BridgeError> {
@@ -305,19 +329,21 @@ pub fn delete_flare(name: String) -> Result<(), BridgeError> {
     std::fs::remove_file(user_flare_path(&name)?).map_err(|_| BridgeError::WriteFailed)
 }
 
-/// Rename one of the user's flares and answer the name it got.
+/// Rename one of the user's flares, at `path` if given. Answers its name.
 ///
 /// # Errors
 /// As [`save_flare`] and [`delete_flare`].
-pub fn rename_flare(name: String, new_name: String) -> Result<String, BridgeError> {
-    let path = user_flare_path(&name)?;
+pub fn rename_flare(
+    name: String,
+    new_name: String,
+    path: Option<String>,
+) -> Result<String, BridgeError> {
+    let path = path.map_or_else(|| user_flare_path(&name), |p| Ok(p.into()))?;
     let mut design =
         Design::parse(&std::fs::read_to_string(&path).map_err(|_| BridgeError::ReadFailed)?)
             .ok_or(BridgeError::ReadFailed)?;
     design.name = new_name;
-    let saved = write_user_flare(design)?;
-    std::fs::remove_file(path).map_err(|_| BridgeError::WriteFailed)?;
-    Ok(saved)
+    write_user_flare(design, Some(&path))
 }
 
 /// Read a `.flare` file anywhere on disk and answer its design as JSON.

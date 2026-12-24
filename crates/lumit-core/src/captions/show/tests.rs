@@ -339,6 +339,45 @@ fn linked_captions_follow_the_cut() {
 }
 
 #[test]
+fn a_split_layers_captions_go_on_after_the_cut() {
+    let item = Uuid::now_v7();
+    let mut head = layer_named("Talk", item);
+    let tail_id = Uuid::now_v7();
+    let mut tail = head.clone();
+    tail.id = tail_id;
+    let cut = CompTime(s(2000));
+    head.out_point = cut;
+    tail.in_point = cut;
+    let cues = vec![
+        cue(Some(item), vec![word("Before", 500, 1500)]),
+        cue(Some(item), vec![word("After", 2500, 3500)]),
+    ];
+    let words = caption_layer(captions(Some(head.id), cues));
+    let mut locked = words.clone();
+    locked.id = Uuid::now_v7();
+    locked.switches.locked = true;
+    let halves = (head.id, tail_id);
+    let nest = comp("c", vec![words, locked, tail, head]);
+    let comp = nest.id;
+    let mut doc = (*holding(vec![nest])).clone();
+    for op in crate::captions::follow_split(&doc, &[], comp, halves, cut).unwrap() {
+        crate::ops::apply(&mut doc, &op).unwrap();
+    }
+    let doc = Arc::new(doc);
+    let said = |t: f64| -> Vec<String> {
+        let layers = &doc.comp(comp).unwrap().layers;
+        layers
+            .iter()
+            .filter(|l| matches!(l.kind, LayerKind::Text { .. }))
+            .filter(|l| l.in_point.0.to_f64() <= t && t < l.out_point.0.to_f64())
+            .map(|l| shown(&doc, l.id, t).text)
+            .collect()
+    };
+    assert_eq!(said(1.0), ["Before", "Before"]);
+    assert_eq!(said(3.0), ["After", "After"]);
+}
+
+#[test]
 fn captions_on_their_own_clock_show_and_export_in_step() {
     let mut first = cue(
         None,
@@ -438,6 +477,13 @@ fn linked_captions_are_heard_through_a_retime_and_a_precomp() {
         placed[0].is_some_and(|(a, b)| near(a, 2.0) && near(b, 3.0)),
         "{placed:?}"
     );
+    let mut trimmed = doc.comp(comp_id).unwrap().clone();
+    trimmed.layers[1].out_point = CompTime(s(2500));
+    let placed = first_shown(&doc, &held, &trimmed, &captioned);
+    assert!(
+        placed[0].is_some_and(|(a, b)| near(a, 2.0) && near(b, 2.5)),
+        "{placed:?}"
+    );
 
     let mut slow = layer("Slow", LayerKind::Footage { item });
     let mut retime = crate::anim::Property::fixed(0.0);
@@ -475,6 +521,92 @@ fn linked_captions_are_heard_through_a_retime_and_a_precomp() {
         placed[0].is_some_and(|(a, b)| near(a, 5.0) && near(b, 7.0)),
         "{placed:?}"
     );
+}
+
+#[test]
+fn linked_captions_are_heard_through_a_clip_of_a_composition() {
+    let (one, two) = (Uuid::now_v7(), Uuid::now_v7());
+    let angle = |name: &str, item: Uuid| {
+        let clip = Clip::new(
+            ClipSource::Footage(item),
+            s(1000),
+            s(20_000),
+            s(0),
+            s(19_000),
+        );
+        layer(name, LayerKind::Sequence { clips: vec![clip] })
+    };
+    let (a, b) = (angle("One", one), angle("Two", two));
+    for picked in [Some(b.id), None] {
+        let mut inner = comp("Inner", vec![b.clone(), a.clone()]);
+        inner.layers[1].switches.audible = false;
+        let mut clip = Clip::new(
+            ClipSource::Comp(inner.id),
+            s(2000),
+            s(8000),
+            s(10_000),
+            s(6000),
+        );
+        clip.angle = picked;
+        let row = layer("Row", LayerKind::Sequence { clips: vec![clip] });
+        let said = |item| {
+            cue(
+                Some(item),
+                vec![word("good", 4000, 5000), word("day", 5000, 6000)],
+            )
+        };
+        let text = caption_layer(captions(Some(row.id), vec![said(two), said(one)]));
+        let text_id = text.id;
+        let outer = comp("Outer", vec![text, row]);
+        let outer_id = outer.id;
+        let doc = holding(vec![inner, outer]);
+        let (captioned, held, seen) = look(&doc, outer_id, text_id, 11.5);
+        assert_eq!((seen.text.as_str(), seen.cue), ("good day", Some(0)));
+        assert!(near(seen.words[1].start, 12.0), "{:?}", seen.words);
+        let placed = first_shown(&doc, &held, doc.comp(outer_id).unwrap(), &captioned);
+        assert!(
+            placed[0].is_some_and(|(a, b)| near(a, 11.0) && near(b, 13.0)),
+            "{placed:?}"
+        );
+        assert_eq!(placed[1], None);
+    }
+}
+
+#[test]
+fn captions_in_a_retimed_group_are_written_when_they_are_seen() {
+    let held = captions(
+        None,
+        vec![cue(
+            None,
+            vec![word("One", 1000, 1500), word("two", 1500, 2000)],
+        )],
+    );
+    let text = caption_layer(held.clone());
+    let id = text.id;
+    let mut twice = crate::anim::Property::fixed(0.0);
+    twice.animation = crate::anim::Animation::Keyframed(vec![key(0, 0.0), key(5, 10.0)]);
+    let mut nest = comp("Main", vec![text]);
+    nest.groups.push(crate::group::LayerGroup {
+        id: Uuid::now_v7(),
+        name: "Fast".into(),
+        label: 0,
+        position: None,
+        pass_through: false,
+        retime: Some(twice),
+        members: vec![id],
+        effects: Vec::new(),
+    });
+    let comp = nest.id;
+    let doc = holding(vec![nest]);
+    let times: Vec<f64> = (0..20).map(|f| f64::from(f) * 0.125).collect();
+    let written = spans(&held, &context(&doc, comp, id, 0.0), &times, 2.5, &|| false);
+    let times = |start: Rational, end: Rational| (start.to_f64(), end.to_f64());
+    assert_eq!(written.len(), 1, "{written:?}");
+    assert_eq!(times(written[0].start, written[0].end), (0.5, 1.0));
+    let words: Vec<_> = (written[0].words.iter())
+        .map(|w| times(w.start, w.end))
+        .collect();
+    assert_eq!(words, vec![(0.5, 0.75), (0.75, 1.0)]);
 }
 
 fn layer_named(name: &str, item: Uuid) -> Layer {

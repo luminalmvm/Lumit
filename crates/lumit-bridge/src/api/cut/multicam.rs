@@ -87,6 +87,22 @@ impl Edit<'_> {
             .ok_or_else(|| BridgeCutResult::Nothing.into())
     }
 
+    fn multicam_within(
+        &self,
+        doc: &Document,
+        from: Rational,
+        to: Rational,
+        angle: Uuid,
+    ) -> Cut<(usize, usize)> {
+        let all = self.rows.iter().enumerate();
+        all.flat_map(|(r, row)| row.clips.iter().enumerate().map(move |(c, p)| (r, c, p)))
+            .filter(|(_, _, p)| p.place_start < to && from < p.place_end())
+            .filter(|(r, c, p)| plays_multicam(doc, p) && self.angle_of(doc, *r, *c, angle).is_ok())
+            .min_by_key(|(r, _, p)| (self.rows[*r].audio_only, p.place_start.max(from), *r))
+            .map(|(r, c, _)| (r, c))
+            .ok_or_else(|| BridgeCutResult::Nothing.into())
+    }
+
     /// A multicam clip and the clips linked to it that play the same comp:
     /// the halves of one multicam clip.
     fn halves(&self, r: usize, c: usize) -> Vec<Half> {
@@ -162,14 +178,14 @@ impl Edit<'_> {
             .filter(|h| linked || takes(h))
             .map(id)
             .collect();
-        let rows: Vec<usize> = halves.iter().map(|h| h.r).collect();
-        if rows.iter().any(|r| self.rows[*r].locked) {
-            return Err(BridgeCutResult::Locked.into());
-        }
         let at = at.filter(|at| {
             let clip = &self.rows[r].clips[c];
             clip.place_start < *at && *at < clip.place_end()
         });
+        let reached = |h: &&Half| takes(h) || (linked && at.is_some());
+        if halves.iter().filter(reached).any(|h| self.rows[h.r].locked) {
+            return Err(BridgeCutResult::Locked.into());
+        }
         let Some(at) = at else {
             let whole = self.rows.iter_mut().flat_map(|row| &mut row.clips);
             for clip in whole.filter(|clip| switching.contains(&clip.id)) {
@@ -214,6 +230,7 @@ impl Edit<'_> {
             }
             row.clips = next;
         }
+        self.regroup_later(at, &regrouped);
         Ok(cut)
     }
 
@@ -275,7 +292,8 @@ impl Edit<'_> {
             .find(|h| switch.reaches(h))
             .and_then(|h| self.rows[h.r].clips[h.c].angle);
         let comp = doc.comp(mc).ok_or(BridgeError::InvalidComp)?;
-        let pictures = switch != BridgeAngleSwitch::Sound;
+        let pictures =
+            switch != BridgeAngleSwitch::Sound || !halves.iter().any(|h| switch.takes(h, true));
         let angles: Vec<Uuid> = lumit_core::multicam::offered(comp)
             .filter(|l| !pictures || !l.audio_only)
             .map(|l| l.id)
@@ -309,18 +327,18 @@ impl Edit<'_> {
         if to <= from {
             return Err(BridgeCutResult::Nothing.into());
         }
-        let (r, c) = self.multicam_under(&doc, from, None)?;
+        let (r, c) = self.multicam_within(&doc, from, to, angle)?;
         let source = self.rows[r].clips[c].source;
         let sound_angle = self.angle_of(&doc, r, c, angle)?;
         let halves = self.halves(r, c);
-        if halves.iter().any(|h| self.rows[h.r].locked) {
-            return Err(BridgeCutResult::Locked.into());
-        }
         let rows = |cut: bool| -> Vec<usize> {
             let takes = |h: &&Half| switch.takes(h, sound_angle) || cut;
             halves.iter().filter(takes).map(|h| h.r).collect()
         };
         let (taking, cutting) = (rows(false), rows(linked));
+        if cutting.iter().any(|r| self.rows[*r].locked) {
+            return Err(BridgeCutResult::Locked.into());
+        }
         for at in [from, to] {
             self.cut_picked(at, |r, clip| cutting.contains(&r) && clip.source == source)?;
         }
@@ -508,13 +526,15 @@ impl Edit<'_> {
         picture: Option<Uuid>,
         sound: Option<Uuid>,
     ) -> Cut {
-        if comp == self.comp.id {
+        if self.inside(comp)? {
             return Err(BridgeCutResult::WrongLayer.into());
         }
         let length = source_out.checked_sub(source_in)?;
         if source_in.is_negative() || length <= Rational::ZERO {
             return Err(BridgeError::InvalidTime.into());
         }
+        let length = self.nearest_frames(length)?;
+        let source_out = source_in.checked_add(length)?;
         let (width, height, start_picture, start_sound, has_picture, has_sound) = {
             let proj = self.of.project()?;
             let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;

@@ -67,7 +67,14 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
             ? null
             : () => commitText(
                 ui, target, restyle((_) => _copiedStyle!)),
-        onReset: () => commitText(ui, target, restyle((_) => plainTextStyle)),
+        onReset: () => commitText(
+            ui,
+            target,
+            (document) => document.copyWith(
+                size: plainTextSize,
+                fill: const BridgeColourRgba(r: 1, g: 1, b: 1, a: 1),
+                style:
+                    plainTextStyle.copyWith(kerning: BridgeKerning.metrics))),
         child: child,
       );
 

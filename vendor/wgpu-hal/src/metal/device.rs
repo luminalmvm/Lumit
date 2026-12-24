@@ -2,10 +2,13 @@ use parking_lot::Mutex;
 use std::{
     ptr::NonNull,
     sync::{atomic, Arc},
-    thread, time,
+    time,
 };
 
-use super::conv;
+use super::{
+    conv,
+    spare::{Room, Shape},
+};
 use crate::auxil::map_naga_stage;
 use crate::TlasInstance;
 
@@ -316,6 +319,7 @@ impl super::Device {
             array_layers,
             mip_levels,
             copy_size,
+            shape: None,
         }
     }
 
@@ -328,7 +332,11 @@ impl super::Device {
     }
 
     pub unsafe fn buffer_from_raw(raw: metal::Buffer, size: wgt::BufferAddress) -> super::Buffer {
-        super::Buffer { raw, size }
+        super::Buffer {
+            raw,
+            size,
+            room: None,
+        }
     }
 
     pub fn raw_device(&self) -> &Mutex<metal::Device> {
@@ -358,7 +366,12 @@ impl crate::Device for super::Device {
         //TODO: HazardTrackingModeUntracked
 
         objc::rc::autoreleasepool(|| {
-            let raw = self.shared.device.lock().new_buffer(desc.size, options);
+            let room = Room::of(desc.size, map_write).filter(|_| !map_read);
+            let spare = room.and_then(|room| self.shared.small.lock().take(room));
+            let raw = spare.unwrap_or_else(|| {
+                let size = room.map_or(desc.size, Room::bytes);
+                self.shared.device.lock().new_buffer(size, options)
+            });
             if let Some(label) = desc.label {
                 raw.set_label(label);
             }
@@ -366,10 +379,14 @@ impl crate::Device for super::Device {
             Ok(super::Buffer {
                 raw,
                 size: desc.size,
+                room,
             })
         })
     }
-    unsafe fn destroy_buffer(&self, _buffer: super::Buffer) {
+    unsafe fn destroy_buffer(&self, buffer: super::Buffer) {
+        if let Some(room) = buffer.room {
+            self.shared.small.lock().put(buffer.raw, room);
+        }
         self.counters.buffers.sub(1);
     }
 
@@ -432,7 +449,16 @@ impl crate::Device for super::Device {
             descriptor.set_usage(conv::map_texture_usage(desc.format, desc.usage));
             descriptor.set_storage_mode(metal::MTLStorageMode::Private);
 
-            let raw = self.shared.device.lock().new_texture(&descriptor);
+            let shape = Shape::of(desc);
+            let spare = self.shared.spare.lock().take(&shape);
+            let raw = spare.unwrap_or_else(|| {
+                let raw = self.shared.device.lock().new_texture(&descriptor);
+                if !raw.as_ptr().is_null() {
+                    return raw;
+                }
+                self.shared.spare.lock().clear();
+                self.shared.device.lock().new_texture(&descriptor)
+            });
             if raw.as_ptr().is_null() {
                 return Err(crate::DeviceError::OutOfMemory);
             }
@@ -449,16 +475,22 @@ impl crate::Device for super::Device {
                 mip_levels: desc.mip_level_count,
                 array_layers: desc.array_layer_count(),
                 copy_size: desc.copy_extent(),
+                shape: Some(shape),
             })
         })
     }
 
-    unsafe fn destroy_texture(&self, _texture: super::Texture) {
+    unsafe fn destroy_texture(&self, texture: super::Texture) {
         self.counters.textures.sub(1);
+        if let Some(shape) = texture.shape {
+            self.shared.spare.lock().put(texture.raw, shape);
+        }
     }
 
-    unsafe fn add_raw_texture(&self, _texture: &super::Texture) {
-        self.counters.textures.add(1);
+    unsafe fn add_raw_texture(&self, texture: &super::Texture) {
+        if texture.shape.is_none() {
+            self.counters.textures.add(1);
+        }
     }
 
     unsafe fn create_texture_view(
@@ -1428,7 +1460,7 @@ impl crate::Device for super::Device {
             None
         };
         Ok(super::Fence {
-            completed_value: Arc::new(atomic::AtomicU64::new(0)),
+            completion: Arc::default(),
             pending_command_buffers: Vec::new(),
             shared_event,
         })
@@ -1439,7 +1471,9 @@ impl crate::Device for super::Device {
     }
 
     unsafe fn get_fence_value(&self, fence: &super::Fence) -> DeviceResult<crate::FenceValue> {
-        let mut max_value = fence.completed_value.load(atomic::Ordering::Acquire);
+        self.shared.spare.lock().expire();
+        self.shared.small.lock().expire();
+        let mut max_value = fence.completion.value.load(atomic::Ordering::Acquire);
         for &(value, ref cmd_buf) in fence.pending_command_buffers.iter() {
             if cmd_buf.status() == metal::MTLCommandBufferStatus::Completed {
                 max_value = value;
@@ -1453,7 +1487,8 @@ impl crate::Device for super::Device {
         wait_value: crate::FenceValue,
         timeout_ms: u32,
     ) -> DeviceResult<bool> {
-        if wait_value <= fence.completed_value.load(atomic::Ordering::Acquire) {
+        let reached = || wait_value <= fence.completion.value.load(atomic::Ordering::Acquire);
+        if reached() {
             return Ok(true);
         }
 
@@ -1469,16 +1504,15 @@ impl crate::Device for super::Device {
             }
         };
 
-        let start = time::Instant::now();
-        loop {
-            if let metal::MTLCommandBufferStatus::Completed = cmd_buf.status() {
-                return Ok(true);
+        let until = time::Instant::now() + time::Duration::from_millis(timeout_ms.into());
+        let mut waiting = fence.completion.lock.lock();
+        while !reached() && cmd_buf.status() != metal::MTLCommandBufferStatus::Completed {
+            let late = fence.completion.done.wait_until(&mut waiting, until);
+            if late.timed_out() {
+                return Ok(reached());
             }
-            if start.elapsed().as_millis() >= timeout_ms as u128 {
-                return Ok(false);
-            }
-            thread::sleep(time::Duration::from_millis(1));
         }
+        Ok(true)
     }
 
     unsafe fn start_capture(&self) -> bool {

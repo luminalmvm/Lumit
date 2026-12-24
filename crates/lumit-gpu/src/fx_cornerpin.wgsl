@@ -4,7 +4,8 @@
 //
 // The whole projective derivation — the unit-square-to-quad map, its adjugate,
 // the sign normalisation — was taken host-side in CornerPin::packed, so this
-// kernel is one matrix multiply, one divide and one bilinear tap. The inverse
+// kernel is one matrix multiply, one divide and one bilinear tap, or a few where
+// the picture shrinks. The inverse
 // arrives up to a scale, which the perspective divide cancels; the sign was
 // normalised so that "in front of the projection's horizon" is a plain w > 0
 // here whichever way round the four points were dragged.
@@ -66,13 +67,9 @@ fn edge_idx(i: i32, len: i32) -> i32 {
 }
 
 // The tap NEVER loads out of bounds. A guard that early-returns before the
-// textureLoad reads correctly on paper, but the load is side-effect-free and
-// gets hoisted above the branch; on at least one Windows backend the hoisted
-// out-of-range fetch comes back with a live alpha lane, so a pixel whose four
-// taps are all outside the frame arrives opaque-and-wrong instead of empty.
-// Clamping the coordinate and choosing the value afterwards has no such hazard,
-// and costs one `select`. (Found by the §1.6 oracle for Polar coordinates,
-// docs/08 §3.50 — the first kernel in the batch whose samples leave the frame.)
+// textureLoad reads correctly on paper, but the load gets hoisted above the
+// branch, and on at least one Windows backend it then comes back with a live
+// alpha lane, so a pixel outside the frame arrives opaque instead of empty.
 fn tap(x: i32, y: i32, size: vec2<i32>) -> vec4<f32> {
     let xi = edge_idx(x, size.x);
     let yi = edge_idx(y, size.y);
@@ -89,13 +86,61 @@ fn bilinear_edge(sx: f32, sy: f32, size: vec2<i32>) -> vec4<f32> {
     let ty = fy - y0;
     let x0i = i32(x0);
     let y0i = i32(y0);
-    let c00 = tap(x0i, y0i, size);
-    let c10 = tap(x0i + 1, y0i, size);
-    let c01 = tap(x0i, y0i + 1, size);
-    let c11 = tap(x0i + 1, y0i + 1, size);
+    var c00: vec4<f32>;
+    var c10: vec4<f32>;
+    var c01: vec4<f32>;
+    var c11: vec4<f32>;
+    if (x0i >= 0 && y0i >= 0 && x0i < size.x - 1 && y0i < size.y - 1) {
+        c00 = textureLoad(src, vec2<i32>(x0i, y0i), 0);
+        c10 = textureLoad(src, vec2<i32>(x0i + 1, y0i), 0);
+        c01 = textureLoad(src, vec2<i32>(x0i, y0i + 1), 0);
+        c11 = textureLoad(src, vec2<i32>(x0i + 1, y0i + 1), 0);
+    } else {
+        c00 = tap(x0i, y0i, size);
+        c10 = tap(x0i + 1, y0i, size);
+        c01 = tap(x0i, y0i + 1, size);
+        c11 = tap(x0i + 1, y0i + 1, size);
+    }
     let top = c00 * (1.0 - tx) + c10 * tx;
     let bottom = c01 * (1.0 - tx) + c11 * tx;
     return top * (1.0 - ty) + bottom * ty;
+}
+
+// == cpu::spread_tap.
+fn spread_tap(at: vec2<f32>, jx: vec2<f32>, jy: vec2<f32>, size: vec2<i32>) -> vec4<f32> {
+    let a = jx.x * jx.x + jy.x * jy.x;
+    let b = jx.x * jx.y + jy.x * jy.y;
+    let c = jx.y * jx.y + jy.y * jy.y;
+    let mid = (a + c) * 0.5;
+    let lean = (a - c) * 0.5;
+    let root = sqrt(lean * lean + b * b);
+    if (!(mid + root > 1.44 && mid <= 1e9)) {
+        return bilinear_edge(at.x, at.y, size);
+    }
+    var e = vec2<f32>(b, root - lean);
+    if (root < 0.02 * mid) {
+        e = jx;
+    } else if (lean >= 0.0) {
+        e = vec2<f32>(root + lean, b);
+    }
+    e = e / sqrt(e.x * e.x + e.y * e.y);
+    let long = sqrt(mid + root - 1.44);
+    let short = sqrt(max(mid - root - 1.44, 0.0));
+    let off = max(-at, at - vec2<f32>(size));
+    if (p.edge == 0u && max(off.x, off.y) > (long + short) * 0.5 + 1.0) {
+        return vec4<f32>(0.0);
+    }
+    let n = select(1.0, clamp(ceil(short / 1.2), 2.0, 4.0), short > 0.0);
+    let m = clamp(ceil(long / 1.2), 2.0, floor(16.0 / n));
+    var sum = vec4<f32>(0.0);
+    for (var j = 0.0; j < n; j = j + 1.0) {
+        let v = ((j + 0.5) / n - 0.5) * short;
+        for (var i = 0.0; i < m; i = i + 1.0) {
+            let u = ((i + 0.5) / m - 0.5) * long;
+            sum = sum + bilinear_edge(at.x + e.x * u - e.y * v, at.y + e.y * u + e.x * v, size);
+        }
+    }
+    return sum / (n * m);
 }
 
 @compute @workgroup_size(8, 8)
@@ -117,16 +162,26 @@ fn corner_pin(@builtin(global_invocation_id) gid: vec3<u32>) {
     let d = p.n2.x * px + p.n2.y * py + p.n2.z;
     var v = vec4<f32>(0.0);
     if (d > 0.0) {
-        var sx = u / d * f32(size.x);
-        var sy = t / d * f32(size.y);
+        let fw = f32(size.x);
+        let fh = f32(size.y);
+        let h = u / d;
+        let g = t / d;
+        var sx = h * fw;
+        var sy = g * fh;
+        var jx = vec2<f32>((p.n0.x - h * p.n2.x) / d * fw, (p.n1.x - g * p.n2.x) / d * fh);
+        var jy = vec2<f32>((p.n0.y - h * p.n2.y) / d * fw, (p.n1.y - g * p.n2.y) / d * fh);
         // The matte scales the displacement toward none, read at the
         // destination pixel (== cpu::corner_pin_matted).
         if (p.matte_on != 0.0) {
             let k = matte_k(xy);
             sx = matte_toward(sx, px, k);
             sy = matte_toward(sy, py, k);
+            jx = jx * k + vec2<f32>(1.0 - k, 0.0);
+            jy = jy * k + vec2<f32>(0.0, 1.0 - k);
         }
-        v = bilinear_edge(sx, sy, size);
+        v = spread_tap(vec2<f32>(sx, sy), jx, jy, size);
+    } else if (p.matte_on != 0.0) {
+        v = o * (1.0 - matte_k(xy));
     }
     textureStore(dst, xy, o * (1.0 - p.mix_amt) + v * p.mix_amt);
 }

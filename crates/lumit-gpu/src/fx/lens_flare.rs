@@ -26,7 +26,7 @@ pub mod iris;
 pub mod tables;
 pub mod trace;
 
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 use deposit::{accum_buffer, scratch_buffer, Scratch};
 use iris::{iris_key, GpuBaked, IrisFx};
 use std::collections::{HashMap, HashSet};
@@ -34,25 +34,37 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use tables::{upload_glass, FlareBake, FlareBakeData, GpuGlass, LensFlareOp};
 
+pub(super) const DETECT_WGSL: &str = concat!(
+    include_str!("../fx_lens_flare_light.wgsl"),
+    include_str!("../fx_lens_flare_detect.wgsl")
+);
+
 pub struct LensFlareFx {
     depth_pass: OnceLock<(wgpu::BindGroupLayout, wgpu::ComputePipeline)>,
     probe: wgpu::ComputePipeline,
+    slide: wgpu::ComputePipeline,
+    look: wgpu::ComputePipeline,
     aim: wgpu::ComputePipeline,
-    trace: wgpu::ComputePipeline,
-    barrel: OnceLock<wgpu::ComputePipeline>,
+    trace: [wgpu::ComputePipeline; 2],
+    barrel: OnceLock<[wgpu::ComputePipeline; 2]>,
     detect_tiles: wgpu::ComputePipeline,
+    detect_count: wgpu::ComputePipeline,
     detect_pick: wgpu::ComputePipeline,
+    detect_gather: wgpu::ComputePipeline,
+    detect_shape: wgpu::ComputePipeline,
     /// The splat deposit and its resolve: the accumulation moved off
     /// the raster blender, which could only sum in the flare buffer's fp16.
     deposit: wgpu::ComputePipeline,
     resolve: wgpu::ComputePipeline,
     blur: wgpu::ComputePipeline,
+    glow: wgpu::ComputePipeline,
     combine: wgpu::ComputePipeline,
     trace_layout: wgpu::BindGroupLayout,
     detect_layout: wgpu::BindGroupLayout,
     deposit_layout: wgpu::BindGroupLayout,
     resolve_layout: wgpu::BindGroupLayout,
     blur_layout: wgpu::BindGroupLayout,
+    glow_layout: wgpu::BindGroupLayout,
     combine_layout: wgpu::BindGroupLayout,
     /// Baked lenses keyed by `glass_key`. The mutex is held only for
     /// get/insert — never across an upload or a submit.
@@ -323,10 +335,11 @@ impl LensFlareFx {
                 storage_entry(1, false, c),
                 storage_entry(2, false, c),
                 uniform_entry(3, c),
+                storage_entry(4, false, c),
             ],
         });
-        let out_entry = wgpu::BindGroupLayoutEntry {
-            binding: 3,
+        let store_entry = |binding: u32, format: wgpu::TextureFormat| wgpu::BindGroupLayoutEntry {
+            binding,
             visibility: c,
             ty: wgpu::BindingType::StorageTexture {
                 access: wgpu::StorageTextureAccess::WriteOnly,
@@ -343,13 +356,14 @@ impl LensFlareFx {
                 uniform_entry(2, c),
                 storage_entry(5, true, c),
                 storage_entry(6, true, c),
+                storage_entry(7, true, c),
             ],
         });
         let resolve_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fx-lens-flare-resolve-layout"),
             entries: &[
                 uniform_entry(2, c),
-                out_entry,
+                store_entry(3, format),
                 storage_entry(4, true, c),
                 storage_entry(6, true, c),
             ],
@@ -358,17 +372,19 @@ impl LensFlareFx {
             label: Some("fx-lens-flare-blur-layout"),
             entries: &[
                 texture_entry(0, c),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: c,
-                    ty: wgpu::BindingType::StorageTexture {
-                        access: wgpu::StorageTextureAccess::WriteOnly,
-                        format,
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                    },
-                    count: None,
-                },
+                store_entry(1, format),
                 uniform_entry(2, c),
+            ],
+        });
+        let glow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("fx-lens-flare-glow-layout"),
+            entries: &[
+                texture_entry(2, c),
+                uniform_entry(4, c),
+                storage_entry(5, true, c),
+                texture_entry(6, c),
+                store_entry(7, wgpu::TextureFormat::Rgba32Float),
+                uniform_entry(8, c),
             ],
         });
         let combine_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -377,39 +393,44 @@ impl LensFlareFx {
                 texture_entry(0, c),
                 texture_entry(1, c),
                 texture_entry(2, c),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 3,
-                    visibility: c,
-                    ty: wgpu::BindingType::StorageTexture {
-                        access: wgpu::StorageTextureAccess::WriteOnly,
-                        format,
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                    },
-                    count: None,
-                },
+                store_entry(3, format),
                 uniform_entry(4, c),
                 storage_entry(5, true, c),
+                texture_entry(6, c),
             ],
         });
 
         let kernel = |text: &'static str| wgpu::ShaderSource::Wgsl(super::at_depth(format, text));
-        let trace_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let trace_mod = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-lens-flare-trace"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../fx_lens_flare_trace.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(
+                    include_str!("../fx_lens_flare_light.wgsl"),
+                    include_str!("../fx_lens_flare_trace.wgsl")
+                )
+                .into(),
+            ),
         });
-        let detect_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let detect_mod = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-lens-flare-detect"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../fx_lens_flare_detect.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(DETECT_WGSL.into()),
         });
-        let deposit_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let deposit_mod = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-lens-flare-deposit"),
-            source: kernel(include_str!("../fx_lens_flare_deposit.wgsl")),
+            source: kernel(concat!(
+                include_str!("../fx_lens_flare_light.wgsl"),
+                include_str!("../fx_lens_flare_deposit.wgsl")
+            )),
         });
-        let combine_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let combine_mod = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-lens-flare-combine"),
-            source: kernel(include_str!("../fx_lens_flare_combine.wgsl")),
+            source: kernel(concat!(
+                include_str!("../fx_lens_flare_light.wgsl"),
+                include_str!("../fx_lens_flare_glow.wgsl"),
+                include_str!("../fx_lens_flare_combine.wgsl")
+            )),
         });
-        let blur_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let blur_mod = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-lens-flare-blur"),
             source: kernel(include_str!("../fx_lens_flare_blur.wgsl")),
         });
@@ -419,7 +440,7 @@ impl LensFlareFx {
             bind_group_layouts: &[&trace_layout],
             push_constant_ranges: &[],
         });
-        // Each is started here and collected below, so the eight compile
+        // Each is started here and collected below, so they compile
         // side by side and not one after another.
         let compute = |entry: &'static str,
                        label: &'static str,
@@ -445,8 +466,11 @@ impl LensFlareFx {
                 })
             })
         };
+        let lean = compute("lean", "fx-lens-flare-lean", &trace_mod, &trace_pl);
         let trace = compute("trace", "fx-lens-flare-trace", &trace_mod, &trace_pl);
         let probe = compute("probe", "fx-lens-flare-probe", &trace_mod, &trace_pl);
+        let slide = compute("slide", "fx-lens-flare-slide", &trace_mod, &trace_pl);
+        let look = compute("look", "fx-lens-flare-look", &trace_mod, &trace_pl);
         let aim = compute("aim", "fx-lens-flare-aim", &trace_mod, &trace_pl);
 
         let detect_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -454,18 +478,14 @@ impl LensFlareFx {
             bind_group_layouts: &[&detect_layout],
             push_constant_ranges: &[],
         });
-        let detect_tiles = compute(
-            "detect_tiles",
-            "fx-lens-flare-detect-tiles",
-            &detect_mod,
-            &detect_pl,
-        );
-        let detect_pick = compute(
-            "detect_pick",
-            "fx-lens-flare-detect-pick",
-            &detect_mod,
-            &detect_pl,
-        );
+        let [detect_tiles, detect_count, detect_pick, detect_gather, detect_shape] = [
+            ("detect_tiles", "fx-lens-flare-detect-tiles"),
+            ("detect_count", "fx-lens-flare-detect-count"),
+            ("detect_pick", "fx-lens-flare-detect-pick"),
+            ("detect_gather", "fx-lens-flare-detect-gather"),
+            ("detect_shape", "fx-lens-flare-detect-shape"),
+        ]
+        .map(|(entry, label)| compute(entry, label, &detect_mod, &detect_pl));
 
         let deposit_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("fx-lens-flare-deposit-pl"),
@@ -503,6 +523,12 @@ impl LensFlareFx {
             &combine_mod,
             &combine_pl,
         );
+        let glow_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("fx-lens-flare-glow-pl"),
+            bind_group_layouts: &[&glow_layout],
+            push_constant_ranges: &[],
+        });
+        let glow = compute("glow", "fx-lens-flare-glow", &combine_mod, &glow_pl);
         let blur_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("fx-lens-flare-blur-pl"),
             bind_group_layouts: &[&blur_layout],
@@ -511,21 +537,28 @@ impl LensFlareFx {
         let blur = compute("blur", "fx-lens-flare-blur", &blur_mod, &blur_pl);
 
         Self {
-            trace: trace.wait(),
+            trace: [lean.wait(), trace.wait()],
             barrel: OnceLock::new(),
             probe: probe.wait(),
+            slide: slide.wait(),
+            look: look.wait(),
             aim: aim.wait(),
             detect_tiles: detect_tiles.wait(),
+            detect_count: detect_count.wait(),
             detect_pick: detect_pick.wait(),
+            detect_gather: detect_gather.wait(),
+            detect_shape: detect_shape.wait(),
             deposit: deposit.wait(),
             resolve: resolve.wait(),
             blur: blur.wait(),
+            glow: glow.wait(),
             combine: combine.wait(),
             trace_layout,
             detect_layout,
             deposit_layout,
             resolve_layout,
             blur_layout,
+            glow_layout,
             combine_layout,
             cache: Mutex::new(BakeCache::new(Self::CACHE_CAP)),
             irises: Mutex::new(BakeCache::new(Self::IRIS_CAP)),
@@ -776,13 +809,7 @@ impl LensFlareFx {
     /// Take the pooled scratch if it is free and big enough, else build one.
     /// The lock covers the take and nothing else — never an allocation, never
     /// an encode (docs/14 §4).
-    fn take_scratch(
-        &self,
-        ctx: &GpuContext,
-        ray_bytes: u64,
-        window_bytes: u64,
-        accum_bytes: u64,
-    ) -> Scratch {
+    fn take_scratch(&self, ctx: &GpuContext, window_bytes: u64, accum_bytes: u64) -> Scratch {
         let held = self.scratch.lock().ok().and_then(|mut s| s.take());
         match held {
             // Big enough and not wildly oversized: reuse as is. The upper
@@ -790,32 +817,31 @@ impl LensFlareFx {
             // when the quality goes down again, instead of holding the
             // peak for the session.
             Some(s)
-                if s.ray_bytes >= ray_bytes
-                    && s.window_bytes >= window_bytes
+                if s.window_bytes >= window_bytes
                     && s.accum_bytes >= accum_bytes
-                    && s.ray_bytes <= ray_bytes.saturating_mul(4)
                     && s.accum_bytes <= accum_bytes.saturating_mul(4) =>
             {
                 s
             }
             _ => Scratch {
-                rays: scratch_buffer(ctx, "fx-lens-flare-rays", ray_bytes),
+                rays: scratch_buffer(ctx, "fx-lens-flare-rays", 16),
                 found: scratch_buffer(ctx, "fx-lens-flare-found", window_bytes),
                 windows: scratch_buffer(ctx, "fx-lens-flare-windows", window_bytes),
                 accum: accum_buffer(ctx, accum_bytes),
                 accum_bytes,
-                ray_bytes,
+                ray_bytes: 16,
                 window_bytes,
             },
         }
     }
 
-    pub(super) fn barrel_trace(&self, device: &wgpu::Device) -> &wgpu::ComputePipeline {
+    pub(super) fn barrel_trace(&self, device: &wgpu::Device) -> &[wgpu::ComputePipeline; 2] {
         self.barrel.get_or_init(|| {
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            let module = device.own_shader(wgpu::ShaderModuleDescriptor {
                 label: Some("fx-lens-flare-barrel"),
                 source: wgpu::ShaderSource::Wgsl(
                     concat!(
+                        include_str!("../fx_lens_flare_light.wgsl"),
                         include_str!("../fx_lens_flare_trace.wgsl"),
                         include_str!("../fx_lens_flare_barrel.wgsl")
                     )
@@ -827,13 +853,15 @@ impl LensFlareFx {
                 bind_group_layouts: &[&self.trace_layout],
                 push_constant_ranges: &[],
             });
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some("fx-lens-flare-barrel"),
-                layout: Some(&layout),
-                module: &module,
-                entry_point: Some("trace_barrel"),
-                compilation_options: Default::default(),
-                cache: None,
+            ["lean_barrel", "trace_barrel"].map(|entry| {
+                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some("fx-lens-flare-barrel"),
+                    layout: Some(&layout),
+                    module: &module,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    cache: None,
+                })
             })
         })
     }

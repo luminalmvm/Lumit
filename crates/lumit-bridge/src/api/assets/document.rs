@@ -16,10 +16,7 @@ pub(crate) fn text_document_of(
         size: document.size,
         fill: linear_of(document.fill),
         path: document.path,
-        path_offset: lumit_core::anim::Property {
-            animation: document.path_offset.animation_at(offset)?,
-            extra: serde_json::Map::new(),
-        },
+        path_offset: document.path_offset.property_at(offset)?,
         animators: document
             .animators
             .into_iter()

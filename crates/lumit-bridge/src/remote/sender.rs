@@ -600,7 +600,7 @@ impl Remote {
         } else {
             to
         };
-        let moved = std::fs::rename(path, &to).is_ok()
+        let moved = lumit_ingress::files::rename(path, Path::new(&to)).is_ok()
             || (std::fs::copy(path, &to).is_ok() && std::fs::remove_file(path).is_ok());
         if !moved {
             return self.give_up(id, "failed");

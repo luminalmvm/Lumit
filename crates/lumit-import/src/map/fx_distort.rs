@@ -247,7 +247,8 @@ fn motion_tile(fx: &mut Fx<'_, '_>) {
     fx.carry(5, "output_height", Unit::Scale(comp_h / 100.0));
     fx.toggle(6, "mirror_edges");
     fx.carry(7, "phase", Unit::Direct);
-    fx.toggle(8, "horizontal_phase_shift");
+    let across = fx.still(8).is_some_and(|value| value != 0.0);
+    fx.set("horizontal_phase_shift", EffectValue::Bool(!across));
 }
 
 /// AE `ADBE Offset` → Offset (docs/11 §5): AE's "Shift Center To" is a
@@ -928,19 +929,36 @@ impl<'a, 'c> Fx<'a, 'c> {
     /// (docs/11 §3 — values convert on import).
     fn colour(&mut self, n: u32, id: &str) {
         let Some(leaf) = self.find(n) else { return };
-        let Some(value) = leaf.value.as_ref() else {
+        if leaf.unreadable.is_some() {
+            let match_name = match_name_of(leaf).to_string();
+            self.row(Outcome::Skipped, Reason::PropertyUnreadable { match_name });
             return;
-        };
-        let channel = |i: usize| f64::from(srgb_to_linear(axis_of(value, i).unwrap_or(0.0)));
-        self.set(
-            id,
-            EffectValue::Colour([
-                LumProperty::fixed(channel(0)),
-                LumProperty::fixed(channel(1)),
-                LumProperty::fixed(channel(2)),
-                LumProperty::fixed(axis_of(value, 3).unwrap_or(1.0)),
-            ]),
-        );
+        }
+        let mut handles_left_behind = false;
+        let lanes = [0, 1, 2, 3].map(|axis| {
+            let alpha = axis == 3;
+            let p = from_node(
+                self.conv,
+                &self.path,
+                leaf,
+                axis,
+                f64::from(u8::from(alpha)),
+            );
+            if alpha {
+                return p;
+            }
+            let (p, adjusted) = super::fx_colour::map_values(p, |v| f64::from(srgb_to_linear(v)));
+            handles_left_behind |= adjusted;
+            p
+        });
+        if handles_left_behind {
+            let ae_name = self.ae_name(n);
+            self.approximated(
+                &ae_name,
+                "scene-linear light, with its keyframe handles still shaped for display values",
+            );
+        }
+        self.set(id, EffectValue::Colour(lanes));
     }
 
     /// An After Effects layer reference: its 1-based stacking index becomes the

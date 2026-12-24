@@ -332,6 +332,7 @@ class SavedSession {
   String get _foldsKey => folds == null ? '' : jsonEncode(folds);
   String get _heightsKey =>
       cutTrackHeights.isEmpty ? '' : jsonEncode(cutTrackHeights);
+  String get _viewsKey => jsonEncode([viewerViews, viewerLayout]);
   String get _setupsKey => setupDocks.isEmpty ? '' : jsonEncode(setupDocks);
 
   @override
@@ -347,6 +348,7 @@ class SavedSession {
       other._foldsKey == _foldsKey &&
       other._heightsKey == _heightsKey &&
       other._setupsKey == _setupsKey &&
+      other._viewsKey == _viewsKey &&
       mapEquals(other.viewerLooks, viewerLooks) &&
       mapEquals(other.previewResolutions, previewResolutions) &&
       mapEquals(other.viewerOverlays, viewerOverlays) &&
@@ -360,7 +362,7 @@ class SavedSession {
         activeComp,
         frame,
         selectedLayer,
-        Object.hash(_dockKey, preset, userWorkspace, borrowed),
+        Object.hash(_dockKey, preset, userWorkspace, borrowed, _viewsKey),
         _foldsKey,
         _setupsKey,
         Object.hashAll(openComps),
@@ -560,13 +562,13 @@ class UserWorkspace {
 /// disk or a crash part of the way through left no settings at all.
 void writeWhole(File file, String text) {
   final next = File('${file.path}.next');
-  next.writeAsStringSync(text);
+  next.writeAsStringSync(text, flush: true);
   try {
     next.renameSync(file.path);
   } on FileSystemException {
     // Something has the file open and will not let it be replaced: written
     // straight into it, as it was before, rather than not at all.
-    file.writeAsStringSync(text);
+    file.writeAsStringSync(text, flush: true);
     next.deleteSync();
   }
 }
@@ -587,6 +589,14 @@ Map<String, Map<String, dynamic>> setupDocksFromJson(Object? raw) {
         e.key as String: (e.value as Map).cast<String, dynamic>(),
   };
 }
+
+const setupWorkspace = 'workspace';
+
+final RegExp autosavePath =
+    RegExp(r'^(.*)[/\\]autosaves[/\\]([^/\\]+)\.autosave-\d+\.lum$');
+
+Map<String, dynamic> bareSetupDock(Map<String, dynamic>? dock) =>
+    {...?dock}..remove(setupWorkspace);
 
 /// [docks] with [setup]'s arrangement now [dock], moved to the end as the most
 /// recent, and the oldest dropped past [maxRememberedSetups].
@@ -654,8 +664,8 @@ class Workspace extends ChangeNotifier {
   String? dockSetup;
 
   /// The display the video monitor was on with each set of displays, as
-  /// `[x, y, width, height]`, by [displaySetupOf]. A setup it was off with is
-  /// absent.
+  /// `[x, y, width, height]`, by [displaySetupOf], with a fifth number once it
+  /// is switched off there.
   Map<String, List<double>> videoMonitors = {};
   LumitColorScheme colorScheme = LumitColorScheme.dark;
   ThemeShape themeShape = ThemeShape.studio;
@@ -752,9 +762,12 @@ class Workspace extends ChangeNotifier {
     if (_stylesWatch == null && Directory(folder).existsSync()) {
       _stylesWatched = folder;
       _stylesWatch = Directory(folder).watch(recursive: true).listen(
-        (_) {
+        (event) {
+          final madeJustBefore = event.path.endsWith(folder);
+          if (madeJustBefore) return;
           _stylesSoon?.cancel();
-          _stylesSoon = Timer(const Duration(milliseconds: 100), reloadStyles);
+          _stylesSoon =
+              Timer(const Duration(milliseconds: 100), refreshFromDisk);
         },
         onError: (Object _) => drop(),
         onDone: drop,
@@ -816,7 +829,7 @@ class Workspace extends ChangeNotifier {
   }
 
   /// Every theme file in the folder. The name inside wins over the file's,
-  /// and a second file with a name already read is left out.
+  /// and a second file with a name already read goes by its file's.
   void _readThemes() {
     customThemes = [];
     _themeFiles.clear();
@@ -839,20 +852,33 @@ class Workspace extends ChangeNotifier {
     } on FileSystemException {
       return;
     }
+    final read = <(String, File, CustomTheme)>[];
     for (final file in files) {
       try {
-        final stem = file.path.split(RegExp(r'[\\/]')).last;
-        final theme = readThemeFile(file.readAsStringSync(),
-                name: stem.substring(0, stem.lastIndexOf('.')))
-            .theme;
-        if (theme == null || _themeFiles.containsKey(theme.name)) continue;
-        customThemes.add(theme);
-        _themeFiles[theme.name] = file;
+        final name = file.path.split(RegExp(r'[\\/]')).last;
+        final stem = name.substring(0, name.lastIndexOf('.'));
+        final theme = readThemeFile(file.readAsStringSync(), name: stem).theme;
+        if (theme != null) read.add((stem, file, theme));
       } catch (_) {
         // A file that will not read is not a theme.
       }
     }
+    bool isOwn(String stem, CustomTheme t) =>
+        stem == t.name || '$stem.$themeFileExtension' == themeFileName(t.name);
+    final own = {for (final (stem, _, t) in read) if (isOwn(stem, t)) t.name};
+    for (final (stem, file, theme) in read) {
+      final taken = _themeFiles.containsKey(theme.name) ||
+          (!isOwn(stem, theme) && own.contains(theme.name));
+      final named = taken ? theme.renamed(availableThemeName(stem)) : theme;
+      customThemes.add(named);
+      _themeFiles[named.name] = file;
+    }
   }
+
+  String? themeNameAt(String path) => _themeFiles.entries
+      .where((e) => e.value.absolute.path == File(path).absolute.path)
+      .firstOrNull
+      ?.key;
 
   void _writeTheme(CustomTheme theme) {
     if (_keepingThemes) {
@@ -864,7 +890,7 @@ class Workspace extends ChangeNotifier {
       if (file == null) {
         _themeFiles[theme.name] = writeThemeFileInto(themesFolder(), theme);
       } else {
-        file.writeAsStringSync(encodeThemeFile(theme));
+        writeWhole(file, encodeThemeFile(theme));
       }
     } on FileSystemException {
       // Kept until Lumit closes, as a save that fails is.
@@ -1727,6 +1753,9 @@ class Workspace extends ChangeNotifier {
       ? ThemeChoice.custom(activeCustomTheme!.name)
       : ThemeChoice.builtIn(colorScheme);
 
+  LumitColorScheme get baseScheme =>
+      activeCustomTheme?.baseScheme ?? colorScheme;
+
   void choose(ThemeChoice choice) {
     final custom = choice.customName;
     if (custom != null) {
@@ -1785,7 +1814,7 @@ class Workspace extends ChangeNotifier {
   /// name first.
   String duplicateActiveTheme() {
     final name = availableThemeName('${themeChoice.label} copy');
-    saveCustomTheme(CustomTheme.from(name, theme));
+    saveCustomTheme(CustomTheme.from(name, theme, base: baseScheme));
     return name;
   }
 
@@ -2120,6 +2149,11 @@ class Workspace extends ChangeNotifier {
 
   Map<String, dynamic> get ownDock => _own?.dock ?? dock.toJson();
 
+  Map<String, dynamic> get ownSetupDock => {
+        ...ownDock,
+        setupWorkspace: (borrowed ? _own!.user : activeUserWorkspace) ?? '',
+      };
+
   bool get _asGiven {
     if (_given == null) return false;
     if (placedPanels(dock.toJson()) == _given) return true;
@@ -2169,17 +2203,22 @@ class Workspace extends ChangeNotifier {
     _given = placedPanels(dock.toJson());
   }
 
-  void showDock(DockSplit remembered) {
+  void showDock(DockSplit remembered, {Object? user}) {
     keepPresetDock();
     final (preset, was) = (activePreset, placedPanels(dock.toJson()));
     dock = remembered;
     if (borrowed) return;
+    if (user != null) {
+      activeUserWorkspace =
+          userWorkspaces.where((w) => w.name == user).firstOrNull?.name;
+      if (activeUserWorkspace != null) activePreset = null;
+    }
     if (activeUserWorkspace == null) tickMatchingPreset();
     final now = dock.toJson();
     _given = placedPanels(now);
     if (preset == null ||
         preset != activePreset ||
-        placedPanels(setupDocks[dockSetup]) != _given) {
+        placedPanels(bareSetupDock(setupDocks[dockSetup])) != _given) {
       return;
     }
     final shipped = presetLayout(preset).toJson();
@@ -2191,10 +2230,11 @@ class Workspace extends ChangeNotifier {
     }
   }
 
-  void showOwnDock(DockSplit remembered) {
-    final (theirs, preset, user) = (dock, activePreset, activeUserWorkspace);
+  void showOwnDock(DockSplit remembered, {Object? user}) {
+    final (theirs, preset, theirUser) =
+        (dock, activePreset, activeUserWorkspace);
     _takeBack();
-    showDock(remembered);
+    showDock(remembered, user: user);
     _own = (
       dock: dock.toJson(),
       preset: activePreset,
@@ -2202,7 +2242,7 @@ class Workspace extends ChangeNotifier {
     );
     dock = theirs;
     activePreset = preset;
-    activeUserWorkspace = user;
+    activeUserWorkspace = theirUser;
   }
 
   VoidCallback holdDock() {
@@ -2318,9 +2358,15 @@ class Workspace extends ChangeNotifier {
   /// file — and an ordinary name still reads as itself in the folder.
   static File userWorkspaceFile(String name) => File(
         '${userWorkspaceDir().path}${Platform.pathSeparator}'
-        '${Uri.encodeComponent(name).replaceAll('%20', ' ')}'
-        '.$workspaceFileExtension',
+        '${_workspaceStem(name)}.$workspaceFileExtension',
       );
+
+  static String _workspaceStem(String name) {
+    final whole = Uri.encodeComponent(name).replaceAll('%20', ' ');
+    if (whole.length <= 230) return whole;
+    final mark = sha1.convert(utf8.encode(name)).toString().substring(0, 12);
+    return '${whole.substring(0, 200)} $mark';
+  }
 
   /// Read the folder. Best-effort throughout: one unreadable file costs its
   /// workspace, never the launch.
@@ -2345,24 +2391,30 @@ class Workspace extends ChangeNotifier {
   }
 
   void _sortUserWorkspaces() =>
-      userWorkspaces.sort((a, b) => a.name.compareTo(b.name));
+      userWorkspaces.sort(
+          (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
-  static void _writeUserWorkspace(UserWorkspace w) {
+  static bool _writeUserWorkspace(UserWorkspace w) {
     try {
       final f = userWorkspaceFile(w.name);
       f.parent.createSync(recursive: true);
       writeWhole(f, w.encode());
-    } catch (_) {}
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// A name none of the user's workspaces holds: [wanted] when it is free,
   /// else the same with a number after it. The name is the identity here — the
   /// strip shows it and the store files by it — so every route that adds one
   /// comes through here rather than overwriting somebody's arrangement.
-  String availableWorkspaceName(String wanted) {
+  String availableWorkspaceName(String wanted, {String? besides}) {
     final base = wanted.trim();
     var tried = base;
-    for (var n = 2; userWorkspaces.any((w) => w.name == tried); n++) {
+    bool taken(UserWorkspace w) =>
+        w.name != besides && w.name.toLowerCase() == tried.toLowerCase();
+    for (var n = 2; userWorkspaces.any(taken); n++) {
       tried = '$base $n';
     }
     return tried;
@@ -2411,12 +2463,16 @@ class Workspace extends ChangeNotifier {
     if (at < 0) return null;
     final wanted = to.trim();
     if (wanted.isEmpty || wanted == from) return from;
-    final renamed =
-        UserWorkspace(availableWorkspaceName(wanted), userWorkspaces[at].dock);
+    final renamed = UserWorkspace(
+        availableWorkspaceName(wanted, besides: from), userWorkspaces[at].dock);
     userWorkspaces[at] = renamed;
     _sortUserWorkspaces();
-    _deleteUserWorkspaceFile(from);
-    _writeUserWorkspace(renamed);
+    if (renamed.name.toLowerCase() == from.toLowerCase()) {
+      _deleteUserWorkspaceFile(from);
+      _writeUserWorkspace(renamed);
+    } else if (_writeUserWorkspace(renamed)) {
+      _deleteUserWorkspaceFile(from);
+    }
     _userWorkspaceIsNow(from, renamed.name);
     return renamed.name;
   }
@@ -2425,6 +2481,9 @@ class Workspace extends ChangeNotifier {
     if (activeUserWorkspace == from) activeUserWorkspace = to;
     if (_own case final own? when own.user == from) {
       _own = (dock: own.dock, preset: own.preset, user: to);
+    }
+    for (final dock in setupDocks.values) {
+      if (dock[setupWorkspace] == from) dock[setupWorkspace] = to ?? '';
     }
     settingsChanged();
   }
@@ -2517,6 +2576,7 @@ class Workspace extends ChangeNotifier {
   /// launch can reopen it. Persisted immediately; no theme rebuild is needed, so
   /// this does not notify listeners.
   void rememberProject(String path) {
+    if (autosavePath.hasMatch(path)) return;
     lastProjectPath = path;
     // In the browser every open is a new folder, so the name is the file.
     recentProjects
@@ -3062,7 +3122,8 @@ class Workspace extends ChangeNotifier {
     recentProjects.clear();
     final rawRecent = j['recent_projects'];
     if (rawRecent is List) {
-      recentProjects.addAll(rawRecent.whereType<String>());
+      recentProjects
+          .addAll(rawRecent.whereType<String>().take(maxRecentProjects));
     }
     // Absent for a settings file written before the welcome screen recorded
     // these: the dates simply read blank until each project is next opened.
@@ -3098,7 +3159,7 @@ class Workspace extends ChangeNotifier {
         for (final e in monitors.entries)
           if (e.key is String &&
               e.value is List &&
-              (e.value as List).length == 4 &&
+              const [4, 5].contains((e.value as List).length) &&
               (e.value as List).every((n) => n is num))
             e.key as String: [
               for (final n in e.value as List) (n as num).toDouble()
@@ -3146,6 +3207,11 @@ class Workspace extends ChangeNotifier {
       }
       final j = jsonDecode(f.readAsStringSync());
       if (j is Map<String, dynamic>) {
+        _keysRead = {
+          ...j.keys,
+          for (final under in j.values)
+            if (under is Map<String, dynamic>) ...under.keys,
+        };
         final moved = _writeOutThemes(j['custom_themes']);
         applyJson(j);
         // The settings stop holding them, so this happens once.
@@ -3153,7 +3219,101 @@ class Workspace extends ChangeNotifier {
       }
     } catch (_) {
       // A corrupt store falls back to defaults — never a crash.
+    } finally {
+      _onFile = _asRead(toJson());
     }
+  }
+
+  Map<String, dynamic>? _onFile;
+  Set<String> _keysRead = const {};
+
+  static Map<String, dynamic> _asRead(Map<String, dynamic> json) =>
+      jsonDecode(jsonEncode(json)) as Map<String, dynamic>;
+
+  Map<String, dynamic> _withOtherWindows(Map<String, dynamic> mine,
+      Map<String, dynamic> was, Map<String, dynamic> file) {
+    const inside = {'interface', 'performance'};
+    return {
+      for (final MapEntry(:key, :value) in mine.entries)
+        key: switch ((value, was[key], file[key])) {
+          _ when !file.containsKey(key) => value,
+          (
+            final Map<String, dynamic> now,
+            final Map<String, dynamic> then,
+            final Map<String, dynamic> there
+          )
+              when inside.contains(key) =>
+            _withOtherWindows(now, then, there),
+          _ when jsonEncode(value) == jsonEncode(was[key]) => file[key],
+          (
+            final Map<String, dynamic> now,
+            final Object? then,
+            final Map<String, dynamic> there
+          )
+              when _keptByItem.contains(key) =>
+            _itemsOfBoth(now, then is Map ? then : const {}, there),
+          (
+            final List<dynamic> now,
+            final Object? then,
+            final List<dynamic> there
+          )
+              when _keptByItem.contains(key) =>
+            _itemsOfBoth(
+              {for (final item in now) jsonEncode(item): item},
+              {
+                if (then is List)
+                  for (final item in then) jsonEncode(item): item
+              },
+              {for (final item in there) jsonEncode(item): item},
+            ).values.toList(),
+          _ => value,
+        },
+      for (final MapEntry(:key, :value) in file.entries)
+        if (!mine.containsKey(key) &&
+            !was.containsKey(key) &&
+            !_keysRead.contains(key))
+          key: value,
+    };
+  }
+
+  static const _keptByItem = {
+    'caption_styles',
+    'event_scripts',
+    'extension_folders',
+    'extension_slots',
+    'favourite_effects',
+    'midi_mappings',
+    'palette_recents',
+    'preset_docks',
+    'recent_colours',
+    'recent_opened',
+    'recent_projects',
+    'remote_folders',
+    'saved_expression_languages',
+    'saved_expressions',
+    'scope_setups',
+    'sessions',
+    'setup_docks',
+    'share_moved',
+    'share_originals',
+    'share_watched',
+    'video_monitors',
+    'windows',
+  };
+
+  static Map<String, dynamic> _itemsOfBoth(Map<String, dynamic> mine,
+      Map<dynamic, dynamic> was, Map<String, dynamic> file) {
+    bool kept(String key) =>
+        was.containsKey(key) && jsonEncode(mine[key]) == jsonEncode(was[key]);
+    return {
+      for (final MapEntry(:key, :value) in mine.entries)
+        if (!kept(key))
+          key: value
+        else if (file.containsKey(key))
+          key: file[key],
+      for (final MapEntry(:key, :value) in file.entries)
+        if (!mine.containsKey(key) && !was.containsKey(key)) key: value,
+    };
   }
 
   /// Themes kept in the settings, from before each was a file, written out
@@ -3233,7 +3393,20 @@ class Workspace extends ChangeNotifier {
     try {
       final f = storeFile();
       f.parent.createSync(recursive: true);
-      writeWhole(f, const JsonEncoder.withIndent('  ').convert(toJson()));
+      final mine = _asRead(toJson());
+      var whole = mine;
+      if (_onFile case final was? when f.existsSync()) {
+        try {
+          if (jsonDecode(f.readAsStringSync())
+              case final Map<String, dynamic> file) {
+            whole = _withOtherWindows(mine, was, file);
+          }
+        } on FormatException {
+          // Nothing there to keep.
+        }
+      }
+      writeWhole(f, const JsonEncoder.withIndent('  ').convert(whole));
+      _onFile = mine;
     } catch (_) {
       // Persistence is best-effort; the session keeps working without it.
     }

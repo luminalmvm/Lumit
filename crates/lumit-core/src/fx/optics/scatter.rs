@@ -375,12 +375,27 @@ fn streak_light(seed: &Img, s: &Streaks) -> Img {
     let (w, h) = (seed.w, seed.h);
     let mut acc = seed.map(w, h, |_, _| [0.0; 4]);
     let last = s.passes.len().saturating_sub(1);
+    let flat = Streaks {
+        rainbow: 0.0,
+        ..s.clone()
+    };
+    let thin = Streaks {
+        across: 0,
+        ..s.clone()
+    };
     for &line in &s.lines {
         let geo = |x: isize, y: isize| {
             let pos = [x as f32, y as f32];
             let d = streak_dir(s, line, pos[0], pos[1], w, h);
             (pos, [d[0] * s.squeeze, d[1]], [-d[1], d[0]])
         };
+        let thick = (s.mode == 0 && s.across >= 2).then(|| {
+            seed.map(w, h, |x, y| {
+                let (pos, _, perp) = geo(x, y);
+                streak_across(seed, &flat, true, pos, [0.0; 2], perp)
+            })
+        });
+        let (seed, s) = thick.as_ref().map_or((seed, s), |t| (t, &thin));
         let mut sides: Option<[Img; 2]> = None;
         for (k, pass) in s.passes.iter().enumerate() {
             let first = k == 0;

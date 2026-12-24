@@ -1,4 +1,6 @@
 
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -131,6 +133,35 @@ void main() {
       expect(applied, 'blur');
     });
 
+    testWidgets('the arrows keep the highlighted row in sight', (tester) async {
+      await open(
+        tester,
+        FxConsoleModel(entries: [
+          for (var i = 0; i < 30; i++)
+            effect('Effect $i', group: i < 15 ? 'Blur' : 'Stylise'),
+        ]),
+      );
+      final list = tester.getRect(find.byType(ListView));
+      void shows(String label) {
+        final row = tester.getRect(item(label));
+        expect(row.top >= list.top && row.bottom <= list.bottom, isTrue);
+      }
+
+      for (var i = 0; i < 20; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      }
+      await tester.pump();
+      shows('Effect 20');
+      for (var i = 0; i < 21; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      }
+      await tester.pump();
+      shows('Effect 29');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      shows('Effect 0');
+    });
+
     testWidgets('the category strip narrows the list, and All lets it back',
         (tester) async {
       await open(
@@ -167,24 +198,38 @@ void main() {
     test('beside the saved project, in a Snapshots folder', () {
       final path = snapshotPathFor(
         compName: 'Scene',
+        frame: 120,
         projectPath: '/work/film/film.lum',
         environment: const {'HOME': '/home/someone'},
       );
       expect(path, contains('/work/film'));
       expect(path, contains('Snapshots'));
-      expect(path, endsWith('Scene.png'));
+      expect(path, endsWith('Scene 120.png'));
+    });
+
+    test('a second snapshot of a frame never replaces the first', () {
+      final work = Directory.systemTemp.createTempSync('lumit-snap');
+      addTearDown(() => work.deleteSync(recursive: true));
+      String next() => snapshotPathFor(
+          compName: 'Scene', frame: 120, projectPath: '${work.path}/film.lum');
+      final first = next();
+      File(first.replaceFirst('.png', '.00001.png'))
+          .createSync(recursive: true);
+      expect(next(), isNot(first));
     });
 
     test('a name a file system cannot take is cleaned, never empty', () {
       expect(
         snapshotPathFor(
             compName: 'Shot 1: "hero"/final',
+            frame: 3,
             environment: const {'HOME': '/h'}),
-        endsWith('Shot 1 herofinal.png'),
+        endsWith('Shot 1 herofinal 3.png'),
       );
       expect(
-        snapshotPathFor(compName: '///', environment: const {'HOME': '/h'}),
-        endsWith('snapshot.png'),
+        snapshotPathFor(
+            compName: '///', frame: 3, environment: const {'HOME': '/h'}),
+        endsWith('snapshot 3.png'),
         reason: 'a name that cleans to nothing still needs a file name',
       );
     });

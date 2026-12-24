@@ -195,17 +195,24 @@ fn card_wipe(@builtin(global_invocation_id) gid: vec3<u32>) {
             + clamp((g + k) * hg + 0.5, 0.0, 1.0) - 1.0;
         let cover = clamp(cov_f, 0.0, 1.0) * clamp(cov_g, 0.0, 1.0);
 
-        // Clamped before sampling so a tap never leaves the card, which is what
-        // stops one card bleeding into its neighbour.
-        let sc = clamp(s, -1.0, 1.0);
-        let ac = clamp(across, -1.0, 1.0);
-        var sx = mx + ac * hx;
-        var sy = my + sc * hy;
-        if (axis != 0u) {
-            sx = mx + sc * hx;
-            sy = my + ac * hy;
+        // A turned card is read a few times along its squeeze, each read clamped
+        // so that one card never bleeds into its neighbour.
+        let run = CW_VIEW_DISTANCE * cs + f * sn;
+        let squeeze = min(CW_VIEW_DISTANCE * CW_VIEW_DISTANCE * cs / (run * run), 2.0 * hf);
+        var taps = 1.0;
+        var long = 0.0;
+        if (squeeze > 1.2) {
+            long = sqrt(squeeze * squeeze - 1.44);
+            taps = clamp(ceil(long / 1.2), 2.0, 8.0);
         }
-        v = bilinear_clamped(sx, sy, size) * cover;
+        let ac = clamp(across, -1.0, 1.0);
+        var sum = vec4<f32>(0.0);
+        for (var n = 0.0; n < taps && cover > 0.0; n = n + 1.0) {
+            let sc = clamp(s + ((n + 0.5) / taps - 0.5) * long / hf, -1.0, 1.0);
+            let at = select(vec2<f32>(mx + ac * hx, my + sc * hy), vec2<f32>(mx + sc * hx, my + ac * hy), axis != 0u);
+            sum = sum + bilinear_clamped(at.x, at.y, size);
+        }
+        v = sum / taps * cover;
     }
     textureStore(dst, xy, o * (1.0 - p.mix_amt) + v * p.mix_amt);
 }

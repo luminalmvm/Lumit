@@ -2,6 +2,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/transcript_windows.dart';
+import 'package:lumit_flutter/shell/dialog_frame.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/widgets/controls.dart';
 
@@ -19,6 +21,17 @@ void main() {
           ),
         ),
       );
+
+  testWidgets('a dialog taller than the window keeps its buttons in reach',
+      (tester) async {
+    await tester.pumpWidget(host(const DialogFrame(width: 300, children: [
+      SizedBox(height: 40, child: Text('title')),
+      SizedBox(height: 900),
+      SizedBox(height: 40, child: Text('Apply')),
+    ])));
+    expect(tester.takeException(), isNull);
+    expect(tester.getRect(find.text('Apply')).bottom, lessThanOrEqualTo(600));
+  });
 
   testWidgets('an autofocused button is pressed by Enter', (tester) async {
     var pressed = 0;
@@ -137,5 +150,36 @@ void main() {
     expect(events.first, 'start');
     expect(events.last, 'end');
     expect(events.where((e) => e == 'live').length, greaterThanOrEqualTo(1));
+  });
+
+  testWidgets('a typed script can be assembled', (tester) async {
+    late BuildContext ctx;
+    await tester.pumpWidget(MaterialApp(
+      home: ThemeScope(
+        theme: LumitTheme.dark(),
+        animationLevel: AnimationLevel.none,
+        showTooltips: false,
+        child: Overlay(initialEntries: [
+          OverlayEntry(builder: (c) {
+            ctx = c;
+            return const SizedBox.expand();
+          }),
+        ]),
+      ),
+    ));
+    TranscriptAssembleChoice? choice;
+    askTranscriptAssemble(
+      ctx,
+      openScript: () async => null,
+      hasSelectedItems: false,
+      hasComposition: false,
+    ).then((v) => choice = v);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.byKey(const ValueKey('transcript-assemble-script')), 'one line');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('transcript-assemble-go')));
+    await tester.pumpAndSettle();
+    expect(choice?.script, 'one line');
   });
 }

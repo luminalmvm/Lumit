@@ -52,6 +52,7 @@ import '../l10n/strings.dart';
 import '../shell/fx_console_frb.dart';
 import '../state/dock.dart';
 import '../state/drag_payloads.dart';
+import '../state/keymap.dart' show wheelDelta;
 import '../state/staged_edit.dart';
 import '../state/timeline_columns.dart' show ValueColumn;
 import '../theme/theme.dart';
@@ -60,6 +61,8 @@ import '../widgets/marquee.dart';
 import 'node_menus.dart';
 import 'effect_param_row_frb.dart'
     show
+        EffectStackEditor,
+        effectHeading,
         compositingRowsOf,
         cachedListParameterGroups,
         instanceParameters,
@@ -365,6 +368,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
   BridgeCompEdge? _dropWire;
   Offset? _panFrom;
   Offset? _pressAt;
+  bool _past = false;
   bool _claimed = false;
   Offset? _marqueeFrom;
   Offset? _marqueeTo;
@@ -622,6 +626,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
   /// Input and the Output make no picture, so they offer no chip (§4.5).
   void _publishPick() {
     groupPick = null;
+    tieUnpick();
     final ui = _ui;
     if (ui == null) return;
     final key = _selection.keys.isEmpty ? null : _selection.keys.last;
@@ -754,7 +759,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
           kicker: _kickerOf(node),
           enabled: node.enabled && !node.missing,
           tick: fx,
-          twirl: fx,
+          twirl: fx && !value,
           rename: fx || node.kind == BridgeCompNodeKind.read,
           tinted: node.matchName == 'custom_shader' ||
               node.matchName == 'node_graph',
@@ -936,6 +941,10 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     final ui = _ui;
     if (ui == null) return;
     setState(() => _staged = (node: node, values: values));
+    EffectStackEditor.onAbandon = () {
+      _preview.cancel();
+      if (mounted) setState(() => _staged = null);
+    };
     _preview.tick(
         ProjectReference(internalid: widget.comp.internalproject),
         () => widget.comp.setNodeGraph(
@@ -988,6 +997,14 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     final into = from.isInput ? from : to;
     if (out.node == into.node) return false;
     if (!compTypesFit(out.port.portType, into.port.portType)) return false;
+    if (into.port.portType == BridgePortType.depth &&
+        out.port.portType == BridgePortType.image &&
+        (_graph?.nodes.any((n) =>
+                compNodeKey(n.id) == into.node &&
+                n.matchName == 'lens_flare') ??
+            false)) {
+      return false;
+    }
     return !_wouldLoop(out.node, into.node);
   }
 
@@ -1174,12 +1191,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     final made = _newId;
     final key = compNodeKey(made);
     _positions[key] = at;
-    final taken = {for (final i in graph.wiring.inputs) i.input.id};
-    final stem = kind.name;
-    var id = stem;
-    for (var n = 2; taken.contains(id); n++) {
-      id = '${stem}_$n';
-    }
+    final id = '${kind.name}_${made.toString().substring(0, 8)}';
     final picture = kind == BridgeInputKind.picture;
     final port = BridgePort(
       id: picture ? 'output' : 'value',
@@ -1272,7 +1284,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     for (final item in items) {
       if (item case ItemReference_Composition(:final field0)) {
         try {
-          if (field0.getModel().isNodeGraph) {
+          if (field0.isNodeGraph()) {
             graphs[field0.internalid] = field0;
           }
         } catch (_) {
@@ -1332,11 +1344,12 @@ class _CompGraphPanelState extends State<CompGraphPanel>
       ...nodes,
     ]) {
       if (info.name == 'node_graph') continue;
+      if (info.name == 'scene_pass' || info.name == 'part_matte') continue;
       if (wire != null && !_fitsEntry(info, wire)) continue;
       entries.add(FxConsoleEntry(
         label: engineLabel(info.label),
         kind: FxConsoleKind.effect,
-        group: engineLabel(info.categoryLabel),
+        group: effectHeading(info),
         run: () => _addFx(info, at, wire: wire, insertOn: insertOn),
       ));
     }
@@ -2109,6 +2122,8 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     }
     final at = _toCanvas(event.localPosition);
     _pressAt = event.localPosition;
+    _past = false;
+    tieUnpick();
 
     // Ctrl and a press on a point is a press on the socket its wires leave.
     final socket =
@@ -2245,9 +2260,46 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     return true;
   }
 
+  bool _wentPast(Offset at) => _past =
+      _past || _pressAt == null || (at - _pressAt!).distance > graphDragSlop;
+
+  void _dropDrag(Map<String, Offset> positions, Map<String, double> widths) {
+    _positions
+      ..clear()
+      ..addAll(positions);
+    _widths
+      ..clear()
+      ..addAll(widths);
+    _edgeDrag = null;
+    _flight = null;
+    _nodeDrag = null;
+    _dropWire = null;
+    _marqueeFrom = null;
+    _marqueeTo = null;
+    _menuPress = false;
+    _menuBox = null;
+    groupLit = null;
+  }
+
+  void _pressed(PointerDownEvent event, GraphLayout layout) {
+    _down(event, layout);
+    if (_edgeDrag == null &&
+        _flight == null &&
+        _nodeDrag == null &&
+        _marqueeFrom == null &&
+        !tieHeld) {
+      return;
+    }
+    final positions = Map.of(_positions), widths = Map.of(_widths);
+    canvasDragBegins(() => _dropDrag(positions, widths));
+  }
+
   void _move(PointerMoveEvent event, GraphLayout layout) {
+    if (canvasDropped) return;
     final at = _toCanvas(event.localPosition);
+    final past = _wentPast(event.localPosition);
     if (_edgeDrag case final edge?) {
+      if (!past) return;
       final next = edge.at(at.dx);
       setState(() {
         _widths[edge.key] = next.width;
@@ -2263,6 +2315,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
       return;
     }
     if (_nodeDrag case final drag?) {
+      if (!past) return;
       setState(() {
         var delta = at - drag.grab;
         final origin = _snapToGrid ? drag.origins[drag.key] : null;
@@ -2294,9 +2347,9 @@ class _CompGraphPanelState extends State<CompGraphPanel>
   }
 
   void _up(PointerUpEvent event, GraphLayout layout) {
+    if (canvasDragEnds()) return;
     final at = _toCanvas(event.localPosition);
-    final moved = _pressAt == null ||
-        (event.localPosition - _pressAt!).distance > graphDragSlop;
+    final moved = _wentPast(event.localPosition);
 
     if (_edgeDrag case final edge?) {
       // A box's new width, kept with its position: one commit, one undo step.
@@ -2448,7 +2501,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
   void _wheel(PointerSignalEvent event) {
     if (event is! PointerScrollEvent) return;
     final was = _zoom;
-    final next = (was * (event.scrollDelta.dy > 0 ? 0.9 : 1.1)).clamp(0.2, 2.0);
+    final next = (was * (wheelDelta(event) > 0 ? 0.9 : 1.1)).clamp(0.2, 2.0);
     if (next == was) return;
     final anchor = (event.localPosition - _pan) / was;
     _viewMoved = true;
@@ -2465,13 +2518,22 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     switch (data) {
       case FootageDragData(:final footage):
         _addRead([for (final clip in footage) ItemReference.footage(clip)], at);
+      case SolidDragData(:final solid):
+        _addRead([ItemReference.solid(solid)], at);
+      case ProjectItemsDragData(:final items):
+        _addRead([
+          for (final item in items)
+            if (item is! ItemReference_Folder &&
+                compItemId(item) != widget.comp.internalid)
+              item,
+        ], at);
       case CompDragData(comp: final dropped):
         // Never this graph itself: a box naming the comp it is in can only
         // ever degrade to a passthrough, and the console leaves it out too.
         if (dropped.internalid == widget.comp.internalid) return;
         var nodeGraph = false;
         try {
-          nodeGraph = dropped.getModel().isNodeGraph;
+          nodeGraph = dropped.isNodeGraph();
         } catch (_) {
           return;
         }
@@ -2681,12 +2743,16 @@ class _CompGraphPanelState extends State<CompGraphPanel>
         onWillAcceptWithDetails: (details) =>
             details.data is FootageDragData ||
             details.data is CompDragData ||
-            details.data is EffectDragData,
+            details.data is SolidDragData ||
+            details.data is ProjectItemsDragData ||
+            details.data is EffectDragData &&
+                (details.data as EffectDragData).presetPath == null,
         onAcceptWithDetails: (details) => _dropped(details.data, details.offset),
         builder: (context, candidate, _) => Listener(
-          onPointerDown: (e) => _down(e, layout),
+          onPointerDown: (e) => _pressed(e, layout),
           onPointerMove: (e) => _move(e, layout),
           onPointerUp: (e) => _up(e, layout),
+          onPointerCancel: (_) => canvasDragCancelled(),
           onPointerHover: (e) {
             final at = _toCanvas(e.localPosition);
             tieHover(at, _wiresOf(layout));

@@ -125,6 +125,27 @@ fn a_wire_follows_another_layer_and_a_bad_expression_keeps_the_path() {
     assert_eq!(read(&entries, 2.0), (saved, None));
 }
 
+#[test]
+fn a_layer_is_active_only_inside_its_span() {
+    let mut card = driven_layer("Card", "0.0");
+    card.in_point = crate::time::CompTime(crate::time::Rational::ONE);
+    let (document, comp) = doc_with(vec![card]);
+    let says = |source: &str, t| {
+        let context = Arc::new(ExpressionContext {
+            document: document.clone(),
+            comp: Some(comp),
+            layer: None,
+            comp_time: t,
+            current_depth: 0,
+            inputs: None,
+        });
+        evaluate_in(Language::JavaScript, source, Some(context))
+    };
+    let active = "thisComp.layer('Card').active ? 1 : 0";
+    assert_eq!((says(active, 0.5), says(active, 1.0)), (0.0, 1.0));
+    assert_eq!(says("thisComp.layer('Card').enabled ? 1 : 0", 0.5), 1.0);
+}
+
 fn doc_with(layers: Vec<crate::model::Layer>) -> (Arc<Document>, Uuid) {
     use crate::model::{Composition, ProjectItem};
     use crate::time::{Duration, FrameRate, Rational};
@@ -462,6 +483,34 @@ fn on_rig(rig: &(Arc<Document>, Uuid, Uuid), time: f64) -> Arc<ExpressionContext
 }
 
 #[test]
+fn an_imported_point_reads_as_a_pair() {
+    use crate::fx::effects::custom_controls::{set_controls, Control, ControlKind};
+    let mut rig = rigged();
+    let doc = Arc::make_mut(&mut rig.0);
+    let crate::model::ProjectItem::Composition(comp) = &mut doc.items[0] else {
+        panic!("a composition");
+    };
+    let layer = &mut Arc::make_mut(comp).layers[0];
+    let mut place = layer.effects[0].clone();
+    place.id = Uuid::now_v7();
+    place.custom_name = Some("Place".into());
+    let half = |way: &str, at: f64| Control {
+        id: format!("p_{way}"),
+        label: format!("Where {way}"),
+        kind: ControlKind::Number,
+        default: [at, 0.0, 0.0, 0.0],
+        min: 0.0,
+        max: 100.0,
+        options: Vec::new(),
+    };
+    set_controls(&mut place, &[half("x", 3.0), half("y", 4.0)]);
+    layer.effects.push(place);
+    let read = |source: &str| evaluate_in(Language::JavaScript, source, Some(on_rig(&rig, 0.0)));
+    assert_eq!(read("effect(\"Place\")(\"Where\")[1]"), 4.0);
+    assert_eq!(read("effect(\"Place\")(\"Where x\")"), 3.0);
+}
+
+#[test]
 fn an_after_effects_expression_reads_its_layer() {
     let rig = rigged();
     let number = |source: &str, time: f64| {
@@ -530,6 +579,93 @@ fn an_after_effects_expression_reads_its_layer() {
     assert_eq!(number("timeToFrames(1.5) + framesToTime(30)", 0.0), 90.5);
     assert_eq!(number("posterizeTime(2); time", 1.7), 1.5);
     assert_eq!(number("hasParent ? 1 : (parent == null ? 2 : 3)", 0.0), 2.0);
+}
+
+#[test]
+fn the_halves_of_a_point_run_one_expression() {
+    use crate::anim::{Animation, Keyframe, SideInterp};
+    use crate::model::TransformProp::{PositionX, PositionY, ScaleX, ScaleY};
+    use crate::time::Rational;
+
+    let halves = |props: [crate::model::TransformProp; 2], keyed: bool, text: &str, time: f64| {
+        let mut layer = driven_layer("Pair", "0");
+        layer.transform.position_x = crate::anim::Property::fixed(960.0);
+        layer.transform.position_y = crate::anim::Property::fixed(540.0);
+        let key = |seconds: i64, value: f64| Keyframe {
+            time: Rational::new(seconds, 1).unwrap(),
+            value,
+            interp_in: SideInterp::Linear,
+            interp_out: SideInterp::Linear,
+        };
+        if keyed {
+            layer.prop_mut(props[0]).unwrap().animation =
+                Animation::Keyframed(vec![key(0, 0.0), key(2, 100.0)]);
+        }
+        for prop in props {
+            let mut next = layer.prop(prop).unwrap().clone();
+            next.set_animation(Animation::Expression(text.into()));
+            next.set_expression_language(Language::JavaScript);
+            note_transform_point(&layer, prop, &mut next);
+            *layer.prop_mut(prop).unwrap() = next;
+        }
+        let id = layer.id;
+        let (document, comp) = doc_with(vec![layer.clone()]);
+        let rig = (document, comp, id);
+        props.map(|prop| {
+            layer
+                .prop(prop)
+                .unwrap()
+                .value_at_with_context(time, on_rig(&rig, time))
+        })
+    };
+
+    let [x, y] = halves(
+        [ScaleX, ScaleY],
+        false,
+        "var w = wiggle(5, 20); [w[0], w[0]]",
+        0.3,
+    );
+    assert_eq!(x, y);
+    assert_ne!(x, 100.0);
+    let below = "[transform.position[0], transform.position[1] + 10]";
+    assert_eq!(
+        halves([PositionX, PositionY], false, below, 0.0),
+        [960.0, 550.0]
+    );
+    assert_eq!(
+        halves([ScaleX, ScaleY], true, "[value[0], value[0]]", 1.0),
+        [50.0, 50.0]
+    );
+    assert_eq!(
+        halves(
+            [PositionX, PositionY],
+            true,
+            "[position[0], position[1]]",
+            1.0
+        ),
+        [50.0, 540.0]
+    );
+
+    let mut layer = driven_layer("Pair", "0");
+    for (prop, value, text) in [
+        (PositionX, 960.0, "position[1] + position[1]"),
+        (PositionY, 540.0, "position[0] + position[0]"),
+    ] {
+        let mut next = crate::anim::Property::fixed(value);
+        next.set_animation(Animation::Expression(text.into()));
+        next.set_expression_language(Language::JavaScript);
+        note_transform_point(&layer, prop, &mut next);
+        *layer.prop_mut(prop).unwrap() = next;
+    }
+    let (document, comp) = doc_with(vec![layer.clone()]);
+    let rig = (document, comp, layer.id);
+    assert_eq!(
+        [PositionX, PositionY].map(|prop| {
+            let property = layer.prop(prop).unwrap();
+            property.value_at_with_context(0.0, on_rig(&rig, 0.0))
+        }),
+        [3840.0, 2160.0]
+    );
 }
 
 #[test]
@@ -892,4 +1028,5 @@ fn a_point_crosses_a_layers_spaces_and_back_in_both_languages() {
 /// Keys under an expression: a keyed property keeps its keys when an
 /// expression goes on, `value` reads them at the expression's time,
 /// `loopOut` repeats them, and Remove expression writes them back as keys.
+mod group_clocks;
 mod keys_under_expression;

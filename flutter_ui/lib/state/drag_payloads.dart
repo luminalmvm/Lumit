@@ -35,8 +35,8 @@ class FootageDragData {
 }
 
 /// A composition dragged from the Project panel onto another comp's Timeline,
-/// where the drop nests it as a Precomp layer. One comp, not a list: nesting
-/// is a deliberate act on a specific comp, not a batch operation.
+/// where the drop nests it as a Precomp layer. [items] is the whole selection
+/// it was dragged with, and each of those is placed too.
 class CompDragData {
   final CompositionReference comp;
 
@@ -88,15 +88,16 @@ class EffectDragData {
         presetPath = path;
 
   /// Put what was dragged onto [layer]'s stack, or with [clip] onto that
-  /// clip's own. A preset's keys start at the comp frame [atFrame]. Quiet when
+  /// clip's own. With [group] a preset goes onto that group's. A preset's keys start at the comp frame [atFrame]. Quiet when
   /// the engine refuses or the file has gone: the drop then simply did nothing.
   Future<void> landOn(LayerReference layer,
-      {UuidValue? clip, required int atFrame}) async {
+      {UuidValue? clip, UuidValue? group, required int atFrame}) async {
     try {
       if (presetPath case final path?) {
         final text = await readEffectPreset(path: path);
-        if (clip != null) {
-          layer.loadPreset(text: text, clip: clip);
+        if (clip != null || group != null) {
+          layer.loadPreset(
+              text: text, clip: clip, group: group, atFrame: atFrame);
         } else {
           layer.pasteEffects(text: text, atFrame: atFrame);
         }

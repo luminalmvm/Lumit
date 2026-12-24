@@ -78,6 +78,8 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
 
   List<int> _found = const [];
   int _foundAt = -1;
+  String _foundText = '';
+  int _replaceFrom = 0;
 
   int? _typing;
   String _typed = '';
@@ -114,7 +116,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
 
   @override
   void dispose() {
-    _commitTyping();
+    _saveTyping(run: scheduleMicrotask);
     _later?.cancel();
     HardwareKeyboard.instance.removeHandler(_onKey);
     if (_ui.deleteClaim == _deleteClaim) _ui.deleteClaim = _priorDelete;
@@ -303,18 +305,17 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
   bool _step(int by) {
     if (_rows.isEmpty) return false;
     final picked = _picks;
-    var at = -1;
-    for (var i = 0; i < _rows.length; i++) {
-      if (picked.contains(_rows[i].index)) {
-        at = i;
-        if (by < 0) break;
-      }
-    }
+    final anchor = HardwareKeyboard.instance.isShiftPressed
+        ? _anchor?.clamp(0, _rows.length - 1)
+        : null;
+    final first = _rows.indexWhere((r) => picked.contains(r.index));
+    final last = _rows.lastIndexWhere((r) => picked.contains(r.index));
+    final at = (anchor == null ? by > 0 : first == anchor) ? last : first;
     final next = at < 0
         ? (_current >= 0 ? _current : 0)
         : (at + by).clamp(0, _rows.length - 1);
-    if (HardwareKeyboard.instance.isShiftPressed && _anchor != null) {
-      final (a, b) = _anchor! <= next ? (_anchor!, next) : (next, _anchor!);
+    if (anchor != null) {
+      final (a, b) = anchor <= next ? (anchor, next) : (next, anchor);
       _choose({for (var i = a; i <= b; i++) _rows[i].index});
     } else {
       _choose({_rows[next].index});
@@ -368,16 +369,20 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
   }
 
   void _commitTyping() {
+    if (_typing == null) return;
+    _saveTyping();
+    if (mounted) setState(() {});
+  }
+
+  void _saveTyping({void Function(VoidCallback)? run}) {
     final cue = _typing;
     final layer = _entry?.layer;
     if (cue == null) return;
     _typing = null;
     final text = _typeText.text.trim();
-    if (layer == null || text == _typed.trim()) {
-      if (mounted) setState(() {});
-      return;
-    }
-    _try(() => layer.setCueText(cue: cue, text: text));
+    if (layer == null || text == _typed.trim()) return;
+    void save() => _try(() => layer.setCueText(cue: cue, text: text));
+    run == null ? save() : run(save);
   }
 
   void _cancelTyping() => setState(() => _typing = null);
@@ -445,6 +450,14 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     }
   }
 
+  bool _allShown(int first, int count) {
+    final at = _rowOf(first);
+    return at >= 0 &&
+        at + count <= _rows.length &&
+        Iterable.generate(count, (i) => _rows[at + i].index == first + i)
+            .every((next) => next);
+  }
+
   void _join() {
     final layer = _entry?.layer;
     if (layer == null) return;
@@ -453,6 +466,10 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     if (picks.isEmpty) return;
     final first = picks.first;
     final count = picks.length == 1 ? 2 : picks.last - first + 1;
+    if (!_allShown(first, count)) {
+      _app.postNotice(l10n.captionsNothingToJoin, error: true);
+      return;
+    }
     if (_try(() => layer.mergeCues(first: first, count: count),
         refused: l10n.captionsNothingToJoin)) {
       _choose({first});
@@ -497,6 +514,10 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
   }
 
   void _findChanged() {
+    if (_find.text == _foundText) return;
+    _foundText = _find.text;
+    _foundAt = -1;
+    _replaceFrom = 0;
     setState(_refind);
   }
 
@@ -516,6 +537,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
 
   void _stepFound(int by) {
     if (_found.isEmpty) return;
+    if (by != 0) _replaceFrom = 0;
     if (_foundAt < 0) {
       final now = _ui.playheadFrame.value;
       _foundAt = by > 0
@@ -538,13 +560,22 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     if (layer == null || _found.isEmpty) return;
     if (_foundAt < 0) _stepFound(1);
     final row = _rows[_found[_foundAt]];
-    final at = captionMatches(row.text, _find.text,
+    bool ahead(int at) => at >= _replaceFrom;
+    List<int> matches(String text) => captionMatches(text, _find.text,
         matchCase: _matchCase, wholeWord: _wholeWord);
-    if (at.isEmpty) return;
-    final text = row.text
-        .replaceRange(at.first, at.first + _find.text.length, _with.text);
+    final at = matches(row.text).where(ahead).firstOrNull;
+    if (at == null) return _stepFound(1);
+    final text =
+        row.text.replaceRange(at, at + _find.text.length, _with.text);
     if (_try(() => layer.setCueText(cue: row.index, text: text))) {
-      _stepFound(0);
+      _replaceFrom = at + _with.text.length;
+      final left = matches(text);
+      if (left.any(ahead)) {
+        _stepFound(0);
+      } else {
+        _stepFound(left.isEmpty ? 0 : 1);
+        _replaceFrom = 0;
+      }
     }
   }
 
@@ -594,6 +625,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
       case LogicalKeyboardKey.arrowDown:
         return _step(1);
       case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter:
+        if (_ui.keymap.stops(event)) return false;
         if (event is KeyRepeatEvent) return true;
         final picks = _picks.toList()..sort();
         final cue =
@@ -710,7 +742,8 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
                 skipTraversal: true,
                 onKeyEvent: (_, event) {
                   if (event is! KeyDownEvent ||
-                      event.logicalKey != LogicalKeyboardKey.enter) {
+                      event.logicalKey != LogicalKeyboardKey.enter &&
+                          event.logicalKey != LogicalKeyboardKey.numpadEnter) {
                     return KeyEventResult.ignored;
                   }
                   _stepFound(HardwareKeyboard.instance.isShiftPressed ? -1 : 1);
@@ -904,7 +937,6 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     final frame = _ui.playheadFrame.value;
     final inside = frame > row.start && frame < row.end;
     final raised = row.cue.offsetX != 0 || row.cue.offsetY != 0;
-    final last = _rows.isNotEmpty && _rows.last.index == row.index;
     final emphasised = word != null && row.cue.words[word].emphasis;
     final cues = [
       row.cue,
@@ -922,10 +954,10 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
           action: 'captions.split'),
       MenuEntry(
           l10n.captionsJoinNext,
-          last
-              ? null
-              : () => _try(() => layer.mergeCues(first: row.index, count: 2),
-                  refused: l10n.captionsNothingToJoin)),
+          _allShown(row.index, 2)
+              ? () => _try(() => layer.mergeCues(first: row.index, count: 2),
+                  refused: l10n.captionsNothingToJoin)
+              : null),
       MenuEntry(
           raised ? l10n.captionsPutDown : l10n.captionsRaise,
           () => _try(() => layer.raiseCues(

@@ -45,22 +45,59 @@ fn nt_corner(t: NcTiles, o: u32, cell: vec2<i32>) -> vec3<f32> {
     return near + (far - near) * select(nc_smooth3(fz), nc_fade5(fz), t.base == NC_NOISE_PERLIN);
 }
 
-fn nt_fill(t: NcTiles, slot: u32, lane: u32, least: vec2<f32>, most: vec2<f32>) {
-    let octaves = clamp(t.octaves, 1u, 10u);
+fn nt_rate(t: NcTiles, o: u32) -> f32 {
     var freq = 1.0;
-    for (var o = 0u; o < octaves; o = o + 1u) {
+    for (var i = 0u; i < o; i = i + 1u) {
+        freq = freq * t.lacunarity;
+    }
+    return freq;
+}
+
+fn nt_fill(t: NcTiles, slot: u32, lane: u32, least: vec2<f32>, most: vec2<f32>) {
+    nt_fill_slots(t, t.seed, slot, 1u, lane, least, most);
+}
+
+fn nt_fill_slots(t: NcTiles, second: u32, slot: u32, slots: u32, lane: u32, least: vec2<f32>, most: vec2<f32>) {
+    let octaves = clamp(t.octaves, 1u, 10u);
+    if (lane < octaves) {
+        let freq = nt_rate(t, lane);
+        let start = floor(nt_place(t, least, lane, freq));
+        let held = all(floor(nt_place(t, most, lane, freq)) - start < vec2<f32>(f32(NT_SIDE - 1)));
+        for (var i = 0u; i < slots; i = i + 1u) {
+            nt_first[(slot + i) * 10u + lane] = vec3<i32>(vec2<i32>(start), i32(held));
+        }
+    }
+    var three = 0u;
+    var wide = max(most.x - least.x, most.y - least.y);
+    while (three < octaves && wide < 0.999) {
+        three = three + 1u;
+        wide = wide * t.lacunarity;
+    }
+    let few = three * slots * 9u;
+    let all_of = few + (octaves - three) * slots * NT_CORNERS;
+    for (var i = lane; i < all_of; i = i + 64u) {
+        var row = i / 9u;
+        var k = i - row * 9u;
+        var step = vec2<u32>(k % 3u, k / 3u);
+        var first = 0u;
+        if (i >= few) {
+            row = (i - few) / NT_CORNERS;
+            k = (i - few) % NT_CORNERS;
+            step = vec2<u32>(k % 4u, k / 4u);
+            first = three;
+        }
+        let o = first + (row >> (slots - 1u));
+        let i_slot = row & (slots - 1u);
+        var mine = t;
+        if (i_slot == 1u) {
+            mine.seed = second;
+        }
+        let freq = nt_rate(t, o);
         let start = floor(nt_place(t, least, o, freq));
         let held = all(floor(nt_place(t, most, o, freq)) - start < vec2<f32>(f32(NT_SIDE - 1)));
-        let row = slot * 10u + o;
-        if (lane == row) {
-            nt_first[row] = vec3<i32>(vec2<i32>(start), i32(held));
+        if (held) {
+            nt_corners[((slot + i_slot) * 10u + o) * NT_CORNERS + step.y * u32(NT_SIDE) + step.x] = nt_corner(mine, o, vec2<i32>(start) + vec2<i32>(step));
         }
-        let k = (lane + 64u * NT_ROWS - row * NT_CORNERS) % 64u;
-        if (held && k < NT_CORNERS) {
-            let cell = vec2<i32>(start) + vec2<i32>(i32(k) % NT_SIDE, i32(k) / NT_SIDE);
-            nt_corners[row * NT_CORNERS + k] = nt_corner(t, o, cell);
-        }
-        freq = freq * t.lacunarity;
     }
 }
 

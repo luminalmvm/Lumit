@@ -82,6 +82,7 @@ impl Edit<'_> {
                 let room = (0..self.rows.len()).find(|i| {
                     let row = &self.rows[*i];
                     row.audio_only
+                        && row.audible == self.rows[r].audible
                         && !row.locked
                         && !used.contains(i)
                         && !row.clips.iter().any(|c| covers(c, start, end))

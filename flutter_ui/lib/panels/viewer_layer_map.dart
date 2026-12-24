@@ -204,6 +204,11 @@ class ViewerLayerMap {
 
   bool get projected => depth != null;
 
+  bool get mirrored {
+    final p = parent;
+    return !projected && p != null && p.a * p.d - p.b * p.c < 0;
+  }
+
   /// Parent space `(x, y, z, 1)` to `(X, Y, W)` in comp pixels, row by row:
   /// the view's rows times the parent chain.
   late final List<double> _parentRows = depth!.parentRows();
@@ -400,6 +405,15 @@ class ViewerLayerMap {
     final rx = dx * cos + dy * sin;
     final ry = -dx * sin + dy * cos;
     return Offset(rx / sx + ax, ry / sy + ay);
+  }
+
+  double scaleAt(Offset? pos) {
+    final p = pos == null ? Offset(ax, ay) : layerOf(pos);
+    final o = toScreen(p.dx, p.dy);
+    final x = toScreen(p.dx + 1, p.dy) - o;
+    final y = toScreen(p.dx, p.dy + 1) - o;
+    final scale = math.sqrt((x.dx * y.dy - x.dy * y.dx).abs());
+    return scale.isFinite ? scale : 0;
   }
 
   /// The scale percentages a corner/edge handle at layer-space offset

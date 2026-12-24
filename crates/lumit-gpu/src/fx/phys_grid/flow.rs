@@ -1,7 +1,7 @@
 use wgpu::util::DeviceExt;
 
 use super::AirWork;
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 pub const FLOW_STEPS: u32 = 24;
 const MOST_SEEDS: u64 = 40_000;
@@ -84,7 +84,7 @@ impl FlowPipeline {
     pub fn new(ctx: &GpuContext) -> Self {
         use wgpu::BufferBindingType as B;
         let device = &ctx.device;
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-phys-flow"),
             source: wgpu::ShaderSource::Wgsl(
                 concat!(

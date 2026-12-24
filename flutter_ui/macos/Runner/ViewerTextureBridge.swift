@@ -115,12 +115,24 @@ final class ViewerTextureBridge {
       result(texture.drawCount)
     case "unregister":
       let id = (args?["textureId"] as? NSNumber)?.int64Value ?? 0
-      if textures.removeValue(forKey: id) != nil {
-        registry.unregisterTexture(id)
+      if let texture = textures.removeValue(forKey: id) {
+        retire(id, texture)
       }
       result(nil)
     default:
       result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private func retire(_ id: Int64, _ texture: LumitSurfaceTexture) {
+    let drawn = texture.drawCount
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+      guard let self else { return }
+      if texture.drawCount == drawn {
+        self.registry.unregisterTexture(id)
+      } else {
+        self.retire(id, texture)
+      }
     }
   }
 }

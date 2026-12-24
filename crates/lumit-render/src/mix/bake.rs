@@ -305,7 +305,7 @@ fn wired(chain: &AudioChain, id: Uuid) -> bool {
 
 impl Rows<'_> {
     pub(super) fn moves(&self, chain: &AudioChain, id: Uuid) -> bool {
-        wired(chain, id) || self.0.iter().any(|row| row.property.is_animated())
+        wired(chain, id) || self.0.iter().any(|row| row.property.moves())
     }
 
     /// What every row holds at timeline frame `frame`, for effect `id` of
@@ -314,14 +314,7 @@ impl Rows<'_> {
     /// A row reads its own keyframes unless a wire feeds it, in which case it
     /// reads the wire — the same substitution the picture's resolve makes,
     /// held to the same declared hard range, so a plugin parameter is driven
-    /// like everything else.
-    ///
-    /// ponytail: the driver walk is given no
-    /// [`lumit_core::fx::registry::AudioTap`], so an *Audio level* driver
-    /// wired into a plugin parameter reads nothing here. Handing it the real
-    /// tap would mix a window of the comp per block — tens of thousands of
-    /// mixes for a song. Bake the tap's levels once at control rate and index
-    /// them, when a duck-driven plugin is a thing somebody asks for.
+    /// like everything else. A driver hears the mix before any rack.
     pub(super) fn at(
         &self,
         chain: &AudioChain,
@@ -332,26 +325,41 @@ impl Rows<'_> {
         let node = lumit_core::graph::NodeRef::Effect(id);
         let t = frame as f64 / f64::from(rate);
         let lt = t - chain.offset_s;
-        let drivers = if wired(chain, id) {
-            let context = Arc::new(lumit_core::expression::ExpressionContext {
+        let context = self.moves(chain, id).then(|| {
+            Arc::new(lumit_core::expression::ExpressionContext {
                 document: Arc::clone(&chain.doc),
                 comp: Some(chain.comp),
                 layer: Some(chain.layer),
                 comp_time: t - chain.base_s,
                 current_depth: 0,
                 inputs: None,
-            });
-            lumit_core::fx::drivers::resolve_drivers(&chain.graph, lt, context, None)
-        } else {
-            lumit_core::fx::drivers::ResolvedDrivers::default()
-        };
+            })
+        });
+        let drivers = context
+            .as_ref()
+            .filter(|_| wired(chain, id))
+            .map(|context| {
+                let context = Arc::clone(context);
+                let tap = chain.tap(t - chain.base_s);
+                let tap = tap
+                    .as_ref()
+                    .map(|t| t as &dyn lumit_core::fx::registry::AudioTap);
+                lumit_core::fx::drivers::resolve_drivers(&chain.graph, lt, context, tap)
+            })
+            .unwrap_or_default();
         self.0
             .iter()
             .map(|row| {
                 let value = drivers
                     .param(node, row.id)
                     .map(|v| f64::from(v.as_f32()))
-                    .unwrap_or_else(|| row.property.value_at(lt));
+                    .unwrap_or_else(|| match &context {
+                        Some(context) => {
+                            let context = Arc::clone(context);
+                            row.property.value_at_with_context(lt, context)
+                        }
+                        None => row.property.value_at(lt),
+                    });
                 // `max`/`min` rather than `clamp`, which panics on a
                 // reversed pair (14-ENGINEERING-RULES §4).
                 let value = value
@@ -449,7 +457,11 @@ pub(super) fn gain_bake(
             }
         }
         for (k, c) in carriers.iter().enumerate() {
-            let volume = read(&c.volume, t - c.offset_s, t, c.scope.as_deref());
+            let volume = c
+                .driven
+                .as_ref()
+                .and_then(|d| d.db_at(t))
+                .unwrap_or_else(|| read(&c.volume, t - c.offset_s, t, c.scope.as_deref()));
             let pan = read(&c.pan, t - c.offset_s, t, c.scope.as_deref());
             let (cg, cp) = level(k + 1, volume, pan);
             g *= cg;
@@ -470,7 +482,10 @@ pub(super) fn gain_bake(
             // keyframe does — always an envelope, never a constant.
             || job.driven.is_some()
     }) || carriers.iter().any(|c| {
-        moves(&c.volume) || moves(&c.pan) || c.fade.as_ref().is_some_and(ClipFade::is_active)
+        moves(&c.volume)
+            || moves(&c.pan)
+            || c.fade.as_ref().is_some_and(ClipFade::is_active)
+            || c.driven.is_some()
     });
     if !animated {
         return (gain_at(0.0), None);
@@ -545,8 +560,8 @@ fn ramp_spans(
     merged
 }
 
-pub(super) fn moves(property: &Property) -> bool {
-    property.is_animated() || matches!(property.animation, Animation::Expression(_))
+pub(crate) fn moves(property: &Property) -> bool {
+    property.moves()
 }
 
 /// `property` at layer time `lt`. An expression is worked out in its layer's

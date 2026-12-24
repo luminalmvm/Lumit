@@ -1,11 +1,14 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use lumit_core::group::retime::{GroupClocks, Moment, On};
-use lumit_core::model::{Composition, Document, EffectInstance};
+use lumit_core::model::{Composition, Document, EffectInstance, Layer};
+use lumit_core::time::Rational;
 use uuid::Uuid;
 
 use super::{below_draws_cloned, comp_walk, Probe, Walk};
+use crate::cache::NestedKeyer;
 use crate::decode::CompLayerPixels;
 use crate::draw::{DofInputDraw, LayerInputDraw, NestedInputDraw};
 
@@ -16,7 +19,7 @@ pub(super) fn below_picture(
     (t, frame_t): (f64, f64),
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
     visited: &[Uuid],
-    (clone, on): ((u32, u32), Option<On>),
+    (clone, on, magnified, sampled): ((u32, u32), Option<On>, f32, bool),
 ) -> DofInputDraw {
     let below = comp.layers.get(idx + 1..).unwrap_or(&[]);
     let (draws, camera) = below_draws_cloned(
@@ -28,8 +31,9 @@ pub(super) fn below_picture(
         None,
         frame_pixels,
         &mut visited.to_vec(),
-        (clone, on),
+        (clone, on, magnified),
         None,
+        sampled,
     );
     picture_of(comp, draws, camera, t)
 }
@@ -41,7 +45,7 @@ pub(super) fn picture_of(
     t: f64,
 ) -> DofInputDraw {
     DofInputDraw {
-        rgba: Arc::new(Vec::new()).into(),
+        rgba: Default::default(),
         tex_w: comp.width,
         tex_h: comp.height,
         format: lumit_media::decode::PixelFormat::Srgb8,
@@ -77,7 +81,9 @@ pub(super) fn picture_of(
 pub(super) struct For {
     pub(super) clone: (u32, u32),
     pub(super) rebuild: bool,
+    pub(super) sampled: bool,
     pub(super) on: Option<On>,
+    pub(super) magnified: f32,
 }
 
 impl For {
@@ -85,15 +91,21 @@ impl For {
         Self {
             clone: walk.clone,
             rebuild: walk.rebuild,
+            sampled: walk.sampled,
             on: walk.on,
+            magnified: walk.magnified,
         }
     }
 
-    pub(super) fn walk(self, at: &Moment) -> Walk<'static> {
+    pub(super) fn walk(self, at: &Moment, frame_t: f64) -> Walk<'static> {
         Walk {
             clone: self.clone,
             rebuild: self.rebuild,
+            sampled: self.sampled,
+            shifted: *at != Moment::plain(frame_t) || self.on.is_some(),
             on: at.on.or(self.on),
+            magnified: self.magnified,
+            apart: true,
             ..Walk::PLAIN
         }
     }
@@ -101,15 +113,12 @@ impl For {
 
 /// Effect `effect`'s layer row `row` as a picture at `at`, made by walking the
 /// comp again at that moment. `frame_t` is the frame's own comp time.
-///
-/// No keyer: a nested comp built for another moment holds its footage a whole
-/// frame at a time, which is not always the picture its name would claim.
 pub(super) fn picture_at(
     doc: &Arc<Document>,
     comp: &Composition,
     (at, frame_t): (Moment, f64),
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
-    visited: &[Uuid],
+    (visited, keys): (&[Uuid], Option<&dyn NestedKeyer>),
     by: For,
     (effect, row): (&EffectInstance, &str),
 ) -> Option<DofInputDraw> {
@@ -125,9 +134,9 @@ pub(super) fn picture_at(
         frame_t,
         frame_pixels,
         &mut visited.to_vec(),
-        None,
+        keys,
         true,
-        by.walk(&at),
+        by.walk(&at, frame_t),
         Some(&mut probe),
     );
     match probe {
@@ -142,7 +151,7 @@ pub(super) fn sprite_pictures(
     comp: &Composition,
     (t, frame_t): (f64, f64),
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
-    visited: &[Uuid],
+    (visited, keys): (&[Uuid], Option<&dyn NestedKeyer>),
     by: For,
     (owner, e): (Uuid, &EffectInstance),
     list: &mut Vec<LayerInputDraw>,
@@ -150,11 +159,9 @@ pub(super) fn sprite_pictures(
     use lumit_core::fx::effects::particulate::{sprite_time, Particulate};
     use lumit_core::fx::registry::EffectMetadata;
     let clocks = GroupClocks::new(comp);
-    let lt = comp
-        .layers
-        .iter()
-        .find(|l| l.id == owner)
-        .map_or(t, |l| clocks.local_time(l, t));
+    let host = comp.layers.iter().find(|l| l.id == owner);
+    let lt = host.map_or(t, |l| clocks.local_time(l, t));
+    let _on = host.and_then(|l| lumit_core::expression::OnLayer::of(l, lt));
     let whole = doc.comp(comp.id).unwrap_or(comp);
     let frame = by.on.map_or(frame_t, |on| on.frame);
     let Some(plan) = sprite_time::planned(e, whole, &clocks, (t, frame), lt) else {
@@ -168,7 +175,7 @@ pub(super) fn sprite_pictures(
             comp,
             (Moment { time, on }, frame_t),
             frame_pixels,
-            visited,
+            (visited, keys),
             by,
             (e, row),
         )
@@ -219,7 +226,7 @@ pub(super) fn model_pass(
     layer: &lumit_core::model::Layer,
     (t, frame_t): (f64, f64),
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
-    (visited, clone, on): (&[Uuid], (u32, u32), Option<On>),
+    (visited, by): (&[Uuid], For),
     read: lumit_core::fx::effects::scene_pass::SceneRead,
 ) -> LayerInputDraw {
     let mut bare = layer.clone();
@@ -236,14 +243,44 @@ pub(super) fn model_pass(
         None,
         frame_pixels,
         &mut visited.to_vec(),
-        (clone, on),
+        (by.clone, by.on, 1.0),
         None,
+        by.sampled,
     );
     let mut input = picture_of(comp, draws, camera, t);
     if let Some(n) = input.nested.as_mut() {
         n.read = Some(read);
     }
     LayerInputDraw::Layer(input)
+}
+
+pub(super) fn reaching<'c>(
+    comp: Cow<'c, Composition>,
+    layer: Uuid,
+    t: f64,
+) -> Cow<'c, Composition> {
+    let clocks = GroupClocks::new(&comp);
+    let at = clocks.comp_time(layer, t);
+    let cut_off = |l: &&Layer| l.id == layer && !clocks.in_span(l, t);
+    if !comp.layers.iter().any(|l| cut_off(&l)) {
+        return comp;
+    }
+    let grid = |s: f64| Rational::from_f64_on_grid(s, Rational::FLICK_DEN).ok();
+    let mut comp = comp.into_owned();
+    if let (Some(from), Some(to)) = (grid(at - 1.0), grid(at + 1.0)) {
+        for l in comp.layers.iter_mut().filter(|l| l.id == layer) {
+            l.in_point.0 = l.in_point.0.min(from);
+            l.out_point.0 = l.out_point.0.max(to);
+        }
+    }
+    Cow::Owned(comp)
+}
+
+pub(super) fn index_of(id: Uuid, seen: &Layer, stored: &Layer) -> usize {
+    let first = |of: &dyn Fn(Uuid) -> bool| seen.effects.iter().position(|e| of(e.id));
+    first(&|e| e == id)
+        .or_else(|| first(&|e| stored.effects.iter().any(|s| s.id == e)))
+        .unwrap_or(seen.effects.len())
 }
 
 /// Effect `e` on layer `owner`'s pictures at the moments its stack names at
@@ -254,7 +291,7 @@ pub(super) fn own_moments_pictures(
     comp: &Composition,
     (t, frame_t): (f64, f64),
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
-    visited: &[Uuid],
+    (visited, keys): (&[Uuid], Option<&dyn NestedKeyer>),
     by: For,
     (owner, e): (Uuid, &EffectInstance),
 ) -> LayerInputDraw {
@@ -263,7 +300,9 @@ pub(super) fn own_moments_pictures(
     };
     let clocks = GroupClocks::new(comp);
     let lt = clocks.local_time(layer, t);
-    let Some((upto, moments)) = lumit_core::fx::moments::stack_own_moments(
+    let layer = &*lumit_core::grade::groups::seen_at(doc, layer, lt);
+    let _on = lumit_core::expression::OnLayer::of(layer, lt);
+    let Some((_, moments)) = lumit_core::fx::moments::stack_own_moments(
         owner,
         &layer.effects,
         layer.switches.fx,
@@ -283,23 +322,23 @@ pub(super) fn own_moments_pictures(
         };
         let mut probe = Probe::Own {
             owner,
-            upto,
+            upto: e.id,
             found: None,
         };
         comp_walk(
             doc,
-            &within,
+            &reaching(Cow::Borrowed(&*within), owner, at.time),
             at.time,
             frame_t,
             frame_pixels,
             &mut visited.to_vec(),
-            None,
+            keys,
             true,
             For {
                 rebuild: true,
                 ..by
             }
-            .walk(&at),
+            .walk(&at, frame_t),
             Some(&mut probe),
         );
         match probe {

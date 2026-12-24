@@ -31,6 +31,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
 
+use lumit_core::anim::SideInterp;
 use lumit_core::time::{CompTime, FrameRate, Rational};
 #[cfg(not(target_arch = "wasm32"))]
 use rquickjs::context::EvalOptions;
@@ -356,7 +357,8 @@ impl Desk<'_> {
         let full = path.canonicalize().map_err(|_| {
             ScriptError::NotFound(format!("{} could not be found.", path.display()))
         })?;
-        lumit_ingress::read_to_string_capped(&full, MAX_READ_BYTES)
+        lumit_ingress::read_capped(&full, MAX_READ_BYTES)
+            .map(|bytes| lumit_core::text_file::text_of(&bytes))
             .map_err(|e| ScriptError::Failed(e.to_string()))
     }
 
@@ -554,12 +556,17 @@ impl Desk<'_> {
                 }
                 Ok(Value::Null)
             }
+            "newKey" => Ok(json!(match self.host.new_key_side() {
+                SideInterp::Hold => "hold",
+                SideInterp::Bezier { .. } => "bezier",
+                _ => "linear",
+            })),
             _ => Err(ScriptError::UnknownCommand(kind.to_owned())),
         }
     }
 }
 
-const ASKED: [&str; 13] = [
+const ASKED: [&str; 14] = [
     "call",
     "chooseFile",
     "readText",
@@ -573,6 +580,7 @@ const ASKED: [&str; 13] = [
     "alert",
     "dialog",
     "nameStep",
+    "newKey",
 ];
 
 #[derive(Clone)]

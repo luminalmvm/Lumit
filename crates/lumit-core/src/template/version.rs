@@ -17,9 +17,9 @@ use super::data::matched_name;
 use super::feed::{self, Data, RowValues};
 use super::{Fit, Picture, Template, Value};
 use crate::fx::effects::template as values;
-use crate::model::{Document, EffectInstance, LayerKind, ProjectItem};
+use crate::model::{nested_source_time, Document, EffectInstance, LayerKind, ProjectItem};
 use crate::ops::Op;
-use crate::time::{CompTime, Duration};
+use crate::time::{layer_time, CompTime, Duration};
 
 /// The footage item that reads a file a cell names, with its size in pixels,
 /// or `None` when the project holds no item for that file. Bringing files in
@@ -271,6 +271,48 @@ pub fn row_version(
     })
 }
 
+#[must_use]
+pub fn frame_showing(
+    doc: &Document,
+    comp: Uuid,
+    template_comp: Uuid,
+    host: Option<Host>,
+    frame: u64,
+) -> Option<u64> {
+    let outer = doc.comp(comp)?;
+    let inner = doc.comp(template_comp)?;
+    let layer = match host {
+        Some(host) => outer.layers.iter().find(|l| l.id == host.layer)?,
+        None => outer.layers.first()?,
+    };
+    let clip = match (host.and_then(|h| h.clip), &layer.kind) {
+        (Some(id), LayerKind::Sequence { clips }) => Some(clips.iter().find(|c| c.id == id)?),
+        _ => None,
+    };
+    let want = frame as f64 / inner.frame_rate.fps();
+    let fps = outer.frame_rate.fps();
+    let last = (outer.duration.0.to_f64() * fps).ceil().max(1.0) as u64 - 1;
+    let from = (layer.in_point.0.to_f64() * fps).floor().max(0.0) as u64;
+    let to = (layer.out_point.0.to_f64() * fps).ceil().max(0.0) as u64;
+    let off = |frame: &u64| {
+        let t = *frame as f64 / fps;
+        if t + 1e-6 < layer.in_point.0.to_f64() || t + 1e-6 >= layer.out_point.0.to_f64() {
+            return None;
+        }
+        let lt = layer_time(t, layer.start_offset.0);
+        let shown = match clip {
+            Some(clip) if !clip.contains(lt) => return None,
+            Some(clip) => clip.nested_time(inner, lt),
+            None => nested_source_time(layer, inner, lt),
+        };
+        Some((shown - want).abs())
+    };
+    (from..=to.min(last))
+        .filter_map(|frame| Some((frame, off(&frame)?)))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(frame, _)| frame)
+}
+
 /// Whether a row has a fault: a cell that will not read, or a file a cell
 /// names that the project does not hold.
 #[must_use]
@@ -335,17 +377,20 @@ pub fn row_name(
             .position(|c| matched_name(c) == wanted)
             .and_then(|at| cells.get(at));
         match (wanted.as_str(), cell) {
-            (_, Some(cell)) => made.push_str(cell.trim()),
+            (_, Some(cell)) => made.push_str(&cell.trim().replace(['/', '\\'], "_")),
             ("row", None) => made.push_str(&(row + 1).to_string()),
-            ("comp", None) => made.push_str(comp_name),
+            ("comp", None) => made.push_str(&comp_name.replace(['/', '\\'], "_")),
             ("date", None) => made.push_str(today),
             _ => made.push_str(&rest[open..=open + close]),
         }
         rest = &rest[open + close + 1..];
     }
     made.push_str(rest);
-    made.split(['/', '\\'])
+    let (folders, file) = made.rsplit_once(['/', '\\']).unwrap_or(("", &made));
+    folders
+        .split(['/', '\\'])
         .filter(|piece| !piece.trim().is_empty() && piece.trim() != "..")
+        .chain([file])
         .map(plain)
         .collect::<Vec<_>>()
         .join("/")

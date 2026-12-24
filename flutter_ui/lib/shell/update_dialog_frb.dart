@@ -15,8 +15,10 @@
 // over there, what it *looks like* here.
 
 import 'package:flutter/widgets.dart';
+import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
+import '../state/app_state.dart';
 import '../state/updates.dart';
 import '../widgets/controls.dart';
 import 'question_window.dart';
@@ -208,7 +210,16 @@ Future<void> _askAboutRestart(
   // Later keeps the downloaded installer and the row that offers it: the
   // update is still ready, and the next press of it comes straight back here.
   if (answer == null || answer == _RestartAnswer.later) return;
-  if (answer == _RestartAnswer.saveAndRestart) await saveProject();
+  if (answer == _RestartAnswer.saveAndRestart) {
+    await saveProject();
+    if (projectIsDirty()) return;
+  }
+  if (!context.mounted) return;
+  if (updates.installQuits) {
+    final app = context.read<LumitState?>();
+    if (!(await app?.askBeforeQuitting() ?? true)) return;
+    await app?.stopExporting?.call();
+  }
   await updates.install();
 }
 

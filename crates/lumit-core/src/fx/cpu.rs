@@ -393,10 +393,10 @@ pub fn transform_matted(
             let py = y as f32 + 0.5;
             let qx = matte_toward(m[0] * px + m[1] * py + o[0], px, k);
             let qy = matte_toward(m[2] * px + m[3] * py + o[1], py, k);
-            // `edge` picks how the revealed border is sampled (0 Transparent,
-            // 1 Repeat, 2 Mirror): the Transform effect passes 0 (its
-            // long-standing behaviour); Shake passes its Edges control.
-            let s = bilinear_edge(&original, w, h, qx, qy, edge);
+            let (jx, jy) = matte_stretch([m[0], m[2]], [m[1], m[3]], k);
+            let s = spread_tap([qx, qy], jx, jy, 16.0, |x, y| {
+                bilinear_edge(&original, w, h, x, y, edge)
+            });
             for c in 0..4 {
                 let v = s[c] * opacity;
                 rgba[i + c] = original[i + c] * (1.0 - mix) + v * mix;
@@ -2118,9 +2118,11 @@ pub fn turbulent_displace(
     let mut field_y = p.field;
     field_y.seed = p.seed_y;
     let (fw, fh) = (w as f32, h as f32);
-    for y in 0..h {
-        for x in 0..w {
-            let i = ((y * w + x) * 4) as usize;
+    // The unmatted slide of every pixel, out to a whole pair on each axis.
+    let (wide, tall) = (w.next_multiple_of(2), h.next_multiple_of(2));
+    let mut push = Vec::with_capacity(wide as usize * tall as usize);
+    for y in 0..tall {
+        for x in 0..wide {
             let px = x as f32 + 0.5;
             let py = y as f32 + 0.5;
             let qx = (px - p.offset[0]) * p.inv_size;
@@ -2134,23 +2136,32 @@ pub fn turbulent_displace(
                 )
             };
             // Pinning ramps the WHOLE vector to zero across the last |Amount|
-            // pixels before a pinned edge, so a pinned corner cannot be reached
-            // from outside the frame. Distance is measured to the OUTERMOST
-            // PIXEL CENTRE rather than to the border half a pixel beyond it, so
-            // the border row is exactly still rather than nearly so — "pinned"
-            // has to mean pinned. Written as a lerp toward 1 rather than a
-            // branch, so the WGSL `mix` matches op-for-op.
+            // pixels before a pinned edge. Distance is measured to the OUTERMOST
+            // PIXEL CENTRE, so the border row is exactly still.
             let ramp = |d: f32| (d * p.inv_pin_band).clamp(0.0, 1.0);
             let pin_x = 1.0 + p.pin[0] * (ramp((px - 0.5).min(fw - 0.5 - px)) - 1.0);
             let pin_y = 1.0 + p.pin[1] * (ramp((py - 0.5).min(fh - 0.5 - py)) - 1.0);
-            let s = p.amount * pin_x * pin_y * matte_strength(matte, i);
-            let v = bilinear_edge(
-                &original,
-                w,
-                h,
-                px + nx * p.axes[0] * s,
-                py + ny * p.axes[1] * s,
-                1,
+            let s = p.amount * pin_x * pin_y;
+            push.push([nx * p.axes[0] * s, ny * p.axes[1] * s]);
+        }
+    }
+    let slide = |x: u32, y: u32| push[(y * wide + x) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let i = ((y * w + x) * 4) as usize;
+            let k = matte_strength(matte, i);
+            let here = slide(x, y);
+            let across = slide(x ^ 1, y);
+            let down = slide(x, y ^ 1);
+            let slide_k = if here == [0.0; 2] { 0.0 } else { k };
+            let kx = if x & 1 == 0 { slide_k } else { -slide_k };
+            let ky = if y & 1 == 0 { slide_k } else { -slide_k };
+            let v = spread_tap(
+                [x as f32 + 0.5 + here[0] * k, y as f32 + 0.5 + here[1] * k],
+                [1.0 + (across[0] - here[0]) * kx, (across[1] - here[1]) * kx],
+                [(down[0] - here[0]) * ky, 1.0 + (down[1] - here[1]) * ky],
+                8.0,
+                |x, y| bilinear_edge(&original, w, h, x, y, 1),
             );
             for c in 0..4 {
                 rgba[i + c] = original[i + c] * (1.0 - p.mix) + v[c] * p.mix;
@@ -2290,13 +2301,11 @@ pub fn tile_into(src: &[f32], w: u32, h: u32, out: &mut [f32], ow: u32, oh: u32,
             } else {
                 [0.0f32; 4]
             };
-            // The window is centred on the TILE CENTRE, not on the frame:
-            // Output width and height say how much of the picture the
-            // stamped rectangle spreads across, and half the extra goes to each
-            // side of it — AE's Motion Tile. Centred on the frame instead, a
-            // tile cut from anywhere but the middle grew only towards the
-            // further edge.
-            let v = if (px - p.centre[0]).abs() > half_w || (py - p.centre[1]).abs() > half_h {
+            // The window is centred on the TILE CENTRE, not on the frame.
+            // A pixel its border crosses is covered in part.
+            let cover = (half_w + 0.5 - (px - p.centre[0]).abs()).clamp(0.0, 1.0)
+                * (half_h + 0.5 - (py - p.centre[1]).abs()).clamp(0.0, 1.0);
+            let v = if cover <= 0.0 {
                 [0.0f32; 4]
             } else {
                 let mut u = (px - p.centre[0]) / tw + 0.5;
@@ -2333,6 +2342,7 @@ pub fn tile_into(src: &[f32], w: u32, h: u32, out: &mut [f32], ow: u32, oh: u32,
                     p.centre[1] + (ft - 0.5) * th,
                     1,
                 )
+                .map(|c| c * cover)
             };
             for c in 0..4 {
                 out[i + c] = o[c] * (1.0 - p.mix) + v[c] * p.mix;
@@ -2498,31 +2508,31 @@ pub fn lens_distort_matted(rgba: &mut [f32], w: u32, h: u32, p: &LensDistortPara
     // Floored so an inactive effect cannot divide by zero on its way to the
     // short-circuit below.
     let f = half / p.tan_half_fov.max(1e-6);
+    let source = |px: f32, py: f32, k: f32| {
+        let dx = px - p.centre[0];
+        let dy = py - p.centre[1];
+        let r = (dx * dx + dy * dy).sqrt();
+        if !p.active || r <= 0.0 {
+            return [px, py];
+        }
+        let theta = r / f;
+        let radius = if p.reverse {
+            f * theta.atan()
+        } else {
+            f * theta.min(LENS_MAX_THETA).tan()
+        };
+        let scale = radius / r;
+        [
+            matte_toward(p.centre[0] + dx * scale, px, k),
+            matte_toward(p.centre[1] + dy * scale, py, k),
+        ]
+    };
     for y in 0..h {
         for x in 0..w {
             let i = ((y * w + x) * 4) as usize;
-            let px = x as f32 + 0.5;
-            let py = y as f32 + 0.5;
-            let dx = px - p.centre[0];
-            let dy = py - p.centre[1];
-            let r = (dx * dx + dy * dy).sqrt();
-            let (sx, sy) = if !p.active || r <= 0.0 {
-                (px, py)
-            } else {
-                let theta = r / f;
-                let radius = if p.reverse {
-                    f * theta.atan()
-                } else {
-                    f * theta.min(LENS_MAX_THETA).tan()
-                };
-                let scale = radius / r;
-                let k = matte_strength(matte, i);
-                (
-                    matte_toward(p.centre[0] + dx * scale, px, k),
-                    matte_toward(p.centre[1] + dy * scale, py, k),
-                )
-            };
-            let v = bilinear_edge(&original, w, h, sx, sy, p.edge);
+            let k = matte_strength(matte, i);
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            let v = warp_tap(&original, w, h, px, py, p.edge, |x, y| source(x, y, k));
             for c in 0..4 {
                 rgba[i + c] = original[i + c] * (1.0 - p.mix) + v[c] * p.mix;
             }
@@ -2582,18 +2592,25 @@ pub fn corner_pin_matted(rgba: &mut [f32], w: u32, h: u32, p: &CornerPinParams, 
             let u = p.inv[0][0] * px + p.inv[0][1] * py + p.inv[0][2];
             let t = p.inv[1][0] * px + p.inv[1][1] * py + p.inv[1][2];
             let d = p.inv[2][0] * px + p.inv[2][1] * py + p.inv[2][2];
+            let k = matte_strength(matte, i);
             let v = if d > 0.0 {
-                let k = matte_strength(matte, i);
-                bilinear_edge(
-                    &original,
-                    w,
-                    h,
-                    matte_toward(u / d * fw, px, k),
-                    matte_toward(t / d * fh, py, k),
-                    p.edge,
+                let (sx, sy) = (u / d, t / d);
+                let slope = |c: usize| {
+                    [
+                        (p.inv[0][c] - sx * p.inv[2][c]) / d * fw,
+                        (p.inv[1][c] - sy * p.inv[2][c]) / d * fh,
+                    ]
+                };
+                let (jx, jy) = matte_stretch(slope(0), slope(1), k);
+                spread_tap(
+                    [matte_toward(sx * fw, px, k), matte_toward(sy * fh, py, k)],
+                    jx,
+                    jy,
+                    16.0,
+                    |x, y| bilinear_edge(&original, w, h, x, y, p.edge),
                 )
             } else {
-                [0.0f32; 4]
+                std::array::from_fn(|c| original[i + c] * (1.0 - k))
             };
             for c in 0..4 {
                 rgba[i + c] = original[i + c] * (1.0 - p.mix) + v[c] * p.mix;
@@ -2641,29 +2658,49 @@ pub fn displacement_map(
         return;
     }
     let original = rgba.to_vec();
+    let (wi, hi) = (i64::from(w), i64::from(h));
+    let push = |x: i64, y: i64| {
+        let at = ((y.clamp(0, hi - 1) * wi + x.clamp(0, wi - 1)) * 4) as usize;
+        let m = map.get(at..at + 4)?;
+        let mut kx = channel_of(m, p.channels[0]);
+        let mut ky = channel_of(m, p.channels[1]);
+        if invert {
+            kx = 1.0 - kx;
+            ky = 1.0 - ky;
+        }
+        Some([
+            (kx - 0.5) * 2.0 * p.amount[0],
+            (ky - 0.5) * 2.0 * p.amount[1],
+        ])
+    };
+    // The gentler side: a hard edge in the map is a jump, not a stretch.
+    let gentler = |back: [f32; 2], here: [f32; 2], on: [f32; 2]| {
+        let a = [here[0] - back[0], here[1] - back[1]];
+        let b = [on[0] - here[0], on[1] - here[1]];
+        if a[0] * a[0] + a[1] * a[1] < b[0] * b[0] + b[1] * b[1] {
+            a
+        } else {
+            b
+        }
+    };
     for y in 0..h {
         for x in 0..w {
             let i = ((y * w + x) * 4) as usize;
+            let (xi, yi) = (i64::from(x), i64::from(y));
             // A map shorter than the picture leaves the rest alone — degrade,
             // never fault (14-ENGINEERING-RULES §4).
-            let Some(m) = map.get(i..i + 4) else {
+            let Some(d) = push(xi, yi) else {
                 return;
             };
-            let mut kx = channel_of(m, p.channels[0]);
-            let mut ky = channel_of(m, p.channels[1]);
-            if invert {
-                kx = 1.0 - kx;
-                ky = 1.0 - ky;
-            }
-            let px = x as f32 + 0.5;
-            let py = y as f32 + 0.5;
-            let v = bilinear_edge(
-                &original,
-                w,
-                h,
-                px + (kx - 0.5) * 2.0 * p.amount[0],
-                py + (ky - 0.5) * 2.0 * p.amount[1],
-                p.edge,
+            let near = |x: i64, y: i64| push(x, y).unwrap_or(d);
+            let across = gentler(near(xi - 1, yi), d, near(xi + 1, yi));
+            let down = gentler(near(xi, yi - 1), d, near(xi, yi + 1));
+            let v = spread_tap(
+                [x as f32 + 0.5 + d[0], y as f32 + 0.5 + d[1]],
+                [across[0] + 1.0, across[1]],
+                [down[0], down[1] + 1.0],
+                16.0,
+                |x, y| bilinear_edge(&original, w, h, x, y, p.edge),
             );
             for c in 0..4 {
                 rgba[i + c] = original[i + c] * (1.0 - p.mix) + v[c] * p.mix;
@@ -2699,7 +2736,9 @@ pub struct VectorBlurParams {
 }
 
 pub fn vector_blur_taps(streak_px: f32) -> i32 {
-    (streak_px.max((2.0 * streak_px).min(128.0)).ceil() as i32 + 1).clamp(1, 512)
+    let whole = (streak_px + 0.5).floor().max(1.0);
+    let taps = if streak_px < 12.0 { 2.0 * whole } else { whole };
+    (taps as i32).clamp(1, 512)
 }
 
 /// The map's unit vector at a point, turned by the Angle offset, and its
@@ -2841,62 +2880,80 @@ pub fn vector_blur(
     }
 }
 
-/// One resolved Polar coordinates (docs/08 §3.50). The centre and the radius
-/// scale are deliberately absent: both are functions of the raster, which the
-/// kernel knows and the host does not (§3.39's precedent).
+/// One resolved Polar coordinates (docs/08 §3.50).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PolarParams {
-    /// True for Rectangular to polar (rows become rings), false for its exact
-    /// inverse.
+    /// True for Rectangular to polar, false for its exact inverse.
     pub to_polar: bool,
-    /// Interpolation ÷ 100: how far along its own path into the other space each
-    /// pixel is drawn from. 0 is the bit-exact identity.
+    /// Interpolation ÷ 100. 0 is the bit-exact identity.
     pub interp: f32,
     pub edge: u32,
-    /// 0..1, blended against the unprocessed input.
     pub mix: f32,
+    pub frame: Option<[f32; 4]>,
 }
 
 /// Polar coordinates (docs/08 §3.50): the frame bent into a circle, and back.
-/// The radius spans **half the frame diagonal**, so the frame's corners are
-/// inside the mapped disc and a wrapped picture has no bald corners. The angle
-/// starts straight up and turns clockwise, the catalogue's convention, which is
-/// also where the seam of a wrapped picture falls.
-///
-/// Mix 0 and Interpolation 0 are both the bit-exact identity: a zero step along
-/// the path samples the pixel's own centre, which bilinear reproduces exactly.
 pub fn polar_coordinates(rgba: &mut [f32], w: u32, h: u32, p: &PolarParams) {
     use std::f32::consts::TAU;
     let original = rgba.to_vec();
-    let (fw, fh) = (w as f32, h as f32);
-    let (cx, cy) = (fw * 0.5, fh * 0.5);
+    let [left, top, fw, fh] = p.frame.unwrap_or([0.0, 0.0, w as f32, h as f32]);
+    let within = [left, top, left + fw, top + fh].map(|v| v as u32);
+    let edges = if p.edge == 0 { [0, 0, w, h] } else { within };
+    let (cx, cy) = (left + fw * 0.5, top + fh * 0.5);
     let radius = 0.5 * (fw * fw + fh * fh).sqrt();
+    let source = |px: f32, py: f32| {
+        if p.to_polar {
+            let dx = px - cx;
+            let dy = py - cy;
+            // atan2(x, −y) is "from straight up, clockwise" on a raster
+            // whose y grows downward, the same reading §3.46 and §3.47 use.
+            let turns = dx.atan2(-dy) / TAU;
+            let wrapped = turns - turns.floor();
+            let ring = (dx * dx + dy * dy).sqrt() / radius * fh;
+            [left + wrapped * fw, top + ring]
+        } else {
+            let theta = (px - left) / fw * TAU;
+            let r = (py - top) / fh * radius;
+            [cx + r * theta.sin(), cy - r * theta.cos()]
+        }
+    };
+    // The seam is a jump of a whole frame, not a stretch.
+    let near = |d: f32| {
+        if p.to_polar {
+            d - fw * (d / fw + 0.5).floor()
+        } else {
+            d
+        }
+    };
+    let round = p.to_polar && p.interp == 1.0;
+    let turn = [within[0], edges[1], within[2], edges[3]];
     for y in 0..h {
         for x in 0..w {
             let i = ((y * w + x) * 4) as usize;
             let px = x as f32 + 0.5;
             let py = y as f32 + 0.5;
-            let (qx, qy) = if p.to_polar {
-                let dx = px - cx;
-                let dy = py - cy;
-                // atan2(x, −y) is "from straight up, clockwise" on a raster
-                // whose y grows downward, the same reading §3.46 and §3.47 use.
-                let turns = dx.atan2(-dy) / TAU;
-                let wrapped = turns - turns.floor();
-                (wrapped * fw, (dx * dx + dy * dy).sqrt() / radius * fh)
+            let v = if x < within[0] || y < within[1] || x >= within[2] || y >= within[3] {
+                [0, 1, 2, 3].map(|c| original[i + c] * (1.0 - p.interp))
             } else {
-                let theta = px / fw * TAU;
-                let r = py / fh * radius;
-                (cx + r * theta.sin(), cy - r * theta.cos())
+                let q = source(px, py);
+                let right = source(px + 1.0, py);
+                let below = source(px, py + 1.0);
+                let jx = [near(right[0] - q[0]), right[1] - q[1]];
+                let jy = [near(below[0] - q[0]), below[1] - q[1]];
+                spread_tap(
+                    [px + (q[0] - px) * p.interp, py + (q[1] - py) * p.interp],
+                    [1.0 + (jx[0] - 1.0) * p.interp, jx[1] * p.interp],
+                    [jy[0] * p.interp, 1.0 + (jy[1] - 1.0) * p.interp],
+                    16.0,
+                    |x, y| {
+                        if round {
+                            bilinear_round(&original, w, x, y, p.edge, turn)
+                        } else {
+                            bilinear_edge_in(&original, w, x, y, p.edge, edges)
+                        }
+                    },
+                )
             };
-            let v = bilinear_edge(
-                &original,
-                w,
-                h,
-                px + (qx - px) * p.interp,
-                py + (qy - py) * p.interp,
-                p.edge,
-            );
             for c in 0..4 {
                 rgba[i + c] = original[i + c] * (1.0 - p.mix) + v[c] * p.mix;
             }
@@ -2941,27 +2998,27 @@ pub fn twirl(rgba: &mut [f32], w: u32, h: u32, p: &TwirlParams) {
 /// An empty matte is the unmatted path to the byte.
 pub fn twirl_matted(rgba: &mut [f32], w: u32, h: u32, p: &TwirlParams, matte: &[f32]) {
     let original = rgba.to_vec();
+    let source = |px: f32, py: f32, k: f32| {
+        let dx = px - p.centre[0];
+        let dy = py - p.centre[1];
+        let r = (dx * dx + dy * dy).sqrt();
+        if r >= p.radius {
+            return [px, py];
+        }
+        let t = 1.0 - r * p.inv_radius;
+        let (sin, cos) = (p.angle * k * t * t).sin_cos();
+        // R(−φ) applied to the offset: the picture turns by +φ.
+        [
+            p.centre[0] + dx * cos + dy * sin,
+            p.centre[1] - dx * sin + dy * cos,
+        ]
+    };
     for y in 0..h {
         for x in 0..w {
             let i = ((y * w + x) * 4) as usize;
-            let px = x as f32 + 0.5;
-            let py = y as f32 + 0.5;
-            let dx = px - p.centre[0];
-            let dy = py - p.centre[1];
-            let r = (dx * dx + dy * dy).sqrt();
-            let (sx, sy) = if r >= p.radius {
-                (px, py)
-            } else {
-                let t = 1.0 - r * p.inv_radius;
-                let angle = p.angle * matte_strength(matte, i);
-                let (sin, cos) = (angle * t * t).sin_cos();
-                // R(−φ) applied to the offset: the picture turns by +φ.
-                (
-                    p.centre[0] + dx * cos + dy * sin,
-                    p.centre[1] - dx * sin + dy * cos,
-                )
-            };
-            let v = bilinear_edge(&original, w, h, sx, sy, p.edge);
+            let k = matte_strength(matte, i);
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            let v = warp_tap(&original, w, h, px, py, p.edge, |x, y| source(x, y, k));
             for c in 0..4 {
                 rgba[i + c] = original[i + c] * (1.0 - p.mix) + v[c] * p.mix;
             }
@@ -3003,35 +3060,33 @@ pub fn spherize(rgba: &mut [f32], w: u32, h: u32, p: &SpherizeParams) {
 pub fn spherize_matted(rgba: &mut [f32], w: u32, h: u32, p: &SpherizeParams, matte: &[f32]) {
     use std::f32::consts::PI;
     let original = rgba.to_vec();
+    let source = |px: f32, py: f32, k: f32| {
+        let dx = px - p.centre[0];
+        let dy = py - p.centre[1];
+        let r = (dx * dx + dy * dy).sqrt();
+        // Bulge 0 short-circuits: the blend below would leave `scale` at
+        // rho ÷ rho, and a GPU may answer that a hair under 1.
+        let bulge = p.bulge * k;
+        if r >= p.radius || r <= 0.0 || bulge == 0.0 {
+            return [px, py];
+        }
+        // Clamped: a radius rounded a hair below `r` would hand `asin`
+        // an argument above 1 and it would answer NaN.
+        let rho = (r * p.inv_radius).min(1.0);
+        let target = if bulge >= 0.0 {
+            (2.0 / PI) * rho.asin()
+        } else {
+            (rho * PI * 0.5).sin()
+        };
+        let scale = (rho + (target - rho) * bulge.abs()) / rho;
+        [p.centre[0] + dx * scale, p.centre[1] + dy * scale]
+    };
     for y in 0..h {
         for x in 0..w {
             let i = ((y * w + x) * 4) as usize;
-            let px = x as f32 + 0.5;
-            let py = y as f32 + 0.5;
-            let dx = px - p.centre[0];
-            let dy = py - p.centre[1];
-            let r = (dx * dx + dy * dy).sqrt();
-            // Bulge 0 short-circuits, as Lens distort's Field of view 0 does
-            // (§3.42): the blend below would leave `scale` at rho ÷ rho, and a
-            // GPU that compiles that division as a reciprocal-multiply answers a
-            // hair under 1 — which is a whole picture of resampling for an
-            // effect the user has turned off.
-            let bulge = p.bulge * matte_strength(matte, i);
-            let (sx, sy) = if r >= p.radius || r <= 0.0 || bulge == 0.0 {
-                (px, py)
-            } else {
-                // Clamped: a radius rounded a hair below `r` would hand `asin`
-                // an argument above 1 and it would answer NaN.
-                let rho = (r * p.inv_radius).min(1.0);
-                let target = if bulge >= 0.0 {
-                    (2.0 / PI) * rho.asin()
-                } else {
-                    (rho * PI * 0.5).sin()
-                };
-                let scale = (rho + (target - rho) * bulge.abs()) / rho;
-                (p.centre[0] + dx * scale, p.centre[1] + dy * scale)
-            };
-            let v = bilinear_edge(&original, w, h, sx, sy, p.edge);
+            let k = matte_strength(matte, i);
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            let v = warp_tap(&original, w, h, px, py, p.edge, |x, y| source(x, y, k));
             for c in 0..4 {
                 rgba[i + c] = original[i + c] * (1.0 - p.mix) + v[c] * p.mix;
             }
@@ -3083,38 +3138,39 @@ pub fn ripple(rgba: &mut [f32], w: u32, h: u32, p: &RippleParams) {
 pub fn ripple_matted(rgba: &mut [f32], w: u32, h: u32, p: &RippleParams, matte: &[f32]) {
     use std::f32::consts::TAU;
     let original = rgba.to_vec();
+    let source = |px: f32, py: f32, k: f32| {
+        let dx = px - p.centre[0];
+        let dy = py - p.centre[1];
+        let r = (dx * dx + dy * dy).sqrt();
+        let amount = p.amount * k;
+        if r >= p.radius || r <= 0.0 || amount == 0.0 {
+            return [px, py];
+        }
+        let rho = (r * p.inv_radius).min(1.0);
+        let one = 1.0 - rho;
+        let env = rho * one * one * amount;
+        let phase = TAU * (r * p.inv_width - p.turns);
+        let (sin, cos) = phase.sin_cos();
+        // The unit radial, and the unit tangential a quarter-turn
+        // clockwise from it on a raster whose y grows downward.
+        let inv_r = 1.0 / r;
+        let nx = dx * inv_r;
+        let ny = dy * inv_r;
+        if p.asymmetric {
+            [
+                px + (nx * sin - ny * cos) * env,
+                py + (ny * sin + nx * cos) * env,
+            ]
+        } else {
+            [px + nx * sin * env, py + ny * sin * env]
+        }
+    };
     for y in 0..h {
         for x in 0..w {
             let i = ((y * w + x) * 4) as usize;
-            let px = x as f32 + 0.5;
-            let py = y as f32 + 0.5;
-            let dx = px - p.centre[0];
-            let dy = py - p.centre[1];
-            let r = (dx * dx + dy * dy).sqrt();
-            let amount = p.amount * matte_strength(matte, i);
-            let (sx, sy) = if r >= p.radius || r <= 0.0 || amount == 0.0 {
-                (px, py)
-            } else {
-                let rho = (r * p.inv_radius).min(1.0);
-                let one = 1.0 - rho;
-                let env = rho * one * one * amount;
-                let phase = TAU * (r * p.inv_width - p.turns);
-                let (sin, cos) = phase.sin_cos();
-                // The unit radial, and the unit tangential a quarter-turn
-                // clockwise from it on a raster whose y grows downward.
-                let inv_r = 1.0 / r;
-                let nx = dx * inv_r;
-                let ny = dy * inv_r;
-                if p.asymmetric {
-                    (
-                        px + (nx * sin - ny * cos) * env,
-                        py + (ny * sin + nx * cos) * env,
-                    )
-                } else {
-                    (px + nx * sin * env, py + ny * sin * env)
-                }
-            };
-            let v = bilinear_edge(&original, w, h, sx, sy, p.edge);
+            let k = matte_strength(matte, i);
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            let v = warp_tap(&original, w, h, px, py, p.edge, |x, y| source(x, y, k));
             for c in 0..4 {
                 rgba[i + c] = original[i + c] * (1.0 - p.mix) + v[c] * p.mix;
             }
@@ -3233,13 +3289,13 @@ pub fn wave_warp_matted(rgba: &mut [f32], w: u32, h: u32, p: &WaveWarpParams, ma
     let original = rgba.to_vec();
     let (fw, fh) = (w as f32, h as f32);
     let (cx, cy) = (fw * 0.5, fh * 0.5);
+    let wave = |along: f32| wave_shape(p.shape, along * p.inv_width - p.turns);
     for y in 0..h {
         for x in 0..w {
             let i = ((y * w + x) * 4) as usize;
             let px = x as f32 + 0.5;
             let py = y as f32 + 0.5;
             let along = (px - cx) * p.dir[0] + (py - cy) * p.dir[1];
-            let wave = wave_shape(p.shape, along * p.inv_width - p.turns);
             // Each pinned edge ramps the WHOLE slide to zero across the last
             // |Wave height| pixels before it, measured to the outermost pixel
             // centre so the border row is exactly still. A lerp toward 1 rather
@@ -3249,8 +3305,36 @@ pub fn wave_warp_matted(rgba: &mut [f32], w: u32, h: u32, p: &WaveWarpParams, ma
                 * (1.0 + p.pin[1] * (ramp(fw - 0.5 - px) - 1.0))
                 * (1.0 + p.pin[2] * (ramp(py - 0.5) - 1.0))
                 * (1.0 + p.pin[3] * (ramp(fh - 0.5 - py) - 1.0));
-            let s = p.height * matte_strength(matte, i) * wave * pin;
-            let v = bilinear_edge(&original, w, h, px + p.perp[0] * s, py + p.perp[1] * s, 1);
+            let high = p.height * matte_strength(matte, i) * pin;
+            let read = |u: f32| {
+                let s = high * wave(along + u);
+                bilinear_edge(
+                    &original,
+                    w,
+                    h,
+                    px + p.dir[0] * u + p.perp[0] * s,
+                    py + p.dir[1] * u + p.perp[1] * s,
+                    1,
+                )
+            };
+            // How steep the slide is here says how far apart its rows land.
+            let steep = high * (wave(along + 0.49) - wave(along - 0.49)) / 0.98;
+            let over = steep * steep + 1.0 - 1.44;
+            let v = if over > 0.0 {
+                let long = over.sqrt();
+                let wide = long / (steep * steep + 1.0).sqrt();
+                let m = (long / 1.2).ceil().clamp(2.0, 16.0);
+                let mut sum = [0.0f32; 4];
+                for i in 0..m as u32 {
+                    let s = read(((i as f32 + 0.5) / m - 0.5) * wide);
+                    for (sum, s) in sum.iter_mut().zip(s) {
+                        *sum += s;
+                    }
+                }
+                sum.map(|s| s / m)
+            } else {
+                read(0.0)
+            };
             for c in 0..4 {
                 rgba[i + c] = original[i + c] * (1.0 - p.mix) + v[c] * p.mix;
             }
@@ -3384,13 +3468,13 @@ pub fn bezier_warp_matted(rgba: &mut [f32], w: u32, h: u32, p: &BezierWarpParams
                 u -= (fx * dv[1] - fy * dv[0]) * inv;
                 v -= (du[0] * fy - du[1] * fx) * inv;
             }
-            let (back, _, _) = coons(&p.pts, u, v);
+            let (back, du, dv) = coons(&p.pts, u, v);
             let miss = (back[0] - px).abs().max((back[1] - py).abs());
-            let v4 = if !(0.0..=1.0).contains(&u)
-                || !(0.0..=1.0).contains(&v)
-                || miss > BEZ_MAX_RESIDUAL_PX
-            {
-                [0.0f32; 4]
+            let k = matte_strength(matte, i);
+            let inside = (0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v);
+            let lost = miss.is_nan() || miss > BEZ_MAX_RESIDUAL_PX;
+            let v4 = if lost || (!inside && k >= 1.0) {
+                std::array::from_fn(|c| original[i + c] * (1.0 - k))
             } else {
                 let mut sx = ox + u * fw;
                 let mut sy = oy + v * fh;
@@ -3398,14 +3482,23 @@ pub fn bezier_warp_matted(rgba: &mut [f32], w: u32, h: u32, p: &BezierWarpParams
                     sx = px;
                     sy = py;
                 }
-                let k = matte_strength(matte, i);
-                bilinear_edge(
-                    &original,
-                    w,
-                    h,
-                    matte_toward(sx, px, k),
-                    matte_toward(sy, py, k),
-                    0,
+                let det = du[0] * dv[1] - du[1] * dv[0];
+                let inv = if det.abs() < BEZ_MIN_DET {
+                    0.0
+                } else {
+                    1.0 / det
+                };
+                let (jx, jy) = matte_stretch(
+                    [dv[1] * fw * inv, -du[1] * fh * inv],
+                    [-dv[0] * fw * inv, du[0] * fh * inv],
+                    k,
+                );
+                spread_tap(
+                    [matte_toward(sx, px, k), matte_toward(sy, py, k)],
+                    jx,
+                    jy,
+                    16.0,
+                    |x, y| bilinear_edge(&original, w, h, x, y, 0),
                 )
             };
             for c in 0..4 {
@@ -3423,14 +3516,12 @@ pub struct WarpParams {
     pub style: u32,
     /// Bend ÷ 100, −1..1. 0 is the exact identity for every style.
     pub bend: f32,
-    /// Horizontal distortion ÷ 100, clamped to ±0.9 so the taper's divisor
-    /// never reaches zero.
+    /// Horizontal distortion ÷ 100, clamped to ±0.9.
     pub h_distort: f32,
-    /// Vertical distortion ÷ 100; see [`h_distort`](Self::h_distort).
     pub v_distort: f32,
     pub edge: u32,
-    /// 0..1, blended against the unprocessed input.
     pub mix: f32,
+    pub frame: Option<[f32; 4]>,
 }
 
 /// The thirteen bends of docs/08 §3.56, on a frame normalised to `−1..=1` on
@@ -3486,7 +3577,7 @@ pub fn warp_style(style: u32, u: f32, v: f32, a: f32, ar: f32) -> [f32; 2] {
         WARP_FISHEYE_LENS => {
             let t = a.abs() * WARP_FISHEYE_LENS_MAX_TAN;
             let x = u * ar;
-            let rho = (x * x + v * v).sqrt() / (ar * ar + 1.0).sqrt();
+            let rho = ((x * x + v * v).sqrt() / (ar * ar + 1.0).sqrt()).min(1.0);
             if t < 1e-4 || rho <= 0.0 {
                 [u, v]
             } else {
@@ -3518,29 +3609,29 @@ pub fn warp(rgba: &mut [f32], w: u32, h: u32, p: &WarpParams) {
 /// at the destination pixel. An empty matte is the unmatted path to the byte.
 pub fn warp_matted(rgba: &mut [f32], w: u32, h: u32, p: &WarpParams, matte: &[f32]) {
     let original = rgba.to_vec();
-    let half_w = w as f32 * 0.5;
-    let half_h = h as f32 * 0.5;
-    let nearest = if p.style == WARP_FISHEYE_LENS {
+    let [left, top, fw, fh] = p.frame.unwrap_or([0.0, 0.0, w as f32, h as f32]);
+    let (half_w, half_h) = (fw * 0.5, fh * 0.5);
+    let nearest = if p.style == WARP_FISHEYE_LENS || p.frame.is_some() {
         0.1
     } else {
         f32::NEG_INFINITY
     };
+    let source = |px: f32, py: f32, k: f32| {
+        let u = (px - left) / half_w - 1.0;
+        let v = (py - top) / half_h - 1.0;
+        let m = warp_style(p.style, u, v, p.bend * k, half_w / half_h);
+        // The two perspective tapers, both taken from the style's output so
+        // neither feeds the other (§3.56's fourth note).
+        let du = m[0] / (1.0 + p.v_distort * k * m[1]).max(nearest);
+        let dv = m[1] / (1.0 + p.h_distort * k * m[0]).max(nearest);
+        [px + (du - u) * half_w, py + (dv - v) * half_h]
+    };
     for y in 0..h {
         for x in 0..w {
             let i = ((y * w + x) * 4) as usize;
-            let px = x as f32 + 0.5;
-            let py = y as f32 + 0.5;
-            let u = px / half_w - 1.0;
-            let v = py / half_h - 1.0;
             let k = matte_strength(matte, i);
-            let m = warp_style(p.style, u, v, p.bend * k, half_w / half_h);
-            // The two perspective tapers, both taken from the style's output so
-            // neither feeds the other (§3.56's fourth note).
-            let du = m[0] / (1.0 + p.v_distort * k * m[1]).max(nearest);
-            let dv = m[1] / (1.0 + p.h_distort * k * m[0]).max(nearest);
-            let sx = px + (du - u) * half_w;
-            let sy = py + (dv - v) * half_h;
-            let val = bilinear_edge(&original, w, h, sx, sy, p.edge);
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            let val = warp_tap(&original, w, h, px, py, p.edge, |x, y| source(x, y, k));
             for c in 0..4 {
                 rgba[i + c] = original[i + c] * (1.0 - p.mix) + val[c] * p.mix;
             }
@@ -3574,17 +3665,37 @@ pub fn vignette(
     power: bool,
     mix: f32,
 ) {
+    let frame = [0.0, 0.0, w as f32, h as f32];
+    vignette_in(
+        rgba, w, h, frame, amount, radius, softness, roundness, ramp, power, mix,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn vignette_in(
+    rgba: &mut [f32],
+    w: u32,
+    h: u32,
+    frame: [f32; 4],
+    amount: f32,
+    radius: f32,
+    softness: f32,
+    roundness: f32,
+    ramp: f32,
+    power: bool,
+    mix: f32,
+) {
     if amount == 0.0 {
         return;
     }
-    let (fw, fh) = (w as f32, h as f32);
+    let [left, top, fw, fh] = frame;
     if fw <= 0.0 || fh <= 0.0 {
         return;
     }
     let half = fw.min(fh) * 0.5;
     let rx = (fw * 0.5) * (1.0 - roundness) + half * roundness;
     let ry = (fh * 0.5) * (1.0 - roundness) + half * roundness;
-    let (cx, cy) = (fw * 0.5, fh * 0.5);
+    let (cx, cy) = (left + fw * 0.5, top + fh * 0.5);
     let edge0 = radius;
     let edge1 = radius + softness.max(1e-6);
     for y in 0..h {
@@ -4201,10 +4312,13 @@ pub fn motion_blur_matted(
                     // never more than the user's cap.
                     let n = ((len_sv.max(len_dom) / spacing).ceil() as i32).clamp(1, cap);
                     let nf = n as f32;
+                    let loose = (len_sv.max(len_dom) / (nf * 2.0) - 1.0).clamp(0.0, 1.0);
+                    let noise = x.wrapping_mul(49471).wrapping_add(y.wrapping_mul(37345)) & 65535;
+                    let shift = (noise as f32 / 65536.0 - 0.5) * loose;
                     let mut acc = [0.0f32; 4];
                     let mut wsum = 0.0f32;
                     for k in 0..n {
-                        let t = (k as f32 + 0.5) / nf - 0.5;
+                        let t = (k as f32 + 0.5 + shift) / nf - 0.5;
                         // Guertin's two directions per tile, alternating: the
                         // neighbourhood's dominant sweep, then this pixel's own.
                         let dir = if k % 2 == 0 {
@@ -4722,7 +4836,7 @@ pub fn blend_mix(processed: &mut [f32], input: &[f32], mode: u32, mix: f32) {
             processed[i + 2],
             processed[i + 3],
         ];
-        let b = blend_pixel(mode, d, s);
+        let b = super::blend_over::pixel(mode, d, s);
         for c in 0..4 {
             processed[i + c] = d[c] * (1.0 - mix) + b[c] * mix;
         }
@@ -5620,6 +5734,115 @@ pub fn bilinear_edge(rgba: &[f32], w: u32, h: u32, sx: f32, sy: f32, edge: u32) 
     bilinear_edge_in(rgba, w, sx, sy, edge, [0, 0, w, h])
 }
 
+/// One plain read, or up to `most` over the pixel's own shape where the picture
+/// shrinks. `jx` and `jy` are the sample's step over one pixel across and down.
+pub(crate) fn spread_tap(
+    at: [f32; 2],
+    jx: [f32; 2],
+    jy: [f32; 2],
+    most: f32,
+    read: impl Fn(f32, f32) -> [f32; 4],
+) -> [f32; 4] {
+    let a = jx[0] * jx[0] + jy[0] * jy[0];
+    let b = jx[0] * jx[1] + jy[0] * jy[1];
+    let c = jx[1] * jx[1] + jy[1] * jy[1];
+    let mid = (a + c) * 0.5;
+    let lean = (a - c) * 0.5;
+    let root = (lean * lean + b * b).sqrt();
+    let shrinks = mid + root > 1.44 && mid <= 1e9;
+    if !shrinks {
+        return read(at[0], at[1]);
+    }
+    let e = if root < 0.02 * mid {
+        jx
+    } else if lean >= 0.0 {
+        [root + lean, b]
+    } else {
+        [b, root - lean]
+    };
+    let len = (e[0] * e[0] + e[1] * e[1]).sqrt();
+    let e = [e[0] / len, e[1] / len];
+    let long = (mid + root - 1.44).sqrt();
+    let short = (mid - root - 1.44).max(0.0).sqrt();
+    let n = if short > 0.0 {
+        (short / 1.2).ceil().clamp(2.0, most / 4.0)
+    } else {
+        1.0
+    };
+    let m = (long / 1.2).ceil().clamp(2.0, (most / n).floor());
+    let mut sum = [0.0f32; 4];
+    for j in 0..n as u32 {
+        let v = ((j as f32 + 0.5) / n - 0.5) * short;
+        for i in 0..m as u32 {
+            let u = ((i as f32 + 0.5) / m - 0.5) * long;
+            let s = read(at[0] + e[0] * u - e[1] * v, at[1] + e[1] * u + e[0] * v);
+            for (sum, s) in sum.iter_mut().zip(s) {
+                *sum += s;
+            }
+        }
+    }
+    sum.map(|s| s / (n * m))
+}
+
+fn warp_tap(
+    rgba: &[f32],
+    w: u32,
+    h: u32,
+    px: f32,
+    py: f32,
+    edge: u32,
+    source: impl Fn(f32, f32) -> [f32; 2],
+) -> [f32; 4] {
+    let at = source(px, py);
+    let ax = source(px + 1.0, py);
+    let ay = source(px, py + 1.0);
+    spread_tap(
+        at,
+        [ax[0] - at[0], ax[1] - at[1]],
+        [ay[0] - at[0], ay[1] - at[1]],
+        16.0,
+        |x, y| bilinear_edge(rgba, w, h, x, y, edge),
+    )
+}
+
+pub(crate) fn matte_stretch(jx: [f32; 2], jy: [f32; 2], k: f32) -> ([f32; 2], [f32; 2]) {
+    (
+        [jx[0] * k + (1.0 - k), jx[1] * k],
+        [jy[0] * k, jy[1] * k + (1.0 - k)],
+    )
+}
+
+/// [`bilinear_edge`] on a picture whose left and right edges meet.
+fn bilinear_round(rgba: &[f32], w: u32, sx: f32, sy: f32, edge: u32, crop: [u32; 4]) -> [f32; 4] {
+    let fx = sx - 0.5;
+    let fy = sy - 0.5;
+    let x0 = fx.floor();
+    let y0 = fy.floor();
+    let tx = fx - x0;
+    let ty = fy - y0;
+    let [left, top, right, bottom] = crop.map(i64::from);
+    let at = |x: i64, y: i64| match edge_index(y - top, bottom - top, edge) {
+        Some(y) => {
+            let x = left + (x - left).rem_euclid(right - left);
+            let s = (((y + top) * i64::from(w) + x) * 4) as usize;
+            [rgba[s], rgba[s + 1], rgba[s + 2], rgba[s + 3]]
+        }
+        None => [0.0; 4],
+    };
+    let (x0, y0) = (x0 as i64, y0 as i64);
+    let c00 = at(x0, y0);
+    let c10 = at(x0 + 1, y0);
+    let c01 = at(x0, y0 + 1);
+    let c11 = at(x0 + 1, y0 + 1);
+    let mut out = [0.0f32; 4];
+    for c in 0..4 {
+        let upper = c00[c] * (1.0 - tx) + c10[c] * tx;
+        let lower = c01[c] * (1.0 - tx) + c11[c] * tx;
+        out[c] = upper * (1.0 - ty) + lower * ty;
+    }
+    out
+}
+
 /// [`bilinear_edge`] with the edges at `crop`, `[x0, y0, x1, y1]` in pixels:
 /// what lies outside it is read as the policy reads outside the frame.
 fn bilinear_edge_in(rgba: &[f32], w: u32, sx: f32, sy: f32, edge: u32, crop: [u32; 4]) -> [f32; 4] {
@@ -5878,20 +6101,8 @@ pub fn light_wrap(
 /// Separable two-pass gaussian on premultiplied RGBA (docs/08 §3.8),
 /// fixed tap order for determinism (§2.4).
 pub fn blur_gaussian(rgba: &mut [f32], w: u32, h: u32, radius_px: f32, edge: u32, mix: f32) {
-    let shape = (blur_reach(radius_px), blur_sigma(radius_px));
-    blur_shaped(rgba, w, h, shape, edge, mix);
-}
-
-pub(crate) fn blur_shaped(
-    rgba: &mut [f32],
-    w: u32,
-    h: u32,
-    (reach, sigma): (i64, f32),
-    edge: u32,
-    mix: f32,
-) {
     let (w, h) = (w as i64, h as i64);
-    let weights = blur_weights(reach, sigma);
+    let weights = blur_weights(blur_reach(radius_px), blur_sigma(radius_px));
     let r = (weights.len() / 2) as i64;
     if r == 0 && (mix - 1.0).abs() < f32::EPSILON {
         return;
@@ -6479,26 +6690,43 @@ pub fn roughen_edges_matted(
     // makes, and here the blurred alpha *is* the distance field.
     let mut soft = original.clone();
     blur_gaussian_matted(&mut soft, w, h, p.border_px, 0, 1.0, matte);
+    let bar_at = |x: u32, y: u32| soft[((y * w + x) * 4 + 3) as usize];
     for y in 0..h {
         for x in 0..w {
             let i = ((y * w + x) * 4) as usize;
             let px = x as f32 + 0.5;
             let py = y as f32 + 0.5;
             let bar = soft[i + 3];
-            let n = fractal(
-                &p.field,
-                (px - p.offset[0]) * p.inv_scale,
-                (py - p.offset[1]) * p.inv_scale,
-                p.z,
-            );
             // 1 on the outline, 0 well inside or well outside it. It weights
             // the noise as well as the edge colour, and that is what confines
             // the chewing to the band: deep inside the shape the shift is
             // exactly zero, so no amount of Fractal influence can punch a hole
             // in the middle of a solid layer (docs/08 §3.57 decision 3).
             let band = 1.0 - (2.0 * bar - 1.0).abs();
+            let dx = bar_at((x + 1).min(w - 1), y) - bar;
+            let dy = bar_at(x, (y + 1).min(h - 1)) - bar;
+            let slope = 0.7 * (dx * dx + dy * dy).sqrt();
+            // Noise stays within 1.4: where that much cannot reach the cut it
+            // is not read.
+            let reach = p.half_width.max(slope * (1.0 + 1.4 * p.influence)) + 1e-4;
+            let near = band != 0.0 && (bar - 0.5).abs() - 0.7 * p.influence * band < reach;
+            let n = if near {
+                fractal(
+                    &p.field,
+                    (px - p.offset[0]) * p.inv_scale,
+                    (py - p.offset[1]) * p.inv_scale,
+                    p.z,
+                )
+            } else {
+                0.0
+            };
             let t = bar + n * p.influence * 0.5 * band - 0.5;
-            let k = smoothstep_between(-p.half_width, p.half_width, t);
+            // The cut is never thinner than a pixel, which would leave steps.
+            let side = if bar > 0.5 { 1.0 } else { -1.0 };
+            let half = p
+                .half_width
+                .max(slope * (1.0 - side * n * p.influence).abs());
+            let k = smoothstep_between(-half, half, t);
             let a = original[i + 3];
             let mut col = if a > 1e-4 {
                 [original[i] / a, original[i + 1] / a, original[i + 2] / a]
@@ -7093,17 +7321,34 @@ pub fn card_wipe_matted(rgba: &mut [f32], w: u32, h: u32, p: &CardWipeParams, ma
                     + ((g + k) * hg + 0.5).clamp(0.0, 1.0)
                     - 1.0;
                 let cover = cov_f.clamp(0.0, 1.0) * cov_g.clamp(0.0, 1.0);
-                // Clamped before sampling so a tap never leaves the card, which
-                // is what stops one card bleeding into its neighbour.
-                let sc = s.clamp(-1.0, 1.0);
-                let ac = across.clamp(-1.0, 1.0);
-                let (sx, sy) = if axis == 0 {
-                    (mx + ac * hx, my + sc * hy)
+                let run = d_view * cos + f * sin;
+                let squeeze = (d_view * d_view * cos / (run * run)).min(2.0 * hf);
+                let (taps, long) = if squeeze > 1.2 {
+                    let long = (squeeze * squeeze - 1.44).sqrt();
+                    ((long / 1.2).ceil().clamp(2.0, 8.0), long)
                 } else {
-                    (mx + sc * hx, my + ac * hy)
+                    (1.0, 0.0)
                 };
-                let c = bilinear_edge(&src, w, h, sx, sy, 1);
-                [c[0] * cover, c[1] * cover, c[2] * cover, c[3] * cover]
+                // A turned card is read a few times along its squeeze, each
+                // clamped so that one card never bleeds into its neighbour.
+                let ac = across.clamp(-1.0, 1.0);
+                let mut sum = [0.0f32; 4];
+                if cover > 0.0 {
+                    for n in 0..taps as u32 {
+                        let along = ((n as f32 + 0.5) / taps - 0.5) * long / hf;
+                        let sc = (s + along).clamp(-1.0, 1.0);
+                        let (sx, sy) = if axis == 0 {
+                            (mx + ac * hx, my + sc * hy)
+                        } else {
+                            (mx + sc * hx, my + ac * hy)
+                        };
+                        let c = bilinear_edge(&src, w, h, sx, sy, 1);
+                        for (sum, c) in sum.iter_mut().zip(c) {
+                            *sum += c;
+                        }
+                    }
+                }
+                sum.map(|c| c / taps * cover)
             };
             for c in 0..4 {
                 rgba[o + c] = src[o + c] * (1.0 - p.mix) + v[c] * p.mix;
@@ -7266,6 +7511,7 @@ pub fn scanlines(
         interlace,
         mix,
         &[],
+        [1.0, 0.0],
     );
 }
 
@@ -7292,17 +7538,17 @@ pub fn scanlines_matted(
     interlace: bool,
     mix: f32,
     matte: &[f32],
+    rows: [f32; 2],
 ) {
     if intensity == 0.0 {
         return;
     }
     let original = rgba.to_vec();
-    let period = period_px.max(1.0);
+    let period = period_px.max(1.0 / rows[0]);
     for y in 0..h {
         for x in 0..w {
             let i = ((y * w + x) * 4) as usize;
-            let period = period / matte_strength(matte, i).max(SCANLINES_MIN_K);
-            let pos_y = y as f32 + 0.5;
+            let k = matte_strength(matte, i).max(SCANLINES_MIN_K);
             let mut c = [
                 original[i],
                 original[i + 1],
@@ -7310,15 +7556,13 @@ pub fn scanlines_matted(
                 original[i + 3],
             ];
 
-            let yp = pos_y + roll_px;
-            let cell = yp / period;
-            let cell_floor = cell.floor();
-            let t = cell - cell_floor;
-            let odd = (cell_floor as i64).rem_euclid(2) != 0;
-            let bright = (t < 0.5) != (interlace && odd);
             // The dark half's base is black (band 0), so eff_mult is
             // 1 − intensity there and 1 on the bright half.
-            let band = if bright { 1.0 } else { 0.0 };
+            let band = if k <= SCANLINES_MIN_K {
+                1.0
+            } else {
+                super::effects::scanlines::lit(y, roll_px, period / k, interlace, rows)
+            };
             let eff_mult = 1.0 - intensity * (1.0 - band);
             c[0] *= eff_mult;
             c[1] *= eff_mult;
@@ -7805,37 +8049,26 @@ pub struct MosaicParams {
     pub blocks: [i32; 2],
     /// On, the block takes its centre pixel's colour; off, its mean.
     pub sharp: bool,
-    /// 0..1, blended against the unprocessed input.
     pub mix: f32,
+    pub frame: Option<[i32; 4]>,
 }
 
 /// The block bounds one axis of a Mosaic pixel falls in (docs/08 §3.65 note 1).
-///
-/// **Integer division throughout**, deliberately: a block edge decided by
-/// `floor(x ÷ block_width)` in floating point puts a pixel in different blocks
-/// on the two paths wherever the division comes out exact, which is the rule
-/// about a threshold arriving on a coordinate.
+/// Whole numbers throughout, so both paths agree on every edge.
 #[must_use]
-pub fn mosaic_span(x: i32, len: i32, blocks: i32) -> (i32, i32) {
-    let i = (x * blocks) / len;
-    ((i * len) / blocks, ((i + 1) * len) / blocks)
+pub fn mosaic_span(x: i32, at: i32, len: i32, blocks: i32) -> (i32, i32) {
+    let i = ((x - at) * blocks).div_euclid(len);
+    [i, i + 1].map(|i| at + (i * len).div_euclid(blocks)).into()
 }
 
 /// Mosaic (docs/08 §3.65) — the CPU reference and §1.6 oracle.
-///
-/// **In plain terms.** The frame is cut into a grid and every pixel takes its
-/// block's colour: the centre pixel's with Sharp colours on, otherwise the mean
-/// of every pixel in the block.
-///
-/// Premultiplied (§2.2) — the alpha is blocked with the colour, so a mosaicked
-/// cut-out gets blocky edges. Mix 0 is the bit-exact identity.
 pub fn mosaic(rgba: &mut [f32], w: u32, h: u32, p: &MosaicParams) {
     let (wi, hi) = (w as i32, h as i32);
     if wi <= 0 || hi <= 0 {
         return;
     }
-    let bx = p.blocks[0].clamp(1, 2000);
-    let by = p.blocks[1].clamp(1, 2000);
+    let [bx, by] = p.blocks.map(|n| n.clamp(1, 2000));
+    let [left, top, across, down] = p.frame.unwrap_or([0, 0, wi, hi]);
     let src = rgba.to_vec();
     let at = |x: i32, y: i32| {
         let s = ((i64::from(y.clamp(0, hi - 1)) * i64::from(wi) + i64::from(x.clamp(0, wi - 1)))
@@ -7861,17 +8094,18 @@ pub fn mosaic(rgba: &mut [f32], w: u32, h: u32, p: &MosaicParams) {
     let mut row = vec![[0.0f32; 4]; w as usize];
     let mut held = None;
     for y in 0..hi {
-        let (y0, y1) = mosaic_span(y, hi, by);
+        let (y0, y1) = mosaic_span(y, top, down, by);
         if held != Some((y0, y1)) {
             held = Some((y0, y1));
             let mut last = (None, [0.0f32; 4]);
             for x in 0..wi {
-                let (x0, x1) = mosaic_span(x, wi, bx);
+                let (x0, x1) = mosaic_span(x, left, across, bx);
                 if last.0 != Some((x0, x1)) {
                     let v = if p.sharp {
                         at(x0 + (x1 - x0) / 2, y0 + (y1 - y0) / 2)
                     } else {
-                        mean(x0, x1.max(x0 + 1), y0, y1.max(y0 + 1))
+                        let [x1, y1] = [x1.max(x0 + 1).min(wi), y1.max(y0 + 1).min(hi)];
+                        mean(x0.max(0), x1, y0.max(0), y1)
                     };
                     last = (Some((x0, x1)), v);
                 }
@@ -8092,9 +8326,9 @@ pub struct MoodLightingParams {
     pub field: FractalField,
     /// `1 ÷ pool size` across and down, in raster pixels.
     pub inv_scale: [f32; 2],
-    /// Raster pixels a side of the square the field is read once for; 1 reads
-    /// it at every pixel.
+    /// Raster pixels a side of the square the field is read once for.
     pub block: u32,
+    pub corner: [u32; 2],
     /// The field's depth coordinate: Drift ÷ 360.
     pub z: f32,
     /// Intensity ÷ 100.
@@ -8140,10 +8374,13 @@ pub fn mood_lighting_matted(
     p: &MoodLightingParams,
     matte: &[f32],
 ) {
-    // Each pixel reads the field at the centre of its block. A block of one is
-    // the pixel's own centre.
+    // Each pixel reads the field at the centre of its block.
     let b = p.block.max(1);
     let half = b as f32 * 0.5;
+    let at = |v: u32, by: u32| {
+        let lift = by.div_ceil(b) * b;
+        ((v + lift - by) / b * b) as f32 - lift as f32 + half
+    };
     for y in 0..h {
         for x in 0..w {
             let i = (y as usize * w as usize + x as usize) * 4;
@@ -8152,8 +8389,8 @@ pub fn mood_lighting_matted(
             let contrast = matte_toward(p.contrast, 1.0, k);
             let n = fractal(
                 &p.field,
-                ((x / b * b) as f32 + half) * p.inv_scale[0],
-                ((y / b * b) as f32 + half) * p.inv_scale[1],
+                at(x, p.corner[0]) * p.inv_scale[0],
+                at(y, p.corner[1]) * p.inv_scale[1],
                 p.z,
             );
             // The field, spread to fill 0..1: a Perlin sum rarely reaches its
@@ -8297,12 +8534,18 @@ pub fn beam_sample(px: f32, py: f32, p: &BeamParams) -> ([f32; 3], f32) {
     let r = (qx * qx + qy * qy).sqrt();
     let f = (s - p.u0) * p.inv_span;
     let half = p.half0 + (p.half1 - p.half0) * f;
-    // The colour crossover: the core is the inside colour, the rim the outside
-    // one, and Softness is the share of the half-width the rim occupies. The
-    // crossover takes the rim's INNER HALF, so the outside colour is reached
-    // before the edge and is a band rather than a hairline nobody can see.
-    let k = ((r / half.max(1e-3) - (1.0 - p.soft)) / (p.soft * 0.5)).clamp(0.0, 1.0);
-    let cov = (half + 0.5 - r).clamp(0.0, 1.0);
+    // The crossover takes the rim's INNER HALF, so the outside colour is a
+    // band. Both it and the edge are averaged over the pixel.
+    let crossed = |x: f32| {
+        let wide = (p.soft * 0.5 * half).max(1e-3);
+        let past = (x.abs() - (1.0 - p.soft) * half).max(0.0);
+        let t = past.min(wide);
+        x.signum() * (t * t * 0.5 / wide + past - t)
+    };
+    let least = (r - 0.5).max(-half);
+    let most = (r + 0.5).min(half);
+    let cov = (most - least).clamp(0.0, 1.0);
+    let k = ((crossed(most) - crossed(least)) / (most - least).max(1e-3)).clamp(0.0, 1.0);
     let mut c = [0.0f32; 3];
     for (i, ch) in c.iter_mut().enumerate() {
         *ch = (p.inside[i] + (p.outside[i] - p.inside[i]) * k) * cov;

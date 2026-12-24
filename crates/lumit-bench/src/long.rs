@@ -192,7 +192,8 @@ impl LongHarness {
             }
             let ahead_to = (frame + READ_AHEAD).min(last);
             for future in posted_to.max(frame) + 1..=ahead_to {
-                ahead.request(r.prefetch_wants(&self.doc, self.comp, future, HALF));
+                let wants = r.prefetch_wants(&self.doc, self.comp, future, HALF);
+                r.read_ahead(&mut ahead, wants);
             }
             posted_to = posted_to.max(ahead_to);
             let through = (frame + FPS as u64).min(last);

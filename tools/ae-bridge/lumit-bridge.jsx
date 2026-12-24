@@ -282,7 +282,10 @@ var LumitBridge = (function () {
             if (!child) continue;
             // Markers are captured as the layer's markers[] instead: their key
             // values are MarkerValue objects, not property values.
-            if (attempt(function () { return child.matchName; }) === "ADBE Marker") continue;
+            var childName = attempt(function () { return child.matchName; });
+            if (childName === "ADBE Marker") continue;
+            if (/^ADBE Vector Stroke (Dash|Gap|Offset)/.test(childName) &&
+                !attempt(function () { return child.canSetExpression; })) continue;
             out.push(walkProperty(child, path));
         }
         return out;

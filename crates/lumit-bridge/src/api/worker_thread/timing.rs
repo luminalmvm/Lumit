@@ -22,6 +22,7 @@ use super::*;
 /// How many banked frames count as a full pre-roll, and how long the sound is
 /// ever made to wait for them (docs/impl/playback-scheduler.md §5).
 const PRE_ROLL_FRAMES: usize = 3;
+const DRAWN_AT_ONCE: usize = 3;
 const PRE_ROLL_BUDGET: std::time::Duration = std::time::Duration::from_millis(150);
 
 impl Playback {
@@ -139,6 +140,10 @@ impl Playback {
         }
         queued >= PRE_ROLL_FRAMES.min(self.capacity()).max(1)
             || self.started.elapsed() >= PRE_ROLL_BUDGET
+    }
+
+    pub(super) fn may_draw_on(&self) -> bool {
+        self.ring.len() < DRAWN_AT_ONCE && self.has_more()
     }
 
     pub(super) fn present_choice(&self, queued: &[u64]) -> Option<usize> {
@@ -695,6 +700,8 @@ pub(super) fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Resul
         audio_settles: None,
         skipped: 0,
         present_costs: crate::playback::CostWindow::default(),
+        showing: None,
+        tracing: false,
         pace_reported: web_time::Instant::now(),
     });
     // A fresh run starts optimistic at Full and walks down to whatever this

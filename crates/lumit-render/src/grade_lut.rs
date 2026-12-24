@@ -199,7 +199,8 @@ fn table_of(e: &EffectInstance, lt: f64, colour: Option<&Arc<Loaded>>) -> Option
     Some(match request {
         // Only a 3D cube, as the render takes only a 3D cube.
         TableRequest::Cube(path) => {
-            let text = std::fs::read_to_string(path).ok()?;
+            let text = std::fs::read(path).ok()?;
+            let text = lumit_core::text_file::text_of(&text);
             let Lut::Cube3d(cube) = lumit_core::lut::parse_cube(&text).ok()? else {
                 return None;
             };

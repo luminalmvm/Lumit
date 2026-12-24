@@ -1,4 +1,4 @@
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 use super::blur::GlowOctaveOp;
 use super::engine::{deferred, Pipeline};
@@ -99,7 +99,7 @@ impl EnergyLineFx {
             include_str!("../fx_noise_tiles.wgsl"),
             include_str!("../fx_energy_line.wgsl")
         );
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-energy-line"),
             source: wgpu::ShaderSource::Wgsl(super::at_depth(working, &source)),
         });

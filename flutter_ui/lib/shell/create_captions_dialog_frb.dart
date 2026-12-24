@@ -205,12 +205,11 @@ Future<void> createCaptionsFrb(
       return;
     }
   }
-  var language = settings.language;
-  if (language.isEmpty) {
-    try {
-      language = heard.first.transcript()?.language ?? '';
-    } catch (_) {}
-  }
+  var language = '';
+  try {
+    language = heard.first.transcript()?.language ?? '';
+  } catch (_) {}
+  if (language.isEmpty) language = settings.language;
   final named = languages.where((l) => l.code == language).firstOrNull?.name;
   final choice = captionLookChoice(ui.workspace, settings.style);
   try {

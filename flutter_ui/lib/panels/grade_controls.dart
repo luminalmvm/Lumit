@@ -7,6 +7,7 @@ import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import '../widgets/drag_escape.dart';
 import 'timeline_extras_frb.dart' show DoubleTap;
 
 const double gradeInset = 10;
@@ -41,7 +42,7 @@ class GradeMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) => GestureDetector(
         behavior: HitTestBehavior.translucent,
-        onSecondaryTapDown: (d) => show(context, d.globalPosition, rows),
+        onSecondaryTapUp: (d) => show(context, d.globalPosition, rows),
         child: child,
       );
 
@@ -223,6 +224,13 @@ class _GradeSliderState extends State<GradeSlider> {
   /// Counted by hand rather than through `onDoubleTap`, which would hold
   /// every single tap back while it waited for a second.
   final DoubleTap _taps = DoubleTap();
+  final DragEscape _escape = DragEscape();
+
+  @override
+  void dispose() {
+    _escape.dispose();
+    super.dispose();
+  }
 
   double _at(double x, double width) =>
       widget.min +
@@ -284,6 +292,10 @@ class _GradeSliderState extends State<GradeSlider> {
                         ? null
                         : (d) {
                             widget.onStart();
+                            _escape.begin(() {
+                              setState(() => _live = null);
+                              widget.onCancel();
+                            });
                             setState(
                                 () => _live = _at(d.localPosition.dx, width));
                             widget.onLive(_live!);
@@ -291,6 +303,7 @@ class _GradeSliderState extends State<GradeSlider> {
                     onHorizontalDragUpdate: !widget.enabled
                         ? null
                         : (d) {
+                            if (!_escape.running) return;
                             setState(
                                 () => _live = _at(d.localPosition.dx, width));
                             widget.onLive(_live!);
@@ -298,16 +311,14 @@ class _GradeSliderState extends State<GradeSlider> {
                     onHorizontalDragEnd: !widget.enabled
                         ? null
                         : (_) {
+                            if (!_escape.end()) return;
                             final v = _live ?? widget.value;
                             setState(() => _live = null);
                             widget.onCommit(v);
                           },
                     onHorizontalDragCancel: !widget.enabled
                         ? null
-                        : () {
-                            setState(() => _live = null);
-                            widget.onCancel();
-                          },
+                        : _escape.revert,
                     child: SizedBox(
                       height: 22,
                       child: CustomPaint(

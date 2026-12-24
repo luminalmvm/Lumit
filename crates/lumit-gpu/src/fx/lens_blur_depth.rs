@@ -1,4 +1,4 @@
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 use super::lens_blur::{bind_layout, scratch, LensBlurOp, Slot};
 
@@ -78,7 +78,7 @@ pub(super) struct DepthFx {
 
 impl DepthFx {
     pub(super) fn new(device: &wgpu::Device) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-lens-blur-depth"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../fx_lens_blur_depth.wgsl").into()),
         });
@@ -175,7 +175,7 @@ pub(super) fn metres(
         pad: [0; 2],
         near_m: op.near_m,
         far_m: op.far_m,
-        focal_px: (focal_mm * w as f32 / op.sensor_w_mm.max(1.0)).max(1e-3),
+        focal_px: (focal_mm * op.frame[0] / op.sensor_w_mm.max(1.0)).max(1e-3),
         pad2: 0.0,
     };
     let ubuf = ctx

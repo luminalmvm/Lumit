@@ -376,3 +376,93 @@ fn a_frame_drawn_again_measures_its_motion_once() {
     }
     assert_ne!(first, drawn(8), "a field nothing read is let go");
 }
+
+#[test]
+fn a_spread_is_given_only_the_room_the_frame_shows() {
+    let frame = [0.0, 0.0, W as f32, H as f32];
+    let room = |l: &CompLayerDraw| grow::shown_room(l, (W, H), frame);
+    let mut l = draw(&plate());
+    assert_eq!(room(&l), Some([0, 0]), "a layer that fills the frame");
+    l.scale = (50.0, 50.0);
+    assert_eq!(room(&l), Some([40, 40]), "one half its size");
+    l.mb = vec![lumit_gpu::composite::MbSample {
+        position: (l.position.0 + 24.0, l.position.1),
+        anchor: l.anchor,
+        scale: l.scale,
+        rotation_deg: 0.0,
+        z: 0.0,
+        rotation_x_deg: 0.0,
+        rotation_y_deg: 0.0,
+        pre: None,
+    }];
+    assert_eq!(
+        room(&l),
+        Some([88, 40]),
+        "one that moves while the shutter is open"
+    );
+    l.three_d = true;
+    assert_eq!(room(&l), None, "one a camera sees");
+}
+
+#[test]
+fn a_spread_cut_to_the_frame_is_the_same_picture_inside_it() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let lut_cache = std::cell::RefCell::new(crate::fxops::LutCache::default());
+    let fx_cache = std::cell::RefCell::new(crate::fxops::FxCache::default());
+    let realiser = realiser(&ctx, &lut_cache, &fx_cache);
+    let frame = [0.0, 0.0, W as f32, H as f32];
+    for name in ["blur", "channel_blur", "directional_blur", "light_rays"] {
+        let mut inst = lumit_core::fx::builtins::instantiate(name).expect("a built-in");
+        for p in &mut inst.params {
+            if p.id == "repeat_edge_pixels" {
+                p.value = lumit_core::model::EffectValue::Bool(false);
+            }
+        }
+        let fx = lumit_core::fx::resolved::resolve_stack(
+            &[inst],
+            0.0,
+            (W as f32).hypot(H as f32),
+            1.0,
+            &lumit_core::fx::markers::MarkerContext::NONE,
+            std::sync::Arc::new(lumit_core::expression::ExpressionContext::detached()),
+        );
+        for (scale, turn) in [(100.0, 0.0), (60.0, 20.0)] {
+            let mut l = draw(&plate());
+            l.fx = fx.clone();
+            l.scale = (scale, scale);
+            l.rotation_deg = turn;
+            let picture = |seen| {
+                let none = (None, None, None);
+                realiser
+                    .layer_picture(&l, None, (W, H), none, &mut None, seen)
+                    .0
+            };
+            let (cut, whole) = (picture(Some(frame)), picture(None));
+            let (w, h) = (cut.width(), cut.height());
+            assert!(w <= whole.width(), "{name} at {scale}: {w} at most");
+            assert!(
+                scale < 100.0 || (w == W && whole.width() + whole.height() > W + H),
+                "{name}: cut"
+            );
+            let read = |tex: &wgpu::Texture| {
+                lumit_gpu::fx::common::readback_linear_f32(&ctx, tex, w, h).expect("reads back")
+            };
+            let whole = read(&lumit_gpu::fx::fit_centred(&ctx, whole, w, h));
+            let cut = read(&cut);
+            let gap = |i: &usize| (cut[*i] - whole[*i]).abs();
+            let worst = (0..cut.len())
+                .max_by(|a, b| gap(a).total_cmp(&gap(b)))
+                .expect("a pixel");
+            let (x, y) = (worst as u32 / 4 % w, worst as u32 / 4 / w);
+            assert!(
+                gap(&worst) < 8e-3,
+                "{name} at {scale}: {} for {} at {x}, {y}",
+                cut[worst],
+                whole[worst]
+            );
+        }
+    }
+}

@@ -30,8 +30,11 @@ use crate::model::Document;
 use rhai::{exported_module, Dynamic, Engine, Scope};
 use uuid::Uuid;
 
+pub(crate) mod ahead;
 pub mod channel;
 mod comp;
+pub mod content;
+mod contents;
 mod layer;
 mod math;
 pub mod path;
@@ -117,6 +120,50 @@ impl ExpressionContext {
             inputs: self.inputs.clone(),
         }
     }
+}
+
+thread_local! {
+    static ON_LAYER: RefCell<Option<(Arc<ExpressionContext>, f64)>> = const { RefCell::new(None) };
+}
+
+#[must_use]
+pub struct OnLayer(Option<(Arc<ExpressionContext>, f64)>);
+
+impl OnLayer {
+    pub fn at(context: Arc<ExpressionContext>, lt: f64) -> Self {
+        Self(ON_LAYER.replace(Some((context, lt))))
+    }
+
+    pub fn none() -> Self {
+        Self(ON_LAYER.take())
+    }
+
+    pub fn of(layer: &crate::model::Layer, lt: f64) -> Option<Self> {
+        let (context, _) = ON_LAYER.with_borrow(Clone::clone)?;
+        let own = ExpressionContext {
+            layer: Some(layer.id),
+            comp_time: lt + layer.start_offset.0.to_f64(),
+            ..(*context).clone()
+        };
+        Some(Self::at(Arc::new(own), lt))
+    }
+}
+
+impl Drop for OnLayer {
+    fn drop(&mut self) {
+        ON_LAYER.set(self.0.take());
+    }
+}
+
+fn on_layer(t: f64) -> Option<Arc<ExpressionContext>> {
+    let (context, lt) = ON_LAYER.with_borrow(Clone::clone)?;
+    if t == lt {
+        return Some(context);
+    }
+    Some(Arc::new(ExpressionContext {
+        comp_time: context.comp_time + (t - lt),
+        ..(*context).clone()
+    }))
 }
 
 fn make_engine() -> Engine {
@@ -209,6 +256,7 @@ fn eval_rhai(
     vars: &[(&str, f64)],
     statements: bool,
 ) -> Result<Dynamic, Box<rhai::EvalAltResult>> {
+    let _alone = OnLayer::none();
     let mut scope = Scope::new();
     for (name, value) in vars {
         scope.push_constant(*name, *value);
@@ -235,12 +283,37 @@ fn eval_rhai(
             engine.set_default_tag(Dynamic::from(context));
         }
 
-        if statements {
-            engine.eval_with_scope::<Dynamic>(&mut scope, expression)
-        } else {
-            engine.eval_expression_with_scope::<Dynamic>(&mut scope, expression)
-        }
+        let tree = tree_for(engine, expression, statements)?;
+        engine.eval_ast_with_scope::<Dynamic>(&mut scope, &tree)
     })
+}
+
+thread_local! {
+    static TREES: RefCell<[HashMap<String, Rc<rhai::AST>>; 2]> = RefCell::default();
+}
+
+fn tree_for(
+    engine: &Engine,
+    expression: &str,
+    statements: bool,
+) -> Result<Rc<rhai::AST>, Box<rhai::EvalAltResult>> {
+    let kind = usize::from(statements);
+    if let Some(found) = TREES.with_borrow(|trees| trees[kind].get(expression).cloned()) {
+        return Ok(found);
+    }
+    let tree = Rc::new(if statements {
+        engine.compile(expression)?
+    } else {
+        engine.compile_expression(expression)?
+    });
+    TREES.with_borrow_mut(|trees| {
+        let trees = &mut trees[kind];
+        if trees.len() >= MAX_CACHED_PROGRAMS {
+            trees.clear();
+        }
+        trees.insert(expression.to_owned(), tree.clone());
+    });
+    Ok(tree)
 }
 
 const MAXIMUM_DEPTH: u32 = 100;
@@ -258,7 +331,7 @@ thread_local! {
 
 /// More texts than this in one thread's cache and it is emptied: somebody is
 /// typing, and every keystroke is a new text.
-const MAX_CACHED_PROGRAMS: usize = 512;
+const MAX_CACHED_PROGRAMS: usize = 4096;
 
 /// The JavaScript program for `expression`, read once per thread, or why the
 /// text does not read as JavaScript.
@@ -285,6 +358,17 @@ fn run_javascript(
     slot: Slot,
     vars: &[(&str, f64)],
 ) -> Result<script::Answer, String> {
+    with_javascript(expression, context, |program, context| {
+        script::run(program, context, slot, vars)
+    })
+}
+
+fn with_javascript<T>(
+    expression: &str,
+    context: Option<&ExpressionContext>,
+    run: impl FnOnce(&script::Program, &ExpressionContext) -> Result<T, String>,
+) -> Result<T, String> {
+    let _alone = OnLayer::none();
     let program = program_for(expression).map_err(|why| why.to_string())?;
     let detached;
     let context = match context {
@@ -301,7 +385,7 @@ fn run_javascript(
                 .into(),
         );
     }
-    script::run(&program, context, slot, vars)
+    run(&program, context)
 }
 
 /// A JavaScript expression's answer as the one number a property wants.
@@ -363,8 +447,7 @@ fn javascript_owned(
     own: Option<script::OwnKeys>,
 ) -> f64 {
     let slot = match (&own, context) {
-        (Some(own), Some(c)) => crate::anim::evaluate(&own.keys, c.comp_time - own.offset)
-            .map_or(slot, |v| slot.with_own(v)),
+        (Some(own), Some(c)) => own.at(c.comp_time).map_or(slot, |v| slot.with_own(v)),
         _ => slot,
     };
     script::with_own_keys(own, || javascript_number(expression, context, slot))
@@ -426,6 +509,7 @@ fn carrier<'c>(
     transform
         .chain(params)
         .find(|property| carries(property))
+        .or_else(|| contents::properties(layer).find(|property| carries(property)))
         .map(|property| (layer, property))
 }
 
@@ -459,14 +543,18 @@ pub fn underlying_value(property: &crate::anim::Property) -> f64 {
 /// is number `axis` of, as an import does. `value` then reads the point, and
 /// a list the expression answers with gives this row its own number. A row
 /// shown on its own passes only its own number, and `value` is that.
-pub fn note_point(property: &mut crate::anim::Property, point: &[f64], axis: usize) {
+fn note_point(property: &mut crate::anim::Property, point: &[f64], axis: usize, place: &str) {
     if !matches!(property.animation, crate::anim::Animation::Expression(_))
         || axis == 0 && point.len() < 2
     {
         return;
     }
     let kept = Slot::read(&property.extra);
-    Slot::new(point, axis, kept.seed)
+    let seed = match point.len() {
+        0 | 1 => kept.seed,
+        _ => Slot::seed_for(place),
+    };
+    Slot::new(point, axis, seed)
         .in_language(kept.language)
         .write(&mut property.extra);
 }
@@ -478,7 +566,7 @@ pub fn note_transform_point(
 ) {
     let (rows, axis) = layer.point_rows(prop);
     if layer.separated(prop) {
-        note_point(next, &[underlying_value(next)], axis);
+        note_point(next, &[underlying_value(next)], axis, "");
         return;
     }
     let point: Vec<f64> = rows
@@ -488,7 +576,7 @@ pub fn note_transform_point(
             r => layer.prop(*r).map_or(0.0, underlying_value),
         })
         .collect();
-    note_point(next, &point, axis);
+    note_point(next, &point, axis, &format!("{:?}", rows.first()));
 }
 
 pub fn note_effect_point(inst: &mut crate::model::EffectInstance, param: &str) {
@@ -509,13 +597,14 @@ pub fn note_effect_point(inst: &mut crate::model::EffectInstance, param: &str) {
         return;
     };
     let axis = usize::from(pair.y == param);
+    let place = format!("{}{}", inst.id, pair.x);
     if let Some(EffectValue::Float(p)) = inst
         .params
         .iter_mut()
         .find(|p| p.id == param)
         .map(|p| &mut p.value)
     {
-        note_point(p, &[x, y], axis);
+        note_point(p, &[x, y], axis, &place);
     }
 }
 
@@ -679,6 +768,8 @@ pub fn evaluate_property_at(
     extra: &serde_json::Map<String, serde_json::Value>,
     t: f64,
 ) -> f64 {
+    let context = context.or_else(|| on_layer(t));
+    let (context, t, _restore) = ahead::taken(context, t);
     if Language::of(extra) == Language::JavaScript {
         let mut slot = Slot::read(extra);
         let own = crate::anim::keys_kept_in(extra).map(|keys| {
@@ -692,12 +783,7 @@ pub fn evaluate_property_at(
             javascript_number(expression, context.as_deref(), slot)
         });
     }
-    match Language::of(extra) {
-        Language::Rhai => convert_result(eval_dynamic(expression, context, &[]), Slot::read(extra)),
-        Language::JavaScript => {
-            javascript_number(expression, context.as_deref(), Slot::read(extra))
-        }
-    }
+    convert_result(eval_dynamic(expression, context, &[]), Slot::read(extra))
 }
 
 /// Evaluate an expression for its **words** rather than its number — what a
@@ -719,10 +805,7 @@ pub fn evaluate_text(
         Language::Rhai => eval_rhai(expression, context, &[], true)
             .map(|val| val.to_string())
             .map_err(|e| e.to_string()),
-        Language::JavaScript => {
-            run_javascript(expression, context.as_deref(), Slot::default(), &[])
-                .map(script::Answer::words)
-        }
+        Language::JavaScript => with_javascript(expression, context.as_deref(), script::run_words),
     }
 }
 
@@ -897,13 +980,40 @@ pub fn fault_in(
     expression: &str,
     context: Option<Arc<ExpressionContext>>,
     slot: Slot,
+    row: Option<Row<'_>>,
+    keys: Option<Vec<crate::anim::Keyframe>>,
 ) -> Option<String> {
-    match value_with(language, expression, context, slot, &[]) {
+    let own = context.as_deref().and_then(|c| match (keys, row) {
+        (Some(keys), _) => Some(script::OwnKeys { keys, offset: 0.0 }),
+        (None, Some(row)) => own_of_row(c, row),
+        (None, None) => own_on_layer(c, expression),
+    });
+    let slot = match (&own, context.as_deref()) {
+        (Some(own), Some(c)) => own.at(c.comp_time).map_or(slot, |v| slot.with_own(v)),
+        _ => slot,
+    };
+    if language == Language::JavaScript {
+        let answer = script::with_own_keys(own, || {
+            run_javascript(expression, context.as_deref(), slot, &[])
+        });
+        let number = match answer {
+            Err(why) => return Some(why),
+            Ok(script::Answer::Text(_)) => {
+                return Some("a string - not a number, a point or a colour".into())
+            }
+            Ok(script::Answer::Number(n)) => n,
+            Ok(script::Answer::List(list)) => list
+                .get(usize::from(slot.axis))
+                .copied()
+                .unwrap_or(f64::NAN),
+        };
+        return (!number.is_finite()).then(|| "not a finite number".into());
+    }
+    match script::with_own_keys(own, || value_with(language, expression, context, slot, &[])) {
         Err(why) => Some(why),
         Ok(ExprValue::Number(n)) if !n.is_finite() => Some("not a finite number".into()),
         Ok(ExprValue::Number(_)) => None,
-        // JavaScript gives a property the number that is its own of a list.
-        Ok(_) if language == Language::JavaScript || slot.values().len() > 1 => None,
+        Ok(_) if slot.values().len() > 1 => None,
         Ok(_) => Some("an array - a property takes one number".into()),
     }
 }

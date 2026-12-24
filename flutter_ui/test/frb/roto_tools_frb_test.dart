@@ -22,6 +22,7 @@ import 'package:lumit_flutter/panels/viewer_roto.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/roto.dart';
 import 'package:lumit_flutter/state/tools.dart';
+import 'package:lumit_flutter/widgets/escape_ladder.dart';
 import 'package:uuid/uuid.dart';
 
 import 'frb_test_support.dart';
@@ -195,6 +196,26 @@ void main() {
       expect(stroke.points[1], closeTo(160, 1));
       expect(stroke.points[stroke.points.length - 2], closeTo(320, 2));
       expect(stroke.radius, w.uiState.tools.rotoSize / 2);
+    });
+
+    testWidgets('Escape abandons a scribble that is still being drawn',
+        (tester) async {
+      final w = withBrush();
+      final frame = ValueNotifier(0);
+      final nudge = ValueNotifier(0);
+      addTearDown(frame.dispose);
+      addTearDown(nudge.dispose);
+      await mountOverlay(tester, w, frame: frame, nudge: nudge);
+
+      final gesture = await tester.startGesture(const Offset(100, 80));
+      await gesture.moveBy(const Offset(40, 0));
+      await tester.pump();
+      expect(EscapeLadder.press(), isTrue);
+      await gesture.moveBy(const Offset(40, 0));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(strokesOf(w.layer), isEmpty);
     });
 
     testWidgets('Alt claims the background instead', (tester) async {

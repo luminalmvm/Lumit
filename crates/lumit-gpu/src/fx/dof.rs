@@ -138,6 +138,7 @@ struct DofParams {
 struct AdjustParams {
     opacity: f32,
     _pad: [f32; 3],
+    background: [f32; 4],
 }
 
 /// The generic Matte dissolve's one number: 1 to invert the matte.
@@ -220,8 +221,8 @@ impl FxEngine {
     /// **Remove edge leak** pulls back taps sitting across a depth
     /// discontinuity. At Roundness 1, Concentration 0, edge leak 0 and Exposure
     /// 0 the kernel takes the plain circle test and the plain unweighted,
-    /// unsplit sum, which is the box-weighted disc average this pass has always
-    /// computed — bit for bit, which is what the passthrough tests pin.
+    /// unsplit sum: the disc average this pass has always computed. An aperture
+    /// over 8 px adds it by whole rows, which moves only rounding.
     ///
     /// `display` selects the output view: 0 = Rendered (the blur above),
     /// 1 = Depth map (the post-invert, post-channel-pick depth as greyscale),
@@ -258,6 +259,14 @@ impl FxEngine {
         let weighted = op.rim != 0.0 || (op.remove_edge_leak > 0.0 && op.depth_bound);
         let tonal = op.bokeh_power != 1.0;
         let circle = op.roundness >= 1.0 && op.aspect_scale == [1.0, 1.0];
+        let taps = op.roundness < 0.0
+            || (op.remove_edge_leak > 0.0 && op.depth_bound)
+            || op.near_aperture.max(op.far_aperture) <= 8.0;
+        let (kernel, side) = if taps {
+            (&self.dof_taps, 8)
+        } else {
+            (&self.dof, 16)
+        };
         let ubuf = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -338,9 +347,9 @@ impl FxEngine {
                 label: Some("fx-dof-pass"),
                 timestamp_writes: None,
             });
-            cpass.set_pipeline(&self.dof);
+            cpass.set_pipeline(kernel);
             cpass.set_bind_group(0, &bind, &[]);
-            cpass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
+            cpass.dispatch_workgroups(w.div_ceil(side), h.div_ceil(side), 1);
         }
         drop(enc);
         out
@@ -456,6 +465,7 @@ impl FxEngine {
         w: u32,
         h: u32,
         opacity: f32,
+        background: [f64; 4],
     ) -> wgpu::Texture {
         use wgpu::util::DeviceExt;
         let out = work_texture(ctx, w, h, "fx-adjust-out");
@@ -466,6 +476,7 @@ impl FxEngine {
                 contents: bytemuck::bytes_of(&AdjustParams {
                     opacity,
                     _pad: [0.0; 3],
+                    background: background.map(|v| v as f32),
                 }),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
@@ -503,6 +514,7 @@ impl FxEngine {
                 },
             ],
         });
+        ctx.fills(&out, w, h, &[below]);
         let mut enc = ctx.encoder("fx-adjust-enc");
         {
             let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -654,6 +666,7 @@ impl FxEngine {
                 },
             ],
         });
+        ctx.fills(&out, w, h, &[a, b, c]);
         let mut enc = ctx.encoder(label);
         {
             let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {

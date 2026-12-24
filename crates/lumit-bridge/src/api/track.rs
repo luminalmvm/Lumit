@@ -213,7 +213,7 @@ pub fn track_status(layer: LayerReference) -> BridgeTrackStatus {
         // there.
         None => {}
     }
-    if let Some(solved) = lumit_render::track::solved(media) {
+    if let Some(solved) = crate::api::projection::solve_shown(&layer) {
         if status.stage == BridgeTrackStage::Idle {
             status.stage = BridgeTrackStage::Done;
         }
@@ -379,11 +379,10 @@ pub fn fire_effect_action(
         return pressed;
     }
     let item = layer.item()?;
-    let fx = item
-        .effects
-        .iter()
-        .find(|e| e.id == effect)
-        .ok_or(BridgeError::InvalidEffect)?;
+    use lumit_core::planes::sources;
+    let fx = sources::instance(&item, effect).ok_or(BridgeError::InvalidEffect)?;
+    let shown = sources::behind(&item, effect);
+    let shown = shown.as_deref();
     // What the effect's Frames row limits an analysis to, if it has one.
     let span = layer
         .composition()
@@ -396,7 +395,7 @@ pub fn fire_effect_action(
     // track's four: one doorway, so a press is one crossing whichever effect
     // made it.
     if fx.effect.match_name == lumit_core::roto::ROTO_BRUSH {
-        let source = crate::api::roto::layer_source(&layer);
+        let source = crate::api::roto::source_of(layer.project_id, shown);
         let range = crate::api::roto::analysis_range(&source, span);
         return crate::api::roto::press(source, fx, &param, range);
     }
@@ -422,13 +421,14 @@ pub fn fire_effect_action(
             ANALYSE => {
                 // A footage layer's file, or a Precomp layer's nested comp,
                 // whose frames are rendered rather than decoded.
+                let item = shown.ok_or(BridgeError::NotFootage)?;
                 let job = match item.kind {
                     LayerKind::Footage { item: media } => {
                         let (path, fingerprint) = media_source(&layer, media)?;
-                        lumit_render::track::planar_job_for(&item, path, &fingerprint, true)
+                        lumit_render::track::planar_job_for(item, path, &fingerprint, true)
                     }
                     _ => {
-                        lumit_render::track::planar_job_for_precomp(&snapshot(&layer)?, &item, true)
+                        lumit_render::track::planar_job_for_precomp(&snapshot(&layer)?, item, true)
                     }
                 }
                 .ok_or(BridgeError::NotFootage)?;
@@ -448,14 +448,15 @@ pub fn fire_effect_action(
                 Ok(())
             }
             ANALYSE => {
+                let item = shown.ok_or(BridgeError::NotFootage)?;
                 let job = match item.kind {
                     LayerKind::Footage { item: media } => {
                         let (path, fingerprint) = media_source(&layer, media)?;
-                        lumit_render::track::points_job_for(&item, fx, path, &fingerprint, true)
+                        lumit_render::track::points_job_for(item, fx, path, &fingerprint, true)
                     }
                     _ => lumit_render::track::points_job_for_precomp(
                         &snapshot(&layer)?,
-                        &item,
+                        item,
                         fx,
                         true,
                     ),
@@ -501,7 +502,7 @@ pub fn fire_effect_action(
     // And the planes tier's two, on the one predicate `lumit_core::planes`
     // owns rather than a list of names here (docs/impl/addons.md §6.1).
     if lumit_core::planes::task_of(fx).is_some() {
-        let source = crate::api::roto::layer_source(&layer);
+        let source = crate::api::roto::source_of(layer.project_id, shown);
         let range = crate::api::roto::analysis_range(&source, span);
         return crate::api::planes::press(source, fx, &param, range);
     }
@@ -521,12 +522,13 @@ pub fn fire_effect_action(
             Ok(())
         }
         ANALYSE => {
+            let item = shown.ok_or(BridgeError::NotFootage)?;
             let job = match item.kind {
                 LayerKind::Footage { .. } => {
                     let (path, fingerprint) = media_source(&layer, media)?;
-                    lumit_render::track::job_for(&item, path, &fingerprint, true)
+                    lumit_render::track::job_for(item, path, &fingerprint, true)
                 }
-                _ => lumit_render::track::job_for_precomp(&snapshot(&layer)?, &item, true),
+                _ => lumit_render::track::job_for_precomp(&snapshot(&layer)?, item, true),
             }
             .ok_or(BridgeError::NotFootage)?;
             match lumit_render::track::request(job.within(span)) {
@@ -820,6 +822,7 @@ pub fn set_camera_solve_link(
         comp: camera.comp_id,
         layer: camera.layer_id,
         solve_link: tracked,
+        base: None,
     })
 }
 
@@ -985,11 +988,10 @@ pub fn planar_status(layer: LayerReference, effect: Uuid) -> BridgePlanarStatus 
     // Track points files its progress under its own id too, so the one status
     // answers for both.
     use lumit_core::fx::effects::track_points;
-    let Some(inst) = item.effects.iter().find(|e| {
-        e.id == effect
-            && (e.effect.match_name == lumit_core::track::PLANAR_TRACK
-                || e.effect.match_name == track_points::MATCH_NAME
-                || lumit_core::fx::effects::smoke::bakes_a_walk(&e.effect.match_name))
+    let Some(inst) = lumit_core::planes::sources::instance(&item, effect).filter(|e| {
+        (e.effect.match_name == lumit_core::track::PLANAR_TRACK
+            || e.effect.match_name == track_points::MATCH_NAME
+            || lumit_core::fx::effects::smoke::bakes_a_walk(&e.effect.match_name))
     }) else {
         return status;
     };

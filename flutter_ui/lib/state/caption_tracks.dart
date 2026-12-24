@@ -205,7 +205,6 @@ class CaptionTracks extends ChangeNotifier {
     final fps = _ui.model.heldFps;
     final layers = _ui.model.heldLayers;
     final ids = <String>{};
-    final timing = StringBuffer()..write(fps);
     for (final e in layers) {
       final id = e.layer.internallayerId.toString();
       ids.add(id);
@@ -214,12 +213,20 @@ class CaptionTracks extends ChangeNotifier {
           !_plain.contains(id)) {
         moved |= _read(e.layer);
       }
-      if (!_tracks.containsKey(id)) timing.write(_timingOf(e));
     }
     final before = _tracks.length;
     _tracks.removeWhere((id, _) => !ids.contains(id));
     _plain.removeWhere((id) => !ids.contains(id));
     moved |= _tracks.length != before;
+    if (_tracks.isEmpty) {
+      _timing = null;
+      if (moved) notifyListeners();
+      return;
+    }
+    final timing = StringBuffer()..write(fps);
+    for (final e in layers) {
+      if (!has('${e.layer.internallayerId}')) timing.write(_timingOf(e));
+    }
     final now = timing.toString();
     if (_timing != null && now != _timing) {
       for (final e in layers) {
@@ -252,6 +259,12 @@ class CaptionTracks extends ChangeNotifier {
       // A linked caption layer follows its source, Retime curve and all.
       for (final e in _ui.model.heldLayers) {
         if (_tracks[e.layer.internallayerId.toString()]?.source == id) {
+          moved |= _read(e.layer);
+        }
+      }
+    } else {
+      for (final e in _ui.model.heldLayers) {
+        if (_tracks[e.layer.internallayerId.toString()]?.linked ?? false) {
           moved |= _read(e.layer);
         }
       }

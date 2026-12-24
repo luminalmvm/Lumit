@@ -1,7 +1,6 @@
 use lumit_core::group::order::GroupOrder;
 use lumit_core::model::{Layer, LayerKind, TextDocument};
 use lumit_core::shape::modifier::ShapeEntry;
-use uuid::Uuid;
 
 use crate::api::assets::shift_property;
 use crate::api::layer::LayerReference;
@@ -11,14 +10,13 @@ use crate::api::BridgeError;
 /// part when `apart`, and switch `source` off, as After Effects does. One
 /// `Batch`, so one undo step. Hands back the topmost new layer.
 ///
-/// The art is in `source`'s own layer pixels, whose corner is `origin`, read
-/// at layer time `t`.
+/// The art is in `source`'s own layer pixels, whose corner is `origin` at the
+/// head of the layer.
 pub(crate) fn add_above(
     source: &LayerReference,
     contents: Vec<ShapeEntry>,
     origin: (f64, f64),
     apart: bool,
-    t: f64,
 ) -> Result<LayerReference, BridgeError> {
     let comp = source.composition()?;
     let layer = source.item()?;
@@ -37,8 +35,7 @@ pub(crate) fn add_above(
 
     let mut made = Vec::new();
     for (n, part) in parts.into_iter().enumerate() {
-        let mut copy = layer.clone();
-        copy.id = Uuid::now_v7();
+        let mut copy = lumit_core::edits::layer_copy(&layer).ok_or(BridgeError::InvalidLayer)?;
         copy.name = match (apart, part.first()) {
             (false, _) => format!("{} outlines", layer.name),
             (true, Some(ShapeEntry::Group(group))) => group.name.clone(),
@@ -47,16 +44,12 @@ pub(crate) fn add_above(
             }
             (true, _) => format!("{} {}", layer.name, n + 1),
         };
-        for effect in &mut copy.effects {
-            effect.id = Uuid::now_v7();
-        }
-        lumit_core::grade::versions::respawn(&mut copy.grade_versions);
         // Masks and paint are drawn from the layer's box corner, and a shape
         // layer's corner is its art's box, so they would land somewhere else.
         copy.masks.clear();
         copy.paint.clear();
         // The anchor moves by that corner too, so the art sits where it was.
-        if let Some((x0, y0, _, _)) = lumit_core::shape::contents_bounds(&part, t) {
+        if let Some((x0, y0, _, _)) = lumit_core::shape::contents_bounds(&part, 0.0) {
             shift_property(&mut copy.transform.anchor_x, origin.0 - x0);
             shift_property(&mut copy.transform.anchor_y, origin.1 - y0);
         }
@@ -126,32 +119,37 @@ pub(crate) fn text_art(
         let project = project.read().map_err(|_| BridgeError::ReadFailed)?;
         project.store.snapshot()
     };
-    let words = document
-        .resolved_text(std::sync::Arc::new(
-            lumit_core::expression::ExpressionContext {
-                document: doc,
-                comp: Some(source.comp_id),
-                layer: Some(source.layer_id),
-                comp_time,
-                current_depth: 0,
-                inputs: None,
-            },
-        ))
-        .into_owned();
+    let context = lumit_core::expression::ExpressionContext {
+        document: doc,
+        comp: Some(source.comp_id),
+        layer: Some(source.layer_id),
+        comp_time,
+        current_depth: 0,
+        inputs: None,
+    };
+    let (words, _, [dx, dy]) =
+        lumit_core::captions::show::spoken(document, std::sync::Arc::new(context));
     // A line on a path converts curved, placed by the rasteriser's own walk.
     let spine = document
         .path
         .map(|id| lumit_core::mask::mask_path_at(&layer.masks, Some(id), false, t))
         .filter(|p| !p.is_empty());
-    let items = lumit_text::shape_items(
-        &lumit_text::TextBlock::of(document, &words),
+    let block = lumit_text::TextBlock::of(document, &words);
+    let mut items = lumit_text::shape_items(
+        &block,
         spine.as_ref(),
         document.path_offset.value_at(t) as f32,
     );
+    let mut room = [0.0; 2];
+    if spine.is_none() {
+        items.splice(0..0, lumit_text::plates::group(&block));
+        if !document.animators.is_empty() {
+            room = lumit_text::spacing::room(&block);
+        }
+    }
     // Words an expression gives sit where the typed words' side was, so the art's
     // corner is that far from the layer's own.
-    let [dx, dy] = lumit_core::captions::show::typed_side(document, &words);
-    Ok((items, (-dx, -dy)))
+    Ok((items, (-dx - room[0], -dy - room[1])))
 }
 
 #[cfg(feature = "media")]

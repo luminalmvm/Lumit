@@ -3,7 +3,7 @@ use wgpu::util::DeviceExt;
 
 use super::phys_draw::StatePick;
 use super::phys_pipes::PhysCollider;
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 pub const SIDE: u32 = 1024;
 const WORDS: u64 = 14;
@@ -157,7 +157,7 @@ impl FloorGlow {
     pub fn new(ctx: &GpuContext) -> Option<Self> {
         let device = &ctx.device;
         let held = ctx.ledger().reserve(Tier::Vram, Self::bytes()).ok()?;
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-phys-floor"),
             source: wgpu::ShaderSource::Wgsl(
                 concat!(

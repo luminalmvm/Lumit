@@ -20,6 +20,7 @@
 // Those belong to the person rather than to the project, so they live beside
 // the settings file (`state/custom_easings.dart`).
 
+import '../state/os_keys.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -1066,11 +1067,13 @@ class _EasingEditorState extends State<EasingEditor>
         final keys = HardwareKeyboard.instance;
         widget.onApply?.call(
             curve,
-            keys.isShiftPressed && curve is! DynamicEasingCurve
-                ? EaseSides.into
-                : keys.isControlPressed
-                    ? EaseSides.outOf
-                    : EaseSides.both);
+            curve is DynamicEasingCurve
+                ? EaseSides.both
+                : keys.isShiftPressed
+                    ? EaseSides.into
+                    : ctrlHeld()
+                        ? EaseSides.outOf
+                        : EaseSides.both);
       },
       child: Column(
         mainAxisSize: MainAxisSize.min,

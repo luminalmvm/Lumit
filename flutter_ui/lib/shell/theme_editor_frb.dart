@@ -17,6 +17,8 @@
 // spec (docs/15-DESIGN §2.1/§11) because a grade cannot be judged against a
 // tinted surround — the one place the interface's own taste has to give way.
 
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -28,6 +30,7 @@ import '../theme/theme.dart';
 import '../theme/theme_tokens.dart';
 import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
+import '../widgets/escape_ladder.dart';
 import 'dialog_frame.dart';
 import 'settings_rows.dart';
 import 'theme_name_dialog.dart';
@@ -56,8 +59,10 @@ class _ThemeEditorState extends State<_ThemeEditor> {
 
   /// What to put back on discard: the whole appearance selection, not just the
   /// colours, because previewing rebuilds the live theme.
-  late final String? _wasCustom;
-  late final LumitColorScheme _wasScheme;
+  late String? _wasCustom;
+  late LumitColorScheme _wasScheme;
+
+  late final VoidCallback _releaseEscape;
 
   bool _dirty = false;
 
@@ -68,15 +73,23 @@ class _ThemeEditorState extends State<_ThemeEditor> {
     _wasCustom = workspace.customThemeName;
     _wasScheme = workspace.colorScheme;
     _colours = Map.of(tokensOf(widget.ui.theme));
+    _releaseEscape = EscapeLadder.register(EscapeRung.dialog, () {
+      unawaited(_close());
+      return true;
+    });
+  }
+
+  @override
+  void dispose() {
+    _releaseEscape();
+    super.dispose();
   }
 
   LumitTheme get _edited => applyTokens(_baseTheme(), _colours);
 
   LumitTheme _baseTheme() {
     final workspace = widget.ui.workspace;
-    final scheme =
-        workspace.activeCustomTheme?.baseScheme ?? workspace.colorScheme;
-    return LumitTheme.forScheme(scheme, workspace.themeShape);
+    return LumitTheme.forScheme(workspace.baseScheme, workspace.themeShape);
   }
 
   void _preview() {
@@ -253,7 +266,10 @@ class _ThemeEditorState extends State<_ThemeEditor> {
       name: name,
       mode: _edited.mode,
       colours: Map.of(_colours),
+      base: workspace.baseScheme,
     ));
+    _wasCustom = workspace.customThemeName;
+    _wasScheme = workspace.colorScheme;
     setState(() => _dirty = false);
   }
 
@@ -275,7 +291,7 @@ class _ThemeEditorState extends State<_ThemeEditor> {
     if (!mounted || keep == null) return;
     if (keep) {
       await _save();
-      if (!mounted) return;
+      if (!mounted || _dirty) return;
     } else {
       _revert();
     }

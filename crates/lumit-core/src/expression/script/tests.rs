@@ -104,6 +104,74 @@ fn the_language_an_expression_is_written_in_runs() {
 }
 
 #[test]
+fn the_rarer_parts_of_the_language_do_as_javascript_does() {
+    for (source, want) in [
+        (
+            "var total = 10; function sum(a) { var total; total = 0; for (var n of a) total += n; \
+             return total } sum([1, 2, 3]) + total",
+            16.0,
+        ),
+        ("function f(a, b = a * 2) { return b } f(3) + f(1, 4)", 10.0),
+        ("var f = (a, b = (1 + 1)) => a * b; f(5) + f(5, 1)", 15.0),
+        ("Math.max(...[1, 5, 3])", 5.0),
+        ("[0, ...[1, 2], ...'ab'].length", 5.0),
+        ("var o = {a: 1, b: 2}; var p = {...o, a: 5}; p.a + p.b", 7.0),
+        ("true?.5:1", 0.5),
+        ("'a b c'.indexOf(' ', 2)", 3.0),
+        ("'é b c'.indexOf(' ', 2)", 3.0),
+        ("[1, 2, 1].indexOf(1, 1)", 2.0),
+        ("[1, 2, 1].lastIndexOf(1)", 2.0),
+        ("'a b c'.split(' ', 2).length", 2.0),
+        (
+            "'abc'.startsWith('b', 1) && 'abc'.endsWith('b', 2) ? 1 : 0",
+            1.0,
+        ),
+        ("var i = 0, a = [1, 2]; a[i++] += 5; a[0] * 10 + i", 61.0),
+        (
+            "var f = function g(n) { return n < 2 ? 1 : n * g(n - 1) }; f(4)",
+            24.0,
+        ),
+        ("for (var k in [7, 8]) {} k", 1.0),
+        ("'\\u{1F600}'.length", 1.0),
+    ] {
+        assert_eq!(num(source), want, "{source}");
+    }
+    let words = |source: &str| {
+        crate::expression::evaluate_text(Language::JavaScript, source, None).unwrap()
+    };
+    assert_eq!(words("['a', 'b']"), "a,b");
+    assert_eq!(words("1 < 2"), "true");
+}
+
+#[test]
+fn numbers_read_and_write_in_other_bases() {
+    assert_eq!(
+        num("parseInt('ff', 16) + parseInt('0x10') + parseInt('12px')"),
+        283.0
+    );
+    assert_eq!(num("parseInt('-101', 2) + Number('0x1F')"), 26.0);
+    assert!(num("parseInt('zz', 16)").is_nan());
+    assert_eq!(
+        text("(255).toString(16) + (-5).toString(2) + (0.5).toString(2)"),
+        "ff-1010.1"
+    );
+    assert_eq!(
+        text("(2.5).toFixed(0) + ' ' + (1.005).toFixed(2) + ' ' + (3).toFixed(1)"),
+        "3 1.00 3.0"
+    );
+    assert_eq!(
+        text("Math.ceil(-0.5) + ' ' + Math.round(-0.2).toFixed(1) + ' ' + 1e-7 + ' ' + 1e21"),
+        "0 0.0 1e-7 1e+21"
+    );
+    assert_eq!(num("parseFloat('1.5e2px') + (4294967297 | 0)"), 151.0);
+    assert!(num("Number('inf')").is_nan());
+    assert_eq!(
+        text("'shake'.substring(3, 1) + 'shake'.substring(0, 'shake'.indexOf('x'))"),
+        "ha"
+    );
+}
+
+#[test]
 fn lists_add_and_scale_the_way_after_effects_has_them() {
     assert_eq!(list("[10, 20] + [1, 2]"), [11.0, 22.0]);
     assert_eq!(list("[10, 20] - [1, 2] * 2"), [8.0, 16.0]);
@@ -197,4 +265,25 @@ fn a_slot_is_kept_with_its_property() {
     Slot::default().write(&mut extra);
     assert!(extra.is_empty());
     assert_eq!(Slot::read(&extra).own(), None);
+}
+
+#[test]
+fn text_and_optional_steps_read_as_javascript_does() {
+    assert_eq!(
+        text(r#"typeof [1, 2].bogus + typeof "a".bogus"#),
+        "undefinedundefined"
+    );
+    assert_eq!(num("var o = {}; o.a?.b.c == undefined ? 1 : 0"), 1.0);
+    assert_eq!(num("var o = {}; o.a?.b.c(o.x.y) == undefined ? 1 : 0"), 1.0);
+    assert_eq!(
+        num("var o = {a: {b: [4, 5]}}; o?.a.b?.[1] + (o.n?.[0] ?? 2)"),
+        7.0
+    );
+    assert_eq!(
+        num("var o = {f: x => x * 2}; o.f?.(4) + (o.g?.(4) ?? 1)"),
+        9.0
+    );
+    assert_eq!(text(r#""\uD83D\uDE00""#), "\u{1F600}");
+    assert_eq!(text(r#"`a${"}" + `b${1}`}c`"#), "a}b1c");
+    assert_eq!(text("'a\\\r\nb'"), "ab");
 }

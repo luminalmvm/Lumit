@@ -851,6 +851,20 @@ pub fn export_queue_pause(id: u32, paused: bool) {
     crate::export::queue_pause(id, paused);
 }
 
+pub fn export_queue_still(id: u32) -> Option<Vec<u8>> {
+    let still = crate::export::queue_still(id)?;
+    let mut bytes = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 75)
+        .encode(
+            &still.rgb,
+            still.width,
+            still.height,
+            image::ExtendedColorType::Rgb8,
+        )
+        .ok()?;
+    Some(bytes)
+}
+
 /// Move one waiting item to `index` in the queue — the drag the queue window's
 /// list offers, so the order work runs in is the order it is looked at in.
 ///
@@ -887,17 +901,18 @@ pub fn export_queue_update(
 }
 
 /// Whether an export in format `codec` to `path` would write over a file
-/// already there, or over one still waiting in the queue. For an image
-/// sequence the file asked about is frame one. The caption files `captions`
-/// writes beside it count too, and so do the files `also` writes.
+/// already there, or over one still waiting in the queue but for `except`. For
+/// an image sequence the file asked about is frame one. The caption files
+/// `captions` writes beside it count too, and so do the files `also` writes.
 #[frb(sync)]
 pub fn export_path_taken(
     path: String,
     codec: String,
     captions: BridgeCaptionsOut,
     also: Vec<BridgeExportAlso>,
+    except: Option<u32>,
 ) -> bool {
-    crate::export::taken::path_taken(&path, &codec, captions, &also)
+    crate::export::taken::taken_by_another(&path, &codec, captions, &also, except)
 }
 
 /// Queue an item that has run, or failed, again exactly as it was: the same

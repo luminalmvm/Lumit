@@ -263,11 +263,12 @@ pub(super) fn queue_add_version(
         return Err("export: no output path".to_owned());
     }
     let out_path = with_format_extension(out_path, &spec.codec);
+    let spec = super::to_target(&doc, comp, spec);
     Ok(add(
         Source::Document(doc),
         comp,
         comp_name,
-        spec,
+        &spec,
         out_path,
         version,
         group,
@@ -478,6 +479,14 @@ pub(super) fn queue_pause(id: u32, paused: bool) {
         }
     }
     pump(&mut guard);
+}
+
+pub(super) fn queue_still(id: u32) -> Option<lumit_render::export::still::Still> {
+    let ours = {
+        let guard = slot().lock().unwrap_or_else(|p| p.into_inner());
+        guard.current == Some(id) && guard.handle.is_some()
+    };
+    ours.then(lumit_render::export::still::next).flatten()
 }
 
 /// What [`queue_move`] says about an item it will not move, or `None` when

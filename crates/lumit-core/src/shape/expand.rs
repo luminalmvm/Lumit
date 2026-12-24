@@ -357,13 +357,7 @@ fn baked_item(item: &ShapeItem, (m, fade): &(Affine, f64), n: usize) -> ShapeIte
 /// `p` multiplied by `k`, every key of it. An expression is left to say its
 /// own number.
 fn scaled(p: &mut Property, k: f64) {
-    match &mut p.animation {
-        Animation::Static(v) => *v *= k,
-        Animation::Keyframed(keys) => {
-            for key in keys {
-                key.value *= k;
-            }
-        }
-        Animation::Expression(_) => {}
+    if let Some(by) = crate::anim::remapped(&p.animation, k, 0.0) {
+        p.animation = by;
     }
 }

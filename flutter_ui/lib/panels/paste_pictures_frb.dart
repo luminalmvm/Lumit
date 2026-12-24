@@ -21,6 +21,7 @@ import '../shell/model_settings_dialog.dart' show modelLightNames;
 import '../state/clipboard_image.dart';
 import '../state/dock.dart';
 import '../state/workspace.dart' show Workspace;
+import 'insert_footage.dart' show runInProject;
 
 /// Import what the system clipboard holds, when it holds pictures. [row] is
 /// where a new layer goes in the stack. False when there was nothing to take,
@@ -49,6 +50,12 @@ Future<bool> pasteSystemPictures(
     for (final f in _footage(app.project))
       if (!known.contains(f.internalid)) f,
   ];
+  if (fresh.isEmpty) {
+    if (paths.map((p) => runInProject(app.project!, p)).nonNulls.firstOrNull
+        case final run?) {
+      fresh.add(run);
+    }
+  }
   if (fresh.isEmpty) return true;
   final onto = ui.activePanel;
   if (comp == null || onto == Panel.project || onto == Panel.cutTimeline) {

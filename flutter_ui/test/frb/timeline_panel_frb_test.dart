@@ -30,6 +30,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:lumit_flutter/panels/shape_entries.dart';
+import 'package:lumit_flutter/panels/layer_fold_frb.dart' show shapeItemWith;
 import 'package:lumit_flutter/widgets/time_readout.dart';
 
 import 'frb_test_support.dart';
@@ -779,6 +780,80 @@ void main() {
       final stops = item().gradientStops;
       expect(stops, hasLength(2));
       expect(stops.first.position, isA<BridgeScalar_Keyframed>());
+
+      BridgeKeyframe key(int frame, double value) => BridgeKeyframe(
+          time: p.comp.timeOfFrame(frame: frame),
+          value: value,
+          interpIn: const BridgeSideInterp.linear(),
+          interpOut: const BridgeSideInterp.linear());
+      layer.setShapeContents(
+          contents: layer.getShapeContents().withItem(
+              itemId,
+              (i) => shapeItemWith(i, gradientStops: [
+                    BridgeGradientStop(
+                        position: BridgeScalar.keyframed(
+                            [key(0, 40), key(20, 60)]),
+                        colour: stops.first.colour,
+                        opacity: stops.first.opacity),
+                  ])));
+      p.state.notifyDocumentChanged();
+      p.uiState.playheadFrame.value = 0;
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(ramp);
+      await tester.tap(ramp);
+      await tester.pumpAndSettle();
+      p.uiState.playheadFrame.value = 10;
+      await tester.pumpAndSettle();
+      Future<void> addAt(double x) async {
+        await tester.tapAt(Offset(box.left + box.width * x, box.center.dy));
+        await tester.pumpAndSettle();
+      }
+
+      await addAt(0.2);
+      expect(item().gradientStops, hasLength(2));
+      expect(
+          (item().gradientStops.first.position as BridgeScalar_Keyframed)
+              .field0,
+          hasLength(2));
+      p.state.project!.undo();
+      p.state.notifyDocumentChanged();
+      await tester.pumpAndSettle();
+      await addAt(0.8);
+      expect(item().gradientStops, hasLength(2));
+      final drag = await tester
+          .startGesture(Offset(box.left + box.width * 0.8, box.center.dy));
+      await drag.moveBy(const Offset(20, 0));
+      await tester.pump();
+      final before = item().gradientStops.last.position;
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(find.byKey(bar), findsOneWidget);
+      expect(item().gradientStops.last.position, before);
+      closeLumitPopups();
+      await tester.pumpAndSettle();
+
+      Finder nameOf(UuidValue id) =>
+          find.byKey(ValueKey<String>('tl-shape-name-$id'));
+      await tester.ensureVisible(nameOf(offset.id));
+      await tester.pumpAndSettle();
+      await tester.tap(nameOf(offset.id));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(nameOf(trim.id));
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.tap(nameOf(trim.id));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      await tester.tapAt(tester.getCenter(nameOf(trim.id)),
+          buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester
+          .tap(find.byKey(ValueKey<String>('tl-shape-delete-${trim.id}')));
+      await tester.pumpAndSettle();
+      expect(layer.getShapeContents().modifiers, isEmpty);
+      p.state.project!.undo();
+      expect(layer.getShapeContents().modifiers, hasLength(2));
     });
 
     /// `U` opens a shape layer onto a shape's own keyed row: the reveal asks
@@ -842,6 +917,54 @@ void main() {
       expect(find.text('Opacity'), findsOneWidget,
           reason: 'the shape\'s keyed Opacity, and not the layer\'s');
       expect(find.text('Transform'), findsNothing);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyU);
+      await tester.pumpAndSettle();
+      expect(find.text('Opacity'), findsNWidgets(2),
+          reason: 'Transform and the shape, each whole');
+    });
+
+    testWidgets('every composition picked and dropped becomes a layer',
+        (tester) async {
+      final p = withComp();
+      final made = [
+        for (final name in ['One', 'Two'])
+          p.state.project!.newComposition(name: name),
+      ];
+      p.uiState.model.refresh();
+      await tester.pumpWidget(hostPanel(
+        child: const Row(
+          children: [
+            SizedBox(width: 300, child: ProjectPanelFrb()),
+            Expanded(child: TimelinePanelFrb()),
+          ],
+        ),
+        state: p.state,
+        uiState: p.uiState,
+        size: const Size(1400, 700),
+      ));
+      await tester.pump();
+      Finder row(int i) =>
+          find.byKey(ValueKey<String>('project-row-${made[i].internalid}'));
+      await tester.tap(row(0));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.tap(row(1));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump(const Duration(milliseconds: 400));
+
+      final gesture = await tester.startGesture(tester.getCenter(row(1)));
+      await tester.pump(const Duration(milliseconds: 200));
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(const Offset(40, 0));
+        await tester.pump();
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(p.comp.getLayers(), hasLength(2));
+
+      p.state.project!.undo();
+      expect(p.comp.getLayers(), isEmpty, reason: 'one drop, one undo');
     });
 
     testWidgets('footage dropped on an empty Timeline offers a new comp',
@@ -1153,6 +1276,16 @@ void main() {
       expect(keys(), hasLength(2), reason: 'no key was added or lost');
       expect(keys().first.value, greaterThan(0),
           reason: 'the edit landed in the key under the playhead');
+
+      final held = keys();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester
+          .tap(find.byKey(const ValueKey<String>('kf-stopwatch-tl-retime')));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove expression'));
+      await tester.pumpAndSettle();
+      expect(keys(), held, reason: 'an expression just begun takes nothing');
     });
 
     testWidgets('editing an animated value edits the key under the playhead',
@@ -1271,6 +1404,48 @@ void main() {
           reason: 'F9 eased the key the lane click selected');
       expect(keys().last.interpOut, isA<BridgeSideInterp_Linear>(),
           reason: 'and only that one');
+    });
+
+    testWidgets('a box under an open group takes the keys it is round',
+        (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSolidLayer();
+      layer.setTransform(
+        prop: BridgeTransformProp.opacity,
+        value: BridgeScalar.keyframed([
+          for (final f in [600, 2400])
+            BridgeKeyframe(
+              time: p.comp.timeOfFrame(frame: f),
+              value: f.toDouble(),
+              interpIn: const BridgeSideInterp.linear(),
+              interpOut: const BridgeSideInterp.linear(),
+            ),
+        ]),
+      );
+      final group = p.comp.groupLayers(
+          layerIds: [p.comp.addSolidLayer().internallayerId], name: 'Band');
+      p.comp.addGroupEffect(group: group, name: 'blur');
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      await openFold(tester, layer.internallayerId, group: 'Transform');
+
+      final key = tester.getCenter(find.byKey(ValueKey<String>(
+          'tl-key-${layer.internallayerId}/transform/opacity#0')));
+      final gesture = await tester.startGesture(key + const Offset(-12, -7),
+          kind: PointerDeviceKind.mouse);
+      await gesture.moveBy(const Offset(12, 7));
+      await tester.pump();
+      await gesture.moveBy(const Offset(12, 7));
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.f9);
+      await tester.pumpAndSettle();
+
+      final keys = (layer.getTransform().opacity as BridgeScalar_Keyframed)
+          .field0;
+      expect(keys.first.interpOut, isA<BridgeSideInterp_Bezier>());
+      expect(keys.last.interpOut, isA<BridgeSideInterp_Linear>());
     });
 
     testWidgets('a lane keyframe drags in time, and the magnet snaps it',
@@ -1534,10 +1709,11 @@ void main() {
         (tester) async {
       final p = withComp();
       final layer = p.comp.addSolidLayer();
+      final other = p.comp.addSolidLayer();
       final before = layer.getSpan();
       final length = before.outPoint.num / before.outPoint.den -
           before.inPoint.num / before.inPoint.den;
-      p.uiState.setSelection([layer]);
+      p.uiState.setSelection([layer, other]);
       p.uiState.playheadFrame.value = 20;
       p.uiState.model.refresh();
       await mount(tester, p);
@@ -1567,6 +1743,61 @@ void main() {
           reason: 'the playhead frame is the last one shown');
       expect(trimmed.inPoint, moved.inPoint,
           reason: 'a trim moves one end, not both');
+
+      p.state.project!.undo();
+      expect([layer.getSpan(), other.getSpan()], [moved, moved],
+          reason: 'one press is one undo step');
+    });
+
+    testWidgets('[ moves the layers past a locked one', (tester) async {
+      final p = withComp();
+      for (var i = 0; i < 3; i++) {
+        p.comp.addSolidLayer();
+      }
+      final layers = p.comp.getLayers();
+      layers[1].setSwitch(switch_: BridgeLayerSwitch.locked, on_: true);
+      p.uiState.setSelection(layers);
+      p.uiState.playheadFrame.value = 20;
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      await tester.sendKeyEvent(LogicalKeyboardKey.bracketLeft);
+      await tester.pumpAndSettle();
+      final at = p.comp.timeOfFrame(frame: 20);
+      expect([for (final l in layers) l.getSpan().inPoint == at],
+          [true, false, true]);
+    });
+
+    testWidgets('[ and Alt+] keep a layer between frames in step',
+        (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSolidLayer();
+      const half = BridgeRational(num: 1, den: 500);
+      const zero = BridgeRational(num: 0, den: 1);
+      layer.setSpan(span: spanMoved(layer.getSpan(), from: zero, to: half));
+      final was = layer.getSpan();
+      p.uiState.setSelection([layer]);
+      p.uiState.playheadFrame.value = 20;
+      p.uiState.model.refresh();
+      await mount(tester, p);
+
+      double s(BridgeRational t) => t.num / t.den;
+      await tester.sendKeyEvent(LogicalKeyboardKey.bracketLeft);
+      await tester.pumpAndSettle();
+      final moved = layer.getSpan();
+      expect(s(moved.inPoint), closeTo(s(p.comp.timeOfFrame(frame: 20)), 1e-9));
+      expect(s(moved.outPoint) - s(moved.inPoint),
+          closeTo(s(was.outPoint) - s(was.inPoint), 1e-9));
+      expect(s(moved.startOffset) - s(moved.inPoint),
+          closeTo(s(was.startOffset) - s(was.inPoint), 1e-9));
+
+      layer.setSpan(span: was);
+      p.uiState.model.refresh();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.bracketRight);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await tester.pumpAndSettle();
+      expect(layer.getSpan().inPoint, was.inPoint);
+      expect(layer.getSpan().outPoint, p.comp.timeOfFrame(frame: 21));
     });
 
     /// **Ctrl+click toggled the layer in and straight back out.** Selection ran
@@ -2101,6 +2332,32 @@ void main() {
           reason: 'the solid is inside the new comp now');
     });
 
+    testWidgets('Escape puts a group back where its bar was', (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSolidLayer();
+      p.comp.groupLayers(name: 'Band', layerIds: [layer.internallayerId]);
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      final bar = find.byWidgetPredicate((w) =>
+          w.key is ValueKey<String> &&
+          (w.key! as ValueKey<String>).value.startsWith('tl-group-bar-'));
+      final was = layer.getInfo().inFrame;
+      for (final escape in [true, false]) {
+        final gesture = await tester.startGesture(
+            tester.getTopLeft(bar) + const Offset(40, 6),
+            kind: PointerDeviceKind.mouse);
+        for (var i = 0; i < 4; i++) {
+          await gesture.moveBy(const Offset(20, 0));
+          await tester.pump();
+        }
+        if (escape) await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await gesture.moveBy(const Offset(20, 0));
+        await gesture.up();
+        await tester.pump();
+        expect(layer.getInfo().inFrame, escape ? was : greaterThan(was));
+      }
+    });
+
     testWidgets('dragging a layer by its name reorders the stack',
         (tester) async {
       final p = withComp();
@@ -2120,15 +2377,21 @@ void main() {
           'tl-row-${p.comp.getLayers().last.internallayerId}'));
       final start = tester.getCenter(from);
       final end = tester.getCenter(onto);
-      final gesture = await tester.startGesture(start);
-      await tester.pump(const Duration(milliseconds: 200));
-      for (var i = 1; i <= 8; i++) {
-        await gesture.moveTo(start + (end - start) * (i / 8));
-        await tester.pump();
+      Future<void> drag({bool escape = false}) async {
+        final gesture = await tester.startGesture(start);
+        await tester.pump(const Duration(milliseconds: 200));
+        for (var i = 1; i <= 8; i++) {
+          await gesture.moveTo(start + (end - start) * (i / 8));
+          await tester.pump();
+        }
+        if (escape) await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await gesture.up();
+        await tester.pumpAndSettle();
       }
-      await gesture.up();
-      await tester.pumpAndSettle();
 
+      await drag(escape: true);
+      expect(stack(), ['Top', 'Middle', 'Bottom']);
+      await drag();
       expect(stack(), ['Middle', 'Bottom', 'Top'],
           reason: 'the dragged layer took the row it was dropped on');
 

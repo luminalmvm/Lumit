@@ -62,7 +62,8 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
         final rows = <Widget>[];
         _openable.clear();
         _groupIds.clear();
-        _walkEntries(context, ui.model.layers, ui.model.groups, ui, rows, 0, 0);
+        _walkEntries(
+            context, ui.model.layers, ui.model.groups, ui, rows, 0, 0, '');
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onSecondaryTapDown: (d) =>
@@ -147,6 +148,7 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
     List<Widget> rows,
     int depth,
     int compDepth,
+    String path,
   ) {
     if (compDepth >= _maxDepth) return;
 
@@ -159,7 +161,7 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
         _openable.add(id);
         _groupIds.add(id);
         rows.add(_HierarchyRow(
-          key: ValueKey<String>('hierarchy-group-$id'),
+          key: ValueKey<String>('hierarchy-group-$path$id'),
           name: group.name,
           label: group.label,
           depth: (depth + group.depth).clamp(0, _maxDepth).toInt(),
@@ -187,12 +189,12 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
       if (folds.hidden.contains(id)) continue;
       final info = entry.info;
       final kind = info.kind;
-      final nested = kind == BridgeLayerKind.precomp ? _compOf(layer) : null;
+      final nested = kind == BridgeLayerKind.precomp ? _compOf(info) : null;
       final open = _open.contains(id);
       if (nested != null) _openable.add(id);
 
       rows.add(_HierarchyRow(
-        key: ValueKey<String>('hierarchy-row-$id'),
+        key: ValueKey<String>('hierarchy-row-$path$id'),
         name: shownLayerName(info),
         kind: kind,
         label: info.label,
@@ -231,7 +233,7 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
         // getModel read per expanded precomp per rebuild is the honest cost.
         final model = nested.getModel();
         _walkEntries(context, model.layers, model.groups, ui, rows,
-            depth + groupDepth + 1, compDepth + 1);
+            depth + groupDepth + 1, compDepth + 1, '$path$id/');
       }
     }
   }
@@ -253,8 +255,8 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
     ]);
   }
 
-  CompositionReference? _compOf(LayerReference layer) {
-    final item = layer.getSourceItem();
+  CompositionReference? _compOf(BridgeLayerInfo info) {
+    final item = info.source;
     return item is ItemReference_Composition ? item.field0 : null;
   }
 }

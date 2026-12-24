@@ -162,4 +162,8 @@ impl EffectDef for PhotoFilterDef {
     fn apply_cpu(&self, rgba: &mut [f32], _w: u32, _h: u32, p: Params<'_>) {
         cpu::photo_filter(rgba, &PhotoFilter::read(p).packed());
     }
+
+    fn stays_on_art(&self) -> bool {
+        true
+    }
 }

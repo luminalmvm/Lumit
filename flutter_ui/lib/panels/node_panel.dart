@@ -38,7 +38,6 @@ import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
-import 'package:lumit_flutter/src/rust/api/track.dart' show fireEffectAction;
 import 'package:lumit_flutter/src/rust/lib.dart' show F64Array4;
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
@@ -186,7 +185,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
   /// The Input label being edited, so typing is not fought by a reload. Its
   /// text is set when the picked box changes, and again when the document's
   /// label moves under a field nobody is typing in (an undo, say).
-  final TextEditingController _label = TextEditingController();
+  TextEditingController _label = TextEditingController();
   final FocusNode _labelFocus = FocusNode(debugLabel: 'input label');
   UuidValue? _labelFor;
 
@@ -359,8 +358,14 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
     if (input != null &&
         (_labelFor != picked?.id ||
             (!_labelFocus.hasFocus && _label.text != input.label))) {
-      _label.text = input.label;
-      _labelFor = picked?.id;
+      if (_labelFor == picked?.id) {
+        _label.text = input.label;
+      } else {
+        final was = _label;
+        WidgetsBinding.instance.addPostFrameCallback((_) => was.dispose());
+        _label = TextEditingController(text: input.label);
+        _labelFor = picked?.id;
+      }
     }
     if (input == null) _labelFor = null;
     _lastCompNode = box == null ? null : picked;
@@ -618,11 +623,17 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
     _ui?.model.refresh();
   }
 
+  void _abandonDriver() {
+    _driverPreview.cancel();
+    if (mounted) setState(_stagedDriver.clear);
+  }
+
   void _live(UuidValue effect, String param, BridgeEffectValue value) {
     final ui = _ui;
     if (ui == null) return;
     if (_picked?.graph ?? false) {
       setState(() => _stagedDriver[param] = value);
+      EffectStackEditor.onAbandon = _abandonDriver;
       final graph = ui.selectedComp;
       if (graph == null) return;
       _driverPreview.tick(
@@ -638,6 +649,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
     final comp = ui.selectedComp;
     if (_picked?.driver ?? false) {
       setState(() => _stagedDriver[param] = value);
+      EffectStackEditor.onAbandon = _abandonDriver;
       if (comp == null) return;
       _driverPreview.tick(
           ProjectReference(internalid: layer.internalprojectId),
@@ -725,11 +737,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
       return;
     }
     if (picked.driver || layer == null) return;
-    try {
-      fireEffectAction(
-          layer: layer, effect: effect, param: param, frame: frame);
-    } catch (_) {
-    }
+    pressEffectAction(context, layer, effect, param, frame);
     setState(() => _pressed += 1);
   }
 
@@ -1326,6 +1334,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
           padding: const EdgeInsets.symmetric(horizontal: 10),
           child: RepairDisplayFrb(
             key: ValueKey<String>('node-repair-display-$id'),
+            comp: ui.selectedComp!,
             layer: layer,
             effectId: id,
             matchName: picked.info.name,
@@ -1525,12 +1534,21 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
             options: compInputKinds,
             label: compInputKindWord,
             onChanged: (kind) =>
-                _writeInput(comp, box, _edited(input, kind: kind)),
+                _writeInput(
+                    comp,
+                    box,
+                    _edited(input,
+                        kind: kind,
+                        defaults: kind == BridgeInputKind.colour &&
+                                input.kind != kind
+                            ? F64Array4(Float64List.fromList([1, 1, 1, 1]))
+                            : null)),
           ),
         ),
         _formRow(
           l10n.graphInputName,
           SizedBox(
+            key: ValueKey(box.id),
             width: 140,
             child: HouseTextField(
               key: const ValueKey('node-input-label'),
@@ -1538,25 +1556,26 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
               focusNode: _labelFocus,
               width: double.infinity,
               submitOnLostFocus: true,
-              onSubmitted: (name) =>
-                  _writeInput(comp, box, _edited(input, label: name.trim())),
+              onSubmitted: (name) {
+                if (name.trim() == input.label) return;
+                _writeInput(comp, box, _edited(input, label: name.trim()));
+              },
             ),
           ),
         ),
         _formRow(
           l10n.graphInputDefault,
-          Row(
-            mainAxisSize: MainAxisSize.min,
+          Wrap(
+            spacing: 4,
+            runSpacing: 4,
             children: [
-              for (var i = 0; i < channels; i++) ...[
-                if (i > 0) const SizedBox(width: 4),
+              for (var i = 0; i < channels; i++)
                 _number('node-input-default-$i', input.default_[i], (v) {
                   final next = Float64List.fromList(input.default_.toList());
                   next[i] = v;
                   _writeInput(
                       comp, box, _edited(input, defaults: F64Array4(next)));
                 }),
-              ],
             ],
           ),
         ),
@@ -1676,6 +1695,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
         min: min ?? input.min,
         max: max ?? input.max,
         unit: unit ?? input.unit,
+        preview: input.preview,
       );
 
   /// One edited Input declaration, back into the wiring: one `setNodeGraph`,
@@ -1684,24 +1704,32 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
       CompositionReference comp, BridgeCompNode box, BridgeGraphInput changed) {
     try {
       final w = comp.getNodeGraph().wiring;
-      comp.setNodeGraph(
-        instances: comp.getNodeGraphInstances(),
-        wiring: BridgeCompWiring(
-          reads: w.reads,
-          inputs: [
-            for (final i in w.inputs)
-              if (i.id == box.id)
-                BridgeInputNode(id: i.id, input: changed)
-              else
-                i,
-          ],
-          output: w.output,
-          edges: w.edges,
-          layout: w.layout,
-          exposed: w.exposed,
-          groups: w.groups,
-        ),
-      );
+      void write(List<BridgeCompEdge> edges) => comp.setNodeGraph(
+            instances: comp.getNodeGraphInstances(),
+            wiring: BridgeCompWiring(
+              reads: w.reads,
+              inputs: [
+                for (final i in w.inputs)
+                  if (i.id == box.id)
+                    BridgeInputNode(id: i.id, input: changed)
+                  else
+                    i,
+              ],
+              output: w.output,
+              edges: edges,
+              layout: w.layout,
+              exposed: w.exposed,
+              groups: w.groups,
+            ),
+          );
+      try {
+        write(w.edges);
+      } catch (_) {
+        write([
+          for (final e in w.edges)
+            if (e.from != box.id) e,
+        ]);
+      }
     } catch (_) {
       // Refused, or the graph moved under us; re-reading is the recovery.
     }

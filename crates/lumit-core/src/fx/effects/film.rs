@@ -80,7 +80,14 @@ pub const FILM_ENABLED_WHEN: &[EnabledWhen] = &[
     on("grain_size", "grain"),
     on("grain_colour", "grain"),
     on("animate", "grain"),
-    on("seed", "grain"),
+    EnabledWhen {
+        param: "seed",
+        on: "grain",
+        cond: EnabledCond::Or(
+            "weave",
+            &EnabledCond::Or("flicker", &EnabledCond::BoolIs(true)),
+        ),
+    },
     on("weave_amount", "weave"),
     on("weave_speed", "weave"),
     on("flicker_amount", "flicker"),
@@ -346,6 +353,7 @@ pub struct FilmKernel {
 
 impl Film {
     pub const DERIVED_TICK: ParamId = ParamId::new("derived.tick");
+    pub const DERIVED_WEAVE: ParamId = ParamId::new("derived.weave");
 
     /// The frame for a `w × h` raster, or `None` to leave the picture alone.
     pub fn frame(&self, p: Params<'_>, w: u32, h: u32) -> Option<FilmFrame> {
@@ -374,7 +382,7 @@ impl Film {
                 self.seed,
                 t,
                 self.weave_amount.max(0.0) / 100.0,
-                self.weave_speed,
+                p.float(Self::DERIVED_WEAVE, self.weave_speed),
             )
         } else {
             [0.0, 0.0]
@@ -584,6 +592,9 @@ impl EffectDef for FilmDef {
             Film::DERIVED_TICK,
             Value::Int((cx.lt * 1000.0).round() as i32),
         );
+        if let Some(rate) = (cx.inst).mean_rate("weave_speed", (0.0, cx.lt), cx.context.clone()) {
+            push(Film::DERIVED_WEAVE, Value::Float(rate as f32));
+        }
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {

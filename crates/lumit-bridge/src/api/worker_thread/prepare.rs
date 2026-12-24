@@ -163,6 +163,7 @@ pub(super) fn line_up_frame(
                     bytes: &held.bytes,
                     cost_ms: held.cost_ms,
                     provenance,
+                    kept_below: true,
                 })
                 .is_some();
         }
@@ -334,6 +335,7 @@ pub(super) fn prepare_named(
                             bytes: &held.bytes,
                             cost_ms: held.cost_ms,
                             provenance,
+                            kept_below: true,
                         })
                 {
                     mark_banked(

@@ -12,9 +12,12 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
+import 'package:lumit_flutter/panels/fx_key_strip.dart';
+import 'package:lumit_flutter/panels/keyframe_controls_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/state/dock.dart';
 
 import 'frb_test_support.dart';
 
@@ -55,6 +58,53 @@ void main() {
       await tester.pump();
     }
 
+    testWidgets('Delete takes the key picked, though one before it has gone',
+        (tester) async {
+      final p = withLayer();
+      p.uiState.activePane.value = Panel.effectControls.pane();
+      BridgeKeyframe key(int second) => BridgeKeyframe(
+            time: BridgeRational(num: second, den: 1),
+            value: second * 10,
+            interpIn: const BridgeSideInterp.linear(),
+            interpOut: const BridgeSideInterp.linear(),
+          );
+      final keys = ValueNotifier([for (var i = 0; i < 4; i++) key(i)]);
+      final fps = p.uiState.model.fps.round();
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 400,
+            height: 20,
+            child: FxKeyStripHost(
+              spanStart: 0,
+              spanFrames: fps * 4,
+              width: 400,
+              child: ValueListenableBuilder(
+                valueListenable: keys,
+                builder: (context, held, _) => FxKeyLane(
+                  rowKey: 'row',
+                  scalars: [BridgeScalar.keyframed(held)],
+                  onWrite: (next) => keys.value =
+                      (next.single as BridgeScalar_Keyframed).field0,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.pump();
+      await tester.tapAt(
+          tester.getTopLeft(find.byType(FxKeyLane)) + const Offset(200, 10));
+      await tester.pump();
+      keys.value = keys.value.sublist(1);
+      await tester.pump();
+      expect(p.uiState.deleteClaim?.call(), isTrue);
+      expect([for (final k in keys.value) k.value], [10, 30]);
+    });
+
     BridgeScalar opacityOf(LayerReference layer) =>
         layer.getTransform().opacity;
 
@@ -80,6 +130,47 @@ void main() {
           reason: 'turning animation on must not move the picture');
       expect(p.comp.frameAtTime(time: keys.single.time), 24,
           reason: 'the key landed on the playhead');
+    });
+
+    testWidgets('a key picked on one layer is not picked on the next',
+        (tester) async {
+      final p = withLayer();
+      final other = p.comp.addSolidLayer();
+      final info = p.layer.getInfo();
+      final middle = (info.inFrame + info.outFrame) ~/ 2;
+      for (final layer in [p.layer, other]) {
+        layer.setTransform(
+          prop: BridgeTransformProp.opacity,
+          value: BridgeScalar.keyframed([
+            for (final frame in [info.inFrame, middle])
+              BridgeKeyframe(
+                time: p.comp.timeOfFrame(frame: frame),
+                value: 50,
+                interpIn: const BridgeSideInterp.linear(),
+                interpOut: const BridgeSideInterp.linear(),
+              ),
+          ]),
+        );
+      }
+      p.uiState.activePane.value = Panel.effectControls.pane();
+      await mount(tester, p);
+      await tester.tap(find.byKey(const ValueKey('fx-lane-tf-opacity')),
+          warnIfMissed: false);
+      await tester.pump();
+      p.uiState.selectedLayer.value = other;
+      await tester.pump();
+      p.uiState.deleteClaim?.call();
+      int keys(LayerReference layer) =>
+          (opacityOf(layer) as BridgeScalar_Keyframed).field0.length;
+      expect(keys(other), 2);
+
+      p.uiState.selectedLayer.value = p.layer;
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('fx-lane-tf-opacity')),
+          warnIfMissed: false);
+      await tester.pump();
+      p.uiState.deleteClaim?.call();
+      expect(keys(p.layer), 1);
     });
 
     testWidgets('the stopwatch off keeps the value the curve reads there',
@@ -172,6 +263,9 @@ void main() {
       held = opacityOf(p.layer);
       expect(held, isA<BridgeScalar_Expression>());
       expect((held as BridgeScalar_Expression).field2, hasLength(1));
+
+      const bare = BridgeScalar.expression('5', BridgeExpressionLanguage.rhai);
+      expect(scalarWithValueAt(bare, 3, p.comp, 0), bare);
     });
 
     testWidgets('the arrows jump the playhead to the neighbouring keys',

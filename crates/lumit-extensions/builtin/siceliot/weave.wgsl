@@ -35,8 +35,6 @@ struct Params {
     paint: u32,
 };
 
-// ---- The SICELIOT texture helpers: the same text in every SICELIOT texture ----
-
 // A point in layer pixels turned by -angle about centre: the pattern turns.
 fn sx_turn(px: vec2<f32>, centre: vec2<f32>, degrees: f32) -> vec2<f32> {
     let d = px - centre;
@@ -46,16 +44,22 @@ fn sx_turn(px: vec2<f32>, centre: vec2<f32>, degrees: f32) -> vec2<f32> {
 
 fn sx_paint(c: vec4<f32>, uv: vec2<f32>) -> vec4<f32> {
     if (p.paint == 0u) {
-        return c * lumit_sample(uv).a;
+        return c * lumit_load(vec2<i32>(floor(uv * lumit_size()))).a;
     }
     return c;
 }
-// ---- The SICELIOT texture noise: the same text in every SICELIOT texture ----
 
 // A hash of a lattice cell and a salt, 0 to 1, seeded by Seed and the layer.
 fn sx_hash(c: vec2<i32>, salt: u32) -> f32 {
-    var h = (bitcast<u32>(c.x) * 0x8da6b343u) ^ (bitcast<u32>(c.y) * 0xd8163841u) ^ (salt * 0xcb1ab31fu);
-    h ^= (p.seed * 0x9e3779b9u) ^ lumit.seed;
+    return sx_salted(sx_key(c), salt);
+}
+
+fn sx_key(c: vec2<i32>) -> u32 {
+    return (bitcast<u32>(c.x) * 0x8da6b343u) ^ (bitcast<u32>(c.y) * 0xd8163841u) ^ (p.seed * 0x9e3779b9u) ^ lumit.seed;
+}
+
+fn sx_salted(key: u32, salt: u32) -> f32 {
+    var h = key ^ (salt * 0xcb1ab31fu);
     h ^= h >> 16u;
     h *= 0x7feb352du;
     h ^= h >> 15u;
@@ -63,38 +67,6 @@ fn sx_hash(c: vec2<i32>, salt: u32) -> f32 {
     h ^= h >> 16u;
     return f32(h >> 8u) / 16777216.0;
 }
-
-// Gradient noise, about -1 to 1, smooth to the second derivative.
-fn sx_perlin(q: vec2<f32>, salt: u32) -> f32 {
-    let i = vec2<i32>(floor(q));
-    let f = q - floor(q);
-    let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-    var v = array<f32, 4>(0.0, 0.0, 0.0, 0.0);
-    for (var k = 0; k < 4; k += 1) {
-        let o = vec2<i32>(k & 1, k >> 1);
-        let a = 6.2831853 * sx_hash(i + o, salt);
-        v[k] = dot(vec2<f32>(cos(a), sin(a)), f - vec2<f32>(o));
-    }
-    return mix(mix(v[0], v[1], u.x), mix(v[2], v[3], u.x), u.y) * 1.4142135;
-}
-
-// Octaves of gradient noise, each twice as fine and `rough` times as strong,
-// normalised to about -1 to 1. Each octave is shifted so no lattice lines meet.
-fn sx_fbm(q: vec2<f32>, octaves: i32, rough: f32, salt: u32) -> f32 {
-    var amp = 1.0;
-    var freq = 1.0;
-    var sum = 0.0;
-    var norm = 0.0;
-    for (var o = 0; o <= clamp(octaves, 0, 8); o += 1) {
-        let shift = vec2<f32>(f32(o) * 0.7548777, f32(o) * 0.5698403);
-        sum += sx_perlin(q * freq + shift, salt + u32(o) * 17u) * amp;
-        norm += amp;
-        amp *= rough;
-        freq *= 2.0;
-    }
-    return sum / max(norm, 1e-6);
-}
-
 
 struct Thread {
     colour: vec4<f32>,

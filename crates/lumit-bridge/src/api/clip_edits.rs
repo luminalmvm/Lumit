@@ -79,7 +79,7 @@ impl CompositionReference {
     }
 
     /// **Replace**: put the source from `source_in` over `clip`, which keeps
-    /// its row, its place and its length, as Overwrite would over that span.
+    /// its row, its place, its length and the dissolves either side of it.
     /// `Limit` when the file runs out first.
     #[frb(sync)]
     pub fn cut_replace(
@@ -205,11 +205,11 @@ impl LayerReference {
         let hold: Rational = rate.time_of_frame(hold_frames).map_err(bad)?.0;
         let resume = at_local.checked_add(hold).map_err(bad)?;
 
-        let mut map = self.retime_or_identity(&layer, in_local, out_local);
+        let mut map = self.retime_or_identity(&layer, in_local, out_local)?;
         // Split the curve where the freeze begins without changing it (the
         // razor's own move), so the moment held is exactly the moment that was
         // showing.
-        map.insert_key_preserving_shape(at_local);
+        map.cut_preserving_shape(at_local);
         let Animation::Keyframed(keys) = &mut map.animation else {
             return Err(BridgeError::NotRetimed);
         };
@@ -242,7 +242,7 @@ impl LayerReference {
         // the end is gone, and the span straddling the end is split there so
         // the part that survives is the part that was already drawn.
         if keys.last().is_some_and(|k| k.time > out_local) {
-            map.insert_key_preserving_shape(out_local);
+            map.cut_preserving_shape(out_local);
             if let Animation::Keyframed(keys) = &mut map.animation {
                 keys.retain(|k| k.time <= out_local);
             }

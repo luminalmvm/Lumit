@@ -190,7 +190,7 @@ Widget settingsRow(
   Widget control, {
   List<Widget> actions = const [],
 }) =>
-    _withSetting(t, control, HoverFill(
+    withSetting(t, control, HoverFill(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -238,7 +238,7 @@ Widget settingsRow(
       ),
     ));
 
-Widget _withSetting(LumitTheme t, Widget control, Widget row) {
+Widget withSetting(LumitTheme t, Widget control, Widget row) {
   if (control is! SettingControl) return row;
   final setting = control.setting;
   return _rightClick(
@@ -303,7 +303,7 @@ Widget storageKept(LumitTheme t) => StatefulBuilder(
                 return;
               }
               await forgetUnused(recent);
-              setState(() {});
+              if (context.mounted) setState(() {});
             },
             child: Text(l10n.clear, style: t.small),
           ),

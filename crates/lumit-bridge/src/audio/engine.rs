@@ -7,7 +7,12 @@ use super::{automation, heard, heard_at, lock, reopen, Cmd, Device};
 use lumit_audio::meter::Meters;
 use lumit_audio::{AudioEngine, ClockHandle};
 use std::sync::mpsc::Receiver;
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::Arc;
+
+#[cfg(not(target_arch = "wasm32"))]
+const QUIET_FOR: std::time::Duration = std::time::Duration::from_secs(15);
 
 type Opened = (ClockHandle, Arc<Meters>, u32);
 
@@ -35,8 +40,22 @@ pub(super) fn open(wanted: Option<String>, rx: Receiver<Cmd>) -> Option<Opened> 
         // The engine lives here for the session; each command is a plan swap
         // or an atomic store, or a start waiting a moment for its sound to
         // be ready — nothing that can block the realtime callback.
-        while let Ok(cmd) = rx.recv() {
-            apply(&engine, cmd);
+        let mut quiet = false;
+        loop {
+            match rx.recv_timeout(QUIET_FOR) {
+                Ok(cmd) => {
+                    engine.rouse();
+                    apply(&engine, cmd);
+                    quiet = false;
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    if quiet {
+                        engine.rest();
+                    }
+                    quiet = !engine.is_playing();
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
         }
     });
     ready_rx.recv().ok().flatten()
@@ -177,6 +196,13 @@ pub(super) fn prepare(work: impl FnOnce() + Send + 'static) {
     }
     #[cfg(target_arch = "wasm32")]
     spawn(work);
+}
+
+pub(super) type Prepare =
+    fn(uuid::Uuid, &std::sync::Arc<lumit_core::model::Document>, u64, bool) -> bool;
+
+pub(super) fn kept_alive(work: impl FnOnce() -> bool) -> bool {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or(false)
 }
 
 pub(super) fn stop(cancel: &std::sync::atomic::AtomicBool) {

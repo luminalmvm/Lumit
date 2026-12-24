@@ -7,13 +7,16 @@
 //! stacking maths happens in linear light where "add two lights" is physically
 //! correct — the same working format the colour golden test locks.
 
+use crate::OwnShaders;
 use crate::{ColourEngine, GpuContext};
 use glam::Mat4;
 
 mod accumulation;
 mod cut;
 mod display;
+mod edges;
 mod gas;
+mod gas_soft;
 mod join;
 mod kept;
 mod motion_blur;
@@ -489,6 +492,7 @@ struct PipelineSet {
     normal: wgpu::RenderPipeline,
     add: wgpu::RenderPipeline,
     multiply: wgpu::RenderPipeline,
+    uncovered: wgpu::RenderPipeline,
     plus: wgpu::RenderPipeline,
     erase: wgpu::RenderPipeline,
     snapshot: wgpu::RenderPipeline,
@@ -556,20 +560,18 @@ pub struct Compositor {
     white: wgpu::Texture,
     /// Bound at binding 4 when a layer needs no dst snapshot.
     black: wgpu::Texture,
-    /// The last multisample attachment and the ledger's charge for it, kept
+    /// The last multisample attachments and the ledger's charge for them, kept
     /// for the next composite of the same shape.
-    kept: std::sync::Mutex<Option<(wgpu::Texture, Option<lumit_budget::Reservation>)>>,
+    kept: std::sync::Mutex<Vec<(wgpu::Texture, Option<lumit_budget::Reservation>)>>,
     /// The motion blur's scratch, kept for the next blurring layer.
-    mb_kept: std::sync::Mutex<Option<([wgpu::Texture; 3], Option<lumit_budget::Reservation>)>>,
+    mb_kept: std::sync::Mutex<Vec<([wgpu::Texture; 3], Option<lumit_budget::Reservation>)>>,
     joins: join::Joins,
     gases: gas::Gases,
 }
 
 impl Compositor {
     pub fn new(ctx: &GpuContext) -> Self {
-        let shader = ctx
-            .device
-            .create_shader_module(wgpu::include_wgsl!("composite.wgsl"));
+        let shader = ctx.device.own_shader(wgpu::include_wgsl!("composite.wgsl"));
         let layout = ctx
             .device
             .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -841,8 +843,8 @@ impl Compositor {
             sampler,
             white,
             black,
-            kept: std::sync::Mutex::new(None),
-            mb_kept: std::sync::Mutex::new(None),
+            kept: std::sync::Mutex::default(),
+            mb_kept: std::sync::Mutex::default(),
             joins: Default::default(),
             gases: Default::default(),
         }

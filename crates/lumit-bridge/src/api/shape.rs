@@ -491,7 +491,12 @@ pub(crate) fn write_entries(
                 })
             }
             BridgeShapeEntryKind::Modifier(m) => {
-                ShapeEntry::Modifier(m.write(mods.iter().find(|p| p.id == m.id).copied(), offset)?)
+                let previous = mods.iter().find(|p| p.id == m.id).copied();
+                let written = m.write(previous, offset)?;
+                ShapeEntry::Modifier(match previous {
+                    Some(previous) => crate::expr_notes::keep(previous, written),
+                    None => written,
+                })
             }
             BridgeShapeEntryKind::Group(g) => {
                 open.push((
@@ -560,6 +565,7 @@ impl LayerReference {
     ) -> Result<(), BridgeError> {
         self.edit_shape_item(id, time, |item, time| {
             item.path = item.path_at(time.to_f64()).into_owned();
+            item.path_keys.clear();
             item.primitive = None;
         })
     }
@@ -609,27 +615,27 @@ impl LayerReference {
         let mut ops = self.shape_ops(&layer, before, kept);
         let mut copies = Vec::new();
         for (n, part) in parts.enumerate() {
-            let mut copy = layer.clone();
-            copy.id = Uuid::now_v7();
+            let mut copy =
+                lumit_core::edits::layer_copy(&layer).ok_or(BridgeError::InvalidLayer)?;
             copy.name = format!("{} {}", layer.name, n + 2);
-            for effect in &mut copy.effects {
-                effect.id = Uuid::now_v7();
-            }
-            lumit_core::grade::versions::respawn(&mut copy.grade_versions);
-            // The new layer's picture is its own art's box, so its position
+            // The new layer's picture is its own art's box, so its anchor
             // follows that box's corner from the one the art was drawn in,
             // and its masks stay on the art.
             let shift = lumit_core::shape::corner_shift(before, &part);
             for (property, delta) in [
-                (&mut copy.transform.position_x, shift.0),
-                (&mut copy.transform.position_y, shift.1),
+                (&mut copy.transform.anchor_x, shift.0),
+                (&mut copy.transform.anchor_y, shift.1),
             ] {
-                if let lumit_core::anim::Animation::Static(value) = property.animation {
-                    property.animation = lumit_core::anim::Animation::Static(value + delta);
-                }
+                lumit_text::restyle::nudge(property, -delta);
             }
             if let Some(masks) = lumit_core::shape::masks_on_art(&copy.masks, shift) {
                 copy.masks = masks;
+            }
+            if let Some(paint) = lumit_core::shape::paint_on_art(&copy.paint, shift) {
+                copy.paint = paint;
+            }
+            if let Some(puppet) = lumit_core::shape::puppet_on_art(copy.puppet.as_ref(), shift) {
+                copy.puppet = Some(puppet);
             }
             copy.kind = lumit_core::model::LayerKind::Shape { contents: part };
             copies.push(copy);
@@ -659,13 +665,14 @@ impl LayerReference {
             .map_err(|_| BridgeError::InvalidTime)?
             .0
             .to_f64();
+        let t = lumit_core::group::retime::GroupClocks::new(&comp).comp_time(layer.id, t);
         let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
         let (contents, origin) = match &layer.kind {
             LayerKind::Text { document } => {
                 crate::outlines::text_art(self, &layer, document, t, lt)?
             }
             LayerKind::Shape { contents } => {
-                let corner = lumit_core::shape::contents_bounds(contents, lt);
+                let corner = lumit_core::shape::contents_bounds(contents, 0.0);
                 let (x0, y0, ..) = corner.ok_or(BridgeError::NothingToConvert)?;
                 (contents.clone(), (x0, y0))
             }
@@ -691,7 +698,7 @@ impl LayerReference {
         if contents.is_empty() {
             return Err(BridgeError::NothingToConvert);
         }
-        crate::outlines::add_above(self, contents, origin, apart, lt)
+        crate::outlines::add_above(self, contents, origin, apart)
     }
 
     /// Whether this layer reads an Illustrator file, so Shapes from vector

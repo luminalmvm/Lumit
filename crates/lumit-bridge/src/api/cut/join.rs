@@ -15,6 +15,10 @@ use lumit_core::sequence::Fade;
 #[frb(ignore)]
 fn joined(a: &Clip, b: &Clip) -> Option<Clip> {
     let near = |x: f64, y: f64| (x - y).abs() < 1e-9;
+    let versions = |clip: &Clip| -> Vec<String> {
+        let kept = clip.grade_versions.iter().flat_map(|g| &g.versions);
+        kept.map(|v| v.name.clone()).collect()
+    };
     let meet = a.place_end() == b.place_start && a.source_out == b.source_in;
     let plain = a.retime.is_none() && b.retime.is_none();
     let open =
@@ -28,16 +32,22 @@ fn joined(a: &Clip, b: &Clip) -> Option<Clip> {
         && a.blend == b.blend
         && a.label == b.label
         && a.takes == b.takes
+        && versions(a) == versions(b)
         && a.extra == b.extra;
     if a.source != b.source || !meet || !plain || !open || !alike {
         return None;
     }
     // The later piece's keys sit on its own clock, which starts where `a`'s
     // ends.
-    let mut later = b.effects.clone();
+    let stack = |clip: &Clip| -> Vec<EffectInstance> {
+        clip.effects.iter().chain(&clip.inputs).cloned().collect()
+    };
+    let mut later = stack(b);
     lumit_core::preset::shift_keys(&mut later, a.place_duration);
-    let same = a.effects.len() == later.len()
-        && a.effects.iter().zip(&later).all(|(x, y)| {
+    let earlier = stack(a);
+    let same = a.effects.len() == b.effects.len()
+        && earlier.len() == later.len()
+        && earlier.iter().zip(&later).all(|(x, y)| {
             *x == EffectInstance {
                 id: x.id,
                 ..y.clone()
@@ -144,5 +154,22 @@ impl CompositionReference {
     #[frb(sync)]
     pub fn cut_join(&self, clips: Vec<Uuid>, linked: bool) -> Result<BridgeCutResult, BridgeError> {
         cut(self, |edit| edit.join(&clips, linked))
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn halves_whose_template_settings_differ_stay_apart() {
+        let r = |n: i64| Rational::new(n, 1).unwrap();
+        let mut whole = Clip::new(ClipSource::Comp(Uuid::now_v7()), r(0), r(8), r(0), r(8));
+        whole.inputs = lumit_core::fx::builtins::instantiate("glow");
+        let (a, mut b) = whole.cut(r(4)).unwrap();
+        assert!(joined(&a, &b).is_some());
+        b.inputs = lumit_core::fx::builtins::instantiate("curves");
+        assert!(joined(&a, &b).is_none());
     }
 }

@@ -37,10 +37,11 @@ pub(crate) fn add(
 ) {
     let named = crate::cloud::take_maps(draws, doc, comp, t, pixels_by_layer);
     let volumes = crate::sim::smoke::volumes(doc, comp, t);
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
     let clouded: Vec<uuid::Uuid> = comp
         .layers
         .iter()
-        .filter(|l| crate::cloud::is_cloud_at(l, t))
+        .filter(|l| crate::cloud::is_cloud_at(l, clocks.comp_time(l.id, t)))
         .map(|l| l.id)
         .collect();
     // A smoke layer's own picture never shows, only its box does.
@@ -147,6 +148,17 @@ pub(crate) fn peel(layers: &[CompLayerDraw]) -> (Option<&HazeLights>, &[CompLaye
         )) => (Some(lights), below),
         _ => (None, layers),
     }
+}
+
+pub(crate) fn lens(
+    pose: &lumit_core::model::CameraPose,
+) -> Option<lumit_gpu::fx::volumetric::lens::HazeLens> {
+    let zoom = pose.zoom.max(1.0);
+    pose.dof
+        .map(|dof| lumit_gpu::fx::volumetric::lens::HazeLens {
+            reach: (lumit_core::camera::coc_per_zoom(&dof, zoom) * zoom / 2.0) as f32,
+            focus: (dof.focus_distance / zoom) as f32,
+        })
 }
 
 impl Realiser<'_> {
@@ -359,12 +371,7 @@ impl Realiser<'_> {
         let lots = lumit_gpu::fx::volumetric::MAX_VOLUMES;
         let extra = boxes.len().saturating_sub(1) / lots;
         let zoom = pose.zoom.max(1.0);
-        let lens = pose
-            .dof
-            .map(|dof| lumit_gpu::fx::volumetric::lens::HazeLens {
-                reach: (lumit_core::camera::coc_per_zoom(&dof, zoom) * zoom / 2.0) as f32,
-                focus: (dof.focus_distance / zoom) as f32,
-            });
+        let lens = lens(&pose);
         let base = lumit_gpu::fx::volumetric::HazeOp {
             eye: v(pose.position),
             right: v(right),

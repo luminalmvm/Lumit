@@ -64,47 +64,47 @@ struct Params {
 @group(0) @binding(6) var<storage, read> tables: array<f32>;
 @group(0) @binding(7) var<storage, read> cubes: array<vec4<f32>>;
 
+fn three(at: u32, i: vec3<u32>) -> vec3<f32> {
+    let k = at + i * 3u + vec3<u32>(0u, 1u, 2u);
+    return vec3<f32>(tables[k.x], tables[k.y], tables[k.z]);
+}
+
 // == tables::curve_at. Log exposure -3 to 4 across the samples.
-fn curve_at(at: u32, c: u32, x: f32) -> f32 {
+fn curve_at(at: u32, x: vec3<f32>) -> vec3<f32> {
     let n = f32(p.curve_n - 1u);
-    let t = clamp((x - -3.0) / 7.0 * n, 0.0, n);
-    let i = min(u32(floor(t)), p.curve_n - 2u);
-    let f = t - f32(i);
-    let a = tables[at + i * 3u + c];
-    return a + (tables[at + (i + 1u) * 3u + c] - a) * f;
+    let t = clamp((x - -3.0) / 7.0 * n, vec3<f32>(0.0), vec3<f32>(n));
+    let i = min(vec3<u32>(floor(t)), vec3<u32>(p.curve_n - 2u));
+    let a = three(at, i);
+    return a + (three(at, i + 1u) - a) * (t - vec3<f32>(i));
 }
 
-fn grain_at(c: u32, d: f32, top: f32) -> f32 {
+fn grain_at(d: vec3<f32>) -> vec3<f32> {
     let n = f32(p.grain_n - 1u);
-    let t = clamp(d / max(top, 1e-6) * n, 0.0, n);
-    let i = min(u32(floor(t)), p.grain_n - 2u);
-    let f = t - f32(i);
-    let a = tables[p.at_grain + i * 3u + c];
-    return a + (tables[p.at_grain + (i + 1u) * 3u + c] - a) * f;
+    let t = clamp(d / max(p.top.xyz, vec3<f32>(1e-6)) * n, vec3<f32>(0.0), vec3<f32>(n));
+    let i = min(vec3<u32>(floor(t)), vec3<u32>(p.grain_n - 2u));
+    let a = three(p.at_grain, i);
+    return a + (three(p.at_grain, i + 1u) - a) * (t - vec3<f32>(i));
 }
 
-fn cube_row(at: u32, i: vec3<u32>, f: f32) -> vec3<f32> {
-    let k = at + (i.z * p.lut_n + i.y) * p.lut_n + i.x;
+fn cube_row(k: u32, f: f32) -> vec3<f32> {
     return mix(cubes[k].rgb, cubes[k + 1u].rgb, f);
 }
 
 // == tables::cube_at: trilinear, red fastest.
 fn cube_at(at: u32, low: vec3<f32>, top: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
     let n = f32(p.lut_n - 1u);
-    var i = vec3<u32>(0u);
-    var f = vec3<f32>(0.0);
-    for (var c = 0u; c < 3u; c++) {
-        let t = clamp((d[c] - low[c]) / max(top[c] - low[c], 1e-6) * n, 0.0, n);
-        i[c] = min(u32(floor(t)), p.lut_n - 2u);
-        f[c] = t - f32(i[c]);
-    }
-    let near = mix(cube_row(at, i, f.x), cube_row(at, i + vec3<u32>(0u, 1u, 0u), f.x), f.y);
-    let far = mix(cube_row(at, i + vec3<u32>(0u, 0u, 1u), f.x), cube_row(at, i + vec3<u32>(0u, 1u, 1u), f.x), f.y);
+    let t = clamp((d - low) / max(top - low, vec3<f32>(1e-6)) * n, vec3<f32>(0.0), vec3<f32>(n));
+    let i = min(vec3<u32>(floor(t)), vec3<u32>(p.lut_n - 2u));
+    let f = t - vec3<f32>(i);
+    let k = at + (i.z * p.lut_n + i.y) * p.lut_n + i.x;
+    let next = k + p.lut_n * p.lut_n;
+    let near = mix(cube_row(k, f.x), cube_row(k + p.lut_n, f.x), f.y);
+    let far = mix(cube_row(next, f.x), cube_row(next + p.lut_n, f.x), f.y);
     return mix(near, far, f.z);
 }
 
-fn log_e(v: f32) -> f32 {
-    return log(max(v, 0.0) + 1e-10) * 0.4342944819;
+fn log_e(v: vec3<f32>) -> vec3<f32> {
+    return log(max(v, vec3<f32>(0.0)) + 1e-10) * 0.4342944819;
 }
 
 fn inside(xy: vec2<i32>) -> bool {
@@ -147,7 +147,8 @@ fn film_expose(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let pos = vec2<f32>(xy) + vec2<f32>(0.5);
     var d = 1.0;
-    for (var i = 0u; i < 16u; i = i + 1u) {
+    let spots = select(0u, 16u, p.dust_depth[0].x > 0.0);
+    for (var i = 0u; i < spots; i = i + 1u) {
         let depth = p.dust_depth[i >> 2u][i & 3u];
         if (depth > 0.0) {
             let q = p.dust[i];
@@ -185,11 +186,8 @@ fn film_couple(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let e = textureLoad(src, xy, 0);
-    var silver = vec3<f32>(0.0);
-    for (var c = 0u; c < 3u; c++) {
-        let d = curve_at(p.at_curve, c, log_e(e[c]) * p.gamma);
-        silver[c] = select(d, p.top[c] - d, (p.flags & 2u) != 0u);
-    }
+    let d = curve_at(p.at_curve, log_e(e.rgb) * p.gamma);
+    let silver = select(d, p.top.xyz - d, (p.flags & 2u) != 0u);
     let held = silver.x * p.cpl0.xyz + silver.y * p.cpl1.xyz + silver.z * p.cpl2.xyz;
     textureStore(dst, xy, vec4<f32>(held, 1.0));
 }
@@ -209,17 +207,18 @@ fn film_noise(@builtin(global_invocation_id) gid: vec3<u32>) {
     let own = sqrt(p.grain_colour);
     let mono = sqrt(1.0 - p.grain_colour);
     let gx = i32(floor(f32(xy.x) * p.grain_x));
-    let both = normal(3u, gx, xy.y);
-    let n = vec3<f32>(
-        own * normal(0u, gx, xy.y) + mono * both,
-        own * normal(1u, gx, xy.y) + mono * both,
-        own * normal(2u, gx, xy.y) + mono * both,
-    );
+    var n = vec3<f32>(0.0);
+    if (own > 0.0) {
+        n = own * vec3<f32>(normal(0u, gx, xy.y), normal(1u, gx, xy.y), normal(2u, gx, xy.y));
+    }
+    if (mono > 0.0) {
+        n += mono * normal(3u, gx, xy.y);
+    }
     textureStore(dst, xy, vec4<f32>(n, 1.0));
 }
 
-fn sigma(c: u32, d: f32) -> f32 {
-    return sqrt(max(grain_at(c, d, p.top[c]), 0.0)) * p.grain;
+fn sigma(d: vec3<f32>) -> vec3<f32> {
+    return sqrt(max(grain_at(d), vec3<f32>(0.0))) * p.grain;
 }
 
 fn to_rec709(m0: vec4<f32>, m1: vec4<f32>, m2: vec4<f32>, v: vec3<f32>) -> vec3<f32> {
@@ -232,52 +231,49 @@ fn to_rec709(m0: vec4<f32>, m1: vec4<f32>, m2: vec4<f32>, v: vec3<f32>) -> vec3<
 
 fn shown(e: vec3<f32>, corr: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     let grain_on = (p.flags & 4u) != 0u;
+    let slope = max(p.slope.xyz, vec3<f32>(1e-3));
     if (p.shown == 3u) {
         var out = e * 0.184;
         if (grain_on) {
-            for (var c = 0u; c < 3u; c++) {
-                let d = p.grey[c] + p.slope[c] * (log(max(e[c], 1e-10)) * 0.4342944819);
-                out[c] *= pow(10.0, sigma(c, d) * n[c] / max(p.slope[c], 1e-3));
-            }
+            let d = p.grey.xyz + p.slope.xyz * (log(max(e, vec3<f32>(1e-10))) * 0.4342944819);
+            out *= pow(vec3<f32>(10.0), sigma(d) * n / slope);
         }
         return out;
     }
+    let x = log_e(e);
     var d = vec3<f32>(0.0);
-    for (var c = 0u; c < 3u; c++) {
-        let x = log_e(e[c]);
-        if ((p.flags & 1u) != 0u) {
-            d[c] = curve_at(p.at_curve0, c, (x - corr[c]) * p.gamma);
-        } else {
-            d[c] = curve_at(p.at_curve, c, x * p.gamma);
-        }
-        if (grain_on) {
-            d[c] += sigma(c, d[c]) * n[c];
-        }
+    if ((p.flags & 1u) != 0u) {
+        d = curve_at(p.at_curve0, (x - corr) * p.gamma);
+    } else {
+        d = curve_at(p.at_curve, x * p.gamma);
+    }
+    if (grain_on) {
+        d += sigma(d) * n;
     }
     var out = vec3<f32>(0.0);
-    if (p.shown == 0u) {
-        let lp = cube_at(0u, vec3<f32>(p.dfloor), p.top.xyz, d);
-        var dp = vec3<f32>(0.0);
-        for (var c = 0u; c < 3u; c++) {
-            dp[c] = curve_at(p.at_print_curve, c, (lp[c] + p.print_gain[c]) * p.print_gamma);
+    if (p.shown == 1u) {
+        out = to_rec709(p.inv0, p.inv1, p.inv2, pow(vec3<f32>(10.0), (d - p.grey.xyz) / slope));
+    } else {
+        if (p.shown == 0u) {
+            let lp = cube_at(0u, vec3<f32>(p.dfloor), p.top.xyz, d);
+            d = curve_at(p.at_print_curve, (lp + p.print_gain.xyz) * p.print_gamma);
         }
-        let xyz = pow(vec3<f32>(10.0), cube_at(p.lut_n * p.lut_n * p.lut_n, p.scan_low.xyz, p.scan_top.xyz, dp));
-        out = to_rec709(p.out0, p.out1, p.out2, xyz);
-    } else if (p.shown == 2u) {
         let xyz = pow(vec3<f32>(10.0), cube_at(p.lut_n * p.lut_n * p.lut_n, p.scan_low.xyz, p.scan_top.xyz, d));
         out = to_rec709(p.out0, p.out1, p.out2, xyz);
-    } else {
-        var v = vec3<f32>(0.0);
-        for (var c = 0u; c < 3u; c++) {
-            v[c] = pow(10.0, (d[c] - p.grey[c]) / max(p.slope[c], 1e-3));
-        }
-        out = to_rec709(p.inv0, p.inv1, p.inv2, v);
     }
     return in_gamut(out);
 }
 
-// == cpu::develop. aux_a is the couplers' hold, aux_b the grain's draw; each
-// bound to src and unread when its part is off.
+fn weaving() -> bool {
+    return p.weave.x != 0.0 || p.weave.y != 0.0;
+}
+
+fn mixed(xy: vec2<i32>, px: vec4<f32>) -> vec4<f32> {
+    return textureLoad(orig, xy, 0) * (1.0 - p.weave.z) + px * p.weave.z;
+}
+
+// == cpu::develop, and cpu::finish too while the gate is still. aux_a is the
+// couplers' hold, aux_b the grain's draw; bound to src and unread when off.
 @compute @workgroup_size(8, 8)
 fn film_develop(@builtin(global_invocation_id) gid: vec3<u32>) {
     let xy = vec2<i32>(gid.xy);
@@ -293,7 +289,11 @@ fn film_develop(@builtin(global_invocation_id) gid: vec3<u32>) {
     if ((p.flags & 4u) != 0u) {
         n = textureLoad(aux_b, xy, 0).rgb;
     }
-    textureStore(dst, xy, vec4<f32>(shown(e.rgb, corr, n) * e.a, e.a));
+    var px = vec4<f32>(shown(e.rgb, corr, n) * e.a, e.a);
+    if (!weaving()) {
+        px = mixed(xy, px);
+    }
+    textureStore(dst, xy, px);
 }
 
 // == cpu::finish: the gate's place, edges held, then the Mix.
@@ -304,9 +304,9 @@ fn film_finish(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let size = vec2<i32>(textureDimensions(src));
-    var px = vec4<f32>(0.0);
-    if (p.weave.x == 0.0 && p.weave.y == 0.0) {
-        px = textureLoad(src, xy, 0);
+    var out = vec4<f32>(0.0);
+    if (!weaving()) {
+        out = textureLoad(src, xy, 0);
     } else {
         let s = vec2<f32>(xy) - p.weave.xy;
         let f0 = floor(s);
@@ -319,8 +319,7 @@ fn film_finish(@builtin(global_invocation_id) gid: vec3<u32>) {
         let d = textureLoad(src, clamp(i0 + vec2<i32>(1, 1), vec2<i32>(0), hi), 0);
         let top = a + (b - a) * f.x;
         let bottom = c + (d - c) * f.x;
-        px = top + (bottom - top) * f.y;
+        out = mixed(xy, top + (bottom - top) * f.y);
     }
-    let o = textureLoad(orig, xy, 0);
-    textureStore(dst, xy, o * (1.0 - p.weave.z) + px * p.weave.z);
+    textureStore(dst, xy, out);
 }

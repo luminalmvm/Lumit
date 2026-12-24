@@ -11,8 +11,8 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use super::{
-    frame_span, letterbox_resize_f32, pack_frame, pack_frame_f32, AlphaMode, AudioLayout, Channels,
-    ColourTransform, Crop, ExportSpec,
+    frame_span, letterbox_resize_f32, pack_frame, pack_frame_f32, pack_whole, AlphaMode,
+    AudioLayout, Channels, ColourTransform, Crop, ExportSpec,
 };
 use crate::mix::graph::{build_graph, GraphInfo};
 use crate::mix::jobs::AudioJob;
@@ -55,7 +55,8 @@ impl Span {
     /// The comp frame under output frame `n`: exact when the rates match
     /// (the rounding is then of an integer), nearest otherwise.
     pub(super) fn source(&self, n: usize) -> usize {
-        let src = self.first + ((n as f64) * self.fps / self.out_fps).round() as usize;
+        let src = self.first
+            + lumit_core::pixels::nearest_frame(n as f64 / self.out_fps, self.fps) as usize;
         src.min(self.end.saturating_sub(1))
     }
 }
@@ -210,6 +211,15 @@ impl Pack {
         }
     }
 
+    pub(super) fn leaves_alone(&self) -> bool {
+        let straight = self.channels == Channels::RgbAlpha && self.alpha == AlphaMode::Straight;
+        self.size == self.cropped && self.cropped == self.comp && self.colour.is_none() && !straight
+    }
+
+    pub(super) fn carries_alpha(&self) -> bool {
+        self.channels == Channels::RgbAlpha
+    }
+
     pub(super) fn frame<C: Channel>(&self, px: Vec<C>) -> Vec<u8> {
         let px = self.crop.apply(px, self.comp.0, self.comp.1, 4);
         let px = if self.size == self.cropped {
@@ -224,6 +234,10 @@ impl Pack {
                 self.resample,
             )
         };
+        let straight = self.channels == Channels::RgbAlpha && self.alpha == AlphaMode::Straight;
+        if self.colour.is_none() && !straight {
+            return pack_whole(px, self.channels == Channels::Rgb);
+        }
         pack_frame(&px, self.channels, self.alpha, self.colour.as_ref())
     }
 
@@ -243,5 +257,37 @@ impl Pack {
             )
         };
         pack_frame_f32(&px, self.channels, self.alpha)
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::super::tests::{solid_doc, spec};
+    use super::super::{fps_rational, ExportFormat};
+    use super::*;
+
+    #[test]
+    fn a_fast_composition_loops_at_a_rate_browsers_play() {
+        let (doc, id) = solid_doc(32, 16);
+        let mut comp = doc.comp(id).unwrap().clone();
+        let rate = |comp: &Composition, format| Span::of(comp, &spec(format, 32, 16)).out_fps;
+        let webp = ExportFormat::Webp { lossless: false };
+        for (fps, gif, web) in [(50, 50.0, 50.0), (60, 50.0, 60.0), (120, 50.0, 60.0)] {
+            comp.frame_rate = lumit_core::time::FrameRate::new(fps, 1).unwrap();
+            assert_eq!(rate(&comp, ExportFormat::Gif), gif);
+            assert_eq!(rate(&comp, webp), web);
+        }
+    }
+
+    #[test]
+    fn fps_rational_keeps_fractional_rates_exact() {
+        assert_eq!(fps_rational(60.0), (60, 1));
+        assert_eq!(fps_rational(29.97), (30_000, 1001));
+        assert_eq!(fps_rational(24_000.0 / 1001.0), (24_000, 1001));
+        assert_eq!(fps_rational(59.94), (60_000, 1001));
+        assert_eq!(fps_rational(12.5), (25, 2));
+        assert_eq!(fps_rational(1.0), (1, 1));
+        assert_eq!(fps_rational(0.0), (1, 1), "clamped, never zero");
     }
 }

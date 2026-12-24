@@ -32,6 +32,8 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::api::BridgeError;
 
+const HIDDEN: &str = "portfolio.open";
+
 /// Where a binding is live. Mirrors `lumit_keymap::KeyContext` across the seam.
 #[frb(non_opaque)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -226,7 +228,7 @@ pub fn keymap_groups() -> Vec<BridgeKeymapGroup> {
                     .map(|b| (b.context, &b.action))
                     .chain(km.unbound.iter().map(|(c, a)| (*c, a)));
                 for (c, action) in known {
-                    if c == *context && !actions.contains(action) {
+                    if c == *context && action.0 != HIDDEN && !actions.contains(action) {
                         actions.push(action.clone());
                     }
                 }
@@ -253,6 +255,7 @@ pub fn keymap_search(query: String) -> Vec<BridgeKeyBinding> {
     with_keymap(|km| {
         km.search(&query)
             .into_iter()
+            .filter(|b| b.action.0 != HIDDEN)
             .map(|b| BridgeKeyBinding {
                 context: b.context.into(),
                 action: b.action.0.clone(),
@@ -345,7 +348,7 @@ pub fn keymap_unbind(context: BridgeKeyContext, action: String) -> Vec<BridgeKey
     keymap_groups()
 }
 
-/// Put one action back to the chord the shipped default gives it, and hand
+/// Put one action back to the chords the shipped default gives it, and hand
 /// back the table. Nothing else in the map is touched — this is the per-row
 /// reset, not [`keymap_load_preset`]. Always the Lumit default: "reset" on a
 /// settings row means "what the app ships with", whichever preset was loaded
@@ -353,11 +356,18 @@ pub fn keymap_unbind(context: BridgeKeyContext, action: String) -> Vec<BridgeKey
 pub fn keymap_reset_binding(context: BridgeKeyContext, action: String) -> Vec<BridgeKeymapGroup> {
     let action = ActionId(action);
     let ctx: KeyContext = context.into();
-    match lumit_keymap::defaults::default_keymap()
-        .binding_for(ctx, &action)
-        .cloned()
-    {
-        Some(chord) => with_keymap(|km| km.rebind_action(ctx, &action, chord)),
+    let mut chords = lumit_keymap::defaults::default_keymap()
+        .bindings
+        .into_iter()
+        .filter(|b| b.context == ctx && b.action == action)
+        .map(|b| b.chord);
+    match chords.next() {
+        Some(chord) => with_keymap(|km| {
+            km.rebind_action(ctx, &action, chord);
+            for chord in chords {
+                km.bind(ctx, chord, action.clone());
+            }
+        }),
         // The default does not bind it, so "reset" means unbound.
         None => return keymap_unbind(context, action.0),
     }

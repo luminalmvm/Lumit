@@ -673,8 +673,8 @@ mixin _GradePrimaries on _GradeModel {
         r: s.r,
         g: s.g,
         b: s.b,
-        temperature: _float('temperature'),
-        tint: _float('tint'),
+        temperature: _float('temperature', _node),
+        tint: _float('tint', _node),
       );
 
   void _neutralLive(DropperSample s) {

@@ -311,6 +311,11 @@ pub trait Host {
         None
     }
 
+    fn source_size(&self, comp: Uuid, layer: &Layer) -> Option<(u32, u32)> {
+        let _ = (comp, layer);
+        None
+    }
+
     fn footage_info(&self, item: Uuid) -> Option<FootageInfo> {
         let _ = item;
         None
@@ -504,6 +509,14 @@ pub struct Action {
 /// what it did. Its paths go wherever they say, as the caller is the person.
 pub fn dispatch(host: &dyn Host, name: &str, args: Value) -> Result<Value, ScriptError> {
     commands::run(host, None, name, args)
+}
+
+pub fn dispatch_without_files(
+    host: &dyn Host,
+    name: &str,
+    args: Value,
+) -> Result<Value, ScriptError> {
+    commands::run(host, Some(&reach::Reach::default()), name, args)
 }
 
 /// Run `run` as one undo step: whatever it commits is undone together, and

@@ -122,6 +122,7 @@ impl MoodLighting {
             },
             inv_scale,
             block,
+            corner: [0; 2],
             z: self.drift / 360.0,
             intensity: (self.intensity / 100.0).max(0.0),
             light: [self.light[0], self.light[1], self.light[2]],
@@ -137,6 +138,15 @@ impl MoodLighting {
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
         }
     }
+
+    #[must_use]
+    pub fn packed_in(p: Params<'_>) -> cpu::MoodLightingParams {
+        let [x, y, ..] = crate::fx::schema::frame_rect(p).unwrap_or_default();
+        cpu::MoodLightingParams {
+            corner: [x, y].map(|v| v.round() as u32),
+            ..Self::read(p).packed()
+        }
+    }
 }
 
 pub struct MoodLightingDef;
@@ -147,6 +157,6 @@ impl EffectDef for MoodLightingDef {
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
-        cpu::mood_lighting(rgba, w, h, &MoodLighting::read(p).packed());
+        cpu::mood_lighting(rgba, w, h, &MoodLighting::packed_in(p));
     }
 }

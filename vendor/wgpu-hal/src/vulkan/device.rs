@@ -352,7 +352,12 @@ impl gpu_alloc::MemoryDevice<vk::DeviceMemory> for super::DeviceShared {
 
     unsafe fn deallocate_memory(&self, memory: vk::DeviceMemory) {
         let mut gone = Vec::new();
-        self.kept_memory.lock().give_back(memory, &mut gone);
+        let mut kept_memory = self.kept_memory.lock();
+        if kept_memory.is_mapped(memory) {
+            unsafe { self.raw.unmap_memory(memory) };
+        }
+        kept_memory.give_back(memory, &mut gone);
+        drop(kept_memory);
         self.free_device_memory(gone);
     }
 
@@ -366,8 +371,11 @@ impl gpu_alloc::MemoryDevice<vk::DeviceMemory> for super::DeviceShared {
             self.raw
                 .map_memory(*memory, offset, size, vk::MemoryMapFlags::empty())
         } {
-            Ok(ptr) => Ok(ptr::NonNull::new(ptr.cast::<u8>())
-                .expect("Pointer to memory mapping must not be null")),
+            Ok(ptr) => {
+                self.kept_memory.lock().set_mapped(*memory, true);
+                Ok(ptr::NonNull::new(ptr.cast::<u8>())
+                    .expect("Pointer to memory mapping must not be null"))
+            }
             Err(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY) => {
                 Err(gpu_alloc::DeviceMapError::OutOfDeviceMemory)
             }
@@ -380,6 +388,7 @@ impl gpu_alloc::MemoryDevice<vk::DeviceMemory> for super::DeviceShared {
     }
 
     unsafe fn unmap_memory(&self, memory: &mut vk::DeviceMemory) {
+        self.kept_memory.lock().set_mapped(*memory, false);
         unsafe { self.raw.unmap_memory(*memory) };
     }
 
@@ -853,11 +862,12 @@ impl super::Device {
     ///
     /// - Vulkan (with VK_KHR_external_memory_win32)
     /// - The `d3d11_shared_handle` must be valid and respecting `desc`
-    /// - `VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D11_TEXTURE_BIT` flag is used because we need to hold a reference to the handle
+    /// - `kind` must be `D3D11_TEXTURE` for an NT handle and `D3D11_TEXTURE_KMT` for a legacy one
     #[cfg(windows)]
     pub unsafe fn texture_from_d3d11_shared_handle(
         &self,
         d3d11_shared_handle: windows::Win32::Foundation::HANDLE,
+        kind: vk::ExternalMemoryHandleTypeFlags,
         desc: &crate::TextureDescriptor,
     ) -> Result<super::Texture, crate::DeviceError> {
         if !self
@@ -870,13 +880,13 @@ impl super::Device {
         }
 
         let mut external_memory_image_info = vk::ExternalMemoryImageCreateInfo::default()
-            .handle_types(vk::ExternalMemoryHandleTypeFlags::D3D11_TEXTURE);
+            .handle_types(kind);
 
         let image =
             self.create_image_without_memory(desc, Some(&mut external_memory_image_info))?;
 
         let mut import_memory_info = vk::ImportMemoryWin32HandleInfoKHR::default()
-            .handle_type(vk::ExternalMemoryHandleTypeFlags::D3D11_TEXTURE)
+            .handle_type(kind)
             .handle(d3d11_shared_handle.0 as _);
         let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image.raw);
 

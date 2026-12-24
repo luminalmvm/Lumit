@@ -40,8 +40,18 @@ fn playback(mode: BridgePlaybackMode, last: u64) -> Playback {
         pending_audio: None,
         skipped: 0,
         present_costs: crate::playback::CostWindow::default(),
+        showing: None,
+        tracing: false,
         pace_reported: std::time::Instant::now(),
     }
+}
+
+#[test]
+fn drawing_goes_on_while_a_picture_is_on_its_way() {
+    let mut p = playback(BridgePlaybackMode::EveryFrame, 100);
+    assert!(p.may_draw_on());
+    p.ended = true;
+    assert!(!p.may_draw_on(), "nothing is left to draw");
 }
 
 /// **The pacing regression, on the present side.** Renders are free to run

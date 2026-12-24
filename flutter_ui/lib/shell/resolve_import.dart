@@ -8,6 +8,7 @@ import '../state/file_dialogs.dart';
 import '../state/ui_state.dart';
 import '../src/rust/api/project.dart' show compsInFile;
 import '../widgets/controls.dart' show showLumitModal;
+import 'menu_bar_frb.dart' show saveProjectFrb;
 import 'question_window.dart';
 import 'resolve_project.dart';
 
@@ -45,6 +46,7 @@ Future<void> importResolveSelection(
       await _reply(reply, {'cancelled': '1'});
       return;
     }
+    var fresh = false;
     if (path == null) {
       final create = await showLumitModal<bool>(
           context: context,
@@ -66,6 +68,7 @@ Future<void> importResolveSelection(
                 l10n.resolveProjectDefaultName)
             .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'), '_')
             .trim();
+        fresh = create;
         path = create
             ? await pickProjectSaveLocation(suggestedName: '$name.lum')
             : await pickProjectToOpen();
@@ -80,7 +83,7 @@ Future<void> importResolveSelection(
       return;
     }
     if (!sameResolveProject(app.project?.path(), path)) {
-      if (await File(path).exists()) {
+      if (!fresh && await File(path).exists()) {
         await app.openProject(path);
         if (!sameResolveProject(app.project?.path(), path)) {
           await _reply(reply, {'cancelled': '1'});
@@ -93,7 +96,7 @@ Future<void> importResolveSelection(
           await _reply(reply, {'cancelled': '1'});
           return;
         }
-        await app.project!.save(path: path);
+        await saveProjectFrb(app, ui, picker: () async => path);
       }
     }
     final imported = await app.project!.bringComps(
@@ -106,8 +109,8 @@ Future<void> importResolveSelection(
     }
     final comp = imported.single;
     ui.setSelectedComp(comp);
-    await app.project!.save(path: path);
-    app.refreshWindowTitle();
+    await saveProjectFrb(app, ui);
+    if (app.project!.isDirty()) throw StateError(l10n.couldNotSaveProject);
     final name =
         app.comps().firstWhere((c) => c.$1.internalid == comp.internalid).$2;
     await _reply(reply, {

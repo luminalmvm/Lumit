@@ -97,6 +97,7 @@ void main() {
       WidgetTester tester,
       ({LumitState state, LumitUiState uiState, LayerReference layer}) p, {
       ValueNotifier<int>? frame,
+      ValueNotifier<int>? generation,
     }) async {
       // A one-slot counter rather than a local, so the caller can watch it
       // keep not moving.
@@ -118,6 +119,7 @@ void main() {
                 compSize: const Size(640, 480),
                 playheadFrame: n,
                 revision: null,
+                generation: generation?.value ?? 0,
                 accent: const Color(0xFF00FF00),
                 mark: const Color(0xFFFFFFFF),
                 onChanged: () {},
@@ -137,7 +139,8 @@ void main() {
     testWidgets('a dot is drawn per solved point, and a click picks one',
         (tester) async {
       final p = withTrackedLayer();
-      await mountCloud(tester, p);
+      final frame = ValueNotifier(0), generation = ValueNotifier(0);
+      await mountCloud(tester, p, frame: frame, generation: generation);
 
       final painted = tester.widget<CustomPaint>(find.byKey(
         const ValueKey('viewer-track-points'),
@@ -158,6 +161,13 @@ void main() {
           ))
           .painter! as TrackPointPainter);
       expect(one.points.where((p) => p.picked).length, 1);
+      generation.value = frame.value = 1;
+      await tester.pump();
+      expect(
+          find.byKey(const ValueKey('viewer-track-create-null')), findsNothing,
+          reason: 'a new analysis numbers its points afresh');
+      await tester.tapAt(const Offset(100, 100));
+      await tester.pump();
       expect(find.byKey(const ValueKey('viewer-track-create-null')),
           findsOneWidget);
       expect(find.byKey(const ValueKey('viewer-track-create-card')),

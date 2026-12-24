@@ -248,7 +248,7 @@ void showTourFrb(BuildContext context, LumitState state, LumitUiState ui) {
 /// something of the user's in it already, and nothing was made.
 int? _makeDemo(LumitState state, LumitUiState ui) {
   final project = state.project;
-  if (project == null) return null;
+  if (project == null || state.share.active) return null;
   try {
     if (project.path() != null || project.getItems().isNotEmpty) return null;
     final comp = project.newComposition(name: l10n.tourDemoComp);

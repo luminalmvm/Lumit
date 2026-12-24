@@ -463,3 +463,94 @@ fn a_worker_refuses_what_it_cannot_take() {
     let answer = said.iter().find(|s| s.id == "asked").unwrap();
     assert_eq!(answer.error, "too_old");
 }
+
+#[test]
+fn an_export_sent_away_takes_the_sound_and_the_models_it_uses() {
+    use lumit_core::model::{Document, LayerKind, ProjectItem};
+    let mut doc = Document::new();
+    let items: Vec<Uuid> = ["shot.mp4", "song.wav", "ship.glb", "idle.mp4"]
+        .into_iter()
+        .map(|name| {
+            let id = Uuid::now_v7();
+            let item = serde_json::json!({
+                "id": id, "name": name, "media": { "relative_path": name }
+            });
+            doc.items
+                .push(ProjectItem::Footage(serde_json::from_value(item).unwrap()));
+            id
+        })
+        .collect();
+    let (id, made) = crate::edits::new_comp_ops(
+        &doc,
+        crate::edits::CompSettings {
+            name: "Scene".into(),
+            width: 64,
+            height: 64,
+            frame_rate: lumit_core::time::FrameRate::new(30, 1).unwrap(),
+            duration: lumit_core::time::Duration(lumit_core::time::Rational::ONE),
+            background: [0.0; 4],
+            shutter_angle: 180.0,
+            motion_blur_samples: 16,
+            motion_blur_limit: 128,
+        },
+        None,
+    );
+    for op in made {
+        lumit_core::ops::apply(&mut doc, &op).unwrap();
+    }
+    let comp = doc.comp_mut(id).unwrap();
+    let reach = comp.duration.0;
+    let layer = |kind| {
+        let place = lumit_core::model::TransformGroup::default();
+        crate::edits::base_layer("Layer".into(), kind, reach, place)
+    };
+    let shot = layer(LayerKind::Footage { item: items[0] });
+    let mut song = layer(LayerKind::Footage { item: items[1] });
+    song.audio_only = true;
+    let ship = layer(LayerKind::Model {
+        item: items[2],
+        settings: Default::default(),
+    });
+    comp.layers = vec![shot, song, ship];
+
+    let sent: Vec<Uuid> = files::trimmed(&doc, id)
+        .items
+        .iter()
+        .filter(|item| matches!(item, ProjectItem::Footage(_)))
+        .map(ProjectItem::id)
+        .collect();
+    assert_eq!(sent, items[..3]);
+    assert_eq!(crate::footage::lacking(&doc, id), items[..3]);
+}
+
+#[test]
+fn a_file_named_on_another_computer_gets_a_name_this_one_can_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let sent = dir.path().join("sent");
+    std::fs::write(&sent, b"a clip").unwrap();
+    let hash = "ab".repeat(32);
+    let name = "4:5 \"final\"?.mov";
+    assert!(files::keep(dir.path(), &hash, 6, name, &sent));
+    let kept = files::in_store(dir.path(), &hash, 6).unwrap();
+    let to = dir
+        .path()
+        .join(files::inside(&format!("take*1/{name}")).unwrap());
+    assert!(files::place(&kept, &to));
+    assert_eq!(std::fs::read(&to).unwrap(), b"a clip");
+    assert!(files::inside("../out.mov").is_none());
+}
+
+#[test]
+fn a_check_ends_when_its_computer_leaves_the_account() {
+    let dir = tempfile::tempdir().unwrap();
+    let remote = computer(dir.path(), "one", "two", true);
+    let what = room::For::Check {
+        comp: Uuid::now_v7(),
+        revision: 1,
+    };
+    remote.say("two", serde_json::json!({}), what.clone());
+    assert!(remote.asking(&what));
+    listed(&remote, "one", "three", true);
+    remote.resay();
+    assert!(!remote.asking(&what), "it is still waiting for an answer");
+}

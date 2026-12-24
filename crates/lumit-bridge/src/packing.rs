@@ -255,7 +255,7 @@ pub(crate) fn sources(doc: &Document, project_dir: &Path, all: bool) -> Vec<Pack
 /// `first`, followed by the rest of its numbered run when the item is an
 /// image sequence. Working out a run is the decoder crate's job, so a build
 /// without it packs the one file it can name.
-fn run_files(first: PathBuf, sequence: bool) -> Vec<PathBuf> {
+pub(crate) fn run_files(first: PathBuf, sequence: bool) -> Vec<PathBuf> {
     #[cfg(feature = "media")]
     if sequence {
         if let Some(run) = lumit_media::sequence::detect(&first) {
@@ -288,6 +288,20 @@ pub(crate) fn read_out_dir(doc_id: Uuid) -> PathBuf {
             .join("lumit-packed")
             .join(doc_id.to_string())
     })
+}
+
+pub(crate) fn read_here<'a>(
+    doc: &Document,
+    effects: impl Iterator<Item = &'a mut lumit_core::model::EffectInstance>,
+) {
+    let paths = effects
+        .flat_map(|fx| &mut fx.params)
+        .filter_map(|param| match &mut param.value {
+            lumit_core::model::EffectValue::File(file) => Some(&mut file.paths),
+            _ => None,
+        })
+        .flatten();
+    lumit_project::pack::read_copies(doc, &read_out_dir(doc.id), paths);
 }
 
 /// Point the packed items of a just-opened `doc` at files to read, copying

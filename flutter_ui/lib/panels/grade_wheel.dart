@@ -9,6 +9,7 @@
 // readings are exact: the three channel angles sit 120 degrees apart, so the
 // lean is a plain linear map of the colour and back.
 
+import '../state/os_keys.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show DragStartBehavior;
@@ -121,6 +122,7 @@ class GradeWheel extends StatefulWidget {
 
 class _GradeWheelState extends State<GradeWheel> {
   double? _master;
+  double _from = 0;
   Offset? _dot;
   bool _onBar = false;
 
@@ -146,13 +148,13 @@ class _GradeWheelState extends State<GradeWheel> {
   /// is a control, not a target.
   double get _rate {
     final keys = HardwareKeyboard.instance;
-    return keys.isShiftPressed || keys.isControlPressed ? 0.05 : 0.2;
+    return keys.isShiftPressed || ctrlHeld() ? 0.05 : 0.2;
   }
 
   void _start(bool bar, Offset at) {
     _onBar = bar;
     _at = at;
-    _master = wheelMaster(widget.rgb);
+    _master = _from = wheelMaster(widget.rgb);
     _dot = _dotFor(wheelChroma(widget.rgb));
     widget.onStart();
   }
@@ -163,8 +165,8 @@ class _GradeWheelState extends State<GradeWheel> {
     if (_onBar) {
       final per = widget.masterSpan / _dragRadius;
       _master = (_liveMaster - delta.dy * per * _rate).clamp(
-          widget.neutral - widget.masterSpan,
-          widget.neutral + widget.masterSpan);
+          math.min(_from, widget.neutral - widget.masterSpan),
+          math.max(_from, widget.neutral + widget.masterSpan));
     } else {
       var next = _liveDot + Offset(delta.dx, -delta.dy) / _dragRadius * _rate;
       if (next.distance > 1) next = next / next.distance;

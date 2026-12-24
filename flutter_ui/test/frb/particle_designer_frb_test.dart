@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -95,6 +96,21 @@ void main() {
         reason: 'undo in the window takes the new system out');
     await press('fx-system-add');
     await press('fx-system-new');
+    final second = layer.getEffects().last.id();
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(
+        location: tester.getCenter(find.byKey(ValueKey('fx-system-$head'))));
+    await tester.pump();
+    await press('fx-system-remove-$head');
+    await mouse.removePointer();
+    expect(layer.getEffects().single.id(), second);
+    expect(find.byKey(ValueKey('fx-system-$second')), findsOneWidget,
+        reason: 'the list follows the system that is left');
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    expect([for (final e in layer.getEffects()) e.id()], [head, second]);
     await press('particle-designer-cancel');
     expect(await shown, isFalse);
     expect(values(), before, reason: 'Cancel puts the effect back');

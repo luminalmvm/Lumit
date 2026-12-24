@@ -65,7 +65,7 @@ use lumit_core::model::{
     CameraPose, Composition, Document, EffectInstance, EffectValue, Fingerprint, Layer, LayerKind,
 };
 use lumit_core::track::{
-    CameraSolveStore, LinkedPose, PlanarTrackStore, Quad, SolvedRange, CAMERA_TRACK, PLANAR_TRACK,
+    LinkedPose, PlanarTrackStore, Quad, SolvedRange, CAMERA_TRACK, PLANAR_TRACK,
 };
 use lumit_track::{
     blobs::BlobSettings, blobs::BlobTracker, exclude::ExclusionMask, geom::Mat3,
@@ -81,7 +81,11 @@ use uuid::Uuid;
 use crate::sidecar;
 
 mod analysis_settings;
+mod frames;
 mod rescale;
+mod shot;
+mod solves;
+use frames::track_frames;
 use rescale::{rescale, rescale_planar};
 
 /// The settings that change what an analysis finds, read off the Camera track
@@ -188,10 +192,9 @@ impl MaskTrack {
         self.within_all(vec![outline])
     }
 
-    /// The same, for a boundary made of several disjoint pieces — a two-point
-    /// track's search boxes. They become one region of several contours,
-    /// tested even-odd together, which for disjoint boxes reads as "inside any
-    /// of them".
+    /// The same, for a boundary made of several pieces — a two-point track's
+    /// search boxes. They become one region of several contours, which reads as
+    /// "inside any of them".
     #[must_use]
     pub fn within_all(mut self, outlines: Vec<Vec<[f64; 2]>>) -> Self {
         self.bounds = outlines;
@@ -214,14 +217,12 @@ impl MaskTrack {
                 true,
             )
         });
-        bounds
-            .into_iter()
-            .chain(
-                self.masks
-                    .iter()
-                    .map(|m| ExclusionMask::from_mask(m, t, self.to_analysis)),
-            )
-            .collect()
+        bounds.into_iter().chain(self.drawn(t)).collect()
+    }
+
+    fn drawn(&self, t: f64) -> impl Iterator<Item = ExclusionMask> + '_ {
+        let mask = move |m| ExclusionMask::from_mask(m, t, self.to_analysis);
+        self.masks.iter().map(mask)
     }
 
     /// Whether any of the masks changes shape over the run. False — the
@@ -482,6 +483,13 @@ impl PointRegions {
     #[must_use]
     pub fn quad(&self) -> Quad {
         points_quad(self.used(), self.radius)
+    }
+
+    fn settings(&self) -> PointSettings {
+        PointSettings {
+            radius: self.radius,
+            ..PointSettings::default()
+        }
     }
 
     /// One search box per point, as the contours the tracker is confined to.
@@ -774,27 +782,6 @@ fn test_cache_dir() -> Option<PathBuf> {
     TEST_CACHE_DIR.lock().ok().and_then(|dir| dir.clone())
 }
 
-/// Every solve this session knows about, by footage item.
-///
-/// An `RwLock` rather than a channel because the readers are the render path —
-/// one lookup per frame, from whichever thread is building it — and the writer
-/// is one analysis finishing. The guard is dropped inside the accessor in every
-/// case: nothing here is ever held across a decode, a GPU submit or an FFI call
-/// (docs/14 §1.3).
-///
-/// **Eviction:** one entry per analysed media, replaced when that media is
-/// re-analysed and dropped wholesale by [`clear`] when a project closes. A solve
-/// is a few hundred kilobytes and a project has tens of tracked shots, so there
-/// is nothing here to evict piecemeal.
-fn solves() -> &'static RwLock<HashMap<Uuid, Arc<Solved>>> {
-    static SOLVES: OnceLock<RwLock<HashMap<Uuid, Arc<Solved>>>> = OnceLock::new();
-    SOLVES.get_or_init(|| {
-        // From the first solve on, the model poses a linked camera with these.
-        lumit_core::track::use_solve_store(&Store);
-        RwLock::new(HashMap::new())
-    })
-}
-
 /// One planar track, as the store keeps it: the answer, the media's rate, and
 /// the clip's own length so a partial track can say it is one.
 #[derive(Debug, Clone, PartialEq)]
@@ -851,23 +838,6 @@ fn jobs() -> &'static Mutex<Jobs> {
 /// would otherwise each pay for it.
 pub struct Store;
 
-impl CameraSolveStore for Store {
-    fn solved_range(&self, media: Uuid) -> Option<SolvedRange> {
-        let held = solves().read().ok()?;
-        let solved = held.get(&media)?;
-        Some(SolvedRange {
-            fps: solved.fps,
-            first_frame: solved.first_frame,
-            last_frame: solved.last_frame,
-        })
-    }
-
-    fn solved_pose(&self, media: Uuid, frame: i64) -> Option<CameraPose> {
-        let held = solves().read().ok()?;
-        held.get(&media)?.pose(frame)
-    }
-}
-
 impl PlanarTrackStore for Store {
     fn planar_range(&self, track: Uuid) -> Option<SolvedRange> {
         let held = planars().read().ok()?;
@@ -907,11 +877,11 @@ pub fn publish_planar(track: Uuid, fps: f64, clip_frames: usize, answer: PlanarT
     }
 }
 
-/// What has been solved for `media`, for the overlay and the exports that read
+/// What has been solved for `media` at or nearest its `frame`, for the overlay and the exports that read
 /// the point cloud. Cloned out of the table so no lock is held while it is used.
 #[must_use]
-pub fn solved(media: Uuid) -> Option<Arc<Solved>> {
-    solves().read().ok()?.get(&media).cloned()
+pub fn solved(media: Uuid, frame: i64) -> Option<Arc<Solved>> {
+    solves::nearest(media, frame)
 }
 
 /// How far `media`'s analysis has got, or `None` if none was ever asked for.
@@ -945,7 +915,7 @@ pub struct ProjectedPoint {
 /// the camera has no place on the picture and is simply not returned.
 #[must_use]
 pub fn projected_points(media: Uuid, frame: i64) -> Vec<ProjectedPoint> {
-    let Some(solved) = solved(media) else {
+    let Some(solved) = solved(media, frame) else {
         return Vec::new();
     };
     let Some(pose) = solved
@@ -1012,8 +982,8 @@ pub fn projected_points(media: Uuid, frame: i64) -> Vec<ProjectedPoint> {
 /// a camera centre straight over as a `position`, so a scene point needs no
 /// conversion either. `None` when none of the ids names a solved point.
 #[must_use]
-pub fn point_centroid(media: Uuid, tracks: &[u32]) -> Option<[f64; 3]> {
-    let solved = solved(media)?;
+pub fn point_centroid(media: Uuid, frame: i64, tracks: &[u32]) -> Option<[f64; 3]> {
+    let solved = solved(media, frame)?;
     let mut sum = [0.0f64; 3];
     let mut n = 0u32;
     for point in &solved.solve.points {
@@ -1055,9 +1025,7 @@ pub fn linked_pose(doc: &Arc<Document>, comp: &Composition, t: f64) -> Option<Li
 /// Forget every solve and every progress reading — what closing a project does.
 /// The sidecar is untouched, so reopening reads them straight back.
 pub fn clear() {
-    if let Ok(mut held) = solves().write() {
-        held.clear();
-    }
+    solves::retain(|_| false);
     if let Ok(mut held) = planars().write() {
         held.clear();
     }
@@ -1074,9 +1042,7 @@ pub fn clear() {
 /// process and another one's solves are not this one's to drop. The sidecar is
 /// untouched, so reopening reads them straight back.
 pub fn forget(ids: &[Uuid]) {
-    if let Ok(mut held) = solves().write() {
-        held.retain(|id, _| !ids.contains(id));
-    }
+    solves::retain(|id| !ids.contains(id));
     if let Ok(mut held) = planars().write() {
         held.retain(|id, _| !ids.contains(id));
     }
@@ -1167,16 +1133,15 @@ pub(crate) fn start(media: Uuid, work: impl FnOnce(&AtomicBool) + Send + 'static
 /// here and none is opened by the jobs, which carry `analyse: false` and
 /// therefore never get past the sidecar probe.
 ///
-/// One job per **media**, not per layer: two layers cutting the same shot at the
-/// same settings are one analysis, and at different settings they are two
-/// answers only one of which the store can hold. First in document order wins,
-/// which is stable.
+/// One job for each stretch of a **media**, not per layer: of two layers showing
+/// the same frames the store can hold one answer, and the first in document
+/// order wins. Two shots of one file are two answers.
 ///
 /// A footage item with no fingerprint or no resolved path is skipped: it is
 /// offline, and there is nothing to name a solve with.
 #[must_use]
 pub fn warm_jobs(doc: &Document) -> Vec<Job> {
-    let mut seen: std::collections::HashSet<Uuid> = std::collections::HashSet::new();
+    let mut seen: Vec<(Uuid, f64, f64)> = Vec::new();
     let mut out = Vec::new();
     for item in &doc.items {
         let lumit_core::model::ProjectItem::Composition(comp) = item else {
@@ -1196,54 +1161,8 @@ pub fn warm_jobs(doc: &Document) -> Vec<Job> {
                 analyse: false,
                 range: None,
             }));
-            let LayerKind::Footage { item: media } = layer.kind else {
-                continue;
-            };
-            if camera_track_effect(layer).is_none()
-                && planar_track_effect(layer).is_none()
-                && track_points_effects(layer).next().is_none()
-            {
-                continue;
-            }
-            let Some(footage) = doc.items.iter().find_map(|i| match i {
-                lumit_core::model::ProjectItem::Footage(f) if f.id == media => Some(f),
-                _ => None,
-            }) else {
-                continue;
-            };
-            let (Some(fingerprint), false) = (
-                footage.media.fingerprint.as_ref(),
-                footage.media.absolute_path.is_empty(),
-            ) else {
-                continue;
-            };
-            let (path, fingerprint) = crate::source::analysed(
-                footage,
-                PathBuf::from(&footage.media.absolute_path),
-                fingerprint,
-            );
-            let fingerprint = &fingerprint;
-            // One camera job per **media** — two layers cutting the same shot
-            // are one analysis. One planar job per **effect instance**, because
-            // two quads on one shot are two answers, so there is
-            // nothing to deduplicate.
-            // Each limited by its own Frames row, so it asks for the name
-            // Analyse filed it under.
-            let span = |fx: Option<&EffectInstance>| {
-                fx.and_then(|fx| lumit_core::planes::source_span(fx, Some(layer), comp))
-            };
-            if seen.insert(media) {
-                if let Some(job) = job_for(layer, path.clone(), fingerprint, false) {
-                    out.push(job.within(span(camera_track_effect(layer))));
-                }
-            }
-            // One per Track points instance, for the Planar track's reason.
-            for fx in track_points_effects(layer) {
-                let job = points_job_for(layer, fx, path.clone(), fingerprint, false);
-                out.extend(job.map(|j| j.within(span(Some(fx)))));
-            }
-            if let Some(job) = planar_job_for(layer, path, fingerprint, false) {
-                out.push(job.within(span(planar_track_effect(layer))));
+            for shown in lumit_core::planes::sources::of_layer(layer) {
+                shot::warm(doc, comp, layer, &shown, &mut seen, &mut out);
             }
         }
     }
@@ -1329,8 +1248,10 @@ pub(crate) fn run(job: Job, cancel: &AtomicBool) {
         .zip(dir.as_deref())
         .and_then(|(key, d)| read_sidecar(d, key))
     {
-        // A file that held nothing readable is treated as no file.
-        if file(media, kind, fps, clip_frames, answer) {
+        // A shape that was lost part way is looked for again when asked. A file
+        // that held nothing readable is treated as no file.
+        let lost = matches!(&answer, Answer::Planar(t) if t.frames.len() < clip_frames);
+        if !(lost && job.analyse) && file(media, kind, fps, clip_frames, answer) {
             finish(media, Some(Progress::Done));
             return;
         }
@@ -1338,7 +1259,7 @@ pub(crate) fn run(job: Job, cancel: &AtomicBool) {
     if !job.analyse {
         // A warm pass found nothing. That is not a failure and must not look
         // like one: nobody asked for this clip to be tracked.
-        finish(media, None);
+        finish(media, solved(media, 0).map(|_| Progress::Done));
         return;
     }
 
@@ -1405,11 +1326,8 @@ fn file(id: Uuid, kind: JobKind, fps: f64, clip_frames: usize, answer: Answer) -
 /// analysis finishing, a sidecar being read back — and the bridge's own tests,
 /// which need a solve in the store without an encoder to make one out of.
 pub fn publish(media: Uuid, fps: f64, clip_frames: usize, solve: CameraSolve) {
-    let Some(solved) = Solved::new(fps, clip_frames, solve) else {
-        return;
-    };
-    if let Ok(mut held) = solves().write() {
-        held.insert(media, Arc::new(solved));
+    if let Some(solved) = Solved::new(fps, clip_frames, solve) {
+        solves::put(media, solved);
     }
 }
 
@@ -1443,10 +1361,7 @@ fn analyse(
             first,
             regions.used(),
             regions.quad(),
-            &PointSettings {
-                radius: regions.radius,
-                ..PointSettings::default()
-            },
+            &regions.settings(),
             &stop,
         )
         .map_err(|e| match e {
@@ -1813,97 +1728,6 @@ const MIN_CARRIED: usize = 8;
 fn frames_in(range: Option<(f64, f64)>, fps: f64, clip: usize) -> (usize, usize) {
     let pick = |t| lumit_core::pixels::frame_pick(t, fps, clip, false, None).0;
     range.map_or((0, clip - 1), |(a, b)| (pick(a), pick(b)))
-}
-
-/// The decode-and-follow half: every frame of the clip through the tracker, one
-/// at a time, with the frame loop as the cancellation seam.
-///
-/// Separate from the solve because it is the half that reads pixels, and so the
-/// half whose claims — the mask exclusion, the progress readings — are about
-/// tracks rather than about cameras.
-///
-/// **It can stop before the end of the clip**, and the set it hands back then
-/// covers only the span that worked (`(fps, the span's frame count, the
-/// tracks, the scale they were measured at)`). Two things end a run early and they are reported the same way,
-/// because they mean the same thing to everything downstream: the frames stop
-/// arriving ([`LumaFrames::luma`] answering `None`), or the tracking itself
-/// fails — fewer than [`MIN_CARRIED`] tracks carrying across a frame boundary.
-/// The frames after such a boundary are dropped rather than solved: they are
-/// not a poorer answer, they are no answer, and half a shot honestly measured
-/// is worth more than a whole one with an invented tail.
-fn track_frames(
-    job: Job,
-    cancel: &AtomicBool,
-    report: &dyn Fn(Progress),
-) -> Result<(f64, usize, lumit_track::TrackSet, f64), AnalysisError> {
-    let mut frames = (job.open)().ok_or(AnalysisError::Unreadable)?;
-    let (clip, width, height, fps) = frames.info();
-    if clip == 0 || width == 0 || height == 0 || fps <= 0.0 || !fps.is_finite() {
-        return Err(AnalysisError::NoFrames);
-    }
-    let (w, h) = (width as usize, height as usize);
-    // A limited run is a whole answer when it reaches the end of its span, so
-    // the span is the length the answer is measured against.
-    let (first, last) = frames_in(job.range, fps, clip);
-    let total = last - first + 1;
-
-    let mut tracker = Tracker::new(job.settings.tracker());
-    // A still mask is flattened once for the whole run; a keyed one is
-    // re-flattened per frame, below. Per frame rather than per span because a
-    // path flatten is a few hundred line segments off a handful of cubics —
-    // microseconds — against a pyramid build and several hundred KLT solves for
-    // the same frame, which are milliseconds. A span table would be a second
-    // thing to keep honest about where the shape actually is, to save a cost
-    // that does not show.
-    let animated = job.masks.animated();
-    if !animated {
-        tracker.set_masks(job.masks.at(0.0));
-    }
-    let mut pushed = 0usize;
-    let mut severed: Option<i64> = None;
-    for n in first..=last {
-        // The frame loop is the cancellation seam (docs/14 §1.4): one check per
-        // frame, and the crate being driven owns no long uninterruptible run of
-        // its own.
-        if cancel.load(Ordering::Relaxed) {
-            return Err(AnalysisError::Cancelled);
-        }
-        report(Progress::Tracking {
-            done: n - first,
-            total,
-        });
-        let Some(luma) = frames.luma(n) else {
-            break;
-        };
-        if animated {
-            // Source frame `n` shows at layer time `n / fps`, which is the
-            // clock the mask's keys are on (see [`MaskTrack`]).
-            tracker.set_masks(job.masks.at(n as f64 / fps));
-        }
-        let plane = FramePlane::new(&luma, w, h).map_err(AnalysisError::Tracking)?;
-        tracker
-            .push(n as i64, plane, None)
-            .map_err(AnalysisError::Tracking)?;
-        // Nothing carries into the first frame, so there is nothing to judge
-        // until the second one.
-        if n > first && tracker.carried_count() < MIN_CARRIED {
-            severed = Some(n as i64);
-            break;
-        }
-        pushed += 1;
-    }
-    report(Progress::Tracking {
-        done: pushed,
-        total,
-    });
-    let mut set = tracker.finish();
-    if let Some(n) = severed {
-        // The failing frame itself is dropped with everything after it: the
-        // last frame anything is known about is the one before the boundary
-        // that nothing crossed.
-        set.truncate(n - 1);
-    }
-    Ok((fps, total, set, frames.analysis_scale()))
 }
 
 #[must_use]
@@ -3043,7 +2867,10 @@ mod tests {
         );
 
         assert!(read_sidecar(dir.path(), key).is_none());
-        assert!(solved(media).is_none(), "a cancelled run published a solve");
+        assert!(
+            solved(media, 0).is_none(),
+            "a cancelled run published a solve"
+        );
 
         let clean = AtomicBool::new(false);
         let mut again = job(media, "cancel", MaskTrack::default());
@@ -3260,12 +3087,12 @@ mod tests {
                 lumit_core::track::LinkState::Derived,
                 "frame {n} did not resolve without Analyse being pressed"
             );
-            assert_eq!(Some(got.pose), solved(media).and_then(|s| s.pose(n)));
+            assert_eq!(Some(got.pose), solved(media, n).and_then(|s| s.pose(n)));
         }
 
         clear();
         assert!(
-            solved(media).is_none(),
+            solved(media, 0).is_none(),
             "closing kept the solve in the store"
         );
         assert!(
@@ -3663,4 +3490,7 @@ mod tests {
     }
 
     mod baked_scatter;
+    mod crossing;
+    mod cut_rows;
+    mod two_shots;
 }

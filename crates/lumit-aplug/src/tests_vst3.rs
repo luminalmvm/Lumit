@@ -23,6 +23,7 @@ use std::sync::OnceLock;
 
 use lumit_aplug_testplug::{Kind, PARAM_GAIN, PARAM_KNOB, PARAM_SWEEP, STATE_ECHO_DEFAULT};
 use lumit_core::fx::{params::ParamId, registry::EffectDef, schema::ParamKind};
+use lumit_core::model::EffectValue;
 
 use crate::abi::{Abi, AnyModule};
 use crate::def::{AudioEffectDef, AudioHost, InstanceSetup, LocalHost};
@@ -39,15 +40,23 @@ use crate::VST3_HOST_ACTIONS;
 ///
 /// A bundle is a folder, not a file: the library lives at
 /// `Contents/<architecture>/`, and finding it again is
-/// [`crate::vst3::payload`]'s job. Building the folder here rather than reaching
+/// [`crate::vst3_bundle::payload`]'s job. Building the folder here rather than reaching
 /// for the legacy plain-DLL shape is the point — the folder is what a real
 /// installer writes, and the shape the host has to walk.
 pub(crate) fn a_bundle_in(root: &Path) -> Option<PathBuf> {
     let source = built_cdylib()?;
-    let bundle = root.join("lumit-test.vst3");
+    let bundle = root.join("Maker").join("lumit-test.vst3");
     let inside = bundle.join("Contents").join(architecture());
     std::fs::create_dir_all(&inside).ok()?;
-    std::fs::copy(&source, inside.join("lumit-test.vst3")).ok()?;
+    std::fs::write(inside.join("helper.dll"), b"not the plugin").ok()?;
+    let binary = if cfg!(target_os = "macos") {
+        "lumit-test"
+    } else if cfg!(target_os = "windows") {
+        "lumit-test.vst3"
+    } else {
+        "lumit-test.so"
+    };
+    std::fs::copy(&source, inside.join(binary)).ok()?;
     Some(bundle)
 }
 
@@ -83,7 +92,7 @@ fn fixture() -> Option<&'static Path> {
 }
 
 fn loaded_binary() -> Option<PathBuf> {
-    crate::vst3::payload(fixture()?)
+    crate::vst3_bundle::payload(fixture()?)
 }
 
 fn open_module() -> Option<AnyModule> {
@@ -110,7 +119,7 @@ fn a_scan_offers_the_vst3_effects_and_reports_the_refusals() {
     let Some(bundle) = fixture() else {
         return skipped("a_scan_offers_the_vst3_effects_and_reports_the_refusals");
     };
-    let Some(dir) = bundle.parent() else {
+    let Some(dir) = bundle.parent().and_then(Path::parent) else {
         return;
     };
     let outcome = scan(&ScanOptions {
@@ -175,6 +184,35 @@ fn a_described_vst3_plugin_lands_as_ordinary_properties() {
     assert_eq!(def.plugin_param(ParamId::new("p1")), Some(PARAM_GAIN));
     assert_eq!(def.defaults(), &[(PARAM_GAIN, 1.0)]);
     assert!(!def.is_image_op(), "an audio effect touches no picture");
+}
+
+#[test]
+fn a_stepped_vst3_parameter_measured_from_nought_to_one_reaches_every_step() {
+    let _guard = fixture_lock();
+    let Some(module) = open_module() else {
+        return skipped("a_stepped_vst3_parameter_measured_from_nought_to_one_reaches_every_step");
+    };
+    let Some(reporter) = class_of(&module, Kind::Reporter) else {
+        return;
+    };
+    let descriptor = describe(&module, &reporter).expect("the reporter is an effect");
+    let schema = schema_of(&descriptor).expect("one row");
+    let kind = schema.params.first().expect("one row").kind;
+    assert!(
+        matches!(kind, ParamKind::Slider { default, range, .. } if default == 0.5 && range == (0.0, 1.0)),
+        "five steps are not a switch: {kind:?}"
+    );
+
+    let schema = Box::leak(Box::new(schema));
+    let def = AudioEffectDef::new(&descriptor, schema, module.path()).leak();
+    lumit_core::fx::catalogue::BUILTIN_DEFS.register(def);
+    let mut saved = lumit_core::fx::builtins::instantiate(schema.match_name).expect("an effect");
+    saved.params[0].value = EffectValue::Bool(true);
+    lumit_core::fx::builtins::backfill_builtin_params(std::slice::from_mut(&mut saved));
+    assert!(
+        matches!(&saved.params[0].value, EffectValue::Float(p) if p.value_at(0.0) == 1.0),
+        "a value saved while the row was a switch stays where it was"
+    );
 }
 
 #[test]

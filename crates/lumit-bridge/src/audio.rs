@@ -17,9 +17,9 @@
 //! - **The audio thread** owns the [`lumit_audio::AudioEngine`] — the cpal
 //!   stream is not `Send`, so the engine lives its whole life on the one
 //!   thread that built it, taking commands (load/swap/play/pause/seek) over a
-//!   channel. A machine with no output device resolves to a calm terminal
-//!   "no audio" state on the first attempt: playback then simply has no
-//!   sound, and nothing retries or errors per call.
+//!   channel. A machine with no output device resolves to a calm "no audio"
+//!   state: playback then simply has no sound, nothing errors per call, and
+//!   a device is looked for again once a moment has passed.
 //! - **The prepare worker** builds a comp's mix in the background: walk the
 //!   document for audio jobs (the GPU-free [`lumit_render::headless::AudioJobsBuilder`]
 //!   seam, so audio never queues behind a slow comp render), place the clips,
@@ -47,10 +47,11 @@ use lumit_render::headless::AudioJobsBuilder;
 use lumit_render::mix::graph::{build_graph, GraphInfo, GraphPrev};
 use lumit_render::mix::jobs::AudioJob;
 use std::collections::HashMap;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, OnceLock};
 use uuid::Uuid;
+use web_time::{Duration, Instant};
 
 pub(crate) mod automation;
 mod engine;
@@ -101,15 +102,23 @@ enum Cmd {
 
 enum Device {
     Untried,
-    /// No output device (or the stream would not open): the calm terminal
-    /// state. Playback has no sound; nothing retries.
-    Unavailable,
+    /// No output device (or the stream would not open), found at this moment.
+    /// Playback has no sound; it is looked for again after [`LOOK_AGAIN`].
+    Unavailable(Instant),
     Ready {
         tx: Sender<Cmd>,
         clock: lumit_audio::ClockHandle,
         meters: Arc<lumit_audio::meter::Meters>,
         rate: u32,
     },
+}
+
+const LOOK_AGAIN: Duration = Duration::from_secs(2);
+
+impl Device {
+    fn just_failed(&self) -> bool {
+        matches!(self, Device::Unavailable(at) if at.elapsed() < LOOK_AGAIN)
+    }
 }
 
 /// Everything behind the session audio lock. The lock is held only for
@@ -300,6 +309,9 @@ fn rack_stamp() -> u64 {
         format!("{disabled:?}").hash(&mut h);
     }
     lumit_render::voice::installed().hash(&mut h);
+    crate::api::effect::AUDIO_FOUND
+        .load(Ordering::Relaxed)
+        .hash(&mut h);
     h.finish()
 }
 
@@ -353,7 +365,7 @@ pub(crate) fn reset_clip() {
 
 /// Resolve the audio device, building the engine on its own thread on first
 /// use. Called only from the prepare worker (so at most one build races
-/// nothing). `None` on the calm terminal no-device state.
+/// nothing). `None` while there is no device to open.
 /// The third answer is the generation the stream was opened under — see
 /// [`AudioState::device_gen`].
 fn ensure_device() -> Option<(Sender<Cmd>, u32, u64)> {
@@ -363,11 +375,11 @@ fn ensure_device() -> Option<(Sender<Cmd>, u32, u64)> {
     let (wanted, generation) = {
         let st = lock();
         match &st.device {
-            Device::Unavailable => return None,
+            device if device.just_failed() => return None,
             Device::Ready { tx, rate, .. } => {
                 return Some((tx.clone(), *rate, st.device_gen));
             }
-            Device::Untried => (st.wanted_device.clone(), st.device_gen),
+            _ => (st.wanted_device.clone(), st.device_gen),
         }
     };
     // Open it without the lock.
@@ -397,7 +409,7 @@ fn ensure_device() -> Option<(Sender<Cmd>, u32, u64)> {
         None => {
             let mut st = lock();
             if st.device_gen == generation {
-                st.device = Device::Unavailable;
+                st.device = Device::Unavailable(Instant::now());
             }
             None
         }
@@ -417,7 +429,7 @@ fn send(st: &AudioState, cmd: Cmd) {
 /// Kick the prepare worker for `comp` (or park the request in the mailbox
 /// while one runs). Callers hold the state lock.
 fn kick_prepare(st: &mut AudioState, comp: Uuid, doc: Arc<Document>) {
-    if matches!(st.device, Device::Unavailable) {
+    if st.device.just_failed() {
         return;
     }
     let seq = automation::edits();
@@ -478,14 +490,19 @@ fn heard_at(st: &AudioState, timeline: bool) -> Option<(f64, bool)> {
 
 /// The prepare worker: build and install one comp's mix, then drain the
 /// mailbox. Never holds the audio lock across a probe, decode, or mix.
-fn run_prepare(mut comp: Uuid, mut doc: Arc<Document>, mut seq: u64) {
+fn run_prepare(comp: Uuid, doc: Arc<Document>, seq: u64) {
+    prepare_with(comp, doc, seq, prepare_once);
+}
+
+fn prepare_with(mut comp: Uuid, mut doc: Arc<Document>, mut seq: u64, once: engine::Prepare) {
     let mut exact = false;
     loop {
         lumit_audio::hurry_this_thread(!exact);
-        let rough = prepare_once(comp, &doc, seq, exact) | lumit_media::sequence::stamps_moved();
+        let rough = engine::kept_alive(|| once(comp, &doc, seq, exact))
+            | lumit_media::sequence::stamps_moved();
         let next = {
             let mut st = lock();
-            st.polishing = false;
+            (st.polishing, st.build) = (false, None);
             match st.pending_prepare.take() {
                 Some(next) => Some((next, false)),
                 None => {

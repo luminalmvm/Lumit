@@ -201,6 +201,7 @@ impl EffectDef for ParticulateDef {
             ("disc_roundness", R::RoundnessNow),
             ("disc_squeeze", R::BokehSqueeze),
             ("disc_cat_eye", R::EdgeSquash),
+            ("disc_swirl", R::Swirl),
         ]
     }
 

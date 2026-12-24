@@ -38,19 +38,24 @@
 //! The two answer with the same [`ScanOutcome`], so nothing downstream can tell
 //! which one ran.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, PoisonError};
+use std::sync::{mpsc, Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 use crate::abi::AnyModule;
 use crate::def::AudioEffectDef;
 use crate::describe::{describe_module_except, PluginDescriptor, Refusal};
-use crate::ipc::broker::{Broker, BrokerConfig, DisableList};
+use crate::ipc::broker::{Broker, BrokerConfig, BrokerError, DisableList, HANDSHAKE_TIMEOUT};
 use crate::schema::{match_name, schema_of};
 
-const DESCRIBE_VERSION: u32 = 1;
+const DESCRIBE_VERSION: u32 = 2;
+const PATIENCE_LATER: Duration = Duration::from_secs(30);
+
+pub const SILENT_LINE: &str =
+    "it isn't answering, so Lumit goes on without it and asks again at the next start";
 
 /// The standard CLAP folders on this platform, plus whatever `CLAP_PATH` adds.
 ///
@@ -163,15 +168,12 @@ pub fn search_paths() -> Vec<PathBuf> {
     paths
 }
 
-/// The plugin files in one directory, of either standard.
+/// The plugin files in one directory and its folders, of either standard.
 ///
-/// A `.clap` is a plain shared library on Windows and Linux; on macOS it is a
-/// bundle directory whose binary sits at `Contents/MacOS/<name>`, so both shapes
-/// are accepted and the directory case is followed one level in.
-///
-/// A `.vst3` is handed back **as the bundle**, folder and all: which binary
+/// A `.vst3`, and a `.clap` on macOS, is a folder and is handed back **as the
+/// bundle**: which binary
 /// inside it belongs to this machine is a question with a platform-shaped
-/// answer, and [`crate::vst3::payload`] is the one place that answers it. The
+/// answer, and [`crate::vst3_bundle::payload`] is the one place that answers it. The
 /// bundle is also the thing a person points at, and the key one broker process
 /// is kept per.
 ///
@@ -179,35 +181,26 @@ pub fn search_paths() -> Vec<PathBuf> {
 /// an effect list stable between sessions.
 #[must_use]
 pub fn scan_dir(dir: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
     let mut found = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        match path.extension().and_then(|ext| ext.to_str()) {
-            Some(crate::vst3::BUNDLE_EXTENSION) => found.push(path),
-            Some("clap") => {
-                if path.is_file() {
-                    found.push(path);
-                    continue;
-                }
-                let inside = path.join("Contents").join("MacOS");
-                let Ok(binaries) = std::fs::read_dir(&inside) else {
-                    continue;
-                };
-                for binary in binaries.flatten() {
-                    let binary = binary.path();
-                    if binary.is_file() {
-                        found.push(binary);
-                    }
-                }
-            }
-            _ => continue,
-        }
-    }
+    collect(dir, 0, &mut found);
     found.sort();
     found
+}
+
+const MAX_DEPTH: usize = 4;
+
+fn collect(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if crate::abi::Abi::of(&path).is_some() {
+            found.push(path);
+        } else if depth < MAX_DEPTH && path.is_dir() {
+            collect(&path, depth + 1, found);
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -244,6 +237,8 @@ pub struct DiscoveredPlugin {
 pub struct ScanOutcome {
     pub found: Vec<DiscoveredPlugin>,
     pub skipped: Vec<String>,
+    pub late: Vec<PathBuf>,
+    pub newly_silent: bool,
 }
 
 pub type ScanCache = BTreeMap<PathBuf, CachedModule>;
@@ -258,13 +253,15 @@ pub struct CachedModule {
     pub disabled: BTreeSet<String>,
     #[serde(default)]
     pub version: u32,
+    #[serde(default)]
+    pub silent: bool,
     pub described: Vec<PluginDescriptor>,
 }
 
 /// A file's size and when it was last written, in nanoseconds. `None` when
 /// either cannot be read, which is never cached.
 fn stamp_of(binary: &Path) -> Option<(u64, u64)> {
-    let meta = std::fs::metadata(binary).ok()?;
+    let meta = std::fs::metadata(crate::vst3_bundle::payload(binary)?).ok()?;
     let written = meta
         .modified()
         .ok()?
@@ -338,66 +335,168 @@ pub fn scan_brokered_reporting(
     cache: &mut ScanCache,
     file: &mut dyn FnMut(&Path, usize, usize),
 ) -> ScanOutcome {
-    let mut outcome = ScanOutcome::default();
     let binaries: Vec<PathBuf> = paths.iter().flat_map(|dir| scan_dir(dir)).collect();
-    let total = binaries.len();
     cache.retain(|path, _| binaries.contains(path));
+    let first = Asking {
+        patience: HANDSHAKE_TIMEOUT,
+        again: false,
+    };
+    ask(&binaries, disabled, exe, cache, first, file)
+}
+
+pub fn ask_again(
+    late: &[PathBuf],
+    disabled: &DisableList,
+    exe: Option<&Path>,
+    cache: &mut ScanCache,
+) -> ScanOutcome {
+    let again = Asking {
+        patience: PATIENCE_LATER,
+        again: true,
+    };
+    let mut outcome = ask(late, disabled, exe, cache, again, &mut |_, _, _| {});
+    for binary in &outcome.late {
+        outcome.skipped.push(skip_line(binary, SILENT_LINE));
+    }
+    outcome
+}
+
+struct Asking {
+    patience: Duration,
+    again: bool,
+}
+
+type Answer = Option<Result<(Vec<PluginDescriptor>, Vec<Refusal>), BrokerError>>;
+
+enum Step {
+    Known(Vec<PluginDescriptor>),
+    Asked(mpsc::Receiver<Answer>),
+    Later,
+}
+
+fn ask(
+    binaries: &[PathBuf],
+    disabled: &DisableList,
+    exe: Option<&Path>,
+    cache: &mut ScanCache,
+    asking: Asking,
+    file: &mut dyn FnMut(&Path, usize, usize),
+) -> ScanOutcome {
+    let mut outcome = ScanOutcome::default();
     let switched_off = disabled
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .clone();
-    for (index, binary) in binaries.into_iter().enumerate() {
-        file(&binary, index, total);
-        let stamp = stamp_of(&binary);
-        if let Some(cached) = cache.get(&binary).filter(|cached| {
-            cached.version == DESCRIBE_VERSION
-                && Some(cached.stamp) == stamp
-                && cached.disabled.is_subset(&switched_off)
-        }) {
-            let described: Vec<PluginDescriptor> = cached
-                .described
-                .iter()
-                .filter(|plugin| !switched_off.contains(&plugin.id))
-                .cloned()
-                .collect();
-            offer(&binary, &described, &[], &mut outcome);
-            continue;
-        }
-        cache.remove(&binary);
-        let mut config = BrokerConfig::new(&binary);
-        config.disabled = Arc::clone(disabled);
-        config.exe = exe.map(Path::to_path_buf);
-        // The shipped quirks are keyed by plugin id and a scan does not know
-        // one yet, so a describe runs on the defaults. The per-plugin entry
-        // is read where it matters — when a layer opens a live instance.
-        let mut broker = match Broker::spawn(config) {
-            Ok(broker) => broker,
-            Err(error) => {
-                outcome.skipped.push(skip_line(&binary, &error.to_string()));
-                continue;
+    let mut asked = VecDeque::new();
+    let mut steps = Vec::with_capacity(binaries.len());
+    for binary in binaries {
+        let stamp = stamp_of(binary);
+        let known = cache
+            .get(binary)
+            .filter(|cached| Some(cached.stamp) == stamp);
+        let step = match known {
+            Some(cached) if cached.silent && !asking.again => Step::Later,
+            Some(cached)
+                if cached.version == DESCRIBE_VERSION
+                    && cached.disabled.is_subset(&switched_off) =>
+            {
+                let described = cached.described.iter();
+                let on = described.filter(|plugin| !switched_off.contains(&plugin.id));
+                Step::Known(on.cloned().collect())
+            }
+            _ => {
+                let (tx, rx) = mpsc::channel();
+                asked.push_back((binary, tx));
+                Step::Asked(rx)
             }
         };
-        if let Err(error) = broker.describe() {
-            outcome.skipped.push(skip_line(&binary, &error.to_string()));
-            continue;
-        }
-        let described = broker.descriptors().to_vec();
-        let rejected = broker.rejected().to_vec();
-        drop(broker);
-        offer(&binary, &described, &rejected, &mut outcome);
-        if let Some(stamp) = stamp {
-            cache.insert(
-                binary,
-                CachedModule {
-                    stamp,
-                    disabled: switched_off.clone(),
-                    version: DESCRIBE_VERSION,
-                    described,
-                },
-            );
-        }
+        steps.push((stamp, step));
     }
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let helpers = (cores / 2).clamp(2, 8).min(asked.len());
+    let asked = Mutex::new(asked);
+    let work = || loop {
+        let next = asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front();
+        let Some((binary, tx)) = next else { break };
+        let _ = tx.send(describe_brokered(binary, disabled, exe, asking.patience));
+    };
+    std::thread::scope(|scope| {
+        let started = (0..helpers)
+            .filter(|_| {
+                let helper = std::thread::Builder::new().name("aplug-scan".to_owned());
+                helper.spawn_scoped(scope, work).is_ok()
+            })
+            .count();
+        if started == 0 {
+            work();
+        }
+        for (index, (binary, (stamp, step))) in binaries.iter().zip(steps).enumerate() {
+            file(binary, index, binaries.len());
+            let answer = match step {
+                Step::Known(described) => {
+                    offer(binary, &described, &[], &mut outcome);
+                    continue;
+                }
+                Step::Later => {
+                    outcome.late.push(binary.clone());
+                    continue;
+                }
+                Step::Asked(rx) => rx.recv().unwrap_or(None),
+            };
+            let was_silent = cache.remove(binary).is_some_and(|cached| cached.silent);
+            let mut entry = CachedModule {
+                stamp: stamp.unwrap_or_default(),
+                disabled: switched_off.clone(),
+                version: DESCRIBE_VERSION,
+                silent: false,
+                described: Vec::new(),
+            };
+            match answer {
+                Some(Ok((described, rejected))) => {
+                    offer(binary, &described, &rejected, &mut outcome);
+                    entry.described = described;
+                }
+                Some(Err(error)) => {
+                    outcome.skipped.push(skip_line(binary, &error.to_string()));
+                    continue;
+                }
+                None => {
+                    outcome.late.push(binary.clone());
+                    outcome.newly_silent |= !was_silent;
+                    entry.version = 0;
+                    entry.silent = true;
+                }
+            }
+            if stamp.is_some() {
+                cache.insert(binary.clone(), entry);
+            }
+        }
+    });
     outcome
+}
+
+fn describe_brokered(
+    binary: &Path,
+    disabled: &DisableList,
+    exe: Option<&Path>,
+    patience: Duration,
+) -> Answer {
+    let mut config = BrokerConfig::new(binary);
+    config.disabled = Arc::clone(disabled);
+    config.exe = exe.map(Path::to_path_buf);
+    // The shipped quirks are keyed by plugin id and a scan does not know
+    // one yet, so a describe runs on the defaults. The per-plugin entry
+    // is read where it matters — when a layer opens a live instance.
+    let mut broker = match Broker::spawn(config) {
+        Ok(broker) => broker,
+        Err(BrokerError::NoHandshake) => return None,
+        Err(error) => return Some(Err(error)),
+    };
+    let described = broker.describe_within(patience)?;
+    Some(described.map(|()| (broker.descriptors().to_vec(), broker.rejected().to_vec())))
 }
 
 /// Turn one module's describe into catalogue entries and report lines.

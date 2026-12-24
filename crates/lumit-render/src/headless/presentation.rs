@@ -1,6 +1,38 @@
 use super::*;
 
 impl HeadlessRenderer {
+    #[cfg(any(
+        all(target_os = "macos", feature = "shared-texture-macos"),
+        target_arch = "wasm32"
+    ))]
+    pub fn show_prepared(
+        &mut self,
+        prepared: &PreparedFrame,
+        view: u32,
+        then: impl FnOnce(SharedFrameInfo) + Send + 'static,
+    ) -> Result<Showing, String> {
+        then(self.present_prepared(prepared, view)?);
+        Ok(Showing {})
+    }
+
+    #[must_use]
+    pub fn shown(&self, showing: &Showing) -> bool {
+        #[cfg(all(windows, feature = "shared-texture"))]
+        return showing.on_card.done(&self.gpu);
+        #[cfg(not(all(windows, feature = "shared-texture")))]
+        {
+            let _ = showing;
+            true
+        }
+    }
+
+    pub fn wait_until_shown(&self, showing: &Showing) {
+        #[cfg(all(windows, feature = "shared-texture"))]
+        showing.on_card.wait(&self.gpu);
+        #[cfg(not(all(windows, feature = "shared-texture")))]
+        let _ = showing;
+    }
+
     /// Render composition `comp_id` at integer `frame` into the Windows shared
     /// GPU texture, returning its NT handle and dimensions
     /// ([`SharedFrameInfo`]) — the zero-copy sibling of [`Self::render_preview`].
@@ -43,7 +75,30 @@ impl HeadlessRenderer {
         prepared: &PreparedFrame,
         view: u32,
     ) -> Result<SharedFrameInfo, String> {
-        let shown = &prepared.texture;
+        let info = self.target_for(prepared, view)?;
+        self.shared_target()?.present(&self.gpu, &prepared.texture);
+        Ok(info)
+    }
+
+    #[cfg(all(windows, feature = "shared-texture"))]
+    pub fn show_prepared(
+        &mut self,
+        prepared: &PreparedFrame,
+        view: u32,
+        then: impl FnOnce(SharedFrameInfo) + Send + 'static,
+    ) -> Result<Showing, String> {
+        let info = self.target_for(prepared, view)?;
+        let target = self.shared_target()?;
+        let on_card = target.show(&self.gpu, &prepared.texture, move || then(info));
+        Ok(Showing { on_card })
+    }
+
+    #[cfg(all(windows, feature = "shared-texture"))]
+    fn target_for(
+        &mut self,
+        prepared: &PreparedFrame,
+        view: u32,
+    ) -> Result<SharedFrameInfo, String> {
         // The texture's ACTUAL dims — the comp size times the preview scale the
         // composite ran at. The registration sizes off them, so a coarser tier
         // shares a genuinely smaller texture; Dart stretches it into the same
@@ -72,17 +127,21 @@ impl HeadlessRenderer {
                 self.trim_shared_pool();
             }
         }
-        let target =
-            self.shared.last().map(|(_, sh)| sh).ok_or_else(|| {
-                "headless render: shared texture missing after create".to_string()
-            })?;
-        target.present(&self.gpu, shown);
+        let target = self.shared_target()?;
         Ok(SharedFrameInfo {
             handle: target.handle(),
             width: aw,
             height: ah,
             format: "rgba8888",
         })
+    }
+
+    #[cfg(all(windows, feature = "shared-texture"))]
+    fn shared_target(&self) -> Result<&lumit_gpu::shared::SharedTexture, String> {
+        self.shared
+            .last()
+            .map(|(_, sh)| sh)
+            .ok_or_else(|| "headless render: shared texture missing after create".to_string())
     }
 
     /// Render composition `comp_id` at integer `frame` into the Linux DMA-BUF GPU
@@ -218,7 +277,7 @@ impl HeadlessRenderer {
             .last()
             .map(|(_, sh)| sh)
             .ok_or_else(|| "headless render: iosurface missing after create".to_string())?;
-        target.present(&self.gpu, &prepared.texture);
+        target.present_made(&self.gpu, &prepared.texture, prepared.handed.as_ref());
         Ok(SharedFrameInfo {
             handle: target.handle(),
             width: aw,

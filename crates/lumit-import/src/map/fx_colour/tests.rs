@@ -659,7 +659,7 @@ fn invert_complements_its_blend_and_reports_a_channel_it_cannot_keep() {
         "ADBE Invert",
         "Invert",
         vec![
-            leaf("ADBE Invert-0001", serde_json::json!(0)),
+            leaf("ADBE Invert-0001", serde_json::json!(1)),
             keyed("ADBE Invert-0002", &[(0.0, 0.0, 4.0), (2.0, 75.0, 4.0)]),
         ],
     ));
@@ -681,7 +681,7 @@ fn invert_complements_its_blend_and_reports_a_channel_it_cannot_keep() {
         "ADBE Invert",
         "Invert",
         vec![
-            leaf("ADBE Invert-0001", serde_json::json!(1)),
+            leaf("ADBE Invert-0001", serde_json::json!(2)),
             leaf("ADBE Invert-0002", serde_json::json!(0)),
         ],
     ));
@@ -752,4 +752,59 @@ fn the_sabre_plugin_maps_its_controls_by_name() {
         ran.inst.param("composite_on_original"),
         Some(&EffectValue::Bool(true))
     );
+}
+
+#[test]
+fn an_audio_spectrum_keeps_its_numbers_and_its_ring() {
+    let named = |name: &str, value: f64| AeProp {
+        name: Some(name.to_string()),
+        ..leaf(name, serde_json::json!(value))
+    };
+    let r = run(&effect(
+        "ADBE AudSpect",
+        "Audio Spectrum",
+        vec![
+            named("Start Frequency", 20.0),
+            named("End Frequency", 2000.0),
+            named("Frequency bands", 64.0),
+            named("Thickness", 3.0),
+            named("Use Polar Path", 1.0),
+            named("Display Options", 1.0),
+        ],
+    ));
+    assert_eq!(r.f("start_frequency"), 20.0);
+    assert_eq!(r.f("end_frequency"), 2000.0);
+    assert_eq!(r.f("bands"), 64.0);
+    assert_eq!(r.f("thickness"), 3.0);
+    assert_eq!(
+        r.choice("shape"),
+        lumit_core::fx::effects::audio_spectrum::SHAPE_RING
+    );
+}
+
+#[test]
+fn a_preset_key_between_frames_keeps_its_time() {
+    let mut params = keyed(
+        "ADBE Gaussian Blur 2-0001",
+        &[(0.0, 5.0, 0.0), (2.0 / 30.0, 9.0, 0.0)],
+    );
+    for key in params.keyframes.iter_mut().flatten() {
+        key.out_interp = Some("HOLD".to_string());
+    }
+    let (made, _) = crate::map::map_preset(
+        "Preset",
+        &[effect(
+            "ADBE Gaussian Blur 2",
+            "Gaussian Blur",
+            vec![params],
+        )],
+        (W, H),
+    );
+    let Some(EffectValue::Float(p)) = made[0].param("radius") else {
+        panic!("no radius");
+    };
+    let Animation::Keyframed(keys) = &p.animation else {
+        panic!("not keyed");
+    };
+    assert!(keys[1].time <= Rational::new(2, 30).unwrap());
 }

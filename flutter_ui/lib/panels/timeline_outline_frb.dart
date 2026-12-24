@@ -82,7 +82,8 @@ class _GutterScrollbarState extends State<GutterScrollbar>
                 : constraints.maxWidth;
             if (track <= 0) return const SizedBox.expand();
             final extent =
-                (viewport / (viewport + range) * track).clamp(20.0, track);
+                (viewport / (viewport + range) * track)
+                    .clamp(track < 20.0 ? track : 20.0, track);
             final travel = track - extent;
             final offset = travel <= 0 ? 0.0 : position.pixels / range * travel;
 

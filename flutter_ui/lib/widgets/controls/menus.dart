@@ -15,6 +15,7 @@ import 'base.dart';
 import 'caret.dart';
 import 'motion.dart';
 import 'popups.dart';
+import 'text_field.dart' show composingInField;
 
 /// The tick column of a menu row: the set's checkmark where the row is on, and
 /// an empty slot of the same width where it is not, so a menu's names line up
@@ -363,6 +364,7 @@ class _FloatSurfaceState extends State<FloatSurface> {
   static bool _onKey(KeyEvent event) {
     final took = event is! KeyUpEvent &&
         _up.isNotEmpty &&
+        !composingInField &&
         _up.last._key(event.logicalKey);
     _taken = took ? event : null;
     return took;

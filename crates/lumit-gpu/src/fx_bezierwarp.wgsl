@@ -61,8 +61,7 @@ const MAX_RESIDUAL_PX: f32 = 1.0;
 const SNAP_PX: f32 = 1e-3;
 const LAST_STEP_PX: f32 = 0.02;
 
-// == cpu::bilinear_edge with the Transparent policy (edge == 0); the tap never
-// loads out of bounds (docs/08 §3.50's note).
+// == cpu::bilinear_edge with the Transparent policy (edge == 0).
 fn tap(x: i32, y: i32, size: vec2<i32>) -> vec4<f32> {
     let inside = x >= 0 && x < size.x && y >= 0 && y < size.y;
     let c = clamp(vec2<i32>(x, y), vec2<i32>(0, 0), size - vec2<i32>(1, 1));
@@ -78,10 +77,21 @@ fn bilinear_transparent(sx: f32, sy: f32, size: vec2<i32>) -> vec4<f32> {
     let ty = fy - y0;
     let x0i = i32(x0);
     let y0i = i32(y0);
-    let c00 = tap(x0i, y0i, size);
-    let c10 = tap(x0i + 1, y0i, size);
-    let c01 = tap(x0i, y0i + 1, size);
-    let c11 = tap(x0i + 1, y0i + 1, size);
+    var c00: vec4<f32>;
+    var c10: vec4<f32>;
+    var c01: vec4<f32>;
+    var c11: vec4<f32>;
+    if (x0i >= 0 && y0i >= 0 && x0i < size.x - 1 && y0i < size.y - 1) {
+        c00 = textureLoad(src, vec2<i32>(x0i, y0i), 0);
+        c10 = textureLoad(src, vec2<i32>(x0i + 1, y0i), 0);
+        c01 = textureLoad(src, vec2<i32>(x0i, y0i + 1), 0);
+        c11 = textureLoad(src, vec2<i32>(x0i + 1, y0i + 1), 0);
+    } else {
+        c00 = tap(x0i, y0i, size);
+        c10 = tap(x0i + 1, y0i, size);
+        c01 = tap(x0i, y0i + 1, size);
+        c11 = tap(x0i + 1, y0i + 1, size);
+    }
     let top = c00 * (1.0 - tx) + c10 * tx;
     let bottom = c01 * (1.0 - tx) + c11 * tx;
     return top * (1.0 - ty) + bottom * ty;
@@ -132,6 +142,39 @@ fn coons(u: f32, v: f32) -> Patch {
     return out;
 }
 
+// == cpu::spread_tap.
+fn spread_tap(at: vec2<f32>, jx: vec2<f32>, jy: vec2<f32>, size: vec2<i32>) -> vec4<f32> {
+    let a = jx.x * jx.x + jy.x * jy.x;
+    let b = jx.x * jx.y + jy.x * jy.y;
+    let c = jx.y * jx.y + jy.y * jy.y;
+    let mid = (a + c) * 0.5;
+    let lean = (a - c) * 0.5;
+    let root = sqrt(lean * lean + b * b);
+    if (!(mid + root > 1.44 && mid <= 1e9)) {
+        return bilinear_transparent(at.x, at.y, size);
+    }
+    var e = vec2<f32>(b, root - lean);
+    if (root < 0.02 * mid) {
+        e = jx;
+    } else if (lean >= 0.0) {
+        e = vec2<f32>(root + lean, b);
+    }
+    e = e / sqrt(e.x * e.x + e.y * e.y);
+    let long = sqrt(mid + root - 1.44);
+    let short = sqrt(max(mid - root - 1.44, 0.0));
+    let n = select(1.0, clamp(ceil(short / 1.2), 2.0, 4.0), short > 0.0);
+    let m = clamp(ceil(long / 1.2), 2.0, floor(16.0 / n));
+    var sum = vec4<f32>(0.0);
+    for (var j = 0.0; j < n; j = j + 1.0) {
+        let v = ((j + 0.5) / n - 0.5) * short;
+        for (var i = 0.0; i < m; i = i + 1.0) {
+            let u = ((i + 0.5) / m - 0.5) * long;
+            sum = sum + bilinear_transparent(at.x + e.x * u - e.y * v, at.y + e.y * u + e.x * v, size);
+        }
+    }
+    return sum / (n * m);
+}
+
 @compute @workgroup_size(8, 8)
 fn bezier_warp(@builtin(global_invocation_id) gid: vec3<u32>) {
     let size = vec2<i32>(textureDimensions(src));
@@ -168,21 +211,34 @@ fn bezier_warp(@builtin(global_invocation_id) gid: vec3<u32>) {
         miss = max(abs(back.s.x - px), abs(back.s.y - py));
     }
     var val = vec4<f32>(0.0, 0.0, 0.0, 0.0);
-    if (u >= 0.0 && u <= 1.0 && v >= 0.0 && v <= 1.0 && miss <= MAX_RESIDUAL_PX) {
+    var k = 1.0;
+    if (p.matte_on != 0.0) {
+        k = matte_k(xy);
+    }
+    let inside = u >= 0.0 && u <= 1.0 && v >= 0.0 && v <= 1.0;
+    if (miss <= MAX_RESIDUAL_PX && (inside || k < 1.0)) {
         var sx = ox + u * fw;
         var sy = oy + v * fh;
         if (abs(sx - px) < SNAP_PX && abs(sy - py) < SNAP_PX) {
             sx = px;
             sy = py;
         }
+        let end = coons(u, v);
+        let det = end.su.x * end.sv.y - end.su.y * end.sv.x;
+        let inv = select(1.0 / det, 0.0, abs(det) < MIN_DET);
+        var jx = vec2<f32>(end.sv.y * fw, -end.su.y * fh) * inv;
+        var jy = vec2<f32>(-end.sv.x * fw, end.su.x * fh) * inv;
         // The matte scales the displacement toward none, after the snap and
         // read at the destination pixel (== cpu::bezier_warp_matted).
         if (p.matte_on != 0.0) {
-            let k = matte_k(xy);
             sx = matte_toward(sx, px, k);
             sy = matte_toward(sy, py, k);
+            jx = jx * k + vec2<f32>(1.0 - k, 0.0);
+            jy = jy * k + vec2<f32>(0.0, 1.0 - k);
         }
-        val = bilinear_transparent(sx, sy, size);
+        val = spread_tap(vec2<f32>(sx, sy), jx, jy, size);
+    } else if (k < 1.0) {
+        val = o * (1.0 - k);
     }
     textureStore(dst, xy, o * (1.0 - p.mix_amt) + val * p.mix_amt);
 }

@@ -159,7 +159,7 @@ pub fn for_clip(
         return None;
     };
     let context = context_of(doc, owner, layer, comp_time);
-    let at = lt - clip.place_start.to_f64();
+    let at = crate::time::layer_time(lt, clip.place_start);
     document(doc, nested, Some(inst), at, Some(&context), None)
 }
 

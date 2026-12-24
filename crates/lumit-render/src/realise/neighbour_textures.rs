@@ -26,6 +26,8 @@ use lumit_core::fx::temporal::FlowWant;
 use crate::draw::{CompLayerDraw, DrawSource};
 use crate::gpufx::{AuxData, AuxKind, AuxSlot};
 
+const KEPT_SHARE: u64 = 4;
+
 impl AuxSlot<'_> {
     pub fn neighbour(self, offset: i32) -> Option<wgpu::Texture> {
         match self.data {
@@ -99,44 +101,55 @@ impl super::Realiser<'_> {
         };
         let premultiply = !layer.fx.is_empty() && !layer.premultiplied();
         let upload = || {
+            let rgba = pixels.transient();
             if raw {
-                return self.engine.upload_srgb8(&self.ctx, pixels, w, h);
+                return self.engine.upload_srgb8(&self.ctx, &rgba, w, h);
             }
-            let tex = self.upload_source(pixels, w, h, format, colour_space);
+            let tex = self.upload_source(&rgba, w, h, format, colour_space);
             if premultiply {
                 self.fx.premultiply(&self.ctx, &tex)
             } else {
                 tex
             }
         };
+        let read = (w, h, format, colour_space.clone(), raw, premultiply);
+        self.kept_picture((pixels, name), read, upload)
+    }
+
+    fn kept_picture(
+        &self,
+        named: (&crate::draw::Bytes, Option<u128>),
+        read: Read,
+        upload: impl FnOnce() -> wgpu::Texture,
+    ) -> wgpu::Texture {
         match self.flow.map(|f| f.try_borrow_mut()) {
             Some(Ok(mut flow)) => {
-                let read = (w, h, format, colour_space.clone(), raw, premultiply);
                 flow.neighbours
-                    .picture(&self.ctx, self.colour_config, (pixels, name), read, upload)
+                    .picture(&self.ctx, self.colour_config, named, read, upload)
             }
             _ => upload(),
         }
     }
 
+    pub(super) fn kept_codes(&self, rgba: &crate::draw::Bytes, w: u32, h: u32) -> wgpu::Texture {
+        let format = lumit_media::decode::PixelFormat::Srgb8;
+        let read = (w, h, format, None, true, false);
+        self.kept_picture((rgba, None), read, || {
+            self.engine.upload_srgb8(&self.ctx, rgba, w, h)
+        })
+    }
+
     pub(super) fn kept_input(
         &self,
-        pixels: &crate::draw::Bytes,
-        w: u32,
-        h: u32,
+        rgba: &crate::draw::Bytes,
+        (w, h): (u32, u32),
         format: lumit_media::decode::PixelFormat,
         colour_space: &Option<String>,
     ) -> wgpu::Texture {
-        let upload = || self.upload_source(pixels, w, h, format, colour_space);
-        match self.flow.map(|f| f.try_borrow_mut()) {
-            Some(Ok(mut flow)) => {
-                let read = (w, h, format, colour_space.clone(), false, false);
-                let pixels = (pixels, None);
-                flow.neighbours
-                    .picture(&self.ctx, self.colour_config, pixels, read, upload)
-            }
-            _ => upload(),
-        }
+        let read = (w, h, format, colour_space.clone(), false, false);
+        self.kept_picture((rgba, rgba.raster_name()), read, || {
+            self.upload_source(&rgba.transient(), w, h, format, colour_space)
+        })
     }
 
     pub(super) fn rebuilt_neighbour(
@@ -196,7 +209,7 @@ struct Kept {
     raster: Option<u128>,
     read: Read,
     picture: wgpu::Texture,
-    _held: lumit_budget::Reservation,
+    charge: lumit_budget::Reservation,
     used: u64,
 }
 
@@ -343,11 +356,13 @@ impl NeighbourTextures {
             self.fields.clear();
             self.made_under = Some(under);
         }
+        let raster = pixels.raster_name();
         let found = self.kept.iter_mut().find(|k| {
             (pixels
                 .made()
                 .is_some_and(|p| std::ptr::eq(k.pixels.as_ptr(), Arc::as_ptr(p)))
-                || name.is_some_and(|n| k.name == Some(n)))
+                || name.is_some_and(|n| k.name == Some(n))
+                || raster.is_some_and(|n| k.raster == Some(n)))
                 && k.read == read
         });
         if let Some(k) = found {
@@ -360,7 +375,16 @@ impl NeighbourTextures {
         self.kept.retain(Kept::held);
         // Nothing new is kept under pressure, as the effect cache files nothing.
         let bytes = lumit_gpu::texture_bytes(picture.format(), w, h);
-        let held = match ctx.vram_pressure().should_trim() {
+        let most = ctx.ledger().budget(lumit_budget::Tier::Vram) / KEPT_SHARE;
+        let mut kept: u64 = self.kept.iter().map(|k| k.charge.bytes()).sum();
+        if bytes <= most && kept + bytes > most {
+            self.kept.sort_by_key(|k| std::cmp::Reverse(k.used));
+            while kept + bytes > most {
+                let Some(k) = self.kept.pop() else { break };
+                kept = kept.saturating_sub(k.charge.bytes());
+            }
+        }
+        let held = match ctx.vram_pressure().should_trim() || kept + bytes > most {
             true => None,
             false => ctx.ledger().try_reserve(lumit_budget::Tier::Vram, bytes),
         };
@@ -368,10 +392,10 @@ impl NeighbourTextures {
             self.kept.push(Kept {
                 pixels: pixels.made().map_or_else(Weak::new, Arc::downgrade),
                 name,
-                raster: pixels.raster_name(),
+                raster,
                 read,
                 picture: picture.clone(),
-                _held: held,
+                charge: held,
                 used: self.frame,
             });
         }

@@ -8,7 +8,7 @@ import 'package:lumit_flutter/shell/menu_bar_frb.dart';
 import 'package:lumit_flutter/state/clipboard.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/fx_section.dart'
-    show FxDropZone, FxQuiet;
+    show FxDropZone, FxQuiet, FxSection;
 import 'package:lumit_flutter/panels/effect_param_row_frb.dart'
     show
         effectLabelOf,
@@ -19,6 +19,7 @@ import 'package:lumit_flutter/panels/effect_param_row_frb.dart'
 import 'package:lumit_flutter/state/dropper.dart' show DropperSample;
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/widgets/dashed_outline.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/colour.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
@@ -631,6 +632,25 @@ void main() {
       expect(shown(), contains('sprite_layer'));
     });
 
+    testWidgets('a flat Particulate offers a Particles layer', (tester) async {
+      final p = withLayer();
+      p.layer.addEffect(name: 'particulate');
+      p.uiState.model.refresh();
+      await mount(tester, p, transform: false);
+
+      final id = p.layer.getEffects().single.id();
+      final button = find.byKey(ValueKey<String>('fx-particles-layer-$id'));
+      expect(button, findsOneWidget);
+      await tester.tap(button);
+      await tester.pump();
+
+      final made = p.uiState.selectedLayer.value!;
+      expect(made.getKind(), BridgeLayerKind.particles);
+      await tester.pump();
+      expect(find.text('New Particles layer'), findsNothing,
+          reason: 'its own particles are in the scene already');
+    });
+
     /// **The uniform Matte row**. Every effect can be driven by a
     /// matte, and the way you say so is the same row everywhere: a layer
     /// picker with an **Invert** beside it, on ONE row. The effect under test
@@ -801,6 +821,109 @@ void main() {
 
       await paste();
       expect(other.getEffects(), hasLength(2));
+    });
+
+    testWidgets('Remove expression keeps the number its own row showed',
+        (tester) async {
+      final p = withLayer();
+      for (var i = 0; i < 2; i++) {
+        p.layer.addEffect(name: 'blur');
+      }
+      const param = 'radius';
+      void write(int at, BridgeScalar value) {
+        final stack = p.layer.getEffects();
+        stack[at].setValue(id: param, value: BridgeEffectValue.float(value));
+        p.layer.setEffects(effects: stack);
+      }
+
+      for (final (at, own) in [5.0, 30.0].indexed) {
+        write(at, BridgeScalar.static_(own));
+        write(
+            at,
+            const BridgeScalar.expression(
+                'value + 10', BridgeExpressionLanguage.javaScript));
+      }
+      p.uiState.model.refresh();
+      await mount(tester, p, transform: false);
+      final second = p.layer.getEffects()[1];
+      final row = find.byWidgetPredicate((w) =>
+          w is EffectParamRowFrb &&
+          w.effectId == second.id() &&
+          w.param.id == param);
+      await tester.ensureVisible(row);
+      await tester.tapAt(tester.getTopLeft(row) + const Offset(60, 8),
+          buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('param-menu-no-expression')));
+      await tester.pumpAndSettle();
+      expect(
+          p.layer.getEffects()[1].getValue(id: param),
+          const BridgeEffectValue.float(BridgeScalar.static_(40)));
+    });
+
+    testWidgets("Reset on a group's heading centres its point again",
+        (tester) async {
+      final p = withLayer();
+      final comp = p.uiState.selectedComp!;
+      final was = comp.getSettings();
+      comp.setSettings(
+          settings: BridgeCompSettings(
+        name: was.name,
+        width: 640,
+        height: 360,
+        fpsNum: was.fpsNum,
+        fpsDen: was.fpsDen,
+        duration: was.duration,
+        background: was.background,
+        shutterAngle: was.shutterAngle,
+        motionBlurSamples: was.motionBlurSamples,
+        motionBlurLimit: was.motionBlurLimit,
+      ));
+      comp.addSolidLayer();
+      final layer = comp.getLayers().first;
+      p.uiState.selectedLayer.value = layer;
+      layer.addEffect(name: 'sprite_flare');
+      final start = layer.getEffects().single.getValue(id: 'centre_x');
+      final stack = layer.getEffects();
+      stack.single.setValue(
+          id: 'centre_x',
+          value: const BridgeEffectValue.float(BridgeScalar.static_(12)));
+      layer.setEffects(effects: stack);
+      p.uiState.model.refresh();
+      await mount(tester, p, transform: false);
+      await tester.tapAt(tester.getCenter(find.text('Centre').first),
+          buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reset'));
+      await tester.pumpAndSettle();
+      expect(layer.getEffects().single.getValue(id: 'centre_x'), start);
+    });
+
+    testWidgets("a shut heading holds its colour's keys", (tester) async {
+      final p = withLayer();
+      p.layer.addEffect(name: 'fill');
+      BridgeScalar keyed() => BridgeScalar.keyframed([
+            for (final (at, value) in [0.0, 1.0].indexed)
+              BridgeKeyframe(
+                time: BridgeRational(num: at, den: 1),
+                value: value,
+                interpIn: const BridgeSideInterp.linear(),
+                interpOut: const BridgeSideInterp.linear(),
+              ),
+          ]);
+      final stack = p.layer.getEffects();
+      stack.single.setValue(
+          id: 'colour',
+          value: BridgeEffectValue.colour(BridgeColour(
+              r: keyed(), g: keyed(), b: keyed(), a: keyed())));
+      p.layer.setEffects(effects: stack);
+      p.uiState.model.refresh();
+      await mount(tester, p, transform: false);
+      expect(
+          tester
+              .widgetList<FxSection>(find.byType(FxSection))
+              .expand((s) => s.summaryKeys),
+          isNotEmpty);
     });
 
     /// **Rename is on the heading's menu** (owner, desk test). `Enter` on the
@@ -1123,6 +1246,17 @@ void main() {
           reason: 'the new key at frame 0 carries the sampled depth');
       expect([keys[1].value, keys[2].value], [0.2, 0.8],
           reason: 'the keys away from the playhead are untouched');
+
+      p.uiState.playheadFrame.value = 30;
+      await tester.pumpAndSettle();
+      p.uiState.dropper.value!.onPick(const DropperSample(
+          r: 0, g: 0, b: 0, depth: 0.6, x: 4, y: 4, region: 1));
+      final later = ((written as BridgeEffectValue_Float).field0
+              as BridgeScalar_Keyframed)
+          .field0;
+      expect(later.map((k) => k.value), [0.2, 0.8, closeTo(0.6, 1e-9)]);
+      p.uiState.setSelectedComp(p.state.project!.newComposition(name: 'B'));
+      expect(p.uiState.dropper.value, isNull);
     });
 
     /// A point is two wells with a chain between them, and the chain is a real
@@ -1359,6 +1493,36 @@ void main() {
       ]);
     });
 
+    testWidgets('Move up and Move down carry the whole picked run one place',
+        (tester) async {
+      final p = withLayer();
+      for (final name in ['blur', 'vignette', 'invert', 'tint']) {
+        p.layer.addEffect(name: name);
+      }
+      await mount(tester, p, transform: false);
+      final stack = p.layer.getEffects();
+      p.uiState.setEffectSelection(p.layer, [stack[1].id(), stack[2].id()]);
+      await tester.pump();
+
+      Future<List<String>> move(int from, String way) async {
+        await tester.tapAt(
+          tester.getCenter(heading(effectLabelOf(stack[from].name()))),
+          buttons: kSecondaryButton,
+        );
+        await tester.pumpAndSettle();
+        final id = stack[from].id();
+        await tester.tap(find.byKey(ValueKey<String>('fx-menu-move-$id')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ValueKey<String>('fx-menu-$way-$id')));
+        await tester.pumpAndSettle();
+        return [for (final e in p.layer.getEffects()) e.name()];
+      }
+
+      expect(await move(2, 'up'), ['vignette', 'invert', 'blur', 'tint']);
+      expect(await move(1, 'down'), ['blur', 'vignette', 'invert', 'tint']);
+      expect(await move(1, 'down'), ['blur', 'tint', 'vignette', 'invert']);
+    });
+
     /// **Delete removes the picked effects** (item 6.6) — claimed rather than
     /// handled on the keyboard, because the shell's own Delete removes the
     /// *layer* and every hardware-keyboard handler runs on every key. The
@@ -1394,6 +1558,30 @@ void main() {
       p.state.project!.undo();
       expect(p.layer.getEffects().length, 3,
           reason: 'one undo brings the whole run back');
+    });
+
+    testWidgets('Select all leaves the layer alone while a clip is on show',
+        (tester) async {
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(name: 'Scene');
+      final footage = p.state.project!.importFootage(path: 'C:/clips/shot.mov');
+      final layer = comp.addSequenceLayer()
+        ..addClip(footage: footage, atFrame: 0, overlap: false)
+        ..addEffect(name: 'blur');
+      p.uiState
+        ..setSelectedComp(comp)
+        ..selectedLayer.value = layer
+        ..activePane.value = Panel.effectControls.pane()
+        ..cutClip.value = (layer: layer, clip: layer.getClips().single.id);
+      await mount(tester, (state: p.state, uiState: p.uiState, layer: layer));
+
+      p.uiState.selectAllRequest.value++;
+      expect(p.uiState.selectedEffects.value, isEmpty);
+
+      p.uiState.cutClip.value = null;
+      await tester.pumpAndSettle();
+      p.uiState.selectAllRequest.value++;
+      expect(p.uiState.selectedEffects.value, hasLength(1));
     });
 
     /// **A Custom shader's rows are the ones its own source declares**

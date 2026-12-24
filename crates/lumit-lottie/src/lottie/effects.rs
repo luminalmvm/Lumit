@@ -17,7 +17,7 @@ use uuid::Uuid;
 use super::value::{Class, Clock};
 use crate::check::{arg, Feature, Place, Report};
 use crate::fit::tolerance;
-use crate::walk::{set_matte, set_matte_english, SetMatte};
+use crate::walk::{rows_left_out, set_matte, set_matte_english, SetMatte};
 
 /// What the effect is called where it is listed: its own name, else its
 /// label.
@@ -76,6 +76,9 @@ pub fn effects(
         };
         match mapped {
             Some((ty, feature, values)) => {
+                if e.effect.match_name != "set_matte" {
+                    rows_left_out(e, &here, report);
+                }
                 report.players(
                     &here,
                     feature,
@@ -163,7 +166,7 @@ fn mapped(
         _ => None,
     };
     let colour = |id: &str| match param(e, id) {
-        Some(EffectValue::Colour(ch)) => Some(c.colour_padded([&ch[0], &ch[1], &ch[2]], &[1.0])),
+        Some(EffectValue::Colour(ch)) => Some(c.colour_padded(ch, &[1.0])),
         _ => None,
     };
     let still = |v: f64| json!({"a": 0, "k": v});

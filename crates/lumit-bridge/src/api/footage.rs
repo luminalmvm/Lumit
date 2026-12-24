@@ -168,11 +168,6 @@ impl FootageReference {
     /// than the bare path, because for an image sequence the two are different
     /// questions — the path is the file that gets stat-ed and relinked, the run
     /// is what actually plays.
-    ///
-    /// A build with no decoder has nothing that opens media and so no caller
-    /// for this; the questions that survive there are about the *file*, and
-    /// [`Self::resolve_path`] is the one that answers them.
-    #[cfg(feature = "media")]
     pub(crate) fn resolve_source(
         p: &LumitBridgeState,
         f: &FootageItem,
@@ -254,11 +249,19 @@ impl FootageReference {
             #[cfg(feature = "media")]
             let mut span_name = None;
             #[cfg(feature = "media")]
-            if matches!(
-                doc.item(self.id),
-                Some(lumit_core::model::ProjectItem::Footage(f)) if f.sequence.is_some()
-            ) {
-                if let Some(run) = lumit_media::sequence::detect(&picked) {
+            let mut becomes = None;
+            #[cfg(feature = "media")]
+            if let Some(lumit_core::model::ProjectItem::Footage(f)) = doc.item(self.id) {
+                let named = lumit_project::file_name_of(&f.media.relative_path);
+                let reload = named.is_some_and(|n| picked.file_name() == Some(n.as_ref()));
+                let run = lumit_media::sequence::is_still(&picked)
+                    .then(|| lumit_media::sequence::detect(&picked))
+                    .flatten()
+                    .filter(|run| f.sequence.is_some() || run.count > 1);
+                if f.sequence.is_some() != run.is_some() && !reload {
+                    becomes = Some(run.as_ref().map(|_| Default::default()));
+                }
+                if let Some(run) = run.filter(|_| f.sequence.is_some() || !reload) {
                     span_name = Some(run.display_name());
                     picked = run.first;
                 }
@@ -279,7 +282,7 @@ impl FootageReference {
             };
 
             let mut ops = Vec::new();
-            for item in &doc.items {
+            for (index, item) in doc.items.iter().enumerate() {
                 let lumit_core::model::ProjectItem::Footage(other) = item else {
                     continue;
                 };
@@ -329,22 +332,8 @@ impl FootageReference {
                 // The old name is matched with any digits, so a name the user chose is kept.
                 #[cfg(feature = "media")]
                 if let Some(name) = span_name.as_ref().filter(|_| is_target) {
-                    let was = Self::stored_path(&p, other).map(|first| {
-                        lumit_media::sequence::Run {
-                            pattern: PathBuf::new(),
-                            start: 0,
-                            count: 1,
-                            first,
-                        }
-                        .display_name()
-                    });
-                    let automatic = was.is_some_and(|was| {
-                        was.len() == other.name.len()
-                            && was.contains('[')
-                            && was
-                                .bytes()
-                                .zip(other.name.bytes())
-                                .all(|(a, b)| a == b || (a.is_ascii_digit() && b.is_ascii_digit()))
+                    let automatic = Self::stored_path(&p, other).is_some_and(|first| {
+                        lumit_media::sequence::is_named_for(&other.name, &first)
                     });
                     if automatic && *name != other.name {
                         ops.push(lumit_core::ops::Op::RenameItem {
@@ -354,17 +343,33 @@ impl FootageReference {
                     }
                 }
                 #[cfg(feature = "media")]
+                let kind = is_target.then(|| becomes.take()).flatten().map(|sequence| {
+                    let mut item = other.clone();
+                    let was = lumit_project::file_name_of(&other.media.relative_path);
+                    if other.name.contains('[') || was == Some(other.name.as_str()) {
+                        let file = candidate.file_name().map(|n| n.to_string_lossy());
+                        if let Some(name) = span_name.clone().or(file.map(|n| n.into_owned())) {
+                            item.name = name;
+                        }
+                    }
+                    item.sequence = sequence;
+                    item.media = media.clone();
+                    item
+                });
+                #[cfg(not(feature = "media"))]
+                let kind: Option<lumit_core::model::FootageItem> = None;
+                #[cfg(feature = "media")]
                 repointed.push(lumit_media::sequence::MediaSource {
                     path: candidate,
-                    sequence_fps: other.sequence_fps(),
+                    sequence_fps: kind.as_ref().unwrap_or(other).sequence_fps(),
                     source_layer: other.source_layer,
                     render_pass: other.interpretation.render_pass.clone(),
                     interpret: lumit_render::source::interpretation(other),
                     stamp: None,
                 });
                 // The file it already names, unchanged, is only read again.
-                if !same_file || media.fingerprint != other.media.fingerprint {
-                    // Another file's words are not this one's.
+                if !same_file || kind.is_some() || media.fingerprint != other.media.fingerprint {
+                    // Another file's words and proxy are not this one's.
                     let (now, was) = (&media.fingerprint, &other.media.fingerprint);
                     let changed = now.as_ref().zip(was.as_ref());
                     let changed =
@@ -373,6 +378,19 @@ impl FootageReference {
                         id: other.id,
                         media: Box::new(media),
                     });
+                    if let Some(item) = kind {
+                        ops.push(lumit_core::ops::Op::RemoveItem { id: other.id });
+                        ops.push(lumit_core::ops::Op::AddItem {
+                            index,
+                            item: Box::new(lumit_core::model::ProjectItem::Footage(item)),
+                        });
+                    }
+                    if changed && doc.proxy(other.id).is_some() {
+                        ops.push(lumit_core::ops::Op::SetItemProxy {
+                            id: other.id,
+                            proxy: None,
+                        });
+                    }
                     if changed && doc.transcripts.contains_key(&other.id) {
                         ops.push(lumit_core::ops::Op::EditTranscript {
                             item: other.id,
@@ -778,6 +796,7 @@ impl FootageReference {
         let Some(src) = Self::resolve_source(&proj, footage) else {
             return Ok(None);
         };
+        drop(proj);
         let Some(info) = crate::probe::ensure_probed(&src) else {
             return Ok(None);
         };
@@ -914,8 +933,11 @@ impl FootageReference {
                 #[cfg(not(feature = "media"))]
                 let probed = true;
                 #[cfg(feature = "media")]
-                let probed = lumit_scene::is_model(&path)
-                    || Self::resolve_source(&proj, footage_item).is_some_and(crate::probe::reads);
+                let probed = {
+                    let source = Self::resolve_source(&proj, footage_item);
+                    drop(proj);
+                    lumit_scene::is_model(&path) || source.is_some_and(crate::probe::reads)
+                };
 
                 // A run with a file that would not read wears the badge too,
                 // though a neighbour is drawn in that file's place.
@@ -1060,8 +1082,8 @@ impl FootageReference {
     /// rather than silently overwritten.
     #[frb(sync)]
     pub fn proxy_path(&self) -> Result<String, BridgeError> {
-        let source = self.source_path()?;
-        Ok(lumit_render::proxy::proxy_path_for(&source)
+        let source = self.source()?.ok_or(BridgeError::MediaPathUnresolved)?;
+        Ok(lumit_render::proxy::proxy_path_for(&source.path)
             .to_string_lossy()
             .into_owned())
     }
@@ -1074,22 +1096,9 @@ impl FootageReference {
     /// transcodes share one disk, and starts when the one before it lands.
     #[frb(sync)]
     pub fn make_proxy(&self) -> Result<(), BridgeError> {
-        let source = self.source_path()?;
-        let dest = lumit_render::proxy::proxy_path_for(&source);
+        let source = self.source()?.ok_or(BridgeError::MediaPathUnresolved)?;
+        let dest = lumit_render::proxy::proxy_path_for(&source.path);
         crate::proxy::start(self.project, self.id, source, dest).map_err(BridgeError::ExportFailed)
-    }
-
-    /// The original's own file, which is what a proxy is made from and what the
-    /// proxy's name is derived from.
-    #[frb(ignore)]
-    fn source_path(&self) -> Result<PathBuf, BridgeError> {
-        let proj = self.project()?;
-        let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        let doc = proj.store.snapshot();
-        let Some(lumit_core::model::ProjectItem::Footage(footage)) = doc.item(self.id) else {
-            return Err(BridgeError::InvalidItem);
-        };
-        Self::resolve_path(&proj, footage).ok_or(BridgeError::MediaPathUnresolved)
     }
 }
 

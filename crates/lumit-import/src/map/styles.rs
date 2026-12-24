@@ -73,13 +73,12 @@ pub(crate) fn styles(
         return Vec::new();
     }
 
-    // The comp-wide light, for the styles that follow it. After Effects hands
-    // the *resolved* `localLightingAngle` whether or not Use Global Light is
-    // on, so this is only needed to know it was read — but reading it here
-    // keeps the fallback honest if a future capture stops resolving it.
+    // The comp-wide light, for the styles that follow it. After Effects'
+    // scripts hand the *resolved* `localLightingAngle` whether or not Use
+    // Global Light is on. A project file keeps the style's own angle, so a
+    // style that follows the light takes this one.
     let global_angle = child(members, "ADBE Blend Options Group")
-        .and_then(|g| super::props::still(g.children(), "ADBE Global Angle2", 0))
-        .unwrap_or(120.0);
+        .and_then(|g| super::props::still(g.children(), "ADBE Global Angle2", 0));
 
     let mut out = Vec::new();
     for node in members {
@@ -158,17 +157,61 @@ fn turned_or_squashed(t: &TransformGroup) -> bool {
     }
 }
 
+const DEFAULTS: [(&str, &[f64]); 21] = [
+    ("dropShadow/localLightingAngle", &[120.0]),
+    ("dropShadow/distance", &[5.0]),
+    ("dropShadow/blur", &[5.0]),
+    ("innerShadow/mode2", &[5.0]),
+    ("innerShadow/localLightingAngle", &[120.0]),
+    ("innerShadow/distance", &[5.0]),
+    ("innerShadow/blur", &[5.0]),
+    ("outerGlow/mode2", &[11.0]),
+    ("outerGlow/color", &[1.0, 1.0, 0.745_098_039_215_69, 1.0]),
+    ("outerGlow/blur", &[5.0]),
+    ("innerGlow/mode2", &[11.0]),
+    ("innerGlow/color", &[1.0, 1.0, 0.745_098_039_215_69, 1.0]),
+    ("innerGlow/blur", &[5.0]),
+    ("solidFill/color", &[1.0, 0.0, 0.0, 1.0]),
+    ("gradientFill/angle", &[90.0]),
+    ("chromeFX/mode2", &[5.0]),
+    ("chromeFX/localLightingAngle", &[19.0]),
+    ("chromeFX/distance", &[11.0]),
+    ("chromeFX/blur", &[14.0]),
+    ("chromeFX/invert", &[1.0]),
+    ("bevelEmboss/localLightingAngle", &[120.0]),
+];
+
+fn completed(node: &Property, slot: &str) -> Property {
+    let mut node = node.clone();
+    let group = node.group.get_or_insert_default();
+    for (name, value) in DEFAULTS {
+        if name.split('/').next() == Some(slot) && child(group, name).is_none() {
+            group.push(Property {
+                match_name: Some(name.to_string()),
+                value_type: Some(if value.len() == 4 { "colour" } else { "float" }.to_string()),
+                value: Some(match value {
+                    [one] => serde_json::json!(one),
+                    many => serde_json::json!(many),
+                }),
+                ..Property::default()
+            });
+        }
+    }
+    node
+}
+
 /// One style, or `None` for a slot Lumit does not model.
 fn one(
     conv: &mut Conv<'_>,
     path: &ItemPath,
     node: &Property,
     ae_name: &str,
-    global_angle: f64,
+    global_angle: Option<f64>,
 ) -> Option<EffectInstance> {
     // AE names a style's own switch `<slot>/enabled` and its dials
     // `<slot>/<dial>`; the slot is the whole of the identity.
     let slot = ae_name.split('/').next().unwrap_or(ae_name);
+    let node = &completed(node, slot);
     match slot {
         "dropShadow" => Some(drop_shadow(conv, path, node, global_angle)),
         "innerShadow" => Some(inner_shadow(conv, path, node, global_angle)),
@@ -202,7 +245,7 @@ fn drop_shadow(
     conv: &mut Conv<'_>,
     path: &ItemPath,
     node: &Property,
-    global_angle: f64,
+    global_angle: Option<f64>,
 ) -> Option<EffectInstance> {
     let mut fx = Fx::of(path, node, "Drop shadow", "style_drop_shadow")?;
     fx.colour(conv, "dropShadow/color", "shadow_colour");
@@ -221,7 +264,7 @@ fn inner_shadow(
     conv: &mut Conv<'_>,
     path: &ItemPath,
     node: &Property,
-    global_angle: f64,
+    global_angle: Option<f64>,
 ) -> Option<EffectInstance> {
     let mut fx = Fx::of(path, node, "Inner shadow", "style_inner_shadow")?;
     fx.colour(conv, "innerShadow/color", "shadow_colour");
@@ -332,7 +375,7 @@ fn satin(
     conv: &mut Conv<'_>,
     path: &ItemPath,
     node: &Property,
-    _global_angle: f64,
+    _global_angle: Option<f64>,
 ) -> Option<EffectInstance> {
     let mut fx = Fx::of(path, node, "Satin", "style_satin")?;
     fx.colour(conv, "chromeFX/color", "satin_colour");
@@ -352,7 +395,7 @@ fn bevel(
     conv: &mut Conv<'_>,
     path: &ItemPath,
     node: &Property,
-    global_angle: f64,
+    global_angle: Option<f64>,
 ) -> Option<EffectInstance> {
     let mut fx = Fx::of(path, node, "Bevel and emboss", "style_bevel_emboss")?;
     fx.choice(conv, "bevelEmboss/bevelStyle", "bevel_style", |v| {
@@ -401,17 +444,28 @@ fn bevel(
 /// A style's **light angle**: `270° − a`, and a report row when After Effects
 /// was following the composition's global light.
 ///
-/// The DOM hands the resolved `localLightingAngle` either way, so following the
-/// light is not a value that has to be fetched — it is a *link* that Lumit has
-/// nowhere to keep (§1: there is no comp-level light in v1), and the row is
-/// what stops the link disappearing silently.
-fn light(fx: &mut Fx<'_>, conv: &mut Conv<'_>, slot: &str, lumit_id: &str, global_angle: f64) {
+/// Following the light is a *link* that Lumit has nowhere to keep (§1: there is
+/// no comp-level light in v1), so the composition's angle is baked in, and the
+/// row is what stops the link disappearing silently. A capture without that
+/// angle keeps the style's own.
+fn light(
+    fx: &mut Fx<'_>,
+    conv: &mut Conv<'_>,
+    slot: &str,
+    lumit_id: &str,
+    global_angle: Option<f64>,
+) {
     let ae_id = format!("{slot}/localLightingAngle");
     fx.float(conv, &ae_id, lumit_id, -1.0, 270.0);
     if fx
         .still(conv, &format!("{slot}/useGlobalAngle"))
         .is_some_and(|v| v.abs() > f64::EPSILON)
     {
+        if let Some(angle) = global_angle {
+            let angle = lumit_core::anim::Property::fixed(270.0 - angle);
+            fx.set(lumit_id, lumit_core::model::EffectValue::Float(angle));
+        }
+        let global_angle = global_angle.unwrap_or(120.0);
         fx.approx_named(
             conv,
             "Angle",

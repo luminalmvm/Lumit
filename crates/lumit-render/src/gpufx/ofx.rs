@@ -83,6 +83,33 @@ pub fn clear_errored(instance: Uuid) {
     }
 }
 
+const SWITCHED_OFF: &str = "plugin_disabled";
+
+thread_local! {
+    static MISSED: std::cell::RefCell<(u64, Option<String>)> =
+        const { std::cell::RefCell::new((0, None)) };
+}
+
+fn miss(plugin: &str, why: &str) {
+    if why == SWITCHED_OFF {
+        return;
+    }
+    MISSED.with(|m| {
+        let mut m = m.borrow_mut();
+        m.0 += 1;
+        m.1 = Some(format!("{plugin}: {why}"));
+    });
+}
+
+#[must_use]
+pub fn missed() -> u64 {
+    MISSED.with(|m| m.borrow().0)
+}
+
+pub(crate) fn take_missed() -> Option<String> {
+    MISSED.with(|m| m.borrow_mut().1.take())
+}
+
 /// Run one definition's own CPU render and file whatever it says about it.
 ///
 /// This is the pass below, minus the transfers: the picture and its neighbours
@@ -107,7 +134,12 @@ pub fn apply_and_note(
     match def.last_error() {
         // Stopped part way, so the frame is the input and is not kept.
         Some(why) if why == lumit_core::fx::registry::STOPPED => crate::cancel::cut_short(),
-        error => note(instance, error),
+        error => {
+            if let Some(why) = &error {
+                miss(def.schema().label, why);
+            }
+            note(instance, error);
+        }
     }
 }
 
@@ -157,10 +189,9 @@ impl GpuEffect for CpuPass {
         // (14-ENGINEERING-RULES §4): the picture the chain is carrying is
         // already the right answer for "this op did nothing".
         let Ok(mut rgba) = lumit_gpu::fx::common::readback_linear_f32(ctx, tex, w, h) else {
-            note(
-                instance,
-                Some("the frame could not be read back".to_owned()),
-            );
+            let why = "the frame could not be read back";
+            miss(self.0.schema().label, why);
+            note(instance, Some(why.to_owned()));
             return tex.clone();
         };
         // The neighbours come off the card the same way, those at the

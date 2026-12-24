@@ -135,9 +135,9 @@ pub(crate) struct Midi {
     /// message after it.
     learning: Option<Option<(Place, u8)>>,
     /// Where each absolute control last was, so a move is a change from
-    /// there. Keyed by port, channel and number, so it holds one entry for
-    /// each control that has moved since Lumit started.
-    last: HashMap<Place, u16>,
+    /// there. Keyed by port, channel, number and kind, so it holds one entry
+    /// for each control that has moved since Lumit started.
+    last: HashMap<(Place, MidiKind), u16>,
     high: HashMap<Place, u8>,
     /// Absolute controllers driving an action that are held down.
     held: HashSet<Place>,
@@ -230,7 +230,8 @@ impl Midi {
         for (encoding, to) in self.matching(port, channel, MidiKind::Cc, number) {
             match (encoding, to) {
                 (Encoding::Absolute, To::Param(p)) => {
-                    self.absolute(place.clone(), p, u16::from(value), 127.0, events);
+                    let place = (place.clone(), MidiKind::Cc);
+                    self.absolute(place, p, u16::from(value), 127.0, events);
                 }
                 (Encoding::Absolute, To::Action(a)) => {
                     let down = value >= 64;
@@ -278,7 +279,8 @@ impl Midi {
             let full = (u16::from(high) << 7) | u16::from(value);
             for (_, to) in self.matching(port, channel, MidiKind::Cc14, number - 32) {
                 if let To::Param(p) = to {
-                    self.absolute(high_place.clone(), p, full, 16383.0, events);
+                    let place = (high_place.clone(), MidiKind::Cc14);
+                    self.absolute(place, p, full, 16383.0, events);
                 }
             }
         }
@@ -289,7 +291,7 @@ impl Midi {
     /// is, so picking a fader up never jumps the grade.
     fn absolute(
         &mut self,
-        place: Place,
+        place: (Place, MidiKind),
         p: &Param,
         value: u16,
         full: f64,

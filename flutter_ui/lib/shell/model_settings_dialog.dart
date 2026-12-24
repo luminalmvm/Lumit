@@ -68,12 +68,9 @@ Future<void> showModelSettingsFrb({
       ),
     );
   } finally {
-    project?.endUndoGroup();
+    kept == true ? project?.endUndoGroup() : project?.abandonUndoGroup();
   }
-  if (kept != true && written) {
-    project?.undo();
-    app.notifyDocumentChanged();
-  }
+  if (kept != true && written) app.notifyDocumentChanged();
 }
 
 class _ModelSettingsBody extends StatefulWidget {

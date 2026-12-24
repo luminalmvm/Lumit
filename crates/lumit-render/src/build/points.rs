@@ -276,7 +276,7 @@ pub(super) fn points_input_in(
 }
 
 /// The births a producer with an Emit rate row can still see at layer time
-/// `t`, scanned from the layer's in point. Trigger follows its wire in
+/// `t`, scanned from the layer's in point, and the time to draw them at. Trigger follows its wire in
 /// `graph` over the frames its bursts look back on, as the driver walk reads it.
 pub(super) fn birth_schedule(
     e: &lumit_core::model::EffectInstance,
@@ -285,8 +285,8 @@ pub(super) fn birth_schedule(
     context: &Arc<ExpressionContext>,
     graph: Option<&lumit_core::graph::LayerGraph>,
     audio: &dyn lumit_core::fx::registry::AudioTap,
-) -> lumit_core::fx::points::schedule::Schedule {
-    let upto = (t / dt).floor() as i64;
+) -> (lumit_core::fx::points::schedule::Schedule, f64) {
+    let (upto, t) = lumit_core::fx::points::schedule::frame_at(t, dt);
     let rate_at = |lt: f64| -> f64 {
         e.float_at_with_context("emit_rate", lt, context.clone())
             .unwrap_or(150.0)
@@ -316,7 +316,7 @@ pub(super) fn birth_schedule(
     };
     lumit_core::fx::effects::particulate::Particulate::add_bursts(e, &mut schedule, &row_at);
     schedule.trim_to_newest(lumit_gpu::fx::particulate::MAX_CANDIDATES);
-    schedule
+    (schedule, t)
 }
 
 /// What Text to points and Label points are handed beside the op: the letters
@@ -389,17 +389,16 @@ pub(super) fn text_carriage(
         .path
         .map(|id| lumit_core::mask::mask_path_at(&layer.masks, Some(id), false, lt))
         .filter(|p| !p.is_empty());
-    // Animated letters on a straight line sit in from the layer's edge. On a
-    // path they do not.
-    let laid = lumit_text::layout(
-        &lumit_text::TextBlock::of(document, &line),
-        spine.is_none() && !xforms.is_empty(),
-    );
+    let block = lumit_text::TextBlock::of(document, &line);
+    let laid = lumit_text::layout(&block, false);
+    let path = spine
+        .as_ref()
+        .map(|path| (path, document.path_offset.value_at(lt) as f32));
+    let letters = lumit_text::spacing::letters(&block, path, &xforms, true);
     let chars: Vec<char> = line.chars().collect();
     let (words, _) =
         lumit_core::text::unit_indices(&line, lumit_core::text::selector::SelectorBasis::Words);
     let half = (laid.ascent - laid.descent) * 0.5;
-    let mut along = document.path_offset.value_at(lt) as f32;
     let mut glyphs = Vec::new();
     // Include spaces hands a space over as a letter, which only a point per
     // character can use: in a word or a line it would shift the middle.
@@ -408,45 +407,25 @@ pub(super) fn text_carriage(
             e.param("per"),
             Some(lumit_core::model::EffectValue::Choice(1 | 2))
         );
-    for (line_no, row) in laid.lines.iter().enumerate() {
-        let first = row.carets.first().copied().unwrap_or(0.0);
-        for (k, pair) in row.carets.windows(2).enumerate() {
-            let ch = row.start + k;
-            let ink = chars
-                .get(ch)
-                .is_some_and(|c| !c.is_whitespace() || (spaces && !matches!(c, '\n' | '\r')));
-            if !ink || glyphs.len() >= lumit_core::fx::points::CAP_HARD as usize {
-                continue;
-            }
-            let (pen, tan) = match &spine {
-                None => ([pair[0], row.baseline], [1.0, 0.0]),
-                Some(path) => {
-                    let total = path.length();
-                    let mut s = along + pair[0] - first;
-                    if path.closed && total > 0.0 {
-                        s = s.rem_euclid(total);
-                    } else if !(0.0..=total).contains(&s) {
-                        continue;
-                    }
-                    (path.point_at(s), path.tangent_at(s))
-                }
-            };
-            let nrm = [-tan[1], tan[0]];
-            let push = xforms.get(ch).map_or([0.0; 2], |x| x.position);
-            let origin = [
-                pen[0] + push[0] * tan[0] + push[1] * nrm[0],
-                pen[1] + push[0] * tan[1] + push[1] * nrm[1],
-            ];
-            let advance = pair[1] - pair[0];
-            glyphs.push(lumit_core::fx::points::schedule::TextGlyph {
-                origin,
-                end: [origin[0] + advance * tan[0], origin[1] + advance * tan[1]],
-                up: [-nrm[0] * half, -nrm[1] * half],
-                word: words.get(ch).copied().unwrap_or(0) as u32,
-                line: line_no as u32,
-            });
+    for (ch, letter) in letters.into_iter().enumerate() {
+        let ink = chars
+            .get(ch)
+            .is_some_and(|c| !c.is_whitespace() || (spaces && !matches!(c, '\n' | '\r')));
+        let Some(letter) = letter.filter(|_| ink) else {
+            continue;
+        };
+        if glyphs.len() >= lumit_core::fx::points::CAP_HARD as usize {
+            break;
         }
-        along += row.carets.last().copied().unwrap_or(first) - first;
+        let push = xforms.get(ch).map_or([0.0; 2], |x| x.position);
+        let origin = letter.toward(push, letter.pen);
+        glyphs.push(lumit_core::fx::points::schedule::TextGlyph {
+            origin,
+            end: letter.toward([letter.advance, 0.0], origin),
+            up: letter.toward([0.0, -half], [0.0; 2]),
+            word: words.get(ch).copied().unwrap_or(0) as u32,
+            line: letter.line as u32,
+        });
     }
     (glyphs, None)
 }

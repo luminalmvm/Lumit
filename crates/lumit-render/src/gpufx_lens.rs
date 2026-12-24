@@ -22,13 +22,14 @@ impl GpuEffect for ChromaticAberration {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex {
-        fx.chromatic_aberration(
+        fx.chromatic_aberration_in(
             ctx,
             tex,
             w,
             h,
             aux.matte(),
             &chromatic_op(&effects::chromatic_aberration::ChromaticAberration::read(p).packed()),
+            effects::vignette::frame_in(p, w, h),
         )
     }
 }
@@ -63,11 +64,12 @@ impl GpuEffect for Vignette {
     ) -> Tex {
         let v = effects::vignette::Vignette::read(p);
         let (amount, radius, softness, roundness, ramp, mix) = v.packed();
-        fx.vignette(
+        fx.vignette_in(
             ctx,
             tex,
             w,
             h,
+            effects::vignette::frame_in(p, w, h),
             &lumit_gpu::fx::vignette::VignetteOp {
                 amount,
                 radius,
@@ -166,6 +168,7 @@ impl GpuEffect for LensAberrations {
         _aux: AuxSlot<'_>,
     ) -> Tex {
         let s = effects::lens_aberrations::LensAberrations::read(p).packed();
+        let [_, _, fw, fh] = effects::vignette::frame_in(p, w, h);
         fx.lens_aberrations(
             ctx,
             tex,
@@ -182,6 +185,7 @@ impl GpuEffect for LensAberrations {
                 pupil: s.pupil,
                 count: s.count,
                 mix: s.mix,
+                half: 0.5 * (fw * fw + fh * fh).sqrt(),
             },
         )
     }

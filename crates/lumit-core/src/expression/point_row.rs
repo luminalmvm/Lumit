@@ -49,3 +49,58 @@ fn effect_row<'l>(
     }
     Some((vec![float(param)?], 0))
 }
+
+pub(super) fn rows_of<'l>(
+    comp: &'l crate::model::Composition,
+    layer: &'l crate::model::Layer,
+    slot: &super::Slot,
+    keys: Option<&[crate::anim::Keyframe]>,
+) -> Option<Vec<&'l crate::anim::Property>> {
+    use crate::model::{EffectValue, TransformProp as P};
+    let mine = |property: &crate::anim::Property| {
+        matches!(property.animation, crate::anim::Animation::Expression(_)) && {
+            let kept = super::Slot::read(&property.extra);
+            (kept.seed, kept.axis) == (slot.seed, slot.axis)
+                && crate::anim::keys_kept_in(&property.extra).as_deref() == keys
+        }
+    };
+    let transform = [
+        P::AnchorX,
+        P::AnchorY,
+        P::AnchorZ,
+        P::PositionX,
+        P::PositionY,
+        P::PositionZ,
+        P::ScaleX,
+        P::ScaleY,
+        P::ScaleZ,
+        P::OrientationX,
+        P::OrientationY,
+        P::OrientationZ,
+        P::PoiX,
+        P::PoiY,
+        P::PoiZ,
+    ]
+    .into_iter()
+    .find(|prop| layer.prop(*prop).is_some_and(mine))
+    .map(Row::Transform);
+    let row = transform.or_else(|| {
+        layer.effects.iter().find_map(|effect| {
+            effect.params.iter().find_map(|param| {
+                let (effect, id) = (effect.id, param.id.as_str());
+                match &param.value {
+                    EffectValue::Float(p) if mine(p) => Some(Row::Effect { effect, param: id }),
+                    EffectValue::Colour(channels) => {
+                        channels.iter().position(mine).map(|channel| Row::Channel {
+                            effect,
+                            param: id,
+                            channel,
+                        })
+                    }
+                    _ => None,
+                }
+            })
+        })
+    })?;
+    point_of_row(comp, layer, row).map(|(rows, _)| rows)
+}

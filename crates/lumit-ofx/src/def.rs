@@ -35,14 +35,11 @@
 //! * **`last_error`** is how a plugin that died, hung or was disabled tells the
 //!   layer to wear a badge instead of stopping the comp (docs/12 §2.3).
 //!
-//! # Values, and the one that does not cross
+//! # Values
 //!
 //! The resolved bag is keyed by hashed ids, so the plugin's own parameter names
 //! are recovered through [`crate::schema::value_routes`] — the reverse of the
-//! same enumeration that minted the rows. Numbers, switches, choices and
-//! colours all cross. A **path** does not: the bag carries a file-table slot
-//! rather than the string, so a plugin's path parameter keeps whatever the
-//! plugin defaulted it to until the panel path that edits one lands.
+//! same enumeration that minted the rows.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
@@ -154,6 +151,10 @@ pub trait PluginHost: Send + Sync {
     ) -> Result<Settled, String> {
         Err("this host does not settle".to_owned())
     }
+
+    fn switched_off(&self) -> bool {
+        false
+    }
 }
 
 thread_local! {
@@ -169,6 +170,8 @@ thread_local! {
     };
 }
 
+mod files;
+mod fit;
 pub mod settling;
 
 #[derive(Clone)]
@@ -243,6 +246,7 @@ impl OfxEffectDef {
 
     fn snapshot(&self, p: Params<'_>) -> ParamSnapshot {
         let mut snapshot = self.assemble(|route| p.get(route.id));
+        files::out_of_bag(&self.routes, p, &mut snapshot);
         for (route, id) in self.routes.iter().zip(&self.quiet_ids) {
             if p.get(*id) == Some(Value::Bool(true)) {
                 snapshot.quiet.insert(route.name.clone());
@@ -276,6 +280,7 @@ impl OfxEffectDef {
                 _ => return None,
             })
         });
+        files::of_instance(&self.routes, inst, lt, &mut snapshot);
         if let Some(kept) = inst.plugin_state_bytes().and_then(|bytes| unpack(&bytes)) {
             recall(&mut snapshot, &kept.memory);
         }
@@ -302,8 +307,6 @@ impl OfxEffectDef {
     ) -> Option<Pressed> {
         let settled = self.host.settle(after.id, made_with, handed).ok()?;
         let mut kept = self.kept_from(handed, &settled);
-        // An edit has no playhead, so a row with keys is left to them rather
-        // than given a key at nought.
         kept.rows.retain(|(row, _)| {
             !self
                 .routes
@@ -507,6 +510,8 @@ const DERIVED_FRAME: ParamId = ParamId::new("derived.frame");
 /// one the CPU drew are two frames to the cache.
 const DERIVED_PATH: ParamId = ParamId::new("derived.path");
 
+const DERIVED_OFF: ParamId = ParamId::new("derived.off");
+
 /// The frame the plugin is told, out of the bag, or `lt` as it stands when no
 /// comp put one there, which is a stack built by hand.
 fn frame_in_bag(p: Params<'_>, lt: f64) -> f64 {
@@ -646,9 +651,10 @@ impl EffectDef for OfxEffectDef {
         self.schema
     }
 
-    /// A stack built by hand — an oracle, a test — names no instance and no
-    /// time. Both are legitimate: the host owns every value, so the bag alone is
-    /// enough to render from, and the nil id is one instance like any other.
+    fn fit_to_frame(&self, fresh: &mut EffectInstance, width: f64, height: f64) {
+        fit::to_frame(&self.routes, fresh, width, height);
+    }
+
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
         self.apply_cpu_at(Uuid::nil(), 0.0, rgba, w, h, p);
     }
@@ -729,6 +735,10 @@ impl EffectDef for OfxEffectDef {
         self.host.frames_needed(inst.id, frame, &params)
     }
 
+    fn switched_off(&self) -> bool {
+        self.host.switched_off()
+    }
+
     fn last_error(&self) -> Option<String> {
         LAST_ERROR.with(|slot| slot.borrow_mut().take())
     }
@@ -773,6 +783,10 @@ impl EffectDef for OfxEffectDef {
     /// that can see the comp's rate.
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         push(DERIVED_MEMORY, Value::Int(remember(cx.inst)));
+        if self.switched_off() {
+            push(DERIVED_OFF, Value::Bool(true));
+        }
+        files::into_bag(&self.routes, cx.inst, cx.lt, push);
         let (identifier, version) = &self.plugin;
         let path = crate::gpu::path_of(identifier, *version);
         push(DERIVED_PATH, Value::Int(crate::gpu::GpuApi::key(path)));
@@ -822,6 +836,7 @@ fn moves(value: &EffectValue) -> bool {
         EffectValue::Float(property) => moving(property),
         EffectValue::Point(x, y) => moving(x) || moving(y),
         EffectValue::Colour(channels) => channels.iter().any(moving),
+        EffectValue::File(file) => moving(&file.index),
         _ => false,
     }
 }

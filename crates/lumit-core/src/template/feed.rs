@@ -20,6 +20,8 @@ pub struct Data {
     /// from the columns past its end.
     #[serde(default)]
     pub feeds: Vec<Feeds>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unfed: Vec<String>,
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
@@ -74,6 +76,60 @@ pub fn matched(template: &Template, columns: &[String]) -> Vec<Feeds> {
             }
         })
         .collect()
+}
+
+impl Data {
+    pub fn feed(&mut self, column: usize, next: Feeds) {
+        let Some(name) = self.table.columns.get(column) else {
+            return;
+        };
+        self.unfed.retain(|n| n != name);
+        self.feeds.resize(self.table.columns.len(), Feeds::Nothing);
+        if next == Feeds::Nothing {
+            self.unfed.push(name.clone());
+        } else {
+            for other in self.feeds.iter_mut().filter(|f| **f == next) {
+                *other = Feeds::Nothing;
+            }
+        }
+        self.feeds[column] = next;
+    }
+}
+
+#[must_use]
+pub fn linked(template: &Template, file: String, table: Table, before: Option<&Data>) -> Data {
+    let own = matched(template, &table.columns);
+    let was = |name: &String| {
+        let before = before?;
+        let at = before.table.columns.iter().position(|c| c == name)?;
+        before.feeds.get(at)
+    };
+    let unfed: Vec<String> = before.map_or_else(Vec::new, |b| b.unfed.clone());
+    let mut feeds: Vec<Feeds> =
+        table
+            .columns
+            .iter()
+            .map(|name| match was(name) {
+                Some(
+                    Feeds::Control(id) | Feeds::Font(id) | Feeds::Size(id) | Feeds::Colour(id),
+                ) if template.control(id).is_none() => Feeds::Nothing,
+                Some(was) => was.clone(),
+                None => Feeds::Nothing,
+            })
+            .collect();
+    for ((at, own), name) in own.into_iter().enumerate().zip(&table.columns) {
+        let new = was(name).is_none();
+        if new || (feeds[at] == Feeds::Nothing && !unfed.contains(name) && !feeds.contains(&own)) {
+            feeds[at] = own;
+        }
+    }
+    Data {
+        file,
+        table,
+        feeds,
+        unfed,
+        extra: before.map_or_else(serde_json::Map::new, |b| b.extra.clone()),
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

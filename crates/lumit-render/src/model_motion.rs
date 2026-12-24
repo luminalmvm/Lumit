@@ -267,7 +267,7 @@ pub fn moves(settings: &ModelSettings, scene: &ModelScene) -> bool {
     clip_of(settings, scene).is_some()
         || settings.parts.iter().any(|rows| {
             rows.params.iter().any(|p| match &p.value {
-                EffectValue::Float(f) => f.is_animated(),
+                EffectValue::Float(f) => f.moves(),
                 _ => false,
             })
         })

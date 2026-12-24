@@ -198,14 +198,6 @@ const FRAME_POINTS: &[(&str, &[&str])] = &[
 /// [`instantiate`] keeps the pure schema defaults (tests, presets).
 pub fn instantiate_for_raster(match_name: &str, w: f64, h: f64) -> Option<EffectInstance> {
     let mut inst = instantiate(match_name)?;
-    if match_name == "particulate" {
-        for p in &mut inst.params {
-            p.value = match p.id.as_str() {
-                "in_scene" => EffectValue::Bool(true),
-                _ => continue,
-            };
-        }
-    }
     if match_name == "transform" {
         for p in &mut inst.params {
             let v = match p.id.as_str() {
@@ -424,6 +416,9 @@ pub fn instantiate_for_raster(match_name: &str, w: f64, h: f64) -> Option<Effect
             }
         }
     }
+    if let Some(def) = super::catalogue::BUILTIN_DEFS.get(match_name) {
+        def.fit_to_frame(&mut inst, w, h);
+    }
     Some(inst)
 }
 
@@ -494,6 +489,7 @@ pub fn default_param_value(kind: &ParamKind) -> Option<EffectValue> {
 pub fn backfill_builtin_params(effects: &mut [EffectInstance]) {
     for e in effects.iter_mut() {
         if e.effect.namespace != EffectNamespace::Builtin {
+            migration::switches_as_numbers(e);
             continue;
         }
         let Some(s) = schema(&e.effect.match_name) else {

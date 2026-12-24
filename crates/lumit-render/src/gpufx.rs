@@ -35,6 +35,7 @@ pub mod lfx;
 pub mod ofx;
 mod stabilise;
 mod turbiniu;
+pub(crate) mod type_fill;
 
 type Tex = wgpu::Texture;
 
@@ -516,7 +517,7 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &TrackPoints,
     &TextToPoints,
     &LabelPoints,
-    &TypeFill,
+    &type_fill::TypeFill,
     &PointsModifier("vary_points"),
     &PointsModifier("pick_points"),
     &PointsModifier("transform_points"),
@@ -611,6 +612,9 @@ impl GpuEffect for Blur {
         aux: AuxSlot<'_>,
     ) -> Tex {
         let (radius_px, edge, mix) = effects::blur::Blur::read(p).packed();
+        if radius_px <= 0.0 {
+            return tex.clone();
+        }
         // **The blur claims its matte**: it scales the radius per pixel
         // rather than dissolving a finished blur, so the texture goes into the
         // kernel and no dissolve runs beside this op. With no matte bound the
@@ -681,7 +685,7 @@ impl GpuEffect for RadialBlur {
         aux: AuxSlot<'_>,
     ) -> Tex {
         let (centre_px, amount_px, kind, edge, mix) =
-            effects::radial_blur::RadialBlur::read(p).packed();
+            effects::radial_blur::RadialBlur::read(p).packed_in(p, w, h);
         fx.radial_blur(
             ctx,
             tex,
@@ -875,6 +879,7 @@ impl GpuEffect for SpriteFlare {
                     use_colour: s.use_colour,
                     colour: s.colour,
                     gain: s.gain,
+                    px_scale: p.float(SpriteFlare::DERIVED_PX_SCALE, 1.0),
                 }),
                 hide: picture("hide_behind").map(|picture| sf::HideOp {
                     picture,
@@ -998,8 +1003,7 @@ impl GpuEffect for CustomShader {
         let layer_input = aux.layer_input();
         // UV 0 to 1 spans the frame. On a node graph box whose picture
         // reaches past it, the room either side is below 0 and above 1.
-        let [fx0, fy0, fw, fh] =
-            lumit_core::fx::schema::frame_rect(p).unwrap_or([0.0, 0.0, w as f32, h as f32]);
+        let [fx0, fy0, fw, fh] = effects::vignette::frame_in(p, w, h);
         let header = Self::header(
             [fx0 as u32, fy0 as u32],
             [fw as u32, fh as u32],
@@ -1550,10 +1554,7 @@ impl GpuEffect for TurbulentDisplace {
         aux: AuxSlot<'_>,
     ) -> Tex {
         let t = effects::turbulent_displace::TurbulentDisplace::read(p).packed();
-        // **Turbulent displace claims its matte**: it scales the
-        // displacement vector rather than dissolving a finished warp, so the
-        // texture goes into the kernel and no dissolve runs beside this op.
-        fx.turbulent_displace(
+        fx.turbulent_displace_in(
             ctx,
             tex,
             w,
@@ -1576,6 +1577,7 @@ impl GpuEffect for TurbulentDisplace {
                 mix: t.mix,
                 bulge: t.bulge,
             },
+            effects::vignette::frame_in(p, w, h),
         )
     }
 }
@@ -1744,8 +1746,10 @@ impl GpuEffect for PolarCoordinates {
         p: Params<'_>,
         _aux: AuxSlot<'_>,
     ) -> Tex {
-        let pc = effects::polar_coordinates::PolarCoordinates::read(p).packed();
-        fx.polar_coordinates(ctx, tex, w, h, pc.to_polar, pc.interp, pc.mix, pc.edge)
+        let pc = effects::polar_coordinates::PolarCoordinates::packed_in(p);
+        let (to, by, mix) = (pc.to_polar, pc.interp, pc.mix);
+        let frame = pc.frame.unwrap_or([0.0, 0.0, w as f32, h as f32]);
+        fx.polar_coordinates_in(ctx, tex, w, h, frame, to, by, mix, pc.edge)
     }
 }
 
@@ -1872,7 +1876,7 @@ impl GpuEffect for WaveWarp {
     ) -> Tex {
         let travel = p.float(effects::wave_warp::WaveWarp::DERIVED_TRAVEL, 0.0);
         let v = effects::wave_warp::WaveWarp::read(p).packed(travel);
-        fx.wave_warp(
+        fx.wave_warp_in(
             ctx,
             tex,
             w,
@@ -1889,6 +1893,7 @@ impl GpuEffect for WaveWarp {
                 inv_pin_band: v.inv_pin_band,
                 mix: v.mix,
             },
+            effects::vignette::frame_in(p, w, h),
         )
     }
 }
@@ -1979,8 +1984,8 @@ impl GpuEffect for Warp {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex {
-        let a = effects::warp::Warp::read(p).packed();
-        fx.warp(
+        let a = effects::warp::Warp::packed_in(p);
+        fx.warp_in(
             ctx,
             tex,
             w,
@@ -1994,6 +1999,7 @@ impl GpuEffect for Warp {
                 edge: a.edge,
                 mix: a.mix,
             },
+            a.frame,
         )
     }
 }
@@ -2754,7 +2760,7 @@ impl GpuEffect for StyleGradientOverlay {
         p: Params<'_>,
         _aux: AuxSlot<'_>,
     ) -> Tex {
-        let d = lumit_core::fx::styles::defs::GradientOverlay::read(p).packed(w, h);
+        let d = lumit_core::fx::styles::defs::GradientOverlay::read(p).packed_in(p, w, h);
         let d = d.in_display(effects::gradient::in_display(p));
         fx.gradient(ctx, tex, w, h, &gradient_op(&d))
     }
@@ -3411,12 +3417,11 @@ impl GpuEffect for Scanlines {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex {
-        // Intensity carries an old project's folded Darkness and the roll is
-        // this frame's offset — both resolve-time derivations, already
-        // in the bag.
+        // Intensity carries an old project's folded Darkness, the roll this frame's offset.
         let (i, r) = effects::scanlines::Scanlines::derived_of(p);
+        let rows = effects::scanlines::Scanlines::rows_of(p);
         let (intensity, period_px, roll_px, interlace, mix) =
-            effects::scanlines::Scanlines::read(p).packed(i, r);
+            effects::scanlines::Scanlines::read(p).packed(i, r, rows);
         fx.scanlines(
             ctx,
             tex,
@@ -3429,6 +3434,7 @@ impl GpuEffect for Scanlines {
                 roll_px,
                 interlace,
                 mix,
+                rows,
             },
         )
     }
@@ -3751,18 +3757,14 @@ impl GpuEffect for Mosaic {
         p: Params<'_>,
         _aux: AuxSlot<'_>,
     ) -> Tex {
-        let m = effects::mosaic::Mosaic::read(p).packed();
-        fx.mosaic(
-            ctx,
-            tex,
-            w,
-            h,
-            &lumit_gpu::fx::stylise::MosaicOp {
-                blocks: m.blocks,
-                sharp: f32::from(u8::from(m.sharp)),
-                mix: m.mix,
-            },
-        )
+        let p = effects::mosaic::Mosaic::packed_in(p);
+        let op = lumit_gpu::fx::mosaic::MosaicOp {
+            blocks: p.blocks,
+            sharp: p.sharp,
+            mix: p.mix,
+            frame: p.frame,
+        };
+        fx.mosaic(ctx, tex, w, h, &op)
     }
 }
 
@@ -3807,8 +3809,8 @@ impl GpuEffect for MoodLighting {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex {
-        let m = effects::mood_lighting::MoodLighting::read(p).packed();
-        fx.mood_lighting(
+        let m = effects::mood_lighting::MoodLighting::packed_in(p);
+        fx.mood_lighting_in(
             ctx,
             tex,
             w,
@@ -3831,6 +3833,7 @@ impl GpuEffect for MoodLighting {
                 contrast: m.contrast,
                 mix: m.mix,
             },
+            m.corner,
         )
     }
 }
@@ -4884,6 +4887,7 @@ impl GpuEffect for CloneToPoints {
                         anchor: fit.anchor,
                         uv: fit.uv,
                         corner: fit.corner,
+                        part: picture.part,
                         ..Default::default()
                     },
                 ));
@@ -5210,7 +5214,7 @@ impl GpuEffect for LabelPoints {
         ) else {
             return tex.clone();
         };
-        use lumit_core::fx::effects::label_drawing::{composite, LabelDrawing, Placed};
+        use lumit_core::fx::effects::label_drawing::{composite, Placed};
         let labels = inst.labels(stream, inst.template(&doc.text), px_scale, L::time_of(p));
         // Each label has its own size and turn. A wording is laid
         // out once per half octave of size, at or just above the sizes it is
@@ -5221,48 +5225,35 @@ impl GpuEffect for LabelPoints {
             (scale > 1e-3).then(|| ((scale.log2() * 2.0).ceil() as i32).clamp(-12, 8))
         };
         let octave_size = |k: i32| 2f32.powf(k as f32 / 2.0);
-        // The text engine's pixels are sRGB bytes with plain alpha. The frame
-        // is linear and premultiplied, so each drawing is made so once.
-        let linear: [f32; 256] = std::array::from_fn(|v| lumit_core::pixels::srgb_decode(v as u8));
+        let look = type_fill::Look::of(doc);
         // Labels that read the same at the same octave share one drawing.
         // Only ever looked up, so the map's order decides nothing.
-        let mut drawn: std::collections::HashMap<(&str, i32), LabelDrawing> =
+        let mut drawn: std::collections::HashMap<(&str, i32), usize> =
             std::collections::HashMap::new();
+        let mut set = Vec::new();
         for label in &labels {
             let Some(k) = octave(label.scale) else {
                 continue;
             };
             drawn.entry((label.text.as_str(), k)).or_insert_with(|| {
-                let sized = label_document(doc, px_scale * octave_size(k));
-                let r = lumit_text::rasterise(&lumit_text::TextBlock::of(&sized, &label.text), &[]);
-                LabelDrawing {
-                    width: r.width as usize,
-                    height: r.height as usize,
-                    px: r
-                        .rgba
-                        .chunks_exact(4)
-                        .map(|t| {
-                            let a = f32::from(t[3]) / 255.0;
-                            [
-                                linear[usize::from(t[0])] * a,
-                                linear[usize::from(t[1])] * a,
-                                linear[usize::from(t[2])] * a,
-                                a,
-                            ]
-                        })
-                        .collect(),
+                let word = look.label(px_scale * octave_size(k), &label.text);
+                if word.drawing.px.is_empty() {
+                    return usize::MAX;
                 }
+                set.push(word);
+                set.len() - 1
             });
         }
         let anchor = [inst.anchor_along(), inst.anchor_down()];
-        let placed: Vec<Placed<'_>> = labels
+        let (draws, placed): (Vec<_>, Vec<Placed<'_>>) = labels
             .iter()
             .filter_map(|label| {
                 let k = octave(label.scale)?;
-                let d = drawn.get(&(label.text.as_str(), k))?;
-                Placed::new(d, label, octave_size(k), anchor)
+                let at = *drawn.get(&(label.text.as_str(), k))?;
+                let p = Placed::new(&set.get(at)?.drawing, label, octave_size(k), anchor)?;
+                Some((type_fill::word_draw(at, &p), p))
             })
-            .collect();
+            .unzip();
         let (mut x0, mut y0, mut x1, mut y1) = (i64::from(w), i64::from(h), 0i64, 0i64);
         for l in &placed {
             x0 = x0.min(l.bounds[0]);
@@ -5276,8 +5267,15 @@ impl GpuEffect for LabelPoints {
             return tex.clone();
         }
         let (bw, bh) = (x1 - x0, y1 - y0);
-        let px = composite(&placed, [x0, y0], [bw, bh]);
-        stamp_box(fx, ctx, tex, w, h, &px, [x0, y0, x1, y1], mix)
+        let size = [bw as u32, bh as u32];
+        let pictures: Vec<_> = set.iter().map(type_fill::Word::picture).collect();
+        let sprite = fx
+            .words(ctx, &pictures, &draws, [x0, y0], size, None)
+            .unwrap_or_else(|| {
+                let px = composite(&placed, [x0, y0], [bw, bh]);
+                lumit_gpu::fx::common::upload_linear_f32(ctx, &px, size[0], size[1])
+            });
+        stamp_box(fx, ctx, tex, w, h, &sprite, [x0, y0, x1, y1], mix)
     }
 }
 
@@ -5291,12 +5289,11 @@ fn stamp_box(
     tex: &Tex,
     w: u32,
     h: u32,
-    px: &[f32],
+    sprite: &wgpu::Texture,
     [x0, y0, x1, y1]: [i64; 4],
     mix: f32,
 ) -> Tex {
     let (bw, bh) = (x1 - x0, y1 - y0);
-    let sprite = lumit_gpu::fx::common::upload_linear_f32(ctx, px, bw as u32, bh as u32);
     // One stamp, the size of the box and sitting exactly on it, so a pixel of
     // the picture lands on a pixel of the frame.
     let centre = [(x0 + x1) as f32 * 0.5, (y0 + y1) as f32 * 0.5, 0.0];
@@ -5327,7 +5324,7 @@ fn stamp_box(
                 field: lumit_gpu::fx::points_draw::FieldTest::None,
                 seed: 0,
                 mode: 1,
-                sprite: Some(&sprite),
+                sprite: Some(sprite),
             },
             lumit_gpu::fx::points_draw::SpriteFit {
                 unit: [1.0, bh as f32 / bw as f32],
@@ -5367,253 +5364,6 @@ fn word_drawing(
             .collect(),
     }
 }
-
-/// Type fill: rows of words, each stretched to fill a free
-/// stretch of the Region layer.
-///
-/// The region is read back off the card once a frame; its value along the
-/// middle of every row is where `TypeFill::pieces` puts which word; each word
-/// is laid out once, at about the rows' height, trimmed to its letters, and
-/// stretched into its boxes by the same drawing Label points uses; and the
-/// region then cuts the words pixel by pixel.
-struct TypeFill;
-impl GpuEffect for TypeFill {
-    fn match_name(&self) -> &'static str {
-        "type_fill"
-    }
-    fn run(
-        &self,
-        fx: &FxEngine,
-        ctx: &GpuContext,
-        tex: &Tex,
-        w: u32,
-        h: u32,
-        p: Params<'_>,
-        aux: AuxSlot<'_>,
-    ) -> Tex {
-        use lumit_core::fx::effects::label_drawing::{composite, Placed};
-        use lumit_core::fx::effects::type_fill::TypeFill as T;
-        let inst = T::read(p);
-        let px_scale = T::px_scale_of(p);
-        let mix = (inst.mix / 100.0).clamp(0.0, 1.0);
-        let words = inst.word_list();
-        let Some(doc) = aux.schedule().and_then(|c| c.label.as_deref()) else {
-            return tex.clone();
-        };
-        if words.is_empty() || mix <= 0.0 || w == 0 || h == 0 {
-            return tex.clone();
-        }
-        // Columns lays the words out in a frame turned on its side: the
-        // rows below run down the picture, and each box is turned back at
-        // the end, so the words stand upright one under another.
-        let down = inst.direction == 1;
-        let (lw, lh) = if down { (h, w) } else { (w, h) };
-        let bands = inst.row_bands(lh as f32, px_scale);
-        // The region along the middle of each row, 0..1 a pixel; unset, all
-        // of it.
-        let region = aux
-            .layer_inputs()
-            .get(1)
-            .and_then(Option::as_ref)
-            .map(|l| &l.tex)
-            .filter(|t| t.width() == w && t.height() == h)
-            .and_then(|t| lumit_gpu::fx::common::readback_linear_f32(ctx, t, w, h).ok());
-        // The region as the layout reads it: turned on its side for Columns.
-        let laid: Option<Vec<f32>> = region.as_ref().map(|px| {
-            if !down {
-                return px.clone();
-            }
-            let (w, h) = (w as usize, h as usize);
-            let mut out = vec![0.0f32; w * h * 4];
-            for y in 0..w {
-                for x in 0..h {
-                    let from = (x * w + y) * 4;
-                    let to = (y * h + x) * 4;
-                    out[to..to + 4].copy_from_slice(&px[from..from + 4]);
-                }
-            }
-            out
-        });
-        // From here to the boxes, `w`, `h` and `region` are the layout's.
-        let (ow, oh, picture_region) = (w, h, region);
-        let (w, h, region) = (lw, lh, laid);
-        let luminance = inst.region_from == 1;
-        let read = |px: &[f32], at: usize| -> f32 {
-            let t = px.get(at..at + 4).unwrap_or(&[0.0; 4]);
-            if luminance {
-                (0.2126 * t[0] + 0.7152 * t[1] + 0.0722 * t[2]).clamp(0.0, 1.0)
-            } else {
-                t[3].clamp(0.0, 1.0)
-            }
-        };
-        // Fit piece: how far down each row's band the region reaches, a pixel
-        // column at a time, over the whole band rather than its middle.
-        let reach: Vec<Vec<Option<[f32; 2]>>> = if inst.fit_piece {
-            bands
-                .iter()
-                .map(|band| {
-                    // A row Row open has not opened yet holds nothing.
-                    if band[1] - band[0] < 1.0 {
-                        return vec![None; w as usize];
-                    }
-                    let rows =
-                        (band[0].max(0.0) as usize)..(band[1].ceil() as usize).min(h as usize);
-                    (0..w as usize)
-                        .map(|x| {
-                            let Some(px) = &region else {
-                                return Some(*band);
-                            };
-                            let inside = |y: &usize| {
-                                inst.coverage(read(px, (y * w as usize + x) * 4)) >= 0.5
-                            };
-                            let top = rows.clone().find(inside)?;
-                            let bottom = rows.clone().rev().find(inside)?;
-                            Some([top as f32, bottom as f32 + 1.0])
-                        })
-                        .collect()
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let free: Vec<Vec<[f32; 2]>> = bands
-            .iter()
-            .filter(|_| !inst.fit_piece)
-            .map(|band| {
-                let y = (((band[0] + band[1]) * 0.5) as u32).min(h - 1) as usize;
-                let samples: Vec<f32> = match &region {
-                    Some(px) => (0..w as usize)
-                        .map(|x| {
-                            let at = (y * w as usize + x) * 4;
-                            let t = px.get(at..at + 4).unwrap_or(&[0.0; 4]);
-                            if luminance {
-                                (0.2126 * t[0] + 0.7152 * t[1] + 0.0722 * t[2]).clamp(0.0, 1.0)
-                            } else {
-                                t[3].clamp(0.0, 1.0)
-                            }
-                        })
-                        .collect(),
-                    None => vec![1.0; w as usize],
-                };
-                inst.free_spans(&samples)
-            })
-            .collect();
-        // Each word laid out once at about the rows' height, trimmed to its
-        // letters: its natural width a px of height, and the drawing that
-        // is stretched into its boxes.
-        // The tallest row: with Row open the first may still be flat.
-        let row = bands
-            .iter()
-            .map(|b| b[1] - b[0])
-            .fold(0.0f32, f32::max)
-            .max(1.0);
-        let sizes: Vec<f32> = words
-            .iter()
-            .map(|word| {
-                let probe = word_drawing(doc, px_scale, 1.0, word).trimmed();
-                // A row holds a word as tall as it; a column as wide as it.
-                let across = if down { probe.width } else { probe.height };
-                let k = if across > 0 {
-                    px_scale * row / across as f32
-                } else {
-                    px_scale
-                };
-                k.clamp(0.01, 64.0)
-            })
-            .collect();
-        let drawings: Vec<_> = words
-            .iter()
-            .zip(&sizes)
-            .map(|(word, k)| word_drawing(doc, *k, 1.0, word).trimmed())
-            .collect();
-        let natural: Vec<f32> = drawings
-            .iter()
-            .map(|d| d.width as f32 / d.height.max(1) as f32)
-            .collect();
-        // How long each word is along its row or column, a px of the other
-        // way: down a column an upright word is its height over its width.
-        let along: Vec<f32> = if down {
-            natural.iter().map(|n| 1.0 / n.max(1e-3)).collect()
-        } else {
-            natural.clone()
-        };
-        let mut pieces = if inst.fit_piece {
-            inst.fit_pieces(&reach, &along, w as f32, px_scale)
-        } else {
-            inst.pieces(&bands, &free, &along, w as f32, px_scale)
-        };
-        if down {
-            for piece in &mut pieces {
-                let [x0, y0, x1, y1] = piece.rect;
-                piece.rect = [y0, x0, y1, x1];
-            }
-        }
-        let (w, h, region) = (ow, oh, picture_region);
-        // Each word is set again as wide as its boxes want it, in quarter
-        // octaves, so a wide column gets wide letters instead of a smear.
-        let step = |piece: &lumit_core::fx::effects::type_fill::Piece| -> i32 {
-            let [x0, y0, x1, y1] = piece.rect;
-            let natural = natural.get(piece.word).copied().unwrap_or(1.0).max(1e-3);
-            let stretch = ((x1 - x0) / (y1 - y0).max(1e-3) / natural).max(1e-3);
-            (stretch.log2() * 4.0).round().clamp(-16.0, 24.0) as i32
-        };
-        let mut wide: std::collections::HashMap<(usize, i32), _> = std::collections::HashMap::new();
-        for piece in &pieces {
-            let (Some(word), Some(k)) = (words.get(piece.word), sizes.get(piece.word)) else {
-                continue;
-            };
-            wide.entry((piece.word, step(piece))).or_insert_with(|| {
-                word_drawing(doc, *k, 2f32.powf(step(piece) as f32 / 4.0), word).trimmed()
-            });
-        }
-        let placed: Vec<Placed<'_>> = pieces
-            .iter()
-            .filter_map(|piece| {
-                Placed::boxed(wide.get(&(piece.word, step(piece)))?, piece.rect, None).map(|p| {
-                    if down {
-                        p.clipped_y(piece.clip)
-                    } else {
-                        p.clipped_x(piece.clip)
-                    }
-                })
-            })
-            .collect();
-        if placed.is_empty() {
-            return tex.clone();
-        }
-        let mut px = composite(&placed, [0, 0], [i64::from(w), i64::from(h)]);
-        // The region cuts the words pixel by pixel: the rows read it only
-        // along their middle, and a curved edge crosses a tall row. Fit piece
-        // keeps every word whole, unless Clip to region cuts them at the edge.
-        if let Some(region) = region
-            .as_ref()
-            .filter(|_| !inst.fit_piece || inst.clip_to_region)
-        {
-            for (out, t) in px.chunks_exact_mut(4).zip(region.chunks_exact(4)) {
-                let v = if luminance {
-                    (0.2126 * t[0] + 0.7152 * t[1] + 0.0722 * t[2]).clamp(0.0, 1.0)
-                } else {
-                    t[3].clamp(0.0, 1.0)
-                };
-                let keep = inst.coverage(v);
-                for c in out.iter_mut() {
-                    *c *= keep;
-                }
-            }
-        }
-        stamp_box(
-            fx,
-            ctx,
-            tex,
-            w,
-            h,
-            &px,
-            [0, 0, i64::from(w), i64::from(h)],
-            mix,
-        )
-    }
-}
-
 struct AddGrain;
 impl GpuEffect for AddGrain {
     fn match_name(&self) -> &'static str {
@@ -6621,6 +6371,36 @@ mod tests {
         let twice =
             lumit_gpu::fx::common::readback_linear_f32(&ctx, &again, w, h).expect("readback");
         assert_eq!(gpu, twice, "the stamped draw is not bit-stable");
+
+        let mut whole = vec![0.0f32; 20 * 16 * 4];
+        for (y, row) in sprite_px.chunks(8 * 4).enumerate() {
+            let at = ((y + 3) * 20 + 7) * 4;
+            whole[at..at + 8 * 4].copy_from_slice(row);
+        }
+        let whole = lumit_gpu::fx::common::upload_linear_f32(&ctx, &whole, 20, 16);
+        let part = lumit_gpu::fx::points_draw::Part {
+            at: [7, 3],
+            size: [8, 8],
+            of: [20, 16],
+        };
+        let [whole, part] = [(&whole, None), (&sprite_tex, Some(part))].map(|(sprite, part)| {
+            let sprite = Some(sprite);
+            let op = lumit_gpu::fx::points_draw::PointsDrawOp {
+                sprite,
+                ..runs[0].0
+            };
+            let fit = lumit_gpu::fx::points_draw::SpriteFit { part, ..runs[0].1 };
+            let out = fx.points_draw_runs(&ctx, &tex, w, h, &[(op, fit)]);
+            lumit_gpu::fx::common::readback_linear_f32(&ctx, &out, w, h).expect("readback")
+        });
+        assert!(
+            whole.iter().sum::<f32>() > 1.0,
+            "the wide picture drew nothing"
+        );
+        assert_eq!(
+            whole, part,
+            "a part of a picture is not stamped as the whole is"
+        );
 
         let ground: Vec<f32> = (0..w * h).flat_map(|_| [0.2, 0.1, 0.05, 1.0]).collect();
         let tex = lumit_gpu::fx::common::upload_linear_f32(&ctx, &ground, w, h);

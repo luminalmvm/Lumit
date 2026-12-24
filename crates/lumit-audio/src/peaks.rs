@@ -554,7 +554,7 @@ fn coarser_tiers(finest: Tier) -> Vec<Tier> {
 /// version of this layout. The same nine bytes every cache file of Lumit's
 /// opens with, and a file with another magic or a later version is not read.
 const PEAK_MAGIC: &[u8; 7] = b"LMTPEAK";
-const PEAK_VERSION: u16 = 1;
+const PEAK_VERSION: u16 = 2;
 
 /// How many frames are decoded and summarised at a time while a file's
 /// pyramid is built: about a third of a megabyte in hand, whatever the file.

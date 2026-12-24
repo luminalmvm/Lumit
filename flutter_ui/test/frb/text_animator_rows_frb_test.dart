@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/gestures.dart' show kSecondaryButton;
 // The Animators section on frb: a text layer's letters moved one at a time.
 //
@@ -78,6 +80,23 @@ void main() {
       await mount(tester, p, width: 700);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('text-animator-remove-0')), findsOneWidget);
+    });
+
+    testWidgets('a saved animator preset is not written over unasked',
+        (tester) async {
+      final file = File('${animatorPresetsDir()!.path}/Saved by a test.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('mine');
+      addTearDown(file.deleteSync);
+      await mount(tester, withComp());
+      saveAnimatorPreset(tester.element(find.byType(EffectControlsPanelFrb)),
+          [freshTextAnimator('Saved by a test')]);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('theme-name-ok')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('confirm-no')));
+      await tester.pumpAndSettle();
+      expect(file.readAsStringSync(), 'mine');
     });
 
     testWidgets('the animators section adds, edits and removes an animator',

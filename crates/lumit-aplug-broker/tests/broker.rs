@@ -20,17 +20,17 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use lumit_aplug::def::{BlockJob, BrokerHost};
 use lumit_aplug::ipc::proto::Bring;
 use lumit_aplug::{
-    def::AudioHost, def::InstanceSetup, discover::scan_brokered, discover::scan_brokered_reporting,
-    discover::ScanCache, ipc::broker::nothing_disabled, ipc::broker::Broker,
-    ipc::broker::BrokerConfig, ipc::broker::BrokerError, ipc::broker::DisableList,
-    process::INTERLEAVED_LEN, transport::Transport,
+    def::AudioHost, def::InstanceSetup, discover::ask_again, discover::scan_brokered,
+    discover::scan_brokered_reporting, discover::ScanCache, ipc::broker::nothing_disabled,
+    ipc::broker::Broker, ipc::broker::BrokerConfig, ipc::broker::BrokerError,
+    ipc::broker::DisableList, process::INTERLEAVED_LEN, transport::Transport,
 };
-use lumit_aplug_testplug::{Kind, CRASH_ON_BLOCK_ENV, HANG_ENV, PARAM_GAIN};
+use lumit_aplug_testplug::{Kind, CRASH_ON_BLOCK_ENV, HANG_ENV, HANG_MARK, PARAM_GAIN, SLOW_ENV};
 
 fn cdylib_name() -> &'static str {
     if cfg!(target_os = "windows") {
@@ -108,7 +108,7 @@ fn name_of(kind: Kind) -> String {
 fn a_vst3_broker(root: &Path, env: &[(&str, &str)]) -> Option<Broker> {
     let bundle = a_vst3_bundle_in(root)?;
     let mut config = BrokerConfig::new(bundle);
-    config.quirks.block_floor = Duration::from_millis(200);
+    config.quirks.block_floor = Duration::from_secs(2);
     config.exe = Some(PathBuf::from(env!("CARGO_BIN_EXE_lumit-aplug-broker")));
     config.disabled = nothing_disabled();
     config.env = env
@@ -136,6 +136,15 @@ fn plugin_id(kind: Kind) -> String {
 }
 
 fn a_broker(root: &Path, env: &[(&str, &str)], disabled: &DisableList) -> Option<Broker> {
+    a_broker_given(root, env, disabled, Duration::from_secs(2))
+}
+
+fn a_broker_given(
+    root: &Path,
+    env: &[(&str, &str)],
+    disabled: &DisableList,
+    control: Duration,
+) -> Option<Broker> {
     let module = a_module_in(root)?;
     let mut config = BrokerConfig::new(module);
     // The shipped floor under a block deadline is one block period, eleven
@@ -144,6 +153,7 @@ fn a_broker(root: &Path, env: &[(&str, &str)], disabled: &DisableList) -> Option
     // entry writes, and the point: the override is the mechanism, not a test
     // hook. A hang then costs 200 ms three times, and nothing else waits.
     config.quirks.block_floor = Duration::from_millis(200);
+    config.quirks.control_timeout = control;
     config.exe = Some(PathBuf::from(env!("CARGO_BIN_EXE_lumit-aplug-broker")));
     config.disabled = Arc::clone(disabled);
     config.env = env
@@ -284,6 +294,58 @@ fn a_verified_module_is_offered_from_the_cache_without_a_broker() {
 }
 
 #[test]
+fn modules_that_hang_cost_one_wait_and_are_asked_again_later() {
+    let Ok(root) = tempfile::tempdir() else {
+        return;
+    };
+    let Some(source) = built_cdylib() else {
+        return skipped("modules_that_hang_cost_one_wait_and_are_asked_again_later");
+    };
+    for name in ["a.clap", "b.clap", "well.clap"] {
+        std::fs::copy(&source, root.path().join(name)).expect("a module");
+    }
+    let marks = ["a", "b"].map(|name| root.path().join(name).with_extension(HANG_MARK));
+    for mark in &marks {
+        std::fs::write(mark, "").expect("a mark");
+    }
+    let paths = [root.path().to_path_buf()];
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_lumit-aplug-broker"));
+    let mut cache = ScanCache::default();
+    let mut scan = || {
+        let began = Instant::now();
+        let outcome = scan_brokered_reporting(
+            &paths,
+            &nothing_disabled(),
+            Some(&exe),
+            &mut cache,
+            &mut |_, _, _| {},
+        );
+        (outcome, began.elapsed())
+    };
+
+    let (first, took) = scan();
+    assert_eq!((first.late.len(), first.newly_silent), (2, true));
+    assert!(!first.found.is_empty(), "{:?}", first.skipped);
+    assert!(
+        took < Duration::from_secs(18),
+        "one wait, not two: {took:?}"
+    );
+    let each = first.found.len();
+
+    let (second, took) = scan();
+    assert_eq!((second.late.len(), second.newly_silent), (2, false));
+    assert_eq!(second.found.len(), each);
+    assert!(took < Duration::from_secs(2), "no wait at all: {took:?}");
+
+    for mark in &marks {
+        std::fs::remove_file(mark).expect("the mark goes");
+    }
+    let again = ask_again(&second.late, &nothing_disabled(), Some(&exe), &mut cache);
+    assert_eq!((again.late.len(), again.found.len()), (0, each * 2));
+    assert!(cache.values().all(|module| !module.silent));
+}
+
+#[test]
 fn a_switched_off_plugin_is_never_described_in_the_broker_either() {
     let Ok(root) = tempfile::tempdir() else {
         return;
@@ -382,6 +444,57 @@ fn a_hang_trips_the_deadline_and_the_third_strike_disables_the_plugin() {
         restarts,
         "a disabled plugin is not retried"
     );
+}
+
+#[test]
+fn an_export_waits_for_a_block_that_playback_would_give_up_on() {
+    let Ok(root) = tempfile::tempdir() else {
+        return;
+    };
+    let Some(broker) = a_broker(root.path(), &[(SLOW_ENV, "400")], &nothing_disabled()) else {
+        return skipped("an_export_waits_for_a_block_that_playback_would_give_up_on");
+    };
+    let broker = Arc::new(Mutex::new(broker));
+    let lost = |offline: bool| {
+        let setup = InstanceSetup {
+            plugin_id: plugin_id(Kind::Hang),
+            offline,
+            ..InstanceSetup::default()
+        };
+        let host = BrokerHost::open(Arc::clone(&broker), &setup).expect("an instance");
+        let (input, mut output) = (a_flat_block(0.25), a_flat_block(0.0));
+        (0..3)
+            .filter(|index| {
+                let at = Transport::new(index * 512, 0, 48_000, None);
+                host.process(&input, &mut output, &[], at).is_err()
+            })
+            .count()
+    };
+    assert_eq!(lost(true), 0, "an export is not in a hurry");
+    assert_eq!(lost(false), 1, "playback is");
+}
+
+#[test]
+fn a_plugin_slow_to_load_opens_and_comes_back_after_a_crash() {
+    let Ok(root) = tempfile::tempdir() else {
+        return;
+    };
+    let Some(broker) = a_broker_given(
+        root.path(),
+        &[(CRASH_ON_BLOCK_ENV, "1"), (SLOW_ENV, "300")],
+        &nothing_disabled(),
+        Duration::from_millis(100),
+    ) else {
+        return skipped("a_plugin_slow_to_load_opens_and_comes_back_after_a_crash");
+    };
+    let setup = InstanceSetup {
+        plugin_id: plugin_id(Kind::Crash),
+        ..InstanceSetup::default()
+    };
+    let host = BrokerHost::open(Arc::new(Mutex::new(broker)), &setup).expect("an instance");
+    let (_, failures) = a_batch(&host, 3, 0.25);
+    let failed: Vec<bool> = failures.iter().map(Option::is_some).collect();
+    assert_eq!(failed, [false, true, false], "{failures:?}");
 }
 
 #[test]

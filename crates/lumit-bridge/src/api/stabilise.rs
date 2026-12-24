@@ -476,16 +476,13 @@ pub fn make_stabilised_precomp(
 
     // The copy: a guide, every other effect a fresh identity, the Stabilise
     // its own, showing its edges so nothing of the plate is cropped away.
-    let mut copy = item.clone();
-    copy.id = Uuid::now_v7();
+    let mut copy = lumit_core::edits::layer_copy_keeping(&item, Some(effect))
+        .ok_or(BridgeError::InvalidLayer)?;
+    lumit_render::passes::follow_copy(&doc, &item, &mut copy);
     copy.switches.guide = true;
-    for e in &mut copy.effects {
-        if e.id == effect {
-            set(e, "edges", EffectValue::Choice(0));
-            set(e, "mode", EffectValue::Choice(0));
-        } else {
-            e.id = Uuid::now_v7();
-        }
+    for e in copy.effects.iter_mut().filter(|e| e.id == effect) {
+        set(e, "edges", EffectValue::Choice(0));
+        set(e, "mode", EffectValue::Choice(0));
     }
     let mut with_copy = comp.clone();
     with_copy.layers.insert(index, copy.clone());
@@ -500,9 +497,11 @@ pub fn make_stabilised_precomp(
             group: None,
             keep_group: true,
             source_length: &|_| None,
+            source_size: &|_| None,
         },
     )
     .map_err(BridgeError::OpError)?;
+    lumit_render::passes::follow_link_copies(&doc, &with_copy, &mut ops);
 
     // The original plays as filmed, so it gives its Stabilise up.
     let mut original = item.effects.clone();
@@ -590,7 +589,7 @@ pub(crate) fn press(
                 .map_err(|_| BridgeError::InvalidTime)?
                 .0
                 .to_f64();
-            let lt = lumit_core::time::layer_time(t, item.start_offset.0).max(0.0);
+            let lt = lumit_core::group::retime::shown_at(&comp, item, t).max(0.0);
             let mut inst = fx.clone();
             set(
                 &mut inst,

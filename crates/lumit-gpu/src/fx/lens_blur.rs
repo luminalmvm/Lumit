@@ -28,6 +28,7 @@ pub struct LensBlurOp {
     pub near_m: f32,
     pub far_m: f32,
     pub sensor_w_mm: f32,
+    pub frame: [f32; 2],
     pub size: f32,
     pub blades: u32,
     pub rotation_deg: f32,
@@ -105,7 +106,8 @@ struct Params {
     flat_middle: f32,
     tilt: f32,
     swing: f32,
-    pad: [u32; 3],
+    corner_sq: f32,
+    pad: [u32; 2],
 }
 
 pub(super) const TILE: u32 = 16;
@@ -142,6 +144,7 @@ pub(super) struct LensBlurFx {
     pub(super) dilate: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     pub(super) gather: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     pub(super) gather_half: wgpu::ComputePipeline,
+    pub(super) pack: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     pub(super) smooth: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
     pub(super) sprite: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
     pub(super) smoothly: wgpu::Sampler,
@@ -168,6 +171,7 @@ pub(super) enum Slot {
     Tex,
     Filtered,
     Smooth,
+    Bits,
     Store(wgpu::TextureFormat),
     Uniform,
     Spans,
@@ -345,6 +349,11 @@ pub(super) fn bind_layout(
                     view_dimension: wgpu::TextureViewDimension::D2,
                     multisampled: false,
                 },
+                Slot::Bits => wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Uint,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
                 Slot::Store(format) => wgpu::BindingType::StorageTexture {
                     access: wgpu::StorageTextureAccess::WriteOnly,
                     format,
@@ -439,7 +448,7 @@ impl FxEngine {
             focal_mm: b.focal_mm,
             dz_max_mm: b.dz_max_mm,
             field_max_mm: b.field_max_mm,
-            px_per_mm: w as f32 / op.sensor_w_mm.max(1.0),
+            px_per_mm: op.frame[0] / op.sensor_w_mm.max(1.0),
             focus_m: op.focus_m,
             near_m: op.near_m,
             far_m: op.far_m,
@@ -461,7 +470,8 @@ impl FxEngine {
             flat_middle: op.prep.flat_middle,
             tilt: op.prep.tilt_deg.to_radians().tan(),
             swing: op.prep.swing_deg.to_radians().tan(),
-            pad: [0; 3],
+            corner_sq: 0.25 * (op.frame[0] * op.frame[0] + op.frame[1] * op.frame[1]),
+            pad: [0; 2],
         };
         let uniform = |params: &Params| {
             ctx.device
@@ -506,6 +516,14 @@ impl FxEngine {
             U::STORAGE_BINDING | U::TEXTURE_BINDING | U::RENDER_ATTACHMENT,
             "fx-lens-blur-acc",
         );
+        let both = scratch(
+            ctx,
+            fw,
+            fh,
+            wgpu::TextureFormat::Rgba32Uint,
+            U::STORAGE_BINDING | U::TEXTURE_BINDING,
+            "fx-lens-blur-both",
+        );
         let smoothed = scratch(
             ctx,
             w,
@@ -527,6 +545,7 @@ impl FxEngine {
             view(&out),
         );
         let v_smoothed = view(&smoothed);
+        let v_both = view(&both);
         let v_aperture = view(aperture.unwrap_or(src));
         let metres = depth.filter(|_| op.depth_bound).map(|d| {
             super::lens_blur_depth::metres(&fx.depth, ctx, d, &v_src, w, h, op, b.focal_mm)
@@ -589,6 +608,7 @@ impl FxEngine {
                     (12, part.as_entire_binding()),
                     (44, T(&v_aperture)),
                     (45, wgpu::BindingResource::Sampler(&fx.smoothly)),
+                    (47, T(&v_both)),
                 ],
             )
         };
@@ -684,6 +704,7 @@ impl FxEngine {
                 tiles_h: hh.div_ceil(TILE),
                 max_span: op.max_span_px * 0.5,
                 px_per_mm: params.px_per_mm * 0.5,
+                corner_sq: params.corner_sq * 0.25,
                 ..params
             });
             super::lens_blur_half::gather(
@@ -701,6 +722,7 @@ impl FxEngine {
                     &v_atlas,
                     &v_smoothed,
                     &v_aperture,
+                    &v_both,
                 ],
                 &bind,
                 &run,
@@ -709,6 +731,18 @@ impl FxEngine {
             // Bands of rows, a whole number of workgroups tall.
             let per = GATHER_SAMPLES_PER_SUBMIT / (u64::from(w) * GATHER_MAX_SAMPLES).max(1);
             let rows = (u32::try_from(per).unwrap_or(u32::MAX) / 8 * 8).clamp(8, h.max(8));
+            let pack = bind(
+                &fx.pack.0,
+                &[
+                    (0, T(&v_src)),
+                    (4, T(&v_info)),
+                    (46, T(&v_both)),
+                    (3, u.clone()),
+                ],
+            );
+            let mut enc = ctx.encoder("fx-lens-blur-pack");
+            run(&mut enc, &fx.pack.1, &pack, w, h);
+            drop(enc);
             for y in (0..h).step_by(rows as usize) {
                 let at = part(y);
                 let mut enc = ctx.encoder("fx-lens-blur-gather");
@@ -767,7 +801,7 @@ impl FxEngine {
         pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
         drop(pass);
         drop(enc);
-        for t in [info, tiles, reach, acc, smoothed]
+        for t in [info, tiles, reach, acc, both, smoothed]
             .into_iter()
             .chain(metres)
             .chain(mask)

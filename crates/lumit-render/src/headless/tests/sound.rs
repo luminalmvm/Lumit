@@ -84,6 +84,46 @@ fn a_duck_wire_overrides_the_volume_in_the_bake() {
     assert_eq!(gain, [1.0, 1.0], "0 dB unity, straight off the keyframes");
 }
 
+#[test]
+fn a_level_wired_into_an_audio_effect_is_heard() {
+    use lumit_core::graph::{Edge, InputRef, LayerGraph, NodeRef, OutputRef};
+    let source = lumit_core::fx::drivers::audio_level::SOURCE_LAYER;
+    let Some((doc, comp)) = audio_driven_doc(source) else {
+        return;
+    };
+    let holder = doc.comp(comp).expect("comp").layers.iter();
+    let holder = holder.clone().find(|l| !l.graph.nodes.is_empty());
+    let holder = holder.expect("the driven layer");
+    let level = holder.graph.nodes[0].clone();
+    let gain = lumit_core::fx::builtins::instantiate("audio_gain").expect("catalogue");
+    let chain = crate::mix::jobs::AudioChain {
+        comp,
+        layer: holder.id,
+        graph: LayerGraph {
+            edges: vec![Edge {
+                from: OutputRef::Driver {
+                    node: level.id,
+                    port: "amplitude".into(),
+                },
+                to: InputRef::Param {
+                    node: NodeRef::Effect(gain.id),
+                    port: "gain".into(),
+                },
+            }],
+            nodes: vec![level],
+            ..LayerGraph::default()
+        },
+        effects: vec![gain],
+        offset_s: 0.0,
+        base_s: 0.0,
+        jobs: Default::default(),
+        doc: Arc::new(doc.clone()),
+    };
+    let dry = vec![0.5f32; 48_000];
+    let (wet, _) = crate::mix::bake::chain_bake(&chain, &dry, 0, 48_000, true).expect("a rack");
+    assert!(wet[24_000] > 0.501, "{}", wet[24_000]);
+}
+
 /// No media fixture: the has-audio probe is a cache, so seeding it says
 /// "this item has sound" without a file on disk.
 #[test]
@@ -390,4 +430,62 @@ fn a_node_graphs_read_of_footage_reaches_the_mix() {
     // The Beats panel and the Audio level driver both read this list, so a
     // non-empty answer is what makes both of them work on a graph.
     assert!(!builder.audio_jobs(&Arc::new(doc.clone()), &g).is_empty());
+}
+
+#[test]
+fn an_expression_on_a_retime_moves_the_sound_as_it_moves_the_picture() {
+    let mut doc = Document::new();
+    let song = push_footage_item(&mut doc, "song.wav");
+    let inner = push_comp(&mut doc, "A", 32, 32);
+    push_layer(&mut doc, inner, LayerKind::Footage { item: song });
+    if let Some(c) = doc.comp_mut(inner) {
+        c.layers[0].start_offset = CompTime(Rational::new(1, 1).unwrap());
+        c.layers[0].retime = Some(lumit_core::anim::Property {
+            animation: lumit_core::anim::Animation::Expression("time * 0.5".into()),
+            extra: Default::default(),
+        });
+    }
+    let outer = push_comp(&mut doc, "B", 32, 32);
+    push_layer(&mut doc, outer, LayerKind::Precomp { comp: inner });
+    if let Some(c) = doc.comp_mut(outer) {
+        c.layers[0].start_offset = CompTime(Rational::new(2, 1).unwrap());
+    }
+
+    let mut builder = AudioJobsBuilder::new();
+    seed_has_audio(&doc, song);
+    let comp = doc.comp(outer).unwrap().clone();
+    let jobs = builder.audio_jobs(&Arc::new(doc.clone()), &comp);
+    let retimed = jobs[0].retime.as_deref().expect("the layer is retimed");
+    let layer = &doc.comp(inner).unwrap().layers[0];
+    for t in [3.0, 4.0, 4.5] {
+        let shown = layer.source_time_at(t - 3.0);
+        assert!((shown - (t - 2.0) * 0.5).abs() < 1e-9);
+        let (lo, hi) = crate::mix::jobs::retimed_reach(retimed, (t, t)).unwrap();
+        let heard = (lo + hi) / 2.0;
+        assert!((heard - shown).abs() < 1e-9, "{heard} heard, {shown} shown");
+    }
+}
+
+#[test]
+fn a_file_saved_again_with_sound_is_heard() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shot.mov");
+    std::fs::write(&path, b"a file still being written").unwrap();
+    let mut doc = Document::new();
+    let shot = push_footage_item(&mut doc, &path.to_string_lossy());
+    let heard = || AudioJobsBuilder::new().item_audio_streams(shot, &path);
+    assert_eq!(heard(), 0);
+
+    let data = [0u8; 9600];
+    let mut wav = b"RIFF".to_vec();
+    wav.extend((36 + data.len() as u32).to_le_bytes());
+    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    wav.extend(48_000u32.to_le_bytes());
+    wav.extend(96_000u32.to_le_bytes());
+    wav.extend(b"\x02\0\x10\0data");
+    wav.extend((data.len() as u32).to_le_bytes());
+    wav.extend(data);
+    std::fs::write(&path, wav).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    assert_eq!(heard(), 1);
 }

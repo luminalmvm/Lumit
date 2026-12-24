@@ -2,7 +2,7 @@ use super::geometry::{
     densified, dist, flatten_path, flatten_within, polyline_path, transform_path, Affine,
 };
 use super::gradient::{Field, ALONG, ANGLE, RADIAL};
-use super::ink::{encoded, shade, Ink, Shade};
+use super::ink::{encoded, shade, Ink, Shade, Steps};
 use super::modifier::{self, Lowered, ShapeModifier};
 use super::{colour, GradientStop, ShapeItem, Taper, MAX_GRADIENT_STOPS};
 use crate::anim::Property;
@@ -242,7 +242,10 @@ fn combined_at(run: &[Lowered], t: f64, tolerance: f64) -> Vec<Vec<(f64, f64)>> 
         }
     }
     acc.into_iter()
-        .map(|c| c.into_iter().map(|[x, y]| (x, y)).collect())
+        .map(|c| {
+            let around = c.iter().chain(c.first());
+            around.map(|&[x, y]| (x, y)).collect()
+        })
         .collect()
 }
 
@@ -392,18 +395,12 @@ impl<'a> Art<'a> {
     pub(super) fn lines(&self, placed: &[BezierPath]) -> Vec<Vec<(f64, f64)>> {
         placed
             .iter()
-            .map(|path| {
-                let mut points: Vec<(f64, f64)> = match &self.lines {
-                    Some(_) => path.vertices.iter().map(|v| v.pos).collect(),
-                    None => match self.px {
-                        Some(px) => flatten_within(path, 0.1 / px),
-                        None => flatten_path(path),
-                    },
-                };
-                if let (true, Some(&first)) = (self.ring, points.first()) {
-                    points.push(first);
-                }
-                points
+            .map(|path| match &self.lines {
+                Some(_) => path.vertices.iter().map(|v| v.pos).collect(),
+                None => match self.px {
+                    Some(px) => flatten_within(path, 0.1 / px),
+                    None => flatten_path(path),
+                },
             })
             .collect()
     }
@@ -545,36 +542,7 @@ impl RampSource<'_> {
             points.push((at, [c[0], c[1], c[2], alpha]));
         }
         points.push((1.0, [to.0[0], to.0[1], to.0[2], to_alpha]));
-        let mut lut = vec![[0.0f32; 4]; RAMP_STEPS];
-        let mut piece = 0;
-        for (i, cell) in lut.iter_mut().enumerate() {
-            let u = i as f32 / (RAMP_STEPS - 1) as f32;
-            // The piece of the ramp this step falls in. Stepping past a stop
-            // as soon as it is reached is what makes two at one place an edge.
-            while piece + 2 < points.len() && u >= points[piece + 1].0 {
-                piece += 1;
-            }
-            let (a_at, a) = points[piece];
-            let (b_at, b) = points[piece + 1];
-            let span = b_at - a_at;
-            let v = if span > 0.0 {
-                ((u - a_at) / span).clamp(0.0, 1.0)
-            } else {
-                1.0
-            };
-            let [r, g, bl] =
-                crate::oklab::mix([a[0], a[1], a[2]], [b[0], b[1], b[2]], v, self.blend);
-            let mix = crate::model::LinearColour([r, g, bl, a[3] + (b[3] - a[3]) * v]);
-            *cell = if self.display && self.blend == crate::oklab::RGB {
-                let shown = |c: usize| {
-                    let (from, to) = (encoded(a[c]), encoded(b[c]));
-                    from + (to - from) * v
-                };
-                [shown(0), shown(1), shown(2), mix.0[3].clamp(0.0, 1.0)]
-            } else {
-                shade(mix)
-            };
-        }
+        let lut = kept_table(&points, (self.display, self.blend));
         let shape = match self.kind {
             RADIAL => RampShape::Radial,
             ANGLE => RampShape::Angle,
@@ -603,6 +571,61 @@ impl RampSource<'_> {
     }
 }
 
+type Table = std::sync::Arc<Steps>;
+type TableName = (Vec<[u32; 5]>, bool, u32);
+
+fn kept_table(points: &[(f32, Shade)], (display, blend): (bool, u32)) -> Table {
+    static KEPT: std::sync::Mutex<Vec<(TableName, Table)>> = std::sync::Mutex::new(Vec::new());
+    const MOST: usize = 64;
+    let bits = |(at, c): &(f32, Shade)| [*at, c[0], c[1], c[2], c[3]].map(f32::to_bits);
+    let name = (points.iter().map(bits).collect(), display, blend);
+    if let Ok(mut kept) = KEPT.lock() {
+        if let Some(i) = kept.iter().position(|(n, _)| *n == name) {
+            kept[..=i].rotate_right(1);
+            return std::sync::Arc::clone(&kept[0].1);
+        }
+    }
+    let made = Table::new(Steps::new(table(points, display, blend)));
+    if let Ok(mut kept) = KEPT.lock() {
+        kept.truncate(MOST - 1);
+        kept.insert(0, (name, Table::clone(&made)));
+    }
+    made
+}
+
+fn table(points: &[(f32, Shade)], display: bool, blend: u32) -> Vec<Shade> {
+    let mut lut = vec![[0.0f32; 4]; RAMP_STEPS];
+    let mut piece = 0;
+    for (i, cell) in lut.iter_mut().enumerate() {
+        let u = i as f32 / (RAMP_STEPS - 1) as f32;
+        // The piece of the ramp this step falls in. Stepping past a stop
+        // as soon as it is reached is what makes two at one place an edge.
+        while piece + 2 < points.len() && u >= points[piece + 1].0 {
+            piece += 1;
+        }
+        let (a_at, a) = points[piece];
+        let (b_at, b) = points[piece + 1];
+        let span = b_at - a_at;
+        let v = if span > 0.0 {
+            ((u - a_at) / span).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let [r, g, bl] = crate::oklab::mix([a[0], a[1], a[2]], [b[0], b[1], b[2]], v, blend);
+        let mix = crate::model::LinearColour([r, g, bl, a[3] + (b[3] - a[3]) * v]);
+        *cell = if display && blend == crate::oklab::RGB {
+            let shown = |c: usize| {
+                let (from, to) = (encoded(a[c]), encoded(b[c]));
+                from + (to - from) * v
+            };
+            [shown(0), shown(1), shown(2), mix.0[3].clamp(0.0, 1.0)]
+        } else {
+            shade(mix)
+        };
+    }
+    lut
+}
+
 /// A gradient worked out for one drawn copy: the ramp's geometry in the
 /// **buffer's** own pixels, and the colours it runs through as a lookup table.
 ///
@@ -622,7 +645,7 @@ pub(super) struct Ramp {
     /// The direction of the end point from the start, radians, where an
     /// angle ramp begins.
     turn: f64,
-    lut: Vec<Shade>,
+    lut: Table,
 }
 
 /// How a pixel finds its place on a ramp.
@@ -649,13 +672,18 @@ impl Ramp {
 
     /// The colour at a pixel centre, `[r, g, b]` encoded and the alpha 0..1.
     pub(super) fn at(&self, x: f64, y: f64) -> ([f32; 3], f32) {
+        self.at_place(self.place(x, y))
+    }
+
+    #[inline(always)]
+    fn place(&self, x: f64, y: f64) -> f64 {
         let (dx, dy) = (x - self.start.0, y - self.start.1);
         // The Gradient effect's two readings (docs/08 §3.35): linear projects
         // onto the axis, radial measures how far out you are with the end
         // point on the outer edge. Both reciprocals were floored against one
         // epsilon when the ramp was built, so a zero-length axis is one flat
         // colour rather than a division by zero (docs/14 §4).
-        let along = match self.shape {
+        match self.shape {
             RampShape::Radial => match self.focal {
                 None => (dx * dx + dy * dy).sqrt() * self.inv_len,
                 // How far the pixel is from the centre, as a share of the way
@@ -676,17 +704,24 @@ impl Ramp {
                 ((dy.atan2(dx) - self.turn) / std::f64::consts::TAU).rem_euclid(1.0)
             }
             _ => (dx * self.axis.0 + dy * self.axis.1) * self.inv_len2,
-        };
-        self.at_place(along)
+        }
     }
 
     /// The colour `u` of the way along the ramp, 0..1.
     pub(super) fn at_place(&self, u: f64) -> ([f32; 3], f32) {
-        let i = (u.clamp(0.0, 1.0) * (RAMP_STEPS - 1) as f64).round() as usize;
-        let c = self.lut[i.min(RAMP_STEPS - 1)];
+        let c = self.lut.shades[step(u)];
         ([c[0], c[1], c[2]], c[3])
     }
 }
+
+#[inline(always)]
+fn step(u: f64) -> usize {
+    let u = u.clamp(0.0, 1.0) * (RAMP_STEPS - 1) as f64;
+    let whole = u as usize;
+    (whole + usize::from(u - whole as f64 >= 0.5)).min(RAMP_STEPS - 1)
+}
+
+const AT_ONCE: usize = 16;
 
 pub(super) fn painter<'a, I: Ink<N> + 'a, const N: usize>(
     colour: LinearColour,
@@ -697,7 +732,10 @@ pub(super) fn painter<'a, I: Ink<N> + 'a, const N: usize>(
     let [r, g, b, alpha] = shade(colour);
     let flat = I::colour([r, g, b]);
     let alpha = alpha * opacity;
-    move |dst: &mut [u8], y: usize, x: usize, row: &[u8]| {
+    let mut whole = [0u8; N];
+    I::over(&mut whole, flat, 1.0);
+    let plain = ramp.filter(|r| r.lut.opaque && field.is_none() && opacity >= 1.0);
+    let some = move |dst: &mut [u8], y: usize, x: usize, row: &[u8]| {
         let pixels = dst.chunks_exact_mut(N).zip(row);
         if let Some(ramp) = ramp {
             for (i, (px, &c)) in pixels.enumerate() {
@@ -715,9 +753,38 @@ pub(super) fn painter<'a, I: Ink<N> + 'a, const N: usize>(
             }
         } else {
             for (px, &c) in pixels {
-                if c != 0 {
+                if c == 255 && alpha >= 1.0 {
+                    px.copy_from_slice(&whole);
+                } else if c != 0 {
                     I::over(px, flat, f32::from(c) / 255.0 * alpha);
                 }
+            }
+        }
+    };
+    move |dst: &mut [u8], y: usize, x: usize, row: &[u8]| {
+        let parts = dst.chunks_mut(AT_ONCE * N).zip(row.chunks(AT_ONCE));
+        for (i, (dst, row)) in parts.enumerate() {
+            let x = x + i * AT_ONCE;
+            let covered = row
+                .first_chunk::<AT_ONCE>()
+                .map(|r| u128::from_ne_bytes(*r));
+            match (covered, plain) {
+                (Some(0), _) => {}
+                (Some(u128::MAX), Some(ramp)) => {
+                    let solid = I::solid(&ramp.lut);
+                    let y = y as f64 + 0.5;
+                    let steps: [usize; AT_ONCE] =
+                        std::array::from_fn(|i| step(ramp.place((x + i) as f64 + 0.5, y)));
+                    for (px, step) in dst.chunks_exact_mut(N).zip(steps) {
+                        px.copy_from_slice(&solid[step]);
+                    }
+                }
+                (Some(u128::MAX), None) if ramp.is_none() && alpha >= 1.0 => {
+                    for px in dst.chunks_exact_mut(N) {
+                        px.copy_from_slice(&whole);
+                    }
+                }
+                _ => some(dst, y, x, row),
             }
         }
     }

@@ -1,4 +1,4 @@
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 
 use super::FxEngine;
 use std::sync::{Arc, LazyLock};
@@ -216,7 +216,7 @@ impl FxEngine {
             let device = ctx.device.clone();
             let working = ctx.working();
             Arc::new(deferred(move || {
-                device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                device.own_shader(wgpu::ShaderModuleDescriptor {
                     label: Some(name),
                     source: wgpu::ShaderSource::Wgsl(super::at_depth(working, wgsl)),
                 })
@@ -498,7 +498,13 @@ impl FxEngine {
             grid_lines: kernel!("gridlines", "fx-grid-lines", "grid_lines"),
             vegas: kernel!("vegas", "fx-vegas", "vegas"),
             path_draw: pipeline(&path_draw_mod, "fx-path-draw", "path_draw"),
-            add_grain: pipeline(&add_grain_mod, "fx-add-grain", "add_grain"),
+            add_grain: pipeline_zeroed(
+                &pipeline_layout,
+                &add_grain_mod,
+                "fx-add-grain",
+                "add_grain",
+                false,
+            ),
             turbulent_displace: pipeline_zeroed(
                 &pipeline_layout,
                 &turbdisplace_mod,
@@ -565,14 +571,21 @@ impl FxEngine {
             echo_accumulate: pipeline(&echo_mod, "fx-echo-accumulate", "echo_accumulate"),
             accum_shutter: kernel!("accum_shutter", "fx-accum-shutter", "accum_shutter"),
             echo_mix: pipeline(&echo_mod, "fx-echo-mix", "echo_mix"),
-            motion_blur: pipeline_on(&mb_pl, &motion_blur_mod, "fx-motion-blur", "motion_blur"),
+            motion_blur: pipeline_zeroed(
+                &mb_pl,
+                &motion_blur_mod,
+                "fx-motion-blur",
+                "motion_blur",
+                false,
+            ),
             mb_tilemax: pipeline_on(&mb_tile_pl, &mb_tilemax_mod, "fx-mb-tilemax", "mb_tilemax"),
             // The supplied Motion vectors layer read as a flow field: the
             // same layout, since it is also "a picture in, an rgba32float field
             // out", and so no seam of its own.
             mb_vectors: pipeline_on(&mb_tile_pl, &mb_tilemax_mod, "fx-mb-vectors", "mb_vectors"),
             datamosh: pipeline_on(&mb_pl, &datamosh_mod, "fx-datamosh", "datamosh"),
-            dof: pipeline_on(&mb_pl, &dof_mod, "fx-dof", "dof"),
+            dof: pipeline_zeroed(&mb_pl, &dof_mod, "fx-dof", "dof", false),
+            dof_taps: pipeline_on(&mb_pl, &dof_mod, "fx-dof-taps", "dof_taps"),
             adjust: pipeline_on(&adjust_pl, &adjust_mod, "fx-adjust", "adjust_blend"),
             // The generic Matte dissolve. Same three-sampled-inputs shape
             // as the adjustment blend, so it borrows that layout rather than

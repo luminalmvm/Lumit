@@ -58,10 +58,9 @@ pub fn shading_lights(
         return Vec::new();
     }
     if lights.len() > lumit_gpu::fx::lighting::MAX_LIT_LIGHTS {
-        let lt = lumit_core::time::layer_time(t_comp, layer.start_offset.0);
         let (lx, ly) = (
-            layer.transform.position_x.value_at(lt),
-            layer.transform.position_y.value_at(lt),
+            read(layer, &layer.transform.position_x),
+            read(layer, &layer.transform.position_y),
         );
         // Total order, so two runs pick the same lights: distance first, and
         // the original stacking order breaks any tie.
@@ -168,13 +167,15 @@ pub fn shading_material(
     comp: &lumit_core::model::Composition,
     layer: &lumit_core::model::Layer,
     t_comp: f64,
+    context: &Arc<ExpressionContext>,
 ) -> lumit_gpu::fx::lighting::LightingMaterial {
     if !layer.switches.three_d {
         return lumit_gpu::fx::lighting::LightingMaterial::default();
     }
-    let lt = lumit_core::time::layer_time(t_comp, layer.start_offset.0);
+    let read = lumit_core::model::context_reader(context, t_comp);
+    let at = |p: &lumit_core::anim::Property| read(layer, p);
     let m = &layer.transform.material;
-    let pct = |p: &lumit_core::anim::Property| (p.value_at(lt) / 100.0).max(0.0) as f32;
+    let pct = |p: &lumit_core::anim::Property| (at(p) / 100.0).max(0.0) as f32;
     // Where light adds to the picture, Diffuse at a half is the light as it
     // always was; After Effects lights from black at the Diffuse given.
     let adds = comp.lighting == lumit_core::model::CompLighting::Adds;
@@ -189,7 +190,7 @@ pub fn shading_material(
         ambient: pct(&m.ambient),
         diffuse: if adds { 2.0 } else { 1.0 } * pct(&m.diffuse),
         specular: pct(&m.specular),
-        exponent: lumit_core::lighting::ShadingMaterial::exponent_for(m.shininess.value_at(lt)),
+        exponent: lumit_core::lighting::ShadingMaterial::exponent_for(at(&m.shininess)),
         metal: pct(&m.metal).min(1.0),
         eye: [0.0; 3],
         encoded,
@@ -201,7 +202,7 @@ pub fn shading_material(
         grazing: m
             .grazing_colour
             .each_ref()
-            .map(|c| (c.value_at(lt) as f32).max(0.0) * pct(&m.grazing)),
+            .map(|c| (at(c) as f32).max(0.0) * pct(&m.grazing)),
     }
 }
 

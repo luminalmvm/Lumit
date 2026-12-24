@@ -10,7 +10,7 @@
 //! is with the shader, `environment.wgsl`.
 
 use crate::fx::FxEngine;
-use crate::GpuContext;
+use crate::{GpuContext, OwnShaders};
 use std::sync::{Arc, Mutex};
 use wgpu::util::DeviceExt;
 
@@ -300,7 +300,7 @@ impl EnvironmentFx {
                 filtering(9),
             ],
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("environment"),
             source: wgpu::ShaderSource::Wgsl(
                 concat!(
@@ -560,7 +560,9 @@ impl FxEngine {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: FORMAT,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::STORAGE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let column = |c: [f32; 3]| [c[0], c[1], c[2], 0.0];

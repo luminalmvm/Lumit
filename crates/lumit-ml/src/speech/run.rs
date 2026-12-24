@@ -706,9 +706,10 @@ fn fillers(words: Vec<Word>, voiced: &[(usize, usize)]) -> Vec<Word> {
     let mut out: Vec<Word> = Vec::with_capacity(words.len());
     let mut added = Vec::new();
     let mut next = 0usize;
+    let mut said = 0.0f64;
     for (from, to) in voiced {
         let (from, to) = (*from as f64 / RATE as f64, *to as f64 / RATE as f64);
-        let mut cursor = from;
+        let mut cursor = from.max(said);
         let mut window = words.get(next.saturating_sub(1)).map_or(0, |w| w.window);
         while let Some(word) = words.get(next) {
             if word.start >= to {
@@ -717,7 +718,8 @@ fn fillers(words: Vec<Word>, voiced: &[(usize, usize)]) -> Vec<Word> {
             if word.start - cursor >= FILLER {
                 added.push((cursor, word.start, window));
             }
-            cursor = cursor.max(word.end);
+            said = said.max(word.end);
+            cursor = cursor.max(said);
             window = word.window;
             next += 1;
         }
@@ -907,5 +909,20 @@ mod tests {
         assert!((end - 1.8).abs() < 1e-3, "ends at {end}");
         assert!((on_recording(2.0, &pieces, true) - 3.0).abs() < 1e-9);
         assert!((on_recording(2.0, &pieces, false) - 2.0).abs() < 1e-9);
+    }
+    #[test]
+    fn a_dip_inside_a_word_adds_no_um() {
+        let word = |start, end| Word {
+            text: "word".to_owned(),
+            start,
+            end,
+            confidence: 1.0,
+            window: 0,
+            opens: false,
+        };
+        let at = |seconds: f64| (seconds * RATE as f64) as usize;
+        let words = vec![word(0.8, 1.6), word(1.6, 2.0)];
+        let heard = fillers(words, &[(at(0.7), at(1.0)), (at(1.1), at(2.0))]);
+        assert_eq!(heard.len(), 2);
     }
 }

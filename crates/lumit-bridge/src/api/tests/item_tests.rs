@@ -202,6 +202,82 @@ fn relinking_one_clip_rewrites_the_prefix_for_every_other_lost_clip() {
     );
 }
 
+#[test]
+fn relinking_to_another_file_drops_the_proxy() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let file = |name: &str, bytes: &[u8]| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, bytes).expect("a file");
+        path.to_string_lossy().into_owned()
+    };
+    let (first, moved, second) = (
+        file("shot_v1.mov", b"one"),
+        file("moved.mov", b"one"),
+        file("shot_v2.mov", b"two"),
+    );
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let item = project.import_footage(first).expect("imported");
+    item.set_proxy(file("shot_v1_proxy.mov", b"small"))
+        .expect("a proxy");
+    item.relink(moved).expect("relinked");
+    assert!(item.get_proxy().expect("read").is_some(), "the same file");
+    item.relink(second).expect("relinked");
+    assert!(item.get_proxy().expect("read").is_none(), "another file");
+}
+
+#[cfg(feature = "media")]
+#[test]
+fn replacing_a_file_with_a_run_and_back_changes_what_it_is() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let file = |name: &str| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, name).expect("a file");
+        path.to_string_lossy().into_owned()
+    };
+    let (movie, take) = (file("shot.mov"), file("take_02.mp4"));
+    let run = [1, 2, 3].map(|n| file(&format!("shot_000{n}.png")));
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let item = project.import_footage(movie).expect("imported");
+    let name = || ItemReference::Footage(item.clone()).name().expect("named");
+    let rate = || item.sequence_rate().expect("read").is_some();
+    item.relink(run[1].clone()).expect("relinked");
+    assert!(rate());
+    assert!(item.file_path().expect("a path").ends_with("shot_0001.png"));
+    item.relink(take).expect("relinked");
+    assert!(!rate());
+    assert_eq!(name(), "take_02.mp4");
+    project.undo().expect("undone");
+    assert!(rate());
+    project.undo().expect("undone");
+    assert!(!rate());
+    assert_eq!(name(), "shot.mov");
+
+    file("pic_0001.png");
+    let still = project
+        .import_footage(
+            dir.path()
+                .join("pic_0001.png")
+                .to_string_lossy()
+                .into_owned(),
+        )
+        .expect("imported");
+    let runs = || still.sequence_rate().expect("read").is_some();
+    assert!(!runs());
+    std::fs::create_dir(dir.path().join("moved")).expect("a folder");
+    let later = [1, 2].map(|n| file(&format!("moved/pic_000{n}.png")));
+    let old = dir.path().join("pic_0001.png");
+    let mut tries = 0;
+    while std::fs::remove_file(&old).is_err() {
+        tries += 1;
+        assert!(tries < 100, "the probe never let go of the file");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    still.relink(later[0].clone()).expect("relinked");
+    assert!(!runs(), "the same file, moved, is still a still");
+    still.relink(later[1].clone()).expect("relinked");
+    assert!(runs(), "another of its run makes it the run");
+}
+
 /// **A packed project keeps its footage when the original goes.**
 ///
 /// Packed, the original deleted, saved again the ordinary way: the next open
@@ -300,4 +376,196 @@ fn footage_places_into_a_composition_even_when_the_media_is_missing() {
     let layers = comp.get_layers().expect("layers");
     assert_eq!(layers.len(), 1);
     assert_eq!(layers[0].get_name().expect("name"), "filed.mp4");
+}
+
+#[test]
+fn a_rename_can_change_only_the_capitals() {
+    use crate::api::{flare, stills};
+
+    let was = format!("streak {}", Uuid::now_v7());
+    let now = format!("STREAK{}", &was[6..]);
+
+    let json = flare::flare_presets()[0].json.clone();
+    let mut design: serde_json::Value = serde_json::from_str(&json).expect("design");
+    design["name"] = was.clone().into();
+    flare::save_flare(design.to_string()).expect("saved");
+    assert_eq!(
+        flare::rename_flare(was.clone(), now.clone(), None).expect("renamed"),
+        now
+    );
+    let mine: Vec<_> = flare::flare_presets()
+        .into_iter()
+        .filter(|p| p.name.to_lowercase() == was.to_lowercase())
+        .map(|p| p.name)
+        .collect();
+    assert_eq!(mine, std::slice::from_ref(&now));
+
+    let twin = format!("{was} twin");
+    let dir = lumit_project::flares_dir().expect("folder");
+    design["name"] = now.clone().into();
+    std::fs::write(dir.join(format!("{twin}.flare")), design.to_string()).expect("written");
+    flare::delete_flare(twin.clone()).expect("the twin goes by its file's name");
+    assert!(flare::flare_presets().iter().any(|p| p.name == now));
+    flare::delete_flare(now.clone()).expect("deleted");
+
+    let album = stills::make_still_album(was).expect("album");
+    assert_eq!(
+        stills::rename_still_album(album, now.clone()).expect("renamed"),
+        now
+    );
+    assert!(stills::list_still_albums().expect("albums").contains(&now));
+    stills::delete_still_album(now).expect("deleted");
+}
+
+#[test]
+fn removing_a_menu_option_takes_its_own_look() {
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let comp = project.new_composition("Title".into(), None).expect("comp");
+    let solid = comp.add_solid_layer(None).expect("solid");
+    let names = |names: [&str; 3]| names.map(String::from).to_vec();
+    let menu = comp
+        .add_menu_control("Mood".into(), names(["Calm", "Warm", "Wild"]), "Rig".into())
+        .expect("a menu");
+    comp.start_recording(menu.clone(), 2).expect("recording");
+    solid
+        .commit(lumit_core::ops::Op::SetTransformProperty {
+            comp: solid.comp_id,
+            layer: solid.layer_id,
+            prop: lumit_core::model::TransformProp::Opacity,
+            animation: lumit_core::anim::Animation::Static(30.0),
+        })
+        .expect("a look");
+    comp.stop_recording(true).expect("kept");
+    let control = || {
+        let template = comp
+            .composition()
+            .expect("comp")
+            .template()
+            .expect("template");
+        template.controls[0].clone()
+    };
+    let wild = control().looks[2].clone();
+    assert!(!wild.is_empty());
+    comp.set_menu_options(menu, names(["Calm", "", "Wild"]))
+        .expect("removed");
+    let left = control();
+    assert_eq!(left.options, ["Calm", "Wild"]);
+    assert_eq!(left.looks[1], wild);
+    let rig = comp.get_layers().expect("layers");
+    let rig = rig
+        .iter()
+        .filter_map(|l| l.item().ok())
+        .find(|l| l.name == "Rig")
+        .expect("rig");
+    let held = |p: &lumit_core::model::EffectParam| {
+        matches!(p.value, lumit_core::model::EffectValue::Choice(1))
+    };
+    assert!(rig.effects[0].params.iter().any(held));
+
+    let opacity = |to: f64| {
+        let op = lumit_core::ops::Op::SetTransformProperty {
+            comp: solid.comp_id,
+            layer: solid.layer_id,
+            prop: lumit_core::model::TransformProp::Opacity,
+            animation: lumit_core::anim::Animation::Static(to),
+        };
+        solid.commit(op).expect("set");
+    };
+    let shown = || {
+        let layer = solid.item().expect("solid");
+        layer.transform.opacity.value_at(0.0)
+    };
+    let main = project.new_composition("Main".into(), None).expect("comp");
+    let copy = main.add_precomp_layer(&comp, None).expect("a copy");
+    let choose = crate::api::template::BridgeControlValue::Choice;
+    let menu = || control().id;
+    comp.set_control_value(menu(), choose(0)).expect("calm");
+    assert!((shown() - 30.0).abs() > 1.0);
+    copy.set_copy_value(menu(), choose(1), None).expect("wild");
+    copy.set_copy_as_default(menu(), None, 0).expect("default");
+    assert!((shown() - 30.0).abs() < 1e-6);
+
+    comp.start_recording(menu(), 1).expect("recording");
+    comp.set_menu_options(menu(), vec![String::new(), "Wild".into()])
+        .expect("removed");
+    opacity(55.0);
+    comp.stop_recording(true).expect("kept");
+    let look = &control().looks;
+    assert_eq!(look.len(), 1);
+    let value = lumit_core::template::Value::Number(55.0);
+    assert!(look[0].iter().any(|s| s.value == value), "{look:?}");
+}
+
+#[test]
+fn the_source_list_follows_the_folders_and_leaves_out_what_a_layer_cannot_take() {
+    let (project, _folder, filed, loose) = project_with_folder();
+    project.new_folder("Empty".into(), None).expect("folder");
+    let inner = project.new_composition("Inner".into(), None).expect("comp");
+    let outer = project.new_composition("Outer".into(), None).expect("comp");
+    outer.add_precomp_layer(&inner, None).expect("nested");
+    let ItemReference::Footage(footage) = &filed else {
+        panic!("seeded as footage")
+    };
+    inner
+        .add_footage_layer(footage, false, None, None)
+        .expect("placed");
+    let layer = inner.get_layers().expect("layers").remove(0);
+
+    let list = |layers| -> Vec<(String, u32, bool)> {
+        let rows = project.source_choices(layers).expect("listed");
+        rows.into_iter()
+            .map(|r| (r.name, r.depth, r.current))
+            .collect()
+    };
+    let row = |name: &str, depth, current| (name.to_string(), depth, current);
+
+    let offered = list(vec![layer]);
+    assert!(offered.contains(&row("loose.mp4", 0, false)));
+    let folder = offered.iter().position(|r| r.0 == "Clips").expect("folder");
+    assert_eq!(offered[folder + 1], row("filed.mp4", 1, true));
+    for left_out in ["Empty", "Inner", "Outer"] {
+        assert!(!offered.iter().any(|r| r.0 == left_out), "{left_out}");
+    }
+
+    let everything = list(Vec::new());
+    assert!(everything.iter().any(|r| r.0 == "Outer"), "{everything:?}");
+
+    loose.delete().expect("deleted");
+    assert!(!list(vec![layer]).iter().any(|r| r.0 == "loose.mp4"));
+    layer.delete().expect("deleted");
+    assert!(list(vec![layer]).is_empty());
+}
+
+#[cfg(feature = "media")]
+#[test]
+fn a_run_picked_with_its_neighbours_is_one_item() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let made = |name: &str| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, name).expect("the still writes");
+        path.to_string_lossy().into_owned()
+    };
+    let mut paths: Vec<String> = (3..9).map(|n| made(&format!("shot_{n:04}.png"))).collect();
+    paths.rotate_left(2);
+    paths.push(made("shot_0020.png"));
+    paths.push(made("poster.png"));
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let bins = vec!["Shoot".to_owned(); paths.len()];
+    project
+        .import_while(paths, bins, Default::default(), &mut |_, _| true)
+        .expect("the files import");
+    let state = project.state().expect("state");
+    let doc = state.read().expect("read").store.snapshot();
+    let names: Vec<&str> = doc
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            ProjectItem::Footage(f) => Some(f.name.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        names,
+        ["shot_[0003-0008].png", "shot_0020.png", "poster.png"]
+    );
 }

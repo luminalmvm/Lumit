@@ -50,7 +50,6 @@ import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/template/copy.dart' show BridgeCopy;
-import 'package:lumit_flutter/src/rust/api/track.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
@@ -60,7 +59,7 @@ import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/engine_labels.dart';
 import '../state/layer_bounds.dart' show isGeometryOptions, meshKindOf;
-import '../shell/menu_bar_frb.dart' show removeAllEffects;
+import '../shell/menu_bar_frb.dart' show newLayerFrb, removeAllEffects;
 import '../shell/menu_layer_frb.dart' show blendModeNames;
 import '../state/file_dialogs.dart';
 import '../l10n/strings.dart';
@@ -698,6 +697,12 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     final ui = _boundUi;
     if (!mounted || ui == null) return;
     if (!ui.selectAllRequestIsFor(Panel.effectControls) || !_editsLayers(ui)) {
+      return;
+    }
+    final comp = ui.selectedComp?.internalid;
+    if (ui.model.groups.any((g) => g.id == ui.selectedGroupHeader.value) ||
+        [ui.cutClip.value, ui.cutOverlap.value]
+            .any((p) => p != null && p.layer.internalcompId == comp)) {
       return;
     }
     final layer = ui.selectedLayer.value ?? _lastLayer;
@@ -1428,14 +1433,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       curvePlotSize: ui.workspace.curvePlotSize,
       onCurvePlotSize: ui.workspace.setCurvePlotSize,
       onAction: (effect, param) {
-        try {
-          fireEffectAction(
-              layer: layer,
-              effect: effect,
-              param: param,
-              frame: ui.playheadFrame.value);
-        } catch (_) {
-        }
+        pressEffectAction(
+            context, layer, effect, param, ui.playheadFrame.value);
         setState(() => _actionPressed += 1);
       },
     );
@@ -1512,9 +1511,19 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                   effects: g.effects, onAdd: addToGroup, effectFilter: filter),
             ),
             Expanded(
-              child: DragTarget<EffectDragData>(
+              child: FxKeyStripHost(
+                spanStart: 0,
+                spanFrames: ui.model.durationFrames < 1 ? 1 : ui.model.durationFrames,
+                child: DragTarget<EffectDragData>(
                 onWillAcceptWithDetails: (details) => filter?.call(details.data.name) ?? true,
-                onAcceptWithDetails: (details) => addToGroup(details.data.name),
+                onAcceptWithDetails: (details) async {
+                  if (details.data.presetPath == null || layer == null) {
+                    return addToGroup(details.data.name);
+                  }
+                  await details.data.landOn(layer,
+                      group: gid, atFrame: ui.playheadFrame.value);
+                  ui.model.refreshIfMoved();
+                },
                 builder: (context, candidate, _) => DropZone(
                   weight: 1,
                   wash: 0.06,
@@ -1551,6 +1560,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                     ),
                   ),
                 ),
+              ),
               ),
             ),
           ],
@@ -1607,14 +1617,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       curvePlotSize: ui.workspace.curvePlotSize,
       onCurvePlotSize: ui.workspace.setCurvePlotSize,
       onAction: (effect, param) {
-        try {
-          fireEffectAction(
-              layer: layer,
-              effect: effect,
-              param: param,
-              frame: ui.playheadFrame.value);
-        } catch (_) {
-        }
+        pressEffectAction(
+            context, layer, effect, param, ui.playheadFrame.value);
         setState(() => _actionPressed += 1);
       },
     );
@@ -1714,6 +1718,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         )),
         Expanded(
           child: FxKeyStripHost(
+            of: layer.internallayerId,
             spanStart: info.inFrame,
             spanFrames: info.outFrame - info.inFrame < 1
                 ? 1
@@ -2267,9 +2272,16 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         filter: filter,
         drawsRows: drawsRows,
         onToggle: () => _toggleEffect(fx.id, ui.selectedEffects.value),
-        onFoldAll: (open) => _foldAll(
-            ui.model.byId(layer.internallayerId)?.info.effects ?? info.effects,
-            open),
+        onFoldAll: (open) {
+          final now = ui.model.byId(layer.internallayerId)?.info ?? info;
+          _foldAll(
+              style
+                  ? now.styles
+                  : fixed
+                      ? [fx]
+                      : now.effects,
+              open);
+        },
         // The selection this heading follows, rather than an answer read here
         // and handed down: a pick recolours the heading and rebuilds nothing
         // above it. A style takes no part in the effect selection, so its
@@ -2411,17 +2423,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
             _openGraphOn(layer, effect);
             return;
           }
-          try {
-            fireEffectAction(
-                layer: layer,
-                effect: effect,
-                param: param,
-                frame: ui.playheadFrame.value);
-          } catch (_) {
-            // Refused — another analysis is already running, or the media
-            // cannot be read. The effect's own status line says which; a thrown
-            // error here would be a dialogue over a button press.
-          }
+          pressEffectAction(
+              context, layer, effect, param, ui.playheadFrame.value);
           setState(() => _actionPressed += 1);
         },
       ),
@@ -2932,13 +2935,9 @@ _EffectGroups _groupEffects(List<BridgeEffectInfo> catalogue, String? category,
     // (AP5). A named label always wins: a built-in audio effect brings the
     // engine's own Audio heading, and the plugins share it.
     if (e.categoryLabel.isNotEmpty) {
-      headings[e.category] = engineLabel(e.categoryLabel);
+      headings[e.category] = effectHeading(e);
     } else {
-      headings.putIfAbsent(
-          e.category,
-          () => e.namespace == 'audio'
-              ? l10n.effectsAudioPlugins
-              : l10n.effectsPlugins);
+      headings.putIfAbsent(e.category, () => effectHeading(e));
     }
   }
   for (final effects in grouped.values) {
@@ -3397,7 +3396,10 @@ class _EffectSection extends StatelessWidget {
                     field0: BridgeScalar_Keyframed(:final field0)) ||
                   BridgeEffectValue_Seed(
                     field0: BridgeScalar_Keyframed(:final field0)))
-            ...field0,
+            ...field0
+          else if (v.value case BridgeEffectValue_Colour(:final field0))
+            for (final channel in [field0.r, field0.g, field0.b, field0.a])
+              if (channel case BridgeScalar_Keyframed(:final field0)) ...field0,
       ],
       // **A target you can hit** (owner, desk test). The checkbox's own 14px
       // box is what a settings page wants; here it is the control reached
@@ -3602,7 +3604,12 @@ class _EffectSection extends StatelessWidget {
     };
     final write = onWritePair;
     if (values.isEmpty || write == null) return null;
-    return () => write(id, values);
+    return () {
+      for (final v in layer.seededDefaults(effect: id)) {
+        if (values.containsKey(v.id)) values[v.id] = v.value;
+      }
+      write(id, values);
+    };
   }
 
   String? _rowPathBase(UuidValue id) {
@@ -4522,6 +4529,25 @@ Widget? customEffectDisplay(
               effectId: effectId,
               frame: playheadFrame,
             ),
+            if (values['in_scene'] == const BridgeEffectValue.bool(false))
+              Builder(
+                builder: (context) => fxTwoColumnRow(
+                  context: context,
+                  name: const SizedBox.shrink(),
+                  keyframeControls: null,
+                  control: HouseButton(
+                    key: ValueKey<String>('fx-particles-layer-$effectId'),
+                    small: true,
+                    onPressed: () => newLayerFrb(
+                        context,
+                        context.read<LumitUiState>(),
+                        comp,
+                        'layer.new.particles'),
+                    child: Text(l10n.keyNewParticlesLayer,
+                        style: ThemeScope.of(context).theme.body),
+                  ),
+                ),
+              ),
           ],
         ),
       'particulate' || 'smoke' when _simulating(values) => PlanarTrackDisplayFrb(
@@ -4584,6 +4610,7 @@ Widget? customEffectDisplay(
         ),
       final name when repairEffects.contains(name) => RepairDisplayFrb(
           key: ValueKey<String>('fx-repair-display-$effectId'),
+          comp: comp,
           layer: layer,
           effectId: effectId,
           matchName: name,

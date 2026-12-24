@@ -270,7 +270,7 @@ impl IComponentTrait for Plug {
             return 0;
         }
         if direction == BusDirections_::kInput as i32 {
-            i32::from(self.kind.has_input())
+            self.inputs()
         } else {
             1
         }
@@ -286,9 +286,8 @@ impl IComponentTrait for Plug {
         note(self.kind, "getBusInfo");
         let is_input = direction == BusDirections_::kInput as i32;
         if media != MediaTypes_::kAudio as i32
-            || index != 0
+            || !(0..if is_input { self.inputs() } else { 1 }).contains(&index)
             || bus.is_null()
-            || (is_input && !self.kind.has_input())
         {
             return kInvalidArgument;
         }
@@ -298,7 +297,11 @@ impl IComponentTrait for Plug {
         bus.direction = direction;
         bus.channelCount = 2;
         wide(&mut bus.name, if is_input { "In" } else { "Out" });
-        bus.busType = BusTypes_::kMain as i32;
+        bus.busType = if index == 0 {
+            BusTypes_::kMain as i32
+        } else {
+            BusTypes_::kAux as i32
+        };
         bus.flags = BusFlags_::kDefaultActive as u32;
         kResultOk
     }
@@ -381,7 +384,9 @@ impl IAudioProcessorTrait for Plug {
         let out = unsafe { *outputs };
         let ins_ok = if self.kind.has_input() {
             // SAFETY: as above.
-            num_ins == 1 && !inputs.is_null() && unsafe { *inputs } == SpeakerArr::kStereo
+            num_ins == self.inputs()
+                && !inputs.is_null()
+                && unsafe { *inputs } == SpeakerArr::kStereo
         } else {
             num_ins == 0
         };
@@ -398,7 +403,7 @@ impl IAudioProcessorTrait for Plug {
         index: int32,
         arrangement: *mut SpeakerArrangement,
     ) -> tresult {
-        if index != 0 || arrangement.is_null() {
+        if !(0..2).contains(&index) || arrangement.is_null() {
             return kInvalidArgument;
         }
         // SAFETY: the host gave a writable arrangement.
@@ -432,7 +437,7 @@ impl IAudioProcessorTrait for Plug {
 
     unsafe fn setProcessing(&self, _state: TBool) -> tresult {
         note(self.kind, "setProcessing");
-        kResultOk
+        kNotImplemented
     }
 
     unsafe fn process(&self, data: *mut ProcessData) -> tresult {
@@ -442,6 +447,11 @@ impl IAudioProcessorTrait for Plug {
         }
         // SAFETY: the host guarantees live process data for the call.
         let data = unsafe { &*data };
+        // SAFETY: the same live process data.
+        let silent = unsafe { side_is_silent(data) };
+        if data.numInputs != self.inputs() || !silent {
+            return kInvalidArgument;
+        }
         let block = self.block.get();
         self.block.set(block.saturating_add(1));
 
@@ -474,7 +484,26 @@ impl IAudioProcessorTrait for Plug {
     }
 }
 
+unsafe fn side_is_silent(data: &ProcessData) -> bool {
+    if data.numInputs < 2 {
+        return true;
+    }
+    // SAFETY: the host declared two input buses, each with its channels.
+    unsafe {
+        let side = &*data.inputs.add(1);
+        let plane = *side.__field0.channelBuffers32.add(1);
+        side.numChannels == 2 && (0..data.numSamples as usize).all(|at| *plane.add(at) == 0.0)
+    }
+}
+
 impl Plug {
+    fn inputs(&self) -> i32 {
+        match self.kind {
+            Kind::Gain => 2,
+            kind => i32::from(kind.has_input()),
+        }
+    }
+
     /// Take every point out of the host's queues, newest last.
     ///
     /// # Safety
@@ -660,7 +689,7 @@ impl IEditControllerTrait for Ctrl {
             &String::from_utf8_lossy(trim(decl.name)),
         );
         wide(&mut info.units, "");
-        info.stepCount = 0;
+        info.stepCount = if decl.id == crate::PARAM_KNOB { 4 } else { 0 };
         info.defaultNormalizedValue = normalised_of(decl, decl.default);
         info.unitId = 0;
         info.flags = vst3_flags_of(decl);
@@ -757,8 +786,8 @@ pub extern "system" fn ExitDll() -> bool {
 /// The macOS pair. Both spellings, because hosts differ on which they look for.
 #[cfg(target_os = "macos")]
 #[no_mangle]
-pub extern "system" fn bundleEntry(_bundle: *mut c_void) -> bool {
-    true
+pub extern "system" fn bundleEntry(bundle: *mut c_void) -> bool {
+    !bundle.is_null()
 }
 
 #[cfg(target_os = "macos")]
@@ -769,8 +798,8 @@ pub extern "system" fn bundleExit() -> bool {
 
 #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
 #[no_mangle]
-pub extern "system" fn ModuleEntry(_handle: *mut c_void) -> bool {
-    true
+pub extern "system" fn ModuleEntry(handle: *mut c_void) -> bool {
+    !handle.is_null()
 }
 
 #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]

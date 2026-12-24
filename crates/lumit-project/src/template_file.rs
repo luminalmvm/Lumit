@@ -152,12 +152,19 @@ pub fn document_of(doc: &Document, comp: Uuid) -> Result<Document, ProjectError>
     let mut held = Document::new();
     held.anti_aliasing = doc.anti_aliasing;
     held.colour_depth = doc.colour_depth;
+    held.colour_mixing = doc.colour_mixing;
     held.graph_room = doc.graph_room;
     held.colour = doc.colour.clone();
     held.items = doc
         .items
         .iter()
         .filter(|item| needed.contains_key(&item.id().to_string()))
+        .cloned()
+        .collect();
+    held.grade_groups = doc
+        .grade_groups
+        .iter()
+        .filter(|group| needed.contains_key(&group.id.to_string()))
         .cloned()
         .collect();
     for item in &mut held.items {
@@ -432,8 +439,7 @@ pub fn rename(from: &Path, to: &Path, name: &str) -> Result<(), ProjectError> {
     let mut info = info_in(&mut zip)?;
     info.name = name.to_owned();
     let text = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
-    // Beside where it is going, so the last step is a rename on one disk.
-    let mut part = to.as_os_str().to_owned();
+    let mut part = from.as_os_str().to_owned();
     part.push(".part");
     let part = PathBuf::from(part);
     let written = (|| -> Result<(), ProjectError> {
@@ -448,7 +454,7 @@ pub fn rename(from: &Path, to: &Path, name: &str) -> Result<(), ProjectError> {
                 out.raw_copy_file(entry)?;
             }
         }
-        out.finish()?.sync_all()?;
+        crate::on_disk::sync(&out.finish()?)?;
         Ok(())
     })();
     drop(zip);
@@ -456,9 +462,9 @@ pub fn rename(from: &Path, to: &Path, name: &str) -> Result<(), ProjectError> {
         let _ = fs::remove_file(&part);
         return Err(e);
     }
-    fs::rename(&part, to)?;
+    fs::rename(&part, from)?;
     if from != to {
-        fs::remove_file(from)?;
+        fs::rename(from, to)?;
     }
     Ok(())
 }
@@ -553,7 +559,7 @@ pub fn unpack_fonts(path: &Path, dest: &Path) -> Result<Vec<PathBuf>, ProjectErr
                         limit: size,
                     });
                 }
-                to.sync_all()?;
+                crate::on_disk::sync(&to)?;
                 Ok(())
             })();
             if let Err(e) = copied {
@@ -715,6 +721,12 @@ mod tests {
         );
         assert_eq!(read_poster(&path).unwrap(), b"a poster");
         assert!(read_preview(&path).unwrap().is_empty());
+
+        let capitals = dir.path().join("Lower-Third.lumt");
+        rename(&path, &capitals, "Lower Third").unwrap();
+        assert_eq!(read_info(&capitals).unwrap().name, "Lower Third");
+        rename(&capitals, &path, "Lower third").unwrap();
+        assert_eq!(read_info(&path).unwrap(), listed);
 
         let media = dir.path().join("media");
         let (opened, info) = open(&path, &media).unwrap();

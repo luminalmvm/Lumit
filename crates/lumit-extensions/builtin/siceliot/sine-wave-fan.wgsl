@@ -28,16 +28,9 @@ struct Params {
     paint: u32,
 };
 
-// A point in layer pixels turned by -angle about centre: the pattern turns.
-fn sx_turn(px: vec2<f32>, centre: vec2<f32>, degrees: f32) -> vec2<f32> {
-    let d = px - centre;
-    let a = -radians(degrees);
-    return vec2<f32>(d.x * cos(a) - d.y * sin(a), d.x * sin(a) + d.y * cos(a));
-}
-
 fn sx_paint(c: vec4<f32>, uv: vec2<f32>) -> vec4<f32> {
     if (p.paint == 0u) {
-        return c * lumit_sample(uv).a;
+        return c * lumit_load(vec2<i32>(floor(uv * lumit_size()))).a;
     }
     return c;
 }
@@ -45,12 +38,18 @@ fn sx_paint(c: vec4<f32>, uv: vec2<f32>) -> vec4<f32> {
 fn shade(uv: vec2<f32>) -> vec4<f32> {
     let d = lumit_px(uv) - p.centre;
     let r = length(d);
-    let ang = atan2(d.y, d.x) - radians(p.rotation);
+    let ang = atan2(d.y, select(d.x, 1.0, all(d == vec2<f32>(0.0)))) - radians(p.rotation);
     let n = f32(clamp(p.rays, 1, 128));
-    let wave = sin(6.2831853 * (r / max(p.wave_length, 1.0) * p.stripes) - radians(p.movement));
+    let turns = 6.2831853 / max(p.wave_length, 1.0) * p.stripes;
+    let bend = 3.1415927 * p.amount / 100.0;
+    let wave = turns * r - radians(p.movement);
     // Bent by up to half a ray's width either way.
-    let v = 0.5 + 0.5 * cos(n * ang + 3.1415927 * p.amount / 100.0 * wave);
-    let t = pow(v, mix(1.0, 24.0, p.intensity / 100.0));
+    let v = 0.5 + 0.5 * cos(n * ang + bend * sin(wave));
+    let sharp = mix(1.0, 24.0, p.intensity / 100.0);
+    // A ray finer than a pixel is widened to one and dimmed to match.
+    let crowd = length(vec2<f32>(n / max(r, 1e-3), bend * turns * cos(wave))) / max(lumit.comp_scale, 1e-3);
+    let wide = sharp / (1.0 + sharp * crowd * crowd / 18.0);
+    let t = pow(v, wide) * sqrt((3.1415927 * wide + 1.0) / (3.1415927 * sharp + 1.0));
     let c = mix(lumit_premult(p.background), lumit_premult(p.colour), t);
     return sx_paint(c, uv);
 }

@@ -136,3 +136,280 @@ fn video_conversion_matches_rgba() {
         assert_eq!(saw[1], 3 * count, "Vulkan Video required");
     }
 }
+
+type Change = fn(&mut Document, Uuid, [Uuid; 2]);
+
+fn effect(name: &str) -> lumit_core::model::EffectInstance {
+    lumit_core::fx::builtins::instantiate(name).unwrap()
+}
+
+fn layers(doc: &mut Document, comp: Uuid) -> &mut Vec<lumit_core::model::Layer> {
+    &mut doc.comp_mut(comp).unwrap().layers
+}
+
+fn clip(item: Uuid) -> lumit_core::model::Layer {
+    fixtures::matrix_layer("Clip", LayerKind::Footage { item }, 320, 240)
+}
+
+const BESIDE_OTHERS: [(&str, usize, Change); 15] = [
+    ("a solid", 1, |_, _, _| {}),
+    ("a blur over everything", 1, |doc, comp, _| {
+        let mut over = fixtures::matrix_layer("Blur", LayerKind::Adjustment, 320, 240);
+        over.effects.push(effect("blur"));
+        layers(doc, comp).insert(0, over);
+    }),
+    ("a row of clips", 1, |doc, comp, [item, _]| {
+        let at = |n: i64| Rational::new(n, 1).unwrap();
+        let source = lumit_core::sequence::ClipSource::Footage(item);
+        let mut cut = lumit_core::sequence::Clip::new(source, at(0), at(1), at(0), at(1));
+        cut.effects.push(effect("invert"));
+        layers(doc, comp)[1].kind = LayerKind::Sequence { clips: vec![cut] };
+    }),
+    ("another clip with a mask", 1, |doc, comp, [_, other]| {
+        let mut under = clip(other);
+        under
+            .masks
+            .push(lumit_core::mask::Mask::rectangle(20.0, 20.0, 90.0, 80.0));
+        layers(doc, comp).push(under);
+    }),
+    ("the same clip with a mask", 0, |doc, comp, [item, _]| {
+        let mut under = clip(item);
+        under
+            .masks
+            .push(lumit_core::mask::Mask::rectangle(20.0, 20.0, 90.0, 80.0));
+        layers(doc, comp).push(under);
+    }),
+    ("another clip in a precomp", 1, |doc, comp, [_, other]| {
+        let inner = push_comp(doc, "Inner", 320, 240);
+        layers(doc, inner).push(clip(other));
+        let kind = LayerKind::Precomp { comp: inner };
+        let mut under = fixtures::matrix_layer("Inner", kind, 320, 240);
+        under.transform.rotation = Property::fixed(20.0);
+        layers(doc, comp).push(under);
+    }),
+    ("its parent", 1, |doc, comp, _| {
+        let layers = layers(doc, comp);
+        layers[0].transform.rotation = Property::fixed(30.0);
+        layers[1].parent = Some(layers[0].id);
+    }),
+    ("its matte", 1, |doc, comp, _| {
+        let layers = layers(doc, comp);
+        layers[1].matte = Some(lumit_core::model::MatteRef {
+            layer: layers[0].id,
+            channel: lumit_core::model::MatteChannel::Alpha,
+            inverted: true,
+            source: Default::default(),
+        });
+    }),
+    ("a camera", 1, |doc, comp, _| {
+        let layers = layers(doc, comp);
+        for layer in layers.iter_mut() {
+            layer.switches.three_d = true;
+            layer.transform.rotation_y = Property::fixed(25.0);
+        }
+    }),
+    ("a blur as it moves", 1, |doc, comp, _| {
+        let comp = doc.comp_mut(comp).unwrap();
+        comp.motion_blur.enabled = true;
+        comp.layers[1].switches.motion_blur = true;
+        comp.layers[1].transform.rotation = fixtures::ramp(0.0, 90.0, 1);
+    }),
+    ("a hold on itself", 0, |doc, comp, _| {
+        layers(doc, comp)[1].effects.push(effect("posterize_time"));
+    }),
+    ("a solid it mattes", 0, |doc, comp, _| {
+        let layers = layers(doc, comp);
+        layers[0].matte = Some(lumit_core::model::MatteRef {
+            layer: layers[1].id,
+            channel: lumit_core::model::MatteChannel::Luma,
+            inverted: false,
+            source: Default::default(),
+        });
+    }),
+    ("a blur that reads it", 0, |doc, comp, _| {
+        let layers = layers(doc, comp);
+        let mut blur = effect("blur");
+        let matte = lumit_core::fx::schema::MATTE_PARAM;
+        let row = blur.params.iter_mut().find(|p| p.id == matte).unwrap();
+        row.value = lumit_core::model::EffectValue::Layer(Some(layers[1].id));
+        layers[0].effects.push(blur);
+    }),
+    ("an echo over everything", 0, |doc, comp, _| {
+        let mut over = fixtures::matrix_layer("Echo", LayerKind::Adjustment, 320, 240);
+        over.effects.push(effect("echo"));
+        layers(doc, comp).insert(0, over);
+    }),
+    ("a hold over everything", 0, |doc, comp, _| {
+        let mut over = fixtures::matrix_layer("Hold", LayerKind::Adjustment, 320, 240);
+        over.effects.push(effect("posterize_time"));
+        layers(doc, comp).insert(0, over);
+    }),
+];
+
+#[test]
+fn video_beside_other_layers_matches_rgba() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let Some((dir, file)) = fixtures::footage_fixture() else {
+        eprintln!("skipping: no ffmpeg CLI");
+        return;
+    };
+    let second = dir.path().join("second.mp4");
+    std::fs::copy(&file, &second).unwrap();
+    for (name, count, change) in BESIDE_OTHERS {
+        let mut doc = Document::new();
+        let items = [&file, &second].map(|f| push_footage_item(&mut doc, f.to_str().unwrap()));
+        let comp = push_comp(&mut doc, "Video", 320, 240);
+        let mut below = clip(items[0]);
+        below.transform.rotation = Property::fixed(7.5);
+        layers(&mut doc, comp).push(below);
+        let colour = LinearColour([0.8, 0.2, 0.1, 1.0]);
+        let (_, top) = fixtures::matrix_top(&mut doc, comp, colour);
+        assert_eq!(layers(&mut doc, comp)[0].id, top);
+        change(&mut doc, comp, items);
+        let doc = DocumentStore::new(doc).snapshot();
+        for frame in [7, 3] {
+            let draw = |r: &mut HeadlessRenderer| {
+                r.render_preview(&doc, comp, frame, Quality::default(), 1.0)
+                    .unwrap()
+            };
+            r.clear_decoded();
+            let before = r.pool.probe_video(false);
+            let got = draw(&mut r);
+            let decodes = r.decoded_frames();
+            assert!(draw(&mut r) == got, "{name}, frame {frame}: drawn again");
+            assert_eq!(r.decoded_frames(), decodes, "{name}: decoded again");
+            let after = r.pool.probe_video(true);
+            let made = after.iter().sum::<usize>() - before.iter().sum::<usize>();
+            r.clear_decoded();
+            r.parts.as_ref().unwrap().fx_cache.borrow_mut().clear();
+            let want = draw(&mut r);
+            r.pool.probe_video(false);
+            assert!(got == want, "{name}, frame {frame}: a different picture");
+            assert_eq!(made, count, "{name}, frame {frame}: clips on the card");
+        }
+    }
+}
+
+fn under_every_effect(quality: Quality) {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let Some((_dir, file)) = fixtures::footage_fixture() else {
+        eprintln!("skipping: no ffmpeg CLI");
+        return;
+    };
+    let (mut straight, mut wrong) = (0, Vec::new());
+    for schema in lumit_core::fx::catalogue::BUILTINS.iter() {
+        let name = schema.match_name;
+        let Some(fx) = lumit_core::fx::builtins::instantiate(name) else {
+            continue;
+        };
+        let mut doc = Document::new();
+        let item = push_footage_item(&mut doc, file.to_str().unwrap());
+        let comp = push_comp(&mut doc, "Video", 320, 240);
+        let mut below = clip(item);
+        below.effects.push(fx);
+        below.transform.scale_x = Property::fixed(60.0);
+        below.transform.scale_y = Property::fixed(60.0);
+        layers(&mut doc, comp).push(below);
+        fixtures::matrix_top(&mut doc, comp, LinearColour([0.8, 0.2, 0.1, 1.0]));
+        let doc = DocumentStore::new(doc).snapshot();
+        let (got, want, made) = both_ways(&mut r, &doc, comp, 5, quality);
+        straight += made;
+        if got.is_err() || got.ok() != want.ok() {
+            wrong.push(name);
+        }
+    }
+    assert!(wrong.is_empty(), "drawn differently: {wrong:?}");
+    assert!(straight > 60, "only {straight} effects took the card");
+}
+
+type Drawn = Result<(Vec<u8>, u32, u32), String>;
+
+fn both_ways(
+    r: &mut HeadlessRenderer,
+    doc: &std::sync::Arc<Document>,
+    comp: Uuid,
+    frame: u64,
+    quality: Quality,
+) -> (Drawn, Drawn, usize) {
+    r.clear_decoded();
+    let before = r.pool.probe_video(false);
+    let got = r.render_preview(doc, comp, frame, quality, 1.0);
+    let after = r.pool.probe_video(true);
+    r.clear_decoded();
+    r.parts.as_ref().unwrap().fx_cache.borrow_mut().clear();
+    let want = r.render_preview(doc, comp, frame, quality, 1.0);
+    r.pool.probe_video(false);
+    let made = after.iter().sum::<usize>() - before.iter().sum::<usize>();
+    (got, want, made)
+}
+
+#[test]
+fn video_under_every_effect_matches_rgba() {
+    under_every_effect(Quality::default());
+}
+
+#[test]
+fn smaller_video_under_every_effect_matches_rgba() {
+    under_every_effect(Quality {
+        divisor: 2,
+        ..Quality::default()
+    });
+}
+
+#[test]
+fn video_decoded_smaller_matches_rgba() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let full = Quality::default();
+    let shown = Quality {
+        shown_size: true,
+        ..full
+    };
+    let sizes = [
+        full,
+        Quality { divisor: 2, ..full },
+        Quality { divisor: 3, ..full },
+        shown,
+        Quality {
+            auto_res: true,
+            display_scale: 0.43,
+            ..shown
+        },
+    ];
+    for format in [
+        "yuv420p",
+        "yuv422p",
+        "yuv444p",
+        "yuv420p10le",
+        "yuv422p10le",
+        "yuv444p10le",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let Some(file) = lumit_media::index::tests_support::fixture_as(dir.path(), format) else {
+            eprintln!("skipping {format}: no ffmpeg CLI for it");
+            continue;
+        };
+        for (i, quality) in sizes.into_iter().enumerate() {
+            let mut doc = Document::new();
+            let item = push_footage_item(&mut doc, file.to_str().unwrap());
+            let comp = push_comp(&mut doc, "Video", 320, 240);
+            let mut below = clip(item);
+            below.transform.scale_x = Property::fixed(61.0);
+            below.transform.scale_y = Property::fixed(61.0);
+            below.transform.rotation = Property::fixed(7.5);
+            layers(&mut doc, comp).push(below);
+            let doc = DocumentStore::new(doc).snapshot();
+            let (got, want, made) = both_ways(&mut r, &doc, comp, 4, quality);
+            assert!(got.unwrap() == want.unwrap(), "{format}, size {i}");
+            assert_eq!(made, 1, "{format}, size {i}: clips on the card");
+        }
+    }
+}

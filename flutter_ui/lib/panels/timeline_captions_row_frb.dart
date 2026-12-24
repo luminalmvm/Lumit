@@ -6,6 +6,7 @@
 // captions come in on a [CaptionTrack], and the bridge is crossed when a
 // gesture or a menu row commits.
 
+import '../state/os_keys.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -230,8 +231,11 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
     if (widget.razor) {
       if (_locked) return;
       final frame = widget.razorFrameAt?.call(x) ?? widget.axis.frameAtExact(x);
-      _edit(() => widget.entry.layer
-          .splitCueAt(at: _timeOf(frame, widget.fpsNum, widget.fpsDen)));
+      if (_edit(() => widget.entry.layer.splitCueAt(
+              at: _timeOf(frame, widget.fpsNum, widget.fpsDen))) &&
+          at != null) {
+        _splitAt(widget.track.cues[at].index);
+      }
       return;
     }
     final twice = _taps.tap(at: details.localPosition, slop: kDoubleTapSlop);
@@ -329,8 +333,8 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
     final raw = axis.framesOfPx(dx);
     final magnet = widget.magnet &&
         !snapSuspended(
-            controlPressed: HardwareKeyboard.instance.isControlPressed);
-    final low = at > 0 ? track.ends[at - 1] : 0.0;
+            controlPressed: ctrlHeld());
+    final low = at > 0 ? track.ends[at - 1] : math.min(0.0, start);
     final high = at + 1 < track.length ? track.starts[at + 1] : double.infinity;
     const shortest = 1.0;
     SnapResult land(double frame) => snapFrame(
@@ -400,6 +404,9 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
         widget.entry.layer.setCueSpan(cue: cue.index, start: start, end: end));
   }
 
+  void _splitAt(int cue) => _selection.choose(
+      _layerId, {for (final i in _picked) i > cue ? i + 1 : i});
+
   bool _edit(void Function() call) {
     try {
       call();
@@ -458,8 +465,10 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
     final layer = widget.entry.layer;
     switch (picked) {
       case 'split':
-        _edit(() => layer.splitCueAt(
-            at: _timeOf(playhead, widget.fpsNum, widget.fpsDen)));
+        if (_edit(() => layer.splitCueAt(
+            at: _timeOf(playhead, widget.fpsNum, widget.fpsDen)))) {
+          _splitAt(cue.index);
+        }
       case 'join':
         _edit(() => layer.mergeCues(first: cue.index, count: 2));
         _selection.choose(_layerId, {cue.index});

@@ -762,6 +762,11 @@ Map<String, String> get _built => {
       "Focal length (mm)": l10n.fxFocalLengthMm,
       "Classic": l10n.fxClassic,
       "Natural": l10n.fxNatural,
+      "Cinema": l10n.flareGroupCinema,
+      "Sci-fi": l10n.flareGroupSciFi,
+      "Stage": l10n.flareGroupStage,
+      "Sun": l10n.flareGroupSun,
+      "Subtle": l10n.flareGroupSubtle,
       "Clip radius": l10n.fxClipRadius,
       "Clip centre": l10n.fxClipCentre,
       "Red bias": l10n.fxRedBias,
@@ -1937,7 +1942,6 @@ Map<String, String> get _built => {
       "Horizontal blocks": l10n.fxHorizontalBlocks,
       "Horizontal channel": l10n.fxHorizontalChannel,
       "Horizontal distortion": l10n.fxHorizontalDistortion,
-      "Horizontal phase shift": l10n.fxHorizontalPhaseShift,
       "How to treat": l10n.fxHowToTreat,
       "Hue and saturation": l10n.fxHueAndSaturation,
       "Hue shift": l10n.fxHueShift,
@@ -2807,6 +2811,7 @@ Map<String, String> get _built => {
       "Vertical blocks": l10n.fxVerticalBlocks,
       "Vertical channel": l10n.fxVerticalChannel,
       "Vertical distortion": l10n.fxVerticalDistortion,
+      "Vertical phase shift": l10n.fxVerticalPhaseShift,
       "Vibrancy": l10n.fxVibrancy,
       "View": l10n.fxView,
       "Vignette": l10n.fxVignette,
@@ -3433,6 +3438,7 @@ Map<String, String> get _built => {
       "Play or pause": l10n.keyPlayOrPause,
       "Shuttle backwards": l10n.keyShuttleBackwards,
       "Shuttle pause": l10n.keyShuttlePause,
+      "Stop and keep the playhead there": l10n.keyStopAndKeepThePlayheadThere,
       "Shuttle forwards": l10n.keyShuttleForwards,
       "Next frame": l10n.keyNextFrame,
       "Previous frame": l10n.keyPreviousFrame,
@@ -3934,6 +3940,7 @@ Map<String, String> get _built => {
       "Set Precomp camera": l10n.histSetPrecompCamera,
       "Composition motion blur": l10n.histCompMotionBlur,
       "Composition background": l10n.histCompBackground,
+      "Move keyframes": l10n.histMoveKeyframes,
       "Edit text": l10n.histEditText,
       "Set work area": l10n.histSetWorkArea,
       "Edit composition markers": l10n.histEditCompMarkers,
@@ -4117,6 +4124,8 @@ String? importReason(String key, Map<String, String> args) {
       return l10n.aeSpatialTangentsFlattened;
     case 'expression_carried':
       return l10n.aeExpressionCarried;
+    case 'expression_from_another_origin':
+      return l10n.aeExpressionFromAnotherOrigin(a('x'), a('y'));
     case 'expression_disabled_carried':
       return l10n.aeExpressionDisabledCarried;
     case 'expression_not_runnable':
@@ -4401,10 +4410,14 @@ String? effectBadge(String key, [String? detail]) {
       return l10n.badgePluginDisabled;
     case 'plugin_missing':
       return l10n.badgePluginMissing;
+    case 'plugin_silent':
+      return l10n.badgePluginSilent;
     case 'unknown_effect':
       return l10n.badgeUnknownEffect;
     case 'classic_lost':
       return l10n.badgeClassicLost;
+    case 'file_unusable':
+      return l10n.badgeFileUnusable;
     // The one built-in that can wear a badge: a Custom shader whose text does
     // not compile (docs/impl/custom-shader.md §2.2). The compiler's own
     // sentence goes in the detail slot beneath, untranslated.

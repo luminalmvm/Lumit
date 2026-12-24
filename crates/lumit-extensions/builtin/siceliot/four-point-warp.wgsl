@@ -28,38 +28,77 @@ fn fw_out(a: vec2<f32>, b: vec2<f32>) -> vec2<f32> {
     return normalize(vec2<f32>(e.y, -e.x) + vec2<f32>(1e-6));
 }
 
-// Where (u, v) of the picture lands: the four corners blended, each edge
-// bowed by its Curve along its outward side.
-fn fw_map(t: vec2<f32>) -> vec2<f32> {
+fn fw_bows() -> mat4x2<f32> {
+    return mat4x2<f32>(
+        4.0 * p.curve_top * fw_out(p.top_left, p.top_right),
+        4.0 * p.curve_right * fw_out(p.top_right, p.bottom_right),
+        4.0 * p.curve_bottom * fw_out(p.bottom_right, p.bottom_left),
+        4.0 * p.curve_left * fw_out(p.bottom_left, p.top_left));
+}
+
+// Where (u, v) lands, with its edges bowed, and how that moves with u and v.
+fn fw_map(t: vec2<f32>, bow: mat4x2<f32>) -> mat3x2<f32> {
     let u = t.x;
     let v = t.y;
-    var q = (1.0 - v) * ((1.0 - u) * p.top_left + u * p.top_right)
-        + v * ((1.0 - u) * p.bottom_left + u * p.bottom_right);
-    q += p.curve_top * 4.0 * u * (1.0 - u) * (1.0 - v) * fw_out(p.top_left, p.top_right);
-    q += p.curve_right * 4.0 * v * (1.0 - v) * u * fw_out(p.top_right, p.bottom_right);
-    q += p.curve_bottom * 4.0 * u * (1.0 - u) * v * fw_out(p.bottom_right, p.bottom_left);
-    q += p.curve_left * 4.0 * v * (1.0 - v) * (1.0 - u) * fw_out(p.bottom_left, p.top_left);
-    return q;
+    let uu = u * (1.0 - u);
+    let vv = v * (1.0 - v);
+    let q = (1.0 - v) * ((1.0 - u) * p.top_left + u * p.top_right)
+        + v * ((1.0 - u) * p.bottom_left + u * p.bottom_right)
+        + bow * vec4<f32>(uu * (1.0 - v), vv * u, uu * v, vv * (1.0 - u));
+    let qu = (1.0 - v) * (p.top_right - p.top_left) + v * (p.bottom_right - p.bottom_left)
+        + bow * vec4<f32>((1.0 - 2.0 * u) * (1.0 - v), vv, (1.0 - 2.0 * u) * v, -vv);
+    let qv = (1.0 - u) * (p.bottom_left - p.top_left) + u * (p.bottom_right - p.top_right)
+        + bow * vec4<f32>(-uu, (1.0 - 2.0 * v) * u, uu, (1.0 - 2.0 * v) * (1.0 - u));
+    return mat3x2<f32>(q, qu, qv);
+}
+
+fn fw_read(at: vec2<f32>, right: vec2<f32>, down: vec2<f32>) -> vec4<f32> {
+    let wide = vec2<f32>(length(right * lumit_size()), length(down * lumit_size()));
+    let n = vec2<i32>(clamp(ceil(wide - 0.2), vec2<f32>(1.0), vec2<f32>(8.0)));
+    if (n.x * n.y == 1) {
+        return lumit_sample(at);
+    }
+    var sum = vec4<f32>(0.0);
+    for (var y = 0; y < n.y; y += 1) {
+        for (var x = 0; x < n.x; x += 1) {
+            let off = (vec2<f32>(f32(x), f32(y)) + 0.5) / vec2<f32>(n) - 0.5;
+            sum += lumit_sample(at + right * off.x + down * off.y);
+        }
+    }
+    return sum / f32(n.x * n.y);
 }
 
 fn shade(uv: vec2<f32>) -> vec4<f32> {
     let target_px = lumit_px(uv);
+    let bow = fw_bows();
     var t = vec2<f32>(0.5);
-    let h = 1e-3;
     for (var i = 0; i < 16; i += 1) {
-        let f = fw_map(t) - target_px;
-        let ju = (fw_map(t + vec2<f32>(h, 0.0)) - fw_map(t)) / h;
-        let jv = (fw_map(t + vec2<f32>(0.0, h)) - fw_map(t)) / h;
-        let det = ju.x * jv.y - jv.x * ju.y;
+        let m = fw_map(t, bow);
+        let f = m[0] - target_px;
+        let det = m[1].x * m[2].y - m[2].x * m[1].y;
         if (abs(det) < 1e-6) {
             break;
         }
-        let step = vec2<f32>(jv.y * f.x - jv.x * f.y, -ju.y * f.x + ju.x * f.y) / det;
+        let step = vec2<f32>(m[2].y * f.x - m[2].x * f.y, -m[1].y * f.x + m[1].x * f.y) / det;
         t = clamp(t - step, vec2<f32>(-0.5), vec2<f32>(1.5));
+        if (dot(f, f) < 1e-3) {
+            break;
+        }
     }
-    let miss = length(fw_map(t) - target_px);
-    if (miss > 0.5 || any(t < vec2<f32>(0.0)) || any(t > vec2<f32>(1.0))) {
+    let m = fw_map(t, bow);
+    let det = m[1].x * m[2].y - m[2].x * m[1].y;
+    // Not far past the sides, where a fold would leave specks.
+    let past = abs(t - clamp(t, vec2<f32>(0.0), vec2<f32>(1.0))) * lumit_size();
+    if (length(m[0] - target_px) > 0.5 || abs(det) < 1e-6 || max(past.x, past.y) > 4.0) {
         return vec4<f32>(0.0);
     }
-    return lumit_sample(t);
+    let inside = min(t, 1.0 - t) * abs(det) / vec2<f32>(length(m[2]), length(m[1])) * lumit.comp_scale;
+    let edge = clamp(inside + 0.505, vec2<f32>(0.0), vec2<f32>(1.0));
+    if (edge.x * edge.y <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    let to_px = 1.0 / (det * max(lumit.comp_scale, 1e-6));
+    let right = vec2<f32>(m[2].y, -m[1].y) * to_px;
+    let down = vec2<f32>(-m[2].x, m[1].x) * to_px;
+    return fw_read(t, right, down) * edge.x * edge.y;
 }

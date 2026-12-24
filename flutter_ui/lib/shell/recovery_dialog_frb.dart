@@ -95,17 +95,22 @@ Future<RecoveryChoice?> showRecoveryDialogFrb({
     case RecoveryChoice.journal:
       final project = state.project;
       if (project == null) break;
-      final restored = await state.withBusyCard(
-        l10n.recoveryRestoring,
-        (progress) => project.restoreJournal(
-            projectPath: projectPath, onProgress: progress),
-        cancel: cancelImport,
-        after: const Duration(milliseconds: 300),
-      );
+      BridgeRecovery? restored;
+      try {
+        restored = await state.withBusyCard(
+          l10n.recoveryRestoring,
+          (progress) => project.restoreJournal(
+              projectPath: projectPath, onProgress: progress),
+          cancel: cancelImport,
+          after: const Duration(milliseconds: 300),
+        );
+      } catch (_) {
+        state.postNotice(l10n.recoveryFailed, error: true);
+      }
       // Stopped, so the edits are still in the journal. The question is put
       // again now: left there under an open project, the next edit would
       // land on top of them.
-      if (restored.cancelled) {
+      if (restored == null || restored.cancelled) {
         if (!context.mounted) return null;
         return showRecoveryDialogFrb(
             context: context,
@@ -113,13 +118,22 @@ Future<RecoveryChoice?> showRecoveryDialogFrb({
             projectPath: projectPath,
             crashed: crashed);
       }
+      if (restored.replayed < restored.found) {
+        state.postNotice(l10n.recoveryPartial, error: true);
+      }
       state.sharingLetGo();
       UsageData.note('stability', 'recovered');
     case RecoveryChoice.autosave:
-      // Before the autosave opens: the edits are the saved file's, and the
-      // project in hand stops being that file the moment another opens.
-      if (crashed) state.project?.discardJournal();
+      final before = state.project;
       await state.openProject(autosaves.first.path, recover: false);
+      if (crashed && identical(state.project, before)) {
+        if (!context.mounted) return null;
+        return showRecoveryDialogFrb(
+            context: context,
+            state: state,
+            projectPath: projectPath,
+            crashed: crashed);
+      }
       UsageData.note('stability', 'recovered');
     case RecoveryChoice.discard:
       if (crashed) state.project?.discardJournal();

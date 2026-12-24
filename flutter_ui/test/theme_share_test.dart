@@ -4,6 +4,7 @@ import 'dart:io' hide Platform;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/state/workspace.dart';
 import 'package:lumit_flutter/theme/custom_theme.dart';
+import 'package:lumit_flutter/theme/style_sheet.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/theme/theme_file.dart';
 import 'package:lumit_flutter/theme/theme_tokens.dart';
@@ -25,6 +26,12 @@ Workspace _workspace(String name) {
 }
 
 void main() {
+  test('a problem names the line it is on', () {
+    final style = StyleSheet.parse(
+        'button {\n  radius: 4;\n  colr: red;\n}\n', name: 'Mine');
+    expect(style.problems.single, startsWith('Line 3:'));
+  });
+
   group('the theme file', () {
     test('a theme survives being written and read', () {
       final made = CustomTheme.from('Mine', LumitTheme.catppuccinMocha());
@@ -74,6 +81,16 @@ void main() {
       expect(ws.customThemes.first.mode, ThemeMode2.dark,
           reason: 'the one that was already there is untouched');
       expect(ws.theme.mode, ThemeMode2.light);
+    });
+
+    test('two theme files with one name are both listed', () {
+      final ws = _workspace('theme-twins');
+      ws.saveCustomTheme(CustomTheme.from('Night', LumitTheme.dark()));
+      final file = Directory(Workspace.themesFolder()).listSync().single as File;
+      file.copySync('${file.parent.path}${Platform.pathSeparator}Night 2.lumtheme');
+      ws.reloadThemes();
+      expect(ws.customThemes.map((t) => t.name), ['Night 2', 'Night']);
+      expect(ws.themeNameAt(file.path), 'Night');
     });
 
     test('an imported theme survives a restart', () {

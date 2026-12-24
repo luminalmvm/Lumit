@@ -36,9 +36,12 @@ use uuid::Uuid;
 use crate::{
     model::{Document, Layer, LayerKind},
     ops::{Op, OpError},
+    time::CompTime,
 };
 
 use cues::{Cue, Limits};
+
+pub use files::{space_before, words_of};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Captions {
@@ -164,6 +167,55 @@ pub(crate) fn repointed(comp: Uuid, layer: &Layer, from: &[Uuid], to: Uuid) -> O
     })
 }
 
+pub fn follow_split(
+    doc: &Document,
+    split: &[Op],
+    comp: Uuid,
+    (head, tail): (Uuid, Uuid),
+    at: CompTime,
+) -> Result<Vec<Op>, OpError> {
+    let mut doc = doc.clone();
+    for op in split {
+        crate::ops::apply(&mut doc, op)?;
+    }
+    let mut ops = Vec::new();
+    let layers = doc.comp(comp).map(|c| c.layers.clone());
+    for layer in layers.unwrap_or_default() {
+        let Some(follow) = repointed(comp, &layer, &[head], tail) else {
+            continue;
+        };
+        if layer.out_point <= at {
+            continue;
+        }
+        let mut then = vec![follow];
+        if layer.in_point < at {
+            let mut copy = crate::edits::layer_copy(&layer).ok_or(OpError::UnknownLayer)?;
+            copy.in_point = at;
+            then = vec![Op::SetLayerSpan {
+                comp,
+                layer: layer.id,
+                in_point: layer.in_point,
+                out_point: at,
+                start_offset: layer.start_offset,
+            }];
+            if let LayerKind::Text { document } = &mut copy.kind {
+                if let Some(captions) = &mut document.captions {
+                    Arc::make_mut(captions).source = Some(tail);
+                }
+            }
+            let now = doc.comp(comp).ok_or(OpError::UnknownComp)?;
+            then.push(crate::group::order::GroupOrder::add_above(
+                now, layer.id, copy,
+            )?);
+        }
+        for op in crate::ops::through_lock(comp, &layer, then) {
+            crate::ops::apply(&mut doc, &op)?;
+            ops.push(op);
+        }
+    }
+    Ok(ops)
+}
+
 /// Every cue has words and starts before it ends, its words in order and its
 /// line breaks inside it, and the cues of one footage item run in order
 /// without overlapping.
@@ -194,13 +246,26 @@ fn check(captions: &Captions) -> Result<(), OpError> {
     Ok(())
 }
 
-/// Cues in order with no two of one footage item overlapping: each is cut
-/// short where the next of its item starts. What a subtitle file read in is
-/// put through before it lands, since files in the wild overlap.
+/// Cues in order with no two of one footage item overlapping: two that start
+/// together share one, and each is cut short where the next starts. What a
+/// subtitle file read in goes through this first, as files in the wild overlap.
 #[must_use]
 pub fn tidy(mut cues: Vec<Cue>) -> Vec<Cue> {
     cues.retain(|c| !c.words.is_empty());
     cues.sort_by_key(|c| c.start);
+    let mut joined: Vec<Cue> = Vec::with_capacity(cues.len());
+    for cue in cues {
+        let with = joined
+            .iter_mut()
+            .rev()
+            .find(|c| c.item == cue.item)
+            .filter(|c| c.start == cue.start);
+        match with {
+            Some(first) => first.join(cue),
+            None => joined.push(cue),
+        }
+    }
+    let mut cues = joined;
     for i in 0..cues.len() {
         let next = cues[i + 1..]
             .iter()
@@ -248,7 +313,7 @@ pub fn read_file(name: &str, text: &str) -> Result<Vec<Cue>, CaptionsError> {
 ///
 /// What [`read_file`] answers.
 pub fn read_bytes(name: &str, bytes: &[u8]) -> Result<Vec<Cue>, CaptionsError> {
-    read_file(name, &files::text_of(bytes))
+    read_file(name, &crate::text_file::text_of(bytes))
 }
 
 #[cfg(test)]
@@ -443,5 +508,14 @@ mod tests {
         let spans: Vec<(Rational, Rational)> = tidied.iter().map(|c| (c.start, c.end)).collect();
         assert_eq!(spans, vec![(s(0), s(2000)), (s(2000), s(3000))]);
         assert_eq!(tidied[0].words[0].end, s(2000));
+
+        let mut said = cue("Where", 0, 900);
+        said.label = Some("Kit:".to_owned());
+        let twice = [cue("Here", 0, 1000), cue("Here", 0, 1000), said];
+        let together = tidy(twice.to_vec());
+        assert_eq!(together.len(), 1);
+        assert_eq!(together[0].text(), "Here\nKit: Where");
+        assert_eq!(together[0].end, s(1000));
+        assert!(together[0].words.windows(2).all(|w| w[0].end <= w[1].start));
     }
 }

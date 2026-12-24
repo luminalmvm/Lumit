@@ -482,14 +482,17 @@ pub fn render_with_prefetch(
         // The honest short-circuit: the plugin says this frame is its input, so
         // the input is the frame. No begin, no render, no end, and the buffer
         // that was allocated for an output goes back unused.
-        Some(clip) => request
-            .inputs
-            .get(clip)
-            .cloned()
+        Some(clip) => answers
+            .identity_frame
+            .or_else(|| request.inputs.get(clip).cloned())
             .ok_or(RenderError::Host(Status::ErrUnknown))?,
-        None => output
-            .ok_or(RenderError::Host(Status::ErrFatal))?
-            .to_frame()?,
+        None => {
+            let mut output = output.ok_or(RenderError::Host(Status::ErrFatal))?;
+            if answers.unmultiplied {
+                output.multiply_by_alpha();
+            }
+            output.to_frame()?
+        }
     };
     Ok(Rendered {
         frame,
@@ -505,6 +508,8 @@ struct Answers {
     /// The clip the plugin said this frame is a copy of, if it said so — in
     /// which case no render happened at all.
     identity_of: Option<String>,
+    identity_frame: Option<Frame16>,
+    unmultiplied: bool,
 }
 
 /// The whole ordered conversation, from the first question to the last action
@@ -527,12 +532,10 @@ fn ask(
     get_regions_of_interest(plugin, handle, request, region_of_definition)?;
     check(token)?;
 
-    // The clip preferences are asked for and the answers are already true:
-    // fp32 RGBA premultiplied with square pixels is the only thing the host
-    // table offers, so there is nothing for a plugin to change and nothing to
-    // read back. It is dispatched because a plugin that is never asked behaves
-    // differently from one that is.
-    let (status, _) = dispatch_for_answer(
+    // fp32 RGBA with square pixels is the only thing the host table offers, so
+    // the one answer read back is whether the output's colour is multiplied by
+    // its alpha.
+    let (status, preferences) = dispatch_for_answer(
         plugin,
         handle,
         actions::GET_CLIP_PREFERENCES,
@@ -545,6 +548,9 @@ fn ask(
             status,
         });
     }
+    let unmultiplied = preferences
+        .get_string(keys::PRE_MULTIPLICATION, 0)
+        .is_ok_and(|said| said.to_bytes() == values::IMAGE_UN_PRE_MULTIPLIED.as_bytes());
     check(token)?;
 
     let frames_needed = get_frames_needed(plugin, handle, request)?;
@@ -579,11 +585,27 @@ fn ask(
     add_images_at(handle, images_at)?;
     check(token)?;
 
-    if let Some(clip) = is_identity(plugin, handle, request)? {
+    if let Some((clip, at)) = is_identity(plugin, handle, request)? {
+        let key = time_key(at);
+        let beside = || {
+            let mut near = request.neighbours.iter();
+            near.find(|(offset, _)| {
+                clip == source && time_key(request.time + f64::from(*offset)) == key
+            })
+        };
+        let identity_frame = (key != time_key(request.time))
+            .then(|| {
+                let fetched = temporal.get(&(clip.clone(), key));
+                fetched.or_else(|| beside().map(|(_, frame)| frame))
+            })
+            .flatten()
+            .cloned();
         return Ok(Answers {
             region_of_definition,
             frames_needed,
             identity_of: Some(clip),
+            identity_frame,
+            unmultiplied,
         });
     }
     check(token)?;
@@ -593,6 +615,8 @@ fn ask(
         region_of_definition,
         frames_needed,
         identity_of: None,
+        identity_frame: None,
+        unmultiplied,
     })
 }
 
@@ -794,19 +818,27 @@ fn get_frames_needed(
 
     let mut needed = BTreeMap::new();
     for name in request.inputs.keys() {
-        let key = frames_needed_key(name);
-        let first = answer.get_double(&key, 0).unwrap_or(request.time);
-        let last = answer.get_double(&key, 1).unwrap_or(first);
-        needed.insert(name.clone(), (first, last));
+        let span = span_of(&answer, &frames_needed_key(name));
+        needed.insert(name.clone(), span.unwrap_or((request.time, request.time)));
     }
     Ok(needed)
+}
+
+fn span_of(answer: &PropertySet, key: &str) -> Option<(f64, f64)> {
+    let PropValue::Double(ends) = answer.get(key).ok()? else {
+        return None;
+    };
+    ends.chunks(2)
+        .filter_map(|range| Some((*range.first()?, *range.last()?)))
+        .filter(|(first, last)| first.is_finite() && last.is_finite())
+        .reduce(|(first, last), (low, high)| (first.min(low), last.max(high)))
 }
 
 fn is_identity(
     plugin: &PluginRef,
     handle: Handle,
     request: &RenderRequest,
-) -> Result<Option<String>, RenderError> {
+) -> Result<Option<(String, f64)>, RenderError> {
     let mut in_args = PropertySet::new();
     in_args.seed(keys::TIME, PropValue::double(request.time));
     in_args.seed(keys::RENDER_SCALE, PropValue::Double(vec![1.0, 1.0]));
@@ -836,7 +868,8 @@ fn is_identity(
             if name.is_empty() {
                 Ok(None)
             } else {
-                Ok(Some(name))
+                let at = answer.get_double(keys::TIME, 0).unwrap_or(request.time);
+                Ok(Some((name, at)))
             }
         }
         // `kOfxStatReplyDefault` is "no, render me properly".
@@ -912,4 +945,21 @@ fn rect_from_doubles(props: &PropertySet, key: &str) -> Option<RectI> {
         x2: ceil(x2),
         y2: ceil(y2),
     })
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frames_asked_for_as_several_ranges_are_all_in_the_span() {
+        let mut answer = PropertySet::new();
+        answer.set(
+            "frames",
+            PropValue::Double(vec![7.0, 7.0, 3.0, 5.0, 9.0, 9.0]),
+        );
+        assert_eq!(span_of(&answer, "frames"), Some((3.0, 9.0)));
+        assert_eq!(span_of(&answer, "other"), None);
+    }
 }

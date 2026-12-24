@@ -18,6 +18,9 @@ struct Params {
     blocks_y: i32,
     sharp: f32,      // 1 = the block's centre pixel, 0 = its mean
     mix_amt: f32,    // 0..1, blended against the unprocessed input
+    frame: vec4<i32>,
+    before: vec2<i32>,
+    _pad: vec2<i32>,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -25,14 +28,16 @@ struct Params {
 @group(0) @binding(2) var dst: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(3) var<uniform> p: Params;
 
-fn span_lo(x: i32, len: i32, blocks: i32) -> i32 {
-    let i = (x * blocks) / len;
-    return (i * len) / blocks;
+fn down_div(a: i32, b: i32) -> i32 {
+    return a / b - select(0, 1, a % b < 0);
 }
 
-fn span_hi(x: i32, len: i32, blocks: i32) -> i32 {
-    let i = (x * blocks) / len;
-    return ((i + 1) * len) / blocks;
+fn block_of(x: i32, at: i32, len: i32, blocks: i32) -> i32 {
+    return down_div((x - at) * blocks, len);
+}
+
+fn starts(i: i32, at: i32, len: i32, blocks: i32) -> i32 {
+    return at + down_div(i * len, blocks);
 }
 
 fn tap(x: i32, y: i32, size: vec2<i32>) -> vec4<f32> {
@@ -50,47 +55,51 @@ fn mosaic(@builtin(global_invocation_id) gid: vec3<u32>) {
     let o = textureLoad(src, xy, 0);
     let bx = clamp(p.blocks_x, 1, 2000);
     let by = clamp(p.blocks_y, 1, 2000);
-    let x0 = span_lo(xy.x, size.x, bx);
-    let x1 = span_hi(xy.x, size.x, bx);
-    let y0 = span_lo(xy.y, size.y, by);
-    let y1 = span_hi(xy.y, size.y, by);
+    let i = block_of(xy.x, p.frame.x, p.frame.z, bx);
+    let j = block_of(xy.y, p.frame.y, p.frame.w, by);
+    let x0 = starts(i, p.frame.x, p.frame.z, bx);
+    let x1 = starts(i + 1, p.frame.x, p.frame.z, bx);
+    let y0 = starts(j, p.frame.y, p.frame.w, by);
+    let y1 = starts(j + 1, p.frame.y, p.frame.w, by);
     let v = tap(x0 + (x1 - x0) / 2, y0 + (y1 - y0) / 2, size);
     textureStore(dst, xy, o * (1.0 - p.mix_amt) + v * p.mix_amt);
 }
 
-fn run_of(i: i32, len: i32, blocks: i32) -> vec2<i32> {
-    let lo = (i * len) / blocks;
-    return vec2<i32>(lo, max(((i + 1) * len) / blocks, lo + 1));
+fn run_of(i: i32, at: i32, len: i32, blocks: i32, most: i32) -> vec2<i32> {
+    let lo = starts(i, at, len, blocks);
+    let hi = max(starts(i + 1, at, len, blocks), lo + 1);
+    return vec2<i32>(max(lo, 0), min(hi, most));
 }
 
 @compute @workgroup_size(8, 8)
 fn mosaic_rows(@builtin(global_invocation_id) gid: vec3<u32>) {
     let size = vec2<i32>(textureDimensions(src));
     let xy = vec2<i32>(gid.xy);
-    if (xy.x >= p.blocks_x || xy.y >= size.y) {
+    if (xy.x >= i32(textureDimensions(dst).x) || xy.y >= size.y) {
         return;
     }
-    let run = run_of(xy.x, size.x, p.blocks_x);
+    let run = run_of(xy.x - p.before.x, p.frame.x, p.frame.z, p.blocks_x, size.x);
     var acc = vec4<f32>(0.0);
     for (var x = run.x; x < run.y; x = x + 1) {
         acc = acc + textureLoad(src, vec2<i32>(x, xy.y), 0);
     }
-    textureStore(dst, xy, acc / f32(run.y - run.x));
+    textureStore(dst, xy, acc / f32(max(run.y - run.x, 1)));
 }
 
 @compute @workgroup_size(8, 8)
 fn mosaic_cells(@builtin(global_invocation_id) gid: vec3<u32>) {
     let size = vec2<i32>(textureDimensions(src));
     let xy = vec2<i32>(gid.xy);
-    if (xy.x >= p.blocks_x || xy.y >= p.blocks_y) {
+    let cells = vec2<i32>(textureDimensions(dst));
+    if (xy.x >= cells.x || xy.y >= cells.y) {
         return;
     }
-    let run = run_of(xy.y, size.y, p.blocks_y);
+    let run = run_of(xy.y - p.before.y, p.frame.y, p.frame.w, p.blocks_y, size.y);
     var acc = vec4<f32>(0.0);
     for (var y = run.x; y < run.y; y = y + 1) {
         acc = acc + textureLoad(src, vec2<i32>(xy.x, y), 0);
     }
-    textureStore(dst, xy, acc / f32(run.y - run.x));
+    textureStore(dst, xy, acc / f32(max(run.y - run.x, 1)));
 }
 
 @compute @workgroup_size(8, 8)
@@ -100,6 +109,8 @@ fn mosaic_lay(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (xy.x >= size.x || xy.y >= size.y) {
         return;
     }
-    let v = textureLoad(orig, xy * vec2<i32>(p.blocks_x, p.blocks_y) / size, 0);
+    let i = block_of(xy.x, p.frame.x, p.frame.z, p.blocks_x) + p.before.x;
+    let j = block_of(xy.y, p.frame.y, p.frame.w, p.blocks_y) + p.before.y;
+    let v = textureLoad(orig, vec2<i32>(i, j), 0);
     textureStore(dst, xy, textureLoad(src, xy, 0) * (1.0 - p.mix_amt) + v * p.mix_amt);
 }

@@ -448,13 +448,46 @@ impl ShapeItem {
         // path, so the box has to hold it. Inflating **before** the copies are
         // placed is what makes a scaled copy's outline fit too: the copy's
         // transform grows the margin with the art.
-        let half = if self.stroke_shown().is_some() {
-            let reach = self.stroke_ends.as_deref().map_or(1.0, |e| e.reach(t));
-            self.stroke_width.value_at(t).max(0.0) / 2.0 * reach
-        } else {
-            0.0
+        let half = self.half_stroke(t);
+        Self::copied(mods, t, (x0, y0, x1, y1), half + margin)
+    }
+
+    fn half_stroke(&self, t: f64) -> f64 {
+        if self.stroke_shown().is_none() {
+            return 0.0;
+        }
+        let reach = self.stroke_ends.as_deref().map_or(1.0, |e| e.reach(t));
+        self.stroke_width.value_at(t).max(0.0) / 2.0 * reach
+    }
+
+    fn shows(&self, t: f64) -> bool {
+        let inked = |colour: Option<&[Property; 4]>, gradient: bool| {
+            colour.is_some_and(|c| gradient || c[3].value_at(t) > 0.0)
         };
-        let half = half + margin;
+        let filled = inked(self.fill_shown(), self.gradient != 0);
+        let stroked = self.stroke_width.value_at(t) > 0.0
+            && inked(self.stroke_shown(), self.stroke_gradient.is_some());
+        self.opacity.value_at(t) > 0.0 && (filled || stroked)
+    }
+
+    fn drawn_bounds(&self, mods: &[&ShapeModifier], t: f64) -> Option<(f64, f64, f64, f64)> {
+        const NEAR: f64 = 0.25;
+        match self.trimmed_within(mods, t, NEAR) {
+            Some(points) if points.len() < 2 => None,
+            Some(points) => {
+                let around = box_of(points.into_iter())?;
+                Self::copied(mods, t, around, self.half_stroke(t) + NEAR)
+            }
+            None => self.bounds(mods, t),
+        }
+    }
+
+    fn copied(
+        mods: &[&ShapeModifier],
+        t: f64,
+        (x0, y0, x1, y1): (f64, f64, f64, f64),
+        half: f64,
+    ) -> Option<(f64, f64, f64, f64)> {
         let (x0, y0, x1, y1) = (x0 - half, y0 - half, x1 + half, y1 + half);
 
         // Every copy's box, unioned. One copy and the identity, every shape
@@ -502,6 +535,32 @@ pub fn contents_bounds(contents: &[ShapeEntry], t: f64) -> Option<(f64, f64, f64
     out
 }
 
+#[must_use]
+pub fn drawn_bounds(contents: &[ShapeEntry], t: f64) -> Option<(f64, f64, f64, f64)> {
+    let contents = morph::resolved(contents, t);
+    let items = modifier::lowered(&contents);
+    let mut boxes = Vec::new();
+    for run in raster::runs(&items) {
+        let members = items.get(run).unwrap_or_default();
+        match members {
+            [head, ..] if !head.item.shows(t) => {}
+            [one] => boxes.extend(one.item.drawn_bounds(&one.mods, t)),
+            [head, ..] => {
+                let most = modifier::copies_at(&head.mods, t)
+                    .iter()
+                    .fold(1.0f64, |most, (copy, _)| most.max(copy.scale()));
+                let edge = head.item.half_stroke(t) * most;
+                let each = members.iter().filter_map(|m| m.item.bounds(&m.mods, t));
+                boxes.extend(each.map(|b| (b.0 - edge, b.1 - edge, b.2 + edge, b.3 + edge)));
+            }
+            [] => {}
+        }
+    }
+    boxes
+        .into_iter()
+        .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))
+}
+
 /// How far an edit from `before` to `after` moves the corner of the art's
 /// box at the head of the layer, px. A shape layer's own pixels start at that
 /// corner, so this is how far the art moved inside them. (0, 0) when either
@@ -529,6 +588,46 @@ pub fn masks_on_art(
         let keyed = mask.path_keys.iter_mut().map(|key| &mut key.path);
         for path in std::iter::once(&mut mask.path).chain(keyed) {
             path_on_art(path, shift);
+        }
+    }
+    Some(out)
+}
+
+#[must_use]
+pub fn paint_on_art(
+    paint: &[crate::paint::PaintStroke],
+    shift: (f64, f64),
+) -> Option<Vec<crate::paint::PaintStroke>> {
+    if paint.is_empty() || shift == (0.0, 0.0) {
+        return None;
+    }
+    let mut out = paint.to_vec();
+    for point in out.iter_mut().flat_map(|stroke| &mut stroke.points) {
+        point.0 -= shift.0;
+        point.1 -= shift.1;
+    }
+    Some(out)
+}
+
+#[must_use]
+pub fn puppet_on_art(
+    puppet: Option<&crate::puppet::PuppetBlock>,
+    shift: (f64, f64),
+) -> Option<crate::puppet::PuppetBlock> {
+    let mut out = puppet.filter(|_| shift != (0.0, 0.0))?.clone();
+    for pin in &mut out.pins {
+        for (axis, by) in [(&mut pin.x, shift.0), (&mut pin.y, shift.1)] {
+            match &mut axis.animation {
+                crate::anim::Animation::Static(value) => *value -= by,
+                crate::anim::Animation::Keyframed(keys) => {
+                    keys.iter_mut().for_each(|key| key.value -= by);
+                }
+                crate::anim::Animation::Expression(_) => {}
+            }
+        }
+        if let Some(rest) = &mut pin.rest {
+            rest[0] -= shift.0;
+            rest[1] -= shift.1;
         }
     }
     Some(out)
@@ -616,8 +715,6 @@ pub fn static_json(
 /// reads numbers without the layer's context, so an expression had no `time`.
 /// Art with nothing moving comes back as it was, so a still shape keeps its
 /// name and its pixels.
-///
-/// Walked as the file writes it, so no new field can be missed.
 #[must_use]
 pub fn contents_at<'a>(
     contents: &'a [ShapeEntry],
@@ -632,32 +729,6 @@ pub fn contents_with_origin<'a>(
     t: f64,
     context: &std::sync::Arc<crate::expression::ExpressionContext>,
 ) -> (std::borrow::Cow<'a, [ShapeEntry]>, Option<(f64, f64)>) {
-    use serde_json::Value;
-    fn freeze(
-        v: &mut Value,
-        t: f64,
-        context: &std::sync::Arc<crate::expression::ExpressionContext>,
-    ) -> bool {
-        let moves = v
-            .get("animation")
-            .and_then(Value::as_object)
-            .is_some_and(|a| !a.contains_key("Static"));
-        if moves {
-            if let Ok(p) = serde_json::from_value::<Property>(v.clone()) {
-                *v = Value::from(p.value_at_with_context(t, context.clone()));
-                return true;
-            }
-        }
-        match v {
-            Value::Object(map) => map
-                .values_mut()
-                .fold(false, |moved, v| freeze(v, t, context) | moved),
-            Value::Array(list) => list
-                .iter_mut()
-                .fold(false, |moved, v| freeze(v, t, context) | moved),
-            _ => false,
-        }
-    }
     // Keyed paths are settled first and their keys dropped, so the walk below
     // never carries them. They hold nothing it changes, and a drawn morph can
     // be megabytes of keys, which every frame then sent through JSON and back.
@@ -702,17 +773,7 @@ pub fn contents_with_origin<'a>(
     } else {
         contents.into()
     };
-    let mut value = match serde_json::to_value(&*settled) {
-        Ok(value) => value,
-        Err(_) => return (settled, origin),
-    };
-    if !freeze(&mut value, t, context) {
-        return (settled, origin);
-    }
-    let Ok(frozen) = serde_json::from_value::<Vec<ShapeEntry>>(value) else {
-        return (settled, origin);
-    };
-    (frozen.into(), origin)
+    (frozen::at(settled, t, context), origin)
 }
 
 /// The outlines a layer's art draws at `t`, as one run for an effect to walk
@@ -819,6 +880,7 @@ mod coverage;
 mod draw;
 pub mod ends;
 pub mod expand;
+mod frozen;
 pub mod geometry;
 pub mod gradient;
 pub mod ink;

@@ -594,6 +594,14 @@ fn seeded_effects_key_the_local_time() {
     let blurred = with_fx("blur");
     assert_eq!(key(&doc, &blurred, 1.0), key(&doc, &blurred, 2.0));
 
+    let still = with_fx("scanlines");
+    assert_eq!(key(&doc, &still, 1.0), key(&doc, &still, 2.0));
+    let mut rolling = still.clone();
+    let mut rows = rolling.layers[0].effects[0].params.iter_mut();
+    rows.find(|p| p.id == "scanline_roll").unwrap().value =
+        lumit_core::model::EffectValue::Float(lumit_core::anim::Property::fixed(4.0));
+    assert_ne!(key(&doc, &rolling, 1.0), key(&doc, &rolling, 2.0));
+
     let mut reseeded = shaken.clone();
     for p in &mut reseeded.layers[0].effects[0].params {
         if p.id == "seed" {
@@ -655,4 +663,45 @@ fn marker_driven_flash_keys_the_window_it_reads() {
 
     let manual = flashed(0);
     assert_eq!(key(&doc, &manual, 1.0), key(&doc, &manual, 2.0));
+}
+
+#[test]
+fn switching_a_plugin_off_renames_the_frames_it_draws() {
+    use lumit_core::fx::registry::EffectDef;
+    use lumit_core::fx::schema::{EffectSchema, EffectTraits};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static OFF: AtomicBool = AtomicBool::new(false);
+    struct Plugin(&'static EffectSchema);
+    impl EffectDef for Plugin {
+        fn schema(&self) -> &'static EffectSchema {
+            self.0
+        }
+        fn switched_off(&self) -> bool {
+            OFF.load(Ordering::SeqCst)
+        }
+    }
+    let blur = lumit_core::fx::builtins::schema("blur").unwrap();
+    let schema = Box::leak(Box::new(EffectSchema {
+        match_name: "ofx:test.switched",
+        label: "Switched",
+        version: 1,
+        category: blur.category,
+        traits: EffectTraits { ..blur.traits },
+        params: &[],
+        groups: &[],
+        enabled_when: &[],
+        matte: lumit_core::fx::schema::MatteRole::None,
+    }));
+    let def = Box::leak(Box::new(Plugin(schema)));
+    assert!(lumit_core::fx::catalogue::BUILTIN_DEFS.register(def));
+    let doc = Document::new();
+    let mut comp = comp_with(vec![text_layer("fx", 0.0, 10.0, 0.0)]);
+    let plugin = lumit_core::fx::builtins::instantiate("ofx:test.switched").unwrap();
+    comp.layers[0].effects.push(plugin);
+    let on = key(&doc, &comp, 1.0);
+    OFF.store(true, Ordering::SeqCst);
+    let off = key(&doc, &comp, 1.0);
+    OFF.store(false, Ordering::SeqCst);
+    assert_ne!(on, off);
+    assert_eq!(on, key(&doc, &comp, 1.0));
 }

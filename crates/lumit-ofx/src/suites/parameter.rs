@@ -39,7 +39,7 @@ use std::ffi::{c_char, c_int, c_uint, c_void};
 
 use crate::describe::{ParamRecord, ParamRef};
 use crate::ffi::{
-    double_types, param_types, prop_keys as keys, prop_values as values, string_modes,
+    coordinates, double_types, param_types, prop_keys as keys, prop_values as values, string_modes,
     OfxParamHandle, OfxParamSetHandle, OfxParameterSuiteV1, OfxPropertySetHandle, OfxRangeD,
     OfxTime,
 };
@@ -174,7 +174,7 @@ unsafe extern "C" fn param_define(
 /// that answers "no such property" there has plugins that describe half a
 /// control. So every numeric type arrives with a full set, at the values the
 /// OFX spec names, and the plugin overwrites what it means to.
-fn param_property_set(name: &str, param_type: &str) -> PropertySet {
+pub(crate) fn param_property_set(name: &str, param_type: &str) -> PropertySet {
     /// A literal with a NUL in it is not a thing this file contains; the
     /// property is simply not seeded and the golden test catches it.
     fn seed_string(set: &mut PropertySet, key: &str, value: &str) {
@@ -227,6 +227,11 @@ fn param_property_set(name: &str, param_type: &str) -> PropertySet {
                 PropValue::Double(vec![1.0; dimensions]),
             );
             seed_string(&mut set, keys::PARAM_DOUBLE_TYPE, double_types::PLAIN);
+            seed_string(
+                &mut set,
+                keys::PARAM_DEFAULT_COORDINATES,
+                coordinates::CANONICAL,
+            );
         }
         param_types::RGB | param_types::RGBA => {
             let mut default = vec![0.0; dimensions];
@@ -273,11 +278,31 @@ fn param_property_set(name: &str, param_type: &str) -> PropertySet {
         param_types::PAGE => {
             set.seed(keys::PARAM_PAGE_CHILD, PropValue::String(Vec::new()));
         }
+        param_types::PARAMETRIC => {
+            set.seed(keys::PARAM_PARAMETRIC_DIMENSION, PropValue::int(1));
+        }
         // A push button has no value and a parametric parameter's curve is its
         // own affair; neither carries a default.
         _ => {}
     }
 
+    if matches!(
+        set.get(keys::PARAM_DEFAULT),
+        Ok(PropValue::Double(default)) if !default.is_empty()
+    ) {
+        set.seed(keys::PARAM_INCREMENT, PropValue::double(1.0));
+        set.seed(keys::PARAM_DIGITS, PropValue::int(2));
+    }
+    set.seed(keys::PARAM_IS_ANIMATING, PropValue::int(0));
+    set.seed(keys::PARAM_IS_AUTO_KEYING, PropValue::int(0));
+    set.seed(keys::PARAM_PERSISTENT, PropValue::int(1));
+    set.seed(keys::PARAM_EVALUATE_ON_CHANGE, PropValue::int(1));
+    set.seed(keys::PARAM_DATA_PTR, PropValue::Pointer(vec![0]));
+    seed_string(
+        &mut set,
+        keys::PARAM_CACHE_INVALIDATION,
+        values::PARAM_INVALIDATE_VALUE_CHANGE,
+    );
     set.seed(keys::PARAM_SECRET, PropValue::int(0));
     set.seed(keys::PARAM_ENABLED, PropValue::int(1));
 

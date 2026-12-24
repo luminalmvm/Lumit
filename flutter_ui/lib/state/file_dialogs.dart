@@ -11,6 +11,7 @@ import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 
+import '../widgets/controls.dart' show markModalMounted, markModalUnmounted;
 import '../theme/theme_file.dart' show themeFileExtension;
 import '../theme/style_sheet.dart' show styleFileExtension;
 import 'app_state.dart' show LumitState;
@@ -23,6 +24,38 @@ import 'files.dart' if (dart.library.js_interop) 'files_web.dart';
 // where the engine can open it, and a saved project is handed to the person.
 export 'files.dart' if (dart.library.js_interop) 'files_web.dart'
     show handOver, importsHere;
+
+Future<T> whilePicking<T>(Future<T> Function() panel) async {
+  markModalMounted();
+  try {
+    return await panel();
+  } finally {
+    markModalUnmounted();
+  }
+}
+
+Future<XFile?> _openFile(
+        {List<XTypeGroup> acceptedTypeGroups = const [],
+        String? initialDirectory}) =>
+    whilePicking(() => openFile(
+        acceptedTypeGroups: acceptedTypeGroups,
+        initialDirectory: initialDirectory));
+
+Future<List<XFile>> _openFiles(
+        {required List<XTypeGroup> acceptedTypeGroups}) =>
+    whilePicking(() => openFiles(acceptedTypeGroups: acceptedTypeGroups));
+
+Future<FileSaveLocation?> _getSaveLocation(
+        {required List<XTypeGroup> acceptedTypeGroups,
+        String? suggestedName,
+        String? initialDirectory}) =>
+    whilePicking(() => getSaveLocation(
+        acceptedTypeGroups: acceptedTypeGroups,
+        suggestedName: suggestedName,
+        initialDirectory: initialDirectory));
+
+Future<String?> _getDirectoryPath({String? confirmButtonText}) => whilePicking(
+    () => getDirectoryPath(confirmButtonText: confirmButtonText));
 
 XTypeGroup _projectGroup() =>
     XTypeGroup(label: l10n.fileTypeProject, extensions: const ['lum']);
@@ -80,7 +113,7 @@ XTypeGroup _footageGroup() =>
 XTypeGroup _anyGroup() => XTypeGroup(label: l10n.fileTypeAllFiles);
 
 Future<String?> pickProjectToOpen() async {
-  final file = await openFile(acceptedTypeGroups: [_projectGroup()]);
+  final file = await _openFile(acceptedTypeGroups: [_projectGroup()]);
   return file == null ? null : keepPicked(file);
 }
 
@@ -101,7 +134,7 @@ Future<String?> pickIfGone(String path, LumitState app) async {
 /// that came back at itself again, so the engine reads it.
 Future<void> _allowFootage(LumitState app) async {
   final back = (await allowFootage()).toSet();
-  for (final footage in _footageIn(app.project?.getItems() ?? const [])) {
+  for (final footage in footageIn(app.project?.getItems() ?? const [])) {
     try {
       final path = footage.filePath();
       if (back.contains(path)) footage.relink(path: path);
@@ -111,24 +144,25 @@ Future<void> _allowFootage(LumitState app) async {
   app.notifyDocumentChanged();
 }
 
-Iterable<FootageReference> _footageIn(List<ItemReference> items) sync* {
+Iterable<ItemReference> itemsIn(List<ItemReference> items,
+    {Set<String> except = const {}}) sync* {
   for (final item in items) {
-    if (item case ItemReference_Footage(:final field0)) yield field0;
-    if (item case ItemReference_Folder(:final field0)) {
-      yield* _footageIn(field0.getChildren());
+    yield item;
+    if (item case ItemReference_Folder(:final field0)
+        when !except.contains(item.name())) {
+      yield* itemsIn(field0.getChildren(), except: except);
     }
   }
 }
 
+Iterable<FootageReference> footageIn(List<ItemReference> items) =>
+    itemsIn(items).whereType<ItemReference_Footage>().map((f) => f.field0);
+
 Future<String?> pickProjectSaveLocation(
     {String suggestedName = 'untitled.lum', String? initialDirectory}) async {
   if (kIsWeb) return pickSaveTarget(suggestedName);
-  final location = await getSaveLocation(
-    acceptedTypeGroups: [_projectGroup()],
-    suggestedName: suggestedName,
-    initialDirectory: initialDirectory,
-  );
-  return location?.path;
+  return _pickSave(_projectGroup(), suggestedName,
+      initialDirectory: initialDirectory);
 }
 
 /// Pick one or more footage files, or an empty list when cancelled. With
@@ -138,7 +172,7 @@ Future<List<String>> pickFootage({bool projects = false}) async {
   final here = await pickFilesHere(l10n.fileTypeFootage,
       [..._pickerExtensions, if (projects) ...['lum', 'lumt']]);
   if (here != null) return here;
-  final files = await openFiles(
+  final files = await _openFiles(
     acceptedTypeGroups: [
       _footageGroup(),
       if (projects) _projectGroup(),
@@ -171,72 +205,55 @@ Future<String?> pickExportSaveLocation(
   bool numbered = false,
   String? initialDirectory,
 }) async {
-  final location = await getSaveLocation(
-    acceptedTypeGroups: [
-      XTypeGroup(label: label, extensions: [extension])
-    ],
+  return _pickSave(
+      XTypeGroup(label: label, extensions: [extension]), suggestedName,
+      initialDirectory: initialDirectory, numbered: numbered);
+}
+
+Future<String?> _pickSave(XTypeGroup type, String suggestedName,
+    {String? initialDirectory, bool numbered = false}) async {
+  final picked = (await _getSaveLocation(
+    acceptedTypeGroups: [type],
     suggestedName: suggestedName,
     initialDirectory: initialDirectory,
-  );
-  final path = location?.path;
-  if (path == null) return null;
+  ))
+      ?.path;
+  if (picked == null) return null;
   // The Windows dialogue hands back a typed name as it is, so the extension is
   // added here and the Destination row shows the file that will be written.
-  if (path.toLowerCase().endsWith('.$extension')) return path;
-  final whole = '$path.$extension';
+  final name = picked.toLowerCase();
+  final endings = type.extensions!;
+  if (endings.any((ending) => name.endsWith('.$ending'))) return picked;
+  final whole = '$picked.${endings.first}';
   // The dialogue asked about the name as it was typed. If the name with its
   // extension is a file already, nobody has been asked about that one, so the
   // dialogue comes back with the whole name and asks.
   if (numbered || !File(whole).existsSync()) return whole;
   final file = File(whole);
-  return pickExportSaveLocation(
-    file.uri.pathSegments.last,
-    extension: extension,
-    label: label,
-    initialDirectory: file.parent.path,
-  );
+  return _pickSave(type, file.uri.pathSegments.last,
+      initialDirectory: file.parent.path);
 }
 
 XTypeGroup _easingsGroup() =>
     XTypeGroup(label: l10n.fileTypeEasings, extensions: const ['json']);
 
 Future<String?> pickFlareSaveLocation(String suggestedName) async {
-  final path = (await getSaveLocation(
-    acceptedTypeGroups: [
+  return _pickSave(
       XTypeGroup(label: l10n.flareFileType, extensions: const ['flare']),
-    ],
-    suggestedName: '$suggestedName.flare',
-  ))
-      ?.path;
-  if (path == null || path.toLowerCase().endsWith('.flare')) return path;
-  return '$path.flare';
+      '$suggestedName.flare');
 }
 
 Future<String?> pickFrameSaveLocation(String suggestedName) async {
-  final path = (await getSaveLocation(
-    acceptedTypeGroups: [
-      XTypeGroup(label: 'PNG', extensions: const ['png']),
-    ],
-    suggestedName: '$suggestedName.png',
-  ))
-      ?.path;
-  if (path == null || path.toLowerCase().endsWith('.png')) return path;
-  return '$path.png';
+  return _pickSave(XTypeGroup(label: 'PNG', extensions: const ['png']),
+      '$suggestedName.png');
 }
 
 Future<String?> pickLutSaveLocation(String suggestedName) async {
-  final path = (await getSaveLocation(
-    acceptedTypeGroups: [
-      XTypeGroup(label: l10n.fxLut, extensions: const ['cube']),
-    ],
-    suggestedName: '$suggestedName.cube',
-  ))
-      ?.path;
-  if (path == null || path.toLowerCase().endsWith('.cube')) return path;
-  return '$path.cube';
+  return _pickSave(XTypeGroup(label: l10n.fxLut, extensions: const ['cube']),
+      '$suggestedName.cube');
 }
 
-Future<String?> pickCdlToOpen() async => (await openFile(acceptedTypeGroups: [
+Future<String?> pickCdlToOpen() async => (await _openFile(acceptedTypeGroups: [
       XTypeGroup(label: l10n.gradeCdl, extensions: const ['cdl', 'cc', 'ccc']),
     ]))
         ?.path;
@@ -244,29 +261,16 @@ Future<String?> pickCdlToOpen() async => (await openFile(acceptedTypeGroups: [
 /// Where to export a node as a colour decision, or null when cancelled. A
 /// `.cdl` is written as a decision list, anything else as a `.cc`.
 Future<String?> pickCdlSaveLocation(String suggestedName) async {
-  final path = (await getSaveLocation(
-    acceptedTypeGroups: [
+  return _pickSave(
       XTypeGroup(label: l10n.gradeCdl, extensions: const ['cc', 'cdl']),
-    ],
-    suggestedName: '$suggestedName.cc',
-  ))
-      ?.path;
-  if (path == null) return null;
-  final lower = path.toLowerCase();
-  return lower.endsWith('.cc') || lower.endsWith('.cdl') ? path : '$path.cc';
+      '$suggestedName.cc');
 }
 
 Future<String?> pickEasingsToOpen() async =>
-    (await openFile(acceptedTypeGroups: [_easingsGroup()]))?.path;
+    (await _openFile(acceptedTypeGroups: [_easingsGroup()]))?.path;
 
 Future<String?> pickEasingsSaveLocation() async {
-  final path = (await getSaveLocation(
-    acceptedTypeGroups: [_easingsGroup()],
-    suggestedName: 'easings.json',
-  ))
-      ?.path;
-  if (path == null || path.toLowerCase().endsWith('.json')) return path;
-  return '$path.json';
+  return _pickSave(_easingsGroup(), 'easings.json');
 }
 
 XTypeGroup _presetGroup() =>
@@ -279,7 +283,7 @@ XTypeGroup _presetOpenGroup() => XTypeGroup(
     label: l10n.fileTypePresetToOpen, extensions: const ['lumfx', 'ffx']);
 
 Future<String?> pickPresetToOpen() async {
-  final file = await openFile(acceptedTypeGroups: [_presetOpenGroup()]);
+  final file = await _openFile(acceptedTypeGroups: [_presetOpenGroup()]);
   return file?.path;
 }
 
@@ -291,16 +295,16 @@ XTypeGroup _shaderGroup() =>
     XTypeGroup(label: l10n.fileTypeShader, extensions: const ['wgsl']);
 
 Future<String?> pickScript() async {
-  final file = await openFile(acceptedTypeGroups: [
+  final file = await _openFile(acceptedTypeGroups: [
     XTypeGroup(label: l10n.fileTypeScript, extensions: const ['js', 'jsx'])
   ]);
   return file == null ? null : keepPicked(file);
 }
 
-Future<String?> pickProgram() async => (await openFile())?.path;
+Future<String?> pickProgram() async => (await _openFile())?.path;
 
 Future<String?> pickTranscriptScript() async {
-  final file = await openFile(acceptedTypeGroups: [
+  final file = await _openFile(acceptedTypeGroups: [
     XTypeGroup(
         label: l10n.transcriptAssembleTitle,
         extensions: const ['txt', 'md', 'fdx']),
@@ -309,7 +313,7 @@ Future<String?> pickTranscriptScript() async {
 }
 
 Future<String?> pickShaderToOpen() async {
-  final file = await openFile(acceptedTypeGroups: [_shaderGroup()]);
+  final file = await _openFile(acceptedTypeGroups: [_shaderGroup()]);
   return file?.path;
 }
 
@@ -318,17 +322,13 @@ Future<String?> pickShaderToOpen() async {
 /// so a plain save lands where the browser lists), or null when cancelled.
 Future<String?> pickPresetSaveLocation(String suggestedName,
     {String? initialDirectory, bool material = false}) async {
-  final location = await getSaveLocation(
-    acceptedTypeGroups: [
+  return _pickSave(
       material
           ? XTypeGroup(
               label: l10n.fileTypeMaterialPreset, extensions: const ['lummat'])
-          : _presetGroup()
-    ],
-    suggestedName: suggestedName,
-    initialDirectory: initialDirectory,
-  );
-  return location?.path;
+          : _presetGroup(),
+      suggestedName,
+      initialDirectory: initialDirectory);
 }
 
 /// The OCIO configuration type group: the config file itself, which is
@@ -337,7 +337,7 @@ XTypeGroup _ocioGroup() =>
     XTypeGroup(label: l10n.fileTypeOcioConfig, extensions: const ['ocio']);
 
 Future<String?> pickOcioConfig() async {
-  final file = await openFile(acceptedTypeGroups: [_ocioGroup()]);
+  final file = await _openFile(acceptedTypeGroups: [_ocioGroup()]);
   return file?.path;
 }
 
@@ -347,7 +347,7 @@ XTypeGroup _keymapGroup() =>
     XTypeGroup(label: l10n.fileTypeKeymap, extensions: const ['json']);
 
 Future<String?> pickKeymapToOpen() async {
-  final file = await openFile(acceptedTypeGroups: [_keymapGroup()]);
+  final file = await _openFile(acceptedTypeGroups: [_keymapGroup()]);
   return file?.path;
 }
 
@@ -367,7 +367,7 @@ Future<String?> _afterEffectsSettingsFolder() async {
 }
 
 Future<String?> pickAfterEffectsShortcuts() async {
-  final file = await openFile(
+  final file = await _openFile(
     acceptedTypeGroups: [_afterEffectsShortcutsGroup()],
     initialDirectory: await _afterEffectsSettingsFolder(),
   );
@@ -381,54 +381,36 @@ XTypeGroup _themeGroup() => XTypeGroup(
     label: l10n.fileTypeTheme, extensions: const [themeFileExtension]);
 
 Future<String?> pickThemeToOpen() async {
-  final file = await openFile(acceptedTypeGroups: [_themeGroup()]);
+  final file = await _openFile(acceptedTypeGroups: [_themeGroup()]);
   return file?.path;
 }
 
 Future<String?> pickThemeSaveLocation(String suggestedName) async {
-  final location = await getSaveLocation(
-    acceptedTypeGroups: [_themeGroup()],
-    suggestedName: suggestedName,
-  );
-  return location?.path;
+  return _pickSave(_themeGroup(), suggestedName);
 }
 
 XTypeGroup _workspaceGroup() => XTypeGroup(
     label: l10n.fileTypeWorkspace, extensions: const [workspaceFileExtension]);
 
 Future<String?> pickWorkspaceToOpen() async {
-  final file = await openFile(acceptedTypeGroups: [_workspaceGroup()]);
+  final file = await _openFile(acceptedTypeGroups: [_workspaceGroup()]);
   return file?.path;
 }
 
 Future<String?> pickWorkspaceSaveLocation(String suggestedName) async {
-  final location = await getSaveLocation(
-    acceptedTypeGroups: [_workspaceGroup()],
-    suggestedName: suggestedName,
-  );
-  return location?.path;
+  return _pickSave(_workspaceGroup(), suggestedName);
 }
 
 XTypeGroup _expressionsGroup() => XTypeGroup(
     label: l10n.fileTypeExpressions, extensions: const ['lumexpressions']);
 
 Future<String?> pickExpressionsToOpen() async {
-  final file = await openFile(acceptedTypeGroups: [_expressionsGroup()]);
+  final file = await _openFile(acceptedTypeGroups: [_expressionsGroup()]);
   return file?.path;
 }
 
 Future<String?> pickExpressionsSaveLocation() async {
-  final location = await getSaveLocation(
-    acceptedTypeGroups: [_expressionsGroup()],
-    suggestedName: 'expressions.lumexpressions',
-  );
-  final path = location?.path;
-  if (path == null) return null;
-  // The Windows dialogue hands back a typed name as it is, and Import only
-  // lists files that end this way.
-  return path.toLowerCase().endsWith('.lumexpressions')
-      ? path
-      : '$path.lumexpressions';
+  return _pickSave(_expressionsGroup(), 'expressions.lumexpressions');
 }
 
 XTypeGroup _aeGroup() => XTypeGroup(
@@ -440,12 +422,12 @@ XTypeGroup _aeGroup() => XTypeGroup(
 /// zipped Lumit Bridge bundle. Which one it is is the engine's to decide from
 /// the bytes; this dialogue only has to offer both. Null when cancelled.
 Future<String?> pickAeProject() async {
-  final file = await openFile(acceptedTypeGroups: [_aeGroup()]);
+  final file = await _openFile(acceptedTypeGroups: [_aeGroup()]);
   return file?.path;
 }
 
 Future<String?> pickBlenderScene() async =>
-    (await openFile(acceptedTypeGroups: [
+    (await _openFile(acceptedTypeGroups: [
       XTypeGroup(
           label: l10n.fileTypeBlender, extensions: const ['blend', 'jsx']),
     ]))
@@ -456,13 +438,13 @@ Future<String?> pickBlenderScene() async =>
 /// two import routes — a zipped bundle goes through [pickAeProject]. Null when
 /// cancelled.
 Future<String?> pickAeBundle() =>
-    getDirectoryPath(confirmButtonText: l10n.chooseConfirm);
+    _getDirectoryPath(confirmButtonText: l10n.chooseConfirm);
 
 Future<String?> pickFolder() =>
-    getDirectoryPath(confirmButtonText: l10n.chooseConfirm);
+    _getDirectoryPath(confirmButtonText: l10n.chooseConfirm);
 
 Future<String?> pickTemplateData() async =>
-    (await openFile(acceptedTypeGroups: [
+    (await _openFile(acceptedTypeGroups: [
       XTypeGroup(
           label: l10n.templateDataFileType,
           extensions: const ['csv', 'tsv', 'tab', 'json']),
@@ -470,15 +452,9 @@ Future<String?> pickTemplateData() async =>
         ?.path;
 
 Future<String?> pickTemplateDataSaveLocation(String suggestedName) async {
-  final path = (await getSaveLocation(
-    acceptedTypeGroups: [
+  return _pickSave(
       XTypeGroup(label: l10n.templateDataFileType, extensions: const ['csv']),
-    ],
-    suggestedName: '$suggestedName.csv',
-  ))
-      ?.path;
-  if (path == null || path.toLowerCase().endsWith('.csv')) return path;
-  return '$path.csv';
+      '$suggestedName.csv');
 }
 
 XTypeGroup _addonGroup() =>
@@ -487,7 +463,7 @@ XTypeGroup _addonGroup() =>
 /// Pick the `addon.json` of a pack to install from disk, with the files it
 /// names sitting beside it. Null when cancelled.
 Future<String?> pickAddonManifest() async {
-  final file = await openFile(acceptedTypeGroups: [_addonGroup()]);
+  final file = await _openFile(acceptedTypeGroups: [_addonGroup()]);
   return file?.path;
 }
 
@@ -497,51 +473,31 @@ XTypeGroup _styleGroup() => XTypeGroup(
     label: l10n.fileTypeStyle, extensions: const [styleFileExtension, 'zip']);
 
 Future<String?> pickStyleToOpen() async {
-  final file = await openFile(acceptedTypeGroups: [_styleGroup()]);
+  final file = await _openFile(acceptedTypeGroups: [_styleGroup()]);
   return file?.path;
 }
 
 Future<String?> pickStylePackageSaveLocation(String suggestedName) async {
-  final location = await getSaveLocation(
-    acceptedTypeGroups: [
+  return _pickSave(
       XTypeGroup(
           label: l10n.fileTypeStyle, extensions: const [styleFileExtension]),
-    ],
-    suggestedName: suggestedName,
-  );
-  final path = location?.path;
-  if (path == null) return null;
-  // The Windows dialogue hands back a typed name as it is.
-  return path.toLowerCase().endsWith('.$styleFileExtension')
-      ? path
-      : '$path.$styleFileExtension';
+      suggestedName);
 }
 
 XTypeGroup _extensionPackageGroup() => XTypeGroup(
     label: l10n.fileTypeExtensionPackage, extensions: const ['lfx']);
 
 Future<String?> pickExtensionPackage() async {
-  final file = await openFile(acceptedTypeGroups: [_extensionPackageGroup()]);
+  final file = await _openFile(acceptedTypeGroups: [_extensionPackageGroup()]);
   return file?.path;
 }
 
 Future<String?> pickExtensionPackageSaveLocation(String suggestedName) async {
-  final location = await getSaveLocation(
-    acceptedTypeGroups: [_extensionPackageGroup()],
-    suggestedName: suggestedName,
-  );
-  final path = location?.path;
-  if (path == null) return null;
-  // The Windows dialogue hands back a typed name as it is.
-  return path.toLowerCase().endsWith('.lfx') ? path : '$path.lfx';
+  return _pickSave(_extensionPackageGroup(), suggestedName);
 }
 
 Future<String?> pickKeymapSaveLocation() async {
-  final location = await getSaveLocation(
-    acceptedTypeGroups: [_keymapGroup()],
-    suggestedName: 'lumit-keymap.json',
-  );
-  return location?.path;
+  return _pickSave(_keymapGroup(), 'lumit-keymap.json');
 }
 
 /// Pick one file for an effect's File parameter (docs/08 §1.2's File kind) —
@@ -552,7 +508,7 @@ Future<String?> pickEffectInputFile(
   List<String> extensions,
   String label,
 ) async {
-  final file = await openFile(
+  final file = await _openFile(
     acceptedTypeGroups: [XTypeGroup(label: label, extensions: extensions)],
   );
   return file?.path;
@@ -573,7 +529,7 @@ XTypeGroup _captionsGroup() => XTypeGroup(
     );
 
 Future<String?> pickCaptionsToOpen() async {
-  final file = await openFile(acceptedTypeGroups: [_captionsGroup()]);
+  final file = await _openFile(acceptedTypeGroups: [_captionsGroup()]);
   return file == null ? null : keepPicked(file);
 }
 
@@ -582,15 +538,9 @@ Future<String?> pickCaptionsToOpen() async {
 Future<String?> pickCaptionsSaveLocation(
     String suggestedName, String extension) async {
   if (kIsWeb) return pickSaveTarget('$suggestedName.$extension');
-  final path = (await getSaveLocation(
-    acceptedTypeGroups: [
+  return _pickSave(
       XTypeGroup(label: l10n.fileTypeCaptions, extensions: [extension]),
-    ],
-    suggestedName: '$suggestedName.$extension',
-  ))
-      ?.path;
-  if (path == null || path.toLowerCase().endsWith('.$extension')) return path;
-  return '$path.$extension';
+      '$suggestedName.$extension');
 }
 
 /// The `.lumlibrary` type group: a zip of library items, which Export writes
@@ -599,23 +549,17 @@ XTypeGroup _libraryGroup() =>
     XTypeGroup(label: l10n.libraryFileType, extensions: const ['lumlibrary']);
 
 Future<String?> pickLibraryToOpen() async {
-  final file = await openFile(acceptedTypeGroups: [_libraryGroup()]);
+  final file = await _openFile(acceptedTypeGroups: [_libraryGroup()]);
   return file?.path;
 }
 
 Future<String?> pickLibrarySaveLocation() async {
-  final path = (await getSaveLocation(
-    acceptedTypeGroups: [_libraryGroup()],
-    suggestedName: 'library.lumlibrary',
-  ))
-      ?.path;
-  if (path == null || path.toLowerCase().endsWith('.lumlibrary')) return path;
-  return '$path.lumlibrary';
+  return _pickSave(_libraryGroup(), 'library.lumlibrary');
 }
 
 /// Files to add to the library, of any kind: the library sorts them by
 /// extension. Empty when cancelled.
 Future<List<String>> pickLibraryFiles() async {
-  final files = await openFiles(acceptedTypeGroups: [_anyGroup()]);
+  final files = await _openFiles(acceptedTypeGroups: [_anyGroup()]);
   return droppedPaths(files);
 }

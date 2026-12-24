@@ -39,12 +39,13 @@ pub(super) fn of_layer(
         Some(Retimed {
             map: time::copy_map(timing?, ends, start, length)?,
             origin_s: offset_s,
+            comp_start_s: offset_s - layer.start_offset.0.to_f64(),
             held: None,
             pitch_follows_speed: layer.pitch_follows_speed,
         })
     });
     let made = made.map(|made| {
-        let along = |c| retime.as_ref().map_or(c, |r| r.map.value_at(c));
+        let along = |c| retime.as_ref().map_or(c, |r| r.source_at(c + r.origin_s));
         let span = (span.0 - offset_s, span.1 - offset_s);
         placed::heard(made, doc, comp, layer, None, span, along)
     });
@@ -84,6 +85,7 @@ pub(super) fn of_clip(
         Some(Retimed {
             map: time::copy_map(timing?, ends, 0.0, length)?,
             origin_s: start_s,
+            comp_start_s: start_s - first - layer.start_offset.0.to_f64(),
             held: None,
             pitch_follows_speed: layer.pitch_follows_speed,
         })
@@ -95,7 +97,9 @@ pub(super) fn of_clip(
     let made = made.map(|made| {
         let along = |c| {
             let untimed = c + start_s - nested_s;
-            retime.as_ref().map_or(untimed, |r| r.map.value_at(c))
+            retime
+                .as_ref()
+                .map_or(untimed, |r| r.source_at(c + r.origin_s))
         };
         let span = (span.0 - start_s, span.1 - start_s);
         placed::heard(made, doc, comp, layer, Some(clip), span, along)

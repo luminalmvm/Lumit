@@ -53,6 +53,7 @@ pub struct Stamper<'a> {
     doc: &'a Document,
     probes: &'a dyn SourceProbes,
     quality: Quality,
+    shown: lumit_core::shown_size::ShownSize<'a>,
 }
 
 impl<'a> Stamper<'a> {
@@ -62,6 +63,7 @@ impl<'a> Stamper<'a> {
             doc,
             probes,
             quality,
+            shown: lumit_core::shown_size::ShownSize::new(doc),
         }
     }
 }
@@ -142,7 +144,7 @@ impl lumit_eval::SourceStamper for Stamper<'_> {
     /// of that folder here, or the manifest copy the reading used to make,
     /// would be a directory read and twenty allocations inside the render loop.
     fn synthesis_identity(&self) -> Option<[u8; 32]> {
-        lumit_ml::synthesis::installed_identity()
+        crate::decode::synthesis_identity()
     }
 
     /// Which pack a layer's planes-tier analysis is read by, and what that
@@ -218,7 +220,7 @@ impl lumit_eval::SourceStamper for Stamper<'_> {
         layer: &lumit_core::model::Layer,
     ) -> Option<(String, u64)> {
         let shown = (!native && self.quality.shown_size)
-            .then(|| lumit_core::shown_size::largest_scale(self.doc, layer))
+            .then(|| self.shown.largest_scale(layer))
             .flatten();
         self.stamp_with(item, lt, native, shown)
     }
@@ -237,9 +239,7 @@ impl Stamper<'_> {
         if let Some(lumit_core::model::ProjectItem::Footage(f)) = self.doc.item(item) {
             let path = f.media.on_disk();
             if lumit_scene::is_model(path) {
-                let stamp = lumit_media::sequence::MediaSource::file(path)
-                    .stamped()
-                    .stamp;
+                let stamp = crate::model::run_stamp(path.as_ref());
                 let chosen = lumit_scene::blender::choices();
                 // The moment names the frame only if the file has takes to show.
                 let frame = match crate::model::known_still(self.doc, item) {
@@ -295,7 +295,8 @@ impl Stamper<'_> {
             return Some((format!("audio#{}", media.relative_path), 0));
         }
         let (fps, width, _height, frames) = probe.video()?;
-        let source_frame = ((lt * fps).round().max(0.0) as usize).min(frames.saturating_sub(1));
+        let source_frame = (lumit_core::pixels::nearest_frame(lt, fps).max(0.0) as usize)
+            .min(frames.saturating_sub(1));
         // Key at the SPECIFIED resolution: draft frames are never cached, so
         // the content-hash key always represents the settled resolution.
         let settled = Quality {
@@ -414,6 +415,15 @@ pub trait NestedKeyer {
     fn served(&self, _key: u128, _chain: &[(f32, f32)]) -> bool {
         false
     }
+
+    fn between(
+        &self,
+        _doc: &std::sync::Arc<Document>,
+        _comp: &Composition,
+        _t: f64,
+    ) -> Option<u128> {
+        None
+    }
 }
 
 pub type Served<'a> = &'a dyn Fn(u128, &[(f32, f32)]) -> bool;
@@ -493,6 +503,11 @@ impl NestedKeyer for NestedKeys<'_> {
 
     fn served(&self, key: u128, chain: &[(f32, f32)]) -> bool {
         self.served.is_some_and(|f| f(key, chain))
+    }
+
+    fn between(&self, doc: &std::sync::Arc<Document>, comp: &Composition, t: f64) -> Option<u128> {
+        let stamper = Stamper::new(doc, self.probes, self.quality);
+        Some(lumit_eval::moments::between_key(doc, comp, t, &stamper))
     }
 }
 

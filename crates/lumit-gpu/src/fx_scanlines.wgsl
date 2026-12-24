@@ -13,8 +13,8 @@ struct Params {
     interlace: u32,  // 1 = alternate which half darkens on odd periods
     mix_amt: f32,    // 0..1, blended against the unprocessed input
     matte_on: f32,   // 1 = the matte widens Line period
-    _pad1: f32,
-    _pad2: f32,
+    span: f32,       // full-size rows one row of this raster covers
+    top: f32,        // where the layer starts, raster px
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -49,27 +49,37 @@ fn scanlines(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
 
-    var period = max(p.period, 1.0);
+    var period = max(p.period, 1.0 / p.span);
     // The matte widens Line period to period / k, floored at
     // cpu::SCANLINES_MIN_K so black is lines too far apart to see
     // (== cpu::scanlines_matted). Intensity is untouched.
+    var clear = false;
     if (p.matte_on != 0.0) {
-        period = period / max(matte_k(xy), 1e-4);
+        let k = matte_k(xy);
+        clear = k <= 1e-4;
+        period = period / max(k, 1e-4);
     }
-    let yp = (f32(xy.y) + 0.5) + p.roll_px;
-    let cell = yp / period;
-    let cell_floor = floor(cell);
-    let t = cell - cell_floor;
-    // WGSL's % is truncated (can be negative); folding to {0,1} via abs
-    // matches Rust's rem_euclid(2) for parity purposes exactly (==
-    // cpu::scanlines's `(cell_floor as i64).rem_euclid(2) != 0`).
-    let odd = abs(i32(cell_floor) % 2) != 0;
-    let bright = (t < 0.5) != (p.interlace == 1u && odd);
-    // The dark half's base is black (band 0), so eff_mult is 1 − intensity
-    // there and 1 on the bright half.
+    // == effects::scanlines::lit.
     var band = 1.0;
-    if (!bright) {
-        band = 0.0;
+    if (!clear) {
+        let n = clamp(ceil(p.span - 0.01), 1.0, 16.0);
+        var lit = 0.0;
+        for (var j = 0u; j < u32(n); j = j + 1u) {
+            var at = f32(xy.y) + 0.5;
+            var nudge = 0.0;
+            if (p.span > 1.0) {
+                let row = floor((f32(xy.y) - p.top + (f32(j) + 0.5) / n) * p.span) + 0.5;
+                at = row / p.span + p.top;
+                nudge = 1e-4;
+            }
+            let cell = (at + p.roll_px) / period + nudge;
+            // WGSL's % is truncated (can be negative), so the parity is its size.
+            let odd = abs(i32(floor(cell)) % 2) != 0;
+            if ((cell - floor(cell) < 0.5) != (p.interlace == 1u && odd)) {
+                lit = lit + 1.0;
+            }
+        }
+        band = lit / n;
     }
     let eff_mult = 1.0 - p.intensity * (1.0 - band);
     let darkened = vec4<f32>(o.r * eff_mult, o.g * eff_mult, o.b * eff_mult, o.a);

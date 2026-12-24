@@ -1,5 +1,6 @@
 use super::*;
 
+mod edges;
 mod perceptual;
 mod place_matrix;
 
@@ -698,7 +699,7 @@ fn motion_blur_average_widens_coverage_and_preserves_static_alpha() {
         pre: None,
     };
     let readback = |samples: &[MbSample]| {
-        let tex = compositor.motion_blur_average(
+        let (tex, _) = compositor.motion_blur_average(
             &ctx,
             w,
             h,
@@ -711,6 +712,7 @@ fn motion_blur_average_widens_coverage_and_preserves_static_alpha() {
             None,
             1.0,
             1,
+            None,
             None,
         );
         crate::fx::common::readback_linear_f32(&ctx, &tex, w, h).unwrap()
@@ -953,5 +955,54 @@ fn an_unsupported_sample_count_falls_back_and_still_renders() {
     assert!(
         px.chunks_exact(4).any(|t| t[3] > 0.5),
         "the fallback count must still produce a picture"
+    );
+}
+
+#[test]
+fn a_blurred_layer_keeps_its_mask_and_covers_only_where_it_goes() {
+    let Some(ctx) = crate::test_support::lease() else {
+        crate::no_adapter();
+        return;
+    };
+    let colour = ctx.colour();
+    let white = solid_linear(&ctx, colour, [255, 255, 255, 255], 4, 4);
+    let mask = colour.upload_srgb8(
+        &ctx,
+        &[[255, 255, 255, 255], [255, 255, 255, 0]].concat(),
+        2,
+        1,
+    );
+    let samples = [300.0, 340.0].map(|x| MbSample {
+        position: (x, 200.0),
+        anchor: (0.0, 0.0),
+        scale: (100.0, 100.0),
+        rotation_deg: 0.0,
+        z: 0.0,
+        rotation_x_deg: 0.0,
+        rotation_y_deg: 0.0,
+        pre: None,
+    });
+    let (tex, at) = ctx.compositor().motion_blur_average(
+        &ctx,
+        512,
+        512,
+        &white,
+        false,
+        (40.0, 40.0),
+        &samples,
+        false,
+        None,
+        None,
+        1.0,
+        1,
+        None,
+        Some(&mask),
+    );
+    assert_eq!((at.x, at.y, at.w, at.h), (256.0, 128.0, 128.0, 128.0));
+    let px = crate::fx::common::readback_linear_f32(&ctx, &tex, 128, 128).unwrap();
+    let alpha = |x: usize| px[((220 - 128) * 128 + x - 256) * 4 + 3];
+    assert_eq!(
+        [302, 337, 342, 377, 290].map(alpha),
+        [0.5, 0.0, 0.5, 0.0, 0.0]
     );
 }

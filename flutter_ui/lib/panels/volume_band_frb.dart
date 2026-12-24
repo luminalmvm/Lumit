@@ -308,6 +308,30 @@ class EnvelopesShown {
   }
 }
 
+/// [keys] without the keys the curve does not need: each one whose going
+/// moves the line by no more than a hair anywhere, first to last. The ends
+/// stay.
+List<BridgeKeyframe> thinnedKeys(List<BridgeKeyframe> keys, double hair) {
+  final times = [for (final k in keys) rationalSeconds(k.time)];
+  var kept = [...keys];
+  for (var i = 1; i + 1 < kept.length;) {
+    final without = [...kept]..removeAt(i);
+    final t0 = rationalSeconds(kept[i - 1].time);
+    final t1 = rationalSeconds(kept[i + 1].time);
+    final near = [
+      for (var s = 0; s <= 32; s++) t0 + (t1 - t0) * s / 32,
+      ...times.where((t) => t > t0 && t < t1),
+    ].every((t) =>
+        (evaluateKeys(keys, t) - evaluateKeys(without, t)).abs() <= hair);
+    if (near) {
+      kept = without;
+    } else {
+      i++;
+    }
+  }
+  return kept;
+}
+
 class VolumeBand extends StatefulWidget {
   final BridgeLayerEntry? entry;
 
@@ -479,12 +503,12 @@ class VolumeBandState extends State<VolumeBand> {
 
   List<BridgeKeyframe> _dragged(
       List<BridgeKeyframe> keys, int i, double value) {
-    final by = value - _grabbedAt;
+    final by = value == _grabbedAt ? 0.0 : value - _clamped(_grabbedAt);
     return [
       for (var k = 0; k < keys.length; k++)
         if (k == i)
           _key(keys[k], value: value, time: _timed ? _movedTime(keys, i) : null)
-        else if (_span && k == i + 1)
+        else if (_span && by != 0 && k == i + 1)
           _key(keys[k], value: _clamped(keys[k].value + by))
         else
           keys[k],
@@ -592,7 +616,10 @@ class VolumeBandState extends State<VolumeBand> {
     // Off every key, the line between two takes the span, as Vegas does;
     // past the ends it moves the nearer end's level.
     final span = key == null ? _spanAt(local.dx) : null;
-    final index = keys.isEmpty ? null : key ?? span ?? _nearestByX(local);
+    bool drawn(int i) => keys[i].value == _clamped(keys[i].value);
+    final whole = span != null && drawn(span) == drawn(span + 1);
+    final end = span == null || whole || drawn(span) ? span : span + 1;
+    final index = keys.isEmpty ? null : key ?? end ?? _nearestByX(local);
     final at = index == null ? _staticValue : keys[index].value;
     setState(() {
       _grabbedAt = at;
@@ -600,7 +627,7 @@ class VolumeBandState extends State<VolumeBand> {
       _travelled = 0;
       _dx = 0;
       _timed = key != null;
-      _span = span != null;
+      _span = whole;
       _drag = (index: index, value: at);
     });
   }
@@ -631,7 +658,10 @@ class VolumeBandState extends State<VolumeBand> {
     final timeOnly = keyboard.isShiftPressed || keyboard.isAltPressed;
     if (!timeOnly) _travelled += fine ? delta.dy / 10 : delta.dy;
     if (!fine) _dx += delta.dx;
-    final value = _valueOfY(_y(_grabbedAt) + _travelled);
+    final moved = _valueOfY(_y(_grabbedAt) + _travelled);
+    final value = _travelled == 0 || moved == _clamped(_grabbedAt)
+        ? _grabbedAt
+        : moved;
     if (_target.touch?.call(value) ?? false) _live = true;
     setState(() => _drag = (index: held.index, value: value));
     final next = _live ? null : _nextOf(held.index, value);
@@ -763,30 +793,6 @@ class VolumeBandState extends State<VolumeBand> {
       }
     }
     _write(BridgeScalar.keyframed(grown));
-  }
-
-  /// [keys] without the keys the curve does not need: each one whose going
-  /// moves the line by no more than a hair anywhere, first to last. The ends
-  /// stay.
-  List<BridgeKeyframe> _thinned(List<BridgeKeyframe> keys) {
-    final hair = _target.scale.hair;
-    var kept = [...keys];
-    for (var i = 1; i + 1 < kept.length;) {
-      final without = [...kept]..removeAt(i);
-      final t0 = rationalSeconds(kept[i - 1].time);
-      final t1 = rationalSeconds(kept[i + 1].time);
-      var near = true;
-      for (var s = 0; s <= 32 && near; s++) {
-        final t = t0 + (t1 - t0) * s / 32;
-        near = (evaluateKeys(kept, t) - evaluateKeys(without, t)).abs() <= hair;
-      }
-      if (near) {
-        kept = without;
-      } else {
-        i++;
-      }
-    }
-    return kept;
   }
 
   /// A value typed for key [index] in a field by the pointer at [global]. The
@@ -952,7 +958,7 @@ class VolumeBandState extends State<VolumeBand> {
       case 'set':
         await _setValue(keys, key!, global);
       case 'thin':
-        final thin = _thinned(keys);
+        final thin = thinnedKeys(keys, _target.scale.hair);
         if (thin.length < keys.length) _write(BridgeScalar.keyframed(thin));
       case 'reset':
         if (keys[key!].value != 0) _write(_withKey(keys, key, 0));
@@ -964,7 +970,7 @@ class VolumeBandState extends State<VolumeBand> {
         _write(keys.isEmpty
             ? BridgeScalar.static_(_clamped(-_staticValue))
             : BridgeScalar.keyframed(
-                [for (final k in keys) _key(k, value: _clamped(-k.value))]));
+                [for (final k in keys) _flipped(k, _clamped(-k.value))]));
       case 'reset-all':
         if (keys.isNotEmpty || _staticValue != 0) {
           _write(const BridgeScalar.static_(0));
@@ -1062,6 +1068,17 @@ class VolumeBandState extends State<VolumeBand> {
       : value <= volumeBandFloorDb
           ? l10n.volumeNegInf
           : '${value.toStringAsFixed(1)} ${l10n.unitSymbolDb}';
+}
+
+BridgeKeyframe _flipped(BridgeKeyframe k, double value) {
+  BridgeSideInterp side(BridgeSideInterp s) => switch (s) {
+        BridgeSideInterp_Bezier(:final field0) => BridgeSideInterp.bezier(
+            BridgeBezierSide(
+                speed: -field0.speed, influence: field0.influence)),
+        _ => s,
+      };
+  return _key(k,
+      value: value, interpIn: side(k.interpIn), interpOut: side(k.interpOut));
 }
 
 BridgeKeyframe _key(BridgeKeyframe k,

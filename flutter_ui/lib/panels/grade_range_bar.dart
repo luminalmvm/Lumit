@@ -61,6 +61,7 @@ enum _Grip { low, high, soft, move }
 class _GradeRangeBarState extends State<GradeRangeBar> {
   GradeRange? _live;
   _Grip _grip = _Grip.move;
+  bool _softLow = false;
   double _width = 1;
 
   static const double _reach = 8;
@@ -82,7 +83,9 @@ class _GradeRangeBarState extends State<GradeRangeBar> {
     final dSoftHigh = (x - _wrapNear(r.high + r.soft, x)).abs();
     if (below && (dSoftLow < reach || dSoftHigh < reach)) {
       _grip = _Grip.soft;
-    } else if (dLow < reach && dLow <= dHigh) {
+      _softLow = dSoftLow == dSoftHigh ? x < lowX : dSoftLow < dSoftHigh;
+    } else if (dLow < reach &&
+        (dLow < dHigh || (dLow == dHigh && x < lowX))) {
       _grip = _Grip.low;
     } else if (dHigh < reach) {
       _grip = _Grip.high;
@@ -123,17 +126,13 @@ class _GradeRangeBarState extends State<GradeRangeBar> {
       _Grip.soft => (
           low: r.low,
           high: r.high,
-          soft: (r.soft + (_softSide(r) ? -by : by)).clamp(0.0, 1.0).toDouble()
+          soft: (r.soft + (_softLow ? -by : by)).clamp(0.0, 1.0).toDouble()
         ),
       _Grip.move => _shift(r, by),
     };
     setState(() => _live = next);
     widget.onLive(next);
   }
-
-  /// Which side's soft handle was taken: the low one widens leftwards.
-  bool _softSide(GradeRange r) => _lastX != null && _lastX! < (r.low + r.high) / 2;
-  double? _lastX;
 
   double _clampEdge(double v) => widget.periodic ? v : v.clamp(0.0, 1.0);
 
@@ -190,10 +189,7 @@ class _GradeRangeBarState extends State<GradeRangeBar> {
         supportedDevices: dragDevices,
         behavior: HitTestBehavior.opaque,
         dragStartBehavior: DragStartBehavior.down,
-        onHorizontalDragStart: (d) {
-          _lastX = d.localPosition.dx / _width;
-          _start(d.localPosition);
-        },
+        onHorizontalDragStart: (d) => _start(d.localPosition),
         onHorizontalDragUpdate: (d) => _move(d.delta.dx),
         onHorizontalDragEnd: (_) => _end(),
         onHorizontalDragCancel: _cancel,

@@ -29,7 +29,7 @@ mod path;
 
 use crate::expression::ExpressionContext;
 use interp::{to_number, Interp, Value};
-use parse::Program;
+pub(crate) use parse::Program;
 
 /// The language an expression is written in.
 ///
@@ -110,6 +110,14 @@ impl Slot {
             *to = *from;
         }
         slot
+    }
+
+    #[must_use]
+    pub fn seed_for(place: &str) -> u32 {
+        let hash = place.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
+            (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+        });
+        hash.max(1)
     }
 
     #[must_use]
@@ -227,20 +235,6 @@ pub(crate) enum Answer {
     Text(String),
 }
 
-impl Answer {
-    pub(crate) fn words(self) -> String {
-        match self {
-            Answer::Number(n) => interp::number_text(n),
-            Answer::List(list) => list
-                .into_iter()
-                .map(interp::number_text)
-                .collect::<Vec<_>>()
-                .join(","),
-            Answer::Text(text) => text,
-        }
-    }
-}
-
 pub(crate) fn compile(source: &str) -> Result<Program, String> {
     parse::parse(source)
 }
@@ -266,6 +260,44 @@ pub(crate) fn run(
     slot: Slot,
     vars: &[(&str, f64)],
 ) -> Result<Answer, String> {
+    finished(program, context, slot, vars, |interp, value| {
+        Ok(match &value {
+            Value::Array(_) => Answer::List(
+                interp
+                    .vector(&value)
+                    .map_err(|_| "a list holding something that is not a number".to_owned())?,
+            ),
+            Value::Str(text) => Answer::Text(text.to_string()),
+            Value::Num(_) | Value::Bool(_) => Answer::Number(to_number(&value)),
+            Value::Undefined | Value::Null => return Err("the expression came to nothing".into()),
+            _ => return Err("the expression did not come to a value".into()),
+        })
+    })
+}
+
+pub(crate) fn run_words(program: &Program, context: &ExpressionContext) -> Result<String, String> {
+    finished(
+        program,
+        context,
+        Slot::default(),
+        &[],
+        |interp, value| match value {
+            Value::Undefined | Value::Null => Err("the expression came to nothing".into()),
+            Value::Str(_) | Value::Num(_) | Value::Bool(_) | Value::Array(_) => {
+                Ok(interp.text(&value))
+            }
+            _ => Err("the expression did not come to a value".into()),
+        },
+    )
+}
+
+fn finished<T>(
+    program: &Program,
+    context: &ExpressionContext,
+    slot: Slot,
+    vars: &[(&str, f64)],
+    read: impl FnOnce(&mut Interp, Value) -> Result<T, String>,
+) -> Result<T, String> {
     let _running = interp::Running::begin();
     let mut interp = Interp::new(program, ae::Ae::new(context, slot, vars));
     let value = interp.run()?;
@@ -273,17 +305,7 @@ pub(crate) fn run(
         interp::Abort::Error(why) => why,
         interp::Abort::Throw(_) => "the expression threw".to_owned(),
     })?;
-    Ok(match &value {
-        Value::Array(_) => Answer::List(
-            interp
-                .vector(&value)
-                .map_err(|_| "a list holding something that is not a number".to_owned())?,
-        ),
-        Value::Str(text) => Answer::Text(text.to_string()),
-        Value::Num(_) | Value::Bool(_) => Answer::Number(to_number(&value)),
-        Value::Undefined | Value::Null => return Err("the expression came to nothing".into()),
-        _ => return Err("the expression did not come to a value".into()),
-    })
+    read(&mut interp, value)
 }
 
 pub(crate) fn run_path(
@@ -314,9 +336,17 @@ pub(crate) struct OwnKeys {
     pub offset: f64,
 }
 
+impl OwnKeys {
+    pub fn at(&self, comp_time: f64) -> Option<f64> {
+        let t = crate::time::layer_time(comp_time - self.offset, crate::time::Rational::ZERO);
+        crate::anim::evaluate(&self.keys, t)
+    }
+}
+
 thread_local! {
     static OWN_KEYS: std::cell::RefCell<Option<std::rc::Rc<OwnKeys>>> =
         const { std::cell::RefCell::new(None) };
+    static FOR_ITS_HALF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Run `work` with `own` as the evaluated property's keys.

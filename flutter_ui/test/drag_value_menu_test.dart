@@ -48,6 +48,27 @@ void main() {
     expect(changed, 10);
   });
 
+  testWidgets('a press that slips a little starts no drag', (tester) async {
+    var starts = 0;
+    await tester.pumpWidget(_harness(DragValueField(
+      value: 42,
+      min: 0,
+      max: 1000,
+      speed: 100,
+      onChangeStart: () => starts++,
+      onChanged: (_) {},
+    )));
+    await tester.drag(find.text('42'), const Offset(20.5, 0),
+        touchSlopX: 20, kind: PointerDeviceKind.touch);
+    await tester.pump();
+    expect(starts, 0);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    await tester.drag(find.text('42'), const Offset(60, 0));
+    await tester.pump();
+    expect(starts, 1);
+  });
+
   testWidgets('Paste parses the clipboard and clamps to the field range',
       (tester) async {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(

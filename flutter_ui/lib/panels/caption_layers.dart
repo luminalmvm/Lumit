@@ -51,16 +51,13 @@ BridgeLayerEntry? shownCaptionLayer(
   return layers.first;
 }
 
-/// The frame comp time [t] falls on, as the engine counts it: rounded down.
+/// The first frame that shows a caption starting at comp time [t].
 /// Worked out here because a two-hour layer has thousands of captions and a
 /// question to the engine for each would stall the panel.
 int captionFrame(BridgeRational t, (int, int) fps) {
-  final a = t.num * fps.$1;
   final b = t.den * fps.$2;
   if (b <= 0) return 0;
-  var q = a ~/ b;
-  if (a < 0 && a % b != 0) q--;
-  return q;
+  return (t.num * fps.$1 / b - 1e-3).ceil();
 }
 
 void frontCaptionsPanel(LumitUiState ui) {

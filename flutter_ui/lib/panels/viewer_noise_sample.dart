@@ -72,6 +72,9 @@ class _Square {
       this.map, this.fixed);
 
   String get key => '${layer.internallayerId}/$effect';
+
+  _Square at(Offset centre, double side) =>
+      _Square(layer, effect, centre, side, size, map, fixed);
 }
 
 enum _Grip { move, topLeft, topRight, bottomLeft, bottomRight }
@@ -113,6 +116,7 @@ class _ViewerNoiseSampleState extends State<ViewerNoiseSample> {
   /// A release being measured: the square stays where it was dropped until
   /// the write lands, rather than jumping back for a moment.
   final Map<String, (Offset, double)> _landing = {};
+  Future<void> _measured = Future.value();
 
   String? _hover;
   _Grip? _hoverGrip;
@@ -272,9 +276,11 @@ class _ViewerNoiseSampleState extends State<ViewerNoiseSample> {
     );
   }
 
-  void _start(_Square s, _Grip grip, Offset patch, Offset at) {
+  void _start(_Square rows, _Grip grip, Offset patch, Offset at) {
     _cancel();
-    if (s.fixed) return;
+    if (rows.fixed) return;
+    final landing = _landing[rows.key];
+    final s = landing == null ? rows : rows.at(landing.$1, landing.$2);
     setState(() {
       _held = s;
       _grip = grip;
@@ -321,12 +327,17 @@ class _ViewerNoiseSampleState extends State<ViewerNoiseSample> {
     });
     if (s == null || centre == null || side == null) return;
     if (centre == s.centre && side == s.side) return;
-    setState(() => _landing[s.key] = (centre, side));
-    await measureNoiseAt(s.layer, s.effect, _ui,
-        centre: centre, side: side);
+    final landing = (centre, side);
+    setState(() => _landing[s.key] = landing);
+    final measured = _measured.then((_) =>
+        measureNoiseAt(s.layer, s.effect, _ui, centre: centre, side: side));
+    _measured = measured;
+    await measured;
     if (!mounted) return;
-    setState(() => _landing.remove(s.key));
     widget.onChanged();
+    setState(() {
+      if (_landing[s.key] == landing) _landing.remove(s.key);
+    });
   }
 
   void _cancel() {

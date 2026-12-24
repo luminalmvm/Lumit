@@ -50,25 +50,48 @@ fn matte_k(xy: vec2<i32>) -> f32 {
     return clamp(m.r * 0.2126 + m.g * 0.7152 + m.b * 0.0722, 0.0, 1.0);
 }
 
-// A control pulled toward its neutral by k (== cpu::matte_toward), spelled out
-// rather than `mix()` so that k = 1 is the value to the bit.
-fn matte_toward(value: f32, neutral: f32, k: f32) -> f32 {
-    return neutral * (1.0 - k) + value * k;
-}
+// The lattice a workgroup's pixels read, a channel a lane, when a grain is a
+// pixel or larger.
+const SIDE: i32 = 10;
+var<workgroup> cells: array<vec3<f32>, 100>;
 
-fn grain_at(qx: f32, qy: f32, lane: u32) -> f32 {
-    let q = floor(vec2<f32>(qx, qy));
-    let h = nc_columns(p.seed, lane, i32(q.x), i32(q.y));
-    let hard = nc_unit(nc_fold(h.x, p.tick));
-    let across = nc_smooth3(qx - q.x);
-    let soft = nc_lerp1(nc_lerp1(hard, nc_unit(nc_fold(h.y, p.tick)), across),
-                        nc_lerp1(nc_unit(nc_fold(h.z, p.tick)), nc_unit(nc_fold(h.w, p.tick)), across),
-                        nc_smooth3(qy - q.y));
+fn grain(hard: vec3<f32>, b: vec3<f32>, c: vec3<f32>, d: vec3<f32>, part: vec2<f32>) -> vec3<f32> {
+    let across = nc_smooth3(part.x);
+    let top = hard + (b - hard) * across;
+    let bottom = c + (d - c) * across;
+    let soft = top + (bottom - top) * nc_smooth3(part.y);
     return (hard + (soft - hard) * p.softness) * 2.0 - 1.0;
 }
 
+fn cell(c: vec2<i32>) -> vec3<f32> {
+    var v = vec3<f32>(nc_hash01(p.seed, 0u, c.x, c.y, p.tick));
+    if (p.monochrome == 0u) {
+        v.y = nc_hash01(p.seed, 1u, c.x, c.y, p.tick);
+        v.z = nc_hash01(p.seed, 2u, c.x, c.y, p.tick);
+    }
+    return v;
+}
+
+fn place(xy: vec2<i32>) -> vec2<f32> {
+    return (vec2<f32>(xy) + 0.5) * p.inv_size;
+}
+
 @compute @workgroup_size(8, 8)
-fn add_grain(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn add_grain(
+    @builtin(global_invocation_id) gid: vec3<u32>,
+    @builtin(workgroup_id) group: vec3<u32>,
+    @builtin(local_invocation_index) li: u32,
+) {
+    let near = p.inv_size <= 1.0;
+    let first = vec2<i32>(floor(place(vec2<i32>(group.xy) * 8)));
+    if (near) {
+        let span = min(vec2<i32>(floor(place(vec2<i32>(group.xy) * 8 + 7))) - first + 2, vec2<i32>(SIDE));
+        for (var i = i32(li); i < span.x * span.y; i += 64) {
+            let at = vec2<i32>(i % span.x, i / span.x);
+            cells[at.y * SIDE + at.x] = cell(first + at);
+        }
+    }
+    workgroupBarrier();
     let size = vec2<i32>(textureDimensions(src));
     let xy = vec2<i32>(gid.xy);
     if (xy.x >= size.x || xy.y >= size.y) {
@@ -83,35 +106,37 @@ fn add_grain(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (o.a > 0.0) {
         u = o.rgb / o.a;
     }
-    let qx = (f32(xy.x) + 0.5) * p.inv_size;
-    let qy = (f32(xy.y) + 0.5) * p.inv_size;
-    var outv = o.rgb;
-    var g = 0.0;
-    for (var c = 0u; c < 3u; c = c + 1u) {
-        var v = sqrt(max(u[c], 0.0));
-        if (p.display != 0.0) {
-            let x = max(u[c], 0.0);
-            v = select(1.055 * pow(x, 1.0 / 2.4) - 0.055, x * 12.92, x <= 0.0031308);
-        }
-        // Three hats summing to one, so 100/100/100 is provably neutral.
-        let h0 = clamp(1.0 - 2.0 * v, 0.0, 1.0);
-        let h2 = clamp(2.0 * v - 1.0, 0.0, 1.0);
-        let weight = p.tonal.x * h0 + p.tonal.y * (1.0 - h0 - h2) + p.tonal.z * h2;
-        if (c == 0u || p.monochrome == 0u) {
-            g = grain_at(qx, qy, c);
-        }
-        // The matte pulls Intensity toward 0 per pixel, before the grain is
-        // added: half the Intensity is a finer grain, not a half-fade.
-        var amp = p.amplitude[c];
-        if (p.matte_on != 0.0) {
-            amp = matte_toward(amp, 0.0, matte_k(xy));
-        }
-        let shown = max(v + g * amp * weight, 0.0);
-        var lit = shown * shown;
-        if (p.display != 0.0) {
-            lit = select(pow((shown + 0.055) / 1.055, 2.4), shown / 12.92, shown <= 0.04045);
-        }
-        outv[c] = o.rgb[c] * (1.0 - p.mix_amt) + lit * o.a * p.mix_amt;
+    let q = place(xy);
+    let whole = floor(q);
+    let c = vec2<i32>(whole);
+    var g = vec3<f32>(0.0);
+    if (near) {
+        let at = clamp(c - first, vec2<i32>(0), vec2<i32>(SIDE - 2));
+        let k = at.y * SIDE + at.x;
+        g = grain(cells[k], cells[k + 1], cells[k + SIDE], cells[k + SIDE + 1], q - whole);
+    } else {
+        g = grain(cell(c), cell(c + vec2<i32>(1, 0)), cell(c + vec2<i32>(0, 1)), cell(c + 1), q - whole);
     }
+    let x = max(u, vec3<f32>(0.0));
+    var v = sqrt(x);
+    if (p.display != 0.0) {
+        v = select(1.055 * pow(x, vec3<f32>(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3<f32>(0.0031308));
+    }
+    // Three hats summing to one, so 100/100/100 is provably neutral.
+    let h0 = clamp(1.0 - 2.0 * v, vec3<f32>(0.0), vec3<f32>(1.0));
+    let h2 = clamp(2.0 * v - 1.0, vec3<f32>(0.0), vec3<f32>(1.0));
+    let weight = p.tonal.x * h0 + p.tonal.y * (1.0 - h0 - h2) + p.tonal.z * h2;
+    // The matte pulls Intensity toward 0 per pixel, before the grain is
+    // added: half the Intensity is a finer grain, not a half-fade.
+    var amp = p.amplitude.xyz;
+    if (p.matte_on != 0.0) {
+        amp *= matte_k(xy);
+    }
+    let shown = max(v + g * amp * weight, vec3<f32>(0.0));
+    var lit = shown * shown;
+    if (p.display != 0.0) {
+        lit = select(pow((shown + 0.055) / 1.055, vec3<f32>(2.4)), shown / 12.92, shown <= vec3<f32>(0.04045));
+    }
+    let outv = o.rgb * (1.0 - p.mix_amt) + lit * o.a * p.mix_amt;
     textureStore(dst, xy, vec4<f32>(outv, o.a));
 }

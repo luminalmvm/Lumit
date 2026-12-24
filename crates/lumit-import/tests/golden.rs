@@ -1033,12 +1033,8 @@ fn the_transform_shadow_and_the_two_mask_reading_effects_convert() {
 /// placeholder *and* the property is named as unreadable — the pair, not one
 /// or the other, is what stops a Curves shipping with no curve.
 ///
-/// The fixture's `ADBE Invert` used to be the second half of that story, as a
-/// match name the table did not carry. It carries one now, and the other end of
-/// the same rule is what the fixture proves instead: its Channel is Red, one of
-/// the twelve After Effects has and Lumit does not, so the effect imports and
-/// the *control* is reported as approximated rather than the picture quietly
-/// changing (docs/11 §5).
+/// The fixture's `ADBE Invert` is the other side of it: its Channel is RGB,
+/// which is what Lumit's Invert works on, so nothing is said about it.
 #[test]
 fn the_report_counts_what_it_says_and_names_its_placeholder() {
     let report = report();
@@ -1046,8 +1042,8 @@ fn the_report_counts_what_it_says_and_names_its_placeholder() {
     assert_eq!(
         report.summary(),
         Summary {
-            imported: 62,
-            adjusted: 53,
+            imported: 63,
+            adjusted: 52,
             placeholders: 1,
             skipped: 1,
         }
@@ -1076,7 +1072,7 @@ fn the_report_counts_what_it_says_and_names_its_placeholder() {
             100.0
         )))
     );
-    assert!(reported(|r| matches!(
+    assert!(!reported(|r| matches!(
         r,
         Reason::EffectParamApproximated { effect, param, .. }
             if effect == "Invert" && param == "Channel"

@@ -391,7 +391,8 @@ impl CloneToPoints {
                     .and_then(|id| comp.layers.iter().find(|l| l.id == id))
                     .unwrap_or(owner);
                 let t = lt + owner.start_offset.0.to_f64();
-                let path = points::layer_path(comp, owner, target, t, context);
+                let comp = crate::group::retime::on_own_clock(comp, owner.id);
+                let path = points::layer_path(&comp, owner, target, t, context);
                 let align = !matches!(e.param("dist_align"), Some(EffectValue::Bool(false)));
                 let mut along = crate::fx::effects::points_along_path::PointsAlongPath {
                     count,
@@ -544,7 +545,7 @@ impl CloneToPoints {
         let owner = comp
             .layers
             .iter()
-            .find(|l| l.effects.iter().any(|x| x.id == e.id))
+            .find(|l| crate::grade::groups::holds(l, e.id))
             .map_or(Uuid::nil(), |l| l.id);
         (0..of.len())
             .map(|k| {

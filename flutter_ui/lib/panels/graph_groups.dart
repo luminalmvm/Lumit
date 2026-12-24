@@ -30,6 +30,7 @@ import 'dart:io' show File;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart' show HardwareKeyboard, LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
+import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart'
     show
         BridgePresetInfo,
@@ -39,13 +40,14 @@ import 'package:lumit_flutter/src/rust/api/effect.dart'
 import 'package:lumit_flutter/src/rust/api/graph.dart' show BridgeGraphNote;
 import 'package:lumit_flutter/src/rust/api/keymap.dart' show BridgeKeyContext;
 import 'package:lumit_flutter/src/rust/api/shell.dart' show revealInFolder;
+import 'package:provider/provider.dart';
 
 import '../icons/icons.dart' show LumitIcon, lumitIcon;
 import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../shell/settings_account.dart' show askBefore;
-import '../state/ui_state.dart';
+import '../state/workspace.dart' show writeWhole;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'graph_panel.dart';
@@ -410,12 +412,14 @@ mixin GraphGroups<W extends StatefulWidget> on State<W> {
       _set(at, name: details.name, colour: details.colour);
     }
     try {
-      file.writeAsStringSync(
-          groupText(details.name, details.colour, members));
+      writeWhole(
+          file, groupText(details.name, details.colour, members));
       editSavedGroup(path: file.path, to: file.path, details: details);
     } catch (_) {
-      // The library is the user's own folder. A write it refused leaves the
-      // group on the canvas, which is the half that did land.
+      if (mounted) {
+        Provider.of<LumitState>(context, listen: false)
+            .postNotice(l10n.graphGroupNotSaved, error: true);
+      }
     }
     refreshShelf();
   }
@@ -1371,7 +1375,8 @@ class _SavedGroupsState extends State<_SavedGroups> {
         details: details,
       );
     } catch (_) {
-      // The name is another saved group's, so this one keeps its own.
+      Provider.of<LumitState>(context, listen: false)
+          .postNotice(l10n.libraryNotRenamed(saved.details.name), error: true);
     }
     if (mounted) setState(() => _rows = _read());
   }

@@ -34,6 +34,7 @@ import '../state/clipboard.dart';
 import '../state/dock.dart';
 import '../state/grade_engine.dart';
 import '../state/grade_target.dart';
+import '../state/keymap.dart' show wheelDelta;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'grade_actions.dart';
@@ -114,6 +115,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
           int i, int frame) =>
       Object.hashAll([
         s.key,
+        shotSource(context, ui, s),
         frame,
         if (_part != null)
           for (final e in shotStackOf(ui, s) ?? const []) ...[
@@ -667,7 +669,8 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
         final before = {for (final h in shotHandles(s)) h.id()};
         s.clip == null
             ? s.layer.pasteEffects(text: text, atFrame: ui.playheadFrame.value)
-            : s.layer.loadPreset(text: text, clip: s.clip);
+            : s.layer.loadPreset(
+                text: text, clip: s.clip, atFrame: ui.playheadFrame.value);
         final handles = shotHandles(s);
         var at = after == null
             ? handles.length
@@ -944,8 +947,9 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
 
   void _wheel(PointerSignalEvent event, ({double zoom, Offset at}) view) {
     if (event is! PointerScrollEvent) return;
+    view = _view ?? view;
     final zoom =
-        (view.zoom * (event.scrollDelta.dy > 0 ? 0.9 : 1.1)).clamp(0.3, 2.0);
+        (view.zoom * (wheelDelta(event) > 0 ? 0.9 : 1.1)).clamp(0.3, 2.0);
     // About the pointer: the spot under it stays under it.
     final p = event.localPosition;
     final at = p - (p - view.at) * (zoom / view.zoom);
@@ -1138,8 +1142,10 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
       onPointerSignal: (e) => _wheel(e, view),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onPanUpdate: (d) =>
-            setState(() => _view = (zoom: view.zoom, at: view.at + d.delta)),
+        onPanUpdate: (d) => setState(() {
+          final now = _view ?? view;
+          _view = (zoom: now.zoom, at: now.at + d.delta);
+        }),
         onTapUp: (_) {
           if (_double.tap()) setState(() => _view = null);
         },

@@ -41,6 +41,7 @@ impl LayerReference {
                 graph.nodes.extend(added.nodes);
                 graph.edges.extend(added.edges);
                 graph.layout.extend(added.layout);
+                graph.ties.extend(added.ties);
                 (added.effects, Some(graph))
             }
             None => {

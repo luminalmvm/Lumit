@@ -118,11 +118,12 @@ fn whole(path: &Path) -> Option<PathBuf> {
     Some(out)
 }
 
-/// Whether whole path `path` is in one of `folders`. Asked of the nearest
+/// Whether absolute path `path` is in one of `folders`. Asked of the nearest
 /// part of it that is there, so a path that is not there gets the same
 /// answer as its folder.
 fn inside(path: &Path, folders: &[PathBuf]) -> bool {
-    let Some(real) = path.ancestors().find_map(|p| p.canonicalize().ok()) else {
+    let there = path.ancestors().find(|p| p.symlink_metadata().is_ok());
+    let Some(real) = there.and_then(|p| p.canonicalize().ok()) else {
         return false;
     };
     folders
@@ -146,7 +147,7 @@ impl Reach {
     /// Whether a script may read or look at `path`: in its folder, or a file
     /// chosen or passed. A relative path is read from where Lumit runs.
     pub(crate) fn reads(&self, path: &Path) -> bool {
-        let Some(path) = std::path::absolute(path).ok().and_then(|p| whole(&p)) else {
+        let Ok(path) = std::path::absolute(path) else {
             return false;
         };
         let chosen = path.canonicalize().is_ok_and(|p| self.files.contains(&p));
@@ -395,6 +396,62 @@ mod tests {
             assert_eq!(script_folder(Path::new(r"C:\go.jsx")), None);
         } else {
             assert_eq!(script_folder(Path::new("/go.jsx")), None);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            let beside = dir.join("beside");
+            let own = folder.join("worldpass");
+            std::fs::create_dir_all(&beside).unwrap();
+            std::fs::write(beside.join("a.txt"), "a").unwrap();
+            std::fs::write(own.join("a.txt"), "a").unwrap();
+            symlink(beside.join("new.txt"), folder.join("new.txt")).unwrap();
+            symlink(beside.join("new"), folder.join("new")).unwrap();
+            symlink(beside.join("a.txt"), folder.join("there.txt")).unwrap();
+            symlink("..", folder.join("up")).unwrap();
+            symlink(beside.join("deep"), folder.join("deep")).unwrap();
+            std::fs::create_dir_all(beside.join("deep")).unwrap();
+            symlink(own.join("a.txt"), folder.join("mine.txt")).unwrap();
+            symlink(&folder, dir.join("linked")).unwrap();
+            for name in [
+                "new.txt",
+                "new/x.txt",
+                "there.txt",
+                "deep/x.txt",
+                "up/x.txt",
+            ] {
+                assert_eq!(reach.writable(&folder.join(name)), None, "{name}");
+                assert!(!inside(&folder.join(name), std::slice::from_ref(&folder)));
+            }
+            for name in [
+                "there.txt",
+                "up/beside/a.txt",
+                "deep/../a.txt",
+                "up/script/../beside/a.txt",
+            ] {
+                assert!(!reach.reads(&folder.join(name)), "{name}");
+            }
+            for name in [
+                "out.txt",
+                "made/later/out.txt",
+                "worldpass/a.txt",
+                "mine.txt",
+            ] {
+                assert_eq!(reach.writable(&folder.join(name)), Some(folder.join(name)));
+                assert!(inside(&folder.join(name), std::slice::from_ref(&folder)));
+            }
+            for name in ["worldpass/../worldpass/a.txt", "./mine.txt", "worldpass"] {
+                assert!(reach.reads(&folder.join(name)), "{name}");
+            }
+            let linked = Reach {
+                folder: script_folder(&dir.join("linked/go.jsx")),
+                files: vec![beside.join("a.txt").canonicalize().unwrap()],
+                ..Reach::default()
+            };
+            assert!(linked.reads(&dir.join("linked/worldpass/a.txt")));
+            assert!(linked.writable(&dir.join("linked/out.txt")).is_some());
+            assert!(linked.reads(&beside.join("a.txt")));
+            assert!(linked.reads(&folder.join("there.txt")));
         }
         let home = std::env::home_dir().unwrap();
         assert_eq!(script_folder(&home.join("go.jsx")), None);

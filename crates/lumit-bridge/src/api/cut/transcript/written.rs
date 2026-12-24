@@ -64,7 +64,7 @@ pub(super) fn said_in(
                 text = first.to_uppercase().chain(letters).collect();
             }
         }
-        let paragraph = word.paragraph || std::mem::take(&mut owed_paragraph);
+        let paragraph = std::mem::take(&mut owed_paragraph) || word.paragraph;
         let (start, end) = token.heard.unwrap_or((token.start, token.end));
         let turn = word.speaker.is_some() && word.speaker != last_speaker;
         last_speaker = word.speaker.or(last_speaker);

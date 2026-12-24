@@ -27,11 +27,12 @@ pub struct LensFlareOp {
     /// Manual mode's light list — one entry per light, whatever its size.
     /// Each entry is `[x, y, r, g, b, ext_x, ext_y]`: position and
     /// half-extent as raster fractions, colour in scene-linear RGB. A zero
-    /// extent is a point source; a larger one is an AREA source, which the
-    /// trace integrates per ray rather than replicating into samples (the
-    /// earlier way, and what this layout's two extra floats replaced).
+    /// extent is a point source; a larger one is an area source, flared cell
+    /// by cell from [`Self::even_area`].
     /// Empty falls back to a single white light at [`Self::light_frac`].
     pub manual_lights: Vec<[f32; 7]>,
+    pub even_area: Vec<[f32; 8]>,
+    pub px_scale: f32,
     /// Master gain; 0 short-circuits to the identity.
     pub intensity: f32,
     pub bands: Vec<FlareBand>,
@@ -57,10 +58,7 @@ pub struct LensFlareOp {
     pub grid: u32,
     /// Flare-buffer divisor (2 on Draft, else 1).
     pub flare_div: u32,
-    /// Raster px per sensor mm at the FULL raster width (lumit_core
-    /// `screen_transform(w)`); the flare buffer's own transform scales by
-    /// its divisor.
-    pub screen_transform: f32,
+    pub frame: [f32; 2],
     pub sensor_w_mm: f32,
     pub starburst_intensity: f32,
     /// Whole-flare scale about the optical centre (ghosts and starbursts).
@@ -250,6 +248,12 @@ pub const BLEND_COUNT: u32 = 13;
 /// source is integrated inside the ray loop, not replicated into samples.
 pub const MAX_SOURCES: u32 = 16;
 
+pub const SHAPE_CELLS: usize = 961;
+pub const SHAPE_SPARE: f32 = 8.0 / 7.0;
+
+/// Copies of the starburst, each half the size of the one before.
+pub(super) const STAR_LEVELS: u32 = 6;
+
 pub(super) const NO_BOUNCE: u32 = u32::MAX;
 pub type ProbeAnswer = Vec<u32>;
 pub(super) const BARREL: u32 = u32::MAX - 1;
@@ -307,12 +311,42 @@ pub(super) fn band_subs_of(bands: &[FlareBand], gain: f32) -> Vec<GpuBandSub> {
     out
 }
 
-/// One flare source in the WGSL `Light` layout: pos.xy, rgb, the source's
-/// half-extent as a raster fraction, one pad.
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub(super) struct GpuLight {
-    pub(super) row: [f32; 8],
+pub(super) type LightRow = [f32; 8];
+
+pub(super) const LIGHT_BYTES: u64 = 32;
+
+/// The lights buffer of a frame whose lights are placed: the rows, then the
+/// one map every area light shares. Second is whether any light has an area.
+pub(super) fn placed_lights(op: &LensFlareOp) -> (Vec<LightRow>, u32, bool) {
+    let max = MAX_SOURCES as usize;
+    let mut rows = vec![[0.0; 8]; 2 * max];
+    let [r, g, b] = op.light_tint;
+    let alone = [[op.light_frac[0], op.light_frac[1], r, g, b, 0.0, 0.0]];
+    let lights = if op.manual_lights.is_empty() {
+        &alone[..]
+    } else {
+        &op.manual_lights[..op.manual_lights.len().min(max)]
+    };
+    let mut any = false;
+    for (k, &[x, y, r, g, b, ex, ey]) in lights.iter().enumerate() {
+        let soft = (ex > 0.0 || ey > 0.0) && op.even_area.len() == SHAPE_CELLS;
+        any |= soft;
+        rows[k] = [x, y, r, g, b, ex, ey, 0.0];
+        rows[max + k] = [
+            x,
+            y,
+            ex * SHAPE_SPARE,
+            ey * SHAPE_SPARE,
+            0.0,
+            f32::from(u8::from(soft)),
+            0.0,
+            0.0,
+        ];
+    }
+    if any {
+        rows.extend_from_slice(&op.even_area);
+    }
+    (rows, lights.len() as u32, any)
 }
 
 pub(super) fn upload_glass(ctx: &GpuContext, data: FlareBakeData) -> GpuGlass {
@@ -359,7 +393,7 @@ pub(super) fn float_atlas(ctx: &GpuContext, width: u32, height: u32) -> wgpu::Te
             height,
             depth_or_array_layers: 1,
         },
-        mip_level_count: 1,
+        mip_level_count: STAR_LEVELS,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba32Float,

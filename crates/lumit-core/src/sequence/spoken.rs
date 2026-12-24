@@ -148,7 +148,7 @@ fn heard_layers(comp: &Composition) -> impl Iterator<Item = (usize, &Layer)> {
             LayerKind::Footage { .. } => l.retime.is_none(),
             _ => false,
         };
-        kind && l.switches.audible && (!solo || l.switches.solo)
+        kind && l.switches.audible && (!solo || l.switches.solo || l.switches.solo_safe)
     })
 }
 

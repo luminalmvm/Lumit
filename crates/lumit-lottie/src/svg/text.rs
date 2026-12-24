@@ -23,6 +23,7 @@ use super::anim::{self, Value};
 use super::{Scope, Svg};
 use crate::check::Place;
 use crate::fit::tolerance;
+use crate::letters::{self, Said};
 use crate::LottieError;
 
 impl Svg<'_> {
@@ -36,22 +37,23 @@ impl Svg<'_> {
     ) -> Result<(), LottieError> {
         let clock = Svg::layer_clock(scope, layer);
         // The words at every frame, through the one resolver the renderer
-        // reads, when an expression, a number or keys write them.
-        let words: Vec<String> = match (&document.expression, &document.number, &document.keys) {
-            (None, None, None) => vec![document.text.clone()],
-            _ => self
-                .span
+        // reads, when captions, an expression, a number or keys write them.
+        let words: Vec<Said> = if letters::change(document) {
+            self.span
                 .grid
                 .iter()
                 .enumerate()
                 .map(|(i, t)| {
                     self.check_cancelled()?;
                     let context = self.context(scope, layer, scope.clock.at(i, *t));
-                    Ok(document.resolved_text(context).into_owned())
+                    Ok(letters::said(document, context))
                 })
-                .collect::<Result<_, LottieError>>()?,
+                .collect::<Result<_, LottieError>>()?
+        } else {
+            let context = self.context(scope, layer, self.span.start);
+            vec![letters::said(document, context)]
         };
-        let mut distinct: Vec<&String> = Vec::new();
+        let mut distinct: Vec<&Said> = Vec::new();
         for w in &words {
             self.check_cancelled()?;
             if !distinct.contains(&w) {
@@ -67,7 +69,9 @@ impl Svg<'_> {
                     .masks
                     .iter()
                     .any(|m| Some(m.id) == document.path && m.path_is_animated()));
-        if !document.animators.is_empty() && (on_path || !plain(document)) {
+        if !document.animators.is_empty()
+            && (on_path || !distinct.iter().all(|w| plain(document, &w.text)))
+        {
             self.report.left_out(
                 place,
                 "text_animators",
@@ -78,14 +82,21 @@ impl Svg<'_> {
         if path_moves {
             return self.text_frames(scope, layer, document, &words, out);
         }
-        for text in distinct {
+        for said in distinct {
             self.check_cancelled()?;
+            let Said {
+                text,
+                moved: [dx, dy],
+            } = said;
+            if text.is_empty() {
+                continue;
+            }
             let shown: Vec<(f64, bool)> = if words.len() == 1 {
                 vec![(self.span.start, true)]
             } else {
                 let mut runs: Vec<(f64, bool)> = Vec::new();
                 for (t, w) in self.span.grid.iter().zip(&words) {
-                    let now = w == text;
+                    let now = w == said;
                     if runs.last().is_none_or(|(_, was)| *was != now) {
                         runs.push((*t, now));
                     }
@@ -115,12 +126,22 @@ impl Svg<'_> {
                 spine.as_ref(),
                 document.path_offset.value_at(lt0) as f32,
             );
-            let animated = !document.animators.is_empty() && spine.is_none() && plain(document);
-            let [dx, dy] = lumit_core::captions::show::typed_side(document, text);
+            let animated =
+                !document.animators.is_empty() && spine.is_none() && plain(document, text);
+            let room = if document.animators.is_empty() || animated || spine.is_some() {
+                [0.0; 2]
+            } else {
+                lumit_text::spacing::room(&block)
+            };
+            let (dx, dy) = (dx + room[0], dy + room[1]);
             let moved = dx != 0.0 || dy != 0.0;
             if moved {
                 let (x, y) = (self.px(dx), self.px(dy));
                 let _ = write!(out, "<g transform=\"translate({x},{y})\">");
+            }
+            let plate = spine.is_none().then(|| lumit_text::plates::group(&block));
+            if let Some(ShapeEntry::Group(plate)) = plate.flatten() {
+                self.shape_entries(scope, layer, &plate.entries, place, None, out)?;
             }
             if animated {
                 self.animated_glyphs(scope, layer, document, text, &glyphs, place, out)?;
@@ -166,9 +187,15 @@ impl Svg<'_> {
             .iter()
             .enumerate()
             .map(|(i, t)| {
-                lumit_core::text::glyph_xforms(&document.animators, text, clock.at(i, *t), &[])
+                let context = self.context(scope, layer, scope.clock.at(i, *t));
+                letters::moved(&context, document, text, clock.at(i, *t))
             })
             .collect();
+        if frames.iter().any(|f| letters::beyond_outlines(f)) {
+            let english = String::from("Text animators");
+            self.report
+                .changed(place, "text_animators", english, Vec::new());
+        }
         let fill = document.fill.0.map(f64::from);
         // The outlines are laid out as if nothing moved; an animated line
         // sits a margin in from the layer's edge.
@@ -296,7 +323,7 @@ impl Svg<'_> {
         scope: &Scope<'_>,
         layer: &Layer,
         document: &TextDocument,
-        words: &[String],
+        words: &[Said],
         out: &mut String,
     ) -> Result<(), LottieError> {
         let clock = Svg::layer_clock(scope, layer);
@@ -306,16 +333,13 @@ impl Svg<'_> {
         for (i, t) in self.span.grid.iter().enumerate() {
             self.check_cancelled()?;
             let lt = clock.at(i, *t);
-            let text = words
-                .get(i)
-                .or_else(|| words.first())
-                .cloned()
-                .unwrap_or_default();
+            let said = words.get(i).or_else(|| words.first());
+            let text = said.map_or("", |s| s.text.as_str());
             let spine = document
                 .path
                 .map(|id| lumit_core::mask::mask_path_at(&layer.masks, Some(id), false, lt))
                 .filter(|p| !p.is_empty());
-            let block = lumit_text::TextBlock::of(document, &text);
+            let block = lumit_text::TextBlock::of(document, text);
             let glyphs = lumit_text::shape_items(
                 &block,
                 spine.as_ref(),
@@ -358,7 +382,8 @@ impl Svg<'_> {
             let base = steps.first().map(|(_, d)| d.clone()).unwrap_or_default();
             let mut tag = format!("<path d=\"{base}\" fill-rule=\"evenodd\"");
             let mut animations = String::new();
-            self.paint(scope, layer, &item, None, &mut tag, &mut animations);
+            let place = scope.place.layer(layer.id, &layer.name);
+            self.paint(scope, layer, &item, &place, None, &mut tag, &mut animations);
             let times: Vec<f64> = steps.iter().map(|(t, _)| *t).collect();
             let values: Vec<String> = steps.into_iter().map(|(_, d)| d).collect();
             anim::write_steps(&mut animations, "d", &times, &values, &self.span);
@@ -368,8 +393,6 @@ impl Svg<'_> {
     }
 }
 
-fn plain(document: &TextDocument) -> bool {
-    document.style.is_default()
-        && document.paragraph.is_default()
-        && !document.text.contains(['\n', '\r'])
+fn plain(document: &TextDocument, text: &str) -> bool {
+    document.style.is_default() && document.paragraph.is_default() && !text.contains(['\n', '\r'])
 }

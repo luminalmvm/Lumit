@@ -134,7 +134,7 @@ fn streams(
             .unwrap_or(Rational::ZERO)
             .max(Rational::ZERO)
     };
-    let solo = comp.layers.iter().any(|l| l.switches.solo);
+    let solo = lumit_core::model::any_picture_solo(comp);
     comp.layers
         .iter()
         .filter(|l| l.switches.visible && (!solo || l.switches.solo))
@@ -260,6 +260,7 @@ pub(super) fn write_files(
     comp: Uuid,
     out: &Path,
     spec: &ExportSpec,
+    earlier: &mut super::earlier::Earlier,
     stop: &dyn Fn() -> bool,
 ) -> Result<Vec<PathBuf>, String> {
     let mut written: Vec<PathBuf> = Vec::new();
@@ -268,6 +269,7 @@ pub(super) fn write_files(
         return Ok(written);
     }
     for (path, text) in files {
+        earlier.set_aside([path.clone()]);
         if let Err(e) = lumit_ingress::files::write(&path, text.as_bytes()) {
             for done in &written {
                 let _ = lumit_ingress::files::remove_file(done);
@@ -403,6 +405,72 @@ mod tests {
             }
         }
         panic!("the export ended without a word");
+    }
+
+    #[test]
+    fn stills_and_captions_a_stopped_export_was_to_replace_come_back() {
+        use std::sync::atomic::Ordering;
+        const EARLIER: &[u8] = b"the finished export";
+        let (doc, comp, _) = caption_doc();
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("shot.png");
+        let still = |n| lumit_media::encode::sequence_frame_path(&out, n);
+        let srt = dir.path().join("shot.srt");
+        let there: Vec<_> = (1..=150).map(still).chain([srt.clone()]).collect();
+        for file in &there {
+            std::fs::write(file, EARLIER).unwrap();
+        }
+        let spec = ExportSpec {
+            format: ExportFormat::Images(lumit_media::encode::ImageFormat::Png),
+            include_audio: false,
+            captions: CaptionsOut::File(SubtitleFormat::Srt),
+            ..ExportSpec::default()
+        };
+        let handle = start(doc, comp, Vec::new(), out.clone(), spec);
+        let mut replaced = false;
+        for event in handle.events.iter() {
+            match event {
+                ExportEvent::Progress { frame, .. } if frame > 0 => {
+                    replaced |= std::fs::read(&srt).unwrap() != EARLIER;
+                    handle.cancel.store(true, Ordering::Relaxed);
+                }
+                ExportEvent::Failed(e) if e.starts_with("export renderer:") => {
+                    lumit_gpu::no_adapter();
+                    return;
+                }
+                ExportEvent::Failed(e) => assert_eq!(e, "cancelled"),
+                ExportEvent::Done(_) => panic!("it was stopped"),
+                _ => {}
+            }
+        }
+        assert!(replaced, "the captions were being written over");
+        for file in &there {
+            assert!(std::fs::read(file).unwrap() == EARLIER, "{file:?}");
+        }
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), there.len());
+    }
+
+    #[test]
+    fn a_soloed_sound_leaves_the_captions_in_their_file() {
+        let (doc, comp, caption) = caption_doc();
+        let spec = ExportSpec {
+            captions: CaptionsOut::File(SubtitleFormat::Srt),
+            ..ExportSpec::default()
+        };
+        let texts = |doc: &Arc<Document>| -> Vec<String> {
+            let files = files(doc, comp, Path::new("shot.mp4"), &spec, &|| false);
+            files.into_iter().map(|(_, text)| text).collect()
+        };
+        let said = texts(&doc);
+        assert!(said.len() == 1 && said[0].contains("Hello"), "{said:?}");
+        let mut soloed = Document::clone(&doc);
+        let layers = &mut soloed.comp_mut(comp).unwrap().layers;
+        let mut music = layers.iter().find(|l| l.id != caption).unwrap().clone();
+        music.id = Uuid::now_v7();
+        music.audio_only = true;
+        music.switches.solo = true;
+        layers.push(music);
+        assert_eq!(texts(&Arc::new(soloed)), said);
     }
 
     /// Captions as a file: the `.srt` holds the caption on the file's clock,

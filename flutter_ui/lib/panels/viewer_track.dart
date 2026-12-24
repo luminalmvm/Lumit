@@ -22,6 +22,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/projection.dart';
 import 'package:lumit_flutter/src/rust/api/track.dart';
+import 'package:uuid/uuid.dart' show UuidValue;
 
 import '../l10n/strings.dart';
 import '../widgets/controls.dart';
@@ -110,6 +111,7 @@ class _ViewerTrackLayerState extends State<ViewerTrackLayer> {
   /// Which points are picked, by track id. **Panel state**: a selection
   /// of features is a thing you are doing, not a thing the document holds.
   final Set<int> _picked = <int>{};
+  (UuidValue, int)? _pickedIn;
 
   int? _askedFrame;
   int? _askedRevision;
@@ -172,7 +174,12 @@ class _ViewerTrackLayerState extends State<ViewerTrackLayer> {
       next = const [];
     }
     if (!mounted) return;
-    setState(() => _points = next);
+    final solve = (tracked.internallayerId, widget.generation);
+    setState(() {
+      _points = next;
+      if (_pickedIn != solve) _picked.clear();
+      _pickedIn = solve;
+    });
   }
 
   Offset _at(BridgeTrackPoint p) {

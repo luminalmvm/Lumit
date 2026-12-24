@@ -1,4 +1,5 @@
 pub mod audio_chain;
+mod blend_over;
 pub mod bolt;
 pub mod builtins;
 pub mod catalogue;
@@ -40,6 +41,7 @@ pub mod reference;
 pub mod registry;
 pub mod resolved;
 pub mod room;
+mod rows;
 pub mod schema;
 pub mod settle;
 pub mod shader;

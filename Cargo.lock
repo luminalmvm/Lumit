@@ -2260,9 +2260,9 @@ checksum = "7a79a3332a6609480d7d0c9eab957bca6b455b91bb84e66d19f5ff66294b85b8"
 
 [[package]]
 name = "libc"
-version = "0.2.191"
+version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "libloading"
@@ -2299,6 +2299,15 @@ name = "libm"
 version = "0.2.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
+
+[[package]]
+name = "libmimalloc-sys"
+version = "0.1.49"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a45a52f43e1c16f667ccfe4dd8c85b7f7c204fd5e3bf46c5b0db9a5c3c0b8e9"
+dependencies = [
+ "cc",
+]
 
 [[package]]
 name = "libredox"
@@ -2344,7 +2353,7 @@ checksum = "0ceec5bc11778974d1bcb055b18002eba7f4b3518b6a0081b3af5f21666da9ad"
 
 [[package]]
 name = "lumit-aplug"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "bincode",
  "clap-sys",
@@ -2364,7 +2373,7 @@ dependencies = [
 
 [[package]]
 name = "lumit-aplug-broker"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "interprocess",
  "lumit-aplug",
@@ -2377,7 +2386,7 @@ dependencies = [
 
 [[package]]
 name = "lumit-aplug-testplug"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "clap-sys",
  "vst3",
@@ -2385,7 +2394,7 @@ dependencies = [
 
 [[package]]
 name = "lumit-audio"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "arc-swap",
  "cpal",
@@ -2400,11 +2409,13 @@ dependencies = [
 
 [[package]]
 name = "lumit-bench"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "glam 0.29.3",
  "lumit-audio",
+ "lumit-budget",
  "lumit-core",
+ "lumit-extensions",
  "lumit-gpu",
  "lumit-media",
  "lumit-project",
@@ -2418,7 +2429,7 @@ dependencies = [
 
 [[package]]
 name = "lumit-budget"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "lumit-ingress",
  "thiserror 2.0.18",
@@ -2426,7 +2437,7 @@ dependencies = [
 
 [[package]]
 name = "lumit-cache"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "lumit-budget",
  "lz4_flex",
@@ -2436,14 +2447,14 @@ dependencies = [
 
 [[package]]
 name = "lumit-cli"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "libloading 0.8.9",
 ]
 
 [[package]]
 name = "lumit-colour"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "lumit-core",
  "lumit-ingress",
@@ -2454,7 +2465,7 @@ dependencies = [
 
 [[package]]
 name = "lumit-core"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "arc-swap",
  "blake3",
@@ -2479,7 +2490,7 @@ dependencies = [
 
 [[package]]
 name = "lumit-eval"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "blake3",
  "lumit-core",
@@ -2490,11 +2501,12 @@ dependencies = [
 
 [[package]]
 name = "lumit-extensions"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "getrandom 0.4.3",
  "lumit-core",
  "lumit-gpu",
+ "lumit-ingress",
  "lumit-project",
  "serde",
  "serde_json",
@@ -2504,7 +2516,7 @@ dependencies = [
 
 [[package]]
 name = "lumit-flow"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "bytemuck",
  "lumit-budget",
@@ -2517,7 +2529,7 @@ dependencies = [
 
 [[package]]
 name = "lumit-fx-macros"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2526,7 +2538,7 @@ dependencies = [
 
 [[package]]
 name = "lumit-gpu"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "ash",
  "bytemuck",
@@ -2535,6 +2547,7 @@ dependencies = [
  "half",
  "js-sys",
  "lumit-budget",
+ "lumit-cache",
  "lumit-core",
  "lumit-eval",
  "lumit-gpu",
@@ -2558,7 +2571,7 @@ dependencies = [
 
 [[package]]
 name = "lumit-import"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "lumit-core",
  "lumit-project",
@@ -2574,15 +2587,16 @@ dependencies = [
 
 [[package]]
 name = "lumit-ingress"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
+ "tempfile",
  "thiserror 2.0.18",
  "web-time",
 ]
 
 [[package]]
 name = "lumit-keymap"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2590,7 +2604,7 @@ dependencies = [
 
 [[package]]
 name = "lumit-lottie"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "base64",
  "image",
@@ -2611,7 +2625,7 @@ dependencies = [
 
 [[package]]
 name = "lumit-media"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "bincode",
  "blake3",
@@ -2640,7 +2654,7 @@ dependencies = [
 
 [[package]]
 name = "lumit-media-broker"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "lumit-media",
  "lumit-tether",
@@ -2649,9 +2663,10 @@ dependencies = [
 
 [[package]]
 name = "lumit-ml"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "flate2",
+ "lumit-ingress",
  "lumit-project",
  "ort",
  "realfft",
@@ -2665,7 +2680,7 @@ dependencies = [
 
 [[package]]
 name = "lumit-ofx"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "bincode",
  "cc",
@@ -2690,7 +2705,7 @@ dependencies = [
 
 [[package]]
 name = "lumit-ofx-broker"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "cc",
  "interprocess",
@@ -2705,14 +2720,14 @@ dependencies = [
 
 [[package]]
 name = "lumit-ofx-testplug"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "lumit-ofx",
 ]
 
 [[package]]
 name = "lumit-peer"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "blake3",
  "getrandom 0.4.3",
@@ -2722,13 +2737,14 @@ dependencies = [
 
 [[package]]
 name = "lumit-project"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "blake3",
  "criterion",
  "directories",
  "lumit-core",
  "lumit-ingress",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",
@@ -2739,11 +2755,11 @@ dependencies = [
 
 [[package]]
 name = "lumit-relay"
-version = "0.11.4"
+version = "0.12.1"
 
 [[package]]
 name = "lumit-render"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "bincode",
  "blake3",
@@ -2781,7 +2797,7 @@ dependencies = [
 
 [[package]]
 name = "lumit-roto"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "serde",
  "thiserror 2.0.18",
@@ -2790,7 +2806,7 @@ dependencies = [
 
 [[package]]
 name = "lumit-scene"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "base64",
  "bevy_mikktspace",
@@ -2809,7 +2825,7 @@ dependencies = [
 
 [[package]]
 name = "lumit-script"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "interprocess",
  "lumit-core",
@@ -2830,7 +2846,7 @@ dependencies = [
 
 [[package]]
 name = "lumit-share"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "argon2",
  "blake3",
@@ -2838,6 +2854,7 @@ dependencies = [
  "getrandom 0.4.3",
  "hex",
  "lumit-core",
+ "lumit-ingress",
  "lumit-project",
  "lumit-relay",
  "miniz_oxide",
@@ -2853,18 +2870,18 @@ dependencies = [
 
 [[package]]
 name = "lumit-surface"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "midir",
 ]
 
 [[package]]
 name = "lumit-tether"
-version = "0.11.4"
+version = "0.12.1"
 
 [[package]]
 name = "lumit-text"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "blake3",
  "fontdue",
@@ -2881,7 +2898,7 @@ dependencies = [
 
 [[package]]
 name = "lumit-track"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "lumit-core",
  "serde",
@@ -2890,7 +2907,7 @@ dependencies = [
 
 [[package]]
 name = "lumit_bridge"
-version = "0.11.4"
+version = "0.12.1"
 dependencies = [
  "blake3",
  "flutter_rust_bridge",
@@ -2926,6 +2943,9 @@ dependencies = [
  "lumit-surface",
  "lumit-text",
  "lumit-track",
+ "mimalloc",
+ "objc2",
+ "objc2-foundation",
  "pbkdf2",
  "png",
  "roxmltree",
@@ -3048,6 +3068,15 @@ dependencies = [
  "wasm-bindgen",
  "web-sys",
  "windows 0.62.2",
+]
+
+[[package]]
+name = "mimalloc"
+version = "0.1.52"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2d4139bb28d14ad1facf21d5eb8825051b326e172d216b39f6d31df53cc97862"
+dependencies = [
+ "libmimalloc-sys",
 ]
 
 [[package]]
@@ -4102,9 +4131,9 @@ dependencies = [
 
 [[package]]
 name = "rustix"
-version = "1.1.4"
+version = "1.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b6fe4565b9518b83ef4f91bb47ce29620ca828bd32cb7e408f0062e9930ba190"
+checksum = "78fc28619c8989d5a51b5e9d2aa50debdfbb0ede0659b117f31a1bf800072f51"
 dependencies = [
  "bitflags 2.13.0",
  "errno",
@@ -4998,8 +5027,6 @@ dependencies = [
 [[package]]
 name = "wgpu-core"
 version = "24.0.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7f0aa306497a238d169b9dc70659105b4a096859a34894544ca81719242e1499"
 dependencies = [
  "arrayvec",
  "bit-vec",

@@ -30,6 +30,7 @@
 //   kept its own seconds — which looked exactly like the layers speeding up or
 //   slowing down.
 
+import 'dart:math' as math;
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -130,8 +131,9 @@ Future<bool> showCompSettingsFrb({
   required CompositionReference comp,
 }) async {
   final project = Provider.of<LumitState>(context, listen: false).project;
-  final was = comp.lightingLikeAfterEffects();
-  final wasDisplay = comp.blendsInDisplay();
+  final graph = comp.isNodeGraph();
+  final was = graph ? null : comp.lightingLikeAfterEffects();
+  final wasDisplay = graph ? null : comp.blendsInDisplay();
   BridgeRational? start;
   void write(
       BridgeCompSettings settings, bool? likeAfterEffects, bool? display) {
@@ -177,7 +179,9 @@ Future<bool> showCompSettingsFrb({
           if (start case final s?) comp.setStartTimecode(start: s);
         });
         if (at != null) {
-          ui.playheadFrame.value = comp.nearestFrameAtTime(time: at);
+          ui.playheadFrame.value = comp
+              .nearestFrameAtTime(time: at)
+              .clamp(0, math.max(0, comp.durationFrames() - 1));
         }
         close(true);
       },
@@ -434,20 +438,42 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
       // The list beside the field names whatever the field says, so it has to
       // follow every keystroke — not wait for the field to be submitted, which
       // would leave it naming the rate before last.
-      ..addListener(() => setState(() {}));
-    _duration = TextEditingController(
-        text: timecodeOfDuration(s.duration, s.fpsNum, s.fpsDen));
-    _start = TextEditingController(
-        text: timecodeOfDuration(
-            widget.initialStart ?? const BridgeRational(num: 0, den: 1),
-            s.fpsNum,
-            s.fpsDen));
+      ..addListener(_rateEdited);
+    _shown = _timesAt((s.fpsNum, s.fpsDen));
+    _duration = TextEditingController(text: _shown.duration);
+    _start = TextEditingController(text: _shown.start);
     _width = s.width;
     _height = s.height;
     _background = List<double>.from(s.background);
     _shutterAngle = s.shutterAngle;
     _samples = s.motionBlurSamples;
     _limit = s.motionBlurLimit;
+  }
+
+  late ({String duration, String start}) _shown;
+
+  ({String duration, String start}) _timesAt((int, int) rate) => (
+        duration:
+            timecodeOfDuration(widget.initial.duration, rate.$1, rate.$2),
+        start: timecodeOfDuration(
+            widget.initialStart ?? const BridgeRational(num: 0, den: 1),
+            rate.$1,
+            rate.$2),
+      );
+
+  (int, int) get _rate {
+    final was = (widget.initial.fpsNum, widget.initial.fpsDen);
+    return _fps.text == formatRate(was.$1, was.$2)
+        ? was
+        : parseRate(_fps.text) ?? was;
+  }
+
+  void _rateEdited() {
+    final now = _timesAt(_rate);
+    if (_duration.text == _shown.duration) _duration.text = now.duration;
+    if (_start.text == _shown.start) _start.text = now.start;
+    _shown = now;
+    setState(() {});
   }
 
   final StagedEdit _staged = StagedEdit();
@@ -496,8 +522,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
   }
 
   BridgeCompSettings _settings() {
-    final rate =
-        parseRate(_fps.text) ?? (widget.initial.fpsNum, widget.initial.fpsDen);
+    final rate = _rate;
     // Timecode first, at the rate typed above; the old `HH:MM:SS.mmm` and
     // bare-seconds forms still parse as a courtesy. A duration that cannot be
     // read at all is the one that was already there rather than a comp of no
@@ -803,8 +828,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
       );
 
   Widget _durationRow(LumitTheme t) {
-    final rate =
-        parseRate(_fps.text) ?? (widget.initial.fpsNum, widget.initial.fpsDen);
+    final rate = _rate;
     final frames = framesOfTimecode(_duration.text, rate.$1, rate.$2);
     final seconds = rate.$1 == 0 ? 0.0 : (frames ?? 0) * rate.$2 / rate.$1;
     return Row(
@@ -848,6 +872,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
                 details.globalPosition,
                 current: PickedColour(
                     _background[0], _background[1], _background[2]),
+                linear: true,
                 onPicked: (picked) => setState(() =>
                     _background = [picked.r, picked.g, picked.b, 1.0]),
               ),
@@ -930,20 +955,13 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
         minHeight: compRowHeight,
       );
 
-  Color get _backgroundColour => Color.fromARGB(
-        255,
-        (_background[0].clamp(0.0, 1.0) * 255).round(),
-        (_background[1].clamp(0.0, 1.0) * 255).round(),
-        (_background[2].clamp(0.0, 1.0) * 255).round(),
-      );
+  PickedColour get _backgroundPicked =>
+      PickedColour(_background[0], _background[1], _background[2]);
 
-  String get _backgroundHex {
-    String two(int i) => (_background[i].clamp(0.0, 1.0) * 255)
-        .round()
-        .toRadixString(16)
-        .padLeft(2, '0');
-    return '#${two(0)}${two(1)}${two(2)}';
-  }
+  Color get _backgroundColour => _backgroundPicked.onScreen.clipped;
+
+  String get _backgroundHex =>
+      '#${formatHex(_backgroundColour).toLowerCase()}';
 
   /// The colour is chosen here and written when the dialog is, like every other
   /// field: nothing this dialog asks about lands before its button is pressed.
@@ -952,7 +970,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
     showColourPicker(
       context: context,
       position: position,
-      initial: PickedColour.of(_backgroundColour),
+      initial: _backgroundPicked,
       presets: t.backgroundPresets,
       linear: true,
       onCommit: (picked) => setState(() {

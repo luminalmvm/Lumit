@@ -16,6 +16,7 @@ import 'package:provider/provider.dart';
 import '../l10n/strings.dart';
 import '../shell/menu_layer_frb.dart' show selectedEntries;
 import '../state/playhead_drag.dart';
+import '../state/source_asks.dart';
 import '../state/timecode.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -63,6 +64,7 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
   /// The footage's own rate by layer id, which the source clock counts in, as
   /// the Retime row's does. Asked once per layer.
   final Map<Object, (int, int)?> _rates = {};
+  final SourceAsks _asks = SourceAsks();
 
   (int, int) _rateOf(BridgeLayerEntry entry) =>
       _rates[entry.layer.internallayerId] ?? _ui.model.fpsExact;
@@ -80,7 +82,7 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
     if (first == null) return;
     final id = first.layer.internallayerId;
     final source = first.info.source;
-    if (!_rates.containsKey(id)) {
+    if (_asks.due(context, first)) {
       _rates[id] = null;
       if (source is ItemReference_Footage) {
         source.field0.mediaInfo().then((info) {
@@ -456,7 +458,7 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
                                           .replaceAll(
                                               l10n.unitSymbolPercent, '')
                                           .trim());
-                                      if (v != null && v > 0) onSpeed(v);
+                                      if (v != null && v.isFinite) onSpeed(v);
                                     },
                                   ),
                                 )

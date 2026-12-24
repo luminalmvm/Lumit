@@ -3,6 +3,7 @@
 // default changed where the setting lives is changed here too. The few the
 // engine keeps are written as the engine ships them.
 
+import '../src/rust/api/keymap.dart';
 import 'settings.dart';
 import 'workspace.dart';
 
@@ -54,6 +55,14 @@ final Map<String, Object?> shippedSettings = () {
     'settings-tool-options-beside': i.toolOptionsBeside,
     'settings-range-sliders': i.rangeSliders,
     'settings-command-box': i.commandBox,
+    'settings-own-title-bar': false,
+    'keymap-wheel-zoomTime': BridgeWheelModifier.ctrl,
+    'keymap-wheel-scrollSideways': BridgeWheelModifier.shift,
+    'keymap-wheel-zoomValues': BridgeWheelModifier.alt,
+    'keymap-wheel-dropperSample': BridgeWheelModifier.shift,
+    'keymap-wheel-cameraDolly': BridgeWheelModifier.alt,
+    'keymap-drag-break-handles': BridgeHandleModifier.alt,
+    'keymap-drag-cut': i.cutVegasDrags,
     'settings-icon-set': i.iconSet,
     'settings-project-thumbnails': i.projectThumbnails,
     'settings-layer-names-on-bars': i.layerNamesOnBars,
@@ -101,6 +110,10 @@ final Map<String, Object?> shippedSettings = () {
     'settings-notify-exports': w.notifyExports,
     'settings-playback-mode': p.playback,
     'settings-full-res-drags': p.fullResDragPreviews,
+    'settings-drag-limit': p.dragResolutionLimit,
+    'settings-wireframe-drags': p.wireframeDrags,
+    'settings-decode-at-shown-size': p.decodeAtShownSize,
+    'settings-caps-lock-suspends': p.capsLockSuspends,
     'settings-hardware-decode': p.hardwareDecode,
     'settings-plugins-on-card': true,
   };

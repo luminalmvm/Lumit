@@ -406,6 +406,8 @@ const MAX_RESIDUAL_PX: f32 = 1.0;
 
 const SNAP_PX: f32 = 1e-3;
 
+const SETTLED: f32 = 1e-5;
+
 fn solve(p: &MeshWarpParams, mut u: f32, mut v: f32, tx: f32, ty: f32) -> (f32, f32) {
     for _ in 0..p.steps {
         let (s, du, dv) = surface(p, u, v);
@@ -416,8 +418,13 @@ fn solve(p: &MeshWarpParams, mut u: f32, mut v: f32, tx: f32, ty: f32) -> (f32, 
             break;
         }
         let inv = 1.0 / det;
-        u -= (fx * dv[1] - fy * dv[0]) * inv;
-        v -= (du[0] * fy - du[1] * fx) * inv;
+        let step_u = (fx * dv[1] - fy * dv[0]) * inv;
+        let step_v = (du[0] * fy - du[1] * fx) * inv;
+        u -= step_u;
+        v -= step_v;
+        if step_u.abs().max(step_v.abs()) < SETTLED {
+            break;
+        }
     }
     (u, v)
 }

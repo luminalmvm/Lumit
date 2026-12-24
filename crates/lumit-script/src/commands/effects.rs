@@ -156,7 +156,11 @@ pub(super) fn effect_json(index: usize, e: &EffectInstance, offset: Rational) ->
                 ),
                 EffectValue::Bool(on) => ("bool", json!(on)),
                 EffectValue::Choice(n) => ("choice", json!(n)),
-                EffectValue::Seed(n) => ("seed", json!(n)),
+                EffectValue::Seed(n) => (
+                    "seed",
+                    p.keyed_seed()
+                        .map_or(json!(n), |keys| animation_json(keys, offset)),
+                ),
                 EffectValue::Shape(points) => ("shape", json!(points)),
                 EffectValue::Text(text) => ("text", json!(text)),
                 EffectValue::File(file) => ("file", json!(file.path_at(0.0))),
@@ -389,6 +393,7 @@ pub(super) fn add(host: &dyn Host, a: AddArgs) -> Result<Value, ScriptError> {
     if let Owner::Layer(layer) = target.owner {
         fx::builtins::point_self_layer_params_at(&mut instance, layer.id);
         fx::builtins::spread_on_art(&mut instance, &layer.kind);
+        lumit_core::scene_layer::start_on(&layer.kind, &mut instance);
     }
     instance.custom_name = a.name;
     let id = instance.id;
@@ -770,8 +775,9 @@ fn set_own(
         }
         Change::Expression(text) => {
             let values: Vec<f64> = channels.iter().map(|p| underneath(p)).collect();
+            let mut seed = None;
             for (axis, p) in channels.into_iter().enumerate() {
-                *p = expressed(p, &text, &values, axis);
+                *p = expressed(p, &text, &values, axis, &mut seed);
             }
         }
     }

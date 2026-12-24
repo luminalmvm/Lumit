@@ -97,6 +97,7 @@ mod grid_lines;
 mod haze;
 pub mod headless;
 mod library_luts;
+mod made_ahead;
 pub mod media_index;
 pub mod mix;
 pub mod model;
@@ -125,6 +126,8 @@ pub mod sim;
 pub mod source;
 pub mod stabilise;
 pub mod standin;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod stills;
 pub mod track;
 mod trails;
 pub mod voice;

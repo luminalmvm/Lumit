@@ -58,7 +58,7 @@ fn run(shared: &Shared, rx: &Receiver<Msg>, tx: &SyncSender<Msg>) {
     };
     let mut midi = Midi::default();
     let mut want: Vec<String> = Vec::new();
-    let mut open: Vec<(String, MidiInputConnection<()>)> = Vec::new();
+    let mut open: Vec<(MidiInputPort, String, MidiInputConnection<()>)> = Vec::new();
     let mut next_poll = Instant::now();
     let mut events = Vec::new();
     loop {
@@ -86,20 +86,40 @@ fn run(shared: &Shared, rx: &Receiver<Msg>, tx: &SyncSender<Msg>) {
                 .into_iter()
                 .filter_map(|port| lister.port_name(&port).ok().map(|name| (port, name)))
                 .collect();
+            let ports = told_apart(ports);
             shared.set_ports(ports.iter().map(|(_, name)| name.clone()).collect());
             // Dropping a connection closes its port.
-            open.retain(|(name, _)| {
-                want.contains(name) && ports.iter().any(|(_, there)| there == name)
+            open.retain(|(port, name, _)| {
+                want.contains(name) && ports.iter().any(|(at, there)| at == port && there == name)
             });
             for (port, name) in &ports {
-                if want.contains(name) && !open.iter().any(|(held, _)| held == name) {
+                if want.contains(name) && !open.iter().any(|(_, held, _)| held == name) {
                     if let Some(connection) = connect(port, name, tx) {
-                        open.push((name.clone(), connection));
+                        open.push((port.clone(), name.clone(), connection));
                     }
                 }
             }
         }
     }
+}
+
+fn told_apart<P>(ports: Vec<(P, String)>) -> Vec<(P, String)> {
+    let mut seen: Vec<String> = ports.iter().map(|(_, name)| name.clone()).collect();
+    let mut first = std::collections::HashSet::new();
+    ports
+        .into_iter()
+        .map(|(port, name)| {
+            if first.insert(name.clone()) {
+                return (port, name);
+            }
+            let free = (2..)
+                .map(|n| format!("{name} {n}"))
+                .find(|n| !seen.contains(n))
+                .unwrap_or(name);
+            seen.push(free.clone());
+            (port, free)
+        })
+        .collect()
 }
 
 fn connect(
@@ -136,4 +156,15 @@ fn connect(
             (),
         )
         .ok()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn two_controllers_of_one_name_are_told_apart() {
+        let names = ["Pad", "Keys", "Pad", "Pad 2", "Pad"];
+        let ports = names.iter().map(|n| ((), (*n).to_owned())).collect();
+        let named: Vec<_> = super::told_apart(ports).into_iter().map(|p| p.1).collect();
+        assert_eq!(named, ["Pad", "Keys", "Pad 3", "Pad 2", "Pad 4"]);
+    }
 }

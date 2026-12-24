@@ -4,7 +4,7 @@ use lumit_core::text::GlyphXform;
 use zeno::{Point, Transform};
 
 use super::{animated, columns, face_of, lay, respace, Run};
-use crate::animated::{animator_margin, beyond, joined};
+use crate::animated::{animator_margin, beyond, joined, spread};
 use crate::TextBlock;
 
 /// [`crate::animated::overhang`] for a styled block. Each letter is taken as
@@ -41,7 +41,7 @@ pub(crate) fn overhang(block: &TextBlock<'_>, xforms: &[GlyphXform]) -> [u32; 4]
         let (x0, x1) = (-pad, glyph.advance + pad);
         for (cx, cy) in [(x0, top), (x1, top), (x0, bottom), (x1, bottom)] {
             let p = matrix.transform_point(Point::new(cx, cy));
-            ink = joined(ink, [p.x, p.y, p.x, p.y]);
+            ink = joined(ink, spread([p.x, p.y, p.x, p.y], x.blur));
         }
     }
     columns::grown(&laid, beyond(ink, size))

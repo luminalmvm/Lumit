@@ -13,7 +13,25 @@ pub(super) struct Mask {
     pub(super) disabled: bool,
     /// Photoshop drew this from the layer's vector mask.
     pub(super) rendered: bool,
-    pub(super) soft: (u8, f64),
+    pub(super) own: Softness,
+    pub(super) vector: Softness,
+    pub(super) channel: i16,
+    painted: Option<(Rect, u8, bool)>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Softness {
+    pub(super) density: u8,
+    pub(super) feather: f64,
+}
+
+impl Default for Softness {
+    fn default() -> Self {
+        Self {
+            density: 255,
+            feather: 0.0,
+        }
+    }
 }
 
 impl Mask {
@@ -21,40 +39,62 @@ impl Mask {
         let rect = r.rect()?;
         let default = r.u8()?;
         let flags = r.u8()?;
+        let painted = if r.pos()? + 18 <= end {
+            let (flags, default) = (r.u8()?, r.u8()?);
+            Some((r.rect()?, default, flags & 0x02 != 0))
+        } else {
+            None
+        };
+        let (own, vector) = soft(r, flags, end).unwrap_or_default();
         Ok(Self {
             rect,
             default,
             disabled: flags & 0x02 != 0,
             rendered: flags & 0x08 != 0,
-            soft: soft(r, flags, end).unwrap_or((255, 0.0)),
+            own,
+            vector,
+            channel: -2,
+            painted,
         })
+    }
+
+    pub(super) fn undraw(&mut self, kept: bool) {
+        self.rendered = false;
+        match self.painted.filter(|_| kept) {
+            Some((rect, default, disabled)) => {
+                (self.rect, self.default, self.disabled) = (rect, default, disabled);
+                self.channel = -3;
+            }
+            None => self.disabled = true,
+        }
     }
 }
 
-fn soft<R: Read + Seek>(r: &mut Reader<R>, flags: u8, end: u64) -> Result<(u8, f64), MediaError> {
+fn soft<R: Read + Seek>(
+    r: &mut Reader<R>,
+    flags: u8,
+    end: u64,
+) -> Result<(Softness, Softness), MediaError> {
     if flags & 0x10 == 0 {
-        return Ok((255, 0.0));
-    }
-    if r.pos()? + 18 <= end {
-        r.skip(18)?;
+        return Ok(Default::default());
     }
     let params = r.u8()?;
-    if params & 0x01 != 0 {
-        r.u8()?;
-    }
-    if params & 0x02 != 0 {
-        r.skip(8)?;
-    }
-    let density = if params & 0x04 != 0 { r.u8()? } else { 255 };
-    let feather = if params & 0x08 != 0 {
-        f64::from_be_bytes(r.array()?)
-    } else {
-        0.0
+    let mut read = |density: u8, feather: u8| -> Result<Softness, MediaError> {
+        Ok(Softness {
+            density: if params & density != 0 { r.u8()? } else { 255 },
+            feather: if params & feather != 0 {
+                f64::from_be_bytes(r.array()?)
+            } else {
+                0.0
+            },
+        })
     };
-    if r.pos()? > end || !(0.0..=1000.0).contains(&feather) {
-        return Ok((255, 0.0));
+    let both = (read(0x01, 0x02)?, read(0x04, 0x08)?);
+    let sound = |s: Softness| (0.0..=1000.0).contains(&s.feather);
+    if r.pos()? > end || !sound(both.0) || !sound(both.1) {
+        return Ok(Default::default());
     }
-    Ok((density, feather))
+    Ok(both)
 }
 
 /// A layer's vector mask: an outline that shows the layer inside it.
@@ -107,7 +147,7 @@ const MAX_KNOTS: u64 = 1 << 16;
 pub(super) fn vector_outline<R: Read + Seek>(
     r: &mut Reader<R>,
     end: u64,
-    soft: Option<(u8, f64)>,
+    soft: Option<Softness>,
 ) -> Result<(VectorMask, bool), MediaError> {
     // A version, then the switches.
     r.u32()?;
@@ -152,7 +192,7 @@ pub(super) fn vector_outline<R: Read + Seek>(
         }
     }
     paths.retain(|path| !path.knots.is_empty());
-    let (density, feather) = soft.unwrap_or((255, 0.0));
+    let Softness { density, feather } = soft.unwrap_or_default();
     let mask = VectorMask {
         inverted: flags & 0x01 != 0,
         paths,

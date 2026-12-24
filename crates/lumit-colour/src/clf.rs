@@ -369,6 +369,7 @@ fn cdl_op(what: &str, node: &Node) -> Result<Op> {
     node.require_float_depths(what)?;
     let style = node.style();
     let (dir, clamp) = match style {
+        "" if node.kind == "ColorCorrection" => (Direction::Forward, false),
         "Fwd" | "" => (Direction::Forward, true),
         "Rev" => (Direction::Inverse, true),
         "FwdNoClamp" => (Direction::Forward, false),
@@ -407,8 +408,8 @@ const PROCESS_NODES: [&str; 8] = [
 ];
 
 /// Elements that carry information rather than maths, and are skipped. The
-/// last four are the ASC CDL file wrappers.
-const IGNORED: [&str; 10] = [
+/// last six are the ASC CDL file's own.
+const IGNORED: [&str; 12] = [
     "ProcessList",
     "Description",
     "InputDescriptor",
@@ -419,6 +420,8 @@ const IGNORED: [&str; 10] = [
     "ColorDecisionList",
     "ColorDecision",
     "InputDescription",
+    "ViewingDescription",
+    "MediaRef",
 ];
 
 pub fn parse_clf(what: &str, text: &str) -> Result<Chain> {

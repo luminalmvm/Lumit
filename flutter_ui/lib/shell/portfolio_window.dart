@@ -1,3 +1,4 @@
+import '../state/os_keys.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -223,8 +224,11 @@ class _PortfolioWindowState extends State<PortfolioWindow> {
 
   void _address({bool publish = false, String? password}) =>
       _back(showPortfolioAddress(
-          context, _p, _below(_addressKey), (w) => _say(w),
+          context, _p, _below(_addressKey), (w) => _say(w), _sayPublished,
           publish: publish, password: password));
+
+  void _sayPublished() =>
+      _say(l10n.portfolioPublished, action: l10n.reviewCopyLink, onTap: _copy);
 
   Future<void> _publish() async {
     if (_p.page?.subdomain == null) return _address(publish: true);
@@ -239,7 +243,7 @@ class _PortfolioWindowState extends State<PortfolioWindow> {
       return _say(portfolioErrorText(why));
     }
     setState(() => _published = true);
-    _say(l10n.portfolioPublished, action: l10n.reviewCopyLink, onTap: _copy);
+    _sayPublished();
     await Future<void>.delayed(const Duration(milliseconds: 900));
     if (mounted) {
       setState(() {
@@ -499,8 +503,9 @@ class _PortfolioWindowState extends State<PortfolioWindow> {
   }
 
   void _move(int at, int by) {
-    final to = (at + by).clamp(0, _p.items.length - 1);
-    if (to == at) return;
+    var to = at + by;
+    if (to == portfolioLead(_p.items)) to += by.sign;
+    if (to == at || to < 0 || to >= _p.items.length) return;
     _go(() => _p.move(at, to));
     setState(() => _chosen = to);
   }
@@ -553,7 +558,7 @@ class _PortfolioWindowState extends State<PortfolioWindow> {
     }
     if (_typing || !_editable) return KeyEventResult.ignored;
     final keys = HardwareKeyboard.instance;
-    if (keys.isControlPressed) return KeyEventResult.ignored;
+    if (ctrlHeld()) return KeyEventResult.ignored;
     final k = event.logicalKey;
     final items = _p.items;
     final order = _readingOrder();
@@ -562,6 +567,7 @@ class _PortfolioWindowState extends State<PortfolioWindow> {
         k == LogicalKeyboardKey.arrowLeft || k == LogicalKeyboardKey.arrowUp;
     final on =
         k == LogicalKeyboardKey.arrowRight || k == LogicalKeyboardKey.arrowDown;
+    if (event is KeyRepeatEvent && !back && !on) return KeyEventResult.ignored;
     if ((back || on) && keys.isAltPressed && chosen != null) {
       if (chosen == portfolioLead(items)) return KeyEventResult.handled;
       final row = _rows[chosen];
@@ -605,7 +611,7 @@ class _PortfolioWindowState extends State<PortfolioWindow> {
         _rename(chosen);
       case LogicalKeyboardKey.keyF:
         _feature(chosen);
-      case LogicalKeyboardKey.delete:
+      case LogicalKeyboardKey.delete || LogicalKeyboardKey.backspace:
         _remove(chosen);
       case LogicalKeyboardKey.f10 when keys.isShiftPressed:
         final box = _keys[chosen]?.currentContext;

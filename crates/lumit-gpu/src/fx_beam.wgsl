@@ -37,6 +37,13 @@ struct Params {
 @group(0) @binding(2) var dst: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(3) var<uniform> p: Params;
 
+fn crossed(x: f32, half_w: f32) -> f32 {
+    let wide = max(p.soft * 0.5 * half_w, 1e-3);
+    let past = max(abs(x) - (1.0 - p.soft) * half_w, 0.0);
+    let t = min(past, wide);
+    return sign(x) * (t * t * 0.5 / wide + past - t);
+}
+
 @compute @workgroup_size(8, 8)
 fn beam(@builtin(global_invocation_id) gid: vec3<u32>) {
     let size = vec2<i32>(textureDimensions(src));
@@ -57,9 +64,11 @@ fn beam(@builtin(global_invocation_id) gid: vec3<u32>) {
         let f = (s - p.u0) * p.inv_span;
         let half_w = p.half0 + (p.half1 - p.half0) * f;
         // The crossover takes the rim's INNER HALF, so the outside colour is a
-        // band rather than a hairline at the last antialiased pixel.
-        let k = clamp((r / max(half_w, 1e-3) - (1.0 - p.soft)) / (p.soft * 0.5), 0.0, 1.0);
-        cov = clamp(half_w + 0.5 - r, 0.0, 1.0);
+        // band. Both it and the edge are averaged over the pixel.
+        let least = max(r - 0.5, -half_w);
+        let most = min(r + 0.5, half_w);
+        cov = clamp(most - least, 0.0, 1.0);
+        let k = clamp((crossed(most, half_w) - crossed(least, half_w)) / max(most - least, 1e-3), 0.0, 1.0);
         colour = (p.inside.rgb + (p.outside.rgb - p.inside.rgb) * k) * cov;
     }
     let keep = (1.0 - cov) * p.composite;

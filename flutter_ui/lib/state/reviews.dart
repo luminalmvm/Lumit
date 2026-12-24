@@ -456,6 +456,7 @@ List<({int start, int end, bool me})> reviewMentions(
 enum SendStage { exporting, uploading, done, failed }
 
 class ReviewSend {
+  final String title;
   SendStage stage;
 
   /// Frames exported of the frames there are, then bytes sent of the file.
@@ -469,6 +470,7 @@ class ReviewSend {
   String? failure;
 
   ReviewSend({
+    required this.title,
     this.stage = SendStage.exporting,
     this.done = 0,
     this.total = 0,
@@ -624,7 +626,7 @@ class ReviewsState extends ChangeNotifier {
   WebSocket? _live;
   HttpClient? _upload;
   bool _started = false, _gone = false, _cancel = false;
-  String? _who;
+  String? _who, _sender;
 
   /// Begin talking to the server: follow the account, and look for new
   /// comments now and then. Not called by a test, which keeps a test run
@@ -699,8 +701,10 @@ class ReviewsState extends ChangeNotifier {
   void _save() {
     try {
       _file.parent.createSync(recursive: true);
-      _file.writeAsStringSync(const JsonEncoder.withIndent('  ')
-          .convert({'accounts': _known, 'links': _kept}));
+      writeWhole(
+          _file,
+          const JsonEncoder.withIndent('  ')
+              .convert({'accounts': _known, 'links': _kept}));
     } catch (_) {
       // A disk that will not take it forgets what was seen, and nothing else.
     }
@@ -925,7 +929,7 @@ class ReviewsState extends ChangeNotifier {
     // The first try comes straight after a read, so there is nothing new.
     if (refused && tries > 0) await _read(id);
     if (_gone || look != _look) return;
-    _retry = Timer(Duration(seconds: math.min(30, 2 << tries)),
+    _retry = Timer(Duration(seconds: math.min(30, 2 << math.min(tries, 4))),
         () => _listen(id, joined ? 1 : tries + 1, look));
   }
 
@@ -1393,8 +1397,9 @@ class ReviewsState extends ChangeNotifier {
         sending!.stage != SendStage.failed) {
       return;
     }
-    final send = sending = ReviewSend(total: end - start);
+    final send = sending = ReviewSend(title: title, total: end - start);
     _cancel = false;
+    _sender = account.account?.id;
     notifyListeners();
     Directory? folder;
     // The link and version the server has made room for, until it is whole.
@@ -1461,6 +1466,7 @@ class ReviewsState extends ChangeNotifier {
         ..done = 0
         ..total = size;
       notifyListeners();
+      _stopIfCancelled();
       final made = await account.call('POST', '/v1/reviews', body: {
         'review': into?.id,
         'title': title.trim(),
@@ -1551,6 +1557,7 @@ class ReviewsState extends ChangeNotifier {
 
   void _stopIfCancelled() {
     if (_cancel || _gone) throw const _Stopped('cancelled');
+    if (account.account?.id != _sender) throw const _Stopped('other_account');
   }
 
   /// Run the export and come back when the file is written.

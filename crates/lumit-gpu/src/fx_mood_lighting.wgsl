@@ -29,8 +29,7 @@ struct Params {
     flags: u32,                 // bit 0 Perlin, bit 1 Turbulent
     inv_scale_y: f32,           // 1 ÷ pool size down
     block: u32,                 // pixels a side of the square the field is read once for
-    _pad0: f32,
-    _pad1: f32,
+    corner: vec2<u32>,
 };
 
 const NT_ROWS: u32 = 10u;
@@ -66,6 +65,14 @@ fn unpremult(c: vec4<f32>) -> vec3<f32> {
     return vec3<f32>(0.0);
 }
 
+// Each pixel reads the field at the centre of its block, counted from the
+// layer's own corner. A block of one is the pixel's own centre.
+fn field_at(xy: vec2<u32>) -> vec2<f32> {
+    let lift = (p.corner + p.block - 1u) / p.block * p.block;
+    let block = (xy + lift - p.corner) / p.block * p.block;
+    return vec2<f32>(block) - vec2<f32>(lift) + f32(p.block) * 0.5;
+}
+
 @compute @workgroup_size(8, 8)
 fn mood_lighting(
     @builtin(global_invocation_id) gid: vec3<u32>,
@@ -75,11 +82,8 @@ fn mood_lighting(
     let base = select(NC_NOISE_VALUE, NC_NOISE_PERLIN, (p.flags & 1u) != 0u);
     let tiles = NcTiles(p.seed, base, p.octaves, p.cycle, p.inv_scale_z_int_con.y, p.lacunarity, vec2<f32>(0.0));
     let inv = vec2<f32>(p.inv_scale_z_int_con.x, p.inv_scale_y);
-    // Each pixel reads the field at the centre of its block. A block of one is
-    // the pixel's own centre.
-    let half = f32(p.block) * 0.5;
-    let low = (vec2<f32>(tile.xy * 8u / p.block * p.block) + half) * inv;
-    let high = (vec2<f32>((tile.xy * 8u + 7u) / p.block * p.block) + half) * inv;
+    let low = field_at(tile.xy * 8u) * inv;
+    let high = field_at(tile.xy * 8u + 7u) * inv;
     nt_fill(tiles, 0u, lane, min(low, high), max(low, high));
     workgroupBarrier();
     let size = vec2<i32>(textureDimensions(src));
@@ -98,7 +102,7 @@ fn mood_lighting(
         intensity = matte_toward(intensity, 0.0, k);
         contrast = matte_toward(contrast, 1.0, k);
     }
-    let at = (vec2<f32>(gid.xy / p.block * p.block) + half) * inv;
+    let at = field_at(gid.xy) * inv;
     let n = nt_fractal(tiles, 0u, at, p.gain, (p.flags & 2u) != 0u);
     // The field, spread to fill 0..1: a Perlin sum rarely reaches its own ends,
     // and a light that never arrives is not a light.

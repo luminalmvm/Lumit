@@ -8,6 +8,7 @@ pub(super) fn own_shutter_average(
     lp: &CompLayerPixels,
     lt: f64,
 ) -> Arc<Vec<u8>> {
+    let _on = lumit_core::expression::OnLayer::of(layer, lt);
     let offsets = match lumit_core::fx::temporal::stack_accumulation_mb(
         &layer.effects,
         layer.switches.fx,
@@ -37,6 +38,16 @@ pub(super) fn own_shutter_average(
         }
     }
     let count = offsets.len() as u32;
+    let solid = |m: &[u8]| {
+        m.par_chunks(SHUTTER_RUN)
+            .all(|m| m[3..].iter().step_by(4).all(|a| *a == u8::MAX))
+    };
+    if moments.iter().map(|(_, times)| times).sum::<u32>() != count
+        || !solid(&lp.rgba)
+        || !moments.iter().all(|(m, _)| solid(m))
+    {
+        return wide_average(lp, &offsets, mix);
+    }
     let mean: Vec<u8> = (0..=255 * count)
         .map(|s| ((s + count / 2) / count) as u8)
         .collect();
@@ -64,16 +75,22 @@ pub(super) fn own_shutter_average(
 }
 
 fn wide_average(lp: &CompLayerPixels, offsets: &[f64], mix: f64) -> Arc<Vec<u8>> {
-    let deep = lp.format == lumit_media::decode::PixelFormat::Srgb16;
-    let bytes = if deep { 2 } else { 4 };
-    let read = |v: &[u8]| {
-        if deep {
-            f32::from(u16::from_le_bytes([v[0], v[1]]))
-        } else {
-            f32::from_le_bytes([v[0], v[1], v[2], v[3]])
-        }
+    use lumit_media::decode::PixelFormat;
+    let format = lp.format;
+    let bytes = format.bytes_per_px() / 4;
+    let read = |v: &[u8]| match format {
+        PixelFormat::Srgb8 => f32::from(v[0]),
+        PixelFormat::Srgb16 => f32::from(u16::from_le_bytes([v[0], v[1]])),
+        PixelFormat::LinearF32 => f32::from_le_bytes([v[0], v[1], v[2], v[3]]),
     };
-    let moments: Vec<_> = offsets
+    let write = |v: &mut [u8], value: f32| match format {
+        PixelFormat::Srgb8 => v[0] = value.round() as u8,
+        PixelFormat::Srgb16 => v.copy_from_slice(&(value.round() as u16).to_le_bytes()),
+        PixelFormat::LinearF32 => v.copy_from_slice(&value.to_le_bytes()),
+    };
+    let mix = mix.clamp(0.0, 1.0) as f32;
+    let count = offsets.len() as f32;
+    let mut moments: Vec<(&[u8], f32)> = offsets
         .iter()
         .filter_map(|off| {
             match lp
@@ -82,41 +99,44 @@ fn wide_average(lp: &CompLayerPixels, offsets: &[f64], mix: f64) -> Arc<Vec<u8>>
                 .find(|(o, _)| o.to_bits() == off.to_bits())
             {
                 Some((_, None)) => None,
-                Some((_, Some(m))) if m.format == lp.format && m.rgba.len() == lp.rgba.len() => {
-                    Some(m.rgba.as_slice())
+                Some((_, Some(m))) if m.format == format && m.rgba.len() == lp.rgba.len() => {
+                    Some((m.rgba.as_slice(), mix))
                 }
-                _ => Some(lp.rgba.as_slice()),
+                _ => Some((lp.rgba.as_slice(), mix)),
             }
         })
         .collect();
-    let count = offsets.len() as f32;
-    let mix = mix.clamp(0.0, 1.0) as f32;
-    let mut out = lp.rgba.as_ref().clone();
-    const RUN: usize = 4096;
+    if mix < 1.0 {
+        moments.push((lp.rgba.as_slice(), (1.0 - mix) * count));
+    }
+    const RUN: usize = 1024;
+    let mut out = vec![0u8; lp.rgba.len()];
     let run = |(i, dst): (usize, &mut [u8])| {
-        let start = i * bytes * RUN;
-        let mut sum = [0.0f32; RUN];
-        for moment in &moments {
+        let start = i * bytes * 4 * RUN;
+        let mut sum = [[0.0f32; 4]; RUN];
+        for (moment, weight) in &moments {
             let src = &moment[start..start + dst.len()];
-            for (s, v) in sum.iter_mut().zip(src.chunks_exact(bytes)) {
-                *s += read(v);
+            for (sum, px) in sum.iter_mut().zip(src.chunks_exact(bytes * 4)) {
+                let alpha = read(&px[bytes * 3..]) * weight;
+                for (s, v) in sum.iter_mut().zip(px.chunks_exact(bytes).take(3)) {
+                    *s += read(v) * alpha;
+                }
+                sum[3] += alpha;
             }
         }
-        for (v, s) in dst.chunks_exact_mut(bytes).zip(&sum) {
-            let average = *s / count;
-            let value = if mix >= 1.0 {
-                average
-            } else {
-                read(v) * (1.0 - mix) + average * mix
-            };
-            if deep {
-                v.copy_from_slice(&(value.round() as u16).to_le_bytes());
-            } else {
-                v.copy_from_slice(&value.to_le_bytes());
+        for (px, sum) in dst.chunks_exact_mut(bytes * 4).zip(&sum) {
+            let [colour @ .., alpha] = sum;
+            if *alpha > 0.0 {
+                for (v, c) in px.chunks_exact_mut(bytes).zip(colour) {
+                    write(v, c / alpha);
+                }
+                write(&mut px[bytes * 3..], alpha / count);
             }
         }
     };
-    out.par_chunks_mut(bytes * RUN).enumerate().for_each(run);
+    out.par_chunks_mut(bytes * 4 * RUN)
+        .enumerate()
+        .for_each(run);
     Arc::new(out)
 }
 
@@ -124,12 +144,8 @@ pub(super) fn mask_over(
     layer: &lumit_core::model::Layer,
     (w, h): (u32, u32),
     lt: f64,
-) -> Option<(Vec<u8>, u32, u32)> {
-    (!layer.masks.is_empty()).then(|| {
-        let (fw, fh) = (f64::from(w), f64::from(h));
-        let coverage = lumit_core::mask::combined_coverage(&layer.masks, w, h, fw, fh, lt);
-        (crate::export::mask_rgba(&coverage), w, h)
-    })
+) -> Option<(crate::draw::Bytes, u32, u32)> {
+    (!layer.masks.is_empty()).then(|| super::kept_raster::coverage(&layer.masks, (w, h), lt))
 }
 
 /// The neighbour below-stacks a temporal effect on an **adjustment** layer
@@ -158,7 +174,7 @@ pub(super) fn adjustment_flow_below(
     frame_t: f64,
     pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &CompLayerPixels>,
     visited: &mut Vec<uuid::Uuid>,
-    clone: ((u32, u32), Option<lumit_core::group::retime::On>),
+    clone: ((u32, u32), Option<lumit_core::group::retime::On>, f32),
     keys: Option<&dyn crate::cache::NestedKeyer>,
 ) -> Vec<(
     i32,
@@ -195,6 +211,7 @@ pub(super) fn adjustment_flow_below(
                 visited,
                 clone,
                 keys,
+                false,
             );
             (offset, draws, camera, measure)
         })
@@ -287,6 +304,7 @@ pub(super) fn pixels_at_moment<'a>(
 /// effect that is not sampled in time at the frame's own time. A stack that
 /// asks for none of those is the same either way.
 pub(super) fn plain_stack(layer: &lumit_core::model::Layer, lt: f64) -> bool {
+    let _on = lumit_core::expression::OnLayer::of(layer, lt);
     let fx_on = layer.switches.fx;
     let fx = &layer.effects;
     fx.iter().chain(&layer.styles).all(|e| e.sample_temporally)
@@ -299,6 +317,17 @@ pub(super) fn plain_stack(layer: &lumit_core::model::Layer, lt: f64) -> bool {
                 e.effect.match_name.as_str(),
                 "clone_to_points" | "node_graph"
             )
+        })
+}
+
+fn shows_other_moments(layer: &lumit_core::model::Layer) -> bool {
+    layer.switches.fx
+        && layer.effects.iter().filter(|e| e.enabled).any(|e| {
+            let name = e.effect.match_name.as_str();
+            matches!(name, "clone_to_points" | "particulate")
+                || lumit_core::fx::catalogue::BUILTIN_DEFS
+                    .get(name)
+                    .is_some_and(|def| def.shows_own_moments())
         })
 }
 
@@ -318,7 +347,7 @@ pub(super) fn rebuilt_as_itself(
     t: f64,
     frame_t: f64,
     pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &CompLayerPixels>,
-    depth: u32,
+    (depth, shown_apart): (u32, bool),
 ) -> bool {
     use lumit_core::model::LayerKind;
     // A node graph files its clips under its own boxes, a group's effects
@@ -335,10 +364,12 @@ pub(super) fn rebuilt_as_itself(
     }
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
     let offset = crate::plan::moment_offset(t, frame_t, dt);
-    let any_solo = comp.layers.iter().any(|l| l.switches.solo);
+    let any_solo = lumit_core::model::any_picture_solo(comp);
     let occluder = lumit_core::occlusion::occluder_index(doc, comp, t);
+    let shown_apart = shown_apart || comp.layers.iter().any(shows_other_moments);
     comp.layers.iter().enumerate().all(|(idx, layer)| {
-        if layer.audio_only || t < layer.in_point.0.to_f64() || t >= layer.out_point.0.to_f64() {
+        let in_span = t >= layer.in_point.0.to_f64() && t < layer.out_point.0.to_f64();
+        if layer.audio_only || !(in_span || shown_apart) {
             return true;
         }
         let drawn = layer.switches.visible
@@ -350,7 +381,11 @@ pub(super) fn rebuilt_as_itself(
             .map(|lp| lp.placed_at(t, frame_t));
         // Not drawn and nothing fetched for it: no layer reads it either, so
         // it is nothing in both.
-        if !drawn && fetched.is_none() && !matches!(layer.kind, LayerKind::Precomp { .. }) {
+        if !shown_apart
+            && !drawn
+            && fetched.is_none()
+            && !matches!(layer.kind, LayerKind::Precomp { .. })
+        {
             return true;
         }
         let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
@@ -363,6 +398,7 @@ pub(super) fn rebuilt_as_itself(
         match &layer.kind {
             // The moment's picture is one whole source frame. The frame's own
             // is too only when nothing blends or synthesises between two.
+            LayerKind::Footage { .. } if shown_apart => false,
             LayerKind::Footage { .. } => fetched.is_some_and(|lp| {
                 offset == 0.0
                     || (matches!(
@@ -389,7 +425,7 @@ pub(super) fn rebuilt_as_itself(
                         lumit_core::model::nested_source_time(layer, nested, lt),
                         lumit_core::model::nested_source_time(layer, nested, frame_lt),
                         pixels_by_layer,
-                        depth + 1,
+                        (depth + 1, shown_apart),
                     )
             }),
             LayerKind::Solid { .. }
@@ -445,6 +481,74 @@ pub(super) fn strip_temporal_inputs(draws: &mut [CompLayerDraw]) {
         d.flow_below = Vec::new();
         if let DrawSource::Nested { draws: inner, .. } = &mut d.source {
             strip_temporal_inputs(inner);
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use lumit_media::decode::PixelFormat;
+
+    fn shown(px: [u8; 4]) -> CompLayerPixels {
+        CompLayerPixels {
+            layer: uuid::Uuid::nil(),
+            at: 0.0,
+            elsewhere: Vec::new(),
+            width: 1,
+            height: 1,
+            rgba: Arc::new(px.to_vec()),
+            format: PixelFormat::Srgb8,
+            natural_w: 1,
+            natural_h: 1,
+            temporal: Vec::new(),
+            flow_fields: Vec::new(),
+            shutter: Vec::new(),
+            source_key: 0,
+            source_frame: 0,
+            blend: None,
+        }
+    }
+
+    #[test]
+    fn a_soloed_sound_hides_no_layer_from_a_rebuild() {
+        use crate::build::render_below_at_tests::{comp_with, text_layer};
+        let mut held = text_layer(0.0);
+        held.effects = vec![lumit_core::fx::builtins::instantiate("posterize_time").unwrap()];
+        let mut music = text_layer(0.0);
+        music.audio_only = true;
+        let doc = lumit_core::model::Document::new();
+        let mut comp = comp_with(30, vec![held, music]);
+        for solo in [false, true] {
+            comp.layers[1].switches.solo = solo;
+            let itself = rebuilt_as_itself(&doc, &comp, 0.5, 0.5, &Default::default(), (0, false));
+            assert!(!itself, "solo {solo}");
+        }
+    }
+
+    #[test]
+    fn a_clear_moment_thins_a_cut_out_without_darkening_it() {
+        let red = [255, 0, 0, 255];
+        let mut mb = lumit_core::fx::builtins::instantiate("accumulation_mb").unwrap();
+        mb.params
+            .iter_mut()
+            .find(|p| p.id == "samples")
+            .unwrap()
+            .value = lumit_core::model::EffectValue::Float(lumit_core::anim::Property::fixed(2.0));
+        let mut layer = crate::build::render_below_at_tests::text_layer(0.0);
+        layer.effects = vec![mb];
+        let offsets = lumit_core::fx::temporal::stack_accumulation_mb(&layer.effects, true, 0.0)
+            .unwrap()
+            .sample_offsets();
+        assert_eq!(offsets.len(), 2);
+        for clear in [Some(Box::new(shown([0; 4]))), None] {
+            let mut lp = shown(red);
+            lp.shutter = vec![
+                (offsets[0], Some(Box::new(shown(red)))),
+                (offsets[1], clear),
+            ];
+            assert_eq!(*own_shutter_average(&layer, &lp, 0.0), [255, 0, 0, 128]);
         }
     }
 }

@@ -31,6 +31,21 @@ impl MatteDraw {
     }
 }
 
+/// What a stack's effects are handed besides the picture, each list 1:1 with
+/// the effects in it that take one.
+#[derive(Default)]
+pub(crate) struct Extras {
+    pub colour_tables: Vec<Option<crate::colour::TableRequest>>,
+    pub dof_inputs: Vec<LayerInputDraw>,
+    pub mattes: Vec<LayerInputDraw>,
+    pub mask_paths: Vec<lumit_core::mask::MaskPolyline>,
+    pub roto_mattes: Vec<Option<RotoMatteDraw>>,
+    pub planes: Vec<Option<PlaneDraw>>,
+    pub points_schedules: Vec<lumit_core::fx::points::schedule::PointsSchedule>,
+    pub flare_lens_files: Vec<Option<lumit_core::fx::lens::LensSource>>,
+    pub graph_fx: Vec<GraphDraw>,
+}
+
 pub struct MatteDraw {
     pub(crate) sources: Vec<MatteDraw>,
     pub rgba: Bytes,
@@ -58,25 +73,12 @@ pub struct MatteDraw {
     /// texture (upload → linearise → `run_ops`) before it is composited alone, so
     /// a keyed or blurred matte gates by its processed pixels. Empty for None /
     /// Masks (the raw pixels carried in `rgba`, with or without masks baked in).
-    /// Temporal inputs (neighbours/flow/depth) are not fed through an
-    /// effects-and-masks matte in v1, so an echo or flow effect on the matte
-    /// source degrades to a still (documented boundary).
+    /// The source's frames at other moments are not fed through, so an Echo or
+    /// a Motion blur on it shows a still (documented boundary).
     pub fx: lumit_core::fx::params::ResolvedStack,
-    /// The matte source's `lut` file paths, 1:1 and in order with the `lut`
-    /// ops in `fx` (as for a layer's own `colour_tables`). Empty unless the
-    /// source mode is `EffectsAndMasks` and the matte source has a LUT.
-    pub colour_tables: Vec<Option<crate::colour::TableRequest>>,
-    /// Its lens texts and Sprite flare designs, 1:1 with the lens ops in `fx`
-    /// as a layer's own [`CompLayerDraw::flare_lens_files`] are.
-    pub flare_lens_files: Vec<Option<lumit_core::fx::lens::LensSource>>,
-    /// The matte source's own baked pictures, 1:1 with the matching ops in
-    /// `fx` exactly as a layer's own are, and filled for the same reason
-    /// [`DofInputDraw::roto_mattes`] is: without them the source layer's stack
-    /// runs with every carriage empty, so a track matte whose source wears a
-    /// Roto brush or a Depth gates the consumer with its plain footage
-    /// (docs/impl/addons.md §6.1 and §13).
-    pub roto_mattes: Vec<Option<RotoMatteDraw>>,
-    pub planes: Vec<Option<PlaneDraw>>,
+    /// What the effects in `fx` are handed besides the picture, as the layer's
+    /// own draw carries it.
+    pub(crate) own: Extras,
     /// Set when the matte source is a **Precomp**: the nested comp's
     /// own draw list, realised recursively exactly as a Precomp layer's
     /// picture is — `rgba` is then empty and `tex_w`/`tex_h` are the nested
@@ -94,13 +96,6 @@ pub struct MatteDraw {
     /// not footage, one nobody has assigned, and a Precomp matte, whose layers
     /// were each interpreted as themselves when the nested comp was realised.
     pub colour_space: Option<String>,
-    /// The plans of the matte source's own Node graph effects, 1:1 with the
-    /// `node_graph` ops in `fx`, as [`DofInputDraw::graph_fx`] carries a
-    /// referenced layer's. Empty unless its stack is folded in and applies a
-    /// graph.
-    pub graph_fx: Vec<GraphDraw>,
-    pub mask_paths: Vec<lumit_core::mask::MaskPolyline>,
-    pub points_schedules: Vec<lumit_core::fx::points::schedule::PointsSchedule>,
 }
 
 /// One Roto brush's matte for one frame, as the draw carries it: the
@@ -111,6 +106,7 @@ pub struct RotoMatteDraw {
     pub width: u32,
     pub height: u32,
     pub gray: std::sync::Arc<Vec<u8>>,
+    pub place: Option<crate::placement::BakedPlace>,
 }
 
 /// One planes-tier effect's plane for one frame, as the draw carries it
@@ -134,6 +130,7 @@ pub struct PlaneDraw {
     pub height: u32,
     pub kind: crate::planes::PlaneKind,
     pub data: std::sync::Arc<Vec<u8>>,
+    pub place: Option<crate::placement::BakedPlace>,
 }
 
 /// A depth-of-field depth input packaged for the compositor (docs/impl/
@@ -209,8 +206,23 @@ pub struct DofInputDraw {
     pub mask_paths: Vec<lumit_core::mask::MaskPolyline>,
 }
 
+impl DofInputDraw {
+    pub(crate) fn plain_name(&self) -> Option<u128> {
+        let plain = self.fx.is_empty() && self.nested.is_none();
+        self.rgba.raster_name().filter(|_| plain)
+    }
+
+    pub(crate) fn lies_like(&self, other: &Self) -> bool {
+        let lie = |d: &Self| (d.tex_w, d.tex_h, d.format, d.natural);
+        lie(self) == lie(other)
+            && self.colour_space == other.colour_space
+            && self.place == other.place
+    }
+}
+
 /// A layer picture read as a map, set down on the consuming layer rather than
 /// stretched over it.
+#[derive(PartialEq)]
 pub struct MapPlace {
     /// The referenced layer's own pixels to the consuming layer's, both px at
     /// comp size, as the two sit in the composition. `None` centres the
@@ -218,6 +230,7 @@ pub struct MapPlace {
     pub placed: Option<[[f32; 4]; 4]>,
     /// What the map reads where the layer's picture is not.
     pub ground: [f64; 4],
+    pub part: bool,
 }
 
 impl LayerInputDraw {
@@ -297,6 +310,7 @@ pub struct LateClones {
     pub visited: Vec<uuid::Uuid>,
     /// Which copy of how many the walk itself was rendered as.
     pub clone: (u32, u32),
+    pub sampled: bool,
 }
 
 /// A layer-input's nested comp render — the [`DrawSource::Nested`]
@@ -321,7 +335,7 @@ pub struct NestedInputDraw {
     pub trace_layers: bool,
     pub paint: Vec<lumit_core::paint::PaintStroke>,
     pub paint_time: f64,
-    pub mask_cov: Option<(Vec<u8>, u32, u32)>,
+    pub mask_cov: Option<(Bytes, u32, u32)>,
 }
 
 impl NestedInputDraw {
@@ -409,7 +423,7 @@ pub enum GraphStep {
         /// from ([`lumit_core::comp_graph::CompGraph::read_behind`]). `None`
         /// on every other box, and wherever nothing has been filed.
         roto: Option<RotoMatteDraw>,
-        plane: Option<PlaneDraw>,
+        plane: Option<Box<PlaneDraw>>,
         /// That Read's own step, whose placement the baked picture takes: it
         /// was made from the file's frame, so it is laid in the graph's frame
         /// exactly where the file's picture is.
@@ -417,6 +431,7 @@ pub enum GraphStep {
         /// A points box's birth schedule or wired streams, as a layer's points
         /// effects are handed theirs. Empty for every other box.
         points: Vec<lumit_core::fx::points::schedule::PointsSchedule>,
+        mask_paths: Vec<lumit_core::mask::MaskPolyline>,
     },
     Merge {
         a: Option<usize>,
@@ -433,13 +448,15 @@ pub enum GraphStep {
         inputs: Vec<Option<usize>>,
         index: i64,
     },
-    /// A Node graph box's picture dissolved back to the one it was handed
-    /// where its Matte is dark, as the Matte row does on a layer. Every other
+    /// A Node graph box's picture laid on the one it was handed by its Blend
+    /// and Mix rows, then dissolved back to it where its Matte is dark. Every other
     /// box runs as one op, which does this itself.
     Dissolve {
         input: Option<usize>,
         output: Option<usize>,
-        matte: usize,
+        mode: u32,
+        mix: f32,
+        matte: Option<usize>,
         /// The Matte row's Channel pick, where the effect has one.
         channel: Option<u32>,
         invert: bool,
@@ -539,7 +556,7 @@ type Make = Box<dyn Fn() -> std::sync::Arc<Vec<u8>> + Send + Sync>;
 #[derive(Clone)]
 pub struct Bytes(std::sync::Arc<Later>);
 
-struct Later {
+pub(crate) struct Later {
     made: std::sync::OnceLock<std::sync::Arc<Vec<u8>>>,
     raster: Option<u128>,
     make: Option<Make>,
@@ -560,8 +577,25 @@ impl Bytes {
         self.0.raster
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn made_now(&self) -> &std::sync::Arc<Vec<u8>> {
         self
+    }
+
+    pub(crate) fn downgrade(&self) -> std::sync::Weak<Later> {
+        std::sync::Arc::downgrade(&self.0)
+    }
+
+    pub(crate) fn upgrade(held: &std::sync::Weak<Later>) -> Option<Self> {
+        held.upgrade().map(Self)
+    }
+
+    pub(crate) fn transient(&self) -> std::sync::Arc<Vec<u8>> {
+        match (self.0.made.get(), &self.0.make) {
+            (Some(made), _) => std::sync::Arc::clone(made),
+            (None, Some(make)) => make(),
+            (None, None) => std::sync::Arc::default(),
+        }
     }
 
     pub(crate) fn into_arc(self) -> std::sync::Arc<Vec<u8>> {
@@ -573,6 +607,12 @@ impl From<std::sync::Arc<Vec<u8>>> for Bytes {
     fn from(rgba: std::sync::Arc<Vec<u8>>) -> Self {
         let (made, raster, make) = (rgba.into(), None, None);
         Self(std::sync::Arc::new(Later { made, raster, make }))
+    }
+}
+
+impl Default for Bytes {
+    fn default() -> Self {
+        std::sync::Arc::new(Vec::new()).into()
     }
 }
 
@@ -615,8 +655,8 @@ pub struct TemporalBelow {
 pub struct AccumulationBelow {
     /// One below-stack draw list + camera per sub-frame sample time `τ_k`.
     pub samples: Vec<(Vec<CompLayerDraw>, Option<lumit_core::model::CameraPose>)>,
-    /// Averaged-over-original blend, 0..1 (1 = full accumulation blur).
-    pub mix: f32,
+    /// The Blend row's mode, and its Mix, 0..1 (1 = full accumulation blur).
+    pub mix: (u32, f32),
     /// **The Matte, scaling Shutter angle per pixel** (docs/08 §2.6).
     /// [`LayerInputDraw::Absent`] is the whole of the old behaviour: equal
     /// weights, one hardware additive pass, byte for byte what it was.
@@ -668,7 +708,7 @@ pub struct CompLayerDraw {
     pub display_blend: bool,
     /// Layer-space mask coverage (white RGBA, alpha = coverage) for
     /// GPU-sourced layers — Precomps, whose pixels never exist CPU-side.
-    pub mask_cov: Option<(Vec<u8>, u32, u32)>,
+    pub mask_cov: Option<(Bytes, u32, u32)>,
     /// Parent placement for layers spliced out of a collapsed Precomp
     /// (docs/06 §1.4): multiplied in front of this draw's own placement so
     /// content is resampled once, never twice. From lumit_gpu::composite::place_matrix.

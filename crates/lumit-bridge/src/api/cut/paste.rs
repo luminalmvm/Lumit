@@ -61,11 +61,12 @@ impl Edit<'_> {
                     // A composition cannot play itself, and an item deleted
                     // since the copy is nothing to paste.
                     let size = match clip.source {
-                        ClipSource::Comp(id) if id == self.comp.id => {
-                            return Err(BridgeCutResult::WrongLayer.into())
-                        }
                         ClipSource::Comp(id) => {
                             let inner = doc.comp(id).ok_or(BridgeCutResult::Nothing)?;
+                            if id == self.comp.id || crate::edits::nests(&doc, inner, self.comp.id)
+                            {
+                                return Err(BridgeCutResult::WrongLayer.into());
+                            }
                             (f64::from(inner.width), f64::from(inner.height))
                         }
                         ClipSource::Footage(id) => {

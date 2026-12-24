@@ -65,11 +65,19 @@ extension _Preview on _ParticleDesignerState {
   }
 
   void _wireMoved(Map<String, BridgeEffectValue> values, {required bool done}) {
+    if (_dropped) return;
+    _closeTiles();
     final before = _wireBefore ??= _now();
     _coalesce = null;
     _redraw(() {
       _dragging = !done;
-      _values[_system]?.addAll(values);
+      for (final e in values.entries) {
+        for (final id in particulateShared.contains(e.key)
+            ? _values.keys
+            : [_system]) {
+          _values[id]?[e.key] = e.value;
+        }
+      }
       if (done) {
         _push(before);
         _wireBefore = null;
@@ -198,7 +206,7 @@ extension _Preview on _ParticleDesignerState {
     final step = (elapsed.inMicroseconds * _fps / 1e6).floor();
     final frame = _start + (_playFrom + step) % _length;
     if (frame == _frame) return;
-    _redraw(() => _frame = frame);
+    _redraw(() => _rowFrame.value = _frame = frame);
     _requestPreview();
   }
 
@@ -217,7 +225,7 @@ extension _Preview on _ParticleDesignerState {
   void _seek(int frame) {
     final at = _start + (frame - _start).clamp(0, _length - 1);
     if (at == _frame) return;
-    _redraw(() => _frame = at);
+    _redraw(() => _rowFrame.value = _frame = at);
     _requestPreview();
   }
 

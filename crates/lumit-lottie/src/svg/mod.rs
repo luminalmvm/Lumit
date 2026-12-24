@@ -26,6 +26,7 @@ use lumit_core::model::{Composition, Document, Layer};
 use uuid::Uuid;
 
 use crate::check::{Place, Players, Report};
+use crate::driven::Driven;
 use crate::keys;
 use crate::settings::Settings;
 use crate::time::Timebase;
@@ -255,8 +256,8 @@ impl<'a> Svg<'a> {
     /// colour that moves is read in linear light at every frame and turned
     /// into display colour there, so the file passes through the colours
     /// Lumit does rather than a straight line between two encoded ends.
-    pub fn colour(&mut self, scope: &Scope<'_>, layer: &Layer, ch: [&Property; 3]) -> Value {
-        let linear = self.value(scope, layer, &ch, &[1e-6; 3]);
+    pub fn colour(&mut self, scope: &Scope<'_>, layer: &Layer, ch: &[Property; 4]) -> Value {
+        let linear = self.value(scope, layer, &[&ch[0], &ch[1], &ch[2]], &[1e-6; 3]);
         let shown = |v: Vec<f64>| -> Vec<f64> {
             let c = [
                 v.first().copied().unwrap_or(0.0),
@@ -268,11 +269,18 @@ impl<'a> Svg<'a> {
         match linear {
             Value::Still(v) => Value::Still(shown(v)),
             moving => {
+                let clock = Self::layer_clock(scope, layer);
                 let samples = self
                     .span
                     .grid
                     .iter()
-                    .map(|t| shown(moving.at(*t)))
+                    .enumerate()
+                    .map(|(i, t)| {
+                        let mut v = moving.at(*t);
+                        let mixing = self.doc.colour_mixing;
+                        lumit_core::oklab::mix_keys(ch, &mut v, clock.at(i, *t), mixing);
+                        shown(v)
+                    })
                     .collect();
                 Value::sampled(
                     &self.span.grid,
@@ -330,7 +338,13 @@ impl<'a> Svg<'a> {
             return Ok(());
         }
         let tb = self.scope_timebase(scope);
+        let driven = Driven::keyed(self.doc, scope.comp, self.comp_times(scope));
+        let scope = &Scope {
+            comp: &driven.comp,
+            ..scope.clone()
+        };
         let list = crate::walk::walk(self.doc, scope.comp, &scope.place, &tb, &mut self.report);
+        driven.report(&list, &mut self.report);
         let total = list.len().max(1);
         for (n, o) in list.iter().enumerate().rev() {
             self.check_cancelled()?;

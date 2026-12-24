@@ -4,7 +4,7 @@ members = ["crates/lumit-*"]
 exclude = ["vendor"]
 
 [workspace.package]
-version = "0.11.4"
+version = "0.12.1"
 edition = "2021"
 license = "GPL-3.0-only"
 
@@ -56,6 +56,33 @@ opt-level = 3
 # Every video frame turns from YUV into RGB in lumit-media's own loop.
 [profile.dev.package.lumit-media]
 opt-level = 3
+
+[profile.quick]
+inherits = "dev"
+opt-level = 0
+debug = 0
+incremental = false
+
+[profile.quick.package."*"]
+opt-level = 0
+
+[profile.quick.package.lumit-core]
+opt-level = 0
+
+[profile.quick.package.lumit-eval]
+opt-level = 0
+
+[profile.quick.package.lumit-gpu]
+opt-level = 0
+
+[profile.quick.package.lumit-render]
+opt-level = 0
+
+[profile.quick.package.lumit-flow]
+opt-level = 0
+
+[profile.quick.package.lumit-media]
+opt-level = 0
 
 # The browser build (scripts/build-web.ps1). One codegen unit and full LTO make
 # the engine's wasm much smaller, and the page downloads every byte of it.
@@ -134,7 +161,16 @@ opt-level = 3
 
 # wgpu-hal 24.0.4 as published, plus the engine's changes to its Vulkan
 # backend (vendor/wgpu-hal/src/vulkan): kept device memory, the signed
-# remainder, one pipeline cache for every pipeline, Vulkan Video. It goes when
-# those are upstream or the engine moves off wgpu 24.
+# remainder, one pipeline cache for every pipeline, Vulkan Video, and to its
+# Metal backend: a wait that wakes when the work is done rather than looking
+# every millisecond, and finished textures kept for the next of the same shape
+# (vendor/wgpu-hal/src/metal/spare.rs). It goes when those are upstream or the
+# engine moves off wgpu 24.
+#
+# wgpu-core 24.0.5, but losing the device no longer destroys its buffers under
+# the lock that takes, which hung (dropped in 26), and a wait that runs out is
+# asked again before the device counts as lost, not taken as done. It goes when
+# the engine moves off wgpu 24.
 [patch.crates-io]
+wgpu-core = { path = "vendor/wgpu-core" }
 wgpu-hal = { path = "vendor/wgpu-hal" }

@@ -24,6 +24,7 @@ pub struct SlicesOp {
     pub seed: u32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
+    pub frame: [i32; 4],
 }
 
 #[repr(C)]
@@ -41,6 +42,7 @@ struct SlicesParams {
     incoming: u32,
     seed: u32,
     _pad: u32,
+    frame: [i32; 4],
 }
 
 impl FxEngine {
@@ -66,6 +68,7 @@ impl FxEngine {
             incoming: u32::from(op.incoming),
             seed: op.seed,
             _pad: 0,
+            frame: op.frame,
         };
         self.dispatch(
             ctx,

@@ -30,7 +30,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use lumit_core::model::{FootageItem, ProjectItem};
 use lumit_core::{model::Document, store::DocumentStore};
-use lumit_render::standin::Smaller;
+use lumit_render::standin::{self, Smaller};
 use lumit_share::{bulk::Footage, bulk::Held, bulk::Limits, bulk::News, bulk::Wanted};
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -39,6 +39,11 @@ use web_time::{Duration, Instant};
 use crate::api::export::BridgeExportSpec;
 
 mod analyses;
+mod making;
+pub(crate) mod names;
+
+use making::made;
+use names::{file_name, sent_whole};
 
 pub(crate) static LIMITS: LazyLock<Arc<Limits>> = LazyLock::new(|| Arc::new(Limits::default()));
 
@@ -113,49 +118,6 @@ pub(crate) fn key(footage: &FootageItem) -> String {
 
 fn folder(root: Option<&Path>, footage: &FootageItem) -> Option<PathBuf> {
     Some(kept_under(root)?.join(key(footage)))
-}
-
-fn file_name(footage: &FootageItem) -> String {
-    let name = footage.media.relative_path.rsplit(['/', '\\', ':']).next();
-    let name = name.filter(|name| !name.is_empty() && *name != "." && *name != "..");
-    name.unwrap_or("footage").to_owned()
-}
-
-/// Whether a file of this name is one a stand-in is the file itself for: a
-/// still, a layered picture or sound, which are small or have no frames to
-/// squeeze.
-fn sent_whole(name: &str) -> bool {
-    let ext = name
-        .rsplit('.')
-        .next()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    matches!(
-        ext.as_str(),
-        "png"
-            | "jpg"
-            | "jpeg"
-            | "tif"
-            | "tiff"
-            | "exr"
-            | "bmp"
-            | "webp"
-            | "tga"
-            | "dpx"
-            | "hdr"
-            | "psd"
-            | "ai"
-            | "svg"
-            | "wav"
-            | "mp3"
-            | "m4a"
-            | "aac"
-            | "flac"
-            | "ogg"
-            | "aif"
-            | "aiff"
-            | "opus"
-    )
 }
 
 fn stand_in_path(root: Option<&Path>, footage: &FootageItem) -> Option<PathBuf> {
@@ -234,6 +196,20 @@ fn footage(doc: &Document, item: Uuid) -> Option<&FootageItem> {
     }
 }
 
+pub(crate) fn find_all(doc: &mut Document, file: Option<&Path>, media_root: &Path) -> Vec<String> {
+    let project = file.and_then(lumit_project::pack::autosave_owner);
+    let beside = project.as_deref().and_then(Path::parent);
+    let (_, mut missing) = lumit_project::resolve_all_media(doc, beside.unwrap_or(media_root), &[]);
+    if beside.is_some() && !missing.is_empty() {
+        (_, missing) = lumit_project::resolve_all_media(doc, media_root, &[]);
+    }
+    restore(doc);
+    crate::packing::settle(doc);
+    #[cfg(feature = "media")]
+    crate::layered::remember_ids(doc);
+    missing
+}
+
 /// Point what this machine lacks at what it was sent before, in a document
 /// that is being opened. A fetched original before a stand-in.
 pub(crate) fn restore(doc: &mut Document) {
@@ -252,10 +228,7 @@ pub(crate) fn restore(doc: &mut Document) {
 }
 
 pub(crate) fn lacking(doc: &Document, comp: Uuid) -> Vec<Uuid> {
-    let Some(comp) = doc.comp(comp) else {
-        return Vec::new();
-    };
-    let used = lumit_core::model::comp_footage_items(doc, comp);
+    let used = crate::edits::reached_footage(doc, comp);
     let lacks =
         |id: &Uuid| footage(doc, *id).is_some_and(|f| !matches!(here(f), Here::Original(_)));
     used.into_iter().filter(lacks).collect()
@@ -282,32 +255,6 @@ fn has_fields(path: &Path) -> bool {
         .is_ok_and(|f| f.fields != lumit_media::interpret::Fields::Off)
 }
 
-/// Encode a stand-in of `source` at `dest`, to one side first so a file at
-/// `dest` is always a whole one.
-#[cfg(feature = "media")]
-fn encode(
-    source: &Path,
-    dest: &Path,
-    parts: Option<&[(usize, usize)]>,
-    smaller: Smaller,
-    stop: &AtomicBool,
-) -> bool {
-    let Some(folder) = dest.parent() else {
-        return false;
-    };
-    let name = dest.file_name().unwrap_or_default().to_string_lossy();
-    let making = folder.join(format!("making-{name}"));
-    let made = std::fs::create_dir_all(folder).is_ok()
-        && lumit_render::standin::transcode(source, &making, parts, smaller, stop, &mut |_, _| {})
-            .is_ok()
-        && !stop.load(Ordering::Relaxed)
-        && std::fs::rename(&making, dest).is_ok();
-    if !made {
-        let _ = std::fs::remove_file(&making);
-    }
-    made
-}
-
 #[cfg(not(feature = "media"))]
 fn moves(_: &FootageItem, _: &Path) -> bool {
     false
@@ -327,11 +274,6 @@ fn frames_of(_: &Path) -> Option<u64> {
 
 #[cfg(not(feature = "media"))]
 fn has_fields(_: &Path) -> bool {
-    false
-}
-
-#[cfg(not(feature = "media"))]
-fn encode(_: &Path, _: &Path, _: Option<&[(usize, usize)]>, _: Smaller, _: &AtomicBool) -> bool {
     false
 }
 
@@ -433,11 +375,15 @@ impl Footage for Carrier {
                     return (item.sequence.is_none()).then_some(path);
                 }
                 let smaller = smaller_for(item, &path);
-                let dest = made_path(self.root.as_deref(), item, smaller)?;
-                (dest.is_file() || encode(&path, &dest, None, smaller, stop)).then_some(dest)
+                let dest = made_path(self.root.as_deref(), item, smaller)?
+                    .with_extension(standin::extension(&path));
+                made(&path, &dest, None, smaller, stop).then_some(dest)
             }
             (Wanted::Part { first, count, .. }, state) => {
-                let dest = parts_path(self.root.as_deref(), item, &[(*first, *count)])?;
+                let mut dest = parts_path(self.root.as_deref(), item, &[(*first, *count)])?;
+                if let Here::Original(path) = &state {
+                    dest.set_extension(standin::extension(path));
+                }
                 if dest.is_file() {
                     return Some(dest);
                 }
@@ -453,7 +399,7 @@ impl Footage for Carrier {
                     && own(&path)
                     && within
                     && moves(item, &path)
-                    && encode(&path, &dest, Some(&runs), Smaller::NOT, stop))
+                    && made(&path, &dest, Some(&runs), Smaller::NOT, stop))
                 .then_some(dest)
             }
             (Wanted::Original { .. }, Here::Original(path)) if give && own(&path) => Some(path),
@@ -692,6 +638,7 @@ impl Carrier {
                     let sent = footage(&doc, *item)
                         .and_then(|f| parts_path(self.root.as_deref(), f, &[(*first, *count)]));
                     if let Some(path) = sent {
+                        let _ = std::fs::remove_file(path.with_extension("webm"));
                         let _ = std::fs::remove_file(path);
                     }
                 }
@@ -776,7 +723,7 @@ impl Carrier {
                 if let Ok(mut asked) = self.asked.lock() {
                     if asked.0 == *job {
                         let dest = asked.1.clone();
-                        let moved = std::fs::rename(path, &dest).is_ok()
+                        let moved = lumit_ingress::files::rename(path, &dest).is_ok()
                             || (std::fs::copy(path, &dest).is_ok()
                                 && std::fs::remove_file(path).is_ok());
                         asked.2 = if moved {

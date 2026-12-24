@@ -422,6 +422,15 @@ pub struct LensScatter {
 
 impl LensScatter {
     pub fn packed(self, w: u32, h: u32) -> scatter::Scatter {
+        self.packed_across(w, h, w as f32)
+    }
+
+    pub fn packed_in(self, p: Params<'_>, w: u32, h: u32) -> scatter::Scatter {
+        let [_, _, across, _] = super::vignette::frame_in(p, w, h);
+        self.packed_across(w, h, across)
+    }
+
+    fn packed_across(self, w: u32, h: u32, across: f32) -> scatter::Scatter {
         let rgb = |c: [f32; 4]| [c[0], c[1], c[2]];
         let amount = self.amount.max(0.0);
         let glow = scatter::Shape {
@@ -438,7 +447,7 @@ impl LensScatter {
             wing_tint: [1.0; 3],
             spread: 0.0,
         };
-        let reach = f64::from(self.glow_reach.max(0.0)) / 100.0 * f64::from(w);
+        let reach = f64::from(self.glow_reach.max(0.0)) / 100.0 * f64::from(across);
         let squeeze = self.squeeze.clamp(1.0, 4.0);
         scatter::Scatter {
             light: scatter::Light {
@@ -457,7 +466,7 @@ impl LensScatter {
             levels: scatter::levels(&glow, &filter, reach, f64::from(squeeze), w, h),
             streaks: scatter::streaks(&scatter::StreakShape {
                 amount: amount * self.streak.max(0.0),
-                length: self.streak_length.max(0.0) / 100.0 * w as f32,
+                length: self.streak_length.max(0.0) / 100.0 * across,
                 falloff: self.streak_falloff,
                 thickness: self.streak_thickness,
                 count: self.streak_count.clamp(1, 6) as u32,
@@ -467,11 +476,11 @@ impl LensScatter {
                 rainbow: self.streak_rainbow,
                 squeeze,
             }),
-            map: self.map_spread(amount * self.map_amount.max(0.0), w, h),
+            map: self.map_spread(amount * self.map_amount.max(0.0), w, h, across),
         }
     }
 
-    fn map_spread(&self, amount: f32, w: u32, h: u32) -> Option<psf::Map> {
+    fn map_spread(&self, amount: f32, w: u32, h: u32, across: f32) -> Option<psf::Map> {
         if self.map == 0 || self.map > MAP_FROM_LAYER || amount.is_nan() || amount <= 0.0 {
             return None;
         }
@@ -481,7 +490,7 @@ impl LensScatter {
             (psf::Source::Layer, [w, h], centre, scale)
         } else {
             let size = psf::SIZE as f32;
-            let pps = psf::FOOTPRINT * w as f32 * scale / size;
+            let pps = psf::FOOTPRINT * across * scale / size;
             (
                 psf::Source::Builtin(self.map),
                 [psf::SIZE; 2],
@@ -526,7 +535,7 @@ impl EffectDef for LensScatterDef {
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
-        scatter::apply(rgba, w, h, &LensScatter::read(p).packed(w, h), &[]);
+        scatter::apply(rgba, w, h, &LensScatter::read(p).packed_in(p, w, h), &[]);
     }
 }
 

@@ -65,6 +65,7 @@ pub(crate) struct Beat {
 pub(crate) struct Detected {
     pub beats: Vec<Beat>,
     pub bpm: f64,
+    pub phase_seconds: f64,
 }
 
 const RATE: u32 = 48_000;
@@ -206,7 +207,10 @@ fn analyse(
         lumit_audio::beat::delta_from_sensitivity(options.sensitivity_percent.clamp(0, 100) as u8);
     let analysis = lumit_audio::beat::analyse_stereo(&samples, RATE, delta);
 
-    let bpm = if options.bpm_override > 0.0 {
+    let held = composition.beat_grid.filter(|g| g.by_hand);
+    let bpm = if let Some(grid) = held {
+        grid.bpm
+    } else if options.bpm_override > 0.0 {
         options.bpm_override
     } else {
         analysis.bpm
@@ -216,13 +220,21 @@ fn analyse(
     // performance that drifts by a few milliseconds still cuts cleanly. The
     // 45 ms window is the egui frontend's, kept identical on purpose.
     let times: Vec<f64> = analysis.onsets.iter().map(|o| o.time).collect();
-    let snapped = lumit_audio::beat::snap_to_grid(&times, bpm, 0.045);
+    let snapped =
+        lumit_audio::beat::snap_to_grid(&times, bpm, 0.045, held.map(|g| g.phase.to_f64()));
+    let phase_seconds =
+        lumit_audio::beat::grid_phase(&times, bpm).unwrap_or(0.0) + options.phase_ms / 1000.0;
 
+    let nudge = if held.is_some() {
+        0.0
+    } else {
+        options.phase_ms / 1000.0
+    };
     let mut beats: Vec<Beat> = snapped
         .iter()
         .zip(&analysis.onsets)
         .map(|(time, onset)| Beat {
-            time_seconds: *time + options.phase_ms / 1000.0,
+            time_seconds: *time + nudge,
             confidence: onset.confidence,
         })
         .collect();
@@ -238,7 +250,11 @@ fn analyse(
         }
     }
 
-    Ok(Detected { beats, bpm })
+    Ok(Detected {
+        beats,
+        bpm,
+        phase_seconds,
+    })
 }
 
 /// The Min spacing floor (docs/09 §5, the board's control): of two beats

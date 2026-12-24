@@ -36,7 +36,7 @@ import '../state/dock.dart';
 import '../state/file_dialogs.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
-import 'layer_fold_frb.dart' show startLayersAt;
+import 'layer_fold_frb.dart' show asOneUndoStep, startLayersAt;
 import 'project_columns_frb.dart';
 
 enum _ProjectMenuAction {
@@ -98,11 +98,28 @@ void eachInOneUndo(LumitState state, List<ItemReference> items,
   }
 }
 
+List<ItemReference> outermostItems(List<ItemReference> items) {
+  final inside = <String>{};
+  void walk(ItemReference item) {
+    if (item is! ItemReference_Folder) return;
+    for (final child in item.field0.getChildren()) {
+      if (inside.add(projectItemId(child))) walk(child);
+    }
+  }
+
+  items.forEach(walk);
+  return [
+    for (final item in items)
+      if (!inside.contains(projectItemId(item))) item,
+  ];
+}
+
 /// Duplicate [items] and hand back the copies. The panel's Duplicate, its
 /// `Mod+D` and its paste all come here. A comp asks about the comps nested in
 /// it first, the way the Composition menu's Duplicate does.
 Future<List<ItemReference>> duplicateProjectItems(
-    BuildContext context, List<ItemReference> items) async {
+    BuildContext context, List<ItemReference> picked) async {
+  final items = outermostItems(picked);
   final state = Provider.of<LumitState>(context, listen: false);
   final copies = <ItemReference>[];
   final project = state.project;
@@ -142,7 +159,8 @@ bool _holdsFootage(ItemReference from) {
 /// any of it the question comes first, since those uses go too. Returns
 /// whether anything was deleted.
 Future<bool> deleteProjectItems(
-    BuildContext context, List<ItemReference> items) async {
+    BuildContext context, List<ItemReference> picked) async {
+  final items = outermostItems(picked);
   var uses = 0;
   for (final item in items) {
     try {
@@ -201,41 +219,48 @@ void addItemsToOpenComp(BuildContext context, List<ItemReference> items) {
   final ui = Provider.of<LumitUiState>(context, listen: false);
   final comp = ui.selectedComp;
   if (comp == null) return;
-  final project = Provider.of<LumitState>(context, listen: false).project;
-  final at = ui.playheadFrame.value;
-  project?.beginUndoGroup();
-  try {
-    final footage = [
-      for (final item in items)
-        if (item case ItemReference_Footage(:final field0)) field0,
-    ];
-    if (footage.isNotEmpty) {
-      final placed = comp.addFootageLayers(
+  asOneUndoStep(
+      Provider.of<LumitState>(context, listen: false).project,
+      () => showDroppedModelSettingsFrb(
+          context,
+          placeProjectItems(ui, comp, items,
+              row: 0, frame: ui.playheadFrame.value, endToEnd: true)));
+  ui.model.refresh();
+}
+
+List<LayerReference> placeProjectItems(
+    LumitUiState ui, CompositionReference comp, List<ItemReference> items,
+    {required int row, required int frame, required bool endToEnd}) {
+  final footage = [
+    for (final item in items)
+      if (item case ItemReference_Footage(:final field0)) field0,
+  ];
+  final placed = <LayerReference>[
+    if (footage.isNotEmpty)
+      ...comp.addFootageLayers(
           footage: footage,
           asSequence: ui.workspace.interface.videoAsSequenceLayer,
-          row: 0,
+          row: row,
           arrival: ui.streamsArrival,
-          endToEnd: true,
+          endToEnd: endToEnd,
           lightNames: modelLightNames(),
-          startFrame: at);
-      showDroppedModelSettingsFrb(context, placed);
-    }
-    for (final item in items) {
-      try {
-        final layer = switch (item) {
-          ItemReference_Composition(:final field0) =>
-            comp.addPrecompLayer(comp: field0, row: 0),
-          ItemReference_Solid(:final field0) =>
-            comp.addSolidItemLayer(solid: field0, row: 0),
-          _ => null,
-        };
-        if (layer != null) startLayersAt(comp, [layer], at);
-      } catch (_) {}
-    }
-  } finally {
-    project?.endUndoGroup();
+          startFrame: frame),
+  ];
+  for (final item in items.reversed) {
+    try {
+      final layer = switch (item) {
+        ItemReference_Composition(:final field0) =>
+          comp.addPrecompLayer(comp: field0, row: row),
+        ItemReference_Solid(:final field0) =>
+          comp.addSolidItemLayer(solid: field0, row: row),
+        _ => null,
+      };
+      if (layer == null) continue;
+      placed.add(layer);
+      startLayersAt(comp, [layer], frame);
+    } catch (_) {}
   }
-  ui.model.refresh();
+  return placed;
 }
 
 /// The project context menu.
@@ -316,6 +341,7 @@ Future<void> showProjectMenuFrb({
 
   VoidCallback? onUpdateAll,
 }) async {
+  final app = Provider.of<LumitState>(context, listen: false);
   final isFootage = item is ItemReference_Footage;
   // Where this footage is in a shared project, and who has it. Read once,
   // as the menu opens, and null when the project is not shared.
@@ -341,6 +367,23 @@ Future<void> showProjectMenuFrb({
       ),
     _ => (false, null),
   };
+  final originalMb = shared == null
+      ? 0
+      : ((targets ?? [item]).fold<num>(0, (sum, target) {
+                if (target is! ItemReference_Footage) return sum;
+                try {
+                  final state = target.field0.shareState();
+                  if (state.here == BridgeFootageHere.original) return sum;
+                  return sum +
+                      (online
+                          ? footageOnline.originalOnline(target.field0) ?? 0
+                          : state.bytes.toInt());
+                } catch (_) {
+                  return sum;
+                }
+              }) /
+              (1 << 20))
+          .ceil();
   final isComp = item is ItemReference_Composition;
   // Read here, as the menu opens: a gesture, not a rebuild.
   final blend = switch (item) {
@@ -562,7 +605,7 @@ Future<void> showProjectMenuFrb({
             // choices: a run corrected from a 3D render is as likely to want
             // 12 as 24, and typing it is one gesture where hunting a list is
             // two.
-            if (item case ItemReference_Footage(:final field0))
+            if (item is ItemReference_Footage)
               if (sequenceRate case final rate?)
                 Padding(
                   key: const ValueKey('project-menu-sequence-rate'),
@@ -581,7 +624,13 @@ Future<void> showProjectMenuFrb({
                         rate: rate,
                         onRate: (fpsNum, fpsDen) {
                           close(null);
-                          field0.setSequenceRate(fpsNum: fpsNum, fpsDen: fpsDen);
+                          eachInOneUndo(app, picked, (target) {
+                            if (target case ItemReference_Footage(:final field0)
+                                when field0.sequenceRate() != null) {
+                              field0.setSequenceRate(
+                                  fpsNum: fpsNum, fpsDen: fpsDen);
+                            }
+                          });
                           onLocalEdit();
                         },
                       ),
@@ -599,7 +648,7 @@ Future<void> showProjectMenuFrb({
               if (originalOnline != null)
                 row(
                     _ProjectMenuAction.shareOriginal,
-                    l10n.shareGetOriginal((originalOnline / (1 << 20)).ceil()),
+                    l10n.shareGetOriginal(originalMb),
                     key: 'share-original')
               else
                 MenuRow(
@@ -617,8 +666,7 @@ Future<void> showProjectMenuFrb({
                     key: 'share-stand-in'),
               row(
                   _ProjectMenuAction.shareOriginal,
-                  l10n.shareGetOriginal(
-                      (shared.bytes.toInt() / (1 << 20)).ceil()),
+                  l10n.shareGetOriginal(originalMb),
                   key: 'share-original'),
             ],
             const MenuDivider(),
@@ -856,13 +904,21 @@ Future<void> showProjectMenuFrb({
         onLocalEdit();
       }
     case _ProjectMenuAction.shareStandIn || _ProjectMenuAction.shareOriginal:
-      if (item case ItemReference_Footage(:final field0)) {
-        final original = action == _ProjectMenuAction.shareOriginal;
-        try {
-          online
-              ? footageOnline.fetch(field0, original: original)
-              : field0.shareFetch(original: original);
-        } catch (_) {
+      final original = action == _ProjectMenuAction.shareOriginal;
+      for (final target in acts) {
+        if (target case ItemReference_Footage(:final field0)) {
+          try {
+            final here = field0.shareState().here;
+            if (original
+                ? here == BridgeFootageHere.original
+                : here != BridgeFootageHere.missing) {
+              continue;
+            }
+            online
+                ? footageOnline.fetch(field0, original: original)
+                : field0.shareFetch(original: original);
+          } catch (_) {
+          }
         }
       }
     case _ProjectMenuAction.makeProxy:
@@ -926,8 +982,8 @@ Future<void> showProjectMenuFrb({
       });
       onLocalEdit();
     case _ProjectMenuAction.moveToRoot:
-      eachInOneUndo(Provider.of<LumitState>(context, listen: false), acts,
-          (target) => target.moveToRoot());
+      eachInOneUndo(Provider.of<LumitState>(context, listen: false),
+          outermostItems(acts), (target) => target.moveToRoot());
       onLocalEdit();
     case _ProjectMenuAction.updateTemplate:
       onUpdateTemplate?.call();

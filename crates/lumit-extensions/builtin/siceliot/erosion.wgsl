@@ -8,18 +8,17 @@ struct Params {
     amount: f32,
 };
 
-const ER_MAX: i32 = 64;
+const ER_MAX: f32 = 64.0;
 
-fn er_load(xy: vec2<i32>) -> vec4<f32> {
+fn er_load(xy: vec2<i32>, first: bool) -> vec4<f32> {
     let size = vec2<i32>(lumit_size());
     if (any(xy < vec2<i32>(0)) || any(xy >= size)) {
         return vec4<f32>(0.0);
     }
-    return lumit_load(xy);
-}
-
-fn er_reach() -> i32 {
-    return clamp(i32(round(abs(p.amount) * lumit.comp_scale)), 0, ER_MAX);
+    if (first) {
+        return lumit_load(xy);
+    }
+    return textureLoad(pass_rows, xy + vec2<i32>(lumit.roi_offset), 0);
 }
 
 fn er_pick(best: vec4<f32>, s: vec4<f32>) -> vec4<f32> {
@@ -29,30 +28,28 @@ fn er_pick(best: vec4<f32>, s: vec4<f32>) -> vec4<f32> {
     return select(best, s, s.a > best.a);
 }
 
-fn rows(uv: vec2<f32>) -> vec4<f32> {
+fn er_line(uv: vec2<f32>, dir: vec2<i32>, first: bool) -> vec4<f32> {
     let xy = vec2<i32>(floor(uv * lumit_size()));
-    let reach = er_reach();
-    var best = er_load(xy);
-    for (var i = -ER_MAX; i <= ER_MAX; i += 1) {
-        if (abs(i) <= reach) {
-            best = er_pick(best, er_load(xy + vec2<i32>(i, 0)));
-        }
+    let reach = clamp(abs(p.amount) * lumit.comp_scale, 0.0, ER_MAX);
+    let whole = i32(floor(reach + 1e-3));
+    let end = select(1.0, 0.0, p.amount >= 0.0);
+    var best = er_load(xy, first);
+    for (var i = 1; i <= whole && best.a != end; i += 1) {
+        best = er_pick(er_pick(best, er_load(xy - dir * i, first)), er_load(xy + dir * i, first));
+    }
+    let part = reach - f32(whole);
+    if (part > 1e-3 && best.a != end) {
+        let i = whole + 1;
+        let next = er_pick(er_pick(best, er_load(xy - dir * i, first)), er_load(xy + dir * i, first));
+        best = mix(best, next, part);
     }
     return best;
 }
 
+fn rows(uv: vec2<f32>) -> vec4<f32> {
+    return er_line(uv, vec2<i32>(1, 0), true);
+}
+
 fn cols(uv: vec2<f32>) -> vec4<f32> {
-    let size = lumit_size();
-    let xy = vec2<i32>(floor(uv * size));
-    let reach = er_reach();
-    var best = lumit_read(pass_rows, (vec2<f32>(xy) + 0.5) / size);
-    for (var i = -ER_MAX; i <= ER_MAX; i += 1) {
-        let y = xy.y + i;
-        if (abs(i) <= reach && y >= 0 && y < i32(size.y)) {
-            best = er_pick(best, lumit_read(pass_rows, (vec2<f32>(f32(xy.x), f32(y)) + 0.5) / size));
-        } else if (abs(i) <= reach) {
-            best = er_pick(best, vec4<f32>(0.0));
-        }
-    }
-    return best;
+    return er_line(uv, vec2<i32>(0, 1), false);
 }

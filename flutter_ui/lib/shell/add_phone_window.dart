@@ -1,4 +1,4 @@
-// Add a phone: a code for the phone to scan, and how long it has left.
+// Add a phone: a code to scan or type in, and how long it has left.
 //
 // The code is the server's, asked for as the window opens, and a fresh one
 // replaces it. The window closes itself once a phone has taken it, which the
@@ -48,6 +48,7 @@ class _AddPhone extends StatefulWidget {
 class _AddPhoneState extends State<_AddPhone> {
   QrImage? _code;
   String? _link;
+  String _short = '';
   DateTime? _expires;
   String? _error;
   bool _asking = false;
@@ -91,6 +92,9 @@ class _AddPhoneState extends State<_AddPhone> {
         _code = QrImage(QrCode.fromData(
             data: code.url, errorCorrectLevel: QrErrorCorrectLevel.M));
         _link = code.url;
+        _short = code.short.length == 8
+            ? '${code.short.substring(0, 4)} ${code.short.substring(4)}'
+            : code.short;
         _expires = code.expires;
       });
     } on CloudError catch (e) {
@@ -155,6 +159,16 @@ class _AddPhoneState extends State<_AddPhone> {
               ),
               if (live) ...[
                 const SizedBox(height: 12),
+                if (_short.isNotEmpty) ...[
+                  Text(
+                    _short,
+                    key: const ValueKey('add-phone-short'),
+                    textAlign: TextAlign.center,
+                    style: t.mono.copyWith(
+                        color: t.textPrimary, fontSize: 18, letterSpacing: 2),
+                  ),
+                  const SizedBox(height: 4),
+                ],
                 Text(
                   l10n.phoneCodeLeft('${left.inMinutes}:'
                       '${(left.inSeconds % 60).toString().padLeft(2, '0')}'),
@@ -174,8 +188,8 @@ class _AddPhoneState extends State<_AddPhone> {
               key: const ValueKey('add-phone-copy'),
               padding: const EdgeInsets.symmetric(horizontal: 12),
               onPressed: live && _link != null
-                  ? () => unawaited(
-                      Clipboard.setData(ClipboardData(text: _link!)))
+                  ? () =>
+                      unawaited(Clipboard.setData(ClipboardData(text: _link!)))
                   : null,
               child: Text(l10n.reviewCopyLink),
             ),

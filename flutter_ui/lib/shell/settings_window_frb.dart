@@ -518,14 +518,15 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// keeps all of it.
   bool _pageNamed = false;
 
-  Widget? _wide(String title, Widget child, [SettingState? setting]) {
+  Widget? _wide(LumitTheme t, String title, Widget child,
+      [SettingState? setting]) {
     if (!_matches(title)) return null;
     final row = _keyed(
         title,
-        Padding(
+        withSetting(t, _carry(setting, child), Padding(
           padding: const EdgeInsets.symmetric(horizontal: settingsRowPadding),
           child: child,
-        ));
+        )));
     if (_keepEveryRow && _saysQuery(title)) _matched.add(row);
     return row;
   }
@@ -596,9 +597,13 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// quality tier back.
   bool _changedOn(SettingsPage page) =>
       (page == SettingsPage.shortcuts &&
-          (_keymapState()?.groups.any(
-                  (g) => g.bindings.any((b) => b.chord != b.stock)) ??
-              false)) ||
+          (Provider.of<LumitUiState>(context, listen: false)
+                  .workspace
+                  .interface
+                  .cutVegasDrags ||
+              (_keymapState()?.groups.any(
+                      (g) => g.bindings.any((b) => b.chord != b.stock)) ??
+                  false))) ||
       (_settingsOn[page]?.any((s) => s.changed) ?? false) ||
       (page == SettingsPage.previewAndCache && (_perf?.tier.tier ?? 1) != 1);
 
@@ -1184,7 +1189,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
 
   Future<void> _resetKeymap(KeymapState km) async {
     await km.loadPreset(BridgeKeymapPreset.lumit);
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    _vegasDrags(false);
+    setState(() {});
   }
 
   /// A speed limit for footage in a shared project, in kilobytes a second,
@@ -1725,7 +1732,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       (
         l10n.settingsGroupTheme,
         [
-          _row(
+          if (ui.workspace.activeCustomTheme == null)
+            _row(
               t,
               l10n.settingsAccent,
               _carry(
@@ -1734,6 +1742,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                       copy: _hex(t.accent)),
                   _accentSwatches(t, ui))),
           _wide(
+            t,
             l10n.settingsColourScheme,
             SchemeGrid(
               key: const ValueKey('settings-scheme'),
@@ -1916,15 +1925,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           // Off unless asked for on Linux. Windows always has it, and macOS
           // keeps its own.
           if (defaultTargetPlatform == TargetPlatform.linux)
-            _row(
-              t,
-              l10n.settingsOwnTitleBar,
-              HouseToggle(
-                key: const ValueKey<String>('settings-own-title-bar'),
+            _flag(t, 'settings-own-title-bar', l10n.settingsOwnTitleBar,
                 value: linuxOwnTitleBar,
-                onChanged: (on) => setState(() => linuxOwnTitleBar = on),
-              ),
-            ),
+                set: (on) => setState(() => linuxOwnTitleBar = on)),
           _row(
             t,
             l10n.settingsIconSet,
@@ -2160,6 +2163,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             max: 200,
             decimals: 0,
             resetTo: _shippedNumber('settings-ui-scale'),
+            stageLive: false,
             onChanged: (v) => set(v.toDouble()),
           ),
         ),
@@ -2620,6 +2624,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 decimals: 0,
                 suffix: ' ms',
                 resetTo: _shippedNumber('settings-audio-offset'),
+                stageLive: false,
                 onChanged: (ms) => _setAudioOffset(ui.workspace, ms.round()),
               ),
             )),
@@ -2641,6 +2646,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 decimals: 1,
                 suffix: ' dB',
                 resetTo: _shippedNumber('settings-normalise-target'),
+                stageLive: false,
                 onChanged: (db) => setState(
                     () => ui.workspace.setNormaliseTargetDb(db.toDouble())),
               ),
@@ -2670,6 +2676,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 decimals: 0,
                 suffix: ' ms',
                 resetTo: _shippedNumber('settings-touch-return'),
+                stageLive: false,
                 onChanged: (ms) => _setTouchReturn(ui.workspace, ms.round()),
               ),
             )),
@@ -2790,7 +2797,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               if (mapping.control.kind == BridgeMidiKind.cc) ...[
                 const SizedBox(width: 6),
                 SizedBox(
-                  width: _ddNarrow,
+                  width: 190,
                   height: settingsControlHeight,
                   child: BareDropdown<BridgeMidiEncoding>(
                     value: mapping.encoding,
@@ -2853,6 +2860,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                     speed: 0.1,
                     decimals: 0,
                     resetTo: _shippedNumber('settings-autosave-minutes'),
+                    stageLive: false,
                     onChanged: (minutes) => _setAutosave(workspace,
                         minutes: minutes.round(), keep: workspace.autosaveKeep),
                   ),
@@ -2880,6 +2888,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 speed: 0.1,
                 decimals: 0,
                 resetTo: _shippedNumber('settings-autosave-keep'),
+                stageLive: false,
                 onChanged: (keep) => _setAutosave(workspace,
                     minutes: workspace.autosaveMinutes, keep: keep.round()),
               ),
@@ -3050,8 +3059,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     _writeExportDefaults(BridgeExportDefaults(
       preset: preset ?? now.preset,
       // Not a row on this page: the format is remembered by the dialog's own
-      // *Set as default*, and this page has no business clearing it.
-      codec: now.codec,
+      // *Set as default*, and a preset chosen here brings its own.
+      codec: preset == null ? now.codec : '',
       filenameTemplate: template ?? now.filenameTemplate,
       destination: destination ?? now.destination,
       folder: folder ?? now.folder,
@@ -3222,6 +3231,24 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               : () => unawaited(makeExtensionPackage(
                   context.read<LumitState>(), service)),
           child: Text(l10n.chooseEllipsis, style: t.small),
+        ),
+      ),
+      _row(
+        t,
+        service.silentPlugins > 0
+            ? l10n.pluginsNotAnswering(service.silentPlugins)
+            : l10n.effectsPlugins,
+        HouseButton(
+          key: const ValueKey('settings-plugins-scan-again'),
+          small: true,
+          onPressed: service.scanningPlugins
+              ? null
+              : () => unawaited(service.scanPluginsAgain()),
+          child: Text(
+              service.scanningPlugins
+                  ? l10n.pluginsScanning
+                  : l10n.pluginsScanAgain,
+              style: t.small),
         ),
       ),
     ];
@@ -3869,8 +3896,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         final name = await askThemeName(context,
             title: l10n.keymapSaveSetTitle, suggested: '', confirm: l10n.save);
         if (name == null || !mounted) return;
-        km.saveSet(name);
-        setState(() => _presetMessage = null);
+        final saved = km.saveSet(name);
+        setState(() => _presetMessage =
+            saved == null ? l10n.keymapFileUnwritable : null);
     }
   }
 
@@ -3924,17 +3952,18 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       }
       return;
     }
-    final refusal = await km.fromJson(text);
+    var refusal = await km.fromJson(text);
     if (refusal == null) {
       // Kept as a set too, named after the file and never over another.
       final file = path.split(RegExp(r'[\\/]')).last;
       final stem =
           file.contains('.') ? file.substring(0, file.lastIndexOf('.')) : file;
+      final taken = {for (final set in km.sets) set.toLowerCase()};
       var name = stem;
-      for (var n = 2; km.sets.contains(name); n++) {
+      for (var n = 2; taken.contains(name.toLowerCase()); n++) {
         name = '$stem $n';
       }
-      km.saveSet(name);
+      if (km.saveSet(name) == null) refusal = l10n.keymapFileUnwritable;
     }
     if (!mounted) return;
     setState(() => _keymapMessage = refusal ?? l10n.keymapImported);
@@ -3951,6 +3980,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     try {
       done = await importFfxPresets(folder: folder);
     } catch (_) {
+      if (mounted) {
+        setState(() => _ffxMessage = l10n.settingsAfterEffectsPresetsFailed);
+      }
       return;
     }
     ui.presetsChanged.value++;
@@ -4512,6 +4544,12 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     final folder = scope == CacheScope.thisProject
         ? (_project(context)?.cacheLocation()?.folder ?? '')
         : (ui.workspace.performance.diskCacheFolder ?? '');
+    if (scope == CacheScope.thisProject &&
+        location == BridgeCacheLocation.custom &&
+        folder.isEmpty) {
+      unawaited(_pickCacheFolder(ui, scope));
+      return;
+    }
     _perfEdit(() {
       if (scope == CacheScope.thisProject) {
         _project(context)?.setCacheLocation(
@@ -4533,6 +4571,12 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// Turning it off clears the project's override rather than copying the
   /// application's answer into it, so the project follows along afterwards.
   void _setScope(LumitUiState ui, CacheScope scope, BridgeCacheLocation where) {
+    if (scope == CacheScope.thisProject &&
+        where == BridgeCacheLocation.custom &&
+        (ui.workspace.performance.diskCacheFolder ?? '').isEmpty) {
+      unawaited(_pickCacheFolder(ui, scope));
+      return;
+    }
     _perfEdit(() {
       switch (scope) {
         case CacheScope.thisProject:
@@ -4598,6 +4642,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 // A megabyte a pixel is far too fine on a 32 GB ceiling.
                 speed: 16,
                 decimals: 0,
+                stageLive: false,
                 onChanged: (mib) => onSet(mib.round() << 20),
               ),
             ),
@@ -4730,14 +4775,13 @@ class _ChordCellState extends State<_ChordCell> {
   /// wrong key. A refusal comes back into the cell as a message beside it.
   Future<bool> _capture(KeyEvent event) async {
     if (event is! KeyDownEvent) return true;
-    if (event.logicalKey == LogicalKeyboardKey.backspace ||
-        event.logicalKey == LogicalKeyboardKey.delete) {
+    final chord = chordText(event);
+    if (chord == 'Backspace' || chord == 'Delete') {
       _stopListening();
       await widget.keymap.unbind(widget.binding.context, widget.binding.action);
       widget.onChanged();
       return true;
     }
-    final chord = chordText(event);
     // A modifier on its own is half a chord: keep listening rather than
     // binding Shift to something.
     if (chord == null) return true;
@@ -4753,7 +4797,7 @@ class _ChordCellState extends State<_ChordCell> {
   void dispose() {
     // The handler outlives the widget otherwise: a row scrolled out of the
     // lazy list mid-capture would go on swallowing every keypress in the app.
-    if (_listening) _stopListening();
+    if (_listening) _letGo();
     super.dispose();
   }
 
@@ -4789,14 +4833,14 @@ class _ChordCellState extends State<_ChordCell> {
 
   void _stopListening() {
     if (!_listening) return;
+    _letGo();
+    setState(() => _listening = false);
+  }
+
+  void _letGo() {
     HardwareKeyboard.instance.removeHandler(_handler);
     _escapeRelease?.call();
     _escapeRelease = null;
-    if (mounted) {
-      setState(() => _listening = false);
-    } else {
-      _listening = false;
-    }
   }
 
   @override
@@ -4807,7 +4851,11 @@ class _ChordCellState extends State<_ChordCell> {
         ? l10n.keymapPressAShortcut
         : chord.isEmpty
             ? l10n.keymapNotSet
-            : chordLabel(chord);
+            : {
+                chord,
+                ...widget.keymap
+                    .chordsOf(widget.binding.context, widget.binding.action),
+              }.map(chordLabel).join(' · ');
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -4816,27 +4864,30 @@ class _ChordCellState extends State<_ChordCell> {
             padding: const EdgeInsetsDirectional.only(end: 6),
             child: Text(_refusal!, style: t.small.copyWith(color: t.error)),
           ),
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: _startListening,
-          child: HoverMark(
-            builder: (context, lit) => Container(
-              constraints: const BoxConstraints(minWidth: 110),
-              height: settingsControlHeight,
-              alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              decoration: t.m.raisedBox(
-                  context, {if (lit > 0.5) WidgetState.hovered},
-                  radius: t.m.rSm),
-              foregroundDecoration: _listening
-                  ? t.m.focusRing(radius: t.m.rSm, inset: true)
-                  : null,
-              child: Text(
-                label,
-                textAlign: TextAlign.center,
-                style: chord.isEmpty && !_listening
-                    ? t.small.copyWith(color: t.textMuted)
-                    : t.small,
+        TapRegion(
+          onTapOutside: (_) => _stopListening(),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _startListening,
+            child: HoverMark(
+              builder: (context, lit) => Container(
+                constraints: const BoxConstraints(minWidth: 110),
+                height: settingsControlHeight,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                decoration: t.m.raisedBox(
+                    context, {if (lit > 0.5) WidgetState.hovered},
+                    radius: t.m.rSm),
+                foregroundDecoration: _listening
+                    ? t.m.focusRing(radius: t.m.rSm, inset: true)
+                    : null,
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: chord.isEmpty && !_listening
+                      ? t.small.copyWith(color: t.textMuted)
+                      : t.small,
+                ),
               ),
             ),
           ),

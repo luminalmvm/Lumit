@@ -19,6 +19,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/l10n/engine_labels.dart';
@@ -27,12 +28,20 @@ import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart';
 import 'package:lumit_flutter/shell/profile_chip.dart' show ProBadge;
 import 'package:lumit_flutter/state/account.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart' show BridgeScalar;
+import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeLayerSwitch;
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/state/external_links.dart';
-import 'package:lumit_flutter/widgets/controls.dart' show FloatSurface;
+import 'package:lumit_flutter/widgets/controls.dart'
+    show
+        DragValueField,
+        FloatSurface,
+        HouseTextField,
+        markModalMounted, markModalUnmounted;
 import 'package:lumit_flutter/state/viewer_view.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:provider/provider.dart';
+import 'package:uuid/uuid.dart';
 
 import 'frb_test_support.dart';
 
@@ -57,6 +66,14 @@ void main() {
       ThemeShape shape = ThemeShape.studio,
     }) async {
       final p = freshProject();
+      Object? held;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') held = call.arguments;
+        return call.method == 'Clipboard.getData' ? held : null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null));
       tester.view.physicalSize = const Size(1000, 600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -116,12 +133,114 @@ void main() {
       await tester.pump();
     }
 
+    testWidgets('the Mac menu bar does nothing under an open window',
+        (tester) async {
+      await mount(tester);
+      var ran = 0;
+      final menus = platformMenusFor(
+          tester.element(find.byType(LumitMenuBarFrb)), [
+        (title: 'Edit', items: () => [MenuEntry('Undo', () => ran++)]),
+      ]);
+      final undo = menus
+          .whereType<PlatformMenu>()
+          .singleWhere((m) => m.label == 'Edit')
+          .menus
+          .expand((group) => group.members)
+          .single;
+      markModalMounted();
+      undo.onSelected!();
+      markModalUnmounted();
+      expect(ran, 0);
+      undo.onSelected!();
+      expect(ran, 1);
+    });
+
     Future<void> makeComp(WidgetTester tester) async {
       await choose(tester, 'Composition', 'New composition…');
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('comp-apply')));
       await tester.pumpAndSettle();
     }
+
+    testWidgets('the Mac Edit menu acts on the words being typed',
+        (tester) async {
+      final words = TextEditingController(text: 'Hello');
+      final focus = FocusNode();
+      addTearDown(words.dispose);
+      addTearDown(focus.dispose);
+      final p = freshProject();
+      var ran = 0;
+      await tester.pumpWidget(hostPanel(
+        child: HouseTextField(controller: words, focusNode: focus),
+        state: p.state,
+        uiState: p.uiState,
+      ));
+      final menus = platformMenusFor(
+          tester.element(find.byType(HouseTextField)), [
+        (
+          title: 'Edit',
+          items: () => [
+                MenuEntry('Select all', () => ran++, action: 'edit.select.all'),
+                MenuEntry('Delete', () => ran++,
+                    action: 'edit.delete.selection'),
+              ]
+        ),
+      ]);
+      final rows = menus
+          .whereType<PlatformMenu>()
+          .singleWhere((m) => m.label == 'Edit')
+          .menus
+          .expand((group) => group.members)
+          .toList();
+      focus.requestFocus();
+      await tester.pump();
+      for (final row in rows) {
+        row.onSelected!();
+        await tester.pump();
+      }
+      expect(words.text, '');
+      expect(ran, 0);
+      focus.unfocus();
+      await tester.pump();
+      rows.first.onSelected!();
+      expect(ran, 1);
+    });
+
+    testWidgets('Duplicate asks the panel in front first', (tester) async {
+      final p = await mount(tester);
+      await makeComp(tester);
+      final comp = p.uiState.selectedComp!;
+      p.uiState.setSelection([comp.addSolidLayer()]);
+      var claimed = true;
+      p.uiState.duplicateClaim = () => claimed;
+      duplicateSelectionFrb(p.state, p.uiState);
+      expect(comp.getLayers(), hasLength(1));
+      claimed = false;
+      duplicateSelectionFrb(p.state, p.uiState);
+      expect(comp.getLayers(), hasLength(2));
+      p.uiState.duplicateClaim = null;
+    });
+
+    testWidgets('effects are taken off the layers that are not locked',
+        (tester) async {
+      final p = await mount(tester);
+      await makeComp(tester);
+      final comp = p.uiState.selectedComp!;
+      final layers = [comp.addSolidLayer(), comp.addSolidLayer()];
+      for (final layer in layers) {
+        layer.addEffect(name: 'blur');
+      }
+      layers.first.setSwitch(switch_: BridgeLayerSwitch.locked, on_: true);
+      removeAllEffects(p.state, layers);
+      expect(layers.map((l) => l.getEffects().length), [1, 0]);
+      p.uiState.setSelection([layers.first]);
+      p.uiState.selectedEffectsLayer = layers.first;
+      p.uiState.selectedEffects.value = [
+        layers.first.getEffects().single.getInfo().id
+      ];
+      cutSelectionFrb(p.state, p.uiState);
+      expect(layers.first.getEffects(), hasLength(1));
+    });
 
     /// Dismiss an open menu through its full-screen barrier, without choosing
     /// anything.
@@ -200,6 +319,30 @@ void main() {
       final atOriginal = p.uiState.selectedLayer.value!.getSpan();
       expect(atOriginal.inPoint.num, 0,
           reason: 'with the setting on it keeps the time it was copied at');
+    });
+
+    testWidgets('Delete takes what a panel has picked before the layer',
+        (tester) async {
+      final p = await mount(tester);
+      await makeComp(tester);
+      final comp = p.uiState.selectedComp!;
+      p.uiState.setSelection([comp.addSolidLayer()]);
+      var claimed = true;
+      p.uiState.deleteClaim = () => claimed;
+      await tester.pump();
+      Future<void> delete() async {
+        await tester.tap(find.byKey(const ValueKey<String>('menu-Edit')));
+        await tester.pump();
+        await tester.tap(find.text('Delete').first);
+        await tester.pump();
+      }
+
+      await delete();
+      expect(comp.getLayers(), hasLength(1));
+
+      claimed = false;
+      await delete();
+      expect(comp.getLayers(), isEmpty);
     });
 
     testWidgets('Cut copies the layer before removing it', (tester) async {
@@ -395,13 +538,57 @@ void main() {
             reason: 'Undo lights up with the edit');
 
         final afterEdit = menus();
-        p.uiState.selectedLayers.value =
-            List.of(p.uiState.selectedLayers.value);
+        p.state.project!.newFolder(name: 'Sound');
+        p.state.notifyDocumentChanged();
+        await tester.pump();
+        await tester.pump();
+        expect(identical(menus(), afterEdit), isTrue,
+            reason: 'every row says what it said, so the system hears nothing');
+        final had = p.state.project!.getItems().length;
+        undo().onSelected!();
+        expect(p.state.project!.getItems(), hasLength(had - 1),
+            reason: 'and a row still does what it would do now');
+        await tester.pump();
+
+        final comp = p.state.project!.newComposition(name: 'Main');
+        p.uiState.setSelectedComp(comp);
+        comp.addSolidLayer();
+        p.state.notifyDocumentChanged();
+        await tester.pump();
+        await tester.pump();
+        final unselected = menus();
+        p.uiState.selectedLayers.value = [p.uiState.model.layers.first.layer];
         // Twice: the read follows the notification by a microtask, and with
         // nothing else asking for a frame the first pump is what runs it.
         await tester.pump();
         await tester.pump();
-        expect(identical(menus(), afterEdit), isFalse);
+        expect(identical(menus(), unselected), isFalse,
+            reason: 'the Layer menu lights up with a layer picked');
+
+        PlatformMenuItem row(String label) =>
+            under(menus()).lastWhere((row) => row.label == label);
+        p.uiState.selectedLayers.value = const [];
+        await tester.pump();
+        await tester.pump();
+        expect(row('Copy').onSelected, isNull);
+        p.uiState.selectedEffects.value = [
+          UuidValue.fromString(const Uuid().v4())
+        ];
+        await tester.pump();
+        await tester.pump();
+        expect(row('Copy').onSelected, isNotNull,
+            reason: 'Copy lights up with an effect picked');
+
+        final layer = p.uiState.model.layers.first.layer;
+        p.uiState.selectedEffects.value = const [];
+        p.uiState.selectedLayers.value = [layer];
+        await tester.pump();
+        p.uiState.playheadFrame.value = 7;
+        await tester.pump(const Duration(milliseconds: 150));
+        await tester.pump();
+        row('Add at playhead').onSelected!();
+        expect(layer.getInfo().markers.single.frame.toInt(), 7,
+            reason: 'a row acts at the frame the playhead came to rest on');
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }
@@ -459,7 +646,8 @@ void main() {
       await makeComp(tester);
 
       await choose(tester, 'File', 'Save');
-      await settleFrb(tester, until: () => File(first).existsSync());
+      await settleFrb(tester,
+          until: () => p.state.project!.path() == first);
       expect(prompts, 1);
       expect(File(first).existsSync(), isTrue);
       expect(p.state.project!.path(), first);
@@ -470,7 +658,8 @@ void main() {
           reason: 'a project with a path is saved, not asked about');
 
       await choose(tester, 'File', 'Save as…');
-      await settleFrb(tester, until: () => File(second).existsSync());
+      await settleFrb(tester,
+          until: () => p.state.project!.path() == second);
       expect(prompts, 2);
       expect(File(second).existsSync(), isTrue);
       expect(p.state.project!.path(), second);
@@ -530,8 +719,15 @@ void main() {
         await tester.pump();
         if (item == 'Solid…') {
           await tester.pumpAndSettle();
+          tester
+              .widget<DragValueField>(
+                  find.byKey(const ValueKey('layer-settings-width')))
+              .onChanged(200);
           await tester.tap(find.byKey(const ValueKey('layer-settings-confirm')));
           await tester.pumpAndSettle();
+          expect(comp.getLayers().first.getTransform().anchorX,
+              const BridgeScalar.static_(100),
+              reason: 'a narrow solid sits in the middle');
         }
         expect(comp.getLayers(), hasLength(before + 1),
             reason: '$item added one');
@@ -800,7 +996,7 @@ void main() {
       expect(a.getEffects().single.name(), 'blur');
       expect(b.getEffects().single.name(), 'blur',
           reason: 'every selected layer, as the Layer rows act');
-      undoFrb(p.state);
+      p.state.undo();
       expect(a.getEffects(), isEmpty);
       expect(b.getEffects(), isEmpty);
     });

@@ -264,6 +264,10 @@ function paramTable(effect) {
 function panelNotes(effect) {
   const label = (id) => effect.params.find((p) => p.id === id)?.label ?? id;
   const list = (ids) => ids.map((i) => `**${label(i)}**`).join(", ");
+  const named = (id) => {
+    const p = effect.params.find((q) => q.id === id);
+    return p ? rowName(effect, p) : id;
+  };
   const out = [];
 
   for (const g of effect.groups) {
@@ -282,13 +286,13 @@ function panelNotes(effect) {
   const told = new Set();
   for (const e of rules) {
     const on = effect.params.find((p) => p.id === e.on);
-    const onLabel = `**${on?.label ?? e.on}**`;
+    const onLabel = `**${named(e.on)}**`;
     const not = rules.filter((r) => r.param === e.param && r.on === e.on && r.cond === "choice_is_not");
     if (e.cond === "choice_is_not" && not.length > 1) {
       if (!told.has(`${e.param} ${e.on}`)) {
         told.add(`${e.param} ${e.on}`);
         const left = (on?.options ?? []).filter((_, i) => !not.some((r) => r.value === i));
-        out.push(`- **${label(e.param)}** is editable while ${onLabel} is set to ${left.slice(0, -1).join(", ")}${left.length > 1 ? " or " : ""}${left.at(-1)}.`);
+        out.push(`- **${named(e.param)}** is editable while ${onLabel} is set to ${left.slice(0, -1).join(", ")}${left.length > 1 ? " or " : ""}${left.at(-1)}.`);
       }
       continue;
     }
@@ -299,10 +303,10 @@ function panelNotes(effect) {
       if (c.cond === "layer_unset") return `${onLabel} names no layer`;
       if (c.cond === "nought") return `${onLabel} is 0`;
       if (c.cond === "not_nought") return `${onLabel} is not 0`;
-      if (c.cond === "or") return `**${label(c.value.or)}** is on, or ${says(c.value)}`;
+      if (c.cond === "or") return `**${named(c.value.or)}** is on, or ${says(c.value)}`;
       return `${onLabel} names a layer`;
     };
-    out.push(`- **${label(e.param)}** is editable while ${says(e)}.`);
+    out.push(`- **${named(e.param)}** is editable while ${says(e)}.`);
   }
 
   // What this effect's Matte row means. Every effect has the row, so

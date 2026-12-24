@@ -68,11 +68,22 @@ fn fixture() -> Option<&'static Path> {
             let source = built_cdylib()?;
             let dir = tempfile::tempdir().ok()?;
             let target = dir.path().join("lumit-test.clap");
-            std::fs::copy(&source, &target).ok()?;
+            let binary = if cfg!(target_os = "macos") {
+                let inside = target.join("Contents").join("MacOS");
+                std::fs::create_dir_all(&inside).ok()?;
+                inside.join("lumit-test")
+            } else {
+                target.clone()
+            };
+            std::fs::copy(&source, binary).ok()?;
             Some((dir, target))
         })
         .as_ref()
         .map(|(_, path)| path.as_path())
+}
+
+fn loaded_binary() -> Option<PathBuf> {
+    crate::vst3_bundle::payload(fixture()?)
 }
 
 pub(crate) fn skipped(test: &str) {
@@ -127,12 +138,14 @@ pub(crate) fn action_log_of(path: &Path) -> Vec<String> {
 }
 
 fn action_log() -> Vec<String> {
-    fixture().map(action_log_of).unwrap_or_default()
+    loaded_binary()
+        .map(|path| action_log_of(&path))
+        .unwrap_or_default()
 }
 
 fn param_log() -> Vec<String> {
-    fixture().map_or_else(Vec::new, |path| {
-        read_export(path, b"LumitTestPlugParamLog\0")
+    loaded_binary().map_or_else(Vec::new, |path| {
+        read_export(&path, b"LumitTestPlugParamLog\0")
     })
 }
 
@@ -152,9 +165,22 @@ pub(crate) fn reset_log_of(path: &Path) {
 }
 
 fn reset_log() {
-    if let Some(path) = fixture() {
-        reset_log_of(path);
+    if let Some(path) = loaded_binary() {
+        reset_log_of(&path);
     }
+}
+
+#[test]
+fn a_scan_offers_the_clap_effects() {
+    let _guard = fixture_lock();
+    let Some(dir) = fixture().and_then(Path::parent) else {
+        return skipped("a_scan_offers_the_clap_effects");
+    };
+    let outcome = crate::discover::scan(&crate::discover::ScanOptions {
+        paths: vec![dir.to_path_buf()],
+        disabled: Default::default(),
+    });
+    assert!(!outcome.found.is_empty(), "{:?}", outcome.skipped);
 }
 
 pub(crate) fn a_ramp() -> Vec<f32> {
@@ -199,6 +225,24 @@ fn the_search_paths_are_the_standard_ones_plus_clap_path() {
         both.starts_with(&standard),
         "CLAP's folders are still there, and still first: {both:?}"
     );
+}
+
+#[test]
+fn a_plugin_is_found_in_its_makers_folder_however_its_ending_is_written() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let maker = dir.path().join("Maker").join("Dynamics");
+    std::fs::create_dir_all(&maker).expect("the maker's folder");
+    let mut put: Vec<PathBuf> = ["Gate.VST3", "Squash.Clap", "Wide.vst3"]
+        .iter()
+        .map(|name| maker.join(name))
+        .collect();
+    for file in &put {
+        std::fs::write(file, b"").expect("a file");
+        assert!(crate::abi::Abi::of(file).is_some(), "{file:?}");
+    }
+    std::fs::write(maker.join("Read me.txt"), b"").expect("a file");
+    put.sort();
+    assert_eq!(crate::discover::scan_dir(dir.path()), put);
 }
 
 #[test]

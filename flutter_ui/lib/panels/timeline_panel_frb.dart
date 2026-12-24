@@ -28,6 +28,7 @@
 // the bar and the bottom bar. This file re-exports the lot, so every name that
 // was reachable through it before the split still is.
 
+import '../state/os_keys.dart';
 import 'dart:async';
 import 'dart:collection';
 import 'dart:math';
@@ -41,7 +42,8 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
-import 'package:lumit_flutter/src/rust/api/footage.dart' show FootageReference;
+import 'package:lumit_flutter/src/rust/api/footage.dart'
+    show BridgeMediaInfo, FootageReference;
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/state/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -58,14 +60,16 @@ import '../l10n/strings.dart';
 import '../shell/menu_bar_frb.dart'
     show copySelectionFrb, exportFrb, pasteSelectionFrb;
 import '../shell/model_settings_dialog.dart'
-    show modelLightNames, showDroppedModelSettingsFrb;
+    show showDroppedModelSettingsFrb;
 import '../shell/precompose_dialog_frb.dart' show showPrecomposeDialogFrb;
 import '../state/comp_model.dart';
+import '../state/comp_time.dart' show sampledScalar, timeOfFrame;
 import '../state/dock.dart';
 import '../state/drag_payloads.dart';
 import '../state/panel_folds.dart';
 import '../state/settings.dart';
 import '../state/share.dart';
+import '../state/source_asks.dart';
 import '../state/timeline_columns.dart';
 import '../state/tools.dart';
 import '../theme/motion.dart';
@@ -76,6 +80,7 @@ import '../widgets/edge_fade.dart';
 import 'timeline_metrics_frb.dart';
 import 'timeline_layer_rows_frb.dart';
 import 'timeline_bar_frb.dart';
+import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'layer_source_menu.dart' show canReplaceSource, replaceLayerSources;
 import 'timeline_toolbar_frb.dart';
 import 'timeline_outline_frb.dart';
@@ -111,8 +116,10 @@ import 'stagger.dart';
 import 'timeline_razor.dart';
 import 'timeline_snap.dart' show SnapTarget, snappedDelta, snapSuspended;
 import 'layer_fold_frb.dart';
+import 'project_menu_frb.dart' show placeProjectItems;
+import 'project_row_frb.dart' show droppedProjectItems;
 import 'model_fold_rows.dart' show modelPartPath, modelPartReveal;
-import 'shape_entries.dart';
+import 'timeline_shape_rows_frb.dart' show deleteShapeEntriesAt;
 import 'template_place.dart' show placeTemplateInTimeline;
 import 'package:lumit_flutter/src/rust/api/retime.dart';
 import '../widgets/row_marquee.dart' show RowMarquee;
@@ -225,6 +232,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// A layer with no entry is assumed to have one: the visibility switch is
   /// the one nearly every layer uses.
   final Map<String, bool> _hasPicture = {};
+  final SourceAsks _asks = SourceAsks();
 
   /// Project item changes, which is how a relink reaches this panel.
   StreamSubscription<ScopedChange>? _itemChanges;
@@ -278,6 +286,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// asked yet"; a null value means the answer never came (no media feature,
   /// missing file), which leaves that layer's ends free.
   final Map<String, int?> _footageFrames = {};
+  final SourceAsks _lengthAsks = SourceAsks();
 
   Map<String, BarBounds> _barBounds = {};
 
@@ -382,7 +391,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       // retimed layer pays for that: an ordinary one keys on the window alone
       // and an edit anywhere else in the document asks for nothing.
       final retimed =
-          entry.info.retime == null ? '' : '|${ui.model.heldRevision}';
+          '|${waveSource(context, entry)}'
+          '${entry.info.retime == null ? '' : '|${ui.model.heldRevision}'}';
       // The lane's mode decides which picture is fetched: the
       // spectrogram in spectral mode, the peaks otherwise — never both.
       final mode = laneModes.of(id);
@@ -508,24 +518,20 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// document revision moves.
   void _refreshBounds(CompModel model, int fpsNum, int fpsDen) {
     final layers = model.layers;
+    final asked = <UuidValue, Future<BridgeMediaInfo?>>{};
     for (final entry in layers) {
       final id = entry.layer.internallayerId.toString();
       if (entry.info.kind != BridgeLayerKind.footage ||
-          _footageFrames.containsKey(id)) {
+          !_lengthAsks.due(context, entry)) {
         continue;
       }
       // Claim the slot first, so a rebuild mid-probe does not probe twice.
       _footageFrames[id] = null;
-      final ItemReference? source;
-      try {
-        source = entry.layer.getSourceItem();
-      } catch (_) {
-        continue;
-      }
-      if (source is! ItemReference_Footage) continue;
-      source.field0.mediaInfo().then((info) {
-        if (!mounted || info == null) return;
+      footageInfoOf(entry, asked)?.then((info) {
+        if (!mounted) return;
+        if (info == null) return;
         setState(() {
+          _hasPicture[id] = info.videoCodec != null;
           _footageFrames[id] = footageSourceFrames(info, fpsNum, fpsDen);
           // The answer changes the bounds, and the document has not moved:
           // forget the revision so the next build works them out again.
@@ -546,7 +552,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     // The master fader and the mix mark, for the Sound mix row - one read
     // each per revision, on the same bargain as everything below.
     try {
-      _masterDb = comp?.masterVolumeDb() ?? 0;
+      _master = comp?.masterVolume() ?? const BridgeScalar.static_(0);
       _soundMix = comp?.soundMix() ?? false;
     } catch (_) {}
     _barBounds = {
@@ -869,7 +875,11 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           );
         },
         onShift: (g, delta) {
-          comp.shiftGroup(group: g.id, delta: delta);
+          try {
+            comp.shiftGroup(group: g.id, delta: delta);
+          } catch (_) {
+            context.read<LumitState>().postNotice(l10n.layerIsLocked);
+          }
           ui.model.refresh();
         },
       );
@@ -989,14 +999,15 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   void _refreshAudio(List<BridgeLayerEntry> layers) {
     for (final entry in layers) {
       final id = entry.layer.internallayerId.toString();
-      if (_hasAudio.containsKey(id)) continue;
-      // Claim the slot first, so a rebuild mid-probe does not probe twice.
-      _hasAudio[id] = false;
-      // Asked here, beside the audio question, and never from a build: it is
-      // synchronous across the seam, so a build asking it would probe on the
-      // UI thread. The answer decides whether the row draws a visibility
-      // switch at all, so it is wanted for every layer, not only footage.
-      _hasPicture[id] = entry.layer.hasPicture();
+      if (!_asks.due(context, entry, settled: _hasAudio[id] ?? false)) continue;
+      _hasAudio.putIfAbsent(id, () => false);
+      // Whether the row draws a visibility switch at all. Only footage has to
+      // be asked, and [_refreshBounds] asks it with its length.
+      final kind = entry.info.kind;
+      if (kind != BridgeLayerKind.footage) {
+        _hasPicture[id] = !unseenLayerKinds.contains(kind);
+      }
+      if (!soundingLayerKinds.contains(kind)) continue;
       entry.layer.hasAudio().then((has) {
         if (!mounted || _hasAudio[id] == has) return;
         setState(() {
@@ -1013,11 +1024,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// how long its footage runs, so those are asked again.
   void _onItemsChanged(ScopedChange event) {
     if (!event.items || !mounted) return;
-    setState(() {
-      _hasAudio.removeWhere((_, has) => !has);
-      _footageFrames.clear();
-      _boundsRevision = null;
-    });
+    setState(() => _boundsRevision = null);
   }
 
   String _search = '';
@@ -1060,7 +1067,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
 
   /// The master fader in dB, read once per document revision beside the
   /// bounds, so the Sound mix row's well costs no bridge call in a build.
-  double _masterDb = 0;
+  BridgeScalar _master = const BridgeScalar.static_(0);
 
   /// The master fader's value while it is being scrubbed, so the number
   /// follows the hand and the write still lands once, on release.
@@ -1454,7 +1461,22 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// Shift+click range runs along. Rebuilt by every build.
   List<String> _visiblePropertyPaths = const [];
 
-  Map<String, int> _visibleKeyCounts = const {};
+  Map<String, List<BridgeKeyframe>> _visibleKeys = const {};
+  bool _picksAhead = false;
+
+  Map<String, List<BridgeKeyframe>> _graphKeys = const {};
+
+  void _carryKeyPicks(Map<String, List<BridgeKeyframe>> lanes,
+      Map<String, List<BridgeKeyframe>> graph) {
+    final ahead = _picksAhead;
+    _picksAhead = false;
+    if (!ahead) {
+      carryPicks(_laneKeySelection, _visibleKeys, lanes);
+      carryPicks(_graphKeySelection, _graphKeys, graph);
+    }
+    _visibleKeys = lanes;
+    _graphKeys = graph;
+  }
 
   /// Every lane key id belonging to [path] — `path#0`, `path#1`, and so on.
   ///
@@ -1462,7 +1484,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// the same numbering the marquee, the lanes and the block tools all use, so
   /// a selection made from a name and one made from a box are the same thing.
   Set<String> _keysOfProperty(String path) => {
-        for (var i = 0; i < (_visibleKeyCounts[path] ?? 0); i++) '$path#$i',
+        for (var i = 0; i < (_visibleKeys[path]?.length ?? 0); i++) '$path#$i',
       };
 
   /// Select [path] by click: plain replaces, Ctrl toggles, Shift extends from
@@ -1660,15 +1682,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     _publishEasingClaim();
   }
 
-  /// Settings ▸ Interface ▸ Editing ▸ *Video arrives as a Sequence layer*.
-  /// Forwarded to the engine, which decides whether this particular media is
-  /// something to cut.
-  bool _videoAsSequence(BuildContext context) =>
-      Provider.of<LumitUiState>(context, listen: false)
-          .workspace
-          .interface
-          .videoAsSequenceLayer;
-
   /// Settings ▸ Interface ▸ Editing ▸ *Retime opens to Speed*, which the
   /// Retiming workspace has on whatever the setting says.
   bool _vegas(BuildContext context) =>
@@ -1729,9 +1742,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   }
 
   Set<int> _keysPickedOn(String path) {
-    final channels = graphChannels(
-        layers: Provider.of<LumitUiState>(context, listen: false).model.layers,
-        selected: [path]);
+    final channels = _channelsAt(
+        Provider.of<LumitUiState>(context, listen: false), [path]);
     // An index means the same key on each axis only while they are keyed
     // together. Apart, a value edit is the ordinary edit at the playhead.
     if (channels.any((c) =>
@@ -1860,14 +1872,16 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     };
     final atIn = action == 'layer.move.in' || action == 'layer.trim.in';
     final frame = ui.playheadFrame.value;
-    final (fpsNum, fpsDen) = ui.model.fpsExact;
 
     var changed = false;
     for (final entry in ui.model.layers) {
-      if (!selected.contains(entry.layer.internallayerId)) continue;
+      if (!selected.contains(entry.layer.internallayerId) ||
+          entry.info.switches.locked) {
+        continue;
+      }
       final span = entry.info.span;
-      final inFrame = frameOfTime(span.inPoint, fpsNum, fpsDen);
-      final outFrame = frameOfTime(span.outPoint, fpsNum, fpsDen);
+      final inFrame = entry.info.inFrame;
+      final outFrame = entry.info.outFrame;
       final delta = clampBarDelta(
         grab: grab,
         // The out point is the frame after the last one shown, so the end
@@ -1883,16 +1897,16 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       final newIn = inFrame + (grab == BarGrab.trimOut ? 0 : delta);
       final newOut = outFrame + (grab == BarGrab.trimIn ? 0 : delta);
       if (newOut <= newIn) continue;
+      final to = comp.timeOfFrame(frame: atIn ? newIn : newOut);
       entry.layer.setSpan(
-        span: BridgeSpan(
-          inPoint: comp.timeOfFrame(frame: newIn),
-          outPoint: comp.timeOfFrame(frame: newOut),
-          // Moving carries the content with the bar, so time zero travels too.
-          startOffset: grab == BarGrab.move
-              ? comp.timeOfFrame(
-                  frame: frameOfTime(span.startOffset, fpsNum, fpsDen) + delta)
-              : span.startOffset,
-        ),
+        span: grab == BarGrab.move
+            ? spanMoved(span,
+                from: atIn ? span.inPoint : span.outPoint, to: to)
+            : BridgeSpan(
+                inPoint: atIn ? to : span.inPoint,
+                outPoint: atIn ? span.outPoint : to,
+                startOffset: span.startOffset,
+              ),
       );
       changed = true;
     }
@@ -2151,7 +2165,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       ins.add(inFrame);
       if (minIn == null || inFrame < minIn) minIn = inFrame;
     }
-    return SelectionMove(ids, ins, minIn ?? 0,
+    return SelectionMove(ids, ins, max(minIn ?? 0, 0),
         staggerOrder: inStaggerOrder(ids, ui.workspace.staggerOrder,
             clicked: ui.selectionInClickOrder, layerOf: (id) => id));
   }
@@ -2644,11 +2658,17 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   List<GraphChannel> _channelsNow({bool stillPaths = false}) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     if ((_graph ? _selectedGroupRetime(ui) : null) case final group?) return [group];
-    return graphChannels(
-        layers: ui.model.layers,
-        selected: _selectedProperties,
-        stillPaths: stillPaths);
+    return _channelsAt(ui, _selectedProperties, stillPaths: stillPaths);
   }
+
+  List<GraphChannel> _channelsAt(LumitUiState ui, List<String> paths,
+          {bool stillPaths = false}) =>
+      graphChannels(
+          layers: ui.model.layers,
+          selected: paths,
+          stillPaths: stillPaths,
+          comp: ui.selectedComp,
+          groups: ui.model.heldGroups);
 
   /// The key selection the current view acts on: the graph's own, or the lane
   /// marquee's translated onto channels (a lane diamond stands for every axis
@@ -2668,7 +2688,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         if (channel.ownKeyIndex(index) case final own?) {
           out.add('${channel.id}#$own');
         }
-        final row = partners ? channel.rowKeys : null;
+        final row = partners ? channel.rowKeys ?? channel.halfKeys : null;
         if (row == null) continue;
         for (final half in linkedHalvesOf(channel)) {
           if (axisKeyIndex(row, index, half.keys) case final own?) {
@@ -2699,7 +2719,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// animation, so a channel held across one carries the curve as it was.
   List<GraphChannel> _selectionChannels(LumitUiState ui) {
     if ((_graph ? _selectedGroupRetime(ui) : null) case final group?) return [group];
-    return graphChannels(layers: ui.model.layers, selected: _selectionPaths());
+    return _channelsAt(ui, _selectionPaths());
   }
 
   /// The channels a **key command** acts on: the rows the key selection sits
@@ -2725,8 +2745,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     if ((_graph ? _selectedGroupRetime(ui) : null) case final group?) return [group];
     final paths = _selectionPaths();
     if (paths.isEmpty) return _channelsNow(stillPaths: stillPaths);
-    return graphChannels(
-        layers: ui.model.layers, selected: paths, stillPaths: stillPaths);
+    return _channelsAt(ui, paths, stillPaths: stillPaths);
   }
 
   /// The project the block tools group their writes into one undo step against.
@@ -2803,14 +2822,20 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     if (!mounted || _ui?.activePanel != Panel.timeline) {
       return _priorDeleteClaim?.call() ?? false;
     }
-    return (_graph && _graphKeySelection.isNotEmpty && _deleteGraphKeys()) ||
-        (!_graph && _laneKeySelection.isNotEmpty && _deleteSelectedKeys()) ||
-        _deleteSelectedMasks() ||
-        _deleteSelectedShapeEntries() ||
-        _deleteSelectedAnimators() ||
-        _deleteSelectedEffects() ||
-        _deleteCaptions() ||
-        _deleteSequenceClip();
+    var deleted = false;
+    asOneUndoStep(
+        _project,
+        () => deleted = (_graph &&
+                _graphKeySelection.isNotEmpty &&
+                _deleteGraphKeys()) ||
+            (!_graph && _laneKeySelection.isNotEmpty && _deleteSelectedKeys()) ||
+            _deleteSelectedMasks() ||
+            _deleteSelectedShapeEntries() ||
+            _deleteSelectedAnimators() ||
+            _deleteSelectedEffects() ||
+            _deleteCaptions() ||
+            _deleteSequenceClip());
+    return deleted;
   }
 
   /// The captions picked in a caption layer's open row go, and the layer
@@ -2856,39 +2881,11 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// Delete every picked shape entry — a modifier, a piece of art or a group
   /// under Contents — rather than its layer, returning whether there was one.
   /// Their paths are `<layer>/contents/<entry>`; a value row under one is
-  /// deeper and is left alone. One write per layer, so one undo step each.
+  /// deeper and is left alone.
   bool _deleteSelectedShapeEntries() {
     if (!mounted) return false;
     final ui = Provider.of<LumitUiState>(context, listen: false);
-    final wanted = <String, Set<String>>{};
-    for (final path in _selectedProperties) {
-      final layerId = layerIdOfPath(path);
-      if (layerId == null) continue;
-      final stem = '${contentsPath(layerId)}/';
-      if (!path.startsWith(stem)) continue;
-      final id = path.substring(stem.length);
-      if (id.isEmpty || id.contains('/')) continue;
-      (wanted[layerId] ??= {}).add(id);
-    }
-    if (wanted.isEmpty) return false;
-    var deleted = false;
-    for (final entry in ui.model.layers) {
-      final ids = wanted[entry.layer.internallayerId.toString()];
-      if (ids == null) continue;
-      try {
-        var contents = entry.layer.getShapeContents();
-        final before = contents.length;
-        for (final id in ids) {
-          contents = contents.without(UuidValue.fromString(id));
-        }
-        if (contents.length == before) continue;
-        entry.layer.setShapeContents(contents: contents, at: null);
-        deleted = true;
-      } catch (_) {
-        // Gone between the draw and the press; nothing left to delete.
-      }
-    }
-    if (!deleted) return false;
+    if (!deleteShapeEntriesAt(ui, _selectedProperties)) return false;
     setState(() => _selectedProperties.removeWhere((path) {
           final owner = layerIdOfPath(path);
           return owner != null && isUnderPath(contentsPath(owner), path);
@@ -3142,11 +3139,30 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       context: context,
       position: position,
       count: _selectedKeyCount,
-      onOpenGraph: () => _setMode(TimelineMode.graph),
+      onOpenGraph: _openKeysInGraph,
       onApply: _applyEaseRequest,
       onCopyEase: _copyEase,
       onPasteEase: _pasteEase,
     );
+  }
+
+  void _openKeysInGraph() {
+    if (_graph) return;
+    final paths = {
+      for (final id in _laneKeySelection)
+        if (id.lastIndexOf('#') case final hash when hash > 0)
+          id.substring(0, hash),
+    };
+    final picked = _actionKeySelection(
+        _channelsAt(context.read<LumitUiState>(), [...paths]));
+    _selectedProperties
+      ..clear()
+      ..addAll(paths);
+    _graphKeySelection
+      ..clear()
+      ..addAll(picked);
+    _publishPropertySelection();
+    _setMode(TimelineMode.graph);
   }
 
   void _copyEase() {
@@ -3348,7 +3364,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           next = KeyEaseClaim(
             channelId: channelId,
             index: index,
-            frame: keyFrame(channel.keys[index], ui.model.fps).round(),
+            frame: keyHeldFrame(channel.keys[index], ui.model.fps),
             unit: graphChannelUnit(channel),
             ease: keyEaseOf(channel.keys, index),
             apply: _applyKeyEase,
@@ -3492,7 +3508,10 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         action == 'layer.move.out' ||
         action == 'layer.trim.in' ||
         action == 'layer.trim.out') {
-      return _moveOrTrimSelection(ui, action!);
+      var moved = false;
+      asOneUndoStep(
+          _project, () => moved = _moveOrTrimSelection(ui, action!));
+      return moved;
     }
     // The single-property reveals (docs/07 §4.3). `layer.retime.enable` is the
     // shell's command, not this panel's — it lands here only to *show* the row
@@ -3688,6 +3707,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     if (!mounted || pasted.isEmpty) return;
     if (!_graph) {
       _onLaneKeysSelected({for (final k in pasted) '${k.path}#${k.index}'});
+      _picksAhead = true;
       _publishLaneKeys();
       return;
     }
@@ -3695,6 +3715,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       _graphKeySelection
         ..clear()
         ..addAll({for (final k in pasted) '${k.id}#${k.index}'});
+      _picksAhead = true;
       _selectedProperties
         ..clear()
         ..addAll({for (final k in pasted) k.path});
@@ -3827,26 +3848,13 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       // rows decide which layers open, as the menu's reveal does: the engine's
       // groups know nothing of a shape's or a mask's own keys, so a circle
       // keyed on its Size left its layer shut.
+      final ids = {for (final l in layers) l.internallayerId.toString()};
+      final entries = [
+        for (final entry in ui.model.layers)
+          if (ids.contains(entry.layer.internallayerId.toString())) entry
+      ];
       if (_revealTaps == 1) {
-        final ids = {for (final l in layers) l.internallayerId.toString()};
-        final entries = [
-          for (final entry in ui.model.layers)
-            if (ids.contains(entry.layer.internallayerId.toString())) entry
-        ];
-        final rows = layerRows(
-          layers: entries,
-          open: _open,
-          rowHeight: 1,
-          hasAudio: _hasAudio,
-          hasPicture: _hasPicture,
-          sequenceExtra: _sequenceExtra,
-          flowParams: _flowParams,
-          volumeDb: _volumeDb,
-          driven: _driven,
-          reveal: {for (final id in ids) id: RevealFilter.keyframed},
-          revealPicked: _revealPicked,
-        );
-        for (final row in rows) {
+        for (final row in _filteredRows(entries, RevealFilter.keyframed)) {
           if (row.foldRows.isEmpty) continue;
           _setOpen(row.id, true);
           _revealed[row.id] = RevealFilter.keyframed;
@@ -3854,14 +3862,26 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         }
         return;
       }
+      _readRevealSize(ui);
+      final changed = {
+        for (final row in _filteredRows(entries, RevealFilter.modified))
+          row.id: [
+            for (final under in row.foldRows)
+              if (foldRowPath(row.id, under) case final path
+                  when !path.contains('/group:'))
+                path,
+          ],
+      };
       for (final layer in layers) {
         final id = layer.internallayerId.toString();
         final groups = layer.revealGroups(kind: BridgeRevealKind.modified);
+        final paths = changed[id] ?? const [];
         // Nothing qualifies: leave the layer shut rather than opening it onto
         // a list of headings the reveal just said were empty.
-        if (!groups.any) continue;
+        if (!groups.any && paths.isEmpty) continue;
         _setOpen(id, true);
         _cycleOpened.add(id);
+        _open.addAll(paths);
         if (groups.transform) _open.add(transformPath(id));
         if (groups.effects.isNotEmpty) {
           final drivers = {
@@ -3927,13 +3947,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               if (ids.contains(entry.layer.internallayerId.toString())) entry
           ];
     if (entries.isEmpty) return;
-    // Where an unmoved layer sits, for the one filter that asks. Read here
-    // rather than in the build that follows, which may ask the engine nothing.
-    if (filter == RevealFilter.modified) {
-      final settings = ui.selectedComp?.getSettings();
-      _revealCompWidth = settings?.width.toDouble() ?? 0;
-      _revealCompHeight = settings?.height.toDouble() ?? 0;
-    }
+    if (filter == RevealFilter.modified) _readRevealSize(ui);
     setState(() {
       _revealToShow = ids;
       for (final entry in entries) {
@@ -3944,10 +3958,33 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         _shutLayerDeep(id);
         if (!picked) _dropSelectionUnder(id);
       }
-      // Built the way the panel is about to build them, so "does this layer
-      // show anything" is answered by the rows themselves. Heights are not
-      // read from this pass, only which rows survived the filter.
-      final rows = layerRows(
+      for (final row in _filteredRows(entries, filter)) {
+        // Nothing qualifies: leave the layer shut rather than opening it onto
+        // a list of headings the reveal just said were empty.
+        if (row.foldRows.isEmpty) continue;
+        // In this order: `_setOpen` drops whatever reveal the layer was under,
+        // which is exactly what a hand on the twirl should do and exactly what
+        // this must not do to the reveal it is in the middle of setting.
+        _setOpen(row.id, true);
+        _revealed[row.id] = filter;
+      }
+    });
+  }
+
+  // Where an unmoved layer sits, for the one filter that asks. Read here
+  // rather than in the build that follows, which may ask the engine nothing.
+  void _readRevealSize(LumitUiState ui) {
+    final settings = ui.selectedComp?.getSettings();
+    _revealCompWidth = settings?.width.toDouble() ?? 0;
+    _revealCompHeight = settings?.height.toDouble() ?? 0;
+  }
+
+  // Built the way the panel is about to build them, so "does this layer
+  // show anything" is answered by the rows themselves. Heights are not
+  // read from this pass, only which rows survived the filter.
+  List<LayerRow> _filteredRows(
+          List<BridgeLayerEntry> entries, RevealFilter filter) =>
+      layerRows(
         layers: entries,
         open: _open,
         rowHeight: 1,
@@ -3966,18 +4003,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         compWidth: _revealCompWidth,
         compHeight: _revealCompHeight,
       );
-      for (final row in rows) {
-        // Nothing qualifies: leave the layer shut rather than opening it onto
-        // a list of headings the reveal just said were empty.
-        if (row.foldRows.isEmpty) continue;
-        // In this order: `_setOpen` drops whatever reveal the layer was under,
-        // which is exactly what a hand on the twirl should do and exactly what
-        // this must not do to the reveal it is in the middle of setting.
-        _setOpen(row.id, true);
-        _revealed[row.id] = filter;
-      }
-    });
-  }
 
   void _onRevealFilterRequested() {
     if (!mounted) return;
@@ -4373,7 +4398,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       }
     }
     return [if (group != null) group,
-      ...graphChannels(layers: ui.model.layers, selected: paths.toList())];
+      ..._channelsAt(ui, paths.toList())];
   }
 
   void _pickGraphProperty(String path) {
@@ -4637,14 +4662,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     final run = !HardwareKeyboard.instance.isShiftPressed &&
         data is FootageDragData &&
         data.footage.length > 1;
-    int footageFrames(FootageReference f) {
-      final facts = ui.itemFacts(f);
-      if (facts == null || LumitUiState.framesOf(facts) <= 1) {
-        return run ? still : frames;
-      }
-      final seconds = facts.duration.num / max(1, facts.duration.den);
-      return max(1, (seconds * fps).round());
-    }
+    int footageFrames(FootageReference f) =>
+        ui.footageFramesHere(f) ?? (run ? still : frames);
 
     final (length, label) = switch (data) {
       FootageDragData(:final footage, :final label) => (
@@ -4654,7 +4673,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           label,
         ),
       CompDragData(:final comp, :final label) => (
-          _dropCompFrames ??= comp.durationFrames().toInt(),
+          _dropCompFrames ??= ui.framesHere(comp),
           label,
         ),
       SolidDragData(:final label) => (frames, label),
@@ -4680,7 +4699,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
             targets: snap(),
             magnet: _magnet &&
                 !snapSuspended(
-                    controlPressed: HardwareKeyboard.instance.isControlPressed),
+                    controlPressed: ctrlHeld()),
           )
         : (delta: ui.playheadFrame.value, caught: null);
     return (
@@ -4740,14 +4759,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           ),
       ],
     );
-  }
-
-  void _addAt(CompositionReference comp, int frame,
-      LayerReference Function() make) {
-    try {
-      asOneUndoStep(Provider.of<LumitState>(context, listen: false).project,
-          () => startLayersAt(comp, [make()], frame));
-    } catch (_) {}
   }
 
   BridgeLayerEntry? _layerUnder(List<LayerRow> rows,
@@ -5084,21 +5095,22 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     // Waveforms are not a row anything selects.
     _visiblePropertyPaths = [
       for (final layer in rows)
-        for (final row in layer.drawnRows)
+        for (final row in [...layer.drawnGroupRows, ...layer.drawnRows])
           if (row is! FoldWaveformRow) foldRowPath(layer.id, row),
     ];
+    final channels = _channelsAt(ui, _selectedProperties);
     // How many diamonds each of those rows draws, so a click on a property's
     // *name* can take its keys with it without walking the model again from a
     // callback that has no rows to hand. Read off the same rows the lanes draw
     // from, so the two cannot disagree about how many keys a row has.
-    _visibleKeyCounts = {
+    _carryKeyPicks({
       for (final layer in rows)
-        for (final row in layer.drawnRows)
+        for (final row in [...layer.drawnGroupRows, ...layer.drawnRows])
           if (row is! FoldWaveformRow)
-            foldRowPath(layer.id, row): laneKeysOf(row).length,
-    };
-    final channels =
-        graphChannels(layers: ui.model.layers, selected: _selectedProperties);
+            foldRowPath(layer.id, row): laneKeysOf(row),
+    }, {
+      for (final c in channels) c.id: c.keys,
+    });
     _publishKeyEase(ui, channels);
     final work = _workOf(ui, comp);
     // The block heights, as a plain list. Still needed even though the rows
@@ -5123,6 +5135,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           playhead: ui.playheadFrame,
           work: work,
           fps: ui.model.fps,
+          frames: ui.model.durationFrames,
         );
 
     return Column(
@@ -5224,22 +5237,17 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               final at = _dropIndex(
                   ui, rows, blockHeights, details.offset, t.density);
               switch (details.data) {
-                case FootageDragData(:final footage):
-                  final placed = comp.addFootageLayers(
-                      footage: footage,
-                      asSequence: _videoAsSequence(context),
-                      row: at,
-                      arrival: ui.streamsArrival,
-                      endToEnd: !HardwareKeyboard.instance.isShiftPressed,
-                      lightNames: modelLightNames(),
-                      startFrame: frame);
-                  showDroppedModelSettingsFrb(context, placed);
-                case CompDragData(comp: final dropped):
-                  _addAt(comp, frame,
-                      () => comp.addPrecompLayer(comp: dropped, row: at));
-                case SolidDragData(:final solid):
-                  _addAt(comp, frame,
-                      () => comp.addSolidItemLayer(solid: solid, row: at));
+                case FootageDragData() || CompDragData() || SolidDragData():
+                  asOneUndoStep(
+                      Provider.of<LumitState>(context, listen: false).project,
+                      () => showDroppedModelSettingsFrb(
+                          context,
+                          placeProjectItems(
+                              ui, comp, droppedProjectItems(details.data)!,
+                              row: at,
+                              frame: frame,
+                              endToEnd:
+                                  !HardwareKeyboard.instance.isShiftPressed)));
                 case TemplateDragData(:final path):
                   placeTemplateInTimeline(
                       Provider.of<LumitState>(context, listen: false),
@@ -5857,19 +5865,24 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           // The Sound mix row (docs/09 §1), pinned under the rows on both
           // halves so the stack's arithmetic never learns it exists.
           if (mixRow)
-            SoundMixOutlineRow(
+            ValueListenableBuilder(
+              valueListenable: ui.playheadFrame,
+              builder: (context, frame, _) => SoundMixOutlineRow(
               comp: comp,
               folded: folded,
               open: _mixPeek,
               onToggleOpen: () => setState(() => _mixPeek = !_mixPeek),
-              masterDb: _masterDrag ?? _masterDb,
+              masterDb: _masterDrag ??
+                  sampledScalar(_master, timeOfFrame(comp, frame)),
               onMasterDb: (db) {
-                comp.setMasterVolumeDb(db: db);
+                final next = scalarWithValueAt(
+                    _master, db, comp, ui.playheadFrame.value);
+                comp.setMasterVolume(value: next);
                 ui.model.refresh();
                 // Heard on the next callback, as the Mixer's fader is.
                 comp.audioPrepare();
                 setState(() {
-                  _masterDb = db;
+                  _master = next;
                   _masterDrag = null;
                 });
               },
@@ -5877,6 +5890,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               onMasterDbCancel: () => setState(() => _masterDrag = null),
               onOpen: () => _openAudioWorkspace(ui),
               onMenu: (at) => _soundMixMenu(ui, comp, at),
+              ),
             ),
           // The outline's own end of the bottom bar: in Layers the key
           // commands at their own width, then the column-group toggles, which
@@ -5949,6 +5963,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       playhead: ui.playheadFrame,
       work: work,
       fps: ui.model.fps,
+      frames: frames,
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -6061,6 +6076,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                                     selectedKeys: _graphKeySelection,
                                     otherKeys: _otherGraphKeys(shown),
                                     onSelectionChanged: () {
+                                      _picksAhead = true;
                                       _pickKeyRows(shown);
                                       _shareKeys();
                                       setState(() {});

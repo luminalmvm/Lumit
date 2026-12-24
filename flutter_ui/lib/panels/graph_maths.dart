@@ -1379,7 +1379,7 @@ const Map<SpeedCurve, double> _curveInfluence = {
   SpeedCurve.fast: 0.34,
   SpeedCurve.slow: 0.35,
   SpeedCurve.hold: 0.36,
-  SpeedCurve.smooth: 0.6,
+  SpeedCurve.smooth: 0.5,
   SpeedCurve.sharp: 0.12,
 };
 
@@ -1390,12 +1390,27 @@ SpeedCurve speedCurveOf(BridgeSideInterp side) {
   for (final MapEntry(:key, :value) in _curveInfluence.entries) {
     if ((side.field0.influence - value).abs() < 0.002) return key;
   }
+  if ((side.field0.influence - 0.6).abs() < 0.002) return SpeedCurve.smooth;
   return SpeedCurve.linear;
 }
 
 List<SpeedCurve> envelopeCurves(List<BridgeKeyframe> keys) => [
-      for (var i = 0; i + 1 < keys.length; i++) speedCurveOf(keys[i].interpOut),
+      for (var i = 0; i + 1 < keys.length; i++)
+        keys[i].interpOut is BridgeSideInterp_Hold ||
+                i + 2 < keys.length &&
+                    keys[i + 1].interpOut is BridgeSideInterp_Hold &&
+                    _steady(keys, i)
+            ? SpeedCurve.hold
+            : speedCurveOf(keys[i].interpOut),
     ];
+
+bool _steady(List<BridgeKeyframe> keys, int i) {
+  final (a, b) = (keys[i], keys[i + 1]);
+  final chord = (b.value - a.value) /
+      (rationalSeconds(b.time) - rationalSeconds(a.time));
+  return (sideSpeedAtKey(keys, i, isOut: true) - chord).abs() < 1e-6 &&
+      (sideSpeedAtKey(keys, i + 1, isOut: false) - chord).abs() < 1e-6;
+}
 
 /// How much of the step from one speed to the next a curve's span plays at,
 /// on average: the area under it. Fast is 2u − u², Slow u², Hold none of it.
@@ -1515,14 +1530,14 @@ List<BridgeKeyframe> envelopeToKeys(
   ];
 }
 
-/// [source]'s speed line laid onto a clip [seconds] long whose map starts at
-/// [startValue]: every point at the same share of the length, keeping its
+/// [source]'s speed line laid onto a clip [seconds] long that plays from
+/// [lowest] on, or back to it: every point at the same share of the length, keeping its
 /// speed and the curve after it. [timeAt] rounds a clip time the way the
 /// clip's keys are written. Empty when there is nothing to lay down.
 List<BridgeKeyframe> envelopeStretchedOnto(
   List<BridgeKeyframe> source,
   double seconds,
-  double startValue,
+  double lowest,
   BridgeRational Function(double seconds) timeAt,
 ) {
   if (source.length < 2 || seconds <= 0) return const [];
@@ -1549,14 +1564,25 @@ List<BridgeKeyframe> envelopeStretchedOnto(
     if (keys.isNotEmpty) shapes.add(curves[i - 1]);
     keys.add(BridgeKeyframe(
       time: time,
-      value: startValue,
+      value: lowest,
       interpIn: const BridgeSideInterp.linear(),
       interpOut: const BridgeSideInterp.linear(),
     ));
     kept.add(speeds[i]);
   }
   if (keys.length < 2) return const [];
-  return envelopeToKeys(keys, kept, curves: shapes);
+  final laid = envelopeToKeys(keys, kept, curves: shapes);
+  final back = laid.first.value - laid.last.value;
+  if (back <= 0) return laid;
+  return [
+    for (final key in laid)
+      BridgeKeyframe(
+        time: key.time,
+        value: key.value + back,
+        interpIn: key.interpIn,
+        interpOut: key.interpOut,
+      ),
+  ];
 }
 
 /// [keys] without the points that change nothing: an inner point between two
@@ -1592,6 +1618,15 @@ List<BridgeKeyframe> thinEnvelope(List<BridgeKeyframe> keys) {
   );
 }
 
+List<BridgeKeyframe> envelopeWithout(List<BridgeKeyframe> keys, int index) =>
+    index <= 0 || index >= keys.length - 1
+        ? keys
+        : envelopeToKeys(
+            [...keys]..removeAt(index),
+            [...envelopeSpeeds(keys)]..removeAt(index),
+            curves: [...envelopeCurves(keys)]..removeAt(index),
+          );
+
 /// The speed of [keys] at [seconds], in per cent. Read just inside the two end
 /// keys, since a curve has no speed outside itself and its ends would read as
 /// nothing.
@@ -1605,37 +1640,56 @@ double envelopeSpeedAt(List<BridgeKeyframe> keys, double seconds) {
 
 /// One side of a key once time runs the other way. A curve that was climbing
 /// through the key is falling through it now, so a stored speed changes sign.
-BridgeSideInterp turnedSide(BridgeSideInterp side) => switch (side) {
+BridgeSideInterp turnedSide(BridgeSideInterp side, {bool retime = false}) =>
+    switch (side) {
       BridgeSideInterp_Bezier(:final field0) => BridgeSideInterp.bezier(
-          BridgeBezierSide(speed: -field0.speed, influence: field0.influence)),
+          BridgeBezierSide(
+              speed: -field0.speed,
+              influence: switch (retime ? speedCurveOf(side) : null) {
+                SpeedCurve.fast => _curveInfluence[SpeedCurve.slow]!,
+                SpeedCurve.slow => _curveInfluence[SpeedCurve.fast]!,
+                _ => field0.influence,
+              })),
       _ => side,
     };
+
+(BridgeSideInterp, BridgeSideInterp) turnedSides(
+        BridgeKeyframe key, BridgeKeyframe? before, BridgeKeyframe? after,
+        {bool retime = false}) =>
+    (
+      switch (key.interpOut) {
+        BridgeSideInterp_Dynamic() => after == null
+            ? const BridgeSideInterp.linear()
+            : turnedSide(after.interpIn, retime: retime),
+        final side => turnedSide(side, retime: retime),
+      },
+      switch (before?.interpOut) {
+        BridgeSideInterp_Dynamic(:final field0) =>
+          BridgeSideInterp.dynamic_(reversedDynamicSide(field0)),
+        _ => turnedSide(key.interpIn, retime: retime),
+      },
+    );
 
 /// [keys] played backwards across the stretch they cover: the same times from
 /// end to end, each key's value and eases coming the other way round. [timeOf]
 /// puts a moment in seconds on the composition's grid.
 List<BridgeKeyframe> reversedKeys(
-    List<BridgeKeyframe> keys, BridgeRational Function(double seconds) timeOf) {
+    List<BridgeKeyframe> keys, BridgeRational Function(double seconds) timeOf,
+    {double? endsSum}) {
   if (keys.length < 2) return keys;
-  final sum =
+  final sum = endsSum ??
       rationalSeconds(keys.first.time) + rationalSeconds(keys.last.time);
   return [
     for (var i = keys.length - 1; i >= 0; i--)
-      BridgeKeyframe(
-        time: timeOf(sum - rationalSeconds(keys[i].time)),
-        value: keys[i].value,
-        interpIn: switch (keys[i].interpOut) {
-          BridgeSideInterp_Dynamic() when i + 1 < keys.length =>
-            turnedSide(keys[i + 1].interpIn),
-          BridgeSideInterp_Dynamic() => const BridgeSideInterp.linear(),
-          final side => turnedSide(side),
-        },
-        interpOut: switch (i > 0 ? keys[i - 1].interpOut : null) {
-          BridgeSideInterp_Dynamic(:final field0) =>
-            BridgeSideInterp.dynamic_(reversedDynamicSide(field0)),
-          _ => turnedSide(keys[i].interpIn),
-        },
-      ),
+      if (turnedSides(keys[i], i > 0 ? keys[i - 1] : null,
+              i + 1 < keys.length ? keys[i + 1] : null, retime: true)
+          case (final into, final out))
+        BridgeKeyframe(
+          time: timeOf(sum - rationalSeconds(keys[i].time)),
+          value: keys[i].value,
+          interpIn: into,
+          interpOut: out,
+        ),
   ];
 }
 
@@ -1707,10 +1761,17 @@ List<BridgeKeyframe> rampEnvelope(
 
 /// [keys] back to one straight run at 100%, from the first key's moment to the
 /// last key's time.
-List<BridgeKeyframe> resetEnvelope(List<BridgeKeyframe> keys) => keys.length < 2
-    ? keys
-    : envelopeToKeys([keys.first, keys.last], const [100.0, 100.0],
-        curves: const [SpeedCurve.linear]);
+List<BridgeKeyframe> resetEnvelope(List<BridgeKeyframe> keys) {
+  if (keys.length < 2) return keys;
+  final first = keys.first, last = keys.last;
+  final from = BridgeKeyframe(
+      time: first.time,
+      value: math.min(first.value, last.value),
+      interpIn: first.interpIn,
+      interpOut: first.interpOut);
+  return envelopeToKeys([from, last], const [100.0, 100.0],
+      curves: const [SpeedCurve.linear]);
+}
 
 List<BridgeKeyframe> setEnvelopeCurve(
     List<BridgeKeyframe> keys, int span, SpeedCurve curve) {
@@ -2004,10 +2065,12 @@ int? axisKeyIndex(
   List<BridgeKeyframe> keys,
 ) {
   if (index < 0 || index >= rowKeys.length) return null;
-  // The row holds every time this axis does, so the same count means the same
-  // times. A baked camera is thousands of keys, so this must not search.
-  if (keys.length == rowKeys.length) return index;
   final at = rationalSeconds(rowKeys[index].time);
+  // Nearly always the same slot. A baked camera is thousands of keys, so the
+  // search is only for axes keyed apart.
+  if (index < keys.length && rationalSeconds(keys[index].time) == at) {
+    return index;
+  }
   final own = keys.indexWhere((k) => rationalSeconds(k.time) == at);
   return own < 0 ? null : own;
 }

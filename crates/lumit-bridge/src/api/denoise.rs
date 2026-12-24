@@ -274,7 +274,7 @@ pub fn repair_view(
         "audio_dehum" => HUM_HALF,
         _ => SPECTRUM_HALF,
     };
-    let (window, rate) = crate::sound_span::sound_window(&doc, &comp, &item, t, lt, half);
+    let (window, rate) = crate::sound_span::heard_window(&doc, &comp, &item, &fx, t, half);
     let mut out = BridgeRepairView {
         kind: 0,
         input: Vec::new(),
@@ -344,7 +344,7 @@ pub fn repair_view(
             out.kind = 3;
             spectrum(&mut out, view::reverb_reduction(&values, &window, rate));
             let (long, long_rate) =
-                crate::sound_span::sound_window(&doc, &comp, &item, t, lt, DECAY_HALF);
+                crate::sound_span::heard_window(&doc, &comp, &item, &fx, t, DECAY_HALF);
             if !long.is_empty() {
                 out.value = view::reverb_time(&long, long_rate).map_or(0.0, f64::from);
             }
@@ -733,17 +733,7 @@ fn write(
 
 /// The instance `effect` on `layer`: its own stack, or one of its clips'.
 fn find(layer: &lumit_core::model::Layer, effect: Uuid) -> Option<EffectInstance> {
-    if let Some(fx) = layer.effects.iter().find(|e| e.id == effect) {
-        return Some(fx.clone());
-    }
-    match &layer.kind {
-        lumit_core::model::LayerKind::Sequence { clips } => clips
-            .iter()
-            .flat_map(|c| c.effects.iter())
-            .find(|e| e.id == effect)
-            .cloned(),
-        _ => None,
-    }
+    lumit_core::planes::sources::instance(layer, effect).cloned()
 }
 
 /// The picture `effect` is handed at `frame`, in the layer's own pixels,

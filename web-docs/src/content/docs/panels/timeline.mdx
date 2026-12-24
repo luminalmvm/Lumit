@@ -74,7 +74,7 @@ if they're out of view. Pressing it again shuts them.
 | `M` | Masks. |
 | `L` | The Audio group. Twice shows its Waveform lane alone, and three times shuts the layers. See [Audio](/use/audio/). |
 | `U` | The rows that have keyframes. |
-| `U` twice | Transform, each effect, each driver, each text animator and Audio, where one holds something a new layer would not have. Each opens whole. |
+| `U` twice | Transform, each effect, each driver, each text animator, each mask, each shape and Audio, where one holds something a new layer would not have. Each opens whole. |
 | `U` three times | Shuts the layers. |
 | `Shift+U` | The rows changed from what a new layer has, and nothing else. |
 
@@ -111,7 +111,7 @@ of the one pressed. Dragging from one twirl across others sets each to match the
 | **Time** | Seconds (`05s`), minutes and seconds (`01:05`) or hours, minutes and seconds (`1:01:05`). |
 | **Markers ribbon** | Composition markers. |
 | **Layer markers** | Markers sitting on a layer. |
-| **Beat markers** | Markers placed by **Composition ▸ Detect beats**. |
+| **Beat markers** | Markers placed by **Composition ▸ Detect beats**, and the marks of a [beat grid](/use/markers/#beat-grid). |
 | **Cache bar** | Which frames are cached. Frames cached on disk take a colour of their own. |
 
 - Click or drag on the ruler to move the playhead. Dragging it past either end of the lanes
@@ -351,8 +351,10 @@ The **magnet** on the bar under the lanes turns snapping on and off.
 
 With it on, a dragged bar, keyframe, work-area edge or marker lands on the nearest of these
 within twelve pixels on screen: an edit point, a layer's in or out point, a keyframe, a
-marker, the playhead, or a work-area edge. With none near, it lands on a whole frame. The
-thing it has landed on is marked with a line while it holds the drag.
+marker, a mark of the [beat grid](/use/markers/#beat-grid), the playhead, or a work-area
+edge. With none near, it lands on a whole frame. The
+thing it has landed on is marked with a line while it holds the drag. Clips dragged inside an
+open Sequence layer do not snap.
 
 <Shot file="timeline-snapping.webp" caption="A bar dragged onto the out point of the layer below, with the line and the readout." />
 

@@ -28,13 +28,29 @@ use rsmpeg::swscale::SwsContext;
 use std::ffi::CString;
 use std::path::Path;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod ahead;
+#[cfg(target_arch = "wasm32")]
+pub mod ahead {
+    pub struct Ahead;
+
+    impl Ahead {
+        pub fn start(_path: &std::path::Path, _video: super::VideoSettings) -> Option<Self> {
+            None
+        }
+    }
+}
 pub mod audio_codec;
+#[cfg(not(target_arch = "wasm32"))]
+mod card;
 pub mod gif;
 #[cfg(not(target_arch = "wasm32"))]
 mod planes;
 #[cfg(not(target_arch = "wasm32"))]
 mod subtitles;
 pub mod webp;
+#[cfg(not(target_arch = "wasm32"))]
+use ahead::{Ahead, Picked};
 #[cfg(not(target_arch = "wasm32"))]
 use planes::{
     blank_frame, copy_pixels_into, copy_planar_f32_into, f32_to_i16, f32_to_i32, frame_len,
@@ -239,7 +255,7 @@ fn stamp_colour(frame: &mut AVFrame, tags: ColourTags) {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct VideoSettings {
     pub codec: VideoCodec,
     pub width: u32,
@@ -586,6 +602,9 @@ pub struct ImageSequenceEncoder {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+const SEQUENCE_BYTES: u64 = 512 << 20;
+
+#[cfg(not(target_arch = "wasm32"))]
 impl ImageSequenceEncoder {
     /// Open a sequence at `path` (e.g. `shot.png` — the numbered pattern is
     /// derived beside it), sized `width`×`height`, stamped at `fps_num/fps_den`,
@@ -629,6 +648,15 @@ impl ImageSequenceEncoder {
             den: fps_num,
         });
         let pix_fmt = format.pix_fmt(depth);
+        // OpenEXR is always handed interleaved 32-bit floats whatever the
+        // file will store, because that is what the linear readback is;
+        // the encoder's own `format` option narrows to half on the way
+        // into the file.
+        let src_bytes_per_px = if format == ImageFormat::Exr {
+            16
+        } else {
+            4 * depth.bytes_per_channel()
+        };
         ctx.set_pix_fmt(pix_fmt);
         set_colour_tags(&mut ctx, colour);
         // OpenEXR's own options: whether each sample is stored half or full,
@@ -650,6 +678,14 @@ impl ImageSequenceEncoder {
             );
             options = Some(opts);
         }
+        let frame = u64::from(width) * u64::from(height) * src_bytes_per_px as u64;
+        let room = (SEQUENCE_BYTES / frame.max(1)).max(1);
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get() as u64);
+        // SAFETY: a plain field of a context that is ours and not yet open.
+        #[allow(unsafe_code)]
+        unsafe {
+            (*ctx.as_mut_ptr()).thread_count = cores.min(room) as i32;
+        }
         ctx.open(options).map_err(at("opening the image encoder"))?;
 
         {
@@ -670,15 +706,7 @@ impl ImageSequenceEncoder {
             width: w,
             height: h,
             pix_fmt,
-            // OpenEXR is always handed interleaved 32-bit floats whatever the
-            // file will store, because that is what the linear readback is;
-            // the encoder's own `format` option narrows to half on the way
-            // into the file.
-            src_bytes_per_px: if format == ImageFormat::Exr {
-                16
-            } else {
-                4 * depth.bytes_per_channel()
-            },
+            src_bytes_per_px,
             swap16: format.swaps_16(depth),
             next_pts: 0,
             finished: false,
@@ -777,6 +805,7 @@ struct VideoTrack {
     height: i32,
     next_pts: i64,
     colour: ColourTags,
+    filled: Option<AVFrame>,
 }
 
 /// The browser build has no FFmpeg, so nothing is ever written this way there.
@@ -829,7 +858,7 @@ impl Encoder {
         more_sound: usize,
         metadata: &Metadata,
     ) -> Result<Self, MediaError> {
-        subtitles::open(path, video, audio, more_sound, &[], metadata)
+        subtitles::open(path, video, None, audio, more_sound, &[], metadata)
     }
 
     /// The FFmpeg name of the video encoder actually in use (e.g.
@@ -876,12 +905,22 @@ impl Encoder {
                 rgba.len()
             )));
         }
-        let mut src = AVFrame::new();
-        src.set_width(track.width);
-        src.set_height(track.height);
-        src.set_format(track.src_pix_fmt);
-        src.alloc_buffer()
-            .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
+        let mut src = match track.filled.take() {
+            Some(mut kept) => {
+                kept.make_writable()
+                    .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
+                kept
+            }
+            None => {
+                let mut src = AVFrame::new();
+                src.set_width(track.width);
+                src.set_height(track.height);
+                src.set_format(track.src_pix_fmt);
+                src.alloc_buffer()
+                    .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
+                src
+            }
+        };
         copy_pixels_into(
             &mut src,
             rgba,
@@ -905,13 +944,8 @@ impl Encoder {
         if scaled < 0 {
             return Err(MediaError::Ffmpeg(format!("swscale failed ({scaled})")));
         }
-        let mut dst = crate::vaapi::to_device(&mut track.ctx, dst)?;
-        dst.set_pts(track.next_pts);
-        track.next_pts += 1;
-        stamp_colour(&mut dst, track.colour);
-
-        track.ctx.send_frame(Some(&dst))?;
-        drain_packets(&mut track.ctx, output, 0, false)
+        track.filled = Some(src);
+        send_picture(track, output, dst)
     }
 
     /// Queue interleaved f32 samples for the audio track — L R L R … at
@@ -984,18 +1018,30 @@ impl Encoder {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn open_video(
+fn send_picture(
+    track: &mut VideoTrack,
     output: &mut AVFormatContextOutput,
-    video: &VideoSettings,
-    global_header: bool,
-) -> Result<VideoTrack, MediaError> {
+    picture: AVFrame,
+) -> Result<(), MediaError> {
+    let mut picture = crate::vaapi::to_device(&mut track.ctx, picture)?;
+    picture.set_pts(track.next_pts);
+    track.next_pts += 1;
+    stamp_colour(&mut picture, track.colour);
+    track.ctx.send_frame(Some(&picture))?;
+    drain_packets(&mut track.ctx, output, 0, false)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn pick_encoder(video: &VideoSettings, global_header: bool) -> Option<Picked> {
     // The ladder: prove each rung with a test encode, then open the real
     // context; a rung that proves but won't re-open also falls through.
-    let mut opened: Option<AVCodecContext> = None;
+    let mut opened: Option<(AVCodecContext, Option<Vec<u8>>)> = None;
     let picked = pick_first_working(encoder_candidates(video.codec), |name| {
-        match test_encode(name, video).and_then(|()| build_video_ctx(name, video, global_header)) {
-            Ok(ctx) => {
-                opened = Some(ctx);
+        let ready = test_encode(name, video)
+            .and_then(|headers| Ok((build_video_ctx(name, video, global_header)?, headers)));
+        match ready {
+            Ok(ready) => {
+                opened = Some(ready);
                 true
             }
             Err(e) => {
@@ -1008,15 +1054,27 @@ fn open_video(
             }
         }
     });
-    let (ctx, encoder) = match (opened, picked) {
-        (Some(ctx), Some(name)) => (ctx, name),
-        _ => {
-            return Err(MediaError::Ffmpeg(format!(
+    opened
+        .zip(picked)
+        .map(|((ctx, headers), name)| (ctx, name, headers))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn open_video(
+    output: &mut AVFormatContextOutput,
+    video: &VideoSettings,
+    global_header: bool,
+    ahead: Option<Ahead>,
+) -> Result<VideoTrack, MediaError> {
+    let ready = ahead.and_then(|ahead| ahead.take(video, global_header));
+    let (ctx, encoder, driver_headers) = ready
+        .or_else(|| pick_encoder(video, global_header))
+        .ok_or_else(|| {
+            MediaError::Ffmpeg(format!(
                 "no working {} encoder in this FFmpeg build",
                 video.codec.label()
-            )))
-        }
-    };
+            ))
+        })?;
 
     // Apple's players only open HEVC in mp4 or mov when it is tagged `hvc1`,
     // and the muxer writes `hev1` unless told, whichever rung encoded it.
@@ -1024,6 +1082,9 @@ fn open_video(
         && matches!(output.oformat().name().to_bytes(), b"mp4" | b"mov");
     {
         let mut par = ctx.extract_codecpar();
+        if let Some(headers) = driver_headers.filter(|_| global_header) {
+            crate::vaapi::set_headers(&mut par, &headers)?;
+        }
         if apple_hevc {
             // SAFETY: `par` is a fresh copy this function owns, and the tag is
             // a plain field the muxer reads when the header is written.
@@ -1068,6 +1129,7 @@ fn open_video(
         height,
         next_pts: 0,
         colour: video.colour,
+        filled: None,
     })
 }
 
@@ -1213,6 +1275,11 @@ fn build_video_ctx(
         set_private_option(&mut ctx, c"deadline", c"good");
         set_private_option(&mut ctx, c"cpu-used", c"4");
         set_private_option(&mut ctx, c"row-mt", c"1");
+        // SAFETY: a plain field of a context that is ours and not yet open.
+        #[allow(unsafe_code)]
+        unsafe {
+            (*ctx.as_mut_ptr()).thread_count = 0;
+        }
         if v.bit_rate.is_none() {
             set_private_option(&mut ctx, c"crf", c"31");
             ctx.set_bit_rate(0);
@@ -1248,24 +1315,41 @@ fn build_video_ctx(
 /// NVIDIA driver, or the driver can be out of sessions). Errors mean "next
 /// rung, please", never a failed export.
 #[cfg(not(target_arch = "wasm32"))]
-fn test_encode(name: &str, v: &VideoSettings) -> Result<(), MediaError> {
+fn test_encode(name: &str, v: &VideoSettings) -> Result<Option<Vec<u8>>, MediaError> {
+    let mut headers = None;
+    let mut keep = |packet: &[u8]| {
+        if name == "hevc_vaapi" && headers.is_none() {
+            headers = crate::vaapi::hevc_headers(packet);
+        }
+    };
     let mut ctx = build_video_ctx(name, v, false)?;
     let blank = blank_frame(pix_fmt_for(v.codec, name), v.width, v.height)?;
     for n in 0..16 {
         let mut frame = crate::vaapi::to_device(&mut ctx, blank.clone())?;
         frame.set_pts(n);
         ctx.send_frame(Some(&frame))?;
-        discard_packets(&mut ctx, false)?;
+        read_packets(&mut ctx, false, &mut keep)?;
     }
     ctx.send_frame(None)?;
-    discard_packets(&mut ctx, true)
+    read_packets(&mut ctx, true, &mut keep)?;
+    Ok(headers)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn discard_packets(ctx: &mut AVCodecContext, at_eof: bool) -> Result<(), MediaError> {
+fn read_packets(
+    ctx: &mut AVCodecContext,
+    at_eof: bool,
+    seen: &mut impl FnMut(&[u8]),
+) -> Result<(), MediaError> {
     loop {
         match ctx.receive_packet() {
-            Ok(_) => {}
+            Ok(packet) => {
+                if let (false, Ok(len)) = (packet.data.is_null(), usize::try_from(packet.size)) {
+                    // SAFETY: the packet owns `size` readable bytes at `data`.
+                    #[allow(unsafe_code)]
+                    seen(unsafe { std::slice::from_raw_parts(packet.data, len) });
+                }
+            }
             Err(rsmpeg::error::RsmpegError::EncoderDrainError) if !at_eof => return Ok(()),
             Err(rsmpeg::error::RsmpegError::EncoderDrainError)
             | Err(rsmpeg::error::RsmpegError::EncoderFlushedError) => return Ok(()),

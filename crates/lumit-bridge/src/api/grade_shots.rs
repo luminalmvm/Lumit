@@ -58,6 +58,11 @@ impl CompositionReference {
                 .map_or("", |i| names[i].1)
         };
 
+        let draws = |e: &EffectInstance| match lumit_core::fx::effects::grade_group::group_of(e) {
+            Some(id) => lumit_core::grade::groups::group(&doc, id)
+                .is_some_and(|g| g.pre.iter().chain(&g.post).any(|e| e.enabled)),
+            None => true,
+        };
         let mut shots = Vec::new();
         for (row, layer) in comp.layers.iter().enumerate() {
             if !gradeable(layer) {
@@ -79,7 +84,7 @@ impl CompositionReference {
                     end_frame,
                     row: row as u32,
                     label: clip.and_then(|c| c.label).unwrap_or(layer.label),
-                    graded: grade.clone().any(|e| e.enabled),
+                    graded: grade.clone().any(|e| e.enabled && draws(e)),
                     colour_effects: grade.count() as u32,
                 });
             };
@@ -268,7 +273,10 @@ fn span(comp: &Composition, layer: &Layer, clip: Option<&Clip>) -> Option<(i64, 
         start = start.max(offset.checked_add(clip.place_start).ok()?);
         end = end.min(offset.checked_add(clip.place_end()).ok()?);
     }
-    let frame = |t: Rational| comp.frame_rate.frame_at(CompTime(t));
+    let frame = |t: Rational| {
+        let at = comp.frame_rate.frame_at(CompTime(t));
+        at + i64::from(comp.frame_rate.time_of_frame(at).is_ok_and(|on| on.0 < t))
+    };
     let (start, end) = (frame(start), frame(end));
     (start < end).then_some((start, end))
 }
@@ -288,7 +296,6 @@ pub(crate) fn shot_in(
         .filter(|l| gradeable(l))
         .ok_or(BridgeError::InvalidLayer)?;
     let clip = match (clip, &layer.kind) {
-        (None, LayerKind::Sequence { .. }) => return Err(BridgeError::InvalidItem),
         (None, _) => None,
         (Some(id), LayerKind::Sequence { clips }) => Some(
             clips

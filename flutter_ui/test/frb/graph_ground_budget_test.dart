@@ -94,12 +94,13 @@ void main() {
     /// Zoom the canvas out one wheel notch at a time. The panel's own handler
     /// clamps at 0.2, so twenty notches lands on the floor whatever it starts
     /// from.
-    Future<void> zoomOut(WidgetTester tester, int notches) async {
+    Future<void> zoomOut(WidgetTester tester, int notches,
+        {Offset by = const Offset(0, 40)}) async {
       final centre = tester.getCenter(find.byKey(const ValueKey('graph-canvas')));
       for (var i = 0; i < notches; i++) {
         await tester.sendEventToBinding(PointerScrollEvent(
           position: centre,
-          scrollDelta: const Offset(0, 40),
+          scrollDelta: by,
         ));
       }
       await tester.pump();
@@ -126,6 +127,13 @@ void main() {
       expect(atFloor.dots, greaterThan(500),
           reason: 'the ground still has its grid at the smallest zoom');
       expect(atFloor.calls, 1);
+    });
+
+    testWidgets('a wheel turned sideways by Shift zooms the same way',
+        (tester) async {
+      await mount(tester);
+      await zoomOut(tester, 20, by: const Offset(40, 0));
+      expect(find.text('20%'), findsOneWidget);
     });
 
     testWidgets('the ground repaints for the zoom and not for a hover',

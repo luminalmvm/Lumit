@@ -204,6 +204,10 @@ pub trait AudioTap: Sync {
     /// a layer with no audio, or a reference that names nothing.
     fn samples(&self, layer: uuid::Uuid, from: f64, to: f64, out: &mut Vec<f32>) -> Option<f64>;
 
+    fn fps(&self) -> Option<f64> {
+        None
+    }
+
     /// Mono samples of the comp's mix restricted to `layer` and, within it, to
     /// `clip`, each `None` meaning everything, over `half` seconds either side
     /// of the frame being drawn. Post-fader, **pre-rack**: the layers' audio
@@ -476,16 +480,16 @@ pub trait EffectDef: Sync + Send + 'static {
     /// Let the effect react to an edit of its values, and hand back what it
     /// wrote in answer.
     ///
-    /// `None` for every built-in, which has nothing to say. A **plugin** is
-    /// told through `kOfxActionInstanceChanged` and may set other controls,
-    /// hide them, grey them or relist a choice. `before` is the instance as
-    /// the document held it, or `None` for one just added, and `after` is the
-    /// edit. What comes back goes into the document in the same step.
+    /// `None` for every built-in. A **plugin** may set, hide, grey or relist
+    /// other controls. `before` is `None` for an instance just added. What
+    /// comes back goes into the document in the same step.
     ///
     /// Waits for a render in flight, so never from a rebuild path.
     fn settle(&self, _before: Option<&EffectInstance>, _after: &EffectInstance) -> Option<Pressed> {
         None
     }
+
+    fn fit_to_frame(&self, _fresh: &mut EffectInstance, _width: f64, _height: f64) {}
 
     /// Whether this instance's picture changes from frame to frame with every
     /// row held still, so the layer time has to join its frame key. `false`
@@ -505,6 +509,10 @@ pub trait EffectDef: Sync + Send + 'static {
     /// whole stack says so draws as a layer with no effects, which skips the
     /// rounding of the trip through the working format.
     fn leaves_picture(&self, _p: Params<'_>) -> bool {
+        false
+    }
+
+    fn stays_on_art(&self) -> bool {
         false
     }
 
@@ -740,14 +748,14 @@ pub trait EffectDef: Sync + Send + 'static {
     /// Why the last frame this definition rendered was a placeholder rather
     /// than the effect's own work, if it was (docs/12 §2.3).
     ///
-    /// `None` for every built-in: a built-in cannot fail — a missing input is a
-    /// passthrough, never a fault. A plugin can, because it is somebody else's
-    /// code in somebody else's process, and when it does the layer wants a calm
-    /// badge rather than a stopped comp. The dispatch seam reads this straight
-    /// after the render and files it under the op's instance, or answers
-    /// [`STOPPED`] for a frame stopped part way, which is no fault.
+    /// `None` for every built-in, and [`STOPPED`] for a frame stopped part way,
+    /// which is no fault.
     fn last_error(&self) -> Option<String> {
         None
+    }
+
+    fn switched_off(&self) -> bool {
+        false
     }
 
     /// Open one **live audio instance** of this effect — the mixer's way of
@@ -865,6 +873,7 @@ pub struct Catalogue {
     /// everywhere else; a `RwLock` rather than a plain `Vec` because "scan
     /// time" is a moment in a running program, not a moment before `main`.
     extra: std::sync::RwLock<Vec<&'static dyn EffectDef>>,
+    named: std::sync::OnceLock<std::collections::HashMap<&'static str, &'static dyn EffectDef>>,
 }
 
 impl Catalogue {
@@ -872,6 +881,7 @@ impl Catalogue {
         Self {
             defs,
             extra: std::sync::RwLock::new(Vec::new()),
+            named: std::sync::OnceLock::new(),
         }
     }
 
@@ -909,10 +919,13 @@ impl Catalogue {
     /// not know — an unknown effect is preserved as an inert placeholder, never
     /// an error (docs/08 §5).
     pub fn get(&self, match_name: &str) -> Option<&'static dyn EffectDef> {
-        self.defs
-            .iter()
+        self.named
+            .get_or_init(|| {
+                let defs = self.defs.iter().rev();
+                defs.map(|d| (d.schema().match_name, *d)).collect()
+            })
+            .get(match_name)
             .copied()
-            .find(|d| d.schema().match_name == match_name)
             .or_else(|| {
                 self.registered()
                     .into_iter()
@@ -957,31 +970,6 @@ impl Catalogue {
             .map(|list| list.clone())
             .unwrap_or_default()
     }
-}
-
-/// Build the built-in catalogue from a list of modules and their effect types.
-///
-/// The whole of registration: one line per effect, in menu order. Expands to the
-/// `BUILTIN_DEFS` catalogue and the `BUILTINS` schema slice that the Add-effect
-/// menu, the bridge and the preset paths have always read, so nothing downstream
-/// changes shape.
-#[macro_export]
-macro_rules! catalogue {
-    ($($def:expr => $decl:ty),* $(,)?) => {
-        pub static BUILTIN_DEFS: $crate::fx::registry::Catalogue =
-            $crate::fx::registry::Catalogue::new(&[$(&$def),*]);
-
-        /// Every built-in effect's declaration, in the same order — the list the
-        /// Add-effect menu, the command palette, the preset browser and the
-        /// bridge have always read.
-        ///
-        /// Generated from the same line as `BUILTIN_DEFS`, so the two cannot
-        /// disagree about which effects exist or about what order they come in;
-        /// until the last effect migrated this was a four-thousand-line literal
-        /// held against the generated declarations by a test.
-        pub const BUILTINS: &[$crate::fx::schema::EffectSchema] =
-            &[$(<$decl as $crate::fx::registry::EffectMetadata>::SCHEMA),*];
-    };
 }
 
 /// The link between a declared parameter struct and its generated declaration.

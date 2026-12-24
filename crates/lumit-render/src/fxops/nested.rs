@@ -1,15 +1,32 @@
+use std::collections::{HashMap, HashSet};
+
 use super::{intermediate_bytes, FxCache, Tex};
 
 #[derive(Default)]
 pub(super) struct AheadMeta {
     pub(super) bytes: usize,
-    tops: Vec<u128>,
+    depths: HashMap<u128, u32>,
+    asked: HashSet<u128>,
+    asked_before: HashSet<u128>,
+    again: HashSet<u128>,
     depth: u32,
     aside: bool,
+    pub(super) ledger: Option<std::sync::Arc<lumit_budget::Ledger>>,
+}
+
+impl AheadMeta {
+    pub(super) fn empty(&mut self) {
+        self.bytes = 0;
+        self.depths.clear();
+    }
 }
 
 impl FxCache {
     pub fn nested(&mut self, key: u128) -> Option<Tex> {
+        let meta = &mut self.ahead_meta;
+        if !meta.asked.insert(key) || meta.asked_before.contains(&key) {
+            meta.again.insert(key);
+        }
         let held = self
             .pins
             .get(&key)
@@ -83,25 +100,49 @@ impl FxCache {
             return;
         }
         let bytes = intermediate_bytes(tex.width(), tex.height());
-        let cap = self.lru.budget_bytes() / 2;
-        let top = self.keep && self.ahead_meta.depth == 0;
-        if top && !self.ahead.contains_key(&key) && self.ahead_meta.bytes + bytes > cap {
-            let tops = &self.ahead_meta.tops;
-            self.ahead.retain(|k, _| tops.contains(k));
-            self.ahead_meta.bytes = self
-                .ahead
-                .values()
-                .map(|t| intermediate_bytes(t.width(), t.height()))
-                .sum();
-        }
-        if self.ahead.contains_key(&key) || self.ahead_meta.bytes + bytes > cap {
+        let card = self.ahead_meta.ledger.as_ref();
+        let share = card.map_or(0, |l| l.budget(lumit_budget::Tier::Vram) / 8);
+        let cap = self.nested_kept().max(share as usize);
+        if self.ahead.contains_key(&key) || bytes > cap {
             return;
         }
-        if top {
-            self.ahead_meta.tops.push(key);
+        let depth = self.ahead_meta.depth;
+        let top = self.keep && depth == 0;
+        self.let_nested_go(cap - bytes, |d, again| d > depth && (top || !again));
+        if self.ahead_meta.bytes + bytes > cap {
+            return;
         }
+        self.ahead_meta.depths.insert(key, depth);
         self.ahead_meta.bytes += bytes;
         self.ahead.insert(key, tex.clone());
+    }
+
+    fn nested_kept(&self) -> usize {
+        self.lru.budget_bytes() / 2
+    }
+
+    pub fn close_nested(&mut self) {
+        self.let_nested_go(self.nested_kept(), |_, _| true);
+    }
+
+    fn let_nested_go(&mut self, most: usize, may_go: impl Fn(u32, bool) -> bool) {
+        let meta = &mut self.ahead_meta;
+        if meta.bytes <= most {
+            return;
+        }
+        let mut order: Vec<(bool, u32, u128)> = meta
+            .depths
+            .iter()
+            .map(|(k, d)| (!meta.again.contains(k), *d, *k))
+            .filter(|(once, d, _)| may_go(*d, !once))
+            .collect();
+        order.sort_unstable();
+        while let Some((_, _, k)) = order.pop().filter(|_| meta.bytes > most) {
+            meta.depths.remove(&k);
+            if let Some(gone) = self.ahead.remove(&k) {
+                meta.bytes -= intermediate_bytes(gone.width(), gone.height());
+            }
+        }
     }
 
     /// Drop the previous frame's pins: called as each frame's plan begins.
@@ -113,7 +154,9 @@ impl FxCache {
         if !self.ahead.is_empty() {
             self.carried = std::mem::take(&mut self.ahead);
         }
-        self.ahead_meta.bytes = 0;
-        self.ahead_meta.tops.clear();
+        let meta = &mut self.ahead_meta;
+        meta.empty();
+        meta.again.clear();
+        meta.asked_before = std::mem::take(&mut meta.asked);
     }
 }

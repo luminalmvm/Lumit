@@ -654,6 +654,7 @@ impl LayerReference {
             return Err(BridgeError::NotText);
         };
         after.extra.clone_from(&before.extra);
+        let after = crate::expr_notes::keep(before, after);
         let shift = lumit_text::restyle::shift(before, &after);
         let comp = self.composition()?;
         let moves = lumit_text::restyle::moves(&comp, self.layer_id, shift);
@@ -703,7 +704,8 @@ impl LayerReference {
         };
         let offset = layer.start_offset.0;
         let mut after = text_document_of(document, offset)?;
-        after.extra = before.extra;
+        after.extra.clone_from(&before.extra);
+        let after = crate::expr_notes::keep(&before, after);
         let mut ops = vec![lumit_core::ops::Op::SetTextDocument {
             comp: self.comp_id,
             layer: self.layer_id,
@@ -753,13 +755,8 @@ impl LayerReference {
         )
         .ok_or(BridgeError::UnknownEffectName)?;
 
-        let mut copy = layer.clone();
-        copy.id = Uuid::now_v7();
+        let mut copy = lumit_core::edits::layer_copy(&layer).ok_or(BridgeError::InvalidLayer)?;
         copy.name = format!("{} points", layer.name);
-        for effect in &mut copy.effects {
-            effect.id = Uuid::now_v7();
-        }
-        lumit_core::grade::versions::respawn(&mut copy.grade_versions);
         // The Source row stays **unset**, which reads this effect's own input —
         // the words underneath it. Pointing it at the copy by name would say
         // the same thing in a way that breaks the moment the layer is renamed
@@ -1009,16 +1006,15 @@ impl LayerReference {
             proj.store.snapshot()
         };
         let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidComp)?;
-        let Some(layer) = comp.layers.iter().find(|l| l.id == self.layer_id) else {
-            return Err(BridgeError::InvalidLayer);
-        };
-        let Ok(t) = comp
-            .frame_rate
-            .time_of_frame(i64::try_from(frame).unwrap_or(i64::MAX))
-        else {
+        let frame = i64::try_from(frame).unwrap_or(i64::MAX);
+        let Ok(t) = comp.frame_rate.time_of_frame(frame) else {
             return Ok(None);
         };
-        Ok(read(&doc, comp, layer, t.0.to_f64()))
+        let t = t.0.to_f64();
+        let comp = &*lumit_core::group::retime::stilled(comp, t);
+        let layer = comp.layers.iter().find(|l| l.id == self.layer_id);
+        let layer = layer.ok_or(BridgeError::InvalidLayer)?;
+        Ok(read(&doc, comp, layer, t))
     }
 }
 

@@ -123,6 +123,10 @@ pub fn parse_cube(text: &str) -> Result<Lut, LutError> {
                 "TITLE" => {}
                 "DOMAIN_MIN" => domain_min = parse_triple(&mut tokens, line_no)?,
                 "DOMAIN_MAX" => domain_max = parse_triple(&mut tokens, line_no)?,
+                "LUT_3D_INPUT_RANGE" | "LUT_1D_INPUT_RANGE" => {
+                    domain_min = [parse_float(tokens.next(), line_no)?; 3];
+                    domain_max = [parse_float(tokens.next(), line_no)?; 3];
+                }
                 "LUT_3D_SIZE" => {
                     if size_3d.is_some() || size_1d.is_some() {
                         return Err(LutError::DuplicateSize { line: line_no });
@@ -521,6 +525,20 @@ fn parse_triple(
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_table_other_programs_saved_reads() {
+        let mut file = b"TITLE \"\xa9 Studio\"\r\n".to_vec();
+        file.extend(b"LUT_3D_SIZE 2\r\nLUT_3D_INPUT_RANGE 0.0 4.0\r\n");
+        for i in 0..8 {
+            let row = format!("{} {} {}\r\n", i & 1, (i >> 1) & 1, i >> 2);
+            file.extend(row.as_bytes());
+        }
+        let lut = parse_cube(&crate::text_file::text_of(&file)).unwrap();
+        assert_eq!(lut.sample([1.0, 2.0, 4.0]), [0.25, 0.5, 1.0]);
+        file.splice(..18, b"\xef\xbb\xbf".iter().copied());
+        assert!(parse_cube(&crate::text_file::text_of(&file)).is_ok());
+    }
 
     fn expect_3d(text: &str) -> Lut3d {
         match parse_cube(text).unwrap() {

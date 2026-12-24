@@ -1,5 +1,27 @@
 use super::*;
 
+pub(super) fn adjusts_everything(l: &CompLayerDraw, (width, height): (u32, u32)) -> bool {
+    let spans = |at: f32, anchor: f32, percent: f32, size: f32, comp: u32| {
+        let scale = percent / 100.0;
+        let start = at - anchor * scale;
+        scale > 0.0 && start <= 0.0 && start + size * scale >= comp as f32
+    };
+    l.opacity >= 100.0
+        && l.mask_cov.is_none()
+        && l.matte.is_none()
+        && l.pre.is_none()
+        && !l.three_d
+        && [l.rotation_deg, l.rotation_x_deg, l.rotation_y_deg, l.z] == [0.0; 4]
+        && spans(l.position.0, l.anchor.0, l.scale.0, l.natural_size.0, width)
+        && spans(
+            l.position.1,
+            l.anchor.1,
+            l.scale.1,
+            l.natural_size.1,
+            height,
+        )
+}
+
 impl Realiser<'_> {
     /// Accumulation motion blur (docs/08 §3.26, docs/impl/temporal-rerender.md
     /// §3): render each sub-frame below-stack through the same realise path,
@@ -64,17 +86,14 @@ impl Realiser<'_> {
         let sample_at = |k: usize| -> Option<wgpu::Texture> {
             let (draws, camera) = ab.samples.get(k)?;
             let frame = self.realise(*camera, width, height, background, draws);
-            // Hand this sample's work to the card and wait for it before
-            // starting the next. A frame is one batch, and nothing a batch
-            // allocates comes back until it has run: with the N samples inside
-            // it, every sample's intermediates stayed alive together. Eight
-            // samples over one 1080p layer held 2.1 GB against 200 MB for the
-            // frame alone, which is enough to take a card down. Waiting per
-            // sample keeps one sample's scratch alive at a time. The wait costs
-            // the overlap between encoding a sample and drawing the last, small
-            // beside N full renders.
-            self.ctx.flush();
-            self.ctx.settle();
+            // Hand this sample's work to the card, no more than a batch behind.
+            // A frame is one batch, and nothing a batch allocates comes back
+            // until it has run: with the N samples inside it, every sample's
+            // intermediates stayed alive together. Eight samples over one
+            // 1080p layer held 2.1 GB against 200 MB for the frame alone,
+            // which is enough to take a card down. A card short of memory is
+            // waited for after every sample.
+            self.ctx.flush_paced();
             Some(frame)
         };
 
@@ -127,15 +146,15 @@ impl Realiser<'_> {
             }
             self.compositor.resolve(&self.ctx, &running)
         };
-        if ab.mix >= 1.0 {
+        let (mode, mix) = ab.mix;
+        if mode != 0 {
+            self.fx
+                .blend_mix(&self.ctx, below, &average, tw, th, mode, mix)
+        } else if mix >= 1.0 {
             average
         } else {
-            self.compositor.accumulate(
-                &self.ctx,
-                tw,
-                th,
-                &[(below, 1.0 - ab.mix), (&average, ab.mix)],
-            )
+            self.compositor
+                .accumulate(&self.ctx, tw, th, &[(below, 1.0 - mix), (&average, mix)])
         }
     }
 
@@ -188,7 +207,7 @@ impl Realiser<'_> {
             // as its own picture would be: log footage read as
             // sRGB gates by the wrong shape, and a matte is
             // nothing but a shape.
-            self.kept_input(&m.rgba, m.tex_w, m.tex_h, m.format, &m.colour_space)
+            self.kept_input(&m.rgba, (m.tex_w, m.tex_h), m.format, &m.colour_space)
         };
         // As for a layer input: a comp comes out at the render scale.
         let (lw, lh) = (linear.width(), linear.height());
@@ -200,17 +219,19 @@ impl Realiser<'_> {
             } else {
                 self.fx.premultiply(&self.ctx, &linear)
             };
-            let tables = self.load_tables(&m.colour_tables);
+            let tables = self.load_tables(&m.own.colour_tables);
             // The matte source's **own** baked pictures, uploaded exactly as
             // the layer-input path uploads a referenced layer's. Without them
             // a track matte whose source wears a Roto brush or a Depth gated
             // the consumer with the source's plain footage.
             let roto: Vec<Option<wgpu::Texture>> = m
+                .own
                 .roto_mattes
                 .iter()
                 .map(|s| s.as_ref().map(|r| self.roto_texture(r, lw, lh)))
                 .collect();
             let planes: Vec<Option<wgpu::Texture>> = m
+                .own
                 .planes
                 .iter()
                 .map(|slot| slot.as_ref().map(|p| self.plane_texture(p, lw, lh)))
@@ -220,7 +241,7 @@ impl Realiser<'_> {
                 planes: &planes,
                 late: None,
                 neighbour: None,
-                trimmed: false,
+                most: None,
             };
             // The graphs the matte source's own Node graph effects apply,
             // at the raster its stack runs on.
@@ -230,6 +251,7 @@ impl Realiser<'_> {
                 1.0
             };
             let plans: Vec<GraphClosure<'_>> = m
+                .own
                 .graph_fx
                 .iter()
                 .map(|plan| {
@@ -255,11 +277,11 @@ impl Realiser<'_> {
                 &[],
                 &[],
                 &tables,
-                &[],
-                &self.load_flare_lens(&m.flare_lens_files),
-                &[],
-                &m.mask_paths,
-                &m.points_schedules,
+                &self.render_layer_inputs(&m.own.dof_inputs, lw, lh, m.natural_size, None),
+                &self.load_flare_lens(&m.own.flare_lens_files),
+                &self.render_layer_inputs(&m.own.mattes, lw, lh, m.natural_size, None),
+                &m.own.mask_paths,
+                &m.own.points_schedules,
                 &side,
                 &graphs,
                 // A matte's own stack is part of the layer it
@@ -276,8 +298,6 @@ impl Realiser<'_> {
             linear.height() as f32 / lh as f32,
         );
         let (dx, dy) = grow_offset(m.natural_size, grow);
-        let cov = m.nested.as_ref().and_then(|n| n.mask_cov.as_ref());
-        let mask = cov.map(|cov| self.mask_texture(cov, grow));
         self.compositor.composite_seeded(
             &self.ctx,
             width,
@@ -303,7 +323,7 @@ impl Realiser<'_> {
                 rotation_x_deg: m.rotation_x_deg,
                 rotation_y_deg: m.rotation_y_deg,
                 three_d: m.three_d,
-                layer_mask: mask.as_ref(),
+                layer_mask: None,
                 pre: m.pre,
                 premultiplied: m.nested.is_some() || !m.fx.is_empty(),
             }],
@@ -322,12 +342,10 @@ impl Realiser<'_> {
         height: u32,
         l: &CompLayerDraw,
     ) -> wgpu::Texture {
-        let white = [255u8, 255, 255, 255];
-        let (rgba, w, h): (&[u8], u32, u32) = match &l.mask_cov {
-            Some((rgba, w, h)) => (rgba, *w, *h),
-            None => (&white, 1, 1),
+        let src = match &l.mask_cov {
+            Some((rgba, w, h)) => self.kept_codes(rgba, *w, *h),
+            None => self.engine.upload_srgb8(&self.ctx, &[255; 4], 1, 1),
         };
-        let src = self.engine.upload_srgb8(&self.ctx, rgba, w, h);
         let linear = self.engine.linearise(&self.ctx, &src);
         let cam_mat = camera.map(|pose| crate::export::camera_mat(width, height, pose));
         // **The adjustment layer's own Matte**. An adjustment has no

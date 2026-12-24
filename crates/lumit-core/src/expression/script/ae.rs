@@ -12,7 +12,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use super::ae_parts::{transform_name, Parts, Tr};
-use super::interp::{fail, to_number, Interp, Res, Value};
+use super::interp::{fail, parse_int, to_number, Interp, Res, Value};
 use super::names::{CONVERSIONS, FUNCTIONS, PROPERTY_METHODS, VALUES};
 use super::parse::Binary;
 use super::Slot;
@@ -21,7 +21,9 @@ use crate::expression::space::{self, Way};
 use crate::expression::ExpressionContext;
 use crate::fx::names::name_of as effect_name;
 use crate::fx::noise;
+use crate::group::retime::GroupClocks;
 use crate::model::{Composition, EffectInstance, EffectValue, Layer, ProjectItem};
+use crate::time::layer_time;
 
 pub(super) fn knows(name: &str) -> bool {
     VALUES.contains(&name) || FUNCTIONS.contains(&name)
@@ -66,6 +68,12 @@ pub(super) struct Ae<'a> {
     seed: u64,
     timeless: bool,
     draws: u64,
+    point: std::cell::OnceCell<Option<Point<'a>>>,
+}
+
+struct Point<'a> {
+    layer: &'a Layer,
+    rows: Vec<&'a Property>,
 }
 
 /// One round of SplitMix64: a number in, an unrelated number out, the same on
@@ -96,6 +104,7 @@ impl<'a> Ae<'a> {
             seed: 0,
             timeless: false,
             draws: 0,
+            point: std::cell::OnceCell::new(),
         };
         ae.seed = ae.own_seed();
         ae
@@ -136,8 +145,38 @@ impl<'a> Ae<'a> {
         crate::model_material::instance(self.layer(comp, layer)?, effect)
     }
 
+    fn point(&self) -> Option<&Point<'a>> {
+        self.point
+            .get_or_init(|| {
+                if self.slot.values().len() < 2 || self.slot.seed == 0 {
+                    return None;
+                }
+                let comp = self.comp(self.context.comp?)?;
+                let layer = self.layer(comp.id, self.context.layer?)?;
+                let kept = super::own_keys();
+                let keys = kept.as_deref().map(|kept| kept.keys.as_slice());
+                let rows = crate::expression::point_row::rows_of(comp, layer, &self.slot, keys)?;
+                Some(Point { layer, rows })
+            })
+            .as_ref()
+    }
+
+    fn is_half(&self, property: &Property) -> bool {
+        let same = |row: &&Property| std::ptr::eq(*row, property);
+        self.point()
+            .is_some_and(|point| point.rows.iter().any(same))
+    }
+
+    fn same_text(&self, property: &Property) -> bool {
+        super::FOR_ITS_HALF.get()
+            || self.point().is_none_or(|point| {
+                let own = point.rows.get(usize::from(self.slot.axis));
+                own.is_none_or(|own| own.animation == property.animation)
+            })
+    }
+
     fn sample(&self, comp: Uuid, layer: &Layer, property: &Property, t: f64) -> f64 {
-        let local = t - layer.start_offset.0.to_f64();
+        let local = layer_time(t, layer.start_offset.0);
         match &property.animation {
             Animation::Expression(_) => {
                 // The property this expression is written on, or the other
@@ -148,15 +187,17 @@ impl<'a> Ae<'a> {
                 // property is told from the rest of its layer's by its seed,
                 // which the two halves of a point share.
                 let kept = super::Slot::read(&property.extra);
-                if self.context.layer == Some(layer.id)
-                    && kept.seed != 0
-                    && kept.seed == self.slot.seed
-                {
-                    if let Some(own) = kept.own() {
-                        return own;
-                    }
+                let own = self.context.layer == Some(layer.id)
+                    && (kept.seed != 0 && kept.seed == self.slot.seed || self.is_half(property))
+                    && self.same_text(property);
+                if let Some(own) = own.then(|| property.underneath(local)).flatten() {
+                    return own;
                 }
-                self.sample_driven(comp, layer, property, local, t)
+                let half = self.context.layer == Some(layer.id) && self.is_half(property);
+                let was = super::FOR_ITS_HALF.replace(half);
+                let value = self.sample_driven(comp, layer, property, local, t);
+                super::FOR_ITS_HALF.set(was);
+                value
             }
             _ => property.value_at(local),
         }
@@ -274,20 +315,39 @@ impl<'a> Ae<'a> {
         }
     }
 
+    pub(super) fn on_clock(&self, comp: Uuid, layer: Uuid, t: f64) -> f64 {
+        self.comp(comp).map_or(t, |comp| {
+            GroupClocks::new(comp).comp_time_from(self.context.layer, layer, t)
+        })
+    }
+
+    fn own_time(&self, prop: &PropRef, t: f64) -> f64 {
+        self.parts(prop)
+            .map_or(t, |(comp, layer, _)| self.on_clock(comp, layer.id, t))
+    }
+
     fn read(&self, prop: &PropRef, t: f64) -> Res<Vec<f64>> {
+        self.read_on_clock(prop, self.own_time(prop, t))
+    }
+
+    fn read_on_clock(&self, prop: &PropRef, t: f64) -> Res<Vec<f64>> {
         if matches!(prop, PropRef::Own) {
             // Keys under the expression say what the property is at `t`.
-            if let Some(kept) = super::own_keys() {
-                if let Some(v) = crate::anim::evaluate(&kept.keys, t - kept.offset) {
-                    let slot = self.slot.with_own(v);
-                    return Ok(slot.values().to_vec());
-                }
-            }
-            let own = self.slot.values();
+            let kept = super::own_keys().and_then(|kept| kept.at(t));
+            let slot = kept.map_or(self.slot, |v| self.slot.with_own(v));
+            let mut own = slot.values().to_vec();
             if own.is_empty() {
                 return fail("this property's own value is not known here");
             }
-            return Ok(own.to_vec());
+            if let Some(point) = self.point().filter(|p| p.rows.len() == own.len()) {
+                let local = layer_time(t, point.layer.start_offset.0);
+                for (axis, (own, row)) in own.iter_mut().zip(&point.rows).enumerate() {
+                    if axis != usize::from(self.slot.axis) {
+                        *own = row.underneath(local).unwrap_or(*own);
+                    }
+                }
+            }
+            return Ok(own);
         }
         let Some((comp, layer, parts)) = self.parts(prop) else {
             return fail("a property that is no longer there");
@@ -300,7 +360,7 @@ impl<'a> Ae<'a> {
                 ..
             }
         ) {
-            let local = t - layer.start_offset.0.to_f64();
+            let local = layer_time(t, layer.start_offset.0);
             let read = |p: &Property| self.sample(comp, layer, p, t);
             let (x, y, z) = layer.transform.orientation_at(local, &read);
             return Ok(vec![x, y, z]);
@@ -318,7 +378,7 @@ impl<'a> Ae<'a> {
             } else {
                 crate::oklab::RGB
             };
-            let local = t - layer.start_offset.0.to_f64();
+            let local = layer_time(t, layer.start_offset.0);
             crate::oklab::mix_keys(channels, &mut values, local, mode);
         }
         Ok(values)
@@ -344,10 +404,10 @@ impl<'a> Ae<'a> {
             .iter()
             .flatten()
             .filter_map(|p| match &p.animation {
-                Animation::Keyframed(keys) => Some(keys),
-                _ => None,
+                Animation::Keyframed(keys) => Some(keys.clone()),
+                _ => p.keys_under_expression(),
             })
-            .max_by_key(|keys| keys.len())
+            .max_by_key(Vec::len)
             .map(|keys| keys.iter().map(|k| k.time.to_f64() + offset).collect())
             .unwrap_or_default()
     }
@@ -370,6 +430,12 @@ fn find_param(inst: &EffectInstance, name: &str) -> Option<(usize, Option<usize>
     // frame, so its list is read as it is stored and no rows are built.
     if let Some(i) = crate::fx::effects::custom_controls::id_of(inst, name).and_then(at) {
         return Some((i, None));
+    }
+    let half = |way: &str| {
+        crate::fx::effects::custom_controls::id_of(inst, &format!("{name} {way}")).and_then(at)
+    };
+    if let (Some(x), Some(y)) = (half("x"), half("y")) {
+        return Some((x, Some(y)));
     }
     if let Some(def) = crate::fx::builtins::def(&inst.effect.match_name) {
         let schema = def.schema();
@@ -561,12 +627,20 @@ impl<'a> Interp<'a> {
                         let (w, h) = crate::fx::drivers::measure::source_frame(doc, comp, layer);
                         Value::Num(f64::from(if name == "width" { w } else { h }))
                     }
-                    "hasParent" => Value::Bool(layer.parent.is_some()),
-                    "parent" => match layer.parent {
-                        Some(parent) => Value::Host(Host::Layer(*comp_id, parent)),
+                    "hasParent" => Value::Bool(comp.parent_of(layer).is_some()),
+                    "parent" => match comp.parent_of(layer) {
+                        Some(parent) => Value::Host(Host::Layer(*comp_id, parent.id)),
                         None => Value::Null,
                     },
-                    "active" | "enabled" => Value::Bool(layer.switches.visible),
+                    "enabled" => Value::Bool(layer.switches.visible),
+                    "active" => {
+                        let t = ae.on_clock(*comp_id, *layer_id, ae.time);
+                        Value::Bool(
+                            layer.switches.visible
+                                && t >= layer.in_point.0.to_f64()
+                                && t < layer.out_point.0.to_f64(),
+                        )
+                    }
                     // A camera's options are its own rows here, so the group
                     // After Effects keeps them in is the transform, which
                     // also lets `cameraOption.position` through.
@@ -768,6 +842,7 @@ impl<'a> Interp<'a> {
             t if t.is_finite() => t,
             _ => self.ae.time,
         };
+        let t = self.ae.on_clock(comp, layer, t);
         let context = self.ae.context;
         let [left, top, right, bottom] = context
             .document
@@ -803,8 +878,10 @@ impl<'a> Interp<'a> {
         };
         // Read as the expression reads any property, so a position asking
         // where its own layer is reads itself as it was before the expression.
-        let read = |l: &Layer, property: &Property| ae.sample(comp, l, property, t);
-        let space = space::space(&ae.context.document, found_comp, found, t, &read);
+        let clocks = GroupClocks::new(found_comp);
+        let at = |l: &Layer| clocks.comp_time_from(ae.context.layer, l.id, t);
+        let read = |l: &Layer, property: &Property| ae.sample(comp, l, property, at(l));
+        let space = space::space(&ae.context.document, found_comp, found, &at, &read);
         // Each layer placed reads nine properties.
         self.spend(space.cost as usize * 9)?;
         let way = match name {
@@ -836,7 +913,10 @@ impl<'a> Interp<'a> {
             }
             "key" | "nearestKey" => {
                 let keys = self.ae.keys(prop);
-                let n = self.arg(args, 0)?;
+                let mut n = self.arg(args, 0)?;
+                if name == "nearestKey" {
+                    n = self.ae.own_time(prop, n);
+                }
                 let i = if name == "key" {
                     if n >= 1.0 && n.fract() == 0.0 {
                         Some(n as usize - 1)
@@ -852,7 +932,8 @@ impl<'a> Interp<'a> {
                 let Some((i, at)) = i.and_then(|i| keys.get(i).map(|at| (i, *at))) else {
                     return fail("there is no such keyframe");
                 };
-                let value = self.prop_value_at(prop, at)?;
+                let numbers = self.ae.read_on_clock(prop, at)?;
+                let value = self.value_of(&numbers, false)?;
                 Ok(self.object(vec![
                     (Rc::from("time"), Value::Num(at)),
                     (Rc::from("value"), value),
@@ -938,7 +1019,7 @@ impl<'a> Interp<'a> {
             None => 0.0,
         };
         let keys = self.ae.keys(prop);
-        let t = self.ae.time;
+        let t = self.ae.own_time(prop, self.ae.time);
         let (Some(first), Some(last)) = (keys.first().copied(), keys.last().copied()) else {
             return self.prop_value(prop);
         };
@@ -968,24 +1049,26 @@ impl<'a> Interp<'a> {
             return self.prop_value(prop);
         }
         let over = if out { t - b } else { a - t };
-        let laps = (over / span).floor();
-        let phase = over - laps * span;
+        let laps = (over / span + 1e-9).floor();
+        let phase = (over - laps * span).max(0.0);
         let (forwards, mirrored) = if out {
             (a + phase, b - phase)
         } else {
             (b - phase, a + phase)
         };
         let numbers = match kind.as_str() {
-            "cycle" => self.ae.read(prop, forwards)?,
+            "cycle" => self.ae.read_on_clock(prop, forwards)?,
             "pingpong" => {
                 let back = (laps as i64) % 2 == 0;
-                self.ae.read(prop, if back { mirrored } else { forwards })?
+                self.ae
+                    .read_on_clock(prop, if back { mirrored } else { forwards })?
             }
             "offset" => {
-                let (start, end) = (self.ae.read(prop, a)?, self.ae.read(prop, b)?);
+                let start = self.ae.read_on_clock(prop, a)?;
+                let end = self.ae.read_on_clock(prop, b)?;
                 let turns = (laps + 1.0) * if out { 1.0 } else { -1.0 };
                 self.ae
-                    .read(prop, forwards)?
+                    .read_on_clock(prop, forwards)?
                     .iter()
                     .enumerate()
                     .map(|(i, v)| {
@@ -1001,7 +1084,8 @@ impl<'a> Interp<'a> {
                 } else {
                     (a, a + STEP, t - a)
                 };
-                let (at_edge, near) = (self.ae.read(prop, edge)?, self.ae.read(prop, inside)?);
+                let at_edge = self.ae.read_on_clock(prop, edge)?;
+                let near = self.ae.read_on_clock(prop, inside)?;
                 at_edge
                     .iter()
                     .zip(&near)
@@ -1284,20 +1368,30 @@ impl<'a> Interp<'a> {
                     c.get(3).copied().unwrap_or(1.0),
                 ])?
             }
-            "parseFloat" | "parseInt" => {
+            "parseInt" => {
+                let radix = self.number(&second)?;
+                Value::Num(parse_int(self.text(&first).trim_start(), radix))
+            }
+            "parseFloat" => {
                 let text = self.text(&first);
                 let text = text.trim_start();
                 // As much of the front of the text as reads as a number.
-                let whole = name == "parseInt";
                 let mut end = 0;
                 for (i, c) in text.char_indices() {
                     let sign = i == 0 && (c == '-' || c == '+');
-                    let point =
-                        !whole && c == '.' && !text.get(..i).is_some_and(|s| s.contains('.'));
+                    let point = c == '.' && !text.get(..i).is_some_and(|s| s.contains('.'));
                     if c.is_ascii_digit() || sign || point {
                         end = i + c.len_utf8();
                     } else {
                         break;
+                    }
+                }
+                let after = text.get(end..).unwrap_or_default();
+                if let Some(power) = after.strip_prefix(['e', 'E']).filter(|_| end > 0) {
+                    let digits = power.strip_prefix(['+', '-']).unwrap_or(power);
+                    let count = digits.chars().take_while(char::is_ascii_digit).count();
+                    if count > 0 {
+                        end += 1 + power.len() - digits.len() + count;
                     }
                 }
                 Value::Num(

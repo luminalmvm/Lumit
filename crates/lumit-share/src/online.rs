@@ -31,6 +31,9 @@
 //! Threads: one reads and reconnects, each connection has a writer, and a
 //! new snapshot is stored from a thread of its own.
 
+mod looking;
+mod patience;
+
 use crate::activity::{self, Activity, By, Note, Sitting, NOTES_A_BATCH, NOTE_LENGTH};
 use crate::guest::{keep, left, resolve, token, Left, LONGEST_WAIT};
 use crate::host::VERSION;
@@ -50,6 +53,7 @@ use lumit_core::store::{Moved, RemoteTag, Tap};
 use lumit_core::{model::Document, ops::Op, store::DocumentStore, time::CompTime};
 use lumit_project::{semver_triple, SCHEMA_VERSION};
 use parking_lot::Mutex;
+use patience::patience;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs::{self, File};
@@ -128,8 +132,6 @@ const MESSAGE_LIMIT: usize = 512 << 10;
 /// Longer than the door gives Lumit's server, so that what the door says of
 /// a server that never answered is heard.
 const ANSWER: Duration = Duration::from_secs(45);
-
-const PATIENCE: Duration = Duration::from_secs(120);
 
 const BEAT: Duration = Duration::from_millis(50);
 
@@ -310,7 +312,7 @@ fn beside(
         write(&mut file)?;
         file.flush()?;
         drop(file);
-        Ok(fs::rename(&making, to)?)
+        Ok(lumit_ingress::files::rename(&making, to)?)
     })();
     if made.is_err() {
         let _ = fs::remove_file(&making);
@@ -1377,8 +1379,8 @@ impl Flight {
     }
 
     fn lost(&self) -> bool {
-        let patience = if self.slow() { PATIENCE } else { ANSWER };
-        self.since.elapsed() > patience
+        let patience = self.slow().then(|| patience(self.bytes));
+        self.since.elapsed() > patience.unwrap_or(ANSWER)
     }
 }
 
@@ -1444,8 +1446,7 @@ struct Inner {
     /// last lost. It may have taken them all the same, and a copy that
     /// closes before finding out has to be able to ask.
     doubt: Mutex<Vec<u64>>,
-    /// What this end is looking at, if the others have not been told yet.
-    presence: Mutex<Option<Presence>>,
+    presence: looking::Looking,
     /// What this end last said, while it is changing something, and when.
     /// It is said again every [`SAID_AGAIN`], or the others let go.
     said: Mutex<Option<(Presence, Instant)>>,
@@ -1505,7 +1506,7 @@ impl Member {
 
     /// Tell the others what this end is looking at. Latest wins.
     pub fn set_presence(&self, presence: Presence) {
-        *self.inner.presence.lock() = Some(presence.tidied());
+        self.inner.presence.at(presence.tidied());
     }
 
     /// Say `body` to the person numbered `to`. Let go of when there is no
@@ -1945,7 +1946,7 @@ impl Inner {
             link: Mutex::new(None),
             line: Mutex::new(line),
             doubt: Mutex::new(Vec::new()),
-            presence: Mutex::new(None),
+            presence: looking::Looking::default(),
             said: Mutex::new(None),
             changing: Mutex::new(Vec::new()),
             people: Mutex::new(Vec::new()),
@@ -2148,12 +2149,10 @@ impl Inner {
         self.tell_people(people);
     }
 
-    /// Who is here, from the server's list of them. Each keeps what they
-    /// were last seen looking at. A name that does not open is left empty
-    /// and its person kept. The server marks each: 1 for the host, 2 for
-    /// someone who can only look, and 3 for both.
+    /// Who is here, from the server's list of them. A name that does not
+    /// open is left empty and its person kept. The server marks each: 1 for
+    /// the host, 2 for someone who can only look, and 3 for both.
     fn seated(&self, mut bytes: &[u8]) -> Option<Vec<Person>> {
-        let name = self.seat.keys().name;
         let count = u32::from_le_bytes(number(&mut bytes)?);
         let mut people = self.people.lock();
         let mut now = Vec::new();
@@ -2163,7 +2162,8 @@ impl Inner {
             let mark = take(&mut bytes, 1)?.first().copied()?;
             let length = u16::from_le_bytes(number(&mut bytes)?);
             let sealed = take(&mut bytes, usize::from(length))?;
-            let named = open(&name, b"name", sealed).and_then(|name| String::from_utf8(name).ok());
+            let named = open(&self.seat.keys().name, b"name", sealed)
+                .and_then(|name| String::from_utf8(name).ok());
             let was = people.iter().find(|p| p.id == id);
             now.push(Person {
                 id,
@@ -2174,6 +2174,7 @@ impl Inner {
                 look: mark & 2 != 0,
             });
         }
+        self.presence.seated(&people, &now);
         people.clone_from(&now);
         Some(now)
     }
@@ -2207,7 +2208,7 @@ impl Inner {
         // timeout of its own, and one that kept the answer's would drop a
         // project every time nobody did anything for that long.
         door.reader.get_ref().set_read_timeout(None).ok()?;
-        door.socket.set_write_timeout(Some(PATIENCE)).ok()?;
+        door.socket.set_write_timeout(Some(patience(0))).ok()?;
         let writing = door.socket.try_clone().ok()?;
         let (link, told) = {
             let mut line = self.line.lock();
@@ -2292,8 +2293,7 @@ impl Inner {
             return None;
         }
         let mut said = self.said.lock();
-        let fresh = self.presence.lock().take();
-        let presence = match fresh {
+        let presence = match self.presence.untold() {
             Some(presence) => presence,
             None => {
                 let (presence, at) = said.as_ref()?;
@@ -3188,6 +3188,7 @@ impl Inner {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
+    mod newcomers;
     use super::*;
     use crate::invite::from_letters;
     use crate::set_online_door;

@@ -5,7 +5,8 @@ use super::{
 };
 use crate::fx::environment::{self, EnvironmentLight, EnvironmentMaps};
 use crate::fx::FxEngine;
-use crate::GpuContext;
+use crate::pace::Pace;
+use crate::{GpuContext, OwnShaders};
 use bytemuck::Zeroable;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -13,9 +14,8 @@ use std::sync::Arc;
 pub(super) const CELLS: [u32; 2] = [128, 32];
 const PLANES: u32 = 5;
 const PATHS: u32 = 256;
-const PATHS_PER_RUN: u32 = 4;
-const SLICES_PER_RUN: u32 = 32;
-const RUNS_PER_FRAME: u32 = 16;
+const PATHS_PER_RUN: u32 = 8;
+const SECONDS_PER_FRAME: f32 = 0.5;
 const REACH: u32 = 8;
 const FINE: u32 = 4;
 const TABLE: usize = 65_536;
@@ -37,7 +37,10 @@ pub(super) struct Work {
     texture: wgpu::Texture,
     run: wgpu::Buffer,
     group: wgpu::BindGroup,
-    done: u32,
+    paths: u32,
+    sweep: u32,
+    slice: u32,
+    pace: Pace,
     kept_held: Option<lumit_budget::Reservation>,
     _work_held: Option<lumit_budget::Reservation>,
 }
@@ -133,7 +136,7 @@ impl Bake {
         });
         let source = shader_source("", include_str!("../../cloud_cache_bake.wgsl"))
             .replace("@group(1)", "@group(0)");
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("cloud-cache"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });
@@ -239,11 +242,6 @@ fn cache_bytes(planes: u32) -> u64 {
     ) * u64::from(CELLS[0])
 }
 
-fn runs() -> (u32, u32) {
-    let slabs = CELLS[0].div_ceil(SLICES_PER_RUN);
-    (slabs, PATHS.div_ceil(PATHS_PER_RUN) * slabs)
-}
-
 fn dispatch(
     ctx: &GpuContext,
     work: &Work,
@@ -264,8 +262,6 @@ fn dispatch(
             pass.dispatch_workgroups(*x, *y, *z);
         }
     }
-    ctx.flush();
-    let _ = ctx.device.poll(wgpu::Maintain::Wait);
 }
 
 fn whole() -> [u32; 3] {
@@ -276,46 +272,53 @@ fn whole() -> [u32; 3] {
     ]
 }
 
+fn sliced(units: u64, each: u64, left: u32) -> u32 {
+    let most = (units / each.max(1)).min(u64::from(left)) as u32;
+    (most / 4 * 4).clamp(4, left.max(4))
+}
+
 fn advance(
     ctx: &GpuContext,
     bake: &Bake,
     work: &mut Work,
-    most: Option<u32>,
+    most: Option<f32>,
     stop: &dyn Fn() -> bool,
     report: &dyn Fn(f32),
 ) -> Result<bool, Stopped> {
-    let (slabs, total) = runs();
-    let mut left = most.unwrap_or(u32::MAX);
-    while work.done < total {
-        if left == 0 {
+    let began = web_time::Instant::now();
+    let deep = CELLS[0];
+    let mut run = work.pace.run();
+    while work.paths < PATHS {
+        if most.is_some_and(|m| began.elapsed().as_secs_f32() >= m) {
             return Ok(false);
         }
         if stop() {
             return Err(Stopped);
         }
-        report(work.done as f32 / total as f32);
-        let (b, s) = (work.done / slabs, work.done % slabs);
-        let first = b * PATHS_PER_RUN;
+        let swept = work.slice as f32 / deep as f32 * work.sweep as f32;
+        report((work.paths as f32 + swept) / PATHS as f32);
+        if work.slice == 0 {
+            let whole = (run.next() / u64::from(deep)).clamp(1, u64::from(PATHS_PER_RUN)) as u32;
+            work.sweep = (1 << whole.ilog2()).min(PATHS - work.paths);
+        }
+        let slices = sliced(run.next(), u64::from(work.sweep), deep - work.slice);
         let size = [
             CELLS[0].div_ceil(4),
             CELLS[1].div_ceil(4),
-            SLICES_PER_RUN.div_ceil(4),
+            slices.div_ceil(4),
         ];
-        dispatch(
-            ctx,
-            work,
-            &[(&bake.trace, size)],
-            [
-                first,
-                PATHS_PER_RUN.min(PATHS - first),
-                s * SLICES_PER_RUN,
-                SLICES_PER_RUN,
-            ],
-        );
-        work.done += 1;
-        left -= 1;
+        let at = [work.paths, work.sweep, work.slice, slices];
+        run.timed(ctx, u64::from(work.sweep) * u64::from(slices), || {
+            dispatch(ctx, work, &[(&bake.trace, size)], at);
+        });
+        work.slice += slices;
+        if work.slice >= deep {
+            work.slice = 0;
+            work.paths += work.sweep;
+        }
     }
     dispatch(ctx, work, &[(&bake.resolve, whole())], [PATHS, 0, 0, 0]);
+    ctx.flush();
     report(1.0);
     Ok(true)
 }
@@ -390,7 +393,7 @@ impl FxEngine {
                 )),
             };
             let part = |f: f32| report((k as f32 + f) / count as f32);
-            let most = deferred.then_some(RUNS_PER_FRAME);
+            let most = deferred.then_some(SECONDS_PER_FRAME);
             match advance(ctx, &fx.cache, work, most, *stop, &part) {
                 Ok(true) => {
                     if let Some(Running {
@@ -584,19 +587,33 @@ impl FxEngine {
             texture,
             run,
             group,
-            done: 0,
+            paths: 0,
+            sweep: 1,
+            slice: 0,
+            pace: Pace::starting_at(4),
             kept_held,
             _work_held: work_held,
         };
         let bake = &fx.cache;
         let deep = CELLS[0] * FINE;
-        for z in (0..deep).step_by(128) {
-            let size = [CELLS[0].div_ceil(4), (CELLS[1] * FINE).div_ceil(4), 32];
-            dispatch(ctx, &work, &[(&bake.fine, size)], [0, 0, z, 0]);
+        let mut fine = fx.fine_pace.run();
+        let mut z = 0;
+        while z < deep {
+            let slices = sliced(fine.next(), 1, deep - z);
+            let size = [
+                CELLS[0].div_ceil(4),
+                (CELLS[1] * FINE).div_ceil(4),
+                slices.div_ceil(4),
+            ];
+            fine.timed(ctx, u64::from(slices), || {
+                dispatch(ctx, &work, &[(&bake.fine, size)], [0, 0, z, 0]);
+            });
+            z += slices;
         }
         let mut first = vec![(&bake.occupy, whole()), (&bake.need, whole())];
         first.extend((0..REACH).map(|_| (&bake.reach, whole())));
         dispatch(ctx, &work, &first, [0, 0, 0, REACH]);
+        ctx.flush();
         work
     }
 }

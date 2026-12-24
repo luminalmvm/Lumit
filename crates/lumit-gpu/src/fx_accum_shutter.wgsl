@@ -60,7 +60,7 @@ fn accum_shutter(@builtin(global_invocation_id) gid: vec3<u32>) {
     // so a wholly black matte lands all of its weight on the one sample
     // nearest the frame and none of it anywhere else.
     let span = max(m, 1e-3);
-    let lo = p.anchor * (1.0 - m);
+    let lo = p.anchor * (1.0 - span);
     let hi = lo + span;
     let c0 = p.k / p.n;
     let c1 = (p.k + 1.0) / p.n;

@@ -153,6 +153,7 @@ pub struct ScopedChange {
     /// shared project, and for anything that is not an edit at all.
     pub local: bool,
     pub converted: Option<Vec<u32>>,
+    pub autosave_failed: Option<String>,
 }
 
 /// One Linux graphics device node, as the kernel numbers it: what `stat()`
@@ -282,7 +283,7 @@ pub struct BridgeRenderedFrame {
     pub frame: u64,
     pub width: u32,
     pub height: u32,
-    /// Tightly packed, straight (non-premultiplied) RGBA8: `width * height * 4`.
+    /// Tightly packed, premultiplied RGBA8: `width * height * 4`.
     pub rgba: Vec<u8>,
 }
 
@@ -537,11 +538,14 @@ pub enum BridgeOpened {
     /// The file would not open, or the open was cancelled. Whatever was open
     /// stays.
     NotOpened,
+    TooNew,
     /// Another Lumit window has this project open, so it was not opened here
     /// as well: two windows on one file would write the same crash journal.
     /// `focused` says whether that window was brought forward, which only
     /// Windows does.
-    OpenElsewhere { focused: bool },
+    OpenElsewhere {
+        focused: bool,
+    },
 }
 
 /// Where each phase begins on the bar. One table, so the weights cannot
@@ -691,7 +695,7 @@ impl LumitBridgeState {
         crate::packing::begin();
         crate::api::template::library::register_fonts();
         report_phase(progress, OpenPhase::ReadingFile);
-        let path = PathBuf::from(path);
+        let path = lumit_project::behind_link(PathBuf::from(path));
         // Claimed before anything is read. It is let go again by itself if
         // the open comes to nothing.
         let claim = match crate::claim::take(&path) {
@@ -702,10 +706,12 @@ impl LumitBridgeState {
                 })
             }
         };
-        let Ok((mut doc, _manifest)) = lumit_project::open(&path) else {
+        let mut doc = match lumit_project::open(&path) {
+            Ok((doc, _manifest)) => doc,
+            Err(lumit_project::ProjectError::TooNew { .. }) => return Ok(BridgeOpened::TooNew),
             // Not an error to report: a `.lum` that will not open is the file
             // picker's problem, and Dart shows its own notice for it.
-            return Ok(BridgeOpened::NotOpened);
+            Err(_) => return Ok(BridgeOpened::NotOpened),
         };
         let converted = lumit_core::fx::effects::particulate::converted::take_note(&mut doc);
         // What was kept is the copy as a guest left it, so it is what opens.
@@ -782,7 +788,7 @@ impl LumitBridgeState {
         crate::packing::begin();
         crate::api::template::library::register_fonts();
         report_phase(progress, OpenPhase::ReadingFile);
-        let path = PathBuf::from(path);
+        let path = lumit_project::behind_link(PathBuf::from(path));
         let Ok((mut doc, _manifest)) = lumit_project::open(&path) else {
             return Ok(BridgeOpened::NotOpened);
         };
@@ -868,12 +874,7 @@ pub(crate) fn adopt(
         return Ok(None);
     }
     report_phase(on_progress, OpenPhase::ResolvingMedia);
-    let (_relinked, missing) = lumit_project::resolve_all_media(&mut doc, media_root, &[]);
-    // What is still missing may be something another person sent before.
-    crate::footage::restore(&mut doc);
-    crate::packing::settle(&doc);
-    #[cfg(feature = "media")]
-    crate::layered::remember_ids(&mut doc);
+    let missing = crate::footage::find_all(&mut doc, saved_at.as_deref(), media_root);
     // The last moment to stop: from here the project that was open is closed.
     if crate::packing::cancelled() {
         return Ok(None);

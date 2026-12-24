@@ -64,6 +64,7 @@ pub mod layer_points;
 pub mod math;
 pub mod measure;
 pub mod memo;
+mod pace;
 pub mod per_copy;
 pub mod points_sample;
 pub mod remap;
@@ -166,6 +167,7 @@ pub fn resolve_drivers_in(
         NO_CLONE,
         None,
         None,
+        None,
     )
 }
 
@@ -191,7 +193,7 @@ pub fn resolve_drivers_projected(
     projection: points::Projection,
 ) -> ResolvedDrivers {
     resolved(
-        graph, lt, context, audio, projection, None, NO_CLONE, None, None,
+        graph, lt, context, audio, projection, None, NO_CLONE, None, None, None,
     )
 }
 
@@ -208,7 +210,7 @@ pub fn resolve_drivers_cloned(
     clone: (u32, u32),
 ) -> ResolvedDrivers {
     resolved(
-        graph, lt, context, audio, projection, None, clone, None, None,
+        graph, lt, context, audio, projection, None, clone, None, None, None,
     )
 }
 
@@ -217,7 +219,7 @@ pub fn resolve_drivers_cloned(
 /// take their phase from where the copy is as well as from which it is.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
-pub fn resolve_drivers_at_point(
+pub(crate) fn resolve_drivers_at_point(
     graph: &LayerGraph,
     lt: f64,
     context: Arc<ExpressionContext>,
@@ -226,6 +228,7 @@ pub fn resolve_drivers_at_point(
     clone: (u32, u32),
     point: [f32; 2],
     cloud: Option<&points::schedule::Cloud>,
+    settled: Option<&arena_pool::Settled>,
 ) -> ResolvedDrivers {
     resolved(
         graph,
@@ -237,6 +240,7 @@ pub fn resolve_drivers_at_point(
         clone,
         Some(point),
         cloud,
+        settled,
     )
 }
 
@@ -254,6 +258,7 @@ fn resolved(
     clone: (u32, u32),
     point: Option<[f32; 2]>,
     cloud: Option<&points::schedule::Cloud>,
+    settled: Option<&arena_pool::Settled>,
 ) -> ResolvedDrivers {
     if graph.edges.is_empty() {
         return ResolvedDrivers::default();
@@ -265,7 +270,7 @@ fn resolved(
         projection,
         budget: Cell::new(EVAL_BUDGET),
         streams: RefCell::new(Vec::new()),
-        arenas: RefCell::new(ArenaPool::default()),
+        arenas: RefCell::new(ArenaPool::over(settled)),
         cross: true,
         stack,
         clone,
@@ -299,7 +304,7 @@ fn resolved(
                     port: socket,
                 },
             ) => {
-                if let Some(v) = ev.effect_number(*effect, port, lt) {
+                if let Some(v) = ev.effect_number(*effect, port, lt, 0) {
                     out.subs
                         .push((NodeRef::Effect(*target), ParamId::new(socket), v));
                 }
@@ -342,9 +347,6 @@ pub fn driven_volume_db(
             InputRef::Param { node: NodeRef::Out, port } if port == crate::graph::OUT_VOLUME_PORT.id
         )
     })?;
-    let OutputRef::Driver { node, port } = &edge.from else {
-        return None;
-    };
     let ev = Eval {
         graph,
         context,
@@ -359,7 +361,7 @@ pub fn driven_volume_db(
         point: None,
         cloud: None,
     };
-    match ev.output(*node, port, lt, 0)? {
+    match ev.number(&edge.from, lt, 0)? {
         // The Volume property's own hard range (docs/09 §6: −∞ knee at −100,
         // ceiling +50) — the clamp a typed value already gets.
         Value::Float(v) => Some(f64::from(v).clamp(-100.0, 50.0)),
@@ -394,17 +396,14 @@ pub fn driven_source_params(
     };
     let mut out = Vec::new();
     for edge in &graph.edges {
-        let (
-            OutputRef::Driver { node, port },
-            InputRef::Param {
-                node: NodeRef::Source,
-                port: socket,
-            },
-        ) = (&edge.from, &edge.to)
+        let InputRef::Param {
+            node: NodeRef::Source,
+            port: socket,
+        } = &edge.to
         else {
             continue;
         };
-        if let Some(Value::Float(v)) = ev.output(*node, port, lt, 0) {
+        if let Some(Value::Float(v)) = ev.number(&edge.from, lt, 0) {
             if v.is_finite() {
                 out.push((socket.clone(), f64::from(v)));
             }
@@ -444,13 +443,7 @@ pub fn driven_param(
         point: None,
         cloud: None,
     };
-    let v = match from {
-        OutputRef::Driver { node, port } => ev.output(*node, port, lt, 0),
-        OutputRef::EffectData { effect, port } => ev.effect_number(*effect, port, lt),
-        OutputRef::SourceMatte | OutputRef::EffectOutput { .. } | OutputRef::EffectKey { .. } => {
-            None
-        }
-    }?;
+    let v = ev.number(from, lt, 0)?;
     Some(f64::from(v.as_f32()))
 }
 
@@ -605,17 +598,17 @@ struct Eval<'a> {
     /// and flat for every caller that does not place layers.
     projection: points::Projection,
     budget: Cell<u32>,
-    /// **One evaluation per producer per frame** (points-stream.md §3.3): two
+    /// **One evaluation per producer per time** (points-stream.md §3.3): two
     /// wires out of one Particulate cost one stream, and a diamond of drivers
     /// over it costs one as well.
     ///
     /// A list rather than a map, because a layer carries a handful of effects
     /// and a linear scan over three entries beats hashing a `Uuid`. The stream
     /// is shared rather than cloned: it is eight `Vec`s of up to the cap.
-    streams: RefCell<Vec<(Uuid, Rc<PointsStream>)>>,
+    streams: RefCell<Vec<memo::StreamAt>>,
     /// Reusable parameter arenas. Arenas are checked out before a driver call,
     /// so recursive graph evaluation never holds a `RefCell` borrow.
-    arenas: RefCell<ArenaPool>,
+    arenas: RefCell<ArenaPool<'a>>,
     /// **Whether this walk may still cross a layer boundary**.
     ///
     /// A cross-layer tap evaluates the named layer with a fresh walk over
@@ -672,23 +665,17 @@ impl Eval<'_> {
     fn wires_into(&self, effect: Uuid, t: f64, depth: u32) -> ResolvedDrivers {
         let mut subs = Vec::new();
         for edge in &self.graph.edges {
-            let (
-                OutputRef::Driver {
-                    node: src,
-                    port: src_port,
-                },
-                InputRef::Param {
-                    node: NodeRef::Effect(dest),
-                    port: socket,
-                },
-            ) = (&edge.from, &edge.to)
+            let InputRef::Param {
+                node: NodeRef::Effect(dest),
+                port: socket,
+            } = &edge.to
             else {
                 continue;
             };
             if *dest != effect {
                 continue;
             }
-            if let Some(v) = self.output(*src, src_port, t, depth + 1) {
+            if let Some(v) = self.number(&edge.from, t, depth + 1) {
                 subs.push((NodeRef::Effect(effect), ParamId::new(socket), v));
             }
         }
@@ -714,23 +701,17 @@ impl Eval<'_> {
         // the walk topological without a sort.
         let mut subs = Vec::new();
         for edge in &self.graph.edges {
-            let (
-                OutputRef::Driver {
-                    node: src,
-                    port: src_port,
-                },
-                InputRef::Param {
-                    node: NodeRef::Driver(dest),
-                    port: socket,
-                },
-            ) = (&edge.from, &edge.to)
+            let InputRef::Param {
+                node: NodeRef::Driver(dest),
+                port: socket,
+            } = &edge.to
             else {
                 continue;
             };
             if *dest != node {
                 continue;
             }
-            if let Some(v) = self.output(*src, src_port, t, depth + 1) {
+            if let Some(v) = self.number(&edge.from, t, depth + 1) {
                 subs.push((NodeRef::Driver(node), ParamId::new(socket), v));
             }
         }
@@ -740,19 +721,7 @@ impl Eval<'_> {
             source_matte: Vec::new(),
         };
 
-        self.with_arena(|bag| {
-            resolve_into_arena(
-                def,
-                inst,
-                NodeRef::Driver(node),
-                t,
-                0.0,
-                1.0,
-                &MarkerContext::NONE,
-                bag,
-                self.context.clone(),
-                &wired,
-            );
+        let run = |bag: &ResolvedStack| {
             let fx = bag.get(0)?;
             let sample = |socket: &str, at: f64| self.input(node, socket, at, depth + 1);
             let points =
@@ -777,6 +746,28 @@ impl Eval<'_> {
                 }
             });
             found
+        };
+        if let Some(bag) = self
+            .settled()
+            .filter(|_| wired.is_empty())
+            .and_then(|s| s.bag(node, t))
+        {
+            return run(bag);
+        }
+        self.with_arena(|bag| {
+            resolve_into_arena(
+                def,
+                inst,
+                NodeRef::Driver(node),
+                t,
+                0.0,
+                1.0,
+                &MarkerContext::NONE,
+                bag,
+                self.context.clone(),
+                &wired,
+            );
+            run(bag)
         })
     }
 
@@ -785,26 +776,10 @@ impl Eval<'_> {
             node: NodeRef::Driver(node),
             port: port.to_owned(),
         })?;
-        match from {
-            OutputRef::Driver {
-                node: src,
-                port: src_port,
-            } => self.output(*src, src_port, t, depth),
-            OutputRef::EffectData { effect, port } => self.effect_number(*effect, port, t),
-            // Neither of these is a number a driver could be handed. The source
-            // matte is a texture; a points stream is a whole frame's particles,
-            // read through [`points_input`](Self::points_input) instead
-            // (points-stream.md §3.3). A *number* socket fed by one reads as
-            // unwired, which is the documented no-op rather than a wrong
-            // number — and is unreachable through a validated document, where
-            // the type check refused it at commit.
-            OutputRef::SourceMatte
-            | OutputRef::EffectOutput { .. }
-            | OutputRef::EffectKey { .. } => None,
-        }
+        self.number(from, t, depth)
     }
 
-    fn effect_number(&self, effect: Uuid, port: &str, t: f64) -> Option<Value> {
+    fn effect_number(&self, effect: Uuid, port: &str, t: f64, depth: u32) -> Option<Value> {
         let inst = match self.stack {
             Some(boxes) => boxes.iter().find(|e| e.id == effect)?,
             None => {
@@ -821,7 +796,12 @@ impl Eval<'_> {
             return None;
         }
         let def = super::catalogue::BUILTIN_DEFS.get(&inst.effect.match_name)?;
-        let wired = self.wires_into(effect, t, 0);
+        let number =
+            |p: &super::schema::Port| p.id == port && p.ty != super::schema::PortType::Points;
+        if !def.signature().outputs().iter().any(number) {
+            return None;
+        }
+        let wired = self.wires_into(effect, t, depth);
         self.with_arena(|bag| {
             resolve_into_arena(
                 def,
@@ -904,8 +884,8 @@ impl Eval<'_> {
     /// remaining budget, so a fan of taps cannot buy itself more work than one
     /// frame's allowance.
     fn tap_stream(&self, node: Uuid, t: f64, depth: u32) -> Option<Rc<PointsStream>> {
-        if let Some((_, s)) = self.streams.borrow().iter().find(|(id, _)| *id == node) {
-            return Some(Rc::clone(s));
+        if let Some(kept) = self.kept(node, t) {
+            return Some(kept);
         }
         if !self.cross || depth >= MAX_DEPTH || self.budget.get() == 0 {
             return None;
@@ -979,10 +959,16 @@ impl Eval<'_> {
             point: None,
             cloud: None,
         };
-        let stream = far.stream(tapped, t, 0);
+        let own = comp
+            .layers
+            .iter()
+            .find(|l| Some(l.id) == self.context.layer);
+        let t_comp = t + own.map_or(0.0, |l| l.start_offset.0.to_f64());
+        let far_t = crate::time::layer_time(t_comp, layer.start_offset.0);
+        let stream = far.stream(tapped, far_t, 0);
         self.budget.set(far.budget.get());
         let stream = stream?;
-        self.streams.borrow_mut().push((node, Rc::clone(&stream)));
+        self.keep(node, t, &stream);
         Some(stream)
     }
 
@@ -1002,8 +988,8 @@ impl Eval<'_> {
     /// anyway bottoms out on the shared budget and depth, like every other
     /// wire — the walk returns a wrong-but-bounded answer rather than spinning.
     fn stream(&self, effect: Uuid, t: f64, depth: u32) -> Option<Rc<PointsStream>> {
-        if let Some((_, s)) = self.streams.borrow().iter().find(|(id, _)| *id == effect) {
-            return Some(Rc::clone(s));
+        if let Some(kept) = self.kept(effect, t) {
+            return Some(kept);
         }
         if depth >= MAX_DEPTH || self.budget.get() == 0 {
             return None;
@@ -1048,7 +1034,7 @@ impl Eval<'_> {
             let mut stream = self.stepped(effect, inst, def, layer, target, t, depth)?;
             stream.projection = self.projection;
             let stream = Rc::new(stream);
-            self.streams.borrow_mut().push((effect, Rc::clone(&stream)));
+            self.keep(effect, t, &stream);
             return Some(stream);
         }
 
@@ -1064,7 +1050,7 @@ impl Eval<'_> {
             });
             if let Some(stream) = read {
                 let stream = Rc::new(stream);
-                self.streams.borrow_mut().push((effect, Rc::clone(&stream)));
+                self.keep(effect, t, &stream);
                 return Some(stream);
             }
         }
@@ -1121,7 +1107,7 @@ impl Eval<'_> {
                     },
                 )
             })?);
-            self.streams.borrow_mut().push((effect, Rc::clone(&stream)));
+            self.keep(effect, t, &stream);
             return Some(stream);
         }
 
@@ -1194,7 +1180,7 @@ impl Eval<'_> {
         })?;
         if let Producer::Grid(stream) = producer {
             let stream = Rc::new(*stream);
-            self.streams.borrow_mut().push((effect, Rc::clone(&stream)));
+            self.keep(effect, t, &stream);
             return Some(stream);
         }
         // The path's polyline, flattened at composition scale, by the one
@@ -1211,7 +1197,7 @@ impl Eval<'_> {
             Producer::Crossings(crossings) => crossings.stream(&path, self.projection),
             Producer::Grid(_) => return None,
         });
-        self.streams.borrow_mut().push((effect, Rc::clone(&stream)));
+        self.keep(effect, t, &stream);
         Some(stream)
     }
 }
@@ -2954,5 +2940,8 @@ mod tests {
         assert_eq!([count(0.1), count(0.5), count(0.7)], [1.0, 1.0, 2.0]);
     }
 
+    mod group_clock;
+    mod other_times;
     mod refused_expression;
+    mod slowing;
 }

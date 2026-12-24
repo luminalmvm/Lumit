@@ -83,18 +83,24 @@ composition the composition's icon.
 
 <Shot file="use-cutting-clip-names.webp" caption="Name lines with a gain reading, a blend mode, fx, a held frame's two bars, a composition's icon and a multicam clip's four squares." />
 
-Right-click the empty ground under the tracks for **Insert title** (`Ctrl`+`T`), **Insert
-solid**, **Insert audio layer**, **Insert bus**, **Insert Sequence layer** and **Insert
-adjustment layer**. Each adds a track above the selected one, or at the top. The first two
-are also under **Layer ▸ New**. With nothing selected an audio layer or a bus goes to the
+Right-click the empty ground under the tracks for **Insert footage…**, **Insert title**
+(`Ctrl`+`T`), **Insert solid**, **Insert audio layer**, **Insert bus**, **Insert Sequence
+layer** and **Insert adjustment layer**. Each adds a track above the selected one, or at the
+top. The first three are also under **Layer ▸ New**. With nothing selected an audio layer or a bus goes to the
 bottom. A title or a solid is five seconds long from the playhead, and a title opens for
 typing with the composition's name in it. With a
 [graphics template](/use/graphics-templates/) set to **Use for Insert title**, that template
 is placed as a clip instead, on the selected picture track or a new one. The clip is five
 seconds long where the template has an intro or an outro, and the template's own length
 otherwise. The cursor goes to its first text box in
-[Effect controls](/panels/effect-controls/). A gap on a track has the title and the solid
-too, at the frame under the pointer.
+[Effect controls](/panels/effect-controls/). A gap on a track has the footage, the title and
+the solid too, at the frame under the pointer.
+
+**Insert footage…** picks video, image or sound files, imports them and puts them down as
+clips in one undo step. From the ground a picture goes on a new track at the top, and a sound
+on the first sound track with room or a new one at the bottom. In a gap they go on that
+track and overwrite what they run into, as a drop does. Several files lie end to end, and a
+still is five seconds long. See [Importing](/use/importing/#insert-footage).
 
 <Shot file="use-cutting-ground-menu.webp" caption="The menu on the empty ground under the tracks." />
 
@@ -117,7 +123,7 @@ composition has the Viewer back. Drag along the strip under the picture to move 
 | **Out**, `O` | Marks the frame shown as its end. |
 | **Insert**, `,` | Places the marked stretch at the playhead and moves everything after it later. |
 | **Overwrite**, `.` | Places the marked stretch at the playhead, over what is there. |
-| **Replace**, `Shift+R` | Places the footage from its In over the clip picked in the Cut timeline, which keeps its place and length. |
+| **Replace**, `Shift+R` | Places the footage from its In over the clip picked in the Cut timeline, which keeps its place, its length and the dissolves either side of it. |
 | **Fit to fill**, `Shift+F` | Places the marked stretch over the work area, at whatever speed fills it. |
 
 A [multicam comp](/use/multicam/) loads as the angle viewer, which shows every angle at
@@ -235,8 +241,8 @@ tool before on release.
 | **Slip** | `Y` | The clip shows earlier or later source, keeping its place and length. |
 | **Slide** | `U` | The clip moves between its neighbours, which trim and extend to meet it. |
 
-`Shift`+click or `Ctrl`+click a clip to add it to the selection, with its linked clips while
-**Linked** is on, or to take that one clip out. A click on one clip of a larger selection,
+`Shift`+click or `Ctrl`+click a clip to add it to the selection or take it out, with its
+linked clips while **Linked** is on. A click on one clip of a larger selection,
 let go without a drag, narrows the selection to that clip, with its linked clips while
 **Linked** is on. A click on empty ground deselects.
 
@@ -247,8 +253,8 @@ While an edge is dragged the Viewer shows the frame at the edge, the clip draws 
 outline of its whole source, and a readout beside the pointer counts the frames moved.
 During a stretch the readout gives the speed, in per cent.
 
-**Snap** holds a dragged edge to the start and end of every clip, the playhead, markers and
-the ends of the work area. It is on to begin with. `S` turns it on and off, and `Ctrl`
+**Snap** holds a dragged edge to the start and end of every clip, the playhead, markers, the
+[beat grid](/use/markers/#beat-grid) and the ends of the work area. It is on to begin with. `S` turns it on and off, and `Ctrl`
 suspends it. `Esc` abandons a drag, and with no drag
 under way it deselects the clips.
 
@@ -321,7 +327,8 @@ the Audio timeline and Audio layers in the Timeline follow it.
 - A cut that changed nothing, where the clip after carries straight on from the clip
   before, is drawn dotted. **Join** on either clip's menu takes it away. A cut with a
   retimed clip on either side is never dotted, and has no **Join**.
-- Right-click a gap for **Paste**, **Close gap**, **Insert title**, **Insert solid**,
+- Right-click a gap for **Paste**, **Close gap**, **Insert footage…**, **Insert title**,
+  **Insert solid**,
   **Select layer**, **Select all**, **Add marker here**, **Work area starts here**, **Work
   area ends here** and **Clear work area**.
 - Right-click the ground under the last track for **Paste**, the insert rows, **Select all**
@@ -623,6 +630,7 @@ The keys on this page are Lumit's own. The **Vegas** preset in
 | `Ctrl`+`Shift`+`V` | Pastes a clip's attributes onto the selected clips. |
 | `G`, `U` | Groups and ungroups the selected clips. |
 | `Q` | Turns looping on and off. |
+| `Enter` | Stops playback and leaves the playhead there. `Space` stops and goes back. |
 | `M` | Adds a marker, in place of `Shift`+`M` and `*`. |
 | `Ctrl`+`Q`, `Ctrl`+`Shift`+`Q`, `Ctrl`+`Alt`+`Shift`+`Q` | Adds an empty Audio, Sequence or Adjustment layer. Not on macOS. |
 
