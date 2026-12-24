@@ -745,7 +745,7 @@ impl Realiser<'_> {
             GraphStep::Switch { inputs, index } => usize::try_from(*index)
                 .ok()
                 .and_then(|i| inputs.get(i))
-                .and_then(|step| held(step)),
+                .and_then(&held),
             GraphStep::Average {
                 input,
                 samples,

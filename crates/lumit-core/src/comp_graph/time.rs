@@ -117,7 +117,7 @@ impl Clock {
     pub fn on(comp: &Composition, layer: &Layer) -> Self {
         Self {
             start: layer.start_offset.0,
-            end: Some(comp.duration.0.to_f64()).filter(|_| !layer.is_adjustment()),
+            end: (!layer.is_adjustment()).then(|| comp.duration.0.to_f64()),
             ..Self::of(comp)
         }
     }
@@ -146,10 +146,12 @@ impl Clock {
     }
 }
 
+pub type Neighbour = (i32, At, Option<(i32, FlowWant)>);
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct BoxTimes {
     pub moved: Option<At>,
-    pub neighbours: Vec<(i32, At, Option<(i32, FlowWant)>)>,
+    pub neighbours: Vec<Neighbour>,
     pub samples: Option<(AccumulationMbParams, Vec<At>)>,
     pub moments: Vec<At>,
 }

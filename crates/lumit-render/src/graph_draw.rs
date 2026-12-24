@@ -16,13 +16,15 @@ pub struct Elsewhen {
     pub at: lumit_core::comp_graph::time::At,
 }
 
+pub type NeighbourStep = (
+    i32,
+    Option<usize>,
+    Option<(i32, lumit_core::fx::temporal::FlowWant)>,
+);
+
 #[derive(Debug, Clone, Default)]
 pub struct Around {
-    pub neighbours: Vec<(
-        i32,
-        Option<usize>,
-        Option<(i32, lumit_core::fx::temporal::FlowWant)>,
-    )>,
+    pub neighbours: Vec<NeighbourStep>,
     pub moments: Vec<Option<usize>>,
 }
 

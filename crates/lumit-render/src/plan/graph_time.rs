@@ -99,8 +99,7 @@ fn add(wanted: &mut Vec<Wanted>, visit: &Visit, base: f64, still: Option<(At, Op
 pub(super) fn collect(
     ctx: &PlanContext<'_>,
     (comp, graph): (&Composition, &CompGraph),
-    values: &dyn Fn(f64) -> Values,
-    fed: bool,
+    (values, fed): (&dyn Fn(f64) -> Values, bool),
     clock: Clock,
     (t, moments): (f64, &[f64]),
     jobs: &mut Vec<CompJob>,
@@ -147,8 +146,8 @@ pub(super) fn collect(
                     .map(|(fps, _, _, frames)| (frames as f64 / fps, 1.0 / fps));
                 let (end, frame) = length.unzip();
                 let shown = visit.at.on_file().read(end, frame.unwrap_or_default());
-                let still = (visit.at, shown.map(|(t, _)| t));
-                let still = Some(still).filter(|_| visit.at.still());
+                let shown = shown.map(|(t, _)| t);
+                let still = visit.at.still().then_some((visit.at, shown));
                 add(&mut files, visit, visit.at.base, still);
             }
             _ => {}

@@ -399,8 +399,7 @@ pub fn collect_comp_jobs(
             graph_time::collect(
                 ctx,
                 (comp, graph),
-                &values,
-                false,
+                (&values, false),
                 clock,
                 times,
                 jobs,
@@ -656,8 +655,7 @@ fn nested_graph_jobs(
             graph_time::collect(
                 ctx,
                 (nested, graph),
-                &values,
-                true,
+                (&values, true),
                 clock,
                 times,
                 jobs,
