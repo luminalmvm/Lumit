@@ -18,6 +18,7 @@ use uuid::Uuid;
 use crate::settings::{Format, Settings};
 use crate::{Host, Picture, Still};
 
+mod copies;
 mod masks;
 
 struct Stills;
