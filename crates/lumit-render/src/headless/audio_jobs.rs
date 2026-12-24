@@ -811,7 +811,7 @@ impl AudioJobsBuilder {
         item: Uuid,
         path: PathBuf,
         chosen: &lumit_core::model::AudioStreams,
-    ) -> Option<lumit_media::audio::SoundSource> {
+    ) -> Option<SoundSource> {
         let count = self.item_audio_streams(item, &path);
         let there: Vec<u32> = chosen
             .places()
@@ -819,7 +819,7 @@ impl AudioJobsBuilder {
             .copied()
             .filter(|place| *place < count)
             .collect();
-        (!there.is_empty()).then(|| lumit_media::audio::SoundSource::streams_of(path, &there))
+        (!there.is_empty()).then(|| SoundSource::streams_of(path, &there))
     }
 
     pub(super) fn item_has_audio(&mut self, item: Uuid, path: &Path) -> bool {
@@ -836,13 +836,16 @@ impl AudioJobsBuilder {
     /// probe is an FFmpeg open. Per builder, "once a session" was a sentence
     /// this comment made rather than a thing that happened.
     pub fn item_audio_streams(&mut self, item: Uuid, path: &Path) -> u32 {
+        let now = SoundSource::file(path);
+        let there = lumit_media::is_file(path);
         if let Ok(memo) = AUDIO_STREAMS.lock() {
-            if let Some((_, count)) = memo.get(&item).filter(|(at, _)| at == path) {
+            let same = |at: &SoundSource| *at == now || (!there && at.path == path);
+            if let Some((_, count)) = memo.get(&item).filter(|(at, _)| same(at)) {
                 return *count;
             }
         }
         // A missing file isn't remembered, so a relinked clip is heard.
-        if !lumit_media::is_file(path) {
+        if !there {
             return 0;
         }
         // The lock is not held across the probe: FFI, and as slow as opening a
@@ -852,7 +855,7 @@ impl AudioJobsBuilder {
             .map(|p| p.audio_streams().count() as u32)
             .unwrap_or(0);
         if let Ok(mut memo) = AUDIO_STREAMS.lock() {
-            memo.insert(item, (path.to_path_buf(), count));
+            memo.insert(item, (now, count));
         }
         count
     }
