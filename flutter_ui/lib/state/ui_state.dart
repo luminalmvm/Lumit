@@ -2983,6 +2983,40 @@ class LumitUiState extends ChangeNotifier {
   /// wrong picture. A notifier so a scrub redraws only what watches it.
   ValueNotifier<int> playheadFrame = ValueNotifier(0);
 
+  bool get groupsRetimed => model.heldGroups.any((g) => g.retime != null);
+
+  bool _onOwnClock(LayerReference layer) =>
+      groupsRetimed || layer.internalcompId != selectedComp?.internalid;
+
+  int frameOn(LayerReference layer, [int? at]) {
+    final frame = at ?? playheadFrame.value;
+    return _onOwnClock(layer)
+        ? shownMoment(layer, frame)?.frame ?? frame
+        : frame;
+  }
+
+  BridgeRational timeOn(LayerReference layer, CompositionReference comp,
+      [int? at]) {
+    final frame = at ?? playheadFrame.value;
+    return (_onOwnClock(layer) ? shownMoment(layer, frame)?.time : null) ??
+        timeOfFrame(comp, frame);
+  }
+
+  ValueListenable<int> playheadOn(LayerReference layer) =>
+      groupsRetimed ? _ShownPlayhead(this, layer) : playheadFrame;
+
+  int frameShowing(LayerReference layer, int frame) {
+    if (!groupsRetimed) return frame;
+    final here = playheadFrame.value;
+    if (frameOn(layer) == frame) return here;
+    return selectedComp?.frameShowing(
+            layer: layer.internallayerId, shown: frame, near: here) ??
+        frame;
+  }
+
+  void seekOn(LayerReference layer, int frame) =>
+      playheadFrame.value = frameShowing(layer, frame);
+
   /// What fraction of comp resolution the Viewer is actually showing, which is
   /// the `scale` every render request carries. 1.0 until the Viewer has been laid
   /// out and can measure itself.
@@ -6214,4 +6248,21 @@ class LumitUiState extends ChangeNotifier {
       notifyListeners();
     }
   }
+}
+
+class _ShownPlayhead implements ValueListenable<int> {
+  final LumitUiState ui;
+  final LayerReference layer;
+  const _ShownPlayhead(this.ui, this.layer);
+
+  @override
+  int get value => ui.frameOn(layer);
+
+  @override
+  void addListener(VoidCallback listener) =>
+      ui.playheadFrame.addListener(listener);
+
+  @override
+  void removeListener(VoidCallback listener) =>
+      ui.playheadFrame.removeListener(listener);
 }

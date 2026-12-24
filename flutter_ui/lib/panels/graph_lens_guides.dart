@@ -175,7 +175,7 @@ class GraphLensReadout extends StatelessWidget {
   final List<List<BridgeKeyframe>> shownKeys;
   final List<bool> envelope;
   final double fps;
-  final int frame;
+  final List<int> frames;
   final List<Color> palette;
   final TextStyle style;
   final Color ground;
@@ -188,7 +188,7 @@ class GraphLensReadout extends StatelessWidget {
     required this.shownKeys,
     required this.envelope,
     required this.fps,
-    required this.frame,
+    required this.frames,
     required this.palette,
     required this.style,
     required this.ground,
@@ -196,13 +196,13 @@ class GraphLensReadout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final seconds = fps <= 0 ? 0.0 : frame / fps;
     final rows = <Widget>[];
     for (var c = 0; c < channels.length && rows.length < most; c++) {
       final channel = channels[c];
       final keys = shownKeys[c];
       if (!guidesRead(channel, keys, envelope: envelope[c])) continue;
       final unit = graphChannelUnit(channel) ?? '';
+      final seconds = fps <= 0 ? 0.0 : frames[c] / fps;
       final v = evaluateKeysAcceleration(keys, seconds);
       final text = '${graphNumberText(v)} ${l10n.unitPerSecondSquared(unit)}';
       rows.add(Text('${channel.label}  ${text.trim()}',

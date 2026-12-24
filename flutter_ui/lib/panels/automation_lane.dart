@@ -294,8 +294,11 @@ class _AutomationLaneOutlineState extends State<AutomationLaneOutline> {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final lane = widget.lane;
-    final playhead =
-        Provider.of<LumitUiState>(context, listen: false).playheadFrame;
+    final ui = Provider.of<LumitUiState>(context, listen: false);
+    final playhead = switch (widget.layer) {
+      final layer? => ui.playheadOn(layer),
+      null => ui.playheadFrame,
+    };
     final pan = lane.kind == LaneKind.pan;
     final positions = widget.pass?.positions;
     final row = ListenableBuilder(

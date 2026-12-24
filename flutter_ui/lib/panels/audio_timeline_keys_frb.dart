@@ -12,6 +12,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/layer.dart' show LayerReference;
 
 import '../l10n/strings.dart';
 import 'audio_master_track.dart' show masterLaneId;
@@ -245,6 +246,7 @@ bool pasteOnLanes({
   required List<GraphChannel> channels,
   required CompositionReference comp,
   required int playheadFrame,
+  int Function(LayerReference layer)? frameOn,
   required double fps,
   required int fpsNum,
   required int fpsDen,
@@ -259,16 +261,22 @@ bool pasteOnLanes({
       earliest = earliest < keyFrame(k, fps) ? earliest : keyFrame(k, fps);
     }
   }
-  final shift = earliest.isFinite ? playheadFrame - earliest : 0.0;
   var changed = false;
   for (var i = 0; i < channels.length && i < clips.length; i++) {
-    final found = lanes[channels[i].path];
+    final path = channels[i].path;
+    final found = lanes[path];
     if (found == null) continue;
     final lane = found.lane;
+    final here = switch (found.entry?.layer) {
+      final layer? when path != master?.lane.id =>
+        frameOn?.call(layer) ?? playheadFrame,
+      _ => playheadFrame,
+    };
+    final shift = earliest.isFinite ? here - earliest : 0.0;
     final clip = clips[i];
     final BridgeScalar next;
     if (clip.staticValue case final value?) {
-      next = scalarWithValueAt(lane.scalar, value, comp, playheadFrame);
+      next = scalarWithValueAt(lane.scalar, value, comp, here);
     } else if (clip.keys.isEmpty) {
       continue;
     } else {

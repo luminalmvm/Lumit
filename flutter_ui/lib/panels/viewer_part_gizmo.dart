@@ -129,8 +129,9 @@ class _ViewerPartGizmoState extends State<ViewerPartGizmo> {
     final s = _scalar(id);
     if (s == null) return 0;
     if (s case BridgeScalar_Static(:final field0)) return field0;
-    return sampledScalar(
-        s, timeOfFrame(widget.comp, widget.uiState.playheadFrame.value));
+    final box = _box;
+    if (box == null) return 0;
+    return sampledScalar(s, widget.uiState.timeOn(box.layer, widget.comp));
   }
 
   Vec3 _three(List<String> ids) =>
@@ -268,7 +269,8 @@ class _ViewerPartGizmoState extends State<ViewerPartGizmo> {
           !(live && _editor.stagedValue(part, id) != null);
       if (scalar == null || still) continue;
       values[id] = BridgeEffectValue.float(
-          scalarWithValueAt(scalar, v, widget.comp, frame));
+          scalarWithValueAt(
+              scalar, v, widget.comp, widget.uiState.frameOn(box.layer)));
     }
     if (!live) {
       if (values.isNotEmpty) _editor.writeAll(box.layer, part, values);

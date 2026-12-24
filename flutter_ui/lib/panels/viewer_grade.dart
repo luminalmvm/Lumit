@@ -70,6 +70,11 @@ List<BridgeEffectInstanceInfo> gradeStackOf(LumitUiState ui, GradeShot shot) {
         LumitUiState ui, GradeShot shot) =>
     shot.same(ui.gradeShot.value) ? gradeListOf(ui) : null;
 
+int gradeFrameOn(LumitUiState ui, GradeShot shot, [int? at]) =>
+    gradeListOn(ui, shot) == null
+        ? ui.frameOn(shot.layer, at)
+        : at ?? ui.playheadFrame.value;
+
 /// A group's list or a shared node's, read once per document revision.
 (int?, String, List<BridgeEffectInstanceInfo>)? _listRead;
 
@@ -877,7 +882,7 @@ class _ViewerGradeToolsState extends State<ViewerGradeTools> {
       };
       _writer.write(context.read<LumitState>(), _ui, shot, node, {
         for (final r in rows.entries)
-          r.key: valueAtFrame(_ui, held[r.key], r.value),
+          r.key: valueAtFrame(_ui, shot, held[r.key], r.value),
       });
       project?.endUndoGroup();
       if (_stroke case final stroke?) {

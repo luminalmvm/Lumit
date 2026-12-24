@@ -67,6 +67,7 @@ import '../widgets/controls.dart';
 import '../widgets/curve_editor.dart';
 import 'cut_kinds.dart';
 import 'effect_param_row_frb.dart';
+import 'keyframe_controls_frb.dart' show RowPlayhead, rowPlayhead;
 import 'viewer_effect_points.dart' show pickForPoint;
 import 'graph_panel.dart' show DrivenParam, drivenParamsIn, graphCompById;
 import 'node_panel.dart' show NodePanelFrb;
@@ -980,7 +981,10 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                   key: ValueKey<String>(
                       onClip ? 'fx-subject-${pick.clip}' : 'fx-subject-layer'),
                   child: onClip
-                      ? _clipBody(context, comp, pick.layer, pick.clip)
+                      ? RowPlayhead(
+                          layer: pick.layer,
+                          child:
+                              _clipBody(context, comp, pick.layer, pick.clip))
                       : _body(context, comp, shown),
                 ),
               );
@@ -1138,7 +1142,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         // The clip has gone: its layer's own rows. Not through [_body],
         // which would also tell the editor to forget the clip in hand now.
         if (entry == null || clip == null) {
-          return _rows(context, comp, layer, ui.playheadFrame.value);
+          return _rows(context, comp, layer, ui.frameOn(layer));
         }
         final stack = _clipInfos(ui, layer, clipId);
         final first = clip.startFrame.toInt();
@@ -1329,7 +1333,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     // copy stores a value: a box being typed in must keep its place.
     final name = 'copy-${clip ?? layer.internallayerId}';
     final open = _isOpen(name);
-    final playhead = ui.playheadFrame.value;
+    final playhead = ui.frameOn(layer);
     return SameCard(
       key: ValueKey<String>('fx-card-$name'),
       reading: [
@@ -1370,7 +1374,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         onToggleGroup: _toggleGroup,
         allLayers: ui.model.layers,
         playheadFrame: playhead,
-        onSeek: (frame) => ui.playheadFrame.value = frame,
+        onSeek: (frame) => ui.seekOn(layer, frame),
         onLive: (effect, param, value) => setState(() {
           _effects.live(comp, layer, effect, param, value,
               frame: ui.playheadFrame.value, scale: ui.viewerScale);
@@ -1425,8 +1429,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       layer: layer,
       allLayers: ui.model.layers,
       comp: comp,
-      playheadFrame: ui.playheadFrame.value,
-      onSeek: (frame) => ui.playheadFrame.value = frame,
+      playheadFrame: ui.frameOn(layer),
+      onSeek: (frame) => ui.seekOn(layer, frame),
       isGroupOpen: _isGroupOpen,
       onToggleGroup: _toggleGroup,
       pressed: _actionPressed,
@@ -1649,7 +1653,9 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     // too — so the headings redraw when that changes, wherever the click
     // happened. The read model repaints the panel when anything commits:
     // an undo, a redo, or the same property dragged in the Timeline.
-    return ListenableBuilder(
+    return RowPlayhead(
+        layer: layer,
+        child: ListenableBuilder(
       listenable: ui.model,
       builder: (context, _) => SameCard(
         reading: [
@@ -1661,9 +1667,9 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
           if (ui.workspace.interface.transformInEffectControls)
             ui.model.revision,
         ],
-        card: () => _rows(context, comp, layer, ui.playheadFrame.value),
+        card: () => _rows(context, comp, layer, ui.frameOn(layer)),
       ),
-    );
+    ));
   }
 
   Widget _rows(
@@ -1811,7 +1817,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                           onChanged: ui.model.refresh,
                           comp: comp,
                           playheadFrame: at,
-                          onSeek: (frame) => ui.playheadFrame.value = frame,
+                          onSeek: (frame) => ui.seekOn(layer, frame),
                           open: _isOpen('flow'),
                           onToggle: () => _toggle('flow'),
                         ),
@@ -1836,7 +1842,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                         material: info.material,
                         corrected: info.trackCorrected,
                         playheadFrame: playhead,
-                        onSeek: (frame) => ui.playheadFrame.value = frame,
+                        onSeek: (frame) => ui.seekOn(layer, frame),
                         onChanged: ui.model.refresh,
                         open: _isOpen('transform'),
                         onToggle: () => _toggle('transform'),
@@ -1862,7 +1868,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                       onChanged: ui.model.refresh,
                       comp: comp,
                       playheadFrame: playhead,
-                      onSeek: (frame) => ui.playheadFrame.value = frame,
+                      onSeek: (frame) => ui.seekOn(layer, frame),
                       open: _isOpen('animators'),
                       onToggle: () => _toggle('animators'),
                     ),
@@ -2124,7 +2130,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     bool inputs = false,
     bool material = false,
   }) {
-    final playhead = ui.playheadFrame.value;
+    final playhead = ui.frameOn(layer);
     final fx = inputs
         ? info.graphInputs!
         : material
@@ -2379,7 +2385,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         allLayers: ui.model.layers,
         comp: comp,
         playheadFrame: playhead,
-        onSeek: (frame) => ui.playheadFrame.value = frame,
+        onSeek: (frame) => ui.seekOn(layer, frame),
         isGroupOpen: _isGroupOpen,
         onToggleGroup: _toggleGroup,
         pressed: _actionPressed,
@@ -2589,8 +2595,7 @@ class AtPlayhead extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<int>(
-        valueListenable:
-            Provider.of<LumitUiState>(context, listen: false).playheadFrame,
+        valueListenable: rowPlayhead(context),
         builder: (context, frame, _) => builder(context, frame),
       );
 }

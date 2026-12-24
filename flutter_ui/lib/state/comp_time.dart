@@ -17,6 +17,7 @@
 import 'package:lumit_flutter/src/rust/api/beats.dart';
 import 'package:lumit_flutter/src/rust/api/colour_expression.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/composition/groups.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart' show LayerReference;
 import 'package:uuid/uuid.dart';
@@ -82,6 +83,29 @@ int frameAtTime(CompositionReference comp, BridgeRational time) {
   final frames = _frames[comp] ??= {};
   if (frames.length >= _maxPerComp) frames.clear();
   return frames[time] ??= comp.frameAtTime(time: time);
+}
+
+final _shown = <CompositionReference, Map<int, List<BridgeShownFrames>>>{};
+
+({int frame, BridgeRational time})? shownMoment(LayerReference layer, int frame) {
+  final comp = CompositionReference(
+      internalproject: layer.internalprojectId, internalid: layer.internalcompId);
+  final page = frame >> _pageBits;
+  final first = page << _pageBits;
+  final List<BridgeShownFrames> groups;
+  try {
+    groups = (_shown[comp] ??= {})[page] ??=
+        comp.shownFrames(first: first, count: _page);
+  } catch (_) {
+    return null;
+  }
+  for (final group in groups) {
+    if (!group.layers.contains(layer.internallayerId)) continue;
+    final i = frame - first;
+    if (i >= group.times.length) return null;
+    return (frame: group.frames[i], time: group.times[i]);
+  }
+  return null;
 }
 
 /// A comp's markers, remembered until the document changes.
@@ -286,6 +310,7 @@ void clearCompTimeCache({bool rate = true}) {
     _times.clear();
     _frames.clear();
   }
+  _shown.clear();
   _markers.clear();
   _beatGrids.clear();
   _scalarSamples.clear();

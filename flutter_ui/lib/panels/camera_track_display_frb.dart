@@ -341,7 +341,9 @@ class _CameraLinkBadgeState extends State<CameraLinkBadge> {
     _revision = _document;
     final BridgeCameraLink next;
     try {
-      next = cameraLink(camera: widget.camera, frame: widget.playheadFrame);
+      next = cameraLink(
+          camera: widget.camera,
+          frame: Provider.of<LumitUiState>(context, listen: false).playheadFrame.value);
     } catch (_) {
       return;
     }

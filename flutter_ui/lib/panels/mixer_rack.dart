@@ -517,7 +517,8 @@ class _SendLineState extends State<_SendLine> {
     final level = widget.send.level;
     if (level is BridgeScalar_Static) return level.field0;
     return sampledScalar(level,
-        timeOfFrame(widget.scope.comp, widget.scope.ui.playheadFrame.value));
+        timeOfFrame(widget.scope.comp,
+            widget.scope.ui.frameOn(widget.entry.layer)));
   }
 
   @override

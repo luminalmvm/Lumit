@@ -37,6 +37,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/layer.dart' show LayerReference;
 import 'package:provider/provider.dart';
 
 import '../icons/icons.dart' show iconSize;
@@ -63,16 +64,29 @@ void editPickedKeys(Set<int> picked, bool typed, VoidCallback edit) =>
         : runZoned(edit, zoneValues: {_picked: (keys: picked, typed: typed)});
 
 class RowPlayhead extends InheritedWidget {
-  final ValueNotifier<int> frame;
-  const RowPlayhead({super.key, required this.frame, required super.child});
+  final ValueListenable<int>? frame;
+  final LayerReference? layer;
+  const RowPlayhead({super.key, this.frame, this.layer, required super.child});
 
   @override
   bool updateShouldNotify(RowPlayhead old) => false;
 }
 
-ValueNotifier<int> rowPlayhead(BuildContext context) =>
-    context.getInheritedWidgetOfExactType<RowPlayhead>()?.frame ??
-    Provider.of<LumitUiState>(context, listen: false).playheadFrame;
+ValueListenable<int> rowPlayhead(BuildContext context) {
+  final row = context.getInheritedWidgetOfExactType<RowPlayhead>();
+  final ui = Provider.of<LumitUiState>(context, listen: false);
+  if (row?.layer case final layer?) return ui.playheadOn(layer);
+  return row?.frame ?? ui.playheadFrame;
+}
+
+int compFrameFor(BuildContext context, int frame) {
+  final row = context.getInheritedWidgetOfExactType<RowPlayhead>();
+  if (row?.layer case final layer?) {
+    return Provider.of<LumitUiState>(context, listen: false)
+        .frameShowing(layer, frame);
+  }
+  return frame;
+}
 
 /// The scalar with `value` written at `frame`: the key already there is
 /// updated, or a new linear key is inserted in order. This is what typing or

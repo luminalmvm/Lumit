@@ -3670,6 +3670,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
             if (picked.contains(entry.layer.internallayerId)) entry,
         ],
         playheadFrame: ui.playheadFrame.value,
+        frameOn: ui.frameOn,
         fps: ui.model.fps,
         fpsNum: fpsNum,
         fpsDen: fpsDen,
@@ -3685,6 +3686,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     pasteKeysAtPlayhead(
       channels: channels,
       playheadFrame: ui.playheadFrame.value,
+      frameOn: ui.frameOn,
       fps: ui.model.fps,
       fpsNum: fpsNum,
       fpsDen: fpsDen,
@@ -4819,7 +4821,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
 
   List<Object?> _laneMemo(LumitUiState ui, List<LayerRow> rows,
       List<double> heights, TimelineAxis axis) {
-    final epoch = (_builds, ui.model.stackStamp, ui.model.fps, axis.frames,
+    final epoch = (_builds, ui.model.stackStamp, ui.groupsRetimed, ui.model.fps, axis.frames,
         axis.width, axis.inset, Object.hashAll(heights));
     return [
       for (final r in rows)
@@ -6141,6 +6143,12 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                           playhead: ui.playheadFrame,
                           xOf: axis.xOf,
                         ),
+                        if (ui.groupsRetimed)
+                          ShownPlayhead(layers: {
+                            for (final c in shown)
+                              if (c.group == null && c.groupRetime == null)
+                                c.entry.layer,
+                          }, xOf: axis.xOf),
                       ],
                     ),
                   ),

@@ -214,7 +214,7 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
 
   void _menu(_Mark m, Offset at) {
     final fixed = m.driven || _wired(m);
-    final frame = _ui.playheadFrame.value;
+    final frame = _ui.frameOn(m.layer);
     void place(Offset to) {
       _editor.writeAll(m.layer, m.effect, {
         m.x: _value(m.xWas, to.dx, frame),
@@ -288,7 +288,7 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
   void _start(_Mark m, Offset at) {
     _cancel();
     if (_wired(m)) return;
-    final frame = _ui.playheadFrame.value;
+    final frame = _ui.frameOn(m.layer);
     final x = scalarValueAt(m.xWas, widget.comp, frame);
     final y = scalarValueAt(m.yWas, widget.comp, frame);
     if (x == null || y == null) return;
@@ -314,10 +314,10 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
         Offset((now.dx - from.dx) / m.size.width * m.span.width,
             (now.dy - from.dy) / m.size.height * m.span.height);
     _to = to;
-    final frame = _ui.playheadFrame.value;
+    final frame = _ui.frameOn(m.layer);
     for (final (id, was, v) in [(m.x, m.xWas, to.dx), (m.y, m.yWas, to.dy)]) {
       _editor.live(widget.comp, m.layer, m.effect, id, _value(was, v, frame),
-          frame: frame, scale: _ui.viewerScale);
+          frame: _ui.playheadFrame.value, scale: _ui.viewerScale);
     }
   }
 
@@ -332,7 +332,7 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
     _escape.end();
     final m = _held, to = _to;
     if (m != null && to != null) {
-      final frame = _ui.playheadFrame.value;
+      final frame = _ui.frameOn(m.layer);
       // Both halves as one op, so the drag is one undo step.
       _editor.writeAll(m.layer, m.effect, {
         m.x: _value(m.xWas, to.dx, frame),
@@ -366,11 +366,11 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
     if (picked.isEmpty && rows.isEmpty) return const [];
     final owner = _ui.selectedEffectsLayer?.internallayerId;
     final staged = EffectStackEditor.staging.value;
-    final frame = _ui.playheadFrame.value;
     late final boxes = {for (final b in widget.boxes()) b.id: b};
     final out = <_Mark>[];
     for (final entry in _ui.model.layers) {
       final layerId = entry.layer.internallayerId;
+      final frame = _ui.frameOn(entry.layer);
       for (final fx in entry.info.effects) {
         final path = effectPath('$layerId', '${fx.id}');
         final whole = (layerId == owner && picked.contains(fx.id)) ||

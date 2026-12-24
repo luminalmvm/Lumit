@@ -99,12 +99,12 @@ fn pass_op(doc: &Document, comp: Uuid, track: &Track, rate: u32) -> Option<Op> {
     let c = doc.comp(comp)?;
     let trim = track.trim;
     let tol = tolerance(track.target);
-    let points = thin(&track.points, tol);
     if let BridgeMixTarget::Master = track.target {
         let old = c
             .master_keys
             .clone()
             .unwrap_or(Animation::Static(c.master_volume_db));
+        let points = thin(&track.points, tol);
         return Some(Op::SetMasterAutomation {
             comp,
             keys: Some(splice(&old, &points, trim, tol, rate)?),
@@ -112,8 +112,16 @@ fn pass_op(doc: &Document, comp: Uuid, track: &Track, rate: u32) -> Option<Op> {
     }
     let l = layer_of(c, layer_in(track.target)?)?;
     // Keys are in layer time.
-    let offset = l.start_offset.0.to_f64();
-    let points: Vec<(f64, f64)> = points.iter().map(|&(t, v)| (t - offset, v)).collect();
+    let clocks = lumit_core::group::retime::GroupClocks::new(c);
+    let mut points: Vec<(f64, f64)> = track
+        .points
+        .iter()
+        .rev()
+        .map(|&(t, v)| (clocks.local_time(l, t), v))
+        .collect();
+    points.sort_by(|a, b| a.0.total_cmp(&b.0));
+    points.dedup_by(|a, b| a.0 == b.0);
+    let points = thin(&points, tol);
     match track.target {
         BridgeMixTarget::Volume { layer } => Some(Op::SetLayerVolume {
             comp,
@@ -441,8 +449,13 @@ pub(crate) fn value_op(
         };
     }
     let l = layer_of(c, layer_in(target)?)?;
+    let frame = lumit_core::group::retime::shown_frame(c, l.id, frame);
+    let at = c.frame_rate.time_of_frame(frame).ok()?.0;
     let at = at.checked_sub(l.start_offset.0).ok()?;
-    let on_frame = |t: Rational| t.checked_add(l.start_offset.0).is_ok_and(on_frame);
+    let on_frame = |t: Rational| {
+        t.checked_add(l.start_offset.0)
+            .is_ok_and(|t| c.frame_rate.frame_at(CompTime(t)) == frame)
+    };
     match target {
         BridgeMixTarget::Volume { layer } => Some(Op::SetLayerVolume {
             comp,

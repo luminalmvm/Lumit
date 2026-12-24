@@ -406,6 +406,7 @@ LumitClipGroup _transformClipGroup(
 Future<bool> pasteKeysAtPlayhead({
   required List<GraphChannel> channels,
   required int playheadFrame,
+  int Function(LayerReference layer)? frameOn,
   required double fps,
   required int fpsNum,
   required int fpsDen,
@@ -468,6 +469,7 @@ Future<bool> pasteKeysAtPlayhead({
     sources: sources,
     statics: statics,
     playheadFrame: playheadFrame,
+    frameOn: frameOn,
     fps: fps,
     fpsNum: fpsNum,
     fpsDen: fpsDen,
@@ -494,6 +496,7 @@ typedef PastedKey = ({String path, String id, int index});
 bool pasteKeysOntoLayers({
   required List<BridgeLayerEntry> targets,
   required int playheadFrame,
+  int Function(LayerReference layer)? frameOn,
   required double fps,
   required int fpsNum,
   required int fpsDen,
@@ -509,6 +512,7 @@ bool pasteKeysOntoLayers({
     ],
     statics: [for (final clip in clips) clip.staticValue],
     playheadFrame: playheadFrame,
+    frameOn: frameOn,
     fps: fps,
     fpsNum: fpsNum,
     fpsDen: fpsDen,
@@ -647,12 +651,13 @@ class _Paste {
   final List<List<(double, BridgeKeyframe)>> sources;
   final List<double?> statics;
   final int playheadFrame;
+  final int Function(LayerReference layer)? frameOn;
   final double fps;
   final int fpsNum;
   final int fpsDen;
 
   late final bool any;
-  late final double shift;
+  late final double earliest;
 
   final _edits = <GraphChannel, BridgeScalar>{};
 
@@ -668,21 +673,26 @@ class _Paste {
     required this.sources,
     required this.statics,
     required this.playheadFrame,
+    this.frameOn,
     required this.fps,
     required this.fpsNum,
     required this.fpsDen,
   }) {
-    var earliest = double.infinity;
+    var first = double.infinity;
     for (final source in sources) {
       for (final (frame, _) in source) {
-        if (frame < earliest) earliest = frame;
+        if (frame < first) first = frame;
       }
     }
+    earliest = first;
     // Values only: nothing has a time, so there is no shift to work out and
     // the paste is not about the playhead at all.
     any = earliest.isFinite || statics.any((v) => v != null);
-    shift = earliest.isFinite ? playheadFrame - earliest : 0.0;
   }
+
+  int _frameOf(LayerReference layer) => frameOn?.call(layer) ?? playheadFrame;
+
+  double _shiftOnto(int frame) => earliest.isFinite ? frame - earliest : 0.0;
 
   /// Clip [i] onto [channel]. A [fresh] channel is on an effect this paste
   /// added, whose copied curve the pasted keys replace rather than join.
@@ -716,14 +726,18 @@ class _Paste {
   void _number(
       GraphChannel channel, double? value, List<(double, BridgeKeyframe)> source,
       {required bool fresh, bool land = true}) {
+    final here = channel.group != null || channel.groupRetime != null
+        ? playheadFrame
+        : _frameOf(channel.entry.layer);
+    final shift = _shiftOnto(here);
     if (value != null) {
       final next = channel.isStatic
           ? BridgeScalar.static_(value)
           : BridgeScalar.keyframed(withKeyAt(channel.keys,
-              playheadFrame.toDouble(), value, fps, fpsNum, fpsDen));
+              here.toDouble(), value, fps, fpsNum, fpsDen));
       _edits[channel] = next;
       if (!channel.isStatic && land) {
-        _land(channel.path, channel.id, keysOf(next), {playheadFrame * 1.0});
+        _land(channel.path, channel.id, keysOf(next), {here * 1.0});
       }
       return;
     }
@@ -778,6 +792,7 @@ class _Paste {
         final clip = clips![i];
         final shapes = clip.shapes;
         if (shapes == null) continue;
+        final shift = _shiftOnto(_frameOf(layer));
         final at = [for (final (f, _) in sources[i]) f + shift];
         try {
           if (!layer.pastePathKeys(

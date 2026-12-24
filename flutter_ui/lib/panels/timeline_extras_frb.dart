@@ -4063,6 +4063,68 @@ class PlayheadOverlay extends StatelessWidget {
   }
 }
 
+class ShownPlayhead extends StatelessWidget {
+  const ShownPlayhead({super.key, required this.layers, required this.xOf});
+
+  final Iterable<LayerReference> layers;
+
+  final double Function(int frame) xOf;
+
+  @override
+  Widget build(BuildContext context) {
+    final ui = Provider.of<LumitUiState>(context, listen: false);
+    final t = ThemeScope.of(context).theme;
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: RepaintBoundary(
+          child: ListenableBuilder(
+            listenable: Listenable.merge([ui.playheadFrame, ui.model]),
+            builder: (context, _) => CustomPaint(
+              painter: _ShownPlayheadPainter(
+                xs: {
+                  for (final layer in layers)
+                    if (ui.frameOn(layer) != ui.playheadFrame.value)
+                      xOf(ui.frameOn(layer)),
+                },
+                width: t.m.timeline.stem,
+                colour: t.m.accentLine,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ShownPlayheadPainter extends CustomPainter {
+  const _ShownPlayheadPainter(
+      {required this.xs, required this.width, required this.colour});
+
+  final Set<double> xs;
+  final double width;
+  final Color colour;
+
+  static const double _dash = 3;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = colour;
+    for (final x in xs) {
+      for (var y = 0.0; y < size.height; y += _dash * 2) {
+        canvas.drawRect(
+            Rect.fromLTRB(x - width / 2, y, x + width / 2,
+                min(y + _dash, size.height)),
+            paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ShownPlayheadPainter old) =>
+      !setEquals(old.xs, xs) || old.width != width || old.colour != colour;
+}
+
 /// Where the other people in a shared project have their playheads in [comp]:
 /// a thin line each, in that person's colour.
 ///

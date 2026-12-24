@@ -685,7 +685,10 @@ class SelectorCurvePreview extends StatelessWidget {
         final seconds = comp == null
             ? 0.0
             : rationalSeconds(
-                comp.timeOfFrame(frame: ui.playheadFrame.value));
+                comp.timeOfFrame(
+                    frame: layer == null
+                        ? ui.playheadFrame.value
+                        : ui.frameOn(layer)));
         final live = liveSelector.value;
         final s = live != null &&
                 live.layer == layer?.internallayerId &&

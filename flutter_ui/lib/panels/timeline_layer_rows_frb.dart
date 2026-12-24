@@ -1099,7 +1099,7 @@ class FoldRow extends StatelessWidget {
                           onChanged: onChanged,
                           comp: comp,
                           frame:
-                              context.read<LumitUiState>().playheadFrame.value,
+                              rowPlayhead(context).value,
                         ),
                       );
                     },
@@ -1369,7 +1369,7 @@ class FoldRow extends StatelessWidget {
         ),
       ),
       FoldTextRow(:final source) => ValueListenableBuilder<int>(
-          valueListenable: context.read<LumitUiState>().playheadFrame,
+          valueListenable: rowPlayhead(context),
           builder: (_, frame, __) => TimelineTextRow(
             comp: comp,
             layer: layer,
@@ -1697,7 +1697,7 @@ class _TimelineParamRowState extends State<_TimelineParamRow> {
             widget.layer,
             effect,
             withChained(
-                row.info, param, value, widget.comp, ui.playheadFrame.value));
+                row.info, param, value, widget.comp, rowPlayhead(context).value));
         setState(() {});
         widget.onChanged();
       },
@@ -1710,7 +1710,8 @@ class _TimelineParamRowState extends State<_TimelineParamRow> {
         _pick(ui, param);
         setState(() {
           final frame = ui.playheadFrame.value;
-          withChained(row.info, param, value, widget.comp, frame)
+          withChained(row.info, param, value, widget.comp,
+                  rowPlayhead(context).value)
               .forEach((id, v) => _editor.live(
                   widget.comp, widget.layer, effect, id, v,
                   frame: frame, scale: ui.viewerScale));
@@ -1813,7 +1814,7 @@ class _FlowRow extends StatelessWidget {
           onChanged: (v) => write(flowParamsWith(p, always: v)),
         ),
       FlowRowKind.inputRate => ValueListenableBuilder<int>(
-          valueListenable: context.read<LumitUiState>().playheadFrame,
+          valueListenable: rowPlayhead(context),
           builder: (context, frame, _) => _inputRate(frame),
         ),
     };
@@ -1976,7 +1977,7 @@ class _VolumeRowState extends State<_VolumeRow> {
     final scalar = widget.scalar ?? widget.layer.getVolumeDb();
     final animated = scalar is BridgeScalar_Keyframed;
     final playhead =
-        Provider.of<LumitUiState>(context, listen: false).playheadFrame;
+        rowPlayhead(context);
 
     return ValueListenableBuilder<int>(
       valueListenable: playhead,

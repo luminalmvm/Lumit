@@ -9,7 +9,6 @@ import 'package:provider/provider.dart';
 import '../icons/lumit_icon.dart';
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
-import '../state/comp_time.dart';
 import '../widgets/controls.dart';
 import 'effect_param_row_frb.dart' show newExpressionLanguage;
 import 'expression_editor.dart';
@@ -24,8 +23,7 @@ void editContentExpression(BuildContext context, CompositionReference comp,
           ? newExpressionLanguage(context)
           : textExpressionLanguage(layer: layer);
   final size = MediaQuery.sizeOf(context);
-  final time =
-      timeOfFrame(comp, context.read<LumitUiState>().playheadFrame.value);
+  final time = context.read<LumitUiState>().timeOn(layer, comp);
 
   void write(BridgeScalar_Expression? next) {
     final text = next?.field0.trim().isEmpty == true ? null : next?.field0;
@@ -121,7 +119,7 @@ class _ContentExpressionState extends State<ContentExpression> {
           expression: expression,
           language: _language,
           layer: widget.layer,
-          time: timeOfFrame(widget.comp, _frame.value));
+          time: context.read<LumitUiState>().timeOn(widget.layer, widget.comp));
     }, (fault) {
       if (mounted && fault != _fault) setState(() => _fault = fault);
     });

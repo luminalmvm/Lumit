@@ -66,6 +66,7 @@ import 'fx_section.dart'
 import 'graph_panel.dart'
     show graphCompById, graphNodeKey, graphNoStream, graphToolbarHeight;
 import 'denoise_display_frb.dart' show DenoiseDisplayFrb;
+import 'keyframe_controls_frb.dart' show RowPlayhead;
 import 'levels_display_frb.dart' show LevelsDisplayFrb, levelsChannels;
 import 'repair_display_frb.dart' show RepairDisplayFrb, repairEffects;
 import 'node_menus.dart' show showGraphBoxMenu;
@@ -887,22 +888,24 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
           Expanded(
             child: ValueListenableBuilder<int>(
               valueListenable: ui.playheadFrame,
-              builder: (context, frame, _) => ListView(
+              builder: (context, frame, _) => RowPlayhead(
+                  layer: layer,
+                  child: ListView(
                 children: [
                   TextAnimatorRowsFrb(
                     key: ValueKey<String>('node-anim-${layer.internallayerId}'),
                     layer: layer,
                     onChanged: ui.model.refresh,
                     comp: comp,
-                    playheadFrame: frame,
-                    onSeek: (f) => ui.playheadFrame.value = f,
+                    playheadFrame: ui.frameOn(layer, frame),
+                    onSeek: (f) => ui.seekOn(layer, f),
                     open: _animatorsOpen,
                     onToggle: () =>
                         setState(() => _animatorsOpen = !_animatorsOpen),
                     renameScope: 'node',
                   ),
                 ],
-              ),
+              )),
             ),
           ),
         ],
@@ -981,7 +984,11 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
                     ? ui.viewerGraphPoint != null
                     : ui.viewerPrefixPoint != null),
           ),
-          Expanded(child: _rows(context, ui, picked, layer, playhead)),
+          Expanded(
+              child: RowPlayhead(
+                  layer: layer,
+                  child: _rows(context, ui, picked, layer,
+                      layer == null ? playhead : ui.frameOn(layer, playhead)))),
         ],
       ),
     );
@@ -1347,6 +1354,9 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
           ),
         ),
     ];
+    void seek(int frame) => layer == null
+        ? ui.playheadFrame.value = frame
+        : ui.seekOn(layer, frame);
     List<Widget> rowsFor(List<BridgeParamInfo> run) {
       final out = <Widget>[];
       for (var i = 0; i < run.length; i++) {
@@ -1375,7 +1385,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
             yValue: _staged(id, next.id) ?? values[next.id],
             comp: ui.selectedComp!,
             playheadFrame: playhead,
-            onSeek: (frame) => ui.playheadFrame.value = frame,
+            onSeek: seek,
             onWrite: _write,
             onLive: _live,
             onWritePair: _writeAll,
@@ -1400,7 +1410,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
           ownerLayerId: owner,
           ownerLayers: owners,
           playheadFrame: playhead,
-          onSeek: (frame) => ui.playheadFrame.value = frame,
+          onSeek: seek,
           onWrite: _write,
           onLive: _live,
           twoColumn: true,

@@ -63,6 +63,7 @@ import '../state/comp_time.dart' show timeOfFrame;
 import '../state/dock.dart';
 import '../state/drag_payloads.dart';
 import '../state/external_links.dart' show effectManualUrl, openExternalLink;
+import 'keyframe_controls_frb.dart' show RowPlayhead;
 import 'particulate_systems.dart' show graphSystemTitle;
 import 'timeline_outline_row_frb.dart' show showLayerRowMenu;
 import '../state/staged_edit.dart';
@@ -1576,7 +1577,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       builder: (context, frame, _) => Text(
         sampleScalarWithContext(
           scalar: held.field0,
-          time: timeOfFrame(comp, frame),
+          time: timeOfFrame(comp, ui.frameOn(layer, frame)),
           layer: layer,
           row: BridgeExpressionRow.effect(effect: info.id, param: param),
         ).toStringAsFixed(2),
@@ -1611,8 +1612,10 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
         values[id];
     Map<String, BridgeEffectValue> chained(
             String param, BridgeEffectValue value) =>
-        withChained(info, param, value, comp, ui.playheadFrame.value);
-    return EffectParamRowFrb(
+        withChained(info, param, value, comp, ui.frameOn(layer));
+    return RowPlayhead(
+        layer: layer,
+        child: EffectParamRowFrb(
       key: ValueKey<String>('graph-row-$key-$param'),
       // An effect on the layer's stack. A driver's rows are not a graphics
       // template's to name.
@@ -1624,8 +1627,8 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       comp: comp,
       ownerLayerId: layer.internallayerId,
       ownerLayers: ui.model.layers,
-      playheadFrame: ui.playheadFrame.value,
-      onSeek: (frame) => ui.playheadFrame.value = frame,
+      playheadFrame: ui.frameOn(layer),
+      onSeek: (frame) => ui.seekOn(layer, frame),
       onWrite: (_, param, value) =>
           _writeParams(key, info, chained(param, value)),
       onLive: (_, param, value) =>
@@ -1639,7 +1642,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
           (r, valueOf(r.id)),
       ],
       onAction: (effect, param) => _pressParam(info, driver, effect, param),
-    );
+    ));
   }
 
   List<BridgeEffectInstance> _driversWith(LayerReference layer, UuidValue node,

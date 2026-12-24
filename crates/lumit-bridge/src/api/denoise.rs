@@ -263,7 +263,11 @@ pub fn repair_view(
     let fx = find(&item, effect).ok_or(BridgeError::InvalidEffect)?;
     let t = comp
         .frame_rate
-        .time_of_frame(i64::try_from(frame).map_err(|_| BridgeError::InvalidTime)?)
+        .time_of_frame(lumit_core::group::retime::shown_frame(
+            &comp,
+            item.id,
+            i64::try_from(frame).map_err(|_| BridgeError::InvalidTime)?,
+        ))
         .map_err(|_| BridgeError::InvalidTime)?
         .0
         .to_f64();
@@ -645,7 +649,11 @@ pub fn denoise_peek(layer: LayerReference, effect: Uuid, frame: u64) -> Result<(
     }
     let lt = comp
         .frame_rate
-        .time_of_frame(i64::try_from(frame).map_err(|_| BridgeError::InvalidTime)?)
+        .time_of_frame(lumit_core::group::retime::shown_frame(
+            &comp,
+            item.id,
+            i64::try_from(frame).map_err(|_| BridgeError::InvalidTime)?,
+        ))
         .map_err(|_| BridgeError::InvalidTime)?
         .0
         .to_f64()
@@ -712,7 +720,11 @@ fn write(
     let item = layer.item()?;
     let at = comp
         .frame_rate
-        .time_of_frame(i64::try_from(frame).map_err(|_| BridgeError::InvalidTime)?)
+        .time_of_frame(lumit_core::group::retime::shown_frame(
+            &comp,
+            item.id,
+            i64::try_from(frame).map_err(|_| BridgeError::InvalidTime)?,
+        ))
         .map_err(|_| BridgeError::InvalidTime)?
         .0
         .checked_sub(item.start_offset.0)
@@ -779,7 +791,11 @@ fn effect_input(layer: &LayerReference, effect: Uuid, frame: u64) -> Option<(Vec
         if let lumit_core::model::LayerKind::Sequence { clips } = &mut solo.kind {
             let lt = comp
                 .frame_rate
-                .time_of_frame(i64::try_from(frame).ok()?)
+                .time_of_frame(lumit_core::group::retime::shown_frame(
+                    &comp,
+                    item.id,
+                    i64::try_from(frame).ok()?,
+                ))
                 .ok()?
                 .0
                 .to_f64()

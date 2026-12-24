@@ -12,6 +12,7 @@ import 'beats.dart';
 import 'cache.dart';
 import 'captions.dart';
 import 'comp_graph.dart';
+import 'composition/groups.dart';
 import 'cut.dart';
 import 'cut/multicam.dart';
 import 'cut/transcript.dart';
@@ -2201,6 +2202,12 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceFrameAtTime(
           that: this, time: time);
 
+  int frameShowing(
+          {required UuidValue layer, required int shown, required int near}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceFrameShowing(
+              that: this, layer: layer, shown: shown, near: near);
+
   String freeLayerName({required String name}) => BridgeLib.instance.api
       .crateApiCompositionCompositionReferenceFreeLayerName(
           that: this, name: name);
@@ -3757,6 +3764,11 @@ class CompositionReference {
   void showDataRow({int? row, LayerReference? host, UuidValue? hostClip}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceShowDataRow(
           that: this, row: row, host: host, hostClip: hostClip);
+
+  List<BridgeShownFrames> shownFrames(
+          {required int first, required int count}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceShownFrames(
+          that: this, first: first, count: count);
 
   /// Slide the given layers along the timeline by `delta` frames, as one
   /// `Op::Batch` — what releasing a move drag on a multi-selection's

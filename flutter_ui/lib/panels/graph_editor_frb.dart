@@ -39,7 +39,7 @@ import 'package:provider/provider.dart';
 import '../l10n/strings.dart';
 import '../state/os_keys.dart';
 import '../state/keymap.dart';
-import '../state/comp_time.dart' show holdSample, timeOfFrame;
+import '../state/comp_time.dart' show holdSample;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/drag_escape.dart';
@@ -63,7 +63,7 @@ import 'effect_param_row_frb.dart' show defaultEffectValue;
 import 'graph_curve_list.dart';
 import 'key_ease_fields.dart';
 import 'retime_commands.dart'
-    show askToRamp, canFreezeAt, freezeAtPlayhead, retimeTargets;
+    show askToRamp, canFreezeAt, freezeAtPlayhead, retimeTargets, spansPlayhead;
 import '../shell/keyframe_dialogs_frb.dart' show showKeyframeSpeedFrb;
 
 export 'graph_channels.dart';
@@ -1702,7 +1702,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     if (edits.isEmpty) return;
     final ui = Provider.of<LumitUiState>(context, listen: false);
     if (liveTransformOf(edits) case (final id, final transform)) {
-      final time = timeOfFrame(widget.comp, ui.playheadFrame.value);
+      final time = ui.timeOn(edits.keys.first.entry.layer, widget.comp);
       for (final s in withLinkedPartners(edits).values) {
         if (s is BridgeScalar_Keyframed) {
           holdSample(s, time, evaluateScalar(s, rationalSeconds(time)));
@@ -2161,9 +2161,9 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     }
     if (hi <= lo) return false;
     final fps = widget.fps <= 0 ? 1.0 : widget.fps;
-    final playhead =
-        Provider.of<LumitUiState>(context, listen: false).playheadFrame.value /
-            fps;
+    final playhead = frameOnChannel(
+            Provider.of<LumitUiState>(context, listen: false), drag.channel) /
+        fps;
     return playhead >= lo && playhead <= hi;
   }
 
@@ -3326,7 +3326,12 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                     ],
                     envelope: [for (final c in widget.channels) isEnvelope(c)],
                     fps: widget.fps,
-                    frame: playhead.value,
+                    frames: [
+                      for (final c in widget.channels)
+                        frameOnChannel(
+                            Provider.of<LumitUiState>(context, listen: false),
+                            c)
+                    ],
                     palette: t.curve,
                     style: t.mono.copyWith(fontSize: 10, color: t.textPrimary),
                     ground: t.surface0.withValues(alpha: 0.8),

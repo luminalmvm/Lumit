@@ -3,11 +3,13 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/text_keys.dart' show BridgeTextSource;
+import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../state/comp_time.dart';
 import '../state/text_documents.dart';
 import '../state/timeline_columns.dart';
+import '../state/ui_state.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'fx_section.dart' show fxKeyframeGutter;
@@ -51,16 +53,19 @@ class _TimelineTextRowState extends State<TimelineTextRow> {
     super.dispose();
   }
 
+  int get _playhead =>
+      Provider.of<LumitUiState>(context, listen: false).playheadFrame.value;
+
   bool get _keyed => widget.source.scalar is BridgeScalar_Keyframed;
 
   void _words(String value) {
-    if (value == widget.layer.textAt(frame: widget.playheadFrame)) return;
-    widget.layer.setTextKeyAt(frame: widget.playheadFrame, text: value);
+    if (value == widget.layer.textAt(frame: _playhead)) return;
+    widget.layer.setTextKeyAt(frame: _playhead, text: value);
     widget.onChanged();
   }
 
   void _writeKeys(List<BridgeScalar> next) {
-    final frame = widget.playheadFrame;
+    final frame = _playhead;
     final document = widget.layer.getText();
     if (document == null) return;
     if (widget.source.counts) {
@@ -122,7 +127,7 @@ class _TimelineTextRowState extends State<TimelineTextRow> {
       );
     }
     final shown =
-        _keyed ? widget.layer.textAt(frame: widget.playheadFrame) : source.text;
+        _keyed ? widget.layer.textAt(frame: _playhead) : source.text;
     if (_text == null || (_text!.text != shown && !_focus.hasFocus)) {
       _text?.dispose();
       _text = TextEditingController(text: shown);

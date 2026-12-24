@@ -173,7 +173,7 @@ List<MenuEntry> layerMenuEntries(
             editing(() => _stretch(context, app, ui, entry, unlocked))),
         MenuEntry(
             l10n.retimeFreeze,
-            !unlocked.any((e) => canFreezeAt(e, ui.playheadFrame.value))
+            !unlocked.any((e) => canFreezeAt(e, ui.frameOn(e.layer)))
                 ? null
                 : editing(() {
               final frame = ui.playheadFrame.value;

@@ -21,6 +21,7 @@ import 'api/colour.dart';
 import 'api/colour_expression.dart';
 import 'api/comp_graph.dart';
 import 'api/composition.dart';
+import 'api/composition/groups.dart';
 import 'api/cut.dart';
 import 'api/cut/multicam.dart';
 import 'api/cut/transcript.dart';
@@ -2041,6 +2042,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeShotId dco_decode_bridge_shot_id(dynamic raw);
 
   @protected
+  BridgeShownFrames dco_decode_bridge_shown_frames(dynamic raw);
+
+  @protected
   BridgeShownText dco_decode_bridge_shown_text(dynamic raw);
 
   @protected
@@ -2785,6 +2789,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeShotId> dco_decode_list_bridge_shot_id(dynamic raw);
+
+  @protected
+  List<BridgeShownFrames> dco_decode_list_bridge_shown_frames(dynamic raw);
 
   @protected
   List<BridgeSittingComp> dco_decode_list_bridge_sitting_comp(dynamic raw);
@@ -5652,6 +5659,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeShotId sse_decode_bridge_shot_id(SseDeserializer deserializer);
 
   @protected
+  BridgeShownFrames sse_decode_bridge_shown_frames(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeShownText sse_decode_bridge_shown_text(SseDeserializer deserializer);
 
   @protected
@@ -6554,6 +6565,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeShotId> sse_decode_list_bridge_shot_id(
+      SseDeserializer deserializer);
+
+  @protected
+  List<BridgeShownFrames> sse_decode_list_bridge_shown_frames(
       SseDeserializer deserializer);
 
   @protected
@@ -9698,6 +9713,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   void sse_encode_bridge_shot_id(BridgeShotId self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_shown_frames(
+      BridgeShownFrames self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_shown_text(
       BridgeShownText self, SseSerializer serializer);
 
@@ -10643,6 +10662,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_list_bridge_shot_id(
       List<BridgeShotId> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bridge_shown_frames(
+      List<BridgeShownFrames> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_bridge_sitting_comp(

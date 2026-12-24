@@ -63,8 +63,8 @@ class CutTrackMix extends StatelessWidget {
     final info = entry.info;
     final scalars =
         sound ? [info.volumeDb, info.pan] : [info.transform.opacity];
-    final playhead =
-        Provider.of<LumitUiState>(context, listen: false).playheadFrame;
+    final playhead = Provider.of<LumitUiState>(context, listen: false)
+        .playheadOn(entry.layer);
     // Only a keyed value moves with the playhead, so only then does the strip
     // listen to it.
     if (scalars.every((s) => s is BridgeScalar_Static)) {
@@ -72,7 +72,7 @@ class CutTrackMix extends StatelessWidget {
     }
     return ValueListenableBuilder<int>(
       valueListenable: playhead,
-      builder: (context, frame, _) => _bars(context, frame),
+      builder: (context, _, __) => _bars(context, playhead.value),
     );
   }
 
@@ -81,8 +81,8 @@ class CutTrackMix extends StatelessWidget {
     final info = entry.info;
     final layer = entry.layer;
     final id = layer.internallayerId;
-    final playhead =
-        Provider.of<LumitUiState>(context, listen: false).playheadFrame;
+    final playhead = Provider.of<LumitUiState>(context, listen: false)
+        .playheadOn(entry.layer);
 
     double at(BridgeScalar s) => s is BridgeScalar_Static
         ? s.field0

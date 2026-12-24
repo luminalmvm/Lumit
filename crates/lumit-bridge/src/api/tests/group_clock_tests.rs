@@ -101,3 +101,46 @@ fn what_is_done_at_the_playhead_reads_a_slowed_groups_moment() {
     };
     assert_eq!(contents.len(), 1, "the word on screen");
 }
+
+#[test]
+fn a_layer_in_a_slowed_group_tells_the_frame_it_shows() {
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let comp = project.new_composition("Scene".into(), None).expect("comp");
+    let title = comp.add_text_layer(None).expect("a text layer");
+    let other = comp.add_text_layer(None).expect("a text layer");
+    assert!(comp.shown_frames(0, 8).expect("read").is_empty());
+
+    let group = comp.group_layers(vec![title.layer_id], "Slow".into());
+    title
+        .commit(Op::SetGroupRetime {
+            comp: comp.id,
+            group: group.expect("grouped"),
+            retime: Some(keyed(SideInterp::Linear, [(0, 0.0), (10, 5.0)])),
+        })
+        .expect("slowed");
+
+    let shown = comp.shown_frames(20, 4).expect("read");
+    let [slowed] = &shown[..] else {
+        panic!("one retimed group");
+    };
+    assert_eq!(slowed.layers, [title.layer_id]);
+    assert_eq!(slowed.frames, [10, 10, 11, 11]);
+    let whole = comp.time_of_frame(10).expect("time");
+    assert_eq!(
+        (slowed.times[0].num, slowed.times[0].den),
+        (whole.num, whole.den)
+    );
+
+    assert_eq!(
+        comp.frame_showing(title.layer_id, 10, 90).expect("found"),
+        21
+    );
+    assert_eq!(
+        comp.frame_showing(title.layer_id, 10, 0).expect("found"),
+        20
+    );
+    assert_eq!(
+        comp.frame_showing(other.layer_id, 10, 90).expect("found"),
+        10
+    );
+}

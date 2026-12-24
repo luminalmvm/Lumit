@@ -268,11 +268,12 @@ class LfxFollow extends ChangeNotifier implements EffectChannel {
 
   double? _at(BridgeScalar scalar) {
     final comp = ui.selectedComp;
-    if (comp == null) return null;
+    final layer = target?.layer;
+    if (comp == null || layer == null) return null;
     return switch (scalar) {
       BridgeScalar_Static(:final field0) => field0,
       BridgeScalar_Keyframed() =>
-        sampledScalar(scalar, timeOfFrame(comp, ui.playheadFrame.value)),
+        sampledScalar(scalar, timeOfFrame(comp, ui.frameOn(layer))),
       _ => null,
     };
   }
@@ -403,7 +404,7 @@ class LfxFollow extends ChangeNotifier implements EffectChannel {
   BridgeEffectValue _value(
       BridgeParamInfo row, BridgeEffectValue? stored, Object? value) {
     final comp = ui.selectedComp!;
-    final frame = ui.playheadFrame.value;
+    final frame = ui.frameOn(_target().layer);
     final (low, high) = switch (row.kind) {
       BridgeParamKind_Float(:final hardMin, :final hardMax) => (
           hardMin,

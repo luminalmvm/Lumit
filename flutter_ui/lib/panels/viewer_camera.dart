@@ -607,7 +607,7 @@ BridgeLayerEntry? activeCameraAt(LumitUiState ui, int frame) {
       .where((e) =>
           e.info.kind == BridgeLayerKind.camera &&
           e.info.switches.visible &&
-          _covers(e.info.span, frame, ui.model.fpsExact))
+          _covers(e.info.span, ui.frameOn(e.layer, frame), ui.model.fpsExact))
       .firstOrNull;
 }
 
@@ -661,6 +661,7 @@ bool cameraToView(LumitState app, LumitUiState ui) {
         },
         comp: comp,
         frame: frame,
+        keyFrame: ui.frameOn(camera.layer),
       );
     });
   } catch (_) {
@@ -851,8 +852,8 @@ BridgeCameraPose easedPose(
   );
 }
 
-/// Put [pose]'s [props] on the camera [layer] at [frame], starting from its
-/// transform [tf]: a keyed property takes a key there and a still one stays
+/// Put [pose]'s [props] on the camera [layer] at [frame], keyed at [keyFrame] on
+/// its own clock, starting from its transform [tf]: a keyed property takes a key there and a still one stays
 /// still, as typing the value into its row would. Every camera write goes
 /// through here, with the pose in the comp's own space. False when the
 /// camera has gone.
@@ -863,6 +864,7 @@ bool writeCameraPose(
   Set<BridgeTransformProp> props, {
   required CompositionReference comp,
   required int frame,
+  required int keyFrame,
 }) {
   if (props.any((p) => read(tf, p) is BridgeScalar_Expression)) return false;
   try {
@@ -894,7 +896,7 @@ bool writeCameraPose(
       props: props.toList(),
       values: [
         for (final prop in props)
-          scalarWithValueAt(read(tf, prop), valueOf(prop), comp, frame),
+          scalarWithValueAt(read(tf, prop), valueOf(prop), comp, keyFrame),
       ],
     );
     return true;
@@ -1228,7 +1230,10 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
       final info = entry.info;
       if (info.kind != BridgeLayerKind.camera) continue;
       if (!info.switches.visible) continue;
-      if (!_covers(info.span, frame, widget.uiState.model.fpsExact)) continue;
+      if (!_covers(info.span, widget.uiState.frameOn(entry.layer, frame),
+          widget.uiState.model.fpsExact)) {
+        continue;
+      }
       final channels = info.transform.camera;
       if (channels == null) continue;
       final tf = info.transform;
@@ -2030,7 +2035,6 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
     if (w == null || w <= viewerNear) return;
     final on = found.point ? m.toScreen(m.ax, m.ay) : at;
     final point = pointUnder(target.pose, _toPicture(on), widget.compSize, w);
-    final frame = ui.playheadFrame.value;
     final riders = ridingAlong(selected, ui.model.heldLayers);
     final surface = ui.model.heldLayers
         .where((e) => e.layer.internallayerId == hit.id)
@@ -2068,13 +2072,14 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
             BridgeTransformProp.positionY,
             BridgeTransformProp.positionZ,
           ];
+          final own = ui.frameOn(entry.layer);
+          final time = widget.comp.timeOfFrame(frame: own);
           final now = sampleScalars(
-              scalars: [for (final p in props) read(tf, p)],
-              time: widget.comp.timeOfFrame(frame: frame));
+              scalars: [for (final p in props) read(tf, p)], time: time);
           final values = [
             for (var i = 0; i < 3; i++)
               scalarWithValueAt(read(tf, props[i]),
-                  now[i] + [move.$1, move.$2, move.$3][i], widget.comp, frame),
+                  now[i] + [move.$1, move.$2, move.$3][i], widget.comp, own),
           ];
           // Turned to face the way what it lands on faces in the comp, its
           // parents and this layer's own taken into account.
@@ -2086,9 +2091,9 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
           final turnable =
               !turns.any((p) => read(tf, p) is BridgeScalar_Expression);
           if (align && surface != null && turnable) {
-            final time = widget.comp.timeOfFrame(frame: frame);
             final theirs = sampleScalars(
-                scalars: [for (final p in turns) read(surface, p)], time: time);
+                scalars: [for (final p in turns) read(surface, p)],
+                time: ui.timeOn(hit.layer, widget.comp));
             final mine = sampleScalars(
                 scalars: [for (final p in turns) read(tf, p)], time: time);
             final match = rotationMatching(
@@ -2099,7 +2104,7 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
             props.addAll(turns);
             for (var i = 0; i < 3; i++) {
               values.add(scalarWithValueAt(read(tf, turns[i]),
-                  [match.$1, match.$2, match.$3][i], widget.comp, frame));
+                  [match.$1, match.$2, match.$3][i], widget.comp, own));
             }
           }
           entry.layer.setTransforms(props: props, values: values);
@@ -2670,7 +2675,9 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
   bool _writeCamera(LayerReference layer, BridgeTransform tf, CameraPose pose,
       Set<BridgeTransformProp> props) {
     final wrote = writeCameraPose(layer, tf, pose, props,
-        comp: widget.comp, frame: widget.uiState.playheadFrame.value);
+        comp: widget.comp,
+        frame: widget.uiState.playheadFrame.value,
+        keyFrame: widget.uiState.frameOn(layer));
     if (wrote) widget.onChanged();
     return wrote;
   }

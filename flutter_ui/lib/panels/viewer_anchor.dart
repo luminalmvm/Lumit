@@ -318,7 +318,7 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
     final anchor = _wantedAnchor(box, at);
     try {
       setPannedBehind(box, anchor,
-          comp: widget.comp, frame: widget.uiState.playheadFrame.value);
+          comp: widget.comp, frame: widget.uiState.frameOn(box.layer));
       widget.onChanged();
     } catch (_) {
     }
@@ -372,7 +372,7 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
     _tick.tick(
         Provider.of<LumitState>(context, listen: false).project,
         () => setPannedBehind(box, anchor,
-            comp: widget.comp, frame: widget.uiState.playheadFrame.value));
+            comp: widget.comp, frame: widget.uiState.frameOn(box.layer)));
   }
 
   void _onPanEnd() {

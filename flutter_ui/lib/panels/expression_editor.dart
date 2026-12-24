@@ -84,14 +84,12 @@ Future<void> showExpressionEditor({
   ExpressionResult result = ExpressionResult.number,
   void Function(BridgeScalar_Expression draft)? onConvert,
 }) async {
-  final frame =
-      Provider.of<LumitUiState>(context, listen: false).playheadFrame.value;
-  final time = timeOfFrame(comp, frame);
   var draft = value;
   var cancelled = false;
   var removed = false;
   var converted = false;
   final ui = Provider.of<LumitUiState>(context, listen: false);
+  final time = ui.timeOn(layer, comp);
   final typing = Provider.of<LumitState?>(context, listen: false)?.heldTyping;
   var kept = value;
   void keep() {
@@ -516,7 +514,7 @@ Map<GraphChannel, BridgeScalar> rowWithoutExpression(
               e,
               sampleScalarWithContext(
                   scalar: e,
-                  time: timeOfFrame(comp, ui.playheadFrame.value),
+                  time: ui.timeOn(axis.entry.layer, comp),
                   layer: axis.entry.layer,
                   row: axis.expressionRow)),
           final other => other,

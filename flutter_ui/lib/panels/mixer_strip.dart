@@ -122,7 +122,7 @@ class _MixerStripState extends State<MixerStrip> {
 
   BridgeLayerEntry get _entry => widget.entry;
   CompositionReference get _comp => widget.comp;
-  int get _frame => _ui.playheadFrame.value;
+  int get _frame => _ui.frameOn(_entry.layer);
 
   @override
   void dispose() {
@@ -247,7 +247,7 @@ class _MixerStripState extends State<MixerStrip> {
         entry: _entry,
         targets: _targets,
         buses: widget.scope.buses,
-        frame: _frame,
+        frameOn: _ui.frameOn,
         closeParent: () => close(null),
         onRename: _beginRename,
         onChanged: _changed,

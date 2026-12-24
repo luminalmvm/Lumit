@@ -292,7 +292,7 @@ class _ViewerMeshWarpState extends State<ViewerMeshWarp> {
     _escape.end();
     final m = _mesh, to = _to;
     if (m != null && to != null) {
-      final frame = _ui.playheadFrame.value;
+      final frame = _ui.frameOn(m.box.layer);
       final moved = _rowsFor(m, to);
       final cols = m.columns + 1;
       final values = <String, BridgeEffectValue>{};
@@ -353,13 +353,13 @@ class _ViewerMeshWarpState extends State<ViewerMeshWarp> {
     final owner = _ui.selectedEffectsLayer?.internallayerId;
     if (owner == null) return const [];
     final staged = EffectStackEditor.staging.value;
-    final frame = _ui.playheadFrame.value;
     final out = <_Mesh>[];
     for (final box in widget.boxes()) {
       if (box.layer.internallayerId != owner) continue;
       if (box.bounds.isEmpty) continue;
       final entry = _ui.model.byId(owner);
       if (entry == null) continue;
+      final frame = _ui.frameOn(entry.layer);
       for (final fx in entry.info.effects) {
         if (fx.name != 'mesh_warp' || !picked.contains(fx.id)) continue;
         // Read into a map once: a big grid holds thousands of rows.

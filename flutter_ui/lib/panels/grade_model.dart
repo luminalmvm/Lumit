@@ -258,13 +258,29 @@ mixin _GradeModel on State<GradePanelFrb> {
         _ => (0, 1),
       };
 
+  GradeShot? _writing;
+
+  int get _frame => switch (_writing ?? _shot) {
+        final shot? => gradeFrameOn(ui, shot),
+        null => ui.playheadFrame.value,
+      };
+
+  void _seekTo(int frame) {
+    final shot = _shot;
+    if (shot != null && gradeListOn(ui, shot) == null) {
+      ui.seekOn(shot.layer, frame);
+    } else {
+      ui.playheadFrame.value = frame;
+    }
+  }
+
   /// A number as it reads at the playhead. An expression reads as its
   /// default and its control stands down: there is no number to drag.
   double _float(String id, [BridgeEffectInstanceInfo? on]) {
     final comp = ui.selectedComp;
     final v = _value(id, on);
     if (comp == null || v is! BridgeEffectValue_Float) return _defaultFloat(id);
-    return scalarValueAt(v.field0, comp, ui.playheadFrame.value) ??
+    return scalarValueAt(v.field0, comp, _frame) ??
         _defaultFloat(id);
   }
 
@@ -303,7 +319,7 @@ mixin _GradeModel on State<GradePanelFrb> {
     if (comp == null || v is! BridgeEffectValue_Colour) {
       return _defaultColour(id);
     }
-    final time = timeOfFrame(comp, ui.playheadFrame.value);
+    final time = timeOfFrame(comp, _frame);
     final c = v.field0;
     return [
       sampledScalar(c.r, time),
@@ -610,9 +626,10 @@ mixin _GradeModel on State<GradePanelFrb> {
           .where((e) => e.id == id)
           .firstOrNull;
       _aim(s, list);
-      _editor.writeAll(s.layer, id, {
-        for (final e in values.entries) e.key: e.value(on),
-      });
+      _writing = s;
+      final next = {for (final e in values.entries) e.key: e.value(on)};
+      _writing = null;
+      _editor.writeAll(s.layer, id, next);
     }
     _touchEnd();
     _tell();
@@ -643,7 +660,7 @@ mixin _GradeModel on State<GradePanelFrb> {
     final clamped = v.clamp(lo, hi).toDouble();
     if (comp != null && was is BridgeEffectValue_Float) {
       return scalarWithValueAt(
-          was.field0, clamped, comp, ui.playheadFrame.value);
+          was.field0, clamped, comp, _frame);
     }
     return BridgeScalar.static_(clamped);
   }
@@ -666,7 +683,7 @@ mixin _GradeModel on State<GradePanelFrb> {
       final clamped = v.clamp(lo, hi).toDouble();
       return s == null || comp == null
           ? BridgeScalar.static_(clamped)
-          : scalarWithValueAt(s, clamped, comp, ui.playheadFrame.value);
+          : scalarWithValueAt(s, clamped, comp, _frame);
     }
 
     final c = was is BridgeEffectValue_Colour ? was.field0 : null;
@@ -690,7 +707,8 @@ mixin _GradeModel on State<GradePanelFrb> {
       for (final id in rows)
         if (_kind(id) case final kind?)
           if (defaultEffectValue(kind) case final d?)
-            id: (on) => valueAtFrame(ui, _value(id, on), d),
+            id: (on) => valueAtFrame(
+                ui, _writing ?? _shot!, _value(id, on), d),
     });
   }
 
@@ -709,7 +727,7 @@ mixin _GradeModel on State<GradePanelFrb> {
             for (final p in schema.values)
               if (!_structure.contains(p.id))
                 if (defaultEffectValue(p.kind) case final d?)
-                  p.id: valueAtFrame(ui, _value(p.id, info), d),
+                  p.id: valueAtFrame(ui, s, _value(p.id, info), d),
           };
           for (final h in handles) {
             if (h.id() != info.id) continue;
@@ -1018,7 +1036,7 @@ mixin _GradeModel on State<GradePanelFrb> {
           : KeyframeControlsFrb(
               scalars: scalars,
               comp: comp,
-              onSeek: (frame) => ui.playheadFrame.value = frame,
+              onSeek: _seekTo,
               rowKey: 'grade-$_nodeName-$id',
               onWrite: (next) => write((_) => rebuilt(next), all: false),
             ),
@@ -1035,7 +1053,7 @@ mixin _GradeModel on State<GradePanelFrb> {
                   expression,
                   sampleScalarWithContext(
                       scalar: expression,
-                      time: timeOfFrame(comp, ui.playheadFrame.value),
+                      time: timeOfFrame(comp, _frame),
                       layer: shot.layer,
                       row: at == null || shot.clip != null
                           ? null

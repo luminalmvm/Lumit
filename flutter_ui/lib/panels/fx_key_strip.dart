@@ -37,6 +37,7 @@ import '../l10n/strings.dart';
 import '../state/dock.dart' show Panel;
 import '../state/playhead_drag.dart';
 import '../theme/theme.dart';
+import 'keyframe_controls_frb.dart' show compFrameFor, rowPlayhead;
 import 'timeline_extras_frb.dart' show addMarkerFrb, showRulerMenu;
 import '../widgets/controls.dart';
 import '../shell/keyframe_dialogs_frb.dart' show showKeyframeSpeedFrb;
@@ -652,7 +653,7 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
         width: width,
         stacked: false,
         reveal: 1,
-        playhead: ui.playheadFrame,
+        playhead: rowPlayhead(context),
         axis: TimelineAxis(frames: widget.spanFrames, width: width),
         spanStart: widget.spanStart,
         keyOffset: widget.keyOffset,
@@ -708,7 +709,7 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
       width: width,
       stacked: true,
       reveal: open,
-      playhead: ui.playheadFrame,
+      playhead: rowPlayhead(context),
       axis: axis,
       spanStart: widget.spanStart,
       keyOffset: widget.keyOffset,
@@ -743,13 +744,13 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
                             axis: axis,
                             spanStart: widget.spanStart,
                             fps: fps,
-                            onSeek: (frame) => ui.scrubTo(frame),
+                            onSeek: (frame) => ui.scrubTo(compFrameFor(context, frame)),
                           ),
                         ),
                         Positioned.fill(
                           child: IgnorePointer(
                             child: _FxPlayhead(
-                              playhead: ui.playheadFrame,
+                              playhead: rowPlayhead(context),
                               axis: axis,
                               spanStart: widget.spanStart,
                             ),
@@ -782,7 +783,7 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
         width: width,
         stacked: false,
         reveal: open,
-        playhead: ui.playheadFrame,
+        playhead: rowPlayhead(context),
         axis: axis,
         spanStart: widget.spanStart,
         keyOffset: widget.keyOffset,
@@ -839,7 +840,7 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
                       axis: axis,
                       spanStart: widget.spanStart,
                       fps: fps,
-                      onSeek: (frame) => ui.scrubTo(frame),
+                      onSeek: (frame) => ui.scrubTo(compFrameFor(context, frame)),
                     ),
                   ),
                 ),
@@ -858,7 +859,7 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
               opacity: open,
               child: ClipRect(
                 child: _FxPlayhead(
-                  playhead: ui.playheadFrame,
+                  playhead: rowPlayhead(context),
                   axis: axis,
                   spanStart: widget.spanStart,
                 ),

@@ -907,7 +907,7 @@ class _ShapeOptionsState extends State<_ShapeOptions> {
         final shape = shownShape(targets.first);
         Widget live() => _row(ui, targets,
             paintOfShape(shape, widget.tools.paintOf(widget.group), targets.first.layer, comp,
-                ui.playheadFrame.value));
+                ui.frameOn(targets.first.layer)));
         final moves = [
           for (final colour in [shape.fill, shape.stroke])
             if (colour != null) ...[colour.r, colour.g, colour.b],

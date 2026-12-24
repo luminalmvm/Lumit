@@ -24,6 +24,7 @@ import 'effect_param_row_frb.dart' show EffectStackEditor, defaultEffectValue;
 import 'grade_actions.dart';
 import 'grade_wheel.dart' show wheelChroma, wheelMaster, wheelRgb;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'viewer_grade.dart' show gradeFrameOn;
 
 /// Rows a node's structure hangs on, which Reset node leaves alone.
 const Set<String> _structure = {'space', 'combine'};
@@ -104,15 +105,20 @@ class CorrectionSurfaceTarget implements GradeSurfaceTarget {
     }
   }
 
+  int get _frame => switch (_ui.gradeShot.value) {
+        final shot? => gradeFrameOn(_ui, shot),
+        null => _ui.playheadFrame.value,
+      };
+
   double _read(BridgeScalar s) => switch (_ui.selectedComp) {
         final comp? =>
-          sampledScalar(s, timeOfFrame(comp, _ui.playheadFrame.value)),
+          sampledScalar(s, timeOfFrame(comp, _frame)),
         null => 0,
       };
 
   /// [s] holding [v] at the playhead: a key there for an animated row.
   BridgeScalar _put(BridgeScalar s, double v) => switch (_ui.selectedComp) {
-        final comp? => scalarWithValueAt(s, v, comp, _ui.playheadFrame.value),
+        final comp? => scalarWithValueAt(s, v, comp, _frame),
         null => BridgeScalar.static_(v),
       };
 

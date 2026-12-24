@@ -132,6 +132,41 @@ void main() {
           reason: 'the key landed on the playhead');
     });
 
+    testWidgets('a key on a layer in a slowed group lands on the frame it shows',
+        (tester) async {
+      final p = withLayer();
+      final group = p.comp.groupLayers(
+          layerIds: [p.layer.internallayerId], name: 'Slow');
+      BridgeKeyframe source(int at, double seconds) => BridgeKeyframe(
+            time: BridgeRational(num: at, den: 1),
+            value: seconds,
+            interpIn: const BridgeSideInterp.linear(),
+            interpOut: const BridgeSideInterp.linear(),
+          );
+      p.comp.setGroupRetime(
+          group: group,
+          enabled: true,
+          value: BridgeScalar.keyframed([source(0, 0), source(4, 2)]));
+      p.uiState.model.refresh();
+      p.uiState.playheadFrame.value = 48;
+      await mount(tester, p);
+
+      await tester.tap(find.byKey(const ValueKey('kf-stopwatch-tf-opacity')));
+      await tester.pump();
+      p.uiState.playheadFrame.value = 72;
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('kf-toggle-tf-opacity')));
+      await tester.pump();
+
+      final keys = (opacityOf(p.layer) as BridgeScalar_Keyframed).field0;
+      expect([for (final k in keys) p.comp.frameAtTime(time: k.time)], [24, 36]);
+
+      await tester.tap(find.byKey(const ValueKey('kf-prev-tf-opacity')));
+      await tester.pump();
+      expect(p.uiState.frameOn(p.layer), 24);
+      expect(p.uiState.playheadFrame.value, closeTo(48, 1));
+    });
+
     testWidgets('a key picked on one layer is not picked on the next',
         (tester) async {
       final p = withLayer();

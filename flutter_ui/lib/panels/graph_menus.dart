@@ -457,7 +457,6 @@ extension _GraphMenus on GraphEditorFrbState {
       for (final c in _channels)
         for (var i = 0; i < c.keys.length; i++) '${c.id}#$i',
     };
-    final frame = ui.playheadFrame.value;
     final retimed = widget.lens == GraphLens.speed
         ? retimeTargets(ui)
         : const <BridgeLayerEntry>[];
@@ -470,7 +469,7 @@ extension _GraphMenus on GraphEditorFrbState {
           _tickRow(
               close,
               l10n.retimeFreeze,
-              retimed.any((e) => canFreezeAt(e, frame))
+              retimed.any((e) => canFreezeAt(e, ui.frameOn(e.layer)))
                   ? () => freezeAtPlayhead(context, retimed)
                   : null,
               action: 'layer.retime.hold',
@@ -478,8 +477,7 @@ extension _GraphMenus on GraphEditorFrbState {
           _tickRow(
               close,
               l10n.retimeRamp,
-              retimed.any(
-                      (e) => frame >= e.info.inFrame && frame < e.info.outFrame)
+              retimed.any((e) => spansPlayhead(ui, e))
                   ? () => askToRamp(context, retimed, const [], global)
                   : null,
               action: 'layer.retime.ramp',
@@ -500,7 +498,7 @@ extension _GraphMenus on GraphEditorFrbState {
                           continue;
                         }
                         _plantAtFrame(
-                            channel, ui.playheadFrame.value.toDouble());
+                            channel, frameOnChannel(ui, channel).toDouble());
                       }
                     }),
             keyName: 'graph-plot-add-key'),

@@ -370,7 +370,6 @@ class _ViewerNoiseSampleState extends State<ViewerNoiseSample> {
     final rows = _ui.selectedProperties.value;
     if (picked.isEmpty && rows.isEmpty) return const [];
     final owner = _ui.selectedEffectsLayer?.internallayerId;
-    final frame = _ui.playheadFrame.value;
     late final boxes = {for (final b in widget.boxes()) b.id: b};
     final out = <_Square>[];
     for (final entry in _ui.model.layers) {
@@ -387,6 +386,7 @@ class _ViewerNoiseSampleState extends State<ViewerNoiseSample> {
         // A layer that is not on the picture has nowhere to put a square.
         final box = boxes[layerId];
         if (box == null || box.bounds.isEmpty) continue;
+        final frame = _ui.frameOn(entry.layer);
         BridgeScalar? held(String id) =>
             switch (fx.values.where((v) => v.id == id).firstOrNull?.value) {
               BridgeEffectValue_Float(:final field0) => field0,

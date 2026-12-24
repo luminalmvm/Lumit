@@ -200,7 +200,10 @@ class _ParticleDesignerState extends State<ParticleDesigner>
   late final int _start = widget.frame;
   int _length = 90;
   late int _frame = widget.frame;
-  late final ValueNotifier<int> _rowFrame = ValueNotifier(widget.frame);
+
+  int get _shown => Provider.of<LumitUiState>(context, listen: false)
+      .frameOn(widget.layer, _frame);
+  late final ValueNotifier<int> _rowFrame = ValueNotifier(_shown);
   bool _playing = false;
   bool _solo = false;
   bool _dragging = false;

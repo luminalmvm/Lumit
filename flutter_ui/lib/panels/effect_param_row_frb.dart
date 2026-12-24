@@ -20,6 +20,7 @@ import '../shell/model_settings_dialog.dart' show modelLightNames;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart' show BridgeColourRgba;
@@ -4718,7 +4719,7 @@ Widget contentExpressionField(BridgeScalar_Expression scalar,
     );
 
 class _EffectParamRowExpressionState extends State<EffectParamRowExpression> {
-  late ValueNotifier<int> playhead;
+  late ValueListenable<int> playhead;
 
   String? _fault;
 

@@ -9,6 +9,7 @@ import 'package:lumit_flutter/src/rust/api/text_keys.dart' show BridgeTextSource
 import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
+import '../state/ui_state.dart';
 import 'effect_param_row_frb.dart';
 import 'graph_maths.dart';
 import 'layer_fold_frb.dart';
@@ -77,6 +78,11 @@ class RowValueDrag {
 /// Lumit is open, and the document never hears about it. Held here so it outlives
 /// the pane when the Timeline goes back to its layers.
 final ValueNotifier<Set<String>> hiddenCurves = ValueNotifier(const {});
+
+int frameOnChannel(LumitUiState ui, GraphChannel channel) =>
+    channel.group != null || channel.groupRetime != null
+        ? ui.playheadFrame.value
+        : ui.frameOn(channel.entry.layer);
 
 enum GraphLens { value, speed, acceleration }
 

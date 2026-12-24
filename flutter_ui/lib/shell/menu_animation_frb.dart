@@ -79,12 +79,12 @@ Iterable<({GraphChannel channel, List<BridgeKeyframe> keys, int index})>
 
 Set<String> _keysAtPlayhead(LumitUiState ui, List<GraphChannel> channels) {
   final fps = ui.model.fps;
-  final frame = ui.playheadFrame.value;
   return withoutFilledKeys(channels, {
     for (final channel in channels)
       if (!channel.isPath)
         for (var i = 0; i < channel.keys.length; i++)
-          if (keyHeldFrame(channel.keys[i], fps) == frame)
+          if (keyHeldFrame(channel.keys[i], fps) ==
+              frameOnChannel(ui, channel))
             '${channel.id}#$i',
   });
 }
@@ -192,10 +192,11 @@ List<GraphChannel> _keyable(List<GraphChannel> channels) => [
 /// when the keyframe command takes them away instead of adding any.
 bool _allKeyedAtPlayhead(LumitUiState ui, List<GraphChannel> channels) {
   final fps = ui.model.fps;
-  final frame = ui.playheadFrame.value;
   return channels.isNotEmpty &&
-      channels.every((channel) =>
-          channel.keys.any((key) => keyHeldFrame(key, fps) == frame));
+      channels.every((channel) {
+        final frame = frameOnChannel(ui, channel);
+        return channel.keys.any((key) => keyHeldFrame(key, fps) == frame);
+      });
 }
 
 /// Add a key at the playhead on every one of [channels], each holding what its
@@ -212,14 +213,14 @@ bool toggleKeysAtPlayhead(
   if (keyable.isEmpty) return false;
   final fps = ui.model.fps;
   final (fpsNum, fpsDen) = ui.model.fpsExact;
-  final frame = ui.playheadFrame.value;
-  final seconds = frame / (fps <= 0 ? 1 : fps);
-  bool here(BridgeKeyframe key) => keyHeldFrame(key, fps) == frame;
 
   final removing = _allKeyedAtPlayhead(ui, keyable);
   final edits = <GraphChannel, BridgeScalar>{};
   for (final channel in keyable) {
     final keys = channel.keys;
+    final frame = frameOnChannel(ui, channel);
+    final seconds = frame / (fps <= 0 ? 1 : fps);
+    bool here(BridgeKeyframe key) => keyHeldFrame(key, fps) == frame;
     if (removing) {
       final rest = scalarWithoutKeys(channel, {
         for (final key in keys)
@@ -476,7 +477,7 @@ MenuEntry addExpressionRow(
                   : BridgeScalar_Expression(
                       sampleScalarWithContext(
                               scalar: was,
-                              time: timeOfFrame(comp, ui.playheadFrame.value),
+                              time: timeOfFrame(comp, frameOnChannel(ui, first)),
                               layer: layer,
                               row: first.expressionRow)
                           .toString(),

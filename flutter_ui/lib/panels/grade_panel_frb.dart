@@ -76,6 +76,7 @@ import 'keyframe_controls_frb.dart'
 import 'layer_fold_frb.dart' show asOneUndoStep, effectPath;
 import 'param_row_menu.dart';
 import 'timeline_extras_frb.dart' show Segment, SegmentOption;
+import 'viewer_grade.dart' show gradeFrameOn, gradeListOn;
 import 'viewer_grade_windows.dart' show gradeWindowStart;
 
 part 'grade_model.dart';

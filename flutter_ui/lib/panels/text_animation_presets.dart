@@ -311,7 +311,7 @@ List<MenuEntry> textPresetRows(LumitState app, LumitUiState ui) {
                 app,
                 ui,
                 (entry) => addTextPreset(
-                    entry.layer, preset, comp, ui.playheadFrame.value),
+                    entry.layer, preset, comp, ui.frameOn(entry.layer)),
                 when: isText,
                 name: preset.title,
               ),

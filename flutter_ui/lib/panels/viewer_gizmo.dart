@@ -3072,16 +3072,14 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final byId = {
       for (final e in ui.model.heldLayers) e.layer.internallayerId: e
     };
-    final t = ui.playheadFrame.value / ui.model.heldFps;
-    double seconds(BridgeRational r) => r.num / r.den;
     return [
       for (final box in widget.boxes)
         if (!box.marker && !dragged.contains(box.id))
           if (byId[box.id] case final entry?
               when !entry.info.switches.locked &&
                   !entry.info.switches.guide &&
-                  t >= seconds(entry.info.span.inPoint) &&
-                  t < seconds(entry.info.span.outPoint))
+                  ui.frameOn(box.layer) >= entry.info.inFrame &&
+                  ui.frameOn(box.layer) < entry.info.outFrame)
             if (_rectOf([box]) case final rect?) rect,
     ];
   }
@@ -3282,7 +3280,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       return;
     }
     if (kind == BridgeLayerKind.sequence && info != null) {
-      final frame = ui.playheadFrame.value;
+      final frame = ui.frameOn(hit.layer);
       for (final clip in info.clips) {
         if (clip.angle != null || !copyHasWords(clip.copy)) continue;
         if (frame < clip.startFrame || frame >= clip.endFrame) continue;
@@ -3567,8 +3565,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
                       for (final i in order)
                         mask.vertexFeather.elementAtOrNull(i) ?? mask.feather
                     ]),
-          at: widget.comp
-              .timeOfFrame(frame: widget.uiState.playheadFrame.value),
+          at: _keyTime(box),
         );
         _changed();
       } else {
@@ -4104,7 +4101,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
               box,
               Offset(at.dx * box.bounds.width, at.dy * box.bounds.height),
               comp: widget.comp,
-              frame: widget.uiState.playheadFrame.value);
+              frame: widget.uiState.frameOn(box.layer));
         } catch (_) {
         }
       }
@@ -4133,7 +4130,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           try {
             BridgeScalar keyed(BridgeScalar? was, double v) =>
                 scalarWithValueAt(was ?? BridgeScalar.static_(v), v,
-                    widget.comp, widget.uiState.playheadFrame.value);
+                    widget.comp, widget.uiState.frameOn(box.layer));
             final tf = box.transform;
             final deep =
                 z != null && tf?.positionZ is! BridgeScalar_Expression;
@@ -4723,7 +4720,6 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   void _commit3d() {
     if (_delta == Offset.zero) return;
     final moves = _moves3d();
-    final frame = widget.uiState.playheadFrame.value;
     var landed = false;
     asOneUndoStep(
       moves.length > 1
@@ -4739,7 +4735,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
             final scalar = scalarOf(box.transform!, props[i]);
             if (scalar == null || (now[i] - was[i]).abs() < 1e-9) continue;
             write.add(props[i]);
-            values.add(scalarWithValueAt(scalar, now[i], widget.comp, frame));
+            values.add(scalarWithValueAt(scalar, now[i], widget.comp,
+                widget.uiState.frameOn(box.layer)));
           }
           if (write.isEmpty) continue;
           try {
@@ -4829,9 +4826,9 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final scales = _scales();
     if (scales.isEmpty || _delta == Offset.zero) return;
     // One op for both axes, and a keyed one takes a key, as a move does.
-    BridgeScalar keyed(BridgeScalar? was, double v) =>
+    BridgeScalar keyed(LayerBox box, BridgeScalar? was, double v) =>
         scalarWithValueAt(was ?? BridgeScalar.static_(v), v, widget.comp,
-            widget.uiState.playheadFrame.value);
+            widget.uiState.frameOn(box.layer));
     const props = [BridgeTransformProp.scaleX, BridgeTransformProp.scaleY];
     asOneUndoStep(
       scales.length > 1
@@ -4840,8 +4837,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       () {
         for (final (box, sx, sy) in scales) {
           final values = [
-            keyed(box.transform?.scaleX, sx),
-            keyed(box.transform?.scaleY, sy),
+            keyed(box, box.transform?.scaleX, sx),
+            keyed(box, box.transform?.scaleY, sy),
           ];
           box.layer.setTransforms(props: props, values: values);
           _echoWrite(box, props, values);
@@ -4904,7 +4901,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
               box.transform?.rotation ?? BridgeScalar.static_(rotation),
               rotation,
               widget.comp,
-              widget.uiState.playheadFrame.value);
+              widget.uiState.frameOn(box.layer));
           box.layer
               .setTransform(prop: BridgeTransformProp.rotation, value: value);
           _echoWrite(box, const [BridgeTransformProp.rotation], [value]);
@@ -4934,7 +4931,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       // One op for all of it: half of this edit moves the picture, which is
       // the one thing panning behind promises not to do.
       final tf = setPannedBehind(box, anchor,
-          comp: widget.comp, frame: widget.uiState.playheadFrame.value);
+          comp: widget.comp, frame: widget.uiState.frameOn(box.layer));
       if (_staging) _echo[box.id] = tf;
       _changed();
     } catch (_) {
@@ -4983,8 +4980,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           // path, which `path_at` would ignore.
           box.layer.setMask(
             mask: moved,
-            at: widget.comp
-                .timeOfFrame(frame: widget.uiState.playheadFrame.value),
+            at: _keyTime(box),
           );
           landed = true;
           // **A keyed shape edit shows itself in the Timeline**. The
@@ -5014,8 +5010,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           // rather than to the still path.
           box.layer.setShapeContents(
             contents: contents,
-            at: widget.comp
-                .timeOfFrame(frame: widget.uiState.playheadFrame.value),
+            at: _keyTime(box),
           );
           landed = true;
           // A keyed shape edit shows itself in the Timeline: the row
@@ -5094,9 +5089,10 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     return deleted;
   }
 
+  BridgeRational _keyTime(LayerBox box) =>
+      widget.comp.timeOfFrame(frame: widget.uiState.frameOn(box.layer));
+
   bool _dropPoints() {
-    final ui = widget.uiState;
-    final at = widget.comp.timeOfFrame(frame: ui.playheadFrame.value);
     var landed = false;
     List<BridgeVertex> kept(
             List<BridgeVertex> vertices, String Function(int) keyOf) =>
@@ -5105,6 +5101,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
             if (!_points.contains(keyOf(i))) vertices[i],
         ];
     for (final box in _editablePointBoxes) {
+      final at = _keyTime(box);
       for (final mask in box.masks) {
         final left =
             kept(mask.vertices, (i) => maskPointKey(box.id, mask.id, i));

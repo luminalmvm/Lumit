@@ -178,13 +178,13 @@ class _LevelsDisplayFrbState extends State<LevelsDisplayFrb> {
   void _request() {
     if (!mounted) return;
     final state = _ui;
-    final asked = (widget.playheadFrame, state.frameArrived.value);
+    final asked = (state.playheadFrame.value, state.frameArrived.value);
     if (_asked == asked) return;
     _asked = asked;
     final t = ThemeScope.of(context).theme;
     try {
       widget.comp.renderScope(
-        frame: widget.playheadFrame,
+        frame: state.playheadFrame.value,
         scale: state.measuredScale,
         kinds: const [_histogramKind],
         colours: levelsHistogramColours(t,

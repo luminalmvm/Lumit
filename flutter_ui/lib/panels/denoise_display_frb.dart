@@ -20,10 +20,12 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/denoise.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
+import '../state/ui_state.dart';
 import '../widgets/controls.dart';
 import 'effect_param_row_frb.dart' show scalarValueAt;
 import 'status_poller.dart';
@@ -126,7 +128,7 @@ class _DenoiseDisplayFrbState extends State<DenoiseDisplayFrb>
       final asked = denoisePeek(
           layer: widget.layer,
           effect: widget.effectId,
-          frame: widget.playheadFrame);
+          frame: Provider.of<LumitUiState>(context, listen: false).playheadFrame.value);
       // Read once it has started, so the line says Measuring meanwhile.
       WidgetsBinding.instance.addPostFrameCallback((_) => sample());
       await asked;

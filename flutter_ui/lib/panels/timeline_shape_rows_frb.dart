@@ -151,7 +151,7 @@ class ShapeItemRow extends StatelessWidget {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     try {
       layer.convertShapeToPath(
-          id: item.id, time: comp.timeOfFrame(frame: ui.playheadFrame.value));
+          id: item.id, time: comp.timeOfFrame(frame: ui.frameOn(layer)));
       onChanged();
     } catch (_) {
     }
@@ -512,7 +512,7 @@ void expandShapeCopies(LumitUiState ui, LayerReference layer,
   try {
     layer.expandShapeCopies(
       repeater: repeater,
-      time: comp.timeOfFrame(frame: ui.playheadFrame.value),
+      time: comp.timeOfFrame(frame: ui.frameOn(layer)),
       intoLayers: intoLayers,
     );
     onChanged();
@@ -1162,7 +1162,7 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final rgb = _scalars;
     Widget swatch() {
-      final frame = ui.playheadFrame.value;
+      final frame = ui.frameOn(widget.layer);
       final now = _colourAt(timeOfFrame(widget.comp, frame));
       final exact = PickedColour(now[0], now[1], now[2]);
       return ColourSwatchButton(
@@ -1405,7 +1405,7 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
           setExpression: expression == null ? edit : null,
           editExpression: expression != null ? edit : null,
           removeExpression: expression == null ? null : () {
-            final frame = context.read<LumitUiState>().playheadFrame.value;
+            final frame = context.read<LumitUiState>().frameOn(widget.layer);
             widget.layer.setShapePathExpression(
                 id: item.id, time: timeOfFrame(widget.comp, frame));
             widget.onChanged();
@@ -1544,7 +1544,7 @@ class ShapePaintRow extends StatelessWidget {
     if (scalar is BridgeScalar_Static) return scalar.field0;
     final comp = ui.selectedComp;
     if (comp == null) return 100;
-    return sampledScalar(scalar, timeOfFrame(comp, ui.playheadFrame.value));
+    return sampledScalar(scalar, timeOfFrame(comp, ui.frameOn(layer)));
   }
 
   /// One of the gradient's colours as it reads under the playhead.
@@ -1553,7 +1553,7 @@ class ShapePaintRow extends StatelessWidget {
     final comp = ui.selectedComp;
     final v = comp == null
         ? [_now(c.r, ui), _now(c.g, ui), _now(c.b, ui), _now(c.a, ui)]
-        : sampledColour(c, timeOfFrame(comp, ui.playheadFrame.value), layer);
+        : sampledColour(c, timeOfFrame(comp, ui.frameOn(layer)), layer);
     return BridgeColourRgba(r: v[0], g: v[1], b: v[2], a: v[3]);
   }
 
@@ -1581,7 +1581,7 @@ class ShapePaintRow extends StatelessWidget {
     final comp = ui.selectedComp;
     if (was is! BridgeScalar_Keyframed || comp == null) return was;
     if (((from ?? _now(was, ui)) - to).abs() < within) return was;
-    return scalarWithValueAt(was, to, comp, ui.playheadFrame.value);
+    return scalarWithValueAt(was, to, comp, ui.frameOn(layer));
   }
 
   /// [was] holding [to] now, channel by channel as [_held] holds a number.

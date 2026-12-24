@@ -406,7 +406,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     return held == null
         ? paintOfTools(tools)
         : paintOfShape(shownShape(held), tools, held.layer, widget.comp,
-            widget.uiState.playheadFrame.value);
+            widget.uiState.frameOn(held.layer));
   }
 
   /// The space the art being drawn lives in, and how to get it back on screen.
@@ -803,8 +803,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   void _carryOn(LayerBox box, _Carrying carrying, List<BridgeVertex> path,
       bool closed) {
     final points = carrying.turned ? _turned(path) : path;
-    final at =
-        widget.comp.timeOfFrame(frame: widget.uiState.playheadFrame.value);
+    final at = widget.uiState.timeOn(box.layer, widget.comp);
     try {
       asOneUndoStep(widget.state.project, () {
       if (carrying.shape) {

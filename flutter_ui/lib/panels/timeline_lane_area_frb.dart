@@ -915,7 +915,10 @@ class LayerArea extends StatelessWidget {
                                                       .playheadFrame
                                                       .value)
                                               .then((_) => onChanged()),
-                                          builder: (context, mine) => Bar(
+                                          builder: (context, mine) => _withShown(
+                                            context,
+                                            rows[i].entry,
+                                            Bar(
                                             key: ValueKey<String>(
                                                 'tl-bar-${rows[i].id}'),
                                             comp: comp,
@@ -964,7 +967,7 @@ class LayerArea extends StatelessWidget {
                                             showName: barNames,
                                             quantiseSound: quantiseSound,
                                             selectionMove: selectionMove,
-                                          ),
+                                          )),
                                         ),
                                       // A Sequence layer's own clips and
                                       // their speed envelope, in the room
@@ -1047,7 +1050,13 @@ class LayerArea extends StatelessWidget {
                                         _LayerKeys(
                                           keys: selectedKeys,
                                           layerId: rows[i].id,
-                                          builder: (context) => Column(
+                                          builder: (context) {
+                                            final own = _snapOn(
+                                                context, rows[i].entry, snap);
+                                            return _withShown(
+                                            context,
+                                            rows[i].entry,
+                                            Column(
                                             key: ValueKey<String>(
                                                 'tl-lanes-${rows[i].id}'),
                                             children: [
@@ -1056,10 +1065,11 @@ class LayerArea extends StatelessWidget {
                                                 SizedBox(
                                                   height: t.density.laneRow,
                                                   child: _lane(t, rows[i].entry,
-                                                      row, snap),
+                                                      row, own),
                                                 ),
                                             ],
-                                          ),
+                                          ));
+                                          },
                                         ),
                                     ],
                                   ),
@@ -1232,6 +1242,30 @@ class LayerArea extends StatelessWidget {
         fps: fps,
         frames: axis.frames,
       );
+
+  List<SnapTarget> _snapOn(BuildContext context, BridgeLayerEntry entry,
+      List<SnapTarget> shared) {
+    final ui = Provider.of<LumitUiState>(context, listen: false);
+    return ui.groupsRetimed
+        ? timelineSnapTargets(
+            rows: rows,
+            comp: comp,
+            playhead: ui.playheadOn(entry.layer),
+            work: work,
+            fps: fps,
+            frames: axis.frames,
+          )
+        : shared;
+  }
+
+  Widget _withShown(
+          BuildContext context, BridgeLayerEntry entry, Widget child) =>
+      Provider.of<LumitUiState>(context, listen: false).groupsRetimed
+          ? Stack(fit: StackFit.passthrough, children: [
+              child,
+              ShownPlayhead(layers: [entry.layer], xOf: axis.xOf),
+            ])
+          : child;
 
   Widget? _lane(LumitTheme t, BridgeLayerEntry entry, LayerFoldRow row,
       List<SnapTarget> snapTargets) {

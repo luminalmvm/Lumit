@@ -165,7 +165,7 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
       (left, right) = (right, left);
     }
     final below = block.lines.last.baseline + block.descent;
-    final seconds = rationalSeconds(widget.comp.timeOfFrame(frame: frame));
+    final seconds = rationalSeconds(widget.uiState.timeOn(box.layer, widget.comp, frame));
 
     // Per cent (or units) of the run ↔ layer x.
     double whole(BridgeRangeSelector s) => s.units == BridgeSelectorUnits.indexed

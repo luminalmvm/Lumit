@@ -4,12 +4,79 @@ use uuid::Uuid;
 
 use super::{
     BridgeError, BridgeGroupDelete, BridgeGroupDrop, BridgeGroupPrecompose, BridgeLayerGroup,
-    CompositionReference,
+    BridgeRational, CompositionReference,
 };
 use flutter_rust_bridge::frb;
+use lumit_core::group::retime::{moment_shown, GroupClocks};
 use lumit_core::group::{order::GroupOrder, GroupPosition, LayerGroup};
 use lumit_core::model::Composition;
 use lumit_core::ops::{Op, OpError};
+use lumit_core::time::CompTime;
+
+#[derive(Debug, Clone)]
+#[frb(non_opaque)]
+pub struct BridgeShownFrames {
+    pub layers: Vec<Uuid>,
+    pub times: Vec<BridgeRational>,
+    pub frames: Vec<i64>,
+}
+
+impl CompositionReference {
+    #[frb(sync)]
+    pub fn shown_frames(
+        &self,
+        first: i64,
+        count: u32,
+    ) -> Result<Vec<BridgeShownFrames>, BridgeError> {
+        let comp = self.composition()?;
+        let clocks = GroupClocks::new(&comp);
+        let mut stacks: Vec<(Vec<Uuid>, Vec<Uuid>)> = Vec::new();
+        for layer in &comp.layers {
+            let groups: Vec<Uuid> = clocks.groups(layer.id).iter().map(|g| g.id).collect();
+            if groups.is_empty() {
+                continue;
+            }
+            match stacks.iter_mut().find(|(stack, _)| *stack == groups) {
+                Some((_, layers)) => layers.push(layer.id),
+                None => stacks.push((groups, vec![layer.id])),
+            }
+        }
+        let count = (count as usize).min(super::TIME_SPAN_MAX) as i64;
+        Ok(stacks
+            .into_iter()
+            .filter_map(|(_, layers)| {
+                let layer = *layers.first()?;
+                let shown: Vec<CompTime> = (0..count)
+                    .map_while(|i| moment_shown(&comp, &clocks, layer, first.checked_add(i)?))
+                    .collect();
+                Some(BridgeShownFrames {
+                    layers,
+                    times: shown
+                        .iter()
+                        .map(|t| crate::api::layer::rational_of(t.0))
+                        .collect(),
+                    frames: shown.iter().map(|t| comp.frame_rate.frame_at(*t)).collect(),
+                })
+            })
+            .collect())
+    }
+
+    #[frb(sync)]
+    pub fn frame_showing(&self, layer: Uuid, shown: i64, near: i64) -> Result<i64, BridgeError> {
+        let comp = self.composition()?;
+        let clocks = GroupClocks::new(&comp);
+        if clocks.groups(layer).is_empty() {
+            return Ok(shown);
+        }
+        let last = comp.frame_rate.frame_at(CompTime(comp.duration.0)).max(1);
+        let away = |frame: &i64| {
+            let at = moment_shown(&comp, &clocks, layer, *frame);
+            let off = at.map_or(u64::MAX, |t| comp.frame_rate.frame_at(t).abs_diff(shown));
+            (off, frame.abs_diff(near))
+        };
+        Ok((0..last).min_by_key(away).unwrap_or(near))
+    }
+}
 
 /// The comp's groups as the Timeline draws them — resolved once per read
 /// model, never per row.

@@ -383,7 +383,7 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
     ];
     final raised = [
       for (final e in desk)
-        if (levelMoved(e.info.volumeDb, comp, ui.playheadFrame.value)) e,
+        if (levelMoved(e.info.volumeDb, comp, ui.frameOn(e.layer))) e,
     ];
     final modes = {for (final e in desk) e.info.automationMode};
 
@@ -431,7 +431,7 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
                   raised,
                   (e) => e.layer.setVolumeDb(
                       value: levelReset(
-                          e.info.volumeDb, comp, ui.playheadFrame.value)));
+                          e.info.volumeDb, comp, ui.frameOn(e.layer))));
               _changed();
             },
             child: MenuLabel(l10n.mixerResetFaders, enabled: raised.isNotEmpty),

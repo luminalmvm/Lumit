@@ -18,7 +18,7 @@ use crate::api::{
     BridgeError,
 };
 
-mod groups;
+pub mod groups;
 mod switches;
 
 /// One timeline marker (docs/03 §11): a cue on the comp's timebase, and — when
@@ -2392,12 +2392,13 @@ impl CompositionReference {
             .time_of_frame(frame)
             .map_err(|_| BridgeError::InvalidTime)?;
         let at = time.0.to_f64();
+        let clocks = lumit_core::group::retime::GroupClocks::new(&comp);
         let context = lumit_core::model::comp_context(&self.document()?, &comp, at);
         let _on = lumit_core::expression::OnLayer::at(context, at);
         let mut out = Vec::new();
         for layer in &comp.layers {
             // A mask lives on its layer's clock, as every other property does.
-            let local = time.0.checked_sub(layer.start_offset.0).unwrap_or(time.0);
+            let local = clocks.local_time(layer, at);
             let mut push = |id: Uuid, path: &lumit_core::mask::BezierPath, art_shift| {
                 out.push(BridgeAnimatedMaskPath {
                     layer: layer.id,
@@ -2419,21 +2420,20 @@ impl CompositionReference {
             };
             for mask in &layer.masks {
                 if !mask.path_keys.is_empty() {
-                    push(mask.id, &mask.path_at(local.to_f64()), (0.0, 0.0));
+                    push(mask.id, &mask.path_at(local), (0.0, 0.0));
                 }
             }
             if let lumit_core::model::LayerKind::Shape { contents } = &layer.kind {
                 let mut shift = None;
                 for item in lumit_core::shape::modifier::items(contents) {
                     if item.path_is_animated() {
-                        let shift = *shift.get_or_insert_with(|| {
-                            lumit_core::model::art_shift(layer, local.to_f64())
-                        });
-                        push(item.id, &item.path_at(local.to_f64()), shift);
+                        let shift = *shift
+                            .get_or_insert_with(|| lumit_core::model::art_shift(layer, local));
+                        push(item.id, &item.path_at(local), shift);
                     }
                 }
                 if shift.is_none() {
-                    let shift = lumit_core::model::art_shift(layer, local.to_f64());
+                    let shift = lumit_core::model::art_shift(layer, local);
                     if shift != (0.0, 0.0) {
                         let none = lumit_core::mask::BezierPath {
                             vertices: Vec::new(),

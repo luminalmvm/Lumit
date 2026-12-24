@@ -79,6 +79,7 @@ import 'effect_controls_panel_frb.dart' show showAddEffectMenu;
 import 'graph_channels.dart' show GraphChannel, graphChannels;
 import 'graph_clipboard.dart'
     show copySelectedKeys, graphKeyClipboard, pasteKeysAtPlayhead;
+import 'keyframe_controls_frb.dart' show RowPlayhead;
 import 'graph_edits.dart'
     show applyEasingToSelection, carryPicks, deleteKeysFromChannels;
 import 'graph_maths.dart' show rationalSeconds;
@@ -834,6 +835,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
             channels: channels,
             comp: comp,
             playheadFrame: ui.playheadFrame.value,
+            frameOn: ui.frameOn,
             fps: ui.model.fps,
             fpsNum: fpsNum,
             fpsDen: fpsDen,
@@ -844,6 +846,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       pasteKeysAtPlayhead(
         channels: channels,
         playheadFrame: ui.playheadFrame.value,
+        frameOn: ui.frameOn,
         fps: ui.model.fps,
         fpsNum: fpsNum,
         fpsDen: fpsDen,
@@ -1539,9 +1542,11 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                             controller: _vOutline,
                             heights: heights,
                             viewport: box.maxHeight,
-                            builder: (context, i) => _outlineBlock(
-                                t, ui, comp, tracks[i], i,
-                                playhead: playhead),
+                            builder: (context, i) => RowPlayhead(
+                              layer: tracks[i].entry.layer,
+                              child: _outlineBlock(t, ui, comp, tracks[i], i,
+                                  playhead: playhead),
+                            ),
                           ),
                         ),
                       ),
@@ -1705,7 +1710,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
               indent: audioLaneIndent,
               selected: _selectedProperties.contains(lane.id),
               onSelect: () => _pickProperty(lane.id),
-              onSeek: ui.scrubTo,
+              onSeek: (frame) =>
+                  ui.scrubTo(ui.frameShowing(track.entry.layer, frame)),
               onChanged: _afterWrite,
               locked: track.entry.info.switches.locked,
               layer: track.entry.layer,
@@ -1746,8 +1752,9 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
               graphColours: const {},
               onSelectProperty: _pickProperty,
               onEditProperty: _pickProperty,
-              playheadFrame: playhead,
-              onSeek: ui.scrubTo,
+              playheadFrame: ui.frameOn(track.entry.layer, playhead),
+              onSeek: (frame) =>
+                  ui.scrubTo(ui.frameShowing(track.entry.layer, frame)),
               onToggle: _toggleOpen,
               onChanged: _afterWrite,
               locked: track.entry.info.switches.locked,
@@ -1871,7 +1878,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
           entry: track.entry,
           targets: targets,
           buses: buses,
-          frame: ui.playheadFrame.value,
+          frameOn: ui.frameOn,
           normaliseTargetDb: ui.workspace.normaliseTargetDb,
           closeParent: () => close(null),
           onRename: () => _beginRename(track),
@@ -2717,7 +2724,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                 ? normaliseClips(app, ui.workspace.normaliseTargetDb,
                     [for (final (l, c) in levels) (l, c.id)],
                     then: _afterWrite)
-                : normaliseLayers(app, comp, playhead,
+                : normaliseLayers(app, comp,
                     ui.workspace.normaliseTargetDb, [track.entry],
                     then: _afterWrite),
             onLoudness: picked == null
@@ -3284,15 +3291,23 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                               controller: _vLane,
                               heights: heights,
                               viewport: box.maxHeight,
-                              builder: (context, i) => _laneBlock(
-                                  t, ui, tracks[i],
-                                  axis: axis,
-                                  snap: snap,
-                                  fps: fps,
-                                  fpsNum: fpsNum,
-                                  fpsDen: fpsDen,
-                                  razor: razor,
-                                  razorFrameAt: razorFrameAt),
+                              builder: (context, i) => Stack(
+                                fit: StackFit.passthrough,
+                                children: [
+                                  _laneBlock(t, ui, tracks[i],
+                                      axis: axis,
+                                      snap: snap,
+                                      fps: fps,
+                                      fpsNum: fpsNum,
+                                      fpsDen: fpsDen,
+                                      razor: razor,
+                                      razorFrameAt: razorFrameAt),
+                                  if (ui.groupsRetimed)
+                                    ShownPlayhead(
+                                        layers: [tracks[i].entry.layer],
+                                        xOf: axis.xOf),
+                                ],
+                              ),
                             ),
                             // The row hairlines, over everything and touching
                             // nothing: they run the full width so the eye can

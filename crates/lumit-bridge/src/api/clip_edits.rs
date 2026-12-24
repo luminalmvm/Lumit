@@ -194,7 +194,9 @@ impl LayerReference {
         if hold_frames < 1 {
             return Err(BridgeError::InvalidTime);
         }
-        let rate = self.composition()?.frame_rate;
+        let comp = self.composition()?;
+        let rate = comp.frame_rate;
+        let frame = lumit_core::group::retime::shown_frame(&comp, layer.id, frame);
         let at = rate.time_of_frame(frame).map_err(bad)?;
         let local = |t: CompTime| t.0.checked_sub(layer.start_offset.0).map_err(bad);
         let (in_local, out_local, at_local) =

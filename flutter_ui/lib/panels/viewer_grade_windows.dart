@@ -265,11 +265,16 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
     return null;
   }
 
+  int get _frame => switch (_g.shot.value) {
+        final shot? => gradeFrameOn(_ui, shot),
+        null => _ui.playheadFrame.value,
+      };
+
   double _float(BridgeEffectInstanceInfo node, String id) {
     final v = _value(node, id);
     if (v is! BridgeEffectValue_Float) return 0;
-    final (s, frame) = (v.field0, _ui.playheadFrame.value);
     final shot = _g.shot.value;
+    final (s, frame) = (v.field0, _frame);
     return s is BridgeScalar_Expression && shot != null
         ? sampledExpression(s, timeOfFrame(widget.comp, frame), shot.layer,
             _ui.model.revision)
@@ -316,7 +321,7 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
       return was;
     }
     return BridgeEffectValue.float(was is BridgeEffectValue_Float
-        ? scalarWithValueAt(was.field0, v, widget.comp, _ui.playheadFrame.value)
+        ? scalarWithValueAt(was.field0, v, widget.comp, _frame)
         : BridgeScalar.static_(v));
   }
 

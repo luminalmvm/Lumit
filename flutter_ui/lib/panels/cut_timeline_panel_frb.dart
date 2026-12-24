@@ -3162,7 +3162,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             for (final l in ui.model.layers)
               if (l.info.kind == BridgeLayerKind.bus) l,
           ],
-          frame: ui.playheadFrame.value,
+          frameOn: ui.frameOn,
           normaliseTargetDb: ui.workspace.normaliseTargetDb,
           closeParent: () => close(null),
           onRename: () => _startRename(track),

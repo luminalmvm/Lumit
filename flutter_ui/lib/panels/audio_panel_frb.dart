@@ -830,7 +830,7 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
                 for (final l in ui.model.heldLayers)
                   if (l.info.kind == BridgeLayerKind.bus) l,
               ],
-              frame: ui.playheadFrame.value,
+              frameOn: ui.frameOn,
               closeParent: () => close(null),
               onRename: () => setState(() => _rename =
                   TextEditingController(text: picked.info.name)),
@@ -1152,7 +1152,8 @@ class _SelectedLayerBlockState extends State<_SelectedLayerBlock> {
 
     return ValueListenableBuilder<int>(
       valueListenable: ui.playheadFrame,
-      builder: (context, frame, _) {
+      builder: (context, at, _) {
+        final frame = ui.frameOn(layer, at);
         final volume = info.volumeDb;
         final pan = info.pan;
         final volumeValue = _dragVolume ??

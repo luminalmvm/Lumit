@@ -20,6 +20,7 @@ import 'effect_param_row_frb.dart' show EffectStackEditor;
 import 'flow_rows_frb.dart';
 import 'fx_key_strip.dart';
 import 'fx_section.dart';
+import 'keyframe_controls_frb.dart' show RowPlayhead;
 import 'layer_fold_frb.dart';
 import 'model_fold_rows.dart';
 import 'paragraph_panel_frb.dart';
@@ -130,14 +131,16 @@ class _PropertiesPanelFrbState extends State<PropertiesPanelFrb> {
     final info = entry.info;
     final t = ThemeScope.of(context).theme;
     final id = layer.internallayerId;
-    final playhead = ui.playheadFrame.value;
-    void seek(int frame) => ui.playheadFrame.value = frame;
+    final playhead = ui.frameOn(layer);
+    void seek(int frame) => ui.seekOn(layer, frame);
     final fold = _foldCards(context, ui, comp, entry, playhead, seek);
     List<Widget> cards(List<String> names) => [
           for (final name in names)
             if (fold[name] case final card?) card,
         ];
-    return Column(
+    return RowPlayhead(
+        layer: layer,
+        child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         textTargetHeading(t, shownLayerName(info)),
@@ -265,7 +268,7 @@ class _PropertiesPanelFrbState extends State<PropertiesPanelFrb> {
           ),
         ),
       ],
-    );
+    ));
   }
 
   Map<String, Widget> _foldCards(
