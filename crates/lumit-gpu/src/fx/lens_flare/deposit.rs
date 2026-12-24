@@ -24,10 +24,18 @@ pub(super) struct Scratch {
     pub(super) accum_bytes: u64,
 }
 
-/// Byte budget for the per-frame ray scratch. A **hard** cap, not a hint:
-/// where the earlier batch size bottomed out at one combo and then let eight
-/// lights at an Ultra grid ask for a hundred megabytes anyway, the light
-/// dimension now splits too, so no setting can push the allocation past this.
+impl Scratch {
+    pub(super) fn fit_rays(&mut self, ctx: &GpuContext, need: u64) {
+        let room = need.next_power_of_two().min(SCRATCH_BYTE_BUDGET);
+        if self.ray_bytes < need || self.ray_bytes > room.saturating_mul(4) {
+            self.rays = scratch_buffer(ctx, "fx-lens-flare-rays", room);
+            self.ray_bytes = room;
+        }
+    }
+}
+
+/// Byte budget for the per-frame ray scratch. A **hard** cap, not a hint: a
+/// ghost with more rays than this holds is split by its bands.
 pub(crate) const SCRATCH_BYTE_BUDGET: u64 = 48_000_000;
 
 /// What the deposit and resolve stages need beyond the rays: the flare
@@ -43,9 +51,9 @@ pub(super) struct DepositDims {
     /// ceil-halving ([`deposit_levels_of`]) provably equals, so the sizing
     /// here and the indexing there cannot disagree.
     pub(super) head: [u32; 4],
-    /// `[combos, first combo, first light, ray stride]`.
+    /// `[bands, first band, first ghost listed, ray stride]`, then
+    /// `[bands in all, ghosts a light, ghosts here, first lean]`.
     pub(super) batch: [u32; 4],
-    /// `[bands, windows a light, lights, 0]`.
     pub(super) table: [u32; 4],
 }
 
@@ -105,7 +113,9 @@ pub(super) fn scratch_buffer(ctx: &GpuContext, label: &str, bytes: u64) -> wgpu:
     ctx.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some(label),
         size: bytes.clamp(16, SCRATCH_BYTE_BUDGET),
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        usage: wgpu::BufferUsages::STORAGE
+            | wgpu::BufferUsages::COPY_DST
+            | wgpu::BufferUsages::COPY_SRC,
         mapped_at_creation: false,
     })
 }

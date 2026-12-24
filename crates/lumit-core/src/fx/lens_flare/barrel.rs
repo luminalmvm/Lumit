@@ -3,10 +3,11 @@ use super::coating::fstop_scale;
 use super::coating::{coating_reflectance, FlareSurface, COATING_DESIGN_NM, MGF2_N};
 use super::params::{focus_shift_mm, FlareExtras, FlareLight, LensFlareParams, NO_BOUNCE};
 use super::spectral::{SpectralBand, SPECTRAL_SUB};
-use super::trace::{light_direction, reflect3, trace_splat_spectral};
+use super::trace::{light_direction, reflect3, trace_splat_spectral, Lean};
 
 pub const BARREL_TRACED: u32 = 1;
 pub const BARREL: u32 = u32::MAX - 1;
+pub const BARREL_CELLS: u32 = 8;
 const WALL_R0: f32 = 0.04;
 const WALL_FADE: f32 = 0.1;
 const WALL_BLACK: f32 = 0.1;
@@ -50,7 +51,12 @@ fn rim_z(s: &FlareSurface, r: f32) -> f32 {
 }
 
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
-pub(super) fn bounce(next: &FlareSurface, pos: &mut [f32; 3], dir: &mut [f32; 3]) -> Option<f32> {
+pub(super) fn bounce(
+    next: &FlareSurface,
+    pos: &mut [f32; 3],
+    dir: &mut [f32; 3],
+    leans: Option<&mut [Lean; 2]>,
+) -> Option<f32> {
     let w = bore(next);
     let a = dir[0] * dir[0] + dir[1] * dir[1];
     let b = pos[0] * dir[0] + pos[1] * dir[1];
@@ -70,6 +76,9 @@ pub(super) fn bounce(next: &FlareSurface, pos: &mut [f32; 3], dir: &mut [f32; 3]
     }
     let n = [-hit[0] / w, -hit[1] / w, 0.0];
     let m = 1.0 - (dir[0] * n[0] + dir[1] * n[1]).abs();
+    for lean in leans.into_iter().flatten() {
+        lean.bounce_wall(t, *dir, n, w);
+    }
     *pos = hit;
     *dir = reflect3(*dir, n);
     let fade = smoothstep(0.0, WALL_FADE, s) * smoothstep(0.0, WALL_FADE, 1.0 - s);
@@ -185,7 +194,17 @@ pub fn barrel_strength(q: f32) -> f32 {
     smoothstep(0.6, 1.05, q) * (1.0 - smoothstep(1.05, 1.7, q))
 }
 
-pub fn barrel_at(px: f32, py: f32, lx: f32, ly: f32, w: f32, h: f32, squeeze: f32) -> [f32; 3] {
+#[allow(clippy::too_many_arguments)]
+pub fn barrel_at(
+    px: f32,
+    py: f32,
+    lx: f32,
+    ly: f32,
+    w: f32,
+    h: f32,
+    squeeze: f32,
+    soft: f32,
+) -> [f32; 3] {
     let (cx, cy) = (w * 0.5, h * 0.5);
     let (hw, hh) = (cx / squeeze, cy);
     let (lxs, lys) = ((lx - cx) / squeeze, ly - cy);
@@ -213,14 +232,12 @@ pub fn barrel_at(px: f32, py: f32, lx: f32, ly: f32, w: f32, h: f32, squeeze: f3
             continue;
         }
         let sigma = s * width;
+        let wide = [sigma, 3.0 * sigma].map(|k| (k * k + 0.72 * soft * soft).sqrt());
+        let dim = 4.0 * sigma / (wide[0] + wide[1]);
         for (c, o) in out.iter_mut().enumerate() {
             let d = dist - r - sigma * BARREL_FRINGE[c];
-            let k = if d > 0.0 {
-                d / sigma
-            } else {
-                d / (3.0 * sigma)
-            };
-            *o += fade * amp * span * (-k * k).exp();
+            let k = if d > 0.0 { d / wide[0] } else { d / wide[1] };
+            *o += fade * amp * span * dim * (-k * k).exp();
         }
     }
     out
