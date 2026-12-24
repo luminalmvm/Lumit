@@ -64,8 +64,8 @@ pub fn trace(
 ) -> Vec<[f64; 3]> {
     use crate::expression::space;
     let t = context.comp_time;
-    let read = space::reader(context, comp.id, t);
-    let Some(back) = space::space(&context.document, comp, owner, t, &read)
+    let read = space::reader(context, comp.id, |_| t);
+    let Some(back) = space::space(&context.document, comp, owner, &|_| t, &read)
         .world
         .invert()
     else {
