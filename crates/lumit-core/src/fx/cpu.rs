@@ -6818,10 +6818,8 @@ pub fn set_matte(
             // never fault (14-ENGINEERING-RULES §4).
             break;
         };
-        let mut k = channel_of(m, channel);
-        if invert {
-            k = 1.0 - k;
-        }
+        let k = channel_of(m, channel).clamp(0.0, 1.0);
+        let k = if invert { 1.0 - k } else { k };
         let a = if combine { px[3] * k } else { k };
         let straight = unpremult(px);
         for c in 0..3 {
@@ -6890,7 +6888,7 @@ pub fn set_channels(rgba: &mut [f32], source: &[f32], picks: [u32; 4], mix: f32)
             }
             None => [0.0; 4],
         };
-        let a = set_channels_pick(picks[3], this, src);
+        let a = set_channels_pick(picks[3], this, src).clamp(0.0, 1.0);
         for c in 0..3 {
             let straight = set_channels_pick(picks[c], this, src);
             px[c] = px[c] * (1.0 - mix) + straight * a * mix;

@@ -10,6 +10,7 @@ use crate::expression::ExpressionContext;
 use crate::model::{Composition, EffectInstance, EffectNamespace, EffectValue, Layer};
 use crate::time::Rational;
 
+mod alpha_range;
 mod flash;
 mod limits;
 mod point_generators;

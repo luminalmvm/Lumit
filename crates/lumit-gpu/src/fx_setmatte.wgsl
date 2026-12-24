@@ -54,7 +54,7 @@ fn set_matte(@builtin(global_invocation_id) gid: vec3<u32>) {
         textureStore(dst, xy, o);
         return;
     }
-    var k = channel_of(textureLoad(matte, xy, 0));
+    var k = clamp(channel_of(textureLoad(matte, xy, 0)), 0.0, 1.0);
     if (p.invert != 0.0) {
         k = 1.0 - k;
     }

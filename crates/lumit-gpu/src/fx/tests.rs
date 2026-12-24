@@ -8837,7 +8837,7 @@ fn wgsl_set_matte_matches_the_cpu_oracle() {
     for y in 0..h {
         for x in 0..w {
             let i = ((y * w + x) * 4) as usize;
-            matte[i] = x as f32 / (w - 1) as f32;
+            matte[i] = 4.0 * x as f32 / (w - 1) as f32;
             matte[i + 1] = y as f32 / (h - 1) as f32;
             matte[i + 2] = 0.25;
             matte[i + 3] = f32::from(x > 8 && x < 24 && y > 6 && y < 18);
@@ -8892,7 +8892,7 @@ fn wgsl_set_matte_matches_the_cpu_oracle() {
     let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
     for i in (0..gpu.len()).step_by(4) {
         assert!(
-            (gpu[i + 3] - matte[i]).abs() < 1e-3,
+            (gpu[i + 3] - matte[i].min(1.0)).abs() < 1e-3,
             "alpha at {} is {} not {}",
             i / 4,
             gpu[i + 3],
@@ -8953,7 +8953,7 @@ fn wgsl_set_channels_matches_the_cpu_oracle() {
             } else {
                 0.5
             };
-            source[i] = (x as f32 / (w - 1) as f32) * a;
+            source[i] = (4.0 * x as f32 / (w - 1) as f32) * a;
             source[i + 1] = (y as f32 / (h - 1) as f32) * a;
             source[i + 2] = 0.25 * a;
             source[i + 3] = a;
@@ -9006,7 +9006,7 @@ fn wgsl_set_channels_matches_the_cpu_oracle() {
     );
     let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
     for i in (0..gpu.len()).step_by(4) {
-        let want = source[i] / source[i + 3];
+        let want = (source[i] / source[i + 3]).min(1.0);
         assert!(
             (gpu[i + 3] - want).abs() < 1e-3,
             "alpha at {} is {} not {want}",
