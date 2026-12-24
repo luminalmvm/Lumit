@@ -31,6 +31,9 @@ pub fn flash_envelope(trigger: &Property, t: f64, decay_s: f64) -> f64 {
 pub fn manual_flash(e: &EffectInstance, t: f64, read: &dyn Fn(&str) -> Option<f64>) -> f64 {
     let decay_s = (read("decay").unwrap_or(120.0) / 1000.0).max(0.0);
     match e.param("trigger") {
+        Some(EffectValue::Float(p)) if matches!(p.animation, Animation::Expression(_)) => {
+            read("trigger").unwrap_or(0.0).clamp(0.0, 1.0)
+        }
         Some(EffectValue::Float(p)) => flash_envelope(p, t, decay_s),
         _ => 0.0,
     }
