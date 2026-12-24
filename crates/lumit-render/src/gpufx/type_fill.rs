@@ -119,6 +119,8 @@ impl GpuEffect for TypeFill {
         });
         let laid = turned.as_ref().or(region.as_ref());
         let (span, tall) = (lw as usize, lh as usize);
+        const ROWS: usize = 64;
+        let nowhere = || vec![[f32::INFINITY, f32::NEG_INFINITY]; span];
         let reach: Vec<Vec<Option<[f32; 2]>>> = if inst.fit_piece {
             bands
                 .par_iter()
@@ -129,18 +131,34 @@ impl GpuEffect for TypeFill {
                     let Some(px) = laid else {
                         return vec![Some(*band); span];
                     };
-                    let mut row = vec![None; span];
                     let rows = (band[0].max(0.0) as usize)..(band[1].ceil() as usize).min(tall);
-                    for y in rows {
-                        let line = px.get(y * span..(y + 1) * span).unwrap_or(&[]);
-                        for (reached, v) in row.iter_mut().zip(line) {
-                            if inst.coverage(*v) >= 0.5 {
-                                let top = reached.map_or(y as f32, |[top, _]: [f32; 2]| top);
-                                *reached = Some([top, y as f32 + 1.0]);
+                    let scan = |rows: std::ops::Range<usize>| {
+                        let mut reached = nowhere();
+                        for y in rows {
+                            let line = px.get(y * span..(y + 1) * span).unwrap_or(&[]);
+                            let (top, low) = (y as f32, y as f32 + 1.0);
+                            for ([t, l], v) in reached.iter_mut().zip(line) {
+                                let hit = inst.coverage(*v) >= 0.5;
+                                *t = if hit { t.min(top) } else { *t };
+                                *l = if hit { low } else { *l };
                             }
                         }
-                    }
-                    row
+                        reached
+                    };
+                    let parts = rows.clone().into_par_iter().step_by(ROWS);
+                    let reached = parts.map(|y| scan(y..(y + ROWS).min(rows.end))).reduce(
+                        nowhere,
+                        |mut a, b| {
+                            for ([t, l], [t2, l2]) in a.iter_mut().zip(b) {
+                                (*t, *l) = (t.min(t2), l.max(l2));
+                            }
+                            a
+                        },
+                    );
+                    reached
+                        .into_iter()
+                        .map(|r| r[0].is_finite().then_some(r))
+                        .collect()
                 })
                 .collect()
         } else {
