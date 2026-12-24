@@ -975,7 +975,9 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
                       event.scrollDelta.dy, constraints, size, fitted));
             }
           },
-          child: ViewerStage(
+          child: ValueListenableBuilder<bool>(
+          valueListenable: ui.playing,
+          builder: (context, playing, _) => ViewerStage(
             comp: comp,
             viewId: widget.view.engineId,
             uiState: ui,
@@ -992,7 +994,8 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
             snapshotFrom: _comparingSnapshot(ui) && !_showingSnapshot
                 ? ui.views.dividerOf(widget.pane)
                 : null,
-            wireframes: ui.viewerLayerControls,
+            wireframes: ui.viewerLayerControls &&
+                !(playing && ui.workspace.interface.hideControlsWhilePlaying),
             channel: _channel,
             compSize: size,
             footage: footage,
@@ -1025,6 +1028,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
               panel: _pictureArea(constraints),
             )),
             menus: _menus,
+          ),
           ),
         )),
         );

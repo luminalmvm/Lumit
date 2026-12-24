@@ -2007,6 +2007,11 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             settings.timelineMinimap = on;
             ui.workspace.settingsChanged();
           }),
+          _flag(t, 'settings-wheel-loops-tabs', l10n.settingsWheelLoopsTabs,
+              value: settings.wheelLoopsTabs, set: (on) {
+            settings.wheelLoopsTabs = on;
+            ui.workspace.settingsChanged();
+          }),
           _row(
             t,
             l10n.settingsWireStyle,
@@ -2511,6 +2516,12 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             // button, so the picture has to be asked for again — the look the
             // Viewer is now reading is not the one the engine was given.
             ui.pushViewerLook();
+          }),
+          _flag(t, 'settings-hide-controls-while-playing',
+              l10n.settingsHideControlsWhilePlaying,
+              value: settings.hideControlsWhilePlaying, set: (on) {
+            settings.hideControlsWhilePlaying = on;
+            ui.workspace.settingsChanged();
           }),
         ],
       ),
