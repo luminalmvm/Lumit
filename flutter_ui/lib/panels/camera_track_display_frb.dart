@@ -15,8 +15,10 @@
 // stops moving.
 
 import 'package:flutter/widgets.dart';
+import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/track.dart';
+import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../widgets/controls.dart';
@@ -310,6 +312,10 @@ class CameraLinkBadge extends StatefulWidget {
 
 class _CameraLinkBadgeState extends State<CameraLinkBadge> {
   BridgeCameraLink? _link;
+  int? _revision;
+
+  int? get _document =>
+      Provider.of<LumitUiState>(context, listen: false).model.heldRevision;
 
   @override
   void initState() {
@@ -324,13 +330,15 @@ class _CameraLinkBadgeState extends State<CameraLinkBadge> {
     // for the same reason: the answer only moves when the playhead or
     // the document does, and the bridge-call budget is the gate.
     if (old.playheadFrame != widget.playheadFrame ||
-        old.camera.internallayerId != widget.camera.internallayerId) {
+        old.camera.internallayerId != widget.camera.internallayerId ||
+        _revision != _document) {
       _read();
     }
   }
 
   void _read() {
     if (!mounted) return;
+    _revision = _document;
     final BridgeCameraLink next;
     try {
       next = cameraLink(camera: widget.camera, frame: widget.playheadFrame);

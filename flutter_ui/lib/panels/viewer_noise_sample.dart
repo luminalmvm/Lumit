@@ -33,6 +33,7 @@ import '../l10n/strings.dart';
 import '../state/comp_time.dart' show sampledExpression, timeOfFrame;
 import '../state/dock.dart' show Panel;
 import '../widgets/controls.dart' show ThemeScope, dragDevices;
+import '../widgets/drag_escape.dart';
 import 'effect_param_row_frb.dart' show scalarValueAt;
 import 'layer_fold_frb.dart' show effectPath;
 import 'timeline_extras_frb.dart' show showMenuAt;
@@ -106,6 +107,7 @@ class ViewerNoiseSample extends StatefulWidget {
 }
 
 class _ViewerNoiseSampleState extends State<ViewerNoiseSample> {
+  final DragEscape _escape = DragEscape();
   _Square? _held;
   _Grip _grip = _Grip.move;
   Offset _patch = Offset.zero;
@@ -122,6 +124,12 @@ class _ViewerNoiseSampleState extends State<ViewerNoiseSample> {
   _Grip? _hoverGrip;
 
   LumitUiState get _ui => widget.uiState;
+
+  @override
+  void dispose() {
+    _escape.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => Positioned.fill(
@@ -141,6 +149,7 @@ class _ViewerNoiseSampleState extends State<ViewerNoiseSample> {
             // effect was switched off) takes the drag with it: its detector
             // left the tree, so no end or cancel ever arrives.
             if (_held != null && !squares.any((s) => s.key == _held!.key)) {
+              _escape.end();
               _held = null;
               _centre = null;
               _side = null;
@@ -281,6 +290,7 @@ class _ViewerNoiseSampleState extends State<ViewerNoiseSample> {
     if (rows.fixed) return;
     final landing = _landing[rows.key];
     final s = landing == null ? rows : rows.at(landing.$1, landing.$2);
+    _escape.begin(_drop);
     setState(() {
       _held = s;
       _grip = grip;
@@ -318,6 +328,7 @@ class _ViewerNoiseSampleState extends State<ViewerNoiseSample> {
   }
 
   Future<void> _end() async {
+    _escape.end();
     final s = _held;
     final centre = _centre, side = _side;
     setState(() {
@@ -341,6 +352,11 @@ class _ViewerNoiseSampleState extends State<ViewerNoiseSample> {
   }
 
   void _cancel() {
+    _escape.end();
+    _drop();
+  }
+
+  void _drop() {
     if (_held == null) return;
     setState(() {
       _held = null;

@@ -356,6 +356,11 @@ class _AudioClipStripState extends State<AudioClipStrip> {
   void dispose() {
     _gainTick.cancel();
     _escape.dispose();
+    if (_drag != null) {
+      widget.onStage?.call(null);
+      final preview = widget.preview;
+      WidgetsBinding.instance.addPostFrameCallback((_) => preview.value = null);
+    }
     _over.dispose();
     super.dispose();
   }
@@ -501,6 +506,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
   /// with it, or the next Escape is taken by a drag that is not in flight and
   /// never reaches the picked clip.
   void _cancel() {
+    if (!mounted) return;
     _escape.end();
     _pressedControl = false;
     setState(() => _drag = null);
@@ -547,6 +553,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
   }
 
   void _up(PointerUpEvent event) {
+    if (!mounted) return;
     final held = _drag;
     final commit = _escape.end();
     final onControl = _pressedControl;
@@ -626,6 +633,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
   }
 
   void _gainUp(BridgeClip clip) {
+    if (!mounted) return;
     final held = _gain;
     final commit = _escape.end();
     setState(() => _gain = null);

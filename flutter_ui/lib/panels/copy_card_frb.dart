@@ -414,7 +414,9 @@ class _CopyCardFrbState extends State<CopyCardFrb> {
       _first.layer.setCopyAsDefault(
           control: control.id,
           clip: _first.clip,
-          atFrame: widget.playheadFrame);
+          atFrame: Provider.of<LumitUiState>(context, listen: false)
+              .playheadFrame
+              .value);
     } catch (_) {
       // The control went from the template under the menu.
     }

@@ -130,6 +130,7 @@ class KeyStretch {
     // started on one lands on one. Rounding again would be the only thing that
     // could pull a key off the shape the selection was holding.
     if (shift != 0) return frame + shift;
+    if (to == from) return frame;
     final moved = scaledAbout(anchor: anchor, from: from, to: to, at: frame);
     if (!whole) return moved;
     // **The dragged end lands exactly where the drag put it.** [to] is the

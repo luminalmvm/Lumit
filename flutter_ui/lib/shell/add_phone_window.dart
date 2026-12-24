@@ -176,6 +176,15 @@ class _AddPhoneState extends State<_AddPhone> {
                   textAlign: TextAlign.center,
                   style: t.mono.copyWith(color: t.textSecondary),
                 ),
+                if (_error case final error?) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    error,
+                    key: const ValueKey('add-phone-error'),
+                    textAlign: TextAlign.center,
+                    style: t.small.copyWith(color: t.warning, height: 1.4),
+                  ),
+                ],
               ],
             ],
           ),

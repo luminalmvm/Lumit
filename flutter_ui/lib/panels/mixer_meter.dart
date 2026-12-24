@@ -484,7 +484,8 @@ class _PanPotState extends State<PanPot> {
           onVerticalDragUpdate: (d) {
             if (!_escape.running) return;
             _live = (_live - d.delta.dy * range / 50 * dragScale())
-                .clamp(-range, range);
+                .clamp(math.min(-range, widget.value),
+                    math.max(range, widget.value));
             widget.onLive(_live);
           },
           onVerticalDragEnd: (_) {
@@ -499,7 +500,8 @@ class _PanPotState extends State<PanPot> {
             height: 14,
             child: CustomPaint(
               painter: _PotPainter(
-                fraction: (widget.value + range) / (2 * range),
+                fraction:
+                    ((widget.value + range) / (2 * range)).clamp(0.0, 1.0),
                 ring: Color.lerp(t.hairlineStrong, t.textSecondary, lit)!,
                 mark: Color.lerp(t.textSecondary, t.textPrimary,
                     widget.value == 0 ? lit * 0.3 : 1)!,

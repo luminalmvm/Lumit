@@ -125,7 +125,7 @@ class _SpeechInstallBodyState extends State<SpeechInstallBody> {
   }
 
   void _cancel() {
-    if (_service.busy) _service.cancel();
+    if (_installing) _service.cancel();
     widget.onClose(false);
   }
 

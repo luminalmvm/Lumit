@@ -79,6 +79,8 @@ fn build_viewer_renderer(
                 }
                 Err(err) => {
                     note!("Could not create the renderer, stopping the worker: {err}");
+                    static SAID: std::sync::Once = std::sync::Once::new();
+                    SAID.call_once(|| crate::faults::record(&format!("No renderer: {err}")));
                     return None;
                 }
             }

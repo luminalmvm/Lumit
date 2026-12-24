@@ -103,6 +103,7 @@ class ViewerDeck extends StatelessWidget {
                         playhead: ui.playheadFrame,
                         settings: settings,
                         comp: comp,
+                        startFrame: ui.model.startFrame,
                         onPlayPause: onPlayPause,
                         onSeek: onSeek,
                         detached: detached,

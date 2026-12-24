@@ -23,6 +23,7 @@ import '../shell/settings_window_frb.dart';
 import '../state/comp_time.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import 'effect_param_row_frb.dart' show contentExpressionField;
 import 'fx_key_strip.dart';
 import 'fx_section.dart';
 import 'keyframe_controls_frb.dart';
@@ -306,11 +307,17 @@ class FlowRowsFrb extends StatelessWidget {
             rowKey: 'flow-input-rate', scalars: [rate], onWrite: write),
         name: Text(t.propertyCase(l10n.flowInputRate),
             style: t.body, overflow: TextOverflow.ellipsis),
-        control: FlowRateControl(
-          shown: shown,
-          fieldWidth: _cellWidth,
-          onRate: writeRate,
-        ),
+        control: rate is BridgeScalar_Expression
+            ? contentExpressionField(rate,
+                layer: layer,
+                comp: comp,
+                frame: playheadFrame,
+                onWrite: (next) => write([next]))
+            : FlowRateControl(
+                shown: shown,
+                fieldWidth: _cellWidth,
+                onRate: writeRate,
+              ),
       ),
     );
   }

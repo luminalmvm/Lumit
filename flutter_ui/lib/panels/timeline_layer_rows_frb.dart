@@ -1880,6 +1880,16 @@ class _FlowRow extends StatelessWidget {
   /// keyframes, so a cut that changes cadence partway can be followed.
   Widget _inputRate(int playheadFrame) {
     final rate = row.rate!;
+    if (rate is BridgeScalar_Expression) {
+      return SizedBox(
+        width: valueColumn.width,
+        child: contentExpressionField(rate,
+            layer: layer, comp: comp, frame: playheadFrame, onWrite: (next) {
+          layer.setFlowInputRate(value: next);
+          onChanged();
+        }),
+      );
+    }
     final shown = switch (rate) {
       BridgeScalar_Static(:final field0) => field0,
       // An expression is sampled engine-side too, so it needs no case of its

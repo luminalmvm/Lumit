@@ -21,6 +21,11 @@ void main() {
       expect(s.frameOf(10, whole: true), 14, reason: 'rounded with it');
     });
 
+    test('a block put back where it began moves nothing', () {
+      const s = KeyStretch(keys: {}, anchor: 0, from: 30, to: 30);
+      expect(s.frameOf(10.4, whole: true), 10.4);
+    });
+
     test('a zero-span block scales by one rather than by infinity', () {
       const s = KeyStretch(keys: {}, anchor: 40, from: 40, to: 90);
       expect(s.scale, 1);

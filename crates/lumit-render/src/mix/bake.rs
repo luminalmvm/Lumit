@@ -161,11 +161,7 @@ pub(super) fn file_badge(
     processor: &dyn lumit_core::fx::audio_chain::AudioProcessor,
     refused: bool,
 ) {
-    let sentence = refused.then(|| {
-        processor
-            .last_error()
-            .unwrap_or_else(|| "the plugin did not process this sound".to_owned())
-    });
+    let sentence = refused.then(|| processor.last_error().unwrap_or_default());
     crate::gpufx::ofx::note(id, sentence);
 }
 

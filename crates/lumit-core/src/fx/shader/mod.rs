@@ -1145,7 +1145,7 @@ fn derive_rows(
                         label,
                         ParamKind::Slider {
                             default: d,
-                            range: (lo, hi),
+                            range: (lo.min(hi), lo.max(hi)),
                             log: false,
                         },
                         unit.unwrap_or(Unit::Raw),
