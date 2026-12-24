@@ -2064,8 +2064,8 @@ fn wgsl_shake_motion_blur_matches_the_cpu_oracle() {
         assert_eq!(gpu, gpu2, "GPU shake motion blur must be bit-stable");
     }
 
-    // A single tap equal to the frame wobble is the plain Shake: the averaging
-    // kernel at count 1 matches the Transform kernel within the cheap bound.
+    // A single tap equal to the frame wobble is the plain Shake, to the same
+    // 1/256 of a pixel.
     let (anchor, position, scale, rotation) = lumit_core::fx::maths::shake_affine(
         w,
         h,
@@ -2122,10 +2122,10 @@ fn wgsl_shake_motion_blur_matches_the_cpu_oracle() {
         },
     );
     let plain_gpu = readback_linear_f32(&ctx, &plain, w, h).unwrap();
-    let worst = worst_f16_ulp(&single_gpu, &plain_gpu);
+    let worst = worst_in_steps_a_card_filters_to(&plain_gpu, &single_gpu);
     assert!(
-        worst <= 2,
-        "count-1 motion blur == plain shake: worst {worst}"
+        worst <= 1.0,
+        "count-1 motion blur == plain shake: worst {worst} steps"
     );
 }
 
