@@ -68,3 +68,12 @@ section below, and when the release note is written the lines move into it.
 - A new Particulate is drawn flat on its layer, where it started in the composition's 3D space. For particles in a scene, choose **Layer ▸ New ▸ Particles**. Switching **Composition camera** on hides the layer's own picture, and **Composite on original** shows it again.
 - A quick start opens Lumit straight away, without the splash. The splash still shows while Lumit takes longer, such as when it scans new plugins.
 - In an 8-bit or 32-bit project, Type fill draws its words, where they were missing. Label points, Roto brush mattes, depth passes and OpenFX plugins now work at the project's depth there too, so those layers can look different.
+- Posterize time, Accumulation motion blur, Echo, Motion blur and Timewarp on an adjustment layer keep the parents, mattes and **Layer** rows of the layers below them when those point at a layer above. The layers below lost them, so projects that were built round that can look different.
+- Posterize time on an adjustment layer that is hidden, over or left out by solo no longer holds the video below it. Where it meets Accumulation motion blur, on the same layer or on one above the other, video and nested compositions step and blur as other layers do.
+- Echo, Motion blur and Timewarp work on video that Posterize time holds, where they did nothing.
+- Motion blur softens the edges of slow movement too, where a streak under two pixels stayed hard.
+- A video picked as a transition's **Matte** now shapes the transition, where it was ignored.
+- Datamosh keeps to a clip's mask, paint and puppet, and stays in place after an effect that spreads, such as Blur with **Repeat edge pixels** off.
+- Set matte and Set channels keep a layer's own brightness under a matte brighter than white, where the layer turned white.
+- An audio Gate starts shut, so a clip that opens loud takes the **Attack** to come in. Tremolo, Chorus and other wobbling effects count from the start of the composition, so they can sound different in a nested one.
+- A layer or effect with a blend mode such as Multiply, Overlay or Soft light shows as itself where there is nothing below it, where it came out black or darker. This can change nested compositions with a see-through background. For the old look, put a black Solid layer at the bottom of the nested composition, which fills its see-through parts too.

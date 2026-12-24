@@ -110,7 +110,9 @@ pub(super) fn walk(
     // comp.
     let mut rebuilt: Vec<Moment> = moments.iter().copied().map(Moment::plain).collect();
     let mut layer_moments = Vec::with_capacity(comp.layers.len());
+    let mut under = Vec::with_capacity(comp.layers.len());
     for (idx, l) in comp.layers.iter().enumerate() {
+        under.push(rebuilt.len());
         let worn = lumit_core::grade::groups::worn_at(doc, l, clocks.local_time(l, t));
         let dressed = worn.as_ref().unwrap_or(l);
         flat &= !(l.is_3d() || l.switches.collapse || l.is_adjustment());
@@ -188,6 +190,12 @@ pub(super) fn walk(
                 *open = Open::plain(comp, &clocks, &comp.layers[idx], at, open.offset);
             }
         }
+    }
+    let under: Vec<_> = under.iter().map(|&count| &rebuilt[..count]).collect();
+    let shown = (&sample_times[..], &opened[..], &under[..]);
+    let across = moments::read_across(doc, comp, &clocks, t, shown);
+    for (into, across) in layer_moments.iter_mut().zip(&across) {
+        into.extend(across);
     }
     // A layer out of its span now may be in it at one of those moments: a
     // clone at a moment a stamp shows, or the next shot on the frame before a
@@ -322,7 +330,7 @@ pub(super) fn walk(
         let layer = worn.as_ref().unwrap_or(layer);
         let mut others = match at == t {
             true => layer_moments[idx].clone(),
-            false => Vec::new(),
+            false => across[idx].clone(),
         };
         let above = (at != t && sampled[idx].hold == Some(Hold::Above)).then_some(at);
         moments::under_adjustments(

@@ -4532,9 +4532,9 @@ fn below_draws_cloned(
     sampled: bool,
 ) -> (Vec<CompLayerDraw>, Option<lumit_core::model::CameraPose>) {
     // A below-only view of the comp: the same size, background, frame rate,
-    // markers and camera, the layers beneath the adjustment, and the cameras,
-    // lights and nulls above it, which draw nothing but say how the rest is seen
-    // and lit. `frame_t` is the true playhead, so an effect
+    // markers and camera, the layers beneath the adjustment, and those above it
+    // hidden, so a parent, a matte or a Layer row still finds its layer.
+    // `frame_t` is the true playhead, so an effect
     // in the below-stack flagged sample_temporally == false holds at the frame
     // time instead of the sample time `tau` (docs/impl/temporal-rerender.md §5).
     let mut below_comp = comp.clone();
@@ -4581,18 +4581,16 @@ fn seeing_above(
     below: &[lumit_core::model::Layer],
 ) -> Vec<lumit_core::model::Layer> {
     use lumit_core::model::LayerKind;
-    let seeing = |l: &&lumit_core::model::Layer| {
-        matches!(
+    let under: std::collections::HashSet<_> = below.iter().map(|l| l.id).collect();
+    let above = comp.layers.iter().filter(|l| !under.contains(&l.id));
+    let hidden = above.cloned().map(|mut l| {
+        l.switches.visible &= matches!(
             l.kind,
             LayerKind::Camera { .. } | LayerKind::Light { .. } | LayerKind::Null
-        ) && !below.iter().any(|b| b.id == l.id)
-    };
-    comp.layers
-        .iter()
-        .filter(seeing)
-        .chain(below)
-        .cloned()
-        .collect()
+        );
+        l
+    });
+    hidden.chain(below.iter().cloned()).collect()
 }
 
 /// The held below-stack for a temporal adjustment (Posterize Time everything-

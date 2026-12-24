@@ -102,6 +102,59 @@ pub(super) fn under_adjustments(
     }
 }
 
+pub(super) fn read_across(
+    doc: &Document,
+    comp: &Composition,
+    clocks: &GroupClocks<'_>,
+    t: f64,
+    (stepped, opened, rebuilt): (&[f64], &[Vec<Open>], &[&[Moment]]),
+) -> Vec<Vec<Moment>> {
+    use lumit_core::model::EffectValue;
+    let mut out: Vec<Vec<Moment>> = vec![Vec::new(); comp.layers.len()];
+    let mut read = vec![false; comp.layers.len()];
+    let timed = |idx: usize| {
+        let open = opened[idx].iter().map(|open| Moment::plain(open.time));
+        std::iter::once(Moment::plain(stepped[idx]))
+            .chain(open)
+            .chain(rebuilt[idx].iter().copied())
+    };
+    let first = comp.layers.iter().position(Layer::is_adjustment);
+    for (idx, l) in comp.layers.iter().enumerate().rev() {
+        if first.is_none_or(|first| first >= idx)
+            || !(read[idx] || lumit_core::occlusion::shown(comp, l))
+        {
+            continue;
+        }
+        let lt = clocks.local_time(l, stepped[idx]);
+        let worn = lumit_core::sequence::transition::read_at(doc, l, lt);
+        let l = worn.as_ref().unwrap_or(l);
+        let rows = lumit_core::model_material::and_effects(l).filter(|e| e.enabled);
+        let rows = rows.flat_map(|e| &e.params).filter_map(|p| match p.value {
+            EffectValue::Layer(id) => id,
+            _ => None,
+        });
+        let sources = lumit_eval::matte::sources(comp, l).map(|(_, src)| src.id);
+        let sources: Vec<Uuid> = sources.chain(rows).collect();
+        for at in 0..idx {
+            let crossed = comp.layers[at..idx].iter().any(Layer::is_adjustment);
+            if !crossed || !sources.contains(&comp.layers[at].id) {
+                continue;
+            }
+            read[at] = true;
+            let asked: Vec<Moment> = timed(idx).chain(out[idx].iter().copied()).collect();
+            for moment in asked {
+                if moment != Moment::plain(t)
+                    && !timed(at).any(|own| own == moment)
+                    && !out[at].contains(&moment)
+                {
+                    out[at].push(moment);
+                }
+            }
+        }
+    }
+    out
+}
+
 pub(super) fn of_held_nested(
     ctx: &PlanContext<'_>,
     (comp, layer, nested): (&Composition, &Layer, &Composition),

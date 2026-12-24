@@ -221,6 +221,15 @@ fn a_comp_shown_at_two_times_draws_each_from_its_own_frame() {
     }
 }
 
+fn matte_of(layer: Uuid) -> lumit_core::model::MatteRef {
+    lumit_core::model::MatteRef {
+        layer,
+        channel: lumit_core::model::MatteChannel::Alpha,
+        inverted: false,
+        source: Default::default(),
+    }
+}
+
 #[test]
 fn a_held_picture_is_fetched_at_the_time_it_shows() {
     let mut doc = Document::new();
@@ -261,8 +270,22 @@ fn a_held_picture_is_fetched_at_the_time_it_shows() {
         assert_eq!(frames, vec![frame]);
     }
 
+    let mut source = footage.clone();
+    source.id = Uuid::now_v7();
+    source.switches.visible = false;
+    let mut matted = text_layer(0.0);
+    matted.matte = Some(matte_of(source.id));
     let post = posterize_adjustment(1.0);
     let post_id = post.id;
+    let comp = comp_with(10, vec![source, post.clone(), matted.clone()]);
+    let (_, draws) = built(&doc, &comp, 1.5, &probes);
+    let gate = |draws: &[CompLayerDraw]| {
+        let matte = of(draws, matted.id).matte.as_ref().expect("a matte");
+        matte.rgba[0]
+    };
+    let held = of(&draws, post_id).temporal_below.as_ref().expect("held");
+    assert_eq!((gate(&draws), gate(&held.draws)), (15, 10));
+
     let out = Uuid::now_v7();
     let wired = CompGraph {
         nodes: vec![

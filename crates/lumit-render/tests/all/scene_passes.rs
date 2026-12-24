@@ -165,6 +165,15 @@ fn part_ids_read_back_and_a_matte_keeps_its_part() {
         "lost parts leave the picture be"
     );
     let kept = matte(&mut r, &left.to_string());
+    let mut soloed = (project.0.clone(), project.1, project.2.clone());
+    soloed.2.switches.solo = true;
+    let e = effect(
+        "part_matte",
+        own,
+        &[("parts", EffectValue::Text(left.to_string()))],
+    );
+    let alone = drawn(&mut r, &soloed, vec![e], 0);
+    assert!(alone == kept, "soloed, it reads itself all the same");
     let whole = on_left.iter().filter(|&&k| kept[k * 4] == plain[k * 4]);
     assert!(
         whole.count() * 10 > on_left.len() * 8,

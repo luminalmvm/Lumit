@@ -244,6 +244,42 @@ fn posterised_frame_equals_a_plain_render_at_the_held_time() {
     );
 }
 
+#[test]
+fn a_held_layer_keeps_its_parent_above_the_adjustment() {
+    let mut comp = posterize_comp();
+    let parent = text_layer(40.0);
+    comp.layers[1].parent = Some(parent.id);
+    let (held, moving) = (comp.layers[1].id, parent.id);
+    comp.layers.insert(0, parent);
+    let doc = std::sync::Arc::new(Document::new());
+    let (pixels, mut visited) = (HashMap::new(), vec![comp.id]);
+    let draws = build_comp_draws(&doc, &comp, 0.35, &pixels, &mut visited);
+    let below = draws
+        .iter()
+        .find_map(|d| d.temporal_below.as_ref())
+        .unwrap();
+    assert!(below
+        .draws
+        .iter()
+        .any(|d| d.layer == held && d.pre.is_some()));
+    assert!(below.draws.iter().all(|d| d.layer != moving));
+}
+
+#[test]
+fn soloing_a_time_adjustment_keeps_the_layers_below_it_hidden() {
+    let doc = std::sync::Arc::new(Document::new());
+    for (soloed, shown) in [(vec![0], 0), (vec![0, 1], 1), (Vec::new(), 1)] {
+        let mut comp = posterize_comp();
+        for idx in soloed {
+            comp.layers[idx].switches.solo = true;
+        }
+        let (pixels, mut visited) = (HashMap::new(), vec![comp.id]);
+        let draws = build_comp_draws(&doc, &comp, 0.35, &pixels, &mut visited);
+        let mut below = draws.iter().filter_map(|d| d.temporal_below.as_ref());
+        assert_eq!(below.next().unwrap().draws.len(), shown);
+    }
+}
+
 fn accumulation_adjustment(samples: f64) -> Layer {
     let mut e = lumit_core::fx::builtins::instantiate("accumulation_mb").unwrap();
     for p in &mut e.params {

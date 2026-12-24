@@ -233,7 +233,7 @@ pub(super) fn model_pass(
     bare.effects.clear();
     // A matte layer is often hidden, and the row reads it all the same.
     bare.switches.visible = true;
-    bare.switches.solo = false;
+    bare.switches.solo = lumit_core::model::any_picture_solo(comp);
     let (draws, camera) = below_draws_cloned(
         doc,
         comp,
