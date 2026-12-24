@@ -10106,6 +10106,10 @@
   "@keyInterpLinear": {
     "description": "Choice in the Keyframe interpolation dialogue: a straight line to the next keyframe."
   },
+  "keyInterpMixed": "Mixed",
+  "@keyInterpMixed": {
+    "description": "Shown in place of a choice in the Keyframe interpolation dialogue when the keyframes picked do not agree on it."
+  },
   "keyInterpOut": "Out",
   "@keyInterpOut": {
     "description": "Row label in the Keyframe interpolation dialogue, and at the foot of the Easing panel beside a bounce, elastic or back shape: the side the animation leaves by."

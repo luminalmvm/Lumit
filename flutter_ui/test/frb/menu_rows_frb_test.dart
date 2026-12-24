@@ -283,7 +283,7 @@ void main() {
           reason: 'the playhead sat between the two, so a third lands there');
     });
 
-    testWidgets('Animation ▸ Keyframe interpolation… writes both sides',
+    testWidgets('Animation ▸ Keyframe interpolation… writes the side picked',
         (tester) async {
       final p = withComp();
       final layer = p.comp.addSolidLayer();
@@ -324,6 +324,63 @@ void main() {
       final keys =
           (layer.getTransform().positionX as BridgeScalar_Keyframed).field0;
       expect(keys.first.interpOut, isA<BridgeSideInterp_Hold>());
+    });
+
+    testWidgets('Keyframe interpolation leaves the side nobody picked',
+        (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSolidLayer();
+      for (final (prop, inSide) in [
+        (BridgeTransformProp.positionX, const BridgeSideInterp.linear()),
+        (BridgeTransformProp.opacity, const BridgeSideInterp.hold()),
+      ]) {
+        layer.setTransform(
+          prop: prop,
+          value: BridgeScalar.keyframed([
+            for (final frame in [0, 20])
+              BridgeKeyframe(
+                time: p.comp.timeOfFrame(frame: frame),
+                value: 50,
+                interpIn: inSide,
+                interpOut: const BridgeSideInterp.linear(),
+              ),
+          ]),
+        );
+      }
+      p.uiState.setSelection([layer]);
+      p.uiState.selectedProperties.value = [
+        '${layer.internallayerId}/transform/positionX',
+        '${layer.internallayerId}/transform/opacity',
+      ];
+      p.uiState.playheadFrame.value = 0;
+      p.uiState.model.refresh();
+      await mount(tester, p);
+
+      BridgeKeyframe first(BridgeScalar row) =>
+          (row as BridgeScalar_Keyframed).field0.first;
+      final steps = p.state.project!.appliedSteps();
+      await choose(tester, 'Animation', 'Keyframe interpolation…');
+      await tester.pumpAndSettle();
+      expect(find.text('Mixed'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('keyframe-confirm')));
+      await tester.pumpAndSettle();
+      expect(p.state.project!.appliedSteps(), steps);
+
+      await choose(tester, 'Animation', 'Keyframe interpolation…');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('key-interp-out')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('key-interp-out-hold')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('keyframe-confirm')));
+      await tester.pumpAndSettle();
+
+      final now = layer.getTransform();
+      expect(first(now.positionX).interpIn, isA<BridgeSideInterp_Linear>());
+      expect(first(now.opacity).interpIn, isA<BridgeSideInterp_Hold>());
+      for (final row in [now.positionX, now.opacity]) {
+        expect(first(row).interpOut, isA<BridgeSideInterp_Hold>());
+      }
     });
 
     final editorText = find.descendant(
