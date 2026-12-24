@@ -67,7 +67,7 @@ impl Split {
 }
 
 pub(super) enum Piece {
-    Art(Art),
+    Art(Box<Art>),
     Moving(Split),
 }
 
@@ -91,8 +91,8 @@ pub(super) fn sort(pieces: Vec<Piece>, together: bool) -> Sorted {
     let mut passed = false;
     for piece in pieces {
         match piece {
-            Piece::Art(art) if together || !passed => home.push(art),
-            Piece::Art(art) => run.push(art),
+            Piece::Art(art) if together || !passed => home.push(*art),
+            Piece::Art(art) => run.push(*art),
             Piece::Moving(split) if home.is_empty() => below.push(split),
             Piece::Moving(split) => {
                 passed = true;
@@ -201,7 +201,7 @@ fn walk<'v>(
                 let arts = paints::paint(cx, &here, &name, node, ty, &level.drawn, &frame.chain)?;
                 level
                     .blocks
-                    .push((at, arts.into_iter().map(Piece::Art).collect()));
+                    .push((at, arts.into_iter().map(Box::new).map(Piece::Art).collect()));
             }
             "tm" | "rp" | "op" => {
                 if let Some(kind) = modifier(cx, &here, node, ty, &frame.chain, level.drawn.len())?
