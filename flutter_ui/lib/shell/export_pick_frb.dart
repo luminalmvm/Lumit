@@ -412,7 +412,7 @@ class _ExportPickState extends State<_ExportPick> {
         continue;
       }
       var path = row.file;
-      if ((keepBoth || queued.contains(path)) &&
+      if ((keepBoth || queued.contains(path.toLowerCase())) &&
           exportPathTaken(
               path: path,
               codec: spec.codec,
@@ -429,7 +429,7 @@ class _ExportPickState extends State<_ExportPick> {
         // order the list shows.
         widget.comps[row.comp].$1
             .queueExport(spec: spec, path: path, start: false);
-        queued.add(path);
+        queued.add(path.toLowerCase());
       } catch (_) {
         failed.add(row);
       }

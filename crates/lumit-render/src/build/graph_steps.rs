@@ -96,6 +96,8 @@ impl GraphLower<'_> {
                         false,
                         Walk {
                             clone: self.clone,
+                            rebuild: self.sampled,
+                            sampled: self.sampled,
                             magnified: self.magnified,
                             ..Walk::PLAIN
                         },
@@ -186,6 +188,8 @@ impl GraphLower<'_> {
             false,
             Walk {
                 clone: self.clone,
+                rebuild: self.sampled,
+                sampled: self.sampled,
                 magnified: self.magnified,
                 ..Walk::PLAIN
             },

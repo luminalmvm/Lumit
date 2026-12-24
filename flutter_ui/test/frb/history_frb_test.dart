@@ -45,6 +45,12 @@ void main() {
       expect(find.byType(MenuRow),
           findsNWidgets(project.historyEntries().length + 1));
 
+      final release = p.state.holdHistory();
+      await tester.tap(find.byKey(ValueKey<String>('history-row-$atComp')));
+      await tester.pump();
+      expect(comp.getLayers(), hasLength(2));
+      release();
+
       await tester.tap(find.byKey(ValueKey<String>('history-row-$atComp')));
       await tester.pump();
       expect(comp.getLayers(), isEmpty, reason: 'the click undid both layers');

@@ -206,9 +206,8 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   ({BridgeClip clip, _Grab grab, double dx})? _drag;
 
   /// The first frame each clip shows, by clip id, decoded off the build.
-  /// A null entry is one already asked for — claimed before the decode starts
-  /// so a rebuild mid-flight does not ask twice.
-  final Map<String, ui.Image?> _thumbs = {};
+  final Map<String, ui.Image> _thumbs = {};
+  final Map<String, String> _thumbKeys = {};
 
   /// Each clip's waveform peaks, by clip id — the sound *inside* the
   /// cut, which is what a beat-checked edit is actually aimed at (docs/09 §4).
@@ -232,7 +231,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     // on a change of look, listens and may not be told mid-build.
     if (_pickIsOurs) scheduleMicrotask(() => sequenceClipPick.value = null);
     for (final image in _thumbs.values) {
-      image?.dispose();
+      image.dispose();
     }
     super.dispose();
   }
@@ -241,9 +240,10 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   /// opens the media — and once per clip, keyed by the moment it opens on, so
   /// cutting or re-speeding a clip fetches the frame it now starts on.
   void _wantThumb(BridgeClip clip) {
-    final key = '${clip.id}@${clip.startFrame}@${clip.retimed}';
-    if (_thumbs.containsKey(key)) return;
-    _thumbs[key] = null;
+    final id = clip.id.toString();
+    final key = waveSource(context, widget.entry, clip);
+    if (_thumbKeys[id] == key) return;
+    _thumbKeys[id] = key;
     widget.entry.layer
         .clipThumbnail(clip: clip.id, maxEdge: 96, along: null)
         .then((frame) {
@@ -254,11 +254,14 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
         frame.height,
         ui.PixelFormat.rgba8888,
         (image) {
-          if (!mounted) {
+          if (!mounted || _thumbKeys[id] != key) {
             image.dispose();
             return;
           }
-          setState(() => _thumbs[key] = image);
+          setState(() {
+            _thumbs[id]?.dispose();
+            _thumbs[id] = image;
+          });
         },
       );
     });
@@ -299,7 +302,8 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     // The trim and the map are part of the key: both change which source
     // moments the buckets stand for, and neither moves the clip's box.
     final key = '${request.key}|${clip.startFrame}|${clip.endFrame}'
-        '|${clip.retimed}|${widget.style.needsBands}';
+        '|${widget.style.needsBands}'
+        '|${waveSource(context, widget.entry, clip)}';
     if (_peakKeys[id] == key) return;
     _peakKeys[id] = key;
     widget.entry.layer
@@ -715,8 +719,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                 // the envelope draws directly underneath, in the space a
                 // picture of the shot was meant to fill. The envelope is
                 // untouched: it is where a clip's speed is read.
-                if (_thumbs['${clip.id}@${clip.startFrame}@${clip.retimed}']
-                    case final image?)
+                if (_thumbs[clip.id.toString()] case final image?)
                   Padding(
                     padding: const EdgeInsets.all(1),
                     child: RawImage(image: image, fit: BoxFit.contain),

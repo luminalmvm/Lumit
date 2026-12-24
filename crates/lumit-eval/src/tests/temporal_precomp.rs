@@ -77,3 +77,102 @@ fn a_temporal_effect_on_a_precomp_or_an_adjustment_keys_its_neighbours() {
         "and the same frame before the same one keeps one name"
     );
 }
+
+#[test]
+fn accumulation_on_a_precomp_keys_the_moments_its_shutter_reads() {
+    let mut doc = Document::new();
+    let still = text_layer("still", 0.0, 10.0, 0.0);
+    let late = text_layer("late", 5.0, 10.0, 0.0);
+    let nested = comp_with(vec![late, still]);
+    let mut pre = precomp_layer(nested.id);
+    doc.items.push(ProjectItem::Composition(nested.into()));
+    let frame = |comp: &Composition, n: i64| key(&doc, comp, n as f64 / comp.frame_rate.fps());
+    let plain = comp_with(vec![pre.clone()]);
+    let last = (5.0 * plain.frame_rate.fps()) as i64 - 1;
+    assert_eq!(frame(&plain, last), frame(&plain, last - 9));
+
+    let mut shutter = lumit_core::fx::builtins::instantiate("accumulation_mb").unwrap();
+    for p in &mut shutter.params {
+        if p.id == "shutter_angle" {
+            p.value = lumit_core::model::EffectValue::Float(Property::fixed(720.0));
+        }
+    }
+    pre.effects.push(shutter);
+    let blurred = comp_with(vec![pre]);
+    assert_ne!(
+        frame(&blurred, last),
+        frame(&blurred, last - 9),
+        "the shutter reaches the layer that comes in on the next frame"
+    );
+    assert_eq!(frame(&blurred, last - 8), frame(&blurred, last - 9));
+}
+
+#[test]
+fn accumulation_on_a_precomp_keys_the_motion_blur_it_forces_inside() {
+    let key_at = |time: i64, value: f64| Keyframe {
+        time: Rational::new(time, 1).unwrap(),
+        value,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    };
+    let mut mover = text_layer("inner", 0.0, 10.0, 0.0);
+    mover.transform.position_x = Property {
+        animation: Animation::Keyframed(vec![key_at(0, 0.0), key_at(5, 0.0), key_at(10, 1000.0)]),
+        extra: serde_json::Map::new(),
+    };
+    let nested = comp_with(vec![mover]);
+    let id = nested.id;
+    let mut doc = Document::new();
+    doc.items.push(ProjectItem::Composition(nested.into()));
+    let same = |force: bool| {
+        let mut shutter = lumit_core::fx::builtins::instantiate("accumulation_mb").unwrap();
+        for p in &mut shutter.params {
+            match p.id.as_str() {
+                "shutter_angle" => {
+                    p.value = lumit_core::model::EffectValue::Float(Property::fixed(720.0));
+                }
+                "force_all" => p.value = lumit_core::model::EffectValue::Bool(force),
+                _ => {}
+            }
+        }
+        let mut pre = precomp_layer(id);
+        pre.effects.push(shutter);
+        let comp = comp_with(vec![pre]);
+        let fps = comp.frame_rate.fps();
+        key(&doc, &comp, 5.0 - 2.0 / fps) == key(&doc, &comp, 5.0 - 10.0 / fps)
+    };
+    assert!(same(false));
+    assert!(!same(true), "the forced blur reaches the movement");
+}
+
+#[test]
+fn accumulation_on_a_precomp_keys_the_mix_of_footage_frames_inside_it() {
+    struct Clip;
+    impl SourceStamper for Clip {
+        fn stamp(&self, _: Uuid, lt: f64, _: bool) -> Option<(String, u64)> {
+            Some(("clip".into(), (lt * 10.0).round().clamp(0.0, 99.0) as u64))
+        }
+        fn source_fps(&self, _: Uuid) -> Option<f64> {
+            Some(10.0)
+        }
+    }
+    let mut footage = text_layer("", 0.0, 10.0, 0.0);
+    footage.kind = LayerKind::Footage {
+        item: Uuid::now_v7(),
+    };
+    footage.retime = Some(linear_retime(&[(0.0, 0.0), (10.0, 1.0)]));
+    let nested = comp_with(vec![footage]);
+    let mut pre = precomp_layer(nested.id);
+    let mut doc = Document::new();
+    doc.items.push(ProjectItem::Composition(nested.into()));
+    let doc = Arc::new(doc);
+    let named = |comp: &Composition, t: f64| {
+        comp_frame_key(&doc, comp, t, Quality::default(), &Clip).expect("named")
+    };
+    let plain = comp_with(vec![pre.clone()]);
+    assert_eq!(named(&plain, 2.1), named(&plain, 2.3));
+    pre.effects
+        .push(lumit_core::fx::builtins::instantiate("accumulation_mb").unwrap());
+    let blurred = comp_with(vec![pre]);
+    assert_ne!(named(&blurred, 2.1), named(&blurred, 2.3));
+}

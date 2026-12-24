@@ -594,6 +594,14 @@ fn seeded_effects_key_the_local_time() {
     let blurred = with_fx("blur");
     assert_eq!(key(&doc, &blurred, 1.0), key(&doc, &blurred, 2.0));
 
+    let still = with_fx("scanlines");
+    assert_eq!(key(&doc, &still, 1.0), key(&doc, &still, 2.0));
+    let mut rolling = still.clone();
+    let mut rows = rolling.layers[0].effects[0].params.iter_mut();
+    rows.find(|p| p.id == "scanline_roll").unwrap().value =
+        lumit_core::model::EffectValue::Float(lumit_core::anim::Property::fixed(4.0));
+    assert_ne!(key(&doc, &rolling, 1.0), key(&doc, &rolling, 2.0));
+
     let mut reseeded = shaken.clone();
     for p in &mut reseeded.layers[0].effects[0].params {
         if p.id == "seed" {

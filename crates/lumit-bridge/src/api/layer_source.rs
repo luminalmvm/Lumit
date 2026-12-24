@@ -1,7 +1,7 @@
 //! Pointing a layer at a different source, keeping everything else on it.
 
 use flutter_rust_bridge::frb;
-use lumit_core::anim::{Animation, Property};
+use lumit_core::anim::remapped;
 use lumit_core::model::{Composition, Document, LayerKind, TransformProp};
 use lumit_core::ops::Op;
 use uuid::Uuid;
@@ -10,38 +10,6 @@ use crate::api::{
     composition::CompositionReference, layer::LayerReference, project_item::ItemReference,
     BridgeError,
 };
-
-/// Whether `inner` shows `outer` somewhere inside it, however deep.
-fn nests(doc: &Document, inner: Uuid, outer: Uuid, seen: &mut Vec<Uuid>) -> bool {
-    if inner == outer {
-        return true;
-    }
-    if seen.contains(&inner) {
-        return false;
-    }
-    seen.push(inner);
-    doc.comp(inner).is_some_and(|comp| {
-        comp.layers.iter().any(|l| match l.kind {
-            LayerKind::Precomp { comp } => nests(doc, comp, outer, seen),
-            _ => false,
-        })
-    })
-}
-
-/// `p` with every number times `k`. An expression is left to itself.
-fn scaled(p: &Property, k: f64) -> Option<Animation> {
-    match &p.animation {
-        Animation::Static(v) => Some(Animation::Static(v * k)),
-        Animation::Keyframed(keys) => {
-            let mut keys = keys.clone();
-            for key in &mut keys {
-                key.value *= k;
-            }
-            Some(Animation::Keyframed(keys))
-        }
-        Animation::Expression(_) => None,
-    }
-}
 
 impl LayerReference {
     /// Whether this layer can take another source: footage, a solid or a
@@ -69,7 +37,10 @@ impl LayerReference {
             ItemReference::Folder(_) => return Ok(false),
             ItemReference::Solid(_) => return Ok(!layer.audio_only),
             ItemReference::Composition(c) => {
-                return Ok(!nests(&doc, c.id, self.comp_id, &mut Vec::new()))
+                return Ok(c.id != self.comp_id
+                    && doc
+                        .comp(c.id)
+                        .is_some_and(|inner| !crate::edits::nests(&doc, inner, self.comp_id)))
             }
             ItemReference::Footage(f) => match doc.item(f.id) {
                 Some(lumit_core::model::ProjectItem::Footage(footage)) => footage,
@@ -141,7 +112,7 @@ impl LayerReference {
                 if (k - 1.0).abs() < 1e-9 || !k.is_finite() {
                     continue;
                 }
-                if let Some(animation) = scaled(property, k) {
+                if let Some(animation) = remapped(&property.animation, k, 0.0) {
                     ops.push(Op::SetTransformProperty {
                         comp: self.comp_id,
                         layer: self.layer_id,

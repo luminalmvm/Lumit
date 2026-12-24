@@ -104,7 +104,7 @@ fn polar_coordinates(@builtin(global_invocation_id) gid: vec3<u32>) {
         let dy = py - cy;
         // atan2(x, -y) is "from straight up, clockwise" on a raster whose y
         // grows downward — §3.46 and §3.47's reading.
-        let turns = atan2(dx, -dy) / TAU;
+        let turns = atan2(dx, select(-dy, -1.0, dx == 0.0 && dy == 0.0)) / TAU;
         qx = (turns - floor(turns)) * fw;
         qy = sqrt(dx * dx + dy * dy) / radius * fh;
     } else {

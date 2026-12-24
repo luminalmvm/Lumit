@@ -8,7 +8,10 @@ use super::{linear_colour, Conv};
 
 pub(super) fn source_text(props: &[Property]) -> &serde_json::Value {
     child(group(props, "ADBE Text Properties"), "ADBE Text Document")
-        .and_then(|node| node.value.as_ref())
+        .and_then(|node| {
+            let first = || node.keyframes.as_ref()?.first()?.v.as_ref();
+            node.value.as_ref().or_else(first)
+        })
         .unwrap_or(&serde_json::Value::Null)
 }
 
