@@ -27,18 +27,26 @@ pub(crate) fn feed_own_moments(
     let clocks = GroupClocks::new(comp);
     let times =
         lumit_core::fx::moments::own_moments_at(doc, comp, &clocks, layer, &Moment::plain(t), t);
-    if times.is_empty() {
-        return Some(());
-    }
-    h.update(b"own-moments/");
     let below = comp
         .layers
         .iter()
         .position(|l| l.id == layer.id)
         .map_or(&[][..], |i| &comp.layers[i + 1..]);
+    if layer.is_adjustment() {
+        for tau in below_times(comp, &clocks, layer, t) {
+            h.update(b"below-then/");
+            crate::lights::feed_view_then(h, doc, (comp, tau), (comp, tau), stamper);
+            feed_below(h, doc, comp, below, tau, quality, stamper, visited)?;
+        }
+    }
+    if times.is_empty() {
+        return Some(());
+    }
+    h.update(b"own-moments/");
     for m in times {
+        let seen = (comp, m.beside(t));
         let (tau, comp) = (m.time, &*clocks.on_clock(comp, m.on));
-        let clocks = GroupClocks::new(comp);
+        crate::lights::feed_view_then(h, doc, seen, (comp, tau), stamper);
         feed_f64(h, tau);
         // The layer itself is built at every moment, in its span or not. The
         // layers below an adjustment are drawn as the comp draws them there,
@@ -48,14 +56,49 @@ pub(crate) fn feed_own_moments(
             feed_layer(h, doc, comp, layer, tau, lt, quality, stamper, visited)?;
             continue;
         }
-        for l in below {
-            let live = l.switches.visible && !l.audio_only && clocks.in_span(l, tau);
-            h.update(&[u8::from(live)]);
-            if live {
-                let lt = clocks.local_time(l, tau);
-                feed_layer(h, doc, comp, l, tau, lt, quality, stamper, visited)?;
-                feed_own_moments(h, doc, comp, l, tau, quality, stamper, visited)?;
-            }
+        feed_below(h, doc, comp, below, tau, quality, stamper, visited)?;
+    }
+    Some(())
+}
+
+fn below_times(comp: &Composition, clocks: &GroupClocks<'_>, layer: &Layer, t: f64) -> Vec<f64> {
+    use lumit_core::fx::temporal;
+    let lt = clocks.local_time(layer, t);
+    let _on = lumit_core::expression::OnLayer::of(layer, lt);
+    let (fx, on) = (&layer.effects, layer.switches.fx);
+    let held = temporal::stack_posterize(fx, on, lt)
+        .map(|p| temporal::posterize_held_time(t, p.rate, p.phase));
+    let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+    let shutter = temporal::stack_accumulation_mb(fx, on, lt)
+        .map(|p| p.sample_offsets())
+        .unwrap_or_default();
+    [shutter.first(), shutter.last()]
+        .into_iter()
+        .flatten()
+        .map(|off| t + off * dt)
+        .chain(held)
+        .collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn feed_below(
+    h: &mut blake3::Hasher,
+    doc: &Arc<Document>,
+    comp: &Composition,
+    below: &[Layer],
+    tau: f64,
+    quality: Quality,
+    stamper: &dyn SourceStamper,
+    visited: &mut Vec<Uuid>,
+) -> Option<()> {
+    let clocks = GroupClocks::new(comp);
+    for l in below {
+        let live = l.switches.visible && !l.audio_only && clocks.in_span(l, tau);
+        h.update(&[u8::from(live)]);
+        if live {
+            let lt = clocks.local_time(l, tau);
+            feed_layer(h, doc, comp, l, tau, lt, quality, stamper, visited)?;
+            feed_own_moments(h, doc, comp, l, tau, quality, stamper, visited)?;
         }
     }
     Some(())
@@ -309,6 +352,7 @@ fn feed_clip_moments(
         let tau = t + off * dt;
         h.update(b"clip-moment/");
         feed_f64(h, off);
+        crate::lights::feed_view_then(h, doc, (comp, tau), (comp, tau), stamper);
         let lt = clocks.local_time(layer, tau);
         feed_layer(h, doc, comp, layer, tau, lt, quality, stamper, visited)?;
     }

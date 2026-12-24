@@ -803,5 +803,6 @@ fn a_retimed_precomps_key_follows_its_map() {
 }
 
 mod paint_keys;
+mod past_views;
 mod picture_free_edits;
 mod seed_keys;

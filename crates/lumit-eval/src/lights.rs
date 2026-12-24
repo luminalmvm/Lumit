@@ -49,6 +49,36 @@ pub(crate) fn feed_lights(
         let text = lumit_core::fx::optics::state::camera_lens_text(comp, t);
         h.update(format!("lens/{lens:?}{text:?}").as_bytes());
     }
+    // The environment, fed only when there is one, its picture with it, as
+    // the walk leaves out a layer that isn't drawn.
+    if let Some(e) = feed_lighting(h, doc, comp, t, stamper) {
+        let shown = e
+            .background_source
+            .filter(|id| e.background && *id != e.source);
+        if let Some(backdrop) = shown {
+            h.update(b"backdrop/");
+            h.update(backdrop.as_bytes());
+        }
+        for source in comp
+            .layers
+            .iter()
+            .filter(|l| l.id == e.source || Some(l.id) == shown)
+        {
+            let lt = clocks.local_time(source, t);
+            super::moments::feed_own_moments(h, doc, comp, source, t, quality, stamper, visited)?;
+            feed_layer(h, doc, comp, source, t, lt, quality, stamper, visited)?;
+        }
+    }
+    Some(())
+}
+
+fn feed_lighting(
+    h: &mut blake3::Hasher,
+    doc: &Arc<Document>,
+    comp: &Composition,
+    t: f64,
+    stamper: &dyn SourceStamper,
+) -> Option<lumit_core::environment::ResolvedEnvironment> {
     let context = lumit_core::model::comp_context(doc, comp, t);
     let read = lumit_core::model::context_reader(&context, t);
     let lights = comp.lights_at(
@@ -99,14 +129,13 @@ pub(crate) fn feed_lights(
             l.haze.cache_key(|v| feed_f64(h, f64::from(v)));
         }
     }
-    // The environment, fed only when there is one, its picture with it, as
-    // the walk leaves out a layer that isn't drawn.
-    if let Some(e) = comp.environment_at(
+    let environment = comp.environment_at(
         t,
         &read,
         stamper.solves().map(|store| (doc, store)),
         doc.colour_mixing,
-    ) {
+    );
+    if let Some(e) = &environment {
         h.update(b"environment/");
         let (x, y, z) = e.rotation_deg;
         for v in [x, y, z, f64::from(e.blur)] {
@@ -117,24 +146,25 @@ pub(crate) fn feed_lights(
         if let lumit_core::model::CompLighting::AfterEffects { linear } = comp.lighting {
             h.update(&[u8::from(linear)]);
         }
-        let shown = e
-            .background_source
-            .filter(|id| e.background && *id != e.source);
-        if let Some(backdrop) = shown {
-            h.update(b"backdrop/");
-            h.update(backdrop.as_bytes());
-        }
-        for source in comp
-            .layers
-            .iter()
-            .filter(|l| l.id == e.source || Some(l.id) == shown)
-        {
-            let lt = clocks.local_time(source, t);
-            super::moments::feed_own_moments(h, doc, comp, source, t, quality, stamper, visited)?;
-            feed_layer(h, doc, comp, source, t, lt, quality, stamper, visited)?;
-        }
     }
-    Some(())
+    environment
+}
+
+pub(crate) fn feed_view_then(
+    h: &mut blake3::Hasher,
+    doc: &Arc<Document>,
+    (comp, seen_at): (&Composition, f64),
+    (clocked, lit_at): (&Composition, f64),
+    stamper: &dyn SourceStamper,
+) {
+    let moves = |l: &lumit_core::model::Layer| {
+        l.is_light() || matches!(l.kind, lumit_core::model::LayerKind::Camera { .. })
+    };
+    if comp.layers.iter().any(moves) {
+        h.update(b"view-then/");
+        crate::feed_camera(h, doc, comp, seen_at, stamper);
+        feed_lighting(h, doc, clocked, lit_at, stamper);
+    }
 }
 
 #[cfg(test)]
