@@ -80,7 +80,7 @@ impl Edit<'_> {
         let (at, end) = match span {
             Some(span) => span,
             None => {
-                let at = self.time(at_frame.max(0))?;
+                let at = self.time_on(target, at_frame.max(0))?;
                 (at, at.checked_add(length)?)
             }
         };
@@ -296,7 +296,7 @@ impl Edit<'_> {
                 None,
             );
         }
-        let at = self.time(at_frame.max(0))?;
+        let at = self.time_on(target.as_ref().map(LayerReference::id), at_frame.max(0))?;
         let r = match target {
             Some(layer) => self.row_of(layer.id()).ok_or(BridgeError::NotSequence)?,
             None => self.add_row(None, false, width, height),

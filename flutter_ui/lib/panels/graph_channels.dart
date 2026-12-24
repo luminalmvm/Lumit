@@ -9,6 +9,7 @@ import 'package:lumit_flutter/src/rust/api/text_keys.dart' show BridgeTextSource
 import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
+import 'audio_master_track.dart' show masterLaneId;
 import 'effect_param_row_frb.dart';
 import 'graph_maths.dart';
 import 'layer_fold_frb.dart';
@@ -17,6 +18,7 @@ import 'shape_entries.dart';
 import 'text_animator_rows_frb.dart';
 import 'transform_rows_frb.dart';
 import 'keyframe_controls_frb.dart' show asKeyed, keysOfScalar;
+import 'package:lumit_flutter/state/group_clock.dart';
 
 /// A value drag in flight **in the layer area**, published for the graph pane to
 /// draw.
@@ -143,6 +145,38 @@ class GraphChannel {
   final bool flowRate;
 
   final BridgeTextSource? text;
+
+  CompositionReference get on => switch ((group, groupRetime)) {
+        ((final comp, _), _) => flatComp(comp),
+        (_, (final comp, final id)) => onGroupClock(comp, id),
+        _ when path == masterLaneId => compOfLayer(entry.layer),
+        _ => onClock(compOfLayer(entry.layer), entry.layer),
+      };
+
+  int heldFrameOf(BridgeKeyframe key, double fps) => switch (on) {
+        final ClockedComp on => on.frameAtTime(time: key.time),
+        _ => keyHeldFrame(key, fps),
+      };
+
+  double secondsAt(double frame, double fps) => switch (on) {
+        final ClockedComp on => rationalSeconds(on.timeOfSubframe(frame)),
+        _ => frame / (fps <= 0 ? 1 : fps),
+      };
+
+  bool keyedAt(double frame, double fps) {
+    final at = (frame + 1e-6).floor();
+    final clock = clockIn(on);
+    return keys.any((k) => clock == null
+        ? keyHeldFrame(k, fps) == at
+        : clock.showings(rationalSeconds(k.time) * fps).any(
+            (s) => s.from.floorNear <= at && at <= s.to.floorNear));
+  }
+
+  List<KeyPlace> placesOf(BridgeKeyframe key, double fps) => switch (clockIn(on)) {
+        final clock? =>
+          keyPlacesOf(0, clock, rationalSeconds(key.time) * fps),
+        null => [KeyPlace.at(0, keyFrame(key, fps))],
+      };
 
   bool get isWords => text != null && !text!.counts;
 
@@ -768,14 +802,16 @@ List<BridgeKeyframe> withKeyAt(
   double value,
   double fps,
   int fpsNum,
-  int fpsDen,
-) {
-  frame = onKeyGrid(frame);
+  int fpsDen, [
+  CompositionReference? on,
+]) {
+  final time = timeOfSubframe(frame, fpsNum, fpsDen, on);
+  frame = onKeyGrid(clockIn(on)?.ownAt(frame) ?? frame);
   final merged = <double, BridgeKeyframe>{
     for (final k in keys) keyFrame(k, fps): k,
   };
   final old = merged[frame];
-  final made = keyframeAmong(keys, timeOfSubframe(frame, fpsNum, fpsDen), value);
+  final made = keyframeAmong(keys, time, value);
   merged[frame] = old != null && newKeySide() != null
       ? BridgeKeyframe(
           time: made.time,

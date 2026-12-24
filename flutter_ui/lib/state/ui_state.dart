@@ -84,6 +84,7 @@ import 'package:lumit_flutter/src/rust/api/shell.dart' as shell
 import 'package:lumit_flutter/src/rust/api/state.dart';
 import 'package:lumit_flutter/src/rust/api/state/prefix.dart';
 import 'package:lumit_flutter/state/drag_payloads.dart' show EffectDragData;
+import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/multicam.dart';
 import 'package:lumit_flutter/src/rust/lib.dart' show F64Array4;
 import 'package:lumit_flutter/src/rust/api/streams.dart'
@@ -3056,6 +3057,27 @@ class LumitUiState extends ChangeNotifier {
   /// wrong picture. A notifier so a scrub redraws only what watches it.
   ValueNotifier<int> playheadFrame = ValueNotifier(0);
 
+  int frameOn(LayerReference layer, [int? at]) {
+    final frame = at ?? playheadFrame.value;
+    return clockOf(layer)?.ownAt(frame.toDouble()).floorNear ?? frame;
+  }
+
+  BridgeRational timeOn(LayerReference layer, CompositionReference comp,
+          [int? at]) =>
+      timeOfFrame(onClock(comp, layer), at ?? playheadFrame.value);
+
+  bool covers(BridgeLayerEntry entry, [int? at]) {
+    final frame = at ?? playheadFrame.value;
+    final clock = clockOf(entry.layer);
+    if (clock == null) {
+      return frame >= entry.info.inFrame && frame < entry.info.outFrame;
+    }
+    final own = clock.ownAt(frame.toDouble()) + 1e-4;
+    double on(BridgeRational at) => at.num / at.den * model.heldFps;
+    return own >= on(entry.info.span.inPoint) &&
+        own < on(entry.info.span.outPoint);
+  }
+
   /// What fraction of comp resolution the Viewer is actually showing, which is
   /// the `scale` every render request carries. 1.0 until the Viewer has been laid
   /// out and can measure itself.
@@ -3394,6 +3416,7 @@ class LumitUiState extends ChangeNotifier {
     selectedProperties.addListener(_lookAfterPick);
     selectedEffects.addListener(_lookAfterPick);
     playheadFrame.addListener(_look);
+    clockPlayhead = playheadFrame;
     // Sharing starting is the one time what is selected has to be sent
     // without having changed.
     _app.share.roster.addListener(_look);

@@ -28,12 +28,13 @@ pub(crate) fn positions() -> Vec<Position> {
     let Some(c) = loaded.doc.as_deref().and_then(|d| d.comp(comp)) else {
         return Vec::new();
     };
+    let clocks = lumit_core::group::retime::GroupClocks::new(c);
     let mut out = Vec::with_capacity(loaded.info.nodes.len() + 1);
     for node in &loaded.info.nodes {
         let Some(l) = layer_of(c, node.layer) else {
             continue;
         };
-        let lt = t - l.start_offset.0.to_f64();
+        let lt = clocks.local_time(l, t);
         out.push(Position {
             layer: Some(l.id),
             volume_db: l.volume_db.value_at(lt),

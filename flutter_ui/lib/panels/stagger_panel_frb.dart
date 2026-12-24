@@ -17,6 +17,7 @@ import 'layer_fold_frb.dart';
 import 'stagger.dart';
 import 'text_target.dart' show textCell;
 import 'timeline_extras_frb.dart' show showMenuAt;
+import 'package:lumit_flutter/state/group_clock.dart';
 
 void showStaggerPanel(LumitUiState ui) {
   setPanelVisible(ui.split, Panel.stagger, true);
@@ -64,7 +65,12 @@ class _StaggerPanelFrbState extends State<StaggerPanelFrb> {
         layerOf: (e) => e.layer.internallayerId);
     final overlap = workspace.staggerOverlap;
     final ids = [for (final e in ordered) e.layer.internallayerId];
-    final spans = [for (final e in ordered) (e.info.inFrame, e.info.outFrame)];
+    final spans = [
+      for (final e in ordered)
+        switch (shownEnds(e, _ui.model.fps)) {
+          (final from, final to) => (from.floorNear, to.floorNear),
+        },
+    ];
     final earliest =
         spans.map((s) => s.$1).reduce((a, b) => a < b ? a : b);
     final starts = lineUp
@@ -78,8 +84,10 @@ class _StaggerPanelFrbState extends State<StaggerPanelFrb> {
     final project = Provider.of<LumitState>(context, listen: false).project;
     asOneUndoStep(project, () {
       try {
-        comp.fanLayers(layerIds: ids, deltas: [
-          for (var i = 0; i < spans.length; i++) starts[i] - spans[i].$1,
+        comp.fanLayers(layerIds: ids, travels: [
+          for (var i = 0; i < spans.length; i++)
+            travelOf(
+                comp, ordered[i], _ui.model.fps, starts[i] - spans[i].$1),
         ]);
       } catch (_) {
         return;
@@ -123,7 +131,6 @@ class _StaggerPanelFrbState extends State<StaggerPanelFrb> {
   void _fade(BridgeLayerEntry entry, int from, int to, {required bool rising}) {
     if (to <= from) return;
     final (fpsNum, fpsDen) = _ui.model.fpsExact;
-    final fps = _ui.model.fps;
     final BridgeScalar opacity;
     try {
       opacity = entry.layer.getTransform().opacity;
@@ -135,20 +142,26 @@ class _StaggerPanelFrbState extends State<StaggerPanelFrb> {
         entry.info.kind == BridgeLayerKind.bus) {
       return;
     }
-    double frameOf(BridgeKeyframe key) => laneKeyFrame(key, fps);
-    final level = evaluateScalar(opacity, (rising ? to : from) / fps);
+    final on = onClock(compOfLayer(entry.layer), entry.layer);
+    BridgeRational timeOf(int frame) =>
+        timeOfSubframe(frame.toDouble(), fpsNum, fpsDen, on);
+    double at(BridgeKeyframe key) => rationalSeconds(key.time);
+    final (first, last) =
+        (rationalSeconds(timeOf(from)), rationalSeconds(timeOf(to)));
+    final (low, high) = first < last ? (first, last) : (last, first);
+    final level = evaluateScalar(opacity, rising ? last : first);
     BridgeKeyframe key(int frame, double value) => BridgeKeyframe(
-          time: timeOfSubframe(frame.toDouble(), fpsNum, fpsDen),
+          time: timeOf(frame),
           value: value,
           interpIn: const BridgeSideInterp.linear(),
           interpOut: const BridgeSideInterp.linear(),
         );
     final keys = [
       for (final k in keysOf(opacity))
-        if (frameOf(k) < from || frameOf(k) > to) k,
+        if (at(k) < low - 1e-6 || at(k) > high + 1e-6) k,
       key(from, rising ? 0 : level),
       key(to, rising ? level : 0),
-    ]..sort((a, b) => frameOf(a).compareTo(frameOf(b)));
+    ]..sort((a, b) => at(a).compareTo(at(b)));
     try {
       entry.layer.setTransform(
           prop: BridgeTransformProp.opacity,

@@ -337,7 +337,9 @@ pub(crate) fn shot_time(
 ) -> Result<f64, BridgeError> {
     let at = comp
         .frame_rate
-        .time_of_frame(frame)
+        .time_of_frame(lumit_core::group::retime::shown_frame(
+            comp, layer.id, frame,
+        ))
         .map_err(|_| BridgeError::InvalidTime)?;
     let mut local =
         at.0.checked_sub(layer.start_offset.0)

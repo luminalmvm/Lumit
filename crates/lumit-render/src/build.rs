@@ -364,6 +364,7 @@ pub fn parent_ops(
     let Some(c) = doc.comp(comp) else {
         return ops;
     };
+    let c = &*lumit_core::group::retime::stilled(c, t_comp);
     let Some(l) = c.layers.iter().find(|l| l.id == layer) else {
         return ops;
     };

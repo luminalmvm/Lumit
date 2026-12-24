@@ -330,7 +330,7 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
     final axis = widget.axis;
     final start = track.starts[at];
     final end = track.ends[at];
-    final raw = axis.framesOfPx(dx);
+    final raw = axis.travel(axis.xOf(grab == _Grab.end ? end : start), dx);
     final magnet = widget.magnet &&
         !snapSuspended(
             controlPressed: ctrlHeld());
@@ -433,7 +433,7 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
       _selection.choose(_layerId, {cue.index});
       _anchor = at;
     }
-    final playhead = _ui.playheadFrame.value.toDouble();
+    final playhead = _ui.frameOn(widget.entry.layer).toDouble();
     final canSplit =
         track.starts[at] < playhead && playhead < track.ends[at] && !_locked;
     final next =
@@ -693,7 +693,8 @@ class _BlocksPainter extends CustomPainter {
       }
       if (box.width >= _wordsFrom) {
         canvas.clipRect(Rect.fromLTRB(left, top, right - 3, bottom));
-        words(i, text).paint(canvas, Offset(left + clipEdgeWidth + 4, top + 3));
+        paintUpright(canvas, axis, words(i, text),
+            Offset(left + clipEdgeWidth + 4, top + 3));
       }
       canvas.restore();
     }

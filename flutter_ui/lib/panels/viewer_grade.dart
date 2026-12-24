@@ -36,6 +36,7 @@ import 'grade_controls.dart' show GradeIconButton;
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'viewer_menus.dart' show viewerRow;
 import 'viewer_view_cube.dart' show ViewLookTag;
+import 'package:lumit_flutter/state/group_clock.dart';
 
 const GradeEngine _engine = GradeEngine();
 
@@ -69,6 +70,11 @@ List<BridgeEffectInstanceInfo> gradeStackOf(LumitUiState ui, GradeShot shot) {
 ({UuidValue group, BridgeGradePart part})? gradeListOn(
         LumitUiState ui, GradeShot shot) =>
     shot.same(ui.gradeShot.value) ? gradeListOf(ui) : null;
+
+CompositionReference onGradeClock(
+        LumitUiState ui, CompositionReference comp, GradeShot? shot) =>
+    onClock(comp,
+        shot != null && gradeListOn(ui, shot) == null ? shot.layer : null);
 
 /// A group's list or a shared node's, read once per document revision.
 (int?, String, List<BridgeEffectInstanceInfo>)? _listRead;
@@ -877,7 +883,7 @@ class _ViewerGradeToolsState extends State<ViewerGradeTools> {
       };
       _writer.write(context.read<LumitState>(), _ui, shot, node, {
         for (final r in rows.entries)
-          r.key: valueAtFrame(_ui, held[r.key], r.value),
+          r.key: valueAtFrame(_ui, shot, held[r.key], r.value),
       });
       project?.endUndoGroup();
       if (_stroke case final stroke?) {

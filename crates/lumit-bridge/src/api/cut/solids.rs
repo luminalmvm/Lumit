@@ -19,7 +19,7 @@ impl Edit<'_> {
             let sd = doc.solid(solid).ok_or(BridgeError::InvalidItem)?;
             (f64::from(sd.width), f64::from(sd.height))
         };
-        let at = self.time(at_frame.max(0))?;
+        let at = self.time_on(target.as_ref().map(LayerReference::id), at_frame.max(0))?;
         let r = match target {
             Some(layer) => self.row_of(layer.id()).ok_or(BridgeError::NotSequence)?,
             None => self.add_row(None, false, width, height),

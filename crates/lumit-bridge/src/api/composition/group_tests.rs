@@ -491,7 +491,8 @@ fn a_stagger_places_layers_in_order_and_a_fan_stops_each_at_the_wall() {
     let lined = comp.get_model().expect("model");
     assert_eq!(span(&lined, 1).0, span(&lined, 3).0, "both start together");
 
-    comp.fan_layers(vec![all[0], all[1]], vec![-5, 4])
+    let frames = |frame: i64| comp.time_of_frame(frame).expect("a time");
+    comp.fan_layers(vec![all[0], all[1]], vec![frames(-5), frames(4)])
         .expect("clamped, not refused");
     let fanned = comp.get_model().expect("model");
     assert_eq!(span(&fanned, 0).0, 0, "already on the wall, it stays");
@@ -523,7 +524,7 @@ fn a_layer_that_starts_before_the_composition_moves_only_as_far_as_asked() {
     comp.slide_layers(vec![all[0], all[1]], -2, 0)
         .expect("held");
     assert_eq!(ins(), (-7, 3));
-    comp.fan_layers(vec![all[0], all[1]], vec![0, 2])
+    comp.fan_layers(vec![all[0], all[1]], vec![at(0), at(2)])
         .expect("fanned");
     assert_eq!(ins(), (-7, 5));
 }

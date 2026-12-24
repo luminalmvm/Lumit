@@ -265,15 +265,18 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
     return null;
   }
 
+  CompositionReference get _clocked =>
+      onGradeClock(_ui, widget.comp, _g.shot.value);
+
   double _float(BridgeEffectInstanceInfo node, String id) {
     final v = _value(node, id);
     if (v is! BridgeEffectValue_Float) return 0;
-    final (s, frame) = (v.field0, _ui.playheadFrame.value);
     final shot = _g.shot.value;
+    final (s, frame) = (v.field0, _ui.playheadFrame.value);
     return s is BridgeScalar_Expression && shot != null
-        ? sampledExpression(s, timeOfFrame(widget.comp, frame), shot.layer,
+        ? sampledExpression(s, timeOfFrame(_clocked, frame), shot.layer,
             _ui.model.revision)
-        : scalarValueAt(s, widget.comp, frame) ?? 0;
+        : scalarValueAt(s, _clocked, frame) ?? 0;
   }
 
   _Win? _win(BridgeEffectInstanceInfo node, int n) {
@@ -316,7 +319,7 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
       return was;
     }
     return BridgeEffectValue.float(was is BridgeEffectValue_Float
-        ? scalarWithValueAt(was.field0, v, widget.comp, _ui.playheadFrame.value)
+        ? scalarWithValueAt(was.field0, v, _clocked, _ui.playheadFrame.value)
         : BridgeScalar.static_(v));
   }
 
