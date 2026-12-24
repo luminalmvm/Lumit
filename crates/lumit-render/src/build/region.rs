@@ -31,6 +31,14 @@ pub(crate) struct Region {
     pub(crate) corner: [u32; 2],
 }
 
+impl Sight {
+    pub(super) fn seen(&self, reach: &Reach) -> Option<Part> {
+        let [x, y] = reach.across;
+        let part = self.part.filter(|_| !reach.lens)?;
+        Some([part[0] - x, part[1] - y, part[2] + x, part[3] + y])
+    }
+}
+
 pub(super) struct Reach {
     across: [f64; 2],
     softened: f64,
@@ -203,6 +211,7 @@ pub(super) fn drawn_part(
     whole: Part,
     (w, h): (u32, u32),
     drawn: Option<Part>,
+    seen: Option<Part>,
     reach: &Reach,
 ) -> Option<[u32; 4]> {
     if reach.fills {
@@ -215,8 +224,13 @@ pub(super) fn drawn_part(
             return (0, n.min(STEP as u32));
         };
         let pad = reach.across[axis] * k + EDGE;
-        let low = ((drawn[axis] - from) * k - pad).max(0.0);
-        let high = ((drawn[axis + 2] - from) * k + pad).max(low);
+        let (mut low, mut high) = ((drawn[axis] - from) * k, (drawn[axis + 2] - from) * k);
+        if let Some(seen) = seen {
+            low = low.max(((seen[axis] - from) * k / GRID).floor() * GRID);
+            high = high.min(((seen[axis + 2] - from) * k / GRID).ceil() * GRID);
+        }
+        let low = (low - pad).max(0.0);
+        let high = (high + pad).max(low);
         let low = ((low / STEP).floor() * STEP).min(f64::from(n) - 1.0) as u32;
         let high = ((high / STEP).ceil() * STEP).min(f64::from(n)) as u32;
         (low, high.max(low + 1))
@@ -497,7 +511,13 @@ mod tests {
             lens: false,
             fills: false,
         };
-        let part = |drawn| super::drawn_part(whole, (1600, 1200), drawn, &reach);
+        let part = |drawn| super::drawn_part(whole, (1600, 1200), drawn, None, &reach);
+        let seen = |seen| super::drawn_part(whole, (1600, 1200), Some(whole), Some(seen), &reach);
+        assert_eq!(
+            seen([600.0, 300.0, 900.0, 500.0]),
+            Some([384, 128, 1152, 640])
+        );
+        assert_eq!(seen(whole), None);
         assert_eq!(
             part(Some([700.0, 500.0, 1000.0, 700.0])),
             Some([576, 384, 1152, 832])
@@ -508,7 +528,10 @@ mod tests {
             fills: true,
             ..reach
         };
-        assert_eq!(super::drawn_part(whole, (1600, 1200), None, &painted), None);
+        assert_eq!(
+            super::drawn_part(whole, (1600, 1200), None, None, &painted),
+            None
+        );
         let place = |kind, anchor| red(kind, anchor, (960.0, 540.0), 73.0);
         let held = place(LayerKind::Shape { contents }, (800.0, 600.0));
         let bare = place(filled(vec![block]), (100.0, 100.0));
