@@ -929,7 +929,9 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('export-type-audioOnly')));
       await tester.pumpAndSettle();
-      expect(live('export-audio'), isTrue);
+      expect(live('export-audio'), isFalse,
+          reason: 'a sound file always has its sound');
+      expect(live('export-audio-sample-rate'), isTrue);
       expect(live('export-channels'), isFalse,
           reason: 'a sound file has no picture to put channels in');
       expect(find.byKey(const ValueKey('export-fps')), findsOneWidget);
