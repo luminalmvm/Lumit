@@ -796,7 +796,7 @@ pub fn frame_rect(p: super::params::Params<'_>) -> Option<[f32; 4]> {
 /// picture, by the name the two share: Offset's Shift.
 fn is_distance(effect: &str, stem: &str) -> bool {
     match stem {
-        "shift" | "spacing" | "jitter" | "grid_size" | "padding" => true,
+        "shift" | "spacing" | "jitter" | "grid_size" | "grid_spacing" | "padding" => true,
         "emitter_speed" | "arc_drift" | "force_offset" | "wind" => true,
         "atmosphere_offset" | "beam_offset" => true,
         "offset" => matches!(effect, "clone_to_points" | "label_points" | "vary_points"),
