@@ -11,6 +11,7 @@ use crate::model::{Composition, EffectInstance, EffectNamespace, EffectValue, La
 use crate::time::Rational;
 
 mod flash;
+mod limits;
 mod point_generators;
 mod round_corners;
 
@@ -356,7 +357,8 @@ fn posterize_sample_times_snap_covered_layers_to_the_grid() {
 fn accumulation_shutter_offsets_cover_the_layers_beneath() {
     use crate::model::{LayerKind, Switches, TransformGroup};
     use crate::time::{CompTime, Rational};
-    let shutters = |l: &[Layer], t| accumulation_shutter_offsets(l, &Default::default(), t);
+    let doc = crate::model::Document::new();
+    let shutters = |l: &[Layer], t| accumulation_shutter_offsets(&doc, l, &Default::default(), t);
     let secs = |n: i64, d: i64| CompTime(Rational::new(n, d).unwrap());
     let layer = |kind: LayerKind, effects: Vec<EffectInstance>| Layer {
         graph: Default::default(),
@@ -919,7 +921,7 @@ fn cpu_echo_blend_modes_combine_a_single_tap() {
 
     assert_eq!(run(0), vec![0.5, 0.5, 0.5, 1.0]);
     assert_eq!(run(1), vec![0.25, 0.25, 0.25, 1.0]);
-    assert_eq!(run(2), vec![0.75, 0.75, 0.75, 2.0]);
+    assert_eq!(run(2), vec![0.75, 0.75, 0.75, 1.0]);
     assert_eq!(run(3), vec![0.625, 0.625, 0.625, 1.0]);
     assert_eq!(run(4), vec![0.125, 0.125, 0.125, 1.0]);
     assert_eq!(run(5), vec![0.25, 0.25, 0.25, 1.0]);
@@ -930,6 +932,9 @@ fn cpu_echo_blend_modes_combine_a_single_tap() {
     assert_eq!(run(11), vec![0.5, 0.5, 0.5, 0.0]);
     assert_eq!(run(12), vec![0.25, 0.25, 0.25, 0.0]);
     assert_eq!(run(13), vec![2.0, 2.0, 2.0, 1.0]);
+    weights[0] = 0.5;
+    let faded = cpu::echo(&current, &[(-1, &neighbour)], weights, 13, 1.0);
+    assert_eq!(faded, vec![4.0, 4.0, 4.0, 1.0]);
 }
 
 #[test]

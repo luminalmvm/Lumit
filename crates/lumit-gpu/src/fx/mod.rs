@@ -39,6 +39,7 @@ pub mod generate;
 pub mod grade_fx;
 pub mod grid_lines;
 pub mod ground;
+mod headroom;
 pub mod hologram;
 pub mod holographic_foil;
 pub mod jolt;
@@ -438,12 +439,11 @@ pub struct FxEngine {
     lens_dirt: lens_dirt::LazyLensDirt,
     lens_scatter: lens_scatter::LazyLensScatter,
     lens_warp: lens_warp::LazyLensWarp,
-    /// Holographic foil, built the first time one is drawn.
     holographic_foil: holographic_foil::LazyHolographicFoil,
     shatter_burst: shatter_burst::LazyShatterBurst,
     tv_signal: tv_signal::LazyTvSignal,
     minimax: minimax::LazyMinimax,
-    /// Hologram, built the first time one is drawn.
+    headroom: Option<std::sync::Arc<FxEngine>>,
     hologram: hologram::LazyHologram,
     film: film::LazyFilm,
     grade: grade_fx::LazyGrade,
@@ -784,7 +784,7 @@ pub fn fit_at(
     if tex.width() == nw && tex.height() == nh && at == [0, 0] {
         return tex;
     }
-    let out = work_texture(ctx, nw, nh, "fx-fit-centred");
+    let out = work_texture_as(ctx, nw, nh, common::own_depth(ctx, &tex), "fx-fit-centred");
     let span = |at: i32, old: u32, n: u32| {
         let src = at.min(0).unsigned_abs();
         let dst = at.max(0) as u32;

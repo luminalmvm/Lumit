@@ -1390,7 +1390,7 @@ pub fn run_ops(
                     late_streams.push((slot, stream));
                 }
             }
-            tex = gpu.run_in_room(fx, ctx, &tex, [across, down], w, h, params, aux);
+            tex = crate::gpufx_headroom::run(gpu, fx, ctx, &tex, [across, down], w, h, params, aux);
             // A raster grown about its middle. The passes below and every op
             // after this one read texel by texel, so what they compare against
             // (the Blend row's input, the generic matte's input, the matte) is

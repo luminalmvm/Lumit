@@ -131,6 +131,7 @@ impl DocumentStore {
     pub fn undo_takes_back(&self, revision: u64) -> bool {
         let journal = self.journal.lock();
         self.revision() == revision
+            && journal.unrecorded != revision
             && !journal.undo.is_empty()
             && journal.redo.last().is_none_or(|e| e.at != revision)
             && journal

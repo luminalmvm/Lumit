@@ -2779,6 +2779,7 @@ pub struct BridgeEffectInstanceInfo {
 /// the import report's reasons and the colour config's refusals.
 pub const BADGE_REASONS: &[&str] = &[
     "plugin_failed",
+    "audio_plugin_failed",
     "plugin_disabled",
     "plugin_missing",
     "unknown_effect",

@@ -243,7 +243,7 @@ class _RetimeRowState extends State<RetimeRow> {
                               _live(scalar, v.toDouble(), frame),
                           onChangeEnd: (v) => _commitAt(scalar, v, frame),
                           onStage: (v) => _stage(scalar, v, frame),
-                          onDragCancel: () => setState(() => _staged = null),
+                          onDragCancel: _dropDrag,
                         ))
                   // The clock face: which moment of the source is showing,
                   // written the way every other time in the editor is written.
@@ -276,7 +276,7 @@ class _RetimeRowState extends State<RetimeRow> {
                           scalar, _secondsOfFrame(f, fpsNum, fpsDen), frame),
                       onCommit: (f) => _commitAt(
                           scalar, _secondsOfFrame(f, fpsNum, fpsDen), frame),
-                      onDragCancel: () => setState(() => _staged = null),
+                      onDragCancel: _dropDrag,
                     ),
             ),
             SizedBox(width: widget.valueColumn.rightInset),
@@ -322,6 +322,11 @@ class _RetimeRowState extends State<RetimeRow> {
 
   static double _secondsOfFrame(int frame, int fpsNum, int fpsDen) =>
       fpsNum <= 0 ? 0 : frame * (fpsDen <= 0 ? 1 : fpsDen) / fpsNum;
+
+  void _dropDrag() {
+    rowValueDrag.value = null;
+    setState(() => _staged = null);
+  }
 
   void _commitAt(BridgeScalar scalar, num value, int frame) {
     rowValueDrag.value = null;

@@ -304,6 +304,7 @@ pub struct BridgeFormatCaps {
     /// beside a picture, 32 too for a WAV, only 16 for AAC, and empty for
     /// every format with no sound at all.
     pub audio_depths: Vec<u32>,
+    pub audio_rates: Vec<u32>,
     /// The container holds metadata.
     pub metadata: bool,
     /// The colour spaces this format's container can **state**, by the stable
@@ -652,6 +653,7 @@ pub struct BridgeExportQueueItem {
     /// the template's name. The queue folds a run under one heading.
     pub group: Option<u32>,
     pub group_name: String,
+    pub by_script: bool,
     /// The composition it was made from. It may have been deleted since.
     pub comp: uuid::Uuid,
     pub comp_name: String,
@@ -777,6 +779,7 @@ pub fn export_queue_list() -> Vec<BridgeExportQueueItem> {
             id: row.id,
             group: row.group,
             group_name: row.group_name,
+            by_script: row.by_script,
             comp: row.comp,
             comp_name: row.comp_name,
             path: row.out_path,

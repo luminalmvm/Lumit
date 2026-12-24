@@ -14,7 +14,8 @@ use crate::fx::{
     builtins::EDGE_OPTIONS, cpu, markers::MarkerContext, maths::hue_matrix_rgb,
     maths::rgb_split_offset, moments::OwnMoments, noise::hash01, params::ParamId, params::Params,
     params::Value, presets::EffectPreset, presets::PresetValue, registry::EffectDef,
-    registry::EffectMetadata, registry::ResolveCx, schema::EffectSchema, schema::ParamGroup,
+    registry::EffectMetadata, registry::ResolveCx, schema::EffectSchema, schema::EnabledWhen,
+    schema::ParamGroup,
 };
 use crate::model::{EffectInstance, EffectValue};
 use lumit_fx_macros::Effect;
@@ -68,11 +69,32 @@ pub const JOLT_GROUPS: &[ParamGroup] = &[
     group("Time", &["time_on", "time_amount", "time_direction"]),
 ];
 
+pub const JOLT_ENABLED_WHEN: &[EnabledWhen] = &[
+    EnabledWhen::switched("blur_amount", "blur_on"),
+    EnabledWhen::switched("blur_aspect", "blur_on"),
+    EnabledWhen::switched("colour_amount", "colour_on"),
+    EnabledWhen::switched("colour", "colour_on"),
+    EnabledWhen::switched("random_hue", "colour_on"),
+    EnabledWhen::switched("light_amount", "light_on"),
+    EnabledWhen::switched("light_direction", "light_on"),
+    EnabledWhen::switched("scale_amount", "scale_on"),
+    EnabledWhen::switched("origin_x", "scale_on"),
+    EnabledWhen::switched("origin_y", "scale_on"),
+    EnabledWhen::switched("random_origin", "scale_on"),
+    EnabledWhen::switched("slide_amount", "slide_on"),
+    EnabledWhen::switched("slide_direction", "slide_on"),
+    EnabledWhen::switched("spread", "slide_on"),
+    EnabledWhen::switched("rgb_split", "slide_on"),
+    EnabledWhen::switched("time_amount", "time_on"),
+    EnabledWhen::switched("time_direction", "time_on"),
+];
+
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "jolt",
     label = "Jolt",
     version = 1,
+    enabled_when = JOLT_ENABLED_WHEN,
     category = Distortion,
     cost = Cheap,
     // A scale or a slide reads from anywhere in the frame, as Shake does.

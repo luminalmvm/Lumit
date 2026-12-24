@@ -75,10 +75,14 @@ class _PortfolioAddressState extends State<PortfolioAddress> {
   }
 
   void _typed() {
-    final fixed = _name.text.toLowerCase().replaceAll(RegExp(r'[^a-z0-9-]'), '');
+    String clean(String text) =>
+        text.toLowerCase().replaceAll(RegExp(r'[^a-z0-9-]'), '');
+    final fixed = clean(_name.text);
     if (fixed != _name.text) {
       _name.value = TextEditingValue(
-          text: fixed, selection: TextSelection.collapsed(offset: fixed.length));
+          text: fixed,
+          selection: TextSelection.collapsed(
+              offset: clean(_name.selection.textBefore(_name.text)).length));
       return;
     }
     _wait?.cancel();

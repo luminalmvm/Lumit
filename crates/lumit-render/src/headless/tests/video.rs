@@ -415,6 +415,43 @@ fn video_decoded_smaller_matches_rgba() {
 }
 
 #[test]
+fn footage_shows_below_an_adjustment_that_draws_it_again_at_this_moment() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let Some((_fixture_dir, file)) = footage_fixture() else {
+        eprintln!("skipping: no ffmpeg CLI to write the footage fixture");
+        return;
+    };
+    let (w, h) = (320u32, 240u32);
+    let (mut doc, comp_id, _) = matrix_base(w, h, LinearColour([1.0; 4]));
+    let item = push_footage_item(&mut doc, file.to_str().unwrap());
+    let mut draw = |effect: Option<&str>| -> Vec<u8> {
+        let mut doc = doc.clone();
+        let mut above = matrix_layer("Above", LayerKind::Adjustment, w, h);
+        let effect = effect.map(|name| lumit_core::fx::builtins::instantiate(name).unwrap());
+        above.effects.extend(effect);
+        let clip = matrix_layer("Clip", LayerKind::Footage { item }, w, h);
+        doc.comp_mut(comp_id).unwrap().layers = vec![above, clip];
+        r.clear_decoded();
+        r.render_rgba(&std::sync::Arc::new(doc), comp_id, 0, 1.0)
+            .expect("render")
+            .0
+    };
+    let plain = draw(None);
+    for name in ["posterize_time", "time_loop", "timewarp"] {
+        let got = draw(Some(name));
+        let off = got
+            .iter()
+            .zip(&plain)
+            .filter(|(a, b)| a.abs_diff(**b) > 4)
+            .count();
+        assert!(off < plain.len() / 100, "{name}: {off} bytes differ");
+    }
+}
+
+#[test]
 fn slowed_video_matches_rgba() {
     use lumit_core::retime::{FlowParams, Interpolation, VectorDetail};
     let Ok(mut r) = HeadlessRenderer::shared() else {

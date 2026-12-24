@@ -2718,6 +2718,29 @@ pub(crate) fn export_queue_test() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(|poison| poison.into_inner())
 }
 
+#[test]
+fn a_queue_that_has_run_out_waits_for_export_again() {
+    use crate::export::{queue_add, queue_goes_on, queue_list, queue_remove, QueueRowState};
+    let _queue = export_queue_test();
+    let doc = std::sync::Arc::new(lumit_core::model::Document::new());
+    let add = |start| {
+        let spec = crate::api::export::BridgeExportSpec::default();
+        let out = "/tmp/lumit-never.mp4";
+        queue_add(doc.clone(), Uuid::nil(), "Gone".into(), &spec, out, start).unwrap()
+    };
+    let ran = add(true);
+    assert!(!queue_goes_on());
+    let waits = add(false);
+    let state = |id| {
+        let rows = queue_list();
+        rows.into_iter().find(|r| r.id == id).map(|r| r.state)
+    };
+    assert!(matches!(state(ran), Some(QueueRowState::Failed(_))));
+    assert!(matches!(state(waits), Some(QueueRowState::Waiting)));
+    queue_remove(ran);
+    queue_remove(waits);
+}
+
 /// The queue holds what it was given and starts nothing on its own.
 ///
 /// Added items wait: *Add to queue* is a list of work, not a start button, and

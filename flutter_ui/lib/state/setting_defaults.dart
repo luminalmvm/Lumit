@@ -68,6 +68,7 @@ final Map<String, Object?> shippedSettings = () {
     'settings-layer-names-on-bars': i.layerNamesOnBars,
     'settings-marker-lines': i.markerLines,
     'settings-wheel-loops-tabs': i.wheelLoopsTabs,
+    'settings-time-in-frames': i.timeInFrames,
     'settings-wire-style': i.wireStyle,
     'settings-multiwave': i.multiwaveWaveforms,
     'settings-waveform-from-bottom': i.waveformsFromBottom,

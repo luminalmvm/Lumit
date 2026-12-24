@@ -9,14 +9,19 @@ use crate::fx::{
     registry::EffectDef,
     registry::EffectMetadata,
     schema::EffectSchema,
+    schema::EnabledWhen,
 };
 use lumit_fx_macros::Effect;
+
+pub const CHROMATIC_ABERRATION_ENABLED_WHEN: &[EnabledWhen] =
+    &[EnabledWhen::switched("samples", "wavelength")];
 
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "chromatic_aberration",
     label = "Chromatic aberration",
     version = 1,
+    enabled_when = CHROMATIC_ABERRATION_ENABLED_WHEN,
     category = Distortion,
     cost = Cheap,
     // Amount is raw px@comp, not % diag, so a tight %-diag padding cannot be

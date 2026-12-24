@@ -3837,6 +3837,7 @@ pub fn echo_matted(
                 buf[base + 3] * weight,
             ];
             acc = echo_blend(mode, acc, n);
+            acc[3] = acc[3].min(1.0);
         }
         let mix = if split { mix * k } else { mix };
         for c in 0..4 {

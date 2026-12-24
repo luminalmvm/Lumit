@@ -60,18 +60,21 @@ List<GraphChannel> selectedChannels(LumitUiState ui) => graphChannels(
 /// What the dialogues open showing: a set of keys asked about together has to
 /// be seeded from one of them, and the first is the one whose row is highest.
 ({GraphChannel channel, List<BridgeKeyframe> keys, int index})? keyAtPlayhead(
-    LumitUiState ui) {
+        LumitUiState ui) =>
+    _heldAtPlayhead(ui).firstOrNull;
+
+Iterable<({GraphChannel channel, List<BridgeKeyframe> keys, int index})>
+    _heldAtPlayhead(LumitUiState ui) sync* {
   final channels = selectedChannels(ui);
   final here = _keysAtPlayhead(ui, channels);
   for (final channel in channels) {
     final keys = channel.keys;
     for (var i = 0; i < keys.length; i++) {
       if (here.contains('${channel.id}#$i')) {
-        return (channel: channel, keys: keys, index: i);
+        yield (channel: channel, keys: keys, index: i);
       }
     }
   }
-  return null;
 }
 
 Set<String> _keysAtPlayhead(LumitUiState ui, List<GraphChannel> channels) {
@@ -353,19 +356,31 @@ MenuEntry keyframeInterpolationRow(
     at == null
         ? null
         : () async {
-            final key = at.keys[at.index];
+            final held = [
+              for (final at in _heldAtPlayhead(ui)) at.keys[at.index]
+            ];
+            final ins = {for (final key in held) interpOf(key.interpIn)};
+            final outs = {
+              for (final key in held) interpOf(key.interpOut, isOut: true)
+            };
             final asked = await showKeyframeInterpolationFrb(
               context: context,
-              inSide: interpOf(key.interpIn),
-              outSide: interpOf(key.interpOut, isOut: true),
+              inSide: ins.length == 1 ? ins.single : null,
+              outSide: outs.length == 1 ? outs.single : null,
             );
             if (asked == null) return;
+            final (:inSide, :outSide) = asked;
+            if (inSide == null && outSide == null) return;
             if (editKeysAtPlayhead(
               ui,
               (keys, i) => _keyWith(
                 keys[i],
-                inSide: sideFor(asked.inSide, keys, i, isOut: false),
-                outSide: sideFor(asked.outSide, keys, i, isOut: true),
+                inSide: inSide == null
+                    ? null
+                    : sideFor(inSide, keys, i, isOut: false),
+                outSide: outSide == null
+                    ? null
+                    : sideFor(outSide, keys, i, isOut: true),
               ),
             )) {
               app.notifyDocumentChanged();
