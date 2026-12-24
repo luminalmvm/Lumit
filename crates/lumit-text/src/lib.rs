@@ -19,6 +19,7 @@ pub mod blend;
 mod block_key;
 mod blur;
 pub mod fonts;
+pub mod plates;
 pub mod restyle;
 pub mod seed;
 pub mod spacing;
@@ -149,7 +150,10 @@ pub fn rasterise(block: &TextBlock<'_>, xforms: &[GlyphXform]) -> RasterText {
 /// paragraph box. What `lumit_core::text::install_words_box` is handed.
 #[must_use]
 pub fn words_box(document: &TextDocument, text: &str) -> Option<[f64; 4]> {
-    let laid = layout(&TextBlock::of(document, text), false);
+    let laid = layout(
+        &TextBlock::of(document, text),
+        !document.animators.is_empty(),
+    );
     let (first, last) = (laid.lines.first()?, laid.lines.last()?);
     let (mut left, mut right) = (f32::INFINITY, f32::NEG_INFINITY);
     for line in &laid.lines {

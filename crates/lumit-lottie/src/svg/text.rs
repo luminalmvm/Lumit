@@ -128,10 +128,20 @@ impl Svg<'_> {
             );
             let animated =
                 !document.animators.is_empty() && spine.is_none() && plain(document, text);
-            let moved = *dx != 0.0 || *dy != 0.0;
+            let room = if document.animators.is_empty() || animated || spine.is_some() {
+                [0.0; 2]
+            } else {
+                lumit_text::spacing::room(&block)
+            };
+            let (dx, dy) = (dx + room[0], dy + room[1]);
+            let moved = dx != 0.0 || dy != 0.0;
             if moved {
-                let (x, y) = (self.px(*dx), self.px(*dy));
+                let (x, y) = (self.px(dx), self.px(dy));
                 let _ = write!(out, "<g transform=\"translate({x},{y})\">");
+            }
+            let plate = spine.is_none().then(|| lumit_text::plates::group(&block));
+            if let Some(ShapeEntry::Group(plate)) = plate.flatten() {
+                self.shape_entries(scope, layer, &plate.entries, place, None, out)?;
             }
             if animated {
                 self.animated_glyphs(scope, layer, document, text, &glyphs, place, out)?;

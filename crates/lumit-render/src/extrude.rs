@@ -155,17 +155,9 @@ fn pieces(layer: &Layer, lt: f64, context: &Arc<ExpressionContext>) -> Vec<Piece
             // which moves its letters in, so it keeps its place here too.
             let roomy =
                 (!xforms.is_empty() && spine.is_none()).then(|| lumit_text::layout(&block, true));
-            let room = roomy.as_ref().map_or([0.0; 2], |roomy| {
-                let tight = lumit_text::layout(&block, false);
-                let baseline = |l: &lumit_text::BlockLayout| {
-                    l.lines.first().map_or(0.0, |line| f64::from(line.baseline))
-                };
-                let (along, across) = (
-                    roomy.left - tight.left,
-                    (baseline(roomy) - baseline(&tight)) as f32,
-                );
-                lumit_text::vertical::point(block.paragraph, across, along, 0.0).map(f64::from)
-            });
+            let room = roomy
+                .as_ref()
+                .map_or([0.0; 2], |_| lumit_text::spacing::room(&block));
             let spread = (roomy.as_ref())
                 .and_then(|laid| lumit_text::spacing::tracked(laid, &block, &xforms));
             let push_of = |k: usize| -> Option<[f64; 2]> {

@@ -219,7 +219,13 @@ fn drawn(
         let pen = pens.get(index).copied().flatten();
         match (animated, pen) {
             (true, Some((x, advance, baseline))) => {
-                let pivot = (x + advance / 2.0, baseline);
+                let [px, py] = lumit_text::vertical::point(
+                    block.paragraph,
+                    baseline as f32,
+                    (x + advance / 2.0) as f32,
+                    0.0,
+                );
+                let pivot = (f64::from(px), f64::from(py));
                 let series = |f: &dyn Fn(&GlyphXform) -> Vec<f64>| -> Vec<(f64, Vec<f64>)> {
                     samples
                         .iter()
@@ -282,6 +288,15 @@ fn drawn(
         out.push(Value::Object(g));
     }
     out.reverse();
+    let plate = (!on_path).then(|| lumit_text::plates::group(&block));
+    if let Some(ShapeEntry::Group(plate)) = plate.flatten() {
+        let mut it = shapes::contents(c, &plate.entries, report, place);
+        it.push(identity(
+            json!({"a": 0, "k": 100}),
+            c.fmt.nums(&[margin; 2], Class::Px),
+        ));
+        out.push(json!({"ty": "gr", "it": it}));
+    }
     out
 }
 
@@ -321,6 +336,24 @@ fn laid(c: &Clock, document: &TextDocument) -> ((f64, f64), lumit_text::BlockLay
     };
     let baseline = layout.lines.first().map_or(0.0, |l| l.baseline);
     ((f64::from(x) + dx, f64::from(baseline) + dy), layout)
+}
+
+fn wrapped(document: &TextDocument, words: &str) -> String {
+    let mut chars: Vec<char> = words.chars().collect();
+    if document.paragraph.box_width > 0.0 {
+        let laid = lumit_text::layout(&TextBlock::of(document, words), false);
+        for line in laid.lines.iter().skip(1).rev() {
+            match line.start.checked_sub(1).and_then(|k| chars.get_mut(k)) {
+                Some(before) if before.is_whitespace() => *before = '\n',
+                Some(_) if line.start < chars.len() => chars.insert(line.start, '\n'),
+                _ => {}
+            }
+        }
+    }
+    chars
+        .into_iter()
+        .map(|ch| if ch == '\n' { '\r' } else { ch })
+        .collect()
 }
 
 #[must_use]
@@ -384,7 +417,7 @@ pub fn document(
         .iter()
         .map(|(said, lt)| {
             let mut s = Map::new();
-            s.insert("t".into(), Value::from(said.text.replace('\n', "\r")));
+            s.insert("t".into(), Value::from(wrapped(document, &said.text)));
             s.insert("s".into(), c.fmt.num(document.size, Class::Px));
             s.insert("f".into(), Value::from(font_name.clone()));
             s.insert("j".into(), Value::from(j));
@@ -403,7 +436,9 @@ pub fn document(
             if caps > 0 {
                 s.insert("ca".into(), Value::from(caps));
             }
-            s.insert("fc".into(), c.fmt.nums(&fc, Class::Unit));
+            if style.fill_on {
+                s.insert("fc".into(), c.fmt.nums(&fc, Class::Unit));
+            }
             if style.stroke_on && style.stroke_width > 0.0 {
                 let sc = style.stroke.0.map(f64::from);
                 s.insert(

@@ -1,6 +1,20 @@
 use lumit_core::text::GlyphXform;
 
-use crate::{styled, BlockLayout, TextBlock};
+use crate::{layout, styled, vertical, BlockLayout, TextBlock};
+
+#[must_use]
+pub fn room(block: &TextBlock<'_>) -> [f64; 2] {
+    let at = |animated: bool| {
+        let laid = layout(block, animated);
+        let first = laid.lines.first()?;
+        let left = first.carets.first().copied()?;
+        Some(vertical::point(block.paragraph, first.baseline, left, 0.0))
+    };
+    match at(true).zip(at(false)) {
+        Some(([x, y], [x0, y0])) => [x - x0, y - y0].map(f64::from),
+        None => [0.0; 2],
+    }
+}
 
 #[must_use]
 pub fn tracked(
@@ -37,4 +51,70 @@ pub fn tracked(
         }
     }
     Some(out)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use lumit_core::anim::Property;
+    use lumit_core::model::{LinearColour, TextDocument};
+    use lumit_core::text::{orientation::TextOrientation, TextAnimator};
+
+    use super::*;
+
+    #[test]
+    fn animated_words_are_measured_and_outlined_where_they_are_drawn() {
+        for orientation in [TextOrientation::default(), TextOrientation::Vertical] {
+            let mut document = TextDocument {
+                text: "HEH".into(),
+                expression: None,
+                keys: None,
+                number: None,
+                size: 40.0,
+                fill: LinearColour([1.0; 4]),
+                path: None,
+                path_offset: Property::zero(),
+                animators: vec![TextAnimator::new("A")],
+                captions: None,
+                style: Box::default(),
+                paragraph: Default::default(),
+                extra: serde_json::Map::new(),
+            };
+            document.paragraph.orientation = orientation;
+            let block = TextBlock::of(&document, "HEH");
+            let xforms = vec![GlyphXform::default(); 3];
+            let drawn = crate::rasterise(&block, &xforms);
+            let w = drawn.width as usize;
+            let ink: Vec<(usize, usize)> = (0..w * drawn.height as usize)
+                .filter(|i| drawn.rgba[i * 4 + 3] > 127)
+                .map(|i| (i % w, i / w))
+                .collect();
+            let least = |f: fn(&(usize, usize)) -> usize| ink.iter().map(f).min().unwrap() as f64;
+            let most = |f: fn(&(usize, usize)) -> usize| ink.iter().map(f).max().unwrap() as f64;
+            let seen = [least(|p| p.0), least(|p| p.1), most(|p| p.0), most(|p| p.1)];
+
+            let [x0, y0, x1, y1] = crate::words_box(&document, "HEH").unwrap();
+            assert!(
+                x0 <= seen[0] + 1.0 && y0 <= seen[1] + 1.0 && x1 >= seen[2] && y1 >= seen[3],
+                "{:?} round {seen:?}",
+                [x0, y0, x1, y1]
+            );
+            assert!(
+                seen[0] - x0 < 40.0 && seen[1] - y0 < 40.0,
+                "{x0} {y0} {seen:?}"
+            );
+
+            let items = crate::shape_items(&block, None, 0.0);
+            let (x0, y0, ..) = lumit_core::shape::contents_bounds(&items, 0.0).unwrap();
+            let [dx, dy] = room(&block);
+            assert!(
+                (x0 + dx - seen[0]).abs() < 1.5,
+                "{x0} and {dx} for {seen:?}"
+            );
+            assert!(
+                (y0 + dy - seen[1]).abs() < 1.5,
+                "{y0} and {dy} for {seen:?}"
+            );
+        }
+    }
 }

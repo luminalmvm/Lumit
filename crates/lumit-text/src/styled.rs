@@ -26,7 +26,7 @@ mod axes;
 mod bidi;
 mod columns;
 mod ink;
-mod plate;
+pub(crate) mod plate;
 pub(crate) mod reach;
 mod shape;
 pub(crate) mod window;

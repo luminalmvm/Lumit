@@ -146,3 +146,51 @@ fn a_caption_layers_captions_are_exported() {
     assert!(svg.contains("<path"), "{svg}");
     assert!(svg.contains("translate(10,60)"), "{svg}");
 }
+
+#[test]
+fn a_text_layers_background_and_box_are_exported() {
+    let mut document = words(Vec::new());
+    document.style.plate_on = true;
+    document.style.plate = LinearColour([1.0, 0.0, 0.0, 1.0]);
+    let (title, _) = exported(document.clone(), TextMode::Shapes);
+    let groups = title["shapes"].as_array().unwrap();
+    assert_eq!(groups.len(), 6, "{groups:?}");
+    let lowest = groups[5]["it"].as_array().unwrap();
+    let kinds: Vec<&str> = lowest.iter().map(|i| i["ty"].as_str().unwrap()).collect();
+    assert!(kinds.contains(&"rc") || kinds.contains(&"sh"), "{kinds:?}");
+    let fill = lowest.iter().find(|i| i["ty"] == "fl").unwrap();
+    assert_eq!(fill["c"]["k"][0], 1);
+    assert_eq!(fill["c"]["k"][1], 0);
+
+    let title = base_layer(
+        "Title".into(),
+        LayerKind::Text {
+            document: document.clone(),
+        },
+        r(1.0),
+        TransformGroup::default(),
+    );
+    let main = comp("Main", 400, 400, 1, vec![title]);
+    let id = main.id;
+    let mut doc = Document::new();
+    doc.items.push(ProjectItem::Composition(main.into()));
+    let settings = Settings {
+        format: crate::settings::Format::Svg,
+        ..Settings::default()
+    };
+    let out = crate::export(&Arc::new(doc), id, &settings, &Stills).unwrap();
+    let svg = String::from_utf8(out.bytes).unwrap().to_lowercase();
+    assert!(svg.contains("#f00") || svg.contains("#ff0000"), "{svg}");
+
+    document.style.plate_on = false;
+    document.style.fill_on = false;
+    document.style.stroke_on = true;
+    document.text = "one two three four".into();
+    document.paragraph.box_width = 90.0;
+    let (title, _) = exported(document, TextMode::Text);
+    let said = &title["t"]["d"]["k"][0]["s"];
+    let lines = said["t"].as_str().unwrap();
+    assert!(lines.contains('\r'), "{lines:?}");
+    assert_eq!(lines.replace('\r', " "), "one two three four");
+    assert!(said.get("fc").is_none());
+}

@@ -54,8 +54,14 @@ pub(super) fn path(
                 .path
                 .map(|id| mask_path_at(&layer.masks, Some(id), false, lt))
                 .filter(|p| !p.is_empty());
+            let block = lumit_text::TextBlock::of(document, &words);
+            let [rx, ry] = if document.animators.is_empty() || spine.is_some() {
+                [0.0; 2]
+            } else {
+                lumit_text::spacing::room(&block)
+            };
             let items = lumit_text::shape_items(
-                &lumit_text::TextBlock::of(document, &words),
+                &block,
                 spine.as_ref(),
                 document.path_offset.value_at(lt) as f32,
             );
@@ -65,8 +71,8 @@ pub(super) fn path(
             // Words an expression gives sit where the typed words' side was.
             if let Some((x0, y0, ..)) = lumit_core::shape::contents_bounds(&items, lt) {
                 for p in &mut run.points {
-                    p[0] += (x0 + dx) as f32;
-                    p[1] += (y0 + dy) as f32;
+                    p[0] += (x0 + dx + rx) as f32;
+                    p[1] += (y0 + dy + ry) as f32;
                 }
             }
             run
