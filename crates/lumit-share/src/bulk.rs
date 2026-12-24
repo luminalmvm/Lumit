@@ -272,6 +272,7 @@ struct Taking {
     peer: u32,
     path: PathBuf,
     file: Option<File>,
+    landing: bool,
     done: u64,
     total: u64,
     most: u64,
@@ -577,6 +578,7 @@ impl Hub {
             peer,
             path,
             file: None,
+            landing: false,
             done: have,
             total: 0,
             told: Instant::now(),
@@ -640,18 +642,7 @@ impl Hub {
         if sends.is_ok() && makes.is_ok() {
             // What was being taken when the last link dropped is asked for
             // again from where it stopped, and what waited for a link too.
-            let again: Vec<Wanted> = {
-                let mut taking = self.taking.lock();
-                let mine: Vec<u64> = taking
-                    .iter()
-                    .filter(|(_, t)| t.peer == peer)
-                    .map(|(request, _)| *request)
-                    .collect();
-                mine.iter()
-                    .filter_map(|request| taking.remove(request))
-                    .map(|t| t.wanted)
-                    .collect()
-            };
+            let again = self.put_down(peer);
             let waited = if self.host && !self.patient {
                 Vec::new()
             } else {
@@ -686,18 +677,7 @@ impl Hub {
     /// what it was owed is let go of.
     fn dropped(self: &Arc<Self>, peer: u32) {
         self.owed.lock().retain(|o| o.peer != peer);
-        let lost: Vec<Wanted> = {
-            let mut taking = self.taking.lock();
-            let mine: Vec<u64> = taking
-                .iter()
-                .filter(|(_, t)| t.peer == peer)
-                .map(|(request, _)| *request)
-                .collect();
-            mine.iter()
-                .filter_map(|request| taking.remove(request))
-                .map(|t| t.wanted)
-                .collect()
-        };
+        let lost = self.put_down(peer);
         let waited = if self.patient {
             Vec::new()
         } else {
@@ -710,6 +690,18 @@ impl Hub {
                 self.refuse(&wanted);
             }
         }
+    }
+
+    fn put_down(&self, peer: u32) -> Vec<Wanted> {
+        let mut taking = self.taking.lock();
+        let mine: Vec<u64> = taking
+            .iter()
+            .filter(|(_, t)| t.peer == peer && !t.landing)
+            .map(|(request, _)| *request)
+            .collect();
+        mine.iter()
+            .filter_map(|request| Some(taking.remove(request)?.wanted))
+            .collect()
     }
 
     fn refuse(&self, wanted: &Wanted) {
@@ -929,6 +921,7 @@ impl Hub {
             let Some(t) = taking.get_mut(&request).filter(|t| t.peer == peer) else {
                 return true;
             };
+            t.landing = true;
             Taking {
                 wanted: t.wanted.clone(),
                 path: t.path.clone(),
