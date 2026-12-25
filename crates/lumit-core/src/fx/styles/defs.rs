@@ -1,15 +1,7 @@
 //! The nine style declarations (docs/impl/layer-styles.md §1's parameter
 //! table), in §2's painting order.
 //!
-//! **In plain terms.** Nine little control panels, written the way every effect
-//! in the catalogue is written, so that keyframes, expressions, drivers, undo
-//! and the panel widgets all arrive with them and none of it had to be built
-//! twice. **Seven of the nine render** (§8): Drop shadow, Outer glow, Gradient
-//! overlay, Colour overlay, Inner glow, Inner shadow and Stroke. Satin and Bevel
-//! and emboss are declared but not rendered in v1, so that an imported project
-//! keeps its data and no file ever has to migrate when their kernels land.
-//!
-//! Four of the seven are **one kernel** — the drop-shadow core, generalised.
+//! Four of them are **one kernel** — the drop-shadow core, generalised.
 //! Outer glow is that kernel at zero offset; Inner shadow is it reading the
 //! inverted alpha and compositing inside the shape; Inner glow is the inner
 //! shadow at zero offset, with the Centre source declining the inversion. That
@@ -83,13 +75,9 @@ pub struct DropShadowStyle {
     #[dial(default = 135.0, step = 15.0)]
     pub direction: f32,
 
-    /// How far the shadow slides, px@comp.
     #[slider(min = 0.0, max = 500.0, default = 12.0, hard_min = 0.0, unit = Px)]
     pub distance: f32,
 
-    /// The gaussian half-width the shape is softened by, px@comp. Independent of
-    /// Distance on purpose: a shadow can be moved without changing how sharp it
-    /// is, which is what animating one usually wants.
     #[slider(min = 0.0, max = 250.0, default = 8.0, hard_min = 0.0, unit = Px)]
     pub softness: f32,
 
@@ -133,10 +121,6 @@ pub struct DropShadowStyle {
 impl DropShadowStyle {
     /// The bundle both render paths consume — the Drop shadow effect's own
     /// bundle, generalised (docs/impl/layer-styles.md §4).
-    ///
-    /// The one trigonometric pair is spent here, host-side, so neither render
-    /// path evaluates a sine; `sin θ, −cos θ` is "from straight up, clockwise"
-    /// on a raster whose y grows downward.
     #[must_use]
     pub fn packed(self) -> cpu::DropShadowParams {
         let theta = self.direction.to_radians();
@@ -184,9 +168,6 @@ impl EffectDef for DropShadowStyleDef {
     category = Stylise,
     cost = Trivial,
     roi = Exact,
-    // `colour · a` IS the premultiplied form of "this colour at this coverage",
-    // and the source colour is never read, so there is no round trip to lose
-    // precision in (docs/08 §2.2).
     premultiplied = true,
     matte = false,
 )]
@@ -268,7 +249,6 @@ pub struct OuterGlow {
     )]
     pub opacity: f32,
 
-    /// The gaussian half-width the shape is softened by, px@comp.
     #[slider(min = 0.0, max = 250.0, default = 12.0, hard_min = 0.0, unit = Px)]
     pub softness: f32,
 
@@ -496,11 +476,9 @@ pub struct Satin {
     #[dial(default = 135.0, step = 15.0)]
     pub direction: f32,
 
-    /// How far they are thrown, px@comp.
     #[slider(min = 0.0, max = 500.0, default = 11.0, hard_min = 0.0, unit = Px)]
     pub distance: f32,
 
-    /// The gaussian half-width the sheen is softened by, px@comp.
     #[slider(min = 0.0, max = 250.0, default = 14.0, hard_min = 0.0, unit = Px)]
     pub softness: f32,
 
@@ -555,7 +533,6 @@ pub struct InnerGlow {
     )]
     pub opacity: f32,
 
-    /// The gaussian half-width the glow is softened by, px@comp.
     #[slider(min = 0.0, max = 250.0, default = 12.0, hard_min = 0.0, unit = Px)]
     pub softness: f32,
 
@@ -656,15 +633,12 @@ pub struct InnerShadow {
     )]
     pub opacity: f32,
 
-    /// Where the light is coming from, degrees, from straight up and clockwise.
     #[dial(default = 135.0, step = 15.0)]
     pub direction: f32,
 
-    /// How far the shadow slides inward, px@comp.
     #[slider(min = 0.0, max = 500.0, default = 8.0, hard_min = 0.0, unit = Px)]
     pub distance: f32,
 
-    /// The gaussian half-width the shape is softened by, px@comp.
     #[slider(min = 0.0, max = 250.0, default = 8.0, hard_min = 0.0, unit = Px)]
     pub softness: f32,
 
@@ -765,7 +739,6 @@ pub struct StrokeStyle {
     )]
     pub opacity: f32,
 
-    /// How thick the stroke is, px@comp.
     #[slider(min = 0.0, max = 250.0, default = 3.0, hard_min = 0.0, unit = Px)]
     pub size: f32,
 
@@ -870,7 +843,6 @@ pub struct BevelEmboss {
     #[choice(options = ["Up", "Down"], default = 0)]
     pub direction: u32,
 
-    /// How wide the relief band is, px@comp.
     #[slider(min = 0.0, max = 250.0, default = 5.0, hard_min = 0.0, unit = Px)]
     pub size: f32,
 
@@ -878,7 +850,6 @@ pub struct BevelEmboss {
     #[slider(min = 0.0, max = 250.0, default = 0.0, hard_min = 0.0, unit = Px)]
     pub softness: f32,
 
-    /// Where the light is coming from, degrees, from straight up and clockwise.
     #[dial(default = 135.0, step = 15.0)]
     pub angle: f32,
 
@@ -887,7 +858,6 @@ pub struct BevelEmboss {
     #[slider(min = 0.0, max = 90.0, default = 30.0, hard_min = 0.0, hard_max = 90.0)]
     pub altitude: f32,
 
-    /// The colour of the lit face, scene-linear.
     #[colour(label = "Highlight colour", default = [1.0, 1.0, 1.0, 1.0], max = 4.0)]
     pub highlight_colour: [f32; 4],
 
@@ -902,7 +872,6 @@ pub struct BevelEmboss {
     )]
     pub highlight_opacity: f32,
 
-    /// The colour of the shaded face, scene-linear.
     #[colour(label = "Shadow colour", default = [0.0, 0.0, 0.0, 1.0], max = 4.0)]
     pub shadow_colour: [f32; 4],
 

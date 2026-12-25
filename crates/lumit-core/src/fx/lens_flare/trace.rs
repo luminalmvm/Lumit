@@ -141,13 +141,7 @@ struct Hit {
 
 /// Intersect a ray with one surface: flat plane
 /// at the vertex z, else ray–sphere picking the intersection closest to the
-/// vertex. The clear semi-aperture clips with a 10% skirt: rays inside it
-/// stay formally alive (the housing feather zeroes their weight), so quads
-/// at a housing boundary fade instead of dying corner-by-corner — a
-/// frame-filling defocused ghost otherwise shows its cull boundary as giant
-/// staircase rectangles. Returns (hit position, normal opposing the ray) or
-/// None. `semi_ap` is passed separately so the f-stop can scale the stop
-/// surface without touching the table.
+/// vertex.
 // The negated comparisons are deliberate: `!(t > eps)` is false for NaN, so
 // a degenerate ray reads as dead instead of propagating NaN (the
 // guard style the WGSL twin mirrors).
@@ -311,8 +305,8 @@ pub fn starburst_field(light: [f32; 2], aspect_h_over_w: f32) -> (f32, f32) {
 /// start (mm), `dir` the unit beam direction; the ray transmits through every
 /// surface except the path's bounces, where it reflects (weight × R;
 /// transmits weight × (1−R)). Returns the sensor landing (mm, y up) and the
-/// accumulated Fresnel weight. A two-bounce path — `[a, b, NO_BOUNCE,
-/// NO_BOUNCE]` — executes exactly the statements it always did.
+/// accumulated Fresnel weight. A two-bounce path is `[a, b, NO_BOUNCE,
+/// NO_BOUNCE]`.
 #[allow(clippy::too_many_arguments)]
 // Negated comparisons deliberate: NaN reads as dead (see `intersect`).
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
@@ -492,8 +486,7 @@ pub fn trace_leans<const N: usize>(
     }
     // Phase 3: forward through a+1.., reflecting at c if the path has a
     // third bounce. Without one `end3` is n and `c_idx` the sentinel, which
-    // no surface index can equal — so a two-bounce path runs the original
-    // phase 3 statement for statement.
+    // no surface index can equal.
     let end3 = if four { c_idx + 1 } else { n };
     for (s_idx, s) in surfs.iter().enumerate().take(end3).skip(a_idx + 1) {
         step(&mut ray, s, ior_at(s), s_idx == c_idx)?;

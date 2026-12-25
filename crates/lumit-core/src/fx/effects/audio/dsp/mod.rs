@@ -3,11 +3,8 @@
 //!
 //! # In plain terms
 //!
-//! Fifteen effects want the same eight things: dB to a multiplier, a ramp
-//! that stops a knob clicking, a biquad, a delay line, an LFO, a level
-//! follower, a filter that can be swept, and a way to run a waveshaper at
-//! four times the rate. Each is written once here so the effects stay short
-//! and one fix reaches all of them.
+//! Each is written once here so the effects stay short and one fix reaches all
+//! of them.
 //!
 //! Three rules hold in every file. Samples are `f32` and coefficients are
 //! `f64`, so a long recursion does not lose its low end. Nothing allocates

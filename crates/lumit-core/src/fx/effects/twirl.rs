@@ -1,9 +1,5 @@
 //! Twirl (docs/08 §3.51): the picture wrung round a point — AE's Twirl.
 //!
-//! **In plain terms.** Inside a circle the picture is turned, most at the middle
-//! and not at all at the rim, so straight lines become spirals. Angle says how
-//! hard, Radius how wide the circle is, Centre where it sits.
-//!
 //! The twist eases out toward the rim rather than stopping dead, which is why a
 //! twirl blends into the untouched picture instead of leaving a visible ring.
 
@@ -21,8 +17,6 @@ use lumit_fx_macros::Effect;
     cost = Cheap,
     roi = FullFrame,
     premultiplied = true,
-    // The matte scales the displacement, inside the kernel (the owner's rule
-    // for mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
         "scales Angle per pixel: white twirls the full Angle, grey less, black \
@@ -36,9 +30,7 @@ pub struct Twirl {
     #[dial(default = 90.0, step = 15.0)]
     pub angle: f32,
 
-    /// How wide the twirled circle is, px@comp (§2.3). Declared `Px`, so the
-    /// resolve step scales it to the raster in play and a Half-resolution
-    /// preview twirls the same part of the picture as the export.
+    /// How wide the twirled circle is, px@comp (§2.3).
     #[slider(
         min = 0.0,
         max = 2000.0,
@@ -49,13 +41,9 @@ pub struct Twirl {
     pub radius: f32,
 
     /// px@comp: where the twirl's middle sits (point parameters are pixels).
-    /// The schema default is a nominal 1080p centre;
-    /// [`instantiate_for_raster`](crate::fx::builtins::instantiate_for_raster) centres a
-    /// fresh instance on the actual comp.
     #[slider(label = "Centre X", min = 0.0, max = 3840.0, default = 960.0, unit = Px)]
     pub centre_x: f32,
 
-    /// px@comp; see [`centre_x`](Self::centre_x).
     #[slider(label = "Centre Y", min = 0.0, max = 2160.0, default = 540.0, unit = Px)]
     pub centre_y: f32,
 
@@ -78,11 +66,7 @@ pub struct Twirl {
 }
 
 impl Twirl {
-    /// The bundle both kernels consume (docs/impl/effect-registry.md §2.4). The
-    /// radius arrives as a reciprocal so the kernel runs no division; the angle
-    /// stays an angle, because it is multiplied by a per-pixel falloff before
-    /// any trigonometry is taken and so cannot be turned into a host-computed
-    /// cosine/sine pair (§3.51's third note).
+    /// The bundle both kernels consume (docs/impl/effect-registry.md §2.4).
     #[must_use]
     pub fn packed(self) -> cpu::TwirlParams {
         let radius = self.radius.max(0.0);

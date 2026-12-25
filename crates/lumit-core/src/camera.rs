@@ -444,8 +444,6 @@ pub struct Eye {
     pub point_of_interest: Option<(f64, f64, f64)>,
 }
 
-/// How a camera or a light is read in a parent's space, which has no turn
-/// of its own to give it when the parent is stretched.
 impl Place {
     /// A turn made in this space, as the comp sees it. A camera has no scale,
     /// so a stretched space is squared up, forward first: the camera still

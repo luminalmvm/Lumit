@@ -12,10 +12,6 @@
 //! Pure, and on any clock: the words' times can be a footage item's source
 //! time, a layer's time or a composition's, and the captions come back on the
 //! same one. Cut's transcript export calls this too.
-//!
-//! # Thread role and contract
-//!
-//! Pure functions over borrowed words. No IO, no clocks, no threads.
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

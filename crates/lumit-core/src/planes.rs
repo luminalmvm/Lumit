@@ -2,12 +2,9 @@
 //! effects ask a model for a plane, what they ask for, and the per-frame stamp
 //! that decides which cached pictures an edit throws away.
 //!
-//! # In plain terms
-//!
-//! Some effects here hand a frame to a trained model and get a plane back: how
-//! far away every pixel is, or how much of each pixel is the subject. The plane
-//! is not in the project file. It is worked out by a background analysis, kept
-//! in a cache folder, and thrown away without loss, exactly as a roto matte is.
+//! The plane is not in the project file. It is worked out by a background
+//! analysis, kept in a cache folder, and thrown away without loss, exactly as a
+//! roto matte is.
 //!
 //! What this file holds is the document's side of that: the rows the analysis
 //! reads, and one hash saying what a frame's plane is a function of, so a frame
