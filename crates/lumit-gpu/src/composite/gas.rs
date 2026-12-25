@@ -78,6 +78,7 @@ impl Paced<'_> {
 impl Compositor {
     pub(super) fn gas_tiles(
         &self,
+        ctx: &GpuContext,
         size: (u32, u32),
         gas: Option<&Gas>,
         marches: usize,
@@ -85,7 +86,10 @@ impl Compositor {
         if gas.is_none_or(|g| g.ahead()) || marches == 0 {
             return vec![[0, 0, size.0, size.1]];
         }
-        tiles(size, self.gases.pace.each(marches as u64))
+        tiles(
+            size,
+            self.gases.pace.each(ctx.unified_memory, marches as u64),
+        )
     }
 
     pub(super) fn gas_soft(&self, ctx: &GpuContext, gas: &Gas) -> &Soft {
@@ -371,7 +375,8 @@ impl Compositor {
             let wide = (room / u64::from(tall)).max(16).min(u64::from(w - x)) as u32;
             let first = std::mem::take(&mut fresh);
             run.timed(ctx, u64::from(wide) * u64::from(tall) * marches, || {
-                for (k, [ax, ay, w, h]) in sent((wide, tall), marches).into_iter().enumerate() {
+                let jobs = sent((wide, tall), ctx.unified_memory, marches);
+                for (k, [ax, ay, w, h]) in jobs.into_iter().enumerate() {
                     let mut encoder = ctx.encoder("composite-gas-base");
                     let mut pass = paced.pass(&mut encoder, first && k == 0);
                     pass.set_scissor_rect(left + x + ax, top + y + ay, w, h);

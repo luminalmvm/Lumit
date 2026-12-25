@@ -1,7 +1,8 @@
 use crate::GpuContext;
 use std::sync::{Mutex, PoisonError};
 
-const MOST_AT_ONCE: u64 = 1 << 16;
+const MOST_SHARED: u64 = 1 << 16;
+const MOST_DISCRETE: u64 = 1 << 18;
 const TARGET: f32 = 0.05;
 const LONGEST: f32 = 0.4;
 const GROWTH: u64 = 4;
@@ -65,8 +66,8 @@ impl Pace {
         }
     }
 
-    pub(crate) fn each(&self, marches: u64) -> u64 {
-        (self.units().min(MOST_AT_ONCE) / marches.max(1)).max(256)
+    pub(crate) fn each(&self, shared: bool, marches: u64) -> u64 {
+        (self.units().min(most_at_once(shared)) / marches.max(1)).max(256)
     }
 
     pub(crate) fn run(&self) -> Run<'_> {
@@ -129,8 +130,16 @@ impl Run<'_> {
     }
 }
 
-pub(crate) fn sent(size: (u32, u32), marches: u64) -> Vec<[u32; 4]> {
-    tiles(size, (MOST_AT_ONCE / marches.max(1)).max(256))
+fn most_at_once(shared: bool) -> u64 {
+    if shared {
+        MOST_SHARED
+    } else {
+        MOST_DISCRETE
+    }
+}
+
+pub(crate) fn sent(size: (u32, u32), shared: bool, marches: u64) -> Vec<[u32; 4]> {
+    tiles(size, (most_at_once(shared) / marches.max(1)).max(256))
 }
 
 pub(crate) fn tiles((w, h): (u32, u32), each: u64) -> Vec<[u32; 4]> {
@@ -193,13 +202,14 @@ mod tests {
             run.took(run.next(), run.next() as f32 * 1e-12);
         }
         assert!(run.next() > 1920 * 1080);
-        for marches in [1, 4, 16] {
-            let jobs = sent((1920, 1080), marches);
-            let most = jobs.iter().map(|t| u64::from(t[2]) * u64::from(t[3]));
-            assert!(most.max().unwrap_or(0) * marches <= MOST_AT_ONCE);
+        for (shared, cap) in [(true, 65_536), (false, 262_144)] {
+            for marches in [1, 4, 16] {
+                let jobs = sent((1920, 1080), shared, marches);
+                let most = jobs.iter().map(|t| u64::from(t[2]) * u64::from(t[3]));
+                assert!(most.max().unwrap_or(0) * marches <= cap);
+                assert!(pace.each(shared, marches) * marches <= cap);
+            }
         }
-        assert!(pace.each(1) <= MOST_AT_ONCE);
-        assert!(pace.each(4) * 4 <= MOST_AT_ONCE);
     }
 
     #[test]
