@@ -73,6 +73,7 @@ import 'api/layer/clip_transform.dart';
 import 'api/layer/editorial_clips.dart';
 import 'api/layer/property_edit.dart';
 import 'api/layer/puppet.dart';
+import 'api/layer_source.dart';
 import 'api/lens.dart';
 import 'api/library.dart';
 import 'api/mixer.dart';
@@ -2657,6 +2658,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeSolvedRow dco_decode_bridge_solved_row(dynamic raw);
 
   @protected
+  BridgeSourceChoice dco_decode_bridge_source_choice(dynamic raw);
+
+  @protected
   BridgeSourceMap dco_decode_bridge_source_map(dynamic raw);
 
   @protected
@@ -3461,6 +3465,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   List<BridgeSolvedRow> dco_decode_list_bridge_solved_row(dynamic raw);
 
   @protected
+  List<BridgeSourceChoice> dco_decode_list_bridge_source_choice(dynamic raw);
+
+  @protected
   List<BridgeSourceRate> dco_decode_list_bridge_source_rate(dynamic raw);
 
   @protected
@@ -3621,10 +3628,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   List<(BridgeTransformProp, String)>
       dco_decode_list_record_bridge_transform_prop_string(dynamic raw);
-
-  @protected
-  List<(ItemReference, String)> dco_decode_list_record_item_reference_string(
-      dynamic raw);
 
   @protected
   List<(String, String)> dco_decode_list_record_string_string(dynamic raw);
@@ -4309,9 +4312,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   (double, int) dco_decode_record_f_64_u_32(dynamic raw);
-
-  @protected
-  (ItemReference, String) dco_decode_record_item_reference_string(dynamic raw);
 
   @protected
   (LayerReference, UuidValue) dco_decode_record_layer_reference_uuid(
@@ -7190,6 +7190,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeSolvedRow sse_decode_bridge_solved_row(SseDeserializer deserializer);
 
   @protected
+  BridgeSourceChoice sse_decode_bridge_source_choice(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeSourceMap sse_decode_bridge_source_map(SseDeserializer deserializer);
 
   @protected
@@ -8170,6 +8174,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<BridgeSourceChoice> sse_decode_list_bridge_source_choice(
+      SseDeserializer deserializer);
+
+  @protected
   List<BridgeSourceRate> sse_decode_list_bridge_source_rate(
       SseDeserializer deserializer);
 
@@ -8367,10 +8375,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   List<(BridgeTransformProp, String)>
       sse_decode_list_record_bridge_transform_prop_string(
           SseDeserializer deserializer);
-
-  @protected
-  List<(ItemReference, String)> sse_decode_list_record_item_reference_string(
-      SseDeserializer deserializer);
 
   @protected
   List<(String, String)> sse_decode_list_record_string_string(
@@ -9141,10 +9145,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   (double, int) sse_decode_record_f_64_u_32(SseDeserializer deserializer);
-
-  @protected
-  (ItemReference, String) sse_decode_record_item_reference_string(
-      SseDeserializer deserializer);
 
   @protected
   (LayerReference, UuidValue) sse_decode_record_layer_reference_uuid(
@@ -12214,6 +12214,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeSolvedRow self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_source_choice(
+      BridgeSourceChoice self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_source_map(
       BridgeSourceMap self, SseSerializer serializer);
 
@@ -13233,6 +13237,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       List<BridgeSolvedRow> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_bridge_source_choice(
+      List<BridgeSourceChoice> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_bridge_source_rate(
       List<BridgeSourceRate> self, SseSerializer serializer);
 
@@ -13437,10 +13445,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_list_record_bridge_transform_prop_string(
       List<(BridgeTransformProp, String)> self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_list_record_item_reference_string(
-      List<(ItemReference, String)> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_record_string_string(
@@ -14187,10 +14191,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_record_f_64_u_32(
       (double, int) self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_record_item_reference_string(
-      (ItemReference, String) self, SseSerializer serializer);
 
   @protected
   void sse_encode_record_layer_reference_uuid(

@@ -72,5 +72,23 @@ void main() {
       expect(service.entries, isEmpty,
           reason: 'nothing is fetched until the button is pressed');
     });
+
+    testWidgets('plugins that never answered can be asked again',
+        (tester) async {
+      final service = (await open(tester)).extensions;
+      final again = find.byKey(const ValueKey('settings-plugins-scan-again'));
+      await tester.scrollUntilVisible(again, 200,
+          scrollable: find.byType(Scrollable).last);
+      expect(tester.widget<HouseButton>(again).onPressed, isNotNull);
+
+      service
+        ..silentPlugins = 2
+        ..scanningPlugins = true;
+      await tester.runAsync(service.refresh);
+      await tester.pumpAndSettle();
+      expect(find.text("2 plugin files aren't answering"), findsOneWidget);
+      expect(tester.widget<HouseButton>(again).onPressed, isNull,
+          reason: 'one scan at a time');
+    });
   });
 }

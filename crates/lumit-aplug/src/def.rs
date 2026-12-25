@@ -584,7 +584,7 @@ impl AudioHost for BrokerHost {
                     output,
                     events,
                     at,
-                    LOOKAHEAD_MARGIN,
+                    self.margin,
                 )
             })
             .map_err(HostError::Failed)

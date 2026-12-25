@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::{shader_source, GpuGas};
+use crate::own_shader::OwnShaders;
 use bytemuck::Zeroable;
 use wgpu::util::DeviceExt;
 
@@ -40,7 +41,7 @@ fn run(entry: &str, rays: &[[f32; 8]], extra: &[(u32, &[u8])]) -> Option<Vec<f32
     let tail = format!("{HEAD}{}{ENTRIES}", bake.replace(EDGE, &counted));
     let source = shader_source("", &tail).replace("@group(1)", "@group(0)");
     let device = &ctx.device;
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    let module = device.own_shader(wgpu::ShaderModuleDescriptor {
         label: Some("cloud-cache-ray"),
         source: wgpu::ShaderSource::Wgsl(source.into()),
     });

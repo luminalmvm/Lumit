@@ -663,6 +663,8 @@ pub struct Encoder {
 
 #[cfg(not(target_arch = "wasm32"))]
 mod writer;
+#[cfg(not(target_arch = "wasm32"))]
+mod card;
 
 #[cfg(not(target_arch = "wasm32"))]
 fn write_video_frame(

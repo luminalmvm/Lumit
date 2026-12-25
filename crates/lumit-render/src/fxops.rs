@@ -289,7 +289,7 @@ pub struct FxCache {
     pins: std::collections::HashMap<u128, Tex>,
     carried: std::collections::HashMap<u128, Tex>,
     ahead: std::collections::HashMap<u128, Tex>,
-    ahead_bytes: usize,
+    ahead_meta: nested::AheadMeta,
     in_frame: Option<nested::InFrame>,
     /// The planes tier's uploaded textures, by (effect instance, source
     /// frame, run) (docs/impl/addons.md §6.1).
@@ -329,7 +329,7 @@ impl FxCache {
             pins: std::collections::HashMap::new(),
             carried: std::collections::HashMap::new(),
             ahead: std::collections::HashMap::new(),
-            ahead_bytes: 0,
+            ahead_meta: nested::AheadMeta::default(),
             in_frame: None,
             planes: std::collections::HashMap::new(),
             runs: 0,
@@ -350,6 +350,7 @@ impl FxCache {
     pub fn account_against(&mut self, ledger: std::sync::Arc<lumit_budget::Ledger>) {
         self.slice
             .account_against(std::sync::Arc::clone(&ledger), lumit_budget::Tier::Vram);
+        self.ahead_meta.ledger = Some(ledger.clone());
         self.lru.account_against(ledger, lumit_budget::Tier::Vram);
     }
 
@@ -404,7 +405,7 @@ impl FxCache {
         self.pins.clear();
         self.carried.clear();
         self.ahead.clear();
-        self.ahead_bytes = 0;
+        self.ahead_meta.empty();
         // The planes as well: a user who asked for an empty cache meant all of
         // it, and these are textures on the card like any other.
         self.planes.clear();
@@ -436,7 +437,7 @@ impl FxCache {
         let carried = !self.carried.is_empty() || !self.ahead.is_empty();
         self.carried.clear();
         self.ahead.clear();
-        self.ahead_bytes = 0;
+        self.ahead_meta.empty();
         let sliced = self.slice.evict_cold_half();
         self.lru.evict_cold_half() || carried || sliced
     }
@@ -483,6 +484,7 @@ pub fn nested_texture_key(frame_key: u128, render_scale: f32, samples: u32) -> u
 }
 
 pub enum LayerInput {
+    Part(Tex,layer_input::Part),
     /// Nothing to read: the effect degrades to its labelled no-op.
     Absent,
     /// The effect's **own input** at its point in the stack. There is no
@@ -527,7 +529,7 @@ impl LayerInput {
             | LayerInput::EffectOutput(_)
             | LayerInput::EffectKey(_) => None,
             LayerInput::ThisLayer => Some(current),
-            LayerInput::Texture(t) | LayerInput::Depth(t, _) => Some(t),
+            LayerInput::Texture(t) | LayerInput::Depth(t, _) | LayerInput::Part(t,_) => Some(t),
         }
     }
 
@@ -541,7 +543,7 @@ impl LayerInput {
             | LayerInput::EffectOutput(_)
             | LayerInput::EffectKey(_) => false,
             // A late list is pictures nothing names yet.
-            LayerInput::Texture(_) | LayerInput::Depth(..) | LayerInput::Late => true,
+            LayerInput::Texture(_) | LayerInput::Depth(..) | LayerInput::Part(..) | LayerInput::Late => true,
             LayerInput::Several(list) => list.iter().any(|(l, _)| l.binds_a_picture()),
         }
     }
@@ -549,6 +551,7 @@ impl LayerInput {
 
 #[derive(Clone)]
 pub struct LayerPicture {
+    pub part: Option<layer_input::Part>,
     pub tex: Tex,
     /// The layer's own width and height, px at composition size. `None` for
     /// the effect's own input and for a picture nobody measured, which are
@@ -581,7 +584,7 @@ pub struct Side<'a> {
     /// points the op's stream holds. `None` leaves such a slot absent.
     pub late: Option<&'a dyn Fn(usize, usize) -> LayerInput>,
     pub neighbour: Option<&'a dyn Fn(i32) -> Option<Tex>>,
-    pub trimmed: bool,
+    pub most: Option<[u32;2]>,
 }
 
 impl Side<'static> {
@@ -591,7 +594,7 @@ impl Side<'static> {
         planes: &[],
         late: None,
         neighbour: None,
-        trimmed: false,
+        most: None,
     };
 }
 
@@ -804,7 +807,7 @@ pub fn run_ops(
     let missed_before = crate::gpufx::ofx::missed();
     let active_cache = cache.filter(|(store, _)| store.borrow().enabled());
     let refused_before = ctx.frames_undrawable();
-    let trims = side.trimmed && ops.iter().last().is_some_and(|op| op.def.spills());
+    let most = side.most.filter(|_| ops.iter().last().is_some_and(|op| op.def.spills()));
     let mut keys: Vec<Option<u128>> = active_cache.map_or_else(Vec::new, |(_, input_key)| {
         keys::op_keys(
             input_key,
@@ -822,8 +825,9 @@ pub fn run_ops(
             side,
         )
     });
-    if let Some(key) = keys.last_mut().filter(|_| trims) {
-        *key = key.map(|key| crate::cache::folded(b"trimmed/", key, &[]));
+    if let (Some(key), Some([across, down])) = (keys.last_mut(), most) {
+        let sides = [across.to_le_bytes(), down.to_le_bytes()].concat();
+        *key = key.map(|key| crate::cache::folded(b"trimmed/", key, &sides));
     }
     // The longest held prefix, found from the *last* op backwards.
 
@@ -1184,10 +1188,13 @@ pub fn run_ops(
         // is grown the way Tile grows it, so the ops after it run on the wider
         // one and the composite places it by its centre. Zero for every other
         // op, and nothing happens.
-        let [across, down] = if trims && i + 1 == ops.len() {
-            [0, 0]
-        } else {
-            spread_room(resolved.def, resolved.params, w, h, moved)
+        let [across, down] = match most.filter(|_| i + 1 == ops.len()) {
+            Some([0, 0]) => [0, 0],
+            Some(most) => {
+                let room = spread_room(resolved.def, resolved.params, w, h, moved);
+                [0, 1].map(|k| room[k].min(most[k].saturating_sub(moved[k])))
+            }
+            None => spread_room(resolved.def, resolved.params, w, h, moved),
         };
         if [across, down] != [0, 0] {
             w += across * 2;
@@ -1355,8 +1362,16 @@ pub fn run_ops(
                 _ => (w, h),
             };
             let fitted = |l: &LayerInput, size: Option<[f32; 2]>| {
+                let part = match l {
+                    LayerInput::Part(_, part) => Some(part.fitted(lw, lh)),
+                    _ => None,
+                };
                 l.texture(&tex).cloned().map(|t| LayerPicture {
-                    tex: lumit_gpu::fx::fit_centred(ctx, t, lw, lh),
+                    tex: match part {
+                        Some(_) => t,
+                        None => lumit_gpu::fx::fit_centred(ctx, t, lw, lh),
+                    },
+                    part,
                     size,
                     depth: matches!(l, LayerInput::Depth(..)),
                     scene: match l {

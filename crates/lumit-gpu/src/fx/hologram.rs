@@ -5,11 +5,12 @@
 //! shares. The panel's kernel comes lean (no wear, no maps), which most frames
 //! need, or full; once one is drawn, the other is built on a thread of its own.
 
+use crate::own_shader::OwnShaders as _;
 use crate::pipeline_cache::DevicePipelines as _;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
-use crate::GpuContext;
+use crate::{GpuContext};
 
 use super::holographic_foil::HOLOGRAPHIC_FOIL_ROWS;
 use super::lens_blur::{bind_layout, Slot};
@@ -91,7 +92,7 @@ fn compute(
         entry_point: Some(entry),
         compilation_options: wgpu::PipelineCompilationOptions {
             constants,
-            ..Default::default()
+            zero_initialize_workgroup_memory: false,
         },
         cache: None,
     })
@@ -111,7 +112,7 @@ fn pipeline_layout(
 
 impl HologramFx {
     pub(super) fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-hologram"),
             source: wgpu::ShaderSource::Wgsl(
                 super::at_depth(
@@ -208,7 +209,7 @@ impl HologramFx {
 
 impl Halver {
     pub(super) fn new(device: &wgpu::Device) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-hologram-mip"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../fx_hologram_mip.wgsl").into()),
         });

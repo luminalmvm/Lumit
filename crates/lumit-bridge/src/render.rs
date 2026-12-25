@@ -23,7 +23,10 @@ enum Slot {
     /// A live renderer, holding its GPU context, engines and decoder pool.
     /// Boxed: the renderer is far larger than the empty variants, so the enum
     /// stays small and moving it between states is a pointer move.
-    Ready(Box<lumit_render::headless::HeadlessRenderer>),
+    Ready(
+        Box<lumit_render::headless::HeadlessRenderer>,
+        web_time::Instant,
+    ),
 }
 
 static RENDERER: Mutex<Slot> = Mutex::new(Slot::Uninit);
@@ -131,25 +134,38 @@ pub(crate) fn with_ready<R>(
 ) -> Option<R> {
     let mut renderer = Acquired::take()?;
     let guard = &mut renderer.0;
-    if matches!(&*guard, Slot::Ready(renderer) if renderer.device_lost())
+    if matches!(&*guard, Slot::Ready(renderer, _) if renderer.device_lost())
         || matches!(&*guard, Slot::Failed(at) if at.elapsed() >= HARDWARE_RETRY)
     {
         *guard = Slot::Uninit;
     }
     if matches!(*guard, Slot::Uninit) {
         *guard = match lumit_render::headless::HeadlessRenderer::new() {
-            Ok(renderer) => Slot::Ready(Box::new(renderer)),
+            Ok(renderer) => Slot::Ready(Box::new(renderer), web_time::Instant::now()),
             Err(_) => Slot::Failed(web_time::Instant::now()),
         };
     }
-    let Slot::Ready(renderer) = guard else {
+    let Slot::Ready(renderer, used) = guard else {
         return None;
     };
     if let Some((vram, ram)) = lumit_budget::process::process_budgets() {
         renderer.set_memory_budgets(vram, ram);
         renderer.ledger().join_process();
     }
-    Some(f(renderer))
+    let made = f(renderer);
+    *used = web_time::Instant::now();
+    Some(made)
+}
+
+const UNUSED_FOR: std::time::Duration = std::time::Duration::from_secs(30);
+
+pub(crate) fn let_go_if_unused() {
+    let Ok(mut slot) = RENDERER.try_lock() else {
+        return;
+    };
+    if matches!(&*slot, Slot::Ready(_, used) if used.elapsed() >= UNUSED_FOR) {
+        *slot = Slot::Uninit;
+    }
 }
 /// One small still of `comp` at `frame`, composited at `scale` — the picture a
 /// project's welcome row carries.
@@ -443,6 +459,44 @@ mod tests {
              size is the registration storm this ladder exists to stop",
             rungs.len()
         );
+    }
+
+    #[test]
+    fn a_renderer_that_failed_to_build_is_tried_again() {
+        let slot = &super::RENDERER;
+        let failed = web_time::Instant::now()
+            .checked_sub(super::HARDWARE_RETRY)
+            .expect("the machine has been up ten seconds");
+        *slot.lock().unwrap_or_else(|e| e.into_inner()) = super::Slot::Failed(failed);
+        let _ = super::with_ready(|_| ());
+        assert!(
+            !matches!(
+                &*slot.lock().unwrap_or_else(|e| e.into_inner()),
+                super::Slot::Failed(at) if *at == failed
+            ),
+            "a failure older than the retry is built again"
+        );
+    }
+
+    #[test]
+    fn a_renderer_nobody_uses_is_let_go() {
+        if super::with_ready(|_| ()).is_none() {
+            return;
+        }
+        let slot = &super::RENDERER;
+        let mut held = slot.lock().unwrap_or_else(|e| e.into_inner());
+        let super::Slot::Ready(_, used) = &mut *held else {
+            return;
+        };
+        *used = web_time::Instant::now()
+            .checked_sub(super::UNUSED_FOR)
+            .expect("the machine has been up half a minute");
+        super::let_go_if_unused();
+        assert!(matches!(&*held, super::Slot::Ready(..)), "still in use");
+        drop(held);
+        super::let_go_if_unused();
+        let held = slot.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(!matches!(&*held, super::Slot::Ready(_, at) if at.elapsed() >= super::UNUSED_FOR));
     }
 
     #[test]

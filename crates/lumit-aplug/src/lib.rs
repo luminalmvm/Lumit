@@ -276,6 +276,8 @@ pub mod discover {
     pub struct ScanOutcome {
         pub found: Vec<DiscoveredPlugin>,
         pub skipped: Vec<String>,
+        pub late: Vec<PathBuf>,
+        pub newly_silent: bool,
     }
 
     #[must_use]
@@ -289,6 +291,15 @@ pub mod discover {
         _exe: Option<&Path>,
         _cache: &mut ScanCache,
         _file: &mut dyn FnMut(&Path, usize, usize),
+    ) -> ScanOutcome {
+        ScanOutcome::default()
+    }
+
+    pub fn ask_again(
+        _late: &[PathBuf],
+        _disabled: &DisableList,
+        _exe: Option<&Path>,
+        _cache: &mut ScanCache,
     ) -> ScanOutcome {
         ScanOutcome::default()
     }

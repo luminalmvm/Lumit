@@ -370,6 +370,32 @@ fn a_parented_adjustment_grades_where_its_parent_puts_it() {
 }
 
 #[test]
+fn an_adjustment_layer_over_everything_skips_its_blend_and_looks_the_same() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (w, h) = (64u32, 32u32);
+    let mut frame = |scale: f64, turned: f64| {
+        let (mut doc, comp_id, solid) = matrix_base(w, h, LinearColour([0.1, 0.4, 0.7, 1.0]));
+        let mut card = matrix_layer("Card", LayerKind::Solid { def: solid }, w, h);
+        card.transform.scale_x = Property::fixed(50.0);
+        let mut adj = matrix_layer("Adjust", LayerKind::Adjustment, w, h);
+        adj.effects
+            .push(lumit_core::fx::builtins::instantiate("invert").unwrap());
+        adj.transform.scale_x = Property::fixed(scale);
+        adj.transform.scale_y = Property::fixed(scale);
+        adj.transform.rotation = Property::fixed(turned);
+        doc.comp_mut(comp_id).unwrap().layers = vec![adj, card];
+        let doc = DocumentStore::new(doc).snapshot();
+        r.render_rgba(&doc, comp_id, 0, 1.0).expect("a frame").0
+    };
+    let whole = frame(100.0, 0.0);
+    assert_eq!(whole, frame(200.0, 360.0), "the blend over everything");
+    assert_ne!(whole, frame(50.0, 0.0), "the blend over the middle only");
+}
+
+#[test]
 fn an_adjustment_layer_reads_the_depth_of_the_3d_layers_below() {
     use lumit_core::model::EffectValue;
     let mut r = match HeadlessRenderer::shared() {

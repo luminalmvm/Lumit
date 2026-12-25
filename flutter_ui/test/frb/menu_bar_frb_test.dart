@@ -419,13 +419,32 @@ void main() {
             reason: 'Undo lights up with the edit');
 
         final afterEdit = menus();
-        p.uiState.selectedLayers.value =
-            List.of(p.uiState.selectedLayers.value);
+        p.state.project!.newFolder(name: 'Sound');
+        p.state.notifyDocumentChanged();
+        await tester.pump();
+        await tester.pump();
+        expect(identical(menus(), afterEdit), isTrue,
+            reason: 'every row says what it said, so the system hears nothing');
+        final had = p.state.project!.getItems().length;
+        undo().onSelected!();
+        expect(p.state.project!.getItems(), hasLength(had - 1),
+            reason: 'and a row still does what it would do now');
+        await tester.pump();
+
+        final comp = p.state.project!.newComposition(name: 'Main');
+        p.uiState.setSelectedComp(comp);
+        comp.addSolidLayer();
+        p.state.notifyDocumentChanged();
+        await tester.pump();
+        await tester.pump();
+        final unselected = menus();
+        p.uiState.selectedLayers.value = [p.uiState.model.layers.first.layer];
         // Twice: the read follows the notification by a microtask, and with
         // nothing else asking for a frame the first pump is what runs it.
         await tester.pump();
         await tester.pump();
-        expect(identical(menus(), afterEdit), isFalse);
+        expect(identical(menus(), unselected), isFalse,
+            reason: 'the Layer menu lights up with a layer picked');
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }
@@ -483,7 +502,8 @@ void main() {
       await makeComp(tester);
 
       await choose(tester, 'File', 'Save');
-      await settleFrb(tester, until: () => File(first).existsSync());
+      await settleFrb(tester,
+          until: () => p.state.project!.path() == first);
       expect(prompts, 1);
       expect(File(first).existsSync(), isTrue);
       expect(p.state.project!.path(), first);
@@ -494,7 +514,8 @@ void main() {
           reason: 'a project with a path is saved, not asked about');
 
       await choose(tester, 'File', 'Save as…');
-      await settleFrb(tester, until: () => File(second).existsSync());
+      await settleFrb(tester,
+          until: () => p.state.project!.path() == second);
       expect(prompts, 2);
       expect(File(second).existsSync(), isTrue);
       expect(p.state.project!.path(), second);

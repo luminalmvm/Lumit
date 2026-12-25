@@ -19,6 +19,7 @@
 //! iris in front of that lens is quick, so its starburst is made here in the
 //! frame that first needs it.
 
+use crate::own_shader::OwnShaders as _;
 pub mod combine;
 pub mod deposit;
 pub mod detect;
@@ -360,7 +361,7 @@ impl LensFlareFx {
         });
 
         let kernel = |text: &str| wgpu::ShaderSource::Wgsl(super::at_depth(format, text).into());
-        let trace_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let trace_mod = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-lens-flare-trace"),
             source: wgpu::ShaderSource::Wgsl(
                 concat!(
@@ -370,18 +371,18 @@ impl LensFlareFx {
                 .into(),
             ),
         });
-        let detect_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let detect_mod = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-lens-flare-detect"),
             source: wgpu::ShaderSource::Wgsl(DETECT_WGSL.into()),
         });
-        let deposit_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let deposit_mod = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-lens-flare-deposit"),
             source: kernel(concat!(
                 include_str!("../fx_lens_flare_light.wgsl"),
                 include_str!("../fx_lens_flare_deposit.wgsl")
             )),
         });
-        let combine_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let combine_mod = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-lens-flare-combine"),
             source: kernel(concat!(
                 include_str!("../fx_lens_flare_light.wgsl"),
@@ -389,7 +390,7 @@ impl LensFlareFx {
                 include_str!("../fx_lens_flare_combine.wgsl")
             )),
         });
-        let blur_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let blur_mod = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-lens-flare-blur"),
             source: kernel(include_str!("../fx_lens_flare_blur.wgsl")),
         });
@@ -796,7 +797,7 @@ impl LensFlareFx {
 
     pub(super) fn barrel_trace(&self, device: &wgpu::Device) -> &[wgpu::ComputePipeline; 2] {
         self.barrel.get_or_init(|| {
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            let module = device.own_shader(wgpu::ShaderModuleDescriptor {
                 label: Some("fx-lens-flare-barrel"),
                 source: wgpu::ShaderSource::Wgsl(
                     concat!(

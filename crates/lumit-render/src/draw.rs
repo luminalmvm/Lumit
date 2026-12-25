@@ -227,6 +227,7 @@ impl ResidentInput {
 /// stretched over it.
 #[derive(PartialEq)]
 pub struct MapPlace {
+    pub part:bool,
     /// The referenced layer's own pixels to the consuming layer's, both px at
     /// comp size, as the two sit in the composition. `None` centres the
     /// picture at its own size.

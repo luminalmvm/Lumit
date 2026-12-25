@@ -132,8 +132,12 @@ Future<void> _start(List<String> args) async {
   if (!kIsWeb && probeProjectPath.isEmpty) {
     unawaited(exportQueueRestore());
   }
+
+  // Every plugin is in before anything opens, so a project never draws one as
+  // missing because the scan had not reached it yet.
+  final scan = _scanPlugins();
   await Future.wait([
-    _scanPlugins(),
+    scan,
     ExpressionsMetadata.load(),
     ExpressionTextEditingController.initSyntaxHighlighting(),
   ]);
@@ -182,6 +186,7 @@ Future<void> _start(List<String> args) async {
   });
   unawaited(applyBackground(ui.workspace));
   WidgetsBinding.instance.addPostFrameCallback((_) => BootSplash.handOver());
+  if (await scan) unawaited(ui.extensions.finishPlugins());
   // Somebody who double-clicked a `.lum` has already answered the welcome
   // screen's question, so it is not put to them.
   runApp(LumitAppNew(state, ui,
@@ -199,20 +204,21 @@ Future<void> _start(List<String> args) async {
 /// The one start-up plugin scan (docs/12 §2.6), saying on the splash which
 /// bundle it is opening. A bundle that would not load is a line in the report
 /// rather than anything the user is stopped by.
-Future<void> _scanPlugins() async {
+Future<bool> _scanPlugins() async {
   final progress = RustStreamSink<BridgeScanProgress>();
   StreamSubscription<BridgeScanProgress>? listening;
   try {
     // The sink has a stream only once the call has taken it.
-    final scan =
-        effectSchema.scanned(() => rescanPlugins(progress: progress));
+    final scan = effectSchema
+        .scanned(() => rescanPlugins(progress: progress, again: false));
     listening = progress.stream.listen(_sayScan, onError: (_) {});
-    await scan;
+    return (await scan).late_ > 0;
   } catch (_) {
     // A scan that failed found nothing, and Lumit runs without plugins.
   } finally {
     await listening?.cancel();
   }
+  return false;
 }
 
 /// One step of the scan, as a line on the splash. The OFX bundles are most

@@ -1,6 +1,7 @@
+use crate::own_shader::OwnShaders as _;
 use wgpu::util::DeviceExt;
 
-use crate::GpuContext;
+use crate::{GpuContext};
 
 pub const MOST_LIGHTS: usize = 4;
 const SIDE: u32 = 32;
@@ -131,7 +132,7 @@ impl HazeShadow {
     #[must_use]
     pub fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-phys-dust"),
             source: wgpu::ShaderSource::Wgsl(
                 concat!(

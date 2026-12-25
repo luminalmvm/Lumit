@@ -1951,7 +1951,7 @@ fn comp_walk(
                     let placed =
                         kept_raster::lifted(drawn(src, lt, &context), origin_of(src.id, lt));
                     let pre = parent_world_placement(comp, src, t_comp, context);
-                    return Some(Box::new(crate::draw::MapPlace {
+                    return Some(Box::new(crate::draw::MapPlace { part:false,
                         placed: Some(r.as_placed(room::raster(placed, pre))?),
                         ground,
                     }));
@@ -1975,7 +1975,7 @@ fn comp_walk(
                 })
             }
         };
-        Some(Box::new(crate::draw::MapPlace { placed, ground }))
+        Some(Box::new(crate::draw::MapPlace { part:false, placed, ground }))
     };
 
     // **The slot everything reads**: the referenced layer as above, with the
@@ -2036,7 +2036,7 @@ fn comp_walk(
         };
         let context = context_of(src.id);
         let place = upto.is_none().then(|| {
-            Box::new(crate::draw::MapPlace {
+            Box::new(crate::draw::MapPlace { part:false,
                 placed: Some(world_placement(comp, src, t_comp, context.clone())),
                 ground: [0.0; 4],
             })
@@ -2175,8 +2175,7 @@ fn comp_walk(
                         return LayerInputDraw::ThisLayer;
                     }
                     if p.clone.is_none() && p.at == Moment::plain(t_comp) {
-                        return layer_slot(e, p.row)
-                            .map_or(LayerInputDraw::Absent, LayerInputDraw::Layer);
+                        return layer_slot(e, p.row).map_or(LayerInputDraw::Absent, |mut d| {if let Some(place)=d.place.as_mut(){place.part=true;} LayerInputDraw::Layer(d)});
                     }
                     // A copy with no number of its own keeps the one this walk
                     // is already rendered as.
@@ -2580,6 +2579,7 @@ fn comp_walk(
     .map(|s| s.filter(|_| !spliced));
     let maps = crate::cloud::map_layers(comp, spliced);
     let mut draws: Vec<CompLayerDraw> = Vec::new();
+    let lens=std::cell::OnceCell::new();
     for (idx, layer) in comp.layers.iter().enumerate().rev() {
         // A frame nobody wants any more stops here, and the renderer throws
         // the half-built list away (see `crate::cancel`).
@@ -3954,7 +3954,7 @@ fn comp_walk(
             fx_input_key,
             mb: match with.through {
                 Some(path) => path.samples(comp, layer, t_comp, natural, &context, &clocks),
-                None => motion_blur::samples(comp, layer, t_comp, natural, context.clone()),
+                None => motion_blur::samples(comp, layer, t_comp, natural, &context, &clocks, (doc, &lens)),
             }
             .into_iter()
             .map(lift)

@@ -1,3 +1,4 @@
+use crate::own_shader::OwnShaders as _;
 use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 
@@ -250,7 +251,7 @@ impl FxEngine {
             let device = ctx.device.clone();
             let working = ctx.working();
             std::sync::Arc::new(std::sync::LazyLock::new(Box::new(move || {
-                device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                device.own_shader(wgpu::ShaderModuleDescriptor {
                     label: Some(name),
                     source: wgpu::ShaderSource::Wgsl(at_depth(working, wgsl).into()),
                 })
@@ -794,6 +795,7 @@ impl FxEngine {
             mb_vectors,
             datamosh,
             dof,
+            dof_taps: pipeline_on(&mb_pl, &dof_mod, "fx-dof-taps", "dof_taps"),
             adjust,
             matte_mix,
             matte_prepare,

@@ -171,7 +171,7 @@ fn dx_raw(uv: vec2<f32>) -> f32 {
 
 // Map softness as a Gaussian, half of it across and half down, in pass
 // pixels: the passes are drawn at half size.
-const DX_TAPS: i32 = 24;
+const DX_TAPS: f32 = 48.0;
 
 fn dx_sigma() -> f32 {
     return max(p.softness * lumit.comp_scale * 0.5, 1e-3) / 2.0;
@@ -183,11 +183,12 @@ fn map_h(uv: vec2<f32>) -> vec4<f32> {
     }
     let size = lumit_size() * 0.5;
     let sigma = dx_sigma();
-    let reach = sigma * 3.0;
+    let step = max(ceil(sigma * 3.0 / DX_TAPS), 1.0);
+    let reach = min(i32(ceil(sigma * 3.0 / step)), i32(DX_TAPS));
     var sum = 0.0;
     var weight = 0.0;
-    for (var i = -DX_TAPS; i <= DX_TAPS; i += 1) {
-        let off = f32(i) * reach / f32(DX_TAPS);
+    for (var i = -reach; i <= reach; i += 1) {
+        let off = f32(i) * step;
         let w = exp(-0.5 * off * off / (sigma * sigma));
         sum += w * dx_raw(uv + vec2<f32>(off / size.x, 0.0));
         weight += w;
@@ -199,15 +200,19 @@ fn map_v(uv: vec2<f32>) -> vec4<f32> {
     if (p.softness <= 0.0) {
         return vec4<f32>(0.0);
     }
-    let size = lumit_size() * 0.5;
+    let size = vec2<f32>(textureDimensions(pass_map_h));
+    let last = vec2<i32>(size) - 1;
+    let at = vec2<i32>(floor((uv * lumit_size() + vec2<f32>(lumit.roi_offset)) / lumit_raster() * size));
     let sigma = dx_sigma();
-    let reach = sigma * 3.0;
+    let step = max(ceil(sigma * 3.0 / DX_TAPS), 1.0);
+    let reach = min(i32(ceil(sigma * 3.0 / step)), i32(DX_TAPS));
     var sum = 0.0;
     var weight = 0.0;
-    for (var i = -DX_TAPS; i <= DX_TAPS; i += 1) {
-        let off = f32(i) * reach / f32(DX_TAPS);
+    for (var i = -reach; i <= reach; i += 1) {
+        let off = f32(i) * step;
         let w = exp(-0.5 * off * off / (sigma * sigma));
-        sum += w * lumit_read(pass_map_h, uv + vec2<f32>(0.0, off / size.y)).r;
+        let q = clamp(at + vec2<i32>(0, i * i32(step)), vec2<i32>(0), last);
+        sum += w * textureLoad(pass_map_h, q, 0).r;
         weight += w;
     }
     return vec4<f32>(sum / max(weight, 1e-6), 0.0, 0.0, 1.0);
@@ -266,15 +271,21 @@ fn dx_fold(x: f32, lo: f32, hi: f32) -> f32 {
     return lo + (1.0 - m) * span;
 }
 
-fn dx_read(q: vec2<f32>) -> vec4<f32> {
+fn dx_read(q: vec2<f32>, fine: vec2<f32>) -> vec4<f32> {
     let b = dx_bounds();
     var at = q;
+    if (p.edge == 0u) {
+        let edge = clamp(min(q - b.xy, b.zw - q) * fine + 0.505, vec2<f32>(0.0), vec2<f32>(1.0));
+        if (edge.x * edge.y <= 0.0) {
+            return vec4<f32>(0.0);
+        }
+        return lumit_sample(at / dx_frame()) * edge.x * edge.y;
+    }
     let outside = q.x < b.x || q.y < b.y || q.x > b.z || q.y > b.w;
     if (outside) {
         switch p.edge {
             case 1u: { at = clamp(q, b.xy, b.zw); }
-            case 2u, 3u: { at = vec2<f32>(dx_fold(q.x, b.x, b.z), dx_fold(q.y, b.y, b.w)); }
-            default: { return vec4<f32>(0.0); }
+            default: { at = vec2<f32>(dx_fold(q.x, b.x, b.z), dx_fold(q.y, b.y, b.w)); }
         }
     }
     return lumit_sample(at / dx_frame());
@@ -288,7 +299,7 @@ fn dx_turn(v: vec2<f32>, rad: f32) -> vec2<f32> {
 
 // The picture that lands at q when the pixel takes `a` of the transform: the
 // transform turned round, read where it came from.
-fn dx_take(q: vec2<f32>, a: f32) -> vec4<f32> {
+fn dx_take(q: vec2<f32>, a: f32, grid: f32) -> vec4<f32> {
     var anchor = vec2<f32>(p.anchor_x, p.anchor_y) * 0.01 * dx_frame();
     if (p.map == 2u && p.link_anchor != 0u) {
         anchor = dx_origin();
@@ -307,10 +318,10 @@ fn dx_take(q: vec2<f32>, a: f32) -> vec4<f32> {
     let t = vec2<f32>(p.translate_x, p.translate_y) * a * p.mult_translate;
     let turn = radians(p.rotate) * a * p.mult_rotate;
     let back = anchor + dx_turn(q - anchor - t, -turn) / k;
-    return dx_read(back);
+    return dx_read(back, abs(k) * lumit.comp_scale * grid);
 }
 
-fn dx_point(q: vec2<f32>, uv: vec2<f32>) -> vec4<f32> {
+fn dx_point(q: vec2<f32>, uv: vec2<f32>, grid: f32) -> vec4<f32> {
     let a = dx_amount(dx_map(uv));
     let n = clamp(i32(round(p.iterations)), 1, 32);
     let spread = clamp(p.shutter * 0.01, 0.0, 1.0);
@@ -322,12 +333,12 @@ fn dx_point(q: vec2<f32>, uv: vec2<f32>) -> vec4<f32> {
             f = 1.0 - spread * f32(i) / f32(n - 1);
         }
         if (split) {
-            let r = dx_take(q, a * f * p.red);
-            let g = dx_take(q, a * f * p.green);
-            let b = dx_take(q, a * f * p.blue);
+            let r = dx_take(q, a * f * p.red, grid);
+            let g = dx_take(q, a * f * p.green, grid);
+            let b = dx_take(q, a * f * p.blue, grid);
             sum += vec4<f32>(r.r, g.g, b.b, max(r.a, max(g.a, b.a)));
         } else {
-            sum += dx_take(q, a * f);
+            sum += dx_take(q, a * f, grid);
         }
     }
     return sum / f32(n);
@@ -354,7 +365,7 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
         for (var x = 0; x < grid; x += 1) {
             let off = (vec2<f32>(f32(x), f32(y)) + 0.5) / f32(grid) - 0.5;
             let q = uv * frame + off * px;
-            sum += dx_point(q, q / frame);
+            sum += dx_point(q, q / frame, f32(grid));
         }
     }
     return sum / f32(grid * grid);

@@ -19,3 +19,4 @@ ofxTestLog.txt
 
 # Verified registry crates with the local Vulkan and FFmpeg patches applied.
 /.lumit-deps/
+__pycache__/

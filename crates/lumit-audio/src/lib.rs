@@ -110,6 +110,7 @@ struct Shared {
     /// played as silence. Only ever grows.
     starved: AtomicU64,
     closed: AtomicBool,
+    resting: AtomicBool,
     /// How many times slower than the mix the sound plays ([`slow`]).
     slow: AtomicU32,
     /// How late what the callback mixes is heard, in frames: the device's
@@ -141,6 +142,7 @@ impl Shared {
             shuttle: AtomicU64::new(0),
             starved: AtomicU64::new(0),
             closed: AtomicBool::new(false),
+            resting: AtomicBool::new(false),
             slow: AtomicU32::new(1),
             device_latency: AtomicU32::new(0),
             lookahead: AtomicU32::new(0),
@@ -152,6 +154,12 @@ impl Shared {
     fn bury(&self) {
         let buried = self.buried.lock();
         while buried.try_recv().is_ok() {}
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn nap(&self, usual: std::time::Duration) {
+        let resting = self.resting.load(Ordering::Relaxed);
+        std::thread::park_timeout(if resting { ASLEEP } else { usual });
     }
 
     fn mix_position(&self) -> usize {
@@ -201,6 +209,9 @@ const COLD_RACK_WAIT: std::time::Duration = std::time::Duration::from_millis(500
 
 #[cfg(not(target_arch = "wasm32"))]
 const FILL_REST: std::time::Duration = std::time::Duration::from_millis(40);
+
+#[cfg(not(target_arch = "wasm32"))]
+const ASLEEP: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// How long past now the filling thread wants its blocks for, in
 /// milliseconds: longer than its rest, so they are still wanted when it next
@@ -378,7 +389,7 @@ pub fn output_devices() -> OutputDevices {
 
 pub struct AudioEngine {
     #[cfg(not(target_arch = "wasm32"))]
-    _stream: cpal::Stream,
+    stream: cpal::Stream,
     #[cfg(target_arch = "wasm32")]
     output: std::cell::RefCell<web::Output>,
     shared: Arc<Shared>,
@@ -411,6 +422,25 @@ impl AudioEngine {
 
     pub fn new() -> Result<Self, AudioError> {
         Self::new_on(None)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn rest(&self) {
+        use cpal::traits::StreamTrait;
+        if !self.is_playing() && !self.shared.resting.swap(true, Ordering::Relaxed) {
+            let _ = self.stream.pause();
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn rouse(&self) {
+        use cpal::traits::StreamTrait;
+        if self.shared.resting.swap(false, Ordering::Relaxed) {
+            self.wake();
+            if self.stream.play().is_err() {
+                self.shared.device_lost.store(true, Ordering::Relaxed);
+            }
+        }
     }
 
     fn wake(&self) {

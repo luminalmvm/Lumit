@@ -49,6 +49,7 @@ impl AudioPluginScan {
     ) -> Result<BridgeAudioPlugins, BridgeError> {
         prepare(
             module.as_deref().map(Path::new),
+            false,
             &|| self.cancelled.load(Ordering::Acquire),
             &mut |path, done, total| {
                 if let Some(progress) = &progress {
@@ -208,6 +209,7 @@ fn snapshot(prefs: PluginPrefs) -> BridgeAudioPlugins {
 #[frb(ignore)]
 pub(super) fn prepare(
     retry: Option<&Path>,
+    defer: bool,
     cancelled: &dyn Fn() -> bool,
     progress: &mut dyn FnMut(&Path, usize, usize),
 ) -> Result<PendingScan, BridgeError> {
@@ -216,17 +218,18 @@ pub(super) fn prepare(
         .map_err(|_| BridgeError::AnalysisBusy)?;
     let slot = ScanSlot;
     #[cfg(target_arch = "wasm32")]
-    let _ = (retry, cancelled, progress);
+    let _ = (retry, defer, cancelled, progress);
     Ok(PendingScan {
         _slot: slot,
         #[cfg(not(target_arch = "wasm32"))]
-        scan: scan_inner(retry, cancelled, progress),
+        scan: scan_inner(retry, defer, cancelled, progress),
     })
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn scan_inner(
     retry: Option<&Path>,
+    defer: bool,
     cancelled: &dyn Fn() -> bool,
     progress: &mut dyn FnMut(&Path, usize, usize),
 ) -> Option<(lumit_aplug::discover::ScanOutcome, bool)> {
@@ -240,7 +243,7 @@ fn scan_inner(
     if let Some(module) = retry {
         catalogue.modules.remove(module);
     }
-    let outcome = discover::scan_brokered_controlled(
+    let mut outcome = discover::scan_brokered_controlled(
         &paths,
         &broker::session_disabled(),
         None,
@@ -250,6 +253,22 @@ fn scan_inner(
     );
     if cancelled() {
         return None;
+    }
+    if !defer && !outcome.late.is_empty() {
+        let late = discover::ask_again(
+            &outcome.late,
+            &broker::session_disabled(),
+            None,
+            &mut catalogue.modules,
+        );
+        if cancelled() {
+            return None;
+        }
+        outcome.late = late.late;
+        outcome.newly_silent |= late.newly_silent;
+        outcome.cache_changed |= late.cache_changed;
+        outcome.skipped.extend(late.skipped);
+        outcome.found.extend(late.found);
     }
     let persisted =
         catalogue.save_changes(retry.is_some() || outcome.cache_changed, &outcome.skipped);
@@ -286,6 +305,8 @@ impl PendingScan {
             Ok(super::effect::BridgePluginScan {
                 registered,
                 skipped: outcome.skipped,
+                late: outcome.late.len() as u32,
+                newly_silent: outcome.newly_silent,
             })
         }
     }

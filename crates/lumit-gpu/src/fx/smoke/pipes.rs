@@ -1,5 +1,6 @@
+use crate::own_shader::OwnShaders as _;
 use super::{noise, solve};
-use crate::GpuContext;
+use crate::{GpuContext};
 
 pub(super) type Kernel = (wgpu::BindGroupLayout, wgpu::ComputePipeline);
 
@@ -103,11 +104,11 @@ pub(in crate::fx) fn build(ctx: &GpuContext) {
 impl SmokePipelines {
     pub(super) fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-smoke"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../../fx_smoke.wgsl").into()),
         });
-        let splat_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let splat_module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-smoke-splat"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../../fx_smoke_splat.wgsl").into()),
         });

@@ -21,11 +21,18 @@ impl ProjectReference {
         #[cfg(feature = "media")]
         let mut read = Vec::new();
         let mut footage = Vec::new();
+        let mut in_runs = std::collections::HashSet::new();
         let mut stopped = false;
         for (at, path) in paths.iter().enumerate() {
             stopped = !carry_on(at as u64, total);
             if stopped {
                 break;
+            }
+            if in_runs.contains(std::path::Path::new(path)) {
+                footage.push(None);
+                #[cfg(feature = "media")]
+                read.push(None);
+                continue;
             }
             #[cfg(feature = "media")]
             let layered = crate::layered::Layered::open(std::path::Path::new(path), ai_import);
@@ -33,7 +40,14 @@ impl ProjectReference {
             let flat = layered.is_none();
             #[cfg(not(feature = "media"))]
             let flat = true;
-            footage.push(flat.then(|| Self::footage_from_disk(path)));
+            let item = flat.then(|| Self::footage_from_disk(path));
+            if let Some(Ok(first)) = &item {
+                if first.sequence.is_some() {
+                    let first = (&first.media.absolute_path).into();
+                    in_runs.extend(crate::packing::run_files(first, true));
+                }
+            }
+            footage.push(item);
             #[cfg(feature = "media")]
             read.push(layered);
         }

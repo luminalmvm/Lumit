@@ -39,6 +39,8 @@ use crate::anim::Property;
 use crate::mask::BezierPath;
 use crate::model::LinearColour;
 
+pub(crate) mod animation;
+pub mod surface;
 use geometry::{box_of, control_points, flatten_fine_within, flatten_within, Affine};
 use modifier::{ShapeEntry, ShapeModifier};
 use raster::{runs, walked, Art};
@@ -448,13 +450,46 @@ impl ShapeItem {
         // path, so the box has to hold it. Inflating **before** the copies are
         // placed is what makes a scaled copy's outline fit too: the copy's
         // transform grows the margin with the art.
-        let half = if self.stroke_shown().is_some() {
-            let reach = self.stroke_ends.as_deref().map_or(1.0, |e| e.reach(t));
-            self.stroke_width.value_at(t).max(0.0) / 2.0 * reach
-        } else {
-            0.0
+        let half = self.half_stroke(t);
+        Self::copied(mods, t, (x0, y0, x1, y1), half + margin)
+    }
+
+    fn half_stroke(&self, t: f64) -> f64 {
+        if self.stroke_shown().is_none() {
+            return 0.0;
+        }
+        let reach = self.stroke_ends.as_deref().map_or(1.0, |e| e.reach(t));
+        self.stroke_width.value_at(t).max(0.0) / 2.0 * reach
+    }
+
+    fn shows(&self, t: f64) -> bool {
+        let inked = |colour: Option<&[Property; 4]>, gradient: bool| {
+            colour.is_some_and(|c| gradient || c[3].value_at(t) > 0.0)
         };
-        let half = half + margin;
+        let filled = inked(self.fill_shown(), self.gradient != 0);
+        let stroked = self.stroke_width.value_at(t) > 0.0
+            && inked(self.stroke_shown(), self.stroke_gradient.is_some());
+        self.opacity.value_at(t) > 0.0 && (filled || stroked)
+    }
+
+    fn drawn_bounds(&self, mods: &[&ShapeModifier], t: f64) -> Option<(f64, f64, f64, f64)> {
+        const NEAR: f64 = 0.25;
+        match self.trimmed_within(mods, t, NEAR) {
+            Some(points) if points.len() < 2 => None,
+            Some(points) => {
+                let around = box_of(points.into_iter())?;
+                Self::copied(mods, t, around, self.half_stroke(t) + NEAR)
+            }
+            None => self.bounds(mods, t),
+        }
+    }
+
+    fn copied(
+        mods: &[&ShapeModifier],
+        t: f64,
+        (x0, y0, x1, y1): (f64, f64, f64, f64),
+        half: f64,
+    ) -> Option<(f64, f64, f64, f64)> {
         let (x0, y0, x1, y1) = (x0 - half, y0 - half, x1 + half, y1 + half);
 
         // Every copy's box, unioned. One copy and the identity, every shape
@@ -500,6 +535,32 @@ pub fn contents_bounds(contents: &[ShapeEntry], t: f64) -> Option<(f64, f64, f64
         });
     }
     out
+}
+
+#[must_use]
+pub fn drawn_bounds(contents: &[ShapeEntry], t: f64) -> Option<(f64, f64, f64, f64)> {
+    let contents = morph::resolved(contents, t);
+    let items = modifier::lowered(&contents);
+    let mut boxes = Vec::new();
+    for run in raster::runs(&items) {
+        let members = items.get(run).unwrap_or_default();
+        match members {
+            [head, ..] if !head.item.shows(t) => {}
+            [one] => boxes.extend(one.item.drawn_bounds(&one.mods, t)),
+            [head, ..] => {
+                let most = modifier::copies_at(&head.mods, t)
+                    .iter()
+                    .fold(1.0f64, |most, (copy, _)| most.max(copy.scale()));
+                let edge = head.item.half_stroke(t) * most;
+                let each = members.iter().filter_map(|m| m.item.bounds(&m.mods, t));
+                boxes.extend(each.map(|b| (b.0 - edge, b.1 - edge, b.2 + edge, b.3 + edge)));
+            }
+            [] => {}
+        }
+    }
+    boxes
+        .into_iter()
+        .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))
 }
 
 /// How far an edit from `before` to `after` moves the corner of the art's
@@ -630,11 +691,20 @@ pub fn contents_with_origin<'a>(
     t: f64,
     context: &std::sync::Arc<crate::expression::ExpressionContext>,
 ) -> (std::borrow::Cow<'a, [ShapeEntry]>, Option<(f64, f64)>) {
-    use animation::Visitor;
-    let mut origin = None;
+    // Keyed paths are settled first and their keys dropped, so the walk below
+    // never carries them. They hold nothing it changes, and a drawn morph can
+    // be megabytes of keys, which every frame then sent through JSON and back.
+    let paths_move = modifier::items(contents)
+        .iter()
+        .any(|item| item.path_is_animated() || item.path_expression.is_some());
     let mixing = context.document.colour_mixing;
-    let mut entries = contents.to_vec();
-    modifier::items_mut(&mut entries, &mut |item| {
+    let colours_move = modifier::items(contents)
+        .into_iter()
+        .any(|item| item.has_keyed_colour(mixing));
+    let mut origin = None;
+    let settled: std::borrow::Cow<'a, [ShapeEntry]> = if paths_move || colours_move {
+        let mut entries = contents.to_vec();
+        modifier::items_mut(&mut entries, &mut |item| {
             if let (None, Some(e)) = (&item.primitive, item.path_expression.take()) {
                 if let Ok(mut path) = crate::expression::path::evaluate(&e, context) {
                     let (x, y) = *origin.get_or_insert_with(|| {
@@ -648,11 +718,10 @@ pub fn contents_with_origin<'a>(
                     item.path_keys.clear();
                 }
             }
-        if item.path_is_animated() {
-            item.path = item.path_at(t).into_owned();
-            item.path_keys.clear();
-        }
-        if item.has_keyed_colour(mixing) {
+            if item.path_is_animated() {
+                item.path = item.path_at(t).into_owned();
+                item.path_keys.clear();
+            }
             for c in item.colours_mut() {
                 let mut v = c.each_ref().map(|p| p.value_at(t));
                 if crate::oklab::mix_keys(c, &mut v, t, mixing) {
@@ -661,13 +730,12 @@ pub fn contents_with_origin<'a>(
                     }
                 }
             }
-        }
-    });
-    let sample = animation::Sample { time: t, context };
-    if sample.visit(&mut entries).is_none() {
-        return (contents.into(), None);
-    }
-    (entries.into(), origin)
+        });
+        entries.into()
+    } else {
+        contents.into()
+    };
+    (frozen::at(settled, t, context), origin)
 }
 
 /// The outlines a layer's art draws at `t`, as one run for an effect to walk
@@ -768,13 +836,13 @@ pub fn needs_depth(contents: &[ShapeEntry], t: f64) -> bool {
     draw::deep(contents, t)
 }
 
-pub(crate) mod animation;
 mod bend;
 pub mod colour;
 mod coverage;
 mod draw;
 pub mod ends;
 pub mod expand;
+mod frozen;
 pub mod geometry;
 pub mod gradient;
 pub mod ink;
@@ -787,7 +855,6 @@ pub mod morph;
 pub mod primitive;
 mod raster;
 pub mod solid;
-pub mod surface;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;

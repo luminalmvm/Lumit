@@ -5,13 +5,78 @@ use crate::ipc::pipe;
 use crate::ipc::proto::{BrokerMessage, HostMessage, PROTOCOL_VERSION};
 use crate::ipc::shm::Ring;
 use crate::ipc::spawn::{fresh_identifier, read_loop, ring_path, Incoming, Link};
+use lumit_tether::work::Work;
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::{Command, Stdio};
 use std::sync::{mpsc, Arc, Weak};
 use std::time::{Duration, Instant};
 
 pub(super) const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
-pub(super) type ProbeJob = Weak<parking_lot::Mutex<Option<lumit_tether::Job>>>;
+pub(super) type ProbeJob = Weak<parking_lot::Mutex<BTreeMap<u32, lumit_tether::Job>>>;
+
+type Jobs = Arc<parking_lot::Mutex<BTreeMap<u32, lumit_tether::Job>>>;
+
+pub(crate) struct Probe {
+    jobs: Jobs,
+    answer: mpsc::Receiver<Result<Broker, BrokerError>>,
+    began: Instant,
+}
+
+impl Probe {
+    pub(crate) fn start(config: BrokerConfig) -> Result<Self, BrokerError> {
+        let jobs = Jobs::default();
+        let probe = Arc::downgrade(&jobs);
+        let (tx, answer) = mpsc::sync_channel(1);
+        std::thread::Builder::new()
+            .name("ofx-describe".to_owned())
+            .spawn(move || {
+                let _ = tx.send(Broker::describe_for_scan(config, probe));
+            })
+            .map_err(BrokerError::Spawn)?;
+        Ok(Self {
+            jobs,
+            answer,
+            began: Instant::now(),
+        })
+    }
+
+    pub(crate) fn wait(
+        &self,
+        deadline: Duration,
+        idle: Option<Duration>,
+    ) -> Option<Result<Broker, BrokerError>> {
+        const LOOK: Duration = Duration::from_millis(250);
+        let mut seen = Work::default();
+        let mut moved = Instant::now();
+        loop {
+            let left = deadline.saturating_sub(self.began.elapsed());
+            match self.answer.recv_timeout(left.min(LOOK)) {
+                Ok(result) => return Some(result),
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Some(Err(BrokerError::NoHandshake));
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) if left.is_zero() => return None,
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+            }
+            let Some(idle) = idle else { continue };
+            let now = self.work();
+            if now.moved_on_from(&seen) {
+                seen = now;
+                moved = Instant::now();
+            } else if moved.elapsed() >= idle {
+                return None;
+            }
+        }
+    }
+
+    fn work(&self) -> Work {
+        let mut whole = Work::default();
+        for job in self.jobs.lock().values() {
+            whole += job.work().unwrap_or_default();
+        }
+        whole
+    }
+}
 
 impl Broker {
     pub fn spawn(config: BrokerConfig) -> Result<Self, BrokerError> {
@@ -19,28 +84,6 @@ impl Broker {
         let mut broker = Self::idle(config, &identifier)?;
         broker.start(&identifier)?;
         Ok(broker)
-    }
-
-    pub(crate) fn probe(
-        config: BrokerConfig,
-        deadline: Duration,
-    ) -> Option<Result<Self, BrokerError>> {
-        let job = Arc::new(parking_lot::Mutex::new(None));
-        let probe = Arc::downgrade(&job);
-        let (tx, rx) = mpsc::sync_channel(1);
-        if let Err(error) = std::thread::Builder::new()
-            .name("ofx-describe".to_owned())
-            .spawn(move || {
-                let _ = tx.send(Self::describe_for_scan(config, probe));
-            })
-        {
-            return Some(Err(BrokerError::Spawn(error)));
-        }
-        match rx.recv_timeout(deadline) {
-            Ok(result) => Some(result),
-            Err(mpsc::RecvTimeoutError::Disconnected) => Some(Err(BrokerError::NoHandshake)),
-            Err(mpsc::RecvTimeoutError::Timeout) => None,
-        }
     }
 
     fn describe_for_scan(config: BrokerConfig, probe: ProbeJob) -> Result<Self, BrokerError> {
@@ -68,11 +111,13 @@ impl Broker {
         let mut broker = Self::with_ring(config, Ring::parked()?);
         broker.descriptors = descriptors;
         broker.refused = refused;
+        broker.described_with.clone_from(&broker.config.env);
+        broker.described_paths.clone_from(&paths);
         broker.note_paths(paths);
         Ok(broker)
     }
 
-    fn idle(config: BrokerConfig, identifier: &str) -> Result<Self, BrokerError> {
+    pub(super) fn idle(config: BrokerConfig, identifier: &str) -> Result<Self, BrokerError> {
         let ring = Ring::create(&ring_path(identifier), config.frame.0, config.frame.1)?;
 
         Ok(Self::with_ring(config, ring))
@@ -88,6 +133,9 @@ impl Broker {
             probe_job: None,
             descriptors: Arc::default(),
             paths: Vec::new(),
+            described_with: Vec::new(),
+            described_paths: Vec::new(),
+            asked: false,
             refused: Vec::new(),
             instances: BTreeMap::new(),
             warm: BTreeSet::new(),
@@ -152,7 +200,7 @@ impl Broker {
                 let _ = child.wait();
                 return Err(BrokerError::NoHandshake);
             };
-            *slot.lock() = Some(bound);
+            slot.lock().insert(child.id(), bound);
             None
         } else {
             Some(bound)
@@ -177,7 +225,7 @@ impl Broker {
         let sender = match rx.recv_timeout(HANDSHAKE_TIMEOUT) {
             Ok(Incoming::Connected(sender)) => sender,
             _ => {
-                self.end_probe_job();
+                self.end_probe_job(child.id());
                 drop(job);
                 let _ = child.kill();
                 let _ = child.wait();
@@ -249,9 +297,9 @@ impl Broker {
         Ok(self.ring_is_shared())
     }
 
-    fn end_probe_job(&self) {
+    fn end_probe_job(&self, process: u32) {
         if let Some(slot) = self.probe_job.as_ref().and_then(Weak::upgrade) {
-            let job = slot.lock().take();
+            let job = slot.lock().remove(&process);
             drop(job);
         }
     }
@@ -273,7 +321,7 @@ impl Broker {
                     break;
                 }
             }
-            self.end_probe_job();
+            self.end_probe_job(link.child.id());
             drop(link.job);
             let _ = link.child.kill();
             let _ = link.child.wait();

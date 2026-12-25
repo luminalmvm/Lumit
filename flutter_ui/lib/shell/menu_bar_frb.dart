@@ -3839,7 +3839,7 @@ List<PlatformMenuItem> platformMenusFor(
 /// selection, the shell's own state, the updater's row — and kept. A rebuild
 /// hands over what was kept and asks the engine nothing, and because the
 /// rows are then the same objects, `PlatformMenuBar` sends the system nothing
-/// either.
+/// either. A read that finds every row as it was hands over what was kept too.
 class _SystemMenuBar extends StatefulWidget {
   final LumitMenuBarFrb bar;
   final Widget child;
@@ -3852,6 +3852,7 @@ class _SystemMenuBar extends StatefulWidget {
 
 class _SystemMenuBarState extends State<_SystemMenuBar> {
   List<PlatformMenuItem> _menus = const [];
+  List<PlatformMenuItem> _latestRows = const [];
   late final LumitUiState _ui = context.read<LumitUiState>();
   StreamSubscription<Object>? _edits;
 
@@ -3893,7 +3894,7 @@ class _SystemMenuBarState extends State<_SystemMenuBar> {
     super.didChangeDependencies();
     // The first read, once there is a tree above to read the rows against,
     // and another only if something they were built from up there changes.
-    _menus = _read();
+    _read();
   }
 
   @override
@@ -3920,17 +3921,70 @@ class _SystemMenuBarState extends State<_SystemMenuBar> {
     _stale = true;
     scheduleMicrotask(() {
       _stale = false;
-      if (mounted) setState(() => _menus = _read());
+      if (mounted) setState(_read);
     });
   }
 
-  List<PlatformMenuItem> _read() =>
-      platformMenusFor(context, widget.bar._menus(context));
+  void _read() {
+    final read = platformMenusFor(context, widget.bar._menus(context));
+    final was = _latestRows;
+    final rows = _latestRows = [..._systemRows(read)];
+    if (rows.length == was.length &&
+        Iterable<int>.generate(rows.length)
+            .every((i) => _sameSystemRow(rows[i], was[i]))) {
+      return;
+    }
+    var at = 0;
+    PlatformMenuItem handed(PlatformMenuItem row) {
+      final place = at++;
+      return switch (row) {
+        PlatformMenu() =>
+          PlatformMenu(label: row.label, menus: [...row.menus.map(handed)]),
+        PlatformMenuItemGroup() =>
+          PlatformMenuItemGroup(members: [...row.members.map(handed)]),
+        PlatformProvidedMenuItem() => row,
+        _ => PlatformMenuItem(
+            label: row.label,
+            shortcut: row.shortcut,
+            onSelected: row.onSelected == null
+                ? null
+                : () => _latestRows[place].onSelected?.call(),
+          ),
+      };
+    }
+
+    _menus = [...read.map(handed)];
+  }
 
   @override
   Widget build(BuildContext context) =>
       PlatformMenuBar(menus: _menus, child: widget.child);
 }
+
+Iterable<PlatformMenuItem> _systemRows(List<PlatformMenuItem> menus) sync* {
+  for (final row in menus) {
+    yield row;
+    yield* _systemRows(_inside(row));
+  }
+}
+
+List<PlatformMenuItem> _inside(PlatformMenuItem row) => switch (row) {
+      PlatformMenu(:final menus) => menus,
+      PlatformMenuItemGroup(:final members) => members,
+      _ => const [],
+    };
+
+bool _sameSystemRow(PlatformMenuItem a, PlatformMenuItem b) =>
+    a.runtimeType == b.runtimeType &&
+    a.label == b.label &&
+    (a.onSelected == null) == (b.onSelected == null) &&
+    _inside(a).length == _inside(b).length &&
+    mapEquals(a.shortcut?.serializeForMenu().toChannelRepresentation(),
+        b.shortcut?.serializeForMenu().toChannelRepresentation()) &&
+    (a is! PlatformProvidedMenuItem ||
+        (b is PlatformProvidedMenuItem &&
+            a.type == b.type &&
+            a.enabled == b.enabled));
 
 /// Holds the subscription to a shortcut-request bump — the palette's
 /// Ctrl+Shift+P, the console's Ctrl+Space — and opens its surface when the

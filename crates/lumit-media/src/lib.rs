@@ -9,6 +9,8 @@ mod exif;
 pub mod exr;
 pub mod index;
 pub mod interpret;
+#[cfg(not(target_arch = "wasm32"))]
+mod known;
 pub mod probe;
 pub mod psd;
 pub mod sequence;

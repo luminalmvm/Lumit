@@ -228,6 +228,11 @@ impl Pack {
         }
     }
 
+    pub(super) fn leaves_alone(&self) -> bool {
+        let straight = self.channels == Channels::RgbAlpha && self.alpha == AlphaMode::Straight;
+        self.size == self.cropped && self.cropped == self.comp && self.colour.is_none() && !straight
+    }
+
     pub(super) fn carries_alpha(&self) -> bool {
         self.channels == Channels::RgbAlpha
     }

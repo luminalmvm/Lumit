@@ -1,6 +1,7 @@
+use crate::own_shader::OwnShaders as _;
 use std::sync::OnceLock;
 
-use crate::GpuContext;
+use crate::{GpuContext};
 
 use super::{work_texture, FxEngine};
 
@@ -62,7 +63,7 @@ pub(super) fn build(ctx: &GpuContext) -> [wgpu::ComputePipeline; 2] {
         include_str!("../fx_noise_core.wgsl"),
         include_str!("../fx_camera_sensor.wgsl")
     );
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    let module = device.own_shader(wgpu::ShaderModuleDescriptor {
         label: Some("fx-camera-sensor"),
         source: wgpu::ShaderSource::Wgsl(super::at_depth(ctx.working(), &source).into()),
     });

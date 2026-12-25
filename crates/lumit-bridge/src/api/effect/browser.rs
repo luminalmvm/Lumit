@@ -152,7 +152,13 @@ pub(super) fn badge_of(effect: &EffectInstance) -> (Option<String>, Option<Strin
         effect.effect.namespace,
         lumit_core::model::EffectNamespace::Ofx | lumit_core::model::EffectNamespace::Clap
     ) {
-        (Some("plugin_missing".to_owned()), None)
+        let waiting = super::SILENT.load(std::sync::atomic::Ordering::Relaxed);
+        let key = if waiting {
+            "plugin_silent"
+        } else {
+            "plugin_missing"
+        };
+        (Some(key.to_owned()), None)
     } else {
         (Some("unknown_effect".to_owned()), None)
     }

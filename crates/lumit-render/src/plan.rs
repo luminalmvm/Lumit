@@ -203,7 +203,7 @@ impl Quality {
     }
 
     /// [`Self::target_width`] for a layer shown no larger than `shown` of its
-    /// own size ([`lumit_core::shown_size::largest_scale`]), when
+    /// own size ([`lumit_core::shown_size::ShownSize::largest_scale`]), when
     /// [`Self::shown_size`] is on. The plan and the frame's name both come
     /// here, so the width in the name is the width decoded.
     #[must_use]

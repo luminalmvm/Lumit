@@ -154,7 +154,10 @@ if(DEFINED ENV{CARGO_TARGET_DIR})
   get_filename_component(LUMIT_CARGO_TARGET_DIR "$ENV{CARGO_TARGET_DIR}" ABSOLUTE
     BASE_DIR "${LUMIT_WORKSPACE_DIR}")
 endif()
-if(NOT DEFINED ENV{LUMIT_PREBUILT_BRIDGE})
+set(LUMIT_PROGRAMS_DIR "${LUMIT_CARGO_TARGET_DIR}/${LUMIT_CARGO_DIR}")
+if(DEFINED ENV{LUMIT_PREBUILT_BRIDGE})
+  get_filename_component(LUMIT_PROGRAMS_DIR "$ENV{LUMIT_PREBUILT_BRIDGE}" DIRECTORY)
+else()
   add_custom_target(lumit_brokers ALL
     COMMAND cargo build -p lumit-ofx-broker -p lumit-aplug-broker -p lumit-media-broker -p lumit-cli ${LUMIT_CARGO_RELEASE}
     WORKING_DIRECTORY "${LUMIT_WORKSPACE_DIR}"
@@ -163,12 +166,12 @@ if(NOT DEFINED ENV{LUMIT_PREBUILT_BRIDGE})
   add_dependencies(${BINARY_NAME} lumit_brokers)
 endif()
 foreach(broker lumit-ofx-broker lumit-aplug-broker lumit-media-broker)
-  install(PROGRAMS "${LUMIT_CARGO_TARGET_DIR}/${LUMIT_CARGO_DIR}/${broker}"
+  install(PROGRAMS "${LUMIT_PROGRAMS_DIR}/${broker}"
     DESTINATION "${CMAKE_INSTALL_PREFIX}"
     COMPONENT Runtime)
 endforeach()
 # The command line goes with them. It runs from liblumit_bridge.so in lib/,
 # which finds FFmpeg there through its own rpath.
-install(PROGRAMS "${LUMIT_CARGO_TARGET_DIR}/${LUMIT_CARGO_DIR}/lumit-cli"
+install(PROGRAMS "${LUMIT_PROGRAMS_DIR}/lumit-cli"
   DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)

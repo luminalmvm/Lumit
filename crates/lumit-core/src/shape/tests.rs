@@ -1041,3 +1041,42 @@ fn expanding_a_repeater_keeps_the_picture() {
         .collect();
     assert_eq!(names, ["Rectangle", "Rectangle 2", "Rectangle 3"]);
 }
+
+#[test]
+fn nothing_is_drawn_outside_the_drawn_box() {
+    let held = |kinds: Vec<ModifierKind>, change: &dyn Fn(&mut ShapeItem)| {
+        let mut holder = item(Mask::rectangle(0.0, 0.0, 200.0, 120.0).path);
+        holder.fill_hidden = true;
+        let mut art = item(Mask::ellipse(60.0, 50.0, 25.0, 18.0).path);
+        art.stroke = Some(colour::still(LinearColour([1.0; 4])));
+        art.stroke_width = Property::fixed(6.0);
+        change(&mut art);
+        let mut group = with(art, kinds);
+        group.insert(0, ShapeEntry::Item(holder));
+        group
+    };
+    let line = |i: &mut ShapeItem| i.fill = None;
+    let cases = [
+        held(vec![], &|_| {}),
+        held(vec![trim(10.0, 35.0)], &line),
+        held(vec![trim(5.0, 60.0), offset(7.0)], &|_| {}),
+        held(vec![ModifierKind::Repeat(repeater(3.0, 40.0))], &|_| {}),
+    ];
+    for (n, contents) in cases.iter().enumerate() {
+        let whole = contents_bounds(contents, 0.0).unwrap();
+        let (x0, y0, x1, y1) = drawn_bounds(contents, 0.0).unwrap();
+        assert!((x1 - x0) * (y1 - y0) < 0.7 * (whole.2 - whole.0) * (whole.3 - whole.1));
+        let rgba = rasterise_contents(contents, 200, 120, 0.0, 0.0, 200.0, 120.0, 0.0);
+        let mut lit = 0;
+        for (x, y) in (0..200).flat_map(|x| (0..120).map(move |y| (x, y))) {
+            let (px, py) = (f64::from(x), f64::from(y));
+            let inside = px + 1.0 > x0 && px < x1 && py + 1.0 > y0 && py < y1;
+            let alpha = alpha_at(&rgba, 200, x, y);
+            assert!(inside || alpha == 0, "case {n} draws at {x}, {y}");
+            lit += u32::from(alpha > 0);
+        }
+        assert!(lit > 100, "case {n} draws something");
+    }
+    let faded = held(vec![], &|i| i.opacity = Property::zero());
+    assert!(drawn_bounds(&faded, 0.0).is_none());
+}

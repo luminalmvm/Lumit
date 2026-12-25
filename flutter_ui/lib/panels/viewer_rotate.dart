@@ -211,10 +211,8 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
 
   List<LayerBox> get _selected {
     final ids = widget.uiState.selectedLayerIds;
-    return [
-      for (final box in widget.boxes)
-        if (ids.contains(box.id) || box.isClip) box,
-    ];
+    if (ids.isEmpty) return const [];
+    return [for (final box in widget.boxes) if (ids.contains(box.id)) box];
   }
 
   /// The box the pointer's shape leans round: the layer being turned, or — with

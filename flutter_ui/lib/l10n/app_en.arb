@@ -21866,6 +21866,10 @@
   "@badgePluginDisabled": {
     "description": "Calm badge at the top of an effect's card in the Effect controls panel, when the user has switched the OFX plugin off in the Effects & presets panel. The effect renders as if it were not there."
   },
+  "badgePluginSilent": "This plugin is missing or isn't answering",
+  "@badgePluginSilent": {
+    "description": "Calm badge at the top of an effect's card in the Effect controls panel, for a plugin effect that Lumit has no plugin for, while some plugin files on this machine haven't answered. The effect is kept exactly as it was saved."
+  },
   "badgePluginMissing": "This plugin is not installed on this machine",
   "@badgePluginMissing": {
     "description": "Calm badge at the top of an effect's card in the Effect controls panel, for an OFX plugin effect in the project that this machine has no plugin for. The effect is kept exactly as it was saved and is not lost."
@@ -26430,6 +26434,23 @@
   "@settingsExtensionHide": {
     "description": "Button on an installed extension's row in Settings, while its panel is in the window. Takes the panel out."
   },
+  "pluginsNotAnswering": "{count, plural, =1{1 plugin file isn't answering} other{{count} plugin files aren't answering}}",
+  "@pluginsNotAnswering": {
+    "description": "Notice after start-up, and the name of a row in Settings, when plugin files (OpenFX, CLAP or VST3) on this machine never finished loading. Lumit goes on without them and asks them again at the next start.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pluginsScanAgain": "Scan again",
+  "@pluginsScanAgain": {
+    "description": "Button beside the plugins row in Settings and on the notice that some plugins aren't answering. It looks for OpenFX, CLAP and VST3 plugins again."
+  },
+  "pluginsScanning": "Scanning",
+  "@pluginsScanning": {
+    "description": "The Scan again button's label while Lumit is looking for plugins. The button can't be pressed then."
+  },
   "settingsExtensionsInstall": "Install from a folder",
   "@settingsExtensionsInstall": {
     "description": "Row title in the Extensions section of the Addons page, beside a Choose button that opens a folder picker."
@@ -30123,6 +30144,24 @@
   "phoneCancelledExport": "A phone cancelled the export of {name}",
   "@phoneCancelledExport": {
     "description": "Quiet notice on the status line: one of the account's paired phones cancelled an export in the queue.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "phonePausedExport": "A phone paused the export of {name}",
+  "@phonePausedExport": {
+    "description": "Quiet notice on the status line: one of the account's paired phones held the running export, which goes on when it is resumed.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "phoneResumedExport": "A phone resumed the export of {name}",
+  "@phoneResumedExport": {
+    "description": "Quiet notice on the status line: one of the account's paired phones let a held export go on.",
     "placeholders": {
       "name": {
         "type": "String"

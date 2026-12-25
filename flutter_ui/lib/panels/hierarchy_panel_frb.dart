@@ -233,7 +233,7 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
       if (folds.hidden.contains(id)) continue;
       final info = entry.info;
       final kind = info.kind;
-      final nested = _compOf(info);
+      final nested = kind == BridgeLayerKind.precomp ? _compOf(info) : null;
       final open = _open.contains(id);
       if (nested != null) _openable.add(id);
 

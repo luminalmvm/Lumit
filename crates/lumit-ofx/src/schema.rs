@@ -61,7 +61,7 @@
 //! reuses the schema it already has for an identifier and version it has
 //! already seen.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use lumit_core::fx::{
     params::ParamId, params::Unit, schema::CostClass, schema::EffectSchema, schema::EffectTraits,
@@ -123,14 +123,11 @@ pub fn schema_of(plugin: &PluginDescriptor) -> Result<EffectSchema, Rejection> {
 
     // Two rows under one id is two controls the panel cannot tell apart and one
     // value in the bag. Refuse the effect rather than ship the ambiguity.
-    for (index, row) in rows.iter().enumerate() {
-        let id = ParamId::new(row.id);
-        if let Some(first) = rows[..index]
-            .iter()
-            .find(|other| ParamId::new(other.id) == id)
-        {
+    let mut seen = HashMap::with_capacity(rows.len());
+    for row in &rows {
+        if let Some(first) = seen.insert(ParamId::new(row.id), row.id) {
             return Err(Rejection::DuplicateParamId {
-                first: first.id.to_owned(),
+                first: first.to_owned(),
                 second: row.id.to_owned(),
             });
         }

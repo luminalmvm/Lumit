@@ -37,6 +37,10 @@ const NONE: u32 = 0xffffffffu;
 @group(0) @binding(9) var<storage, read_write> bounds: array<atomic<u32>, 4>;
 @group(0) @binding(10) var dst: texture_storage_2d<rgba16float, write>;
 
+fn top_bit(bits: u32) -> u32 {
+    return 31u - countLeadingZeros(bits);
+}
+
 fn has(flag: u32) -> bool {
     return (u.flags & flag) != 0u;
 }
@@ -241,7 +245,7 @@ fn nearest_mark(x: u32, y: u32, span: u32) -> u32 {
         bits = atomicLoad(&labels[word * u.size.x + x]);
     }
     if bits != 0u {
-        best = y - word * 32u - firstLeadingBit(bits);
+        best = y - word * 32u - top_bit(bits);
     }
     word = y / 32u;
     bits = atomicLoad(&labels[word * u.size.x + x]) & ~((1u << (y % 32u)) - 1u);
@@ -328,9 +332,9 @@ fn runs(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_
     let gaps = atomicLoad(&marks[word]) & ((1u << bit) - 1u);
     let before = atomicLoad(&marks[0]);
     if gaps != 0u {
-        start = word * 32u + firstLeadingBit(gaps) + 1u;
+        start = word * 32u + top_bit(gaps) + 1u;
     } else if word == 1u && before != 0u {
-        start = firstLeadingBit(before) + 1u;
+        start = top_bit(before) + 1u;
     }
     atomicStore(&labels[i], select(NONE, i - local + start, inside));
     atomicStore(&widest[i], 0u);

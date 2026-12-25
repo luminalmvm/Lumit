@@ -1,9 +1,10 @@
+use crate::own_shader::OwnShaders as _;
 use lumit_budget::{Reservation, Tier};
 use wgpu::util::DeviceExt;
 
 use super::phys_draw::StatePick;
 use super::phys_floor::{bind, buffer, entry, spread, FloorState, FloorTarget, PICTURE, UNIFORM};
-use crate::GpuContext;
+use crate::{GpuContext};
 
 const CELLS: u64 = 24_576;
 const WORDS: u64 = 12;
@@ -51,7 +52,7 @@ impl ShapeGlow {
     pub fn new(ctx: &GpuContext) -> Option<Self> {
         let device = &ctx.device;
         let held = ctx.ledger().reserve(Tier::Vram, Self::bytes()).ok()?;
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-phys-shape"),
             source: wgpu::ShaderSource::Wgsl(
                 concat!(

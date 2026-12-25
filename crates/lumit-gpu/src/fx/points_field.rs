@@ -1,3 +1,4 @@
+use crate::own_shader::OwnShaders as _;
 use crate::pipeline_cache::DevicePipelines as _;
 use std::collections::HashMap;
 
@@ -256,7 +257,7 @@ impl PointsFieldPipelines {
     }
 
     fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-points-field"),
             source: wgpu::ShaderSource::Wgsl(
                 super::at_depth(working, include_str!("../fx_pointsfield.wgsl")).into(),

@@ -1,7 +1,8 @@
+use crate::own_shader::OwnShaders as _;
 use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::OnceLock;
 
-use crate::GpuContext;
+use crate::{GpuContext};
 
 use super::lens_blur::{bind_layout, Slot};
 use super::{work_texture, FxEngine};
@@ -46,7 +47,7 @@ impl LazyAudioSpectrum {
         self.0.get_or_init(|| {
             let device = &ctx.device;
             let working = ctx.working();
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            let module = device.own_shader(wgpu::ShaderModuleDescriptor {
                 label: Some("fx-audio-spectrum"),
                 source: wgpu::ShaderSource::Wgsl(
                     super::at_depth(working, include_str!("../fx_audio_spectrum.wgsl")).into(),

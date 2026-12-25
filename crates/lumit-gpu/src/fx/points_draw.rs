@@ -22,15 +22,11 @@ use super::{
     FxEngine,
 };
 
-#[derive(Clone, Copy)]
-enum Lay<'a> {
-    /// Over the target as it stands, premultiplied `over`.
-    Over,
-    /// Summed into the target, Particle blend's Add.
-    Add,
-    /// Through the tiles, by the op's blend mode, starting from `base` (or
-    /// clear): a new layer comes back.
-    Tiles(Option<&'a wgpu::Texture>, u32),
+/// A set of points on the card, bound for drawing.
+struct Ready {
+    empty: wgpu::BindGroup,
+    draw: wgpu::BindGroup,
+    count: u32,
 }
 
 /// **Which picture-derived field a point is put to a vote against**, in the
@@ -110,6 +106,29 @@ pub struct SpriteFit {
     /// Corner radius, px on the stamp of a point whose size is 100.
     pub corner: f32,
     pub frames: super::sprite_atlas::SpriteFrames,
+    pub part: Option<Part>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Part {
+    pub at: [i32; 2],
+    pub size: [u32; 2],
+    pub of: [u32; 2],
+}
+
+impl Part {
+    #[must_use]
+    pub fn fitted(self, w: u32, h: u32) -> Self {
+        let [x, y] = self.at;
+        Self {
+            at: [
+                x + super::centred(w, self.of[0]),
+                y + super::centred(h, self.of[1]),
+            ],
+            of: [w, h],
+            ..self
+        }
+    }
 }
 
 impl Default for SpriteFit {
@@ -120,6 +139,7 @@ impl Default for SpriteFit {
             uv: [1.0; 2],
             corner: 0.0,
             frames: Default::default(),
+            part: None,
         }
     }
 }
@@ -184,7 +204,14 @@ impl FxEngine {
             return out;
         }
         let plain = SpriteFit::default();
-        self.points_pass(ctx, src, w, h, field, op, &out, None, &plain, Lay::Over);
+        let ready = self.points_ready(ctx, src, w, h, field, op, None, &plain, None);
+        self.points_lay(
+            ctx,
+            &out,
+            &[ready],
+            &self.particulate.draw,
+            wgpu::LoadOp::Load,
+        );
         out
     }
 
@@ -220,10 +247,15 @@ impl FxEngine {
         let runs = runs
             .iter()
             .filter(|(op, _)| !op.points.is_empty() && op.mix > 0.0);
+        let ready = |(op, fit): &(PointsDrawOp<'_>, SpriteFit)| {
+            self.points_ready(ctx, src, w, h, None, op, None, fit, None)
+        };
         if blend == 0 {
-            for (op, fit) in runs {
-                self.points_pass(ctx, src, w, h, None, op, &out, None, fit, Lay::Over);
+            let ready: Vec<_> = runs.map(ready).collect();
+            if ready.is_empty() {
+                return out;
             }
+            self.points_lay(ctx, &out, &ready, &self.particulate.draw, wgpu::LoadOp::Load);
             return out;
         }
         // Any other mode: the stamps meet each other on a clear layer of
@@ -233,27 +265,20 @@ impl FxEngine {
         let mut layer: Option<wgpu::Texture> = None;
         if blend == particulate::BLEND_ADD {
             let clear = work_texture(ctx, w, h, "fx-points-layer");
-            {
-                let mut enc = ctx.encoder("fx-points-layer-clear");
-                let view = clear.create_view(&Default::default());
-                drop(particulate::draw_pass(
-                    &mut enc,
-                    &view,
-                    wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                ));
-            }
-            for (op, fit) in runs {
-                self.points_pass(ctx, src, w, h, None, op, &clear, None, fit, Lay::Add);
-            }
+
+            let ready: Vec<_> = runs.map(ready).collect();
+            self.points_lay(
+                ctx,
+                &clear,
+                &ready,
+                &self.particulate.blend.draw_add,
+                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+            );
             layer = Some(clear);
         } else {
             for (op, fit) in runs {
-                let base = layer.as_ref();
-                let lay = Lay::Tiles(base, blend);
-                if let Some(next) = self.points_pass(ctx, src, w, h, None, op, &out, None, fit, lay)
-                {
-                    layer = Some(next);
-                }
+                let run = self.points_ready(ctx, src, w, h, None, op, None, fit, Some(blend));
+                layer = Some(self.points_tiles(ctx, &run, w, h, layer.as_ref()));
             }
         }
         let Some(layer) = layer else {
@@ -354,17 +379,13 @@ impl FxEngine {
         let ph = (count as u32).div_ceil(pw).max(1);
         let target = work_texture(ctx, pw, ph, "fx-points-stood");
         let plain = SpriteFit::default();
-        self.points_pass(
+        let ready = self.points_ready(ctx, src, w, h, field, op, Some((pw, ph)), &plain, None);
+        self.points_lay(
             ctx,
-            src,
-            w,
-            h,
-            field,
-            op,
             &target,
-            Some((pw, ph)),
-            &plain,
-            Lay::Over,
+            &[ready],
+            &self.particulate.draw,
+            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
         );
 
         let bytes = target.format().block_copy_size(None).unwrap_or(8);
@@ -421,10 +442,10 @@ impl FxEngine {
         read
     }
 
-    /// The instanced draw behind both entry points: over `target` as it
-    /// stands, or cleared and a pixel per point when `probe` gives its size.
+    /// One set of points, sent to the card. A pixel per point when `probe` gives
+    /// the target's size.
     #[allow(clippy::too_many_arguments)]
-    fn points_pass(
+    fn points_ready(
         &self,
         ctx: &GpuContext,
         src: &wgpu::Texture,
@@ -432,11 +453,10 @@ impl FxEngine {
         h: u32,
         field: Option<&wgpu::Texture>,
         op: &PointsDrawOp<'_>,
-        out: &wgpu::Texture,
         probe: Option<(u32, u32)>,
         fit: &SpriteFit,
-        lay: Lay<'_>,
-    ) -> Option<wgpu::Texture> {
+        tiles: Option<u32>,
+    ) -> Ready {
         use wgpu::util::DeviceExt;
         // No more points than the card takes in one buffer. Past that the
         // bind group is refused and the whole draw is lost without a word,
@@ -491,6 +511,11 @@ impl FxEngine {
         u.target_h = h as f32;
         u.sprite_w = op.sprite.map_or(1.0, |s| s.width() as f32) / fit.frames.cols() as f32;
         u.sprite_h = op.sprite.map_or(1.0, |s| s.height() as f32) / fit.frames.rows() as f32;
+        if let Some(part) = fit.part {
+            [u.sprite_w, u.sprite_h] = part.of.map(|v| v as f32);
+            [u.part_x, u.part_y] = part.at;
+            [u.part_w, u.part_h] = part.size;
+        }
         u.sprite_time = fit.frames.time;
         u.sprite_count = fit.frames.count;
         u.sprite_cols = fit.frames.cols();
@@ -511,7 +536,7 @@ impl FxEngine {
         u.stamp_anchor = [fit.anchor[0] - 0.5, fit.anchor[1] - 0.5];
         u.stamp_uv = [fit.uv[0] - 1.0, fit.uv[1] - 1.0];
         u.stamp_corner = fit.corner;
-        if let Lay::Tiles(_, blend) = lay {
+        if let Some(blend) = tiles {
             u.blend = blend;
             u.pair_max = particulate::pair_max(count);
             u.scan_len = particulate::scan_len(count, w, h);
@@ -537,7 +562,7 @@ impl FxEngine {
         // picture, or this effect's input when the row is unset.
         let view = op.sprite.unwrap_or(src).create_view(&Default::default());
         let field_view = field.unwrap_or(src).create_view(&Default::default());
-        let draw_bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let draw = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-points-draw-bind"),
             layout: &self.particulate.draw_layout,
             entries: &[
@@ -564,60 +589,50 @@ impl FxEngine {
             layout: &self.particulate.empty_layout,
             entries: &[],
         });
-        if let Lay::Tiles(base, _) = lay {
-            // The tiles read how many are drawn from word 1 of an indirect
-            // draw's arguments, which a host-built set has to make.
-            let args = ctx
-                .device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("fx-points-args"),
-                    contents: bytemuck::cast_slice(&[6u32, count, 0, 0]),
-                    usage: wgpu::BufferUsages::STORAGE,
-                });
-            let mut enc = ctx.encoder("fx-points-tiles");
-            let layer = self.particulate_tiles(
-                ctx,
-                &mut enc,
-                [&empty, &draw_bind],
-                &args,
-                w,
-                h,
-                count,
-                base,
-            );
-            drop(enc);
-            return Some(layer);
-        }
-        let target = out.create_view(&Default::default());
+        Ready { empty, draw, count }
+    }
+
+    fn points_tiles(
+        &self,
+        ctx: &GpuContext,
+        run: &Ready,
+        w: u32,
+        h: u32,
+        base: Option<&wgpu::Texture>,
+    ) -> wgpu::Texture {
+        use wgpu::util::DeviceExt;
+        // The tiles read how many are drawn from word 1 of an indirect
+        // draw's arguments, which a host-built set has to make.
+        let args = ctx
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("fx-points-args"),
+                contents: bytemuck::cast_slice(&[6u32, run.count, 0, 0]),
+                usage: wgpu::BufferUsages::STORAGE,
+            });
+        let mut enc = ctx.encoder("fx-points-tiles");
+        let binds = [&run.empty, &run.draw];
+        self.particulate_tiles(ctx, &mut enc, binds, &args, w, h, run.count, base)
+    }
+
+    /// Every run over `target`, in order, in one pass.
+    fn points_lay(
+        &self,
+        ctx: &GpuContext,
+        target: &wgpu::Texture,
+        runs: &[Ready],
+        pipeline: &wgpu::RenderPipeline,
+        load: wgpu::LoadOp<wgpu::Color>,
+    ) {
+        let view = target.create_view(&Default::default());
         let mut enc = ctx.encoder("fx-points-draw");
-        {
-            let mut rp = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("fx-points-draw"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &target,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        // The picture is already there, copied in by the
-                        // caller. A probe starts from black.
-                        load: match probe {
-                            Some(_) => wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                            None => wgpu::LoadOp::Load,
-                        },
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                ..Default::default()
-            });
-            rp.set_pipeline(match lay {
-                Lay::Add => &self.particulate.blend.draw_add,
-                _ => &self.particulate.draw,
-            });
-            rp.set_bind_group(0, &empty, &[]);
-            rp.set_bind_group(1, &draw_bind, &[]);
-            rp.draw(0..6, 0..count);
+        let mut rp = particulate::draw_pass(&mut enc, &view, load);
+        rp.set_pipeline(pipeline);
+        for run in runs {
+            rp.set_bind_group(0, &run.empty, &[]);
+            rp.set_bind_group(1, &run.draw, &[]);
+            rp.draw(0..6, 0..run.count);
         }
-        drop(enc);
-        None
     }
 }
 
@@ -640,6 +655,7 @@ fn pack<const N: usize>(
 
 fn points_copy(ctx: &GpuContext, src: &wgpu::Texture, w: u32, h: u32) -> wgpu::Texture {
     let out = work_texture(ctx, w, h, "fx-points-out");
+
     let mut enc = ctx.encoder("fx-points-copy");
     enc.copy_texture_to_texture(
         src.as_image_copy(),

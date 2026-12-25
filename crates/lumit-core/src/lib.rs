@@ -39,6 +39,7 @@ pub mod model_material;
 pub mod model_part;
 pub mod motion_path;
 pub mod multicam;
+pub mod naming;
 pub mod occlusion;
 pub mod oklab;
 pub mod ops;

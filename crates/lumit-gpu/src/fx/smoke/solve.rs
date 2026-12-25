@@ -1,3 +1,4 @@
+use crate::own_shader::OwnShaders as _;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -5,7 +6,7 @@ use wgpu::util::DeviceExt;
 
 use super::pipes::buffer_entry;
 use super::UNIFORM_STEP;
-use crate::GpuContext;
+use crate::{GpuContext};
 
 const LEAST: u32 = 8;
 const LEAST_ROUNDS: f32 = 5.0;
@@ -82,7 +83,7 @@ pub(super) struct SolvePipelines {
 impl SolvePipelines {
     pub(super) fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-smoke-solve"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../../fx_smoke_solve.wgsl").into()),
         });

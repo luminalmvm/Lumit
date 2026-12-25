@@ -364,6 +364,7 @@ impl Realiser<'_> {
             Option<&lumit_gpu::fx::environment::EnvironmentLight>,
         ),
         fx_ms: &mut Option<crate::profile::clock::LayerClock<'_>>,
+        seen:Option<[f32;4]>,
     ) -> (wgpu::Texture, (f32, f32), Option<wgpu::Texture>) {
         let mut model_depth = None;
         let mut prepared = None;
@@ -688,7 +689,7 @@ impl Realiser<'_> {
                 };
                 let side = crate::fxops::Side {
                     auxiliary: None,
-                    trimmed: false,
+                    most: seen.and_then(|seen| super::grow::shown_room(l, (w, h), seen)),
                     neighbour: one_by_one
                         .then_some(&fetch as &dyn Fn(i32) -> Option<wgpu::Texture>),
                     roto: &roto_mattes,

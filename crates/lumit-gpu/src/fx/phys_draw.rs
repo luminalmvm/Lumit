@@ -1,3 +1,4 @@
+use crate::own_shader::OwnShaders as _;
 pub mod glow;
 pub mod queue;
 
@@ -6,7 +7,7 @@ use wgpu::util::DeviceExt;
 
 use self::queue::Queue;
 use super::work_texture;
-use crate::GpuContext;
+use crate::{GpuContext};
 
 pub const LEVELS: u32 = 7;
 pub const LIGHT_SCALE: f32 = 4_294_967_296.0;
@@ -531,7 +532,7 @@ impl DrawPipelines {
                 include_str!("../fx_phys_state.wgsl")
             ),
         );
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-phys-draw"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
         });

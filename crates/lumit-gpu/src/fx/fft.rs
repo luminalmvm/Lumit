@@ -1,4 +1,5 @@
-use crate::GpuContext;
+use crate::own_shader::OwnShaders as _;
+use crate::{GpuContext};
 
 use super::lens_blur::{bind_layout, Slot};
 
@@ -29,7 +30,7 @@ pub(super) struct Twiddles {
 impl FftFx {
     pub(super) fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-fft"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../fx_fft.wgsl").into()),
         });

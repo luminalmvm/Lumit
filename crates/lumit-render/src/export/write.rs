@@ -133,6 +133,19 @@ pub(super) fn frames(
             mixing,
         );
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    let weights = match outs {
+        [Out {
+            sink: Sink::Video { encoder, .. },
+            pack,
+            ..
+        }] if depth == BitDepth::Eight && pack.leaves_alone() => encoder
+            .plane_weights()
+            .map(|[luma, blue, red]| lumit_gpu::yuv_pack::YuvWeights { luma, blue, red }),
+        _ => None,
+    };
+    #[cfg(target_arch = "wasm32")]
+    let weights: Option<lumit_gpu::yuv_pack::YuvWeights> = None;
     let (packs, writers): (Vec<_>, Vec<_>) = outs
         .iter_mut()
         .map(|out| {
@@ -172,6 +185,13 @@ pub(super) fn frames(
                                         .map_err(|e| e.to_string())?;
                                 }
                             }
+                            #[cfg(not(target_arch = "wasm32"))]
+                            Picture::Planes(bytes) => match &mut **sink {
+                                Sink::Video { encoder, size } => encoder
+                                    .write_planes(&bytes, lumit_gpu::yuv_pack::plane_rows(size.0))
+                                    .map_err(|e| e.to_string())?,
+                                _ => return Err("export: unexpected plane data".into()),
+                            },
                             Picture::Bytes(bytes) => sink.write_rgba(&bytes)?,
                             #[cfg(all(
                                 feature = "desktop-vulkan",
@@ -247,13 +267,21 @@ pub(super) fn frames(
                                         None => Rendered::Bytes(vec![Picture::Vulkan(image, None)]),
                                     }
                                 }
-                                Err(readback) => Rendered::Coming(readback, "export_recovery"),
+                                Err(readback) => {
+                                    Rendered::Coming(readback, "export_recovery", false)
+                                }
                             },
                         );
                     }
+                    let planes = weights
+                        .as_ref()
+                        .filter(|_| !monitor || !super::preview::wanted());
+                    let (read, packed) =
+                        renderer.start_preview_as(doc, comp_id, src as u64, quality, planes)?;
                     Rendered::Coming(
-                        renderer.start_preview(doc, comp_id, src as u64, quality)?,
-                        "export_u8",
+                        read,
+                        if packed { "export_yuv" } else { "export_u8" },
+                        packed,
                     )
                 }
                 BitDepth::Sixteen => Rendered::Bytes({
@@ -285,10 +313,11 @@ pub(super) fn frames(
             })
         };
         let collect = |renderer: &mut crate::headless::HeadlessRenderer,
-                      frame: Rendered,
-                      src: usize, packs:&[&frame::Pack]|
+                       frame: Rendered,
+                       src: usize,
+                       packs: &[&frame::Pack]|
          -> Result<Vec<Picture>, String> {
-            let (pending, reason) =
+            let (pending, reason, planes) =
                 match frame {
                     Rendered::Bytes(packed) => return Ok(packed),
                     #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
@@ -303,11 +332,15 @@ pub(super) fn frames(
                         });
                         return Ok(vec![Picture::Vulkan(image, preview)]);
                     }
-                    Rendered::Coming(pending, reason) => (pending, reason),
+                    Rendered::Coming(pending, reason, planes) => (pending, reason, planes),
                 };
             let transfer = Transfer::start();
             let pixels = renderer.finish_preview(pending)?;
             transfer.record(reason, pixels.len() as u64, src as u64);
+            #[cfg(not(target_arch = "wasm32"))]
+            if planes {
+                return Ok(vec![Picture::Planes(pixels)]);
+            }
             Ok(pack_all(packs, pixels, |p, px| p.frame8(px)))
         };
         let (clear, solid): (Vec<_>, Vec<_>) = packs
@@ -331,9 +364,9 @@ pub(super) fn frames(
                 packs.iter().filter_map(&mut look).collect(),
             ))
         };
-        let finish = |renderer: &mut crate::headless::HeadlessRenderer, frame: Rendered, src: usize| {
-            collect(renderer, frame, src, &packs)
-        };
+        let finish = |renderer: &mut crate::headless::HeadlessRenderer,
+                      frame: Rendered,
+                      src: usize| { collect(renderer, frame, src, &packs) };
         // A frame the card could not draw comes back black or half drawn, so
         // each is watched, and one it had no room for is drawn again once the
         // card has finished with everything before it, on a new device if it
@@ -661,6 +694,8 @@ fn pack_all<T: Clone>(
 
 enum Picture {
     #[cfg(not(target_arch = "wasm32"))]
+    Planes(Vec<u8>),
+    #[cfg(not(target_arch = "wasm32"))]
     Reuse,
     Bytes(Vec<u8>),
     #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
@@ -677,7 +712,7 @@ enum Rendered {
         lumit_gpu::PendingReadback,
     ),
     Bytes(Vec<Picture>),
-    Coming(lumit_gpu::PendingReadback, &'static str),
+    Coming(lumit_gpu::PendingReadback, &'static str, bool),
 }
 
 /// Where the rendered frames go: the mp4 muxer, a GIF, or the numbered stills. One

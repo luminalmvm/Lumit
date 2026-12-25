@@ -1,4 +1,5 @@
-use crate::GpuContext;
+use crate::own_shader::OwnShaders as _;
+use crate::{GpuContext};
 
 const STIR: u32 = 64;
 const FINE: u32 = 96;
@@ -22,7 +23,7 @@ fn made(ctx: &GpuContext, entry: &str, binding: u32, side: u32, levels: u32) -> 
         usage: U::TEXTURE_BINDING | U::STORAGE_BINDING,
         view_formats: &[],
     });
-    let module = device.create_shader_module(wgpu::include_wgsl!("../../fx_smoke_noise.wgsl"));
+    let module = device.own_shader(wgpu::include_wgsl!("../../fx_smoke_noise.wgsl"));
     let written = wgpu::BindingType::StorageTexture {
         access: wgpu::StorageTextureAccess::WriteOnly,
         format: wgpu::TextureFormat::Rgba8Snorm,

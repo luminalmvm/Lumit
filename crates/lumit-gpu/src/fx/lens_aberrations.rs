@@ -1,3 +1,4 @@
+use crate::own_shader::OwnShaders as _;
 use std::sync::OnceLock;
 
 use crate::GpuContext;
@@ -38,7 +39,7 @@ pub(super) type LazyLensAberrations = OnceLock<(wgpu::ComputePipeline, wgpu::Sam
 
 pub(super) fn build(ctx: &GpuContext) -> (wgpu::ComputePipeline, wgpu::Sampler) {
     let device = &ctx.device;
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    let module = device.own_shader(wgpu::ShaderModuleDescriptor {
         label: Some("fx-lens-aberrations"),
         source: wgpu::ShaderSource::Wgsl(
             super::at_depth(ctx.working(), include_str!("../fx_lens_aberrations.wgsl")).into(),

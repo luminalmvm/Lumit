@@ -6,6 +6,7 @@
 //! there first. Drawing reads them through the closed forms' stream, so every
 //! draw mode and the 3D scene take them as they come.
 
+use crate::own_shader::OwnShaders as _;
 use crate::pipeline_cache::DevicePipelines as _;
 use wgpu::util::DeviceExt;
 
@@ -231,7 +232,7 @@ impl SimPipelines {
     pub(super) fn new(fx: &FxEngine, ctx: &GpuContext) -> Self {
         let module = ctx
             .device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
+            .own_shader(wgpu::ShaderModuleDescriptor {
                 label: Some("fx-particulate-sim"),
                 source: wgpu::ShaderSource::Wgsl(
                     [

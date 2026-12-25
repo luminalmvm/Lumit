@@ -35,8 +35,7 @@ struct Params {
 // alpha a bevel reads blurred. Bound only when the Relief is a bevel.
 @group(0) @binding(13) var bevel_mips: texture_2d<f32>;
 
-// The Material this pipeline draws, fixed when it is built: one pipeline per
-// material keeps each small enough for FXC to compile in reasonable time.
+// The Material this pipeline draws, fixed when it is built.
 override MATERIAL: u32 = 0u;
 
 // The whole kernel, or a lean one without wear, the Height, Direction,
@@ -103,15 +102,12 @@ fn holo_row(i: u32) -> vec4<f32> {
     return p.b[R_TERMS + i];
 }
 
-// The three spots, as a count read from the uniform, so FXC keeps a loop over
-// them rather than a copy of its body for each.
+// The three spots, counted from the uniform so they stay one loop.
 fn holo_spots() -> u32 {
     return u32(p.b[R_QUALITY + 1u].y);
 }
 
-// Loop counts read from the uniform (4, 9, 2 and 3): FXC copies the body of a
-// loop with a constant count once per turn, which made the kernels slow to
-// compile.
+// Loop counts 4, 9, 2 and 3 from the uniform, so each body is compiled once.
 fn holo_four() -> u32 {
     return u32(p.b[R_COUNTS].x);
 }
@@ -207,13 +203,11 @@ fn eta_nodes(base: u32, per: u32, slot: u32, fam: f32) -> vec4<f32> {
 // The renormalisation at lam nm, read off the nodes, and its slope as a share
 // per nm.
 fn eta_at(e: vec4<f32>, lam: f32) -> vec2<f32> {
-    let x = clamp((lam - 430.0) / 80.0, 0.0, 3.0);
-    let k = min(u32(x), 2u);
-    let v0 = e[k];
-    let v1 = e[k + 1u];
-    let v = mix(v0, v1, x - f32(k));
-    let inside = lam > 430.0 && lam < 670.0;
-    return vec2<f32>(v, select(0.0, (v1 - v0) / (80.0 * max(v, 1e-3)), inside));
+    let x = (lam - 430.0) / 80.0;
+    let rise = e.yzw - e.xyz;
+    let v = e.x + dot(rise, clamp(vec3<f32>(x, x - 1.0, x - 2.0), vec3<f32>(0.0), vec3<f32>(1.0)));
+    let here = select(select(rise.z, rise.y, x < 2.0), rise.x, x < 1.0);
+    return vec2<f32>(v, select(0.0, here / (80.0 * max(v, 1e-3)), x > 0.0 && x < 3.0));
 }
 
 // The colour the flat metal mirrors under spectrum `spec`, when the grating
@@ -221,43 +215,47 @@ fn eta_at(e: vec4<f32>, lam: f32) -> vec2<f32> {
 // to the mirror.
 fn mirror_rgb(spec: u32, sn: f32, w: f32, eta: vec4<f32>) -> vec3<f32> {
     let depth = p.b[R_CENTRE].w;
-    let mw = vec4<f32>(1.0 - w) + w * mirrored(HC_PI * depth * sn) * eta;
+    var mw = vec4<f32>(1.0);
+    if (w > 0.0) {
+        mw = vec4<f32>(1.0 - w) + w * mirrored(HC_PI * depth * sn) * eta;
+    }
     let at = R_SPECTRA + 4u * spec;
     return vec3<f32>(dot(p.b[at + 1u], mw), dot(p.b[at + 2u], mw), dot(p.b[at + 3u], mw));
 }
 
-// The grating's orders 1 to 3 for light `slot`, whose half-vector sum is q on
-// the foil, spread by the covariance s (xx, xy, yy). sn is n (c_in + c_out)
-// inside the lacquer. Each band is weighed by its efficiency and the
-// renormalisation, and shifted toward where they grow across it.
-fn orders(px: Px, q: vec2<f32>, s: vec3<f32>, sn: f32, spec: u32, slot: u32) -> vec3<f32> {
+// The grating's orders 1 to 3 for a light whose half-vector sum is q on the
+// foil, spread by the covariance s (xx, xy, yy), `weight` as bright. sn is
+// n (c_in + c_out) inside the lacquer. Each band is weighed by its efficiency
+// and the renormalisation `eta`, and shifted toward where they grow across it.
+fn orders(px: Px, q: vec2<f32>, s: vec3<f32>, sn: f32, spec: u32, eta: vec4<f32>,
+          weight: f32) -> vec3<f32> {
+    if (px.ring > 0.0) {
+        return weight * hg_rings(px, q, s, sn, spec, eta);
+    }
     let gx = px.g.x;
     let gy = px.g.y;
-    let s00 = gx * gx * s.x + 2.0 * gx * gy * s.y + gy * gy * s.z;
-    let s11 = gy * gy * s.x - 2.0 * gx * gy * s.y + gx * gx * s.z;
-    let s01 = -gx * gy * s.x + (gx * gx - gy * gy) * s.y + gx * gy * s.z;
+    let along = vec2<f32>(gx * s.x + gy * s.y, gx * s.y + gy * s.z);
+    let s00 = gx * along.x + gy * along.y;
+    let s01 = gx * along.y - gy * along.x;
+    let s11 = s.x + s.z - s00;
     let qg = dot(q, px.g);
-    let qt = -gy * q.x + gx * q.y;
-    let rho = length(q);
+    let qt = gx * q.y - gy * q.x;
+    let rho2 = dot(q, q);
     let spread = p.b[R_SPREAD];
     let iso2 = (sn * spread.y) * (sn * spread.y);
-    let sgg = max(s00 + iso2 + (rho * px.sig_f) * (rho * px.sig_f), 1e-10);
-    let stt0 = s11 + iso2 + (rho * px.sig_th) * (rho * px.sig_th);
+    let sgg = max(s00 + iso2 + rho2 * px.sig_f * px.sig_f, 1e-10);
+    let stt0 = s11 + iso2 + rho2 * px.sig_th * px.sig_th;
     let d = 1.0 / px.inv_d;
-    let depth = p.b[R_CENTRE].w;
-    let eta = eta_nodes(R_ETA, 4u, slot, px.fam);
-    if (px.ring > 0.0) {
-        return hg_rings(px, q, s, sn, spec, eta);
-    }
+    let phase = HC_PI * p.b[R_CENTRE].w * sn;
     var acc = vec3<f32>(0.0);
     let top = u32(p.b[R_QUALITY].x);
     for (var m = 1u; m <= top; m = m + 1u) {
         let mf = f32(m);
+        let dm = d / mf;
         let stt = max(stt0 + mf * spread.x * spread.x, 1e-10);
-        let qgc = qg - (s01 / stt) * qt;
-        let sgc = sqrt(max(sgg - s01 * s01 / stt, 1e-10));
-        let lam = d * abs(qgc) / mf;
-        let sig_l = clamp(d * sgc / mf, 0.5, 512.0);
+        let slant = s01 / stt;
+        let lam = dm * abs(qg - slant * qt);
+        let sig_l = clamp(dm * sqrt(max(sgg - s01 * slant, 1e-10)), 0.5, 512.0);
         if (lam + 3.0 * sig_l < 360.0 || lam - 3.0 * sig_l > 830.0) {
             continue;
         }
@@ -265,9 +263,9 @@ fn orders(px: Px, q: vec2<f32>, s: vec3<f32>, sn: f32, spec: u32, slot: u32) -> 
         if (n1 < 1e-5) {
             continue;
         }
-        let raw_ph = HC_PI * depth * sn / max(lam, 1.0);
+        let raw_ph = phase / max(lam, 1.0);
         let ph = min(raw_ph, 5.5);
-        let two = bessels(m, ph, raw_ph < 5.5);
+        let two = holo_bessels(m, ph);
         let jm = two.x;
         let e = eta_at(eta, lam);
         // How fast ln(efficiency) changes with wavelength, which moves the
@@ -277,77 +275,71 @@ fn orders(px: Px, q: vec2<f32>, s: vec3<f32>, sn: f32, spec: u32, slot: u32) -> 
             let ratio = two.y / select(jm, 1e-6, abs(jm) < 1e-6);
             slope = slope - 2.0 * (mf - ph * ratio) / max(lam, 1.0);
         }
-        let sh = clamp(slope * sig_l * sig_l, -0.5 * sig_l, 0.5 * sig_l);
-        let k = exp(0.5 * (sh / sig_l) * (sh / sig_l));
-        var c: vec3<f32>;
-        if (px.lite) {
-            c = holo_band_table(lam + sh, sig_l, spec);
-        } else {
-            c = band(lam + sh, sig_l, spec);
-        }
-        acc = acc + (n1 * (d / mf) * jm * jm * e.x * k) * c;
+        let sh = clamp(slope * sig_l, -0.5, 0.5);
+        let k = weight * n1 * dm * jm * jm * e.x * exp(0.5 * sh * sh);
+        acc = acc + k * band(lam + sh * sig_l, sig_l, spec);
     }
     return acc;
 }
 
-// One light as the pixel sees it: its direction l, projected solid angle a,
-// footprint s in q, radiance rad (0 draws nothing), colour, spectrum, slot and
-// angular radius. A sphere's mirror is its own disc (`disc`: the radial axis
-// in q and the disc's two radii); the panel's mirror is worked out over its
-// whole outline instead. xs and xa widen the lobes in q and the varnish's
-// roughness squared; wt weighs the whole result.
-struct Lamp {
+fn seen_through(px: Px) -> f32 {
+    return 1.0 - holo_fresnel(px.co, 1.5);
+}
+
+// n (c_in + c_out) inside the lacquer, for a light lying lt along the foil.
+fn inside(px: Px, lt: vec2<f32>) -> f32 {
+    let nc = lacquer();
+    return nc * (sqrt(max(1.0 - dot(lt, lt) / (nc * nc), 0.0)) + px.co_in);
+}
+
+// A spot seen by the pixel: its way, its radius's sine, its cosine (0 is off).
+struct Spot {
     l: vec3<f32>,
-    a: f32,
-    s: vec3<f32>,
-    rad: f32,
-    rgb: vec3<f32>,
-    spec: u32,
-    slot: u32,
-    r_ang: f32,
-    sphere: bool,
-    disc: vec4<f32>,
-    xs: vec3<f32>,
-    xa: f32,
-    wt: f32,
+    sa: f32,
+    nl: f32,
 };
 
-// One lamp on this pixel: the orders, the mirror of a sphere blurred by the
-// metal and the pixel, and the gloss as a lobe.
-fn shade(px: Px, lm: Lamp, acc: ptr<function, Acc>) {
-    let l = lm.l;
-    let a = lm.a;
-    let rad = lm.rad;
-    let wt = lm.wt;
-    let disc = lm.disc;
-    let xs = lm.xs;
-    let nl = dot(px.n, l);
-    if (nl <= 0.0 || a <= 0.0 || wt <= 0.0 || rad <= 0.0) {
-        return;
-    }
+fn spot_at(px: Px, i: u32) -> Spot {
+    var o: Spot;
+    let at = R_LIGHTS + 4u * i;
+    let lp = p.b[at];
+    let dv = lp.xyz - px.x;
+    let inv = inverseSqrt(dot(dv, dv));
+    o.l = dv * inv;
+    o.sa = clamp(p.b[at + 2u].x * inv, 1e-5, 0.999);
+    o.nl = select(0.0, max(dot(o.l, px.n), 0.0), lp.w > 0.0);
+    return o;
+}
+
+fn undimmed(px: Px, i: u32) -> f32 {
+    return 1.0 - select(select(px.dim.z, px.dim.y, i == 1u), px.dim.x, i == 0u);
+}
+
+fn heading(lt: vec2<f32>) -> vec2<f32> {
+    let len = length(lt);
+    return select(vec2<f32>(1.0, 0.0), lt / len, len > 1e-6);
+}
+
+// One spot's blurred mirror and its gloss, `bright` as radiant. xs and xa widen
+// the lobes in q and the varnish's roughness squared.
+fn shade(px: Px, i: u32, sp: Spot, bright: f32, xs: vec3<f32>, xa: f32, through: f32,
+         acc: ptr<function, Acc>) {
+    let l = sp.l;
+    let col = p.b[R_LIGHTS + 4u * i + 1u];
     let lt = vec2<f32>(dot(l, px.t), dot(l, px.b));
     let q = lt + px.vt;
-    let nc = lacquer();
-    let ci = sqrt(max(1.0 - dot(lt, lt) / (nc * nc), 0.0));
-    let sn = nc * (ci + px.co_in);
-    let tc = (1.0 - holo_fresnel(nl, 1.5)) * (1.0 - holo_fresnel(px.co, 1.5));
-    let st = px.spx + lm.s + xs;
-    let e = rad * a * wt;
-    if (px.w > 0.0) {
-        (*acc).lo = (*acc).lo + (e * tc * px.w) * orders(px, q, st, sn, lm.spec, lm.slot);
-    }
-    (*acc).ed = (*acc).ed + e * lm.rgb;
-    if (!lm.sphere) {
-        return;
-    }
-    {
+    let sn = inside(px, lt);
+    let ar = max(sp.sa * sp.nl, 1e-5);
+    let soft = p.b[R_SPREAD].y * sn;
+    let iso = soft * soft + 1e-10;
+    let bl = px.spx + xs + vec3<f32>(iso, 0.0, iso);
+    // Past here the mirror's lobe is below 1e-7.
+    if (dot(q, q) < sp.sa * sp.sa * (10.3 + 33.0 * (bl.x + bl.z) / (ar * ar))) {
         // In the disc's own units the lamp is the unit disc. A sharp blur
         // leaves its edge; a wide one leaves a Gaussian of the same energy.
-        let soft = p.b[R_SPREAD].y * sn;
-        let iso = soft * soft + 1e-10;
-        let bl = px.spx + xs + vec3<f32>(iso, 0.0, iso);
-        let e1 = disc.xy / disc.z;
-        let e2 = vec2<f32>(-disc.y, disc.x) / disc.w;
+        let er = heading(lt);
+        let e1 = er / ar;
+        let e2 = vec2<f32>(-er.y, er.x) / sp.sa;
         let su = e1.x * e1.x * bl.x + 2.0 * e1.x * e1.y * bl.y + e1.y * e1.y * bl.z;
         let sv = e2.x * e2.x * bl.x + 2.0 * e2.x * e2.y * bl.y + e2.y * e2.y * bl.z;
         let s2 = 0.5 * (su + sv);
@@ -357,20 +349,22 @@ fn shade(px: Px, lm: Lamp, acc: ptr<function, Acc>) {
         let lobe = mix(holo_cdf((1.0 - r) / max(sb, 1e-3)), exp(-0.5 * r * r / vv) / (2.0 * vv),
                        smoothstep(0.15, 0.6, sb));
         if (lobe > 1e-7) {
-            let eta = eta_nodes(R_ETA_MIRROR, 4u, lm.slot, px.fam);
-            (*acc).lz = (*acc).lz + (rad * wt * tc * lobe) * mirror_rgb(lm.spec, sn, px.w, eta);
+            let tc = (1.0 - holo_fresnel(sp.nl, 1.5)) * through;
+            (*acc).lz = (*acc).lz + (bright * tc * lobe)
+                * mirror_rgb(u32(col.w), sn, px.w, eta_nodes(R_ETA_MIRROR, 4u, i, px.fam));
         }
     }
     let ncl = dot(px.nc, l);
-    let ncv = max(dot(px.nc, px.v), 1e-4);
     if (ncl <= 0.0 || px.gloss <= 0.0) {
         return;
     }
-    let a2 = px.a2 + lm.xa + 0.25 * lm.r_ang * lm.r_ang;
+    let ncv = max(dot(px.nc, px.v), 1e-4);
+    let r_ang = asin(sp.sa);
+    let a2 = px.a2 + xa + 0.25 * r_ang * r_ang;
     let hv = normalize(l + px.v);
     let gloss = holo_ggx(max(dot(px.nc, hv), 0.0), a2) * holo_smith(ncl, ncv, a2)
         * holo_fresnel(dot(hv, l), 1.5);
-    (*acc).lc = (*acc).lc + (e * gloss * px.gloss) * lm.rgb;
+    (*acc).lc = (*acc).lc + (bright * HC_PI * ar * sp.sa * gloss * px.gloss) * col.xyz;
 }
 
 // How much of each spot's light a small element's glint, spread by `iso` in
@@ -431,7 +425,6 @@ fn hairlines(px: Px, hair: ptr<function, HoloHairlines>, l: vec3<f32>, e: f32, s
     // The walls cut through to the metal, which sends back most of the light.
     let f = 0.85 * (1.0 - holo_fresnel(dot(normalize(hsum), l), 1.5));
     let st = px.spx + s;
-    // The four through one call.
     var sum = 0.0;
     for (var k = 0u; k < holo_four(); k = k + 1u) {
         let late = select((*hair).h3, (*hair).h2, k == 2u);
@@ -450,6 +443,11 @@ fn rect_cover(q0: vec2<f32>, i0: vec2<f32>, i1: vec2<f32>, s: vec3<f32>, iso: f3
     // Rows of the inverse are (i0.x, i1.x) and (i0.y, i1.y).
     let va = i0.x * i0.x * sxx + 2.0 * i0.x * i1.x * s.y + i1.x * i1.x * syy;
     let vb = i0.y * i0.y * sxx + 2.0 * i0.y * i1.y * s.y + i1.y * i1.y * syy;
+    // More than about five and a half sigma off it none falls.
+    let off = max(abs(ab) - 1.0, vec2<f32>(0.0));
+    if (off.x * off.x > 30.0 * va || off.y * off.y > 30.0 * vb) {
+        return 0.0;
+    }
     return holo_box(ab.x, 1.0, sqrt(va)) * holo_box(ab.y, 1.0, sqrt(vb));
 }
 
@@ -460,117 +458,119 @@ fn across(v: vec3<f32>, l: vec3<f32>, dist: f32, px: Px) -> vec2<f32> {
     return vec2<f32>(dot(o, px.t), dot(o, px.b));
 }
 
-// Spot i as seen from px; rad 0 when it is off or behind the sheet.
-fn spot_lamp(px: Px, i: u32) -> Lamp {
-    var lm: Lamp;
-    lm.slot = i;
-    lm.sphere = true;
-    lm.wt = 1.0;
-    let at = R_LIGHTS + 4u * i;
-    let lp = p.b[at];
-    if (lp.w <= 0.0) {
-        return lm;
-    }
-    let dv = lp.xyz - px.x;
-    let dist = length(dv);
-    let l = dv / dist;
-    let sa = clamp(p.b[at + 2u].x / dist, 1e-5, 0.999);
-    let cc = max(dot(l, px.n), 0.0);
-    if (cc <= 0.0) {
-        return lm;
-    }
-    let lc = vec2<f32>(dot(l, px.t), dot(l, px.b));
-    let lcl = length(lc);
-    let er = select(vec2<f32>(1.0, 0.0), lc / lcl, lcl > 1e-6);
-    let ep = vec2<f32>(-er.y, er.x);
-    let ar = max(sa * cc, 1e-5);
-    let ap = sa;
-    let col = p.b[at + 1u];
-    lm.l = l;
-    lm.a = HC_PI * ar * ap;
-    lm.s = 0.5 * vec3<f32>(
-        ar * ar * er.x * er.x + ap * ap * ep.x * ep.x,
-        ar * ar * er.x * er.y + ap * ap * ep.x * ep.y,
-        ar * ar * er.y * er.y + ap * ap * ep.y * ep.y);
-    lm.rad = lp.w;
-    lm.rgb = col.xyz;
-    lm.spec = u32(col.w);
-    lm.r_ang = asin(sa);
-    lm.disc = vec4<f32>(er, ar, ap);
-    return lm;
+fn spot_spread(sp: Spot, lt: vec2<f32>) -> vec3<f32> {
+    let er = heading(lt);
+    let ar = max(sp.sa * sp.nl, 1e-5);
+    return 0.5 * (ar * ar * hr_outer(er) + sp.sa * sp.sa * hr_outer(vec2<f32>(-er.y, er.x)));
 }
 
-// Cell (i, j) of the panel's nu by nw cells, a soft source for its rainbow.
-fn cell_lamp(px: Px, i: u32, j: u32, nu: u32, nw: u32) -> Lamp {
-    var lm: Lamp;
+// The three spots' mirrors and gloss. Thin marks see each a second time.
+fn lamps(px: Px, through: f32, wear: bool, hair: ptr<function, HoloHairlines>,
+         acc: ptr<function, Acc>) {
+    let thin = px.sc > 0.002;
+    for (var i = 0u; i < holo_spots(); i = i + 1u) {
+        if (p.b[R_LIGHTS + 4u * i].w <= 0.0) {
+            continue;
+        }
+        let sp = spot_at(px, i);
+        if (sp.nl <= 0.0) {
+            continue;
+        }
+        let lp = p.b[R_LIGHTS + 4u * i];
+        let rgb = p.b[R_LIGHTS + 4u * i + 1u].xyz;
+        let a = HC_PI * max(sp.sa * sp.nl, 1e-5) * sp.sa;
+        let bright = lp.w * undimmed(px, i);
+        (*acc).ed = (*acc).ed + (bright * a) * rgb;
+        if (wear) {
+            let lt = vec2<f32>(dot(sp.l, px.t), dot(sp.l, px.b));
+            hairlines(px, hair, sp.l, lp.w * a, spot_spread(sp, lt), rgb, acc);
+        }
+        shade(px, i, sp, bright * select(1.0, 1.0 - px.sc, thin), vec3<f32>(0.0), 0.0, through,
+              acc);
+        if (thin) {
+            shade(px, i, sp, bright * px.sc, px.sq, px.sa2, through, acc);
+        }
+    }
+}
+
+// Whether the lights' light on print, dust or a base ink shows anywhere.
+fn lights_print() -> bool {
+    return has(F_MASK) || p.b[R_OUTPUT].x > 1.5 || MATERIAL == 2u
+        || (FULL && p.b[R_RELIEF_MORE].y > 0.0);
+}
+
+// Every light's rainbow, for a coverage of 1, and the panel's light on print
+// (the last number): the spots, each twice where thin marks cross the pixel,
+// then the panel's nu by nw cells. Every `parts`th of them from `part`.
+fn rainbows(px: Px, through: f32, part: u32, parts: u32) -> vec4<f32> {
+    let twice = select(0u, 1u, px.sc > 0.002);
+    if (px.w <= 0.0 && !lights_print()) {
+        return vec4<f32>(0.0);
+    }
     let at = R_LIGHTS + 12u;
     let lp = p.b[at];
-    let col = p.b[at + 1u];
-    let uh = p.b[at + 2u].xyz;
-    let wh = p.b[at + 3u].xyz;
-    let c = lp.xyz + uh * ((2.0 * f32(i) + 1.0) / f32(nu) - 1.0)
-        + wh * ((2.0 * f32(j) + 1.0) / f32(nw) - 1.0);
-    let cv = c - px.x;
-    let cd = length(cv);
-    let cl = cv / cd;
-    let du = across(uh / f32(nu), cl, cd, px);
-    let dw = across(wh / f32(nw), cl, cd, px);
-    lm.l = cl;
-    lm.a = 4.0 * abs(du.x * dw.y - du.y * dw.x);
-    lm.s = (2.0 / 3.0) * vec3<f32>(
-        du.x * du.x + dw.x * dw.x,
-        du.x * du.y + dw.x * dw.y,
-        du.y * du.y + dw.y * dw.y);
-    lm.rad = lp.w;
-    lm.rgb = col.xyz;
-    lm.spec = u32(col.w);
-    lm.slot = 3u;
-    lm.disc = vec4<f32>(1.0);
-    lm.xs = px.sc * px.sq;
-    lm.wt = 1.0;
-    return lm;
-}
-
-// The three spots and the panel's cells, in one loop, so the lighting is
-// compiled once: FXC inlines every call, and a copy per light made the kernel
-// take minutes to compile. Thin marks see each spot a second time, on their
-// own, away from the rest of the pixel.
-fn lamps(px: Px, wear: bool, hair: ptr<function, HoloHairlines>, acc: ptr<function, Acc>) {
-    let parts = select(1u, 2u, px.sc > 0.002);
-    let ns = holo_spots() * parts;
-    var nu = 0u;
-    var nw = 0u;
-    if (p.b[R_LIGHTS + 12u].w > 0.0) {
-        nu = select(max(u32(p.b[R_LIGHTS + 14u].w), 1u), 1u, px.lite);
-        nw = select(max(u32(p.b[R_LIGHTS + 15u].w), 1u), 1u, px.lite);
-    }
-    for (var k = 0u; k < ns + nu * nw; k = k + 1u) {
-        var lm: Lamp;
+    let side_u = p.b[at + 2u];
+    let side_w = p.b[at + 3u];
+    let nu = select(max(u32(side_u.w), 1u), 1u, px.lite);
+    let nw = select(max(u32(side_w.w), 1u), 1u, px.lite);
+    let uh = side_u.xyz / f32(nu);
+    let wh = side_w.xyz / f32(nw);
+    let ut = vec2<f32>(dot(uh, px.t), dot(uh, px.b));
+    let wt = vec2<f32>(dot(wh, px.t), dot(wh, px.b));
+    let first = lp.xyz - side_u.xyz - side_w.xyz + uh + wh - px.x;
+    let ns = holo_spots() << twice;
+    let count = ns + select(0u, nu * nw, lp.w > 0.0);
+    var sum = vec4<f32>(0.0);
+    for (var k = part; k < count; k = k + parts) {
+        var slot = 3u;
+        var lt: vec2<f32>;
+        var nl: f32;
+        var s = px.spx;
+        var e: f32;
         if (k < ns) {
-            let part = k % parts;
-            lm = spot_lamp(px, k / parts);
-            lm.wt = 1.0 - px.dim[min(k / parts, 2u)];
-            if (parts == 2u) {
-                lm.wt = lm.wt * select(1.0 - px.sc, px.sc, part == 1u);
-                if (part == 1u) {
-                    lm.xs = px.sq;
-                    lm.xa = px.sa2;
-                }
+            slot = k >> twice;
+            if (px.w <= 0.0 || p.b[R_LIGHTS + 4u * slot].w <= 0.0) {
+                continue;
             }
-            if (wear && part == 0u && lm.rad > 0.0) {
-                hairlines(px, hair, lm.l, lm.rad * lm.a, lm.s, lm.rgb, acc);
+            let sp = spot_at(px, slot);
+            nl = sp.nl;
+            lt = vec2<f32>(dot(sp.l, px.t), dot(sp.l, px.b));
+            s = s + spot_spread(sp, lt);
+            e = p.b[R_LIGHTS + 4u * slot].w * undimmed(px, slot) * HC_PI
+                * max(sp.sa * nl, 1e-5) * sp.sa;
+            if (twice == 1u) {
+                let marks = (k & 1u) == 1u;
+                e = e * select(1.0 - px.sc, px.sc, marks);
+                s = s + select(vec3<f32>(0.0), px.sq, marks);
             }
         } else {
             let c = k - ns;
-            lm = cell_lamp(px, c / nw, c % nw, nu, nw);
+            let i = c / nw;
+            let cv = first + uh * (2.0 * f32(i)) + wh * (2.0 * f32(c - i * nw));
+            let inv = inverseSqrt(dot(cv, cv));
+            let l = cv * inv;
+            nl = dot(px.n, l);
+            lt = vec2<f32>(dot(l, px.t), dot(l, px.b));
+            let du = (ut - lt * dot(l, uh)) * inv;
+            let dw = (wt - lt * dot(l, wh)) * inv;
+            e = lp.w * 4.0 * abs(du.x * dw.y - du.y * dw.x);
+            s = s + px.sc * px.sq + (2.0 / 3.0) * (hr_outer(du) + hr_outer(dw));
+            sum.w = sum.w + select(0.0, e, nl > 0.0);
         }
-        shade(px, lm, acc);
+        if (nl <= 0.0 || e <= 0.0 || px.w <= 0.0) {
+            continue;
+        }
+        let weight = e * (1.0 - holo_fresnel(nl, 1.5)) * through;
+        let c = orders(px, lt + px.vt, s, inside(px, lt), u32(p.b[R_LIGHTS + 4u * slot + 1u].w),
+                       eta_nodes(R_ETA, 4u, slot, px.fam), weight);
+        sum = sum + vec4<f32>(c, 0.0);
     }
+    return sum;
 }
 
 // The panel's mirror and gloss, each as one crisp rectangle. Its rainbow comes
-// from the cells in lamps().
-fn panel(px: Px, acc: ptr<function, Acc>) {
+// from rainbows().
+fn panel(px: Px, through: f32, acc: ptr<function, Acc>) {
     let at = R_LIGHTS + 12u;
     let lp = p.b[at];
     if (lp.w <= 0.0) {
@@ -602,8 +602,7 @@ fn panel(px: Px, acc: ptr<function, Acc>) {
             let i0 = vec2<f32>(dw.y, -du.y) / det;
             let i1 = vec2<f32>(-dw.x, du.x) / det;
             // The mirror, then the coat's lobe (about as wide in q as its
-            // roughness), each also as thin marks see it on their own, as
-            // they see a spot: four covers through one call.
+            // roughness), each also as thin marks see it on their own.
             let thin = px.sc > 0.002;
             let snc = dot(px.nc, l + px.v);
             var covers = vec4<f32>(0.0);
@@ -637,7 +636,7 @@ fn panel(px: Px, acc: ptr<function, Acc>) {
                 gloss = mix(gloss, covers.w, px.sc);
             }
             if (cover > 1e-6) {
-                let tc = (1.0 - holo_fresnel(nl, 1.5)) * (1.0 - holo_fresnel(px.co, 1.5));
+                let tc = (1.0 - holo_fresnel(nl, 1.5)) * through;
                 let eta = eta_nodes(R_ETA_MIRROR, 4u, 3u, px.fam);
                 (*acc).lz = (*acc).lz + (lp.w * tc * cover) * mirror_rgb(spec, sn, px.w, eta);
             }
@@ -649,14 +648,10 @@ fn panel(px: Px, acc: ptr<function, Acc>) {
     }
 }
 
-// The studio's grey radiance toward d, blurred by `blur` radians.
-fn studio(d: vec3<f32>, blur: f32, crisp: bool) -> f32 {
+// The studio's grey radiance toward d, blurred by sqrt(blur2) radians.
+fn studio(d: vec3<f32>, blur2: f32) -> f32 {
     let e = p.b[R_STUDIO_LEVELS].w * smoothstep(-0.15, 0.15, d.z);
-    let sg = sqrt(EDGE * EDGE + blur * blur);
-    if (crisp) {
-        return e + softboxes(d, sg);
-    }
-    return e + softboxes_far(d, sg);
+    return e + softboxes_far(d, EDGE * EDGE + blur2);
 }
 
 fn softboxes(d: vec3<f32>, sg: f32) -> f32 {
@@ -706,7 +701,6 @@ fn env_picture(d: vec3<f32>, blur: f32, taps: u32) -> vec3<f32> {
     let c = (0.5 + 0.5 * vec2<f32>(d.x, -d.y)) * dims;
     let rad = min(0.75 * blur * dims.x, 0.25 * dims.x);
     let one = rad < 0.75 || taps <= 1u;
-    // The middle first, then the disc, through one read.
     let count = select(taps, 1u, one);
     let n = f32(taps - 1u);
     var acc = vec3<f32>(0.0);
@@ -728,102 +722,82 @@ fn env_picture(d: vec3<f32>, blur: f32, taps: u32) -> vec3<f32> {
 
 // Everything around the sheet toward d: the studio, the Environment layer in
 // its place as far as its Amount says.
-fn seen_around(d: vec3<f32>, blur: f32, taps: u32, crisp: bool) -> vec3<f32> {
-    let st = vec3<f32>(studio(d, blur, crisp));
+fn seen_around(d: vec3<f32>, blur2: f32, taps: u32) -> vec3<f32> {
+    let st = vec3<f32>(studio(d, blur2));
     if (!has(F_ENVIRONMENT)) {
         return st;
     }
     let amount = p.b[R_MAPS].z;
-    return st * max(1.0 - amount, 0.0) + amount * env_picture(d, blur, taps);
+    return st * max(1.0 - amount, 0.0) + amount * env_picture(d, sqrt(blur2), taps);
 }
 
 fn surround(d: vec3<f32>, blur: f32, taps: u32) -> vec3<f32> {
-    return seen_around(d, blur, taps, true);
+    return seen_around(d, blur * blur, taps);
 }
 
-// The studio in the mirror, in the coat, and split into colour by the
-// grating, through one call of surround(): FXC inlines every call.
-fn surroundings(px: Px, acc: ptr<function, Acc>) {
-    let nc = lacquer();
+// The studio in the mirror, before the metal's colour.
+fn mirror_around(px: Px, tv: f32) -> vec3<f32> {
+    let soft = 2.0 * lacquer() * px.co_in * p.b[R_SPREAD].y;
+    let wide = px.spx + px.sc * px.sq;
+    let co = max(px.co, 0.05);
+    let blur2 = (soft * soft + 0.5 * (wide.x + wide.z)) / (co * co);
+    return (tv * tv) * seen_around(2.0 * px.co * px.n - px.v, blur2, 9u);
+}
+
+fn coat_around(px: Px) -> vec3<f32> {
+    if (px.gloss <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    let ncv = max(dot(px.nc, px.v), 1e-4);
+    let a2 = px.a2 + px.sc * px.sa2;
+    // The coat's share of the studio: Brian Karis's fit of the
+    // environment BRDF ("Physically Based Shading on Mobile", Epic
+    // Games, 2014), its published constants.
+    let r = sqrt(sqrt(a2)) * vec4<f32>(-1.0, -0.0275, -0.572, 0.022)
+        + vec4<f32>(1.0, 0.0425, 1.04, -0.04);
+    let a004 = min(r.x * r.x, exp2(-9.28 * ncv)) * r.x + r.y;
+    let ab = vec2<f32>(-1.04, 1.04) * a004 + r.zw;
+    return ((0.04 * ab.x + ab.y) * px.gloss)
+        * seen_around(2.0 * ncv * px.nc - px.v, 2.0 * a2, 5u);
+}
+
+// The studio split into colour by the grating: every bin, or every other on
+// Draft and for a small element, from both sides; every `parts`th from `part`.
+fn rainbow_around(px: Px, tv: f32, part: u32, parts: u32) -> vec3<f32> {
+    var lo = vec3<f32>(0.0);
     let spread = p.b[R_SPREAD];
-    let tv = 1.0 - holo_fresnel(px.co, 1.5);
-    let rm = 2.0 * px.co * px.n - px.v;
-    let sn_m = 2.0 * nc * px.co_in;
-    let soft = sn_m * spread.y;
     let wide = px.spx + px.sc * px.sq;
     let pix = 0.5 * (wide.x + wide.z);
-    let blur_m = sqrt(soft * soft + pix) / max(px.co, 0.05);
-    let eta_env = eta_nodes(R_ETA_ENV, 1u, 0u, px.fam);
-    let mirror = mirror_rgb(0u, sn_m, px.w, eta_env);
-    let inv_d = px.inv_d;
-    let depth = p.b[R_CENTRE].w;
-    // Every bin, or every other on Draft and for a small element, each seen
-    // from both sides; none without a grating.
+    let eta = eta_nodes(R_ETA_ENV, 1u, 0u, px.fam);
+    let phase = HC_PI * p.b[R_CENTRE].w;
+    let narrow = (25.0 * px.inv_d) * (25.0 * px.inv_d);
     let step = select(u32(p.b[R_QUALITY].y), 2u, px.lite);
-    let bins = select(0u, holo_two() * (6u / step), px.w > 0.0);
-    // The mirror, the coat, then the bins.
-    for (var i = 0u; i < holo_two() + bins; i = i + 1u) {
-        var d = rm;
-        var blur = blur_m;
-        var taps = 9u;
-        var gain = 0.0;
-        var wj = vec3<f32>(0.0);
-        if (i == 1u) {
-            if (px.gloss <= 0.0) {
-                continue;
-            }
-            let ncv = max(dot(px.nc, px.v), 1e-4);
-            let alpha = sqrt(px.a2 + px.sc * px.sa2);
-            let rough = sqrt(alpha);
-            // The coat's share of the studio: Brian Karis's fit of the
-            // environment BRDF ("Physically Based Shading on Mobile", Epic
-            // Games, 2014), its published constants.
-            let r = rough * vec4<f32>(-1.0, -0.0275, -0.572, 0.022)
-                + vec4<f32>(1.0, 0.0425, 1.04, -0.04);
-            let a004 = min(r.x * r.x, exp2(-9.28 * ncv)) * r.x + r.y;
-            let ab = vec2<f32>(-1.04, 1.04) * a004 + r.zw;
-            d = 2.0 * ncv * px.nc - px.v;
-            blur = 1.414 * alpha;
-            taps = 5u;
-            gain = (0.04 * ab.x + ab.y) * px.gloss;
-        } else if (i > 1u) {
-            let m = i - 2u;
-            let j = (m / 2u) * step;
-            var lam = 425.0 + 50.0 * f32(j);
-            wj = p.b[R_BINS + j].xyz;
-            if (px.lite) {
-                lam = lam + 25.0;
-                wj = wj + p.b[R_BINS + j + 1u].xyz;
-            }
-            let rho = lam * inv_d;
-            let sgn = select(-1.0, 1.0, m % 2u == 0u);
-            let lt = sgn * rho * px.g - px.vt;
-            let r2 = dot(lt, lt);
-            if (r2 >= 0.995) {
-                continue;
-            }
-            let ci = sqrt(1.0 - r2);
-            d = lt.x * px.t + lt.y * px.b + ci * px.n;
-            let sn = nc * (sqrt(max(1.0 - r2 / (nc * nc), 0.0)) + px.co_in);
-            let iso = (sn * spread.y) * (sn * spread.y) + pix;
-            let sg = sqrt(iso + (rho * px.sig_f) * (rho * px.sig_f));
-            let st = sqrt(iso + spread.x * spread.x + (rho * px.sig_th) * (rho * px.sig_th));
-            blur = max(sqrt(sg * st), 25.0 * inv_d) / sqrt(max(ci, 0.05));
-            let j1 = bessels(1u, min(HC_PI * depth * sn / lam, 5.5), false).x;
-            let tc = (1.0 - holo_fresnel(ci, 1.5)) * tv;
-            let e = eta_at(eta_env, lam).x;
-            taps = 4u;
-            gain = px.w * tc * j1 * j1 * e;
+    for (var k = part; k < holo_two() * (6u / step); k = k + parts) {
+        let j = (k >> 1u) * step;
+        var lam = 425.0 + 50.0 * f32(j);
+        var wj = p.b[R_BINS + j].xyz;
+        if (px.lite) {
+            lam = lam + 25.0;
+            wj = wj + p.b[R_BINS + j + 1u].xyz;
         }
-        let seen = seen_around(d, blur, taps, i < 2u && !px.lite);
-        if (i == 0u) {
-            (*acc).lz = (*acc).lz + (tv * tv) * seen * mirror;
-        } else if (i == 1u) {
-            (*acc).lc = (*acc).lc + seen * gain;
-        } else {
-            (*acc).lo = (*acc).lo + (gain * dot(seen, HC_LUMA)) * wj;
+        let rho = lam * px.inv_d;
+        let across_g = (rho * px.sig_f) * (rho * px.sig_f);
+        let along_g = spread.x * spread.x + (rho * px.sig_th) * (rho * px.sig_th);
+        let lt = select(-rho, rho, (k & 1u) == 0u) * px.g - px.vt;
+        let r2 = dot(lt, lt);
+        if (r2 >= 0.995) {
+            continue;
         }
+        let ci = sqrt(1.0 - r2);
+        let d = lt.x * px.t + lt.y * px.b + ci * px.n;
+        let sn = inside(px, lt);
+        let iso = (sn * spread.y) * (sn * spread.y) + pix;
+        let blur2 = max(sqrt((iso + across_g) * (iso + along_g)), narrow) / max(ci, 0.05);
+        let j1 = holo_bessels(1u, min(phase * sn / lam, 5.5)).x;
+        let gain = (1.0 - holo_fresnel(ci, 1.5)) * j1 * j1 * eta_at(eta, lam).x;
+        lo = lo + (gain * dot(seen_around(d, blur2, 4u), HC_LUMA)) * wj;
     }
+    return tv * lo;
 }
 
 fn qk(x: vec3<f32>, t: vec3<f32>, b: vec3<f32>, eye: vec3<f32>, kp: vec3<f32>) -> vec2<f32> {
@@ -840,14 +814,20 @@ fn key_light(eye: vec3<f32>) -> vec3<f32> {
     return eye;
 }
 
+// How the way u to a point `dist` metres off turns as x moves: xx, xy, yy.
+fn turning(u: vec3<f32>, dist: f32, t: vec3<f32>, b: vec3<f32>) -> vec3<f32> {
+    let f = vec2<f32>(dot(u, t), dot(u, b));
+    return (vec3<f32>(1.0, 0.0, 1.0) - hr_outer(f)) / dist;
+}
+
 // The pixel footprint in q, from how fast the brightest light's half-vector
 // sum moves across one pixel.
 fn footprint(x: vec3<f32>, t: vec3<f32>, b: vec3<f32>, eye: vec3<f32>, kp: vec3<f32>,
              snk: f32, px_m: f32) -> vec3<f32> {
-    let q0 = qk(x, t, b, eye, kp);
-    let qx = qk(x + t * px_m, t, b, eye, kp);
-    let qy = qk(x - b * px_m, t, b, eye, kp);
-    let fw = abs(qx - q0) + abs(qy - q0);
+    let dk = length(kp - x);
+    let de = length(eye - x);
+    let m = turning((kp - x) / dk, dk, t, b) + turning((eye - x) / de, de, t, b);
+    let fw = (abs(m.xy) + abs(m.yz)) * px_m;
     let cap = 0.09 * snk * snk;
     return vec3<f32>(min(fw.x * fw.x / HC_TAU, cap), 0.0, min(fw.y * fw.y / HC_TAU, cap));
 }
@@ -985,6 +965,34 @@ fn height_relief(xy: vec2<i32>, reps: f32, wrap: u32) -> HoloRelief {
     return r;
 }
 
+// Pixel `at` on the sheet, mm from its middle, y up.
+fn sheet_mm(at: vec2<f32>) -> vec2<f32> {
+    let size = p.b[R_SIZE];
+    return vec2<f32>((at.x + 0.5 - 0.5 * size.x) * size.z, (0.5 * size.y - at.y - 0.5) * size.z);
+}
+
+// The least corner of xy's group of 8 by 8 in the relief's tiles, or -1e9
+// when a group is too wide for its scratches to be gathered together.
+fn relief_corner(xy: vec2<i32>) -> vec2<f32> {
+    let rel = p.b[R_RELIEF];
+    if (rel.x > 0.5 || rel.y == 0.0 || has(F_HEIGHT) || 8.0 * p.b[R_SIZE].z > HR_CELL * rel.z) {
+        return vec2<f32>(-1e9);
+    }
+    let first = (xy / 8) * 8;
+    return sheet_mm(vec2<f32>(vec2<i32>(first.x, first.y + 7))) / rel.z;
+}
+
+fn gather_relief(group: vec2<u32>, index: u32) {
+    let lo = relief_corner(vec2<i32>(8u * group));
+    if (lo.x > -1e8) {
+        let rel = p.b[R_RELIEF];
+        let hi = sheet_mm(vec2<f32>(8u * group + vec2<u32>(7u, 0u))) / rel.z;
+        let salt = hr_salt(u32(p.b[R_RELIEF_MORE].z), 0u);
+        hr_gather(index, lo, hi, 0.59841342 * p.b[R_SIZE].z / rel.z, salt);
+    }
+    workgroupBarrier();
+}
+
 fn surface(p_mm: vec2<f32>, smm: f32, xy: vec2<i32>) -> Surf {
     var sf: Surf;
     let head = p.b[R_WAVE_HEAD];
@@ -1025,7 +1033,7 @@ fn surface(p_mm: vec2<f32>, smm: f32, xy: vec2<i32>) -> Surf {
     if (has(F_HEIGHT)) {
         r = height_relief(xy, more.x, u32(more.w));
     } else if (rel.x < 6.5 && rel.y != 0.0) {
-        r = holo_relief(u32(rel.x), p_mm / rel.z, smm / rel.z, u32(more.z));
+        r = holo_relief(u32(rel.x), p_mm / rel.z, smm / rel.z, u32(more.z), relief_corner(xy));
     }
     let k = rel.y;
     sf.varnish = rel.w > 0.5;
@@ -1057,8 +1065,6 @@ fn map_dims(which: u32) -> vec2<i32> {
     return vec2<i32>(textureDimensions(pitch_map));
 }
 
-// The map's size comes from the caller: FXC cannot keep a loop round a
-// texture's size query inside another loop.
 fn map_luma(which: u32, c: vec2<f32>, dims: vec2<i32>) -> f32 {
     let q = c - 0.5;
     let i = vec2<i32>(floor(q));
@@ -1271,7 +1277,6 @@ fn bevel(xy: vec2<i32>) -> vec4<f32> {
     let dims0 = vec2<i32>(textureDimensions(bevel_mips, i32(l0) - 1));
     let dims1 = vec2<i32>(textureDimensions(bevel_mips, i32(l1) - 1));
     let c0 = vec2<f32>(xy) + 0.5;
-    // The two copies through one call.
     var v = vec3<f32>(0.0);
     for (var k = 0u; k < holo_two(); k = k + 1u) {
         let hi = k == 1u;
@@ -1309,16 +1314,53 @@ fn bevel(xy: vec2<i32>) -> vec4<f32> {
     return vec4<f32>(s, spread * spread, 0.0);
 }
 
-// Every light and the studio on the element px describes.
-fn lit(px: Px, wear: bool, hair: ptr<function, HoloHairlines>) -> Acc {
+// The light that changes slowly across the sheet: every rainbow, for a coverage
+// of 1, the studio in the mirror and in the coat, the panel's light on print.
+struct Slow {
+    lo: vec3<f32>,
+    lz: vec3<f32>,
+    lc: vec3<f32>,
+    ed: f32,
+};
+
+// One of `parts` shares of the slow light of px.
+fn slow_light(px: Px, through: f32, part: u32, parts: u32) -> Slow {
+    var s: Slow;
+    let own = rainbows(px, through, part, parts);
+    s.lo = own.xyz;
+    s.ed = own.w;
+    if (px.w > 0.0) {
+        s.lo = s.lo + rainbow_around(px, through, part, parts);
+    }
+    if (part == 0u) {
+        s.lz = mirror_around(px, through);
+    }
+    if (part + 1u == parts) {
+        s.lc = coat_around(px);
+    }
+    return s;
+}
+
+// Every light on the element px describes; `held` is its slow light if `calm`.
+fn lit(px: Px, wear: bool, hair: ptr<function, HoloHairlines>, calm: bool, held: Slow) -> Acc {
     var acc: Acc;
     acc.lo = vec3<f32>(0.0);
     acc.lz = vec3<f32>(0.0);
     acc.lc = vec3<f32>(0.0);
     acc.ed = vec3<f32>(0.0);
-    lamps(px, wear, hair, &acc);
-    panel(px, &acc);
-    surroundings(px, &acc);
+    let through = seen_through(px);
+    lamps(px, through, wear, hair, &acc);
+    panel(px, through, &acc);
+    var slow = held;
+    if (!calm) {
+        slow = slow_light(px, through, 0u, 1u);
+    }
+    let metal = mirror_rgb(0u, 2.0 * lacquer() * px.co_in, px.w,
+                           eta_nodes(R_ETA_ENV, 1u, 0u, px.fam));
+    acc.lo = acc.lo + px.w * slow.lo;
+    acc.lz = acc.lz + slow.lz * metal;
+    acc.lc = acc.lc + slow.lc;
+    acc.ed = acc.ed + slow.ed * p.b[R_LIGHTS + 13u].xyz;
     return acc;
 }
 
@@ -1338,17 +1380,15 @@ struct Sheet {
     hair: HoloHairlines,
 };
 
-// The sheet at pixel xy: where it sits, the eye, the footprint, the relief's
+// The sheet at pixel `at`: where it sits, the eye, the footprint, the relief's
 // frames, the varnish and the wear. The grating is left for the caller. bev
 // adds a slope and its unresolved variance to the board (a bevel).
-fn sheet_at(xy: vec2<i32>, bev: vec4<f32>) -> Sheet {
+fn sheet_at(at: vec2<f32>, bev: vec4<f32>) -> Sheet {
     var sh: Sheet;
     let size = p.b[R_SIZE];
-    // Where this point sits on the tipped sheet, metres.
     let px_mm = size.z;
     let smm = 0.39894228 * px_mm;
-    let p_mm = vec2<f32>((f32(xy.x) + 0.5 - 0.5 * size.x) * px_mm,
-                         (0.5 * size.y - f32(xy.y) - 0.5) * px_mm);
+    let p_mm = sheet_mm(at);
     let t = p.b[R_T].xyz;
     let b = p.b[R_B].xyz;
     let n = p.b[R_N].xyz;
@@ -1363,7 +1403,7 @@ fn sheet_at(xy: vec2<i32>, bev: vec4<f32>) -> Sheet {
 
     // The relief bends the whole board, or only the varnish, whose slope
     // the foil sees turned back by refraction.
-    var sf = surface(p_mm, smm, xy);
+    var sf = surface(p_mm, smm, vec2<i32>(at));
     sf.sb = sf.sb + bev.xy;
     sf.cb = sf.cb + vec3<f32>(bev.z, 0.0, bev.z);
     let foil = tipped(t, b, n, sf.sb - sf.sc / snk);
@@ -1459,34 +1499,12 @@ fn finish(c0: vec3<f32>, s: vec4<f32>) -> vec4<f32> {
     return mix(s, result, p.b[R_N].w);
 }
 
-@compute @workgroup_size(8, 8)
-fn holographic_foil(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let dims = textureDimensions(src);
-    if (gid.x >= dims.x || gid.y >= dims.y) {
-        return;
-    }
-    let xy = vec2<i32>(gid.xy);
-    let s = textureLoad(src, xy, 0);
-    let mix_amt = p.b[R_N].w;
-    if (s.a <= 0.0) {
-        textureStore(dst, xy, s * (1.0 - mix_amt));
-        return;
-    }
-    let straight = s.rgb / s.a;
-    // The bevel; the pass leaves its row empty when a Height map takes the
-    // relief's place.
-    var bev = vec4<f32>(0.0);
-    if (FULL && p.b[R_BEVEL].x > 0.0) {
-        bev = bevel(xy);
-    }
-    var sh = sheet_at(xy, bev);
-    var px = sh.px;
-    let p_mm = sh.p_mm;
-    let smm = sh.smm;
+// The grating at pixel xy of the sheet `sh`: writes its direction, pitch,
+// strays and coverage into sh's px and returns what scales the coverage.
+fn grate(sh: ptr<function, Sheet>, xy: vec2<i32>) -> f32 {
+    var px = (*sh).px;
+    let p_mm = (*sh).p_mm;
     let px_mm = p.b[R_SIZE].z;
-    let wear = sh.wear;
-
-    // The grating at this point.
     let grating = p.b[R_GRATING];
     let maps = p.b[R_MAPS];
     var g = grating.xy;
@@ -1499,9 +1517,8 @@ fn holographic_foil(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     var cover = 1.0;
     let pattern = u32(grating.z);
-    let material = MATERIAL;
-    if (material == 4u) {
-        vortex(p_mm, smm, &px, &cover);
+    if (MATERIAL == 4u) {
+        vortex(p_mm, (*sh).smm, &px, &cover);
         g = px.g;
         sig_th = px.sig_th;
     } else if (pattern != 0u) {
@@ -1523,23 +1540,197 @@ fn holographic_foil(@builtin(global_invocation_id) gid: vec3<u32>) {
     px.g = g;
     px.sig_th = sig_th;
     px.fam = family(px.inv_d);
-    var wk = sh.mottle * cover;
+    var wk = (*sh).mottle * cover;
     if (has(F_MATTE)) {
         wk = wk * luma_of(textureLoad(matte, xy, 0));
     }
     px.w = clamp(grating.w * wk, 0.0, 1.0);
-
     px.cspx = px.spx;
+    (*sh).px = px;
+    return wk;
+}
+
+// The slow light is worked out at 4 by 4 points of each calm group of pixels,
+// and each pixel reads it off the cubic through them. The points' shares, then
+// their rows at each pixel's x; `restless` is set where a cubic would not do.
+var<workgroup> slow_a: array<vec4<f32>, 64>;
+var<workgroup> slow_b: array<vec2<f32>, 64>;
+var<workgroup> rows_a: array<vec4<f32>, 32>;
+var<workgroup> rows_b: array<vec2<f32>, 32>;
+var<workgroup> seen: atomic<u32>;
+var<workgroup> restless: atomic<u32>;
+
+// The cubic's inner points (Gauss and Lobatto's), then each point's share at t.
+const SLOW_MID: f32 = 0.4472136;
+
+fn slow_weights(t: f32) -> vec4<f32> {
+    let e = (t * t - 0.2) / 1.6;
+    let m = (t * t - 1.0) / (1.6 * SLOW_MID);
+    return vec4<f32>(e * (1.0 - t), m * (t - SLOW_MID), -m * (t + SLOW_MID), e * (t + 1.0));
+}
+
+// Whether a cubic across a group follows the sheet, missing only ripple too low to show.
+fn calm_sheet(group: vec2<u32>) -> bool {
+    if (MATERIAL == 1u || (FULL && (p.b[R_RELIEF_MORE].y > 0.0 || p.b[R_BEVEL].x > 0.0
+                                    || (p.flags.x & F_FULL) != 0u))) {
+        return false;
+    }
+    let rel = p.b[R_RELIEF];
+    if (rel.y != 0.0 && rel.x < 6.5) {
+        let marks = atomicLoad(&hr_near[0]) | atomicLoad(&hr_near[1]);
+        if (relief_corner(vec2<i32>(8u * group)).x < -1e8 || marks != 0u) {
+            return false;
+        }
+    }
+    let head = p.b[R_WAVE_HEAD];
+    let px_mm = p.b[R_SIZE].z;
+    var miss = 0.0;
+    for (var k = 0u; k < min(u32(head.x + head.y + head.z), 32u); k = k + 1u) {
+        let wave = p.b[R_WAVES + k];
+        let turn = 3.5 * HC_TAU * length(wave.xy) * px_mm;
+        if (turn > 1.3) {
+            return false;
+        }
+        if (turn > 0.44) {
+            miss = miss + turn * turn * turn * turn * turn * wave.z;
+        }
+    }
+    return miss < 0.01 * px_mm;
+}
+
+// The element whose slow light is held: the grating, or flakes' or dots' field.
+fn calm_element(sh: Sheet) -> Px {
+    var px = sh.px;
+    if (MATERIAL == 2u) {
+        px = hg_field(px);
+    } else if (MATERIAL == 3u) {
+        px = hp_field(px, hg_key(px).y);
+    }
+    return px;
+}
+
+fn slow_line(at: u32, step: u32, w: vec4<f32>) -> array<vec4<f32>, 2> {
+    var out: array<vec4<f32>, 2>;
+    for (var part = 0u; part < 64u; part = part + 16u) {
+        let i = part + at;
+        out[0] = out[0] + w.x * slow_a[i] + w.y * slow_a[i + step] + w.z * slow_a[i + 2u * step]
+            + w.w * slow_a[i + 3u * step];
+        let b = w.x * slow_b[i] + w.y * slow_b[i + step] + w.z * slow_b[i + 2u * step]
+            + w.w * slow_b[i + 3u * step];
+        out[1] = out[1] + vec4<f32>(b, 0.0, 0.0);
+    }
+    return out;
+}
+
+// Works out a group's slow light and returns whether its pixels may read it.
+fn hold_slow(group: vec2<u32>, index: u32) -> bool {
+    let calm = atomicLoad(&seen) != 0u && calm_sheet(group);
+    if (calm) {
+        let node = vec2<u32>(index & 3u, (index >> 2u) & 3u);
+        let t = select(vec2<f32>(-1.0), vec2<f32>(1.0), node > vec2<u32>(1u))
+            * select(vec2<f32>(SLOW_MID), vec2<f32>(1.0), node % 3u == vec2<u32>(0u));
+        var sh = sheet_at(vec2<f32>(8u * group) + 3.5 + 3.5 * t, vec4<f32>(0.0));
+        let drop_ = grate(&sh, vec2<i32>(8u * group));
+        var px = calm_element(sh);
+        px.w = select(0.0, 1.0, p.b[R_GRATING].w > 0.0);
+        let s = slow_light(px, seen_through(px), index >> 4u, 4u);
+        slow_a[index] = vec4<f32>(s.lo, s.lz.x);
+        slow_b[index] = vec2<f32>(s.lc.x, s.ed);
+    }
+    workgroupBarrier();
+    if (calm) {
+        if (index < 32u) {
+            let row = slow_line(index / 8u * 4u, 1u,
+                                slow_weights((f32(index & 7u) - 3.5) / 3.5));
+            rows_a[index] = row[0];
+            rows_b[index] = row[1].xy;
+        } else if (index < 40u) {
+            // The cubic's own share along each line, next to the line's mean.
+            let k = index - 32u;
+            let at = select(k - 4u, 4u * k, k < 4u);
+            let step = select(4u, 1u, k < 4u);
+            let bend = slow_line(at, step, vec4<f32>(-0.15625, 0.34938562, -0.34938562, 0.15625));
+            let mean = slow_line(at, step, vec4<f32>(0.25));
+            let most = max(mean[0].x, max(mean[0].y, mean[0].z));
+            if (any(abs(bend[0].xyz) > vec3<f32>(SLOW_BEND * most + SLOW_FAINT))
+                || abs(bend[0].w) > SLOW_BEND * mean[0].w + SLOW_FAINT
+                || any(abs(bend[1]) > SLOW_BEND * mean[1] + SLOW_FAINT)) {
+                atomicStore(&restless, 1u);
+            }
+        }
+    }
+    workgroupBarrier();
+    return calm && atomicLoad(&restless) == 0u;
+}
+
+const SLOW_BEND: f32 = 0.01;
+const SLOW_FAINT: f32 = 1e-4;
+
+fn held_slow(index: u32) -> Slow {
+    let x = index & 7u;
+    let w = slow_weights((f32(index >> 3u) - 3.5) / 3.5);
+    let a = w.x * rows_a[x] + w.y * rows_a[x + 8u] + w.z * rows_a[x + 16u] + w.w * rows_a[x + 24u];
+    let b = w.x * rows_b[x] + w.y * rows_b[x + 8u] + w.z * rows_b[x + 16u] + w.w * rows_b[x + 24u];
+    return Slow(a.xyz, vec3<f32>(a.w), vec3<f32>(b.x), b.y);
+}
+
+@compute @workgroup_size(8, 8)
+fn holographic_foil(@builtin(global_invocation_id) gid: vec3<u32>,
+                    @builtin(workgroup_id) group: vec3<u32>,
+                    @builtin(local_invocation_index) index: u32) {
+    if (index == 0u) {
+        atomicStore(&seen, 0u);
+        atomicStore(&restless, 0u);
+    }
+    hr_clear(index);
+    let dims = textureDimensions(src);
+    let xy = vec2<i32>(gid.xy);
+    let inside = all(gid.xy < dims);
+    var s = vec4<f32>(0.0);
+    if (inside) {
+        s = textureLoad(src, xy, 0);
+    }
+    if (s.a > 0.0) {
+        atomicStore(&seen, 1u);
+    }
+    gather_relief(group.xy, index);
+    let calm = hold_slow(group.xy, index);
+    if (!inside) {
+        return;
+    }
+    let mix_amt = p.b[R_N].w;
+    if (s.a <= 0.0) {
+        textureStore(dst, xy, s * (1.0 - mix_amt));
+        return;
+    }
+    var held: Slow;
+    if (calm) {
+        held = held_slow(index);
+    }
+    let straight = s.rgb / s.a;
+    // The bevel; the pass leaves its row empty when a Height map takes the
+    // relief's place.
+    var bev = vec4<f32>(0.0);
+    if (FULL && p.b[R_BEVEL].x > 0.0) {
+        bev = bevel(xy);
+    }
+    var sh = sheet_at(vec2<f32>(xy), bev);
+    let wk = grate(&sh, xy);
+    let px = sh.px;
+    let p_mm = sh.p_mm;
+    let smm = sh.smm;
+    let wear = sh.wear;
+    let material = MATERIAL;
     var acc: Acc;
     var hair = sh.hair;
     if (material == 1u) {
         acc = holo_shatter(p_mm, smm, px, wk, wear > 0.0, &hair);
     } else if (material == 2u) {
-        acc = holo_glitter(p_mm, smm, px, wear > 0.0, &hair);
+        acc = holo_glitter(p_mm, smm, px, wear > 0.0, &hair, calm, held);
     } else if (material == 3u) {
-        acc = holo_sparkle(p_mm, smm, px, wear > 0.0, &hair);
+        acc = holo_sparkle(p_mm, smm, px, wear > 0.0, &hair, calm, held);
     } else {
-        acc = lit(px, wear > 0.0, &hair);
+        acc = lit(px, wear > 0.0, &hair, calm, held);
     }
 
     // The print over the foil: white underprint W, ink T2 over bare foil, and

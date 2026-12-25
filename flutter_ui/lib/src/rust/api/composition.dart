@@ -3505,12 +3505,6 @@ class CompositionReference {
       .crateApiCompositionCompositionReferenceRenderStagedAt(
           that: this, frame: frame);
 
-  List<(ItemReference, String)> replacementSources(
-          {required List<UuidValue> layers}) =>
-      BridgeLib.instance.api
-          .crateApiCompositionCompositionReferenceReplacementSources(
-              that: this, layers: layers);
-
   bool restartExport({required int id}) => BridgeLib.instance.api
       .crateApiCompositionCompositionReferenceRestartExport(that: this, id: id);
 

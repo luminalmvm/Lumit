@@ -1,9 +1,10 @@
+use crate::own_shader::OwnShaders as _;
 use crate::{pipeline_cache::DevicePipelines as _, ColourEngine, GpuContext, SRGB_FORMAT};
 
 const RAW: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 pub(crate) fn pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
-    let shader = device.create_shader_module(wgpu::include_wgsl!("spans.wgsl"));
+    let shader = device.own_shader(wgpu::include_wgsl!("spans.wgsl"));
     device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor{
         label:Some("shape spans"),
         layout:None,

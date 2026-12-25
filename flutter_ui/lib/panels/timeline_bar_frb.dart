@@ -11,6 +11,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
+import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
 import '../state/staged_edit.dart';
@@ -208,6 +209,29 @@ BarBounds barBounds({
 /// do.
 int? footageSourceFrames(BridgeMediaInfo info, int fpsNum, int fpsDen) =>
     info.isStill ? null : frameOfTime(info.duration, fpsNum, fpsDen);
+
+const unseenLayerKinds = {
+  BridgeLayerKind.camera,
+  BridgeLayerKind.nullLayer,
+  BridgeLayerKind.audio,
+  BridgeLayerKind.bus,
+};
+
+const soundingLayerKinds = {
+  BridgeLayerKind.footage,
+  BridgeLayerKind.precomp,
+  BridgeLayerKind.sequence,
+  BridgeLayerKind.audio,
+  BridgeLayerKind.bus,
+};
+
+Future<BridgeMediaInfo?>? footageInfoOf(BridgeLayerEntry entry,
+        Map<UuidValue, Future<BridgeMediaInfo?>> asked) =>
+    switch (entry.info.source) {
+      ItemReference_Footage(:final field0) =>
+        asked[field0.internalid] ??= field0.mediaInfo(),
+      _ => null,
+    };
 
 /// How far a grab of [grab] may actually travel when the gesture has moved
 /// [delta] frames: inside the layer's source, and never far enough to turn the

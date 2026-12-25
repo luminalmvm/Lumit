@@ -133,6 +133,7 @@ roxmltree = "0.21"
 web-time = "1"
 [target.'cfg(windows)'.dependencies]
 memmap2 = "0.9"
+mimalloc = { version = "0.1", default-features = false }
 
 [target.'cfg(windows)'.dependencies.windows]
 version = "0.58"

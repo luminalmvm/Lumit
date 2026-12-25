@@ -171,19 +171,23 @@ pub fn transcode(
         Encoder::open(dest, Some(&settings), None, &Metadata::new()).map_err(|e| e.to_string())?;
     encoder.write_rgba(&first.rgba).map_err(|e| e.to_string())?;
     progress(1, total);
-    for n in 1..total {
-        if cancel.load(Ordering::Relaxed) {
-            return Ok(());
-        }
-        let frame = decoder
+    let read = |before: usize| {
+        let n = before + 1;
+        decoder
             .frame_rgba(n, Some(target_w))
-            .map_err(|e| format!("proxy frame {n}: {e}"))?
-            .narrowed();
-        encoder.write_rgba(&frame.rgba).map_err(|e| e.to_string())?;
-        progress(n + 1, total);
-    }
-    encoder.finish().map_err(|e| e.to_string())?;
-    Ok(())
+            .map(|frame| frame.narrowed().rgba)
+            .map_err(|e| format!("proxy frame {n}: {e}"))
+    };
+    crate::made_ahead::made_ahead(total - 1, read, |frames| {
+        for (before, rgba) in frames.iter().enumerate() {
+            if cancel.load(Ordering::Relaxed) {
+                return Ok(());
+            }
+            encoder.write_rgba(&rgba?).map_err(|e| e.to_string())?;
+            progress(before + 2, total);
+        }
+        encoder.finish().map_err(|e| e.to_string())
+    })
 }
 
 fn untaken(wanted: &Path) -> Result<PathBuf, String> {

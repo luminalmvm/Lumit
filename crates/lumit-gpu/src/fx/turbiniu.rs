@@ -1,3 +1,4 @@
+use crate::own_shader::OwnShaders as _;
 use super::lens_blur::{bind_layout, scratch, Slot};
 use super::{at_depth, work_texture, FxEngine};
 use crate::pipeline_cache::DevicePipelines as _;
@@ -31,7 +32,7 @@ pub(super) struct TurbiniuPipelines {
 impl TurbiniuPipelines {
     pub(super) fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("turbiniu"),
             source: wgpu::ShaderSource::Wgsl(at_depth(
                 ctx.working(),

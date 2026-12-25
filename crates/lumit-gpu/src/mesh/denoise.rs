@@ -1,3 +1,4 @@
+use crate::own_shader::OwnShaders;
 use std::num::NonZeroU32;
 
 use wgpu::util::DeviceExt;
@@ -33,7 +34,7 @@ pub struct Denoiser {
 
 impl Denoiser {
     pub fn new(device: &wgpu::Device) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("Sample denoise"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../sample_denoise.wgsl").into()),
         });

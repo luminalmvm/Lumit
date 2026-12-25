@@ -99,7 +99,7 @@ impl AudioEngine {
             follow::watch(shared.clone(), playing, wanted.map(str::to_owned));
         }
         Ok(Self {
-            _stream: stream,
+            stream,
             shared,
             device_rate,
             channels,

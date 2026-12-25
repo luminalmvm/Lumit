@@ -9,6 +9,7 @@
 //! The filtering follows Bevy 0.17's generated environment maps; its notice
 //! is with the shader, `environment.wgsl`.
 
+use crate::own_shader::OwnShaders as _;
 use crate::fx::FxEngine;
 use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
@@ -301,7 +302,7 @@ impl EnvironmentFx {
                 filtering(9),
             ],
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("environment"),
             source: wgpu::ShaderSource::Wgsl(
                 concat!(

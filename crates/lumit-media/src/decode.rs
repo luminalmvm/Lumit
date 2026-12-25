@@ -318,7 +318,7 @@ impl VideoDecoder {
         // The source says how its frames are read, whoever built the index.
         let mut index = index;
         index.interpret = src.interpret;
-        let mut input = crate::probe::open_input(&src)?;
+        let mut input = crate::known::open(&src)?;
         let (stream_index, time_base, par, codec) = input
             .streams()
             .iter()

@@ -247,6 +247,7 @@ impl FxEngine {
     pub fn particulate_clear(&self, ctx: &GpuContext, w: u32, h: u32) -> wgpu::Texture {
         let out = super::overwrite_texture(ctx, w, h, "fx-particulate-clear");
         let view = out.create_view(&Default::default());
+
         let mut enc = ctx.encoder("fx-particulate-clear");
         drop(draw_pass(
             &mut enc,
@@ -271,6 +272,7 @@ impl FxEngine {
             // The input, unchanged, is what a frame with no live particle looks
             // like — so the copy happens first and every early return below is
             // the effect's honest passthrough.
+
             let mut enc = ctx.encoder("fx-particulate-copy");
             enc.copy_texture_to_texture(
                 src.as_image_copy(),

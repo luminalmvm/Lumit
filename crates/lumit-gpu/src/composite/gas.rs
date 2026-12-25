@@ -1,8 +1,9 @@
+use crate::own_shader::OwnShaders as _;
 use crate::pipeline_cache::DevicePipelines as _;
 use super::{CompositeLayer, Compositor, Cut, LayerUniform, PipelineSet, Region, PIECE_CORNERS};
 use crate::fx::cloud::{shader_source, Gas};
 use crate::mesh::ModelPicture;
-use crate::GpuContext;
+use crate::{GpuContext};
 use glam::Mat4;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -22,11 +23,10 @@ impl Compositor {
     fn gas_modules(&self, ctx: &GpuContext) -> &(wgpu::ShaderModule, wgpu::ShaderModule) {
         self.gases.modules.get_or_init(|| {
             let module = |label: &str, head: &str, tail: &str| {
-                ctx.device
-                    .create_shader_module(wgpu::ShaderModuleDescriptor {
-                        label: Some(label),
-                        source: wgpu::ShaderSource::Wgsl(shader_source(head, tail).into()),
-                    })
+                ctx.device.own_shader(wgpu::ShaderModuleDescriptor {
+                    label: Some(label),
+                    source: wgpu::ShaderSource::Wgsl(shader_source(head, tail).into()),
+                })
             };
             (
                 module(

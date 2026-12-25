@@ -875,6 +875,10 @@ pub(crate) fn queue_pause(id: u32, paused: bool) {
     driving::queue_pause(id, paused);
 }
 
+pub(crate) fn queue_still(id: u32) -> Option<lumit_render::export::still::Still> {
+    driving::queue_still(id)
+}
+
 pub(crate) fn queue_add_job(
     job: uuid::Uuid,
     folder: std::path::PathBuf,

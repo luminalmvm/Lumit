@@ -42,6 +42,7 @@
 //! nothing while costing a second registered texture and its VRAM. See
 //! `docs/archive/flutter-port/06-REMAINING-WORK.md` for the recorded reasoning.
 
+use crate::own_shader::OwnShaders as _;
 use crate::pipeline_cache::DevicePipelines as _;
 use crate::{GpuContext, GpuError};
 
@@ -207,9 +208,7 @@ pub struct ScopeEngine {
 
 impl ScopeEngine {
     pub fn new(ctx: &GpuContext) -> Self {
-        let shader = ctx
-            .device
-            .create_shader_module(wgpu::include_wgsl!("scope.wgsl"));
+        let shader = ctx.device.own_shader(wgpu::include_wgsl!("scope.wgsl"));
 
         // Bin + peak share one layout: src texture (0), counts (1), peak (2),
         // uniform (3). The peak pass ignores `src`, but sharing the layout keeps
@@ -384,18 +383,61 @@ impl ScopeEngine {
         w: u32,
         h: u32,
     ) -> Result<Vec<Vec<u8>>, GpuError> {
+        crate::device::wait_here()?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.start_trace(ctx, kinds, colours, src, (w, h), move |traces| {
+            let _ = tx.send(traces);
+        });
+        ctx.device.poll(wgpu::Maintain::Wait);
+        rx.recv().map_err(|e| GpuError::Readback(e.to_string()))?
+    }
+
+    pub fn start_trace(
+        &self,
+        ctx: &GpuContext,
+        kinds: &[ScopeKind],
+        colours: ScopeColours,
+        src: &wgpu::Texture,
+        (w, h): (u32, u32),
+        then: impl FnOnce(Result<Vec<Vec<u8>>, GpuError>) + Send + 'static,
+    ) {
+        if kinds.is_empty() {
+            then(Ok(Vec::new()));
+            return;
+        }
+        // The picture being measured may still be in the frame batch.
+        ctx.flush();
+        let mut encoder = ctx.device.create_command_encoder(&Default::default());
         // The kinds share one counts buffer, which is safe because the queue
         // runs each one's clear, bin and paint in the order they were sent.
         let traces: Vec<wgpu::Texture> = kinds
             .iter()
-            .map(|&kind| self.run(ctx, kind, colours, src, w, h))
+            .map(|&kind| self.record(ctx, &mut encoder, kind, colours, src, w, h))
             .collect();
-        readback_traces(ctx, &traces)
+        read_traces(ctx, encoder, &traces, then);
     }
 
     pub fn run(
         &self,
         ctx: &GpuContext,
+        kind: ScopeKind,
+        colours: ScopeColours,
+        src: &wgpu::Texture,
+        w: u32,
+        h: u32,
+    ) -> wgpu::Texture {
+        ctx.flush();
+        let mut encoder = ctx.device.create_command_encoder(&Default::default());
+        let trace = self.record(ctx, &mut encoder, kind, colours, src, w, h);
+        ctx.submit([encoder.finish()]);
+        trace
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn record(
+        &self,
+        ctx: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
         kind: ScopeKind,
         colours: ScopeColours,
         src: &wgpu::Texture,
@@ -501,13 +543,6 @@ impl ScopeEngine {
             ],
         });
 
-        // The picture being measured may still be in the frame batch.
-        ctx.flush();
-        let mut encoder = ctx
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("scope"),
-            });
         encoder.clear_buffer(&self.counts, 0, Some((count_len as u64) * 4));
         encoder.clear_buffer(&self.peak_buf, 0, None);
         {
@@ -530,7 +565,6 @@ impl ScopeEngine {
             pass.set_bind_group(0, &colourise_bind, &[]);
             pass.dispatch_workgroups(GRID.div_ceil(8), GRID.div_ceil(8), 1);
         }
-        ctx.submit([encoder.finish()]);
         dst
     }
 }
@@ -570,11 +604,12 @@ fn uniform_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
 /// another in a single buffer and a single map. The row is exactly
 /// `GRID * 4 = 1024` bytes, already a multiple of `COPY_BYTES_PER_ROW_ALIGNMENT`
 /// (256), so no per-row padding is needed.
-fn readback_traces(ctx: &GpuContext, texs: &[wgpu::Texture]) -> Result<Vec<Vec<u8>>, GpuError> {
-    if texs.is_empty() {
-        return Ok(Vec::new());
-    }
-    crate::device::wait_here()?;
+fn read_traces(
+    ctx: &GpuContext,
+    mut encoder: wgpu::CommandEncoder,
+    texs: &[wgpu::Texture],
+    then: impl FnOnce(Result<Vec<Vec<u8>>, GpuError>) + Send + 'static,
+) {
     let row = GRID * 4;
     debug_assert_eq!(row % wgpu::COPY_BYTES_PER_ROW_ALIGNMENT, 0);
     let one = u64::from(row) * u64::from(GRID);
@@ -584,7 +619,6 @@ fn readback_traces(ctx: &GpuContext, texs: &[wgpu::Texture]) -> Result<Vec<Vec<u
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
-    let mut encoder = ctx.device.create_command_encoder(&Default::default());
     for (i, tex) in texs.iter().enumerate() {
         encoder.copy_texture_to_buffer(
             tex.as_image_copy(),
@@ -603,25 +637,24 @@ fn readback_traces(ctx: &GpuContext, texs: &[wgpu::Texture]) -> Result<Vec<Vec<u
             },
         );
     }
-    ctx.submit([encoder.finish()]);
+    ctx.queue.submit([encoder.finish()]);
 
-    let slice = buffer.slice(..);
-    let (tx, rx) = std::sync::mpsc::channel();
-    slice.map_async(wgpu::MapMode::Read, move |r| {
-        let _ = tx.send(r);
-    });
-    ctx.device.poll(wgpu::Maintain::Wait);
-    rx.recv()
-        .map_err(|e| GpuError::Readback(e.to_string()))?
-        .map_err(|e| GpuError::Readback(e.to_string()))?;
-    let data = slice.get_mapped_range();
-    let out = data
-        .chunks_exact(one as usize)
-        .map(<[u8]>::to_vec)
-        .collect();
-    drop(data);
-    buffer.unmap();
-    Ok(out)
+    let held = buffer.clone();
+    buffer
+        .slice(..)
+        .map_async(wgpu::MapMode::Read, move |mapped| {
+            then(
+                mapped
+                    .map_err(|e| GpuError::Readback(e.to_string()))
+                    .map(|()| {
+                        held.slice(..)
+                            .get_mapped_range()
+                            .chunks_exact(one as usize)
+                            .map(<[u8]>::to_vec)
+                            .collect()
+                    }),
+            );
+        });
 }
 
 #[cfg(test)]

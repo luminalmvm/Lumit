@@ -364,7 +364,8 @@ impl Headless {
             return;
         }
         note!("Looking for plugins");
-        crate::api::effect::rescan_plugins(None);
+        crate::api::effect::rescan_plugins(None, false);
+        crate::api::effect::finish_plugin_scan();
     }
 
     fn bridge_state(&self) -> LumitBridgeState {

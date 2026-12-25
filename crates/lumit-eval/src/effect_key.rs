@@ -120,6 +120,11 @@ pub(super) fn feed_effect_stack(
                 feed_f64(h, lt);
             }
         }
+        if e.effect.namespace == lumit_core::model::EffectNamespace::Ofx
+            && lumit_core::fx::builtins::def(&e.effect.match_name).is_none()
+        {
+            h.update(b"not-here/");
+        }
         // **The Custom shader's own text** (custom-shader.md §2.4). The
         // loop below hashes every stored parameter, which covers a shader's
         // derived controls for free; what it does not cover is the shader

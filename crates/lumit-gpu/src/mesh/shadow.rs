@@ -606,20 +606,20 @@ impl MeshFx {
             });
             pass.set_pipeline(pipeline);
             for (i, (model, at, p, posed)) in parts.iter().enumerate() {
-                let Some((material, _, double, samplers)) = model.materials.get(p.material) else {
+                let Some(surface) = model.materials.get(p.material) else {
                     continue;
                 };
                 // A mirrored part is drawn from both sides, so it hides as both.
                 if let Some(front) = as_drawn {
-                    let both = *double || at.determinant() < 0.0;
+                    let both = surface.double || at.determinant() < 0.0;
                     pass.set_pipeline(if both { pipeline } else { front });
                 }
                 let (vertices, base) = posed.vertices(p, 0);
                 pass.set_vertex_buffer(0, vertices);
                 pass.set_index_buffer(model.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.set_bind_group(0, &group, &[(stride(draw_size) * i as u64) as u32]);
-                pass.set_bind_group(1, material, &[]);
-                pass.set_bind_group(2, samplers, &[]);
+                pass.set_bind_group(1, &surface.group, &[]);
+                pass.set_bind_group(2, &surface.samplers, &[]);
                 pass.draw_indexed(p.first..p.first + p.count, base, 0..1);
             }
         }

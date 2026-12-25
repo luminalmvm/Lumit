@@ -351,7 +351,7 @@ fn an_export_waits_for_a_block_that_playback_would_give_up_on() {
     let Some(broker) = a_broker(root.path(), &[(SLOW_ENV, "400")], &nothing_disabled()) else {
         return skipped("an_export_waits_for_a_block_that_playback_would_give_up_on");
     };
-    let broker = Arc::new(Mutex::new(broker));
+    let broker = Arc::new(Exclusive::new(broker));
     let lost = |offline: bool| {
         let setup = InstanceSetup {
             plugin_id: plugin_id(Kind::Hang),
@@ -388,7 +388,7 @@ fn a_plugin_slow_to_load_opens_and_comes_back_after_a_crash() {
         plugin_id: plugin_id(Kind::Crash),
         ..InstanceSetup::default()
     };
-    let host = BrokerHost::open(Arc::new(Mutex::new(broker)), &setup).expect("an instance");
+    let host = BrokerHost::open(Arc::new(Exclusive::new(broker)), &setup).expect("an instance");
     let (_, failures) = a_batch(&host, 3, 0.25);
     let failed: Vec<bool> = failures.iter().map(Option::is_some).collect();
     assert_eq!(failed, [false, true, false], "{failures:?}");

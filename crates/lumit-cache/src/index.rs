@@ -263,9 +263,8 @@ impl FrameIndex {
     /// [`crate::ByteLru`] uses for the tiers above, so the ladder evicts by one
     /// rule from top to bottom (docs/06 §5.3). Higher means evict sooner.
     ///
-    /// A full sort rather than a heap: this runs when the cache is over its cap,
-    /// which is once per store at worst and never on a render thread, and a sort
-    /// of a few tens of thousands of rows is microseconds.
+    /// A heap rather than a full sort: at the cap this runs once per store, over
+    /// tens of thousands of rows, to take one or two of them.
     #[must_use]
     pub fn victims(&self, cap: u64, now: u64) -> Vec<u128> {
         if self.used_bytes <= cap {
@@ -279,22 +278,19 @@ impl FrameIndex {
             // size and cost.
             (staleness + 1.0) * entry.bytes as f64 / f64::from(entry.cost_ms.max(1))
         };
-        let mut ranked: Vec<(f64, u128, u64)> = self
+        // Scores are never negative, so their bits sort as they do.
+        let mut ranked: std::collections::BinaryHeap<(u64, u128, u64)> = self
             .entries
             .iter()
-            .map(|(hash, entry)| (score(entry), *hash, entry.bytes))
+            .map(|(hash, entry)| (score(entry).to_bits(), *hash, entry.bytes))
             .collect();
-        // Worst (highest-scoring) first. `total_cmp` rather than `partial_cmp`:
-        // no NaN can reach here, and a comparator that cannot fail needs no
-        // fallback branch that tests would never cover.
-        ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
         let mut freed = 0u64;
         let over = self.used_bytes - cap;
         let mut out = Vec::new();
-        for (_, hash, bytes) in ranked {
-            if freed >= over {
+        while freed < over {
+            let Some((_, hash, bytes)) = ranked.pop() else {
                 break;
-            }
+            };
             freed = freed.saturating_add(bytes);
             out.push(hash);
         }

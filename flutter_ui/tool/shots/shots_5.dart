@@ -223,7 +223,7 @@ Future<void> main() async {
   ui.workspace.touch();
   await pause(1.5);
 
-  final scan = await rescanPlugins();
+  final scan = await rescanPlugins(again: false);
   final plugins =
       listEffects().where((e) => e.namespace == 'ofx').toList(growable: false);
   // ignore: avoid_print

@@ -62,6 +62,10 @@ pub(crate) fn follow(renderer: &mut HeadlessRenderer) {
     };
     let private = private_bytes();
     if private == 0 {
+        let wanted = renderer.given_way();
+        if wanted > 0 {
+            renderer.shed_vram(wanted);
+        }
         return;
     }
     let card = card_usage().map(|(local, shared)| {

@@ -162,7 +162,7 @@ impl Realiser<'_> {
                 place,
                 of,
             ),
-            None => crate::fxops::layer_input::render_layer_input(
+            None => Some((crate::fxops::layer_input::render_layer_input(
                 self.compositor,
                 &self.ctx,
                 w,
@@ -171,16 +171,21 @@ impl Realiser<'_> {
                 d.nested.is_some() || !d.fx.is_empty(),
                 d.tex_w as f32,
                 d.tex_h as f32,
-            ),
+            ),None)),
+        };
+        let placed=|tex:&wgpu::Texture| match set_down(tex) {
+        Some((made, Some(part)))=>LayerInput::Part(made,part),
+        Some((made,None))=>LayerInput::Texture(made),
+        None=>LayerInput::Absent,
         };
         let linear = if let Some(n) = d.nested.as_ref().filter(|n| n.reads_depth()) {
             let mut scene = None;
             let depth = self.realise_scene_depth(n, n.trace_layers.then_some(&mut scene));
-            return LayerInput::Depth(set_down(&depth), scene.map(std::sync::Arc::new));
+            return set_down(&depth).map_or(LayerInput::Absent,|(tex,_)|LayerInput::Depth(tex, scene.map(std::sync::Arc::new)));
         } else if let Some((n, read)) = d.nested.as_ref().and_then(|n| Some((n, n.read.as_ref()?)))
         {
             return match self.realise_scene_pass(n, read) {
-                Some(pass) => LayerInput::Texture(set_down(&pass)),
+                Some(pass) => placed(&pass),
                 None => LayerInput::Absent,
             };
         } else if let Some(n) = &d.nested {
@@ -245,7 +250,7 @@ impl Realiser<'_> {
                     planes: &planes,
                     late: None,
                     neighbour: None,
-                    trimmed: false,
+                    most: None,
                 };
                 let px = if d.natural[0] > 0.0 {
                     d.tex_w as f32 / d.natural[0]
@@ -291,7 +296,7 @@ impl Realiser<'_> {
             Some(mask) => crate::fxops::layer_input::masked(self.compositor, &self.ctx, &linear, &mask),
             None => linear,
         };
-        LayerInput::Texture(set_down(&linear))
+        placed(&linear)
     }
 
     pub(super) fn matte_texture(
@@ -383,7 +388,7 @@ impl Realiser<'_> {
                     planes: &planes,
                     late: None,
                     neighbour: None,
-                    trimmed: false,
+                    most: None,
                 };
                 let px = if m.natural_size.0 > 0.0 {
                     lw as f32 / m.natural_size.0

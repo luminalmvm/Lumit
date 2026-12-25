@@ -1,10 +1,11 @@
+use crate::own_shader::OwnShaders as _;
 use lumit_budget::{Reservation, Tier};
 
 use super::kept::{Kept, KeptPool};
 use super::phys_pipes::{PhysCollider, PhysColliders, MOST_COLLIDERS};
 use crate::compiling::Compiling;
 use crate::lent::Lent;
-use crate::GpuContext;
+use crate::{GpuContext};
 
 pub mod flow;
 mod press;
@@ -361,7 +362,7 @@ impl AirPipelines {
     #[must_use]
     pub fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-phys-grid"),
             source: wgpu::ShaderSource::Wgsl(
                 concat!(

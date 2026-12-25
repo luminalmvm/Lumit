@@ -4836,6 +4836,7 @@ impl GpuEffect for CloneToPoints {
                         unit: fit.unit,
                         anchor: fit.anchor,
                         uv: fit.uv,
+                        part: picture.part,
                         corner: fit.corner,
                         ..Default::default()
                     },

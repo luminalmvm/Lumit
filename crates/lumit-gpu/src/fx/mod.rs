@@ -8,6 +8,7 @@
 //! compositor uses. The engine takes plain numbers (a blur radius in pixels,
 //! an edge mode), so it neither knows nor cares about the project model.
 
+use crate::own_shader::OwnShaders as _;
 use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 
@@ -16,6 +17,7 @@ mod bake_aside;
 mod baker;
 pub mod blur;
 pub mod camera_sensor;
+pub mod clone_cover;
 pub mod clone_deformer;
 pub mod cloud;
 pub mod colour;
@@ -432,6 +434,7 @@ pub struct FxEngine {
     /// its three sampled inputs (source, unprocessed original, depth field)
     /// plus a storage output and a uniform fit the same shape.
     dof: EffectPipeline,
+    dof_taps: EffectPipeline,
     /// Lens flare (docs/08 §3.27): the one effect that owns a render
     /// pass — its pipelines, layouts and bake cache live in their own
     /// sub-struct rather than six more fields here.
@@ -959,7 +962,7 @@ fn new_texture_as(
 impl GpuContext {
     fn effect_shader(&self, label: &str, source: &str) -> wgpu::ShaderModule {
         self.device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
+            .own_shader(wgpu::ShaderModuleDescriptor {
                 label: Some(label),
                 source: wgpu::ShaderSource::Wgsl(at_depth(self.working(), source).into()),
             })

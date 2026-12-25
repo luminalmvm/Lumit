@@ -145,6 +145,8 @@ use catalogue::catalogue;
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BridgePluginScan {
+    pub late: u32,
+    pub newly_silent: bool,
     pub registered: Vec<String>,
     pub skipped: Vec<String>,
 }
@@ -167,8 +169,14 @@ pub struct BridgeScanProgress {
     pub total: u32,
 }
 
-pub fn rescan_plugins(progress: Option<StreamSink<BridgeScanProgress>>) -> BridgePluginScan {
-    scan::run(progress)
+pub fn rescan_plugins(progress: Option<StreamSink<BridgeScanProgress>>, again: bool) -> BridgePluginScan {
+    scan::run(progress, again)
+}
+
+static SILENT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn finish_plugin_scan() -> BridgePluginScan {
+    scan::finish()
 }
 
 #[frb(sync)]

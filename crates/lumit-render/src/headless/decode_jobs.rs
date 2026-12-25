@@ -1,7 +1,6 @@
 use super::*;
 
 impl HeadlessRenderer {
-
     /// The interactive render: composition `comp_id` at integer `frame`, read
     /// back to tightly-packed RGBA8 as `(pixels, width, height)`.
     ///
@@ -83,10 +82,36 @@ impl HeadlessRenderer {
         frame: u64,
         quality: Quality,
     ) -> Result<lumit_gpu::PendingReadback, String> {
+        self.start_preview_as(doc, comp_id, frame, quality, None)
+            .map(|p| p.0)
+    }
+
+    pub(crate) fn start_preview_as(
+        &mut self,
+        doc: &Arc<Document>,
+        comp_id: Uuid,
+        frame: u64,
+        quality: Quality,
+        weights: Option<&lumit_gpu::yuv_pack::YuvWeights>,
+    ) -> Result<(lumit_gpu::PendingReadback, bool), String> {
         let full = self.export_texture(doc, comp_id, frame, quality)?;
         let parts = self.parts.as_ref().ok_or("headless preview: no renderer")?;
         let spare = self.spare_readback.take();
-        Ok(parts.colour.start_readback8_into(&self.gpu, &full, spare))
+        let spare = if let Some(weights) = weights {
+            match parts
+                .colour
+                .start_yuv_readback(&self.gpu, &full, weights, spare)
+            {
+                Ok(pending) => return Ok((pending, true)),
+                Err(spare) => spare,
+            }
+        } else {
+            spare
+        };
+        Ok((
+            parts.colour.start_readback8_into(&self.gpu, &full, spare),
+            false,
+        ))
     }
 
     /// The bytes of a read-back [`Self::start_preview`] started, waiting for

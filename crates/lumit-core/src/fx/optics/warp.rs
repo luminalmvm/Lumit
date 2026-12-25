@@ -123,6 +123,38 @@ impl WarpParams {
         ]
     }
 
+    fn stretch(&self, px: f32, py: f32) -> ([f32; 2], [f32; 2]) {
+        let d = [
+            (px - self.centre[0]) / self.norm * self.zoom,
+            (py - self.centre[1]) / self.norm * self.zoom,
+        ];
+        let flat = if self.reverse {
+            d
+        } else {
+            self.lens.inverse(d)
+        };
+        let h = self.zoom / self.norm;
+        let here = self.lens.forward(flat);
+        let right = self.lens.forward([flat[0] + h, flat[1]]);
+        let below = self.lens.forward([flat[0], flat[1] + h]);
+        let bx = [(right[0] - here[0]) / h, (right[1] - here[1]) / h];
+        let by = [(below[0] - here[0]) / h, (below[1] - here[1]) / h];
+        let (jx, jy) = if self.reverse {
+            (bx, by)
+        } else {
+            let det = bx[0] * by[1] - bx[1] * by[0];
+            let inv = if det.abs() < 1e-6 { 0.0 } else { 1.0 / det };
+            ([by[1] * inv, -bx[1] * inv], [-by[0] * inv, bx[0] * inv])
+        };
+        let out = |j: [f32; 2]| {
+            [
+                j[0] * self.zoom / self.breathe[0],
+                j[1] * self.zoom / self.breathe[1],
+            ]
+        };
+        (out(jx), out(jy))
+    }
+
     pub fn lands(&self, x: f32, y: f32) -> [f32; 2] {
         let [cx, cy] = self.centre;
         let u = [
@@ -177,13 +209,14 @@ pub fn apply_cpu(rgba: &mut [f32], w: u32, h: u32, p: &WarpParams, matte: &[f32]
             let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
             let [sx, sy] = p.sample(px, py);
             let k = cpu::matte_strength(matte, i);
-            let v = cpu::bilinear_edge(
-                &original,
-                w,
-                h,
-                cpu::matte_toward(sx, px, k),
-                cpu::matte_toward(sy, py, k),
-                p.edge,
+            let (jx, jy) = p.stretch(px, py);
+            let (jx, jy) = cpu::matte_stretch(jx, jy, k);
+            let v = cpu::spread_tap(
+                [cpu::matte_toward(sx, px, k), cpu::matte_toward(sy, py, k)],
+                jx,
+                jy,
+                16.0,
+                |x, y| cpu::bilinear_edge(&original, w, h, x, y, p.edge),
             );
             for c in 0..4 {
                 rgba[i + c] = original[i + c] * (1.0 - p.mix) + v[c] * p.mix;

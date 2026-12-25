@@ -165,6 +165,10 @@ struct Params {
     sprite_count: u32,
     sprite_cols: u32,
     sprite_rate: f32,
+    part_x: i32,
+    part_y: i32,
+    part_w: u32,
+    part_h: u32,
 };
 
 const DRIVE_SPEED: u32 = 1u;
@@ -1057,6 +1061,11 @@ fn pt_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Vs
             size = 0.0;
         }
     }
+    if (size <= 0.0 && dp.probe_w == 0u) {
+        var none: VsOut;
+        none.clip = vec4<f32>(2.0, 2.0, 0.0, 1.0);
+        return none;
+    }
     let g = pt_geo(ii, head, tail, size);
 
     // The two triangles' corners in the quad's own frame, −1..1 each way.
@@ -1068,7 +1077,16 @@ fn pt_vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Vs
     let ay = vec2<f32>(-g.ax.y, g.ax.x);
     // A pixel of slack all round: coverage is measured at pixel centres, and a
     // quad that stops exactly on the edge would clip the ramp that softens it.
-    let px = g.centre + g.ax * (corner.x * (g.half.x + 1.0)) + ay * (corner.y * (g.half.y + 1.0));
+    var reach = corner * g.half;
+    let shown = vec2<f32>(1.0, 1.0) + dp.stamp_uv;
+    if (dp.mode == MODE_SPRITE && dp.part_w != 0u && all(shown > vec2<f32>(0.0)) && all(g.half > vec2<f32>(0.0))) {
+        let whole = vec2<f32>(dp.sprite_w, dp.sprite_h);
+        let low = vec2<f32>(f32(dp.part_x) - 1.0, f32(dp.part_y) - 1.0) / whole;
+        let high = low + vec2<f32>(f32(dp.part_w) + 2.0, f32(dp.part_h) + 2.0) / whole;
+        let side = select(low, high, corner > vec2<f32>(0.0));
+        reach = clamp((side - vec2<f32>(0.5, 0.5)) / shown * 2.0, vec2<f32>(-1.0), vec2<f32>(1.0)) * g.half;
+    }
+    let px = g.centre + g.ax * (reach.x + corner.x) + ay * (reach.y + corner.y);
 
     var out: VsOut;
     out.clip = vec4<f32>(
@@ -1125,6 +1143,14 @@ fn pt_seg_distance(q: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
 // == lumit_core::fx::points::sprite_tap. Four loads and three lerps rather than
 // a sampler call: a hardware sampler's filtering precision is the driver's
 // business, and this is compared against the CPU's own arithmetic.
+fn pt_texel(at: vec2<i32>) -> vec4<f32> {
+    let q = at - vec2<i32>(dp.part_x, dp.part_y);
+    if (dp.part_w != 0u && (q.x < 0 || q.y < 0 || q.x >= i32(dp.part_w) || q.y >= i32(dp.part_h))) {
+        return vec4<f32>(0.0);
+    }
+    return textureLoad(sprite, q, 0);
+}
+
 fn pt_sprite_tap(u: f32, v: f32, cell: u32) -> vec4<f32> {
     let last = vec2<f32>(max(dp.sprite_w - 1.0, 0.0), max(dp.sprite_h - 1.0, 0.0));
     let xy = clamp(vec2<f32>(u * dp.sprite_w - 0.5, v * dp.sprite_h - 0.5), vec2<f32>(0.0), last);
@@ -1134,10 +1160,10 @@ fn pt_sprite_tap(u: f32, v: f32, cell: u32) -> vec4<f32> {
     let i1 = vec2<i32>(min(base + vec2<f32>(1.0), last));
     let cols = max(dp.sprite_cols, 1u);
     let o = vec2<i32>(i32(cell % cols) * i32(dp.sprite_w), i32(cell / cols) * i32(dp.sprite_h));
-    let a = textureLoad(sprite, vec2<i32>(i0.x, i0.y) + o, 0);
-    let b = textureLoad(sprite, vec2<i32>(i1.x, i0.y) + o, 0);
-    let c = textureLoad(sprite, vec2<i32>(i0.x, i1.y) + o, 0);
-    let d = textureLoad(sprite, vec2<i32>(i1.x, i1.y) + o, 0);
+    let a = pt_texel(vec2<i32>(i0.x, i0.y) + o);
+    let b = pt_texel(vec2<i32>(i1.x, i0.y) + o);
+    let c = pt_texel(vec2<i32>(i0.x, i1.y) + o);
+    let d = pt_texel(vec2<i32>(i1.x, i1.y) + o);
     let top = a + (b - a) * f.x;
     let bot = c + (d - c) * f.x;
     return top + (bot - top) * f.y;

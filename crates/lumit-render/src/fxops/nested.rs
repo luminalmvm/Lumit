@@ -1,4 +1,25 @@
+use std::collections::{HashMap, HashSet};
+
 use super::{intermediate_bytes, FxCache, Tex};
+
+#[derive(Default)]
+pub(super) struct AheadMeta {
+    pub(super) bytes: usize,
+    depths: HashMap<u128, u32>,
+    asked: HashSet<u128>,
+    asked_before: HashSet<u128>,
+    again: HashSet<u128>,
+    depth: u32,
+    aside: bool,
+    pub(super) ledger: Option<std::sync::Arc<lumit_budget::Ledger>>,
+}
+
+impl AheadMeta {
+    pub(super) fn empty(&mut self) {
+        self.bytes = 0;
+        self.depths.clear();
+    }
+}
 
 pub(super) struct InFrame {
     uses: std::collections::HashMap<u128, usize>,
@@ -72,6 +93,10 @@ impl FxCache {
     }
 
     pub fn nested(&mut self, key: u128) -> Option<Tex> {
+        let meta = &mut self.ahead_meta;
+        if !meta.asked.insert(key) || meta.asked_before.contains(&key) {
+            meta.again.insert(key);
+        }
         let held = self
             .pins
             .get(&key)
@@ -114,19 +139,94 @@ impl FxCache {
         }
     }
 
+    pub fn set_aside(&mut self, aside: bool) {
+        self.ahead_meta.aside = aside;
+    }
+
+    pub fn enter_nested(&mut self, entered: bool) {
+        let depth = &mut self.ahead_meta.depth;
+        *depth = if entered {
+            *depth + 1
+        } else {
+            depth.saturating_sub(1)
+        };
+    }
+
+    pub fn pinned(&self, key: u128) -> bool {
+        self.pins.contains_key(&key)
+    }
+
+    pub fn holds_nested(&mut self, key: u128) -> bool {
+        let next = if self.ahead.is_empty() {
+            &self.carried
+        } else {
+            &self.ahead
+        };
+        next.contains_key(&key) || self.held(&key).is_some()
+    }
+
     fn carry(&mut self, key: u128, tex: &Tex) {
-        let bytes = intermediate_bytes(tex.width(), tex.height());
-        if self.ahead.contains_key(&key) || self.ahead_bytes + bytes > self.lru.budget_bytes() / 2 {
+        if self.ahead_meta.aside {
             return;
         }
-        self.ahead_bytes += bytes;
+        let bytes = intermediate_bytes(tex.width(), tex.height());
+        let card = self.ahead_meta.ledger.as_ref();
+        let share = card.map_or(0, |l| l.budget(lumit_budget::Tier::Vram) / 8);
+        let cap = self.nested_kept().max(share as usize);
+        if self.ahead.contains_key(&key) || bytes > cap {
+            return;
+        }
+        let depth = self.ahead_meta.depth;
+        let top = self.keep && depth == 0;
+        self.let_nested_go(cap - bytes, |d, again| d > depth && (top || !again));
+        if self.ahead_meta.bytes + bytes > cap {
+            return;
+        }
+        self.ahead_meta.depths.insert(key, depth);
+        self.ahead_meta.bytes += bytes;
         self.ahead.insert(key, tex.clone());
+    }
+
+    fn nested_kept(&self) -> usize {
+        self.lru.budget_bytes() / 2
+    }
+
+    pub fn close_nested(&mut self) {
+        self.let_nested_go(self.nested_kept(), |_, _| true);
+    }
+
+    fn let_nested_go(&mut self, most: usize, may_go: impl Fn(u32, bool) -> bool) {
+        let meta = &mut self.ahead_meta;
+        if meta.bytes <= most {
+            return;
+        }
+        let mut order: Vec<(bool, u32, u128)> = meta
+            .depths
+            .iter()
+            .map(|(k, d)| (!meta.again.contains(k), *d, *k))
+            .filter(|(once, d, _)| may_go(*d, !once))
+            .collect();
+        order.sort_unstable();
+        while let Some((_, _, k)) = order.pop().filter(|_| meta.bytes > most) {
+            meta.depths.remove(&k);
+            if let Some(gone) = self.ahead.remove(&k) {
+                meta.bytes -= intermediate_bytes(gone.width(), gone.height());
+            }
+        }
     }
 
     /// Drop the previous frame's pins: called as each frame's plan begins.
     pub fn unpin_nested(&mut self) {
         self.pins.clear();
-        self.carried = std::mem::take(&mut self.ahead);
-        self.ahead_bytes = 0;
+        if self.ahead_meta.aside {
+            return;
+        }
+        if !self.ahead.is_empty() {
+            self.carried = std::mem::take(&mut self.ahead);
+        }
+        let meta = &mut self.ahead_meta;
+        meta.empty();
+        meta.again.clear();
+        meta.asked_before = std::mem::take(&mut meta.asked);
     }
 }

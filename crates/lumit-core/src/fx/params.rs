@@ -413,17 +413,24 @@ impl Value {
 /// `Copy`, because it borrows the stack's arena rather than owning anything —
 /// which is what lets it be passed by value everywhere the old `Resolved` enum
 /// was, without the enum's compile-time closed set.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy)]
 pub struct Params<'a> {
     entries: &'a [(ParamId, Value)],
+    ids: &'a [ParamId],
+}
+
+impl PartialEq for Params<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.entries == other.entries
+    }
 }
 
 impl<'a> Params<'a> {
     pub const fn new(entries: &'a [(ParamId, Value)]) -> Self {
-        Self { entries }
+        Self { entries, ids: &[] }
     }
 
-    pub const EMPTY: Params<'static> = Params { entries: &[] };
+    pub const EMPTY: Params<'static> = Params::new(&[]);
 
     /// Every parameter, in schema order. The order is a promise: the panel, the
     /// bridge and the cache key all read it (docs/impl/effect-registry.md §5).
@@ -448,7 +455,12 @@ impl<'a> Params<'a> {
     /// parameters and almost always fewer than ten, so this beats hashing into a
     /// map, and it keeps the arena contiguous.
     pub fn get(&self, id: ParamId) -> Option<Value> {
-        self.entries.iter().find(|(k, _)| *k == id).map(|(_, v)| *v)
+        let at = if self.ids.len() == self.entries.len() {
+            self.ids.iter().position(|k| *k == id)
+        } else {
+            self.entries.iter().position(|(k, _)| *k == id)
+        };
+        self.entries.get(at?).map(|(_, v)| *v)
     }
 
     pub fn float(&self, id: ParamId, default: f32) -> f32 {
@@ -605,6 +617,7 @@ struct Op {
 pub struct ResolvedStack {
     ops: Vec<Op>,
     entries: Vec<(ParamId, Value)>,
+    ids: Vec<ParamId>,
     room: [u32; 2],
     corner: [u32; 2],
 }
@@ -617,6 +630,7 @@ impl ResolvedStack {
     pub fn clear(&mut self) {
         self.ops.clear();
         self.entries.clear();
+        self.ids.clear();
         self.room = [0, 0];
         self.corner = [0, 0];
     }
@@ -679,6 +693,7 @@ impl ResolvedStack {
     pub fn push(&mut self, id: ParamId, value: Value) {
         if let Some(op) = self.ops.last_mut() {
             self.entries.push((id, value));
+            self.ids.push(id);
             op.span.end = self.entries.len() as u32;
         }
     }
@@ -686,6 +701,7 @@ impl ResolvedStack {
     pub fn drop_last(&mut self) {
         if let Some(op) = self.ops.pop() {
             self.entries.truncate(op.span.start as usize);
+            self.ids.truncate(op.span.start as usize);
         }
     }
 
@@ -708,6 +724,7 @@ impl ResolvedStack {
             }
             op.span = start..entries.len() as u32;
         }
+        self.ids = entries.iter().map(|(id, _)| *id).collect();
         self.entries = entries;
     }
 
@@ -726,6 +743,7 @@ impl ResolvedStack {
     pub fn append(&mut self, other: Self) {
         let shift = self.entries.len() as u32;
         self.entries.extend(other.entries);
+        self.ids.extend(other.ids);
         self.ops.extend(other.ops.into_iter().map(|mut op| {
             op.span = (op.span.start + shift)..(op.span.end + shift);
             op
@@ -742,14 +760,14 @@ impl ResolvedStack {
 
     pub fn get(&self, index: usize) -> Option<ResolvedFx<'_>> {
         let op = self.ops.get(index)?;
-        let entries = self
-            .entries
-            .get(op.span.start as usize..op.span.end as usize)?;
+        let span = op.span.start as usize..op.span.end as usize;
+        let ids = self.ids.get(span.clone())?;
+        let entries = self.entries.get(span)?;
         Some(ResolvedFx {
             def: op.def,
             instance: op.instance,
             lt: op.lt,
-            params: Params::new(entries),
+            params: Params { entries, ids },
         })
     }
 
@@ -791,20 +809,18 @@ impl ResolvedStack {
             return;
         }
         for op in &self.ops {
-            let schema = op.def.schema();
+            let rows = op.def.schema().params.iter().chain(op.derived);
+            let spatial: std::collections::HashSet<ParamId> = rows
+                .filter(|p| p.unit.is_spatial())
+                .map(|p| ParamId::new(p.id))
+                .collect();
             let derived_spatial = op.def.derived_spatial();
             for slot in self
                 .entries
                 .get_mut(op.span.start as usize..op.span.end as usize)
                 .unwrap_or(&mut [])
             {
-                let spatial = schema
-                    .params
-                    .iter()
-                    .chain(op.derived)
-                    .find(|p| ParamId::new(p.id) == slot.0)
-                    .is_some_and(|p| p.unit.is_spatial());
-                if spatial {
+                if spatial.contains(&slot.0) {
                     if let Value::Float(v) = slot.1 {
                         slot.1 = Value::Float(v * factor);
                     }
@@ -853,6 +869,7 @@ impl ResolvedStack {
             entries.push((super::schema::FRAME_RECT, Value::Vec4(frame)));
             op.span = start..entries.len() as u32;
         }
+        self.ids = entries.iter().map(|(id, _)| *id).collect();
         self.entries = entries;
     }
 

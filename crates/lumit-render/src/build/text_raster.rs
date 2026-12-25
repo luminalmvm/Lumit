@@ -244,7 +244,7 @@ pub(super) fn text(
     let natural = (f64::from(whole.0), f64::from(whole.1));
     let sight = region::seen_part((comp, layer), t_comp, context, seen, (natural, (0.0, 0.0)));
     let framed = region::reach((comp, layer), lt, context)
-        .and_then(|reach| region::frame(&sight, natural, reach));
+        .and_then(|reach| region::frame(&sight, natural, &reach));
     let region = framed.unwrap_or_else(|| whole_region(&mut words, spine.as_ref(), whole, &sight));
     let [x0, y0, x1, y1] = region.part;
     let [left, top, ..] = words[0].grow;

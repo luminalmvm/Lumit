@@ -578,6 +578,7 @@ fn one_turn(
                     }
                     if idle && crate::turns::in_background() {
                         state.renderer.drop_attachments();
+                        crate::render::let_go_if_unused();
                     }
                 }
                 None

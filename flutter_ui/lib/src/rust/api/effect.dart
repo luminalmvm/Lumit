@@ -35,8 +35,12 @@ List<BridgeEffectInfo> listDrivers() =>
     BridgeLib.instance.api.crateApiEffectListDrivers();
 
 Future<BridgePluginScan> rescanPlugins(
-        {RustStreamSink<BridgeScanProgress>? progress}) =>
-    BridgeLib.instance.api.crateApiEffectRescanPlugins(progress: progress);
+        {RustStreamSink<BridgeScanProgress>? progress, required bool again}) =>
+    BridgeLib.instance.api
+        .crateApiEffectRescanPlugins(progress: progress, again: again);
+
+Future<BridgePluginScan> finishPluginScan() =>
+    BridgeLib.instance.api.crateApiEffectFinishPluginScan();
 
 void setPluginEnabled({required String effect, required bool enabled}) =>
     BridgeLib.instance.api
@@ -1125,10 +1129,14 @@ class BridgeParamValue {
 }
 
 class BridgePluginScan {
+  final int late_;
+  final bool newlySilent;
   final List<String> registered;
   final List<String> skipped;
 
   const BridgePluginScan({
+    required this.late_,
+    required this.newlySilent,
     required this.registered,
     required this.skipped,
   });
@@ -1137,13 +1145,19 @@ class BridgePluginScan {
       BridgeLib.instance.api.crateApiEffectBridgePluginScanDefault();
 
   @override
-  int get hashCode => registered.hashCode ^ skipped.hashCode;
+  int get hashCode =>
+      late_.hashCode ^
+      newlySilent.hashCode ^
+      registered.hashCode ^
+      skipped.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgePluginScan &&
           runtimeType == other.runtimeType &&
+          late_ == other.late_ &&
+          newlySilent == other.newlySilent &&
           registered == other.registered &&
           skipped == other.skipped;
 }

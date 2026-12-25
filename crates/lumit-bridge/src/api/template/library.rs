@@ -671,6 +671,13 @@ impl ProjectReference {
             .map_err(|_| BridgeError::ReadFailed)?
             .store
             .snapshot();
+        let from_library = |item: &ProjectItem| match item {
+            ProjectItem::Composition(c) => c.template().is_some_and(|t| t.library.is_some()),
+            _ => false,
+        };
+        if !doc.items.iter().any(from_library) {
+            return Ok(Vec::new());
+        }
         let library = list_templates();
         Ok(doc
             .project_compositions()

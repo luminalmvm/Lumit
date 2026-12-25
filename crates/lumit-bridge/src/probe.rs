@@ -42,7 +42,7 @@
 use lumit_media::sequence::MediaSource;
 #[cfg(feature = "media")]
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     sync::{
         atomic::{AtomicU64, Ordering},
         mpsc::{channel, Receiver, Sender},
@@ -75,17 +75,20 @@ pub(crate) enum Probed {
 #[cfg(feature = "media")]
 type Stamp = (u64, Option<SystemTime>);
 
-/// How many files' answers to keep. A project's footage list is tens of items;
-/// this holds a large one whole and evicts oldest-first past it, because
-/// correctness never depends on the cache (docs/14 §5) — a miss is a probe.
+/// How many files' answers to keep. This holds a large project's footage whole
+/// and evicts oldest-first past it, because correctness never depends on the
+/// cache (docs/14 §5) — a miss is a probe.
 #[cfg(feature = "media")]
-const MAX_ENTRIES: usize = 512;
+const MAX_ENTRIES: usize = 8192;
 
 /// How many probes may be waiting for the worker at once. Past this a request
 /// is simply dropped: the file still probes, on whichever thread asks for it
 /// first, and an unbounded queue of paths is not a thing to grow (docs/14 §5).
 #[cfg(feature = "media")]
-const MAX_QUEUED: usize = 256;
+const MAX_QUEUED: usize = MAX_ENTRIES;
+
+#[cfg(feature = "media")]
+const WORKERS: usize = 4;
 
 #[cfg(feature = "media")]
 struct Entry {
@@ -103,7 +106,7 @@ struct Entry {
 #[derive(Default)]
 struct Cache {
     by_path: HashMap<MediaSource, Entry>,
-    order: Vec<MediaSource>,
+    order: VecDeque<MediaSource>,
     /// Sources handed to the worker and not yet answered, so a file asked for
     /// five times in one rebuild is queued once.
     queued: HashSet<MediaSource>,
@@ -138,27 +141,31 @@ struct Job {
     generation: u64,
 }
 
-/// The worker's job channel, and with it the thread. Built on the first
+/// The workers' job channel, and with it their threads. Built on the first
 /// [`request`], so a session that never imports footage never starts it.
 #[cfg(feature = "media")]
 fn jobs() -> Option<&'static Sender<Job>> {
     static JOBS: OnceLock<Option<Sender<Job>>> = OnceLock::new();
     JOBS.get_or_init(|| {
         let (tx, rx) = channel::<Job>();
-        std::thread::Builder::new()
-            .name("lumit-probe".into())
-            .spawn(move || run(&rx))
-            .ok()
-            .map(|_| tx)
+        let rx = Arc::new(Mutex::new(rx));
+        let started = (0..WORKERS).filter(|_| {
+            let rx = rx.clone();
+            std::thread::Builder::new()
+                .name("lumit-probe".into())
+                .spawn(move || run(&rx))
+                .is_ok()
+        });
+        (started.count() > 0).then_some(tx)
     })
     .as_ref()
 }
 
-/// The worker loop: probe what is asked for, skip what is stale, stop when the
+/// A worker's loop: probe what is asked for, skip what is stale, stop when the
 /// sender is dropped (which only happens at process exit).
 #[cfg(feature = "media")]
-fn run(rx: &Receiver<Job>) {
-    while let Ok(job) = rx.recv() {
+fn run(rx: &Mutex<Receiver<Job>>) {
+    while let Some(job) = rx.lock().ok().and_then(|rx| rx.recv().ok()) {
         let wanted = job.generation == generation().load(Ordering::Relaxed);
         // A stamp is one `stat`; a file that has gone away since it was
         // queued is not probed at all, and nothing is remembered for it.
@@ -274,15 +281,12 @@ fn store(src: &MediaSource, stamp: Stamp, probed: Probed, off_thread: bool) {
         )
         .is_some();
     if !replaced {
-        held.order.push(src.clone());
+        held.order.push_back(src.clone());
     }
     while held.order.len() > MAX_ENTRIES {
-        // `order` is non-empty here (its length is over the cap), but the
-        // no-panic rule (docs/14 §4) prefers a match to an index.
-        let Some(oldest) = held.order.first().cloned() else {
+        let Some(oldest) = held.order.pop_front() else {
             break;
         };
-        held.order.remove(0);
         held.by_path.remove(&oldest);
     }
 }
@@ -425,14 +429,16 @@ pub(crate) fn reads(src: impl Into<MediaSource>) -> bool {
 pub(crate) fn held_or_probed(
     src: impl Into<MediaSource>,
 ) -> Option<Arc<lumit_media::probe::MediaProbe>> {
+    let src = src.into();
+    held(src.clone()).or_else(|| ensure_probed(src))
+}
+
+#[cfg(feature = "media")]
+pub(crate) fn held(src: impl Into<MediaSource>) -> Option<Arc<lumit_media::probe::MediaProbe>> {
     let src = whole_file(src.into());
-    let held = cache()
-        .lock()
-        .ok()
-        .and_then(|held| held.by_path.get(&src).map(|e| e.probed.clone()));
-    match held {
-        Some(Probed::Ready(info)) => Some(info),
-        _ => ensure_probed(src),
+    match &cache().lock().ok()?.by_path.get(&src)?.probed {
+        Probed::Ready(info) => Some(info.clone()),
+        Probed::Unreadable => None,
     }
 }
 

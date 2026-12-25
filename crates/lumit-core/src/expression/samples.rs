@@ -74,7 +74,7 @@ thread_local! {
     static PROGRAMS: RefCell<HashMap<String, Read>> = RefCell::new(HashMap::new());
 }
 
-const MAX_CACHED_PROGRAMS: usize = 512;
+use super::MAX_CACHED_PROGRAMS;
 
 pub(super) fn program_for(expression: &str) -> Read {
     if let Some(found) = PROGRAMS.with(|programs| programs.borrow().get(expression).cloned()) {

@@ -41,15 +41,24 @@ fn di_noise(c: vec2<u32>) -> f32 {
 }
 
 fn shade(uv: vec2<f32>) -> vec4<f32> {
-    let size = max(p.pixel_size, 1.0);
-    let cell = floor(lumit_px(uv) / size);
-    let mid_uv = (cell + 0.5) * size / max(lumit_size() / max(lumit.comp_scale, 1e-6), vec2<f32>(1.0));
-    let here = lumit_sample(clamp(mid_uv, vec2<f32>(0.0), vec2<f32>(1.0)));
-    let straight = lumit_unpremult(here);
+    let alpha = lumit_load(vec2<i32>(floor(uv * lumit_size()))).a;
+    if (alpha <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    let size = max(max(p.pixel_size, 1.0) * lumit.comp_scale, 1.0);
+    let cell = floor(uv * lumit_size() / size);
+    let spots = clamp(i32(ceil(size)), 1, 4);
+    var sum = vec4<f32>(0.0);
+    for (var y = 0; y < spots; y += 1) {
+        for (var x = 0; x < spots; x += 1) {
+            let at = (cell + (vec2<f32>(f32(x), f32(y)) + 0.5) / f32(spots)) * size;
+            sum += lumit_load(vec2<i32>(min(floor(at), lumit_size() - 1.0)));
+        }
+    }
+    let straight = lumit_unpremult(sum / f32(spots * spots));
     let ci = vec2<u32>(vec2<i32>(cell) & vec2<i32>(0xffff));
     let threshold = select(di_bayer(ci & vec2<u32>(7u)), di_noise(ci), p.method == 1u);
     let steps = f32(max(p.levels, 2) - 1);
-    let alpha = lumit_sample(uv).a;
     if (p.colours == 1u) {
         let v = clamp(dot(straight.rgb, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
         let q = clamp(floor(v * steps + threshold) / steps, 0.0, 1.0);

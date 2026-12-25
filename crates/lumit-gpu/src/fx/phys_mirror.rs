@@ -1,9 +1,10 @@
+use crate::own_shader::OwnShaders as _;
 use wgpu::util::DeviceExt;
 
 use super::phys_draw::StatePick;
 use super::phys_floor::{FloorState, FloorTarget, Surface};
 use super::phys_pipes::PhysCollider;
-use crate::GpuContext;
+use crate::{GpuContext};
 
 const LANES: u32 = 64;
 
@@ -72,7 +73,7 @@ impl Mirror {
     #[must_use]
     pub fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-phys-mirror"),
             source: wgpu::ShaderSource::Wgsl(
                 concat!(

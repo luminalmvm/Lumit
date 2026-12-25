@@ -1,5 +1,6 @@
 // Declared first, and with `#[macro_use]`, so `note!` is in scope for the whole
 // crate — see [`note`] for why nothing here may `eprintln!`.
+use crate::own_shader::OwnShaders as _;
 #[macro_use]
 mod note;
 pub mod engines;
@@ -1540,6 +1541,7 @@ struct LinearisePair {
 }
 
 pub struct ColourEngine {
+    yuv_packer: std::sync::OnceLock<yuv_pack::YuvPacker>,
     spans: wgpu::RenderPipeline,
     /// The linearise pair — plain and with a colour artefact bound — built per
     /// **working format** on first use and kept.
@@ -2010,7 +2012,7 @@ impl ColourEngine {
         // what makes an effect and the display pass one implementation.
         let shader = ctx
             .device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
+            .own_shader(wgpu::ShaderModuleDescriptor {
                 label: Some("colour"),
                 source: wgpu::ShaderSource::Wgsl(
                     concat!(
@@ -2171,6 +2173,7 @@ impl ColourEngine {
             ..Default::default()
         });
         Self {
+            yuv_packer: Default::default(),
             spans: upload::spans::pipeline(&ctx.device),
             linearise: Default::default(),
             display,
@@ -3049,18 +3052,7 @@ impl ColourEngine {
         let padded =
             row.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
         let bytes = u64::from(padded) * u64::from(size.height);
-        let (buffer, charge) = match spare {
-            Some(s) if s.buffer.size() == bytes => (s.buffer, Some(s.charge)),
-            _ => (
-                ctx.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("readback-async"),
-                    size: bytes,
-                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                    mapped_at_creation: false,
-                }),
-                None,
-            ),
-        };
+        let (buffer, charge) = yuv_pack::readback_buffer(ctx, bytes, spare);
         // Hand over anything the frame batch is still holding: what is
         // read below may have been recorded into it, and a command that has
         // not been submitted has not run. A no-op outside a batch.
@@ -3170,6 +3162,8 @@ pub mod frame_budget;
 pub mod fx;
 pub mod mesh;
 mod pacing;
+pub mod own_shader;
+pub mod yuv_pack;
 pub mod pipeline_cache;
 pub mod readback;
 pub mod scope;

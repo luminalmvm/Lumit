@@ -56,7 +56,9 @@ impl Realiser<'_> {
                 .borrow()
                 .picture_key(k, self.render_scale, self.samples)
         }) else {
-            let made = self.realise(camera, width, height, background, layers);
+            self.fx_cache.borrow_mut().enter_nested(true);
+        let made = self.realise(camera, width, height, background, layers);
+        self.fx_cache.borrow_mut().enter_nested(false);
             self.ctx.flush();
             return made;
         };
@@ -64,7 +66,9 @@ impl Realiser<'_> {
             return held;
         }
         let marks = self.nested_marks();
+        self.fx_cache.borrow_mut().enter_nested(true);
         let made = self.realise(camera, width, height, background, layers);
+        self.fx_cache.borrow_mut().enter_nested(false);
         // Handed to the card now rather than with the rest of the frame: a
         // frame of heavy Precomps recorded as one batch is one job seconds long,
         // and Windows resets a card whose job runs past its limit (TDR), taking

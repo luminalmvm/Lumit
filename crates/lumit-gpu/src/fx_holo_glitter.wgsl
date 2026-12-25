@@ -253,7 +253,7 @@ fn hg_rings(px: Px, q: vec2<f32>, s: vec3<f32>, sn: f32, spec: u32, eta: vec4<f3
             if (lam + 3.0 * sig_l < 360.0 || lam - 3.0 * sig_l > 830.0) {
                 continue;
             }
-            let jm = bessels(m, min(HC_PI * depth * sn / max(lam, 1.0), 5.5), false).x;
+            let jm = holo_bessels(m, min(HC_PI * depth * sn / max(lam, 1.0), 5.5)).x;
             let e = eta_at(eta, lam).x;
             acc = acc + (0.25 * n1 * (d / mf) * jm * jm * e) * holo_band_table(lam, sig_l, spec);
         }
@@ -417,7 +417,7 @@ fn hg_flick(o: HgSpot, g: vec2<f32>, inv_d: f32, fam: f32, w: f32, slope: vec2<f
             if (lam + 3.0 * sig_l < 360.0 || lam - 3.0 * sig_l > 830.0) {
                 continue;
             }
-            let jm = bessels(m, min(HC_PI * depth * o.sn / max(lam, 1.0), 5.5), false).x;
+            let jm = holo_bessels(m, min(HC_PI * depth * o.sn / max(lam, 1.0), 5.5)).x;
             f = f + (w * n1 * (d / mf) * jm * jm * eta_at(eta, lam).x)
                 * holo_band_table(lam, sig_l, o.spec);
         }
@@ -547,9 +547,32 @@ fn hg_glitter_element(base: Px, k: vec4<f32>, p_mm: vec2<f32>, smm: f32, kt: f32
     return px;
 }
 
+// The mean field: untilted, grooves every way, the tilts and the flakes'
+// curve and aperture spread into the footprint. It also lights the coat,
+// so it is drawn even when no flake is left to it.
+fn hg_field(base: Px) -> Px {
+    let more = p.b[R_GLITTER_MORE];
+    let sn = hg_key(base).y;
+    let tq = sn * p.b[R_GLITTER].w;
+    let iso = (sn * more.x) * (sn * more.x) + more.w;
+    var field = base;
+    field.spx = base.spx + vec3<f32>(tq * tq + iso, 0.0, tq * tq + iso);
+    field.ring = 1.0;
+    field.sig_th = 1.0;
+    field.inv_d = 0.5 * (more.y + more.z);
+    field.sig_f = (more.z - more.y) / (3.4641 * field.inv_d);
+    field.fam = 1.0;
+    // The tilts blur the panel far more than its cells are wide.
+    field.lite = true;
+    // Flakes smaller than the pixel have their glints rolled off as a
+    // display would show them.
+    field.dim = glint_dim(base, iso);
+    return field;
+}
+
 // Glitter at p (mm), footprint smm (mm), on the pixel `base` describes.
 fn holo_glitter(p_mm: vec2<f32>, smm: f32, base: Px, wear: bool,
-                hair: ptr<function, HoloHairlines>) -> Acc {
+                hair: ptr<function, HoloHairlines>, calm: bool, held: Slow) -> Acc {
     let gl = p.b[R_GLITTER];
     let more = p.b[R_GLITTER_MORE];
     let stars = p.b[R_STARS];
@@ -558,20 +581,8 @@ fn holo_glitter(p_mm: vec2<f32>, smm: f32, base: Px, wear: bool,
     let kt = key.x;
     let sn = key.y;
 
-    // The mean field: untilted, grooves every way, the tilts and the flakes'
-    // curve and aperture spread into the footprint. It also lights the coat,
-    // so it is drawn even when no flake is left to it.
-    let tq = sn * gl.w;
     let iso_f = (sn * more.x) * (sn * more.x) + more.w;
-    var field = base;
-    field.spx = base.spx + vec3<f32>(tq * tq + iso_f, 0.0, tq * tq + iso_f);
-    field.ring = 1.0;
-    field.sig_th = 1.0;
-    field.inv_d = 0.5 * (more.y + more.z);
-    field.sig_f = (more.z - more.y) / (3.4641 * field.inv_d);
-    field.fam = 1.0;
-    // The tilts blur the panel far more than its cells are wide.
-    field.lite = true;
+    var field = hg_field(base);
 
     // With many flakes to a pixel, fewer stay lit on their own. Those that
     // join the mean field still add their own flashes from the spots, less
@@ -596,10 +607,7 @@ fn holo_glitter(p_mm: vec2<f32>, smm: f32, base: Px, wear: bool,
             }
         }
     }
-    // Flakes smaller than the pixel have their glints rolled off as a
-    // display would show them.
-    let dim = glint_dim(base, iso_f);
-    field.dim = dim;
+    let dim = field.dim;
     var base_d = base;
     base_d.dim = dim;
     var run = hg_run();
@@ -660,7 +668,7 @@ fn holo_glitter(p_mm: vec2<f32>, smm: f32, base: Px, wear: bool,
             // the rest.
             el.dim = dim * (1.0 - min(w, 1.0));
         }
-        let a = lit(el, wear && last, hair);
+        let a = lit(el, wear && last, hair, calm && last, held);
         acc.lo = acc.lo + w * a.lo;
         acc.lz = acc.lz + w * a.lz;
         if (last) {

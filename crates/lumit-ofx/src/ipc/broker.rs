@@ -24,8 +24,8 @@
 //! and it is the word this obeys.
 //!
 //! **A restart is a replay, not a recovery.** The broker keeps nothing worth
-//! keeping: the host owns every parameter, so a new broker is told to describe
-//! the bundle again and to make each instance again with the values it should
+//! keeping: the host owns every parameter, so a new broker is told which plugins
+//! the host knows and to make each instance again with the values it should
 //! have. That is why parameter ownership is a non-negotiable in docs/12 §1 and
 //! not merely a nice arrangement.
 //!
@@ -52,8 +52,9 @@ use crate::ipc::spawn::{allow_foreground, fresh_identifier, ring_path, Incoming,
 use crate::quirks::Quirks;
 use crate::render::{RenderRequest, SOURCE_CLIP};
 
+mod describing;
 mod heard;
-mod launch;
+pub(crate) mod launch;
 
 pub const STRIKES_BEFORE_DISABLED: u32 = 3;
 
@@ -161,6 +162,7 @@ enum Fault {
     Refused(String),
 }
 
+#[derive(Clone)]
 pub struct BrokerConfig {
     pub bundle: PathBuf,
     pub quirks: Quirks,
@@ -169,6 +171,7 @@ pub struct BrokerConfig {
     pub frame: (usize, usize),
     pub exe: Option<PathBuf>,
     pub env: Vec<(String, String)>,
+    pub sharing: describing::Sharing,
 }
 
 impl BrokerConfig {
@@ -180,6 +183,7 @@ impl BrokerConfig {
             frame,
             exe: None,
             env: crate::gpu::broker_env(),
+            sharing: describing::Sharing::default(),
         }
     }
 }
@@ -222,6 +226,9 @@ pub struct Broker {
     link: Option<Link>,
     descriptors: Arc<[PluginDescriptor]>,
     pub(crate) paths: Vec<Option<GpuApi>>,
+    described_with: Vec<(String, String)>,
+    described_paths: Vec<Option<GpuApi>>,
+    asked: bool,
     refused: Vec<String>,
     instances: BTreeMap<InstanceId, InstanceRecord>,
     /// The instances that have rendered a frame in this process. The first
@@ -237,26 +244,6 @@ pub struct Broker {
 }
 
 impl Broker {
-    pub fn describe(&mut self) -> Result<&[PluginDescriptor], BrokerError> {
-        let deadline = describe_deadline(&self.config.quirks);
-        match self.action(&HostMessage::Describe, deadline, None) {
-            Ok(BrokerMessage::Described {
-                plugins,
-                refused,
-                paths,
-            }) => {
-                self.descriptors = plugins.into();
-                self.refused = refused;
-                self.note_paths(paths);
-                Ok(&self.descriptors)
-            }
-            Ok(_) => Err(BrokerError::Unexpected(
-                "something other than a description",
-            )),
-            Err(fault) => Err(self.fault_error(&fault)),
-        }
-    }
-
     /// A failure the caller of a control action sees: the plugin being put away
     /// outranks whatever the last fault was.
     fn fault_error(&self, fault: &Fault) -> BrokerError {
@@ -357,8 +344,9 @@ impl Broker {
         };
         let warm_up = self.warm_up_deadline();
         match self.action(&message, warm_up, None) {
-            Ok(BrokerMessage::Created) => {
+            Ok(BrokerMessage::Created { path }) => {
                 self.instances.insert(instance, record);
+                self.note_path(instance, path);
                 Ok(instance)
             }
             Ok(_) => Err(BrokerError::Unexpected("something other than an instance")),
@@ -739,8 +727,8 @@ impl Broker {
     }
 
     /// Start a parked broker for the action about to be asked of it, the way a
-    /// restart does: describe the bundle, make every instance with the values
-    /// the host holds. Nothing for a broker that is running or put away.
+    /// restart does: name the plugins it holds, make every instance with the
+    /// values the host holds. Nothing for a broker that is running or put away.
     fn wake(&mut self) -> Result<(), BrokerError> {
         if !self.is_parked() {
             return Ok(());
@@ -760,69 +748,6 @@ impl Broker {
                 .push((crate::gpu::GPU_ENV.to_owned(), "0".to_owned()));
         }
         self.respawn()
-    }
-
-    fn respawn(&mut self) -> Result<(), BrokerError> {
-        // A new process loads everything again, so every instance warms up again.
-        self.warm.clear();
-        // A fresh ring, not the old one.
-        //
-        // The old ring's *name* is gone: it is unlinked as soon as the broker
-        // that died had it mapped, which is what stops a third program opening
-        // it and what has the kernel reclaim it when that broker fell over. A
-        // replacement broker therefore has no name to open, so it gets a new
-        // ring — which is the same answer this function already gives to every
-        // other question, since a restart is a replay and the broker keeps
-        // nothing worth keeping.
-        let (width, height) = self.ring_frame;
-        self.ring = Ring::create(&ring_path(&fresh_identifier()?), width, height)?;
-        self.next_slot = 0;
-        self.start(&fresh_identifier()?)?;
-
-        let describe = describe_deadline(&self.config.quirks);
-        let warm_up = self.warm_up_deadline();
-        let Ok(BrokerMessage::Described {
-            plugins,
-            paths,
-            refused,
-        }) = self.exchange(&HostMessage::Describe, describe, None)
-        else {
-            self.kill();
-            return Err(BrokerError::Unexpected("no description on restart"));
-        };
-        if !self.descriptors.is_empty()
-            && (plugins.len() != self.descriptors.len()
-                || plugins
-                    .iter()
-                    .zip(self.descriptors.iter())
-                    .any(|(a, b)| a.identifier != b.identifier || a.version != b.version))
-        {
-            self.kill();
-            self.disabled = true;
-            crate::discover::forget(&self.config.bundle);
-            return Err(BrokerError::Unexpected("a changed plugin list"));
-        }
-        self.descriptors = plugins.into();
-        self.refused = refused;
-        self.note_paths(paths);
-        let records: Vec<(InstanceId, InstanceRecord)> = self
-            .instances
-            .iter()
-            .map(|(id, record)| (*id, record.clone()))
-            .collect();
-        for (instance, record) in records {
-            let _ = self.exchange(
-                &HostMessage::CreateInstance {
-                    instance,
-                    plugin: record.plugin,
-                    context: record.context,
-                    params: record.params,
-                },
-                warm_up,
-                None,
-            );
-        }
-        Ok(())
     }
 
     pub(crate) fn kill(&mut self) {

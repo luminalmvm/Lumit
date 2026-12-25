@@ -1,3 +1,4 @@
+use crate::own_shader::OwnShaders as _;
 use std::sync::OnceLock;
 
 use crate::GpuContext;
@@ -47,7 +48,7 @@ pub(super) type LazyLensWarp = OnceLock<wgpu::ComputePipeline>;
 
 pub(super) fn build(ctx: &GpuContext, layout: &wgpu::BindGroupLayout) -> wgpu::ComputePipeline {
     let device = &ctx.device;
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    let module = device.own_shader(wgpu::ShaderModuleDescriptor {
         label: Some("fx-lens-warp"),
         source: wgpu::ShaderSource::Wgsl(
             super::at_depth(ctx.working(), include_str!("../fx_lenswarp.wgsl")).into(),

@@ -47,18 +47,21 @@ impl Ink<8> for Sixteen {
         rgb
     }
 
+    #[inline(always)]
     fn read(px: &[u8]) -> Shade {
-        std::array::from_fn(|c| {
-            f32::from(u16::from_le_bytes([px[c * 2], px[c * 2 + 1]])) / 65_535.0
-        })
+        let all = u64::from_le_bytes(px.first_chunk().copied().unwrap_or_default());
+        std::array::from_fn(|c| f32::from((all >> (16 * c)) as u16) / 65_535.0)
     }
 
+    #[inline(always)]
     fn write(px: &mut [u8], shade: Shade) {
-        for (v, s) in px.chunks_exact_mut(2).zip(shade) {
-            v.copy_from_slice(&((s * 65_535.0).round() as u16).to_le_bytes());
+        let whole = shade.map(|s| crate::pixels::nearest(s * 65_535.0) as u16);
+        for (v, s) in px.chunks_exact_mut(2).zip(whole) {
+            v.copy_from_slice(&s.to_le_bytes());
         }
     }
 
+    #[inline(always)]
     fn over(px: &mut [u8], [r, g, b]: [f32; 3], a: f32) {
         let a = a.clamp(0.0, 1.0);
         if a <= 0.0 {
@@ -70,8 +73,10 @@ impl Ink<8> for Sixteen {
         }
         let rest = under[3] * (1.0 - a);
         let out = a + rest;
-        let mix = |v: f32, c: usize| (v * a + under[c] * rest) / out;
-        Self::write(px, [mix(r, 0), mix(g, 1), mix(b, 2), out]);
+        let (top, under) = ([r, g, b, 1.0], [under[0], under[1], under[2], 1.0]);
+        let by = [out, out, out, 1.0];
+        let mix = |c: usize| (top[c] * a + under[c] * rest) / by[c];
+        Self::write(px, std::array::from_fn(mix));
     }
 }
 

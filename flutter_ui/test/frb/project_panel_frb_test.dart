@@ -100,7 +100,27 @@ void main() {
           reason: 'the clip it was made from is in it');
     });
 
-    testWidgets('a folder expands in place and double-click enters it',
+    testWidgets('a project that has just been closed draws as an empty list',
+        (tester) async {
+      final p = freshProject();
+      p.state.project!.importFootage(path: 'C:/clips/shot.mov');
+      Widget panel(double width) => hostPanel(
+            child: const ProjectPanelFrb(),
+            state: p.state,
+            uiState: p.uiState,
+            size: Size(width, 600),
+          );
+      await tester.pumpWidget(panel(400));
+      expect(rowText('shot.mov'), findsOneWidget);
+
+      p.state.project!.close();
+      await tester.pumpWidget(panel(420));
+
+      expect(tester.takeException(), isNull);
+    });
+
+
+  testWidgets('a folder expands in place and double-click enters it',
         (tester) async {
       final p = freshProject();
       p.state.project!.newComposition(name: 'Scene');

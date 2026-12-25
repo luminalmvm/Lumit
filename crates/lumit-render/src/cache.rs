@@ -53,6 +53,7 @@ pub struct Stamper<'a> {
     doc: &'a Document,
     probes: &'a dyn SourceProbes,
     quality: Quality,
+    shown: lumit_core::shown_size::ShownSize<'a>,
 }
 
 impl<'a> Stamper<'a> {
@@ -62,6 +63,7 @@ impl<'a> Stamper<'a> {
             doc,
             probes,
             quality,
+            shown: lumit_core::shown_size::ShownSize::new(doc),
         }
     }
 }
@@ -218,7 +220,7 @@ impl lumit_eval::SourceStamper for Stamper<'_> {
         layer: &lumit_core::model::Layer,
     ) -> Option<(String, u64)> {
         let shown = (!native && self.quality.shown_size)
-            .then(|| lumit_core::shown_size::largest_scale(self.doc, layer))
+            .then(|| self.shown.largest_scale(layer))
             .flatten();
         self.stamp_with(item, lt, native, shown)
     }

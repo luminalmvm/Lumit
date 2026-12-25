@@ -1,34 +1,6 @@
 use super::modifier::{ModifierKind, ShapeEntry};
 use super::{GradientStop, ShapeItem};
-use crate::anim::{Animation, Property};
-use crate::expression::ExpressionContext;
-use std::sync::Arc;
-
-#[derive(Clone, Copy)]
-pub(super) struct Sample<'a> {
-    pub time: f64,
-    pub context: &'a Arc<ExpressionContext>,
-}
-
-impl Visitor for Sample<'_> {
-    fn property(self, p: &mut Property) -> Option<()> {
-        if !matches!(p.animation, Animation::Static(_)) {
-            let value = p.value_at_with_context(self.time, self.context.clone());
-            if !value.is_finite() {
-                return None;
-            }
-            *p = Property::fixed(value);
-        }
-        Some(())
-    }
-    fn path_keys(
-        self,
-        _: &mut crate::mask::BezierPath,
-        _: &mut Vec<crate::mask::PathKeyframe>,
-    ) -> Option<()> {
-        Some(())
-    }
-}
+use crate::anim::Property;
 
 macro_rules! properties {
     ($clock:ident, $row:ident, $($field:ident),+ $(,)?) => {

@@ -1,5 +1,6 @@
 use lumit_gpu::pipeline_cache::DevicePipelines as _;
 use lumit_gpu::GpuContext;
+use lumit_gpu::own_shader::OwnShaders;
 use wgpu::util::DeviceExt;
 
 use crate::gpu::FlowError;
@@ -130,9 +131,9 @@ impl CardPipelines {
                 entry(2, buffer(WRITE)),
             ],
         });
-        let frames = device.create_shader_module(wgpu::include_wgsl!("luma_frames.wgsl"));
-        let work = device.create_shader_module(wgpu::include_wgsl!("card.wgsl"));
-        let out = device.create_shader_module(wgpu::include_wgsl!("card_out.wgsl"));
+        let frames = device.own_shader(wgpu::include_wgsl!("luma_frames.wgsl"));
+        let work = device.own_shader(wgpu::include_wgsl!("card.wgsl"));
+        let out = device.own_shader(wgpu::include_wgsl!("card_out.wgsl"));
         let make = |module: &wgpu::ShaderModule, layout: &wgpu::BindGroupLayout, name: &str| {
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("flow-card"),

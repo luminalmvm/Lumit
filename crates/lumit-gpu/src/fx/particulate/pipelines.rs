@@ -1,3 +1,4 @@
+use crate::own_shader::OwnShaders as _;
 use super::*;
 use crate::pipeline_cache::DevicePipelines as _;
 
@@ -23,7 +24,7 @@ impl ParticulatePipelines {
                 include_str!("../../fx_blend_core.wgsl"),
                 include_str!("../../fx_particulate.wgsl")
             );
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            let module = device.own_shader(wgpu::ShaderModuleDescriptor {
                 label: Some("fx-particulate"),
                 source: wgpu::ShaderSource::Wgsl(crate::fx::at_depth(working, source).into()),
             });

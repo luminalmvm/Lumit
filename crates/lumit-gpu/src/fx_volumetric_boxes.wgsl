@@ -177,14 +177,36 @@ fn box_shrink(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(gas_out, vec3<i32>(gid), sum * 0.125);
 }
 
+var<workgroup> even_some: atomic<u32>;
+
+fn even_room(lane: u32, wid: vec3<u32>) -> bool {
+    let i = which.x;
+    if (which.y == 0u) {
+        return lane == 0u && !no_gas_near(i, vec3<i32>(wid) * 4);
+    }
+    let room = vec3<i32>(wid) + vec3<i32>(vec3<u32>(lane % 3u, (lane / 3u) % 3u, lane / 9u)) - vec3<i32>(1);
+    return lane < 27u && all(room >= vec3<i32>(0)) && all(room < rooms_each_way(i)) && !no_gas_near(i, room * ROOM);
+}
+
 @compute @workgroup_size(4, 4, 4)
-fn box_even(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn box_even(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(workgroup_id) wid: vec3<u32>,
+    @builtin(local_invocation_index) lane: u32) {
     let n = textureDimensions(one_in);
+    if (lane == 0u) {
+        atomicStore(&even_some, 0u);
+    }
+    workgroupBarrier();
+    if (even_room(lane, wid)) {
+        atomicStore(&even_some, 1u);
+    }
+    workgroupBarrier();
+    let bare = atomicLoad(&even_some) == 0u;
     if (any(gid >= n)) {
         return;
     }
-    if (which.y == 0u && no_gas_near(which.x, vec3<i32>(gid))) {
-        textureStore(gas_out, vec3<i32>(gid), vec4<f32>(0.0));
+    let to = vec3<i32>(gid + vec3<u32>(0u, 0u, which.y * n.z));
+    if (bare) {
+        textureStore(gas_out, to, vec4<f32>(0.0));
         return;
     }
     let at = (vec3<f32>(gid) + vec3<f32>(0.5)) / vec3<f32>(n);
@@ -193,7 +215,7 @@ fn box_even(@builtin(global_invocation_id) gid: vec3<u32>) {
     for (var k = 0; k < 8; k = k + 1) {
         sum = sum + textureSampleLevel(one_in, square_sampler, at + eighth(k) * d, 0.0);
     }
-    textureStore(gas_out, vec3<i32>(gid + vec3<u32>(0u, 0u, which.y * n.z)), sum * 0.125);
+    textureStore(gas_out, to, sum * 0.125);
 }
 
 @compute @workgroup_size(4, 4, 4)

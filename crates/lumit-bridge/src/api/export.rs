@@ -890,6 +890,20 @@ pub fn export_queue_pause(id: u32, paused: bool) {
     crate::export::queue_pause(id, paused);
 }
 
+pub fn export_queue_still(id: u32) -> Option<Vec<u8>> {
+    let still = crate::export::queue_still(id)?;
+    let mut bytes = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 75)
+        .encode(
+            &still.rgb,
+            still.width,
+            still.height,
+            image::ExtendedColorType::Rgb8,
+        )
+        .ok()?;
+    Some(bytes)
+}
+
 /// Move one waiting item to `index` in the queue — the drag the queue window's
 /// list offers, so the order work runs in is the order it is looked at in.
 ///

@@ -1,6 +1,7 @@
+use crate::own_shader::OwnShaders as _;
 use super::{v4, view_entry, HazeOp, VolumeOp};
 use crate::fx::smoke::EMBERS;
-use crate::GpuContext;
+use crate::{GpuContext};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
@@ -88,7 +89,7 @@ impl EmberFx {
                 ),
             ],
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-haze-embers"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../../fx_smoke_embers.wgsl").into()),
         });

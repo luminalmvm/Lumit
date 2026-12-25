@@ -1,5 +1,6 @@
+use crate::own_shader::OwnShaders as _;
 use super::{march_step, view_entry, HazeOp, MAX_VOLUMES};
-use crate::GpuContext;
+use crate::{GpuContext};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HazeLens {
@@ -100,12 +101,10 @@ impl LensFx {
                     ),
                 ],
             });
-        let module = ctx
-            .device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("fx-haze-lens"),
-                source: wgpu::ShaderSource::Wgsl(include_str!("../../fx_smoke_lens.wgsl").into()),
-            });
+        let module = ctx.device.own_shader(wgpu::ShaderModuleDescriptor {
+            label: Some("fx-haze-lens"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("../../fx_smoke_lens.wgsl").into()),
+        });
         let whole = ctx.effect_layout("fx-haze-lens", &[&layout]);
         Self {
             pipe: ctx.compute_pipeline("fx-haze-lens", Some(&whole), &module, "smoke_lens"),

@@ -456,6 +456,7 @@ List<({int start, int end, bool me})> reviewMentions(
 enum SendStage { exporting, uploading, done, failed }
 
 class ReviewSend {
+  final String title;
   SendStage stage;
 
   /// Frames exported of the frames there are, then bytes sent of the file.
@@ -469,6 +470,7 @@ class ReviewSend {
   String? failure;
 
   ReviewSend({
+    required this.title,
     this.stage = SendStage.exporting,
     this.done = 0,
     this.total = 0,
@@ -1396,7 +1398,7 @@ class ReviewsState extends ChangeNotifier {
         sending!.stage != SendStage.failed) {
       return;
     }
-    final send = sending = ReviewSend(total: end - start);
+    final send = sending = ReviewSend(title: title, total: end - start);
     _cancel = false;
     notifyListeners();
     Directory? folder;

@@ -4410,6 +4410,8 @@ String? effectBadge(String key, [String? detail]) {
       return l10n.badgePluginDisabled;
     case 'plugin_missing':
       return l10n.badgePluginMissing;
+    case 'plugin_silent':
+      return l10n.badgePluginSilent;
     case 'unknown_effect':
       return l10n.badgeUnknownEffect;
     case 'classic_lost':

@@ -57,15 +57,15 @@ where
     Kept<T>: ByteSized,
 {
     let found = shelf.lock().ok().and_then(|mut slot| {
-        let lru = slot.get_or_insert_with(|| ByteLru::new(bytes));
+        let lru = slot.get_or_insert_with(|| empty(bytes));
         lru.get(&key).map(|k| Arc::clone(&k.0))
     });
     if let Some(found) = found {
         return found;
     }
     let made = Arc::new(make());
-    if let Ok(mut slot) = shelf.lock() {
-        let lru = slot.get_or_insert_with(|| ByteLru::new(bytes));
+    let gone = shelf.lock().ok().map(|mut slot| {
+        let lru = slot.get_or_insert_with(|| empty(bytes));
         if lru
             .pressure()
             .is_some_and(lumit_budget::Pressure::should_trim)
@@ -73,8 +73,19 @@ where
             lru.evict_cold_half();
         }
         lru.insert(key, Kept(Arc::clone(&made)));
-    }
+        lru.take_evicted()
+    });
+    drop(gone);
     made
+}
+
+fn empty<T>(bytes: usize) -> ByteLru<u128, Kept<T>>
+where
+    Kept<T>: ByteSized,
+{
+    let mut lru = ByteLru::new(bytes);
+    lru.collect_evictions();
+    lru
 }
 
 pub(crate) fn account_against(ledger: &Arc<lumit_budget::Ledger>) {
@@ -83,7 +94,7 @@ pub(crate) fn account_against(ledger: &Arc<lumit_budget::Ledger>) {
         Kept<T>: ByteSized,
     {
         if let Ok(mut slot) = shelf.lock() {
-            let mut lru = ByteLru::new(bytes);
+            let mut lru = empty(bytes);
             lru.account_against(Arc::clone(ledger), Tier::Ram);
             *slot = Some(lru);
         }

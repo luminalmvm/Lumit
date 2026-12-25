@@ -399,7 +399,7 @@ fn fs_accumulate_f32(in: VsOut) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_copy_f32(in: VsOut) -> @location(0) vec4<f32> {
-    return textureLoad(accum_prev, vec2<i32>(in.pos.xy), 0);
+    return layer.params.x * textureLoad(accum_prev, vec2<i32>(in.pos.xy), 0);
 }
 
 // Per-layer motion blur (docs/06 §4) sums its sub-frame placements the same way,

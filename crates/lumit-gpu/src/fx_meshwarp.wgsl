@@ -18,31 +18,41 @@ struct Params {
     _pad0: u32,
     _pad1: u32,
     frame: vec4<f32>,    // where the frame sits on the raster: x, y, width, height
-    pts: array<vec4<f32>, 1536>,
+    edges: array<vec4<f32>, 16>, // across x, y, and the furthest the grid reaches each way
+    pts: array<vec4<f32>, 2048>, // a crossing and its row handle, then its column handle
 };
 
 const MIN_DET: f32 = 1e-12;
 const MAX_RESIDUAL_PX: f32 = 1.0;
 const SNAP_PX: f32 = 1e-3;
+const SETTLED: f32 = 1e-5;
 
-// Float k of the crossings' list: six to a crossing, x, y, row handle x and y,
-// column handle x and y.
-fn fl(k: i32) -> f32 {
-    let q = p.pts[k / 4];
-    let m = k % 4;
-    return select(select(select(q.w, q.z, m == 2), q.y, m == 1), q.x, m == 0);
+fn tap(x: i32, y: i32, size: vec2<i32>) -> vec4<f32> {
+    let inside = x >= 0 && x < size.x && y >= 0 && y < size.y;
+    let c = clamp(vec2<i32>(x, y), vec2<i32>(0, 0), size - vec2<i32>(1, 1));
+    return select(vec4<f32>(0.0, 0.0, 0.0, 0.0), textureLoad(src, c, 0), inside);
+}
+
+fn bilinear_transparent(sx: f32, sy: f32, size: vec2<i32>) -> vec4<f32> {
+    let fx = sx - 0.5;
+    let fy = sy - 0.5;
+    let x0 = floor(fx);
+    let y0 = floor(fy);
+    let tx = fx - x0;
+    let ty = fy - y0;
+    let x0i = i32(x0);
+    let y0i = i32(y0);
+    let c00 = tap(x0i, y0i, size);
+    let c10 = tap(x0i + 1, y0i, size);
+    let c01 = tap(x0i, y0i + 1, size);
+    let c11 = tap(x0i + 1, y0i + 1, size);
+    let top = c00 * (1.0 - tx) + c10 * tx;
+    let bottom = c01 * (1.0 - tx) + c11 * tx;
+    return top * (1.0 - ty) + bottom * ty;
 }
 
 fn pt(i: i32) -> vec2<f32> {
-    return vec2<f32>(fl(i * 6), fl(i * 6 + 1));
-}
-
-fn hd(i: i32) -> vec2<f32> {
-    return vec2<f32>(fl(i * 6 + 2), fl(i * 6 + 3));
-}
-
-fn vd(i: i32) -> vec2<f32> {
-    return vec2<f32>(fl(i * 6 + 4), fl(i * 6 + 5));
+    return p.pts[i * 2].xy;
 }
 
 fn weights(t: f32) -> vec4<f32> {
@@ -77,38 +87,21 @@ fn surface(u: f32, v: f32) -> Surface {
     let b = a + 1;
     let c = a + per_row;
     let d = c + 1;
-    let pa = pt(a); let pb = pt(b); let pc = pt(c); let pd = pt(d);
-    let ha = hd(a); let hb = hd(b); let hc = hd(c); let hdd = hd(d);
-    let va = vd(a); let vb = vd(b); let vc = vd(c); let vdd = vd(d);
-    var net: array<vec2<f32>, 16>;
-    net[0] = pa;
-    net[1] = pa + ha;
-    net[2] = pb - hb;
-    net[3] = pb;
-    net[4] = pa + va;
-    net[5] = pa + ha + va;
-    net[6] = pb - hb + vb;
-    net[7] = pb + vb;
-    net[8] = pc - vc;
-    net[9] = pc + hc - vc;
-    net[10] = pd - hdd - vdd;
-    net[11] = pd - vdd;
-    net[12] = pc;
-    net[13] = pc + hc;
-    net[14] = pd - hdd;
-    net[15] = pd;
+    let pa = p.pts[a * 2]; let pb = p.pts[b * 2]; let pc = p.pts[c * 2]; let pd = p.pts[d * 2];
+    let va = p.pts[a * 2 + 1]; let vb = p.pts[b * 2 + 1];
+    let vc = p.pts[c * 2 + 1]; let vd = p.pts[d * 2 + 1];
+    let top_x = vec4<f32>(pa.x, pa.x + pa.z, pb.x - pb.z, pb.x);
+    let top_y = vec4<f32>(pa.y, pa.y + pa.w, pb.y - pb.w, pb.y);
+    let low_x = vec4<f32>(pc.x, pc.x + pc.z, pd.x - pd.z, pd.x);
+    let low_y = vec4<f32>(pc.y, pc.y + pc.w, pd.y - pd.w, pd.y);
+    let net_x = mat4x4<f32>(top_x, top_x + vec4<f32>(va.xx, vb.xx), low_x - vec4<f32>(vc.xx, vd.xx), low_x);
+    let net_y = mat4x4<f32>(top_y, top_y + vec4<f32>(va.yy, vb.yy), low_y - vec4<f32>(vc.yy, vd.yy), low_y);
+    let across_x = wu * net_x;
+    let across_y = wu * net_y;
     var out: Surface;
-    out.s = vec2<f32>(0.0);
-    out.su = vec2<f32>(0.0);
-    out.sv = vec2<f32>(0.0);
-    for (var bb = 0; bb < 4; bb = bb + 1) {
-        for (var aa = 0; aa < 4; aa = aa + 1) {
-            let q = net[bb * 4 + aa];
-            out.s = out.s + wu[aa] * wv[bb] * q;
-            out.su = out.su + du[aa] * wv[bb] * q * cols;
-            out.sv = out.sv + wu[aa] * dv[bb] * q * rows;
-        }
-    }
+    out.s = vec2<f32>(dot(across_x, wv), dot(across_y, wv));
+    out.su = vec2<f32>(dot(du * net_x, wv), dot(du * net_y, wv)) * cols;
+    out.sv = vec2<f32>(dot(across_x, dv), dot(across_y, dv)) * rows;
     return out;
 }
 
@@ -123,10 +116,26 @@ fn solve(start: vec2<f32>, t: vec2<f32>) -> vec2<f32> {
             break;
         }
         let inv = 1.0 / det;
-        u = u - (f.x * sf.sv.y - f.y * sf.sv.x) * inv;
-        v = v - (sf.su.x * f.y - sf.su.y * f.x) * inv;
+        let du = (f.x * sf.sv.y - f.y * sf.sv.x) * inv;
+        let dv = (sf.su.x * f.y - sf.su.y * f.x) * inv;
+        u = u - du;
+        v = v - dv;
+        if (max(abs(du), abs(dv)) < SETTLED) {
+            break;
+        }
     }
     return vec2<f32>(u, v);
+}
+
+fn past_the_grid(t: vec2<f32>) -> bool {
+    for (var k = 0; k < 16; k = k + 1) {
+        let e = p.edges[k];
+        let at = dot(e.xy, t);
+        if (at < e.z || at > e.w) {
+            return true;
+        }
+    }
+    return false;
 }
 
 fn lands(uv: vec2<f32>, t: vec2<f32>, fw: f32, fh: f32) -> bool {
@@ -145,6 +154,10 @@ fn address(xy: vec2<i32>) -> vec2<f32> {
     let px = f32(xy.x) + 0.5;
     let py = f32(xy.y) + 0.5;
     let t = vec2<f32>((px - ox) / fw, (py - oy) / fh);
+    if (past_the_grid(t)) {
+        textureStore(dst, xy, o * (1.0 - p.mix_amt));
+        return;
+    }
     var uv = solve(t, t);
     var found = lands(uv, t, fw, fh);
     if (!found) {

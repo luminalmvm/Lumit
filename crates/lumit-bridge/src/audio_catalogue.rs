@@ -17,7 +17,7 @@ pub(crate) struct Catalogue {
 }
 
 fn path() -> Option<PathBuf> {
-    Some(lumit_project::cache_dir()?.join("audio-plugins-v1.bin"))
+    Some(lumit_project::cache_dir()?.join("audio-plugins-v2.bin"))
 }
 
 fn codec() -> impl Options {
@@ -98,6 +98,8 @@ fn previous(path: &Path) -> Option<Catalogue> {
                 path,
                 CachedModule {
                     revision: item.revision,
+                    disabled: BTreeSet::new(),
+                    silent: false,
                     stamp: item.stamp,
                     report: ScanReport {
                         deferred: Vec::new(),

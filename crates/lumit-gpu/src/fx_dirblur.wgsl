@@ -62,6 +62,24 @@ fn streak(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(dst, xy, mix(o, acc / taps, p.mix_amt));
 }
 
+fn straight(at: vec2<f32>, n: vec2<f32>) -> vec4<f32> {
+    let reach = max(0.5 * p.count * max(abs(p.slope.x), abs(p.slope.y)), 0.5);
+    let along = select(vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), abs(p.slope.x) > abs(p.slope.y));
+    let whole = floor(reach - 0.5);
+    let part = reach - 0.5 - whole;
+    let pairs = floor(whole * 0.5);
+    var acc = read(at, n);
+    for (var i = 0.0; i < pairs; i += 1.0) {
+        let d = along * (2.0 * i + 1.5);
+        acc += (read(at + d, n) + read(at - d, n)) * 2.0;
+    }
+    let odd = whole - 2.0 * pairs;
+    let last = odd + part;
+    let d = along * (2.0 * pairs + select(1.0, 1.0 + part / last, odd > 0.0));
+    acc += (read(at + d, n) + read(at - d, n)) * last;
+    return acc / (2.0 * reach);
+}
+
 @compute @workgroup_size(8, 8)
 fn streak_near(@builtin(global_invocation_id) gid: vec3<u32>) {
     let room = textureDimensions(dst);
@@ -70,6 +88,10 @@ fn streak_near(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let n = vec2<f32>(textureDimensions(src));
     let at = (vec2<f32>(gid.xy) + 0.5) / p.fine - p.pad;
+    if (p.fine.x * p.fine.y == 1.0) {
+        textureStore(dst, vec2<i32>(gid.xy), straight(at, n));
+        return;
+    }
     var acc = vec4<f32>(0.0);
     for (var i = 0.0; i < p.count; i += 1.0) {
         acc += read(at + p.slope * (i + p.start), n);

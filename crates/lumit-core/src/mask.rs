@@ -1038,6 +1038,25 @@ pub fn combined_coverage(
     total
 }
 
+pub fn coverage_name(
+    masks: &[Mask],
+    w: u32,
+    h: u32,
+    natural_w: f64,
+    natural_h: f64,
+    t: f64,
+) -> u128 {
+    let sx = f64::from(w) / natural_w.max(1.0);
+    let sy = f64::from(h) / natural_h.max(1.0);
+    coverage_key(masks, w, h, sx, sy, t)
+}
+
+pub fn coverage_is_held(name: u128) -> bool {
+    COVERAGE_MEMO
+        .lock()
+        .is_ok_and(|memo| memo.iter().any(|(k, _)| *k == name))
+}
+
 const COVERAGE_MEMO_SLOTS: usize = 8;
 static COVERAGE_MEMO: std::sync::Mutex<Vec<(u128, Vec<u8>)>> = std::sync::Mutex::new(Vec::new());
 

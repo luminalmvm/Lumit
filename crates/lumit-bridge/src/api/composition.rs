@@ -820,6 +820,6 @@ impl CompositionReference {
 /// In this file rather than in `api/tests.rs` because the crate builds as a
 /// `cdylib` only and has no `rlib` for an integration test to link — and behind
 /// this `#[cfg(test)]`, which is where the CI panic-grep over the API surface
-/// stops reading (`ci.yml`, `no-panics-in-frb-api`).
+/// stops reading (`ci.yml`, the `plan` job).
 #[cfg(test)]
 mod group_tests;

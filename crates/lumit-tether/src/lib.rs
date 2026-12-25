@@ -1,11 +1,19 @@
 use std::process::{Child, Command};
 
+pub mod work;
+
 pub fn prepare(command: &mut Command) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
+        let mut held = std::env::vars_os();
+        if !held.any(|(name, _)| name.as_encoded_bytes().starts_with(b"=")) {
+            if let Some((name, folder)) = drive_folder(&std::env::temp_dir()) {
+                command.env(name, folder);
+            }
+        }
     }
     #[cfg(unix)]
     {
@@ -16,9 +24,22 @@ pub fn prepare(command: &mut Command) {
     let _ = command;
 }
 
+#[cfg(windows)]
+fn drive_folder(folder: &std::path::Path) -> Option<(String, &std::ffi::OsStr)> {
+    use std::path::{Component, Prefix};
+    let Some(Component::Prefix(prefix)) = folder.components().next() else {
+        return None;
+    };
+    let Prefix::Disk(letter) = prefix.kind() else {
+        return None;
+    };
+    let letter = char::from(letter).to_ascii_uppercase();
+    Some((format!("={letter}:"), folder.as_os_str()))
+}
+
 pub struct Job {
     #[cfg(windows)]
-    _handle: std::os::windows::io::OwnedHandle,
+    handle: std::os::windows::io::OwnedHandle,
     #[cfg(unix)]
     group: i32,
 }
@@ -94,7 +115,7 @@ impl Job {
                 u32::try_from(std::mem::size_of::<JobLimits>()).ok()?,
             );
             (set != 0 && AssignProcessToJobObject(job, child.as_raw_handle()) != 0)
-                .then_some(Self { _handle: handle })
+                .then_some(Self { handle })
         }
     }
 
@@ -157,3 +178,26 @@ pub fn end_with_parent() {
 
 #[cfg(not(unix))]
 pub fn end_with_parent() {}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::{drive_folder, prepare};
+    use std::path::Path;
+    use std::process::Command;
+
+    #[test]
+    fn a_child_is_always_given_a_folder_for_some_drive() {
+        let (name, folder) = drive_folder(Path::new(r"d:\some\where")).unzip();
+        assert_eq!(name.as_deref(), Some("=D:"));
+        assert_eq!(folder, Some(std::ffi::OsStr::new(r"d:\some\where")));
+        assert!(drive_folder(Path::new(r"\\server\share\where")).is_none());
+
+        let mut command = Command::new("cmd");
+        prepare(&mut command);
+        let given = command
+            .get_envs()
+            .any(|(name, _)| name.to_string_lossy().starts_with('='));
+        let held = std::env::vars_os().any(|(name, _)| name.to_string_lossy().starts_with('='));
+        assert_ne!(given, held);
+    }
+}

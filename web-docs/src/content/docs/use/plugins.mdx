@@ -34,6 +34,12 @@ The splash names each bundle as Lumit scans it, before the window opens. Lumit o
 new and changed bundles at start-up. It uses the saved scan for unchanged bundles and
 opens them on first use.
 
+A bundle that does nothing for about 5 seconds is left for later, so the window can open. A
+notice says how many plugin files aren't answering, the first time it happens. Lumit asks
+them again in the background, and at each start until they answer. **Scan again**, on the
+notice and under **Settings ▸ Addons ▸ Extensions**, asks them at once and finds plugins
+installed since Lumit started.
+
 If the list of plugins, their versions or the parameter names or types differ from the
 saved scan, Lumit switches the bundle off for the session and scans it again at the next
 launch.
@@ -173,7 +179,7 @@ C:\…\Contents\Win64\Example.ofx: it holds no effect this host can drive
 | `it works only in …, which this host does not drive` | The plugin is none of the kinds Lumit drives: filter, general, generator and transition. |
 | `the plugin did not load (…)`<br/>`describe failed (…)`<br/>`describe in the … context failed (…)` | The plugin failed or refused as Lumit asked it what it is. The brackets hold its answer. |
 | `the host could not describe it (…)` | Lumit failed as it read the plugin. |
-| `it did not describe itself in time and is set aside until it changes` | The bundle took more than two minutes. Lumit skips it until the file changes or Lumit is updated. The same line goes in `lumit-diagnostics.log`. |
+| `it isn't answering, so Lumit goes on without it and asks again at the next start` | The bundle did nothing for about 5 seconds, then didn't answer in the background either. The same line goes in `lumit-diagnostics.log`. |
 | A line naming the `broker` | The broker is the process Lumit starts for the file. It did not start, the plugin's file could not be opened, or the plugin crashed. |
 | `switched off in preferences` | The plugin is [switched off](#switch-one-off). |
 | `an effect of that name is already in the catalogue` | Another effect already has the plugin's identifier. |
@@ -243,7 +249,7 @@ On Windows, when Lumit closes a plugin process it also closes any helpers that p
 
 | A plugin has | To |
 | --- | --- |
-| 2 minutes | Describe itself at the scan |
+| 2 minutes, or about 5 seconds of doing nothing | Describe itself at the scan |
 | 2 minutes | Draw its first frame in a fresh process |
 | 10 seconds | Draw each frame after that |
 
@@ -265,8 +271,7 @@ happened:
 <Shot file="plugins-failed-badge.webp" caption="A plugin's card in Effect controls, with the reason under This plugin did not render this frame." />
 
 :::note[Not built yet]
-A Settings page listing what is installed, a command to switch a plugin back on, and a
-command to rescan without relaunching.
+A Settings page listing what is installed, and a command to switch a plugin back on.
 :::
 
 ## Related

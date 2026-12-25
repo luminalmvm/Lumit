@@ -58,8 +58,7 @@ fn edge_idx(i: i32, len: i32) -> i32 {
     return -1;
 }
 
-// == cpu::bilinear_edge; the tap never loads out of bounds
-// (docs/08 §3.50's note).
+// == cpu::bilinear_edge.
 fn tap(x: i32, y: i32, size: vec2<i32>) -> vec4<f32> {
     let xi = edge_idx(x, size.x);
     let yi = edge_idx(y, size.y);
@@ -76,10 +75,21 @@ fn bilinear_edge(sx: f32, sy: f32, size: vec2<i32>) -> vec4<f32> {
     let ty = fy - y0;
     let x0i = i32(x0);
     let y0i = i32(y0);
-    let c00 = tap(x0i, y0i, size);
-    let c10 = tap(x0i + 1, y0i, size);
-    let c01 = tap(x0i, y0i + 1, size);
-    let c11 = tap(x0i + 1, y0i + 1, size);
+    var c00: vec4<f32>;
+    var c10: vec4<f32>;
+    var c01: vec4<f32>;
+    var c11: vec4<f32>;
+    if (x0i >= 0 && y0i >= 0 && x0i < size.x - 1 && y0i < size.y - 1) {
+        c00 = textureLoad(src, vec2<i32>(x0i, y0i), 0);
+        c10 = textureLoad(src, vec2<i32>(x0i + 1, y0i), 0);
+        c01 = textureLoad(src, vec2<i32>(x0i, y0i + 1), 0);
+        c11 = textureLoad(src, vec2<i32>(x0i + 1, y0i + 1), 0);
+    } else {
+        c00 = tap(x0i, y0i, size);
+        c10 = tap(x0i + 1, y0i, size);
+        c01 = tap(x0i, y0i + 1, size);
+        c11 = tap(x0i + 1, y0i + 1, size);
+    }
     let top = c00 * (1.0 - tx) + c10 * tx;
     let bottom = c01 * (1.0 - tx) + c11 * tx;
     return top * (1.0 - ty) + bottom * ty;
@@ -163,6 +173,54 @@ fn warp_style(style: u32, u: f32, v: f32, a: f32, ar: f32) -> vec2<f32> {
     return vec2<f32>(u, v + a * d);
 }
 
+fn source(px: f32, py: f32, half: vec2<f32>, k: f32) -> vec2<f32> {
+    let u = px / half.x - 1.0;
+    let v = py / half.y - 1.0;
+    let m = warp_style(p.style, u, v, p.bend * k, half.x / half.y);
+    // Both tapers are taken from the style's output, so neither feeds the other.
+    let nearest = select(-1e30, 0.1, p.style == 13u);
+    let du = m.x / max(1.0 + p.v_distort * k * m.y, nearest);
+    let dv = m.y / max(1.0 + p.h_distort * k * m.x, nearest);
+    return vec2<f32>(px + (du - u) * half.x, py + (dv - v) * half.y);
+}
+
+// == cpu::spread_tap.
+fn spread_tap(at: vec2<f32>, jx: vec2<f32>, jy: vec2<f32>, size: vec2<i32>) -> vec4<f32> {
+    let a = jx.x * jx.x + jy.x * jy.x;
+    let b = jx.x * jx.y + jy.x * jy.y;
+    let c = jx.y * jx.y + jy.y * jy.y;
+    let mid = (a + c) * 0.5;
+    let lean = (a - c) * 0.5;
+    let root = sqrt(lean * lean + b * b);
+    if (!(mid + root > 1.44 && mid <= 1e9)) {
+        return bilinear_edge(at.x, at.y, size);
+    }
+    var e = vec2<f32>(b, root - lean);
+    if (root < 0.02 * mid) {
+        e = jx;
+    } else if (lean >= 0.0) {
+        e = vec2<f32>(root + lean, b);
+    }
+    e = e / sqrt(e.x * e.x + e.y * e.y);
+    let long = sqrt(mid + root - 1.44);
+    let short = sqrt(max(mid - root - 1.44, 0.0));
+    let off = max(-at, at - vec2<f32>(size));
+    if (p.edge == 0u && max(off.x, off.y) > (long + short) * 0.5 + 1.0) {
+        return vec4<f32>(0.0);
+    }
+    let n = select(1.0, clamp(ceil(short / 1.2), 2.0, 4.0), short > 0.0);
+    let m = clamp(ceil(long / 1.2), 2.0, floor(16.0 / n));
+    var sum = vec4<f32>(0.0);
+    for (var j = 0.0; j < n; j = j + 1.0) {
+        let v = ((j + 0.5) / n - 0.5) * short;
+        for (var i = 0.0; i < m; i = i + 1.0) {
+            let u = ((i + 0.5) / m - 0.5) * long;
+            sum = sum + bilinear_edge(at.x + e.x * u - e.y * v, at.y + e.y * u + e.x * v, size);
+        }
+    }
+    return sum / (n * m);
+}
+
 @compute @workgroup_size(8, 8)
 fn warp(@builtin(global_invocation_id) gid: vec3<u32>) {
     let size = vec2<i32>(textureDimensions(src));
@@ -171,25 +229,16 @@ fn warp(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let o = textureLoad(src, xy, 0);
-    let half_w = f32(size.x) * 0.5;
-    let half_h = f32(size.y) * 0.5;
+    let half = vec2<f32>(size) * 0.5;
     let px = f32(xy.x) + 0.5;
     let py = f32(xy.y) + 0.5;
-    let u = px / half_w - 1.0;
-    let v = py / half_h - 1.0;
     // The matte scales Bend and both distortions per pixel
     // (== cpu::warp_matted).
     var k = 1.0;
     if (p.matte_on != 0.0) {
         k = matte_k(xy);
     }
-    let m = warp_style(p.style, u, v, p.bend * k, half_w / half_h);
-    // Both tapers are taken from the style's output, so neither feeds the other.
-    let nearest = select(-1e30, 0.1, p.style == 13u);
-    let du = m.x / max(1.0 + p.v_distort * k * m.y, nearest);
-    let dv = m.y / max(1.0 + p.h_distort * k * m.x, nearest);
-    let sx = px + (du - u) * half_w;
-    let sy = py + (dv - v) * half_h;
-    let val = bilinear_edge(sx, sy, size);
-    textureStore(dst, xy, o * (1.0 - p.mix_amt) + val * p.mix_amt);
+    let at = source(px, py, half, k);
+    let v = spread_tap(at, source(px + 1.0, py, half, k) - at, source(px, py + 1.0, half, k) - at, size);
+    textureStore(dst, xy, o * (1.0 - p.mix_amt) + v * p.mix_amt);
 }

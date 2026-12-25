@@ -58,44 +58,28 @@ List<MenuEntry> replaceSourceRows(LumitState app, LumitUiState ui) {
   final targets = selectedEntries(ui).where(canReplaceSource).toList();
   if (targets.isEmpty) return const [];
   final revision = ui.model.revision;
-  final current = targets.first.info.source;
-  final names = <ItemReference, String>{};
   try {
-    names.addAll({
-      for (final (item, name) in comp.replacementSources(
-          layers: [for (final e in targets) e.layer.internallayerId]))
-        item: name,
-    });
+    final choices = project.sourceChoices(layers: [for (final e in targets) e.layer]);
+    var at=0;
+    List<MenuEntry> rows(int depth) {
+      final out = <MenuEntry>[];
+      while (at < choices.length && choices[at].depth==depth) {
+        final choice=choices[at++];
+        out.add(choice.item is ItemReference_Folder
+            ? MenuEntry.submenu(choice.name,rows(depth+1))
+            : MenuEntry(choice.name,()=>replaceLayerSources(app,comp,targets,choice.item,revision),checked:choice.current));
+      }
+      return out;
+    }
+    return [
+      ...rows(0),
+      MenuEntry.divider(),
+      MenuEntry(l10n.replaceSourceChoose,()=>_choose(app,comp,targets,revision)),
+    ];
   } on BridgeError catch (error) {
-    reportEditFailure(app, error);
+    reportEditFailure(app,error);
     return const [];
   }
-
-  List<MenuEntry> rows(List<ItemReference> items) {
-    final out = <MenuEntry>[];
-    for (final item in items) {
-      final name = names[item];
-      if (name == null) continue;
-      if (item case ItemReference_Folder(:final field0)) {
-        final inside = rows(field0.getChildren());
-        if (inside.isNotEmpty) out.add(MenuEntry.submenu(name, inside));
-      } else {
-        out.add(MenuEntry(
-          name,
-          () => replaceLayerSources(app, comp, targets, item, revision),
-          checked: current == item,
-        ));
-      }
-    }
-    return out;
-  }
-
-  return [
-    ...rows(project.getItems()),
-    MenuEntry.divider(),
-    MenuEntry(
-        l10n.replaceSourceChoose, () => _choose(app, comp, targets, revision)),
-  ];
 }
 
 Future<void> _choose(LumitState app, CompositionReference comp,

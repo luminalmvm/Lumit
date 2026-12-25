@@ -1,5 +1,6 @@
 use lumit_gpu::pipeline_cache::DevicePipelines as _;
 use lumit_gpu::GpuContext;
+use lumit_gpu::own_shader::OwnShaders;
 use wgpu::util::DeviceExt;
 
 use crate::gpu::FlowError;
@@ -160,7 +161,7 @@ impl Kernels {
         };
         let device = &ctx.device;
         device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let shader = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("flow-between"),
             source: wgpu::ShaderSource::Wgsl(format!("{front}\n{CORE}").into()),
         });

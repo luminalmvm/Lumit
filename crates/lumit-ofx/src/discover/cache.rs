@@ -4,19 +4,25 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use bincode::Options;
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use super::{host_build, stamp, SCAN_FRAME};
+use super::{stamp, HOST, SCAN_FRAME};
 use crate::describe::PluginDescriptor;
 use crate::gpu::{self, GpuApi};
 use crate::ipc::broker::{broker_exe, Broker, BrokerConfig};
 use crate::ipc::pipe::MAX_MESSAGE_BYTES;
 use crate::ipc::shm::hash_bytes;
 
+const FILE: &str = "ofx-descriptions-v2.bin";
+const OLD_FILE: &str = "ofx-descriptions-v1.bin";
+
 #[derive(Serialize, Deserialize)]
 struct Description {
     binary: (u64, u128),
+    #[serde(skip)]
     plugins: Arc<[PluginDescriptor]>,
+    lengths: Vec<u64>,
     paths: Vec<Option<GpuApi>>,
     refused: Vec<String>,
 }
@@ -43,17 +49,54 @@ fn read(file: &Path) -> Option<Catalogue> {
     if header != hash_bytes(bytes).to_le_bytes() {
         return None;
     }
-    bincode::options()
-        .with_limit(MAX_MESSAGE_BYTES as u64)
-        .deserialize(bytes)
-        .ok()
+    let mut rest = bytes;
+    let mut catalogue: Catalogue = packing().deserialize_from(&mut rest).ok()?;
+    let mut spans = Vec::new();
+    for length in catalogue.entries.values().flat_map(|entry| &entry.lengths) {
+        let (span, after) = rest.split_at_checked(usize::try_from(*length).ok()?)?;
+        spans.push(span);
+        rest = after;
+    }
+    let read: Option<Vec<PluginDescriptor>> = spans
+        .par_iter()
+        .map(|span| packing().deserialize(span).ok())
+        .collect();
+    let mut plugins = read?.into_iter();
+    for entry in catalogue.entries.values_mut() {
+        entry.plugins = plugins.by_ref().take(entry.lengths.len()).collect();
+    }
+    Some(catalogue)
+}
+
+fn packing() -> impl Options + Copy {
+    bincode::options().with_limit(MAX_MESSAGE_BYTES as u64)
+}
+
+fn pack(catalogue: &mut Catalogue) -> Option<Vec<u8>> {
+    let packed: Option<Vec<Vec<u8>>> = catalogue
+        .entries
+        .par_iter()
+        .flat_map(|(_, entry)| entry.plugins.par_iter())
+        .map(|plugin| packing().serialize(plugin).ok())
+        .collect();
+    let packed = packed?;
+    let mut lengths = packed.iter().map(|plugin| plugin.len() as u64);
+    for entry in catalogue.entries.values_mut() {
+        entry.lengths = lengths.by_ref().take(entry.plugins.len()).collect();
+    }
+    let mut data = vec![0; 8];
+    packing().serialize_into(&mut data, catalogue).ok()?;
+    data.extend(packed.concat());
+    let hash = hash_bytes(data.get(8..)?);
+    data.get_mut(..8)?.copy_from_slice(&hash.to_le_bytes());
+    (data.len() <= MAX_MESSAGE_BYTES).then_some(data)
 }
 
 impl Cache {
     pub(super) fn open(file: &Path, binaries: &[PathBuf]) -> Option<Self> {
         static SCANNED: AtomicBool = AtomicBool::new(false);
         stamp(&broker_exe())?;
-        let file = file.with_file_name("ofx-descriptions-v1.bin");
+        let file = file.with_file_name(FILE);
         let saved = read(&file);
         if saved
             .as_ref()
@@ -61,7 +104,7 @@ impl Cache {
         {
             gpu::await_adapter();
         }
-        let build = host_build();
+        let build = HOST.to_owned();
         let mut env = gpu::broker_env();
         for key in [gpu::GPU_ENV, gpu::ADAPTER_ENV, "LUMIT_FLUTTER_ADAPTER"] {
             if let Ok(value) = std::env::var(key) {
@@ -110,6 +153,7 @@ impl Cache {
             Description {
                 binary,
                 plugins: broker.shared_descriptors(),
+                lengths: Vec::new(),
                 paths: broker.paths.clone(),
                 refused: broker.refused().to_vec(),
             },
@@ -117,14 +161,11 @@ impl Cache {
         self.changed = true;
     }
 
-    pub(super) fn save(self) {
-        if !self.changed {
+    pub(super) fn save(&mut self) {
+        if !std::mem::take(&mut self.changed) {
             return;
         }
-        let Ok(bytes) = bincode::options()
-            .with_limit(MAX_MESSAGE_BYTES as u64 - 8)
-            .serialize(&self.catalogue)
-        else {
+        let Some(data) = pack(&mut self.catalogue) else {
             return;
         };
         if let Some(parent) = self.file.parent() {
@@ -133,18 +174,18 @@ impl Cache {
         let temp = self
             .file
             .with_extension(format!("{}.tmp", uuid::Uuid::now_v7()));
-        let data = [hash_bytes(&bytes).to_le_bytes().as_slice(), &bytes].concat();
         if std::fs::write(&temp, data)
-            .and_then(|()| std::fs::rename(&temp, self.file))
+            .and_then(|()| std::fs::rename(&temp, &self.file))
             .is_err()
         {
             let _ = std::fs::remove_file(temp);
         }
+        let _ = std::fs::remove_file(self.file.with_file_name(OLD_FILE));
     }
 }
 
 pub(super) fn forget(file: &Path, binary: &Path) {
-    let file = file.with_file_name("ofx-descriptions-v1.bin");
+    let file = file.with_file_name(FILE);
     let Some(mut catalogue) = read(&file) else {
         return;
     };
@@ -155,5 +196,87 @@ pub(super) fn forget(file: &Path, binary: &Path) {
             changed: true,
         }
         .save();
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::describe::Context;
+
+    fn plugin(name: &str) -> PluginDescriptor {
+        PluginDescriptor {
+            identifier: name.to_owned(),
+            version: (1, 2),
+            grouping: "Filter/Test".to_owned(),
+            label: name.to_uppercase(),
+            contexts: vec![Context::Filter],
+            params: Vec::new(),
+            clips: Vec::new(),
+            temporal: false,
+            render_thread_safety: None,
+        }
+    }
+
+    fn entry(names: &[&str]) -> Description {
+        Description {
+            binary: (3, 4),
+            plugins: names.iter().map(|name| plugin(name)).collect(),
+            lengths: Vec::new(),
+            paths: vec![None; names.len()],
+            refused: vec!["no".to_owned()],
+        }
+    }
+
+    #[test]
+    fn each_bundle_gets_its_own_plugins_back_and_a_damaged_file_is_refused() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join(FILE);
+        let old = folder.path().join(OLD_FILE);
+        std::fs::write(&old, b"old").unwrap();
+        let entries = [
+            ("a", entry(&["one", "two", "three"])),
+            ("b", entry(&[])),
+            ("c", entry(&["four"])),
+        ];
+        Cache {
+            file: file.clone(),
+            catalogue: Catalogue {
+                build: "build".to_owned(),
+                env: vec![("key".to_owned(), "value".to_owned())],
+                entries: entries.map(|(path, entry)| (path.into(), entry)).into(),
+            },
+            changed: true,
+        }
+        .save();
+        assert!(!old.exists());
+        let names = |path: &str| -> Vec<String> {
+            let saved = read(&file).unwrap();
+            let entry = saved.entries.get(Path::new(path)).unwrap();
+            assert_eq!(entry.binary, (3, 4));
+            assert_eq!(entry.refused, ["no"]);
+            let plugins = entry.plugins.iter();
+            plugins.map(|plugin| plugin.label.clone()).collect()
+        };
+        assert_eq!(names("a"), ["ONE", "TWO", "THREE"]);
+        assert!(names("b").is_empty());
+        assert_eq!(names("c"), ["FOUR"]);
+
+        forget(&file, Path::new("a"));
+        assert_eq!(names("c"), ["FOUR"]);
+        assert_eq!(read(&file).unwrap().entries.len(), 2);
+
+        let good = std::fs::read(&file).unwrap();
+        for at in [0, 8, good.len() - 1] {
+            let mut bad = good.clone();
+            *bad.get_mut(at).unwrap() ^= 1;
+            std::fs::write(&file, bad).unwrap();
+            assert!(read(&file).is_none());
+        }
+        std::fs::write(&file, good.get(..good.len() - 1).unwrap()).unwrap();
+        assert!(read(&file).is_none());
+        std::fs::write(&file, b"short").unwrap();
+        assert!(read(&file).is_none());
     }
 }

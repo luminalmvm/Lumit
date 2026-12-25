@@ -89,7 +89,7 @@ impl Realiser<'_> {
             .filter(|(l, _)| shown(l) && !matches!(l.source, DrawSource::Model(_)))
             .map(|(l, group)| {
                 let (tex, grow, _) =
-                    self.layer_picture(l, n.camera, (width, height), (None, None, None), &mut None);
+                    self.layer_picture(l, n.camera, (width, height), (None, None, None), &mut None, None);
                 (l, tex, grow, group)
             })
             .collect();

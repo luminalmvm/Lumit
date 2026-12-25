@@ -18,6 +18,7 @@ use lumit_core::model::Document;
 use lumit_core::model::{Fingerprint, MediaRef, ProjectItem};
 use lumit_core::ops::Op;
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -425,7 +426,7 @@ pub fn save(doc: &Document, path: &Path) -> Result<(), ProjectError> {
         zip.start_file("manifest.json", opts)?;
         zip.write_all(serde_json::to_string_pretty(&Manifest::for_document(doc))?.as_bytes())?;
         zip.start_file("project.json", opts)?;
-        zip.write_all(serde_json::to_string_pretty(doc)?.as_bytes())?;
+        zip.write_all(serde_json::to_string(doc)?.as_bytes())?;
         let file = zip.finish()?;
         file.sync_all()?;
         lumit_ingress::files::rename(&tmp, path)?;
@@ -1065,6 +1066,20 @@ pub enum Resolved {
 /// Steps 1 and 2 trust the path (a file being there is enough); step 3 matches
 /// by content, so it recognises a file that was moved or renamed.
 pub fn resolve_media(media: &MediaRef, project_dir: &Path, search_roots: &[PathBuf]) -> Resolved {
+    resolve_among(
+        media,
+        project_dir,
+        search_roots,
+        &mut MovedFiles::of([media]),
+    )
+}
+
+fn resolve_among(
+    media: &MediaRef,
+    project_dir: &Path,
+    search_roots: &[PathBuf],
+    moved: &mut MovedFiles,
+) -> Resolved {
     let rel = project_dir.join(&media.relative_path);
     if lumit_ingress::files::is_file(&rel) {
         return Resolved::Found {
@@ -1085,7 +1100,7 @@ pub fn resolve_media(media: &MediaRef, project_dir: &Path, search_roots: &[PathB
             .map(PathBuf::as_path)
             .chain([project_dir])
         {
-            if let Some(hit) = search_by_fingerprint(root, fp) {
+            if let Some(hit) = moved.find(root, fp) {
                 return Resolved::Found {
                     path: hit,
                     how: ResolveStep::FingerprintSearch,
@@ -1096,10 +1111,38 @@ pub fn resolve_media(media: &MediaRef, project_dir: &Path, search_roots: &[PathB
     Resolved::Missing
 }
 
-/// Walk `root` (files only, symlinks not followed, so no cycles) for a file
-/// whose content fingerprint matches `fp`. Size is checked from cheap metadata
-/// before any file is hashed. Returns the first match, or None.
-fn search_by_fingerprint(root: &Path, fp: &Fingerprint) -> Option<PathBuf> {
+/// Files that could be missing media, by size, from one walk of each folder.
+struct MovedFiles {
+    sizes: HashSet<u64>,
+    under: HashMap<PathBuf, HashMap<u64, Vec<PathBuf>>>,
+}
+
+impl MovedFiles {
+    fn of<'a>(media: impl IntoIterator<Item = &'a MediaRef>) -> Self {
+        let sizes = media.into_iter().filter_map(|m| m.fingerprint.as_ref());
+        Self {
+            sizes: sizes.map(|f| f.size).collect(),
+            under: HashMap::new(),
+        }
+    }
+
+    fn find(&mut self, root: &Path, fp: &Fingerprint) -> Option<PathBuf> {
+        if !self.under.contains_key(root) {
+            let found = files_of_sizes(root, &self.sizes);
+            self.under.insert(root.to_path_buf(), found);
+        }
+        let same_size = self.under.get(root)?.get(&fp.size)?;
+        let same = |path: &&PathBuf| {
+            fingerprint_path(path).is_ok_and(|content| content.likely_same_content(fp))
+        };
+        same_size.iter().find(same).cloned()
+    }
+}
+
+/// Walk `root` (files only, symlinks not followed, so no cycles) for files of
+/// any of `sizes`, read from cheap metadata before any file is hashed.
+fn files_of_sizes(root: &Path, sizes: &HashSet<u64>) -> HashMap<u64, Vec<PathBuf>> {
+    let mut found: HashMap<u64, Vec<PathBuf>> = HashMap::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
         let Ok(entries) = fs::read_dir(&dir) else {
@@ -1112,20 +1155,15 @@ fn search_by_fingerprint(root: &Path, fp: &Fingerprint) -> Option<PathBuf> {
             if file_type.is_dir() {
                 stack.push(entry.path());
             } else if file_type.is_file() {
-                if entry.metadata().map(|m| m.len()).ok() != Some(fp.size) {
-                    continue;
-                }
-                let path = entry.path();
-                if fingerprint_path(&path)
-                    .map(|c| c.likely_same_content(fp))
-                    .unwrap_or(false)
-                {
-                    return Some(path);
+                if let Ok(size) = entry.metadata().map(|m| m.len()) {
+                    if sizes.contains(&size) {
+                        found.entry(size).or_default().push(entry.path());
+                    }
                 }
             }
         }
     }
-    None
+    found
 }
 
 /// The path of `target` relative to `base` (both taken as-is, no filesystem
@@ -1261,6 +1299,15 @@ pub fn resolve_all_media(
 ) -> (usize, Vec<String>) {
     let mut relinked = 0;
     let mut unresolved = Vec::new();
+    let footage = doc.items.iter().filter_map(|item| match item {
+        ProjectItem::Footage(f) => Some(&f.media),
+        _ => None,
+    });
+    let mut moved = MovedFiles::of(
+        footage
+            .chain(doc.proxies.values().map(|proxy| &proxy.media))
+            .chain(&doc.colour.config),
+    );
     for (index, item) in doc.items.iter_mut().enumerate() {
         let ProjectItem::Footage(f) = item else {
             continue;
@@ -1285,7 +1332,7 @@ pub fn resolve_all_media(
                 f.media.absolute_path = frame.to_string_lossy().into_owned();
             }
         }
-        match resolve_media(&f.media, project_dir, search_roots) {
+        match resolve_among(&f.media, project_dir, search_roots, &mut moved) {
             Resolved::Found { path, how } => {
                 if how != ResolveStep::RelativePath {
                     relinked += 1;
@@ -1341,7 +1388,8 @@ pub fn resolve_all_media(
         if placed(*item, &proxy.media) {
             continue;
         }
-        if let Resolved::Found { path, .. } = resolve_media(&proxy.media, project_dir, search_roots)
+        if let Resolved::Found { path, .. } =
+            resolve_among(&proxy.media, project_dir, search_roots, &mut moved)
         {
             proxy.media.absolute_path = path.to_string_lossy().into_owned();
         }
@@ -1352,7 +1400,9 @@ pub fn resolve_all_media(
     // through the built-in family until the file comes back. Opening the
     // relink dialogue over it would be a lie about what is wrong.
     if let Some(config) = doc.colour.config.as_mut().filter(|c| !placed(doc.id, c)) {
-        if let Resolved::Found { path, .. } = resolve_media(config, project_dir, search_roots) {
+        if let Resolved::Found { path, .. } =
+            resolve_among(config, project_dir, search_roots, &mut moved)
+        {
             config.absolute_path = path.to_string_lossy().into_owned();
         }
     }
@@ -2058,6 +2108,34 @@ mod tests {
     }
 
     #[test]
+    fn every_moved_file_is_found_by_its_own_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut doc = Document::new();
+        for (n, folder) in ["a", "b/c", "b/d", ""].into_iter().enumerate() {
+            let held = dir.path().join("moved").join(folder);
+            fs::create_dir_all(&held).unwrap();
+            let file = held.join(format!("renamed-{n}.bin"));
+            fs::write(&file, vec![n as u8; 4000]).unwrap();
+            let fp = (n < 3).then(|| fingerprint_path(&file).unwrap());
+            let mut item = footage(&format!("{n}.bin"));
+            item.media.absolute_path = format!("/gone/{n}.bin");
+            item.media.fingerprint = fp;
+            doc.items.push(ProjectItem::Footage(item));
+        }
+        let (relinked, missing) = resolve_all_media(&mut doc, dir.path(), &[]);
+        assert_eq!((relinked, missing.len()), (3, 1));
+        for (n, item) in doc.items.iter().take(3).enumerate() {
+            let ProjectItem::Footage(f) = item else {
+                panic!("footage");
+            };
+            assert_eq!(
+                fs::read(&f.media.absolute_path).unwrap(),
+                vec![n as u8; 4000]
+            );
+        }
+    }
+
+    #[test]
     fn path_mapping_relinks_siblings_under_the_same_move() {
         let old = Path::new("/a/b/clip.mp4");
         let new = Path::new("/x/y/clip.mp4");
@@ -2387,6 +2465,12 @@ mod tests {
         assert_eq!(manifest.format, FORMAT);
         save(&doc, &path).unwrap();
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        let mut zip = ZipArchive::new(fs::File::open(&path).unwrap()).unwrap();
+        let text = entry_text(zip.by_name("project.json").unwrap(), PROJECT_JSON_MAX_BYTES);
+        assert!(
+            !text.unwrap().contains('\n'),
+            "indented text is slow to save"
+        );
     }
 
     #[test]

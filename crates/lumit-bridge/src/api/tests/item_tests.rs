@@ -352,3 +352,77 @@ fn footage_places_into_a_composition_even_when_the_media_is_missing() {
     assert_eq!(layers.len(), 1);
     assert_eq!(layers[0].get_name().expect("name"), "filed.mp4");
 }
+
+#[test]
+fn the_source_list_follows_the_folders_and_leaves_out_what_a_layer_cannot_take() {
+    let (project, _folder, filed, loose) = project_with_folder();
+    project.new_folder("Empty".into(), None).expect("folder");
+    let inner = project.new_composition("Inner".into(), None).expect("comp");
+    let outer = project.new_composition("Outer".into(), None).expect("comp");
+    outer.add_precomp_layer(&inner, None, None).expect("nested");
+    let ItemReference::Footage(footage) = &filed else {
+        panic!("seeded as footage")
+    };
+    inner
+        .add_footage_layer(footage, None, None)
+        .expect("placed");
+    let layer = inner.get_layers().expect("layers").remove(0);
+
+    let list = |layers| -> Vec<(String, u32, bool)> {
+        let rows = project.source_choices(layers).expect("listed");
+        rows.into_iter()
+            .map(|r| (r.name, r.depth, r.current))
+            .collect()
+    };
+    let row = |name: &str, depth, current| (name.to_string(), depth, current);
+
+    let offered = list(vec![layer.clone()]);
+    assert!(offered.contains(&row("loose.mp4", 0, false)));
+    let folder = offered.iter().position(|r| r.0 == "Clips").expect("folder");
+    assert_eq!(offered[folder + 1], row("filed.mp4", 1, true));
+    for left_out in ["Empty", "Inner", "Outer"] {
+        assert!(!offered.iter().any(|r| r.0 == left_out), "{left_out}");
+    }
+
+    let everything = list(Vec::new());
+    assert!(everything.iter().any(|r| r.0 == "Outer"), "{everything:?}");
+
+    loose.delete().expect("deleted");
+    assert!(!list(vec![layer.clone()]).iter().any(|r| r.0 == "loose.mp4"));
+    layer.delete().expect("deleted");
+    assert!(list(vec![layer.clone()]).is_empty());
+}
+
+#[cfg(feature = "media")]
+#[test]
+fn a_run_picked_with_its_neighbours_is_one_item() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let made = |name: &str| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, name).expect("the still writes");
+        path.to_string_lossy().into_owned()
+    };
+    let mut paths: Vec<String> = (3..9).map(|n| made(&format!("shot_{n:04}.png"))).collect();
+    paths.rotate_left(2);
+    paths.push(made("shot_0020.png"));
+    paths.push(made("poster.png"));
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let bins = vec!["Shoot".to_owned(); paths.len()];
+    project
+        .import_while(paths, bins, None, Default::default(), &mut |_, _| true)
+        .expect("the files import");
+    let state = project.state().expect("state");
+    let doc = state.read().expect("read").store.snapshot();
+    let names: Vec<&str> = doc
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            ProjectItem::Footage(f) => Some(f.name.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        names,
+        ["shot_[0003-0008].png", "shot_0020.png", "poster.png"]
+    );
+}

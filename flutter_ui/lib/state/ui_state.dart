@@ -619,11 +619,14 @@ class LumitUiState extends ChangeNotifier {
       requestFrame();
       // The sound too: a mix already loaded was made without the model, and
       // nothing in its jobs moved to say it should be made again.
-      try {
-        selectedComp?.audioPrepare();
-      } catch (_) {
-      }
+      _soundAgain();
     });
+  }
+
+  void _soundAgain() {
+    try {
+      selectedComp?.audioPrepare();
+    } catch (_) {}
   }
 
   /// The extensions installed, and which pane each is shown in. Not lazy:
@@ -3582,6 +3585,16 @@ class LumitUiState extends ChangeNotifier {
     keymap = KeymapState(workspace: this.workspace)
       ..playing = () => playing.value || sourcePlaying.value;
     extensions = ExtensionService(this.workspace);
+    extensions.onPluginsFound = () {
+      model.refresh();
+      notifyListeners();
+      requestFrame();
+      _soundAgain();
+    };
+    extensions.onPluginsSilent = () => _app.postNotice(
+        l10n.pluginsNotAnswering(extensions.silentPlugins),
+        action: l10n.pluginsScanAgain,
+        onTap: () => unawaited(extensions.scanPluginsAgain()));
     // The cache budgets: live engine state with no store behind it, so the
     // settings file carries the user's choice and hands it back here (the
     // engine's own sizing only picks the *default*). Null means untouched —

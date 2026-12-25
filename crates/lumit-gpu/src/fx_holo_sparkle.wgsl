@@ -222,9 +222,27 @@ fn hp_sand(base: Px, p_mm: vec2<f32>, smm: f32, kt: f32, sn: f32) -> Px {
     return px;
 }
 
+// The dots' mean field: the one grating, untilted, the dots' tilt, dome
+// and strays as spread.
+fn hp_field(base: Px, sn: f32) -> Px {
+    let sp = p.b[R_SPARKLE];
+    let more = p.b[R_SPARKLE_MORE];
+    var field = base;
+    let spread = sn * sqrt(more.x * more.x + sp.w * sp.w);
+    let ap = 0.242 / (sp.x * 1000.0);
+    let iso = spread * spread + ap * ap;
+    field.spx = base.spx + vec3<f32>(iso, 0.0, iso);
+    field.gloss = 0.0;
+    field.lite = true;
+    // Dots smaller than the pixel have their glints rolled off as a display
+    // would show them.
+    field.dim = glint_dim(base, iso);
+    return field;
+}
+
 // Sparkle at p (mm), footprint smm (mm), on the pixel `base` describes.
 fn holo_sparkle(p_mm: vec2<f32>, smm: f32, base: Px, wear: bool,
-                hair: ptr<function, HoloHairlines>) -> Acc {
+                hair: ptr<function, HoloHairlines>, calm: bool, held: Slow) -> Acc {
     let sp = p.b[R_SPARKLE];
     let more = p.b[R_SPARKLE_MORE];
     let key = hg_key(base);
@@ -244,19 +262,8 @@ fn holo_sparkle(p_mm: vec2<f32>, smm: f32, base: Px, wear: bool,
         run.other = sp.y * specks;
     }
 
-    // The dots' mean field: the one grating, untilted, the dots' tilt, dome
-    // and strays as spread.
-    var field = base;
-    let spread = sn * sqrt(more.x * more.x + sp.w * sp.w);
-    let ap = 0.242 / (sp.x * 1000.0);
-    let iso = spread * spread + ap * ap;
-    field.spx = base.spx + vec3<f32>(iso, 0.0, iso);
-    field.gloss = 0.0;
-    field.lite = true;
-    // Dots smaller than the pixel have their glints rolled off as a display
-    // would show them.
-    let dim = glint_dim(base, iso);
-    field.dim = dim;
+    let field = hp_field(base, sn);
+    let dim = field.dim;
     if (run.n > 1u && (run.p1.w < HG_SECOND || u32(p.b[R_QUALITY].z) < 2u)) {
         run.rest = run.rest + run.p1.w;
         run.n = 1u;
@@ -284,7 +291,7 @@ fn holo_sparkle(p_mm: vec2<f32>, smm: f32, base: Px, wear: bool,
         } else if (!last) {
             el = field;
         }
-        let a = lit(el, wear && last, hair);
+        let a = lit(el, wear && last, hair, calm && !last && k == run.n, held);
         if (last) {
             // The sand shows between the dots, and through the specks' dye.
             let wt = vec3<f32>(run.seen) + run.other * p.b[R_SPECK_TINT].xyz;

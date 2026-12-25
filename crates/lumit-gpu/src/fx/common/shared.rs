@@ -1,3 +1,4 @@
+use crate::own_shader::OwnShaders as _;
 use crate::GpuContext;
 use ash::vk;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -176,7 +177,7 @@ fn main(@builtin(global_invocation_id) p:vec3<u32>){
         )
     };
     let label = Some("OFX shared image");
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    let module = device.own_shader(wgpu::ShaderModuleDescriptor {
         label,
         source: wgpu::ShaderSource::Wgsl(source.into()),
     });

@@ -105,7 +105,7 @@ BridgeTextBlock measuredText(BridgeTextDocument document, {String? text}) {
 
 final Map<(String, double, BridgeTextStyle, BridgeParagraphStyle, bool, bool),
     BridgeTextBlock> _blocks = {};
-const int _maxHeldBlocks = 512;
+const int _maxHeldBlocks = 4096;
 
 bool isVerticalText(BridgeTextDocument document) =>
     document.paragraph.orientation == BridgeTextOrientation.vertical;
@@ -535,7 +535,14 @@ class LayerBoundsCache extends ChangeNotifier {
   List<double>? modelBoxOf(BridgeLayerEntry entry,
       {required int? revision, required int frame, required bool outlined}) {
     final model = meshKindOf(entry.info) == BridgeLayerKind.model;
-    if (!model && !entry.info.switches.threeD) return null;
+    final drawn = switch (entry.info.kind) {
+      BridgeLayerKind.text ||
+      BridgeLayerKind.shape ||
+      BridgeLayerKind.mesh =>
+        true,
+      _ => entry.info.effects.isNotEmpty,
+    };
+    if (!model && !(entry.info.switches.threeD && drawn)) return null;
     _atRevision(revision);
     final id = entry.layer.internallayerId;
     final moves = outlined &&

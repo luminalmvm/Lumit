@@ -14,6 +14,7 @@ impl Broker {
     }
 
     pub(super) fn answer(&mut self, asking: &HostMessage, text: String) -> Result<Duration, Fault> {
+        self.asked = true;
         let asked = Instant::now();
         let plugin = self.plugin_of(asking);
         let reply = ask(&Question {

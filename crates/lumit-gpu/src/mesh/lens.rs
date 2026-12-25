@@ -2,6 +2,7 @@
 //! far its own depth is off the focus, with the blur a 3D layer takes, and the
 //! depth spread to the fringe so it still meets the scene.
 
+use crate::own_shader::OwnShaders as _;
 use super::{ModelPicture, COLOUR, INV_W};
 use crate::fx::blur::BlurOp;
 use crate::fx::FxEngine;
@@ -32,7 +33,7 @@ pub(super) struct LensPasses {
 
 impl LensPasses {
     pub(super) fn new(device: &wgpu::Device) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let shader = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("mesh-lens"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../mesh_lens.wgsl").into()),
         });

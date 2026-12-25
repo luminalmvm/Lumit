@@ -5,6 +5,7 @@
 //! synthesis reads two pictures, two fields and a mask at once, a shape no
 //! other kernel shares. Built once a device by whoever runs them.
 
+use crate::own_shader::OwnShaders as _;
 use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 
@@ -40,7 +41,7 @@ struct Sizes {
 impl TimewarpKernels {
     pub fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-timewarp"),
             source: wgpu::ShaderSource::Wgsl(
                 super::at_depth(ctx.working(), include_str!("../fx_timewarp.wgsl")).into(),

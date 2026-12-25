@@ -767,9 +767,12 @@ class Workspace extends ChangeNotifier {
     if (_stylesWatch == null && Directory(folder).existsSync()) {
       _stylesWatched = folder;
       _stylesWatch = Directory(folder).watch(recursive: true).listen(
-        (_) {
+        (event) {
+          final madeJustBefore = event.path.endsWith(folder);
+          if (madeJustBefore) return;
           _stylesSoon?.cancel();
-          _stylesSoon = Timer(const Duration(milliseconds: 100), reloadStyles);
+          _stylesSoon =
+              Timer(const Duration(milliseconds: 100), refreshFromDisk);
         },
         onError: (Object _) => drop(),
         onDone: drop,

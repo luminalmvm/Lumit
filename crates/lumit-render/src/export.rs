@@ -891,6 +891,7 @@ pub fn start(
 }
 
 mod sink;
+pub mod still;
 
 /// Coverage bytes → white RGBA whose alpha is the coverage (the layer-mask
 /// texture format the compositor samples).

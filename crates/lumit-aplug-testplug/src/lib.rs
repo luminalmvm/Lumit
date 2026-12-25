@@ -302,11 +302,16 @@ pub static clap_entry: clap_plugin_entry = clap_plugin_entry {
     get_factory: Some(entry_get_factory),
 };
 
+pub const HANG_MARK: &str = "hang";
+
 unsafe extern "C" fn entry_init(path: *const c_char) -> bool {
     // SAFETY: CLAP guarantees a nul-terminated path here.
-    unsafe { CStr::from_ptr(path) }
-        .to_bytes()
-        .ends_with(b".clap")
+    let path = unsafe { CStr::from_ptr(path) }.to_string_lossy();
+    let mark = std::path::Path::new(path.as_ref()).with_extension(HANG_MARK);
+    while mark.exists() {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    path.ends_with(".clap")
 }
 
 unsafe extern "C" fn entry_deinit() {}

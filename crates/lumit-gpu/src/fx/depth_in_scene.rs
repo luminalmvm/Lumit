@@ -1,5 +1,6 @@
+use crate::own_shader::OwnShaders as _;
 use super::{work_texture, FxEngine};
-use crate::GpuContext;
+use crate::{GpuContext};
 
 const INV_W: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 
@@ -34,12 +35,10 @@ pub(super) struct Pipeline {
 
 impl Pipeline {
     pub(super) fn new(ctx: &GpuContext) -> Self {
-        let module = ctx
-            .device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("fx-depth-in-scene"),
-                source: wgpu::ShaderSource::Wgsl(include_str!("../fx_depth_in_scene.wgsl").into()),
-            });
+        let module = ctx.device.own_shader(wgpu::ShaderModuleDescriptor {
+            label: Some("fx-depth-in-scene"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("../fx_depth_in_scene.wgsl").into()),
+        });
         let picture = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,

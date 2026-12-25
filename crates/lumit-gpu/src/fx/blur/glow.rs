@@ -241,6 +241,12 @@ impl FxEngine {
                 Some((.., coarse)) if o.step > 1.0 => coarse,
                 _ => bright,
             };
+            let out = room(o.grid);
+            if o.taps > super::round::WORTH_IT {
+                self.glow_round(ctx, coarse, &out, o);
+                lit.push(out);
+                continue;
+            }
             let p = GlowExpParams {
                 lambda: o.lambda,
                 weight: o.weight,
@@ -248,7 +254,6 @@ impl FxEngine {
                 reach: o.reach,
                 ..Default::default()
             };
-            let out = room(o.grid);
             fx.run(
                 ctx,
                 &fx.glow_conv,

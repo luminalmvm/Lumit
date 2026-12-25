@@ -270,6 +270,7 @@ impl Realiser<'_> {
         self.ctx.end_frame();
         if !self.ctx.in_frame() {
             self.compositor.drop_unreserved();
+            self.fx_cache.borrow_mut().close_nested();
         }
         if let Some(p) = self.profiler {
             p.leave_comp();
@@ -455,7 +456,7 @@ impl Realiser<'_> {
                     }),
                     neighbour: one_by_one
                         .then_some(&rebuild as &dyn Fn(i32) -> Option<wgpu::Texture>),
-                    trimmed: true,
+                    most: Some([0,0]),
                     ..crate::fxops::Side::NONE
                 },
                 &graphs,

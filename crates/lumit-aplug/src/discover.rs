@@ -38,9 +38,16 @@
 //! The two answer with the same [`ScanOutcome`], so nothing downstream can tell
 //! which one ran.
 
+use crate::ipc::broker::{BrokerError, HANDSHAKE_TIMEOUT};
+use std::collections::VecDeque;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, PoisonError};
+use std::sync::{mpsc, Arc, Mutex, PoisonError};
+use std::time::Duration;
+pub const SILENT_LINE: &str =
+    "it isn't answering, so Lumit goes on without it and asks again at the next start";
+
+const PATIENCE_LATER: Duration = Duration::from_secs(30);
 
 use serde::{Deserialize, Serialize};
 
@@ -259,6 +266,8 @@ pub struct ScanOutcome {
     pub found: Vec<DiscoveredPlugin>,
     pub skipped: Vec<String>,
     pub cache_changed: bool,
+    pub late: Vec<PathBuf>,
+    pub newly_silent: bool,
 }
 
 const DESCRIPTOR_REVISION: u32 = 9;
@@ -273,6 +282,8 @@ pub struct CachedModule {
     /// described again.
     pub stamp: (u64, u64),
     pub report: ScanReport,
+    pub disabled: BTreeSet<String>,
+    pub silent: bool,
 }
 
 /// A file's size and when it was last written, in nanoseconds. `None` when
@@ -372,92 +383,194 @@ pub fn scan_brokered_controlled(
     if cancelled() {
         return outcome;
     }
-    let total = binaries.len();
+
     let old_count = cache.len();
     cache.retain(|path, _| binaries.binary_search(path).is_ok());
     outcome.cache_changed = cache.len() != old_count;
-    let switched_off = disabled
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .clone();
-    let width = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
-    let mut done = 0;
-    for batch in binaries.chunks(width) {
-        if cancelled() {
-            break;
-        }
-        std::thread::scope(|scope| {
-            let mut jobs = Vec::with_capacity(batch.len());
-            for binary in batch {
-                if cancelled() {
-                    break;
-                }
-                let stamp = stamp_of(binary);
-                let hit = cache.get(binary).is_some_and(|cached| {
-                    cached.revision == DESCRIPTOR_REVISION
-                        && Some(cached.stamp) == stamp
-                        && cached
-                            .report
-                            .deferred
-                            .iter()
-                            .all(|entry| switched_off.contains(&entry.id))
-                });
-                let task = (!hit).then(|| {
-                    std::thread::Builder::new()
-                        .spawn_scoped(scope, move || inspect(binary, disabled, exe))
-                });
-                jobs.push((binary, stamp, task));
-            }
-            for (binary, stamp, task) in jobs {
-                file(binary, done, total);
-                done += 1;
-                if let Some(task) = task {
-                    let result = task.map_err(|error| error.to_string()).and_then(|handle| {
-                        handle
-                            .join()
-                            .unwrap_or_else(|_| Err("plugin scan interrupted".to_owned()))
-                    });
-                    outcome.cache_changed = true;
-                    cache.remove(binary);
-                    match result {
-                        Ok(report) if stamp_of(binary) == stamp => {
-                            offer(binary, &report, &switched_off, &mut outcome);
-                            if let Some(stamp) = stamp {
-                                cache.insert(
-                                    binary.clone(),
-                                    CachedModule {
-                                        revision: DESCRIPTOR_REVISION,
-                                        stamp,
-                                        report,
-                                    },
-                                );
-                            }
-                        }
-                        Ok(_) => outcome
-                            .skipped
-                            .push(skip_line(binary, "module changed during scan")),
-                        Err(error) => outcome.skipped.push(skip_line(binary, &error)),
-                    }
-                } else if let Some(cached) = cache.get(binary) {
-                    offer(binary, &cached.report, &switched_off, &mut outcome);
-                }
-            }
-        });
+    let first = Asking {
+        patience: HANDSHAKE_TIMEOUT,
+        again: false,
+    };
+    let mut scan = ask(&binaries, disabled, exe, cache, first, file, cancelled);
+    scan.cache_changed |= outcome.cache_changed;
+    scan
+}
+
+pub fn ask_again(
+    late: &[PathBuf],
+    disabled: &DisableList,
+    exe: Option<&Path>,
+    cache: &mut ScanCache,
+) -> ScanOutcome {
+    let again = Asking {
+        patience: PATIENCE_LATER,
+        again: true,
+    };
+    let mut outcome = ask(
+        late,
+        disabled,
+        exe,
+        cache,
+        again,
+        &mut |_, _, _| {},
+        &|| false,
+    );
+    for binary in &outcome.late {
+        outcome.skipped.push(skip_line(binary, SILENT_LINE));
     }
     outcome
 }
 
-fn inspect(
+struct Asking {
+    patience: Duration,
+    again: bool,
+}
+
+type Answer = Option<Result<ScanReport, BrokerError>>;
+
+enum Step {
+    Known,
+    Asked(mpsc::Receiver<Answer>),
+    Later,
+}
+
+fn ask(
+    binaries: &[PathBuf],
+    disabled: &DisableList,
+    exe: Option<&Path>,
+    cache: &mut ScanCache,
+    asking: Asking,
+    file: &mut dyn FnMut(&Path, usize, usize),
+    cancelled: &dyn Fn() -> bool,
+) -> ScanOutcome {
+    let mut outcome = ScanOutcome::default();
+    let switched_off = disabled
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let mut asked = VecDeque::new();
+    let mut steps = Vec::with_capacity(binaries.len());
+    for binary in binaries {
+        if cancelled() {
+            return outcome;
+        }
+        let stamp = stamp_of(binary);
+        let known = cache
+            .get(binary)
+            .filter(|cached| Some(cached.stamp) == stamp);
+        let step = match known {
+            Some(cached) if cached.silent && !asking.again => Step::Later,
+            Some(cached)
+                if cached.revision == DESCRIPTOR_REVISION
+                    && cached.disabled.is_subset(&switched_off) =>
+            {
+                Step::Known
+            }
+            _ => {
+                let (tx, rx) = mpsc::channel();
+                asked.push_back((binary, tx));
+                Step::Asked(rx)
+            }
+        };
+        steps.push((stamp, step));
+    }
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let helpers = (cores / 2).clamp(2, 8).min(asked.len());
+    let asked = Mutex::new(asked);
+    let work = || loop {
+        let next = asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front();
+        let Some((binary, tx)) = next else { break };
+        let _ = tx.send(describe_brokered(binary, disabled, exe, asking.patience));
+    };
+    std::thread::scope(|scope| {
+        let started = (0..helpers)
+            .filter(|_| {
+                let helper = std::thread::Builder::new().name("aplug-scan".to_owned());
+                helper.spawn_scoped(scope, work).is_ok()
+            })
+            .count();
+        if started == 0 {
+            work();
+        }
+        for (index, (binary, (stamp, step))) in binaries.iter().zip(steps).enumerate() {
+            if cancelled() {
+                if let Ok(mut q) = asked.lock() {
+                    q.clear();
+                }
+                break;
+            }
+            file(binary, index, binaries.len());
+            let answer = match step {
+                Step::Known => {
+                    if let Some(cached) = cache.get(binary) {
+                        offer(binary, &cached.report, &switched_off, &mut outcome);
+                    }
+                    continue;
+                }
+                Step::Later => {
+                    outcome.late.push(binary.clone());
+                    continue;
+                }
+                Step::Asked(rx) => rx.recv().unwrap_or(None),
+            };
+            outcome.cache_changed = true;
+            let was_silent = cache.remove(binary).is_some_and(|cached| cached.silent);
+            let mut entry = CachedModule {
+                stamp: stamp.unwrap_or_default(),
+                disabled: switched_off.clone(),
+                revision: DESCRIPTOR_REVISION,
+                silent: false,
+                report: ScanReport::default(),
+            };
+            match answer {
+                Some(Ok(report)) => {
+                    if stamp_of(binary) != stamp {
+                        continue;
+                    }
+                    offer(binary, &report, &switched_off, &mut outcome);
+                    entry.report = report;
+                }
+                Some(Err(error)) => {
+                    outcome.skipped.push(skip_line(binary, &error.to_string()));
+                    continue;
+                }
+                None => {
+                    outcome.late.push(binary.clone());
+                    outcome.newly_silent |= !was_silent;
+                    entry.revision = 0;
+                    entry.silent = true;
+                }
+            }
+            if stamp.is_some() {
+                cache.insert(binary.clone(), entry);
+            }
+        }
+    });
+    outcome
+}
+
+fn describe_brokered(
     binary: &Path,
     disabled: &DisableList,
     exe: Option<&Path>,
-) -> Result<ScanReport, String> {
+    patience: Duration,
+) -> Answer {
     let mut config = BrokerConfig::new(binary);
     config.disabled = Arc::clone(disabled);
     config.exe = exe.map(Path::to_path_buf);
-    let mut broker = Broker::spawn(config).map_err(|error| error.to_string())?;
-    broker.describe().map_err(|error| error.to_string())?;
-    Ok(broker.into_report())
+    // The shipped quirks are keyed by plugin id and a scan does not know
+    // one yet, so a describe runs on the defaults. The per-plugin entry
+    // is read where it matters — when a layer opens a live instance.
+    let mut broker = match Broker::spawn(config) {
+        Ok(broker) => broker,
+        Err(BrokerError::NoHandshake) => return None,
+        Err(error) => return Some(Err(error)),
+    };
+    let described = broker.describe_within(patience)?;
+    Some(described.map(|()| broker.into_report()))
 }
 
 /// Turn one module's describe into catalogue entries and report lines.

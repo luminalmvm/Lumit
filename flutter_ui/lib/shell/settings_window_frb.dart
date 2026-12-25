@@ -3323,6 +3323,24 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           child: Text(l10n.chooseEllipsis, style: t.small),
         ),
       ),
+      _row(
+        t,
+        service.silentPlugins > 0
+            ? l10n.pluginsNotAnswering(service.silentPlugins)
+            : l10n.effectsPlugins,
+        HouseButton(
+          key: const ValueKey('settings-plugins-scan-again'),
+          small: true,
+          onPressed: service.scanningPlugins
+              ? null
+              : () => unawaited(service.scanPluginsAgain()),
+          child: Text(
+              service.scanningPlugins
+                  ? l10n.pluginsScanning
+                  : l10n.pluginsScanAgain,
+              style: t.small),
+        ),
+      ),
     ];
   }
 

@@ -14,7 +14,7 @@
 # never published quietly. A run leaves a draft release, nightlies too, and
 # scripts/sign-release.ps1 signs it and publishes it.
 #
-# Toolchain steps mirror ci.yml's `windows` and `flutter-linux` jobs exactly
+# Toolchain steps mirror ci.yml's `windows` job and its Linux action exactly
 # (same FFmpeg 8.1 shared build, same LLVM 18 pin, same Flutter 3.47.1); when
 # one changes, change the other.
 #
@@ -166,6 +166,8 @@ jobs:
         run: |
           "LIBCLANG_PATH=$env:RUNNER_TEMP\llvm\bin" >> $env:GITHUB_ENV
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref_type != 'tag' }}
       - name: Install unzip for the Flutter download
         shell: bash
         run: command -v unzip >/dev/null || choco install unzip -y --no-progress
@@ -173,7 +175,6 @@ jobs:
         with:
           flutter-version: ${{ steps.desktop.outputs.flutter }}
           channel: stable
-          cache: true
       - name: Install Inno Setup
         run: choco install innosetup -y --no-progress
       - name: Install Resolve delivery build tools
@@ -246,11 +247,12 @@ jobs:
       - name: Point bindgen at libclang
         run: echo "LIBCLANG_PATH=/usr/lib/llvm-18/lib" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref_type != 'tag' }}
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           flutter-version: ${{ steps.desktop.outputs.flutter }}
           channel: stable
-          cache: true
       - name: Stamp a nightly build
         if: contains(env.RELEASE_VERSION, '-nightly.')
         shell: bash
@@ -372,11 +374,12 @@ jobs:
         run: echo "LIBCLANG_PATH=$RUNNER_TEMP/llvm/lib" >> "$GITHUB_ENV"
       - uses: ./.github/actions/desktop-media
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          save-if: ${{ github.ref_type != 'tag' }}
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           flutter-version: ${{ steps.desktop.outputs.flutter }}
           channel: stable
-          cache: true
       - name: Stamp a nightly build
         if: contains(env.RELEASE_VERSION, '-nightly.')
         shell: bash
@@ -477,13 +480,14 @@ jobs:
       - name: Install the packaging tools
         run: brew install dylibbundler create-dmg
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref_type != 'tag' }}
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           flutter-version: 3.47.1
           channel: stable
-          cache: true
       # The app icon is an Icon Composer document: actool needs Xcode 26
-      # or newer to compile it. Mirrors ci.yml's `flutter-macos` job.
+      # or newer to compile it. Mirrors ci.yml's `macos` job.
       - name: Select the newest Xcode (26+ for the .icon)
         run: |
           latest="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"

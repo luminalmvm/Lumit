@@ -1,7 +1,6 @@
 use super::*;
 
 impl Realiser<'_> {
-
     #[allow(clippy::too_many_arguments)]
     /// Composite one adjustment-free run of draws; `seed` (a previous
     /// stage's output) replaces the cleared background when present.
@@ -80,7 +79,18 @@ impl Realiser<'_> {
                         each[i].0.and_then(|k| sets.get(k))
                     });
                     let shadows = (casters.flatten(), maps.as_ref(), environment);
-                    self.layer_picture(l, camera, (width, height), shadows, &mut clock)
+                    let seen = (!shadowed).then(|| {
+                        let (w, h) = (width as f32, height as f32);
+                        region.map_or([0.0, 0.0, w, h], |r| {
+                            [
+                                r.x.min(0.0),
+                                r.y.min(0.0),
+                                (r.x + r.w).max(w),
+                                (r.y + r.h).max(h),
+                            ]
+                        })
+                    });
+                    self.layer_picture(l, camera, (width, height), shadows, &mut clock, seen)
                 }
             };
             drop(entered);
@@ -185,53 +195,57 @@ impl Realiser<'_> {
         // averaged into one comp-sized smear by the shared helper both preview
         // and export call. The layer's real blend/opacity/matte/mask
         // then apply once to the averaged image, at the 1:1 composite below.
-        let mb_textures: Vec<Option<wgpu::Texture>> = linear_textures
-            .iter()
-            .zip(layers)
-            .zip(&grown)
-            .map(|((tex, l), g)| {
-                (!l.mb.is_empty()).then(|| {
-                    // A grown picture is placed by the grown transform at every
-                    // sub-frame too, or the smear would be of a layer
-                    // in a different place from the one the composite draws.
-                    let mb: Vec<lumit_gpu::composite::MbSample> = if *g == (1.0, 1.0) {
-                        Vec::new()
-                    } else {
-                        let (dx, dy) = grow_offset(l.natural_size, *g);
-                        l.mb.iter()
-                            .map(|smp| lumit_gpu::composite::MbSample {
-                                anchor: (smp.anchor.0 + dx, smp.anchor.1 + dy),
-                                ..*smp
-                            })
-                            .collect()
-                    };
-                    self.compositor.motion_blur_average(
-                        &self.ctx,
-                        width,
-                        height,
-                        tex,
-                        l.picture_premultiplied(in_space),
-                        grow_size(l.natural_size, *g),
-                        if mb.is_empty() { &l.mb } else { &mb },
-                        l.three_d,
-                        l.pre,
-                        cam_mat,
-                        self.render_scale,
-                        self.samples,
-                        gas.as_ref().filter(|_| l.three_d),
-                    )
-                })
-            })
-            .collect();
-        // Layer-space mask textures (Precomp masks — GPU mask pass). No colour
-        // space is applied to one and none ever will be: this raster is a
-        // shape's coverage, drawn here from the mask's own geometry, not image
-        // content that arrived in somebody's colour space.
         let mask_textures: Vec<Option<wgpu::Texture>> = layers
             .iter()
             .zip(&grown)
             .map(|(l, g)| l.mask_cov.as_ref().map(|cov| self.mask_texture(cov, *g)))
             .collect();
+        // Per-layer motion blur (docs/06 §4): a blurring layer's
+        // fx-processed texture is drawn at each sub-frame placement and
+        // averaged into one smear by the shared helper both preview and export
+        // call. The layer's real blend/opacity/matte then apply once to the
+        // averaged image, at the 1:1 composite below.
+        let mb_textures: Vec<Option<(wgpu::Texture, lumit_gpu::composite::Region)>> =
+            linear_textures
+                .iter()
+                .zip(layers)
+                .zip(&grown)
+                .zip(&mask_textures)
+                .map(|(((tex, l), g), mask)| {
+                    (!l.mb.is_empty()).then(|| {
+                        // A grown picture is placed by the grown transform at every
+                        // sub-frame too, or the smear would be of a layer
+                        // in a different place from the one the composite draws.
+                        let mb: Vec<lumit_gpu::composite::MbSample> = if *g == (1.0, 1.0) {
+                            Vec::new()
+                        } else {
+                            let (dx, dy) = grow_offset(l.natural_size, *g);
+                            l.mb.iter()
+                                .map(|smp| lumit_gpu::composite::MbSample {
+                                    anchor: (smp.anchor.0 + dx, smp.anchor.1 + dy),
+                                    ..*smp
+                                })
+                                .collect()
+                        };
+                        self.compositor.motion_blur_average(
+                            &self.ctx,
+                            width,
+                            height,
+                            tex,
+                            l.picture_premultiplied(in_space),
+                            grow_size(l.natural_size, *g),
+                            if mb.is_empty() { &l.mb } else { &mb },
+                            l.three_d,
+                            l.pre,
+                            cam_mat,
+                            self.render_scale,
+                            self.samples,
+                            gas.as_ref().filter(|_| l.three_d),
+                            mask.as_ref(),
+                        )
+                    })
+                })
+                .collect();
         let matte_textures = self.render_mattes(layers, width, height, cam_mat, region);
         let comp_layers: Vec<lumit_gpu::composite::CompositeLayer> = linear_textures
             .iter()
@@ -252,10 +266,10 @@ impl Realiser<'_> {
                     // Motion-blurred: composite the averaged comp-sized smear
                     // 1:1 (identity placement), the layer's real blend, opacity,
                     // matte and mask applied once to the averaged image.
-                    Some(avg) => lumit_gpu::composite::CompositeLayer {
+                    Some((avg, at)) => lumit_gpu::composite::CompositeLayer {
                         texture: avg,
-                        size: (width as f32, height as f32),
-                        position: (0.0, 0.0),
+                        size: (at.w, at.h),
+                        position: (at.x, at.y),
                         anchor: (0.0, 0.0),
                         scale: (100.0, 100.0),
                         rotation_deg: 0.0,
@@ -266,7 +280,7 @@ impl Realiser<'_> {
                         three_d: false,
                         matte,
                         blend: l.blend,
-                        layer_mask: mask_tex.as_ref(),
+                        layer_mask: None,
                         pre: None,
                         // An average of copies is premultiplied, whatever they were.
                         premultiplied: true,

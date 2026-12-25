@@ -1,7 +1,8 @@
+use crate::own_shader::OwnShaders as _;
 use super::cache::storage;
 use super::{entry, loaded};
 use crate::fx::FxEngine;
-use crate::GpuContext;
+use crate::{GpuContext};
 use std::sync::atomic::Ordering;
 
 pub const MAP_SIDE: u32 = 1024;
@@ -36,7 +37,7 @@ impl Pack {
                 entry(1, comp, storage(false)),
             ],
         });
-        let module = device.create_shader_module(wgpu::include_wgsl!("../../cloud_map.wgsl"));
+        let module = device.own_shader(wgpu::include_wgsl!("../../cloud_map.wgsl"));
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("cloud-map"),
             bind_group_layouts: &[&layout],

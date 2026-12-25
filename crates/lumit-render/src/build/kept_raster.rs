@@ -197,8 +197,8 @@ pub(super) fn shape(
     // the raster factor off the texture, so they keep their size.
     let size = (natural_w, natural_h);
     let sight = super::region::seen_part((comp, layer), t_comp, context, seen, (size, shift));
-    let region = super::region::reach((comp, layer), lt, context)
-        .and_then(|reach| super::region::frame(&sight, size, reach));
+    let reach = super::region::reach((comp, layer), lt, context);
+    let region = reach.as_ref().and_then(|reach| super::region::frame(&sight, size, reach));
     let k = super::region::whole_scale(sight.shown, size);
     let ((x0, y0, x1, y1), (w, h), natural, origin) = match region {
         Some(r) => {
@@ -219,6 +219,27 @@ pub(super) fn shape(
             (natural_w as f32, natural_h as f32),
             (0.0, 0.0),
         ),
+    };
+    let part = reach.as_ref().and_then(|reach| {
+        let drawn = lumit_core::shape::drawn_bounds(&contents, lt);
+        let drawn = drawn.map(|(x0, y0, x1, y1)| [x0, y0, x1, y1]);
+        super::region::drawn_part([x0, y0, x1, y1], (w, h), drawn, reach)
+    });
+    let corner = region.map_or([0, 0], |r| r.corner);
+    let ((x0, y0, x1, y1), (w, h), natural, origin, corner) = match part {
+        Some([left, top, right, bottom]) => {
+            let (kx, ky) = ((x1 - x0) / f64::from(w), (y1 - y0) / f64::from(h));
+            let (dx, dy) = (f64::from(left) * kx, f64::from(top) * ky);
+            let (nw, nh) = (f64::from(right - left) * kx, f64::from(bottom - top) * ky);
+            (
+                (x0 + dx, y0 + dy, x0 + dx + nw, y0 + dy + nh),
+                (right - left, bottom - top),
+                (nw as f32, nh as f32),
+                (origin.0 - dx as f32, origin.1 - dy as f32),
+                [corner[0] + left, corner[1] + top],
+            )
+        }
+        None => ((x0, y0, x1, y1), (w, h), natural, origin, corner),
     };
     let display = comp.blending == lumit_core::model::blending::CompBlending::Display;
     let mix = (display, doc.colour_mixing);
@@ -259,7 +280,7 @@ pub(super) fn shape(
         Some(key) => crate::draw::PicturePixels::generated(key, Box::new(make)),
         None => make().bytes().into(),
     };
-    Some((((rgba, w, h, natural), name), (origin.0 + shift.0, origin.1 + shift.1), depth(deep), region.map_or([0, 0], |r| r.corner)))
+    Some((((rgba, w, h, natural), name), (origin.0 + shift.0, origin.1 + shift.1), depth(deep), corner))
 }
 
 /// A layer's masks and paint, moved into a raster that starts `at` up and left

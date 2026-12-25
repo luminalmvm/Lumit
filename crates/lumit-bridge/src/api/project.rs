@@ -167,6 +167,13 @@ impl ProjectReference {
     }
 
     #[frb(sync)]
+    pub fn revision(&self) -> Result<u64, BridgeError> {
+        let project = self.state()?;
+        let project = project.read().map_err(|_| BridgeError::ReadFailed)?;
+        Ok(project.store.revision())
+    }
+
+    #[frb(sync)]
     pub fn start_worker(&self, on_reponse: WorkerResponseStream) {
         worker_thread::run_worker(self.clone(), on_reponse);
     }
@@ -523,8 +530,6 @@ impl ProjectReference {
     /// The footage item for `path`, with everything [`Self::import_footage`]
     /// has to ask the disk already asked: whether it is part of a run of
     /// stills, and its fingerprint. Touches no project.
-    // ponytail: each still of a picked run lists its folder again. Remember
-    // the runs found in one import if picking a big run is slow.
     #[frb(ignore)]
     pub(crate) fn footage_from_disk(
         path: &str,

@@ -3539,6 +3539,14 @@ class LayerReference {
       BridgeLib.instance.api
           .crateApiLayerLayerReferenceClipAudioStreams(that: this, clip: clip);
 
+  /// Whether a clip on this layer plays something with a picture: false
+  /// for a clip of a file with no video stream, which a picture row plays
+  /// as sound. Probing costs an FFmpeg open the first time, so the Cut
+  /// timeline asks once a clip, off the build, and remembers.
+  Future<bool> clipHasPicture({required UuidValue clip}) =>
+      BridgeLib.instance.api
+          .crateApiLayerLayerReferenceClipHasPicture(that: this, clip: clip);
+
   UuidValue clipRotoFirstStroke(
           {required UuidValue clip,
           required List<double> points,

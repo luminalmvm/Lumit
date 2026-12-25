@@ -199,7 +199,7 @@ fn checked_blur_doc() -> (Arc<Document>, Uuid, Uuid) {
 fn blur_samples(doc: &Document, comp_id: Uuid) -> usize {
     let comp = doc.comp(comp_id).unwrap();
     let context = Arc::new(lumit_core::expression::ExpressionContext::detached());
-    crate::build::motion_blur::samples(comp, &comp.layers[0], 0.5, (10.0, 10.0), context).len()
+    crate::build::motion_blur::copies(comp,&comp.layers[0],0.5,context)
 }
 
 #[test]

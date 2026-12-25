@@ -83,12 +83,11 @@ fn warp_place(at: vec2<f32>, i: u32) -> vec2<f32> {
     return at * p.inv_size + vec2<f32>(p.drift_x, p.drift_y) + tap(i);
 }
 
-fn warp_tiles(tile: vec2<u32>, lane: u32, pair: u32) {
+fn warp_fill(tile: vec2<u32>, lane: u32, pair: u32) {
     let low = vec2<f32>(tile * 8u) + 0.5;
     for (var i = 0u; i < 2u; i = i + 1u) {
         nt_fill(field(), i, lane, warp_place(low, pair + i), warp_place(low + 7.0, pair + i));
     }
-    workgroupBarrier();
 }
 
 fn warp(at: vec2<f32>, amount: f32, pair: u32) -> vec2<f32> {
@@ -103,56 +102,62 @@ fn halo_at(out: f32, r: f32) -> f32 {
     return clamp((exp(-out / (r * HALO_FALL)) - floor_v) / (1.0 - floor_v), 0.0, 1.0);
 }
 
+fn piece(q: vec2<f32>, k: u32) -> vec4<f32> {
+    let s = pieces[k * 2u];
+    let u = pieces[k * 2u + 1u];
+    let d = s.zw - s.xy;
+    let rv = q - s.xy;
+    let len2 = max(d.x * d.x + d.y * d.y, 1e-6);
+    let t = clamp((rv.x * d.x + rv.y * d.y) / len2, 0.0, 1.0);
+    let o = rv - t * d;
+    let dist = sqrt(o.x * o.x + o.y * o.y);
+    let along = u.x + (u.y - u.x) * t;
+    let rad = p.core_half * (p.taper0 + (p.taper1 - p.taper0) * along);
+    if (rad <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    let band = max(p.softness * rad, 0.5);
+    let cv = clamp((rad - dist) / band + 0.5, 0.0, 1.0) * u.w;
+    return vec4<f32>(cv, clamp(1.0 - dist / rad, 0.0, 1.0) * cv, halo_at(max(dist - rad, 0.0), rad) * u.w, u.z);
+}
+
+fn listed(gid: vec2<u32>) -> vec2<u32> {
+    let c = gid.x / TILE;
+    let r = gid.y / TILE;
+    if (c >= p.cols || r >= p.rows) {
+        return vec2<u32>(0u);
+    }
+    let tile = r * p.cols + c;
+    return vec2<u32>(bins[tile], bins[tile + 1u]);
+}
+
 fn draw_core(gid: vec2<u32>, push: vec2<f32>) {
     if (gid.x >= p.w || gid.y >= p.h) {
         return;
     }
-    let px = f32(gid.x) + 0.5;
-    let py = f32(gid.y) + 0.5;
-    let q = vec2<f32>(px + push.x, py + push.y);
-    var moments: array<vec4<f32>, 16>;
-    for (var i = 0u; i < MAX_SAMPLES; i = i + 1u) {
-        moments[i] = vec4<f32>(0.0);
-    }
-    let c = gid.x / TILE;
-    let r = gid.y / TILE;
-    if (c < p.cols && r < p.rows) {
-        let tile = r * p.cols + c;
-        let first = bins[tile];
-        let last = bins[tile + 1u];
-        for (var n = first; n < last; n = n + 1u) {
-            let k = bins[p.items_at + n];
-            let s = pieces[k * 2u];
-            let u = pieces[k * 2u + 1u];
-            let d = s.zw - s.xy;
-            let rv = q - s.xy;
-            let len2 = max(d.x * d.x + d.y * d.y, 1e-6);
-            let t = clamp((rv.x * d.x + rv.y * d.y) / len2, 0.0, 1.0);
-            let o = rv - t * d;
-            let dist = sqrt(o.x * o.x + o.y * o.y);
-            let along = u.x + (u.y - u.x) * t;
-            let rad = p.core_half * (p.taper0 + (p.taper1 - p.taper0) * along);
-            if (rad <= 0.0) {
-                continue;
-            }
-            let band = max(p.softness * rad, 0.5);
-            let cv = clamp((rad - dist) / band + 0.5, 0.0, 1.0) * u.w;
-            let m = min(u32(u.z), MAX_SAMPLES - 1u);
-            let was = moments[m];
-            moments[m] = vec4<f32>(
-                max(was.x, cv),
-                max(was.y, clamp(1.0 - dist / rad, 0.0, 1.0) * cv),
-                max(was.z, halo_at(max(dist - rad, 0.0), rad) * u.w),
-                0.0,
-            );
+    let q = vec2<f32>(gid) + 0.5 + push;
+    let list = listed(gid);
+    var sum = vec3<f32>(0.0);
+    let n = clamp(p.samples, 1u, MAX_SAMPLES);
+    if (n == 1u) {
+        for (var i = list.x; i < list.y; i = i + 1u) {
+            sum = max(sum, piece(q, bins[p.items_at + i]).xyz);
+        }
+    } else if (list.x < list.y) {
+        var moments: array<vec3<f32>, 16>;
+        for (var i = 0u; i < MAX_SAMPLES; i = i + 1u) {
+            moments[i] = vec3<f32>(0.0);
+        }
+        for (var i = list.x; i < list.y; i = i + 1u) {
+            let v = piece(q, bins[p.items_at + i]);
+            let m = min(u32(v.w), MAX_SAMPLES - 1u);
+            moments[m] = max(moments[m], v.xyz);
+        }
+        for (var i = 0u; i < n; i = i + 1u) {
+            sum = sum + moments[i] / f32(n);
         }
     }
-    let n = clamp(p.samples, 1u, MAX_SAMPLES);
-    var sum = vec3<f32>(0.0);
-    for (var i = 0u; i < n; i = i + 1u) {
-        sum = sum + moments[i].xyz / f32(n);
-    }
-    textureStore(core_out, vec2<i32>(gid.xy), vec4<f32>(sum, 0.0));
+    textureStore(core_out, vec2<i32>(gid), vec4<f32>(sum, 0.0));
 }
 
 @compute @workgroup_size(8, 8)
@@ -166,8 +171,17 @@ fn el_core_warped(
     @builtin(workgroup_id) tile: vec3<u32>,
     @builtin(local_invocation_index) lane: u32,
 ) {
-    warp_tiles(tile.xy, lane, 0u);
-    draw_core(gid.xy, warp(vec2<f32>(gid.xy) + 0.5, p.core_warp, 0u));
+    let list = listed(tile.xy * 8u);
+    let near = list.x < list.y;
+    if (near) {
+        warp_fill(tile.xy, lane, 0u);
+    }
+    workgroupBarrier();
+    var push = vec2<f32>(0.0);
+    if (near) {
+        push = warp(vec2<f32>(gid.xy) + 0.5, p.core_warp, 0u);
+    }
+    draw_core(gid.xy, push);
 }
 
 fn sample(x: f32, y: f32) -> f32 {
@@ -229,6 +243,7 @@ fn el_combine_warped(
     @builtin(workgroup_id) tile: vec3<u32>,
     @builtin(local_invocation_index) lane: u32,
 ) {
-    warp_tiles(tile.xy, lane, 2u);
+    warp_fill(tile.xy, lane, 2u);
+    workgroupBarrier();
     combine(gid.xy, warp(vec2<f32>(gid.xy) + 0.5, p.glow_warp, 2u));
 }

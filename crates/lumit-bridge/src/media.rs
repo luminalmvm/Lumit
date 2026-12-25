@@ -99,6 +99,30 @@ pub(crate) fn decode_frame(
     decoder.frame_rgba(n, target_width).ok()
 }
 
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+fn small_frame(
+    src: &lumit_media::sequence::MediaSource,
+    frame: u64,
+    width: u32,
+) -> Option<lumit_media::decode::DecodedFrame> {
+    let own = !lumit_media::is_file(src.on_disk())
+        || lumit_scene::is_model(&src.path)
+        || lumit_media::reads_own(src);
+    if own {
+        return decode_frame(src, frame, Some(width));
+    }
+    lumit_render::stills::frame(src, frame, Some(width))
+}
+
+#[cfg(all(feature = "media", target_arch = "wasm32"))]
+fn small_frame(
+    src: &lumit_media::sequence::MediaSource,
+    frame: u64,
+    width: u32,
+) -> Option<lumit_media::decode::DecodedFrame> {
+    decode_frame(src, frame, Some(width))
+}
+
 /// A thumbnail already decoded, if there is one. Read-only, so a caller can
 /// check under a read lock and let it go before decoding anything.
 #[cfg(feature = "media")]
@@ -132,7 +156,7 @@ pub(crate) fn thumb_decode(
     // Ask the decoder for the small picture rather than the whole one: an 8K
     // frame never lands in memory at full size. Portrait media comes back
     // taller than `max_edge`, which the box filter below still trims.
-    let decoded = decode_frame(src, frame.max(0).unsigned_abs(), Some(max_edge))?;
+    let decoded = small_frame(src, frame.max(0).unsigned_abs(), max_edge)?;
     let (width, height) = (decoded.width, decoded.height);
     let rgba = srgb8(decoded);
     Some(downscale_to_max_edge(width, height, &rgba, max_edge))

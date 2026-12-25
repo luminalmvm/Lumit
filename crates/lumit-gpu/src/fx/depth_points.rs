@@ -1,3 +1,4 @@
+use crate::own_shader::OwnShaders as _;
 use super::{work_texture, FxEngine};
 use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
@@ -56,12 +57,10 @@ pub(super) struct Pipeline {
 
 impl Pipeline {
     pub(super) fn new(ctx: &GpuContext) -> Self {
-        let module = ctx
-            .device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("fx-depth-points"),
-                source: wgpu::ShaderSource::Wgsl(include_str!("../fx_depth_points.wgsl").into()),
-            });
+        let module = ctx.device.own_shader(wgpu::ShaderModuleDescriptor {
+            label: Some("fx-depth-points"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("../fx_depth_points.wgsl").into()),
+        });
         let picture = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::VERTEX,

@@ -484,7 +484,7 @@ pub(crate) fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaErro
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
-    let input = open_input(src)?;
+    let input = crate::known::open(src)?;
 
     let duration_seconds = if input.duration > 0 {
         input.duration as f64 / f64::from(ffi::AV_TIME_BASE)

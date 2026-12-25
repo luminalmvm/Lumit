@@ -76,6 +76,8 @@ struct P {
 @group(0) @binding(12) var<uniform> part: vec4<u32>;
 @group(0) @binding(44) var aperture_tex: texture_2d<f32>;
 @group(0) @binding(45) var kernel_smp: sampler;
+@group(0) @binding(46) var both_out: texture_storage_2d<rgba32uint, write>;
+@group(0) @binding(47) var both: texture_2d<u32>;
 
 const TILE: i32 = 16;
 // The least blur, px, that is drawn as a layer over what is behind it.
@@ -360,6 +362,43 @@ fn lb_dilate(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(tiles_out, me, vec4<f32>(m));
 }
 
+@compute @workgroup_size(8, 8)
+fn lb_pack(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= p.w || gid.y >= p.h) {
+        return;
+    }
+    let xy = vec2<i32>(gid.xy);
+    let o = textureLoad(info, xy, 0);
+    let c = clamp(textureLoad(src, xy, 0), vec4<f32>(-65504.0), vec4<f32>(65504.0));
+    let g = gathered(c, o.x);
+    textureStore(both_out, xy, vec4<u32>(
+        pack2x16float(g.rg),
+        pack2x16float(g.ba),
+        pack2x16float(o.xy),
+        pack2x16float(o.zw),
+    ));
+}
+
+struct Tap {
+    o: vec4<f32>,
+    light: vec2<u32>,
+}
+
+fn tap_at(j: vec2<i32>, lvl: u32) -> Tap {
+    if (HALVED) {
+        return Tap(load_at(info, j, lvl), vec2<u32>(0u));
+    }
+    let t = textureLoad(both, j, 0);
+    return Tap(vec4<f32>(unpack2x16float(t.z), unpack2x16float(t.w)), t.xy);
+}
+
+fn light_of(t: Tap, j: vec2<i32>, lvl: u32) -> vec4<f32> {
+    if (HALVED) {
+        return gathered_at(load_at(src, j, lvl), t.o.x);
+    }
+    return vec4<f32>(unpack2x16float(t.light.x), unpack2x16float(t.light.y));
+}
+
 fn gathered_at(c: vec4<f32>, span: f32) -> vec4<f32> {
     if (HALVED) {
         return vec4<f32>(c.rgb, 1.0 - c.a);
@@ -487,7 +526,8 @@ fn lb_gather(@builtin(global_invocation_id) gid: vec3<u32>) {
         let d = -vec2<f32>(step);
         let area = ring * f32(2u * k + 1u);
         let lvl = tap_level(area);
-        let o = load_at(info, j, lvl);
+        let tap = tap_at(j, lvl);
+        let o = tap.o;
         if (me_front) {
             own += kernel_g(vec4<f32>(max(me.x, sqrt(area)), me.yzw), xy, d).g * area;
         }
@@ -507,7 +547,7 @@ fn lb_gather(@builtin(global_invocation_id) gid: vec3<u32>) {
             if (o.x >= 0.5 && !far) {
                 w += kernel_g(vec4<f32>(wide, o.yzw), j, d) * area;
             }
-            let cb = gathered_at(load_at(src, j, lvl), o.x);
+            let cb = light_of(tap, j, lvl);
             back += vec4<f32>(cb.rgb * w, cb.a * w.g);
             back_w += w;
             continue;
@@ -525,7 +565,7 @@ fn lb_gather(@builtin(global_invocation_id) gid: vec3<u32>) {
         // samples either miss or count many times over, which shows as
         // speckle.
         let w = kernel_g(vec4<f32>(wide, o.yzw), j, d) * area;
-        let cb = gathered_at(load_at(src, j, lvl), o.x);
+        let cb = light_of(tap, j, lvl);
         if (in_front) {
             front += vec4<f32>(cb.rgb * w, cb.a * w.g);
             front_w += w;

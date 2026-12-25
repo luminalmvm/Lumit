@@ -189,11 +189,11 @@ impl Discovery {
             }
             let engine = engines.for_gpu(gpu);
             if extension {
-                for (_, text) in &program.passes {
+                for (i, (_, text)) in program.passes.iter().enumerate() {
                     if !ready() {
                         return;
                     }
-                    let _ = engine.lfx_pipeline(gpu, text);
+                    let _ = engine.lfx_pipeline(gpu, text, i+1 == program.passes.len());
                 }
             } else {
                 let _ = engine.prepare_shader(gpu, &program.assembled);

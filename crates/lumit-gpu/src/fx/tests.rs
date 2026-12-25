@@ -2564,6 +2564,7 @@ fn wgsl_dir_blur_matches_the_cpu_oracle() {
             (0.0, 90.0, 1.0),
             (70.0, 25.0, 1.0),
             (130.0, 100.0, 0.7),
+            (130.0, 0.0, 1.0),
         ] {
             let mut cpu = img.clone();
             lumit_core::fx::cpu::blur_directional(&mut cpu, w, h, length, angle, edge, mix);
@@ -2621,6 +2622,8 @@ fn wgsl_radial_blur_matches_the_cpu_oracle() {
             ([75.0, 45.0], 0.0, 1, 1.0),
             ([40.0, 60.0], 9.5, 2, 0.6),
             ([75.0, 45.0], 40.0, 2, 1.0),
+            ([75.0, 45.0], 150.0, 1, 1.0),
+            ([75.0, 45.0], 150.0, 0, 1.0),
             ([75.0, 45.0], 400.0, 2, 1.0),
         ] {
             let mut cpu = img.clone();
@@ -2653,10 +2656,15 @@ fn wgsl_radial_blur_matches_the_cpu_oracle() {
 
             let worst = worst_diff(&cpu, &gpu);
             eprintln!("radial blur e={edge} c={centre:?} a={amount} kind={kind}: worst {worst}");
+            let limit = if edge == 0 && amount == 150.0 {
+                2.5e-2
+            } else {
+                1e-2
+            };
             assert!(
-                worst < 1e-2,
+                worst < limit,
                 "edge {edge} centre {centre:?} amount {amount} kind {kind} mix {mix}: \
-                     worst {worst}"
+                     worst {worst}, where a layer's hard edge may soften by one read"
             );
             if amount == 0.0 && mix == 1.0 {
                 assert_eq!(gpu, img, "amount 0 must be the bit-exact passthrough");
@@ -8329,15 +8337,19 @@ fn wgsl_mirror_matches_the_cpu_oracle() {
 fn every_tap_outside_the_frame_reads_transparent() {
     // Not every driver shows the hoisted fetch, so each tap is also held to the
     // clamp-and-select form in its source.
-    for (name, wgsl) in [
-        ("mirror", include_str!("../fx_mirror.wgsl")),
-        ("lensdistort", include_str!("../fx_lensdistort.wgsl")),
-        ("dropshadow", include_str!("../fx_dropshadow.wgsl")),
-        ("transform", include_str!("../fx_transform.wgsl")),
-        ("shake_mb", include_str!("../fx_shake_mb.wgsl")),
+    for (name, tap, wgsl) in [
+        ("mirror", "tap", include_str!("../fx_mirror.wgsl")),
+        ("lensdistort", "tap", include_str!("../fx_lensdistort.wgsl")),
+        ("dropshadow", "tap", include_str!("../fx_dropshadow.wgsl")),
+        ("transform", "tap", include_str!("../fx_transform.wgsl")),
+        (
+            "shake_mb",
+            "bilinear_edge",
+            include_str!("../fx_shake_mb.wgsl"),
+        ),
     ] {
         let body = wgsl
-            .split("fn tap(")
+            .split(&format!("fn {tap}("))
             .nth(1)
             .and_then(|s| s.split("\n}").next());
         let body = body.unwrap_or_else(|| panic!("{name}: no tap function"));
