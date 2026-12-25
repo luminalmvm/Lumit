@@ -27,30 +27,6 @@ const MAX_RESIDUAL_PX: f32 = 1.0;
 const SNAP_PX: f32 = 1e-3;
 const SETTLED: f32 = 1e-5;
 
-fn tap(x: i32, y: i32, size: vec2<i32>) -> vec4<f32> {
-    let inside = x >= 0 && x < size.x && y >= 0 && y < size.y;
-    let c = clamp(vec2<i32>(x, y), vec2<i32>(0, 0), size - vec2<i32>(1, 1));
-    return select(vec4<f32>(0.0, 0.0, 0.0, 0.0), textureLoad(src, c, 0), inside);
-}
-
-fn bilinear_transparent(sx: f32, sy: f32, size: vec2<i32>) -> vec4<f32> {
-    let fx = sx - 0.5;
-    let fy = sy - 0.5;
-    let x0 = floor(fx);
-    let y0 = floor(fy);
-    let tx = fx - x0;
-    let ty = fy - y0;
-    let x0i = i32(x0);
-    let y0i = i32(y0);
-    let c00 = tap(x0i, y0i, size);
-    let c10 = tap(x0i + 1, y0i, size);
-    let c01 = tap(x0i, y0i + 1, size);
-    let c11 = tap(x0i + 1, y0i + 1, size);
-    let top = c00 * (1.0 - tx) + c10 * tx;
-    let bottom = c01 * (1.0 - tx) + c11 * tx;
-    return top * (1.0 - ty) + bottom * ty;
-}
-
 fn pt(i: i32) -> vec2<f32> {
     return p.pts[i * 2].xy;
 }

@@ -44,7 +44,14 @@ impl TimewarpKernels {
         let module = device.own_shader(wgpu::ShaderModuleDescriptor {
             label: Some("fx-timewarp"),
             source: wgpu::ShaderSource::Wgsl(
-                super::at_depth(ctx.working(), include_str!("../fx_timewarp.wgsl")).into(),
+                super::at_depth(
+                    ctx.working(),
+                    concat!(
+                        include_str!("../in_between.wgsl"),
+                        include_str!("../fx_timewarp.wgsl")
+                    ),
+                )
+                .into(),
             ),
         });
         let texture = |binding: u32| wgpu::BindGroupLayoutEntry {
