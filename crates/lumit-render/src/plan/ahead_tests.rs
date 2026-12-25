@@ -205,8 +205,8 @@ fn the_frame_before_a_cut_is_measured_a_frame_back() {
     doc.items.push(ProjectItem::Composition(shots.into()));
     let mut row = on_a_sequence(&footage);
     if let LayerKind::Sequence { clips } = &mut row.kind {
-        let source = clips[0].source.clone();
-        let cut = |from, on| Clip::new(source.clone(), at(from), at(from + 2), at(on), at(2));
+        let source = clips[0].source;
+        let cut = |from, on| Clip::new(source, at(from), at(from + 2), at(on), at(2));
         *clips = vec![cut(0, 0), cut(1, 2)];
     }
     let mut played_on = row.clone();
