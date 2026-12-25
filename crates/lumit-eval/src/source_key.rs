@@ -445,7 +445,7 @@ pub(super) fn feed_source(
                 h.update(&json);
             } else {
                 let (contents, origin) =
-                    lumit_core::shape::contents_with_origin(contents, lt, &context);
+                    lumit_core::shape::pen::contents_drawn(contents, (lt, comp_time), &context);
                 if let Ok(json) = serde_json::to_vec(&*contents) {
                     h.update(&json);
                 }

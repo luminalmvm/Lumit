@@ -266,6 +266,7 @@ pub struct BridgeShapeItem {
     /// **Stroke taper**, or `None` for the full width all the way.
     pub taper: Option<BridgeShapeTaper>,
     pub stroke_ends: Option<crate::api::shape::BridgeStrokeEnds>,
+    pub keep_width: bool,
     /// **A parametric shape**, or `None` for a drawn path. While it is set
     /// the path is made from it, and `vertices` is that path at the head of
     /// the layer.

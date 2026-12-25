@@ -48749,6 +48749,7 @@ impl SseDecode for crate::api::layer::BridgeShapeItem {
         let mut var_taper = <Option<crate::api::layer::BridgeShapeTaper>>::sse_decode(deserializer);
         let mut var_strokeEnds =
             <Option<crate::api::shape::BridgeStrokeEnds>>::sse_decode(deserializer);
+        let mut var_keepWidth = <bool>::sse_decode(deserializer);
         let mut var_primitive =
             <Option<crate::api::shape::BridgeShapePrimitive>>::sse_decode(deserializer);
         return crate::api::layer::BridgeShapeItem {
@@ -48783,6 +48784,7 @@ impl SseDecode for crate::api::layer::BridgeShapeItem {
             path_expression: var_pathExpression,
             taper: var_taper,
             stroke_ends: var_strokeEnds,
+            keep_width: var_keepWidth,
             primitive: var_primitive,
         };
     }
@@ -67883,6 +67885,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::layer::BridgeShapeItem {
             self.path_expression.into_into_dart().into_dart(),
             self.taper.into_into_dart().into_dart(),
             self.stroke_ends.into_into_dart().into_dart(),
+            self.keep_width.into_into_dart().into_dart(),
             self.primitive.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -77620,6 +77623,7 @@ impl SseEncode for crate::api::layer::BridgeShapeItem {
         <Option<String>>::sse_encode(self.path_expression, serializer);
         <Option<crate::api::layer::BridgeShapeTaper>>::sse_encode(self.taper, serializer);
         <Option<crate::api::shape::BridgeStrokeEnds>>::sse_encode(self.stroke_ends, serializer);
+        <bool>::sse_encode(self.keep_width, serializer);
         <Option<crate::api::shape::BridgeShapePrimitive>>::sse_encode(self.primitive, serializer);
     }
 }

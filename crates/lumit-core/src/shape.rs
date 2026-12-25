@@ -205,6 +205,10 @@ pub struct ShapeItem {
     pub taper: Option<Taper>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stroke_ends: Option<Box<ends::StrokeEnds>>,
+    #[serde(default, skip_serializing_if = "is_shown")]
+    pub keep_width: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pen: Option<pen::Pen>,
     /// **A parametric shape**: the rectangle, ellipse, polygon or star this
     /// item's path is made from at every frame, so its size and corners key.
     /// `None` is a drawn path. While it is set, [`path`](Self::path) holds the
@@ -322,6 +326,8 @@ impl ShapeItem {
             combine: 0,
             taper: None,
             stroke_ends: None,
+            keep_width: false,
+            pen: None,
             primitive: None,
             hidden: false,
             fill_hidden: false,
@@ -450,7 +456,8 @@ impl ShapeItem {
             return 0.0;
         }
         let reach = self.stroke_ends.as_deref().map_or(1.0, |e| e.reach(t));
-        self.stroke_width.value_at(t).max(0.0) / 2.0 * reach
+        let stretch = self.pen.map_or(1.0, |pen| pen.reach());
+        self.stroke_width.value_at(t).max(0.0) / 2.0 * reach * stretch
     }
 
     fn shows(&self, t: f64) -> bool {
@@ -673,6 +680,7 @@ pub fn static_json(
     let moving = modifier::items(contents).iter().any(|item| {
         item.path_is_animated()
             || item.path_expression.is_some()
+            || item.keep_width
             || item.has_keyed_colour(doc.colour_mixing)
     });
     let json = if moving {
@@ -897,6 +905,7 @@ pub mod modifier;
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod modifier_tests;
 pub mod morph;
+pub mod pen;
 pub mod primitive;
 mod raster;
 pub mod solid;

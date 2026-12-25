@@ -14996,6 +14996,10 @@
   "@shapeCapRoundness": {
     "description": "Timeline row under a shape layer's outline, shown with a Butt or Square cap: how round the end's two corners are, per cent. 100 on a Square cap is a round end."
   },
+  "shapeKeepWidth": "Keep width",
+  "@shapeKeepWidth": {
+    "description": "Timeline row under a shape layer's outline: a tick that keeps the outline's width the same when the layer is scaled."
+  },
   "shapeLineJoin": "Line join",
   "@shapeLineJoin": {
     "description": "Timeline row under a shape layer's outline: how the outline turns at a corner of the path."

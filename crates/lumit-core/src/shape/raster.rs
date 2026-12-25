@@ -366,6 +366,15 @@ impl<'a> Art<'a> {
     /// nobody has tapered. `scale` is how much bigger the copy draws, which
     /// its dashes grow with.
     pub(super) fn stroked(&self, placed: &[BezierPath], scale: f64, t: f64) -> Vec<Pressed> {
+        self.stroked_from(self.lines(placed), scale, t)
+    }
+
+    pub(super) fn stroked_from(
+        &self,
+        lines: Vec<Vec<(f64, f64)>>,
+        scale: f64,
+        t: f64,
+    ) -> Vec<Pressed> {
         let item = self.item;
         let outlined = item.stroke_shown().is_some() && item.stroke_width.value_at(t) > 0.0;
         // Dashes cut the outline into pieces, each of which is a brush run
@@ -377,7 +386,6 @@ impl<'a> Art<'a> {
         } else {
             Vec::new()
         };
-        let lines = self.lines(placed);
         // The taper is laid along the whole line before the dashes cut it,
         // so each dash is as wide as the outline is where it falls.
         let lines: Vec<Pressed> = match (&item.taper, outlined) {

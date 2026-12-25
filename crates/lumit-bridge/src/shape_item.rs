@@ -92,6 +92,7 @@ impl BridgeShapeItem {
                 cap_roundness: BridgeScalar::read_at(&e.cap_roundness, offset),
                 mitre_limit: BridgeScalar::read_at(&e.mitre_limit, offset),
             }),
+            keep_width: item.keep_width,
             primitive: item
                 .primitive
                 .as_ref()
@@ -222,6 +223,8 @@ impl BridgeShapeItem {
                 }
                 None => None,
             },
+            keep_width: self.keep_width,
+            pen: None,
             extra: serde_json::Map::new(),
         })
     }

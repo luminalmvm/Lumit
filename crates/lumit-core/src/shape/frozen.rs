@@ -119,6 +119,8 @@ macro_rules! numbers {
                         combine: _,
                         taper,
                         stroke_ends,
+                        keep_width: _,
+                        pen: _,
                         primitive,
                         hidden: _,
                         fill_hidden: _,
