@@ -1381,7 +1381,7 @@ fn open_audio(
     // PCM has no bitrate to choose — it is exactly rate × channels × depth —
     // and asking for one confuses the encoder rather than obeying.
     if matches!(a.codec, AudioCodec::Aac | AudioCodec::Opus) {
-        ctx.set_bit_rate(a.bit_rate);
+        ctx.set_bit_rate(a.codec.within_reach(a.bit_rate, channels));
     }
     ctx.set_time_base(AVRational { num: 1, den: rate });
     if global_header {
