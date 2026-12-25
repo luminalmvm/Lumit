@@ -103,3 +103,4 @@ section below, and when the release note is written the lines move into it.
 - Slow motion and Motion blur follow dark parts of an EXR clip, where they saw no movement and slow motion only faded between frames.
 - Tracking and Stabilise see the dark parts of an EXR clip, where they came down to a few shades. Track the clip again to pick it up.
 - A camera solve reads a wide pan or tilt the same in every direction, where a large turn one way could come out wrong. On a long lens a few degrees was enough. Solve the shot again to pick it up.
+- Sound in a WebM with Opus, or an MKV with Opus or AC-3, starts exactly in step with the picture, where it played 5 to 7 milliseconds early.
