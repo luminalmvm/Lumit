@@ -30,27 +30,6 @@ fn read(spot: vec2<f32>, n: vec2<f32>) -> vec4<f32> {
     return textureSampleLevel(src, smp, at / n, 0.0) * k;
 }
 
-fn clear_of_edges(a: vec2<f32>, b: vec2<f32>, n: vec2<f32>) -> bool {
-    return p.edge == 1u || (all(min(a, b) >= vec2<f32>(0.5)) && all(max(a, b) <= n - 0.5));
-}
-
-fn along(first: vec2<f32>, step: vec2<f32>, taps: f32, n: vec2<f32>) -> vec4<f32> {
-    var acc = vec4<f32>(0.0);
-    if (clear_of_edges(first, first + step * (taps - 1.0), n)) {
-        let inv = 1.0 / n;
-        let from_uv = first * inv;
-        let step_uv = step * inv;
-        for (var i = 0.0; i < taps; i += 1.0) {
-            acc += textureSampleLevel(src, smp, from_uv + step_uv * i, 0.0);
-        }
-        return acc / taps;
-    }
-    for (var i = 0.0; i < taps; i += 1.0) {
-        acc += read(first + step * i, n);
-    }
-    return acc / taps;
-}
-
 fn matte_k(xy: vec2<i32>) -> f32 {
     let m = textureLoad(matte, xy, 0);
     return clamp(m.r * 0.2126 + m.g * 0.7152 + m.b * 0.0722, 0.0, 1.0);
@@ -76,34 +55,27 @@ fn streak(@builtin(global_invocation_id) gid: vec3<u32>) {
     let at = vec2<f32>(xy) + 0.5;
     let taps = min(ceil(len), p.count);
     let step = p.slope * (len / taps);
-    let blurred = along(at + step * (0.5 - 0.5 * taps), step, taps, n);
-    textureStore(dst, xy, mix(o, blurred, p.mix_amt));
+    var acc = vec4<f32>(0.0);
+    for (var i = 0.0; i < taps; i += 1.0) {
+        acc += read(at + step * (i + 0.5 - 0.5 * taps), n);
+    }
+    textureStore(dst, xy, mix(o, acc / taps, p.mix_amt));
 }
 
 fn straight(at: vec2<f32>, n: vec2<f32>) -> vec4<f32> {
     let reach = max(0.5 * p.count * max(abs(p.slope.x), abs(p.slope.y)), 0.5);
-    let axis = select(vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), abs(p.slope.x) > abs(p.slope.y));
+    let along = select(vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), abs(p.slope.x) > abs(p.slope.y));
     let whole = floor(reach - 0.5);
     let part = reach - 0.5 - whole;
     let pairs = floor(whole * 0.5);
     var acc = read(at, n);
-    if (clear_of_edges(at - axis * (2.0 * pairs), at + axis * (2.0 * pairs), n)) {
-        let inv = 1.0 / n;
-        let mid = at * inv;
-        let step_uv = axis * inv;
-        for (var i = 0.0; i < pairs; i += 1.0) {
-            let d = step_uv * (2.0 * i + 1.5);
-            acc += (textureSampleLevel(src, smp, mid + d, 0.0) + textureSampleLevel(src, smp, mid - d, 0.0)) * 2.0;
-        }
-    } else {
-        for (var i = 0.0; i < pairs; i += 1.0) {
-            let d = axis * (2.0 * i + 1.5);
-            acc += (read(at + d, n) + read(at - d, n)) * 2.0;
-        }
+    for (var i = 0.0; i < pairs; i += 1.0) {
+        let d = along * (2.0 * i + 1.5);
+        acc += (read(at + d, n) + read(at - d, n)) * 2.0;
     }
     let odd = whole - 2.0 * pairs;
     let last = odd + part;
-    let d = axis * (2.0 * pairs + select(1.0, 1.0 + part / last, odd > 0.0));
+    let d = along * (2.0 * pairs + select(1.0, 1.0 + part / last, odd > 0.0));
     acc += (read(at + d, n) + read(at - d, n)) * last;
     return acc / (2.0 * reach);
 }
@@ -120,7 +92,11 @@ fn streak_near(@builtin(global_invocation_id) gid: vec3<u32>) {
         textureStore(dst, vec2<i32>(gid.xy), straight(at, n));
         return;
     }
-    textureStore(dst, vec2<i32>(gid.xy), along(at + p.slope * p.start, p.slope, p.count, n));
+    var acc = vec4<f32>(0.0);
+    for (var i = 0.0; i < p.count; i += 1.0) {
+        acc += read(at + p.slope * (i + p.start), n);
+    }
+    textureStore(dst, vec2<i32>(gid.xy), acc / p.count);
 }
 
 @compute @workgroup_size(8, 8)
@@ -132,11 +108,9 @@ fn streak_far(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let inv = p.fine / vec2<f32>(textureDimensions(src));
     let at = vec2<f32>(xy) + 0.5 + p.pad;
-    let from_uv = (at + p.slope * p.start) * inv;
-    let step_uv = p.slope * inv;
     var acc = vec4<f32>(0.0);
     for (var i = 0.0; i < p.count; i += 1.0) {
-        acc += textureSampleLevel(src, smp, from_uv + step_uv * i, 0.0);
+        acc += textureSampleLevel(src, smp, (at + p.slope * (i + p.start)) * inv, 0.0);
     }
     textureStore(dst, xy, mix(textureLoad(orig, xy, 0), acc / p.count, p.mix_amt));
 }
