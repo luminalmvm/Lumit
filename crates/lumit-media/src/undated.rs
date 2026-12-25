@@ -9,6 +9,13 @@ fn keeps_own_order(codec: ffi::AVCodecID) -> bool {
     )
 }
 
+pub(crate) fn threads_keep_its_colour(codec: ffi::AVCodecID) -> bool {
+    !matches!(
+        codec,
+        ffi::AV_CODEC_ID_THEORA | ffi::AV_CODEC_ID_VP3 | ffi::AV_CODEC_ID_VP4
+    )
+}
+
 fn is(input: &AVFormatContextInput, format: &str) -> bool {
     input.iformat().name().to_string_lossy() == format
 }
@@ -430,6 +437,42 @@ mod tests {
             for n in [59, 30, 45, 0, 58] {
                 let (got, made) = (shown(n), 16 + 3 * n as i32);
                 assert!((got - made).abs() <= 1, "{name} {n}: {got} for {made}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_theora_clip_keeps_its_colour_in_every_frame() {
+        let Some(bin) = ffmpeg_bin() else {
+            eprintln!("skipping: no ffmpeg CLI available");
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("busy.ogv");
+        let made = std::process::Command::new(bin)
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg(
+                "color=gray:s=640x368:r=30:d=2,format=yuv420p,\
+                 geq=lum='70+mod(floor(X/16)*7+floor(Y/16)*13+N*31\\,101)'\
+                 :cb='90+70*mod(floor(N/6)\\,2)':cr='160-70*mod(floor(N/6)\\,2)'",
+            )
+            .args(["-c:v", "libtheora", "-q:v", "8"])
+            .arg(&path)
+            .status()
+            .unwrap();
+        if !made.success() {
+            eprintln!("skipping: this ffmpeg cannot write Theora");
+            return;
+        }
+        let index = build_frame_index(&path).unwrap();
+        for _ in 0..4 {
+            let mut dec = VideoDecoder::open_with(&path, index.clone(), false).unwrap();
+            for n in 0..60 {
+                let frame = dec.frame_rgba(n, None).unwrap();
+                let blue = if n / 6 % 2 == 0 { -112 } else { 110 };
+                let off = |p: &[u8]| (i32::from(p[2]) - i32::from(p[0]) - blue).abs() > 25;
+                let wrong = frame.rgba.chunks_exact(4).filter(|p| off(p)).count();
+                assert_eq!(wrong, 0, "frame {n}");
             }
         }
     }

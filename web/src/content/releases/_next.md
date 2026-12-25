@@ -121,6 +121,7 @@ section below, and when the release note is written the lines move into it.
 - A plugin reverb or echo on one clip rings on past the clip's end, where it was cut off. An export of part of a composition also hears what was still ringing at its start.
 - A copy of a template with your own clip in it has a mute switch, a Volume and Detach audio when that clip has sound, and soloing it silences the rest.
 - A clip that starts between keyframes, as a cut from a TV recording or a stream does, opens on its first whole picture, and one whose last frame can't be read holds the one before. Both failed to draw there.
+- An Ogg Theora clip keeps its colours in every frame, where patches of a frame could now and then show the colours of an earlier one.
 - An HEVC clip with transparency, as Final Cut and Compressor write, is see-through, where it came in solid.
 - See-through footage read in a colour space from an OpenColorIO configuration keeps its colours, where soft edges and part-clear areas came out far too bright. The same goes for text and shape edges in a project that works in the configuration's scene-linear space.
 - An export with transparency keeps the colour of soft edges and part-clear areas, where **Straight** came out too bright and **Premultiplied** left a pale fringe. EXR files were already right. A new export looks different from an older one at its soft edges, glows and shadows.

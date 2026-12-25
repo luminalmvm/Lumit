@@ -178,7 +178,8 @@ fn open_codec_ctx(
     let mut ctx = AVCodecContext::new(codec);
     ctx.apply_codecpar(par)?;
     let device = device.and_then(|kind| hw::attach(codec, par, &mut ctx, kind));
-    let threads = if !single_frame && ctx.hw_device_ctx.is_null() {
+    let several = !single_frame && crate::undated::threads_keep_its_colour(par.codec_id);
+    let threads = if several && ctx.hw_device_ctx.is_null() {
         thread_cap(par.width, par.height)
     } else {
         1
