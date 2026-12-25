@@ -6,10 +6,12 @@ import 'package:lumit_flutter/src/rust/api/composition/layer_edit.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 
 import '../l10n/strings.dart';
+import '../shell/lottie_import_frb.dart' show asOneImport, importLottieFrb;
 import '../shell/menu_bar_frb.dart' show MenuEntry, PickListEntry;
 import '../shell/menu_layer_frb.dart' show selectedEntries;
 import '../state/file_dialogs.dart';
 import '../state/layer_edits.dart';
+import 'insert_footage.dart' show runInProject;
 
 bool canReplaceSource(BridgeLayerEntry entry) =>
     !entry.info.switches.locked && entry.info.source != null;
@@ -76,7 +78,7 @@ List<MenuEntry> replaceSourceRows(
     return [
       ...rows(0),
       MenuEntry.divider(),
-      MenuEntry(l10n.replaceSourceChoose,()=>_choose(app,comp,targets,revision)),
+      MenuEntry(l10n.replaceSourceChoose,()=>_choose(context,app,comp,targets,revision)),
     ];
   } on BridgeError catch (error) {
     reportEditFailure(app,error);
@@ -84,28 +86,34 @@ List<MenuEntry> replaceSourceRows(
   }
 }
 
-Future<void> _choose(LumitState app, CompositionReference comp,
-    List<BridgeLayerEntry> targets, int? revision) async {
+Future<void> _choose(BuildContext context, LumitState app,
+    CompositionReference comp, List<BridgeLayerEntry> targets,
+    int? revision) async {
   final project = app.project;
   if (project == null) return;
   final picked = await pickFootage();
-  if (picked.isEmpty || app.project != project) return;
+  if (picked.isEmpty || app.project != project || !context.mounted) return;
   if (revision != null && comp.documentRevision() != revision) {
     app.postNotice(l10n.cutRefusedStale);
     return;
   }
+  final path = picked.first;
   final before = _sources(project.getItems()).toSet();
-  project.beginUndoGroup();
-  try {
-    if (!await app.importFootagePaths([picked.first]) ||
+  await asOneImport(app, () async {
+    final rest = await importLottieFrb(context, app, [path], front: false);
+    if (rest.isNotEmpty && !await app.importFootagePaths(rest) ||
         app.project != project) {
-      return;
+      return false;
     }
     final fresh = _sources(project.getItems())
-        .where((i) => i is ItemReference_Footage && !before.contains(i))
+        .where((i) => !before.contains(i) && !i.isUsed())
         .firstOrNull;
-    if (fresh != null) replaceLayerSources(app, comp, targets, fresh, null);
-  } finally {
-    project.endUndoGroup();
-  }
+    final source = fresh ??
+        switch (runInProject(project, path)) {
+          final run? => ItemReference.footage(run),
+          null => null,
+        };
+    if (source != null) replaceLayerSources(app, comp, targets, source, null);
+    return source != null;
+  });
 }
