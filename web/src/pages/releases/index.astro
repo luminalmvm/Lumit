@@ -205,15 +205,13 @@ const day = (date: Date) =>
       );
       // No release named: back to the latest.
       if (!version) return hash ? undefined : show("");
-      show(version);      if (!version) return;
       show(version);
       document.getElementById(version)?.scrollIntoView({ behavior: "instant" });
     };
     select.addEventListener("change", () => {
       show(select.value);
       history.replaceState(history.state, "", select.value ? `#${select.value}` : location.pathname + location.search);
-      document.getElementById(select.value)?.scrollIntoView();      show(select.value);
-      history.replaceState(history.state, "", `#${select.value}`);
+      document.getElementById(select.value)?.scrollIntoView();
     });
     addEventListener("hashchange", reach, { signal });
     reach();

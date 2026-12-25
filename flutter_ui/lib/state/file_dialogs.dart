@@ -138,7 +138,7 @@ Future<void> _allowFootage(LumitState app) async {
   for (final footage in footageIn(app.project?.getItems() ?? const [])) {
     try {
       final path = footage.filePath();
-      if (back.contains(path)) footage.relink(path: path);
+      if (back.contains(path)) await app.relink(footage, path);
     } catch (_) {
     }
   }

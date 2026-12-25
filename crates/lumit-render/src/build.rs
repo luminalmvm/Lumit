@@ -58,7 +58,7 @@ pub(crate) mod raster_scale;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod ready;
 mod region;
-mod room;
+pub(crate) mod room;
 mod samples;
 pub(crate) mod shading;
 mod text_raster;
@@ -693,7 +693,6 @@ fn comp_walk(
         video: None,
         values: &[],
         quiet: &[],
-        held: false,
         seen_through: Some(seen),
         chain: None,
         through: None,
@@ -717,7 +716,7 @@ fn comp_walk(
     // where the planner fetched it.
     let clocks = GroupClocks::new(comp);
     let times = (t_comp, frame_t);
-    let at_moment = pixels_at_moment(doc, comp, times, pixels_by_layer, &clocks, with.on);
+    let at_moment = pixels_at_moment(doc, comp, times, pixels_by_layer, with.on);
     let pixels_by_layer = at_moment.as_ref().unwrap_or(pixels_by_layer);
     // A Sequence layer in a gap now draws nothing, and may still be in the
     // map for a clip it shows a frame away. `fetched` keeps it, for the
@@ -1482,21 +1481,13 @@ fn comp_walk(
                         .map_or([0, 0], |(texels, _)| texels);
                     let scale = room.map_or(1.0, |(_, scale)| scale.max(1e-6));
                     let inset = [grow[0] as f32 / scale, grow[1] as f32 / scale];
-                    let moved = |p: lumit_core::fx::points::Projection| {
-                        let [mut x, mut y, w] = p.m;
-                        for ((x, y), w) in x.iter_mut().zip(y.iter_mut()).zip(w) {
-                            *x += inset[0] * w;
-                            *y += inset[1] * w;
-                        }
-                        lumit_core::fx::points::Projection { m: [x, y, w] }
-                    };
                     let projection = if grow == [0, 0] {
                         projection
                     } else {
                         for stream in &mut wired.streams {
-                            stream.projection = moved(stream.projection);
+                            stream.projection = stream.projection.moved_by(inset);
                         }
-                        Some(moved(projection.unwrap_or_default()))
+                        Some(projection.unwrap_or_default().moved_by(inset))
                     };
                     let size = |l: &lumit_core::model::Layer| pixels_for(l).map(|p| p.3);
                     let projection =
@@ -1567,9 +1558,7 @@ fn comp_walk(
                     // **A Particulate with Trails on** draws every frame from the
                     // in point on the card, each from the driver walk at its own
                     // time, so there is nothing to scan here.
-                    if let Some(layer) =
-                        owner.filter(|_| lumit_core::fx::points::stepped::carried(comp, e))
-                    {
+                    if lumit_core::fx::points::stepped::carried(comp, e) {
                         return lumit_core::fx::points::schedule::PointsSchedule {
                             schedule: lumit_core::fx::points::schedule::Schedule::default(),
                             t,
@@ -1583,14 +1572,23 @@ fn comp_walk(
                             label,
                             grow,
                             stepped: None,
-                            trails: Some(crate::trails::carriage(
-                                &context.document,
-                                comp,
-                                layer,
-                                e,
-                                clone_number,
-                                inset,
-                            )),
+                            trails: match owner {
+                                Some(layer) => Some(crate::trails::carriage(
+                                    &context.document,
+                                    comp,
+                                    layer,
+                                    e,
+                                    clone_number,
+                                    inset,
+                                )),
+                                None => crate::sim::stand_in::carriage(
+                                    doc,
+                                    comp,
+                                    (effects, &Default::default()),
+                                    e,
+                                    clone_number,
+                                ),
+                            },
                             clone_shapes: None,
                             boolean_shape: None,
                         };
@@ -1918,6 +1916,7 @@ fn comp_walk(
             if instances.is_empty() {
                 return Vec::new();
             }
+            let frame_lt = graph_boxes::frame_time(doc, comp, host, frame_lt);
             let placed =
                 crate::placed::pixels_on_clock(doc, effects, lt, frame_lt, lower.pixels_by_layer);
             // **The host layer's clock, not the comp's.** The decode plan and the
@@ -1938,7 +1937,6 @@ fn comp_walk(
             // header carries no graph, so nothing substitutes there.
             let drivers = owner.map(|l| drivers_for(l, lt, context_of(l.id)));
             let applied = graph_host::Applied {
-                held: with.held,
                 drivers: drivers.as_ref(),
                 owner,
                 asks,
@@ -2133,9 +2131,11 @@ fn comp_walk(
             input.flare_lens_files = flare_lens_files(&run, slt, comp, t_comp);
             input.roto_mattes = roto_mattes_for(&run, src_frame);
             input.planes = planes_for(&run, src_frame, plane_blend(pixels_by_layer, src.id));
-            // Its birth schedules, so a Particulate above a Time loop or a
-            // Timewarp draws its particles at the other moment too.
+            let (hosts, frame_slt) = ((Some(src), Some(src)), clocks.local_time(src, frame_t));
+            let feed = &layer_slot_plain;
             input.points_schedules = points_schedules_for(Some(src), &run, slt, slt, None);
+            input.mask_paths = mask_paths_for(&run, Some(src), slt);
+            input.graph_fx = graph_fx_with(hosts, &run, slt, frame_slt, None, feed);
         }
         Some(input)
     };
@@ -3575,7 +3575,7 @@ fn comp_walk(
                     idx,
                     t_comp,
                     filed_t,
-                    pixels_by_layer,
+                    frame_pixels,
                     visited,
                     (clone_number, with.on, with.magnified),
                     with.sampled,
@@ -4482,6 +4482,7 @@ pub(crate) mod motion_blur;
 mod puppet_warp;
 mod reparent_position;
 mod repeats;
+pub(crate) mod shared_moments;
 pub(crate) mod walk;
 
 #[cfg(test)]

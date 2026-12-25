@@ -2627,6 +2627,7 @@ extension BridgeShareEventPatterns on BridgeShareEvent {
     TResult Function(BridgeShareEvent_Activity value)? activity,
     TResult Function(BridgeShareEvent_Versions value)? versions,
     TResult Function(BridgeShareEvent_LookOnly value)? lookOnly,
+    TResult Function(BridgeShareEvent_Dropped value)? dropped,
     TResult Function(BridgeShareEvent_LookInvite value)? lookInvite,
     TResult Function(BridgeShareEvent_TooLarge value)? tooLarge,
     required TResult orElse(),
@@ -2661,6 +2662,8 @@ extension BridgeShareEventPatterns on BridgeShareEvent {
         return versions(_that);
       case BridgeShareEvent_LookOnly() when lookOnly != null:
         return lookOnly(_that);
+      case BridgeShareEvent_Dropped() when dropped != null:
+        return dropped(_that);
       case BridgeShareEvent_LookInvite() when lookInvite != null:
         return lookInvite(_that);
       case BridgeShareEvent_TooLarge() when tooLarge != null:
@@ -2699,6 +2702,7 @@ extension BridgeShareEventPatterns on BridgeShareEvent {
     required TResult Function(BridgeShareEvent_Activity value) activity,
     required TResult Function(BridgeShareEvent_Versions value) versions,
     required TResult Function(BridgeShareEvent_LookOnly value) lookOnly,
+    required TResult Function(BridgeShareEvent_Dropped value) dropped,
     required TResult Function(BridgeShareEvent_LookInvite value) lookInvite,
     required TResult Function(BridgeShareEvent_TooLarge value) tooLarge,
   }) {
@@ -2732,6 +2736,8 @@ extension BridgeShareEventPatterns on BridgeShareEvent {
         return versions(_that);
       case BridgeShareEvent_LookOnly():
         return lookOnly(_that);
+      case BridgeShareEvent_Dropped():
+        return dropped(_that);
       case BridgeShareEvent_LookInvite():
         return lookInvite(_that);
       case BridgeShareEvent_TooLarge():
@@ -2767,6 +2773,7 @@ extension BridgeShareEventPatterns on BridgeShareEvent {
     TResult? Function(BridgeShareEvent_Activity value)? activity,
     TResult? Function(BridgeShareEvent_Versions value)? versions,
     TResult? Function(BridgeShareEvent_LookOnly value)? lookOnly,
+    TResult? Function(BridgeShareEvent_Dropped value)? dropped,
     TResult? Function(BridgeShareEvent_LookInvite value)? lookInvite,
     TResult? Function(BridgeShareEvent_TooLarge value)? tooLarge,
   }) {
@@ -2800,6 +2807,8 @@ extension BridgeShareEventPatterns on BridgeShareEvent {
         return versions(_that);
       case BridgeShareEvent_LookOnly() when lookOnly != null:
         return lookOnly(_that);
+      case BridgeShareEvent_Dropped() when dropped != null:
+        return dropped(_that);
       case BridgeShareEvent_LookInvite() when lookInvite != null:
         return lookInvite(_that);
       case BridgeShareEvent_TooLarge() when tooLarge != null:
@@ -2838,6 +2847,7 @@ extension BridgeShareEventPatterns on BridgeShareEvent {
     TResult Function()? activity,
     TResult Function(BridgeShareVersions versions)? versions,
     TResult Function()? lookOnly,
+    TResult Function(List<BridgeShareDropped> what)? dropped,
     TResult Function(bool lookOn)? lookInvite,
     TResult Function(bool tooLarge)? tooLarge,
     required TResult orElse(),
@@ -2872,6 +2882,8 @@ extension BridgeShareEventPatterns on BridgeShareEvent {
         return versions(_that.versions);
       case BridgeShareEvent_LookOnly() when lookOnly != null:
         return lookOnly();
+      case BridgeShareEvent_Dropped() when dropped != null:
+        return dropped(_that.what);
       case BridgeShareEvent_LookInvite() when lookInvite != null:
         return lookInvite(_that.lookOn);
       case BridgeShareEvent_TooLarge() when tooLarge != null:
@@ -2912,6 +2924,7 @@ extension BridgeShareEventPatterns on BridgeShareEvent {
     required TResult Function() activity,
     required TResult Function(BridgeShareVersions versions) versions,
     required TResult Function() lookOnly,
+    required TResult Function(List<BridgeShareDropped> what) dropped,
     required TResult Function(bool lookOn) lookInvite,
     required TResult Function(bool tooLarge) tooLarge,
   }) {
@@ -2945,6 +2958,8 @@ extension BridgeShareEventPatterns on BridgeShareEvent {
         return versions(_that.versions);
       case BridgeShareEvent_LookOnly():
         return lookOnly();
+      case BridgeShareEvent_Dropped():
+        return dropped(_that.what);
       case BridgeShareEvent_LookInvite():
         return lookInvite(_that.lookOn);
       case BridgeShareEvent_TooLarge():
@@ -2981,6 +2996,7 @@ extension BridgeShareEventPatterns on BridgeShareEvent {
     TResult? Function()? activity,
     TResult? Function(BridgeShareVersions versions)? versions,
     TResult? Function()? lookOnly,
+    TResult? Function(List<BridgeShareDropped> what)? dropped,
     TResult? Function(bool lookOn)? lookInvite,
     TResult? Function(bool tooLarge)? tooLarge,
   }) {
@@ -3014,6 +3030,8 @@ extension BridgeShareEventPatterns on BridgeShareEvent {
         return versions(_that.versions);
       case BridgeShareEvent_LookOnly() when lookOnly != null:
         return lookOnly();
+      case BridgeShareEvent_Dropped() when dropped != null:
+        return dropped(_that.what);
       case BridgeShareEvent_LookInvite() when lookInvite != null:
         return lookInvite(_that.lookOn);
       case BridgeShareEvent_TooLarge() when tooLarge != null:
@@ -3798,6 +3816,79 @@ class BridgeShareEvent_LookOnly extends BridgeShareEvent {
   @override
   String toString() {
     return 'BridgeShareEvent.lookOnly()';
+  }
+}
+
+/// @nodoc
+
+class BridgeShareEvent_Dropped extends BridgeShareEvent {
+  const BridgeShareEvent_Dropped({required final List<BridgeShareDropped> what})
+      : _what = what,
+        super._();
+
+  final List<BridgeShareDropped> _what;
+  List<BridgeShareDropped> get what {
+    if (_what is EqualUnmodifiableListView) return _what;
+    // ignore: implicit_dynamic_type
+    return EqualUnmodifiableListView(_what);
+  }
+
+  /// Create a copy of BridgeShareEvent
+  /// with the given fields replaced by the non-null parameter values.
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  @pragma('vm:prefer-inline')
+  $BridgeShareEvent_DroppedCopyWith<BridgeShareEvent_Dropped> get copyWith =>
+      _$BridgeShareEvent_DroppedCopyWithImpl<BridgeShareEvent_Dropped>(
+          this, _$identity);
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other.runtimeType == runtimeType &&
+            other is BridgeShareEvent_Dropped &&
+            const DeepCollectionEquality().equals(other._what, _what));
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(runtimeType, const DeepCollectionEquality().hash(_what));
+
+  @override
+  String toString() {
+    return 'BridgeShareEvent.dropped(what: $what)';
+  }
+}
+
+/// @nodoc
+abstract mixin class $BridgeShareEvent_DroppedCopyWith<$Res>
+    implements $BridgeShareEventCopyWith<$Res> {
+  factory $BridgeShareEvent_DroppedCopyWith(BridgeShareEvent_Dropped value,
+          $Res Function(BridgeShareEvent_Dropped) _then) =
+      _$BridgeShareEvent_DroppedCopyWithImpl;
+  @useResult
+  $Res call({List<BridgeShareDropped> what});
+}
+
+/// @nodoc
+class _$BridgeShareEvent_DroppedCopyWithImpl<$Res>
+    implements $BridgeShareEvent_DroppedCopyWith<$Res> {
+  _$BridgeShareEvent_DroppedCopyWithImpl(this._self, this._then);
+
+  final BridgeShareEvent_Dropped _self;
+  final $Res Function(BridgeShareEvent_Dropped) _then;
+
+  /// Create a copy of BridgeShareEvent
+  /// with the given fields replaced by the non-null parameter values.
+  @pragma('vm:prefer-inline')
+  $Res call({
+    Object? what = null,
+  }) {
+    return _then(BridgeShareEvent_Dropped(
+      what: null == what
+          ? _self._what
+          : what // ignore: cast_nullable_to_non_nullable
+              as List<BridgeShareDropped>,
+    ));
   }
 }
 

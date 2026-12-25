@@ -40,3 +40,28 @@ impl EffectDef for GridDef {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_ball_with_no_points_is_not_walked_plane_by_plane() {
+        let ball = |open_top| Grid {
+            layout: 6,
+            open_top,
+            rim_wave: 0.0,
+            columns: 100,
+            rows: 100,
+            planes: 100_000,
+            max_points: 50,
+            ..Grid::read(Params::EMPTY)
+        };
+        let flat = points::Projection::default();
+        assert_eq!(GridLayout::from_code(6), GridLayout::Sphere);
+        assert_eq!(ball(0.0).stream(flat).len(), 50);
+        let start = std::time::Instant::now();
+        assert!(ball(180.0).stream(flat).is_empty());
+        assert!(start.elapsed().as_secs() < 2);
+    }
+}

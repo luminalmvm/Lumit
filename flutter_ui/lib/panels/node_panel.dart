@@ -726,6 +726,10 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
         )) {
       return;
     }
+    if (picked.info.name == 'mesh_warp' && param == 'reset_mesh') {
+      _writeAll(effect, restingMesh(picked.info));
+      return;
+    }
     if (picked.info.name == 'node_graph' && param == 'open') {
       final project = Provider.of<LumitState>(context, listen: false).project;
       final inner = graphCompById(project, picked.info.nodeGraphComp);
@@ -896,7 +900,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
                     onChanged: ui.model.refresh,
                     comp: onClock(comp, layer),
                     playheadFrame: frame,
-                    onSeek: (f) => ui.playheadFrame.value = f,
+                    onSeek: ui.scrubTo,
                     open: _animatorsOpen,
                     onToggle: () =>
                         setState(() => _animatorsOpen = !_animatorsOpen),
@@ -1261,7 +1265,9 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
       for (final p in [
         ...instanceParameters(picked.info),
       ])
-        if (_filter.matches(engineLabel(p.label))) p,
+        if (!picked.info.hiddenRows.contains(p.id) &&
+            _filter.matches(engineLabel(p.label)))
+          p,
     ];
 
     // **A point is one row, here as everywhere**. An `_x`/`_y` pair of
@@ -1303,8 +1309,8 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
           key: ValueKey<String>('node-levels-display-$id'),
           effectId: id,
           values: {
-            for (final p in params)
-              if ((_staged(id, p.id) ?? values[p.id]) case final v?) p.id: v,
+            for (final MapEntry(:key, :value) in values.entries)
+              key: _staged(id, key) ?? value,
           },
           comp: comp,
           playheadFrame: playhead,
@@ -1324,8 +1330,8 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
             comp: comp,
             playheadFrame: playhead,
             values: {
-              for (final p in params)
-                if ((_staged(id, p.id) ?? values[p.id]) case final v?) p.id: v,
+              for (final MapEntry(:key, :value) in values.entries)
+                key: _staged(id, key) ?? value,
             },
             pressed: _pressed,
             onChanged: ui.model.refresh,
@@ -1342,8 +1348,8 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
             matchName: picked.info.name,
             playheadFrame: playhead,
             values: {
-              for (final p in params)
-                if ((_staged(id, p.id) ?? values[p.id]) case final v?) p.id: v,
+              for (final MapEntry(:key, :value) in values.entries)
+                key: _staged(id, key) ?? value,
             },
             pressed: _pressed,
           ),
@@ -1370,6 +1376,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
                 ? null
                 : pointControlRow(owner, id, param, next,
                     engineLabel(pointStem(param.label))),
+            isPoint: pairIsPoint(picked.info.name, param.id),
             effectId: id,
             xParam: param,
             yParam: next,
@@ -1377,7 +1384,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
             yValue: _staged(id, next.id) ?? values[next.id],
             comp: comp,
             playheadFrame: playhead,
-            onSeek: (frame) => ui.playheadFrame.value = frame,
+            onSeek: ui.scrubTo,
             onWrite: _write,
             onLive: _live,
             onWritePair: _writeAll,
@@ -1402,7 +1409,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
           ownerLayerId: owner,
           ownerLayers: owners,
           playheadFrame: playhead,
-          onSeek: (frame) => ui.playheadFrame.value = frame,
+          onSeek: ui.scrubTo,
           onWrite: _write,
           onLive: _live,
           twoColumn: true,
@@ -1425,8 +1432,8 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
       final param = params[i];
       final group = byFirstMember[param.id];
       if (group == null) {
-        if (memberOf.containsKey(param.id)) {
-          rows.addAll(rowsFor([param]));
+        if (memberOf[param.id] case final group?) {
+          if (paramGroupVisible(group, values)) rows.addAll(rowsFor([param]));
           i += 1;
           continue;
         }

@@ -277,16 +277,13 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                       accepts: effectFilter,
                     ),
                   ),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.only(start: 16),
-                    child: Text(l10n.addEffect),
-                  ),
+                  child: MenuLabel(l10n.addEffect),
                 ),
                 if (layer != null)
                   row(
                     'paste',
                     MenuLabel(l10n.menuPaste,
-                        action: 'edit.paste', ticked: false, enabled: pastable),
+                        action: 'edit.paste', enabled: pastable),
                     () => _pastePickedEffects(ui),
                     enabled: pastable,
                   ),
@@ -294,18 +291,18 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                   row(
                     'select-all',
                     MenuLabel(l10n.fxMenuSelectAll,
-                        action: 'edit.select.all', ticked: false),
+                        action: 'edit.select.all'),
                     () => ui.setEffectSelection(
                         layer, [for (final e in effects) e.id]),
                   ),
               ],
               [
                 if (effects.isNotEmpty) ...[
-                  row('expand', MenuLabel(l10n.fxMenuExpandAll, ticked: false),
+                  row('expand', MenuLabel(l10n.fxMenuExpandAll),
                       () => _foldAll(effects, true)),
                   row(
                       'collapse',
-                      MenuLabel(l10n.fxMenuCollapseAll, ticked: false),
+                      MenuLabel(l10n.fxMenuCollapseAll),
                       () => _foldAll(effects, false)),
                 ],
                 // The filter reaches Transform too, so it is there with no
@@ -314,7 +311,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                   row(
                     'filter',
                     MenuLabel(l10n.filterRows,
-                        action: 'panel.search.focus', ticked: false),
+                        action: 'panel.search.focus'),
                     _filter.show,
                   ),
                 if (effects.any((e) => e.hideDisabledRows))
@@ -333,10 +330,10 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
               ],
               [
                 if (layer != null && effects.isNotEmpty)
-                  row('save', MenuLabel(l10n.savePresetEllipsis, ticked: false),
+                  row('save', MenuLabel(l10n.savePresetEllipsis),
                       () => _saveStackPreset(ui, layer)),
                 if (layer != null)
-                  row('load', MenuLabel(l10n.loadPresetEllipsis, ticked: false),
+                  row('load', MenuLabel(l10n.loadPresetEllipsis),
                       () async {
                     final path = await pickPresetToOpen();
                     if (path == null) return;
@@ -356,7 +353,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                   row(
                       'remove-all',
                       MenuLabel(l10n.fxMenuRemoveAll,
-                          action: 'effect.remove.all', ticked: false), () {
+                          action: 'effect.remove.all'), () {
                     removeAllEffects(app, [layer]);
                     ui.clearEffectSelection();
                     changed();
@@ -388,11 +385,11 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
   /// Nothing happens when the comp has been deleted from under the effect,
   /// which renders its input unchanged and has nothing to open, and nothing
   /// when the layer itself has gone: this panel keeps the last one it drew.
-  void _openGraphOn(LayerReference layer, UuidValue effect) {
+  void _openGraphOn(InstanceHome home, UuidValue effect) {
     final ui = context.read<LumitUiState>();
     final project = Provider.of<LumitState>(context, listen: false).project;
     try {
-      for (final instance in layer.getEffects()) {
+      for (final instance in home.read()) {
         if (instance.id() != effect) continue;
         final graph = graphCompById(project, instance.nodeGraphCompId());
         if (graph != null) ui.setSelectedComp(graph);
@@ -425,7 +422,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     if (comp == null) return;
     unawaited(showParticleDesigner(
       context: context,
-      home: _shaderHome(layer),
+      home: InstanceHome.layer(layer),
       layer: layer,
       comp: comp,
       head: head,
@@ -434,14 +431,57 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     ).whenComplete(ui.model.refresh));
   }
 
-  /// The layer's stack as a Custom shader's home (docs/impl/custom-shader.md
-  /// §3.2, CS3).
-  ///
-  /// The live preview is the staged write, exactly as a parameter's drag is:
-  /// shown and heard on each change, and written only when it is applied,
-  /// so the document never holds a value nobody chose.
-  InstanceHome _shaderHome(LayerReference layer) {
-    return InstanceHome.layer(layer);
+  void _press(BuildContext context, LumitUiState ui, LayerReference layer,
+      BridgeEffectInstanceInfo fx, UuidValue effect, String param,
+      {List<BridgeEffectInstance> Function()? read}) {
+    final home = InstanceHome.layer(layer, read: read);
+    // The Custom shader's two buttons are the frontend's own. Every other
+    // Action row goes back to the engine as an event, which is what the
+    // kind is.
+    if (fx.name == 'custom_shader' &&
+        pressShaderButton(
+          context: context,
+          home: home,
+          effect: effect,
+          param: param,
+          onApplied: ui.model.refresh,
+        )) {
+      return;
+    }
+    if (pressLensButton(
+      context: context,
+      home: home,
+      effect: effect,
+      param: param,
+      onApplied: ui.model.refresh,
+    )) {
+      return;
+    }
+    if (pressFlareButton(
+      context: context,
+      home: home,
+      effect: effect,
+      param: param,
+      onApplied: ui.model.refresh,
+      comp: ui.selectedComp,
+      frame: ui.playheadFrame.value,
+    )) {
+      return;
+    }
+    if (fx.name == 'mesh_warp' && param == 'reset_mesh') {
+      _effects.writeAll(layer, effect, restingMesh(fx));
+      ui.model.refresh();
+      return;
+    }
+    // The Node graph's Open graph row is the frontend's own the same
+    // way: fronting a comp is not an event the engine could answer.
+    if (fx.name == 'node_graph' && param == 'open') {
+      _openGraphOn(home, effect);
+      return;
+    }
+    pressEffectAction(
+        context, layer, effect, param, ui.playheadFrame.value);
+    setState(() => _actionPressed += 1);
   }
 
   /// How many Action buttons have been pressed in this panel's life.
@@ -1375,7 +1415,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         onToggleGroup: _toggleGroup,
         allLayers: ui.model.layers,
         playheadFrame: playhead,
-        onSeek: (frame) => ui.playheadFrame.value = frame,
+        onSeek: ui.scrubTo,
         onLive: (effect, param, value) => setState(() {
           _effects.live(comp, layer, effect, param, value,
               frame: ui.playheadFrame.value, scale: ui.viewerScale);
@@ -1431,18 +1471,16 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       allLayers: ui.model.layers,
       comp: comp,
       playheadFrame: ui.playheadFrame.value,
-      onSeek: (frame) => ui.playheadFrame.value = frame,
+      onSeek: ui.scrubTo,
       isGroupOpen: _isGroupOpen,
       onToggleGroup: _toggleGroup,
       pressed: _actionPressed,
       themedGraphs: ui.workspace.themedEffectGraphs,
       curvePlotSize: ui.workspace.curvePlotSize,
       onCurvePlotSize: ui.workspace.setCurvePlotSize,
-      onAction: (effect, param) {
-        pressEffectAction(
-            context, layer, effect, param, ui.playheadFrame.value);
-        setState(() => _actionPressed += 1);
-      },
+      onAction: (effect, param) => _press(
+          context, ui, layer, fx, effect, param,
+          read: () => layer.getClipEffects(clip: clip, onCompClock: true)),
     );
   }
 
@@ -1615,18 +1653,16 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       allLayers: ui.model.layers,
       comp: comp,
       playheadFrame: ui.playheadFrame.value,
-      onSeek: (frame) => ui.playheadFrame.value = frame,
+      onSeek: ui.scrubTo,
       isGroupOpen: _isGroupOpen,
       onToggleGroup: _toggleGroup,
       pressed: _actionPressed,
       themedGraphs: ui.workspace.themedEffectGraphs,
       curvePlotSize: ui.workspace.curvePlotSize,
       onCurvePlotSize: ui.workspace.setCurvePlotSize,
-      onAction: (effect, param) {
-        pressEffectAction(
-            context, layer, effect, param, ui.playheadFrame.value);
-        setState(() => _actionPressed += 1);
-      },
+      onAction: (effect, param) => _press(
+          context, ui, layer, fx, effect, param,
+          read: () => comp.getGroupEffects(group: group.id)),
     );
   }
 
@@ -1819,7 +1855,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                           onChanged: ui.model.refresh,
                           comp: comp,
                           playheadFrame: at,
-                          onSeek: (frame) => ui.playheadFrame.value = frame,
+                          onSeek: ui.scrubTo,
                           open: _isOpen('flow'),
                           onToggle: () => _toggle('flow'),
                         ),
@@ -1844,7 +1880,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                         material: info.material,
                         corrected: info.trackCorrected,
                         playheadFrame: playhead,
-                        onSeek: (frame) => ui.playheadFrame.value = frame,
+                        onSeek: ui.scrubTo,
                         onChanged: ui.model.refresh,
                         open: _isOpen('transform'),
                         onToggle: () => _toggle('transform'),
@@ -1870,7 +1906,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                       onChanged: ui.model.refresh,
                       comp: comp,
                       playheadFrame: playhead,
-                      onSeek: (frame) => ui.playheadFrame.value = frame,
+                      onSeek: ui.scrubTo,
                       open: _isOpen('animators'),
                       onToggle: () => _toggle('animators'),
                     ),
@@ -2049,7 +2085,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       l10n.foldStyles,
       trailing: LumitTooltip(
         message: l10n.tipAddLayerStyle,
-        child: HouseButton(
+        child: Builder(builder: (context) => HouseButton(
           key: const ValueKey<String>('fx-add-style'),
           frameless: true,
           small: true,
@@ -2068,7 +2104,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
               colour: worn.length < offeredStyles().length
                   ? t.textMuted
                   : t.textDisabled),
-        ),
+        )),
       ),
     );
   }
@@ -2295,12 +2331,14 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         onFoldAll: (open) {
           final now = ui.model.byId(layer.internallayerId)?.info ?? info;
           _foldAll(
-              style
+              material
+                  ? now.materials ?? const []
+                  : style
                   ? now.styles
                   : fixed
                       ? [fx]
                       : now.effects,
-              open);
+              open != startsClosed);
         },
         // The selection this heading follows, rather than an answer read here
         // and handed down: a pick recolours the heading and rebuilds nothing
@@ -2387,66 +2425,15 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         allLayers: ui.model.layers,
         comp: comp,
         playheadFrame: playhead,
-        onSeek: (frame) => ui.playheadFrame.value = frame,
+        onSeek: ui.scrubTo,
         isGroupOpen: _isGroupOpen,
         onToggleGroup: _toggleGroup,
         pressed: _actionPressed,
         themedGraphs: ui.workspace.themedEffectGraphs,
         curvePlotSize: ui.workspace.curvePlotSize,
         onCurvePlotSize: ui.workspace.setCurvePlotSize,
-        onAction: (effect, param) {
-          // The Custom shader's two buttons are the frontend's own. Every other
-          // Action row goes back to the engine as an event, which is what the
-          // kind is.
-          if (fx.name == 'custom_shader' &&
-              pressShaderButton(
-                context: context,
-                home: _shaderHome(layer),
-                effect: effect,
-                param: param,
-                onApplied: ui.model.refresh,
-              )) {
-            return;
-          }
-          if (pressLensButton(
-            context: context,
-            home: _shaderHome(layer),
-            effect: effect,
-            param: param,
-            onApplied: ui.model.refresh,
-          )) {
-            return;
-          }
-          if (pressFlareButton(
-            context: context,
-            home: _shaderHome(layer),
-            effect: effect,
-            param: param,
-            onApplied: ui.model.refresh,
-            comp: ui.selectedComp,
-            frame: ui.playheadFrame.value,
-          )) {
-            return;
-          }
-          if (fx.name == 'mesh_warp' && param == 'reset_mesh') {
-            _effects.writeAll(layer, effect, {
-              for (final p in fx.derivedParams)
-                if (p.kind case BridgeParamKind_Float(:final default_))
-                  p.id: BridgeEffectValue.float(BridgeScalar.static_(default_)),
-            });
-            ui.model.refresh();
-            return;
-          }
-          // The Node graph's Open graph row is the frontend's own the same
-          // way: fronting a comp is not an event the engine could answer.
-          if (fx.name == 'node_graph' && param == 'open') {
-            _openGraphOn(layer, effect);
-            return;
-          }
-          pressEffectAction(
-              context, layer, effect, param, ui.playheadFrame.value);
-          setState(() => _actionPressed += 1);
-        },
+        onAction: (effect, param) =>
+            _press(context, ui, layer, fx, effect, param),
       ),
     );
   }
@@ -3895,6 +3882,7 @@ class _EffectSection extends StatelessWidget {
                     : pointControlRow(owner, id, param, next,
                         engineLabel(pointStem(param.label))),
             ownerLayerId: layer.internallayerId,
+            isPoint: pairIsPoint(info.name, param.id),
             effectId: id,
             xParam: param,
             yParam: next,

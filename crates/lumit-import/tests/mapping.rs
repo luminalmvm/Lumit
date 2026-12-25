@@ -1298,6 +1298,12 @@ fn shapes_keep_their_holes_dashes_roundness_and_last_key() {
             serde_json::json!([node("ADBE Vector Trim End", end.into())]),
         )
     };
+    let merge = |mode: f64| {
+        group(
+            "ADBE Vector Filter - Merge",
+            serde_json::json!([node("ADBE Vector Merge Type", mode.into())]),
+        )
+    };
     let roots = [
         serde_json::json!([ellipse(50.0, 3.0), ellipse(100.0, 1.0), fill]),
         serde_json::json!([
@@ -1347,6 +1353,20 @@ fn shapes_keep_their_holes_dashes_roundness_and_last_key() {
             )
         ]),
         serde_json::json!([ellipse(100.0, 1.0), fill, trim(40.0), trim(50.0)]),
+        serde_json::json!([
+            ellipse(50.0, 3.0),
+            ellipse(100.0, 1.0),
+            merge(1.0),
+            merge(4.0),
+            fill
+        ]),
+        serde_json::json!([
+            ellipse(100.0, 1.0),
+            ellipse(50.0, 1.0),
+            merge(3.0),
+            merge(4.0),
+            fill
+        ]),
     ];
     let layers: Vec<serde_json::Value> = roots
         .iter()
@@ -1379,6 +1399,10 @@ fn shapes_keep_their_holes_dashes_roundness_and_last_key() {
         [0, 2],
         "the small one is cut from the large one"
     );
+    for merged in ["6", "7"] {
+        let modes = art(merged).iter().map(|i| i.combine).collect::<Vec<_>>();
+        assert_eq!(modes, [0, 2], "merged {merged} keeps its hole");
+    }
     let faded = art("4");
     assert_eq!(faded.iter().map(|i| i.combine).collect::<Vec<_>>(), [0, 1]);
     let LayerKind::Shape { contents } = &layer(comp(&doc, "Main"), "5").kind else {

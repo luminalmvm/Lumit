@@ -963,6 +963,24 @@ fn a_keyed_path_moves_the_layers_picture_with_it() {
     };
     let placed = crate::model::placement(&layer, 2.0, &read);
     assert_eq!((placed.anchor.0, placed.anchor.1), (-230.0, -230.0));
+
+    let mut doc = crate::model::Document::new();
+    let (id, ops) = crate::edits::new_comp_ops(&doc, Default::default(), None);
+    for op in &ops {
+        crate::ops::apply(&mut doc, op).expect("a comp");
+    }
+    let mut comp = doc.comp(id).expect("the comp").clone();
+    let mut child = crate::edits::base_layer(
+        "Child".to_owned(),
+        crate::model::LayerKind::Null,
+        crate::time::Rational::new(2, 1).expect("two seconds"),
+        crate::model::TransformGroup::default(),
+    );
+    child.parent = Some(layer.id);
+    comp.layers = vec![layer, child];
+    let parents = crate::model::parent_placements(&comp, &comp.layers[1], 2.0, &read, None);
+    let anchor = parents[0].1.anchor;
+    assert_eq!((anchor.0, anchor.1), (0.0, 0.0), "its children stay put");
 }
 
 #[test]

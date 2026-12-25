@@ -80,7 +80,7 @@ fn start(ctx: &GpuContext, engine: impl FnOnce() -> Ahead, stop: Arc<AtomicBool>
 type Kernel = Box<dyn FnOnce(&dyn Fn() -> bool) + Send>;
 
 #[cfg(windows)]
-fn kernels(ctx: &GpuContext, engine: Ahead) -> Vec<Kernel> {
+fn kernels(ctx: &GpuContext, mut engine: Ahead) -> Vec<Kernel> {
     use lumit_gpu::fx::phys_pipes::{PhysPipes, STEP_BEHAVIOURS};
     use lumit_gpu::fx::{
         phys_draw, phys_flake, phys_floor, phys_grid, phys_lit, phys_map, phys_mirror, phys_points,
@@ -106,11 +106,14 @@ fn kernels(ctx: &GpuContext, engine: Ahead) -> Vec<Kernel> {
     let mut kernels = vec![one(|ctx| {
         drop(lumit_gpu::fx::denoise::DenoiseKernels::new(ctx))
     })];
-    kernels.extend(
-        engine
-            .into_iter()
-            .map(|make| -> Kernel { Box::new(move |_| make()) }),
-    );
+    while !engine.is_empty() {
+        let few: Ahead = engine.drain(..engine.len().min(8)).collect();
+        kernels.push(Box::new(move |_| {
+            use rayon::prelude::*;
+            few.into_par_iter().for_each(|make| make());
+        }));
+    }
+    kernels.extend(lumit_flow::FlowEngine::kernels_ahead().map(one));
     kernels.extend(lumit_gpu::fx::FxEngine::kernels_of_their_own().map(one));
     kernels.extend(lumit_gpu::fx::lens_kernels().map(one));
     kernels.extend([
@@ -135,5 +138,6 @@ fn kernels(ctx: &GpuContext, engine: Ahead) -> Vec<Kernel> {
             .filter(|p| !p.is_power_of_two())
             .map(parts),
     );
+    kernels.extend(lumit_gpu::fx::FxEngine::slowest_kernels().map(one));
     kernels
 }

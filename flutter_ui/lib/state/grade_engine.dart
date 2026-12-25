@@ -13,6 +13,8 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/grade_matte.dart';
 import 'package:lumit_flutter/src/rust/api/grade_solve.dart';
 import 'package:lumit_flutter/src/rust/api/grade_track.dart';
+import 'package:lumit_flutter/src/rust/api/track.dart'
+    show BridgeTrackStage;
 import 'package:uuid/uuid.dart';
 
 import 'grade_target.dart';
@@ -32,8 +34,12 @@ class GradeTrackProgress {
   final int done, total;
 
   final int? lostAt;
+  final bool failed;
   const GradeTrackProgress(
-      {required this.done, required this.total, this.lostAt});
+      {required this.done,
+      required this.total,
+      this.lostAt,
+      this.failed = false});
 }
 
 /// What Match chart found: the rows to write, and the average colour error
@@ -278,7 +284,10 @@ class GradeEngine {
         .trackGradeWindow(
             clip: shot.clip, effect: node, slot: slot, frame: frame, run: run)
         .map((s) => GradeTrackProgress(
-            done: s.done, total: s.total, lostAt: s.lost));
+            done: s.done,
+            total: s.total,
+            lostAt: s.lost,
+            failed: s.stage == BridgeTrackStage.failed));
   }
 
   /// Stop the track in hand. The frames done so far are kept.

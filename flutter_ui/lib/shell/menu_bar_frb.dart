@@ -66,6 +66,7 @@ import '../panels/layer_source_menu.dart';
 import '../panels/noise_actions.dart';
 import '../panels/paste_pictures_frb.dart' show pasteSystemPictures;
 import '../panels/normalise_commands.dart' show normaliseLayers;
+import '../panels/audio_routes_frb.dart' show detachLayerAudio;
 import '../panels/loudness_commands.dart';
 import '../panels/preset_save.dart'
     show deletePreset, isOwnPreset, presetMoveToRow, renamePreset;
@@ -76,6 +77,7 @@ import '../panels/timeline_beat_grid.dart' show BeatGridLines;
 import '../panels/timeline_extras_frb.dart';
 import '../panels/viewer_shape3d.dart' show addShape3d, shape3dTools;
 import '../panels/timeline_group_row_frb.dart';
+import '../panels/timeline_layer_menu_frb.dart' show layerAudioStreams;
 import '../panels/timeline_razor.dart' show splitSelectionAtPlayhead;
 import '../panels/timeline_mask_rows_frb.dart'
     show copyPickedMasks, deletePickedMasks, duplicatePickedMasks,
@@ -1164,7 +1166,12 @@ class LumitMenuBarFrb extends StatelessWidget {
         run: () {
           if (!ui.extensionShown(extension.id)) {
             ui.toggleExtension(extension.id);
+            return;
           }
+          final pane = ui.extensions.pane(extension.id);
+          activatePanelTab(ui.split, pane.panel, pane: pane);
+          ui.activePane.value = pane;
+          ui.panelsChanged();
         },
       ));
     }
@@ -1321,7 +1328,7 @@ class LumitMenuBarFrb extends StatelessWidget {
                       )
                   : null,
             ),
-          for (final effect in listEffects())
+          for (final effect in effectSchema.effects)
             FxConsoleEntry(
               label: engineLabel(effect.label),
               kind: FxConsoleKind.effect,
@@ -1854,7 +1861,9 @@ List<MenuSection> lumitMenus(
                   MenuEntry(
                       l10n.mixerLoudnessTargetCustom,
                       onComp((c) => customLoudnessTarget(
-                          context, c, app.notifyDocumentChanged))),
+                          context, c, app.notifyDocumentChanged)),
+                      checked: target != null &&
+                          !loudnessPresets.any((l) => isPreset(target, l))),
                 ];
               }()),
               MenuEntry(
@@ -1944,13 +1953,9 @@ List<MenuSection> lumitMenus(
               MenuEntry(
                 l10n.menuDetachAudio,
                 _detachable(layer)
-                    ? onLayer((l) async {
-                        try {
-                          await l.detachAudio();
-                          app.notifyDocumentChanged();
-                        } catch (_) {
-                          app.postNotice(l10n.detachAudioNoSound);
-                        }
+                    ? onLayer((_) async {
+                        await detachLayerAudio(app, selectedEntries(ui));
+                        app.notifyDocumentChanged();
                       })
                     : null,
               ),
@@ -1961,31 +1966,13 @@ List<MenuSection> lumitMenus(
               // menu, which can read the file's streams when it is opened.
               MenuEntry(
                 l10n.menuSplitAudioStreams,
-                onLayer((l) {
-                  var split = false;
-                  try {
-                    split = l.splitAudioStreams();
-                  } catch (_) {}
-                  if (split) {
-                    app.notifyDocumentChanged();
-                  } else {
-                    app.postNotice(l10n.audioStreamsNothingToSplit);
-                  }
-                }),
+                onLayer((_) =>
+                    layerAudioStreams(app, selectedEntries(ui), split: true)),
               ),
               MenuEntry(
                 l10n.menuMergeAudioStreams,
-                onLayer((l) {
-                  var merged = false;
-                  try {
-                    merged = l.mergeAudioStreams();
-                  } catch (_) {}
-                  if (merged) {
-                    app.notifyDocumentChanged();
-                  } else {
-                    app.postNotice(l10n.audioStreamsNothingToMerge);
-                  }
-                }),
+                onLayer((_) =>
+                    layerAudioStreams(app, selectedEntries(ui), split: false)),
               ),
               MenuEntry.divider(),
               // Every selected layer to the level Settings asks for, as the
@@ -2651,8 +2638,10 @@ List<MenuEntry> _effectMenu(
 /// Freeze frame on the selection, greyed when nothing picked has a frame at
 /// the playhead to hold.
 VoidCallback? freezeRow(BuildContext context, LumitUiState ui) {
-  final can = retimeClips(ui).isNotEmpty ||
-      retimeTargets(ui)
+  final clips = retimeClips(ui);
+  final can = clips.isNotEmpty
+      ? clips.any((c) => frameUnder(ui, c) != null)
+      : retimeTargets(ui)
           .any((entry) => canFreezeAt(entry, ui.frameOn(entry.layer)));
   return can ? () => holdHere(context, ui) : null;
 }
@@ -2727,11 +2716,8 @@ bool _dirty(ProjectReference? project) {
 void addEffectToLayers(LumitState app, LumitUiState ui,
     Iterable<LayerReference> layers, String name,
     {bool onPickedClip = true}) {
-  asOneUndoStep(app.project, () {
-    for (final layer in layers) {
-      ui.addEffect(layer, name, onPickedClip: onPickedClip);
-    }
-  });
+  asOneUndoStep(app.project,
+      () => ui.addEffects([...layers], name, onPickedClip: onPickedClip));
   app.notifyDocumentChanged();
 }
 
@@ -3741,6 +3727,10 @@ Future<void> saveProjectFrb(
 }) async {
   final project = app.project;
   if (project == null) return;
+  if (app.relinking) {
+    await app.settleRelinks();
+    if (app.project != project) return;
+  }
   app.sendHeldTyping();
 
   var target = '';
@@ -3843,7 +3833,8 @@ MenuEntry updateMenuEntry(
               updates: updates,
               notice: app.postNotice,
               projectIsDirty: () => app.project?.isDirty() ?? false,
-              saveProject: () => saveProjectFrb(app, ui, picker: savePicker),
+              saveProject: () => saveProjectFrb(app, ui,
+                  picker: savePicker, leaving: true),
             ),
   );
 }
@@ -4372,13 +4363,18 @@ class _MenuListState extends State<_MenuList> {
     final close = widget.close;
     final t = ThemeScope.of(context).theme;
     final keymap = context.read<LumitUiState>().keymap;
-    // A tick column only where something in this menu is a toggle, so an
-    // ordinary menu is not indented for a mark it never shows.
-    final ticks = items.any((i) => i.checked != null);
+    // Counted off the entries, as a live row is built out of the box's sight.
+    var inGroup = 0;
+    var ticks = false;
+    for (final item in items) {
+      if (item.isDivider) inGroup = 0;
+      if (item.checked != null && ++inGroup > 1) ticks = true;
+    }
     // No cap of its own: a list taller than the window scrolls and fades in
     // the popup that holds it (popups.dart), menu and flyout alike.
     return FloatSurface(
       width: widget.width,
+      tickColumn: ticks,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -4480,7 +4476,8 @@ class _MenuListState extends State<_MenuList> {
         style: style, maxLines: 1, overflow: TextOverflow.ellipsis);
     return Row(
       children: [
-        if (ticks) menuTick(item.checked == true, colour: style?.color),
+        if (ticks || item.checked != null)
+          MenuTick(item.checked == true, colour: style?.color),
         if (item.icon case final icon?) ...[
           lumitIcon(icon,
               size: iconSize,

@@ -5959,7 +5959,10 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                 });
               },
               onMasterDbLive: (db) => setState(() => _masterDrag = db),
-              onMasterDbCancel: () => setState(() => _masterDrag = null),
+              onMasterDbCancel: () => setState(() {
+                _masterDrag = null;
+                _master = comp.masterVolume();
+              }),
               onOpen: () => _openAudioWorkspace(ui),
               onMenu: (at) => _soundMixMenu(ui, comp, at),
               ),
@@ -6029,14 +6032,15 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     // The one shared target list (docs/07 §4.5), for the ruler's edges and
     // markers and for the pane's own key drags. Built from the read model, so
     // it costs no bridge calls.
-    final snap = timelineSnapTargets(
-      rows: rows,
-      comp: comp,
-      playhead: ui.playheadFrame,
-      work: work,
-      fps: ui.model.fps,
-      frames: frames,
-    );
+    final snap = HeldSnapTargets()
+      ..gather = () => timelineSnapTargets(
+            rows: rows,
+            comp: comp,
+            playhead: ui.playheadFrame,
+            work: work,
+            fps: ui.model.fps,
+            frames: frames,
+          );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

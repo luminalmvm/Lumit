@@ -254,6 +254,7 @@ impl HeadlessRenderer {
         parts.ensure_fx(&self.gpu);
         let Some(fx) = parts.fx.get(&self.gpu.working()) else {
             self.parts = Some(parts);
+            crate::build::kept_raster::let_go_of_large();
             return Err("headless preview: no effect engine for the project's colour depth".into());
         };
         // The footage input transforms this comp asks for (docs/impl/ocio.md

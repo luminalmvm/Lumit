@@ -531,6 +531,19 @@ const UNBOUND: &[(KeyContext, &str)] = &[
     (KeyContext::Global, "layer.stabilise"),
     (KeyContext::Global, "portfolio.open"),
     (KeyContext::Global, "playback.stop"),
+    (KeyContext::Global, "playback.loop.toggle"),
+    (KeyContext::Global, "library.open"),
+    (KeyContext::Global, "layer.new.particles"),
+    (KeyContext::Global, "layer.new.smoke"),
+    (KeyContext::Global, "layer.new.cloud"),
+    (KeyContext::Global, "layer.new.card"),
+    (KeyContext::Global, "layer.project.from.camera"),
+    (KeyContext::Cut, "cut.tracks.minimise"),
+    (KeyContext::Timeline, "reveal.volume"),
+    (KeyContext::Viewer, "viewer.new.viewport"),
+    (KeyContext::Viewer, "viewer.3d.camera.new"),
+    (KeyContext::Viewer, "viewer.3d.camera.move"),
+    (KeyContext::Viewer, "viewer.3d.place"),
 ];
 
 /// Defaults that were later given another key: Ctrl+D added the default

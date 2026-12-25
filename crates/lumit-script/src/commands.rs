@@ -9,6 +9,7 @@ mod keys;
 mod layers;
 mod models;
 mod project;
+pub(crate) mod read;
 mod sample;
 mod templates;
 mod write;
@@ -369,6 +370,10 @@ fn kind_name(kind: &LayerKind) -> &'static str {
 }
 
 fn layer_json(comp: &Composition, layer: &Layer) -> Value {
+    layer_json_at(comp.layers.iter().position(|l| l.id == layer.id), layer)
+}
+
+fn layer_json_at(index: Option<usize>, layer: &Layer) -> Value {
     let s = &layer.switches;
     let two_node = match &layer.kind {
         LayerKind::Camera { options, .. } => Some(options.two_node),
@@ -378,7 +383,7 @@ fn layer_json(comp: &Composition, layer: &Layer) -> Value {
         "id": layer.id,
         "name": layer.name,
         "kind": kind_name(&layer.kind),
-        "index": comp.layers.iter().position(|l| l.id == layer.id),
+        "index": index,
         "parent": layer.parent,
         "in": exact(layer.in_point.0),
         "out": exact(layer.out_point.0),

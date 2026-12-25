@@ -35,26 +35,6 @@ generated files. Explain new dependencies, licences and maintenance in the PR.
 
 ## Performance
 
-Follow `docs/13-PERFORMANCE-RULES.md`. GPU submits stay independent of layer count.
-Justify mid-frame submits and readbacks. The Viewer serves the newest request, reuses
-cached frames and sizes previews by measured cost. Bump `ALGO_VERSION` for pixel changes.
-Cap decoders and decode at shown size where possible. Frame memory goes through the
-governor. Sync bridge calls must avoid I/O, rendering and long locks. Keep calls and
-rebuilds per gesture independent of project size. Build only visible panel content.
-
-Discuss budget exceptions before implementation. Include before and after measurements
-in the PR. Explain any increases to budgets, caps, test counts or baselines.
-
-- The timing bench doesn't run on pull requests into `nightly`, and compares only some
-  budgets when it does run. For a change to rendering, run `cargo run --release -p lumit-bench`
-  on the base with `BENCH_OUT` set to a file, then on your branch with `BENCH_BASELINE`
-  set to that file.
-- For a change to a panel, `cargo build -p lumit_bridge`, then from `flutter_ui/` run
-  `test/frb/rebuild_budget_test.dart` and `test/frb/bridge_call_budget_test.dart`.
-  Without the library they skip, so check they ran.
-
-## Performance
-
 The budgets are in `docs/13-PERFORMANCE-RULES.md`. Build around the code that keeps them:
 
 | What must stay true | Where |

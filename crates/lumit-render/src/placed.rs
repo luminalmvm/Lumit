@@ -123,11 +123,7 @@ pub(crate) fn pixels_on_clock<'a>(
     crate::build::graph_boxes::applied_boxes(doc, effects, &mut Vec::new(), &mut boxes);
     let mut out: Option<HashMap<Uuid, &'a CompLayerPixels>> = None;
     for (id, graph_dt) in boxes {
-        let Some(lp) = pixels
-            .get(&id)
-            .copied()
-            .filter(|lp| !lp.elsewhere.is_empty())
-        else {
+        let Some(lp) = pixels.get(&id).copied() else {
             continue;
         };
         let placed = lp.placed_at(lt, frame_lt);
@@ -136,6 +132,9 @@ pub(crate) fn pixels_on_clock<'a>(
             .shutter
             .iter()
             .find(|(o, _)| o.to_bits() == offset.to_bits());
+        if moment.is_none() && std::ptr::eq(placed, lp) {
+            continue;
+        }
         let out = out.get_or_insert_with(|| pixels.clone());
         match moment {
             Some((_, Some(moment))) => out.insert(id, &**moment),

@@ -850,6 +850,10 @@ impl Host for AppHost<'_> {
         crate::api::layer::LayerReference::new(self.project.id, comp, layer.id).source_length(layer)
     }
 
+    fn follow_copies(&self, doc: &Document, comp: &Composition, ops: &mut [Op]) {
+        lumit_render::passes::follow_link_copies(doc, comp, ops);
+    }
+
     fn source_size(&self, comp: Uuid, layer: &Layer) -> Option<(u32, u32)> {
         crate::api::layer::LayerReference::new(self.project.id, comp, layer.id).source_size(layer)
     }

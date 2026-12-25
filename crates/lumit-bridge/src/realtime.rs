@@ -165,6 +165,12 @@ pub(crate) fn draft_flares(document: &mut lumit_core::model::Document) {
         let lumit_core::model::ProjectItem::Composition(comp) = item else {
             continue;
         };
+        if !comp
+            .effects()
+            .any(|fx| fx.effect.match_name == "lens_flare")
+        {
+            continue;
+        }
         for fx in std::sync::Arc::make_mut(comp).effects_mut() {
             if fx.effect.match_name != "lens_flare" {
                 continue;

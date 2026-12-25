@@ -1,5 +1,6 @@
 use super::lens_blur::{intersect, ior_at, Iris, Lens, LAMBDA_UM};
-use super::lens_flare::{coating::parse_lens, trace::refract3};
+use super::lens_flare::coating::{parse_lens, Prescription};
+use super::lens_flare::trace::refract3;
 use super::optics::aperture::Aperture;
 
 /// One ray of the lens window's drawing: `(z, y)` points in mm, front vertex
@@ -66,30 +67,32 @@ impl FanRay {
     }
 }
 
-/// `count` parallel rays across the front glass at `field_deg` off the axis,
-/// traced with the bake's own surfaces, iris and best focus.
-pub fn ray_fan(text: &str, fstop: f32, field_deg: f32, count: usize) -> Option<RayFan> {
-    let mut rx = parse_lens(text)?;
-    for s in &mut rx.surfaces {
-        s.semi_ap_mm *= 0.5;
-    }
-    let stop_full = rx
-        .surfaces
-        .iter()
-        .find(|s| s.is_stop > 0.5)
-        .map(|s| s.semi_ap_mm)?;
-    let front_z = rx.surfaces[0].z_mm;
-    let start_z = front_z - 10.0;
-    let mut lens = Lens {
+fn wide_open(rx: Prescription) -> Lens {
+    let stop = rx.surfaces.iter().find(|s| s.is_stop > 0.5);
+    Lens {
+        stop_r: stop.map_or(f32::INFINITY, |s| s.semi_ap_mm),
         surfaces: rx.surfaces,
-        stop_r: stop_full,
         sensor_z: rx.sensor_z_mm,
         focal: rx.focal_mm,
         glass_dirt: 0.0,
         aperture: Aperture::IRIS,
         hood: 0.0,
-    };
-    let native = lens.focal / (2.0 * lens.entrance_pupil(start_z).max(0.05));
+    }
+}
+
+pub(super) fn open_fstop(rx: &Prescription) -> f32 {
+    let start_z = rx.surfaces.first().map_or(0.0, |s| s.z_mm) - 10.0;
+    wide_open(rx.clone()).open_fstop(start_z)
+}
+
+/// `count` parallel rays across the front glass at `field_deg` off the axis,
+/// traced with the bake's own surfaces, iris and best focus.
+pub fn ray_fan(text: &str, fstop: f32, field_deg: f32, count: usize) -> Option<RayFan> {
+    let mut lens = wide_open(parse_lens(text)?);
+    let stop_full = Some(lens.stop_r).filter(|r| r.is_finite())?;
+    let front_z = lens.surfaces[0].z_mm;
+    let start_z = front_z - 10.0;
+    let native = lens.open_fstop(start_z);
     lens.stop_r = stop_full * (native / fstop.max(native)).clamp(0.02, 1.0);
     let front = lens.surfaces[0].semi_ap_mm;
     let across = |n: usize, i: usize| front * ((i as f32 + 0.5) / n as f32 * 2.0 - 1.0);
@@ -164,6 +167,8 @@ mod tests {
                 entry.name,
                 open.native_fstop
             );
+            let own = open_fstop(&parse_lens(entry.text).unwrap());
+            assert_eq!(own, open.native_fstop, "{}", entry.name);
             let through = |f: &RayFan| f.rays.iter().filter(|r| !r.clipped).count();
             assert!(through(&shut) < through(&open), "{}", entry.name);
         }

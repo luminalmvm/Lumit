@@ -589,6 +589,7 @@ pub struct Side<'a> {
     pub late: Option<&'a dyn Fn(usize, usize) -> LayerInput>,
     pub neighbour: Option<lumit_gpu::fx::temporal::Fetching<'a>>,
     pub most: Option<[u32; 2]>,
+    pub names: &'a [Option<u128>],
 }
 
 impl Side<'static> {
@@ -598,6 +599,7 @@ impl Side<'static> {
         late: None,
         neighbour: None,
         most: None,
+        names: &[],
     };
 }
 
@@ -1010,8 +1012,10 @@ pub fn run_ops(
         // may want a layer input *and* something else: Motion blur reads a
         // whole flow field and a Motion vectors layer, and a variant per pair
         // is the combinatorial seam the matte was kept out of.
+        let mut layer_name = None;
         let layer_input = if lumit_core::fx::moments::takes_layer_pictures(resolved.def) {
             let slot = layer_inputs.get(dof_i);
+            layer_name = side.names.get(dof_i).copied().flatten();
             dof_i += 1;
             slot
         } else {
@@ -1141,20 +1145,12 @@ pub fn run_ops(
             .max(1e-6);
         let inset = [moved[0] as f32 / px_scale, moved[1] as f32 / px_scale];
         let moved_schedule = schedule.filter(|_| moved != [0, 0]).map(|s| {
-            let slid = |p: lumit_core::fx::points::Projection| {
-                let [mut x, mut y, w] = p.m;
-                for ((x, y), w) in x.iter_mut().zip(y.iter_mut()).zip(w) {
-                    *x += inset[0] * w;
-                    *y += inset[1] * w;
-                }
-                lumit_core::fx::points::Projection { m: [x, y, w] }
-            };
             let mut s = s.clone();
             if !crate::realise::scene::placed_in_scene(&resolved) {
-                s.projection = Some(slid(s.projection.unwrap_or_default()));
+                s.projection = Some(s.projection.unwrap_or_default().moved_by(inset));
             }
             for stream in &mut s.input {
-                stream.projection = slid(stream.projection);
+                stream.projection = stream.projection.moved_by(inset);
             }
             s
         });
@@ -1326,7 +1322,13 @@ pub fn run_ops(
                 Some(LayerInput::Several(list)) => {
                     list.iter().map(|(l, size)| fitted(l, *size)).collect()
                 }
-                Some(l) => vec![fitted(l, None)],
+                Some(l) => {
+                    let named = |p| LayerPicture {
+                        name: layer_name,
+                        ..p
+                    };
+                    vec![fitted(l, None).map(named)]
+                }
                 None => Vec::new(),
             };
             if let Some(slot) = crate::sim::maps::own_slot(&resolved)
@@ -1475,19 +1477,7 @@ pub fn run_ops(
                 .choice(lumit_core::fx::effects::roto_brush::MODE_ID, 0)
                 == 1;
             tex = if view == 1 {
-                fx.set_matte(
-                    ctx,
-                    &plane,
-                    w,
-                    h,
-                    None,
-                    &lumit_gpu::fx::utility::SetMatteOp {
-                        channel: 0,
-                        combine: false,
-                        invert,
-                        mix: 1.0,
-                    },
-                )
+                fx.matte_prepare(ctx, &plane, w, h, 0, invert)
             } else {
                 fx.set_matte(
                     ctx,

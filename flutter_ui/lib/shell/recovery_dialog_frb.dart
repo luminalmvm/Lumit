@@ -31,6 +31,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/import.dart' show cancelImport;
 import 'package:lumit_flutter/src/rust/api/shell.dart';
+import 'package:lumit_flutter/src/rust/api/state.dart' show ScopedChange;
 
 import '../l10n/strings.dart';
 import '../state/usage_data.dart' show UsageData;
@@ -122,6 +123,8 @@ Future<RecoveryChoice?> showRecoveryDialogFrb({
         state.postNotice(l10n.recoveryPartial, error: true);
       }
       state.sharingLetGo();
+      state.handleChange(
+          ScopedChange(project: project, items: true, local: false));
       UsageData.note('stability', 'recovered');
     case RecoveryChoice.autosave:
       final before = state.project;

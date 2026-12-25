@@ -207,7 +207,30 @@ pub fn detect(file: &Path) -> Option<Run> {
     numbered(file, true)
 }
 
+#[derive(Default)]
+pub struct Folder(Option<(PathBuf, Vec<String>)>);
+
+impl Folder {
+    #[must_use]
+    pub fn detect(&mut self, file: &Path) -> Option<Run> {
+        numbered_among(file, true, self)
+    }
+
+    fn names(&mut self, dir: &Path) -> Option<&[String]> {
+        if self.0.as_ref().is_none_or(|(held, _)| held != dir) {
+            let entries = std::fs::read_dir(dir).ok()?.flatten();
+            let names = entries.filter_map(|entry| entry.file_name().into_string().ok());
+            self.0 = Some((dir.to_path_buf(), names.collect()));
+        }
+        self.0.as_ref().map(|(_, names)| names.as_slice())
+    }
+}
+
 fn numbered(file: &Path, fewer_digits: bool) -> Option<Run> {
+    numbered_among(file, fewer_digits, &mut Folder::default())
+}
+
+fn numbered_among(file: &Path, fewer_digits: bool, folder: &mut Folder) -> Option<Run> {
     let dir = file.parent()?;
     let name = file.file_name()?.to_str()?;
     let ways = splits(name);
@@ -222,11 +245,7 @@ fn numbered(file: &Path, fewer_digits: bool) -> Option<Run> {
     // `%06d` does not name `frame7.png`, so a differently-padded name is a
     // different run, but `%01d` names `frame7.png` and `frame12.png` both.
     let mut numbers: Vec<HashSet<(u32, usize)>> = vec![HashSet::new(); ways.len()];
-    for entry in std::fs::read_dir(dir).ok()?.flatten() {
-        let other = entry.file_name();
-        let Some(other) = other.to_str() else {
-            continue;
-        };
+    for other in folder.names(dir)? {
         for (way, numbers) in ways.iter().zip(&mut numbers) {
             let Some(p) = split_at(other, way.prefix.len()) else {
                 continue;
@@ -742,6 +761,24 @@ mod tests {
                 "frame {frame} should be the file numbered {file}"
             );
         }
+    }
+
+    #[test]
+    fn a_run_of_pngs_lasts_as_long_as_its_frames() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut head = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+        head.extend([0, 0, 0, 4, 0, 0, 0, 2]);
+        for n in 1..=24 {
+            std::fs::write(dir.path().join(format!("shot{n:04}.png")), &head).unwrap();
+        }
+        let src = MediaSource {
+            path: dir.path().join("shot0001.png"),
+            sequence_fps: Some((30, 1)),
+            ..Default::default()
+        };
+        let probe = crate::probe::probe(&src).unwrap();
+        assert!((probe.duration_seconds - 0.8).abs() < 1e-6 && probe.runs_as_video());
+        assert!(!crate::probe::probe(&src.path).unwrap().runs_as_video());
     }
 
     /// The clamp is not merely a detection rule: the run that decodes is the

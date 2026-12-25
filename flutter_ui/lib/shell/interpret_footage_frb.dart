@@ -788,8 +788,8 @@ class _InterpretBodyState extends State<_InterpretBody> {
           Padding(
             padding:
                 const EdgeInsets.fromLTRB(dialogPadding, 4, dialogPadding, 8),
-            child: IgnorePointer(
-              ignoring: !enabled,
+            child: Inert(
+              inert: !enabled,
               child: Opacity(
                 opacity: enabled ? 1 : 0.45,
                 child: Column(

@@ -1264,7 +1264,7 @@ class _ExportDialogState extends State<_ExportDialog> {
             close();
             _nameAPreset('');
           },
-          child: MenuLabel(l10n.exportPresetSaveAs, ticked: false),
+          child: MenuLabel(l10n.exportPresetSaveAs),
         ),
       MenuRow(
         key: const ValueKey('export-preset-edit'),
@@ -1273,7 +1273,7 @@ class _ExportDialogState extends State<_ExportDialog> {
           close();
           _nameAPreset(_preset);
         },
-        child: MenuLabel(l10n.exportPresetEdit, ticked: false, enabled: own),
+        child: MenuLabel(l10n.exportPresetEdit, enabled: own),
       ),
       MenuRow(
         key: const ValueKey('export-preset-set-default'),
@@ -1292,7 +1292,7 @@ class _ExportDialogState extends State<_ExportDialog> {
           close();
           _deletePreset();
         },
-        child: MenuLabel(l10n.delete, ticked: false, enabled: own),
+        child: MenuLabel(l10n.delete, enabled: own),
       ),
     ];
   }
@@ -1419,7 +1419,7 @@ class _ExportDialogState extends State<_ExportDialog> {
                     ),
               onChanged: (d) => _edit(() => _divisor = d),
             ),
-            dimmed: dim,
+            dimmed: dim || _resize,
           ),
           _row(
             t,
