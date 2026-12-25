@@ -68,7 +68,7 @@ pub fn tape(src: &[f32], table: &[f64], frames: usize, stop: &AtomicBool) -> Opt
 /// where the table says, moved by up to 10 ms to where it best matches what the
 /// last grain would have carried on into, so the joins don't beat. The last one
 /// sits on the end and is never moved, so a clip that carries on from there
-/// joins without a step.
+/// joins without a step. Where the table runs backwards so do the grains.
 #[must_use]
 pub fn keep_pitch(
     src: &[f32],
@@ -86,9 +86,9 @@ pub fn keep_pitch(
     };
 
     let mut out = vec![0.0f32; frames * 2];
-    let mut lay = |middle: usize, start: i64, rise: usize, fall: usize| {
+    let mut lay = |at: usize, (middle, way): (i64, i64), rise: usize, fall: usize| {
         for j in -(rise as i64)..fall as i64 {
-            let Ok(k) = usize::try_from(middle as i64 + j) else {
+            let Ok(k) = usize::try_from(at as i64 + j) else {
                 continue;
             };
             let Some(pair) = out.get_mut(k * 2..k * 2 + 2) else {
@@ -96,12 +96,21 @@ pub fn keep_pitch(
             };
             let span = if j < 0 { rise } else { fall };
             let w = 0.5 + 0.5 * (std::f32::consts::PI * j as f32 / span as f32).cos();
-            let (l, r) = frame_at(src, start + hop as i64 + j);
+            let (l, r) = frame_at(src, middle + way * j);
             pair[0] += l * w;
             pair[1] += r * w;
         }
     };
 
+    let way = |k: usize| {
+        let ahead = position(table, (k + hop / 2).min(frames));
+        let back = position(table, k.saturating_sub(hop / 2));
+        if ahead < back {
+            -1
+        } else {
+            1
+        }
+    };
     let end = position(table, frames);
     let steady = if end.is_finite() {
         frames.saturating_sub(hop / 2) / hop
@@ -109,26 +118,25 @@ pub fn keep_pitch(
         frames.div_ceil(hop)
     };
     let closing = frames - (steady * hop).min(frames);
-    let mut last: Option<i64> = None;
+    let mut last: Option<(i64, i64)> = None;
     for g in 0..=steady {
         if stop.load(Ordering::Relaxed) {
             return None;
         }
-        let want = position(table, g * hop) - hop as f64;
+        let want = position(table, g * hop);
         if want.is_finite() {
-            let want = want.round() as i64;
-            let start = match last {
+            let (want, way) = (want.round() as i64, way(g * hop));
+            let middle = match last {
                 None => want,
-                Some(prev) => {
-                    // What the last grain would carry on into, and the start
-                    // near `want` whose first half sounds most like it.
-                    // `want` itself unless another start is clearly better,
-                    // so a steady speed is never shuffled by a cycle.
-                    let natural = prev + hop as i64;
+                Some((prev, was)) => {
+                    // The place near `want` whose first half sounds most like
+                    // what the last grain carries on into. `want` itself
+                    // unless another is clearly better, so a steady speed is
+                    // never shuffled by a cycle.
                     let score = |d: i64| {
                         let (mut dot, mut a, mut b) = (0.0f32, 0.0f32, 0.0f32);
                         for j in (0..hop as i64).step_by(4) {
-                            let (x, y) = (mono(natural + j), mono(d + j));
+                            let (x, y) = (mono(prev + was * j), mono(d + way * (j - hop as i64)));
                             dot += x * y;
                             a += x * x;
                             b += y * y;
@@ -158,14 +166,14 @@ pub fn keep_pitch(
             } else {
                 hop
             };
-            lay(g * hop, start, hop, fall);
-            last = Some(start);
+            lay(g * hop, (middle, way), hop, fall);
+            last = Some((middle, way));
         } else {
             last = None;
         }
     }
     if end.is_finite() {
-        lay(frames, end.round() as i64 - hop as i64, closing, 0);
+        lay(frames, (end.round() as i64, way(frames)), closing, 0);
     }
     Some(out)
 }
@@ -221,6 +229,26 @@ mod tests {
             .iter()
             .zip(&src)
             .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(worst < 1e-3, "{worst}");
+    }
+
+    #[test]
+    fn a_clip_run_backwards_is_heard_backwards() {
+        let rate = 48_000;
+        let src: Vec<f32> = (0..rate as usize)
+            .flat_map(|i| {
+                let t = i as f32 / rate as f32;
+                [(std::f32::consts::TAU * (200.0 + 600.0 * t) * t).sin(); 2]
+            })
+            .collect();
+        let frames = 30_000;
+        let table: Vec<f64> = (0..=frames / STEP + 1)
+            .map(|c| 40_000.0 - (c * STEP) as f64)
+            .collect();
+        let kept = keep_pitch(&src, &table, frames, rate, &AtomicBool::new(false)).unwrap();
+        let worst = (0..frames)
+            .map(|i| (kept[i * 2] - src[(40_000 - i) * 2]).abs())
             .fold(0.0f32, f32::max);
         assert!(worst < 1e-3, "{worst}");
     }
