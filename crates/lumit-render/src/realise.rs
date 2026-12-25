@@ -29,6 +29,7 @@ mod grow;
 mod inputs;
 mod kept;
 pub(crate) mod lighting;
+mod looped;
 mod mattes;
 mod neighbour_textures;
 mod order;

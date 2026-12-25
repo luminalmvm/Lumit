@@ -519,6 +519,7 @@ impl Realiser<'_> {
                         neighbour: None,
                         most: None,
                         names: &[],
+                        from: 0,
                     };
                     // The graphs the referenced layer's own Node graph
                     // effects apply, at the raster its stack runs on.

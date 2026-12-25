@@ -166,6 +166,7 @@ impl Realiser<'_> {
         }
         let mut model_depth = None;
         let stood_in = self.stood_in();
+        let looped = super::looped::looped_at(l);
         let tex = match &l.source {
             DrawSource::Video(src, _) => {
                 if straight_to_composite(l, camera) && (shadows.2.is_none() || !l.three_d) {
@@ -196,6 +197,12 @@ impl Realiser<'_> {
                     && self.input_transform(colour_space).is_none();
                 self.kept_source(l, (rgba, l.fx_input_key), *tex_w, *tex_h, raw)
             }
+            DrawSource::Nested {
+                width,
+                height,
+                scale,
+                ..
+            } if looped.is_some() => self.magnified(*scale).blank_nested(*width, *height),
             DrawSource::Nested {
                 width,
                 height,
@@ -405,6 +412,7 @@ impl Realiser<'_> {
                 late: Some(&late),
                 neighbour: one_by_one.then_some(super::neighbour_textures::fetching(l, &fetch)),
                 most: seen.and_then(|seen| super::grow::shown_room(l, (w, h), seen)),
+                from: looped.unwrap_or(0),
             };
             crate::fxops::run_ops(
                 self.fx,
