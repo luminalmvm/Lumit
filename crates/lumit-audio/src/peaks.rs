@@ -365,8 +365,10 @@ pub struct PeakPyramid {
     /// in far enough to ask for them.
     samples: OnceLock<Vec<i16>>,
     keeps_samples: bool,
-    pub(crate) source: Option<(SoundSource, fn(&[f32]) -> f32)>,
+    pub(crate) source: Option<(SoundSource, ToMono)>,
 }
+
+pub(crate) type ToMono = fn(&[f32]) -> f32;
 
 /// A source being summarised a stretch at a time.
 ///
