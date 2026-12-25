@@ -106,7 +106,7 @@ pub(crate) fn round(
     let placed = crate::placement::drawn(layer, lt, context);
     let placed = super::kept_raster::lifted(placed, Some(origin));
     let pre = crate::placement::parent_world_placement(comp, layer, tc, context.clone());
-    effect_room(frame, raster(placed, pre), natural, tex).map_or([0; 2], |r| r.texels)
+    effect_room(frame, raster(placed, pre), natural, tex).unwrap_or_default()
 }
 
 pub(super) fn of(
