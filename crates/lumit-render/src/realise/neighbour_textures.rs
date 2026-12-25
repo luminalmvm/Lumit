@@ -233,11 +233,19 @@ struct Kept {
     picture: wgpu::Texture,
     charge: lumit_budget::Reservation,
     used: u64,
+    asks: u64,
 }
 
 impl Kept {
     fn held(&self) -> bool {
         self.name.is_some() || self.pixels.strong_count() > 0
+    }
+
+    fn saves(&self, frame: u64) -> u64 {
+        match self.used == frame {
+            true => self.asks.saturating_mul(self.charge.bytes()),
+            false => 0,
+        }
     }
 }
 
@@ -271,6 +279,7 @@ pub struct NeighbourTextures {
     let_go: bool,
     pressed: bool,
     drawn: Option<(uuid::Uuid, u64)>,
+    turned_away: std::collections::HashMap<u128, u64>,
 }
 
 impl super::CompositeFlow {
@@ -316,6 +325,7 @@ impl super::CompositeFlow {
 impl NeighbourTextures {
     fn next_frame(&mut self, at: (uuid::Uuid, u64)) {
         self.pressed = std::mem::take(&mut self.let_go);
+        self.turned_away.clear();
         if self.drawn.replace(at) == Some(at) {
             return;
         }
@@ -402,6 +412,7 @@ impl NeighbourTextures {
                 && k.read == read
         });
         if let Some(k) = found {
+            k.asks = if k.used == self.frame { k.asks + 1 } else { 1 };
             k.used = self.frame;
             return k.picture.clone();
         }
@@ -409,7 +420,7 @@ impl NeighbourTextures {
         let picture = upload();
         // A frame nobody holds any more will never be asked for again.
         self.kept.retain(Kept::held);
-        // Nothing new is kept under pressure, as the effect cache files nothing.
+        // Under pressure nothing new is kept until one frame asks for it twice.
         let bytes = lumit_gpu::texture_bytes(picture.format(), w, h);
         let most = ctx.ledger().budget(lumit_budget::Tier::Vram) / KEPT_SHARE;
         let mut kept: u64 = self.kept.iter().map(|k| k.charge.bytes()).sum();
@@ -420,10 +431,19 @@ impl NeighbourTextures {
                 kept = kept.saturating_sub(k.charge.bytes());
             }
         }
-        let held = match ctx.vram_pressure().should_trim() || kept + bytes > most {
+        let asks = 1 + raster.map_or(0, |n| self.turned_away.get(&n).copied().unwrap_or(0));
+        let short = ctx.vram_pressure().should_trim() || kept + bytes > most;
+        let reserve = || ctx.ledger().try_reserve(lumit_budget::Tier::Vram, bytes);
+        let mut held = match short && asks == 1 {
             true => None,
-            false => ctx.ledger().try_reserve(lumit_budget::Tier::Vram, bytes),
+            false => reserve(),
         };
+        if held.is_none() && asks > 1 && self.swap_for(ctx.ledger(), bytes, asks) {
+            held = reserve();
+        }
+        if let (None, Some(name)) = (&held, raster) {
+            self.turned_away.insert(name, asks);
+        }
         if let Some(held) = held {
             self.kept.push(Kept {
                 id: uuid::Uuid::now_v7().as_u128(),
@@ -434,8 +454,34 @@ impl NeighbourTextures {
                 picture: picture.clone(),
                 charge: held,
                 used: self.frame,
+                asks,
             });
         }
         picture
+    }
+
+    fn swap_for(&mut self, ledger: &lumit_budget::Ledger, bytes: u64, asks: u64) -> bool {
+        let frame = self.frame;
+        let mut room = ledger.free(lumit_budget::Tier::Vram);
+        let mut lost = 0u64;
+        self.kept.sort_by_key(|k| std::cmp::Reverse(k.saves(frame)));
+        let mut stay = self.kept.len();
+        while room < bytes {
+            let Some(k) = stay.checked_sub(1).and_then(|i| self.kept.get(i)) else {
+                return false;
+            };
+            room = room.saturating_add(k.charge.bytes());
+            lost = lost.saturating_add(k.saves(frame));
+            stay -= 1;
+        }
+        if lost >= asks.saturating_mul(bytes) {
+            return false;
+        }
+        for k in self.kept.drain(stay..) {
+            if let (true, Some(name)) = (k.used == frame, k.raster) {
+                self.turned_away.insert(name, k.asks);
+            }
+        }
+        true
     }
 }

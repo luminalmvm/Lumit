@@ -51,14 +51,6 @@ impl<'a> FlowField<'a> {
             height,
         })
     }
-
-    pub fn width(&self) -> u32 {
-        self.width
-    }
-
-    pub fn height(&self) -> u32 {
-        self.height
-    }
 }
 
 /// Derive the next frame's seeds from the previous frame's matte.

@@ -595,6 +595,7 @@ pub struct Side<'a> {
     pub neighbour: Option<lumit_gpu::fx::temporal::Fetching<'a>>,
     pub most: Option<[u32; 2]>,
     pub names: &'a [Option<u128>],
+    pub from: usize,
 }
 
 impl Side<'static> {
@@ -605,6 +606,7 @@ impl Side<'static> {
         neighbour: None,
         most: None,
         names: &[],
+        from: 0,
     };
 }
 
@@ -838,6 +840,7 @@ pub fn run_ops(
             }
         }
     }
+    start = start.max(side.from);
     if start == 0 && moved_by != [0, 0] {
         tex = lumit_gpu::fx::fit_centred(ctx, tex, w, h);
     }

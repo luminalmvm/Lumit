@@ -285,9 +285,9 @@ impl<'a> Fx<'a> {
 
     /// An AE point onto Lumit's adjacent `_x`/`_y` pair (docs/08 §1.1 — a
     /// point is two floats and a naming convention).
-    pub(super) fn point(&mut self, conv: &mut Conv<'_>, ae_id: &str, x: &str, y: &str, k: f64) {
-        self.float_axis(conv, ae_id, 0, x, k, 0.0);
-        self.float_axis(conv, ae_id, 1, y, k, 0.0);
+    pub(super) fn point(&mut self, conv: &mut Conv<'_>, ae_id: &str, x: &str, y: &str) {
+        self.float_axis(conv, ae_id, 0, x, 1.0, 0.0);
+        self.float_axis(conv, ae_id, 1, y, 1.0, 0.0);
     }
 
     /// An AE colour onto a Lumit colour. The three light channels cross from
@@ -558,7 +558,7 @@ fn radial_blur(
 ) -> Option<EffectInstance> {
     let mut fx = Fx::new(path, node, row)?;
     fx.float(conv, "ADBE Radial Blur-0001", "amount", 1.0, 0.0);
-    fx.point(conv, "ADBE Radial Blur-0002", "centre_x", "centre_y", 1.0);
+    fx.point(conv, "ADBE Radial Blur-0002", "centre_x", "centre_y");
     // 1 Spin, 2 Zoom — AE's default of 1 is Spin, which is Lumit's 0.
     fx.choice(conv, "ADBE Radial Blur-0003", "radial_type", |v| {
         (u32::from(v == 2), None)
@@ -1241,9 +1241,9 @@ fn gradient(
     row: &'static Row,
 ) -> Option<EffectInstance> {
     let mut fx = Fx::new(path, node, row)?;
-    fx.point(conv, "ADBE Ramp-0001", "start_x", "start_y", 1.0);
+    fx.point(conv, "ADBE Ramp-0001", "start_x", "start_y");
     fx.colour(conv, "ADBE Ramp-0002", "start_colour");
-    fx.point(conv, "ADBE Ramp-0003", "end_x", "end_y", 1.0);
+    fx.point(conv, "ADBE Ramp-0003", "end_x", "end_y");
     fx.colour(conv, "ADBE Ramp-0004", "end_colour");
     // 1 Linear Ramp, 2 Radial Ramp — AE's default of 1 is Lumit's 0.
     fx.choice(conv, "ADBE Ramp-0005", "shape", |v| {
@@ -1338,7 +1338,7 @@ fn fractal_noise(
         fx.float(conv, ae, lumit, AE_FRACTAL_SCALE_BASE, 0.0);
     }
     fx.rebased(conv, "Scale");
-    fx.point(conv, "ADBE Fractal Noise-0013", "offset_x", "offset_y", 1.0);
+    fx.point(conv, "ADBE Fractal Noise-0013", "offset_x", "offset_y");
     fx.float(conv, "ADBE Fractal Noise-0015", "complexity", 1.0, 0.0);
     fx.float(conv, "ADBE Fractal Noise-0017", "sub_influence", 1.0, 0.0);
     fx.float(conv, "ADBE Fractal Noise-0018", "sub_scaling", 1.0, 0.0);
@@ -1377,8 +1377,8 @@ fn beam(
     row: &'static Row,
 ) -> Option<EffectInstance> {
     let mut fx = Fx::new(path, node, row)?;
-    fx.point(conv, "ADBE Laser-0001", "start_x", "start_y", 1.0);
-    fx.point(conv, "ADBE Laser-0002", "end_x", "end_y", 1.0);
+    fx.point(conv, "ADBE Laser-0001", "start_x", "start_y");
+    fx.point(conv, "ADBE Laser-0002", "end_x", "end_y");
     let at_zero = |fx: &Fx<'_>, id: &str| match fx.inst.param(id) {
         Some(EffectValue::Float(p)) => p.value_at(0.0),
         _ => 0.0,
@@ -1441,14 +1441,8 @@ fn lightning(
             ),
         },
     );
-    fx.point(conv, "ADBE Lightning 2-0002", "origin_x", "origin_y", 1.0);
-    fx.point(
-        conv,
-        "ADBE Lightning 2-0003",
-        "direction_x",
-        "direction_y",
-        1.0,
-    );
+    fx.point(conv, "ADBE Lightning 2-0002", "origin_x", "origin_y");
+    fx.point(conv, "ADBE Lightning 2-0003", "direction_x", "direction_y");
     fx.float(conv, "ADBE Lightning 2-0004", "conductivity", 1.0, 0.0);
     fx.float(conv, "ADBE Lightning 2-0006", "core_radius", 1.0, 0.0);
     fx.colour(conv, "ADBE Lightning 2-0008", "core_colour");
@@ -1493,7 +1487,7 @@ fn radio_waves(
     row: &'static Row,
 ) -> Option<EffectInstance> {
     let mut fx = Fx::new(path, node, row)?;
-    fx.point(conv, "APC Radio Waves-0004", "centre_x", "centre_y", 1.0);
+    fx.point(conv, "APC Radio Waves-0004", "centre_x", "centre_y");
 
     // §2.4 forbids an effect that reads the clock, so the clock becomes two
     // keyframes running at one second a second across the layer's own span —

@@ -166,6 +166,7 @@ impl Realiser<'_> {
         }
         let mut model_depth = None;
         let stood_in = self.stood_in();
+        let looped = super::looped::looped_at(l);
         let tex = match &l.source {
             DrawSource::Video(src, _) => {
                 if straight_to_composite(l, camera) && (shadows.2.is_none() || !l.three_d) {
@@ -197,6 +198,12 @@ impl Realiser<'_> {
                 let (w, h) = rgba.size((*tex_w, *tex_h));
                 self.kept_source(l, (rgba, l.fx_input_key), w, h, raw)
             }
+            DrawSource::Nested {
+                width,
+                height,
+                scale,
+                ..
+            } if looped.is_some() => self.magnified(*scale).blank_nested(*width, *height),
             DrawSource::Nested {
                 width,
                 height,
@@ -368,7 +375,7 @@ impl Realiser<'_> {
             // stack's consuming ops (§3.22, §3.28); the same render export
             // runs.
             let (iw, ih, of) = roomed(l.fx.room(), (w, h), l.natural_size);
-            let layer_inputs = self.render_layer_inputs(&l.dof_inputs, iw, ih, of, None);
+            let layer_inputs = self.render_op_inputs(&l.fx, &l.dof_inputs, (iw, ih), of, None);
             let mattes = self.render_layer_inputs(&l.mattes, iw, ih, of, None);
             let flare_lens = self.load_flare_lens(&l.flare_lens_files);
             // A stack resolved against a raster wider than the one it is
@@ -421,6 +428,7 @@ impl Realiser<'_> {
                 late: Some(&late),
                 neighbour: one_by_one.then_some(super::neighbour_textures::fetching(l, &fetch)),
                 most: seen.and_then(|seen| super::grow::shown_room(l, (w, h), seen)),
+                from: looped.unwrap_or(0),
             };
             crate::fxops::run_ops(
                 self.fx,

@@ -9,7 +9,7 @@
 // own share of the transform.
 
 struct Params {
-    /// @choice("Layer itself", "Map layer", "Gradient ramp") @default("Layer itself") Map
+    /// @choice("Layer itself", "Map layer", "Gradient ramp") @default("Layer itself") @reads_input(1) Map
     map: u32,
     /// @choice("Luminance", "Red", "Green", "Blue", "Alpha", "Hue", "Saturation", "Lightness") @default("Luminance") @enabled_if(map != 2) Channel
     channel: u32,

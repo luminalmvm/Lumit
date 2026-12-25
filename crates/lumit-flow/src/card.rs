@@ -344,10 +344,10 @@ impl CardPlan {
         &self,
         ctx: &GpuContext,
         p: &CardPipelines,
-        field: usize,
+        [field, luma]: [&wgpu::Buffer; 2],
         (to, sign, still): (&wgpu::Texture, f32, bool),
         guide: Option<&wgpu::Texture>,
-    ) -> Option<Step> {
+    ) -> Step {
         let params = Params {
             w: self.size.0,
             h: self.size.1,
@@ -357,9 +357,8 @@ impl CardPlan {
             still: u32::from(still),
             ..Params::default()
         };
-        let luma = self.lumas.get(field % 2)?;
-        let from = [self.fields.get(field)?, &self.soft, luma];
-        Some(Self::writing(ctx, p, &p.write, params, from, guide, to))
+        let from = [field, &self.soft, luma];
+        Self::writing(ctx, p, &p.write, params, from, guide, to)
     }
 
     fn writing(
@@ -487,14 +486,12 @@ impl crate::gpu::GpuFlow {
         let field = || lumit_gpu::fx::common::flow_texture(ctx, w, h);
         let (on, back) = (field(), both.then(field));
         let lumas = self.luma_binds(a, b, size)?;
-        let missing = || FlowError::Pipeline("plan missing".into());
         let (p, plan) = self.card()?;
-        let mut writes = vec![plan
-            .write(ctx, p, 0, (&on, scale, still), Some(a))
-            .ok_or_else(missing)?];
+        let [first, second, ..] = &plan.fields;
+        let [of_a, of_b] = &plan.lumas;
+        let mut writes = vec![plan.write(ctx, p, [first, of_a], (&on, scale, still), Some(a))];
         if let Some(back) = &back {
-            let write = plan.write(ctx, p, 1, (back, scale, still), Some(b));
-            writes.push(write.ok_or_else(missing)?);
+            writes.push(plan.write(ctx, p, [second, of_b], (back, scale, still), Some(b)));
         }
         let mut encoder = ctx.encoder("flow-field");
         if !still {
@@ -531,15 +528,12 @@ impl crate::gpu::GpuFlow {
         let on = lumit_gpu::fx::common::flow_texture(ctx, w, h);
         let back = lumit_gpu::fx::common::flow_texture(ctx, w, h);
         let lumas = self.luma_binds(a, b, size)?;
-        let missing = || FlowError::Pipeline("plan missing".into());
         let (p, plan) = self.card()?;
         let still = a == b;
-        let on_out = plan
-            .write(ctx, p, 2, (&on, 1.0, still), None)
-            .ok_or_else(missing)?;
-        let back_out = plan
-            .write(ctx, p, 3, (&back, 1.0, still), None)
-            .ok_or_else(missing)?;
+        let [_, _, settled, settled_back] = &plan.fields;
+        let [of_a, of_b] = &plan.lumas;
+        let on_out = plan.write(ctx, p, [settled, of_a], (&on, 1.0, still), None);
+        let back_out = plan.write(ctx, p, [settled_back, of_b], (&back, 1.0, still), None);
         let mut encoder = ctx.encoder("flow-settled");
         if !still {
             self.record_luma(&mut encoder, &lumas, size);

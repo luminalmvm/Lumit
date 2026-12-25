@@ -92,7 +92,6 @@ pub fn row_id(param: &ParamDescription) -> String {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ValueRoute {
     pub id: ParamId,
-    pub row: String,
     pub param: u32,
 }
 
@@ -105,13 +104,9 @@ pub struct ValueRoute {
 pub fn value_routes(plugin: &PluginDescriptor) -> Vec<ValueRoute> {
     plugin
         .rows()
-        .map(|param| {
-            let row = row_id(param);
-            ValueRoute {
-                id: ParamId::new(&row),
-                row,
-                param: param.id,
-            }
+        .map(|param| ValueRoute {
+            id: ParamId::new(&row_id(param)),
+            param: param.id,
         })
         .collect()
 }
