@@ -113,3 +113,4 @@ section below, and when the release note is written the lines move into it.
 - Blur and other picture effects on a layer in a nested composition no longer leave a short gap in its sound, so effects that follow that sound, such as Audio spectrum, can move slightly differently.
 - A puppet bent past its own layer shows the whole bend, where it was cut off in a straight line. A bent Solid has clean edges, where they were blurred steps.
 - Tile with its centre or output size between whole pixels keeps the picture sharp and where it was, where it moved by half a pixel.
+- Film with a slide stock and Colour off shows its grain over the picture, where the picture was lost in coloured noise.
