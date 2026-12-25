@@ -709,7 +709,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/ofx-bench/*.ofx.bundle
-          key: ofx-bench-${{ runner.os }}-v1
+          key: ofx-bench-${{ runner.os }}-${{ hashFiles('crates/lumit-bench/src/ofx.rs') }}
       # Builds the engine as well, so only when the plugins aren't there already.
       - name: Fetch and build the bench (openfx-misc, ntsc-rs)
         if: steps.bench.outputs.cache-hit != 'true'
