@@ -209,7 +209,7 @@ pub fn definition(
     crate::feed_json::feed_json(&mut h, &layer.masks);
     crate::feed_json::feed_json(&mut h, &layer.kind);
     crate::feed_json::feed_json(&mut h, &target);
-    sim::feed_expressed(comp, layer, inst, &mut h);
+    let mut placed = crate::expression::content::expressed(&(&layer.masks, &layer.kind));
     for one in std::iter::once(layer).chain(target) {
         // A solid's size is the frame Edge acts at, and the rectangle a
         // layer with no shapes is hit at.
@@ -219,6 +219,7 @@ pub fn definition(
                 h.update(&solid.height.to_le_bytes());
             }
         }
+        placed |= crate::fx::effects::particulate::stays::expressed(comp, one);
         h.update(&[u8::from(one.switches.three_d)]);
         crate::feed_json::feed_json(&mut h, &one.transform);
         crate::feed_json::feed_json(&mut h, &one.start_offset);
@@ -239,6 +240,7 @@ pub fn definition(
         }
     }
     crate::feed_json::feed_json(&mut h, &comp.frame_rate);
+    sim::feed_expressed((doc, comp), layer, inst, (sim::LOOK_ROWS, placed), &mut h);
     *h.finalize().as_bytes()
 }
 
