@@ -114,11 +114,25 @@ impl Realiser<'_> {
     ) -> Vec<GraphClosure<'b>> {
         let ref_w = l.fx_ref_width.unwrap_or(l.natural_size.0);
         let px = if ref_w > 0.0 { w as f32 / ref_w } else { 1.0 };
-        l.graph_fx
+        self.graphs_at(&l.graph_fx, px)
+    }
+
+    pub(super) fn graphs_at<'b>(
+        &'b self,
+        plans: &'b [GraphDraw],
+        px: f32,
+    ) -> Vec<GraphClosure<'b>> {
+        plans
             .iter()
             .map(|plan| {
-                Box::new(move |tex: wgpu::Texture, gw: u32, gh: u32| {
-                    self.realise_graph(plan, Some(&tex), gw, gh, px)
+                Box::new(move |tex: wgpu::Texture, [x, y, w, h]: [u32; 4]| {
+                    let at = Bounds {
+                        x: -(x as i32),
+                        y: -(y as i32),
+                        w: tex.width(),
+                        h: tex.height(),
+                    };
+                    self.realise_graph(plan, Some(&(tex, at)), (w, h), px)
                 }) as GraphClosure<'b>
             })
             .collect()
@@ -146,8 +160,8 @@ impl Realiser<'_> {
     /// and a box's px parameters were resolved in them.
     ///
     /// `provided` is the picture handed in from outside - the layer's own at
-    /// that point in the stack. `None` is the comp viewed on its own, where
-    /// the first picture Input reads transparent (§1.5).
+    /// that point in the stack - and where it lies. `None` is the comp viewed
+    /// on its own, where the first picture Input reads transparent (§1.5).
     ///
     /// **What the walk does not carry in v1** (§2.3), each the same boundary a
     /// group header takes: neighbour frames, flow fields, the below-stack,
@@ -155,17 +169,17 @@ impl Realiser<'_> {
     /// carriage a step would grow, and none blocks what the graph is for.
     ///
     /// Each step keeps its picture with its [`Bounds`], which can reach past
-    /// the frame. Only the Output is cut back to it.
-    pub fn realise_graph(
+    /// the frame. Only the Output is cut back, to the size it was given.
+    pub(super) fn realise_graph(
         &self,
         plan: &GraphDraw,
-        provided: Option<&wgpu::Texture>,
-        w: u32,
-        h: u32,
+        provided: Option<&Picture>,
+        (w, h): (u32, u32),
         scale: f32,
     ) -> wgpu::Texture {
         let frame = Bounds::frame(w, h);
-        let place = |(tex, from): (wgpu::Texture, Bounds), to: Bounds| {
+        let whole = provided.map_or(frame, |(_, at)| *at);
+        let place = |(tex, from): Picture, to: Bounds| {
             lumit_gpu::fx::fit_at(&self.ctx, tex, to.w, to.h, [from.x - to.x, from.y - to.y])
         };
         // One picture per step, `None` where the step reads transparent - an
@@ -191,11 +205,14 @@ impl Realiser<'_> {
             );
         }
         match plan.output {
-            // Cut back to the frame, the one place that happens.
-            Some(_) => shown.map_or_else(|| self.transparent(w, h), |pic| place(pic, frame)),
+            // Cut back, the one place that happens.
+            Some(_) => shown.map_or_else(
+                || self.transparent(whole.w, whole.h),
+                |pic| place(pic, whole),
+            ),
             // Nothing wired to the Output, and the passthrough a dangling
             // Node graph effect degrades to.
-            None => provided.cloned().unwrap_or_else(|| self.transparent(w, h)),
+            None => provided.map_or_else(|| self.transparent(w, h), |(tex, _)| tex.clone()),
         }
     }
 }
@@ -204,7 +221,7 @@ type Picture = (wgpu::Texture, Bounds);
 
 struct GraphWalk<'a> {
     plan: &'a GraphDraw,
-    provided: Option<&'a wgpu::Texture>,
+    provided: Option<&'a Picture>,
     size: (u32, u32),
     scale: f32,
     made: RefCell<Vec<Option<Option<Picture>>>>,
@@ -271,7 +288,7 @@ fn read_by(step: &GraphStep) -> (Vec<usize>, Vec<usize>) {
 impl<'a> GraphWalk<'a> {
     fn new(
         plan: &'a GraphDraw,
-        provided: Option<&'a wgpu::Texture>,
+        provided: Option<&'a Picture>,
         size: (u32, u32),
         scale: f32,
     ) -> Self {
@@ -295,6 +312,21 @@ impl<'a> GraphWalk<'a> {
             scale,
             made: RefCell::new(vec![None; plan.steps.len()]),
             left: RefCell::new(left),
+        }
+    }
+
+    fn covering(&self, [x0, y0, x1, y1]: [f32; 4]) -> Bounds {
+        let whole = match self.provided {
+            Some((_, at)) => *at,
+            None => Bounds::frame(self.size.0, self.size.1),
+        };
+        let (x, y) = (whole.x as f32, whole.y as f32);
+        let rect = [x0 - x, y0 - y, x1 - x, y1 - y];
+        let bounds = Bounds::covering(rect, whole.w, whole.h, self.plan.room);
+        Bounds {
+            x: bounds.x + whole.x,
+            y: bounds.y + whole.y,
+            ..bounds
         }
     }
 
@@ -358,7 +390,7 @@ impl Realiser<'_> {
         };
         let held = |step: &Option<usize>| self.graph_picture(walk, (*step)?);
         match step {
-            GraphStep::Provided => provided.cloned().map(|t| (t, frame)),
+            GraphStep::Provided => provided.cloned(),
             GraphStep::SceneDepth(n) => {
                 let depth = self.realise_scene_depth(n, None);
                 Some((
@@ -452,7 +484,7 @@ impl Realiser<'_> {
                         reach[3].max(py),
                     ];
                 }
-                let bounds = Bounds::covering(reach, w, h, plan.room);
+                let bounds = walk.covering(reach);
                 Some((
                     self.compositor.composite_seeded(
                         &self.ctx,
@@ -513,13 +545,10 @@ impl Realiser<'_> {
                 // was handed, with every place moved in to match.
                 let mut probe = ops.clone();
                 probe.set_in([0.0, 0.0], [0.0, 0.0, w as f32, h as f32]);
-                let want = Bounds::covering(
+                let want = walk.covering(
                     probe
                         .iter()
                         .fold(from.rect(), |rect, op| op.def.bounds(op.params, rect)),
-                    w,
-                    h,
-                    plan.room,
                 );
                 let room = from.union(want);
                 let mut moved_paths = None;
@@ -643,7 +672,7 @@ impl Realiser<'_> {
                 };
                 let [x0, y0, x1, y1] = want.rect();
                 let (gx, gy) = ((room.x - grown.x) as f32, (room.y - grown.y) as f32);
-                let keep = Bounds::covering([x0 - gx, y0 - gy, x1 + gx, y1 + gy], w, h, plan.room);
+                let keep = walk.covering([x0 - gx, y0 - gy, x1 + gx, y1 + gy]);
                 Some((place((out, grown), keep), keep))
             }
             // A over B, both full-frame at identity on a transparent

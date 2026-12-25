@@ -708,7 +708,7 @@ pub fn run_ops(
     mask_paths: &[lumit_core::mask::MaskPolyline],
     points_schedules: &[lumit_core::fx::points::schedule::PointsSchedule],
     side: &Side<'_>,
-    graphs: &[&dyn Fn(Tex, u32, u32) -> Tex],
+    graphs: &[&dyn Fn(Tex, [u32; 4]) -> Tex],
     mut timings: Option<&mut Vec<f32>>,
     cache: Option<(&std::cell::RefCell<FxCache>, u128)>,
 ) -> Tex {
@@ -1452,7 +1452,7 @@ pub fn run_ops(
                 .clamp(0.0, 1.0);
             let seam = mode != 0 || mix < 1.0;
             let input = seam.then(|| tex.clone());
-            let out = run(tex, w, h);
+            let out = run(tex, framed::within(moved, (w, h), lean));
             tex = match input {
                 Some(input) => fx.blend_mix(ctx, &input, &out, w, h, mode, mix),
                 None => out,

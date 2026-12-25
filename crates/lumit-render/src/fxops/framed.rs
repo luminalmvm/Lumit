@@ -113,11 +113,19 @@ pub(super) fn frame_of(
             moved[1].saturating_sub(tiled[1]),
         ]
     };
+    within(by, (w, h), lean).map(|v| v as f32)
+}
+
+pub(super) fn within(by: [u32; 2], (w, h): (u32, u32), lean: [i32; 2]) -> [u32; 4] {
     let left = |n: u32, by: u32, lean: i32| {
-        (i64::from(n) - i64::from(by) * 2 - i64::from(lean)).max(1) as f32
+        (i64::from(n) - i64::from(by) * 2 - i64::from(lean)).max(1) as u32
     };
-    let (across, down) = (left(w, by[0], lean[0]), left(h, by[1], lean[1]));
-    [by[0] as f32, by[1] as f32, across, down]
+    [
+        by[0],
+        by[1],
+        left(w, by[0], lean[0]),
+        left(h, by[1], lean[1]),
+    ]
 }
 
 pub(super) fn framed_in(
