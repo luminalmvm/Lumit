@@ -58,11 +58,13 @@ import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
+import '../panels/audio_routes_frb.dart' show detachLayerAudio;
 import '../panels/control_rows.dart' show addToControlsRow;
 import '../panels/cut_kinds.dart' show transitionMenu;
 import '../panels/effect_param_row_frb.dart' show byEffectLabel, effectHeading, effectSchema;
 import 'create_captions_dialog_frb.dart'
     show createCaptionsFrb, importCaptionsFrb;
+import '../panels/insert_footage.dart' show insertFootage;
 import '../panels/grade_clipboard.dart'
     show canCopyGrade, canPasteGrade, copyGrade, pasteGrade;
 import '../panels/layer_source_menu.dart';
@@ -139,6 +141,7 @@ import 'otio_frb.dart';
 import '../panels/cut_insert.dart'
     show cutInsertRows, insertAdjustmentClip, insertCutGraphic, insertSolid, openTypeEdit;
 import 'light_settings_dialog.dart';
+import 'lottie_import_frb.dart';
 import 'menu_animation_frb.dart';
 import 'menu_layer_frb.dart';
 import 'multicam_dialog_frb.dart' show newMulticamAction;
@@ -1253,6 +1256,8 @@ class LumitMenuBarFrb extends StatelessWidget {
                         try {
                           movePreset(path: preset.path!, group: group);
                         } catch (_) {
+                          app.postNotice(l10n.libraryNotMoved(preset.name),
+                              error: true);
                         }
                         ui.presetsChanged.value++;
                       },
@@ -1276,7 +1281,7 @@ class LumitMenuBarFrb extends StatelessWidget {
         onSnapshot: comp == null ? null : () => saveSnapshotFrb(app, ui),
         presets: presets(),
         entries: [
-          for (final effect in listEffects())
+          for (final effect in effectSchema.effects)
             FxConsoleEntry(
               label: engineLabel(effect.label),
               kind: FxConsoleKind.effect,
@@ -1656,12 +1661,15 @@ List<MenuSection> lumitMenus(
                 action: 'edit.paste'),
             MenuEntry(
                 l10n.delete,
-                layers.isEmpty && ui.selectedGroupHeader.value == null && !_timeSelected(ui)
-                    ? null
-                    : () {
+                _somethingSelected(ui) || ui.selectedGroupHeader.value != null
+                    ? () {
                         if (ui.deleteClaim?.call() ?? false) return;
-                        if (layers.isNotEmpty) deleteLayersFrb(app, ui, layers);
-                      },
+                        if (_inLayerGraph(ui)) return;
+                        if (layers.isNotEmpty || ui.selectedGroupHeader.value != null) {
+                          deleteLayersFrb(app, ui, layers);
+                        }
+                      }
+                    : null,
                 action: 'edit.delete.selection'),
             MenuEntry.divider(),
             // The Grade panel's clipboard, so its chords are taught here too.
@@ -1858,6 +1866,16 @@ List<MenuSection> lumitMenus(
               newRow(l10n.cutInsertVideoTrack, 'layer.new.sequence'),
               newRow(l10n.cutInsertAudioTrack, 'layer.new.audio'),
               newRow(l10n.menuBus, 'layer.new.bus'),
+              MenuEntry(
+                  l10n.insertFootage,
+                  comp == null
+                      ? null
+                      : () => insertFootage(context, ui, comp,
+                          frame: ui.playheadFrame.value,
+                          cut: ui.activePanel == Panel.cutTimeline ||
+                              (!panelVisible(ui.split, Panel.timeline) &&
+                                  panelVisible(ui.split, Panel.cutTimeline)),
+                          row: row(comp))),
               if (comp != null && !ui.model.isNodeGraph &&
                   ui.workspace.activePreset == WorkspacePreset.cut) ...[
                 MenuEntry.divider(),
@@ -1898,13 +1916,9 @@ List<MenuSection> lumitMenus(
                         ui.reportCut(result);
                         if (result == BridgeCutResult.done) app.notifyDocumentChanged();
                       }
-                    : onLayer((l) async {
-                        try {
-                          await l.detachAudio();
-                          app.notifyDocumentChanged();
-                        } catch (_) {
-                          app.postNotice(l10n.detachAudioNoSound);
-                        }
+                    : onLayer((_) async {
+                        await detachLayerAudio(app, selectedEntries(ui));
+                        app.notifyDocumentChanged();
                       }),
               ),
               // A file with several audio streams: each onto a row of its
@@ -2665,9 +2679,11 @@ String? _lastEffectLabel() {
 void removeAllEffects(LumitState app, LumitUiState ui, List<EffectTarget> targets) {
   asOneUndoStep(app.project, () {
     for (final target in targets) {
-      for (final effect in target.appliedInstances()) {
-        target.layer.removeEffect(effect: effect);
-      }
+      try {
+        for (final effect in target.appliedInstances()) {
+          target.layer.removeEffect(effect: effect);
+        }
+      } catch (_) {}
     }
   });
   if (targets.contains(ui.selectedEffectTarget)) ui.clearEffectSelection();
@@ -3021,8 +3037,13 @@ Future<bool> importFootageFrb(BuildContext context, LumitState app,
     for (final path in picked)
       if (path.toLowerCase().endsWith('.lum')) path,
   ];
-  final files = picked.where((path) => !projects.contains(path)).toList();
-  var landed = await app.importFootagePaths(files, parent: parent);
+  var landed = await asOneImport(app, () async {
+    final rest = await importLottieFrb(context, app, [
+      for (final path in picked)
+        if (!projects.contains(path)) path,
+    ]);
+    return app.importFootagePaths(rest, parent: parent);
+  });
   for (final path in projects) {
     if (!context.mounted) break;
     final brought = await bringCompositionFrom(context, path,
@@ -3212,7 +3233,7 @@ bool duplicateSelectionFrb(LumitState app, LumitUiState ui) {
   } else if (ui.selectedGroupHeader.value case final id?
       when ui.model.groups.any((g) => g.id == id)) {
     return duplicateGroupFrb(app, ui, id);
-  } else if (ui.selectedLayers.value.isNotEmpty) {
+  } else if (ui.selectedLayers.value.isNotEmpty && !_inLayerGraph(ui)) {
     if (!duplicateLayersFrb(app, ui, ui.selectedLayers.value)) return false;
   } else {
     return false;
@@ -3283,18 +3304,28 @@ bool cutSelectionFrb(LumitState app, LumitUiState ui) {
   final layers = [for (final e in selectedEntries(ui)) e.layer];
   if (!copySelectionFrb(ui)) return false;
   if (effectsTarget != null && effects.isNotEmpty) {
-    asOneUndoStep(app.project, () {
-      for (final instance in effectsTarget.instances()) {
-        if (effects.contains(instance.id())) {
-          effectsTarget.layer.removeEffect(effect: instance);
+    try {
+      asOneUndoStep(app.project, () {
+        for (final instance in effectsTarget.instances()) {
+          if (effects.contains(instance.id())) {
+            effectsTarget.layer.removeEffect(effect: instance);
+          }
         }
-      }
-    });
+      });
+    } catch (_) {
+      app.postNotice(l10n.layerIsLocked);
+      return true;
+    }
     ui.clearEffectSelection();
     app.notifyDocumentChanged();
     return true;
   }
-  return layers.isNotEmpty && deleteLayersFrb(app, ui, layers);
+  if (layers.isEmpty ||
+      ui.activePanel == Panel.captions ||
+      ui.activePanel == Panel.graphicsTemplate) {
+    return false;
+  }
+  return deleteLayersFrb(app, ui, layers);
 }
 
 /// Paste for the `Mod+V` chord: a panel holding keyframes takes it first
