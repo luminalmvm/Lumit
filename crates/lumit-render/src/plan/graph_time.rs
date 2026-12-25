@@ -204,6 +204,7 @@ fn comp_jobs(ctx: &PlanContext<'_>, want: &Wanted, jobs: &mut Vec<CompJob>) {
     let between: Vec<f64> = mixed.map(|(at, _)| at.t).collect();
     let ctx = &PlanContext {
         between: &between,
+        ahead: &[],
         inputs: None,
         ..*ctx
     };
@@ -232,6 +233,7 @@ fn file_job(ctx: &PlanContext<'_>, want: &Wanted, native: bool) -> Option<CompJo
         flow: None,
         temporal: Vec::new(),
         flow_neighbours: Vec::new(),
+        share: 1.0,
         slate: true,
         shutter: Vec::new(),
         shutter_flow: None,

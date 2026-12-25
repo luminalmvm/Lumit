@@ -604,6 +604,17 @@ pub fn nearest_frame(source_time: f64, fps: f64) -> f64 {
     (source_time * fps + HALF_WAY).round()
 }
 
+#[must_use]
+pub fn measured_frame(from: usize, moved: f64, frames: usize) -> (usize, f32) {
+    if !moved.is_finite() || moved.abs() < HALF_WAY {
+        return (from, 1.0);
+    }
+    let steps = moved.abs().round().max(1.0);
+    let to = from as f64 + steps * moved.signum();
+    let to = to.clamp(0.0, frames.saturating_sub(1) as f64) as usize;
+    (to, (moved.abs() / steps) as f32)
+}
+
 /// Which source frame(s) show `source_time` seconds of footage at `fps` over
 /// `frames` frames. Nearest → `(frame, None)`. Blend → `(floor, Some((ceil,
 /// weight)))` where `weight` is how far past `floor` the moment sits (0 at the
@@ -653,6 +664,19 @@ pub fn frame_pick(
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn motion_is_measured_a_whole_frame_or_more_along() {
+        assert_eq!(measured_frame(5, 1.0, 100), (6, 1.0));
+        assert_eq!(measured_frame(5, 0.25, 100), (6, 0.25));
+        assert_eq!(measured_frame(5, -0.5, 100), (4, 0.5));
+        assert_eq!(measured_frame(5, 1.5, 100), (7, 0.75));
+        assert_eq!(measured_frame(5, -2.0, 100), (3, 1.0));
+        assert_eq!(measured_frame(5, 0.0, 100), (5, 1.0));
+        assert_eq!(measured_frame(99, 1.0, 100), (99, 1.0));
+        assert_eq!(measured_frame(0, -1.0, 100), (0, 1.0));
+        assert_eq!(measured_frame(0, f64::NAN, 0), (0, 1.0));
+    }
 
     #[test]
     fn a_dissolve_mixes_evenly_and_a_lone_fade_goes_to_transparent() {

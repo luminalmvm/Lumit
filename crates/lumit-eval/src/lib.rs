@@ -58,6 +58,7 @@ pub mod matte;
 mod model;
 pub mod moments;
 mod motion_blur;
+mod moved_key;
 mod orient;
 mod overlap_key;
 mod paint_key;

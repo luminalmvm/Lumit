@@ -176,3 +176,39 @@ fn accumulation_on_a_precomp_keys_the_mix_of_footage_frames_inside_it() {
     let blurred = comp_with(vec![pre]);
     assert_ne!(named(&blurred, 2.1), named(&blurred, 2.3));
 }
+
+#[test]
+fn a_repeated_frame_and_a_held_one_have_two_names_under_motion_blur() {
+    let mut clip = text_layer("", 0.0, 10.0, 0.0);
+    clip.kind = LayerKind::Footage {
+        item: Uuid::now_v7(),
+    };
+    clip.retime = Some(linear_retime(&[(0.0, 0.0), (4.0, 0.004), (8.0, 0.004)]));
+    let nested = comp_with(vec![clip.clone()]);
+    let mut doc = Document::new();
+    let pre = precomp_layer(nested.id);
+    doc.items.push(ProjectItem::Composition(nested.into()));
+    let mut adjust = text_layer("", 0.0, 10.0, 0.0);
+    adjust.kind = LayerKind::Adjustment;
+    for name in ["motion_blur", "datamosh"] {
+        let wear = |mut l: Layer| {
+            let effect = lumit_core::fx::builtins::instantiate(name).unwrap();
+            l.effects.push(effect);
+            l
+        };
+        let worn = [
+            vec![wear(clip.clone())],
+            vec![wear(pre.clone())],
+            vec![wear(adjust.clone()), clip.clone()],
+            vec![wear(adjust.clone()), pre.clone()],
+        ];
+        for (which, layers) in worn.into_iter().enumerate() {
+            let mut comp = comp_with(layers);
+            let (moving, held) = (key(&doc, &comp, 2.0), key(&doc, &comp, 6.0));
+            assert_ne!(moving, held, "{name}, set-up {which}");
+            assert_eq!(moving, key(&doc, &comp, 3.0));
+            comp.layers[0].effects.clear();
+            assert_eq!(key(&doc, &comp, 2.0), key(&doc, &comp, 6.0));
+        }
+    }
+}

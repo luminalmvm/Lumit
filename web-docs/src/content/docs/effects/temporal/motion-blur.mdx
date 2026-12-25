@@ -19,6 +19,10 @@ This effect measures where every pixel moved between one frame and the next, and
 smears each one along its own path. The frames it measures are the layer as placed by its
 transform and its parents, with the effects above Motion blur.
 
+A clip that shows a frame more than once, because it is slowed or has fewer frames a second
+than the composition, is measured to its next different frame, so every copy blurs alike. With
+Flow the blur follows the slowed movement. A frozen clip has no blur of its own.
+
 On an adjustment layer it measures everything below it. On an adjustment layer with
 [Datamosh](/effects/distortion/datamosh/) as well, each effect takes its own measurement at
 a cut.

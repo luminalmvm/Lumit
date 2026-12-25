@@ -66,10 +66,10 @@ pub struct CompJob {
     /// deduplicated: the decode worker measures the dense motion from this frame
     /// to the neighbour at each offset (already fetched via `temporal`) and
     /// stamps them onto [`CompLayerPixels::flow_fields`]. Empty for a stack that
-    /// consumes no flow. See [`lumit_core::fx::temporal::stack_flow_wants`] - a list
-    /// rather than the one slot it used to be. Beside each offset, how its
-    /// consumers want the field handed over.
+    /// consumes no flow. See [`lumit_core::fx::temporal::stack_flow_wants`].
+    /// Beside each offset, how its consumers want the field handed over.
     pub flow_neighbours: Vec<(i32, lumit_core::fx::temporal::FlowWant)>,
+    pub share: f32,
     /// The file could not be found (docs/07 §3.3): the worker synthesises the
     /// test-bar slate at the layer's size instead of decoding, so a comp with
     /// missing footage shows unmistakably-absent bars rather than silent
@@ -139,7 +139,7 @@ pub enum FlowFieldData {
     /// way there. At the layer's decoded size for a consumer that wants it
     /// there, otherwise at the size it was measured at.
     Measured(Arc<lumit_flow::chain::Leg>),
-    From(Arc<Vec<u8>>),
+    From(Arc<Vec<u8>>, f32),
 }
 
 pub struct CompLayerPixels {
@@ -265,7 +265,7 @@ fn weigh(layers: &[CompLayerPixels]) -> u64 {
         for (_, field) in &layer.flow_fields {
             let (at, bytes) = match field {
                 FlowFieldData::Measured(leg) => (Arc::as_ptr(leg).cast(), leg.texels.len() * 4),
-                FlowFieldData::From(rgba) => (Arc::as_ptr(rgba).cast(), rgba.len()),
+                FlowFieldData::From(rgba, _) => (Arc::as_ptr(rgba).cast(), rgba.len()),
             };
             if seen.insert(at) {
                 total = total.saturating_add(bytes as u64);

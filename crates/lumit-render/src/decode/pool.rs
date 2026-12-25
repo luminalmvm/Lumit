@@ -441,7 +441,7 @@ fn combine_pair(
     flow: Option<&lumit_core::retime::FlowParams>,
     stood_in: u64,
 ) -> Result<Arc<Vec<u8>>, String> {
-    let Some((ceil, w)) = blend else {
+    let Some((ceil, w)) = blend.filter(|&(ceil, _)| ceil != a.frame) else {
         return Ok(a.rgba);
     };
     let req2 = Request {

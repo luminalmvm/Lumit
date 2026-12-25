@@ -93,7 +93,7 @@ fn a_measurement_kept_on_the_card_is_the_processors() {
         assert!(c.iter().any(|c| *c < 0.5), "some of it is uncertain");
         for turned in [false, true] {
             let sign = if turned { -1.0 } else { 1.0 };
-            let field = engine.field_texture(&ctx, &a, &b, &set, turned).unwrap();
+            let field = engine.field_texture(&ctx, &a, &b, &set, sign).unwrap();
             let off = apart(&read(&ctx, &field), |i| [u[i] * sign, v[i] * sign, c[i]]);
             assert!(off < 1e-3, "the field is {off} from the processor's");
         }
@@ -107,7 +107,7 @@ fn a_measurement_kept_on_the_card_is_the_processors() {
         }
     }
     let still = engine
-        .field_texture(&ctx, &a, &a, &FlowSettings::default(), false)
+        .field_texture(&ctx, &a, &a, &FlowSettings::default(), 1.0)
         .unwrap();
     assert_eq!(apart(&read(&ctx, &still), |_| [0.0, 0.0, 1.0]), 0.0);
 }

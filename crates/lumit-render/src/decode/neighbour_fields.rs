@@ -99,15 +99,19 @@ pub(super) fn neighbour_fields(
             .map_or(job.source_frame, |(_, f)| *f);
         let repeated = seen.contains(&nb);
         seen.push(nb);
+        let share = if offset == 1 { job.share } else { 1.0 };
         let field = match want {
             FlowWant::Still if repeated => continue,
             FlowWant::Measured if repeated => continue,
             FlowWant::Still => Arc::new(Leg::from_planes(&[0.0], &[0.0], &[1.0], 1, 1)),
             FlowWant::Full if gpu.is_some() && lumit_gpu::device::wait_here().is_ok() => {
-                out.push((offset, FlowFieldData::From(Arc::clone(&px.rgba))));
+                out.push((offset, FlowFieldData::From(Arc::clone(&px.rgba), share)));
                 continue;
             }
-            FlowWant::Full => full(flow_engine, flow_cache, gpu, job, px, other, nb)?,
+            FlowWant::Full => {
+                let field = full(flow_engine, flow_cache, gpu, job, px, other, nb)?;
+                field.scaled(share).map_or(field, Arc::new)
+            }
             FlowWant::Measured => {
                 let side = if offset > 0 { &mut ahead } else { &mut behind };
                 let (from, from_px) = match side.as_ref() {

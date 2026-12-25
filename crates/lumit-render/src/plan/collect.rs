@@ -1,6 +1,6 @@
 use super::{
-    collect_comp_jobs, comp_clips, fit_texture, graph_time, media_source, moment_filed, moments,
-    outside::outside_frame, puppet_reference, rebuild_offsets, PlanContext,
+    ahead, collect_comp_jobs, comp_clips, fit_texture, graph_time, media_source, moment_filed,
+    moments, outside::outside_frame, puppet_reference, rebuild_offsets, PlanContext,
 };
 use crate::decode::{CompJob, Cut};
 use crate::overlap::under_incoming;
@@ -96,6 +96,7 @@ pub(super) fn walk(
     // asked of the same code, so its footage is fetched at every one of them.
     // Gathered before the walk, which plans the graphs a layer applies too.
     let mut between = ctx.between.to_vec();
+    let mut measured = ctx.ahead.to_vec();
     let mut clone_moments: Vec<(Uuid, Moment)> = comp
         .layers
         .iter()
@@ -154,6 +155,10 @@ pub(super) fn walk(
         );
         if l.is_adjustment() {
             rebuilt.extend(own);
+        } else if l.switches.visible && !l.audio_only {
+            measured.extend(lumit_core::fx::follow::measured_times(
+                doc, comp, &clocks, dressed, t,
+            ));
         }
         if l.is_adjustment()
             && l.switches.visible
@@ -170,11 +175,10 @@ pub(super) fn walk(
                     lumit_core::time::frames_on(t, o, comp_dt),
                 )
             };
-            rebuilt.extend(
-                rebuild_offsets(dressed, lt, comp_dt, crosses)
-                    .into_iter()
-                    .map(|(o, _)| Moment::plain(lumit_core::time::frames_on(t, o, comp_dt))),
-            );
+            let offsets = rebuild_offsets(dressed, lt, comp_dt, crosses);
+            let at = |o: &(i32, _)| Moment::plain(lumit_core::time::frames_on(t, o.0, comp_dt));
+            measured.extend(offsets.iter().filter(|o| ahead::measures(o)).map(at));
+            rebuilt.extend(offsets.iter().map(at));
         }
     }
     // Posterize Time (docs/08 §3.25, FX-1): a layer covered by a live
@@ -206,6 +210,7 @@ pub(super) fn walk(
     }
     let ctx = &PlanContext {
         between: &between,
+        ahead: &measured,
         ..*ctx
     };
     // A layer out of its span now may be in it at one of those moments: a
@@ -351,26 +356,7 @@ pub(super) fn walk(
             .shaders
             .filter(|_| layer.switches.fx && !layer.effects.is_empty())
         {
-            use lumit_core::fx::effects::custom_shader;
-            let mut sources = batch.get();
-            for e in &layer.effects {
-                if sources[1].is_some() {
-                    break;
-                }
-                if !e.enabled
-                    || e.effect.match_name != "custom_shader"
-                    || custom_shader::graph_of(e).is_some()
-                {
-                    continue;
-                }
-                if let Some(program) = custom_shader::program_of(e) {
-                    let source = program.assembled.as_str();
-                    if sources[0] != Some(source) {
-                        sources[usize::from(sources[0].is_some())] = Some(source);
-                        batch.set(sources);
-                    }
-                }
-            }
+            batch.add_effects(&layer.effects);
         }
         match &layer.kind {
             // No footage source to decode (an adjustment layer processes
@@ -454,6 +440,7 @@ pub(super) fn walk(
                         flow,
                         temporal: Vec::new(),
                         flow_neighbours: Vec::new(),
+                        share: 1.0,
                         slate: false,
                         channels: lumit_core::fx::temporal::stack_extracted_channels(
                             &layer.effects,
@@ -531,11 +518,19 @@ pub(super) fn walk(
                 let drawn = !seen.is_adjustment() && crate::overlap::drawn(doc, seen, shown);
                 let drawn_now = drawn && sample_times[idx] == t;
                 let own = crate::overlap::neighbours(doc, seen, &clocks, t, comp_dt);
-                let own = own.into_iter().filter(|_| drawn_now);
-                moments.extend(own.map(|(o, _)| {
-                    let at = lt_of(o);
-                    (clocks.filed_at(layer.id, t, o), at, whole)
-                }));
+                let own: Vec<_> = own.into_iter().filter(|_| drawn_now).collect();
+                let own_filed = |o: i32| clocks.filed_at(layer.id, t, o);
+                moments.extend(own.iter().map(|&(o, _)| (own_filed(o), lt_of(o), whole)));
+                let theirs = others.iter().filter(|m| ctx.ahead.contains(m));
+                let theirs = theirs.map(|m| {
+                    (
+                        moment_filed(m, filed, comp_dt),
+                        clocks.local_time_at(layer, m),
+                    )
+                });
+                let ours = own.iter().filter(|o| ahead::measures(o));
+                let ours = ours.map(|&(o, _)| (own_filed(o), lt_of(o)));
+                let (ahead_at, ahead_lt): (Vec<f64>, Vec<f64>) = theirs.chain(ours).unzip();
                 let apart = match shown {
                     Shown::Two {
                         outgoing, incoming, ..
@@ -545,10 +540,11 @@ pub(super) fn walk(
                 let own_of = |clip: &Clip| {
                     crate::overlap::own_neighbours(doc, seen, clip, &clocks, t, comp_dt)
                 };
-                let own_at = |clip: &Clip| {
+                let own_at = |clip: &Clip, all: bool| {
                     let own = apart.into_iter().flatten().filter(|c| c.id == clip.id);
-                    let own = own.flat_map(own_of).map(|(o, _)| lt_of(o));
-                    own.collect::<Vec<f64>>()
+                    let own = own.flat_map(own_of);
+                    let own = own.filter(|o| all || ahead::measures(o));
+                    own.map(|(o, _)| lt_of(o)).collect::<Vec<f64>>()
                 };
                 let showing = |lt: f64| match lumit_core::sequence::shown_at(clips, lt) {
                     Shown::Nothing => [None, None],
@@ -563,25 +559,29 @@ pub(super) fn walk(
                 for clip in showing(lt).into_iter().chain(at_moments).flatten() {
                     if !planned.contains(&clip.id) {
                         planned.push(clip.id);
-                        let at = [&times_at[..], &own_at(clip)].concat();
+                        let at = [&times_at[..], &own_at(clip, true)].concat();
+                        let ahead = [&ahead_lt[..], &own_at(clip, false)].concat();
+                        let at = (&at[..], &ahead[..]);
                         let times = ((t, sample_times[idx], lt), &opened[idx][..]);
                         let filed = ctx.filed.or((sample_times[idx] != t).then_some(t));
                         let ctx = &PlanContext { filed, ..*ctx };
-                        comp_clips::plan(ctx, comp, layer, clip, times, &at, jobs, visited);
+                        comp_clips::plan(ctx, comp, layer, clip, times, at, jobs, visited);
                     }
                 }
                 let mut live = shown_job(shown, lt, None);
                 if let (Some(job), [Some(outgoing), Some(incoming)]) = (live.as_mut(), apart) {
                     let own = |job: &mut CompJob, clip: &Clip| {
-                        for (o, _) in own_of(clip) {
-                            let at = lt_of(o);
-                            if let Some(n) = footage_job(clip, at, whole) {
-                                job.temporal.push((o, n.source_frame));
-                            }
-                        }
                         let stack = lumit_core::sequence::transition::stack_of(doc, seen, clip);
                         job.flow_neighbours =
                             lumit_core::fx::temporal::stack_flow_wants(&stack, true);
+                        for (o, _) in own_of(clip) {
+                            let at = lt_of(o);
+                            if let Some(n) = footage_job(clip, at, whole) {
+                                let read = (o, n.source_frame);
+                                let one = std::slice::from_ref(clip);
+                                ahead::clip_neighbour(ctx, one, (lt, at), job, read);
+                            }
+                        }
                     };
                     let footage = matches!(incoming.source, ClipSource::Footage(_));
                     own(job, if footage { incoming } else { outgoing });
@@ -628,17 +628,18 @@ pub(super) fn walk(
                         lt / comp_dt,
                         1.0 / comp_dt,
                     );
+                    job.flow_neighbours = flow_neighbours.clone();
                     for o in window.into_iter().filter(|&o| o != 0) {
                         let at = lumit_core::time::frames_on(lt, o, comp_dt);
                         match clip_job(at, whole) {
                             Some(n) if n.item == job.item && n.cuts.is_empty() && !other(at) => {
-                                job.temporal.push((o, n.source_frame));
+                                let read = (o, n.source_frame);
+                                ahead::clip_neighbour(ctx, clips, (lt, at), &mut job, read);
                             }
                             Some(n) => job.cuts.push(Cut::Neighbour(o, n)),
                             None => {}
                         }
                     }
-                    job.flow_neighbours = flow_neighbours.clone();
                 }
                 // And the layer at each of those moments: the clip live then,
                 // or nothing in a gap.
@@ -646,7 +647,17 @@ pub(super) fn walk(
                     let bits = offset.to_bits();
                     let filed = |c: &Cut| matches!(c, Cut::Moment(o, _) if o.to_bits() == bits);
                     if offset != 0.0 && !job.cuts.iter().any(filed) {
-                        job.cuts.push(Cut::Moment(offset, clip_job(at, pick)));
+                        let ahead = ahead_at.iter().any(|o| o.to_bits() == bits);
+                        let pick = if ahead && job.flow.is_some() {
+                            mixed
+                        } else {
+                            pick
+                        };
+                        let mut then = clip_job(at, pick);
+                        if let Some(then) = then.as_mut().filter(|_| ahead) {
+                            ahead::clip_moment(ctx, clips, (lt, at), then);
+                        }
+                        job.cuts.push(Cut::Moment(offset, then));
                     }
                 }
                 jobs.push(job);
@@ -709,7 +720,7 @@ pub(super) fn walk(
                     // map the way `st` did.
                     let within = (comp, layer, nested);
                     let others = (&others[..], &opened[idx][..]);
-                    let (mut nested_moments, between) = if live {
+                    let (mut nested_moments, between, measured) = if live {
                         moments::of_nested(ctx, within, &clocks, (t, lt, st), others, collapsed)
                     } else if sampled[idx].hold == Some(Hold::Own) {
                         moments::of_held_nested(ctx, within, &clocks, (t, lt, st), others)
@@ -754,6 +765,7 @@ pub(super) fn walk(
                     let inner = PlanContext {
                         chain: &chain,
                         between: &between,
+                        ahead: &measured,
                         inputs: Some(&handed),
                         filed: (!live || ctx.filed.is_some()).then(frame_st),
                         ..inner
@@ -816,6 +828,7 @@ pub(super) fn walk(
                         flow: None,
                         temporal: Vec::new(),
                         flow_neighbours: Vec::new(),
+                        share: 1.0,
                         slate: true,
                         channels: None,
                         shutter: Vec::new(),
@@ -894,31 +907,11 @@ pub(super) fn walk(
                 // mapped through the retime like the primary frame. Empty
                 // unless the stack actually reads other frames, so a plain
                 // footage layer decodes exactly one frame.
-                let temporal = if lumit_core::fx::temporal::stack_is_temporal(
-                    &layer.effects,
-                    layer.switches.fx,
-                ) {
-                    let comp_dt = 1.0 / comp.frame_rate.fps().max(1.0);
-                    // Asked at the layer's frame, the unit a plugin counts
-                    // in, and the same number the frame key asks at.
-                    lumit_core::fx::temporal::stack_temporal_window(
-                        &layer.effects,
-                        layer.switches.fx,
-                        lt / comp_dt,
-                        1.0 / comp_dt,
-                    )
-                    .into_iter()
-                    .filter(|&o| o != 0)
-                    .map(|o| {
-                        let nst = layer.source_time_at(lt + f64::from(o) * comp_dt);
-                        let (nf, _) =
-                            lumit_core::pixels::frame_pick(nst, fps, src_frames, false, None);
-                        (o, nf)
-                    })
-                    .collect()
-                } else {
-                    Vec::new()
-                };
+                let comp_dt = 1.0 / comp.frame_rate.fps().max(1.0);
+                let rate = (fps, src_frames);
+                let (temporal, share) =
+                    ahead::neighbours(layer, (lt, comp_dt), &flow_neighbours, source_frame, rate);
+                let share = if flow.is_some() { share } else { 1.0 };
                 // Accumulation motion blur above this layer (docs/08 §3.26):
                 // the clip at each moment of the open shutter, so the
                 // sub-frame re-renders smear footage motion and not only
@@ -944,9 +937,20 @@ pub(super) fn walk(
                     })
                     .collect();
                 // And the clip at each moment it is built again at.
+                let measured = others
+                    .iter()
+                    .filter(|m| flow.is_none() && ctx.ahead.contains(m));
+                let measured = measured.map(|m| {
+                    (
+                        moment_filed(m, filed, comp_dt),
+                        clocks.local_time_at(layer, m),
+                    )
+                });
+                ahead::push_moments(&mut shutter, (layer, lt), measured, (fps, src_frames));
                 let above = others.iter().map(|m| {
                     let at = clocks.local_time_at(layer, m);
-                    let mixed = moments::mixes(ctx.between, m);
+                    let ahead = flow.is_some() && ctx.ahead.contains(m);
+                    let mixed = ahead || moments::mixes(ctx.between, m);
                     (moment_filed(m, filed, comp_dt), at, mixed)
                 });
                 puppet_reference::push_layer_moments(
@@ -980,6 +984,7 @@ pub(super) fn walk(
                     // in `temporal`) — one entry each when both are live,
                     // since they want opposite directions.
                     flow_neighbours,
+                    share,
                     slate: false,
                     channels: lumit_core::fx::temporal::stack_extracted_channels(
                         &layer.effects,

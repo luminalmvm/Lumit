@@ -46,6 +46,7 @@ fn a_float_plates_motion_is_measured_on_its_floats() {
         flow: None,
         temporal: vec![(1, 1)],
         flow_neighbours: vec![(1, lumit_core::fx::temporal::FlowWant::Full)],
+        share: 1.0,
         slate: false,
         channels: None,
         shutter: Vec::new(),

@@ -91,7 +91,9 @@ impl super::Realiser<'_> {
                 1,
                 1,
             )),
-            FlowWant::Measured | FlowWant::Full => self.measure_flow(now, then, turned),
+            FlowWant::Measured | FlowWant::Full => {
+                self.measure_flow(now, then, if turned { -1.0 } else { 1.0 })
+            }
         }
     }
 
@@ -234,6 +236,7 @@ impl Kept {
 
 struct KeptField {
     between: [wgpu::Texture; 2],
+    share: f32,
     field: wgpu::Texture,
     _held: lumit_budget::Reservation,
     used: u64,
@@ -318,10 +321,11 @@ impl NeighbourTextures {
 
     pub(super) fn field(
         &mut self,
-        now: &wgpu::Texture,
-        then: &wgpu::Texture,
+        (now, then): (&wgpu::Texture, &wgpu::Texture),
+        share: f32,
     ) -> Option<wgpu::Texture> {
-        let mut fields = self.fields.iter_mut();
+        let same = |f: &&mut KeptField| f.share.to_bits() == share.to_bits();
+        let mut fields = self.fields.iter_mut().filter(same);
         let f = fields.find(|f| f.between[0] == *now && f.between[1] == *then)?;
         f.used = self.frame;
         Some(f.field.clone())
@@ -331,7 +335,7 @@ impl NeighbourTextures {
         &mut self,
         ctx: &lumit_gpu::GpuContext,
         between: [&wgpu::Texture; 2],
-        field: &wgpu::Texture,
+        (field, share): (&wgpu::Texture, f32),
     ) {
         let kept = |t: &&wgpu::Texture| self.kept.iter().any(|k| k.picture == **t);
         if !between.iter().all(kept) || ctx.vram_pressure().should_trim() {
@@ -341,6 +345,7 @@ impl NeighbourTextures {
         if let Some(held) = ctx.ledger().try_reserve(lumit_budget::Tier::Vram, bytes) {
             self.fields.push(KeptField {
                 between: between.map(Clone::clone),
+                share,
                 field: field.clone(),
                 _held: held,
                 used: self.frame,

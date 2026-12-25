@@ -46,6 +46,19 @@ impl Leg {
     }
 
     #[must_use]
+    pub fn scaled(&self, by: f32) -> Option<Self> {
+        if by == 1.0 {
+            return None;
+        }
+        let mut out = self.clone();
+        for t in out.texels.chunks_exact_mut(4) {
+            t[0] *= by;
+            t[1] *= by;
+        }
+        Some(out)
+    }
+
+    #[must_use]
     pub fn bytes(&self) -> usize {
         self.texels.len() * 4 + 32
     }

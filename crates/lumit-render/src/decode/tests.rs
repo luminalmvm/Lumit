@@ -138,6 +138,7 @@ fn an_export_refuses_the_frame_a_model_would_not_paint() {
         }),
         temporal: Vec::new(),
         flow_neighbours: Vec::new(),
+        share: 1.0,
         slate: false,
         channels: None,
         shutter: Vec::new(),

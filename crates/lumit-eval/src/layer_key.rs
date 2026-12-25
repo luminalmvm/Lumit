@@ -233,6 +233,18 @@ pub(super) fn feed_layer_clocked(
         // there. Two times that share this frame and not the one before it
         // are then two names.
         let comp_dt = 1.0 / comp.frame_rate.fps().max(1.0);
+        for o in crate::moved_key::sides(layer) {
+            h.update(b"moved/");
+            if layer.is_adjustment() {
+                let then = lumit_core::time::frames_on(t, o, comp_dt);
+                let own = comp.layers.iter().position(|l| l.id == layer.id);
+                let below = own.map_or(&[][..], |i| &comp.layers[i + 1..]);
+                crate::moved_key::feed_layers(h, doc, comp, below, (t, then), visited);
+            } else {
+                let then = lt + f64::from(o) * comp_dt;
+                crate::moved_key::feed_layer(h, doc, layer, (lt, then), visited);
+            }
+        }
         let window = || {
             lumit_core::fx::temporal::stack_temporal_window(
                 &layer.effects,

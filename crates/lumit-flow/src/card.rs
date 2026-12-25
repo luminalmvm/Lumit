@@ -428,9 +428,9 @@ impl FlowEngine {
         a: &wgpu::Texture,
         b: &wgpu::Texture,
         set: &FlowSettings,
-        turned: bool,
+        scale: f32,
     ) -> Option<wgpu::Texture> {
-        let made = self.gpu.as_mut()?.field_texture(ctx, a, b, set, turned);
+        let made = self.gpu.as_mut()?.field_texture(ctx, a, b, set, scale);
         self.kept(made)
     }
 
@@ -464,7 +464,7 @@ impl crate::gpu::GpuFlow {
         a: &wgpu::Texture,
         b: &wgpu::Texture,
         set: &FlowSettings,
-        turned: bool,
+        scale: f32,
     ) -> Result<wgpu::Texture, FlowError> {
         let (w, h) = (a.width(), a.height());
         let still = a == b;
@@ -473,12 +473,11 @@ impl crate::gpu::GpuFlow {
             return Ok(same_everywhere(ctx, [0.0, 0.0, trust, 0.0], w, h));
         };
         let out = lumit_gpu::fx::common::flow_texture(ctx, w, h);
-        let sign = if turned { -1.0 } else { 1.0 };
         let lumas = self.luma_binds(a, b, size)?;
         let missing = || FlowError::Pipeline("plan missing".into());
         let (p, plan) = self.card()?;
         let write = plan
-            .write(ctx, p, 0, (&out, sign, still), Some(a))
+            .write(ctx, p, 0, (&out, scale, still), Some(a))
             .ok_or_else(missing)?;
         let mut encoder = ctx.encoder("flow-field");
         if !still {
