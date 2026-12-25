@@ -358,7 +358,7 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
             String? kind, bool linked)?
         transitionAt,
     TResult Function(UuidValue clip, bool endEdge, int frames, String? kind,
-            int? look, bool linked)?
+            int? look, String? settings, bool linked)?
         transitionKind,
     TResult Function(UuidValue clip, bool into, bool linked,
             BridgeClipFadeShape? outgoing, BridgeClipFadeShape? incoming)?
@@ -420,7 +420,7 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
             _that.layers, _that.frame, _that.frames, _that.kind, _that.linked);
       case BridgeSelectionEdit_TransitionKind() when transitionKind != null:
         return transitionKind(_that.clip, _that.endEdge, _that.frames,
-            _that.kind, _that.look, _that.linked);
+            _that.kind, _that.look, _that.settings, _that.linked);
       case BridgeSelectionEdit_FadeCurve() when fadeCurve != null:
         return fadeCurve(_that.clip, _that.into, _that.linked, _that.outgoing,
             _that.incoming);
@@ -500,7 +500,7 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
             String? kind, bool linked)
         transitionAt,
     required TResult Function(UuidValue clip, bool endEdge, int frames,
-            String? kind, int? look, bool linked)
+            String? kind, int? look, String? settings, bool linked)
         transitionKind,
     required TResult Function(UuidValue clip, bool into, bool linked,
             BridgeClipFadeShape? outgoing, BridgeClipFadeShape? incoming)
@@ -564,7 +564,7 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
             _that.layers, _that.frame, _that.frames, _that.kind, _that.linked);
       case BridgeSelectionEdit_TransitionKind():
         return transitionKind(_that.clip, _that.endEdge, _that.frames,
-            _that.kind, _that.look, _that.linked);
+            _that.kind, _that.look, _that.settings, _that.linked);
       case BridgeSelectionEdit_FadeCurve():
         return fadeCurve(_that.clip, _that.into, _that.linked, _that.outgoing,
             _that.incoming);
@@ -638,7 +638,7 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
             String? kind, bool linked)?
         transitionAt,
     TResult? Function(UuidValue clip, bool endEdge, int frames, String? kind,
-            int? look, bool linked)?
+            int? look, String? settings, bool linked)?
         transitionKind,
     TResult? Function(UuidValue clip, bool into, bool linked,
             BridgeClipFadeShape? outgoing, BridgeClipFadeShape? incoming)?
@@ -699,7 +699,7 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
             _that.layers, _that.frame, _that.frames, _that.kind, _that.linked);
       case BridgeSelectionEdit_TransitionKind() when transitionKind != null:
         return transitionKind(_that.clip, _that.endEdge, _that.frames,
-            _that.kind, _that.look, _that.linked);
+            _that.kind, _that.look, _that.settings, _that.linked);
       case BridgeSelectionEdit_FadeCurve() when fadeCurve != null:
         return fadeCurve(_that.clip, _that.into, _that.linked, _that.outgoing,
             _that.incoming);
@@ -1437,6 +1437,7 @@ class BridgeSelectionEdit_TransitionKind extends BridgeSelectionEdit {
       required this.frames,
       this.kind,
       this.look,
+      this.settings,
       required this.linked})
       : super._();
 
@@ -1445,6 +1446,7 @@ class BridgeSelectionEdit_TransitionKind extends BridgeSelectionEdit {
   final int frames;
   final String? kind;
   final int? look;
+  final String? settings;
   final bool linked;
 
   /// Create a copy of BridgeSelectionEdit
@@ -1466,16 +1468,18 @@ class BridgeSelectionEdit_TransitionKind extends BridgeSelectionEdit {
             (identical(other.frames, frames) || other.frames == frames) &&
             (identical(other.kind, kind) || other.kind == kind) &&
             (identical(other.look, look) || other.look == look) &&
+            (identical(other.settings, settings) ||
+                other.settings == settings) &&
             (identical(other.linked, linked) || other.linked == linked));
   }
 
   @override
-  int get hashCode =>
-      Object.hash(runtimeType, clip, endEdge, frames, kind, look, linked);
+  int get hashCode => Object.hash(
+      runtimeType, clip, endEdge, frames, kind, look, settings, linked);
 
   @override
   String toString() {
-    return 'BridgeSelectionEdit.transitionKind(clip: $clip, endEdge: $endEdge, frames: $frames, kind: $kind, look: $look, linked: $linked)';
+    return 'BridgeSelectionEdit.transitionKind(clip: $clip, endEdge: $endEdge, frames: $frames, kind: $kind, look: $look, settings: $settings, linked: $linked)';
   }
 }
 
@@ -1493,6 +1497,7 @@ abstract mixin class $BridgeSelectionEdit_TransitionKindCopyWith<$Res>
       int frames,
       String? kind,
       int? look,
+      String? settings,
       bool linked});
 }
 
@@ -1513,6 +1518,7 @@ class _$BridgeSelectionEdit_TransitionKindCopyWithImpl<$Res>
     Object? frames = null,
     Object? kind = freezed,
     Object? look = freezed,
+    Object? settings = freezed,
     Object? linked = null,
   }) {
     return _then(BridgeSelectionEdit_TransitionKind(
@@ -1536,6 +1542,10 @@ class _$BridgeSelectionEdit_TransitionKindCopyWithImpl<$Res>
           ? _self.look
           : look // ignore: cast_nullable_to_non_nullable
               as int?,
+      settings: freezed == settings
+          ? _self.settings
+          : settings // ignore: cast_nullable_to_non_nullable
+              as String?,
       linked: null == linked
           ? _self.linked
           : linked // ignore: cast_nullable_to_non_nullable

@@ -5,7 +5,11 @@
 
 import '../api.dart';
 import '../frb_generated.dart';
+import 'effect.dart';
+import 'effect/dynamic_side.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'package:uuid/uuid.dart';
+import 'template/library.dart';
 
 // These functions are ignored because they are not marked as `pub`: `folder_of`, `folders_under`, `group_folder`, `group_of`, `import_ffx_into`, `is_plain_name`, `move_to`, `same_effects`, `shipped_dir`, `write_ffx_as_lumfx`
 
@@ -32,3 +36,58 @@ void deletePresetGroup({required String group}) =>
 /// `group` is empty. Refused when a preset of the same file name is there.
 void movePreset({required String path, required String group}) =>
     BridgeLib.instance.api.crateApiPresetsMovePreset(path: path, group: group);
+
+Future<List<String?>> movePresetFiles(
+        {required List<String> paths, required String group}) =>
+    BridgeLib.instance.api
+        .crateApiPresetsMovePresetFiles(paths: paths, group: group);
+
+Future<BridgePresetIndex> presetIndex() =>
+    BridgeLib.instance.api.crateApiPresetsPresetIndex();
+
+Future<String> encodePresetValues({required List<BridgeScalar> values}) =>
+    BridgeLib.instance.api.crateApiPresetsEncodePresetValues(values: values);
+
+Future<List<BridgeScalar>> decodePresetValues(
+        {required String text, required BridgeRational at}) =>
+    BridgeLib.instance.api
+        .crateApiPresetsDecodePresetValues(text: text, at: at);
+
+class BridgePresetIndex {
+  final List<BridgePresetInfo> effects;
+  final List<String> groups;
+  final List<BridgePresetInfo> nodes;
+  final List<BridgePresetInfo> graphs;
+  final List<BridgeLibraryTemplate> templates;
+  final String? root;
+
+  const BridgePresetIndex({
+    required this.effects,
+    required this.groups,
+    required this.nodes,
+    required this.graphs,
+    required this.templates,
+    this.root,
+  });
+
+  @override
+  int get hashCode =>
+      effects.hashCode ^
+      groups.hashCode ^
+      nodes.hashCode ^
+      graphs.hashCode ^
+      templates.hashCode ^
+      root.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgePresetIndex &&
+          runtimeType == other.runtimeType &&
+          effects == other.effects &&
+          groups == other.groups &&
+          nodes == other.nodes &&
+          graphs == other.graphs &&
+          templates == other.templates &&
+          root == other.root;
+}

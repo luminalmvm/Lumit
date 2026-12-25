@@ -277,6 +277,7 @@ class BridgeTranscribeOptions {
   /// Nought tells speakers apart by ear, one puts every word to one
   /// speaker, more puts them to that many.
   final int speakers;
+  final bool? separateOverlap;
 
   /// Which audio stream of each file to hear, or `None` for its first.
   final int? stream;
@@ -300,6 +301,7 @@ class BridgeTranscribeOptions {
     this.end,
     required this.language,
     required this.speakers,
+    this.separateOverlap,
     this.stream,
     required this.translate,
     required this.speakerName,
@@ -315,6 +317,7 @@ class BridgeTranscribeOptions {
       end.hashCode ^
       language.hashCode ^
       speakers.hashCode ^
+      separateOverlap.hashCode ^
       stream.hashCode ^
       translate.hashCode ^
       speakerName.hashCode ^
@@ -332,6 +335,7 @@ class BridgeTranscribeOptions {
           end == other.end &&
           language == other.language &&
           speakers == other.speakers &&
+          separateOverlap == other.separateOverlap &&
           stream == other.stream &&
           translate == other.translate &&
           speakerName == other.speakerName &&
@@ -375,6 +379,7 @@ enum BridgeTranscribeStage {
 
   /// Telling the voices apart.
   speakers,
+  separating,
 
   /// One file finished and landed.
   done,

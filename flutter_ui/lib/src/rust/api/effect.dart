@@ -20,7 +20,7 @@ import 'shape.dart';
 part 'effect.freezed.dart';
 
 // These functions are ignored because they are not marked as `pub`: `bridge_unit`, `core_unit`, `document_for`, `presets_in`, `read_instance_info`, `with_live_inputs`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 List<BridgeEffectInfo> listEffects() =>
     BridgeLib.instance.api.crateApiEffectListEffects();
@@ -465,6 +465,47 @@ abstract class BridgeEffectInstance implements RustOpaqueInterface {
   /// commit that would undo to itself. Rows the document already holds are
   /// untouched: their values are the document's, not the source's defaults.
   List<String> syncParameters();
+
+  Future<String> transitionSettings();
+}
+
+class BridgeAnimationLane {
+  final UuidValue id;
+  final String name;
+  final bool enabled;
+  final BridgeLaneBlend blend;
+  final BridgeScalar value;
+  final BridgeScalar weight;
+
+  const BridgeAnimationLane({
+    required this.id,
+    required this.name,
+    required this.enabled,
+    required this.blend,
+    required this.value,
+    required this.weight,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      name.hashCode ^
+      enabled.hashCode ^
+      blend.hashCode ^
+      value.hashCode ^
+      weight.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeAnimationLane &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          name == other.name &&
+          enabled == other.enabled &&
+          blend == other.blend &&
+          value == other.value &&
+          weight == other.weight;
 }
 
 class BridgeAutoSide {
@@ -596,6 +637,7 @@ class BridgeEffectInfo {
 }
 
 class BridgeEffectInstanceInfo {
+  final bool transformCrop;
   final UuidValue id;
   final String name;
   final String? customName;
@@ -613,6 +655,7 @@ class BridgeEffectInstanceInfo {
   final UuidValue? nodeGraphComp;
 
   const BridgeEffectInstanceInfo({
+    required this.transformCrop,
     required this.id,
     required this.name,
     this.customName,
@@ -632,6 +675,7 @@ class BridgeEffectInstanceInfo {
 
   @override
   int get hashCode =>
+      transformCrop.hashCode ^
       id.hashCode ^
       name.hashCode ^
       customName.hashCode ^
@@ -653,6 +697,7 @@ class BridgeEffectInstanceInfo {
       identical(this, other) ||
       other is BridgeEffectInstanceInfo &&
           runtimeType == other.runtimeType &&
+          transformCrop == other.transformCrop &&
           id == other.id &&
           name == other.name &&
           customName == other.customName &&
@@ -851,6 +896,13 @@ class BridgeKeyframe {
           value == other.value &&
           interpIn == other.interpIn &&
           interpOut == other.interpOut;
+}
+
+enum BridgeLaneBlend {
+  additive,
+  multiply,
+  override,
+  ;
 }
 
 class BridgeParamGroup {
@@ -1110,17 +1162,26 @@ class BridgePresetInfo {
   final String path;
   final String group;
   final bool keyed;
+  final bool? audioOnly;
+  final bool? hasAnimators;
 
   const BridgePresetInfo({
     required this.name,
     required this.path,
     required this.group,
     required this.keyed,
+    this.audioOnly,
+    this.hasAnimators,
   });
 
   @override
   int get hashCode =>
-      name.hashCode ^ path.hashCode ^ group.hashCode ^ keyed.hashCode;
+      name.hashCode ^
+      path.hashCode ^
+      group.hashCode ^
+      keyed.hashCode ^
+      audioOnly.hashCode ^
+      hasAnimators.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1130,7 +1191,9 @@ class BridgePresetInfo {
           name == other.name &&
           path == other.path &&
           group == other.group &&
-          keyed == other.keyed;
+          keyed == other.keyed &&
+          audioOnly == other.audioOnly &&
+          hasAnimators == other.hasAnimators;
 }
 
 class BridgeRational {
@@ -1228,6 +1291,10 @@ class BridgeSavedGroupDetails {
 sealed class BridgeScalar with _$BridgeScalar {
   const BridgeScalar._();
 
+  const factory BridgeScalar.layered(
+    BridgeScalar field0,
+    List<BridgeAnimationLane> field1,
+  ) = BridgeScalar_Layered;
   const factory BridgeScalar.static_(
     double field0,
   ) = BridgeScalar_Static;

@@ -23,7 +23,7 @@ import 'streams.dart';
 import 'transcript.dart';
 part 'footage.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `attach_proxy`, `media_ref_at`, `project`, `resolve_in`, `resolve_path`, `resolve_source`, `source_at`, `source_path`, `stored_path`
+// These functions are ignored because they are not marked as `pub`: `attach_proxy`, `media_details`, `media_ref_at`, `project`, `resolve_in`, `resolve_path`, `resolve_source`, `source_at`, `source_path`, `stored_path`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `id`, `new`, `project_id`
 
@@ -551,7 +551,8 @@ class FootageReference {
   /// question about the disk, and this deliberately touches none.
   /// Show this footage's file in the desktop's own file manager. False when
   /// the file can't be found, or no window could be opened.
-  bool reveal() => BridgeLib.instance.api.crateApiFootageFootageReferenceReveal(
+  Future<bool> reveal() =>
+      BridgeLib.instance.api.crateApiFootageFootageReferenceReveal(
         that: this,
       );
 

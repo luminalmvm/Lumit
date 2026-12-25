@@ -50,9 +50,9 @@ import 'transcript.dart';
 import 'wire_tie.dart';
 part 'layer.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `bands_of`, `bridge_kind`, `bridge_switches`, `clamped_property`, `clip_under`, `commit_clips_with_offset`, `commit_clips`, `commit_masks`, `commit_paint`, `commit_puppet`, `commit_shape_items`, `commit`, `comp_time`, `composition`, `core`, `core`, `core`, `core`, `core`, `core`, `document`, `edit_shape_item`, `empty`, `empty`, `exr_path`, `instance_home`, `is_graph_inputs`, `item`, `layer_time_of_frame`, `leaving`, `migrate_in`, `of`, `of`, `of`, `of`, `of`, `placed_graph_of`, `placed`, `project`, `rational_of`, `read_at`, `read_at`, `read_at`, `read_layer`, `read`, `read`, `reload_extract_channels`, `seed_extract_channels`, `shape_ops`, `transform_ops`, `trimmed`, `with_effects`, `with_instances`, `write_at`, `write_at`, `write_fade`, `write_layer`, `write_over`, `write`, `write`, `write`
+// These functions are ignored because they are not marked as `pub`: `bands_of`, `bridge_kind`, `bridge_switches`, `clamped_property`, `clip_under`, `commit_clips_with_offset`, `commit_clips`, `commit_shape_items`, `commit`, `comp_time`, `composition`, `core`, `core`, `core`, `core`, `core`, `core`, `document`, `edit_shape_item`, `empty`, `empty`, `exr_path`, `instance_home`, `is_graph_inputs`, `item`, `layer_time_of_frame`, `leaving`, `migrate_in`, `of`, `of`, `of`, `of`, `of`, `placed_graph_of`, `placed`, `project`, `rational_of`, `read_at`, `read_at`, `read_at`, `read_layer`, `read`, `read`, `reload_extract_channels`, `seed_extract_channels`, `shape_ops`, `transform_ops`, `trimmed`, `with_effects`, `with_instances`, `write_at`, `write_at`, `write_fade`, `write_layer`, `write_over`, `write`, `write`, `write`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `InstanceHome`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `try_from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `comp_id`, `id`, `new`, `project_id`
 
 /// Where a fixed view looks from, for a comp of this size
@@ -424,12 +424,9 @@ enum BridgeCameraView {
 
 /// One clip on a Sequence layer, as the Timeline needs to draw it: where it
 /// starts on the layer's own timeline and how long it occupies there.
-///
-/// The source trim and the retime map are not carried: nothing draws them yet,
-/// and a value type that pretends to round-trip what no control can edit is how
-/// a write quietly loses information.
 class BridgeClip {
   final UuidValue id;
+  final List<BridgeRational>? keyTimes;
   final BridgeSourceMap? sourceMap;
   final UuidValue? componentLink;
   final BridgeRational placeStart;
@@ -488,7 +485,6 @@ class BridgeClip {
   /// The clip's whole-stack bypass, its twin of the layer's fx switch.
   final bool fx;
 
-  /// The clip's own level in dB, which the gain line across the box draws
   /// and drags (docs/impl/audio-timeline.md §2). Zero is unity.
   final double gainDb;
 
@@ -508,6 +504,8 @@ class BridgeClip {
   /// What the overlap at this clip's start draws as, by the transition's match
   /// name. `None` for the dissolve.
   final String? transition;
+  final String? transitionIn;
+  final String? transitionOut;
 
   /// The link this clip shares with the clips that move, trim and cut with
   /// it, a picture clip and the clip that carries its sound. `None` for a
@@ -563,6 +561,7 @@ class BridgeClip {
 
   const BridgeClip({
     required this.id,
+    this.keyTimes,
     this.sourceMap,
     this.componentLink,
     required this.placeStart,
@@ -585,6 +584,8 @@ class BridgeClip {
     required this.opacity,
     required this.takes,
     this.transition,
+    this.transitionIn,
+    this.transitionOut,
     this.link,
     required this.audible,
     required this.sourceIn,
@@ -609,6 +610,7 @@ class BridgeClip {
   @override
   int get hashCode =>
       id.hashCode ^
+      keyTimes.hashCode ^
       sourceMap.hashCode ^
       componentLink.hashCode ^
       placeStart.hashCode ^
@@ -631,6 +633,8 @@ class BridgeClip {
       opacity.hashCode ^
       takes.hashCode ^
       transition.hashCode ^
+      transitionIn.hashCode ^
+      transitionOut.hashCode ^
       link.hashCode ^
       audible.hashCode ^
       sourceIn.hashCode ^
@@ -657,6 +661,7 @@ class BridgeClip {
       other is BridgeClip &&
           runtimeType == other.runtimeType &&
           id == other.id &&
+          keyTimes == other.keyTimes &&
           sourceMap == other.sourceMap &&
           componentLink == other.componentLink &&
           placeStart == other.placeStart &&
@@ -679,6 +684,8 @@ class BridgeClip {
           opacity == other.opacity &&
           takes == other.takes &&
           transition == other.transition &&
+          transitionIn == other.transitionIn &&
+          transitionOut == other.transitionOut &&
           link == other.link &&
           audible == other.audible &&
           sourceIn == other.sourceIn &&
@@ -816,13 +823,12 @@ enum BridgeFadeShape {
 /// seven-plus bridge calls per row per rebuild — each cloning the composition
 /// out of the snapshot — plus two time↔frame trips per bar.
 class BridgeLayerInfo {
+  final bool captionRow;
   final bool hasTimelineSpan;
   final String name;
   final BridgeLayerKind kind;
   final bool? sourceSound;
   final BridgeLayerSwitches switches;
-
-  /// Blend mode as an index into `list_blend_modes`.
   final int blend;
   final BridgeSpan span;
 
@@ -1036,6 +1042,7 @@ class BridgeLayerInfo {
   final Uint32List? waveformStreams;
 
   const BridgeLayerInfo({
+    this.captionRow = false,
     required this.hasTimelineSpan,
     required this.name,
     required this.kind,
@@ -1093,6 +1100,7 @@ class BridgeLayerInfo {
 
   @override
   int get hashCode =>
+      captionRow.hashCode ^
       hasTimelineSpan.hashCode ^
       name.hashCode ^
       kind.hashCode ^
@@ -1152,6 +1160,7 @@ class BridgeLayerInfo {
       identical(this, other) ||
       other is BridgeLayerInfo &&
           runtimeType == other.runtimeType &&
+          captionRow == other.captionRow &&
           hasTimelineSpan == other.hasTimelineSpan &&
           name == other.name &&
           kind == other.kind &&
@@ -2498,17 +2507,23 @@ class BridgeShapeTwist {
 
 class BridgeSourceMap {
   final ClipClock clock;
+  final List<BridgeRational>? pendingKeys;
   final bool unclamped;
   final List<BridgeRational> turns;
 
   const BridgeSourceMap({
     required this.clock,
+    this.pendingKeys,
     required this.unclamped,
     required this.turns,
   });
 
   @override
-  int get hashCode => clock.hashCode ^ unclamped.hashCode ^ turns.hashCode;
+  int get hashCode =>
+      clock.hashCode ^
+      pendingKeys.hashCode ^
+      unclamped.hashCode ^
+      turns.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2516,6 +2531,7 @@ class BridgeSourceMap {
       other is BridgeSourceMap &&
           runtimeType == other.runtimeType &&
           clock == other.clock &&
+          pendingKeys == other.pendingKeys &&
           unclamped == other.unclamped &&
           turns == other.turns;
 }
@@ -3165,9 +3181,14 @@ class LayerReference {
   void addStyle({required String name}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceAddStyle(that: this, name: name);
 
-  Future<int> alignCaptions({required List<int> indices}) => BridgeLib
-      .instance.api
-      .crateApiLayerLayerReferenceAlignCaptions(that: this, indices: indices);
+  void adoptTransformCrop(
+          {UuidValue? clip, required BridgeEffectInstance crop}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceAdoptTransformCrop(
+          that: this, clip: clip, crop: crop);
+
+  void applyCaptionStyle({required BridgeTextDocument document}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceApplyCaptionStyle(
+          that: this, document: document);
 
   /// Set `effect` to the `preset`-th of its built-in presets, as one undo
   /// step. Any keyframes start at comp frame `at_frame`, the playhead.
@@ -3656,9 +3677,6 @@ class LayerReference {
   void deleteMask({required UuidValue id}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceDeleteMask(that: this, id: id);
 
-  /// Remove a pin by id. The block stays, empty if that was the last pin —
-  /// the mesh is still the one the author built, and the next pin lands on
-  /// it rather than on a fresh one at a different reference time.
   void deletePuppetPin({required UuidValue id}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceDeletePuppetPin(that: this, id: id);
 
@@ -3700,6 +3718,9 @@ class LayerReference {
   List<UuidValue> duplicateMasks({required List<UuidValue> masks}) =>
       BridgeLib.instance.api
           .crateApiLayerLayerReferenceDuplicateMasks(that: this, masks: masks);
+
+  void enableWordTiming({required UuidValue clip}) => BridgeLib.instance.api
+      .crateApiLayerLayerReferenceEnableWordTiming(that: this, clip: clip);
 
   bool equals({required LayerReference layer}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceEquals(that: this, layer: layer);
@@ -3841,9 +3862,10 @@ class LayerReference {
   /// The instance behind the overlap at `clip`'s start, as a staged copy on
   /// the comp's clock like [`Self::get_clip_effects`] with `on_comp_clock`.
   /// `None` for a dissolve.
-  BridgeEffectInstance? getClipTransition({required UuidValue clip}) =>
-      BridgeLib.instance.api
-          .crateApiLayerLayerReferenceGetClipTransition(that: this, clip: clip);
+  BridgeEffectInstance? getClipTransition(
+          {required UuidValue clip, bool? edge}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceGetClipTransition(
+          that: this, clip: clip, edge: edge);
 
   /// The clips on this Sequence layer, in the order it holds them.
   ///
@@ -4357,6 +4379,10 @@ class LayerReference {
         that: this,
       );
 
+  int moveCaptionWord({required int cue, required bool previous}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceMoveCaptionWord(
+          that: this, cue: cue, previous: previous);
+
   /// Move a clip to `to_frame`, on this layer, on `target`, or onto a row
   /// of its own.
   ///
@@ -4674,6 +4700,13 @@ class LayerReference {
           matchCase: matchCase,
           wholeWord: wholeWord);
 
+  void resetCaptionStyle({required UuidValue clip}) => BridgeLib.instance.api
+      .crateApiLayerLayerReferenceResetCaptionStyle(that: this, clip: clip);
+
+  void resetCueEdge({required int cue, required bool end}) => BridgeLib
+      .instance.api
+      .crateApiLayerLayerReferenceResetCueEdge(that: this, cue: cue, end: end);
+
   /// Put row `param` of `material` back to its file's value, as one undo
   /// step.
   void resetMaterialRow(
@@ -4856,6 +4889,10 @@ class LayerReference {
   void setCameraZoom({required BridgeScalar zoom}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceSetCameraZoom(that: this, zoom: zoom);
 
+  void setCaptionBoundary({required int first, required int leftWords}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceSetCaptionBoundary(
+          that: this, first: first, leftWords: leftWords);
+
   /// The language the captions are in, for the files written from them.
   void setCaptionLanguage({required String language}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceSetCaptionLanguage(
@@ -4928,6 +4965,11 @@ class LayerReference {
   void setClipOpacity({required UuidValue clip, required double opacity}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceSetClipOpacity(
           that: this, clip: clip, opacity: opacity);
+
+  void setClipSizing(
+          {required UuidValue clip, required BridgePictureSizing sizing}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceSetClipSizing(
+          that: this, clip: clip, sizing: sizing);
 
   /// **Set as default**: write this copy's value for `control` into the
   /// template, for every copy that has not set its own, and let this copy
@@ -5434,6 +5476,10 @@ class LayerReference {
   void splitCueAt({required BridgeRational at}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceSplitCueAt(that: this, at: at);
 
+  BridgeEffectInstance stageTransformCrop({UuidValue? clip}) => BridgeLib
+      .instance.api
+      .crateApiLayerLayerReferenceStageTransformCrop(that: this, clip: clip);
+
   /// The stopwatch on: the words held from comp frame `frame`.
   void startTextKeys({required int frame}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceStartTextKeys(that: this, frame: frame);
@@ -5487,6 +5533,13 @@ class LayerReference {
           required BridgeRational end}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceTimeCueWord(
           that: this, index: index, word: word, start: start, end: end);
+
+  void timeWordBoundary(
+          {required int index,
+          required int word,
+          required BridgeRational at}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceTimeWordBoundary(
+          that: this, index: index, word: word, at: at);
 
   /// Key this mask's **shape** at `time`, or take the key already there away —
   /// the ◆ on the mask's Path row.

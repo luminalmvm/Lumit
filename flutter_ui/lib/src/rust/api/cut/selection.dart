@@ -153,6 +153,7 @@ sealed class BridgeSelectionEdit with _$BridgeSelectionEdit {
     required int frames,
     String? kind,
     int? look,
+    String? settings,
     required bool linked,
   }) = BridgeSelectionEdit_TransitionKind;
   const factory BridgeSelectionEdit.fadeCurve({

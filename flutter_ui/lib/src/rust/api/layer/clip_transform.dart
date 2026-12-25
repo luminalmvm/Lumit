@@ -4,29 +4,47 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../../frb_generated.dart';
+import '../assets.dart';
 import '../effect.dart';
 import '../effect/dynamic_side.dart';
 import '../layer.dart';
 import '../orient.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'package:uuid/uuid.dart';
 
-// These functions are ignored because they are not marked as `pub`: `clip_picture_size`, `default_clip_transform`, `edit_placement_transform`, `fit_scale`, `for_edit`, `is_intrinsic`, `new_intrinsic`, `picture_fit`, `placed_picture`, `placement_preview`, `placement`, `read_group`, `write_group`, `write_placement_axes`, `write_placement_values`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `clip_picture_size`, `default_clip_transform`, `edit_placement_transform`, `for_edit`, `is_intrinsic`, `new_intrinsic`, `placed_picture`, `placement_preview`, `placement`, `write_placement_axes`, `write_placement_values`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `from`
+
+enum BridgePictureSizing {
+  fit,
+  fill,
+  original,
+  stretch,
+  ;
+}
 
 class BridgePlacementTransform {
+  final List<BridgeMask> masks;
+  final List<BridgeStroke> paint;
+  final BridgePuppet? puppet;
   final double width;
   final double height;
   final (double, double) centre;
-  final double fit;
+  final BridgePictureSizing sizing;
+  final (double, double) factors;
   final BridgeTransform transform;
   final BridgeAxisModes modes;
   final List<(BridgeTransformProp, String)> bindings;
 
   const BridgePlacementTransform({
+    required this.masks,
+    required this.paint,
+    this.puppet,
     required this.width,
     required this.height,
     required this.centre,
-    required this.fit,
+    required this.sizing,
+    required this.factors,
     required this.transform,
     required this.modes,
     required this.bindings,
@@ -34,10 +52,14 @@ class BridgePlacementTransform {
 
   @override
   int get hashCode =>
+      masks.hashCode ^
+      paint.hashCode ^
+      puppet.hashCode ^
       width.hashCode ^
       height.hashCode ^
       centre.hashCode ^
-      fit.hashCode ^
+      sizing.hashCode ^
+      factors.hashCode ^
       transform.hashCode ^
       modes.hashCode ^
       bindings.hashCode;
@@ -47,10 +69,14 @@ class BridgePlacementTransform {
       identical(this, other) ||
       other is BridgePlacementTransform &&
           runtimeType == other.runtimeType &&
+          masks == other.masks &&
+          paint == other.paint &&
+          puppet == other.puppet &&
           width == other.width &&
           height == other.height &&
           centre == other.centre &&
-          fit == other.fit &&
+          sizing == other.sizing &&
+          factors == other.factors &&
           transform == other.transform &&
           modes == other.modes &&
           bindings == other.bindings;

@@ -34,7 +34,7 @@ import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
 part 'native.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `artwork_content`, `artwork_in`, `artwork_source_ops`, `artwork`, `into_layer`
+// These functions are ignored because they are not marked as `pub`: `artwork_in`, `artwork_source_ops`, `artwork`, `into_layer`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`
 
 @freezed

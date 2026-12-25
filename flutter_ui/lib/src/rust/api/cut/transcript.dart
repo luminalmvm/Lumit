@@ -550,6 +550,7 @@ class BridgeWordRun {
 
 /// A correction to a transcript: `remove` words from `at` become `texts`.
 class BridgeWordsEdit {
+  final BridgeRational? boundary;
   final List<String>? expected;
   final BridgeRational? start;
   final BridgeRational? end;
@@ -559,6 +560,7 @@ class BridgeWordsEdit {
   final List<String> texts;
 
   const BridgeWordsEdit({
+    this.boundary,
     this.expected,
     this.start,
     this.end,
@@ -570,6 +572,7 @@ class BridgeWordsEdit {
 
   @override
   int get hashCode =>
+      boundary.hashCode ^
       expected.hashCode ^
       start.hashCode ^
       end.hashCode ^
@@ -583,6 +586,7 @@ class BridgeWordsEdit {
       identical(this, other) ||
       other is BridgeWordsEdit &&
           runtimeType == other.runtimeType &&
+          boundary == other.boundary &&
           expected == other.expected &&
           start == other.start &&
           end == other.end &&

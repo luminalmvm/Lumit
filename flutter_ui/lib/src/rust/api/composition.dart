@@ -73,7 +73,7 @@ import 'wire_tie.dart';
 import 'wireframes.dart';
 
 // These functions are ignored because they are not marked as `pub`: `bridge_marker`, `colour_view_pair`, `commit`, `composition`, `core_marker`, `core_markers`, `document`, `insert_row`, `project`, `read`, `to_engine`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `id`, `new`, `project_id`
 
 /// Every blend mode, in the order the Timeline's dropdown shows them. The index
@@ -598,6 +598,16 @@ enum BridgePlaybackMode {
   ;
 }
 
+enum BridgeShuttleAudio {
+  speech,
+  spectral,
+  variSpeed,
+  ;
+
+  static Future<BridgeShuttleAudio> default_() =>
+      BridgeLib.instance.api.crateApiCompositionBridgeShuttleAudioDefault();
+}
+
 class CompositionReference {
   final UuidValue internalproject;
   final UuidValue internalid;
@@ -861,20 +871,6 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceAudioFinishEffectPreview(
               that: this, effect: effect, committed: committed);
 
-  /// Hear the mix toward `frame` (fractional) at the speed of the drag,
-  /// the pitch following: call it on every move of a dragged playhead. The
-  /// transport stays stopped and the clock does not move. Before the mix
-  /// is loaded it asks for it and is silent until it lands.
-  void audioJog({required double frame}) =>
-      BridgeLib.instance.api.crateApiCompositionCompositionReferenceAudioJog(
-          that: this, frame: frame);
-
-  /// The drag is over: the jog fades out.
-  void audioJogEnd() =>
-      BridgeLib.instance.api.crateApiCompositionCompositionReferenceAudioJogEnd(
-        that: this,
-      );
-
   /// Reads the prepared mix for this document snapshot. A silent mix has
   /// zero peaks. A mix still being prepared returns an empty response so
   /// the waveform can retry without keeping peaks from the previous edit.
@@ -942,9 +938,9 @@ class CompositionReference {
   /// sound. How long a burst lasts is the engine's to decide. During
   /// playback it does nothing, and before the mix is loaded it asks for the
   /// mix and is silent until that arrives.
-  void audioScrub({required int frame}) =>
+  void audioScrub({required int frame, required bool dragging}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceAudioScrub(
-          that: this, frame: frame);
+          that: this, frame: frame, dragging: dragging);
 
   BridgeSidechainMonitor? audioSidechainMonitor() => BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceAudioSidechainMonitor(
@@ -1106,6 +1102,21 @@ class CompositionReference {
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceCreateCaptions(
               that: this, source: source, options: options, look: look);
+
+  Future<LayerReference> createScopedCaptions(
+          {required List<UuidValue> rows,
+          required List<UuidValue> clips,
+          (BridgeRational, BridgeRational)? region,
+          required BridgeCaptionOptions options,
+          required BridgeTextDocument look}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCreateScopedCaptions(
+              that: this,
+              rows: rows,
+              clips: clips,
+              region: region,
+              options: options,
+              look: look);
 
   /// **Crop comp to region of interest**: the comp's frame becomes
   /// `region`, and every unparented layer moves back by its corner so the
@@ -2127,6 +2138,10 @@ class CompositionReference {
               size: size,
               space: space);
 
+  bool exportHasEdits({required int id}) => BridgeLib.instance.api
+      .crateApiCompositionCompositionReferenceExportHasEdits(
+          that: this, id: id);
+
   /// Refuse a spec the chosen format cannot honour, in the dialogue's own
   /// words — empty when the spec is exportable.
   ///
@@ -2509,6 +2524,11 @@ class CompositionReference {
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceImportCaptions(
               that: this, path: path, name: name, look: look);
+
+  Future<void> insertArrangement({required String path, required int frame}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceInsertArrangement(
+              that: this, path: path, frame: frame);
 
   /// Insert a saved graph group at canvas point `(x, y)`: **one commit**, so
   /// one undo step however many boxes and wires it carries.
@@ -2894,8 +2914,7 @@ class CompositionReference {
   /// so a ping-pong turns at the end minus one.
   ///
   /// `speed` is how many times the comp's rate the leg runs at, 1 for
-  /// ordinary playback and 2, 4 or 8 for the J and L shuttle. A faster leg
-  /// keeps time by skipping frames, either way, heard through the jog.
+  /// ordinary playback.
   ///
   /// `slow` is how many times slower than the comp's rate the leg plays,
   /// 1 for its own: the Viewer's playback speed. Every frame is shown, and
@@ -2911,6 +2930,7 @@ class CompositionReference {
           required int view,
           required bool reverse,
           required int speed,
+          BridgeShuttleAudio? shuttleAudio,
           required int slow,
           int? until}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferencePlay(
@@ -2921,6 +2941,7 @@ class CompositionReference {
           view: view,
           reverse: reverse,
           speed: speed,
+          shuttleAudio: shuttleAudio,
           slow: slow,
           until: until);
 
@@ -3393,6 +3414,9 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceReplacementSources(
               that: this, layers: layers);
 
+  bool restartExport({required int id}) => BridgeLib.instance.api
+      .crateApiCompositionCompositionReferenceRestartExport(that: this, id: id);
+
   /// Whether `layer` may send or output to `bus` without the sound going
   /// round in a circle, for a menu to ask before it offers the bus.
   bool routeAllowed({required UuidValue layer, required UuidValue bus}) =>
@@ -3469,6 +3493,21 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceSaveGraphSelection(
               that: this, nodes: nodes, name: name);
 
+  Future<BridgeLibraryTemplate> saveLibraryAsset(
+          {required String path,
+          required String name,
+          required List<UuidValue> clips,
+          required List<UuidValue> layers,
+          required bool linked}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceSaveLibraryAsset(
+              that: this,
+              path: path,
+              name: name,
+              clips: clips,
+              layers: layers,
+              linked: linked);
+
   /// **Save a starting file**: a CSV with a column for each control and the
   /// template's own values as its first row, so the names always match.
   Future<void> saveStartingData({required String path}) =>
@@ -3487,10 +3526,15 @@ class CompositionReference {
   Future<String> saveTemplate(
           {required String name,
           required String group,
-          required bool packFonts}) =>
+          required bool packFonts,
+          BridgeTemplatePreview? preview}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceSaveTemplate(
-              that: this, name: name, group: group, packFonts: packFonts);
+              that: this,
+              name: name,
+              group: group,
+              packFonts: packFonts,
+              preview: preview);
 
   Future<SilenceScan> scanSilence({required List<UuidValue> clips}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceScanSilence(
@@ -3758,9 +3802,10 @@ class CompositionReference {
   /// crosses as seconds, so the comp keeps its real length and every layer keeps
   /// its own timing — the comp shows more (or fewer) frames per second and
   /// nothing plays faster.
-  void setSettings({required BridgeCompSettings settings}) =>
+  void setSettings(
+          {required BridgeCompSettings settings, bool? scaleContents}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceSetSettings(
-          that: this, settings: settings);
+          that: this, settings: settings, scaleContents: scaleContents);
 
   void setSoundMix({required bool mixed}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceSetSoundMix(
@@ -4154,10 +4199,16 @@ class CompositionReference {
           {required UuidValue first,
           required UuidValue second,
           required String kind,
-          int? look}) =>
+          int? look,
+          String? settings}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceTransitionBetween(
-              that: this, first: first, second: second, kind: kind, look: look);
+              that: this,
+              first: first,
+              second: second,
+              kind: kind,
+              look: look,
+              settings: settings);
 
   /// **Trim comp to work area**: the comp becomes as long as its work
   /// area, and everything on the timeline slides back with it.

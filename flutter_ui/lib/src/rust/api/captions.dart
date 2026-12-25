@@ -37,10 +37,15 @@ class BridgeCaptionLimits {
 
   /// Frames of the comp left empty between two captions.
   final int gapFrames;
+  final int fillGapsUpToMs;
 
   /// Characters a second a caption stays readable at; nought leaves it out.
   final int readingSpeed;
   final bool splitOnSpeaker;
+  final int splitPunctuation;
+  final int removePunctuation;
+  final int pauseMs;
+  final bool balanceLines;
   final BridgeSpeakerLabels speakerLabels;
 
   const BridgeCaptionLimits({
@@ -50,8 +55,13 @@ class BridgeCaptionLimits {
     required this.minDurationMs,
     required this.maxDurationMs,
     required this.gapFrames,
+    required this.fillGapsUpToMs,
     required this.readingSpeed,
     required this.splitOnSpeaker,
+    required this.splitPunctuation,
+    required this.removePunctuation,
+    required this.pauseMs,
+    required this.balanceLines,
     required this.speakerLabels,
   });
 
@@ -63,8 +73,13 @@ class BridgeCaptionLimits {
       minDurationMs.hashCode ^
       maxDurationMs.hashCode ^
       gapFrames.hashCode ^
+      fillGapsUpToMs.hashCode ^
       readingSpeed.hashCode ^
       splitOnSpeaker.hashCode ^
+      splitPunctuation.hashCode ^
+      removePunctuation.hashCode ^
+      pauseMs.hashCode ^
+      balanceLines.hashCode ^
       speakerLabels.hashCode;
 
   @override
@@ -78,8 +93,13 @@ class BridgeCaptionLimits {
           minDurationMs == other.minDurationMs &&
           maxDurationMs == other.maxDurationMs &&
           gapFrames == other.gapFrames &&
+          fillGapsUpToMs == other.fillGapsUpToMs &&
           readingSpeed == other.readingSpeed &&
           splitOnSpeaker == other.splitOnSpeaker &&
+          splitPunctuation == other.splitPunctuation &&
+          removePunctuation == other.removePunctuation &&
+          pauseMs == other.pauseMs &&
+          balanceLines == other.balanceLines &&
           speakerLabels == other.speakerLabels;
 }
 
@@ -115,15 +135,6 @@ class BridgeCaptionOptions {
 /// A caption layer, as the Captions panel lists it.
 class BridgeCaptions {
   final String language;
-
-  /// Made from a layer, and following it.
-  final bool linked;
-
-  /// That layer, while it is in the composition.
-  final UuidValue? source;
-
-  /// That layer's name.
-  final String? sourceName;
   final BridgeCaptionLimits limits;
   final List<BridgeSpeaker> speakers;
 
@@ -133,9 +144,6 @@ class BridgeCaptions {
 
   const BridgeCaptions({
     required this.language,
-    required this.linked,
-    this.source,
-    this.sourceName,
     required this.limits,
     required this.speakers,
     required this.cues,
@@ -143,13 +151,7 @@ class BridgeCaptions {
 
   @override
   int get hashCode =>
-      language.hashCode ^
-      linked.hashCode ^
-      source.hashCode ^
-      sourceName.hashCode ^
-      limits.hashCode ^
-      speakers.hashCode ^
-      cues.hashCode;
+      language.hashCode ^ limits.hashCode ^ speakers.hashCode ^ cues.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -157,9 +159,6 @@ class BridgeCaptions {
       other is BridgeCaptions &&
           runtimeType == other.runtimeType &&
           language == other.language &&
-          linked == other.linked &&
-          source == other.source &&
-          sourceName == other.sourceName &&
           limits == other.limits &&
           speakers == other.speakers &&
           cues == other.cues;
@@ -167,6 +166,9 @@ class BridgeCaptions {
 
 /// One caption.
 class BridgeCue {
+  final String? original;
+  final UuidValue? clip;
+  final bool canGroupNext;
   final bool protected;
 
   /// Its place in the layer's own list, which every edit names it by.
@@ -197,6 +199,9 @@ class BridgeCue {
   final double offsetY;
 
   const BridgeCue({
+    this.original,
+    this.clip,
+    required this.canGroupNext,
     required this.protected,
     required this.index,
     this.start,
@@ -213,6 +218,9 @@ class BridgeCue {
 
   @override
   int get hashCode =>
+      original.hashCode ^
+      clip.hashCode ^
+      canGroupNext.hashCode ^
       protected.hashCode ^
       index.hashCode ^
       start.hashCode ^
@@ -231,6 +239,9 @@ class BridgeCue {
       identical(this, other) ||
       other is BridgeCue &&
           runtimeType == other.runtimeType &&
+          original == other.original &&
+          clip == other.clip &&
+          canGroupNext == other.canGroupNext &&
           protected == other.protected &&
           index == other.index &&
           start == other.start &&
@@ -269,14 +280,15 @@ class BridgeCueChange {
           replacement == other.replacement;
 }
 
-/// One word of a caption, in comp time.
 class BridgeCueWord {
+  final bool needsReview;
   final String text;
   final BridgeRational? start;
   final BridgeRational? end;
   final bool emphasis;
 
   const BridgeCueWord({
+    required this.needsReview,
     required this.text,
     this.start,
     this.end,
@@ -285,13 +297,18 @@ class BridgeCueWord {
 
   @override
   int get hashCode =>
-      text.hashCode ^ start.hashCode ^ end.hashCode ^ emphasis.hashCode;
+      needsReview.hashCode ^
+      text.hashCode ^
+      start.hashCode ^
+      end.hashCode ^
+      emphasis.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgeCueWord &&
           runtimeType == other.runtimeType &&
+          needsReview == other.needsReview &&
           text == other.text &&
           start == other.start &&
           end == other.end &&

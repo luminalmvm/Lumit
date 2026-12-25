@@ -5,6 +5,7 @@
 
 import '../api.dart';
 import '../frb_generated.dart';
+import 'export/session.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
@@ -443,6 +444,8 @@ class BridgeExportPresetEntry {
 /// was snapshotted then (docs/06 §7.1), and so was the comp's name. Editing the
 /// composition afterwards changes nothing about a queued export.
 class BridgeExportQueueItem {
+  final bool armed;
+  final BridgeExportActivity? activity;
   final bool held;
   final int id;
 
@@ -481,6 +484,8 @@ class BridgeExportQueueItem {
   final List<String> also;
 
   const BridgeExportQueueItem({
+    this.armed = false,
+    this.activity,
     this.held = false,
     required this.id,
     this.group,
@@ -501,6 +506,8 @@ class BridgeExportQueueItem {
 
   @override
   int get hashCode =>
+      armed.hashCode ^
+      activity.hashCode ^
       held.hashCode ^
       id.hashCode ^
       group.hashCode ^
@@ -523,6 +530,8 @@ class BridgeExportQueueItem {
       identical(this, other) ||
       other is BridgeExportQueueItem &&
           runtimeType == other.runtimeType &&
+          armed == other.armed &&
+          activity == other.activity &&
           held == other.held &&
           id == other.id &&
           group == other.group &&

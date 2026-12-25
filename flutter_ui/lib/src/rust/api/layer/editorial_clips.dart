@@ -9,7 +9,7 @@ import '../effect.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `bridge_clip`, `clip_in`, `clip_ops_in`, `clip_ops`, `clips_and_index`, `detach_layer_audio`, `editorial_layer`, `fresh_clip_effect`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`, `from`, `from`, `from`, `from`, `try_from`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ClipClock>>
 abstract class ClipClock implements RustOpaqueInterface {

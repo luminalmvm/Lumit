@@ -31,11 +31,12 @@ import 'shell.dart';
 import 'solid.dart';
 import 'state.dart';
 import 'template/library.dart';
+import 'template/library_source.dart';
 import 'timeline_preset.dart';
 import 'transcript.dart';
 import 'vector.dart';
 
-// These functions are ignored because they are not marked as `pub`: `bin_folder`, `file_footage`, `file_into`, `footage_from_disk`, `import_while`, `new_comp_ops`, `new_comp_with`, `next_comp_name_in`, `place_layers`, `save_with`
+// These functions are ignored because they are not marked as `pub`: `file_footage`, `footage_from_disk`, `import_while`, `new_comp_ops`, `new_comp_with`, `next_comp_name_in`, `place_layers`, `save_with`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `new`, `state`
 
@@ -682,9 +683,14 @@ class ProjectReference {
   Future<BridgeImported> importFiles(
           {required List<String> paths,
           required List<String> bins,
+          UuidValue? parent,
           RustStreamSink<double>? onProgress}) =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceImportFiles(
-          that: this, paths: paths, bins: bins, onProgress: onProgress);
+          that: this,
+          paths: paths,
+          bins: bins,
+          parent: parent,
+          onProgress: onProgress);
 
   /// Record `path` as a footage item, as one undo step.
   ///
@@ -940,6 +946,11 @@ class ProjectReference {
           {required String path, required String folder}) =>
       BridgeLib.instance.api.crateApiProjectProjectReferencePlaceTemplate(
           that: this, path: path, folder: folder);
+
+  Future<BridgeLibraryPreview> previewLibraryAsset(
+          {required String path, required bool package}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferencePreviewLibraryAsset(
+          that: this, path: path, package: package);
 
   /// The project's colour shelf, in the order the colours were kept.
   ///

@@ -4062,6 +4062,7 @@ extension BridgeScalarPatterns on BridgeScalar {
 
   @optionalTypeArgs
   TResult maybeMap<TResult extends Object?>({
+    TResult Function(BridgeScalar_Layered value)? layered,
     TResult Function(BridgeScalar_Static value)? static_,
     TResult Function(BridgeScalar_Keyframed value)? keyframed,
     TResult Function(BridgeScalar_Expression value)? expression,
@@ -4069,6 +4070,8 @@ extension BridgeScalarPatterns on BridgeScalar {
   }) {
     final _that = this;
     switch (_that) {
+      case BridgeScalar_Layered() when layered != null:
+        return layered(_that);
       case BridgeScalar_Static() when static_ != null:
         return static_(_that);
       case BridgeScalar_Keyframed() when keyframed != null:
@@ -4095,12 +4098,15 @@ extension BridgeScalarPatterns on BridgeScalar {
 
   @optionalTypeArgs
   TResult map<TResult extends Object?>({
+    required TResult Function(BridgeScalar_Layered value) layered,
     required TResult Function(BridgeScalar_Static value) static_,
     required TResult Function(BridgeScalar_Keyframed value) keyframed,
     required TResult Function(BridgeScalar_Expression value) expression,
   }) {
     final _that = this;
     switch (_that) {
+      case BridgeScalar_Layered():
+        return layered(_that);
       case BridgeScalar_Static():
         return static_(_that);
       case BridgeScalar_Keyframed():
@@ -4124,12 +4130,15 @@ extension BridgeScalarPatterns on BridgeScalar {
 
   @optionalTypeArgs
   TResult? mapOrNull<TResult extends Object?>({
+    TResult? Function(BridgeScalar_Layered value)? layered,
     TResult? Function(BridgeScalar_Static value)? static_,
     TResult? Function(BridgeScalar_Keyframed value)? keyframed,
     TResult? Function(BridgeScalar_Expression value)? expression,
   }) {
     final _that = this;
     switch (_that) {
+      case BridgeScalar_Layered() when layered != null:
+        return layered(_that);
       case BridgeScalar_Static() when static_ != null:
         return static_(_that);
       case BridgeScalar_Keyframed() when keyframed != null:
@@ -4155,6 +4164,8 @@ extension BridgeScalarPatterns on BridgeScalar {
 
   @optionalTypeArgs
   TResult maybeWhen<TResult extends Object?>({
+    TResult Function(BridgeScalar field0, List<BridgeAnimationLane> field1)?
+        layered,
     TResult Function(double field0)? static_,
     TResult Function(List<BridgeKeyframe> field0)? keyframed,
     TResult Function(String field0, BridgeExpressionLanguage field1,
@@ -4164,6 +4175,8 @@ extension BridgeScalarPatterns on BridgeScalar {
   }) {
     final _that = this;
     switch (_that) {
+      case BridgeScalar_Layered() when layered != null:
+        return layered(_that.field0, _that.field1);
       case BridgeScalar_Static() when static_ != null:
         return static_(_that.field0);
       case BridgeScalar_Keyframed() when keyframed != null:
@@ -4190,6 +4203,9 @@ extension BridgeScalarPatterns on BridgeScalar {
 
   @optionalTypeArgs
   TResult when<TResult extends Object?>({
+    required TResult Function(
+            BridgeScalar field0, List<BridgeAnimationLane> field1)
+        layered,
     required TResult Function(double field0) static_,
     required TResult Function(List<BridgeKeyframe> field0) keyframed,
     required TResult Function(String field0, BridgeExpressionLanguage field1,
@@ -4198,6 +4214,8 @@ extension BridgeScalarPatterns on BridgeScalar {
   }) {
     final _that = this;
     switch (_that) {
+      case BridgeScalar_Layered():
+        return layered(_that.field0, _that.field1);
       case BridgeScalar_Static():
         return static_(_that.field0);
       case BridgeScalar_Keyframed():
@@ -4221,6 +4239,8 @@ extension BridgeScalarPatterns on BridgeScalar {
 
   @optionalTypeArgs
   TResult? whenOrNull<TResult extends Object?>({
+    TResult? Function(BridgeScalar field0, List<BridgeAnimationLane> field1)?
+        layered,
     TResult? Function(double field0)? static_,
     TResult? Function(List<BridgeKeyframe> field0)? keyframed,
     TResult? Function(String field0, BridgeExpressionLanguage field1,
@@ -4229,6 +4249,8 @@ extension BridgeScalarPatterns on BridgeScalar {
   }) {
     final _that = this;
     switch (_that) {
+      case BridgeScalar_Layered() when layered != null:
+        return layered(_that.field0, _that.field1);
       case BridgeScalar_Static() when static_ != null:
         return static_(_that.field0);
       case BridgeScalar_Keyframed() when keyframed != null:
@@ -4238,6 +4260,100 @@ extension BridgeScalarPatterns on BridgeScalar {
       case _:
         return null;
     }
+  }
+}
+
+/// @nodoc
+
+class BridgeScalar_Layered extends BridgeScalar {
+  const BridgeScalar_Layered(
+      this.field0, final List<BridgeAnimationLane> field1)
+      : _field1 = field1,
+        super._();
+
+  @override
+  final BridgeScalar field0;
+  final List<BridgeAnimationLane> _field1;
+  List<BridgeAnimationLane> get field1 {
+    if (_field1 is EqualUnmodifiableListView) return _field1;
+    // ignore: implicit_dynamic_type
+    return EqualUnmodifiableListView(_field1);
+  }
+
+  /// Create a copy of BridgeScalar
+  /// with the given fields replaced by the non-null parameter values.
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  @pragma('vm:prefer-inline')
+  $BridgeScalar_LayeredCopyWith<BridgeScalar_Layered> get copyWith =>
+      _$BridgeScalar_LayeredCopyWithImpl<BridgeScalar_Layered>(
+          this, _$identity);
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other.runtimeType == runtimeType &&
+            other is BridgeScalar_Layered &&
+            (identical(other.field0, field0) || other.field0 == field0) &&
+            const DeepCollectionEquality().equals(other._field1, _field1));
+  }
+
+  @override
+  int get hashCode => Object.hash(
+      runtimeType, field0, const DeepCollectionEquality().hash(_field1));
+
+  @override
+  String toString() {
+    return 'BridgeScalar.layered(field0: $field0, field1: $field1)';
+  }
+}
+
+/// @nodoc
+abstract mixin class $BridgeScalar_LayeredCopyWith<$Res>
+    implements $BridgeScalarCopyWith<$Res> {
+  factory $BridgeScalar_LayeredCopyWith(BridgeScalar_Layered value,
+          $Res Function(BridgeScalar_Layered) _then) =
+      _$BridgeScalar_LayeredCopyWithImpl;
+  @useResult
+  $Res call({BridgeScalar field0, List<BridgeAnimationLane> field1});
+
+  $BridgeScalarCopyWith<$Res> get field0;
+}
+
+/// @nodoc
+class _$BridgeScalar_LayeredCopyWithImpl<$Res>
+    implements $BridgeScalar_LayeredCopyWith<$Res> {
+  _$BridgeScalar_LayeredCopyWithImpl(this._self, this._then);
+
+  final BridgeScalar_Layered _self;
+  final $Res Function(BridgeScalar_Layered) _then;
+
+  /// Create a copy of BridgeScalar
+  /// with the given fields replaced by the non-null parameter values.
+  @pragma('vm:prefer-inline')
+  $Res call({
+    Object? field0 = null,
+    Object? field1 = null,
+  }) {
+    return _then(BridgeScalar_Layered(
+      null == field0
+          ? _self.field0
+          : field0 // ignore: cast_nullable_to_non_nullable
+              as BridgeScalar,
+      null == field1
+          ? _self._field1
+          : field1 // ignore: cast_nullable_to_non_nullable
+              as List<BridgeAnimationLane>,
+    ));
+  }
+
+  /// Create a copy of BridgeScalar
+  /// with the given fields replaced by the non-null parameter values.
+  @override
+  @pragma('vm:prefer-inline')
+  $BridgeScalarCopyWith<$Res> get field0 {
+    return $BridgeScalarCopyWith<$Res>(_self.field0, (value) {
+      return _then(_self.copyWith(field0: value));
+    });
   }
 }
 
