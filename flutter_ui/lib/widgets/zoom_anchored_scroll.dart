@@ -28,7 +28,6 @@ import 'package:flutter/widgets.dart';
 ///
 /// [frames] is how many frames the whole scrollable content spans, which is what
 /// turns the two into pixels once the content's width is known.
-@immutable
 class ZoomAnchor {
   const ZoomAnchor({
     required this.frame,
@@ -50,17 +49,6 @@ class ZoomAnchor {
   /// arithmetic stays a pure function of what it is told; without it every
   /// anchor drifts by up to a padding's width, worst at the two ends.
   final double pad;
-
-  @override
-  bool operator ==(Object other) =>
-      other is ZoomAnchor &&
-      other.frame == frame &&
-      other.viewportX == viewportX &&
-      other.frames == frames &&
-      other.pad == pad;
-
-  @override
-  int get hashCode => Object.hash(frame, viewportX, frames, pad);
 }
 
 /// A [ScrollController] that can be asked to hold a frame still through the

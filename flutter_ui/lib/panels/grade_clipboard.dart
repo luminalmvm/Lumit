@@ -32,9 +32,6 @@ bool gradeable(BridgeLayerKind kind) => switch (kind) {
       _ => true,
     };
 
-List<UuidValue> gradeEffectIds(BridgeLayerInfo info) =>
-    [for (final e in gradeNodesOf(info.effects)) e.id];
-
 /// The stack a shot's grade lives in, off the read model: the clip's own for
 /// a clip. Ids and names are all this is read for, so the clip's clock does
 /// not matter here.
