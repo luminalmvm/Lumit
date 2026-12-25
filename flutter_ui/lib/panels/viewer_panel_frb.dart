@@ -946,7 +946,9 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
             snapshotFrom: _comparingSnapshot(ui) && !_showingSnapshot
                 ? ui.views.dividerOf(widget.pane)
                 : null,
-            wireframes: !exporting && ui.viewerLayerControls,
+            wireframes: !exporting &&
+                ui.viewerLayerControls &&
+                !(playing && ui.workspace.interface.hideControlsWhilePlaying),
             channel: _channel,
             compSize: size,
             footage: footage,
@@ -1355,7 +1357,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
   void _seek(CompositionReference comp, LumitUiState state, int frame) {
     final last = comp.durationFrames() - 1;
     final before = state.playheadFrame.value;
-    state.playheadFrame.value = frame.clamp(0, last < 0 ? 0 : last);
+    state.scrubTo(frame.clamp(0, last < 0 ? 0 : last));
     audioSeek(secs: state.playheadFrame.value / comp.fps());
     if ((state.playheadFrame.value - before).abs() == 1) {
       PlayheadScrub.step(state, comp, state.playheadFrame.value);

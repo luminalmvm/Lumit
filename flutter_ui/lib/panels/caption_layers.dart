@@ -31,14 +31,13 @@ BridgeLayerEntry? shownCaptionLayer(
   return layers.first;
 }
 
-/// The first frame at or after comp time [t].
+/// The first frame that shows a caption starting at comp time [t].
 /// Worked out here because a two-hour layer has thousands of captions and a
 /// question to the engine for each would stall the panel.
 int captionFrame(BridgeRational t, (int, int) fps) {
-  final a = t.num * fps.$1;
   final b = t.den * fps.$2;
   if (b <= 0) return 0;
-  return a ~/ b + (a > 0 && a % b != 0 ? 1 : 0);
+  return (t.num * fps.$1 / b - 1e-3).ceil();
 }
 
 typedef CaptionSpan = ({int from, int to, bool backwards});
@@ -88,6 +87,20 @@ bool stepToCaption(LumitUiState ui, {required bool forward}) {
   final track = tracks.track(id);
   if (track == null) return false;
   final now = ui.playheadFrame.value;
+  final clock = clockOf(entry.layer);
+  if (clock != null) {
+    int? best;
+    for (final cue in track.cues) {
+      for (final (:from, :to, backwards: _)
+          in captionSpans(cue, ui.model.fpsExact, clock)) {
+        if (from >= to || (forward ? from <= now : from >= now)) continue;
+        if (best == null || (forward ? from < best : from > best)) best = from;
+      }
+    }
+    if (best == null) return false;
+    ui.scrubTo(best);
+    return true;
+  }
   final at = forward ? track.before(now + 1.0) : track.before(now.toDouble()) - 1;
   if (at < 0 || at >= track.length) return false;
   ui.scrubTo(track.starts[at].toInt());

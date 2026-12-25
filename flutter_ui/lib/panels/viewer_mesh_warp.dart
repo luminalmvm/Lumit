@@ -332,7 +332,8 @@ class _ViewerMeshWarpState extends State<ViewerMeshWarp> {
   /// being keyed, still otherwise.
   BridgeScalar _scalar(_Mesh m, BridgeScalar? was, double v, int frame, bool key) {
     if (was is BridgeScalar_Keyframed || was is BridgeScalar_Layered) {
-      return viewerValue(_ui, m.box.animationOwner, was!, v, widget.comp, frame);
+      return viewerValue(_ui, m.box.animationOwner, was!, v,
+          m.box.compositionIn(widget.comp), m.box.frameIn(frame));
     }
     if (!key) return BridgeScalar.static_(v);
     return BridgeScalar.keyframed([

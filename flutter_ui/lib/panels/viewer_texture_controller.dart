@@ -178,6 +178,7 @@ class ViewerTextureController {
               'height': height,
             };
       final id = await _channel.invokeMethod<int>('register', args);
+      if (id != null && id < 0) throw StateError('no texture');
       if (_disposed) {
         if (id != null) {
           await _channel.invokeMethod<void>('unregister', {'textureId': id});

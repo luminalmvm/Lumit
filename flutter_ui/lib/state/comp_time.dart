@@ -82,6 +82,7 @@ final _frames = <CompositionReference, Map<BridgeRational, int>>{};
 /// count as different questions here, so the worst a mismatch costs is a call
 /// that would have happened anyway.
 int frameAtTime(CompositionReference comp, BridgeRational time) {
+  if (comp is ClockedComp) return comp.frameAtTime(time: time);
   final marker = _markerFrames[comp]?[time];
   if (marker != null) return marker;
   final frames = _frames[comp] ??= {};
@@ -119,11 +120,12 @@ List<BridgeMarker> markersOf(CompositionReference comp) =>
 /// else happened to clear it, which is the sort of bug that shows up as a
 /// marker springing back after you drag it.
 void writeMarkers(CompositionReference comp, List<BridgeMarker> markers) {
-  comp.setMarkers(markers: markers);
-  final saved = comp.getMarkers();
-  _markers[comp] = saved;
-  _markerFrames[comp] = {
-    for (final marker in saved) marker.time: frameAtTime(comp, marker.time)
+  final flat = flatComp(comp);
+  flat.setMarkers(markers: markers);
+  final saved = flat.getMarkers();
+  _markers[flat] = saved;
+  _markerFrames[flat] = {
+    for (final marker in saved) marker.time: frameAtTime(flat, marker.time)
   };
 }
 

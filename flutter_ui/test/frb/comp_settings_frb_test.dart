@@ -53,6 +53,46 @@ void main() {
   group('the dialogue against the engine', () {
     setUpAll(initEngineForTests);
 
+    testWidgets('Save with nothing changed keeps a length between two frames',
+        (tester) async {
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(name: 'Scene');
+      final was = comp.getSettings();
+      comp.setSettings(
+          settings: BridgeCompSettings(
+              name: was.name,
+              width: was.width,
+              height: was.height,
+              fpsNum: 24000,
+              fpsDen: 1001,
+              duration: const BridgeRational(num: 10, den: 1),
+              background: was.background,
+              shutterAngle: was.shutterAngle,
+              motionBlurSamples: was.motionBlurSamples,
+              motionBlurLimit: was.motionBlurLimit));
+      comp.setStartTimecode(start: const BridgeRational(num: 1, den: 7));
+      final frames = comp.durationFrames();
+      await tester.pumpWidget(hostPanel(
+        child: Builder(
+          builder: (context) => GestureDetector(
+            key: const ValueKey('open'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => showCompSettingsFrb(context: context, comp: comp),
+            child: const SizedBox(width: 200, height: 40),
+          ),
+        ),
+        state: p.state,
+        uiState: p.uiState,
+      ));
+      await tester.tap(find.byKey(const ValueKey('open')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('comp-apply')));
+      await tester.pumpAndSettle();
+      expect(comp.durationFrames(), frames);
+      expect(comp.getSettings().duration, const BridgeRational(num: 10, den: 1));
+      expect(comp.getStartTimecode(), const BridgeRational(num: 1, den: 7));
+    });
+
     testWidgets('automatic duration and typed length undo as one setting', (tester) async {
       final p = freshProject();
       final project = p.state.project!;

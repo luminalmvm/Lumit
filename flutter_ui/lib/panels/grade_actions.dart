@@ -31,6 +31,7 @@ import '../state/file_dialogs.dart';
 import '../state/grade_engine.dart';
 import '../state/grade_target.dart';
 import '../state/timecode.dart';
+import '../state/workspace.dart' show writeWhole;
 import 'effect_param_row_frb.dart'
     show cachedListParameters, defaultEffectValue;
 import 'grade_clipboard.dart';
@@ -429,7 +430,7 @@ Future<String?> saveShotLook(BuildContext context, LumitState app,
   }
   try {
     makePresetGroup(group: looksGroup);
-    await file.writeAsString(shot.layer.forGraph(shot.clip).savePresetParts(
+    writeWhole(file, shot.layer.forGraph(shot.clip).savePresetParts(
         name: name,
         effects: ids,
         transformKeys: false,

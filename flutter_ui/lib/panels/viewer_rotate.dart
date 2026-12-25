@@ -192,6 +192,7 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
 
   @override
   void dispose() {
+    _escape.dispose();
     _throttle.cancel(); _tick.cancel();
     // A drag interrupted by the panel going away must not leave the boxes
     // turned to an angle nothing is committing.

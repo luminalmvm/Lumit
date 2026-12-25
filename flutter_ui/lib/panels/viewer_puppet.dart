@@ -1,4 +1,3 @@
-import 'effect_param_row_frb.dart' show scalarValueAt;
 // The Puppet tools over the picture: the mesh ghost, the pins, and the gestures
 // that place and move them (docs/impl/puppet.md §5, docs/07 §1.7).
 
@@ -21,7 +20,7 @@ import '../state/puppet_ghost.dart';
 import '../state/staged_edit.dart';
 import '../widgets/controls.dart';
 import '../widgets/escape_ladder.dart';
-import 'graph_maths.dart' show evaluateScalar;
+import 'graph_maths.dart' show evaluateScalar, rationalSeconds;
 import 'viewer_animation.dart';
 import 'layer_fold_frb.dart' show puppetPinCopy;
 import '../shell/theme_name_dialog.dart' show askThemeName;
@@ -146,7 +145,12 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   @override
   void didUpdateWidget(ViewerPuppetLayer old) {
     super.didUpdateWidget(old);
+    if (_dragging != null && (!widget.active || widget.tool != old.tool)) {
+      _clearDrag();
+    }
     if (old.uiState != widget.uiState) {
+      old.uiState.penKeys.remove(_onKey);
+      widget.uiState.penKeys.add(_onKey);
       old.uiState.tools.removeListener(_onToolsChanged);
       old.uiState.playing.removeListener(_syncPreview);
       _listen();
@@ -158,7 +162,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   void dispose() {
     widget.uiState.tools.removeListener(_onToolsChanged);
     widget.uiState.playing.removeListener(_syncPreview);
-    HardwareKeyboard.instance.removeHandler(_onKey);
+    widget.uiState.penKeys.remove(_onKey);
     _escapeRelease?.call();
     _escapeRelease = null;
     // The preview is one flag in the engine, and leaving it set would keep a
@@ -231,20 +235,15 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   }
 
   void _pushMeshOptions(LayerBox box, (double, double) was) {
-    final tools=widget.uiState.tools;
-    final puppet = box.puppet;
-    if (puppet == null) return;
-    if (puppet.density == tools.puppetDensity &&
-        puppet.expansion == tools.puppetExpansion) {
-      return;
-    }
+    if (box.puppet == null) return;
+    final (density, expansion) = _options;
     _edit(box, (layer) {
       final current = layer.getPuppet();
       if (current == null) return;
       layer.setPuppet(puppet: BridgePuppet(
         referenceTime: current.referenceTime,
-        density: tools.puppetDensity,
-        expansion: tools.puppetExpansion,
+        density: density == was.$1 ? current.density : density,
+        expansion: expansion == was.$2 ? current.expansion : expansion,
         pins: current.pins,
       ));
     });
@@ -327,6 +326,9 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
 
   double _secondsAt(LayerBox? box) {
     final placement = box?.placement;
+    if (box != null && placement == null && clockOf(box.layer) != null) {
+      return rationalSeconds(widget.uiState.timeOn(box.layer, widget.comp));
+    }
     return (placement?.shownFrame() ?? widget.uiState.playheadFrame.value) /
         (placement?.fps ?? widget.uiState.model.heldFps);
   }
@@ -526,15 +528,11 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     final from = _downAt ?? details.localPosition;
     final pin = _pinNear(box, from);
     if (pin == null) return;
-    final seconds = _secondsAt(box);
+    final at = puppetPinAt(pin, seconds: _secondsAt(box));
     setState(() {
       _dragging = pin.id;
       _dragBox = box;
-      final at = puppetPinAt(pin, seconds: seconds);
-      _dragTo = at;
       _grip = box.map.toScreen(at.dx, at.dy) - from;
-      _dragRotation = evaluateScalar(pin.rotation, seconds);
-      _dragScale = evaluateScalar(pin.scale, seconds);
     });
   }
 
@@ -549,16 +547,13 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     if (box == null || id == null) return;
     final pin = box.puppet?.pins.where((p) => p.id == id).firstOrNull;
     if (pin == null) return;
-    final centre = puppetPinAt(pin, seconds: _secondsAt(box));
+    final seconds = _secondsAt(box);
+    final centre = puppetPinAt(pin, seconds: seconds);
     // The bend tool on a bend pin turns the region round the pin instead of
     // moving it: the angle is the pointer's about the pin, and `Alt` swaps the
     // turn for a size (docs/impl/puppet.md §5).
     if (widget.tool == ToolMode.puppetBend &&
         pin.kind == BridgePuppetPinKind.bend) {
-      double now(BridgeScalar s, double none) =>
-          scalarValueAt(s, onClock(widget.comp, box.layer), widget.uiState.playheadFrame.value) ??
-          none;
-      final held = pin;
       final at = box.map.layerOf(details.localPosition);
       final was = box.map.layerOf(details.localPosition - details.delta);
       if (HardwareKeyboard.instance.isAltPressed) {
@@ -566,7 +561,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
         final nowR = (at - centre).distance;
         if (wasR > 1e-6) {
           setState(() => _dragScale =
-              ((_dragScale ?? now(held.scale, 100)) * nowR / wasR)
+              ((_dragScale ?? evaluateScalar(pin.scale, seconds)) * nowR / wasR)
                   .clamp(1.0, 1000.0));
         }
         return;
@@ -576,7 +571,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
           180 /
           math.pi;
       setState(() => _dragRotation =
-          (_dragRotation ?? now(held.rotation, 0)) +
+          (_dragRotation ?? evaluateScalar(pin.rotation, seconds)) +
           turn - 360 * (turn / 360).roundToDouble());
       return;
     }

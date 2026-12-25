@@ -14,7 +14,6 @@
 import '../state/group_clock.dart';
 import '../state/timeline_selection.dart' show ClipSelectionScope;
 import 'dart:async';
-import '../src/rust/api/solid.dart';
 import 'timeline_captions_row_frb.dart';
 import 'dart:math';
 

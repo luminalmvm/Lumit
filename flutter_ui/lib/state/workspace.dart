@@ -590,7 +590,7 @@ class UserWorkspace {
       // hand-edited or truncated file is full of. Refused, not raised.
       return null;
     }
-    return UserWorkspace(name.trim(), tree);
+    return UserWorkspace(name.trim(), _upgradedDock(tree));
   }
 }
 
@@ -631,8 +631,17 @@ Map<String, Map<String, dynamic>> setupDocksFromJson(Object? raw) {
   return {
     for (final e in raw.entries)
       if (e.key is String && e.value is Map)
-        e.key as String: (e.value as Map).cast<String, dynamic>(),
+        e.key as String: _upgradedDock((e.value as Map).cast<String, dynamic>()),
   };
+}
+
+Map<String, dynamic> _upgradedDock(Map<String, dynamic> dock) {
+  if (dock[presetsStamp] == true) return dock;
+  try {
+    return {...dock, ...?DockNode.fromJson(dock)?.toJson()};
+  } catch (_) {
+    return dock;
+  }
 }
 
 const setupWorkspace = 'workspace';
@@ -2550,7 +2559,7 @@ class Workspace extends ChangeNotifier {
     final wanted = to.trim();
     if (wanted.isEmpty || wanted == from) return from;
     final renamed =
-        UserWorkspace(availableWorkspaceName(wanted), userWorkspaces[at].dock);
+        UserWorkspace(availableWorkspaceName(wanted, besides: from), userWorkspaces[at].dock);
     final slot = _workspaceOrder.indexOf(WorkspaceTab.user(from).id);
     if (slot >= 0) _workspaceOrder[slot] = WorkspaceTab.user(renamed.name).id;
     userWorkspaces[at] = renamed;

@@ -530,13 +530,10 @@ Map<BridgeTransformProp, double> freshTransform(
   final settings = placed ? comp.getSettings() : null;
   final caption = ui.captionTracks.owns(entry.layer.internalcompId.toString())
       ? captionGeometry(entry.info.textSource, entry.info.textSource?.text ?? '') : null;
-  final middle = placed
-      ? caption?.paragraph?.center ?? pictureCentre(entry.info.effects, ui.layerBounds
-          .boundsOf(entry,
-              compSize: comp.getSize(),
-              revision: ui.model.heldRevision,
-              t: ui.playheadFrame.value / ui.model.heldFps,
-              frame: ui.playheadFrame.value))
+  final box = placed ? pictureBox(entry, ui, comp) : null;
+  final middle = box != null
+      ? caption?.paragraph?.center ??
+          pictureCentre(entry.info.effects, box.size) + box.shift
       : Offset.zero;
   return {
     // The layer's **own** rows, not every property there is: a camera

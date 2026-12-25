@@ -237,7 +237,8 @@ extension _ProjectBrowser on _ProjectPanelFrbState {
 
     return [
       for (final b in _tabs)
-        (browse: b, name: name(b), drop: (child) => drop(b, child))
+        if (!kIsWeb || !b.library)
+          (browse: b, name: name(b), drop: (child) => drop(b, child))
     ];
   }
 

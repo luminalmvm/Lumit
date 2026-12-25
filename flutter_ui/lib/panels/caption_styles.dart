@@ -295,6 +295,7 @@ Future<void> saveCaptionStyle(Workspace workspace, String name, LayerReference l
       if (raw['name'] != name) raw,
     {
       'name': name,
+      'single': layer.captions()?.limits.words == 1,
       'motion':motion,
       'look': _encodeLook(look),
     },

@@ -5,7 +5,7 @@ List<int> wordMatches(
   required bool wholeWord,
 }) {
   if (find.isEmpty) return const [];
-  final term = RegExp.escape(find);
+  final term = RegExp.escape(find).replaceAll(RegExp('[ \\n]'), '[ \\n]');
   final pattern = wholeWord
       ? '(?<![\\p{L}\\p{M}\\p{N}])$term(?![\\p{L}\\p{M}\\p{N}])'
       : term;

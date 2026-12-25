@@ -23,6 +23,7 @@ import '../widgets/controls.dart';
 import 'effect_param_row_frb.dart' show byEffectLabel;
 import 'package:lumit_flutter/src/rust/api/composition/layer_edit.dart';
 import '../state/layer_edits.dart';
+import 'layer_fold_frb.dart' show asOneUndoStep;
 import 'lower_behind.dart';
 import 'normalise_commands.dart';
 import 'timeline_extras_frb.dart' show labelChips;
@@ -169,6 +170,26 @@ List<Widget> audioLayerRows({
   ];
   void apply(BridgeLayerEdit action) {
     editLayers(app, comp, targets.map((t) => t.layer), action, revision);
+    onChanged();
+  }
+
+  void duck(UuidValue? behind) {
+    final next = <BridgeDuck?, List<LayerReference>>{};
+    for (final t in targets) {
+      if (t.layer.internallayerId == behind) continue;
+      final value = behind == null ? null : duckFrom(t.info.duck, behind);
+      (next[value] ??= []).add(t.layer);
+    }
+    var at = revision;
+    asOneUndoStep(app.project, () {
+      for (final MapEntry(key: value, value: layers) in next.entries) {
+        if (editLayers(app, comp, layers, BridgeLayerEdit.duck(value: value), at) ==
+            null) {
+          break;
+        }
+        at = null;
+      }
+    });
     onChanged();
   }
 
@@ -379,7 +400,7 @@ List<Widget> audioLayerRows({
       submenu: (dismiss) => LowerBehindFlyout(
           entry: entry,
           dismiss: dismiss,
-        onPick: (source) => apply(BridgeLayerEdit.duck(value: duckBehind(behind: source)))),
+        onPick: duck),
       child: MenuLabel(l10n.audioLowerBehind, ticked: false),
     ),
     if (canDetach) detach,
