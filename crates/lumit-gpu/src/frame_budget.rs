@@ -248,14 +248,17 @@ impl crate::GpuContext {
             return;
         };
         let gate = &self.over_budget;
-        let swing = gate
+        let peak = gate
             .peak
             .fetch_max(allocated, Ordering::Relaxed)
-            .max(allocated)
-            .saturating_sub(gate.start.load(Ordering::Relaxed));
+            .max(allocated);
+        let swing = peak.saturating_sub(gate.start.load(Ordering::Relaxed));
         let asked = gate.asked.swap(0, Ordering::Relaxed);
-        gate.excess
-            .store(swing.saturating_sub(asked), Ordering::Relaxed);
+        let transient = peak.saturating_sub(allocated);
+        gate.excess.store(
+            swing.saturating_sub(asked).min(transient),
+            Ordering::Relaxed,
+        );
     }
 
     #[must_use]

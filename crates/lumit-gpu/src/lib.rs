@@ -1449,8 +1449,12 @@ impl GpuContext {
         // failed render as a dropped frame. So the deliberate behaviour is to
         // report and carry on, in the same shape as the rest of the workspace's
         // diagnostics, rather than to take the process down mid-edit.
-        device.on_uncaptured_error(Box::new(|e| {
-            report(&error_chain(&e));
+        let over_budget = std::sync::Arc::<frame_budget::Gate>::default();
+        let gate = std::sync::Arc::clone(&over_budget);
+        device.on_uncaptured_error(Box::new(move |e| {
+            let error = error_chain(&e);
+            gate.note_error(&error);
+            report(&error);
         }));
         // A lost device is survivable, but only if somebody hears about it. The
         // driver calls this on a thread and at a moment of its own choosing, so
@@ -1556,7 +1560,7 @@ impl GpuContext {
             frames_in_flight: Default::default(),
             subcomposite: false,
             submitted: Default::default(),
-            over_budget: Default::default(),
+            over_budget,
         })
     }
 }
