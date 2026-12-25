@@ -941,8 +941,12 @@ pub struct CommandEncoder {
 
     /// A pool of available command buffers.
     ///
-    /// These are all in the Vulkan "initial" state.
+    /// These are all in the Vulkan "initial" state, or will be once `stale` is seen to.
     free: Vec<vk::CommandBuffer>,
+
+    /// The pool is reset when it is next used, not when its commands have run.
+    /// NVIDIA's driver sleeps in a reset that comes straight after.
+    stale: bool,
 
     /// A pool of discarded command buffers.
     ///

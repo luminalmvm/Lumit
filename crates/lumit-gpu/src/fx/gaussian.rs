@@ -75,7 +75,7 @@ impl FxEngine {
                 edge: op.edge,
                 mix_amt: 0.0,
                 matte_on: 0.0,
-                _pad0: 0.0,
+                from_x: 0.0,
                 field: [[0.0; 4]; 3],
             };
             self.gaussian_pass(ctx, src, op.orig, None, &out, w, h, &p);
@@ -170,7 +170,7 @@ impl FxEngine {
                 edge: 1,
                 mix_amt: 1.0,
                 matte_on: 0.0,
-                _pad0: 0.0,
+                from_x: 0.0,
                 field: [[0.0; 4]; 3],
             };
             self.gaussian_pass(ctx, from, src, None, to, w, h, &p);
@@ -315,5 +315,25 @@ impl FxEngine {
         let params = bytemuck::bytes_of(p);
         ctx.fills(dst, w, h, &[src, orig]);
         self.dispatch_groups(ctx, &self.blur, src, orig, matte, dst, groups, params);
+    }
+    pub(super) fn gaussian_part(
+        &self,
+        ctx: &GpuContext,
+        [src, orig]: [&wgpu::Texture; 2],
+        dst: &wgpu::Texture,
+        [x0, y0, x1, y1]: [u32; 4],
+        mut p: BlurParams,
+    ) {
+        (p.from_x, p.field[2][3]) = (x0 as f32, y0 as f32);
+        if [x0, y0] == [0, 0] {
+            ctx.fills(dst, x1, y1, &[src, orig]);
+        }
+        let groups = if p.dir[0] > 0.5 {
+            [(x1 - x0).div_ceil(TILE), (y1 - y0).div_ceil(LINES)]
+        } else {
+            [(x1 - x0).div_ceil(LINES), (y1 - y0).div_ceil(TILE)]
+        };
+        let params = bytemuck::bytes_of(&p);
+        self.dispatch_groups(ctx, &self.blur, src, orig, None, dst, groups, params);
     }
 }

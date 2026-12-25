@@ -22,6 +22,8 @@ struct Params {
 @group(0) @binding(3) var<uniform> p: Params;
 @group(0) @binding(5) var smp: sampler;
 
+const PAIRS_FROM: f32 = 4.0;
+
 @compute @workgroup_size(8, 8)
 fn glow_exp_down(@builtin(global_invocation_id) gid: vec3<u32>) {
     let size = vec2<i32>(textureDimensions(dst));
@@ -29,14 +31,13 @@ fn glow_exp_down(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (xy.x >= size.x || xy.y >= size.y) {
         return;
     }
-    let n = vec2<i32>(textureDimensions(src));
+    let last = vec2<i32>(textureDimensions(src)) - 1;
+    let texel = 1.0 / vec2<f32>(textureDimensions(src));
     var j = xy.x;
-    var len = n.x;
     var from_at = p.came_from.x;
     var to_at = p.goes_to.x;
     if (p.axis == 1u) {
         j = xy.y;
-        len = n.y;
         from_at = p.came_from.y;
         to_at = p.goes_to.y;
     }
@@ -45,15 +46,30 @@ fn glow_exp_down(@builtin(global_invocation_id) gid: vec3<u32>) {
     let hi = i32(ceil(c + p.step)) - 1;
     var acc = vec4<f32>(0.0);
     var ws = 0.0;
-    for (var i = lo; i <= hi; i++) {
-        let wt = 1.0 - abs(f32(i) - c) / p.step;
-        if (wt > 0.0) {
-            let k = clamp(i, 0, len - 1);
-            var at = vec2<i32>(k, xy.y);
+    if (p.step < PAIRS_FROM) {
+        for (var i = lo; i <= hi; i++) {
+            let wt = max(1.0 - abs(f32(i) - c) / p.step, 0.0);
+            var at = vec2<i32>(i, xy.y);
             if (p.axis == 1u) {
-                at = vec2<i32>(xy.x, k);
+                at = vec2<i32>(xy.x, i);
             }
-            acc += wt * textureLoad(src, at, 0);
+            acc += wt * textureLoad(src, clamp(at, vec2<i32>(0), last), 0);
+            ws += wt;
+        }
+        textureStore(dst, xy, acc / ws);
+        return;
+    }
+    for (var i = lo; i <= hi; i += 2) {
+        let near = max(1.0 - abs(f32(i) - c) / p.step, 0.0);
+        let far = max(1.0 - abs(f32(i + 1) - c) / p.step, 0.0);
+        let wt = near + far;
+        if (wt > 0.0) {
+            let k = f32(i) + far / wt;
+            var at = vec2<f32>(k, f32(xy.y));
+            if (p.axis == 1u) {
+                at = vec2<f32>(f32(xy.x), k);
+            }
+            acc += wt * textureSampleLevel(src, smp, (at + 0.5) * texel, 0.0);
             ws += wt;
         }
     }

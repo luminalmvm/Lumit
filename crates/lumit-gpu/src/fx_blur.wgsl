@@ -25,7 +25,7 @@ struct Params {
     edge: u32,          // 0 transparent, 1 repeat, 2 mirror
     mix_amt: f32,       // 0..1, blended against `orig` (1 on the h-pass)
     matte_on: f32,      // 1 = scale the radius by the matte's luma, 2 = by `field`
-    _pad0: f32,
+    from_x: f32,
     // Camera depth of field, the layer seen from the eye with the view down +z:
     // [0].xyz and [1].xyz are one texel's step along x and y, [2].xyz is where
     // texel (0, 0)'s corner is, [0].w is the aperture over twice the focus
@@ -147,8 +147,9 @@ fn blur_pass(
     let across_x = p.dir.x > 0.5;
     let axis_len = select(size.y, size.x, across_x);
     let t = i32(lid);
-    let first = i32(select(wg.y, wg.x, across_x)) * TILE;
-    let line0 = i32(select(wg.x, wg.y, across_x)) * LINES;
+    let part = vec2<i32>(i32(p.from_x), i32(p.field[2].w));
+    let first = select(part.y, part.x, across_x) + i32(select(wg.y, wg.x, across_x)) * TILE;
+    let line0 = select(part.x, part.y, across_x) + i32(select(wg.x, wg.y, across_x)) * LINES;
     var xy0 = vec2<i32>(line0, first + t);
     var next = vec2<i32>(1, 0);
     if (across_x) {

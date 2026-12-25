@@ -338,6 +338,7 @@ pub(crate) fn shape_art<'c>(
         None => lumit_core::shape::contents_with_origin(contents, lt, context),
     };
     let (x0, y0, x1, y1) = lumit_core::shape::contents_bounds(&contents, lt)?;
+    let (left, top) = (x0, y0);
     let shift = stored.map_or((0.0, 0.0), |(x, y)| ((x - x0) as f32, (y - y0) as f32));
     let natural_w = (x1 - x0).max(1.0);
     let natural_h = (y1 - y0).max(1.0);
@@ -354,7 +355,11 @@ pub(crate) fn shape_art<'c>(
     let sight = super::region::seen_part((comp, layer), t_comp, context, seen, (size, shift));
     let reach = super::region::reach((comp, layer), lt, context, seen);
     let region = (reach.as_ref()).and_then(|reach| super::region::frame(&sight, size, reach));
-    let k = super::region::whole_scale(sight.shown, size);
+    let k = super::region::whole_scale(sight.shown, size).min(
+        reach
+            .as_ref()
+            .map_or(f64::INFINITY, |reach| reach.sharpest_scale()),
+    );
     let ((x0, y0, x1, y1), (w, h), natural, origin) = match region {
         Some(r) => {
             let [u0, v0, u1, v1] = r.part;
@@ -378,7 +383,9 @@ pub(crate) fn shape_art<'c>(
     let part = reach.as_ref().and_then(|reach| {
         let drawn = lumit_core::shape::drawn_bounds(&contents, lt);
         let drawn = drawn.map(|(x0, y0, x1, y1)| [x0, y0, x1, y1]);
-        super::region::drawn_part([x0, y0, x1, y1], (w, h), drawn, reach)
+        let seen = sight.seen(reach);
+        let seen = seen.map(|[u0, v0, u1, v1]| [left + u0, top + v0, left + u1, top + v1]);
+        super::region::drawn_part([x0, y0, x1, y1], (w, h), drawn, seen, reach)
     });
     let corner = region.map_or([0, 0], |r| r.corner);
     let ((x0, y0, x1, y1), (w, h), natural, origin, corner) = match part {

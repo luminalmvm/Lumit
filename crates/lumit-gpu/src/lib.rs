@@ -218,7 +218,7 @@ pub struct GpuContext {
     /// that falls behind.
     frames_in_flight: pacing::Behind,
     /// Every submission to this device not yet waited for, shared with every
-    /// handle: see [`pacing::SUBMITS_IN_FLIGHT`].
+    /// handle: see [`pacing::submits_in_flight`].
     submitted: pacing::Behind,
     /// Frames that can never fit the budget, shared with every handle.
     over_budget: std::sync::Arc<frame_budget::Gate>,
@@ -917,6 +917,9 @@ pub struct SharedGpu {
     pub fx: fx::FxEngine,
     pub scope: scope::ScopeEngine,
 }
+
+#[cfg(all(test, target_os = "macos"))]
+mod counter_tests;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

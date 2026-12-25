@@ -23,13 +23,15 @@ const COVER: u32 = 2u;
 
 fn covered(cover: vec4<u32>, at: vec2<i32>) -> f32 {
   let y = u32(at.y);
-  if y < cover.x || y >= cover.x + cover.y {
+  let top = cover.x & 0xffffu;
+  if y < top || y >= top + (cover.x >> 16u)
+    || u32(at.x) < (cover.z & 0xffffu) || u32(at.x) >= cover.z >> 16u {
     return 0.0;
   }
   let x = f32(at.x);
   var sum = 0.0;
   for (var sub = 0u; sub < 4u; sub++) {
-    let line = cover.z + (y - cover.x) * 4u + sub;
+    let line = cover.y + (y - top) * 4u + sub;
     var i = starts[line];
     let end = starts[line + 1u];
     var count = end - i;
@@ -94,13 +96,18 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   if any(at >= p.size) {
     return;
   }
+  var edge = 0.0;
+  if p.edge == COVER {
+    edge = laid(0u, p.copies, at);
+    if edge == 0.0 && p.operation == 0u && p.mix_amt >= 1.0 {
+      textureStore(dst, at, vec4<f32>(0.0));
+      return;
+    }
+  }
   let a = moved(at);
   var c = a;
-  var edge = 0.0;
   if p.edge == PICTURE {
     edge = a.a;
-  } else if p.edge == COVER {
-    edge = laid(0u, p.copies, at);
   }
   if p.operation > 0u {
     var b = vec4<f32>(0.0);

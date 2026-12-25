@@ -305,7 +305,7 @@ impl FxEngine {
                     seen(20, &view),
                 ],
             });
-            for [x, y, w, h] in tiles((side, side), run.next()) {
+            for [x, y, w, h] in tiles((side, side), fx.shade.pace.each(ctx.unified_memory, 1)) {
                 one.px[0] = x as f32;
                 one.px[1] = y as f32;
                 run.timed(ctx, u64::from(w) * u64::from(h), || {

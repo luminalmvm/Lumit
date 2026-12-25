@@ -545,6 +545,7 @@ pub(super) fn resolve_into_arena(
     // [`ResolvedStack::rescale_spatial`] can move the spatial ones too.
     let derived = def.derived(e);
     bags.set_derived(derived);
+    bags.reserve(def.schema().params.len() + derived.len());
     let rows = super::rows::Rows::of(&e.params);
     let float_of = |id: &str| -> Option<(f64, bool)> {
         match rows.value(id)? {

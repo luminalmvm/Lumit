@@ -710,7 +710,7 @@ fn fingerprint_of(
     // The model's own serialisation, straight into the hash. Its maps are
     // ordered, so the same document gives the same bytes on every run.
     fn feed<T: Serialize>(h: &mut blake3::Hasher, value: &T) {
-        let _ = serde_json::to_writer(&mut *h, value);
+        crate::feed_json::feed_json(h, value);
         h.update(&[0]);
     }
     let at = layer.effects.iter().position(|e| e.id == effect)?;

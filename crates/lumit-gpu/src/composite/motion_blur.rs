@@ -285,7 +285,7 @@ impl Compositor {
         let soft = gas.filter(|g| g.ahead()).zip(middle.as_ref());
         let soft = soft.map(|(g, m)| self.gas_front(ctx, g, &g.whole, (tw, th), Front::Moving(m)));
         let place = |mut encoder, into: &wgpu::TextureView, batch: &[u32]| {
-            let tiles = self.gas_tiles((tw, th), gas, batch.len());
+            let tiles = self.gas_tiles(ctx, (tw, th), gas, batch.len());
             for (n, &[x, y, w, h]) in tiles.iter().enumerate() {
                 if n > 0 {
                     drop(encoder);

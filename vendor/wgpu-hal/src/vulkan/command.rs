@@ -62,6 +62,14 @@ impl crate::CommandEncoder for super::CommandEncoder {
     type A = super::Api;
 
     unsafe fn begin_encoding(&mut self, label: crate::Label) -> Result<(), crate::DeviceError> {
+        if std::mem::take(&mut self.stale) {
+            unsafe {
+                self.device
+                    .raw
+                    .reset_command_pool(self.raw, vk::CommandPoolResetFlags::default())
+            }
+            .map_err(super::map_host_device_oom_err)?;
+        }
         if self.free.is_empty() {
             let vk_info = vk::CommandBufferAllocateInfo::default()
                 .command_pool(self.raw)
@@ -130,11 +138,7 @@ impl crate::CommandEncoder for super::CommandEncoder {
         self.free
             .extend(cmd_bufs.into_iter().map(|cmd_buf| cmd_buf.raw));
         self.free.append(&mut self.discarded);
-        let _ = unsafe {
-            self.device
-                .raw
-                .reset_command_pool(self.raw, vk::CommandPoolResetFlags::default())
-        };
+        self.stale = true;
     }
 
     unsafe fn transition_buffers<'a, T>(&mut self, barriers: T)

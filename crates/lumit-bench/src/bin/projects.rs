@@ -96,6 +96,7 @@ fn options() -> Result<Options, String> {
 }
 
 fn run(o: &Options) -> Result<(), String> {
+    lumit_budget::set_machine(o.memory.0 << 30, o.memory.1 << 30);
     for effect in lumit_extensions::builtin::effects() {
         lumit_render::gpufx::lfx::register(effect).map_err(|e| e.to_string())?;
     }
@@ -145,7 +146,6 @@ fn export(
     comp: &Composition,
 ) -> Result<(), String> {
     let name = path.file_stem().unwrap_or_default().to_string_lossy();
-    lumit_budget::set_machine(o.memory.0 << 30, o.memory.1 << 30);
     let (start, end) = work_area_frames(comp);
     let last = end.min(start + o.frames);
     let spec = ExportSpec {
