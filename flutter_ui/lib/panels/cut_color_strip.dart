@@ -13,6 +13,7 @@ import '../src/rust/api/footage.dart';
 import '../src/rust/api/layer.dart';
 import 'graph_maths.dart' show rationalSeconds;
 import 'timeline_assets.dart';
+import 'timeline_extras_frb.dart' show ShownTime;
 import '../src/rust/api/footage/analysis.dart';
 
 const _frames = 64;
@@ -214,6 +215,11 @@ class _Section {
 
   double along(double seconds) =>
       _inverse(time, start, end, a, b, seconds, linear);
+
+  _Section seen(ShownTime on, double slip, {double? from, double? to}) =>
+      _Section(source, from ?? on.shown(start - slip) + slip,
+          to ?? on.shown(end - slip) + slip,
+          (t) => time((on.own(t - slip) + slip).clamp(start, end)), false);
 
   _Span get span => (
         source: source,
@@ -603,14 +609,14 @@ class CutColorStrips {
   }
 
   void want(LayerReference layer, BridgeClip clip, int mediaRevision,
-      int editRevision, double from, double to, double width) {
+      int editRevision, double from, double to, double width, {String? run}) {
     if (clip.solid != null ||
         clip.sourceIsAdjustment ||
         to <= from ||
         width <= 0) {
       return;
     }
-    final id = clip.id.toString();
+    final id = run ?? clip.id.toString();
     CutFrameColors? direct;
     _Angle? angle;
     var sources = const <String, CutFrameColors>{};
@@ -803,14 +809,14 @@ class CutColorStrips {
 
   bool paint(Canvas canvas, LayerReference layer, BridgeClip clip, Rect box,
       Rect view, double pxPerSecond,
-      {double slip = 0}) {
+      {double slip = 0, ShownTime? on, String? run}) {
     if (clip.solid != null ||
         clip.sourceIsAdjustment ||
         pxPerSecond <= 0 ||
         view.isEmpty) {
       return false;
     }
-    final id = clip.id.toString();
+    final id = run ?? clip.id.toString();
     CutFrameColors? direct;
     _AngleMedia? nested;
     if (clip.sourceIsComp) {
@@ -834,18 +840,31 @@ class CutColorStrips {
       nested == null ? 0 : assets.clocks.version,
       from,
       view.size,
-      pxPerSecond
+      pxPerSecond,
+      on?.key
     );
     var drawing = _pictures[id];
     if (drawing == null || drawing.geometry != geometry || !drawing.valid) {
       drawing?.dispose();
       final row =
           _View(clip, direct, nested?.angle, nested?.sources ?? const {},assets.clocks,clock);
+      final to = from + view.width / pxPerSecond;
+      final List<_Section> sections;
+      if (on == null) {
+        sections = row.sections(from, to, view.width).toList();
+      } else {
+        final first = on.own(from - slip) + slip;
+        final last = math.max(first + 1e-6, on.own(to - slip) + slip);
+        sections = [
+          for (final s in row.sections(first, last, view.width))
+            s.seen(on, slip,
+                from: s.start <= first ? from : null,
+                to: s.end >= last ? to : null),
+        ];
+      }
       drawing = _pictures[id] = _StripDrawing(
           geometry,
-          row
-              .sections(from, from + view.width / pxPerSecond, view.width)
-              .toList(),
+          sections,
           from,
           pxPerSecond,
           view.width,

@@ -34,8 +34,12 @@ import 'graph_painters.dart' show HandleDotPainter;
 import 'timeline_clip.dart';
 import 'timeline_extras_frb.dart'
     show
+        ClockedAxis,
         TimelineAxis,
         clipEdgeWidth,
+        paintUpright,
+        runId,
+        shownTime,
         timelineAudioTint;
 import 'audio_timeline_clips_frb.dart'
     show audioClipGainY, audioClipHeader, clipGainWords, clipHolds;
@@ -181,13 +185,29 @@ class CutTrackPainter extends CustomPainter {
   @override
   void addListener(VoidCallback listener) {
     super.addListener(listener);
-    overlay?.rows[index] = this;
+    overlay?.rows.putIfAbsent(index, () => {}).add(this);
   }
 
   @override
   void removeListener(VoidCallback listener) {
-    if (overlay?.rows[index] == this) overlay?.rows.remove(index);
+    if (overlay?.rows[index] case final all?) {
+      all.remove(this);
+      if (all.isEmpty) overlay?.rows.remove(index);
+    }
     super.removeListener(listener);
+  }
+
+  ClockedAxis? get _clocked => switch (axis) {
+        final ClockedAxis on => on,
+        _ => null,
+      };
+
+  bool get _back => _clocked?.mirrored ?? false;
+
+  (double, double) _view(double left, double width) {
+    if (!hScroll.hasClients) return (left, width);
+    final wide = hScroll.position.viewportDimension;
+    return (_back ? axis.width - hScroll.offset - wide : hScroll.offset, wide);
   }
 
   @override
@@ -196,17 +216,15 @@ class CutTrackPainter extends CustomPainter {
     // frame zero, and unclipped it drew over the track names.
     canvas.save();
     canvas.clipRect(Offset.zero & size);
+    final (left, width) = _view(0, size.width);
     if (hScroll.hasClients) {
-      canvas.clipRect(Rect.fromLTWH(hScroll.offset, 0,
-          hScroll.position.viewportDimension, size.height));
+      canvas.clipRect(Rect.fromLTWH(left, 0, width, size.height));
     }
     _paintLane(canvas, size);
     if (silence?.value case final preview?) {
       _paintSilence(canvas, size, preview);
     }
     if (dropOn.value == track.id) {
-      final left = hScroll.hasClients ? hScroll.offset : 0.0;
-      final width = hScroll.hasClients ? hScroll.position.viewportDimension : size.width;
       canvas.drawRect(Rect.fromLTWH(left, 0, width, size.height).deflate(0.5),
           Paint()..color = look.m.drop..style = PaintingStyle.stroke);
     }
@@ -214,8 +232,7 @@ class CutTrackPainter extends CustomPainter {
   }
 
   void _paintSilence(Canvas canvas, Size size, SilencePreview preview) {
-    final view = hScroll.hasClients ? hScroll.offset : 0.0;
-    final width = hScroll.hasClients ? hScroll.position.viewportDimension : size.width;
+    final (view, width) = _view(0, size.width);
     final from = axis.frameAtExact(view).floor();
     final to = axis.frameAtExact(view + width).ceil();
     final (first, last) = track.window(from, to);
@@ -249,7 +266,7 @@ class CutTrackPainter extends CustomPainter {
   }
 
   void _paintLane(Canvas canvas, Size size) {
-    final (viewLeft, viewWidth) = hScroll.hasClients ? (hScroll.offset,hScroll.position.viewportDimension) : (0.0,size.width);
+    final (viewLeft, viewWidth) = _view(0, size.width);
     final held = drag.value;
     final locked = track.entry.info.switches.locked;
     final rippleHeld = track.holdsRipple(held);
@@ -286,6 +303,7 @@ class CutTrackPainter extends CustomPainter {
             if (layerKeyFrames.isEmpty && !clip.hasStripKeys) continue;
             final (left, width) = cutClipBox(axis, clip.startFrame, clip.endFrame);
             _clipKeys(canvas, clip.stripFrames(fps), clip,
+                (clip.startFrame, clip.endFrame),
                 Rect.fromLTWH(left, cutClipInset, width, size.height - cutClipInset * 2),
                 sound: false);
           }
@@ -299,9 +317,10 @@ class CutTrackPainter extends CustomPainter {
       if (moving) {
         for (final gone in motion!.removed(track.id)) {
           final (x, w) = cutPlacedBox(axis, gone, sound: track.sound);
-          final prefix = motion!.keptPrefix(gone) * axis.perFrame;
+          final kept = motion!.keptPrefix(gone);
+          final prefix = kept * axis.perFrame;
           if (prefix >= w) continue;
-          _clipBox(canvas, gone, Rect.fromLTWH(x + prefix, cutClipInset, w - prefix,
+          _clipBox(canvas, gone, (gone.startFrame + kept, gone.endFrame), Rect.fromLTWH(x + prefix, cutClipInset, w - prefix,
               size.height - cutClipInset * 2), null, null, sound: _isSound(track, gone),
               leaving: true, crop: prefix);
         }
@@ -336,6 +355,7 @@ class CutTrackPainter extends CustomPainter {
           _clipBox(
               canvas,
               clip,
+              (clip.startFrame, clip.endFrame),
               Rect.fromLTWH(
                   left, cutClipInset, width, size.height - cutClipInset * 2),
               null,
@@ -367,7 +387,7 @@ class CutTrackPainter extends CustomPainter {
         final fades = _fades(clip, box, held, mark, span,
             i > lo ? spans[i - lo - 1]?.$2 : null,
             i + 1 < hi ? spans[i - lo + 1]?.$1 : null, corners);
-        _clipBox(canvas, clip, box, held, mark, sound: sound, fades: fades,
+        _clipBox(canvas, clip, span, box, held, mark, sound: sound, fades: fades,
             crop: moving ? motion!.leadingCrop(clip) * axis.perFrame : 0,
             animate: moving);
         if (moving) {
@@ -465,13 +485,13 @@ class CutTrackPainter extends CustomPainter {
       final clip = other.clips[i];
       if (!held.clips.contains(clip.id.toString()) || flight?.carries(clip) == true) continue;
       final sound = _isSound(other, clip);
-      final (left, width) =
-          cutPreviewBox(axis, clip, cutDraggedSpan(clip, held), held, sound: sound);
+      final span = cutDraggedSpan(clip, held);
+      final (left, width) = cutPreviewBox(axis, clip, span, held, sound: sound);
       if (left > viewLeft + viewWidth || left + width < viewLeft) continue;
       final box = Rect.fromLTWH(
           left, cutClipInset, width, size.height - cutClipInset * 2);
       if (overwrite) canvas.drawRect(box, Paint()..color = look.m.sunk);
-      _clipBox(canvas, clip, box, held, null, sound: sound);
+      _clipBox(canvas, clip, span, box, held, null, sound: sound);
     }
   }
 
@@ -639,7 +659,7 @@ class CutTrackPainter extends CustomPainter {
     // the comp's.
     final own = track.layerWave;
     if ((own || bus) && !spectral) {
-      _drawWave(canvas, track.id, box, label, gainDb: bus ? 0 : info.audioGainDb);
+      _drawWave(canvas, track.id, start, box, label, gainDb: bus ? 0 : info.audioGainDb);
     }
     final strip = own || bus ? _soundHeader(box) : 0.0;
     final header = layerKeyFrames.isEmpty ? strip : clipKeyHeader(box.height, strip);
@@ -705,7 +725,7 @@ class CutTrackPainter extends CustomPainter {
     canvas.save();
     canvas.clipRect(
         Rect.fromLTRB(box.left + 1, box.top + 1, nameEnd, box.bottom - 1));
-    text.paint(canvas, at);
+    paintUpright(canvas, axis, text, at);
     canvas.restore();
     if (!shows) return;
     final left = min(at.dx + text.width + 4, end - chipWide);
@@ -714,8 +734,8 @@ class CutTrackPainter extends CustomPainter {
         box.top + ((band ?? box.height) - high) / 2, chipWide, high);
     canvas.drawRRect(RRect.fromRectAndRadius(chip, Radius.circular(radius)),
         Paint()..color = look.m.raised.withValues(alpha: 0.9));
-    level.paint(
-        canvas, Offset(chip.left + pad, chip.top + (high - level.height) / 2));
+    paintUpright(canvas, axis, level,
+        Offset(chip.left + pad, chip.top + (high - level.height) / 2));
   }
 
   /// The header a sound clip keeps for its name above its wave, the Audio
@@ -731,22 +751,22 @@ class CutTrackPainter extends CustomPainter {
         Paint()..color = clipCutInk(look.m));
   }
 
-  void _clipBox(Canvas canvas, BridgeClip clip, Rect box, CutDrag? held,
+  void _clipBox(Canvas canvas, BridgeClip clip, (num, num) span, Rect box, CutDrag? held,
       CutHover? mark,
       {required bool sound, bool leaving = false, double crop = 0,
       bool animate = false, (double, double)? fades}) {
     var endCrop = 0.0;
     if (leaving || animate) {
-      final view = hScroll.hasClients ? hScroll.offset : box.left;
-      final end = hScroll.hasClients ? view + hScroll.position.viewportDimension : box.right;
+      final (view, wide) = _view(box.left, box.width);
       endCrop = motion!.hiddenEnd(clip, axis.perFrame, box.left, box.width,
-          view, end, leaving: leaving);
+          view, view + wide, leaving: leaving);
       if (endCrop >= box.width) return;
     }
     if (crop > 0 || endCrop > 0) {
       canvas.save();
       canvas.clipRect(Rect.fromLTRB(box.left, box.top, box.right - endCrop, box.bottom));
       box = Rect.fromLTRB(box.left - crop, box.top, box.right, box.bottom);
+      span = (span.$1 - crop / axis.perFrame, span.$2);
     }
     fades ??= fps <= 0 ? (0.0, 0.0) : (
       cutFadeWidth(clip, axis, box.width, fps, into: true),
@@ -754,19 +774,20 @@ class CutTrackPainter extends CustomPainter {
     );
     final local = clip.stripFrames(fps);
     final keyed = local.isNotEmpty || layerKeyFrames.isNotEmpty;
-    _clipBody(canvas, clip, box, held, mark, sound: sound, crop: crop, fades: fades, keyed: keyed);
+    _clipBody(canvas, clip, span, box, held, mark, sound: sound, crop: crop, fades: fades, keyed: keyed);
     if (keyed) {
-      _clipKeys(canvas, local, clip, box, sound: sound,
+      _clipKeys(canvas, local, clip, span, box, sound: sound,
           trim: held?.tool == CutTool.slip ? 0 : cutSourceShift(clip, held));
     }
     if (crop > 0 || endCrop > 0) canvas.restore();
   }
 
-  void _clipKeys(Canvas canvas, List<double> local, BridgeClip clip, Rect box,
+  void _clipKeys(Canvas canvas, List<double> local, BridgeClip clip, (num, num) span, Rect box,
       {required bool sound, int trim = 0}) {
     final header = clipKeyHeader(box.height, sound ? _soundHeader(box) : cutPictureHeader(box.height));
     final band = Rect.fromLTRB(box.left, box.top + header, box.right, box.bottom);
-    final origin = axis.frameAtExact(box.left) - trim +
+    final origin = (_clocked == null ? axis.frameAtExact(box.left)
+        : cutOpens(clip, span, null, sound: sound).toDouble()) - trim +
         (sound ? 0 : clip.startExact - clip.startFrame);
     canvas.save();
     canvas.clipRect(band);
@@ -785,7 +806,7 @@ class CutTrackPainter extends CustomPainter {
     return amount == 1 ? look.m.ink : Color.lerp(label, look.m.ink, amount)!;
   }
 
-  void _clipBody(Canvas canvas, BridgeClip clip, Rect box, CutDrag? held,
+  void _clipBody(Canvas canvas, BridgeClip clip, (num, num) span, Rect box, CutDrag? held,
       CutHover? mark,
       {required bool sound, required double crop, required (double, double) fades, required bool keyed}) {
     final id = clip.id.toString();
@@ -800,9 +821,9 @@ class CutTrackPainter extends CustomPainter {
         gain.value?.clip != id) {
       canvas.drawRect(box, Paint()..color = _thinColour(clip, label));
       if (sound) {
-        if (!spectral) _wave(canvas, clip, box, null, label, header: false);
+        if (!spectral) _wave(canvas, clip, span, box, null, label, header: false);
       } else if (_bandOf(clip, box) case final band when band > 0) {
-        _wave(canvas, clip,
+        _wave(canvas, clip, span,
             Rect.fromLTRB(box.left, box.bottom - band, box.right, box.bottom),
             null, label, header: false);
       }
@@ -830,30 +851,30 @@ class CutTrackPainter extends CustomPainter {
       );
     }
     paintCopyEnds(canvas, box, clip.copy,
-        pxPerSecond: fps > 0 ? axis.xOf(fps.round()) - axis.xOf(0) : 0,
+        pxPerSecond: fps > 0 ? axis.perFrame * fps.round() : 0,
         ink: look.m.sunk);
     final header = keyed ? clipKeyHeader(box.height, strip) : strip > 0 ? strip : null;
     final bool compact;
     if (sound) {
-      if (!spectral || held != null) _wave(canvas, clip, box, held, label);
+      if (!spectral || held != null) _wave(canvas, clip, span, box, held, label);
       _gainLine(canvas, clip, box);
       compact = strip == 0;
     } else {
       final band = _bandOf(clip, box);
       if (band > 0) {
-        _wave(canvas, clip,
+        _wave(canvas, clip, span,
             Rect.fromLTRB(box.left, box.bottom - band, box.right, box.bottom),
             held, label, header: false);
       }
       final above = Rect.fromLTRB(box.left, box.top, box.right, box.bottom - band);
-      final view = hScroll.hasClients ? hScroll.offset : above.left;
-      final end = hScroll.hasClients
-          ? view + hScroll.position.viewportDimension : above.right;
+      final (view, wide) = _view(above.left, above.width);
+      final end = view + wide;
       final fullHeader = cutPictureHeader(above.height) < above.height;
       final visible = Rect.fromLTRB(max(view, above.left),
           above.top + (fullHeader ? strip : 0), min(end, above.right), above.bottom);
       final painted = strips.paint(canvas, track.entry.layer, clip, above, visible,
-          axis.perFrame * fps, slip: cutSourceShift(clip, held) / fps + (held == null ? motion?.slip(clip) ?? 0 : 0));
+          axis.perFrame * fps, slip: cutSourceShift(clip, held) / fps + (held == null ? motion?.slip(clip) ?? 0 : 0),
+          on: shownTime(axis, span.$1, above.left, fps), run: runId(axis, id));
       compact = !fullHeader && (painted || clip.solid == null && !clip.sourceIsAdjustment && !clip.sourceIsComp);
       if (compact) {
         final base = quiet ? face.m.edge : 0.0;
@@ -935,7 +956,7 @@ class CutTrackPainter extends CustomPainter {
     if (!track.entry.info.switches.audible || !clip.audible) {
       return 0;
     }
-    if (!sourceWaves.hasSound(clip.id.toString())) return 0;
+    if (!sourceWaves.hasSound(runId(axis, clip.id.toString()))) return 0;
     if (box.height < audioClipHeader * 2) return 0;
     return (box.height * 0.4).roundToDouble();
   }
@@ -979,7 +1000,7 @@ class CutTrackPainter extends CustomPainter {
       canvas.drawRRect(
           RRect.fromRectAndRadius(chip, Radius.circular(radius)),
           Paint()..color = look.m.raised.withValues(alpha: 0.9));
-      text.paint(canvas,
+      paintUpright(canvas, axis, text,
           Offset(chip.left + pad, chip.top + (high - text.height) / 2));
       right = chip.left - gap;
     }
@@ -994,8 +1015,9 @@ class CutTrackPainter extends CustomPainter {
       {required Color ink, required double from, required bool sound,
       double? band}) {
     if (cutClipChevron(box, sound: sound) case final rect? when handles) {
-      paintTimelineChevron(canvas, band == null ? rect.center : Offset(rect.center.dx, box.top + band / 2),
-          openClips.contains('c:${clip.id}'), ink, progress: disclosure?.angle('c:${clip.id}'));
+      _upright(canvas, band == null ? rect.center : Offset(rect.center.dx, box.top + band / 2),
+          (at) => paintTimelineChevron(canvas, at,
+              openClips.contains('c:${clip.id}'), ink, progress: disclosure?.angle('c:${clip.id}')));
       from = rect.right - box.left + 3;
     }
     if (clipHolds(clip)) {
@@ -1015,10 +1037,19 @@ class CutTrackPainter extends CustomPainter {
     return from + side + 3;
   }
 
+  void _upright(Canvas canvas, Offset centre, void Function(Offset at) draw) {
+    if (!_back) return draw(centre);
+    canvas.save();
+    canvas.translate(centre.dx, centre.dy);
+    canvas.scale(-1, 1);
+    draw(Offset.zero);
+    canvas.restore();
+  }
+
   void _drawGlyph(Canvas canvas, CutGlyph glyph, Offset at, double side) {
     canvas.save();
-    canvas.translate(at.dx, at.dy);
-    canvas.scale(side / glyph.size.width, side / glyph.size.height);
+    canvas.translate(at.dx + (_back ? side : 0), at.dy);
+    canvas.scale((_back ? -side : side) / glyph.size.width, side / glyph.size.height);
     if (glyph.tint case final tint?) {
       canvas.saveLayer(Offset.zero & glyph.size,
           Paint()..colorFilter = ColorFilter.mode(tint, BlendMode.srcIn));
@@ -1066,7 +1097,7 @@ class CutTrackPainter extends CustomPainter {
   }
 
   void _wave(
-      Canvas canvas, BridgeClip clip, Rect box, CutDrag? held, Color label,
+      Canvas canvas, BridgeClip clip, (num, num) span, Rect box, CutDrag? held, Color label,
       {bool header = true}) {
     if (clipHolds(clip)) return;
     if (axis.perFrame <= 0 || fps <= 0) return;
@@ -1076,20 +1107,24 @@ class CutTrackPainter extends CustomPainter {
     final db = live != null && live.clip == clip.id.toString()
         ? live.db
         : clip.gain is BridgeScalar_Keyframed ? 0.0 : clip.gainDb;
-    _drawWave(canvas, clip.id.toString(), box, label,
-        splitFrom: motion?.waveOrigin(clip, fps),
+    _drawWave(canvas, clip.id.toString(),
+        cutOpens(clip, span, held, sound: _isSound(track, clip)), box, label,
+        splitFrom: switch (motion?.waveOrigin(clip, fps)) {
+          null => null,
+          (final id, final at) => (runId(axis, id), at),
+        },
         slip: cutSourceShift(clip, held) / fps + (held == null ? motion?.slip(clip) ?? 0 : 0), header: header, gainDb: db + track.entry.info.audioGainDb);
   }
 
-  void _drawWave(Canvas canvas, String id, Rect box, Color label,
+  void _drawWave(Canvas canvas, String id, num opens, Rect box, Color label,
       {double slip = 0, bool header = true, double gainDb = 0, (String, double)? splitFrom}) {
     if (axis.perFrame <= 0 || fps <= 0 || box.width <= 2) return;
     final area = Rect.fromLTRB(box.left, box.top + (header ? _soundHeader(box) : 1),
         box.right, box.bottom - 1);
-    final viewport = hScroll.hasClients ? hScroll.offset : 0.0;
-    final right = hScroll.hasClients ? viewport + hScroll.position.viewportDimension : box.right;
-    sourceWaves.paint(canvas, id, area, max(box.left, viewport),
-        min(box.right, right), 1 / (axis.perFrame * fps), slip, gainDb,
+    final (viewport, wide) = _view(0, box.right);
+    sourceWaves.paint(canvas, runId(axis, id), area, max(box.left, viewport),
+        min(box.right, viewport + wide), 1 / (axis.perFrame * fps), slip, gainDb,
+        on: shownTime(axis, opens, box.left, fps),
         look.wave(label), style: waveformStyle, colours: look.m.t.waveform,
         columnsOf: busWave?.value, splitFrom: splitFrom);
   }
@@ -1105,8 +1140,7 @@ class CutTrackPainter extends CustomPainter {
       old.keyInk != keyInk ||
       old.index != index ||
       drag.value != null && old.tracks != tracks ||
-      old.axis.frames != axis.frames || old.axis.outputFrames != axis.outputFrames ||
-      old.axis.width != axis.width ||
+      old.axis != axis || old.axis.outputFrames != axis.outputFrames ||
       old.fps != fps ||
       !setEquals(old.selected, selected) ||
       !setEquals(old.soundOnPicture, soundOnPicture) ||
@@ -1127,13 +1161,13 @@ class CutFlightOverlay extends CustomPainter {
   final CutDragMotion travel;
   final CutEditMotion edits;
   final ValueListenable<CutDrag?> drag;
-  final rows = <int, CutTrackPainter>{};
+  final rows = <int, Set<CutTrackPainter>>{};
 
   @override
   void paint(Canvas canvas, Size size) {
     final held = travel.held;
     if (rows.isEmpty || held == null && !edits.clock.isAnimating) return;
-    final lane = rows.values.first;
+    final lane = rows.values.first.first;
     final tops = lane.tops;
     final tracks = lane.tracks;
     final layout = lane.disclosure;
@@ -1149,22 +1183,31 @@ class CutFlightOverlay extends CustomPainter {
           owner >= tracks.length || b >= tracks.length || a >= tracks.length) {
         return;
       }
-      final paint = rows[owner] ?? rows[b] ?? lane;
       final start = origin == null ? tops[a] :
           origin.$1 + (pane.fromBottom ? tops[pane.end] : pane.origin);
       final top = start + (tops[b] - start) * t + pane.shift;
       final h = origin?.$2 ?? layout.size(tracks[a].id).bar;
       final height = h + (layout.size(tracks[b].id).bar - h) * t;
-      final sound = paint._isSound(tracks[owner], clip);
-      final shift = held == null ? 0.0 :
-          (held.shift + (sound ? held.sub : 0)) * travel.horizontal;
-      final span = held == null ? edits.span(clip) :
-          (clip.startFrame + shift, clip.endFrame + shift);
-      final (left, width) = cutPreviewBox(paint.axis, clip, span, null, sound: sound);
-      final box = Rect.fromLTWH(left, top + cutClipInset, width, height - 2 * cutClipInset);
-      if (!canvas.getLocalClipBounds().overlaps(box)) return;
-      if (held != null && !held.overlap) canvas.drawRect(box, Paint()..color = paint.look.m.sunk);
-      paint._clipBox(canvas, clip, box, held, null, sound: sound);
+      for (final paint in rows[owner] ?? rows[b] ?? {lane}) {
+        final sound = paint._isSound(tracks[owner], clip);
+        final shift = held == null ? 0.0 :
+            (held.shift + (sound ? held.sub : 0)) * travel.horizontal;
+        final span = held == null ? edits.span(clip) :
+            (clip.startFrame + shift, clip.endFrame + shift);
+        final (left, width) = cutPreviewBox(paint.axis, clip, span, null, sound: sound);
+        final box = Rect.fromLTWH(left, top + cutClipInset, width, height - 2 * cutClipInset);
+        final on = paint._clocked;
+        if (on != null) {
+          canvas.save();
+          if (on.mirrored) canvas..translate(on.width, 0)..scale(-1, 1);
+          canvas.clipRect(Rect.fromLTRB(on.runLeft, box.top, on.runRight, box.bottom));
+        }
+        if (canvas.getLocalClipBounds().overlaps(box)) {
+          if (held != null && !held.overlap) canvas.drawRect(box, Paint()..color = paint.look.m.sunk);
+          paint._clipBox(canvas, clip, span, box, held, null, sound: sound);
+        }
+        if (on != null) canvas.restore();
+      }
     }
 
     if (held != null) {

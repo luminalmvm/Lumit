@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart'
 import '../src/rust/api/layer.dart';
 import '../src/rust/api/footage/analysis.dart';
 import '../theme/theme.dart' show WaveformColours;
+import 'timeline_extras_frb.dart' show ShownTime;
 import 'waveform_reveal.dart';
 import 'waveform_frb.dart' show WaveformStyle, waveformAmplitude;
 
@@ -681,6 +682,7 @@ class SourceWaveViews {
     double destinationLeft = 0,
     double reveal = 1,
     (String, double)? splitFrom,
+    ShownTime? on,
   }) {
     var v = _views[id];
     if (v == null && splitFrom != null) {
@@ -706,7 +708,8 @@ class SourceWaveViews {
     }
 
     double sample(double x) {
-      final time = (x - box.left) * spp + slip;
+      final shown = (x - box.left) * spp;
+      final time = (on == null ? shown : on.own(shown)) + slip;
       return math.max(0.0, (v?.time(time) ?? time) * _rate);
     }
 
@@ -735,7 +738,8 @@ class SourceWaveViews {
       query,
       colours,
       style,
-      full
+      full,
+      on?.key
     );
     final front = reveal < 1
         ? Wavefront(left + (right - left + waveFeatherPixels) * reveal,

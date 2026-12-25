@@ -588,8 +588,16 @@ class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
       null => widget.entry?.info.kind == BridgeLayerKind.audio
           ? timelineAudioTint(t, band.label) : t.labelColour(band.label),
     };
+    final owned = band == null ? null : switch (clockIn(widget.on)) {
+      final clock? => () {
+          final spans = clock.spansOrEdge(
+              band.clip.startFrame.toDouble(), band.clip.endFrame.toDouble());
+          return (spans.first.from, spans.last.to);
+        }(),
+      null => (band.clip.startFrame.toDouble(), band.clip.endFrame.toDouble()),
+    };
     Widget hint(Widget child) => band == null ? child : LumitTooltip(
-      message: '${shownClipName(band.clip)} · ${timecodeOfRate(band.clip.startFrame.toInt(), widget.fpsNum, widget.fpsDen)}',
+      message: '${shownClipName(band.clip)} · ${timecodeOfRate(owned!.$1.floorNear, widget.fpsNum, widget.fpsDen)}',
       maxWidth: 320,
       child: child,
     );
@@ -621,9 +629,9 @@ class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
           child: CustomPaint(
             painter: LaneKeysPainter(
               frames: frames,
-              ownership: band == null || tint == null ? null : (
-                start: band.clip.startFrame.toDouble() + widget.barShift,
-                end: band.clip.endFrame.toDouble() + widget.barShift,
+              ownership: owned == null || tint == null ? null : (
+                start: owned.$1 + widget.barShift,
+                end: owned.$2 + widget.barShift,
                 tint: tint,
               ),
               half: height < 12 ? height * 0.39 : laneKeyHalf,

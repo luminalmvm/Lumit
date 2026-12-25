@@ -629,6 +629,15 @@ class HeldSnapTargets extends ListBase<SnapTarget> implements NearTargets {
 List<SnapTarget> onOwnClock(List<SnapTarget> targets, TimelineAxis axis) =>
     axis is ClockedAxis ? _OwnTargets(targets, axis) : targets;
 
+SnapTarget? onShownClock(SnapTarget? caught, TimelineAxis axis) =>
+    caught == null || axis is! ClockedAxis
+        ? caught
+        : SnapTarget(axis.clock.compWithin(caught.frame, axis.run), caught.kind,
+            minPerFrame: caught.minPerFrame,
+            clipId: caught.clipId,
+            layerId: caught.layerId,
+            markerId: caught.markerId);
+
 class _OwnTargets extends ListBase<SnapTarget> {
   _OwnTargets(this._targets, this._axis);
 
