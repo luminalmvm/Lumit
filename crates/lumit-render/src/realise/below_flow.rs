@@ -54,7 +54,7 @@ impl Realiser<'_> {
         let [now, then] = between;
         let carried = between.map(|t| self.fx_cache.borrow().carries(t));
         if carried != [true; 2] {
-            return self.measure_flow(now, then, false);
+            return self.measure_flow(now, then, 1.0);
         }
         let known = self.flow?.borrow_mut().neighbours.field(now, then);
         if known.is_some() {
@@ -74,10 +74,10 @@ impl Realiser<'_> {
         &self,
         a: &wgpu::Texture,
         b: &wgpu::Texture,
-        turned: bool,
+        scale: f32,
     ) -> Option<wgpu::Texture> {
         let set = neighbour_fields::settings();
-        self.measuring(|engine| engine.field_texture(&self.ctx, a, b, &set, turned))
+        self.measuring(|engine| engine.field_texture(&self.ctx, a, b, &set, scale))
     }
 
     // Half resolution (docs/impl/optical-flow.md §1): a wider patch relative to
@@ -123,7 +123,7 @@ impl Realiser<'_> {
         if let Some(field) = store().and_then(|mut f| f.neighbours.field(&from, &to)) {
             return Some(field);
         }
-        let field = match self.measure_flow(&from, &to, false) {
+        let field = match self.measure_flow(&from, &to, 1.0) {
             Some(field) => field,
             None if self.measures_on_card() => return None,
             None => {

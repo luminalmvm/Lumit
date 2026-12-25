@@ -92,7 +92,9 @@ impl super::Realiser<'_> {
                 1,
                 1,
             )),
-            FlowWant::Measured | FlowWant::Full => self.measure_flow(now, then, turned),
+            FlowWant::Measured | FlowWant::Full => {
+                self.measure_flow(now, then, if turned { -1.0 } else { 1.0 })
+            }
         }
     }
 

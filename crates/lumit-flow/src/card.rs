@@ -429,9 +429,9 @@ impl FlowEngine {
         a: &wgpu::Texture,
         b: &wgpu::Texture,
         set: &FlowSettings,
-        turned: bool,
+        scale: f32,
     ) -> Option<wgpu::Texture> {
-        let made = self.gpu.as_mut()?.fields(ctx, [a, b], set, (turned, false));
+        let made = self.gpu.as_mut()?.fields(ctx, [a, b], set, (scale, false));
         self.kept(made).map(|(on, _)| on)
     }
 
@@ -441,7 +441,7 @@ impl FlowEngine {
         between: [&wgpu::Texture; 2],
         set: &FlowSettings,
     ) -> Option<(wgpu::Texture, wgpu::Texture)> {
-        let made = self.gpu.as_mut()?.fields(ctx, between, set, (false, true));
+        let made = self.gpu.as_mut()?.fields(ctx, between, set, (1.0, true));
         let (on, back) = self.kept(made)?;
         Some((on, back?))
     }
@@ -475,7 +475,7 @@ impl crate::gpu::GpuFlow {
         ctx: &GpuContext,
         [a, b]: [&wgpu::Texture; 2],
         set: &FlowSettings,
-        (turned, both): (bool, bool),
+        (scale, both): (f32, bool),
     ) -> Result<(wgpu::Texture, Option<wgpu::Texture>), FlowError> {
         let (w, h) = (a.width(), a.height());
         let still = a == b;
@@ -486,15 +486,14 @@ impl crate::gpu::GpuFlow {
         };
         let field = || lumit_gpu::fx::common::flow_texture(ctx, w, h);
         let (on, back) = (field(), both.then(field));
-        let sign = if turned { -1.0 } else { 1.0 };
         let lumas = self.luma_binds(a, b, size)?;
         let missing = || FlowError::Pipeline("plan missing".into());
         let (p, plan) = self.card()?;
         let mut writes = vec![plan
-            .write(ctx, p, 0, (&on, sign, still), Some(a))
+            .write(ctx, p, 0, (&on, scale, still), Some(a))
             .ok_or_else(missing)?];
         if let Some(back) = &back {
-            let write = plan.write(ctx, p, 1, (back, sign, still), Some(b));
+            let write = plan.write(ctx, p, 1, (back, scale, still), Some(b));
             writes.push(write.ok_or_else(missing)?);
         }
         let mut encoder = ctx.encoder("flow-field");
