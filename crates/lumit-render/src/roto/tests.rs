@@ -822,17 +822,3 @@ fn a_landed_propagation_renames_the_frames_it_cuts() {
         "dropping the run did not name the frame back"
     );
 }
-
-#[test]
-fn a_reading_pass_leaves_a_running_brush_alone() {
-    let _guard = serially();
-    set_test_cache_dir(None);
-    let mut reading = job(RotoBlock::default(), 4);
-    reading.propagate = false;
-    let id = reading.instance;
-    let stop = Arc::new(never());
-    jobs().lock().unwrap().running = Some((id, Arc::clone(&stop)));
-    run(reading, &never());
-    assert!(running(id));
-    jobs().lock().unwrap().running = None;
-}

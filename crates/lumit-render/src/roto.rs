@@ -1020,29 +1020,10 @@ fn finish(instance: Uuid, outcome: Option<Progress>) {
     }
 }
 
-fn finish_reading(instance: Uuid, outcome: Option<Progress>) {
-    if !running(instance) {
-        finish(instance, outcome);
-    }
-}
-
-fn running(instance: Uuid) -> bool {
-    let held = jobs().lock();
-    held.is_ok_and(|held| held.running.as_ref().is_some_and(|(i, _)| *i == instance))
-}
-
 /// The whole of one job, on the propagation thread: read the sidecar, and only
 /// if there is nothing there, propagate.
 pub(crate) fn run(job: RotoJob, cancel: &AtomicBool) {
     let instance = job.instance;
-    if !job.propagate && running(instance) {
-        return;
-    }
-    let finish = if job.propagate {
-        finish
-    } else {
-        finish_reading
-    };
     let key = job.key;
     let dir = cache_dir();
 
