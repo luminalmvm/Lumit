@@ -28,6 +28,7 @@ typedef AssetDownloader = Future<void> Function(
 });
 
 const Duration downloadConnectTimeout = Duration(seconds: 10);
+const Duration _stalled = Duration(seconds: 30);
 
 const String verifyIncomplete = 'incomplete';
 
@@ -79,6 +80,12 @@ Future<HttpClientResponse> _ask(HttpClient client, Uri url,
   if (range != null) request.headers.set(HttpHeaders.rangeHeader, range);
   return request.close();
 }
+
+Stream<List<int>> _body(HttpClientResponse response, Uri url) =>
+    response.timeout(_stalled, onTimeout: (sink) {
+      sink.addError(HttpException(l10n.updateIncomplete, uri: url));
+      sink.close();
+    });
 
 /// Stream a file to disk. Redirects are followed, which is how a release asset
 /// reaches its CDN; the file is written as it arrives rather than held in
@@ -134,7 +141,7 @@ Future<void> downloadAsset(
     final length = response.contentLength;
     final total = length < 0 ? length : received + length;
     sink = into.openWrite(mode: FileMode.append);
-    await for (final chunk in response) {
+    await for (final chunk in _body(response, url)) {
       if (cancelled()) break;
       sink.add(chunk);
       received += chunk.length;
@@ -174,7 +181,7 @@ Future<void> downloadRange(
             l10n.updateDownloadAnswered('${response.statusCode}'),
             uri: url);
       }
-      await for (final chunk in response) {
+      await for (final chunk in _body(response, url)) {
         if (cancelled()) return;
         if (received + chunk.length > length) {
           throw HttpException(l10n.updateIncomplete, uri: url);

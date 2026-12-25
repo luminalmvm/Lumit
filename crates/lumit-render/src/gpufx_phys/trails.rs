@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex, Weak};
 use lumit_core::fx::effects::particulate::Particulate as P;
 use lumit_core::fx::params::Params;
 use lumit_core::fx::points::trails::Trails;
+use lumit_core::fx::points::Projection;
 use lumit_core::fx::registry::EffectMetadata;
 use lumit_core::model::Document;
 use lumit_gpu::fx::stylise::TransformOp;
@@ -57,16 +58,18 @@ fn walk_name(
     pictures: [Option<u128>; 2],
     shape: Option<[u32; 2]>,
     (w, h): (u32, u32),
-    px_scale: f32,
+    (px_scale, shift): (f32, [f32; 2]),
 ) -> [u8; 32] {
-    let mut n = blake3::Hasher::new_derive_key("lumit physical trails 3");
+    let mut n = blake3::Hasher::new_derive_key("lumit physical trails 4");
     n.update(&crate::sim::phys::name_of(src));
     n.update(&scene_name(src));
     n.update(src.layer.id.as_bytes());
     n.update(src.inst.id.as_bytes());
     n.update(&w.to_le_bytes());
     n.update(&h.to_le_bytes());
-    n.update(&px_scale.to_le_bytes());
+    for v in [px_scale, shift[0], shift[1]] {
+        n.update(&v.to_le_bytes());
+    }
     for name in pictures {
         n.update(&[u8::from(name.is_some())]);
         n.update(&name.unwrap_or(0).to_le_bytes());
@@ -82,7 +85,7 @@ fn one(
     fx: &FxEngine,
     ctx: &GpuContext,
     (w, h): (u32, u32),
-    px_scale: f32,
+    (px_scale, shift, frame): (f32, [f32; 2], Option<[f32; 4]>),
     aux: AuxSlot<'_>,
     src: &Source<'_>,
     (before, carry): (Option<&Tex>, bool),
@@ -93,22 +96,18 @@ fn one(
     inst.mix = 100.0;
     inst.composite_on_original = true;
     inst.render.particle_blend = 0;
-    let tc = lt + src.layer.start_offset.0.to_f64();
-    let projection =
-        crate::build::points_projection(src.doc, src.comp, src.layer, tc, lt, src.context(tc))
-            .filter(|proj| !proj.is_flat())
-            .map(|proj| proj.rescaled(px_scale).m);
+    let moved = Projection::FLAT.moved_by(shift);
     let rows = Rows {
         inst,
         s: inst.physical_settings(1.0),
         ppm: inst.physical_time.pixels_per_metre * px_scale,
         px_scale,
-        projection,
+        projection: Some(moved.m),
+        frame,
         sprite,
     };
     let dt = src.dt as f32;
     let m = &inst.motion;
-    let shift = projection.map_or([0.0; 2], |m| [m[0][3], m[1][3]]);
     let e = &inst.physical_emitter;
     let centre = [
         e.emitter_position_x * px_scale + shift[0],
@@ -161,6 +160,11 @@ pub(crate) fn draw(
     let inst = P::read(p);
     let px_scale = P::px_scale_of(p);
     let sprite = super::sprites::prepare(fx, ctx, p, aux)?;
+    let shift = aux
+        .schedule()
+        .and_then(|s| s.projection)
+        .map_or([0.0; 2], |p| [p.m[0][3], p.m[1][3]])
+        .map(|v| (v * px_scale).round());
     let dt = src.dt;
     if t.is_nan() || t < 0.0 {
         return None;
@@ -178,7 +182,8 @@ pub(crate) fn draw(
     let shape = inst
         .sprite_shape_key()
         .map(|(_, points)| [inst.render.sprite_shape, points]);
-    let walk = walk_name(src, pictures, shape, (w, h), px_scale);
+    let walk = walk_name(src, pictures, shape, (w, h), (px_scale, shift));
+    let placed = (px_scale, shift, lumit_core::fx::schema::frame_rect(p));
     let (mut frame, mut picture) = match keeps.then(|| kept(ctx, &walk, target, from)).flatten() {
         Some((k, tex)) => (k, Some(tex)),
         None => (from - 1, None),
@@ -196,7 +201,7 @@ pub(crate) fn draw(
             fx,
             ctx,
             (w, h),
-            px_scale,
+            placed,
             aux,
             src,
             (picture.as_ref(), true),
@@ -236,7 +241,7 @@ pub(crate) fn draw(
             fx,
             ctx,
             (w, h),
-            px_scale,
+            placed,
             aux,
             src,
             (Some(&shown), false),

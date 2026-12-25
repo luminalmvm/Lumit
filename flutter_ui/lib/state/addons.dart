@@ -169,11 +169,18 @@ class Addon {
   /// object or has no id, which is as far as Dart judges a manifest: the engine
   /// is what refuses a format it does not know or a task it has no code for,
   /// and it does that with the text in front of it.
-  static Addon? fromManifest(Object? json) {
+  static Addon? fromManifest(Object? json, {String? platformKey}) {
     if (json is! Map<String, dynamic>) return null;
     final id = json['id'];
     if (id is! String || id.isEmpty) return null;
     final model = json['model'];
+    var size = 0;
+    if (platformKey != null) {
+      for (final download in downloadsFor(json, platformKey) ?? const []) {
+        if (download['size'] case final num bytes) size += bytes.toInt();
+      }
+    }
+    if (size == 0 && json['size'] is num) size = (json['size'] as num).toInt();
     return Addon(
       id: id,
       kind: json['kind'] == 'runtime' ? AddonKind.runtime : AddonKind.model,
@@ -184,7 +191,7 @@ class Addon {
       licenceUrl: _text(json['licence_url']),
       notes: _text(json['notes']),
       nonCommercial: json['non_commercial'] == true,
-      sizeBytes: json['size'] is num ? (json['size'] as num).toInt() : 0,
+      sizeBytes: size,
       task: model is Map ? _text(model['task']) : '',
       manifest: json,
     );
@@ -688,7 +695,7 @@ List<Addon>? parseCatalogue(
   if (addons is! List) return null;
   final out = <Addon>[];
   for (final raw in addons) {
-    final addon = Addon.fromManifest(raw);
+    final addon = Addon.fromManifest(raw, platformKey: platformKey);
     if (addon == null) continue;
     final downloads = downloadsFor(addon.manifest!, platformKey);
     if (downloads == null || downloads.isEmpty) continue;

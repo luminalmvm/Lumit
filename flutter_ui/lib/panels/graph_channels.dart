@@ -842,9 +842,8 @@ String graphNumberText(double v) =>
 ///
 /// An effect parameter's unit is its **declaration's**, never its id.
 /// A transform axis has no declaration to ask, so it is read off the property
-/// itself: the scales and opacity are per cent, the rotations and the
-/// Orientation are degrees, and everything else is a distance - pixels at
-/// composition size.
+/// itself: distances are pixels at composition size, angles are degrees,
+/// a colour has none and everything else is per cent.
 String? graphChannelUnit(GraphChannel channel) {
   if (channel.param case final param?) return unitRiderText(param.unit);
   if (channel.retime) return l10n.unitSymbolSeconds;
@@ -861,18 +860,44 @@ String? graphChannelUnit(GraphChannel channel) {
   }
   return switch (channel.prop) {
     null => null,
-    BridgeTransformProp.opacity ||
-    BridgeTransformProp.scaleX ||
-    BridgeTransformProp.scaleY ||
-    BridgeTransformProp.scaleZ =>
-      l10n.unitSymbolPercent,
+    BridgeTransformProp.anchorX ||
+    BridgeTransformProp.anchorY ||
+    BridgeTransformProp.anchorZ ||
+    BridgeTransformProp.positionX ||
+    BridgeTransformProp.positionY ||
+    BridgeTransformProp.positionZ ||
+    BridgeTransformProp.poiX ||
+    BridgeTransformProp.poiY ||
+    BridgeTransformProp.poiZ ||
+    BridgeTransformProp.zoom ||
+    BridgeTransformProp.focusDistance ||
+    BridgeTransformProp.aperture ||
+    BridgeTransformProp.lightRadius ||
+    BridgeTransformProp.falloffDistance ||
+    BridgeTransformProp.lightWidth ||
+    BridgeTransformProp.lightHeight ||
+    BridgeTransformProp.shadowDiffusion ||
+    BridgeTransformProp.hazeNoiseSize =>
+      l10n.unitSymbolPx,
+    BridgeTransformProp.hazeNoiseSpeed => l10n.unitPerSecond(l10n.unitSymbolPx),
+    BridgeTransformProp.lightColourR ||
+    BridgeTransformProp.lightColourG ||
+    BridgeTransformProp.lightColourB ||
+    BridgeTransformProp.hazeColourR ||
+    BridgeTransformProp.hazeColourG ||
+    BridgeTransformProp.hazeColourB ||
+    BridgeTransformProp.grazingColourR ||
+    BridgeTransformProp.grazingColourG ||
+    BridgeTransformProp.grazingColourB =>
+      null,
     BridgeTransformProp.rotation ||
     BridgeTransformProp.rotationX ||
     BridgeTransformProp.rotationY ||
     BridgeTransformProp.orientationX ||
     BridgeTransformProp.orientationY ||
-    BridgeTransformProp.orientationZ =>
+    BridgeTransformProp.orientationZ ||
+    BridgeTransformProp.coneAngle =>
       l10n.unitSymbolDegrees,
-    _ => l10n.unitSymbolPx,
+    _ => l10n.unitSymbolPercent,
   };
 }

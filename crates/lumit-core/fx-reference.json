@@ -4635,7 +4635,7 @@
       ],
       "matte": {
         "param": "depth",
-        "meaning": "a depth pass, not a strength: its luma is how far away each pixel is, and the blur widens with the distance from the focus depth — so a mid-grey matte can be perfectly sharp"
+        "meaning": "is a depth pass, not a strength: its luma is how far away each pixel is, and the blur widens with the distance from the focus depth — so a mid-grey matte can be perfectly sharp"
       },
       "matte_role": "own"
     },
@@ -47253,7 +47253,7 @@
       ],
       "matte": {
         "param": "matte",
-        "meaning": "where the flare looks for its light sources, in Matte source mode: the parts of the matte brighter than Detect threshold are the lights, and everything else contributes nothing"
+        "meaning": "is where the flare looks for its light sources, in Matte source mode: the parts of the matte brighter than Threshold are the lights, and everything else contributes nothing"
       },
       "matte_role": "own"
     },

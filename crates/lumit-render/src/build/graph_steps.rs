@@ -283,7 +283,13 @@ impl GraphLower<'_> {
             self.clone,
             &Default::default(),
         );
-        let (schedule, t) = if def.schema().params.iter().any(|p| p.id == "emit_rate") {
+        let trails = lumit_core::fx::points::stepped::sim::wanted(inst).then(|| {
+            let boxes = (&projection.effects[..], &projection.drivers);
+            crate::sim::stand_in::carriage(self.doc, graph_comp, boxes, inst, self.clone)
+        });
+        let (schedule, t) = if trails.is_some() {
+            (lumit_core::fx::points::schedule::Schedule::default(), t)
+        } else if def.schema().params.iter().any(|p| p.id == "emit_rate") {
             birth_schedule(inst, t, dt, context, Some(&projection.drivers), self.audio)
         } else {
             (lumit_core::fx::points::schedule::Schedule::default(), t)
@@ -299,6 +305,7 @@ impl GraphLower<'_> {
                 .map(|f| f.unwrap_or(u32::MAX))
                 .collect(),
             input: wired.streams,
+            trails: trails.flatten(),
             ..Default::default()
         }]
     }

@@ -31,6 +31,7 @@ mod ocio_degrade;
 mod ocio_parity;
 mod particles_layer;
 mod particulate_end_to_end;
+mod particulate_places;
 mod planes_end_to_end;
 mod plugin_failure;
 mod precomp_alpha;

@@ -2214,8 +2214,8 @@ class EffectParamRowFrb extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          IgnorePointer(
-            ignoring: held,
+          Inert(
+            inert: held,
             child: ColourPickerTap(
               key: ValueKey<String>('fx-colour-$id-${param.id}'),
               initial: now,
@@ -2246,8 +2246,8 @@ class EffectParamRowFrb extends StatelessWidget {
           // it (docs/07 §6.1). **Dragging sweeps it**: the parameter
           // takes the colour under the pointer as it travels, previewed the
           // whole way, and the release is the one edit.
-          IgnorePointer(
-            ignoring: held,
+          Inert(
+            inert: held,
             child: DropperButton(
               id: 'fx-$id-${param.id}',
               tip: l10n.tipSampleFromViewer,
@@ -3395,6 +3395,12 @@ class EffectSchemaMemo {
 }
 
 final EffectSchemaMemo effectSchema = EffectSchemaMemo();
+
+Map<String, BridgeEffectValue> restingMesh(BridgeEffectInstanceInfo warp) => {
+      for (final p in warp.derivedParams)
+        if (p.kind case BridgeParamKind_Float(:final default_))
+          p.id: BridgeEffectValue.float(BridgeScalar.static_(default_)),
+    };
 
 void pressEffectAction(BuildContext context, LayerReference layer,
     UuidValue effect, String param, int frame) {

@@ -746,7 +746,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
       width: _cellWidth,
       child: Align(
         alignment: AlignmentDirectional.centerStart,
-        child: GestureDetector(
+        child: Builder(builder: (context) => GestureDetector(
           key: ValueKey<String>(keyName),
           behavior: HitTestBehavior.opaque,
           onTap: () async {
@@ -786,7 +786,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
               ),
             ),
           ),
-        ),
+        )),
       ),
     );
   }
