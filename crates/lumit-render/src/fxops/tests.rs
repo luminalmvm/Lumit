@@ -809,3 +809,42 @@ fn bars_after_a_tile_stay_on_the_layers_own_frame() {
     assert_eq!(both[row..row * 2], bars[..], "the frame");
     assert_eq!(both[row * 2..], tiled[row * 2..], "below the frame");
 }
+
+#[test]
+fn a_loop_shown_again_later_is_kept_for_its_next_showing() {
+    let Some(ctx) = lumit_gpu::test_support::lease() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let card = lumit_budget::Tier::Vram;
+    let one = intermediate_bytes(source(&ctx).width(), source(&ctx).height()) as u64;
+    let made_with_room_for = |pictures: u64| {
+        let ledger = lumit_budget::Ledger::with_budgets(one * pictures * 4, one);
+        let mut c = FxCache::new(one as usize);
+        c.file_repeats(true);
+        c.account_against(std::sync::Arc::clone(&ledger));
+        let layers = [(0, uuid::Uuid::from_u128(1)), (4, uuid::Uuid::from_u128(2))];
+        for frame in 0..40u128 {
+            c.unpin_nested();
+            for (offset, layer) in layers {
+                let key = 1000 + frame + offset;
+                c.shown_by(key, layer, None);
+                if c.nested(key).is_none() {
+                    let tex = source(&ctx);
+                    c.shown_by(key, layer, Some(&tex));
+                    c.put_nested(key, tex);
+                }
+            }
+            assert!(c.recurring_held() as u64 <= pictures);
+            assert!(ledger.used(card) <= ledger.budget(card));
+        }
+        c.make_room(ledger.budget(card));
+        assert_eq!(c.recurring_held(), 0);
+        c.nested_counts().0
+    };
+    assert!(
+        made_with_room_for(8) <= 52,
+        "drawn once each after the first few"
+    );
+    assert!(made_with_room_for(0) >= 70, "no room, so drawn each time");
+}

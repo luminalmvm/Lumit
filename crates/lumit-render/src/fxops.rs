@@ -20,6 +20,7 @@ pub mod layer_input;
 mod named;
 mod nested;
 mod op_clock;
+mod recurring;
 mod repeats;
 
 type Tex = wgpu::Texture;
@@ -297,6 +298,7 @@ pub struct FxCache {
     carried: std::collections::HashMap<u128, Tex>,
     ahead: std::collections::HashMap<u128, Tex>,
     ahead_meta: nested::AheadMeta,
+    recurring: recurring::Recurring,
     /// The planes tier's uploaded textures, by (effect instance, source
     /// frame, run) (docs/impl/addons.md §6.1).
     ///
@@ -336,6 +338,7 @@ impl FxCache {
             carried: std::collections::HashMap::new(),
             ahead: std::collections::HashMap::new(),
             ahead_meta: nested::AheadMeta::default(),
+            recurring: recurring::Recurring::default(),
             planes: std::collections::HashMap::new(),
             runs: 0,
             hits: 0,
@@ -392,6 +395,9 @@ impl FxCache {
     /// happen; this gates inserts to committed, non-playback frames.
     pub fn keep_outputs(&mut self, keep: bool) {
         self.keep = keep;
+        if keep {
+            self.recurring.clear();
+        }
     }
 
     pub fn set_budget(&mut self, bytes: usize) {
@@ -407,6 +413,7 @@ impl FxCache {
         self.carried.clear();
         self.ahead.clear();
         self.ahead_meta.empty();
+        self.recurring.clear();
         // The planes as well: a user who asked for an empty cache meant all of
         // it, and these are textures on the card like any other.
         self.planes.clear();
@@ -440,7 +447,8 @@ impl FxCache {
         self.ahead.clear();
         self.ahead_meta.empty();
         let sliced = self.slice.evict_cold_half();
-        self.lru.evict_cold_half() || carried || sliced
+        let recurring = self.recurring.clear();
+        self.lru.evict_cold_half() || carried || sliced || recurring
     }
 
     /// `(used_bytes, budget_bytes, entries)`.
