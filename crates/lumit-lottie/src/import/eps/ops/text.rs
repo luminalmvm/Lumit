@@ -112,7 +112,7 @@ pub(super) const OPS: &[(&str, Op)] = &[
         let len = vm.pop_size()?;
         vm.pop()?;
         let file = vm.running.last().copied().unwrap_or(0);
-        vm.skip(file, len.saturating_add(1)).map(|_| ())
+        vm.skip(file, len).map(|_| ())
     }),
 ];
 

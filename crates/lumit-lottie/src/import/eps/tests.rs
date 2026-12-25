@@ -192,6 +192,22 @@ fn what_cannot_be_drawn_is_named_and_the_rest_still_comes() {
 }
 
 #[test]
+fn raw_picture_bytes_end_where_the_drawing_goes_on() {
+    let pictures = [
+        "2 2 8 [2 0 0 2 0 0] currentfile image\nab)(",
+        "2 2 8 [2 0 0 2 0 0] {currentfile 2 string readstring pop} image\r\nab)(",
+        "(Binary) 4 StartData ab)(",
+        "2 2 8 [2 0 0 2 0 0] <~>>>>>~> image",
+    ];
+    for picture in pictures {
+        let imported = read(&format!("{picture}\n0 0 10 10 rectfill"));
+        assert_eq!(drawn(&imported).len(), 1, "{picture}");
+        let told = told(&imported);
+        assert!(told.iter().all(|t| t == "-Picture"), "{picture}: {told:?}");
+    }
+}
+
+#[test]
 fn a_dos_header_is_read_past() {
     let inner = eps("0 0 10 10 rectfill");
     let mut bytes = vec![0xC5, 0xD0, 0xD3, 0xC6];

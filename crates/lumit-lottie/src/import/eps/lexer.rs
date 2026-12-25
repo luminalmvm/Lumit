@@ -1,3 +1,4 @@
+use super::files::find;
 use super::object::{Kind, Obj};
 use super::vm::{Halt, Vm};
 
@@ -20,6 +21,14 @@ fn regular(b: &[u8], from: usize) -> usize {
         .iter()
         .position(|c| space(*c) || special(*c))
         .unwrap_or(rest.len())
+}
+
+fn after(b: &[u8], end: usize) -> usize {
+    match b.get(end) {
+        Some(13) if b.get(end + 1) == Some(&10) => end + 2,
+        Some(c) if space(*c) => end + 1,
+        _ => end,
+    }
 }
 
 fn hex(b: u8) -> Option<u8> {
@@ -185,7 +194,11 @@ impl Vm<'_> {
                 b'<' => {
                     let tilde = b.get(*pos) == Some(&b'~');
                     let rest = b.get(*pos..).unwrap_or_default();
-                    let Some(len) = rest.iter().position(|c| *c == b'>') else {
+                    let len = match tilde {
+                        true => find(rest.get(1..).unwrap_or_default(), b"~>").map(|n| n + 2),
+                        false => rest.iter().position(|c| *c == b'>'),
+                    };
+                    let Some(len) = len else {
                         self.step(rest.len() as u64 / 64)?;
                         return Err(bad);
                     };
@@ -228,7 +241,7 @@ impl Vm<'_> {
                     *pos += usize::from(now);
                     let end = regular(b, *pos);
                     let name = self.new_name(b.get(*pos..end).unwrap_or_default())?;
-                    *pos = end;
+                    *pos = after(b, end);
                     if now {
                         self.lookup(name).ok_or(Halt::Err("undefined"))?
                     } else {
@@ -238,7 +251,7 @@ impl Vm<'_> {
                 _ => {
                     let end = regular(b, *pos);
                     let word = b.get(from..end).unwrap_or_default();
-                    *pos = end;
+                    *pos = after(b, end);
                     match number(word) {
                         Some(n) => Obj::of(n),
                         None => Obj::run(Kind::Name(self.new_name(word)?)),
