@@ -1900,8 +1900,8 @@ class _FlowRow extends StatelessWidget {
     }
     final shown = switch (rate) {
       BridgeScalar_Static(:final field0) => field0,
-      // An expression is sampled engine-side too, so it needs no case of its
-      // own here — `sampledScalar` is the one place either is evaluated.
+      // An expression is read the same way, so it needs no case of its own
+      // here — `sampledScalar` is the one place either is evaluated.
       BridgeScalar_Keyframed() ||
       BridgeScalar_Expression() =>
         sampledScalar(rate, timeOfFrame(comp, playheadFrame)),

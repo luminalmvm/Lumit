@@ -348,6 +348,17 @@ double evaluateScalar(BridgeScalar scalar, double t) => switch (scalar) {
       BridgeScalar_Expression() => 0.0,
     };
 
+bool dynamicAt(BridgeScalar scalar, double t) {
+  final keys = keysOf(scalar);
+  if (keys.length < 2 ||
+      t <= rationalSeconds(keys.first.time) ||
+      t >= rationalSeconds(keys.last.time)) {
+    return false;
+  }
+  final (_, a, _, _, _) = _spanAt(keys, t);
+  return a.interpOut is BridgeSideInterp_Dynamic;
+}
+
 /// dv/dt at `t` seconds — the engine's `evaluate_speed`: 0 outside the keys
 /// and across a hold span, the chord on a straight span, the exact derivative
 /// on a bezier one.

@@ -784,6 +784,10 @@ class ProjectReference {
   void jumpHistory({required int applied}) => BridgeLib.instance.api
       .crateApiProjectProjectReferenceJumpHistory(that: this, applied: applied);
 
+  void moveItems({required List<UuidValue> items, UuidValue? folder}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceMoveItems(
+          that: this, items: items, folder: folder);
+
   /// Stop making the multicam comp. Nothing is made.
   void multicamCancel() =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceMulticamCancel(

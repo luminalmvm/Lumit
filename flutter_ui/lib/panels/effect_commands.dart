@@ -433,7 +433,10 @@ class EffectCommands {
     final copies = !style && !inputs && !material;
     final effectInfo = inputs
         ? null
-        : listEffects().where((e) => e.name == info.name).firstOrNull;
+        : effectSchema
+            .effectsFor(info.name)
+            .where((e) => e.name == info.name)
+            .firstOrNull;
     final manual = effectInfo == null
         ? null
         : effectManualUrl(
