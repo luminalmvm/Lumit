@@ -975,6 +975,20 @@ void main() {
           isNotNull,
           reason: 'sixteen bits go back to the eight an mp4 holds');
 
+      await press(find.byKey(const ValueKey('export-format')));
+      await press(find.text('ProRes 422 HQ (.mov)').last);
+      await press(find.byKey(const ValueKey('export-type-video')));
+      expect(find.text('ProRes 422 HQ (.mov)'), findsOneWidget,
+          reason: 'the type already chosen keeps its format');
+
+      await press(find.byKey(const ValueKey('export-preset-save-as')));
+      await tester.enterText(
+          find.byKey(const ValueKey('export-preset-name')), 'Master');
+      await press(find.byKey(const ValueKey('export-preset-save')));
+      expect(find.textContaining('built-in preset'), findsOneWidget,
+          reason: 'the engine says why the name is refused');
+      await press(find.byKey(const ValueKey('export-preset-cancel')));
+
       await press(find.byKey(const ValueKey('export-also-add')));
       await press(find.byKey(const ValueKey('export-type-audioOnly')));
       expect(

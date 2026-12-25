@@ -86,7 +86,7 @@ class CutTrackMix extends StatelessWidget {
 
     double at(BridgeScalar s) => s is BridgeScalar_Static
         ? s.field0
-        : sampledScalar(s, timeOfFrame(comp, frame));
+        : sampledScalar(s, timeOfFrame(comp, frame), on: layer);
 
     void write(BridgeScalar was, double v, void Function(BridgeScalar) set) {
       try {

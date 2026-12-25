@@ -23,8 +23,8 @@ import 'package:provider/provider.dart';
 import '../icons/icons.dart';
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
-import '../state/comp_time.dart';
 import '../state/dock.dart' show Panel;
+import '../state/group_clock.dart';
 import '../state/timecode.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -198,18 +198,25 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
   List<UuidValue> _ids(List<BridgeLayerEntry> layers) =>
       [for (final e in layers) e.layer.internallayerId];
 
+  int get _frame {
+    final layer = _entry?.layer;
+    return layer == null ? _ui.playheadFrame.value : _ui.frameOn(layer);
+  }
+
   void _read(BridgeLayerEntry? entry) {
+    _entry = entry;
     BridgeCaptions? captions;
     try {
       captions = entry?.layer.captions();
     } catch (_) {}
     final fps = _fps;
+    final clock = entry == null ? null : clockOf(entry.layer);
     _captions = captions;
     _rows = [
       for (final cue in captions?.cues ?? const <BridgeCue>[])
-        if (cue.start != null && cue.end != null) CaptionRow.of(cue, fps),
+        if (cue.start != null && cue.end != null) CaptionRow.of(cue, fps, clock),
     ];
-    _current = _rowAt(_ui.playheadFrame.value);
+    _current = _rowAt(_frame);
     _refind();
   }
 
@@ -231,7 +238,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
 
   void _playheadMoved() {
     if (!mounted) return;
-    final at = _rowAt(_ui.playheadFrame.value);
+    final at = _rowAt(_frame);
     if (at == _current) return;
     setState(() => _current = at);
     final byHand =
@@ -299,7 +306,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
       _choose({cue});
       _anchor = row;
     }
-    _ui.scrubTo(_rows[row].start);
+    _ui.scrubTo(_rows[row].shown.from);
   }
 
   bool _step(int by) {
@@ -321,7 +328,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
       _choose({_rows[next].index});
       _anchor = next;
     }
-    _ui.scrubTo(_rows[next].start);
+    _ui.scrubTo(_rows[next].shown.from);
     _reveal(next);
     return true;
   }
@@ -404,7 +411,8 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     _commitTyping();
     final row = _rowOf(cue);
     if (row < 0) return;
-    final frame = end ? _rows[row].end : _rows[row].start;
+    final shown = _rows[row].shown;
+    final frame = end ? shown.to : shown.from;
     final (n, d) = _fps;
     final text = timecodeOfRate(frame + _ui.model.startFrame, n, d);
     setState(() {
@@ -430,22 +438,23 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     if (typed == null) return;
     final frame = typed - _ui.model.startFrame;
     final was = _rows[row];
-    if (frame == (end ? was.end : was.start)) return;
-    final at = timeOfFrame(comp, frame);
+    final (:from, :to, :backwards) = was.shown;
+    if (frame == (end ? to : from)) return;
+    final at = _ui.timeOn(layer, comp, backwards ? frame - 1 : frame);
+    final last = end != backwards;
     _try(() => layer.setCueSpan(
         cue: cue,
-        start: end ? was.cue.start! : at,
-        end: end ? at : was.cue.end!));
+        start: last ? was.cue.start! : at,
+        end: last ? at : was.cue.end!));
   }
 
   void _split() {
     final comp = _ui.selectedComp;
     final layer = _entry?.layer;
     if (comp == null || layer == null) return;
-    final frame = _ui.playheadFrame.value;
-    if (_try(() => layer.splitCueAt(at: timeOfFrame(comp, frame)),
+    if (_try(() => layer.splitCueAt(at: _ui.timeOn(layer, comp)),
         refused: l10n.captionsNothingToSplit)) {
-      final at = _rowAt(frame);
+      final at = _rowAt(_frame);
       if (at >= 0) _choose({_rows[at].index});
     }
   }
@@ -483,7 +492,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     int? made;
     if (_try(
         () => made = layer.addCue(
-            at: timeOfFrame(comp, _ui.playheadFrame.value), text: ''),
+            at: _ui.timeOn(layer, comp), text: ''),
         refused: l10n.captionsCannotAddHere)) {
       final cue = made;
       if (cue != null) {
@@ -539,7 +548,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     if (_found.isEmpty) return;
     if (by != 0) _replaceFrom = 0;
     if (_foundAt < 0) {
-      final now = _ui.playheadFrame.value;
+      final now = _frame;
       _foundAt = by > 0
           ? _found.indexWhere((r) => _rows[r].start >= now)
           : _found.lastIndexWhere((r) => _rows[r].start < now);
@@ -551,7 +560,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     setState(() {});
     _choose({_rows[row].index});
     _anchor = row;
-    _ui.scrubTo(_rows[row].start);
+    _ui.scrubTo(_rows[row].shown.from);
     _reveal(row);
   }
 
@@ -934,7 +943,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
       _choose({row.index});
       _anchor = _rowOf(row.index);
     }
-    final frame = _ui.playheadFrame.value;
+    final frame = _frame;
     final inside = frame > row.start && frame < row.end;
     final raised = row.cue.offsetX != 0 || row.cue.offsetY != 0;
     final emphasised = word != null && row.cue.words[word].emphasis;

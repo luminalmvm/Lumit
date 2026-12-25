@@ -21,6 +21,7 @@ pub(crate) fn sound_window(
     half: f64,
 ) -> (Vec<f32>, u32) {
     use lumit_core::fx::registry::AudioTap;
+    let comp = &*lumit_core::group::retime::on_own_clock(comp, layer.id);
     let tap = lumit_render::audio_tap::DocumentAudio::new(doc, comp, t);
     let mut window = Vec::new();
     let rate = match &layer.kind {

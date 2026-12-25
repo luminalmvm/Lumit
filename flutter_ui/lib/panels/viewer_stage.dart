@@ -94,6 +94,7 @@ import 'viewer_zoom.dart';
 export '../state/viewer_view.dart' show ViewerChannel;
 import '../state/viewer_view.dart' show ViewerChannel;
 import 'package:lumit_flutter/state/group_clock.dart';
+import 'package:lumit_flutter/state/motion_paths.dart' show motionPointAt;
 
 class _BoxesWhenRead extends ListBase<LayerBox> {
   final List<LayerBox> Function() _walk;
@@ -394,10 +395,9 @@ class ViewerStage extends StatelessWidget {
       if (axis == null) return null;
       final path = uiState.motionPaths.pathOf(layer, revision: revision);
       if (path == null) return null;
-      final i = uiState.playheadFrame.value - path.firstFrame;
-      if (i < 0 || 2 * i + 1 >= path.samples.length) return null;
-      if (axis < 2) return path.samples[2 * i + axis];
-      return i < path.depths.length ? path.depths[i] : null;
+      final at =
+          motionPointAt(path, ownFrameOf(layer, uiState.playheadFrame.value));
+      return switch (axis) { 0 => at?.$1, 1 => at?.$2, _ => at?.$3 };
     }
 
     Offset artShift(LayerReference layer) {
@@ -599,7 +599,7 @@ class ViewerStage extends StatelessWidget {
     final frame = uiState.playheadFrame.value;
     double readOn(BridgeScalar s, LayerReference layer) => switch (s) {
           BridgeScalar_Static(:final field0) => field0,
-          _ => sampledScalar(s, uiState.timeOn(layer, comp)),
+          _ => sampledScalar(s, uiState.timeOn(layer, comp), on: layer),
         };
     late final byId = {
       for (final entry in model.heldLayers) entry.layer.internallayerId: entry
