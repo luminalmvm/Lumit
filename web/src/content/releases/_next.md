@@ -85,6 +85,7 @@ section below, and when the release note is written the lines move into it.
 - Time offset, Posterize time and Accumulation motion blur now work in a node graph, and Echo, Motion blur and Datamosh see the frames before and after there. They did nothing or saw only the current frame, so graphs that hold them will look different.
 - Colorama keeps red and blue the right way round when it changes only the hue, lightness or saturation, where it swapped them.
 - A node graph on a layer or group holds and blurs its video with Posterize time and Accumulation motion blur above it, as the layer's own does.
+- Posterize time in a nested composition holds its video when Accumulation motion blur is above that composition, where the video smeared as if it played on. A node graph on a layer with its own Posterize time shows the right frame under those effects too.
 - Duplicating a folder that holds a composition from your template library makes an ordinary copy, where saving the copy could replace your template.
 - Scribble's lines waver evenly to both sides, where they leaned to one.
 - Water drop starts with its first drop, where rings from an earlier one could show.

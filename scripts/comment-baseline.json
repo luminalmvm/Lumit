@@ -1484,7 +1484,7 @@
   "crates/lumit-render/src/build/render_below_at_tests/neighbours.rs": 19,
   "crates/lumit-render/src/build/render_below_at_tests/region_of_interest.rs": 9,
   "crates/lumit-render/src/build/repeats.rs": 13,
-  "crates/lumit-render/src/build/samples.rs": 74,
+  "crates/lumit-render/src/build/samples.rs": 68,
   "crates/lumit-render/src/build/shading.rs": 41,
   "crates/lumit-render/src/build/walk.rs": 20,
   "crates/lumit-render/src/cache.rs": 159,

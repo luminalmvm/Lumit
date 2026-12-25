@@ -232,7 +232,6 @@ pub(super) fn pixels_at_moment<'a>(
     comp: &lumit_core::model::Composition,
     (t_comp, frame_t): (f64, f64),
     pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &'a CompLayerPixels>,
-    clocks: &lumit_core::group::retime::GroupClocks<'_>,
     on: Option<lumit_core::group::retime::On>,
 ) -> Option<std::collections::HashMap<uuid::Uuid, &'a CompLayerPixels>> {
     if on.is_none() && t_comp.to_bits() == frame_t.to_bits() {
@@ -260,38 +259,6 @@ pub(super) fn pixels_at_moment<'a>(
                 Some(moment) => out.insert(id, &**moment),
                 None => out.remove(&id),
             };
-        }
-    }
-    // A graph a layer applies files its clips under its own boxes too, and
-    // runs on that layer's clock. The planner fetched them by the offset on
-    // that clock in frames of the graph's own comp, so that is the offset
-    // they are looked up by.
-    for layer in &comp.layers {
-        let mut boxes = Vec::new();
-        graph_boxes::applied_boxes(doc, &layer.effects, &mut Vec::new(), &mut boxes);
-        for (id, graph_dt) in boxes {
-            let offset = crate::plan::moment_offset(
-                clocks.local_time(layer, t_comp),
-                clocks.local_time(layer, frame_t),
-                graph_dt,
-            );
-            // A box with a choice of pixels is settled on its host's clock
-            // ([`crate::placed::pixels_on_clock`]).
-            let lp = pixels_by_layer
-                .get(&id)
-                .filter(|lp| lp.elsewhere.is_empty());
-            let moment = lp.and_then(|lp| {
-                lp.shutter
-                    .iter()
-                    .find(|(o, _)| o.to_bits() == offset.to_bits())
-            });
-            if let Some((_, moment)) = moment {
-                let out = out.get_or_insert_with(|| pixels_by_layer.clone());
-                match moment {
-                    Some(moment) => out.insert(id, &**moment),
-                    None => out.remove(&id),
-                };
-            }
         }
     }
     out

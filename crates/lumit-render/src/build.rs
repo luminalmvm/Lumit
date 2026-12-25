@@ -693,7 +693,6 @@ fn comp_walk(
         video: None,
         values: &[],
         quiet: &[],
-        held: false,
         seen_through: Some(seen),
         chain: None,
         through: None,
@@ -717,7 +716,7 @@ fn comp_walk(
     // where the planner fetched it.
     let clocks = GroupClocks::new(comp);
     let times = (t_comp, frame_t);
-    let at_moment = pixels_at_moment(doc, comp, times, pixels_by_layer, &clocks, with.on);
+    let at_moment = pixels_at_moment(doc, comp, times, pixels_by_layer, with.on);
     let pixels_by_layer = at_moment.as_ref().unwrap_or(pixels_by_layer);
     // A Sequence layer in a gap now draws nothing, and may still be in the
     // map for a clip it shows a frame away. `fetched` keeps it, for the
@@ -1918,6 +1917,7 @@ fn comp_walk(
             if instances.is_empty() {
                 return Vec::new();
             }
+            let frame_lt = graph_boxes::frame_time(doc, comp, host, frame_lt);
             let placed =
                 crate::placed::pixels_on_clock(doc, effects, lt, frame_lt, lower.pixels_by_layer);
             // **The host layer's clock, not the comp's.** The decode plan and the
@@ -1938,7 +1938,6 @@ fn comp_walk(
             // header carries no graph, so nothing substitutes there.
             let drivers = owner.map(|l| drivers_for(l, lt, context_of(l.id)));
             let applied = graph_host::Applied {
-                held: with.held,
                 drivers: drivers.as_ref(),
                 owner,
                 asks,
@@ -3577,7 +3576,7 @@ fn comp_walk(
                     idx,
                     t_comp,
                     filed_t,
-                    pixels_by_layer,
+                    frame_pixels,
                     visited,
                     (clone_number, with.on, with.magnified),
                     with.sampled,
