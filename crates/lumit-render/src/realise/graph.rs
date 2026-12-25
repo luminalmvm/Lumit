@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 
 use super::*;
+use lumit_core::fx::laid::measured_from_the_middle;
 
 impl Realiser<'_> {
     /// Realise a draw list into a linear comp texture (recursive for
@@ -550,7 +551,13 @@ impl Realiser<'_> {
                         .iter()
                         .fold(from.rect(), |rect, op| op.def.bounds(op.params, rect)),
                 );
-                let room = from.union(want);
+                let mut room = from.union(want);
+                if probe
+                    .iter()
+                    .any(|op| measured_from_the_middle(op.def.schema().match_name))
+                {
+                    room = room.evened(frame);
+                }
                 let mut moved_paths = None;
                 let mut moved_points = None;
                 if room != frame {

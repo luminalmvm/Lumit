@@ -158,10 +158,11 @@ fn an_effect_after_a_blur_measures_the_layer() {
             alone.iter().zip(&px).any(|(a, b)| (a - b).abs() > 0.1),
             "{name} does something"
         );
-        let after = [
-            draw(&inst, ROOM, None),
-            on(&inst, 0, None, [24, 10, 40, 16]),
-        ];
+        let sides = match lumit_core::fx::laid::measured_from_the_middle(name) {
+            true => [40, 16, 40, 16],
+            false => [24, 10, 40, 16],
+        };
+        let after = [draw(&inst, ROOM, None), on(&inst, 0, None, sides)];
         let border = match name {
             "lens_dirt" => 4,
             "dof_pro" | "lens_scatter" => 16,

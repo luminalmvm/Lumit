@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use lumit_core::expression::ExpressionContext;
-use lumit_core::fx::laid::Laid;
+use lumit_core::fx::laid::{measured_from_the_middle, Laid};
 use lumit_core::mask::MaskPolyline;
 use lumit_core::model::{Composition, Document, Layer, LinearColour, TextDocument};
 use lumit_core::text::{GlyphXform, ParagraphStyle, TextStyle};
@@ -181,6 +181,10 @@ fn own_box(block: &TextBlock<'_>, animated: bool) -> OwnBox {
     own
 }
 
+fn from_the_middle(effect: &lumit_core::model::EffectInstance) -> bool {
+    effect.enabled && measured_from_the_middle(&effect.effect.match_name)
+}
+
 type LaidAt<'a> = (
     &'a Arc<Document>,
     &'a Composition,
@@ -252,6 +256,15 @@ pub(super) fn text(
         (words[0].grow, under.grow) = (pad(-apart), pad(apart));
         words.push(under);
         (fade, miss) = (weight, (apart.round() - apart) as f32 * weight);
+    }
+    if layer.effects.iter().any(from_the_middle) {
+        let [left, top, right, bottom] = words[0].grow;
+        let more = [(left, right), (top, bottom), (right, left), (bottom, top)];
+        for (side, (grown, other)) in more.into_iter().enumerate() {
+            for one in &mut words {
+                one.grow[side] += other.saturating_sub(grown);
+            }
+        }
     }
     let whole = box_around(&words, spine.as_ref());
     let natural = (f64::from(whole.0), f64::from(whole.1));

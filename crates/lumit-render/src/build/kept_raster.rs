@@ -635,6 +635,28 @@ mod tests {
     }
 
     #[test]
+    fn a_lens_effect_gets_an_even_picture_round_letters_pushed_out_one_side() {
+        let laid = |effect: &str| {
+            let mut layer = crate::build::render_below_at_tests::text_layer(0.0);
+            let LayerKind::Text { document } = &layer.kind else {
+                panic!("a text layer");
+            };
+            let mut document = document.clone();
+            let mut animator = lumit_core::text::TextAnimator::new("Push");
+            animator.position_x = Property::fixed(-90.0);
+            animator.position_y = Property::fixed(40.0);
+            document.animators = vec![animator];
+            let effect = lumit_core::fx::builtins::instantiate(effect).unwrap();
+            layer.effects = vec![effect];
+            lifted_on(layer, &document).3
+        };
+        let (plain, lens) = (laid("vignette"), laid("lens_dirt"));
+        assert!(plain.inset[0] > plain.past[0] && plain.past[1] > plain.inset[1]);
+        assert_eq!(lens.inset, [plain.inset[0], plain.past[1]]);
+        assert_eq!(lens.past, lens.inset);
+    }
+
+    #[test]
     fn letters_pushed_left_of_a_magnified_layer_are_in_the_part_drawn() {
         let mut layer = crate::build::render_below_at_tests::text_layer(600.0);
         layer.transform.position_y = Property::fixed(-3600.0);
