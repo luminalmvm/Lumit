@@ -165,6 +165,12 @@ impl super::Realiser<'_> {
         })
     }
 
+    pub(super) fn kept_name(&self, picture: &wgpu::Texture) -> Option<u128> {
+        let held = self.flow?.try_borrow().ok()?;
+        let mut kept = held.neighbours.kept.iter();
+        kept.find(|k| k.picture == *picture).map(|k| k.id)
+    }
+
     pub(super) fn rebuilt_neighbour(
         &self,
         l: &CompLayerDraw,
@@ -207,6 +213,7 @@ impl super::Realiser<'_> {
                 return;
             }
         }
+        crate::gpufx_timewarp::let_go(self.fx);
         lumit_gpu::fx::denoise::DenoiseKernels::let_go(self.fx);
         lumit_gpu::fx::clone_deformer::CloneDeformerKernels::let_go(self.fx);
         self.fx.let_go_of_lens_scatter();
@@ -214,6 +221,7 @@ impl super::Realiser<'_> {
 }
 
 struct Kept {
+    id: u128,
     /// The decoded frame. Held weakly, so keeping a picture never keeps a
     /// frame the cache has let go; while the handle lives, no other frame can
     /// be at its address, so the address is the frame's name.
@@ -403,6 +411,7 @@ impl NeighbourTextures {
         };
         if let Some(held) = held {
             self.kept.push(Kept {
+                id: uuid::Uuid::now_v7().as_u128(),
                 pixels: pixels.made().map_or_else(Weak::new, Arc::downgrade),
                 name,
                 raster,

@@ -680,6 +680,7 @@ mod tests {
                 graph_fx: Vec::new(),
                 points_schedules: Vec::new(),
                 mask_paths: Vec::new(),
+                moment: false,
             })
             .unwrap()
         };

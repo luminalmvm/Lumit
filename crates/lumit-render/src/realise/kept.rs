@@ -1,5 +1,5 @@
 use super::Realiser;
-use crate::draw::{CompLayerDraw, DrawSource, LayerInputDraw};
+use crate::draw::{CompLayerDraw, DofInputDraw, DrawSource, LayerInputDraw};
 use crate::fxops::LayerInput;
 
 pub(super) const CLEARED: u128 = 0;
@@ -222,6 +222,85 @@ impl Realiser<'_> {
         .last()
         .copied()
         .flatten()
+    }
+
+    fn moment_name(&self, d: &DofInputDraw, (w, h): (u32, u32)) -> Option<u128> {
+        let plain = d.place.is_none()
+            && d.graph_fx.is_empty()
+            && d.roto_mattes.iter().all(Option::is_none)
+            && d.planes.iter().all(Option::is_none)
+            && d.flare_lens_files.iter().all(Option::is_none);
+        if !plain || !self.keeps_composites() {
+            return None;
+        }
+        let source = if let Some(n) = &d.nested {
+            if n.read.is_some() || !n.paint.is_empty() || n.mask_cov.is_some() {
+                return None;
+            }
+            let size = (n.width, n.height);
+            let below = || self.segment_key(Some(CLEARED), n.camera, size, n.background, &n.draws);
+            let named =
+                |key| crate::fxops::nested_texture_key(key, self.render_scale, self.samples);
+            n.key.map(named).or_else(below)?
+        } else {
+            let size = (d.tex_w, d.tex_h);
+            let stacked = !d.fx.is_empty();
+            let picture = self.kept_input(&d.rgba, size, d.format, &d.colour_space, stacked);
+            self.kept_name(&picture)?
+        };
+        let made = if d.fx.is_empty() {
+            source
+        } else {
+            crate::fxops::op_keys(
+                source,
+                0,
+                0,
+                self.fx.flare_substitutions(),
+                &d.fx,
+                false,
+                &self.load_tables(&d.colour_tables),
+                &[],
+                &[],
+                &[],
+                &d.mask_paths,
+                &d.points_schedules,
+                &crate::fxops::Side::NONE,
+            )
+            .last()
+            .copied()
+            .flatten()?
+        };
+        let sizes = [w, h, d.tex_w, d.tex_h].map(u32::to_le_bytes).concat();
+        let working = format!("{:?}", self.ctx.working());
+        let made = crate::cache::folded(b"moment/", made, &sizes);
+        Some(crate::cache::folded(b"working/", made, working.as_bytes()))
+    }
+
+    pub(super) fn kept_moment(
+        &self,
+        d: &DofInputDraw,
+        size: (u32, u32),
+        make: impl FnOnce() -> LayerInput,
+    ) -> LayerInput {
+        let timing = self
+            .profiler
+            .is_some_and(crate::profile::FrameProfiler::timing);
+        let Some(name) = (!timing).then(|| self.moment_name(d, size)).flatten() else {
+            return make();
+        };
+        if let Some(held) = self.fx_cache.borrow_mut().nested(name) {
+            return LayerInput::Named(held, name);
+        }
+        let marks = self.nested_marks();
+        match make() {
+            LayerInput::Texture(made)
+                if !crate::cancel::requested() && self.nested_marks() == marks =>
+            {
+                self.fx_cache.borrow_mut().put_nested(name, made.clone());
+                LayerInput::Named(made, name)
+            }
+            made => made,
+        }
     }
 
     pub(super) fn kept_segment(

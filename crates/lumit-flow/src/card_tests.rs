@@ -105,6 +105,14 @@ fn a_measurement_kept_on_the_card_is_the_processors() {
             let off = apart(&read(&ctx, &tex), |i| [field.u[i], field.v[i], conf[i]]);
             assert!(off < 2e-3, "steadied it is {off} from the processor's");
         }
+        let mut named = |b_name| {
+            let names = Some([1, b_name]);
+            let kept = engine.settled_between(&ctx, (&a, &b), names, &set);
+            kept.unwrap()
+        };
+        let first = named(2);
+        assert_eq!(named(2), first, "one pair is measured once");
+        assert_ne!(named(3), first, "another pair is measured");
     }
     let still = engine
         .field_texture(&ctx, &a, &a, &FlowSettings::default(), false)

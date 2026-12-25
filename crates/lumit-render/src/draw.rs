@@ -204,6 +204,7 @@ pub struct DofInputDraw {
     /// layer, draws its particles. Empty unless its stack is folded in.
     pub points_schedules: Vec<lumit_core::fx::points::schedule::PointsSchedule>,
     pub mask_paths: Vec<lumit_core::mask::MaskPolyline>,
+    pub moment: bool,
 }
 
 impl DofInputDraw {

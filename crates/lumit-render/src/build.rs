@@ -1272,6 +1272,7 @@ fn comp_walk(
             place: None,
             points_schedules: Vec::new(),
             mask_paths: Vec::new(),
+            moment: false,
         })
     };
 
@@ -1872,6 +1873,7 @@ fn comp_walk(
                 place: None,
                 points_schedules,
                 mask_paths,
+                moment: false,
             })
         };
 
@@ -2102,6 +2104,7 @@ fn comp_walk(
             (None, None) => moments::plain_input(doc, src, pixels_for(src)?),
         };
         input.place = place;
+        input.moment = upto.is_some();
         if src.switches.fx {
             let (run, styles): (std::borrow::Cow<[_]>, &[_]) = match last {
                 Some(n) => (src.effects[..n.min(src.effects.len())].into(), &[]),
