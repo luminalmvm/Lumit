@@ -360,7 +360,7 @@ pub(super) fn feed_effect_stack(
                 if let Some(lumit_core::model::EffectValue::Float(track)) = e.param(id) {
                     if !matches!(track.animation, lumit_core::anim::Animation::Static(_)) {
                         h.update(tag);
-                        let _ = serde_json::to_writer(&mut *h, track);
+                        lumit_core::feed_json::feed_json(h, track);
                     }
                 }
             }
@@ -384,10 +384,10 @@ pub(super) fn feed_effect_stack(
                     .iter()
                     .filter(|l| matches!(l.kind, lumit_core::model::LayerKind::Camera { .. }))
                 {
-                    let _ = serde_json::to_writer(&mut *h, cam);
+                    lumit_core::feed_json::feed_json(h, cam);
                     for id in lumit_core::model::layer_parent_chain(comp, cam.id) {
                         if let Some(parent) = comp.layers.iter().find(|l| l.id == id) {
-                            let _ = serde_json::to_writer(&mut *h, parent);
+                            lumit_core::feed_json::feed_json(h, parent);
                         }
                     }
                 }
@@ -400,7 +400,7 @@ pub(super) fn feed_effect_stack(
         // costs a render and never serves a stale one.
         if e.effect.match_name == lumit_core::fx::drivers::beat_trigger::MATCH_NAME {
             h.update(b"beat-trigger/");
-            let _ = serde_json::to_writer(&mut *h, &e.params);
+            lumit_core::feed_json::feed_json(h, &e.params);
             let markers = match marker_layer {
                 Some(l) => lumit_core::fx::markers::MarkerContext::for_layer(comp, l),
                 None => lumit_core::fx::markers::MarkerContext::for_comp(comp),

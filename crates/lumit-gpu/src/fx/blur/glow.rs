@@ -130,7 +130,7 @@ impl FxEngine {
                         edge: 1,
                         mix_amt: 1.0,
                         matte_on: 0.0,
-                        _pad0: 0.0,
+                        from_x: 0.0,
                         field: [[0.0; 4]; 3],
                     };
                     self.gaussian_pass(ctx, from, from, None, to, w, h, &p);

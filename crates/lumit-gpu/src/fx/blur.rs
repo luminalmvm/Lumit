@@ -124,9 +124,7 @@ pub(super) struct BlurParams {
     /// wrap's spill are not the user's Gaussian blur, and their matte (if any)
     /// has already been spent elsewhere.
     pub(super) matte_on: f32,
-    /// Was the Matte's Invert; the seam applies it once instead, before
-    /// the kernel (`FxEngine::matte_prepare`), and this pad is always 0.
-    pub(super) _pad0: f32,
+    pub(super) from_x: f32,
     /// With `matte_on` 2, the layer as the camera sees it (`fx_blur.wgsl`).
     pub(super) field: [[f32; 4]; 3],
 }
@@ -354,7 +352,7 @@ impl FxEngine {
                 edge: op.edge,
                 mix_amt: 1.0,
                 matte_on: 1.0,
-                _pad0: 0.0,
+                from_x: 0.0,
                 field: [[0.0; 4]; 3],
             },
         );
@@ -373,7 +371,7 @@ impl FxEngine {
                 edge: op.edge,
                 mix_amt: op.mix,
                 matte_on: 1.0,
-                _pad0: 0.0,
+                from_x: 0.0,
                 field: [[0.0; 4]; 3],
             },
         );
@@ -402,13 +400,14 @@ impl FxEngine {
         cap: f32,
         field: [[f32; 4]; 3],
         step: f32,
+        seen: Option<([u32; 4], u32)>,
     ) -> wgpu::Texture {
         if step > 1.0 {
             let [cw, ch] = [w, h].map(|n| ((n as f32 / step).ceil() as u32).max(1));
             let coarse = self.glow_shrunk(ctx, src, step, [cw, ch], [[0.0; 2]; 2]);
             let wider = |r: [f32; 4]| [r[0] * step, r[1] * step, r[2] * step, r[3]];
             let field = [wider(field[0]), wider(field[1]), field[2]];
-            let lit = self.blur_field(ctx, &coarse, cw, ch, cap, field, 1.0);
+            let lit = self.blur_field(ctx, &coarse, cw, ch, cap, field, 1.0, None);
             let out = self.glow_grown(ctx, &lit, [w, h], step, [0.0; 2], false);
             ctx.recycle(coarse);
             ctx.recycle(lit);
@@ -423,12 +422,14 @@ impl FxEngine {
             edge: 1,
             mix_amt: 1.0,
             matte_on: 2.0,
-            _pad0: 0.0,
+            from_x: 0.0,
             field,
         };
-        for (from, to, dir) in [(src, &tmp, [1.0, 0.0]), (&tmp, &out, [0.0, 1.0])] {
-            self.gaussian_pass(ctx, from, src, None, to, w, h, &params(dir));
-        }
+        let ([x0, y0, x1, y1], reach) = seen.unwrap_or(([0, 0, w, h], 0));
+        let rows = [x0, y0.saturating_sub(reach), x1, (y1 + reach).min(h)];
+        ctx.fills(&tmp, w, h, &[]);
+        self.gaussian_part(ctx, [src, src], &tmp, rows, params([1.0, 0.0]));
+        self.gaussian_part(ctx, [&tmp, src], &out, [x0, y0, x1, y1], params([0.0, 1.0]));
         ctx.recycle(tmp);
         out
     }

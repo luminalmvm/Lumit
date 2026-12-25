@@ -29,6 +29,7 @@ impl Realiser<'_> {
         grow: (f32, f32),
         size: (u32, u32),
         depth: Option<&super::scene::Laid>,
+        whole: bool,
     ) -> (
         wgpu::Texture,
         (f32, f32),
@@ -74,7 +75,7 @@ impl Realiser<'_> {
         // Depth of field (docs/impl/camera.md §5): each part of a 3D layer
         // off the camera's focus plane is blurred by its own circle of
         // confusion. None unless the camera carries one.
-        let Some((reach, field, step, room)) =
+        let Some((reach, field, step, room, seen)) =
             dof::dof_blur(camera, l, &tex, grow, size, self.render_scale)
         else {
             return (tex, grow, None);
@@ -83,9 +84,16 @@ impl Realiser<'_> {
         // come out as sharp as it went in.
         let (w, h) = (tex.width() + room.0 * 2, tex.height() + room.1 * 2);
         let padded = lumit_gpu::fx::fit_centred(&self.ctx, tex.clone(), w, h);
-        let blurred = self
-            .fx
-            .blur_field(&self.ctx, &padded, w, h, reach, field, step);
+        let blurred = self.fx.blur_field(
+            &self.ctx,
+            &padded,
+            w,
+            h,
+            reach,
+            field,
+            step,
+            seen.filter(|_| !whole),
+        );
         let wider = (
             grow.0 * w as f32 / tex.width() as f32,
             grow.1 * h as f32 / tex.height() as f32,

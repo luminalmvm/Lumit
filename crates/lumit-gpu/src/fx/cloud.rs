@@ -965,7 +965,8 @@ impl FxEngine {
         let layer = u64::from(nx) * u64::from(ny);
         let mut z = 0;
         while z < nx {
-            let deep = ((run.next() / layer).min(u64::from(nx - z)) as u32 / 4 * 4).max(4);
+            let deep =
+                ((run.next().min(1 << 18) / layer).min(u64::from(nx - z)) as u32 / 4 * 4).max(4);
             one.shutter[1] = z as f32;
             run.timed(ctx, u64::from(deep) * layer, || {
                 ctx.queue

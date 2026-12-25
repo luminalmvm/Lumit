@@ -220,6 +220,10 @@ struct State<'scope, 'snatch_guard, 'cmd_buf, 'raw_encoder> {
 
     intermediate_trackers: Tracker,
 
+    /// The pass goes straight into the open command buffer, its barriers ahead of
+    /// each dispatch, so `tracker` is used in place of `intermediate_trackers`.
+    in_place: bool,
+
     /// Immediate texture inits required because of prior discards. Need to
     /// be inserted before texture reads.
     pending_discard_init_fixups: SurfacesInDiscardState,
@@ -250,23 +254,29 @@ impl<'scope, 'snatch_guard, 'cmd_buf, 'raw_encoder>
             // is held to the bind group itself.
         }
 
+        let trackers = if self.in_place {
+            &mut *self.tracker
+        } else {
+            &mut self.intermediate_trackers
+        };
+
         for bind_group in self.binder.list_active() {
             unsafe {
-                self.intermediate_trackers
+                trackers
                     .set_and_remove_from_usage_scope_sparse(&mut self.scope, &bind_group.used)
             }
         }
 
         // Add the state of the indirect buffer if it hasn't been hit before.
         unsafe {
-            self.intermediate_trackers
+            trackers
                 .buffers
                 .set_and_remove_from_usage_scope_sparse(&mut self.scope.buffers, indirect_buffer);
         }
 
         CommandBuffer::drain_barriers(
             self.raw_encoder,
-            &mut self.intermediate_trackers,
+            trackers,
             &self.snatch_guard,
         );
         Ok(())
@@ -412,13 +422,24 @@ impl Global {
 
         let encoder = &mut cmd_buf_data.encoder;
 
-        // We automatically keep extending command buffers over time, and because
-        // we want to insert a command buffer _before_ what we're about to record,
-        // we need to make sure to close the previous one.
-        encoder.close_if_open().map_pass_err(pass_scope)?;
-        let raw_encoder = encoder
-            .open_pass(base.label.as_deref())
-            .map_pass_err(pass_scope)?;
+        // Vulkan has no compute passes, only dispatches with barriers between them,
+        // and Metal needs no barriers.
+        // A discarded texture may have to be cleared by a render pass first, so that
+        // still goes in a command buffer of its own.
+        let in_place = matches!(device.backend(), wgt::Backend::Vulkan | wgt::Backend::Metal)
+            && cmd_buf_data.texture_memory_actions.has_no_discards();
+
+        let raw_encoder = if in_place {
+            encoder.open().map_pass_err(pass_scope)?
+        } else {
+            // We automatically keep extending command buffers over time, and because
+            // we want to insert a command buffer _before_ what we're about to record,
+            // we need to make sure to close the previous one.
+            encoder.close_if_open().map_pass_err(pass_scope)?;
+            encoder
+                .open_pass(base.label.as_deref())
+                .map_pass_err(pass_scope)?
+        };
 
         let mut state = State {
             binder: Binder::new(),
@@ -443,6 +464,7 @@ impl Global {
             push_constants: Vec::new(),
 
             intermediate_trackers: Tracker::new(),
+            in_place,
 
             pending_discard_init_fixups: SurfacesInDiscardState::new(),
         };
@@ -594,6 +616,11 @@ impl Global {
             pending_discard_init_fixups,
             ..
         } = state;
+
+        if in_place {
+            cmd_buf_data_guard.mark_successful();
+            return Ok(());
+        }
 
         // Stop the current command buffer.
         encoder.close().map_pass_err(pass_scope)?;
@@ -935,8 +962,12 @@ fn dispatch_indirect(
             );
         }
 
-        let src_transition = state
-            .intermediate_trackers
+        let trackers = if state.in_place {
+            &mut *state.tracker
+        } else {
+            &mut state.intermediate_trackers
+        };
+        let src_transition = trackers
             .buffers
             .set_single(&buffer, hal::BufferUses::STORAGE_READ_ONLY);
         let src_barrier =
