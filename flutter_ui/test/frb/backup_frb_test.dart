@@ -56,6 +56,7 @@ class _FetchingUi extends LumitUiState {
 
 class _Served extends AccountState {
   final sent = <String>[];
+  Map<String, dynamic>? head;
 
   @override
   Future<Map<String, dynamic>> call(String method, String path,
@@ -64,6 +65,12 @@ class _Served extends AccountState {
       String? contentType,
       Map<String, String>? headers}) async {
     if (method == 'DELETE') return const {};
+    if (head case final head? when method == 'GET') {
+      return {
+        'project': {'id': path.split('/').last, 'head': head},
+        'versions': [head],
+      };
+    }
     if (body case {'hash': final String hash, 'size': final int size}) {
       sent.add(hash);
       return {
@@ -254,6 +261,48 @@ void main() {
             n: 3, hash: account.sent.last, size: 1, created: saved));
     expect(await backup.checkpoint(), isTrue);
     expect(account.sent, hasLength(4));
+  }, skip: !engineAvailable);
+
+  test('a project too large to back up is not read to tell how it stands',
+      () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final path = '${scratch().path}${Platform.pathSeparator}Project.lum';
+    final p = freshProject();
+    final account = _Served()
+      ..account = const CloudAccount(
+          id: 'a', email: 'a@example.com', name: 'A', pro: true);
+    addTearDown(account.dispose);
+    BackupState open() => BackupState(p.state, account, p.uiState.profiles,
+        looking: () => (null, 0));
+
+    final first = open()..stamp('{}', path);
+    await p.state.project!.save(path: path);
+    first.saved(path);
+    while (first.status != BackupStatus.backedUp) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    first.dispose();
+
+    final file = File(path).openSync(mode: FileMode.append)
+      ..truncateSync(backupLargest + 1);
+    addTearDown(file.closeSync);
+    if (Platform.isWindows) {
+      file.lockSync();
+    } else {
+      Process.runSync('chmod', ['000', path]);
+    }
+    account.head = {'n': 9, 'hash': 'f' * 64, 'device': 'Laptop'};
+
+    final backup = open();
+    addTearDown(backup.dispose);
+    for (var i = 0; i < 300 && backup.newer == null; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(backup.newer?.n, 9);
+    expect(await backup.onDisk(), allOf(isNotNull, isNot(backup.held)));
+    expect(await backup.versionOnDisk(), isNull);
+    expect(backup.status, BackupStatus.tooLarge);
+    expect(account.sent, hasLength(1));
   }, skip: !engineAvailable);
 
   test('a version opened again goes beside the copy already there', () {

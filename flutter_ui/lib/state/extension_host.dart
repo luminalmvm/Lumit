@@ -154,6 +154,15 @@ abstract class EffectChannel {
   void Function(String event, Map<String, Object?> data)? onEvent;
 }
 
+class _Watched {
+  final String folder;
+  final Map<String, int> settling = {};
+  Set<String>? known;
+  Future<void>? look;
+
+  _Watched(this.folder);
+}
+
 class ExtensionHost with WidgetsBindingObserver {
   final BridgeExtension extension;
   final LumitState app;
@@ -203,9 +212,7 @@ class ExtensionHost with WidgetsBindingObserver {
   /// the fingerprint of.
   String? _exported;
 
-  String? _watched;
-  final Map<String, int> _settling = {};
-  final Set<String> _known = {};
+  _Watched? _watched;
 
   /// Start telling the page what it may know. Called once the page is up.
   void start() {
@@ -246,6 +253,7 @@ class ExtensionHost with WidgetsBindingObserver {
     _edits?.cancel();
     _editTimer?.cancel();
     _exportTimer?.cancel();
+    _watched = null;
     _watchTimer?.cancel();
     _focusTimer?.cancel();
     clearStatus();
@@ -434,57 +442,57 @@ class ExtensionHost with WidgetsBindingObserver {
     _emit('share.changed', _shareInfo());
   }
 
-  void _pollWatch() {
-    final folder = _watched;
-    if (folder == null) return;
-    final List<FileSystemEntity> listed;
+  Future<void> _pollWatch(_Watched watched) => watched.look ??=
+      _look(watched).whenComplete(() => watched.look = null);
+
+  Future<void> _look(_Watched watched) async {
+    final List<File> files;
     try {
-      listed = Directory(folder).listSync(followLinks: false);
+      files = [
+        await for (final entity
+            in Directory(watched.folder).list(followLinks: false))
+          if (entity is File) entity,
+      ];
     } catch (_) {
       return;
     }
+    final known = watched.known;
+    if (known == null) {
+      // What is there already is not new.
+      watched.known = {for (final file in files) file.path};
+      return;
+    }
     final ready = <String>[];
-    for (final entity in listed) {
-      if (entity is! File || _known.contains(entity.path)) continue;
+    for (final file in files) {
+      if (known.contains(file.path)) continue;
       final int size;
       try {
-        size = entity.lengthSync();
+        size = await file.length();
       } catch (_) {
         continue;
       }
       // A file still being written grows between two looks. One that has
       // stopped is brought in.
-      if (size > 0 && _settling[entity.path] == size) {
-        ready.add(entity.path);
+      if (size > 0 && watched.settling[file.path] == size) {
+        ready.add(file.path);
       } else {
-        _settling[entity.path] = size;
+        watched.settling[file.path] = size;
       }
     }
-    if (ready.isEmpty || app.project == null) return;
+    if (ready.isEmpty || !identical(watched, _watched) || !_canImport) return;
+    known.addAll(ready);
+    ready.forEach(watched.settling.remove);
+    if (!await app.importFootagePaths(ready)) return;
     for (final path in ready) {
-      _known.add(path);
-      _settling.remove(path);
+      _emit('import.added', {'path': path});
     }
-    unawaited(app.importFootagePaths(ready).then((_) {
-      for (final path in ready) {
-        _emit('import.added', {'path': path});
-      }
-    }));
   }
 
-  void _watch(String folder) {
-    _watched = folder;
-    _settling.clear();
-    _known.clear();
-    try {
-      // What is there already is not new.
-      for (final entity in Directory(folder).listSync(followLinks: false)) {
-        if (entity is File) _known.add(entity.path);
-      }
-    } catch (_) {
-    }
-    _watchTimer ??= Timer.periodic(_watchBeat, (_) => _pollWatch());
-  }
+  bool get _canImport =>
+      app.project != null &&
+      !app.historyHeld &&
+      !app.opening.value &&
+      app.busy.value == null;
 
   /// One message from the page. Anything that is not a call is dropped.
   Future<void> handle(Object? message) async {
@@ -740,14 +748,14 @@ class ExtensionHost with WidgetsBindingObserver {
     final paths = [
       if (asked is List)
         for (final path in asked)
-          if (path is String && File(path).existsSync()) path,
+          if (path is String && await File(path).exists()) path,
     ];
     if (paths.isEmpty || app.project == null) {
       throw const ExtensionRefusal(
           'bad-params', 'paths names no file, or no project is open');
     }
-    await app.importFootagePaths(paths);
-    return {'imported': paths.length};
+    final imported = await app.importFootagePaths(paths);
+    return {'imported': imported ? paths.length : 0};
   }
 
   /// Run one of Lumit's commands on the open project, as one step in the
@@ -784,10 +792,18 @@ class ExtensionHost with WidgetsBindingObserver {
       throw const ExtensionRefusal('not-allowed',
           'that folder was not picked for this extension. Call import.watch with no folder to ask');
     }
-    if (!Directory(folder).existsSync()) {
+    final before = _watched;
+    final watched = _watched = _Watched(folder);
+    if (!await Directory(folder).exists()) {
+      if (identical(watched, _watched)) _watched = before;
       throw const ExtensionRefusal('failed', 'that folder is not there');
     }
-    _watch(folder);
+    await _pollWatch(watched);
+    if (identical(watched, _watched)) {
+      _watchTimer ??= Timer.periodic(_watchBeat, (_) {
+        if (_watched case final watched?) unawaited(_pollWatch(watched));
+      });
+    }
     return {'folder': folder};
   }
 }

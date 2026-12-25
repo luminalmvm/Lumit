@@ -183,14 +183,20 @@ bool _samePath(String a, String b) {
   return fold(a) == fold(b);
 }
 
-Future<(int, String)> _measure(String path) => Isolate.run(() {
-      final bytes = File(path).readAsBytesSync();
-      return (bytes.length, sha256.convert(bytes).toString());
+Uint8List? _sendable(String path) {
+  final file = File(path);
+  return file.lengthSync() > backupLargest ? null : file.readAsBytesSync();
+}
+
+Future<String> _measure(String path) => Isolate.run(() {
+      final bytes = _sendable(path);
+      return bytes == null ? '' : sha256.convert(bytes).toString();
     });
 
 Future<(int, String, ProjectShape?)> _measureShape(String path) =>
     Isolate.run(() {
-      final bytes = File(path).readAsBytesSync();
+      final bytes = _sendable(path);
+      if (bytes == null) return (0, '', null);
       return (
         bytes.length,
         sha256.convert(bytes).toString(),
@@ -584,12 +590,12 @@ class BackupState extends ChangeNotifier {
 
   /// The hash of the open project's file as it is on disk now, which is
   /// not [held] once it has been saved again and that save has not gone.
-  /// Null when there is no file to read.
+  /// Null when there is no file to read, empty when it is too large to send.
   Future<String?> onDisk() async {
     final path = _path;
     if (path == null) return null;
     try {
-      return (await _measure(path)).$2;
+      return await _measure(path);
     } catch (_) {
       return null;
     }
@@ -793,7 +799,7 @@ class BackupState extends ChangeNotifier {
       await _pumping;
     }
     try {
-      final (_, hash) = await _measure(path);
+      final hash = await _measure(path);
       final (_, versions) = await history(to);
       final held = versions.where((v) => v.hash == hash).firstOrNull;
       if (held != null) return held.n;
@@ -916,11 +922,9 @@ class BackupState extends ChangeNotifier {
               pictured: save.pictured, sure: save.sure));
         }
       }
-      if (await File(save.path).length() > backupLargest) {
-        throw const CloudError('too_large', 413);
-      }
       final written = save.auto ? await File(save.path).lastModified() : null;
       final (size, hash, shape) = await _measureShape(save.path);
+      if (hash.isEmpty) throw const CloudError('too_large', 413);
       if (written != null) _autosaveRead = (save.path, written, hash);
       if (save.auto) {
         // The file as it was last saved, or the autosave last sent, over
