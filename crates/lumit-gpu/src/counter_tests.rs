@@ -24,6 +24,25 @@ fn a_destroyed_device_reports_itself_lost() {
     assert!(handle.device_lost(), "and so is every handle on it");
 }
 
+#[test]
+fn a_read_the_device_is_lost_under_fails() {
+    let Some(ctx) = crate::test_support::lease() else {
+        no_adapter();
+        return;
+    };
+    let buffer = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: 4,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    ctx.queue.write_buffer(&buffer, 0, &[0; 4]);
+    ctx.queue.submit([]);
+    ctx.device.destroy();
+    let read = crate::device::read_buffer::<u32>(&ctx, "lost", &buffer);
+    assert_eq!(read, None);
+}
+
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 #[test]
