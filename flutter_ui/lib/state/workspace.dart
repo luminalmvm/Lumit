@@ -2530,7 +2530,7 @@ class Workspace extends ChangeNotifier {
     final wanted = to.trim();
     if (wanted.isEmpty || wanted == from) return from;
     final renamed =
-        UserWorkspace(availableWorkspaceName(wanted), userWorkspaces[at].dock);
+        UserWorkspace(availableWorkspaceName(wanted, besides: from), userWorkspaces[at].dock);
     final slot = _workspaceOrder.indexOf(WorkspaceTab.user(from).id);
     if (slot >= 0) _workspaceOrder[slot] = WorkspaceTab.user(renamed.name).id;
     userWorkspaces[at] = renamed;
