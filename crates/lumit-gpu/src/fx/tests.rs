@@ -11720,7 +11720,9 @@ fn wgsl_median_matches_the_cpu_oracle() {
 
         let worst = worst_f16_ulp(&cpu, &gpu);
         eprintln!("median {name}: worst {worst} ulp");
-        assert!(worst <= 2, "{name}: worst {worst} fp16 ULP");
+        let stored_twice = p.part > 0.0;
+        let most = if stored_twice { 4 } else { 2 };
+        assert!(worst <= most, "{name}: worst {worst} fp16 ULP");
         if name == "mix-zero" || name == "radius-zero" {
             assert_eq!(gpu, img, "{name}: must be the bit-exact identity");
         } else {
