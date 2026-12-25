@@ -138,7 +138,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let plain = |ending: &str, kind: &[&str]| {
             let plain = dir.path().join(format!("plain.{ending}"));
-            let made = std::process::Command::new(&bin)
+            let made = std::process::Command::new(bin)
                 .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
                 .arg("color=black:s=64x32,format=yuvj444p,drawbox=0:0:32:16:white:fill")
                 .args(["-frames:v", "1"])
