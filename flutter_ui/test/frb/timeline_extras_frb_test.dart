@@ -525,14 +525,18 @@ void main() {
       final layer = await sequencedLayer(p);
       await mount(tester, p);
       await tester.pump();
-      final name =
-          find.byKey(ValueKey<String>('tl-name-${layer.internallayerId}'));
-      await tester.tap(name);
-      await tester.pump(kDoubleTapMinTime);
-      await tester.tap(name);
+      await tester.tap(find
+          .byKey(ValueKey<String>('tl-twirl-clips-${layer.internallayerId}')));
       await tester.pumpAndSettle();
 
       final before = layer.getClips().single;
+      await tester.tap(find.byKey(ValueKey<String>('seq-clip-${before.id}')),
+          buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ctl-menu-speed')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('seq-menu-speed-envelope')));
+      await tester.pumpAndSettle();
       final strip = tester.getRect(find.byKey(const ValueKey('seq-envelope')));
       final clipBox =
           tester.getRect(find.byKey(ValueKey<String>('seq-clip-${before.id}')));
