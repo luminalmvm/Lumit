@@ -5404,7 +5404,12 @@
         {
           "param": "use_focus_point",
           "on": "depth",
-          "cond": "layer_set"
+          "cond": "or",
+          "value": {
+            "cond": "layer_set",
+            "or": "use_focus_point",
+            "value": null
+          }
         },
         {
           "param": "depth_channel",
@@ -48243,21 +48248,29 @@
         },
         {
           "param": "animate",
-          "on": "grain",
-          "cond": "bool_is",
-          "value": true
+          "on": "dust",
+          "cond": "or",
+          "value": {
+            "cond": "not_nought",
+            "or": "grain",
+            "value": null
+          }
         },
         {
           "param": "seed",
-          "on": "grain",
+          "on": "dust",
           "cond": "or",
           "value": {
             "cond": "or",
-            "or": "weave",
+            "or": "grain",
             "value": {
-              "cond": "bool_is",
-              "or": "flicker",
-              "value": true
+              "cond": "or",
+              "or": "weave",
+              "value": {
+                "cond": "not_nought",
+                "or": "flicker",
+                "value": null
+              }
             }
           }
         },
