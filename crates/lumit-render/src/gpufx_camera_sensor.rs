@@ -45,6 +45,7 @@ impl GpuEffect for CameraSensor {
                 low_pass: s.low_pass,
                 dust: s.dust,
                 dust_depth: s.dust_depth,
+                origin: s.origin,
                 debayer: s.debayer,
                 kernel: sensor::kernel(s.model),
                 mix: s.mix,

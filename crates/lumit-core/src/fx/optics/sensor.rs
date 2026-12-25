@@ -103,6 +103,7 @@ pub struct Sensor {
     pub low_pass: f32,
     pub dust: [[f32; 4]; DUST],
     pub dust_depth: [f32; DUST],
+    pub origin: [i32; 2],
     pub debayer: f32,
     pub model: u32,
     pub mix: f32,
@@ -225,7 +226,11 @@ impl Sensor {
         };
         let mut c = self.clip(mul(&REC709_TO_AP1, [0, 1, 2].map(|i| u[i] * self.gains[i])));
         if self.shot > 0.0 || self.read > 0.0 {
-            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            let [left, top] = self.origin;
+            let (px, py) = (
+                (x as i32 - left) as f32 + 0.5,
+                (y as i32 - top) as f32 + 0.5,
+            );
             let (lx, ly) = (
                 (px * self.inv_size).floor() as i32,
                 (py * self.inv_size).floor() as i32,
@@ -313,16 +318,21 @@ pub fn apply_cpu(rgba: &mut [f32], w: u32, h: u32, s: &Sensor) {
             let i = ((y * w + x) * 4) as usize;
             let mut out = [sensed[i], sensed[i + 1], sensed[i + 2]];
             if s.debayer > 0.0 {
-                let site = ((y & 1) * 2 + (x & 1)) as usize;
+                let [left, top] = s.origin;
+                let site = |x: i32, y: i32| (((y - top) & 1) * 2 + ((x - left) & 1)) as usize;
                 let mut m = [0.0f32; 25];
                 for (t, v) in m.iter_mut().enumerate() {
                     let (mx, my) = (x as i32 + t as i32 % 5 - 2, y as i32 + t as i32 / 5 - 2);
                     let (rx, ry) = (reflect(mx, w), reflect(my, h));
-                    let ch = [0, 1, 1, 2][(ry & 1) * 2 + (rx & 1)];
+                    let ch = [0, 1, 1, 2][site(rx as i32, ry as i32)];
                     *v = sensed[(ry * w as usize + rx) * 4 + ch];
                 }
                 for (c, o) in out.iter_mut().enumerate() {
-                    let r: f32 = k[site][c].iter().zip(m).map(|(a, b)| a * b).sum();
+                    let r: f32 = k[site(x as i32, y as i32)][c]
+                        .iter()
+                        .zip(m)
+                        .map(|(a, b)| a * b)
+                        .sum();
                     *o += (r - *o) * s.debayer;
                 }
                 if src[i + 3] < 1e-6 {

@@ -361,11 +361,18 @@ impl LensDistort {
         if l.model != 1 {
             return None;
         }
-        let [fw, fh] = match crate::fx::schema::frame_rect(p) {
-            Some([_, _, fw, fh]) => [fw, fh],
-            None => [w as f32, h as f32],
+        let [x, y, fw, fh] =
+            crate::fx::schema::frame_rect(p).unwrap_or([0.0, 0.0, w as f32, h as f32]);
+        let centre = [l.centre_x, l.centre_y];
+        let framed = Self {
+            centre_x: l.centre_x - x,
+            centre_y: l.centre_y - y,
+            ..l
         };
-        Some(l.warp(fw, fh))
+        Some(warp::WarpParams {
+            centre,
+            ..framed.warp(fw, fh)
+        })
     }
 
     /// Below this the effect is the exact identity: the focal length would be a

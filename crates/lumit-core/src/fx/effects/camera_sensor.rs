@@ -234,6 +234,7 @@ impl CameraSensor {
             low_pass: (body.low_pass * self.low_pass.max(0.0) / 100.0 * character).min(1.0),
             dust,
             dust_depth,
+            origin: [0, 0],
             debayer: (self.debayer / 100.0).clamp(0.0, 1.0) * character,
             model: self
                 .debayer_model
@@ -252,6 +253,7 @@ impl CameraSensor {
             spot[0] += x;
             spot[1] += y;
         }
+        sensor.origin = [x.round() as i32, y.round() as i32];
         sensor
     }
 }
