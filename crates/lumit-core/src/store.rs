@@ -227,6 +227,19 @@ pub struct DocumentStore {
     staging: stage::Staging,
 }
 
+fn changes_nothing(op: &Op, inverse: &Op) -> bool {
+    match (op, inverse) {
+        (Op::Batch { ops }, Op::Batch { ops: inverses }) => {
+            ops.len() == inverses.len()
+                && ops
+                    .iter()
+                    .zip(inverses.iter().rev())
+                    .all(|(op, inverse)| changes_nothing(op, inverse))
+        }
+        _ => op == inverse,
+    }
+}
+
 impl DocumentStore {
     pub fn new(doc: Document) -> Self {
         static OPENED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -601,7 +614,7 @@ impl DocumentStore {
         // step. Redo is cleared either way — the document has moved, so the
         // forward history is gone whether or not a gesture is still running.
         // A group keeps it aside until it folds, in case it is taken back.
-        if entry.op == entry.inverse {
+        if changes_nothing(&entry.op, &entry.inverse) {
             journal.unrecorded = at;
         } else {
             match journal.group {
@@ -1615,6 +1628,11 @@ mod tests {
         store.commit(notes("b")).unwrap();
         store.undo().unwrap();
         store.commit(notes("a")).unwrap();
+        store
+            .commit(Op::Batch {
+                ops: vec![notes("a"), Op::SetCacheLocation { location: None }],
+            })
+            .unwrap();
         assert!(store.can_redo());
         assert!(!store.undo_takes_back(store.revision()));
         store.undo().unwrap();

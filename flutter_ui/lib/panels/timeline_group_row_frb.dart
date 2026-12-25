@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -868,6 +869,7 @@ class _GroupBarState extends State<GroupBar> {
                 showGroupMenuFrb(context, d.globalPosition,
                     header: widget.header, actions: widget.actions);
               },
+              dragStartBehavior: DragStartBehavior.down,
               onHorizontalDragStart: (_) => _escape.begin(_putBack),
               onHorizontalDragUpdate: (d) {
                 if (!_escape.running) return;

@@ -199,6 +199,7 @@ SnapResult snapFrame({
   if (!magnet || perFrame <= 0) {
     return (delta: rawFrames.round(), caught: null);
   }
+  if (rawFrames.abs() * perFrame < 0.5) return (delta: 0, caught: null);
   var best = rawFrames.round();
   var bestPx = double.infinity;
   SnapTarget? caught;

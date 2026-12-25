@@ -3529,6 +3529,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                     side: widget.lens == GraphLens.value ? null : isOut);
               },
               supportedDevices: dragDevices,
+              dragStartBehavior: DragStartBehavior.down,
               onPanStart: (_) {
                 _near = place.frame;
                 _grabbed = (id, place.nth);

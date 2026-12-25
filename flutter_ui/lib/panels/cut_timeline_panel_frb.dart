@@ -2207,7 +2207,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           ? '${(value * 100).round()}${l10n.unitSymbolPercent}'
           : value <= volumeBandFloorDb
               ? l10n.volumeNegInf
-              : '${value.toStringAsFixed(1)} ${l10n.unitSymbolDb}',
+              : '${fixedText(value, 1)} ${l10n.unitSymbolDb}',
     );
   }
 
