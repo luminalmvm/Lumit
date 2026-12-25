@@ -116,7 +116,7 @@ impl Parts {
 /// sizing is deliberately *not* stored here — the missing/failed slate is sized
 /// to the comp being rendered at call time, since the same item can appear in
 /// comps of different dimensions.
-enum Probe {
+pub(crate) enum Probe {
     Ok {
         fps: f64,
         frames: usize,
@@ -200,7 +200,7 @@ pub struct HeadlessRenderer {
     /// design — a miss costs a render — and counted for the same reason as
     /// the refusals above.
     demotions_dropped: u64,
-    upload_pool: Vec<std::sync::Arc<wgpu::Texture>>,
+    upload_pool: Vec<cache_transfers::SpareTexture>,
     frame_texture_hits: u64,
     /// The reach of the last node graph composition walked, read by the call
     /// that walked it.
@@ -2046,7 +2046,7 @@ pub(crate) fn media_path(m: &lumit_core::model::MediaRef) -> PathBuf {
     }
 }
 
-fn footage_source(f: &FootageItem) -> lumit_media::sequence::MediaSource {
+pub(crate) fn footage_source(f: &FootageItem) -> lumit_media::sequence::MediaSource {
     lumit_media::sequence::MediaSource {
         path: footage_path(f),
         sequence_fps: f.sequence_fps(),
@@ -2159,7 +2159,7 @@ pub fn source_frames_used(
 /// no slate, no picture at all, since flagging a valid audio-only source as
 /// "missing" would be actively wrong. A clean video caches its exact rate and
 /// frame count, warming the on-disk frame index so the decoder open reuses it.
-fn probe_item(src: &lumit_media::sequence::MediaSource) -> Probe {
+pub(crate) fn probe_item(src: &lumit_media::sequence::MediaSource) -> Probe {
     if !lumit_media::is_file(src.on_disk()) {
         return Probe::Slate;
     }
@@ -2342,7 +2342,7 @@ impl SourceProbes for ProbeView<'_> {
     }
 }
 
-fn seen(probe: Option<&Probe>) -> SourceProbe {
+pub(crate) fn seen(probe: Option<&Probe>) -> SourceProbe {
     match probe {
         None => SourceProbe::Unprobed,
         Some(Probe::NoVideo) => SourceProbe::AudioOnly,

@@ -6,6 +6,27 @@ pub fn maximum_size(pixels: u32) -> Option<u64> {
     (pixels != 0).then_some((1 + count * (3 + u64::from(TILE))) * 4)
 }
 
+pub struct GpuLayout {
+    pub stride: u32,
+    pub raster_bytes: u64,
+    pub stream_bytes: u64,
+}
+
+impl GpuLayout {
+    pub fn new(width: u32, height: u32, buffer_limit: u64) -> Option<Self> {
+        let stream_bytes = maximum_size(width.checked_mul(height)?)?;
+        let stride = width.checked_next_multiple_of(64)?;
+        let raster_bytes = u64::from(stride)
+            .checked_mul(u64::from(height))?
+            .checked_mul(4)?;
+        (stream_bytes.max(raster_bytes) <= buffer_limit).then_some(Self {
+            stride,
+            raster_bytes,
+            stream_bytes,
+        })
+    }
+}
+
 fn word(bytes: &[u8], index: usize) -> Option<u32> {
     let start = index.checked_mul(4)?;
     Some(u32::from_le_bytes(

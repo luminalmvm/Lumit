@@ -12,7 +12,8 @@ fn playback(mode: BridgePlaybackMode, last: u64) -> Playback {
         last,
         first: 0,
         reverse: false,
-        speed: 1,
+        rate: crate::playback::Rate::new(1, 1),
+        shuttle: Default::default(),
         slow: 1,
         ended: false,
         pre_rolled: false,
@@ -99,16 +100,26 @@ fn a_reverse_run_counts_down_and_ends_after_frame_zero() {
     // A shuttle strides over frames and still shows the end of its leg,
     // backwards and forwards.
     p = playback(BridgePlaybackMode::EveryFrame, 10);
-    (p.reverse, p.speed, p.from, p.next) = (true, 4, 9, 9);
+    (p.reverse, p.rate, p.from, p.next) = (true, crate::playback::Rate::new(4, 1), 9, 9);
     let back: Vec<_> = std::iter::from_fn(|| p.advance()).collect();
     assert_eq!(back, [9, 5, 1, 0]);
     p = playback(BridgePlaybackMode::EveryFrame, 10);
-    p.speed = 4;
+    p.rate = crate::playback::Rate::new(4, 1);
     let forward: Vec<_> = std::iter::from_fn(|| p.advance()).collect();
     assert_eq!(forward, [0, 4, 8, 10]);
     p.retry_frame(10);
     assert_eq!(p.advance(), Some(10));
     assert_eq!(p.advance(), None);
+    for reverse in [false, true] {
+        let mut p = playback(BridgePlaybackMode::EveryFrame, 10);
+        p.rate = crate::playback::Rate::new(3, 2);
+        p.reverse = reverse;
+        p.from = if reverse { 10 } else { 0 };
+        p.next = p.from;
+        let frames: Vec<_> = std::iter::from_fn(|| p.advance()).collect();
+        let expected = [0, 1, 3, 4, 6, 7, 9, 10];
+        assert_eq!(frames, expected.map(|n| if reverse { 10 - n } else { n }));
+    }
 }
 
 /// **The cached-playback regression, on the present side.** Every-frame is

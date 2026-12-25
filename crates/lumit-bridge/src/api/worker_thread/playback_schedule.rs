@@ -186,27 +186,29 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                 }
             }
             if let Some(frame) = playback.advance() {
-                let speed = playback.speed;
-                let reach = crate::playback::PREFETCH_AHEAD * speed;
-                let coming: Vec<u64> = if playback.reverse {
-                    let stop = frame.saturating_sub(reach);
-                    let start = playback
-                        .prefetched_to
-                        .map_or(frame, |posted| posted.min(frame));
-                    (stop..start)
-                        .rev()
-                        .filter(|ahead| (frame - ahead).is_multiple_of(speed))
-                        .collect()
-                } else {
-                    let ahead_to = frame.saturating_add(reach).min(playback.last);
-                    let from = playback
-                        .prefetched_to
-                        .map_or(frame + 1, |posted| posted + 1)
-                        .max(frame + 1);
-                    (from..=ahead_to)
-                        .filter(|ahead| (ahead - frame).is_multiple_of(speed))
-                        .collect()
-                };
+                let rate = playback.rate;
+                let tick = rate.ticks(playback.from.abs_diff(frame));
+                let mut coming: Vec<u64> = (1..=crate::playback::PREFETCH_AHEAD)
+                    .map(|n| rate.frames(tick + n))
+                    .map(|delta| {
+                        if playback.reverse {
+                            playback.from.saturating_sub(delta).max(playback.first)
+                        } else {
+                            playback.from.saturating_add(delta).min(playback.last)
+                        }
+                    })
+                    .take_while(|future| *future != frame)
+                    .filter(|&future| {
+                        playback.prefetched_to.is_none_or(|posted| {
+                            if playback.reverse {
+                                future < posted
+                            } else {
+                                future > posted
+                            }
+                        })
+                    })
+                    .collect();
+                coming.dedup();
                 let mut coming_held = true;
                 for &future in &coming {
                     let view = state.view_id.load(std::sync::atomic::Ordering::Relaxed);
@@ -316,7 +318,7 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                         frame,
                         playback.cut_ahead_to,
                         fps,
-                        speed,
+                        rate,
                         playback.last,
                     );
                     if let Some((after, through)) = window {
@@ -324,7 +326,7 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                             .renderer
                             .cut_wants(&document, comp_id, after, through, quality);
 
-                        let frames_ahead = (through - frame) / speed.max(1);
+                        let frames_ahead = rate.ticks(through - frame);
                         state.prefetcher.request_ahead(wants, frames_ahead);
                         playback.cut_ahead_to = Some(through);
                     }
@@ -473,12 +475,16 @@ pub(super) fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Resul
         req.from
     };
 
-    let speed = req.speed.clamp(1, 8) as usize;
-    let slow = req.slow.clamp(1, 8);
-
-    let session = frame_trace::play_start(req.view, from, speed as u64);
+    let rate = crate::playback::Rate::new(req.speed, req.slow);
+    let slow = if req.speed <= 1 {
+        req.slow.clamp(1, 8)
+    } else {
+        1
+    };
+    let session = frame_trace::play_start(req.view, from, rate.frames(1));
     let leg = (comp_id, from, last);
-    let loops_to = (state.last_leg == Some(leg) && !req.reverse && speed == 1).then_some(from);
+    let loops_to =
+        (state.last_leg == Some(leg) && !req.reverse && rate.percent() == 100).then_some(from);
     state.last_leg = Some(leg);
     state.disk.cancel_reads();
     state.disk_wanted.clear();
@@ -488,16 +494,16 @@ pub(super) fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Resul
 
         state.renderer.sync_colour(&document);
 
-        let asks: Vec<u64> = if req.reverse {
-            (from.saturating_sub(DISK_PRE_ASK)..=from)
-                .rev()
-                .step_by(speed)
-                .collect()
-        } else {
-            (from..=from.saturating_add(DISK_PRE_ASK).min(last))
-                .step_by(speed)
-                .collect()
-        };
+        let asks = (0..=DISK_PRE_ASK)
+            .map(|tick| rate.frames(tick))
+            .take_while(|&offset| offset <= DISK_PRE_ASK)
+            .map_while(|offset| {
+                if req.reverse {
+                    from.checked_sub(offset).filter(|&f| f >= first)
+                } else {
+                    from.checked_add(offset).filter(|&f| f <= last)
+                }
+            });
         let view = state.view_id();
         for frame in asks {
             let name =
@@ -536,12 +542,13 @@ pub(super) fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Resul
         last,
         first,
         reverse: req.reverse,
-        speed: speed as u64,
+        rate,
+        shuttle: shuttle::Sound::new(req.shuttle_audio),
         slow,
         ended: false,
         pre_rolled: false,
 
-        mode: if speed > 1 {
+        mode: if rate.percent() > 100 {
             BridgePlaybackMode::Adaptive
         } else {
             req.mode

@@ -1,6 +1,11 @@
 use super::*;
 use crate::profile::viewer::Transfer;
 
+pub(super) struct SpareTexture {
+    texture: Arc<wgpu::Texture>,
+    _charge: lumit_budget::Reservation,
+}
+
 impl FrameTexture {
     fn storage_size(width: u32, height: u32) -> usize {
         (width as usize)
@@ -18,7 +23,11 @@ impl lumit_cache::ByteSized for FrameTexture {
 
 impl HeadlessRenderer {
     pub fn disk_io(&self) -> crate::diskio::DiskIo {
-        crate::diskio::spawn(Arc::clone(self.gpu.ledger()))
+        let limit = self
+            .preview_codec
+            .as_ref()
+            .map_or(0, |_| preview_codec::buffer_limit(&self.gpu));
+        crate::diskio::spawn(Arc::clone(self.gpu.ledger()), limit)
     }
 
     pub fn clear_frame_textures(&mut self) {
@@ -116,13 +125,24 @@ impl HeadlessRenderer {
             if !self.copy_to_ram(key, &evicted, false) {
                 self.demotions_dropped += 1;
             }
-            if self.upload_pool.len() < MAX_POOLED_TEXTURES
-                && evicted
+            if self.upload_pool.len() >= MAX_POOLED_TEXTURES
+                || !evicted
                     .texture
                     .usage()
                     .contains(wgpu::TextureUsages::COPY_DST)
             {
-                self.upload_pool.push(evicted.texture);
+                continue;
+            }
+            let size =
+                FrameTexture::storage_size(evicted.texture.width(), evicted.texture.height());
+            if let Some(charge) = self
+                .ledger()
+                .try_reserve(lumit_budget::Tier::Vram, size as u64)
+            {
+                self.upload_pool.push(SpareTexture {
+                    texture: evicted.texture,
+                    _charge: charge,
+                });
             }
         }
     }
@@ -145,14 +165,15 @@ impl HeadlessRenderer {
         height: u32,
         format: wgpu::TextureFormat,
     ) -> Option<std::sync::Arc<wgpu::Texture>> {
-        let at = self.upload_pool.iter().position(|t| {
+        let at = self.upload_pool.iter().position(|spare| {
+            let t = &spare.texture;
             std::sync::Arc::strong_count(t) == 1
                 && t.width() == width
                 && t.height() == height
                 && t.format() == format
                 && t.usage().contains(wgpu::TextureUsages::COPY_DST)
         })?;
-        Some(self.upload_pool.swap_remove(at))
+        Some(self.upload_pool.swap_remove(at).texture)
     }
 
     pub fn poll_demotions(&mut self) -> Vec<DemotedFrame> {
@@ -221,15 +242,20 @@ impl HeadlessRenderer {
         let shrinking = bytes < self.frame_textures.budget_bytes();
         self.frame_textures.set_budget(bytes);
         if shrinking {
+            self.release_preview_buffers();
             self.upload_pool.clear();
             self.spare_readback = None;
-            for (key, frame, _) in self.frame_textures.take_evicted() {
-                if !frame.from_lower_tier && !self.copying_frame(key.0, key.1) {
-                    self.demotions_dropped += 1;
-                }
-            }
+            self.discard_evictions();
         }
         self.frame_texture_version += 1;
+    }
+
+    pub(super) fn discard_evictions(&mut self) {
+        for (key, frame, _) in self.frame_textures.take_evicted() {
+            if !frame.from_lower_tier && !self.copying_frame(key.0, key.1) {
+                self.demotions_dropped += 1;
+            }
+        }
     }
 
     pub(super) fn keep_frame_texture(&mut self, key: (u128, bool), frame: FrameTexture) {
@@ -271,55 +297,31 @@ impl HeadlessRenderer {
     fn upload_preview(&mut self, frame: Promotion<'_>, staged: bool) -> Option<PreparedFrame> {
         let upload = Transfer::start();
         let format = lumit_gpu::ColourEngine::display8_format(frame.bgra);
-        let pooled = self.take_pooled(frame.width, frame.height, format);
-        let parts = self.parts.as_ref()?;
-        let packed = lumit_cache::preview::stream(frame.bytes).is_some();
-        let texture = if packed {
-            let codec = self.preview_codec.as_mut()?;
-            let display = pooled.unwrap_or_else(|| {
-                std::sync::Arc::new(self.gpu.device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("preview-decoded"),
-                    size: wgpu::Extent3d {
-                        width: frame.width,
-                        height: frame.height,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING
-                        | wgpu::TextureUsages::COPY_SRC
-                        | wgpu::TextureUsages::COPY_DST,
-                    view_formats: &[],
-                }))
-            });
-            codec.decode(&self.gpu, frame.bytes, &display)?;
-            display
-        } else {
-            let texture = match pooled {
-                Some(free)
-                    if parts.colour.write_display8(
-                        &self.gpu,
-                        &free,
-                        frame.bytes,
-                        frame.width,
-                        frame.height,
-                    ) =>
-                {
-                    free
-                }
-                _ => std::sync::Arc::new(parts.colour.upload_display8(
-                    &self.gpu,
-                    frame.bytes,
-                    frame.width,
-                    frame.height,
-                    frame.bgra,
-                )?),
-            };
-            self.gpu.submit([]);
-            texture
+        lumit_cache::preview::Picture::from_bytes(frame.bytes, frame.width, frame.height)?;
+        let texture = match self.take_pooled(frame.width, frame.height, format) {
+            Some(free) => free,
+            None => std::sync::Arc::new(self.gpu.display8_texture(
+                frame.width,
+                frame.height,
+                frame.bgra,
+            )?),
         };
+        if let Some(body) = lumit_cache::preview::stream(frame.bytes) {
+            self.preview_codec
+                .as_mut()?
+                .decode(&self.gpu, body, &texture)?;
+        } else {
+            if !self.parts.as_ref()?.colour.write_display8(
+                &self.gpu,
+                &texture,
+                frame.bytes,
+                frame.width,
+                frame.height,
+            ) {
+                return None;
+            }
+            self.gpu.submit([]);
+        }
         upload.record(
             "upload_ram",
             frame.bytes.len() as u64,

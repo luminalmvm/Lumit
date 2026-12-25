@@ -388,9 +388,16 @@ mod tests {
         let mut reopened = DiskCache::open(dir.path().to_path_buf(), u64::MAX);
         let native = reopened
             .blocks
-            .read_preview(dir.path(), 45, true, true)
+            .read_preview(dir.path(), 45, true, u64::MAX)
             .unwrap();
         assert_eq!(native.bytes, bytes);
+        for limit in [0, 511] {
+            let bgra = reopened
+                .blocks
+                .read_preview(dir.path(), 45, true, limit)
+                .unwrap();
+            assert_eq!(bgra.bytes, [1, 2, 3, 4].repeat(65));
+        }
         assert_eq!(reopened.load(45).unwrap().bytes, [3, 2, 1, 4].repeat(65));
         let path = super::path_for(dir.path(), 45);
         let mut damaged = std::fs::read(&path).unwrap();

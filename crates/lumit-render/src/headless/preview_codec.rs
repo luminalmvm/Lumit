@@ -1,5 +1,5 @@
 use lumit_budget::{Reservation, Tier};
-use lumit_cache::preview::{self, Picture};
+use lumit_cache::preview;
 use lumit_gpu::{pipeline_cache::DevicePipelines as _, GpuContext, GpuError};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use wgpu::{util::DeviceExt, Buffer, BufferUsages as Usage, ComputePipeline, Texture};
@@ -11,12 +11,16 @@ struct Allocation {
     _charge: Reservation,
 }
 
+pub(super) fn buffer_limit(gpu: &GpuContext) -> u64 {
+    let limits = gpu.device.limits();
+    limits
+        .max_buffer_size
+        .min(u64::from(limits.max_storage_buffer_binding_size))
+}
+
 impl Allocation {
     fn new(gpu: &GpuContext, bytes: u64, usage: Usage, tier: Tier) -> Option<Self> {
-        let limits = gpu.device.limits();
-        if bytes > limits.max_buffer_size
-            || bytes > u64::from(limits.max_storage_buffer_binding_size)
-        {
+        if bytes > buffer_limit(gpu) {
             return None;
         }
         let charge = gpu.ledger().try_reserve(tier, bytes)?;
@@ -55,13 +59,10 @@ impl Workspace {
         let (width, height) = size;
         let pixels = width.checked_mul(height)?;
         let blocks = pixels.div_ceil(preview::TILE);
-        let limit = preview::maximum_size(pixels)?;
-        if limit > u64::from(gpu.device.limits().max_storage_buffer_binding_size) {
-            return None;
-        }
-        let stride = width.div_ceil(64) * 64;
-        let bytes = u64::from(stride) * u64::from(height) * 4;
-        let image = Allocation::new(gpu, bytes, Usage::COPY_SRC, Tier::Vram)?;
+        let layout = preview::GpuLayout::new(width, height, buffer_limit(gpu))?;
+        let stride = layout.stride;
+        let limit = layout.stream_bytes;
+        let image = Allocation::new(gpu, layout.raster_bytes, Usage::COPY_SRC, Tier::Vram)?;
         let cursor = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("preview-cursor"),
             size: 4,
@@ -225,12 +226,10 @@ impl Codec {
     pub(super) fn decode(
         &mut self,
         gpu: &GpuContext,
-        bytes: &[u8],
+        body: &[u8],
         texture: &Texture,
     ) -> Option<()> {
         let size = (texture.width(), texture.height());
-        Picture::from_bytes(bytes, size.0, size.1)?;
-        let body = preview::stream(bytes)?;
         self.prepare(gpu, size)?;
         let work = self.workspace.as_ref()?;
         gpu.queue.write_buffer(&work.stream.buffer, 0, body);
@@ -326,15 +325,16 @@ fn preview_blocks_restore_every_byte_on_the_card_and_in_sampling_tools(
         return Ok(());
     };
     let renderer: &mut super::HeadlessRenderer = &mut renderer;
-    let gpu = &renderer.gpu;
-    let Some(codec) = renderer.preview_codec.as_mut() else {
-        assert!(!gpu
+    if renderer.preview_codec.is_none() {
+        assert!(!renderer
+            .gpu
             .device
             .features()
             .contains(wgpu::Features::MAPPABLE_PRIMARY_BUFFERS));
         return Ok(());
-    };
-    let colour = &renderer.parts.as_ref().ok_or("missing renderer")?.colour;
+    }
+    renderer.set_frame_texture_budget(32 << 20);
+    renderer.set_preview_slots(Some(1));
     let mut random = 7u32;
     for (width, height, mask) in [
         (1, 1, 0),
@@ -352,13 +352,18 @@ fn preview_blocks_restore_every_byte_on_the_card_and_in_sampling_tools(
             })
             .collect();
         for bgra in [false, true] {
+            renderer.clear_frame_textures();
+            let gpu = &renderer.gpu;
+            let colour = &renderer.parts.as_ref().ok_or("missing renderer")?.colour;
+            let codec = renderer.preview_codec.as_mut().ok_or("missing codec")?;
             let src = colour
                 .upload_display8(gpu, &bytes, width, height, bgra)
                 .ok_or("source texture")?;
             let mut download = codec.start(gpu, &src).ok_or("pack failed")?;
             gpu.device.poll(wgpu::Maintain::Wait);
             let packed = download.poll(gpu).ok_or("pending transfer")??;
-            let picture = Picture::from_bytes(&packed, width, height).ok_or("invalid picture")?;
+            let picture =
+                preview::Picture::from_bytes(&packed, width, height).ok_or("invalid picture")?;
             assert!(picture.valid_stream());
             assert_eq!(
                 picture
@@ -367,13 +372,60 @@ fn preview_blocks_restore_every_byte_on_the_card_and_in_sampling_tools(
                 bytes[bytes.len() - 4..]
             );
             assert!(picture.unpack().ok_or("CPU restore")? == bytes);
-            let target = colour
-                .upload_display8(gpu, &vec![0; bytes.len()], width, height, bgra)
-                .ok_or("output texture")?;
-            codec.decode(gpu, &packed, &target).ok_or("GPU restore")?;
-            let restored = colour.readback8(gpu, &target)?;
-            assert!(restored == bytes, "{width}x{height}, bgra={bgra}");
+            let changed: Vec<_> = bytes.iter().map(|b| !b).collect();
+            for (index, (payload, expected)) in [
+                (&packed, &bytes),
+                (&changed, &changed),
+                (&changed, &changed),
+                (&packed, &bytes),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let key = u128::from(width) << 32 | u128::from(index as u32);
+                let frame = renderer
+                    .upload_frame_texture(super::Promotion {
+                        key,
+                        bgra,
+                        width,
+                        height,
+                        bytes: payload,
+                        cost_ms: 1,
+                        provenance: super::FrameProvenance {
+                            comp: uuid::Uuid::nil(),
+                            frame: 0,
+                            scale_q: 1,
+                            quality: Default::default(),
+                        },
+                    })
+                    .ok_or("GPU restore")?;
+                let gpu = &renderer.gpu;
+                let colour = &renderer.parts.as_ref().ok_or("missing renderer")?.colour;
+                let restored = colour.readback8(gpu, &frame.texture)?;
+                assert!(&restored == expected, "{width}x{height}, bgra={bgra}");
+                #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+                {
+                    gpu.watch_faults();
+                    let snapshot = colour.snapshot_display(gpu, &frame.texture);
+                    gpu.flush();
+                    let error = gpu.faults();
+                    assert!(error.is_none(), "display snapshot: {error:?}");
+                    assert!(
+                        &colour.readback8(gpu, &snapshot)? == expected,
+                        "snapshot {width}x{height}, bgra={bgra}"
+                    );
+                }
+            }
         }
     }
+    assert!(renderer.shed_vram(1) > 0);
+    assert!(renderer.upload_pool.is_empty());
+    assert!(renderer
+        .preview_codec
+        .as_ref()
+        .is_some_and(|codec| codec.workspace.is_none()));
+    assert!(renderer.shed_vram(1) > 0);
+    assert_eq!(renderer.frame_texture_stats().2, 0);
+    assert_eq!(renderer.demotions_in_flight(), 0);
     Ok(())
 }

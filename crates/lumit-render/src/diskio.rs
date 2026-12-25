@@ -62,6 +62,7 @@ pub struct DiskIo {
     tx: SyncSender<Cmd>,
     ledger: Arc<lumit_budget::Ledger>,
     readers: OnceLock<reads::Readers>,
+    preview_buffer_limit: u64,
     root: Option<Arc<PathBuf>>,
     epoch: u64,
     active: Arc<AtomicU64>,
@@ -154,7 +155,7 @@ impl DiskIo {
             return false;
         };
         self.readers
-            .get_or_init(|| reads::Readers::start(&self.ledger))
+            .get_or_init(|| reads::Readers::start(&self.ledger, self.preview_buffer_limit))
             .request(root, hash, bgra)
     }
 
@@ -264,7 +265,7 @@ fn update_mirror(known: &Mutex<HashSet<u128>>, cache: Option<&lumit_cache::disk:
     }
 }
 
-pub(crate) fn spawn(ledger: Arc<lumit_budget::Ledger>) -> DiskIo {
+pub(crate) fn spawn(ledger: Arc<lumit_budget::Ledger>, preview_buffer_limit: u64) -> DiskIo {
     let (tx, rx) = std::sync::mpsc::sync_channel::<Cmd>(MAX_PENDING_PARKS + 32);
     let active = Arc::new(AtomicU64::new(0));
     let published = Arc::clone(&active);
@@ -392,6 +393,7 @@ pub(crate) fn spawn(ledger: Arc<lumit_budget::Ledger>) -> DiskIo {
         tx,
         ledger,
         readers: OnceLock::new(),
+        preview_buffer_limit,
         root: None,
         epoch: 0,
         active,
@@ -453,7 +455,7 @@ mod tests {
     #[test]
     fn a_parked_frame_comes_back_byte_for_byte() {
         let dir = tempfile::tempdir().unwrap();
-        let mut io = spawn(lumit_budget::Ledger::new());
+        let mut io = spawn(lumit_budget::Ledger::new(), 0);
         assert!(io.set_root(Some(dir.path().to_path_buf())));
         let bytes = frame(8, 4);
         assert!(io.park(42, 8, 4, true, Arc::new(bytes.clone()), 8, 1000));

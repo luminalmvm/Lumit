@@ -502,6 +502,9 @@ pub struct BridgeProjectCacheLocation {
 #[frb(sync)]
 pub fn clear_disk_cache() -> BridgeDiskCacheStats {
     crate::framecache::disk::request_clear();
+    let _ = std::thread::Builder::new()
+        .name("preset-cache-clear".into())
+        .spawn(super::presets::preview::clear);
     // The bar's published strip promises frames that are about to go; drop it so
     // the stripe does not draw them until the worker republishes.
     crate::framecache::bar::invalidate();

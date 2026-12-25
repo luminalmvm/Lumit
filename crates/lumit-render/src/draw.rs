@@ -460,6 +460,7 @@ pub(crate) mod pixels;
 pub type PicturePixels = pixels::PicturePixels;
 
 pub enum DrawSource {
+    Transition(Box<TransitionDraw>),
     Resident {
         texture: wgpu::Texture,
         colour_space: Option<String>,
@@ -931,4 +932,14 @@ impl CompLayerDraw {
         ) || !self.mb.is_empty()
             || crate::model_layer::glass(self).is_some()
     }
+}
+
+pub struct TransitionDraw {
+    pub effect: lumit_core::model::EffectInstance,
+    pub local:f64,
+    pub frame:f64,
+    pub progress:f64,
+    pub size:(u32,u32),
+    pub from:CompLayerDraw,
+    pub to:CompLayerDraw,
 }

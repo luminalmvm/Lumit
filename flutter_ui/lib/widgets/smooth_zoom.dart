@@ -97,6 +97,7 @@ class SmoothZoom extends ChangeNotifier {
 
   void resetScale() {
     _controller.stop();
+    _progress = 1;
     _from = _value = _target = 1;
   }
 
@@ -109,6 +110,9 @@ class SmoothZoom extends ChangeNotifier {
 
   double get value => _value;
 
+  double _progress = 1;
+  double get progress => _progress;
+
   /// Where the flight in progress is heading — what a readout showing "the
   /// zoom" should say, since that is the number the user has asked for.
   double get target => _target;
@@ -118,9 +122,9 @@ class SmoothZoom extends ChangeNotifier {
   void _tick() {
     // Geometric, not linear: magnification is a *ratio*, so equal time should
     // buy equal ratio. Lerping the logarithm is what does that.
-    final t = _curve.transform(_controller.value);
+    _progress = _curve.transform(_controller.value);
     _value = math.exp(
-      _lerp(math.log(_from), math.log(_target), t),
+      _lerp(math.log(_from), math.log(_target), _progress),
     );
     notifyListeners();
   }
@@ -139,6 +143,7 @@ class SmoothZoom extends ChangeNotifier {
     _target = clamped;
     if (motion.isStill) {
       _controller.stop();
+      _progress = 1;
       _value = clamped;
       notifyListeners();
       return;

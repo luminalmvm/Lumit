@@ -1,6 +1,6 @@
 use std::sync::mpsc::Receiver;
 
-use crate::api::composition::BridgePlaybackMode;
+use crate::api::composition::{BridgePlaybackMode, BridgeShuttleAudio};
 use flutter_rust_bridge::frb;
 use lumit_render::headless::HeadlessRenderer;
 
@@ -597,6 +597,7 @@ pub struct PlayRequest {
     /// How many times the comp's rate the leg runs at: the J and L shuttle.
     /// Above 1 the leg keeps time by skipping frames, whatever `mode` says.
     pub speed: u32,
+    pub shuttle_audio: BridgeShuttleAudio,
     /// How many times slower than the comp's rate the leg plays: the
     /// Viewer's playback speed. Every frame is shown, and the sound is
     /// slowed with its pitch kept.
@@ -652,9 +653,8 @@ struct Playback {
     first: u64,
     /// Counting down rather than up. A reverse leg ends after frame zero.
     reverse: bool,
-    /// How many frames each step of the leg covers: 1, or a shuttle's 2, 4 or
-    /// 8. Above 1 the leg runs on the wall clock, heard through the jog.
-    speed: u64,
+    rate: crate::playback::Rate,
+    shuttle: shuttle::Sound,
     /// How many times slower than the comp's rate the leg plays. `fps` is
     /// already divided by it; the sound still counts the comp's seconds.
     slow: u32,

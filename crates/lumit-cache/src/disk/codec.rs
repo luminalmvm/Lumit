@@ -115,7 +115,7 @@ impl Blocks {
     }
 
     pub fn read(&mut self, root: &Path, hash: u128, bgra: bool) -> Result<Pixels, Miss> {
-        self.read_preview(root, hash, bgra, false)
+        self.read_preview(root, hash, bgra, 0)
     }
 
     pub fn read_preview(
@@ -123,7 +123,7 @@ impl Blocks {
         root: &Path,
         hash: u128,
         bgra: bool,
-        keep_packed: bool,
+        preview_buffer_limit: u64,
     ) -> Result<Pixels, Miss> {
         let mut file = File::open(super::path_for(root, hash)).map_err(|e| match e.kind() {
             std::io::ErrorKind::NotFound => Miss::Invalid,
@@ -194,7 +194,9 @@ impl Blocks {
             if !picture.valid_stream() {
                 return Err(Miss::Invalid);
             }
-            if !keep_packed || stored_bgra != bgra {
+            if stored_bgra != bgra
+                || crate::preview::GpuLayout::new(width, height, preview_buffer_limit).is_none()
+            {
                 let raster = self
                     .ledger
                     .try_reserve(Tier::Ram, u64::from(raw_size))

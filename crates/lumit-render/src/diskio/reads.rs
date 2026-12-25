@@ -22,7 +22,7 @@ struct Completion {
 }
 
 impl Readers {
-    pub(super) fn start(ledger: &Arc<lumit_budget::Ledger>) -> Self {
+    pub(super) fn start(ledger: &Arc<lumit_budget::Ledger>, preview_buffer_limit: u64) -> Self {
         let (tx, work) = sync_channel::<Request>(MAX_PENDING_READS);
         let (complete, ready) = sync_channel(2);
         let epoch = Arc::new(AtomicU64::new(0));
@@ -44,10 +44,7 @@ impl Readers {
                             &job.root,
                             job.hash,
                             job.bgra,
-                            cfg!(all(
-                                feature = "desktop-vulkan",
-                                any(windows, target_os = "linux")
-                            )),
+                            preview_buffer_limit,
                         );
                         if let Ok(frame) = &result {
                             read.record("disk_read", frame.bytes.len() as u64, 0);

@@ -36,6 +36,11 @@ pub(super) fn feed_overlap(
         h.update(b"seq-apart/2/");
     }
     for clip in [outgoing, incoming] {
+        if !clip.paint.is_empty() {
+            h.update(b"clip-paint");
+            let _ = serde_json::to_writer(&mut *h, &clip.paint);
+            super::feed_f64(h, lt - clip.place_start.to_f64());
+        }
         let count = if clip.fx {
             lumit_core::grade::groups::active_count(doc, &clip.effects)
         } else {
@@ -43,4 +48,16 @@ pub(super) fn feed_overlap(
         };
         h.update(&(count as u64).to_le_bytes());
     }
+}
+
+pub(super) fn placement(h: &mut blake3::Hasher, clip: &lumit_core::sequence::Clip) {
+    if clip.placement.is_none() && clip.masks.is_empty() && clip.effects.is_empty() {
+        return;
+    }
+    h.update(b"picture-domain/");
+    let (x, y) = clip.sizing_factors();
+    super::feed_f64(h, x);
+    super::feed_f64(h, y);
+    h.update(&(clip.masks.len() as u64).to_le_bytes());
+    h.update(&(clip.effects.len() as u64).to_le_bytes());
 }

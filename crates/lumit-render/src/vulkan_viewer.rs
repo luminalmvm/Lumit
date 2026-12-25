@@ -172,11 +172,25 @@ impl MailboxState {
             };
         };
         let idle = now.saturating_duration_since(last);
-        let interval_micros = frames.clone().next().map(|previous| {
-            last.saturating_duration_since(previous)
-                .max(idle)
-                .as_micros() as u64
-        });
+        let mut oldest = last;
+        let mut count = 0u64;
+        for previous in frames.clone() {
+            oldest = previous;
+            count += 1;
+            if now.saturating_duration_since(previous) >= Duration::from_secs(1) {
+                break;
+            }
+        }
+        let interval_micros = if count > 0 {
+            let span = last.saturating_duration_since(oldest).as_micros() as u64;
+            let average = span / count;
+            let overdue = (idle.as_micros() as u64).saturating_sub(average);
+            Some(span.saturating_add(overdue) / count)
+        } else if idle >= Duration::from_secs(1) {
+            Some(idle.as_micros() as u64)
+        } else {
+            None
+        };
 
         let mut peak = idle;
         let mut newer = last;
@@ -509,7 +523,7 @@ mod tests {
         }
         let pacing = state.pacing(1, start + Duration::from_millis(130));
         assert_eq!(pacing.latest, 5);
-        assert_eq!(pacing.interval_micros, Some(20_000));
+        assert_eq!(pacing.interval_micros, Some(33_333));
         assert_eq!(pacing.peak_micros, 60_000);
         let stalled = state.pacing(1, start + Duration::from_millis(1_200));
         assert_eq!(stalled.interval_micros, Some(1_080_000));

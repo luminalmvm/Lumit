@@ -7,16 +7,19 @@ impl HeadlessRenderer {
     }
 
     pub fn shed_vram(&mut self, bytes: u64) -> u64 {
+        let before = self.ledger().used(lumit_budget::Tier::Vram);
+        let freed = |renderer: &Self| {
+            before.saturating_sub(renderer.ledger().used(lumit_budget::Tier::Vram))
+        };
         self.spare_readback = None;
+        self.upload_pool.clear();
         self.release_preview_buffers();
-        let want = usize::try_from(bytes).unwrap_or(usize::MAX);
-        let gone = self.frame_textures.shed(want);
-        if gone > 0 {
+        let want = usize::try_from(bytes.saturating_sub(freed(self))).unwrap_or(usize::MAX);
+        if self.frame_textures.shed(want) > 0 {
             self.frame_texture_version += 1;
-            self.start_demotions();
+            self.discard_evictions();
         }
-        if gone < want {
-            let held = self.ledger().held(lumit_budget::Tier::Vram);
+        if freed(self) < bytes {
             if let Some(parts) = self.parts.as_ref() {
                 parts.fx_cache.borrow_mut().trim_under_pressure();
                 for fx in parts.fx_all() {
@@ -26,13 +29,11 @@ impl HeadlessRenderer {
                 parts.compositor.drop_attachment(&self.gpu);
             }
             self.pool.let_go_of_flow();
-            self.upload_pool.clear();
-            let freed = held.saturating_sub(self.ledger().held(lumit_budget::Tier::Vram));
-            if (gone as u64).saturating_add(freed) < bytes {
+            if freed(self) < bytes {
                 crate::decode::on_card::card_short();
             }
         }
-        gone as u64
+        freed(self)
     }
 
     #[must_use]

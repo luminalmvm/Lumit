@@ -170,14 +170,8 @@ pub(super) fn viewed_through(
 /// and `thisComp.width` and `height` read the wider picture.
 #[frb(ignore)]
 fn shift(property: &mut lumit_core::anim::Property, by: f64) {
-    match &mut property.animation {
-        lumit_core::anim::Animation::Static(v) => *v += by,
-        lumit_core::anim::Animation::Keyframed(keys) => {
-            for key in keys {
-                key.value += by;
-            }
-        }
-        lumit_core::anim::Animation::Expression(_) => {}
+    if let Some(mapped) = lumit_core::anim::remapped(&property.animation, 1.0, by) {
+        property.animation = mapped;
     }
 }
 

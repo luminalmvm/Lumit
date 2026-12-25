@@ -225,7 +225,8 @@ impl FxEngine {
         op: &CropOp,
     ) -> wgpu::Texture {
         if (w, h) == (src.width(), src.height())
-            && (op.mix == 0.0 || (op.band <= 1.0 && op.edges == [0.0; 4]))
+            && (op.mix == 0.0
+                || (op.band <= 1.0 && op.edges == [0.0; 4] && (op.radius == 0.0 || op.corners == 0)))
         {
             return src.clone();
         }
@@ -243,7 +244,8 @@ impl FxEngine {
                 edges: op.edges,
                 band: op.band,
                 mix_amt: op.mix,
-                _pad: [0.0; 2],
+                radius: op.radius,
+                corners: op.corners,
             }),
         );
         out
@@ -561,6 +563,8 @@ impl FxEngine {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CropOp {
+    pub radius: f32,
+    pub corners: u32,
     /// Left, top, right and bottom, each 0..1 from its own side.
     pub edges: [f32; 4],
     /// The feather's width in raster pixels, floored above zero.
@@ -575,7 +579,8 @@ struct CropParams {
     edges: [f32; 4],
     band: f32,
     mix_amt: f32,
-    _pad: [f32; 2],
+    radius: f32,
+    corners: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

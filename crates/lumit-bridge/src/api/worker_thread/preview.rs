@@ -86,7 +86,7 @@ pub(super) fn render_edit_preview(
 
 #[frb(ignore)]
 pub(super) fn render_comp_with_preview(
-    req: RenderCompRequestWithPreview,
+    mut req: RenderCompRequestWithPreview,
     state: &mut WorkerState,
     stream: &mut WorkerResponseStream,
 ) -> Result<(), BridgeError> {
@@ -97,6 +97,9 @@ pub(super) fn render_comp_with_preview(
     };
 
     let (source_frame, isolated) = artwork::Preview::begin(&document, &req)?;
+    if let Some(layer) = req.layer.as_ref().filter(|_| req.text.is_some()) {
+        crate::captioning::titles_edit::preview(&mut document, layer, source_frame, &mut req.text)?;
+    }
     let staged_graph_inputs = match (&req.layer, &req.effects) {
         (Some(layer_ref), Some(staged)) => staged.first().is_some_and(|first| {
             document
@@ -184,7 +187,7 @@ pub(super) fn render_comp_with_preview(
         } else if lumit_render::model_motion::owns(layer, &effects) {
             lumit_render::model_motion::stage(&*layer_ref.snapshot()?, layer, &effects);
         } else if let Some(clip) = staged_clip(layer, &effects) {
-            clip.effects = effects;
+            clip.set_control_stack(effects);
         } else {
             layer.effects = effects;
         }
