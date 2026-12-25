@@ -34,6 +34,7 @@ typedef AssetDownloader = Future<void> Function(
 });
 
 const Duration _connectTimeout = Duration(seconds: 10);
+const Duration _stalled = Duration(seconds: 30);
 
 const String verifyIncomplete = 'incomplete';
 
@@ -86,7 +87,7 @@ Future<void> downloadAsset(
     final total = response.contentLength;
     var received = 0;
     sink = into.openWrite();
-    await for (final chunk in response) {
+    await for (final chunk in response.timeout(_stalled)) {
       if (cancelled()) break;
       sink.add(chunk);
       received += chunk.length;
@@ -124,7 +125,7 @@ Future<void> downloadRange(
           uri: url);
     }
     var received = 0;
-    await for (final chunk in response) {
+    await for (final chunk in response.timeout(_stalled)) {
       if (cancelled()) return;
       received += chunk.length;
       if (received > length) break;

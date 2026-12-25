@@ -213,12 +213,14 @@ class ExtensionService extends ChangeNotifier {
     await _effectsChanged();
   }
 
-  Future<void> addFolder(String folder) async {
+  Future<bool> addFolder(String folder) async {
+    var added = false;
     try {
-      await extensionAddFolder(folder: folder);
+      added = await extensionAddFolder(folder: folder);
     } catch (_) {
     }
     await _effectsChanged();
+    return added;
   }
 
   /// Stop scanning a folder the person added. Nothing in it is deleted.

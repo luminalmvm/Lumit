@@ -331,7 +331,7 @@ class ProfilesState extends ChangeNotifier {
         }
       }
     } catch (_) {
-      // No file yet, or one that will not read: start with one profile.
+      setAside(_index);
     }
     if (all.isEmpty) {
       // The settings this machine already has become the first profile,

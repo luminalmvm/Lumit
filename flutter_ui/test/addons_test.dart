@@ -27,7 +27,7 @@ void main() {
   final body = List<int>.generate(2048, (i) => i % 251);
   final digest = crypto.sha256.convert(body).toString();
 
-  String indexJson({String? sha256, int? size}) => jsonEncode({
+  String indexJson({String? sha256, int? size, int runtimeSize = 2048}) => jsonEncode({
         'format': 1,
         'addons': [
           {
@@ -36,7 +36,7 @@ void main() {
             'name': 'ONNX Runtime',
             'version': '1.24.4',
             'licence': 'MIT',
-            'size': 2048,
+            'size': runtimeSize,
             'platforms': {
               'windows-x86_64': {
                 'downloads': [
@@ -177,6 +177,12 @@ void main() {
       expect(rife.kind, AddonKind.model);
       expect(rife.task, 'synthesis');
       expect(rife.sizeBytes, 2048);
+    });
+
+    test('a pack is as big as what this machine fetches', () {
+      final found = parseCatalogue(indexJson(runtimeSize: 205000000),
+          platformKey: 'windows-x86_64')!;
+      expect(found.first.sizeBytes, 2048);
     });
 
     test('something that is not a catalogue is said so, not thrown', () async {
