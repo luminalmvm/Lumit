@@ -472,7 +472,7 @@ fn gathered_at(c: vec4<f32>, span: f32) -> vec4<f32> {
 
 fn tap_level(area: f32) -> u32 {
     if (!HALVED) {
-        return min(firstLeadingBit(max(u32(area * 0.5), 1u)) / 2u, 3u);
+        return min((31u - countLeadingZeros(max(u32(area * 0.5), 1u))) / 2u, 3u);
     }
     return min(u32(max(floor(0.5 * log2(area) - 0.5), 0.0)), textureNumLevels(src) - 1u);
 }
