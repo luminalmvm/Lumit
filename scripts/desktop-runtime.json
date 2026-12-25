@@ -41,8 +41,8 @@
       "swscale": 10
     },
     "builders": {
-      "windows": "ghcr.io/ffmpeg-builds/ffmpeg-builds/win64-gpl-shared-9.1@sha256:ac6517669a487b474be1d995438e487ed8ecc16addf37b77f053cdf56d30bc18",
-      "linux": "ghcr.io/ffmpeg-builds/ffmpeg-builds/linux64-gpl-shared-9.1@sha256:326394bcf0bbc4724ea78b541dbf5c8687074dc8ad07721d7a43b0eec4282e2f"
+      "windows": "ghcr.io/ffmpeg-builds/ffmpeg-builds/win64-gpl-shared-9.1:latest",
+      "linux": "ghcr.io/ffmpeg-builds/ffmpeg-builds/linux64-gpl-shared-9.1:latest"
     }
   }
 }

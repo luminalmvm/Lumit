@@ -35,7 +35,10 @@ grep -q "NVENCAPI_MINOR_VERSION 0\b" "$FFBUILD_PREFIX/include/ffnvcodec/nvEncode
     --ar="$AR" --ranlib="$RANLIB" --nm="$NM"
 make -s -j"$JOBS" $GOALS
 """
-KEY = hashlib.sha256(PATCH + RECIPE.encode() + json.dumps(PIN, sort_keys=True).encode()).hexdigest()[:16]
+# The publisher deletes a build image within days of the next one, so it can't be pinned. The
+# libraries it makes are, by their checksums in desktop-prebuilt.json.
+SOURCES = {key: value for key, value in PIN.items() if key != "builders"}
+KEY = hashlib.sha256(PATCH + RECIPE.encode() + json.dumps(SOURCES, sort_keys=True).encode()).hexdigest()[:16]
 VERSION = "lumit-" + KEY
 ABI = {**PIN["abi"], "avutil": int(PIN["avutil"].split(".")[0])}
 
