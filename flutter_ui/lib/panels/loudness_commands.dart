@@ -194,7 +194,6 @@ List<Widget> loudnessMenuRows({
   required BridgeLoudnessTarget? current,
   required VoidCallback close,
   required VoidCallback onChanged,
-  bool tickColumn = true,
 }) =>
     [
       SubmenuRow(
@@ -238,8 +237,7 @@ List<Widget> loudnessMenuRows({
             ],
           ),
         ),
-        child: MenuLabel(l10n.mixerLoudnessTarget,
-            ticked: tickColumn ? false : null),
+        child: MenuLabel(l10n.mixerLoudnessTarget),
       ),
       MenuRow(
         key: const ValueKey<String>('normalise-mix'),
@@ -247,7 +245,6 @@ List<Widget> loudnessMenuRows({
           close();
           normaliseMixCommand(context, app, comp, onChanged);
         },
-        child: MenuLabel(l10n.mixerNormaliseMix,
-            ticked: tickColumn ? false : null),
+        child: MenuLabel(l10n.mixerNormaliseMix),
       ),
     ];

@@ -269,13 +269,13 @@ ParamMenu scalarRowMenu(
 }
 
 MenuRow _row(String key, String label, VoidCallback onPressed,
-        {String? action, bool enabled = true, bool tickColumn = false}) =>
+        {String? action, bool enabled = true}) =>
     MenuRow(
       key: ValueKey<String>(key),
       enabled: enabled,
       onPressed: onPressed,
       child: MenuLabel(label,
-          action: action, enabled: enabled, ticked: tickColumn ? false : null),
+          action: action, enabled: enabled),
     );
 
 /// Copy value and Paste value, for a menu that lays out the row's rows itself.
@@ -283,7 +283,7 @@ MenuRow _row(String key, String label, VoidCallback onPressed,
 /// Paste value greys when the row can't take it.
 List<Widget> paramCopyRows(
     BuildContext context, ParamMenu menu, VoidCallback close,
-    {bool tickColumn = false, String? clip}) {
+    {String? clip}) {
   // A paste on a row with several keys picked moves them all, as typing does.
   final edit = context.getInheritedWidgetOfExactType<ValueEditScope>();
   // Copy value writes one number an axis, so the row's own value counts them.
@@ -294,7 +294,7 @@ List<Widget> paramCopyRows(
       _row('param-menu-copy', l10n.paramMenuCopyValue, () {
         close();
         Clipboard.setData(ClipboardData(text: copy()));
-      }, tickColumn: tickColumn),
+      }),
     if (menu.paste case final paste?)
       _row('param-menu-paste', l10n.paramMenuPasteValue, () async {
         close();
@@ -303,16 +303,14 @@ List<Widget> paramCopyRows(
         // The value the row already has makes no undo step.
         if (text == null || (edit == null && text == menu.copy?.call())) return;
         edit == null ? paste(text) : edit.run(true, () => paste(text));
-      }, enabled: canPaste, tickColumn: tickColumn),
+      }, enabled: canPaste),
   ];
 }
 
 /// Add or remove a key at the playhead and stop animating, for this row's
-/// keyframes. [tickColumn] keeps the words in line with a menu whose other
-/// rows carry a tick.
+/// keyframes.
 List<Widget> paramKeyRows(
-    BuildContext context, ParamMenu menu, VoidCallback close,
-    {bool tickColumn = false}) {
+    BuildContext context, ParamMenu menu, VoidCallback close) {
   final keys = menu.keys;
   if (keys == null) return const [];
   final playhead =
@@ -327,19 +325,17 @@ List<Widget> paramKeyRows(
         keys.toggleKeyAt(playhead.value);
       },
       action: 'keyframe.toggle',
-      tickColumn: tickColumn,
     ),
     if (keys.animated)
       _row('param-menu-stop', l10n.tipStopAnimating, () {
         close();
         keys.toggleAnimatedAt(playhead.value);
-      }, tickColumn: tickColumn),
+      }),
   ];
 }
 
 List<Widget> paramLastRows(
-    BuildContext context, ParamMenu menu, VoidCallback close,
-    {bool tickColumn = false}) {
+    BuildContext context, ParamMenu menu, VoidCallback close) {
   final ui = Provider.of<LumitUiState>(context, listen: false);
   return [
     if (menu.setExpression case final set?)
@@ -347,28 +343,28 @@ List<Widget> paramLastRows(
         close();
         noteSetExpression();
         set();
-      }, action: 'expression.add', tickColumn: tickColumn),
+      }, action: 'expression.add'),
     if (menu.editExpression case final edit?)
       _row('param-menu-edit-expression', l10n.expressionEdit, () {
         close();
         edit();
-      }, tickColumn: tickColumn),
+      }),
     if (menu.convertExpression case final convert?)
       _row('param-menu-convert-expression', l10n.expressionConvertToKeyframes,
           () {
         close();
         convert();
-      }, tickColumn: tickColumn),
+      }),
     if (menu.removeExpression case final remove?)
       _row('param-menu-no-expression', l10n.removeExpression, () {
         close();
         remove();
-      }, tickColumn: tickColumn),
+      }),
     if (menu.graphPath case final path?)
       _row('param-menu-graph', l10n.paramMenuRevealInGraph, () {
         close();
         ui.requestRevealInGraph(path);
-      }, tickColumn: tickColumn),
+      }),
   ];
 }
 
@@ -377,8 +373,7 @@ List<Widget> paramLastRows(
 /// and inside a node graph. In the Timeline the entry takes the other
 /// selected rows with it when the row is one of them, as one undo step.
 List<Widget> paramControlRows(
-    BuildContext context, ParamMenu menu, VoidCallback close,
-    {bool tickColumn = false}) {
+    BuildContext context, ParamMenu menu, VoidCallback close) {
   final control = menu.control;
   if (control == null) return const [];
   final ui = Provider.of<LumitUiState>(context, listen: false);
@@ -399,7 +394,6 @@ List<Widget> paramControlRows(
         isControl ? controls.remove(rows) : controls.add(rows);
       },
       action: isControl || !inTimeline ? null : 'template.controls.add',
-      tickColumn: tickColumn,
     ),
   ];
 }
