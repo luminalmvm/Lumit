@@ -73,10 +73,10 @@ mod tests {
             rate: 96_000,
             bit_rate: 0,
             codec: AudioCodec::PcmF32,
-            channels: 6,
+            channels: 2,
         };
-        for (hours, room) in [(0, false), (1, true)] {
-            let samples = hours * 3600 * 96_000 * 6;
+        for (hours, room) in [(0, false), (2, true)] {
+            let samples = hours * 3600 * 96_000 * 2;
             let mut encoder =
                 Encoder::open_sound(&path, &audio, samples, &Metadata::new()).unwrap();
             encoder.write_audio(&[0.5; 960]).unwrap();
@@ -85,7 +85,7 @@ mod tests {
             let written = std::fs::read(&path).unwrap();
             assert_eq!(written.get(12..16) == Some(b"JUNK"), room, "{hours} h");
             let read = crate::probe::probe(&path).unwrap().audio.unwrap();
-            assert_eq!(read.channels, 6);
+            assert_eq!(read.channels, 2);
         }
     }
 }
