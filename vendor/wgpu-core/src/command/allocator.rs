@@ -1,3 +1,5 @@
+use std::collections::VecDeque;
+
 use crate::lock::{rank, Mutex};
 
 /// A pool of free [`wgpu_hal::CommandEncoder`]s, owned by a `Device`.
@@ -11,19 +13,20 @@ use crate::lock::{rank, Mutex};
 /// [ce]: hal::CommandEncoder
 /// [cb]: hal::Api::CommandBuffer
 pub(crate) struct CommandAllocator {
-    free_encoders: Mutex<Vec<Box<dyn hal::DynCommandEncoder>>>,
+    free_encoders: Mutex<VecDeque<Box<dyn hal::DynCommandEncoder>>>,
 }
 
 impl CommandAllocator {
     pub(crate) fn new() -> Self {
         Self {
-            free_encoders: Mutex::new(rank::COMMAND_ALLOCATOR_FREE_ENCODERS, Vec::new()),
+            free_encoders: Mutex::new(rank::COMMAND_ALLOCATOR_FREE_ENCODERS, VecDeque::new()),
         }
     }
 
     /// Return a fresh [`wgpu_hal::CommandEncoder`] in the "closed" state.
     ///
-    /// If we have free encoders in the pool, take one of those. Otherwise,
+    /// If we have free encoders in the pool, take the one that has rested
+    /// longest, as a driver may wait to reset one it has only just run. Otherwise,
     /// create a new one on `device`.
     ///
     /// [`wgpu_hal::CommandEncoder`]: hal::CommandEncoder
@@ -33,7 +36,7 @@ impl CommandAllocator {
         queue: &dyn hal::DynQueue,
     ) -> Result<Box<dyn hal::DynCommandEncoder>, hal::DeviceError> {
         let mut free_encoders = self.free_encoders.lock();
-        match free_encoders.pop() {
+        match free_encoders.pop_front() {
             Some(encoder) => Ok(encoder),
             None => unsafe {
                 let hal_desc = hal::CommandEncoderDescriptor { label: None, queue };
@@ -45,6 +48,6 @@ impl CommandAllocator {
     /// Add `encoder` back to the free pool.
     pub(crate) fn release_encoder(&self, encoder: Box<dyn hal::DynCommandEncoder>) {
         let mut free_encoders = self.free_encoders.lock();
-        free_encoders.push(encoder);
+        free_encoders.push_back(encoder);
     }
 }
