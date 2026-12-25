@@ -22,6 +22,7 @@ use rsmpeg::ffi;
 #[cfg(not(target_arch = "wasm32"))]
 use rsmpeg::swresample::SwrContext;
 use std::path::{Path, PathBuf};
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(not(target_arch = "wasm32"))]
