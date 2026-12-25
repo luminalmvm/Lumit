@@ -48,7 +48,7 @@ import 'dart:ui' as ui;
 
 import 'package:lumit_flutter/l10n/engine_labels.dart';
 import 'package:desktop_drop/desktop_drop.dart';
-import 'package:flutter/foundation.dart' show listEquals, setEquals;
+import 'package:flutter/foundation.dart' show kIsWeb, listEquals, setEquals;
 import 'package:flutter/gestures.dart' show kBackMouseButton, kForwardMouseButton;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -338,7 +338,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     _shared=_Browse(_boundUi!.workspace,true);
     _boundUi!.libraryPickRequest.addListener(_toLibrary);
     _layout=_BrowserLayout(_browse,180,0);
-    unawaited(MediaLibrary.current.ready);
+    if (!kIsWeb) unawaited(MediaLibrary.current.ready);
     _boundUi!.model.addListener(_scheduleCardUses);
     _boundUi!.panelSearchRequest.addListener(_onSearchRequested);
     // `Ctrl+A` selects every item this panel is showing, asked for the
@@ -1761,7 +1761,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     final match=_libraryMatch(item);
     showProjectMenuFrb(
       context: context,
-      onSaveLibrary:(copy)=>_saveItems(context.read<LumitState>(),targets,'',copy:copy),
+      onSaveLibrary:kIsWeb?null:(copy)=>_saveItems(context.read<LumitState>(),targets,'',copy:copy),
       onRevealLibrary:match==null?null:(){
         _openLibrary(match.id);
       },

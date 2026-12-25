@@ -231,7 +231,7 @@ Widget _browserHeader(
   final shared = scope(l10n.assetsLibrary, library);
   final tabs = Segment(tall: height, children: [
     Flexible(child: projectButton?.call(local) ?? local),
-    Flexible(child: libraryButton?.call(shared) ?? shared)
+    if (!kIsWeb) Flexible(child: libraryButton?.call(shared) ?? shared)
   ]);
   final single = width >= 480;
   final narrow = width < 222;
