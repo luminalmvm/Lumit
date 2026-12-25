@@ -47,15 +47,10 @@ pub struct Tile {
     #[slider(label = "Tile centre y", min = 0.0, max = 2160.0, default = 540.0, unit = Px)]
     pub tile_centre_y: f32,
 
-    /// px@comp: how wide the stamped rectangle is — half the frame's width is a
-    /// 2×2 repeat. A size is a distance, so it is pixels and not a share of the
-    /// frame.
+    /// px@comp: how wide the stamped rectangle is.
     ///
     /// The declared default is a nominal 1080p frame's width, and
-    /// `instantiate_for_raster` writes the actual comp's, so a fresh Tile is one
-    /// whole-frame tile cut from the middle of the frame — AE's Motion Tile, and
-    /// the exact identity on a comp of any size, kept the way the centre already
-    /// keeps it.
+    /// `instantiate_for_raster` writes the actual comp's.
     #[slider(
         label = "Tile width",
         min = 1.0,
@@ -77,17 +72,9 @@ pub struct Tile {
     )]
     pub tile_height: f32,
 
-    /// px@comp: how wide the stamped area is, **centred on the tile centre** —
-    /// half the extra to each side of the rectangle being stamped, the way AE's
-    /// Motion Tile spreads it. Narrower than the frame and the output is
-    /// transparent outside it; the frame's own width covers it exactly, which is
-    /// the default (a nominal 1080p frame's, with `instantiate_for_raster`
-    /// writing the comp's own). **Wider than the frame and the working picture
-    /// grows**: the stamps carry on past the frame's edges into a wider raster,
-    /// and every effect after this one in the stack runs on that raster, so the
-    /// copies are real picture to them rather than transparency. The composite
-    /// places the wider picture by the layer's own transform, so nothing moves —
-    /// the layer simply reaches further.
+    /// px@comp: how wide the stamped area is, **centred on the tile centre**.
+    /// The default is a nominal 1080p frame's, with `instantiate_for_raster`
+    /// writing the comp's own.
     #[slider(
         label = "Output width",
         min = 1.0,

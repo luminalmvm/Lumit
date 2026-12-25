@@ -9,9 +9,7 @@
 //! the pattern *moves through* itself rather than being redrawn, which is the
 //! difference between smoke drifting and smoke flickering.
 //!
-//! The maths lives in [`crate::fx::noise`], not here, because the displacement
-//! family drives its warp with exactly this field (docs/impl/ae-effect-parity.md).
-//! One implementation, one WGSL twin, one oracle.
+//! The maths lives in [`crate::fx::noise`].
 
 use crate::fx::{
     cpu, noise, params::Params, registry::EffectDef, registry::EffectMetadata,
@@ -78,15 +76,9 @@ pub const FRACTAL_NOISE_ENABLED_WHEN: &[EnabledWhen] = &[
     },
 ];
 
-/// Fractal noise's controls.
-///
-/// Every size here is px@comp (§2.3), declared `Px`, so the resolve step converts
-/// each to the raster in play and
-/// [`ResolvedStack::rescale_spatial`](crate::fx::params::ResolvedStack::rescale_spatial)
-/// moves them together if the stack is reused at another size. That is the
-/// deliberate divergence from AE's per-cent Scale (§3.37 decision 1): a per cent
-/// of an unnamed base is exactly the "pixels of whatever buffer I was handed"
-/// §2.3 forbids.
+/// Every size here is px@comp (§2.3). That is the deliberate divergence from
+/// AE's per-cent Scale (§3.37 decision 1): a per cent of an unnamed base is
+/// exactly the "pixels of whatever buffer I was handed" §2.3 forbids.
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "fractal_noise",
@@ -316,16 +308,8 @@ pub struct FractalNoise {
 }
 
 impl FractalNoise {
-    /// The bundle both kernels consume (docs/impl/effect-registry.md §2.4).
-    ///
-    /// Everything expensive or platform-sensitive happens here, once: the
-    /// rotation becomes a cosine/sine pair (WGSL's trigonometry is not correctly
-    /// rounded and carries no guarantee of agreeing with Rust's, §1.6), every
-    /// size becomes a reciprocal, the two per-cent dials become a gain and a
-    /// lacunarity, and Evolution is folded into the cycle so the kernel never
-    /// sees an unbounded angle. The sizes and the offset arrive already scaled to
-    /// the raster by their declared `Px` unit. Both render paths read this one
-    /// method, so the CPU reference and the WGSL kernel cannot drift apart.
+    /// The rotation becomes a cosine/sine pair here: WGSL's trigonometry is not
+    /// correctly rounded and carries no guarantee of agreeing with Rust's (§1.6).
     #[must_use]
     pub fn packed(self) -> cpu::FractalNoiseParams {
         let (sx, sy) = if self.uniform_scaling {

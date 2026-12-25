@@ -152,10 +152,6 @@ pub fn posterize_sample_times(
                 ..*own
             },
         });
-        // A Posterize carried by an ADJUSTMENT layer holds every layer beneath
-        // it too (the composite below is its effect input) — compose its
-        // grid onto the running below-hold so nested holds snap the
-        // already-held time again.
         if let Some(own) = own {
             if layer.is_adjustment() && holds_below(comp, clocks, layer, below_hold) {
                 below_hold = own.time;
@@ -292,9 +288,8 @@ pub fn stack_accumulation_mb(
         .filter(|e| e.enabled && e.effect.namespace == EffectNamespace::Builtin)
         .find(|e| e.effect.match_name == "accumulation_mb")
         .map(|e| {
-            // Samples is a Float row (no integer kind); round and clamp to the
-            // same 2..64 the schema declares, so a hand-edited project cannot
-            // demand an unbounded number of full comp re-renders.
+            // Clamped to the same 2..64 the schema declares, so a hand-edited
+            // project cannot demand an unbounded number of full comp re-renders.
             let samples = e
                 .float_at("samples", lt)
                 .unwrap_or(8.0)
@@ -485,10 +480,8 @@ pub fn stack_is_temporal(effects: &[EffectInstance], fx_on: bool) -> bool {
 /// cannot disagree about which field belongs to whom.
 ///
 /// Flow motion blur (docs/08 §3.2) wants `1` (the +1 neighbour); Datamosh
-/// (§3.12) wants `-1`. Both are purely static reads of the schema's own
-/// match name (the dynamic per-instance check a combined Glitch effect used
-/// to need is gone), and both are also temporal — their windows reach that
-/// same offset — so the neighbour machinery already fetches the source frame the
+/// (§3.12) wants `-1`. Both are also temporal — their windows reach that same
+/// offset — so the neighbour machinery already fetches the source frame the
 /// flow is measured against.
 pub fn effect_flow_neighbour(match_name: &str) -> Option<i32> {
     match match_name {
@@ -498,21 +491,6 @@ pub fn effect_flow_neighbour(match_name: &str) -> Option<i32> {
     }
 }
 
-/// Every neighbour offset a live effect in the stack wants a dense **flow
-/// field** measured against (per-pixel motion vectors between the current
-/// source frame and that neighbour), computed in the decode worker and handed
-/// to the kernels as textures — the gate mirroring [`stack_is_temporal`] that
-/// the render/decode paths check before doing any flow work. Sorted and
-/// deduplicated; empty when the stack wants none, so a plain layer pays nothing.
-///
-/// **One offset per consumer, not one per layer.** Until this, the
-/// layer carried a single field and the first flow-consuming effect in stack
-/// order took it, leaving the other silently doing nothing. The two want
-/// *different measurements* — forward to the next frame versus back to the
-/// previous — so there was never one field to share; measuring both is the only
-/// honest answer. They are separate entries in the same flow cache, keyed by the
-/// frame pair they were measured over, so a stack with one of them costs exactly
-/// what it always did.
 /// Which of the file's channels this stack asks to be decoded into red, green,
 /// blue and alpha (docs/08 §3.97), or `None` for a stack that does not ask.
 ///
@@ -540,6 +518,14 @@ pub fn stack_extracted_channels(
         .next_back()
 }
 
+/// Every neighbour offset a live effect in the stack wants a dense **flow
+/// field** measured against (per-pixel motion vectors between the current
+/// source frame and that neighbour), computed in the decode worker and handed
+/// to the kernels as textures — the gate mirroring [`stack_is_temporal`] that
+/// the render/decode paths check before doing any flow work. Sorted and
+/// deduplicated; empty when the stack wants none, so a plain layer pays nothing.
+///
+/// **One offset per consumer, not one per layer.**
 pub fn stack_flow_neighbours(effects: &[EffectInstance], fx_on: bool) -> Vec<i32> {
     stack_flow_wants(effects, fx_on)
         .into_iter()

@@ -38,9 +38,6 @@ pub struct Ripple {
     pub radius: f32,
 
     /// px@comp: where the stone landed (point parameters are pixels).
-    /// The schema default is a nominal 1080p centre;
-    /// [`instantiate_for_raster`](crate::fx::builtins::instantiate_for_raster) centres a
-    /// fresh instance on the actual comp.
     #[slider(label = "Centre X", min = 0.0, max = 3840.0, default = 960.0, unit = Px)]
     pub centre_x: f32,
 

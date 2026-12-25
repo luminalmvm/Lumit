@@ -99,8 +99,7 @@ pub static PART_DEFS: Catalogue = Catalogue::new(&[&ModelPlaybackDef, &ModelPart
 /// over its layer's id, so the id says which part of which layer it is.
 const MARK: u128 = 0x6d6f_6465_6c20_7061_7274_7320_0000_0000;
 
-/// The id of the rows of node `node` on Model layer `layer`. Playback's rows
-/// take the number after every node's, as there is only ever one of them.
+/// The id of the rows of node `node` on Model layer `layer`.
 #[must_use]
 pub fn part_id(layer: Uuid, node: usize) -> Uuid {
     Uuid::from_u128(layer.as_u128() ^ (MARK | (node as u128 + 1)))

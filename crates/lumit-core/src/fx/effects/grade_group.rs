@@ -1,12 +1,6 @@
 //! Group grade: where a grade group's pre-grade or post-grade runs in a
 //! member shot's stack ([`crate::grade::groups`]).
 //!
-//! **In plain terms.** A grade group is a set of shots sharing a grade laid on
-//! before theirs and one laid on after. Each member carries two of these: a
-//! Pre at the start of its own grade and a Post after it. The render puts the
-//! group's effects where each one stands, so the group's grade is edited once
-//! and every member picks it up.
-//!
 //! Which group is kept in `extra`, as the Node graph effect keeps the comp it
 //! names, because a group is not a value anybody keyframes. The effect draws
 //! nothing of its own: one that names no group, or a group that has gone, is

@@ -10,11 +10,9 @@ pub fn detail_base(tier_base: u32, detail: f32) -> u32 {
 }
 
 /// The Quality tier's traced wavelength count scaled by the Detail dial. The
-/// dial must scale BOTH axes of the budget: the owner's EF 70-200 wore a
-/// toothed corona that more rays barely touched, because each of Ultra's 32
-/// discrete wavelengths paints its own rim and the teeth were the 32 rims
-/// fanned radially — spectral banding, dissolved only by more bands. Capped
-/// at 64: combos scale linearly with it.
+/// dial must scale BOTH axes of the budget: more rays alone leave spectral
+/// banding, dissolved only by more bands. Capped at 64: combos scale linearly
+/// with it.
 pub fn detail_lambda(tier_lambda: u32, detail: f32) -> u32 {
     ((tier_lambda as f32 * detail.clamp(0.25, 4.0)).round() as u32).clamp(3, 64)
 }
