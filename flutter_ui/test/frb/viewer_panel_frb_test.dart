@@ -1213,6 +1213,7 @@ void main() {
     testWidgets(
         'a drag from empty space selects overlapping layers live', (tester) async {
       final p = withLayer();
+      p.uiState.workspace.interface.boxSelect = BoxSelect.crossing;
       final solid = p.comp.addSolidLayer();
       solid.setTransform(
           prop: BridgeTransformProp.scaleX, value: BridgeScalar.static_(10));
@@ -1407,6 +1408,8 @@ void main() {
           group: group, enabled: true, value: keyed([(0, 0), (120, 1)]));
       clearGroupClocks();
       p.uiState.model.refresh();
+      p.uiState.focusPictureProperty(
+          transformPath(p.layer.internallayerId.toString()));
       p.uiState.playheadFrame.value = 30;
       await mount(tester, p);
       await tester.pumpAndSettle();
@@ -1485,6 +1488,8 @@ void main() {
         }
       }
 
+      p.uiState.focusPictureProperty(
+          transformPath(p.layer.internallayerId.toString()));
       p.uiState.playheadFrame.value = 15;
       place(eased);
       await mount(tester, p);
@@ -1553,6 +1558,8 @@ void main() {
         ]),
       );
       p.uiState.model.refresh();
+      p.uiState.focusPictureProperty(
+          transformPath(p.layer.internallayerId.toString()));
       p.uiState.tools.select(ToolMode.pen);
       await mount(tester, p);
       await tester.pumpAndSettle();
@@ -1909,6 +1916,8 @@ void main() {
         keyed(0, 200),
       ]);
       p.uiState.model.refresh();
+      p.uiState.focusPictureProperty(
+          transformPath(p.layer.internallayerId.toString()));
       await mount(tester, p);
       await tester.pumpAndSettle();
       final gizmo = find.byKey(const ValueKey('viewer-gizmo'));

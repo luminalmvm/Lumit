@@ -321,7 +321,7 @@ class _ViewerGradeWindowsState extends State<ViewerGradeWindows> {
     }
     return BridgeEffectValue.float(was is BridgeEffectValue_Float
         ? viewerValue(_ui, '${_g.shot.value?.layer.internallayerId}', was.field0, v,
-            widget.comp, _ui.playheadFrame.value)
+            _clocked, _ui.playheadFrame.value)
         : BridgeScalar.static_(v));
   }
 

@@ -31,6 +31,7 @@ import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
+import 'package:lumit_flutter/state/comp_time.dart' show timeOfFrame;
 import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:uuid/uuid.dart';
@@ -38,7 +39,7 @@ import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
 import '../widgets/controls.dart';
 import 'artwork_target.dart';
-import 'layer_fold_frb.dart' show shapeItemWith, stillColour;
+import 'layer_fold_frb.dart' show asOneUndoStep, shapeItemWith, stillColour;
 import 'shape_entries.dart' show ShapeEntries;
 import 'shape_target.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
@@ -410,7 +411,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   bool get _drawsArt {
     final box = _target;
     return box == null ||
-        ((widget.artwork?.scope.isShape ?? box.shapeContents.isNotEmpty) &&
+        ((widget.artwork?.scope.isShape ?? box.isShape) &&
             !HardwareKeyboard.instance.isAltPressed);
   }
 
@@ -829,33 +830,43 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   void _carryOn(LayerBox box, _Carrying carrying, List<BridgeVertex> path,
       bool closed) {
     final points = carrying.turned ? _turned(path) : path;
-    final artwork = widget.artwork?.scope;
-    final frame = widget.uiState.playheadFrame.value;
+    final at = timeOfFrame(box.compositionIn(widget.comp),
+        box.frameIn(widget.uiState.playheadFrame.value));
+    void close(LayerReference layer, UuidValue id) {
+      if (closed) layer.setPathClosed(id: id, closed: true);
+    }
+
     try {
-      final at = artwork?.source.timeOfFrame(frame: artwork.sourceFrame(frame)) ??
-          widget.comp.timeOfFrame(frame: frame);
-      if (carrying.shape) {
-        final art = _shifted(points, box.artOrigin);
-        _editLayer(box, (layer) => layer.setShapeContents(contents: [
-          for (final entry in box.shapeContents)
-            if (entry.kind case BridgeShapeEntryKind_Item(field0: final item)
-                when item.id == carrying.id)
-              BridgeShapeEntry(
-                  depth: entry.depth,
-                  kind: BridgeShapeEntryKind.item(
-                      shapeItemWith(item, vertices: art, closed: closed)))
-            else
-              entry,
-        ], at: at));
-      } else {
-        final mask = box.masks.firstWhere((m) => m.id == carrying.id);
-        box.editMask(widget.uiState, mask.id, (layer, id) => layer.setMask(
-          mask: maskWith(maskEdited(box, mask, (_, __, ___) => points)!,
-              id: id, closed: closed),
-          at: at,
-        ));
-        widget.onChanged();
-      }
+      asOneUndoStep(box.placement == null ? widget.state.project : null, () {
+        if (carrying.shape) {
+          final art = _shifted(points, box.artOrigin);
+          box.edit(widget.uiState, (layer) {
+            box.writeShapes(layer, [
+              for (final entry in box.shapeContents)
+                if (entry.kind case BridgeShapeEntryKind_Item(field0: final item)
+                    when item.id == carrying.id)
+                  BridgeShapeEntry(
+                      depth: entry.depth,
+                      kind: BridgeShapeEntryKind.item(
+                          shapeItemWith(item, vertices: art, closed: closed)))
+                else
+                  entry,
+            ], at: at);
+            close(layer, box.member(layer, carrying.id));
+          });
+        } else {
+          final mask = box.masks.firstWhere((m) => m.id == carrying.id);
+          box.editMask(widget.uiState, mask.id, (layer, id) {
+            layer.setMask(
+              mask: maskWith(maskEdited(box, mask, (_, __, ___) => points)!,
+                  id: id, closed: closed),
+              at: at,
+            );
+            close(layer, id);
+          });
+        }
+      });
+      widget.onChanged();
     } catch (_) {
       // The path went away while it was being carried on.
     }

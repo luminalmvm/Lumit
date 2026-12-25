@@ -11,6 +11,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart' show BridgeScalar;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/state/dock.dart' show Panel;
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:uuid/uuid.dart';
 
@@ -216,21 +217,23 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
   /// is never a trip to the Timeline. (Escape, which abandons the stroke still
   /// being drawn, is [_escape] on the ladder.)
   bool _onKey(KeyEvent event) {
-    if (!widget.active || event is! KeyDownEvent) return false;
-    if (event.logicalKey == LogicalKeyboardKey.backspace) {
-      final box = _target;
-      if (box == null) return false;
-      try {
-        if (box.placement != null && box.toolOwner.getPaint().isEmpty) return false;
-        box.edit(widget.uiState, (layer) => layer.deleteLastStroke());
-        widget.onChanged();
-        return true;
-      } catch (_) {
-        // Nothing painted on it; the key belongs to whoever wants it next.
-        return false;
-      }
+    final box = _target;
+    if (!widget.active ||
+        event is! KeyDownEvent ||
+        box == null ||
+        event.logicalKey != LogicalKeyboardKey.backspace ||
+        widget.uiState.activePanel != Panel.viewer) {
+      return false;
     }
-    return false;
+    try {
+      if (box.placement != null && box.toolOwner.getPaint().isEmpty) return false;
+      box.edit(widget.uiState, (layer) => layer.deleteLastStroke());
+      widget.onChanged();
+      return true;
+    } catch (_) {
+      // Nothing painted on it; the key belongs to whoever wants it next.
+      return false;
+    }
   }
 
   @override

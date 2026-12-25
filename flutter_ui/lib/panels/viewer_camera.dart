@@ -862,7 +862,8 @@ bool writeCameraPose(
       props: props.toList(),
       values: [
         for (final prop in props)
-          viewerValue(ui, '${layer.internallayerId}', read(tf, prop), valueOf(prop), comp, frame),
+          viewerValue(ui, '${layer.internallayerId}', read(tf, prop), valueOf(prop),
+              onClock(comp, layer), frame),
       ],
     );
     return true;
@@ -2040,7 +2041,7 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
           final values = [
             for (var i = 0; i < 3; i++)
               viewerValue(ui, '${entry.layer.internallayerId}', read(tf, props[i]),
-                  now[i] + [move.$1, move.$2, move.$3][i], widget.comp, frame),
+                  now[i] + [move.$1, move.$2, move.$3][i], comp, frame),
           ];
           // Turned to face the way what it lands on faces in the comp, its
           // parents and this layer's own taken into account.
@@ -2065,7 +2066,7 @@ class _ViewerCameraLayerState extends State<ViewerCameraLayer>
             props.addAll(turns);
             for (var i = 0; i < 3; i++) {
               values.add(viewerValue(ui, '${entry.layer.internallayerId}', read(tf, turns[i]),
-                  [match.$1, match.$2, match.$3][i], widget.comp, frame));
+                  [match.$1, match.$2, match.$3][i], comp, frame));
             }
           }
           entry.layer.setTransforms(props: props, values: values);

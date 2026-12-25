@@ -946,7 +946,9 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
             snapshotFrom: _comparingSnapshot(ui) && !_showingSnapshot
                 ? ui.views.dividerOf(widget.pane)
                 : null,
-            wireframes: !exporting && ui.viewerLayerControls,
+            wireframes: !exporting &&
+                ui.viewerLayerControls &&
+                !(playing && ui.workspace.interface.hideControlsWhilePlaying),
             channel: _channel,
             compSize: size,
             footage: footage,
