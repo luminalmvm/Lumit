@@ -55,12 +55,15 @@ pub(crate) fn taken_by_another(
 }
 
 fn same_file(a: &str, b: &str) -> bool {
-    if cfg!(windows) {
-        a.replace('/', "\\")
-            .eq_ignore_ascii_case(&b.replace('/', "\\"))
-    } else {
-        a == b
-    }
+    let plain = |path: &str| {
+        let path = path.to_lowercase();
+        if cfg!(windows) {
+            path.replace('/', "\\")
+        } else {
+            path
+        }
+    };
+    plain(a) == plain(b)
 }
 
 /// The first of `name_2.ext`, `name_3.ext`, … that writes over nothing, for
