@@ -217,8 +217,7 @@ List<Widget> lineMarks(BuildContext context,
 
 class ProjectMark extends StatelessWidget {
   final double maxWidth;
-  final Widget Function(Widget mark) wrap;
-  const ProjectMark({super.key, this.maxWidth = 200, required this.wrap});
+  const ProjectMark({super.key, this.maxWidth = 200});
 
   @override
   Widget build(BuildContext context) {
@@ -234,7 +233,7 @@ class ProjectMark extends StatelessWidget {
     } catch (_) {
     }
     if (project == null) {
-      return wrap(Text(l10n.noProject,
+      return LineBubble(Text(l10n.noProject,
           key: const ValueKey('status-saved'),
           style: t.small.copyWith(color: t.textMuted)));
     }
@@ -273,26 +272,18 @@ class ProjectMark extends StatelessWidget {
                 },
                 child: MenuLabel(l10n.menuSaveAs, action: 'file.save.as'),
               ),
-              MenuRow(
-                key: const ValueKey('status-project-revert'),
-                enabled: path != null && dirty,
-                onPressed: () {
-                  close(null);
-                  revertToSavedFrb(context, state, path!);
-                },
-                child: MenuLabel(l10n.menuRevertToSaved,
-                    enabled: path != null && dirty),
-              ),
+              commandRow(
+                  l10n.menuRevertToSaved,
+                  path != null && dirty
+                      ? () => revertToSavedFrb(context, state, path!)
+                      : null,
+                  () => close(null),
+                  id: 'status-project-revert'),
               if (path != null && !kIsWeb) ...[
                 const MenuDivider(),
-                MenuRow(
-                  key: const ValueKey('status-project-reveal'),
-                  onPressed: () {
-                    close(null);
-                    revealInFolder(path: path!);
-                  },
-                  child: MenuLabel(l10n.projectShowInFolder),
-                ),
+                commandRow(l10n.projectShowInFolder,
+                    () => revealInFolder(path: path!), () => close(null),
+                    id: 'status-project-reveal'),
               ],
             ],
           ),
@@ -330,8 +321,8 @@ class ProjectMark extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Flexible(child: wrap(mark)),
-        BackupMark(unsaved: dirty, wrap: wrap),
+        Flexible(child: LineBubble(mark)),
+        BackupMark(unsaved: dirty),
       ],
     );
   }
@@ -536,19 +527,12 @@ Widget _live(LumitTheme t, String name) => Row(
 /// **Why one bar each.** The three tiers hold different things and fill at
 /// different rates: the card's cache fills first and fastest, memory takes what
 /// the card evicts, and disk takes what memory does — so a merged number cannot
-/// answer "what is cached" for any of them, and does not try to. (Before the
-/// demotion ladder the RAM tier was only the Scopes' own, and a Viewer busily
-/// banking frames on the card reported "nothing held" here and looked broken.)
+/// answer "what is cached" for any of them, and does not try to.
 ///
 /// Lives on the top line rather than under the Timeline: it measures the
 /// whole store, not one comp's frames. Redrawn on its own half-second
 /// tick rather than per paint — the lock `cacheStats` takes is the one a
 /// render holds.
-///
-/// Named a *meter*, not a bar: the **cache bar** is the stripe under the time
-/// ruler showing which frames are held (`TimelineCacheBar`, and the glossary's
-/// own definition). This measures how full the store is, which is a different
-/// question.
 class CacheMeterFrb extends StatefulWidget {
   final bool number;
   const CacheMeterFrb({super.key, this.number = true});
@@ -617,29 +601,25 @@ class _CacheMeterFrbState extends State<CacheMeterFrb> {
         context: context,
         position: at,
         rows: (close) => [
-          MenuRow(
-            key: const ValueKey('cache-menu-clear-all'),
-            enabled: _tiers.any((tier) => tier.used > 0),
-            onPressed: () async {
-              close(null);
-              for (final tier in _read()) {
-                if (tier.used > 0) await tier.clear();
-              }
-              _tick();
-            },
-            child: MenuLabel(l10n.cacheClearAll,
-                enabled: _tiers.any((tier) => tier.used > 0)),
-          ),
+          commandRow(
+              l10n.cacheClearAll,
+              _tiers.any((tier) => tier.used > 0)
+                  ? () async {
+                      for (final tier in _read()) {
+                        if (tier.used > 0) await tier.clear();
+                      }
+                      _tick();
+                    }
+                  : null,
+              () => close(null),
+              id: 'cache-menu-clear-all'),
           const MenuDivider(),
-          MenuRow(
-            key: const ValueKey('cache-menu-settings'),
-            onPressed: () {
-              close(null);
-              showSettingsWindowFrb(context,
-                  initialPage: SettingsPage.previewAndCache);
-            },
-            child: MenuLabel(l10n.cacheSettingsEllipsis),
-          ),
+          commandRow(
+              l10n.cacheSettingsEllipsis,
+              () => showSettingsWindowFrb(context,
+                  initialPage: SettingsPage.previewAndCache),
+              () => close(null),
+              id: 'cache-menu-settings'),
         ],
       );
 

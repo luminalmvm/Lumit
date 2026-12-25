@@ -2,59 +2,16 @@
 //! (docs/03-DATA-MODEL.md §7.1, docs/impl/paint.md), plus the rasteriser that
 //! stamps them into the layer's pixels.
 //!
-//! # In plain terms
-//!
-//! A paint stroke is a line you drew on a layer with a round brush. The document
-//! keeps *what you drew* — the path your pointer took, in the layer's own
-//! coordinates, with the colour, the width, how soft the edge is and how opaque
-//! the mark is — and never the pixels. That is the whole point: a stroke is
-//! re-stamped at whatever resolution the frame is being rendered at, so painting
-//! at a quarter preview and exporting at full size gives a full-size stroke
-//! rather than a blurry quarter-size one, and every setting stays changeable
-//! afterwards.
-//!
-//! Three kinds of mark, all the same shape of thing:
-//!
-//! * **Paint** lays the colour down.
-//! * **Erase** takes alpha away, so the layer becomes see-through where you
-//!   brushed.
-//! * **Clone** copies from somewhere else on the *same* layer, offset by a fixed
-//!   distance you set before painting — the stamp everybody uses to paint out a
-//!   boom or a blemish.
+//! The document keeps the path your pointer took and never the pixels: a stroke
+//! is re-stamped at whatever resolution the frame is being rendered at.
 //!
 //! **Where it happens in the picture.** Strokes are stamped into the layer's own
 //! raster, before its masks gate it and before its effects run, which is what
 //! makes "mask off the part I painted" and "blur what I painted" both mean the
 //! obvious thing.
 //!
-//! **A stroke blends.** `blend` is the layer blend list — the same
-//! words on the same maths, through the one shared kernel — deciding what
-//! colour the mark lays down. It never changes how the mark *covers*, and an
-//! eraser ignores it, having no colour to combine.
-//!
-//! **A stroke can be pressed.** `pressures` is how hard the stylus was
-//! pressed at each point, and the only thing it changes is the *width* of the
-//! dab stamped there. An empty list is the constant 1.0 — every mouse-drawn
-//! stroke, and everything painted before there was a stylus to read — so it
-//! costs an old project neither a byte in the file nor a pixel on the screen.
-//!
-//! **What is deliberately not here.** Tilt, spacing curves and any GPU path.
-//! Tilt needs a brush tip that can *turn*, and there is deliberately no angle
-//! anywhere in [`BrushShape`]; angling a round dab would be a lie and angling a
-//! square one is the brush-tip system this module refused. Each is a real
-//! feature; none of them changes the shape of what is stored, which is what
-//! this first cut is for.
-//!
-//! **A stroke can draw itself on.** `start` and `end` are a per cent of
-//! the stroke's own length, animatable like any other property: hold Start at 0,
-//! key End from 0 to 100, and the mark appears as if it were being made. The
-//! trim is a walk along the polyline by arc length — per cent of *length*, not
-//! of the samples, so a write-on runs at an even speed whatever the hand that
-//! drew it was doing.
-//!
-//! The brush tip itself is round or square ([`BrushShape`]) and softens
-//! by one hardness ramp either way. That is deliberately not a brush-*tip*
-//! system: no bitmap, no angle, no roundness, and no room made for one.
+//! **Pressure changes only the *width* of the dab.** Tilt needs a brush tip that
+//! can *turn*, and there is deliberately no angle anywhere in [`BrushShape`].
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -205,24 +162,7 @@ impl PaintStroke {
         }
     }
 
-    /// The stroke's bounding box in layer coordinates, brush width included, or
-    /// `None` when it has no points. Used to skip strokes that cannot touch the
-    /// raster being drawn.
-    ///
-    /// The **whole** path, untrimmed: this answers "where could this stroke
-    /// ever be", which is what a caller asking about a stroke wants. The
-    /// rasteriser measures the trimmed piece itself.
-    pub fn bounds(&self) -> Option<(f64, f64, f64, f64)> {
-        bounds_of(&self.points, self.width)
-    }
-
-    /// The piece of the path drawn at `t`, in the order it was painted — the
-    /// whole path when Start is 0 and End is 100, which is nearly always.
-    pub fn drawn_at(&self, t: f64) -> Vec<(f64, f64)> {
-        self.drawn_pressed_at(t).0
-    }
-
-    /// [`drawn_at`](Self::drawn_at) with the pressure at each surviving point
+    /// The piece of the path drawn at `t`, with the pressure at each surviving point
     /// beside it — empty when the stroke has no pressures at all, which is the
     /// constant 1.0.
     pub fn drawn_pressed_at(&self, t: f64) -> (Vec<(f64, f64)>, Vec<f64>) {

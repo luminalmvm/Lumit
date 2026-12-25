@@ -319,9 +319,6 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
             least: 140,
             child: Row(
             children: [
-              // The star by the search box narrows the list to the favourites.
-              // Nothing to narrow to until something is starred, and starring
-              // the last one off lets go of it.
               LumitTooltip(
                 message: l10n.tipFavouritesOnly,
                 child: HouseButton(

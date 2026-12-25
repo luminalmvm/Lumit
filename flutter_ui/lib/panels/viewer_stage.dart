@@ -883,12 +883,9 @@ class ViewerStage extends StatelessWidget {
         ),
         child: Stack(
           children: [
-            // The checkerboard covers the panel and is clipped to the
-            // picture, rather than being a widget the size of the picture: at
-            // 800 % on an HD composition that widget was 15360 pixels across,
-            // and painting an 8-pixel grid over it meant half a million
-            // rectangles for the few thousand actually on screen. That, and not
-            // the rendering, is what made zooming in seize the whole window.
+            // The checkerboard covers the panel and is clipped to the picture,
+            // rather than being a widget the size of the picture (see
+            // [checkerArea]).
             // A viewport's lines only have the plain surround behind them.
             if (grid && showPicture)
               Positioned.fill(
@@ -1066,9 +1063,8 @@ class ViewerStage extends StatelessWidget {
               ),
             ),
             // The layer controls and every tool that reads the boxes, under
-            // one builder: [_boxes] walks the whole model, and it used to be
-            // called once per tool layer — six times per build, sixty times a
-            // second during playback. One walk now serves all of them.
+            // one builder: [_boxes] walks the whole model, and one walk serves
+            // all of them.
             //
             // The playhead moves them too, and they follow it while playing
             // even with the layer controls hidden: the tools read them, and a
@@ -1407,9 +1403,7 @@ class ViewerStage extends StatelessWidget {
             // whether there is a cloud at all, and neither of them rebuilds
             // this panel: switching the effect off, which is a change to the
             // model, and an analysis landing, which is a change to nothing the
-            // document holds. Read outside a builder, the cloud stayed on the
-            // picture after the effect was disabled and stayed off it after a
-            // solve arrived, in both cases until the frame happened to change.
+            // document holds.
             Positioned.fill(
               child: ListenableBuilder(
                 listenable: Listenable.merge([
@@ -1788,11 +1782,6 @@ class ViewerStage extends StatelessWidget {
 bool _seenInDepth(BridgeLayerEntry entry) =>
     entry.info.switches.threeD || entry.info.kind == BridgeLayerKind.light;
 
-/// [entry]'s map onto a picture whose corner is at [origin] and drawn
-/// [viewScale] screen pixels a comp pixel. A 3D layer or a light goes through
-/// [view], the engine's rows for whatever the picture is looked at through,
-/// asked for only when the map is first used. A 2D one is flat. [time] gives
-/// the comp time [read] reads at, which only a keyed Orientation asks for.
 double Function(BridgeScalar, LayerReference, BridgeTransformProp) readInComp(
         AnimatedMaskPaths paths,
         BridgeRational Function(LayerReference layer) at,
@@ -1823,6 +1812,11 @@ ViewerLayerMap mapMoved(ViewerLayerMap placed, Offset moved) =>
         : placed.pivotedAt(placed.ax - moved.dx, placed.ay - moved.dy,
             position: Offset(placed.px, placed.py));
 
+/// [entry]'s map onto a picture whose corner is at [origin] and drawn
+/// [viewScale] screen pixels a comp pixel. A 3D layer or a light goes through
+/// [view], the engine's rows for whatever the picture is looked at through,
+/// asked for only when the map is first used. A 2D one is flat. [time] gives
+/// the comp time [read] reads at, which only a keyed Orientation asks for.
 ViewerLayerMap layerMapOf(
   BridgeLayerEntry entry,
   Map<UuidValue, BridgeLayerEntry> byId,
@@ -2451,11 +2445,10 @@ ColorFilter? channelFilterFor(ViewerChannel channel) => switch (channel) {
 /// The part of the transparency board worth painting: what is both picture and
 /// panel.
 ///
-/// The board used to be a widget the size of the *picture*, which at 800 % on an
-/// HD composition is 15360 pixels across — an 8-pixel grid over that is half a
-/// million rectangles a paint, for the few thousand that are on screen. Bounding
-/// it by the panel is what keeps the cost of the board the same at every
-/// magnification.
+/// At 800 % on an HD composition the picture is 15360 pixels across — an
+/// 8-pixel grid over that is half a million rectangles a paint, for the few
+/// thousand that are on screen. Bounding it by the panel is what keeps the cost
+/// of the board the same at every magnification.
 Rect checkerArea(Rect picture, Size panel) =>
     picture.intersect(Offset.zero & panel);
 
@@ -2903,11 +2896,9 @@ const double viewerTagTop = 8;
 /// The selection's name over the picture's corner (the mockup's TITLE
 /// chip).
 ///
-/// **Why it is worth a mark on the picture.** Selection is agreed in four
-/// places — the Timeline, the graph, the properties and the Viewer — and until
-/// now the Viewer was the one that only showed it as a box. A box says *where*;
-/// the chip says *what*, which is the question a comp with six similar layers
-/// actually raises.
+/// **Why it is worth a mark on the picture.** A box says *where*; the chip says
+/// *what*, which is the question a comp with six similar layers actually
+/// raises.
 ///
 /// It is `animated`, not `accent` (§3.1): the closed list gives that colour to
 /// "this is selected or in hand", which is exactly what this says, and it is

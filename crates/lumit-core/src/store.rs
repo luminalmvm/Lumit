@@ -1000,6 +1000,7 @@ impl DocumentStore {
     pub fn rejoin(&self, theirs: Document, heard: u64) -> (Vec<Conflict>, Vec<Op>, Arc<Document>) {
         let mut journal = self.journal.lock();
         let before = self.snapshot();
+        let open = journal.group.is_some();
         let Some(shared) = journal.shared.as_mut() else {
             return (Vec::new(), Vec::new(), before);
         };
@@ -1016,6 +1017,7 @@ impl DocumentStore {
         for (op, _) in since.iter().take(taken) {
             let _ = apply(&mut own, op);
         }
+        let changed = open.then(|| footprint(&own, &theirs));
         let merge = plan_merge(&own, theirs, since.get(taken..).unwrap_or_default());
         let mut pending = VecDeque::with_capacity(merge.clean.len());
         for (op, was) in merge.clean {
@@ -1034,7 +1036,9 @@ impl DocumentStore {
             });
         }
         shared.link = Link::Guest { pending };
-        shared.touched.clear();
+        let at = self.revision() + 1;
+        let changed = changed.into_iter().flatten().map(|key| (key, at));
+        shared.touched = changed.collect();
         journal.undo.clear();
         journal.redo.clear();
         journal.group_redo = None;

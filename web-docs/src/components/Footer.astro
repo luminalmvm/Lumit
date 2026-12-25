@@ -1,6 +1,5 @@
 ---
 import EditLink from "virtual:starlight/components/EditLink";
-import LastUpdated from "virtual:starlight/components/LastUpdated";
 import { logos } from "virtual:starlight/user-images";
 
 const { prev, next } = Astro.locals.starlightRoute.pagination;
@@ -39,7 +38,6 @@ const groups = [
 <footer class="foot">
   <div class="meta">
     <EditLink />
-    <LastUpdated />
   </div>
   {
     (prev || next) && (

@@ -2,13 +2,14 @@
 
 use flutter_rust_bridge::frb;
 
-use lumit_core::model::{EffectInstance, LayerKind};
+use lumit_core::model::{EffectInstance, EffectValue, LayerKind};
 use lumit_core::preset_parts::PresetParts;
 use uuid::Uuid;
 
 use crate::api::{
     effect::{
-        BridgeEffectInstance, BridgeEffectValue, BridgeParamValue, BridgePresetInfo, BridgeScalar,
+        BridgeColour, BridgeEffectInstance, BridgeEffectValue, BridgeParamValue, BridgePresetInfo,
+        BridgeScalar,
     },
     layer::{InstanceHome, LayerReference},
     BridgeError,
@@ -213,23 +214,32 @@ impl LayerReference {
             return Ok(Vec::new());
         };
         let fixed = |e: &EffectInstance, id: &str| {
-            e.params
-                .iter()
-                .find(|p| p.id == id)
-                .and_then(|p| match &p.value {
-                    lumit_core::model::EffectValue::Float(prop) => match prop.animation {
-                        lumit_core::anim::Animation::Static(v) => Some(v),
-                        _ => None,
-                    },
-                    _ => None,
-                })
+            let held = |prop: &lumit_core::anim::Property| match prop.animation {
+                lumit_core::anim::Animation::Static(v) => Some(v),
+                _ => None,
+            };
+            match &e.params.iter().find(|p| p.id == id)?.value {
+                EffectValue::Float(prop) => held(prop).map(|v| vec![v]),
+                EffectValue::Colour(channels) => channels.iter().map(held).collect(),
+                _ => None,
+            }
         };
         Ok((seeded.params.iter())
             .filter_map(|p| {
-                let v = fixed(&seeded, &p.id).filter(|v| fixed(&plain, &p.id) != Some(*v))?;
+                let v =
+                    fixed(&seeded, &p.id).filter(|v| fixed(&plain, &p.id).as_ref() != Some(v))?;
+                let value = match v[..] {
+                    [r, g, b, a] => BridgeEffectValue::Colour(BridgeColour {
+                        r: BridgeScalar::Static(r),
+                        g: BridgeScalar::Static(g),
+                        b: BridgeScalar::Static(b),
+                        a: BridgeScalar::Static(a),
+                    }),
+                    _ => BridgeEffectValue::Float(BridgeScalar::Static(v[0])),
+                };
                 Some(BridgeParamValue {
                     id: p.id.clone(),
-                    value: BridgeEffectValue::Float(BridgeScalar::Static(v)),
+                    value,
                 })
             })
             .collect())

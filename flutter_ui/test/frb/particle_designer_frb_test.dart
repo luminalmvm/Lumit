@@ -125,4 +125,63 @@ void main() {
     project.undo();
     expect(values(), before);
   });
+
+  testWidgets('Cancel keeps a relink and puts back only the effect',
+      (tester) async {
+    tester.view.physicalSize = const Size(1500, 950);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final p = freshProject();
+    final project = p.state.project!;
+    final comp = project.newComposition(name: 'Scene');
+    final footage = project.importFootage(path: 'C:/clips/shot.mov');
+    comp.addFootageLayer(footage: footage);
+    final layer = comp.getLayers().single;
+    layer.addEffect(name: 'particulate');
+    final head = layer.getEffects().single.id();
+
+    Future<bool>? shown;
+    await tester.pumpWidget(hostPanel(
+      state: p.state,
+      uiState: p.uiState,
+      size: const Size(1500, 950),
+      child: Builder(
+        builder: (context) => GestureDetector(
+          key: const ValueKey('open'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => shown = showParticleDesigner(
+            context: context,
+            home: InstanceHome.layer(layer),
+            layer: layer,
+            comp: comp,
+            head: head,
+            system: head,
+            frame: 0,
+          ),
+        ),
+      ),
+    ));
+    Future<void> press(Finder what) async {
+      await tester.tap(what);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    Finder key(String name) => find.byKey(ValueKey(name));
+    final slow = SlowFootage();
+    final left = p.state.relink(slow, 'N:/other.mov');
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    await press(key('fx-system-add'));
+    await press(key('fx-system-new'));
+    expect(layer.getEffects(), hasLength(2));
+    await tester.runAsync(() => p.state.relink(footage, silentWavFile()));
+    await press(key('particle-designer-cancel'));
+    expect(await shown, isFalse);
+    expect(layer.getEffects(), hasLength(1));
+    expect(footage.filePath(), endsWith('back.wav'));
+    slow.done.complete();
+    await left;
+  });
 }

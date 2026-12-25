@@ -34,7 +34,7 @@ impl Raster {
 
 type MakePixels = Box<dyn FnOnce() -> Raster + Send + Sync>;
 
-pub struct PicturePixels(PictureData);
+pub struct PicturePixels(PictureData, [u32; 2]);
 
 enum PictureData {
     Ready(Arc<Vec<u8>>),
@@ -47,7 +47,7 @@ enum PictureData {
 
 impl Default for PicturePixels {
     fn default() -> Self {
-        Self(PictureData::Ready(Arc::default()))
+        Self(PictureData::Ready(Arc::default()), [0; 2])
     }
 }
 
@@ -74,7 +74,7 @@ impl PicturePixels {
             key,
             raster: LazyLock::new(make),
             expanded: OnceLock::new(),
-        })
+        }, [0; 2])
     }
     pub(crate) fn name(&self) -> Option<u128> {
         match &self.0 {
@@ -102,7 +102,7 @@ impl PicturePixels {
 
 impl From<Arc<Vec<u8>>> for PicturePixels {
     fn from(bytes: Arc<Vec<u8>>) -> Self {
-        Self(PictureData::Ready(bytes))
+        Self(PictureData::Ready(bytes), [0; 2])
     }
 }
 
@@ -119,4 +119,10 @@ impl std::ops::Deref for PicturePixels {
             },
         }
     }
+}
+
+impl PicturePixels {
+    pub(crate) fn with_margin(self, margin: [u32; 2]) -> Self { Self(self.0, margin) }
+    pub(crate) fn margin(&self) -> [u32; 2] { self.1 }
+    pub(crate) fn dimensions(&self, (w,h): (u32,u32)) -> (u32,u32) { (w + 2*self.1[0], h + 2*self.1[1]) }
 }

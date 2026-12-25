@@ -3,6 +3,7 @@ use std::sync::Arc;
 use super::Realiser;
 use crate::decode::{neighbour_fields, FlowFieldData};
 use crate::draw::{CompLayerDraw, DrawSource};
+use lumit_core::fx::temporal::FlowWant;
 
 impl Realiser<'_> {
     pub(super) fn decoded_field(

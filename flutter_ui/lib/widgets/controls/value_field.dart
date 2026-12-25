@@ -28,23 +28,14 @@ import 'text_field.dart' show TextFieldGestures;
 import 'value_arithmetic.dart';
 
 /// The **modifier ladder** a value scrub runs on, coarsest first — the study's
-/// four rungs (`notes-editor-ux.md` §3, docs/impl
-/// /timeline-interaction.md polish 27), which are After Effects' own two with
-/// a finer one under them: `Shift` ×10, nothing held ×1, `Ctrl` ×0.1, `Alt`
-/// ×0.01.
-///
-/// Ordered, because the list is both the arithmetic and the chip's drawing:
-/// [ScrubLadder] boxes whichever rung [scrubFactor] is answering.
+/// four rungs (`notes-editor-ux.md` §3): `Shift` ×10, nothing held ×1, `Ctrl`
+/// ×0.1, `Alt` ×0.01. Ordered, because the list is both the arithmetic and the
+/// chip's drawing.
 const List<double> scrubLadder = [10, 1, 0.1, 0.01];
 
-/// How much a scrub tick is worth right now, from the modifier keys — the
-/// [scrubLadder]'s four rungs. Sampled inside the drag handler on every
-/// update, so pressing or releasing a modifier mid-drag takes effect at once.
-///
-/// Coarse beats fine where two are held at once: `Shift` first, then `Alt`,
-/// then `Ctrl`. A ladder needs one answer, and the one the hand meant is the
-/// one it pressed on purpose — which, with two held, cannot be told apart, so
-/// the order is fixed here rather than guessed.
+/// How much a scrub tick is worth right now, sampled inside the drag handler on
+/// every update, so pressing or releasing a modifier mid-drag takes effect at
+/// once. Where two are held: `Shift` first, then `Alt`, then `Ctrl`.
 double scrubFactor() => HardwareKeyboard.instance.isShiftPressed
     ? 10
     : HardwareKeyboard.instance.isAltPressed
@@ -53,14 +44,8 @@ double scrubFactor() => HardwareKeyboard.instance.isShiftPressed
             ? 0.1
             : 1;
 
-/// The floating **sensitivity ladder** shown while a value scrub runs (polish
-/// 27, study §3): all four rungs at once, the one in force boxed, so the
-/// modifier that makes a drag fine is learned by using the field rather than
-/// by reading the manual.
-///
-/// Transient and local (P1): [DragValueField] puts it up on the pointer's way
-/// down and takes it down on release, and the resting panel keeps every pixel
-/// it had.
+/// The floating **sensitivity ladder** shown while a value scrub runs: all four
+/// rungs at once, the one in force boxed.
 class ScrubLadder extends StatelessWidget {
   final double factor;
 
@@ -118,16 +103,11 @@ class ValueEditorFocusNode extends FocusNode {
   ValueEditorFocusNode({required this.leave, super.onKeyEvent});
 }
 
-/// A value well's height in a panel: **20** (docs/15 §12A.6). Fixed
-/// rather than grown from the number inside it, because the mockups' heights
-/// are canonical and a well that measured its own font drifted with the face.
-/// Dialog wells are 22 and set their own; they do not come through here yet.
+/// A value well's height in a panel (docs/15 §12A.6). Fixed rather than grown
+/// from the number inside it, so it does not drift with the face.
 const double wellHeight = 20;
 
-/// The number inside a well: **11px mono**, the size the approved mockups
-/// compute for every `.well` they draw (§7.1's mono row). It had been
-/// 13, which is a size the mockups use nowhere and which crowded the well's
-/// 20 from the inside.
+/// The number inside a well: **11px mono** (§7.1's mono row).
 const double wellTextSize = 11;
 
 /// The number on a **bar**, where the drawing gives it no well: 10px mono, the
@@ -199,12 +179,6 @@ class _WellOrder extends ReadingOrderTraversalPolicy {
 /// The **value well** (docs/15-DESIGN.md §2.1/§3.1): drag horizontally
 /// to adjust, click to type, right-click for Reset / Copy / Paste.
 ///
-/// In plain terms, a number you can edit is drawn as a *recess* rather than as
-/// a raised box: the sunk surface, darker than the panel around it, inside an
-/// ink ring. The well is what says "editable". The number itself is mono at
-/// [wellTextSize]. The ring firms under the pointer and while it is dragged,
-/// and the number takes `animated` when the property is keyed ([keyed]).
-///
 /// [resetTo] is the field's known default — Reset appears only when a call site
 /// supplies one.
 class DragValueField extends StatefulWidget {
@@ -226,18 +200,11 @@ class DragValueField extends StatefulWidget {
   final num? resetTo;
   final bool doubleTapReset;
 
-  /// Whether a positive value is shown with its `+`.
-  ///
-  /// For a field whose zero is a *middle* rather than a floor — the Viewer's
-  /// exposure in stops, which reads `+1.4` and `-2.3` — so the sign is
-  /// part of the reading and the number does not appear to jump width when it
-  /// crosses zero. Display only: what is typed, copied and pasted is the plain
-  /// number, and `+1.4` parses as readily as `1.4`.
+  /// Whether a positive value is shown with its `+`, for a field whose zero is
+  /// a *middle* rather than a floor. Display only: what is typed, copied and
+  /// pasted is the plain number.
   final bool signed;
 
-  /// The property this well edits has keyframes on it, so the number rests in
-  /// `animated` rather than `text_primary` (§3.1). A live drag still wins: a
-  /// value in hand is `accent` whether or not it is keyed.
   final bool keyed;
 
   /// The well's own fill, for the rare ground `surface0` cannot sit on. It is
@@ -247,16 +214,8 @@ class DragValueField extends StatefulWidget {
 
   /// Drawn **bare**: no inset, no hairline, the number alone at a bar's own
   /// 10px in `text_secondary`.
-  ///
-  /// One caller, and it is a measurement rather than a taste: the approved
-  /// Viewer drawing sets the exposure as a plain `.mono` span on the bottom
-  /// bar, with no background and no border, where every other editable number
-  /// in the application rests in a well. A 20px well in a 22px bar would leave
-  /// a pixel of ground above and below it and read as the bar's own edge.
-  /// Everything else about the field is unchanged — the scrub, the modifier
-  /// ladder, click-to-type, the context menu — and the drag and focus colours
-  /// still speak, through the number rather than through an edge it has not
-  /// got.
+  /// A 20px well in a 22px bar would leave a pixel of ground above and below it
+  /// and read as the bar's own edge.
   final bool bare;
   final ValueChanged<num> onChanged;
 
@@ -390,14 +349,9 @@ class _DragValueFieldState extends State<DragValueField>
   late final FocusNode _focus =
       ValueEditorFocusNode(leave: _leave, onKeyEvent: _onEditorKey);
 
-  /// The floating [ScrubLadder], up only while a drag runs (polish 27).
-  ///
-  /// An overlay entry rather than a child of this field: the chip is bigger
-  /// than the well it belongs to and every well in the application sits in a
-  /// row that would either clip it or make room for it, and making room is a
-  /// resting-state change (P1). Placed from the field's rect taken once at the
-  /// down — a field does not move while it is being scrubbed — so a pointer
-  /// move costs the overlay nothing.
+  /// The floating [ScrubLadder], up only while a drag runs. An overlay entry
+  /// rather than a child of this field: the chip is bigger than the well, and
+  /// the row it sits in would either clip it or make room for it.
   OverlayEntry? _ladder;
 
   /// Which rung is boxed, read afresh whenever a modifier goes down or up.
@@ -720,23 +674,22 @@ class _DragValueFieldState extends State<DragValueField>
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (widget.resetTo != null) ...[
-                  MenuRow(
-                    enabled: !_atDefault,
-                    onPressed: () {
-                      done();
-                      _reset();
-                    },
-                    child: MenuLabel(l10n.reset, enabled: !_atDefault),
-                  ),
+                  commandRow(
+                      l10n.reset,
+                      _atDefault
+                          ? null
+                          : () => _edit(
+                              true,
+                              () => widget.onChanged(widget.resetTo!
+                                  .clamp(widget.min, widget.max))),
+                      done),
                   const MenuDivider(),
                 ],
-                MenuRow(
-                  onPressed: () {
-                    done();
-                    Clipboard.setData(ClipboardData(text: _plain(widget.value)));
-                  },
-                  child: MenuLabel(l10n.paramMenuCopyValue),
-                ),
+                commandRow(
+                    l10n.paramMenuCopyValue,
+                    () => Clipboard.setData(
+                        ClipboardData(text: _plain(widget.value))),
+                    done),
                 MenuRow(
                   enabled: pasted != null,
                   onPressed: () {
@@ -804,11 +757,8 @@ class _DragValueFieldState extends State<DragValueField>
     final m = t.m;
     if (_editing) {
       // **The editor is the resting face, with a caret in it.** Same box, same
-      // padding, same border, same type, same right-hand anchor — because
-      // anything else moves the number under the pointer that just clicked it,
-      // which the owner read as jarring and was right to. It used to be a
-      // fixed 72-wide box with the text against its *left* edge, so clicking
-      // a well both resized the box and threw the digits across it.
+      // padding, same border, same type, same right-hand anchor, because
+      // anything else moves the number under the pointer that just clicked it.
       return Shake(
         count: _refusals,
         child: SizedBox(
@@ -823,27 +773,19 @@ class _DragValueFieldState extends State<DragValueField>
             _refused ? WidgetState.error : WidgetState.focused
           }, style: widget.bare ? PartStyle.none : m.part(context, 'well')),
           // The selection gestures, so a press puts the caret down and a drag
-          // highlights — without this the editor took keys but a drag over the
-          // text selected nothing. The I-beam says it can be typed in, and a
-          // right-click opens the same menu every field has.
+          // highlights.
           child: MouseRegion(
             cursor: SystemMouseCursors.text,
             child: _gestures.buildGestureDetector(
             child: Padding(
               // The resting face's 6 of padding **plus its 1px edge**: a
               // `Container`'s decoration insets its child by the border it
-              // draws and a `DecoratedBox` does not, so the 7 here is what
-              // puts the two readings on exactly the same pixel.
+              // draws and a `DecoratedBox` does not.
               padding: const EdgeInsets.symmetric(horizontal: 7),
               // **Centred down the well, exactly as the resting reading is.**
               // The well hands its child a tight height, and an `EditableText`
-              // given one lays its line out at the *top* of it — so the digits
-              // rose four and a half pixels the moment the editor opened, on
-              // top of not moving sideways. The `Expanded` keeps the full
-              // width, which is what the right-hand anchor needs; the `Center`
-              // gives the line its natural height and puts it down the middle.
-              // The unit stays beside the digits, so the number still says
-              // what it counts and does not move when the editor opens.
+              // given one lays its line out at the *top* of it. The `Expanded`
+              // keeps the full width, which is what the right-hand anchor needs.
               child: Center(
                 child: Row(children: [
                   Expanded(
@@ -851,15 +793,10 @@ class _DragValueFieldState extends State<DragValueField>
                       key: textFieldKey,
                       controller: _controller,
                       focusNode: _focus,
-                      // Mono while focused too, so the number keeps its width
-                      // between reading it and typing over it (§7.1), and the
-                      // same size as the resting number, so nothing reflows on
-                      // the click.
+                      // Mono while focused too, and the same size as the resting
+                      // number, so nothing reflows on the click (§7.1).
                       style: _valueStyle(t).copyWith(color: t.textPrimary),
-                      // The resting face is right-anchored, so the editor is
-                      // too: the digits stay where they were even though the
-                      // reading loses its sign on the way into the
-                      // field.
+                      // The resting face is right-anchored, so the editor is too.
                       textAlign: TextAlign.right,
                       // A number reads left to right in every language.
                       textDirection: TextDirection.ltr,
@@ -911,11 +848,8 @@ class _DragValueFieldState extends State<DragValueField>
       onFocusChange: (has) {
         setState(() => _focused = has);
         // **Tab arrives ready to type** (§12A.3). The only way this box
-        // takes focus is keyboard traversal — a click opens the editor
-        // directly — and a value well reached by Tab is one about to be
-        // retyped, so it opens its editor at once. `_beginEdit` is the call
-        // that already selects the whole value, which is the half the owner
-        // read as missing: the hop worked, the first keystroke appended.
+        // takes focus is keyboard traversal: a click opens the editor
+        // directly.
         if (has && !_editing) _beginEdit();
       },
       mouseCursor: SystemMouseCursors.resizeLeftRight,
@@ -990,10 +924,8 @@ class _DragValueFieldState extends State<DragValueField>
           } else {
             // Never crossed one speed-increment: nothing was ticked, so the
             // press was a click that wobbled a few pixels, not a scrub. It
-            // cancels as a drag — and then does what the click meant, which
-            // is open the editor. Before this, a click that moved
-            // at all did nothing, and value boxes felt like they swallowed
-            // clicks.
+            // cancels as a drag, and then does what the click meant, which
+            // is open the editor.
             _staged.cancel();
             _closeGroup();
             widget.onDragCancel?.call();
@@ -1027,9 +959,7 @@ class _DragValueFieldState extends State<DragValueField>
           child: Align(
             alignment: Alignment.centerRight,
             widthFactor: 1,
-            // A number too long for its box is drawn smaller, on one line. It
-            // used to wrap, and a ten-digit seed lost its last digit to a
-            // second line the box cut off.
+            // A number too long for its box is drawn smaller, on one line.
             child: FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerRight,

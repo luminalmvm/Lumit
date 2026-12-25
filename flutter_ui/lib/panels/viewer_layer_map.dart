@@ -1,27 +1,6 @@
-// The layer↔screen transform the Viewer gizmo shares — a pure, unit-tested port
-// of the egui `LayerMap` (crates/lumit-ui/src/shell/timeline/mod.rs:30-85), the
-// mapping the egui mask / anchor / shape / pen overlays all build through.
-//
-// In plain terms: a layer sits in the composition with a position, an anchor
-// point, a scale and a rotation. To draw a handle on screen we have to push a
-// point of the layer through that transform and then through the Viewer's own
-// fit/zoom placement; to turn a mouse position back into a layer coordinate we
-// run the whole thing in reverse. This module holds exactly those two maps and
-// nothing else, so the gizmo widget stays free of trigonometry and the maths
-// can be checked against hand-computed cases without a widget tree.
-//
-// Grounding (egui `LayerMap`):
-//   to_screen(p):  d = (p - anchor) * scale
-//                  r = rotate(d, rot)
-//                  screen = origin + (position + r) * viewScale
-//   layer_of(s):   c = (s - origin) / viewScale
-//                  d = c - position
-//                  r = rotate(d, -rot)       (inverse rotation)
-//                  layer = r / scale + anchor
-// `origin` is the fitted picture's top-left; `viewScale` converts comp pixels to
-// screen pixels (the fitted rect's width / the comp's pixel width). `scale` is a
-// factor (the transform stores a percentage, so the caller divides by 100), and
-// egui floors it at 1e-6 so the inverse never divides by zero.
+// The layer↔screen transform the Viewer gizmo shares, pure and unit-tested, so
+// the gizmo widget stays free of trigonometry and the maths can be checked
+// against hand-computed cases without a widget tree.
 
 import 'dart:math' as math;
 import 'dart:ui' show Offset;
@@ -31,10 +10,8 @@ import 'package:flutter/widgets.dart' show Matrix4;
 /// A scale factor that can be flipped but never vanishes.
 ///
 /// **Negative scale is a real value**: dragging a handle past the anchor turns
-/// the layer over, which is how every editor mirrors a layer, and the map used
-/// to floor the factor at a hair above zero — so a layer could be squashed to
-/// nothing and never turned over. Only *zero* is barred, because the inverse
-/// map divides by it; the sign is kept.
+/// the layer over, which is how every editor mirrors a layer. Only *zero* is
+/// barred, because the inverse map divides by it; the sign is kept.
 double nonZeroScale(double factor) {
   const smallest = 1e-6;
   if (factor.abs() >= smallest) return factor;
@@ -102,8 +79,7 @@ class ViewerLayerMap {
 
   /// Build the map from the layer's evaluated transform values (as the snapshot
   /// reads them back): [scaleXPercent]/[scaleYPercent] are percentages (100 =
-  /// full), [rotationDegrees] is in degrees, matching the engine's storage and
-  /// egui's `LayerMap::of`.
+  /// full), [rotationDegrees] is in degrees, matching the engine's storage.
   factory ViewerLayerMap.of({
     required double positionX,
     required double positionY,
@@ -560,11 +536,10 @@ Offset _dehom(List<double> inv, Offset c) {
 }
 
 /// The pan-behind position a moved anchor implies, so the layer stays visually
-/// fixed while its origin slides — a port of egui's
-/// `app_state::pan_behind_position` (the maths `anchor_overlay` commits): the
-/// anchor delta is scaled and rotated exactly as a layer point would be, then
-/// added to the current position. [scaleXPercent]/[scaleYPercent] are
-/// percentages; [rotationDegrees] is in degrees.
+/// fixed while its origin slides: the anchor delta is scaled and rotated
+/// exactly as a layer point would be, then added to the current position.
+/// [scaleXPercent]/[scaleYPercent] are percentages; [rotationDegrees] is in
+/// degrees.
 Offset panBehindPosition({
   required Offset oldAnchor,
   required Offset newAnchor,

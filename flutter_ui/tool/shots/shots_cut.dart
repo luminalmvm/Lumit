@@ -1,14 +1,12 @@
 // Manual screenshots, sweep: the Cut workspace on a staged cut.
 //
-// cut-workspace · cut-timeline · cut-dissolve-before · cut-dissolve-middle ·
-// cut-dissolve-after · cut-source-view
+// cut-workspace · cut-timeline
 //
 // Staged rather than opened from a project: a main track cut from the source
 // view with its linked sound under it, a title dissolved in over the first
 // clip, a second picture track with one clip turned into a composition, and a
 // music track. The fixtures are the ones every other sweep uses plus Talk.mp4,
-// a short test picture with a tone, and Plate.mp4, eight seconds of one flat
-// colour, both made with ffmpeg beside them.
+// a short test picture with a tone, made with ffmpeg beside them.
 //
 //   cargo build -p lumit_bridge
 //   cd flutter_ui
@@ -20,7 +18,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
-import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';

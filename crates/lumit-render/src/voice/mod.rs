@@ -16,9 +16,6 @@
 //! background do. Installing moves the addons folder's generation, so the
 //! next bake finds the pack without a restart.
 //!
-//! [`voices`] is the one call into the model, so it could move to an analysis
-//! step and a sidecar without the effect noticing.
-//!
 //! # Thread role and contract
 //!
 //! The bake's thread: an export's, or the mixer's plan worker. The model is

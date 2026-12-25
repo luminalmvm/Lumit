@@ -44,11 +44,9 @@ double viewerStripHeightFor(LumitTheme t) =>
 /// The room either end of a strip under the shape: a capsule's end inset on a
 /// Lantern pill, the drawing's 10 elsewhere.
 ///
-/// It was the concentric 4 the picker faces take above and below, which is
-/// right for a face and wrong for what actually stands at the ends: the
-/// panel's name at the left and a reading at the right, both words, and a
-/// word 4 from the end of a capsule is sitting in its curve (owner, desk
-/// test).
+/// What stands at the ends is words — the panel's name at the left and a
+/// reading at the right — and a word 4 from the end of a capsule is sitting in
+/// its curve.
 double viewerStripPaddingFor(LumitTheme t) =>
     t.tokens.roomed ? ShapeTokens.capsuleEnd : viewerStripPadding;
 
@@ -118,8 +116,6 @@ Widget viewerBarGapBox(double glyphGap) =>
 
 const double viewerTransportPillHeight = 26;
 
-/// The strip's own ground: `surface_2` welded to the panel edge under Sharp,
-/// and a tile of its own — rounded, outlined, shadowed — under Round.
 Widget viewerTitle(LumitTheme t, Widget word) =>
     t.m.currentMark != CurrentMark.underline
         ? word
@@ -139,6 +135,8 @@ Widget viewerTitle(LumitTheme t, Widget word) =>
             ),
           );
 
+/// The strip's own ground: `surface_2` welded to the panel edge under Sharp,
+/// and a tile of its own — rounded, outlined, shadowed — under Round.
 BoxDecoration viewerStripDecoration(LumitTheme t, bool detached) =>
     BoxDecoration(
       color: t.m.panel,
@@ -460,12 +458,10 @@ class ViewerSpeedPicker extends StatelessWidget {
 
 /// **How good the preview is** — the header's middle picker.
 ///
-/// It carries two answers that used to sit apart: the preview resolution
-/// (docs/07 §2.2 item 2), whose name the closed face reads, and the playback
-/// behaviour, whose button the drawing takes off the bar. They belong in one
-/// menu because they are one question — how much quality this preview is
-/// allowed to spend — and asking it in two places was how a soft picture and a
-/// slow transport came to look like two unrelated faults.
+/// It carries the preview resolution (docs/07 §2.2 item 2), whose name the
+/// closed face reads, and the playback behaviour. They belong in one menu
+/// because they are one question — how much quality this preview is allowed to
+/// spend.
 class _QualityDropdown extends StatelessWidget {
   /// The view whose tier this shows: a 3D viewport keeps its own.
   final int? viewId;
@@ -579,10 +575,6 @@ Widget _menuHeading(LumitTheme t, String text) => Padding(
 /// one leaves the picture on the built-in transform, so the face says the
 /// config is not in force and the menu carries the reason in one quiet line, in
 /// the same words the Project settings row uses.
-///
-/// It was a read-only badge at the right-hand end of the bar until the drawing
-/// made it a picker; the tone map came with it, off a bar seat the drawing does
-/// not have and into the menu of the transform it lives inside.
 class _ColourDropdown extends StatelessWidget {
   final ViewerLook look;
   final bool showToneMap;

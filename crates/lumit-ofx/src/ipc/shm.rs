@@ -235,16 +235,9 @@ impl Ring {
             slot_bytes,
         };
         let mut options = OpenOptions::new();
-        // `create_new`, not `create` + `truncate`.
-        //
-        // In plain terms: the ring is a real file in the temporary directory,
-        // and the old code would open whatever was already at that path and
-        // truncate it. With the old predictable names — the host's process id
-        // and a counter — another program could work the path out and put
-        // something there first, including a symbolic link, and the truncate
-        // would land wherever the link pointed. Refusing a path that already
-        // exists costs nothing (the name is 128 random bits, so it never does)
-        // and turns that into an error instead.
+        // `create_new`, not `create` + `truncate`: another program could put
+        // something at this path first, including a symbolic link, and the
+        // truncate would land wherever the link pointed.
         options.read(true).write(true).create_new(true);
         // FILE_FLAG_DELETE_ON_CLOSE. The broker still opens the file by name
         // while this handle is open; std's default share mode allows that.
@@ -279,20 +272,11 @@ impl Ring {
     /// Take the ring's file out of the directory, now that the broker has it
     /// mapped. Unix only, and a no-op everywhere else.
     ///
-    /// # In plain terms
-    ///
-    /// A Unix mapping is of the *file*, not of its name: once both processes
-    /// have called `mmap`, the name in `/tmp` is doing nothing but letting
-    /// other programs find it. Removing it at that point leaves the ring
-    /// working perfectly in both processes, makes it impossible for a third to
-    /// open it by name, and — this is the part that matters most in practice —
-    /// has the kernel reclaim the space the moment the last of the two exits.
-    /// Half a gigabyte per broker used to survive a crash, a `kill -9`, or a
-    /// power cut, because the only thing that removed it was a destructor.
-    ///
-    /// Windows is the other way round: a mapped file cannot be unlinked at all,
-    /// which is why the handle carries `FILE_FLAG_DELETE_ON_CLOSE` instead and
-    /// the operating system does the same job on process exit.
+    /// A Unix mapping is of the *file*, not of its name: removing the name leaves
+    /// the ring working in both processes, and has the kernel reclaim the space the
+    /// moment the last of the two exits, a crash or a `kill -9` included. Windows is
+    /// the other way round: a mapped file cannot be unlinked at all, which is why
+    /// the handle carries `FILE_FLAG_DELETE_ON_CLOSE` instead.
     ///
     /// Called by the host when the broker says [`RingOpened`] — never before,
     /// or the broker would be opening a name that has gone.

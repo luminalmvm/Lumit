@@ -13,7 +13,6 @@ mod reshape;
 
 pub const CELL_BYTES: u64 = 88;
 const GROW_BY: i32 = 16;
-pub const DETAIL_CELLS: [u32; 4] = [64, 128, 200, 320];
 pub const PRESS_CYCLES: u32 = 2;
 
 const AIR_BYTES: u64 = 16;

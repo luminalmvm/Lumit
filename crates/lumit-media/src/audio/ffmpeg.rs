@@ -238,7 +238,6 @@ pub(super) fn convert_samples(
         .map_err(|e| MediaError::Ffmpeg(e.to_string()))
 }
 
-/// The two raw-pointer touches in audio decode, kept small and auditable.
 /// Returns an error rather than dereferencing a null plane pointer — a
 /// defensive check against exotic sample formats/channel layouts where the
 /// resampler could in principle leave a plane unset.
@@ -267,9 +266,6 @@ pub(super) fn plane_slice<'a>(ptr: *const u8, len: usize) -> Result<&'a [u8], Me
 /// and distorted. FFmpeg scales the fold-down back by itself for whole-number
 /// samples and not for the floats Lumit asks for, so it is asked to here.
 /// A stereo source has nothing folded into it and is not changed.
-///
-/// Wrapped so the unsafety is one auditable function, as the two beside it
-/// are.
 #[allow(unsafe_code)]
 fn cap_downmix(swr: &mut SwrContext) -> Result<(), MediaError> {
     // SAFETY: `swr` is a live `SwrContext`, whose first field is its

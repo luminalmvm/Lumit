@@ -1,11 +1,8 @@
 //! Audio spectrum: a layer's sound drawn as bars, a line, a ring of bars or a
 //! waveform.
 //!
-//! **In plain terms.** The sound around the frame is measured into a row of
-//! numbers, one per band, and those numbers become geometry: a bar for each band
-//! along a line, a drawn mask or a circle, or one line through the tips.
-//! Waveform reads the raw samples instead of measuring them. Every piece gets
-//! its colours here, on the host, so both render paths draw the same numbers.
+//! Every piece gets its colours here, on the host, so both render paths draw the
+//! same numbers.
 //!
 //! The sound can't reach an effect's own row (a frame's reading is too long a
 //! list to sit in the bag), so the host reads it and hands it over beside the op
@@ -45,11 +42,9 @@ pub const SHAPE_LINE: u32 = 1;
 pub const SHAPE_RING: u32 = 2;
 pub const SHAPE_WAVEFORM: u32 = 3;
 
-pub const SPAN_AROUND: u32 = 0;
 pub const SPAN_WHOLE: u32 = 1;
 pub const SPAN_BETWEEN: u32 = 2;
 
-pub const CHANNEL_BOTH: u32 = 0;
 pub const CHANNEL_LEFT: u32 = 1;
 pub const CHANNEL_RIGHT: u32 = 2;
 
@@ -197,15 +192,12 @@ pub struct AudioSpectrum {
     #[slider(label = "From x", min = 0.0, max = 3840.0, default = 360.0, unit = Px)]
     pub from_x: f32,
 
-    /// px@comp.
     #[slider(label = "From y", min = 0.0, max = 2160.0, default = 540.0, unit = Px)]
     pub from_y: f32,
 
-    /// px@comp.
     #[slider(label = "To x", min = 0.0, max = 3840.0, default = 1560.0, unit = Px)]
     pub to_x: f32,
 
-    /// px@comp.
     #[slider(label = "To y", min = 0.0, max = 2160.0, default = 540.0, unit = Px)]
     pub to_y: f32,
 

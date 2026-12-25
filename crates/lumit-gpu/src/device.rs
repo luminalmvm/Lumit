@@ -544,6 +544,7 @@ pub fn read_buffer<T: bytemuck::Pod>(
         });
         ctx.device.poll(wgpu::Maintain::Wait);
         rx.recv().ok()?.ok()?;
+        ctx.readable().ok()?;
         let out = bytemuck::cast_slice(&slice.get_mapped_range()).to_vec();
         buffer.unmap();
         Some(out)
@@ -775,4 +776,13 @@ fn leave_for_the_page(view: u32, bitmap: wasm_bindgen::JsValue) {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn hardware_adapter_ready() -> bool {
     engine_adapter().is_ok_and(|adapter| !matches!(adapter.get_info().device_type, wgpu::DeviceType::Cpu | wgpu::DeviceType::Other))
+}
+
+impl crate::GpuContext {
+    pub fn readable(&self) -> Result<(), crate::GpuError> {
+        if self.device_lost() {
+            return Err(crate::GpuError::Readback("the graphics device was lost".into()));
+        }
+        Ok(())
+    }
 }

@@ -8,12 +8,6 @@
 // the library's themes folder, and the same file can be posted, put in a repo,
 // or carried to another machine.
 //
-// **The file is a small, readable JSON document**: a marker saying what it is, a
-// version, the theme's name, its light-or-dark base, and the colours as
-// `#rrggbb`. Readable because a theme is a thing people tinker with — the same
-// reasoning that put hex rather than numbers in the workspace file. The colours
-// are exactly `CustomTheme.toJson`'s, so the two forms never drift apart.
-//
 // **Reading is forgiving in one direction and strict in the other.** A file
 // carrying colour keys this build has never heard of loads fine (they are
 // ignored, and `applyTokens` takes the rest from the base), and so does one
@@ -42,11 +36,6 @@ const String themeFileExtension = 'lumtheme';
 /// What the file says it is. Checked on read, so a stray `.json` renamed to
 /// `.lumtheme` is refused rather than half-loaded.
 const String themeFileFormat = 'lumit-theme';
-
-/// The document version. Bumped only if the *shape* changes — adding colours
-/// does not, because unknown keys are already ignored and missing ones already
-/// fall back to the base.
-const int themeFileVersion = 1;
 
 String encodeThemeFile(CustomTheme theme) {
   final base = theme.baseScheme.build();

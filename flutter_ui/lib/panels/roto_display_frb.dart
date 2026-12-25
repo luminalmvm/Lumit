@@ -7,14 +7,10 @@
 // again, and how much of the shot the matte actually covers. When it cannot be
 // done, it says why, calmly, and nothing about the shot has changed.
 //
-// **The words are separable from the row.** [rotoStatusSentence] and
-// [rotoFailureSentence] are free functions so what a status *says* can be
-// asserted directly: that is a decision about wording, and testing it through a
-// mounted widget would be testing the mounting. [RotoDisplayFrb] is the row
-// itself — the span bar, the sentence, and the base frame with the one
-// button that moves it. The buttons above it are the effect's own Action rows
-// (`ParamKind::Action`), drawn by the ordinary parameter row; the scribbling is
-// the Viewer's (`panels/viewer_roto.dart`).
+// [RotoDisplayFrb] is the row itself — the span bar, the sentence, and the base
+// frame with the one button that moves it. The buttons above it are the
+// effect's own Action rows (`ParamKind::Action`), drawn by the ordinary
+// parameter row; the scribbling is the Viewer's (`panels/viewer_roto.dart`).
 
 import 'dart:async';
 
@@ -54,10 +50,6 @@ String rotoFailureSentence(BridgeRotoFailure failure) => switch (failure) {
     };
 
 /// The sentence for one reading of the propagation.
-///
-/// Pulled out of any widget so it can be asserted directly: what a status
-/// *says* is a decision about wording, and testing it through a mounted widget
-/// would be testing the mounting.
 String rotoStatusSentence(BridgeRotoStatus? status) {
   if (status == null) return '';
   switch (status.stage) {
@@ -145,9 +137,7 @@ class RotoDisplayFrb extends StatefulWidget {
   final int pressed;
 
   /// Where the reading comes from. The engine's own answer by default; a test
-  /// hands one in, which is the seam the two tracking displays already are — a
-  /// propagation cannot be produced from Dart, so what this side *does* with one
-  /// is asserted by handing one over.
+  /// hands one in, because a propagation cannot be produced from Dart.
   final BridgeRotoStatus Function()? fetch;
 
   const RotoDisplayFrb({

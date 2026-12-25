@@ -34,7 +34,7 @@ section below, and when the release note is written the lines move into it.
 - Lens flare draws each lens at its real width, where it was twice as wide, so existing flares look different. Ghosts change size and shape, and some lenses are dimmer near the edge of the frame. A lens you duplicate or import also keeps the f-stop of the lens it came from. For the old look, duplicate the lens and keep its name, double every **Diameter**, and set the **F-stop** to the copy's lowest. If the flare was stopped down, raise the copy's F-stop from there in the same proportion.
 - Lens dirt lights its specks from the picture close by and gives each disc the colour of that light. With **Ignore camera lens** off, its discs also take the number of blades, roundness and rotation of the lens. Its look changes in existing projects.
 - Glass mirrors what lies around it in its rounded edge, so its edges look different.
-- Depth of field pro spreads its samples differently, so grain in a strong blur can move.
+- Depth of field pro is smooth where the blur is slight, where it was grainy, and grain in a strong blur can move.
 - Depth of field's out-of-focus lights have smooth edges, where they were stepped, and its blur grows from nothing as things leave focus, where it jumped in at one pixel. Most blurs also draw faster, and existing ones can look slightly different.
 - Blurs fade all the way out, where the blur of a very bright light ended in a faint square edge. Anything that blurs, such as Blur, Drop shadow, Shadow/highlight and Colour correction, can look slightly softer round bright lights.
 - Glow is even at the edge of the frame at every Radius, where a light touching the edge could glow brighter or dimmer there as Radius changed. A very wide halo with **Falloff** on, and Energy line's, no longer gathers extra light in the corners.
@@ -72,6 +72,7 @@ section below, and when the release note is written the lines move into it.
 - Voronoi, Stripes, Woodgrain, Wave pattern, Bend, Sphere, Cylinder and the gradient textures have smooth edges, where they were jagged.
 - Lighting's long shadows are smooth. Inner shadow at a large Size reaches in from every edge of a layer that fills the frame, where it missed the top and bottom.
 - Hatch, Contours and DisplaceX draw properly in an 8-bit project, where their lines and edges broke up.
+- Glass, and DisplaceX with Map softness, draw smoothly at strong settings in a 16-bit project, where fine detail broke up.
 - A Precomp layer with a mask and motion blur moves its mask with it, where the mask stayed still while the layer blurred.
 - Shapes and text in a composition that Time loop draws at another moment stay sharp when it's shown larger than its own size.
 - A new Particulate is drawn flat on its layer, where it started in the composition's 3D space. For particles in a scene, choose **Layer ▸ New ▸ Particles**. Switching **Composition camera** on hides the layer's own picture, and **Composite on original** shows it again.
@@ -112,3 +113,11 @@ section below, and when the release note is written the lines move into it.
 - 3D models made in centimetres, as Mixamo and Maya save them, are shaded smoothly, where they looked faceted. A grey bump picture on an OBJ or FBX model is read as height, where it shaded black. A Mixamo character starts on a take that moves.
 - The long tails and thick outlines of script letters are drawn whole, where they were cut off at the layer's edge. A pasted tab is a space, where it drew an empty box.
 - Blur and other picture effects on a layer in a nested composition no longer leave a short gap in its sound, so effects that follow that sound, such as Audio spectrum, can move slightly differently.
+- A puppet bent past its own layer shows the whole bend, where it was cut off in a straight line. A bent Solid has clean edges, where they were blurred steps.
+- Tile with its centre or output size between whole pixels keeps the picture sharp and where it was, where it moved by half a pixel.
+- Film with a slide stock and Colour off shows its grain over the picture, where the picture was lost in coloured noise.
+- A layer, group, clip or template that is sped up, slowed or reversed shows each cut inside it on the right frame, where some came a frame late.
+- Posterize time, Timewarp and Optical flow slow motion with a rate of 23.976, 29.97 or 59.94 show the right frame, where they could be a frame late. So do expressions that use `posterizeTime` or `timeToFrames`.
+- A clip in the Cut timeline whose file is missing shows colour bars, as a layer does, where it showed nothing.
+- Mesh warp keeps its shape when Rows or Columns has an expression, where it went flat, so a layer set up that way is bent again.
+- A baked Particulate or Smoke and fire with an expression on it, or hitting a layer placed by one, needs baking again.

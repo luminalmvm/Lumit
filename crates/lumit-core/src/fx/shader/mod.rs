@@ -215,6 +215,7 @@ pub struct ShaderField {
     /// by any one of its terms. Empty is always. The panel greys the rows
     /// otherwise; the shader is not told.
     pub enabled_if: &'static [&'static [RowTerm]],
+    pub reads_input: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -735,6 +736,19 @@ impl ShaderProgram {
             }
         }
         out
+    }
+
+    #[must_use]
+    pub fn reads_input(&self, p: Params<'_>) -> bool {
+        self.fields.iter().all(|f| {
+            let id = ParamId::new(self.field_id(f, 0));
+            let kind = f.params.first().map(|r| r.kind);
+            f.reads_input.is_none_or(|on| match kind {
+                Some(ParamKind::Choice { .. }) => p.choice(id, f.default[0] as u32) == on,
+                Some(ParamKind::Bool { .. }) => u32::from(p.bool(id, f.default[0] != 0.0)) == on,
+                _ => p.float(id, f.default[0] as f32) > on as f32,
+            })
+        })
     }
 
     /// The id of a field's n-th row, falling back to the field's own name for a

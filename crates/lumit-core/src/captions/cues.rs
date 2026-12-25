@@ -12,10 +12,6 @@
 //! Pure, and on any clock: the words' times can be a footage item's source
 //! time, a layer's time or a composition's, and the captions come back on the
 //! same one. Cut's transcript export calls this too.
-//!
-//! # Thread role and contract
-//!
-//! Pure functions over borrowed words. No IO, no clocks, no threads.
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -464,11 +460,6 @@ fn group(words: &[CueWord], limits: &Limits) -> Vec<(usize, usize)> {
                 from[end] = start;
             }
         }
-        if best[end].is_infinite() {
-            // Nothing fits, which only a single word can cause. It goes alone.
-            best[end] = best[end - 1] + 1.0;
-            from[end] = end - 1;
-        }
     }
     let mut out = Vec::new();
     let mut end = n;
@@ -570,9 +561,6 @@ fn score(words: &[CueWord], cuts: &[usize], per_line: usize) -> f64 {
     let mut lengths = Vec::with_capacity(cuts.len() + 1);
     let mut from = 0;
     for &at in cuts.iter().chain(std::iter::once(&words.len())) {
-        if at <= from {
-            return f64::INFINITY;
-        }
         let length = width(&words[from..at]);
         if length > per_line && at - from > 1 {
             return f64::INFINITY;

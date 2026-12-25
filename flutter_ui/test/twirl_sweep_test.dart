@@ -32,8 +32,10 @@ void main() {
                       child: StatefulBuilder(
                         builder: (context, setState) => RowMarquee(
                           scroll: scroll,
-                          onStart: (_) => boxes++, onCancel: () {},
-                          onSelect: (_, __) {},
+                          onStart: (_) => boxes++,
+                          onCancel: () => dropped++,
+                          onEnd: () => ended++,
+                          onSelect: (_, __) => picks++,
                           child: ListView(
                             controller: scroll,
                             children: [

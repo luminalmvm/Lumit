@@ -25,6 +25,7 @@ import '../state/caption_tracks.dart';
 import 'copy_ends.dart';
 import 'timeline_captions_frb.dart' show CaptionMarksPainter;
 import 'timeline_clip.dart' show BarMarksPainter, clipKeyHeader;
+import 'timeline_bar_trim.dart';
 import 'timeline_extras_frb.dart';
 import 'graph_maths.dart' show rationalSeconds;
 import 'layer_fold_frb.dart';
@@ -69,10 +70,8 @@ BarGrab barGrabAt(double dx, double width) {
 class BarDragPreview {
   final String layerId;
 
-  /// Every layer the drag carries: [layerId] alone for a trim or a
-  /// single-layer move, the whole unlocked selection when a move drag starts
-  /// on a selected bar. Each travels by the same three deltas, because only a
-  /// move is ever plural and a move's three deltas are one number.
+  /// Every layer the drag carries: [layerId] alone, or the whole unlocked
+  /// selection when the drag starts on a selected bar.
   final Set<String> layers;
   final int deltaIn;
   final int deltaOut;
@@ -82,11 +81,12 @@ class BarDragPreview {
   /// rather than moving them together. Null on every other drag.
   final Map<String, int>? fan;
 
+  final Map<String, (double, double)> trims;
   final (double, double)? own;
   final double ownShift;
   const BarDragPreview(
       this.layerId, this.layers, this.deltaIn, this.deltaOut, this.offsetShift,
-      {this.fan, this.own, this.ownShift = 0});
+      {this.fan, this.trims = const {}, this.own, this.ownShift = 0});
 
   int shiftOf(String id) => fan?[id] ?? offsetShift;
 }
@@ -95,14 +95,19 @@ class BarDragPreview {
 /// Moving carries the content with the bar, so the start offset travels too;
 /// a trim leaves the content where it is and moves one edge over it.
 /// [moving] is the selection travelling with a move, the grabbed
-/// layer included; trims stay single-layer whatever is selected.
+/// layer included.
 BarDragPreview barDragPreview(String layerId, BarGrab grab, int delta,
-        {Set<String>? moving}) =>
+        {Set<String>? moving,
+        Map<String, (double, double)> trims = const {}}) =>
     switch (grab) {
       BarGrab.move =>
         BarDragPreview(layerId, moving ?? {layerId}, delta, delta, delta),
-      BarGrab.trimIn => BarDragPreview(layerId, {layerId}, delta, 0, 0),
-      BarGrab.trimOut => BarDragPreview(layerId, {layerId}, 0, delta, 0),
+      BarGrab.trimIn => BarDragPreview(
+          layerId, {layerId, ...trims.keys}, delta, 0, 0,
+          trims: trims),
+      BarGrab.trimOut => BarDragPreview(
+          layerId, {layerId, ...trims.keys}, 0, delta, 0,
+          trims: trims),
     };
 
 /// How far a bar drag in flight moves [layerId]'s keyframes, in frames
@@ -142,9 +147,10 @@ class SelectionMove {
   /// intact — the same clamp the group bar's slide has.
   final int minIn;
   final List<UuidValue> staggerOrder;
+  final List<BarBounds> bounds;
 
   const SelectionMove(this.entries, this.inFrames, this.minIn,
-      {this.staggerOrder = const []});
+      {this.staggerOrder = const [], this.bounds = const []});
 }
 
 /// Each layer's travel when a stagger drag ([staggerKeysHeld]) moves
@@ -527,6 +533,15 @@ class _BarState extends State<Bar> {
   /// rides along. Fed by the shared preview notifier, so a drag repaints the
   /// bars it carries and nothing else — the panel never hears a pointer move.
   int _followShift = 0;
+  (double, double)? _followTrim;
+
+  List<TrimMate> _mates = const [];
+
+  Map<String, (double, double)> _trims(int delta) => {
+        for (final m in _mates)
+          '${m.entry.layer.internallayerId}':
+              trimmedEnds(m.entry, widget.fps, m.end, delta, m.bounds),
+      };
 
   CompositionReference get _on => onClock(widget.comp, widget.entry.layer);
 
@@ -536,14 +551,12 @@ class _BarState extends State<Bar> {
   int _heldNth = 0;
   int _heldPieces = 0;
 
-  double _edge(BarGrab grab, ShownSpan held) =>
-      (grab == BarGrab.trimIn) != held.backwards ? held.from : held.to;
-
   (double, double) _ownNow(GroupClock clock) {
     final (from, to) = ownSpan(widget.entry, widget.fps);
     final grab = _grab;
     final held = _held;
     if (grab == null || held == null) {
+      if (_followTrim case final trimmed?) return trimmed;
       final by = ownShiftOf(widget.entry, widget.fps, _followShift);
       return (from + by, to + by);
     }
@@ -553,18 +566,14 @@ class _BarState extends State<Bar> {
           ownShiftOf(widget.entry, widget.fps, _moveShift, from: held.from);
       return (from + by, to + by);
     }
-    final want = clock.ownAt(_edge(grab, held) + _delta);
-    final bounds = _stretch ? BarBounds.free : widget.bounds;
-    if (grab == BarGrab.trimIn) {
-      final least = bounds.minIn?.toDouble() ?? double.negativeInfinity;
-      return (min(max(want, min(least, from)), to - 1), to);
-    }
-    final most = bounds.maxOut?.toDouble() ?? double.infinity;
-    return (from, max(min(want, max(most, to)), from + 1));
+    return trimmedEnds(widget.entry, widget.fps, (grab: grab, held: held),
+        _delta, _stretch ? BarBounds.free : widget.bounds);
   }
 
   double _ownShiftNow((double, double) own) =>
-      _grab == BarGrab.trimOut || _grab == BarGrab.trimIn && !_stretch
+      _followTrim != null ||
+              _grab == BarGrab.trimOut ||
+              _grab == BarGrab.trimIn && !_stretch
           ? 0
           : own.$1 - ownSpan(widget.entry, widget.fps).$1;
 
@@ -573,8 +582,12 @@ class _BarState extends State<Bar> {
     final id = widget.entry.layer.internallayerId.toString();
     final shift =
         p != null && p.layerId != id && p.layers.contains(id) ? p.shiftOf(id) : 0;
-    if (shift != _followShift && mounted) {
-      setState(() => _followShift = shift);
+    final trim = p != null && p.layerId != id ? p.trims[id] : null;
+    if ((shift != _followShift || trim != _followTrim) && mounted) {
+      setState(() {
+        _followShift = shift;
+        _followTrim = trim;
+      });
     }
   }
 
@@ -621,6 +634,7 @@ class _BarState extends State<Bar> {
       _stretch = false;
       _moving = null;
       _movingIds = null;
+      _mates = const [];
       _fanned = false;
       _fan = null;
       _caught = null;
@@ -662,7 +676,7 @@ class _BarState extends State<Bar> {
     if (_held case final held?) {
       (inFrame, outFrame) = (held.from.round(), held.to.round());
       if (_grab case final grab? when grab != BarGrab.move) {
-        inFrame = outFrame = _edge(grab, held).round();
+        inFrame = outFrame = edgeOf((grab: grab, held: held)).round();
       }
     }
     final result = snappedDelta(
@@ -716,7 +730,10 @@ class _BarState extends State<Bar> {
       BarGrab.trimOut => (inFrame, outFrame + _delta),
       // Not necessarily at rest: while a selection-mate's bar is being moved,
       // this bar rides along by the same frames.
-      null => (inFrame + _followShift, outFrame + _followShift),
+      null => switch (_followTrim) {
+          (final from, final to) => (from.round(), to.round()),
+          null => (inFrame + _followShift, outFrame + _followShift),
+        },
     };
 
     // An Audio layer may sit between two frames, and its bar is drawn where
@@ -933,6 +950,17 @@ class _BarState extends State<Bar> {
                                 info.kind != BridgeLayerKind.sequence;
                             _moving = null;
                             _movingIds = null;
+                            _mates = const [];
+                            if (_grab case final grab?
+                                when grab != BarGrab.move &&
+                                    !_stretch &&
+                                    widget.selected) {
+                              final picked = widget.selectionMove?.call();
+                              if (picked != null) {
+                                _mates = trimMates(picked, widget.entry.layer,
+                                    widget.fps, (grab: grab, held: piece));
+                              }
+                            }
                             if (_grab == BarGrab.move && widget.selected) {
                               final move = widget.selectionMove?.call();
                               final mine = widget.entry.layer.internallayerId;
@@ -1380,11 +1408,14 @@ class _BarState extends State<Bar> {
       final own = _ownNow(clock);
       widget.dragPreview.value = BarDragPreview(
           id,
-          fan?.keys.toSet() ?? _movingIds ?? {id},
+          fan?.keys.toSet() ??
+              _movingIds ??
+              {id, for (final m in _mates) '${m.entry.layer.internallayerId}'},
           _delta,
           _delta,
           grab == BarGrab.move ? _delta : 0,
           fan: fan,
+          trims: _trims(_delta),
           own: own,
           ownShift: _ownShiftNow(own));
       return;
@@ -1394,7 +1425,8 @@ class _BarState extends State<Bar> {
         : _fanned && fan != null
             ? BarDragPreview(id, fan.keys.toSet(), _delta, _delta, _delta,
                 fan: fan)
-            : barDragPreview(id, grab, _delta, moving: _movingIds);
+            : barDragPreview(id, grab, _delta,
+                moving: _movingIds, trims: _trims(_delta));
   }
 
   /// One write for the whole gesture, so a move that shifted the in point
@@ -1411,6 +1443,7 @@ class _BarState extends State<Bar> {
       _held = null;
       _moving = null;
       _movingIds = null;
+      _mates = const [];
       _fanned = false;
       _fan = null;
       _caught = null;
@@ -1423,14 +1456,14 @@ class _BarState extends State<Bar> {
     _tick.cancel();
   }
 
-  void Function()? _writeShown(GroupClock clock, ShownSpan held) {
+  void Function()? _writeShown(ShownSpan held) {
     final grab = _grab;
     final moving = _moving;
     final fan = _fan;
     final delta = _delta;
     if (grab == null || delta == 0) return null;
     final entry = widget.entry;
-    final (on, fps) = (_on, widget.fps);
+    final fps = widget.fps;
     if (grab == BarGrab.move) {
       final mine = entry.layer.internallayerId;
       if (moving == null) {
@@ -1444,35 +1477,24 @@ class _BarState extends State<Bar> {
                   held: e.layer.internallayerId == mine ? held : null),
           ]);
     }
-    final own = _ownNow(clock);
-    final now = grab == BarGrab.trimIn ? own.$1 : own.$2;
-    final dropped = _edge(grab, held) + delta;
-    final time = (clock.ownAt(dropped) - now).abs() < 1e-9 || on is! ClockedComp
-        ? timeOfFrameOn(on, dropped)
-        : on.timeOfOwn(now);
-    final span = entry.info.span;
-    final (inPoint, outPoint) = grab == BarGrab.trimIn
-        ? (time, span.outPoint)
-        : (span.inPoint, time);
-    if (_stretch) {
+    final stretch = _stretch;
+    final span = trimmedSpan(widget.comp, entry, fps, (grab: grab, held: held),
+        delta, stretch ? BarBounds.free : widget.bounds);
+    if (stretch) {
+      if (span == null) return null;
       return () {
         try {
-          entry.layer.stretchTo(inPoint: inPoint, outPoint: outPoint);
+          entry.layer.stretchTo(
+              inPoint: span.inPoint, outPoint: span.outPoint);
         } catch (_) {}
       };
     }
-    return () => entry.layer.setSpan(
-          span: BridgeSpan(
-              inPoint: inPoint,
-              outPoint: outPoint,
-              startOffset: span.startOffset),
-        );
+    final mates = _mates;
+    return () => trimLayers(widget.comp, fps, delta, entry, span, mates);
   }
 
   void Function()? _writeFor(int inFrame, int outFrame) {
-    if ((_clock, _held) case (final clock?, final held?)) {
-      return _writeShown(clock, held);
-    }
+    if (_held case final held? when _clock != null) return _writeShown(held);
     final grab = _grab;
     final moving = _moving;
     // Read before the gesture is cleared below: how far the pointer went, to
@@ -1553,23 +1575,13 @@ class _BarState extends State<Bar> {
                 to: widget.comp.timeOfFrame(frame: delta)),
           );
     }
-    final newIn = inFrame + (grab == BarGrab.trimIn ? delta : 0);
-    final newOut = outFrame + (grab == BarGrab.trimOut ? delta : 0);
-    // A bar cannot be trimmed past itself; the op refuses it, and refusing here
-    // first means the gesture simply stops rather than raising.
-    if (newOut <= newIn) return null;
-
-    return () => widget.entry.layer.setSpan(
-          span: BridgeSpan(
-            inPoint: grab == BarGrab.trimIn
-                ? widget.comp.timeOfFrame(frame: newIn)
-                : span.inPoint,
-            outPoint: grab == BarGrab.trimOut
-                ? widget.comp.timeOfFrame(frame: newOut)
-                : span.outPoint,
-            startOffset: span.startOffset,
-          ),
-        );
+    final entry = widget.entry;
+    final fps = widget.fps;
+    final end = (grab: grab, held: shownSpans(entry, fps).first);
+    final trimmed =
+        trimmedSpan(widget.comp, entry, fps, end, delta, widget.bounds);
+    final mates = _mates;
+    return () => trimLayers(widget.comp, fps, delta, entry, trimmed, mates);
   }
 }
 

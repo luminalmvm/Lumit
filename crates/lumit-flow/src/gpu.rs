@@ -580,6 +580,9 @@ impl GpuFlow {
         rx.recv()
             .map_err(|e| FlowError::Readback(e.to_string()))?
             .map_err(|e| FlowError::Readback(e.to_string()))?;
+        self.ctx
+            .readable()
+            .map_err(|e| FlowError::Readback(e.to_string()))?;
         let data = slice.get_mapped_range();
         let vals: &[f32] = bytemuck::cast_slice(&data);
         let parse = |offset: usize| {
@@ -915,7 +918,7 @@ impl GpuFlow {
             [&levels[0].dense_ab, &levels[0].dense_ba],
             [&warp, &warp2],
             (&init, &duv, &tmp),
-            &levels[0].luma_a,
+            [&levels[0].luma_a, &levels[0].luma_b],
         );
         let plan = Plan {
             w,

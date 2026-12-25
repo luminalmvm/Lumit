@@ -15,7 +15,7 @@ fn effect_room(
     raster: Place,
     natural: (f32, f32),
     tex: (u32, u32),
-) -> Option<Room> {
+) -> Option<[u32; 2]> {
     let [a, c, ..] = raster[0];
     let [b, d, ..] = raster[1];
     let [tx, ty, ..] = raster[3];
@@ -40,16 +40,10 @@ fn effect_room(
     };
     let scale = tex.0 as f32 / natural.0.max(1.0);
     let texels = |px: f32, n: u32| lumit_core::largest_picture::room((px * scale).ceil() as u32, n);
-    let texels = [
+    Some([
         texels(reach(|p| p.0, natural.0), tex.0),
         texels(reach(|p| p.1, natural.1), tex.1),
-    ];
-    Some(Room {
-        texels,
-        natural,
-        inset: [texels[0] as f32 / scale, texels[1] as f32 / scale],
-        raster,
-    })
+    ])
 }
 
 impl Room {
@@ -112,7 +106,7 @@ pub(crate) fn round(
     let placed = crate::placement::drawn(layer, lt, context);
     let placed = super::kept_raster::lifted(placed, Some(origin));
     let pre = crate::placement::parent_world_placement(comp, layer, tc, context.clone());
-    effect_room(frame, raster(placed, pre), natural, tex).map_or([0; 2], |r| r.texels)
+    effect_room(frame, raster(placed, pre), natural, tex).unwrap_or_default()
 }
 
 pub(super) fn of(
@@ -123,16 +117,33 @@ pub(super) fn of(
     placed: lumit_gpu::composite::MbSample,
     pre: Option<Place>,
 ) -> Option<Room> {
-    let crate::draw::DrawSource::Pixels { tex_w, tex_h, .. } = source else {
-        return None;
+    let (tex_w, tex_h, bent) = match source {
+        crate::draw::DrawSource::Pixels {
+            rgba, tex_w, tex_h, ..
+        } => (*tex_w, *tex_h, rgba.margin()),
+        crate::draw::DrawSource::Resident { texture, .. } => (texture.width(), texture.height(), [0; 2]),
+        _ => return None,
     };
-    if !lumit_core::fx::room::wanted(layer) || *tex_w == 0 || *tex_h == 0 {
+    let wanted = lumit_core::fx::room::wanted(layer);
+    if !wanted && bent == [0; 2] || tex_w == 0 || tex_h == 0 {
         return None;
     }
-    effect_room(
-        (comp.width as f32, comp.height as f32),
-        raster(placed, pre),
+    let raster = raster(placed, pre);
+    let frame = (comp.width as f32, comp.height as f32);
+    let asked = match wanted {
+        true => effect_room(frame, raster, natural, (tex_w, tex_h)),
+        false => None,
+    };
+    if asked.is_none() && bent == [0; 2] {
+        return None;
+    }
+    let asked = asked.unwrap_or_default();
+    let texels = [asked[0].max(bent[0]), asked[1].max(bent[1])];
+    let scale = tex_w as f32 / natural.0.max(1.0);
+    Some(Room {
+        texels,
         natural,
-        (*tex_w, *tex_h),
-    )
+        inset: texels.map(|n| n as f32 / scale),
+        raster,
+    })
 }

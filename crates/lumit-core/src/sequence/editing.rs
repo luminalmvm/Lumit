@@ -258,10 +258,10 @@ impl Clip {
 
     pub fn source_time(&self, lt: f64) -> f64 {
         let clip_time = crate::time::layer_time(lt, self.place_start);
-        match &self.retime {
+        crate::time::on_grid(match &self.retime {
             Some(map) => placement::mapped_time(map, clip_time),
             None => self.source_in.to_f64() + clip_time,
-        }
+        })
     }
 
     pub fn trim_window(&self) -> Option<(Rational, Rational)> {

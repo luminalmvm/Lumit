@@ -400,12 +400,8 @@ class GraphChannel {
   /// The curve's value at `t` seconds as the pane should **draw** it: the
   /// engine's own evaluation, held inside the hard range.
   ///
-  /// Clamping the dragged key was only half of M28. A cubic span between two
-  /// in-range keys bulges past both of them, so the line still crossed a bound
-  /// the parameter cannot hold — most visibly while a key was being pushed
-  /// against one, which is where it was reported. docs/08 §1.2 is plain that a
-  /// hard range MUST NOT be exceeded, so a line drawn outside one is drawing a
-  /// value that does not exist.
+  /// A cubic span between two in-range keys bulges past both of them, and
+  /// docs/08 §1.2 is plain that a hard range MUST NOT be exceeded.
   double drawnValueAt(List<BridgeKeyframe> keys, double t) =>
       curve(keys, GraphLens.value)(t);
 
@@ -972,8 +968,6 @@ List<GraphChannel> _graphChannels({
       continue;
     }
 
-    // A mask's numbers. Its shape is deliberately absent: a path has no
-    // value axis to draw against, so it keeps its lane diamonds and no curve.
     if (path.startsWith('${masksPath(layerId)}/')) {
       final rest = path.substring(masksPath(layerId).length + 1);
       final slash = rest.indexOf('/');

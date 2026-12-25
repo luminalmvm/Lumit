@@ -640,12 +640,14 @@ fn read_traces(
     ctx.queue.submit([encoder.finish()]);
 
     let held = buffer.clone();
+    let gpu = ctx.clone_handle();
     buffer
         .slice(..)
         .map_async(wgpu::MapMode::Read, move |mapped| {
             then(
                 mapped
                     .map_err(|e| GpuError::Readback(e.to_string()))
+                    .and_then(|()| gpu.readable())
                     .map(|()| {
                         held.slice(..)
                             .get_mapped_range()

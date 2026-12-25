@@ -4,8 +4,8 @@ use crate::GpuContext;
 
 use super::blur::GlowOctaveOp;
 use super::engine::{deferred, Pipeline};
-use super::lens_blur::{bind_layout, scratch, Slot};
-use super::{work_texture, FxEngine};
+use super::lens_blur::{bind_layout, Slot};
+use super::{work_texture, work_texture_as, FxEngine};
 
 /// The tile side the host filed the pieces by, as the WGSL has it.
 pub const TILE: u32 = 16;
@@ -170,7 +170,6 @@ impl FxEngine {
         use wgpu::util::DeviceExt;
         use wgpu::BindingResource as R;
         use wgpu::BufferUsages as B;
-        use wgpu::TextureUsages as U;
         if (op.pieces.is_empty() && op.composite) || op.mix <= 0.0 || w == 0 || h == 0 {
             return src.clone();
         }
@@ -245,14 +244,7 @@ impl FxEngine {
             bytemuck::cast_slice(&words),
             B::STORAGE,
         );
-        let core = scratch(
-            ctx,
-            w,
-            h,
-            CORE_FORMAT,
-            U::STORAGE_BINDING | U::TEXTURE_BINDING,
-            "fx-energy-line-core",
-        );
+        let core = work_texture_as(ctx, w, h, CORE_FORMAT, "fx-energy-line-core");
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
         let group = |layout, entries: &[wgpu::BindGroupEntry<'_>]| {
             ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {

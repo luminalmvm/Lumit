@@ -1,19 +1,8 @@
 // Shared plumbing for the manual-screenshot sweeps in this folder.
 //
-// **Why these are app entrypoints and not integration tests.** The obvious
-// place for this was `integration_test/`, driven by
-// `flutter test integration_test/… -d windows`. That harness does open the real
-// runner window, and the engine really renders into it — `shared_texture_test`
-// still reports the shared texture composited twenty-nine times — but on
-// Flutter 3.44 nothing the test pumps ever reaches the screen: the window is
-// plain white, whether it is showing the whole editor or a single orange box.
-// A screenshot tool that photographs a white rectangle is no tool at all.
-//
-// So a sweep is the real application instead: the same startup `lib/main.dart`
-// performs, the same `LumitAppNew` widget tree, the same engine — staged with a
-// project, then photographed from outside and closed. What the manual shows is
-// then the program itself rather than a harness impersonating it, which is the
-// stronger position for a screenshot to be in anyway.
+// A sweep is the real application and not an integration test: under
+// `flutter test`, on Flutter 3.44, nothing the test pumps ever reaches the
+// screen and the window is plain white.
 //
 // Run one with:
 //   $env:LUMIT_SHOTS=1
@@ -104,9 +93,6 @@ Future<void> pause(double seconds) =>
 /// machine's owner has set, and a sweep must not write over their settings on
 /// its way past.
 Future<(LumitState, LumitUiState)> bootLumit() async {
-  // A sweep only runs when it is asked for by name. These are working tools —
-  // the retake mechanism for the manual's screenshots — and nothing automatic
-  // should ever find itself driving the editor and writing PNGs into the site.
   if (Platform.environment['LUMIT_SHOTS'] != '1') {
     // ignore: avoid_print
     print('SKIPPED: a screenshot sweep runs only with LUMIT_SHOTS=1 set.');
@@ -290,8 +276,6 @@ Rect? openPopup({double margin = 12}) =>
 /// back whichever descendant box the walk reaches first. That is often an inner
 /// box: the Timeline panel's stops short of both the Export button and the
 /// strip along its foot, and a menu surface's stops short of its own width.
-/// Every crop that came out with a control sliced down the middle came out that
-/// way for this reason.
 ///
 /// Unioning the subtree measures what is drawn instead. It is the wider
 /// answer, so it is used where a crop must *contain* a widget rather than sit
@@ -347,10 +331,6 @@ Rect? spanOfType(Type type) => spanOfTypeNamed('$type');
 /// span runs out to wherever the clipped content goes. The Effects & presets
 /// panel is both at once, and photographed by its span it came out with the
 /// Timeline underneath it in the frame.
-///
-/// A panel whose content simply fits is measured by [spanOfType] in the sweeps
-/// that came first, and correctly — the Viewer and the two tree panels among
-/// them. Nothing is wrong with those; this is the safer default for new ones.
 ///
 /// The pane is `_PaneChrome`, private to `dock_widget.dart`, one per docked
 /// panel: found by walking up from the panel rather than by name, so it is
@@ -440,12 +420,6 @@ Rect? openPopupsBox({double margin = 12}) {
 /// some point: the foot strip ([LaneBottomBar]: easing buttons in Graph mode,
 /// drawing tools in Layers mode), the ruler, and the zoom slider.
 ///
-/// The proxies this replaces (`ruler.top - 28`, `zoomSlider.bottom + 8`) were
-/// each right when they were written and each went stale: the panel grew a
-/// header row between its tab strip and the ruler, and Graph mode grew its
-/// easing bar. A union goes stale only if the panel loses a part, which shows
-/// up as a smaller crop rather than a clipped one.
-///
 /// Clamped to the photographed boundary — the client area, not the window that
 /// was asked for. A crop poking one pixel past the frame is an ffmpeg refusal
 /// and a silent full-window shot.
@@ -498,7 +472,6 @@ Future<void> captureUi(String name, {Rect? crop, double scale = 1}) async {
     // there**, silently. A shot whose floor came from a row below the fold
     // then photographs a region hundreds of pixels above the one it asked for,
     // exits 0, and prints the numbers it wanted rather than the ones it used.
-    // That is how `shape-layer.png` came to be a picture of the Viewer.
     //
     // Intersecting instead truncates: the shot loses the part that was never
     // on screen and keeps the part that was, which is a picture with a piece

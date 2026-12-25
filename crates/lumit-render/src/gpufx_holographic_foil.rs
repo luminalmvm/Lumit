@@ -1,6 +1,3 @@
-//! Holographic foil's GPU pass, kept beside the dispatch table rather than in
-//! it.
-
 use lumit_core::fx::effects::holographic_foil::HolographicFoil;
 use lumit_core::fx::params::Params;
 use lumit_core::fx::registry::EffectMetadata;

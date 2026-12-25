@@ -73,10 +73,6 @@ pub fn detect(model: &mut Whisper, hidden: &Held) -> Result<String, MlError> {
 
 /// Write one window's words from `prefix`, the prompt and the start of
 /// transcript tokens. `None` when the window is silence.
-///
-/// # Errors
-///
-/// Whatever a run refuses.
 pub fn decode(
     model: &mut Whisper,
     hidden: &Held,

@@ -2,11 +2,9 @@
 //! through a real lens prescription, and the starburst from the aperture's
 //! Fourier diffraction.
 //!
-//! **In plain terms.** The largest declaration in the catalogue — fifty-odd rows,
-//! twenty of them one per piece of glass — and, unusually, almost none of it is
-//! arithmetic. What the flare *does* is decided by a **bake**: the prescription
-//! is parsed, every ghost path is ray-probed and ranked, and the starburst is
-//! transformed, all from these numbers, and all of it lives in
+//! **In plain terms.** What the flare *does* is decided by a **bake**: the
+//! prescription is parsed, every ghost path is ray-probed and ranked, and the
+//! starburst is transformed, all from these numbers, and all of it lives in
 //! [`crate::fx::lens_flare`] rather than here. This file is the declaration and
 //! the one short step that turns the panel's rows into
 //! [`LensFlareParams`](crate::fx::lens_flare::params::LensFlareParams) — the flat bundle
@@ -18,10 +16,6 @@
 //! - **The Matte source and the `.lens` file** are a picture and a file, so only
 //!   the render knows whether either turned up, and each comes beside the op on
 //!   its own list. The prescription is this effect's `AuxKind::LensFile`.
-//!   The Matte is no longer the flare's private business: it is the Matte row
-//!   every effect has, arriving on the one matte carriage, and the flare is
-//!   simply one of the four that claim it inside their own maths — here it
-//!   decides *where the light sources are*, not how strong the flare is.
 //! - **Lights mode's sources** are the comp's own Light layers at this
 //!   frame, which is not a parameter anyone could slide: they are read at resolve
 //!   time through the expression context — which already carries the document,
@@ -76,17 +70,9 @@ pub const LENS_FLARE_ENABLED_WHEN: &[EnabledWhen] = &[
 #[effect(
     match_name = "lens_flare",
     label = "Lens flare",
-    // 11: the ghost-edge diffraction is the knife-edge asymptotic at each
-    // ghost's own (derived, and far higher) Fresnel number, so the rim ringing
-    // hugs the rim and the broad interference pattern the old mask ladder
-    // painted across the frame is gone.
     // 12: Ghost softness crossed from a per cent of the frame diagonal to
     // px@comp. `migrate_percent_to_px` converts an older instance on
     // load, against the comp's own diagonal.
-    // 13: the Matte row grew its Invert, the one every other matte row has. It
-    // defaults off, which is what every flare saved before it rendered, so
-    // `backfill_builtin_params` alone reads an old save forward and nothing
-    // moves.
     version = 13,
     category = Stylise,
     cost = Heavy,
@@ -187,12 +173,6 @@ pub struct LensFlare {
     /// PhotonsToPhotos Optical Bench format the parser already reads). Unset,
     /// missing on disk or unparsable degrades to the picked lens — a labelled
     /// fallback, never a fault.
-    ///
-    /// **Always `None` here, by design.** A file slot is decided by the caller —
-    /// only the render knows which prescription actually loaded and what its text
-    /// hashes to — so `resolve_into_arena` carries no `Value::File`, and the file
-    /// arrives at the GPU pass as half of this effect's aux pair. The row
-    /// exists because the panel needs it.
     #[file(filter = ["lens"], filter_name = "Lens prescription")]
     pub lens_file: Option<u32>,
 
@@ -490,16 +470,14 @@ pub struct LensFlare {
 
     /// Box-blur radius in px@comp: a touch of
     /// out-of-focus softness. A blur radius is a distance, so it is pixels and
-    /// not a share of the frame diagonal. This row was the last exception to
-    /// that rule.
+    /// not a share of the frame diagonal.
     ///
     /// The declared default and the two range ends are the old per cents at the
     /// schema's nominal 1080p frame — 0.02 %, 1 % and a hard 2 % of a 2202.9 px
-    /// diagonal — so the shipped picture is the shipped picture and the dial
-    /// still runs the same distance. 0.44 px rounds to no blur at all, and that
-    /// is deliberate: with the vertex-smoothed density and the multisampled
-    /// raster the geometry no longer needs hiding, so the default is taste, not
-    /// cover, and 0 stays a usable, clean setting.
+    /// diagonal. 0.44 px rounds to no blur at all, and that is deliberate: with
+    /// the vertex-smoothed density and the multisampled raster the geometry no
+    /// longer needs hiding, so the default is taste, not cover, and 0 stays a
+    /// usable, clean setting.
     #[slider(min = 0.0, max = 22.0, default = 0.44, hard_min = 0.0, hard_max = 44.0, unit = Px)]
     pub ghost_softness: f32,
 
@@ -584,17 +562,6 @@ pub struct LensFlare {
     /// asking for a matte source nearly always means — and on an adjustment layer
     /// that reads the composite of everything below, so the effect works there
     /// without hunting for another layer to point at.
-    ///
-    /// **Always `false` here, by design.** A Layer binding is decided by the
-    /// caller — only the render knows which layer was actually rendered — so
-    /// `resolve_into_arena` carries no `Value::Layer`, and the matte arrives at
-    /// the GPU pass as half of this effect's aux pair. The row exists
-    /// because the panel needs it; the trace never asks the bag whether it is
-    /// bound, because a missing matte simply detects no sources.
-    ///
-    /// **Labelled "Matte", not "Matte layer"**: the uniform row's word,
-    /// shared with every other effect's matte. The stored id was already `matte`,
-    /// so nothing but the label moves.
     #[layer(label = "Matte", self_default = true)]
     pub matte: bool,
 
@@ -678,8 +645,6 @@ pub struct LensFlare {
     /// ill-defined on a premultiplied light overlay. Normal heads the list, then a
     /// divider, because it is the one mode that REPLACES the layer — the flare on
     /// its own opaque black, which is what Background = Black existed to export.
-    /// Default Add: the behaviour every flare had before this menu, so nothing
-    /// anyone had built moves.
     #[choice(
         options = *lf::params::BLEND_OPTIONS,
         default = lf::params::BLEND_ADD,
@@ -826,8 +791,4 @@ impl LensFlare {
     }
 }
 
-/// The Lens flare's behaviour: no CPU reference through the single-image
-/// dispatcher (the flare is a render pass over baked tables), so `apply_cpu`
-/// keeps its identity default — the passthrough the old `Resolved::LensFlare` arm
-/// was.
 pub struct LensFlareDef;

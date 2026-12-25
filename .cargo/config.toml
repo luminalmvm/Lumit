@@ -4,15 +4,19 @@
 [env]
 LUMIT_USER_DIRS = { value = "target/user-dirs", relative = true }
 
-# Deliberately no FFmpeg entry in [env] - do not add one.
-#
-# This file used to set FFMPEG_PKG_CONFIG_PATH to the macOS Homebrew keg path. Cargo's
-# [env] has no per-target form, so that path was injected on Linux too, and rusty_ffmpeg's
-# build script *panics* when FFMPEG_PKG_CONFIG_PATH names a directory that does not exist
-# ("which does not exist") rather than falling back to pkg-config's default search. Every
-# Linux contributor therefore had to delete this line, or export the variable over it,
-# before a fresh clone would build. Two of them did.
-#
+# Deliberately no FFmpeg entry in [env] - do not add one. Cargo's [env] has no
+# per-target form, and rusty_ffmpeg's build script *panics* when
+# FFMPEG_PKG_CONFIG_PATH names a directory that does not exist.
+
+# Linux release bundles carry FFmpeg's .so files beside the app in lib/, and
+# liblumit_bridge.so is what actually links them (DT_NEEDED libavcodec.so.62,
+# loaded by name through frb). The launcher's own CMake rpath is DT_RUNPATH,
+# which ELF does not extend to a loaded library's transitive needs - so the
+# bridge carries its own $ORIGIN rpath, or the loader falls back to the
+# system's FFmpeg (absent on a user machine; masked in CI, which exports
+# LD_LIBRARY_PATH everywhere). $ORIGIN resolves to wherever the .so sits, so
+# a bundle laying it beside lib/ works and a dev build is unaffected - the
+# extra rpath entry simply finds nothing and the default search proceeds.
 [target.x86_64-unknown-linux-gnu]
 rustflags = ["-C", "link-arg=-Wl,-rpath,$ORIGIN", "-C", "link-arg=-Wl,-rpath,$ORIGIN/lib"]
 

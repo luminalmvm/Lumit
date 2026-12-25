@@ -6,27 +6,8 @@
 // when it was added (docs/06 §7.1), so a row goes on writing what you queued
 // however much the project changes afterwards.
 //
-// It is built to the shared dialog pattern like every other popup — the same
-// title strip, rows and footer — because the approved mockups draw the export
-// *dialog* and leave the queue to the pattern.
-//
-// **Nothing here decides anything.** The engine holds the queue and turns it
-// over; this window asks what is in it a few times a second and draws the
-// answer. The one bridge call in a rebuild path would be that ask, so it is not
-// in one: the timer reads, and `build` draws what was read.
-//
-// **A waiting row is dragged to move it.** The order of the queue is the order
-// the exports run in, and dragging the row is the gesture the rest of the
-// application already uses to reorder a list — layers in the Timeline, items
-// in the Project panel, effects in a stack. Only what is still waiting can be
-// picked up: the engine refuses a row that is running, has run, or has gone,
-// in its own words, and the refusal is nothing to draw because the next poll
-// shows the list unchanged.
-//
-// **Several comps at once.** *Add compositions…* opens on the comp in front,
-// and its + adds any other, each with its own preset, to queue together.
-// A waiting row's settings mark opens the export dialogue on that item, so
-// each one can have its own settings before it runs.
+// The one bridge call in a rebuild path would be asking for the queue, so it is
+// not in one: the timer reads, and `build` draws what was read.
 //
 // **A graphics template's rows fold.** The rows queued together from one
 // template share a group, and are drawn under one heading, shut until it is
@@ -93,9 +74,8 @@ class _Line {
   String get key => item != null ? 'item-${item!.id}' : 'run-$group';
 }
 
-/// How often the window asks the engine how the queue is getting on. The same
-/// cadence the export dialog used to poll at: fast enough to feel live, slow
-/// enough that asking is not itself work.
+/// How often the window asks the engine how the queue is getting on: fast
+/// enough to feel live, slow enough that asking is not itself work.
 const Duration _pollInterval = Duration(milliseconds: 250);
 
 class ExportQueuePanel extends StatelessWidget {
@@ -662,12 +642,9 @@ class _ExportQueueState extends State<ExportQueueBody> {
 
   /// One item's row, and — while it is waiting — the grip that moves it.
   ///
-  /// The lift is Flutter's own reorderable machinery rather than a bare
-  /// `Draggable`: a plain draggable inside a scrolling list loses the gesture
-  /// to the list itself, and this is the mechanism that both wins it and
-  /// scrolls the list when the row is carried past its edge. A row that is not
-  /// waiting has no listener at all, so it can be read and dropped past but
-  /// never picked up.
+  /// Not a bare `Draggable`: inside a scrolling list that loses the gesture to
+  /// the list itself, and this also scrolls the list when the row is carried
+  /// past its edge.
   Widget _row(LumitTheme t, _Line line, int index) {
     final row = _lineFace(t, line);
     return KeyedSubtree(
@@ -876,17 +853,16 @@ class _ExportQueueState extends State<ExportQueueBody> {
       context: context,
       position: at,
       rows: (close) {
-        Widget row(String id, String label, VoidCallback? press) => MenuRow(
-              key: ValueKey<String>('export-queue-run-menu-$id'),
-              enabled: press != null,
-              onPressed: () {
-                close(null);
-                press?.call();
-                _refresh();
-              },
-              child: MenuLabel(label,
-                  enabled: press != null),
-            );
+        Widget row(String id, String label, VoidCallback? press) => commandRow(
+            label,
+            press == null
+                ? null
+                : () {
+                    press();
+                    _refresh();
+                  },
+            () => close(null),
+            id: 'export-queue-run-menu-$id');
         return [
           if (running) _stopAfterRow(() => close(null)),
           row(
@@ -1154,50 +1130,42 @@ class _ExportQueueState extends State<ExportQueueBody> {
     final log = job && item.state is BridgeExportQueueState_Failed
         ? remoteLog(job: item.job)
         : null;
-    Widget row(String id, String label, VoidCallback? press,
-            void Function(VoidCallback) run) =>
-        MenuRow(
-          key: ValueKey<String>('export-queue-menu-$id'),
-          enabled: press != null,
-          onPressed: () {
-            if (press != null) run(press);
-          },
-          child: MenuLabel(label,
-              enabled: press != null),
-        );
     unawaited(showMenuAt<void>(
       context: context,
       position: at,
       rows: (close) {
-        void run(VoidCallback act) {
-          close(null);
-          act();
-          _refresh();
-        }
-
+        Widget row(String id, String label, VoidCallback? press) => commandRow(
+            label,
+            press == null
+                ? null
+                : () {
+                    press();
+                    _refresh();
+                  },
+            () => close(null),
+            id: 'export-queue-menu-$id');
         return [
           if (running) _stopAfterRow(() => close(null)),
           if (waiting && !job && item.group == null && comp != null)
-            row('refresh', l10n.exportRefreshEdit, () => _takeEdit(item), run),
+            row('refresh', l10n.exportRefreshEdit, () => _takeEdit(item)),
           if (waiting && !job)
             row('hold', item.held ? l10n.remoteGoOn : l10n.remotePause,
-                () => exportQueuePause(id: item.id, paused: !item.held), run),
+                () => exportQueuePause(id: item.id, paused: !item.held)),
           if (running)
             row('pause', item.held ? _resumeLabel(item) : l10n.remotePause,
-                () => _togglePause(item), run),
+                () => _togglePause(item)),
           if (running && item.held && _canRevise(item))
             row('original', l10n.exportResumeOriginal,
-                () => exportQueuePause(id: item.id, paused: false), run),
+                () => exportQueuePause(id: item.id, paused: false)),
           if (running && item.held && _canRevise(item) && _session != null)
-            row('restart', l10n.exportRestart, () => _session!.toggle(item.id, restart:true), run),
+            row('restart', l10n.exportRestart, () => _session!.toggle(item.id, restart:true)),
           if (done && canOpenExport(item.path))
-            row('file', l10n.exportOpenFile, () => _openFile(item.path), run),
+            row('file', l10n.exportOpenFile, () => _openFile(item.path)),
           if (done && !kIsWeb)
             row('open', l10n.projectShowInFolder,
-                () => revealInFolder(path: item.path), run),
+                () => revealInFolder(path: item.path)),
           if (log != null && log.isNotEmpty && !kIsWeb)
-            row('log', l10n.remoteShowLog, () => revealInFolder(path: log),
-                run),
+            row('log', l10n.remoteShowLog, () => revealInFolder(path: log)),
           // A failed row too, where its settings are what has to change. Not
           // for another computer's export, whose composition isn't here.
           if (!job && (waiting || item.state is BridgeExportQueueState_Failed))
@@ -1207,10 +1175,9 @@ class _ExportQueueState extends State<ExportQueueBody> {
                 comp == null
                     ? null
                     : () => openExportPage(
-                        context: context, comp: comp, queued: item.id),
-                run),
+                        context: context, comp: comp, queued: item.id)),
           if (!running && !job)
-            row('duplicate', l10n.menuDuplicate, () => _duplicateRow(item), run),
+            row('duplicate', l10n.menuDuplicate, () => _duplicateRow(item)),
           if (!job && (done || item.state is BridgeExportQueueState_Failed))
             row(
                 'again',
@@ -1223,19 +1190,17 @@ class _ExportQueueState extends State<ExportQueueBody> {
                       }
                     : comp == null
                         ? null
-                        : () => _again(comp, item),
-                run),
+                        : () => _again(comp, item)),
           if (waiting && _items.length > 1) ...[
             const MenuDivider(),
-            row('top', l10n.moveToTop, index == 0 ? null : () => _move(index, 0),
-                run),
+            row('top', l10n.moveToTop,
+                index == 0 ? null : () => _move(index, 0)),
             row(
                 'bottom',
                 l10n.moveToBottom,
                 index == _items.length - 1
                     ? null
-                    : () => _move(index, _items.length - 1),
-                run),
+                    : () => _move(index, _items.length - 1)),
           ],
           const MenuDivider(),
           row(
@@ -1243,22 +1208,17 @@ class _ExportQueueState extends State<ExportQueueBody> {
               running ? l10n.exportCancel : l10n.exportQueueRemove,
               () => running
                   ? exportQueueCancel(id: item.id)
-                  : exportQueueRemove(id: item.id),
-              run),
+                  : exportQueueRemove(id: item.id)),
         ];
       },
     ));
   }
 
-  Widget _stopAfterRow(VoidCallback close) => MenuRow(
-        key: const ValueKey('export-queue-menu-stop-after'),
-        onPressed: () {
-          close();
-          _goesOn ? exportQueueStopAfter() : exportQueueStart();
-          _refresh();
-        },
-        child: MenuLabel(l10n.exportQueueStopAfter, ticked: !_goesOn),
-      );
+  Widget _stopAfterRow(VoidCallback close) =>
+      commandRow(l10n.exportQueueStopAfter, () {
+        _goesOn ? exportQueueStopAfter() : exportQueueStart();
+        _refresh();
+      }, close, id: 'export-queue-menu-stop-after', ticked: !_goesOn);
 
   void _queueMenu(Offset at) {
     final running =
@@ -1280,16 +1240,9 @@ class _ExportQueueState extends State<ExportQueueBody> {
       context: context,
       position: at,
       rows: (close) {
-        Widget row(String id, String label, VoidCallback? press) => MenuRow(
-              key: ValueKey<String>('export-queue-menu-$id'),
-              enabled: press != null,
-              onPressed: () {
-                close(null);
-                press?.call();
-              },
-              child: MenuLabel(label,
-                  enabled: press != null),
-            );
+        Widget row(String id, String label, VoidCallback? press) =>
+            commandRow(label, press, () => close(null),
+                id: 'export-queue-menu-$id');
         return [
           if (!kIsWeb && !_goesOn && (waiting || _scheduled != null))
             row(
@@ -1439,16 +1392,13 @@ class _ExportQueueState extends State<ExportQueueBody> {
         case BridgeExportQueueState_Running(
           :final frame,
           :final total,
-          :final encoder,
-          :final paused
+          :final encoder
         ) when total > 0) {
       final seen = _seenRunning[item.id] ??= (DateTime.now(), frame);
-      final left = paused
-          ? null
-          : exportTimeLeft(
-              done: frame - seen.$2,
-              left: total - frame,
-              taken: DateTime.now().difference(seen.$1));
+      final left = exportTimeLeft(
+          done: frame - seen.$2,
+          left: total - frame,
+          taken: DateTime.now().difference(seen.$1));
       return LumitTooltip(
         message: encoder,
         child: Row(
@@ -1778,15 +1728,11 @@ class _ExportQueueState extends State<ExportQueueBody> {
       context: context,
       position: at,
       rows: (close) {
-        Widget row(String id, String label, VoidCallback press) => MenuRow(
-              key: ValueKey<String>('export-queue-job-menu-$id'),
-              onPressed: () {
-                close(null);
-                press();
-                _refresh();
-              },
-              child: MenuLabel(label),
-            );
+        Widget row(String id, String label, VoidCallback press) =>
+            commandRow(label, () {
+              press();
+              _refresh();
+            }, () => close(null), id: 'export-queue-job-menu-$id');
         return [
           if (!ended)
             row('pause', paused ? l10n.remoteGoOn : l10n.remotePause,

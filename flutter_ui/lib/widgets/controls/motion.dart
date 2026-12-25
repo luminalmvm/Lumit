@@ -291,11 +291,9 @@ class _HoverFillState extends State<HoverFill> {
 /// kept apart from any one widget so a scrollbar's thumb and a mark move
 /// alike.
 ///
-/// In plain terms: [light] runs from 0 to 1 as the pointer arrives and back as
-/// it leaves, and whatever holds it mixes its lit colour in by that much. Every
-/// animation level keeps the light, because it is what says a thing can be
-/// pressed, and with motion off it is simply there. [swell] is the growing
-/// that goes with it, which only Full plays.
+/// [light] runs from 0 to 1. Every animation level keeps it, because it is what
+/// says a thing can be pressed. [swell] is the growing that goes with it, which
+/// only Full plays.
 ///
 /// Nothing is made until the pointer first arrives, so a Timeline full of
 /// switches nobody has pointed at holds no controllers.
@@ -390,10 +388,8 @@ class HoverGlow {
 /// Says a thing can be pressed: it lights under the pointer and takes the
 /// click cursor, and where [swells] is set it grows a little as well.
 ///
-/// In plain terms, a glyph or a readout that does something looks like a
-/// label until the pointer finds it. This wraps one. [builder] is handed how
-/// lit it is, 0 to 1, and mixes its own brighter colour in by that much (see
-/// [HoverGlow]). The growing is paint only, so nothing beside it moves.
+/// [builder] is handed how lit it is, 0 to 1 (see [HoverGlow]). The growing is
+/// paint only, so nothing beside it moves.
 ///
 /// Swelling is for a mark that stands alone and opens something: a tag, a
 /// close mark, a swatch. A column of switches or a list of names only lights,
@@ -547,12 +543,6 @@ class _OpenRevealState extends State<OpenReveal> {
 }
 
 /// A twirl's triangle, turned a quarter as it opens or shuts.
-///
-/// In plain terms: the little triangle beside a layer or an effect points
-/// right when shut and down when open. The set draws those as two glyphs, one
-/// a quarter turn of the other, so swapping them cut from one to the other.
-/// This draws the new glyph a quarter turn back and lets it come round, which
-/// reads as the one triangle turning.
 ///
 /// [child] is the glyph for the state [open] says, exactly as the caller drew
 /// it before. At rest nothing is rotated, so the glyph sits on the same pixels
@@ -932,9 +922,8 @@ class _RenderSlideTarget extends RenderProxyBox {
 }
 
 class GlyphSwap extends StatefulWidget {
-  final Object glyph;
+  final String glyph;
   final Widget child;
-  final String? drawn;
   final double size;
   final Color? colour;
 
@@ -942,7 +931,6 @@ class GlyphSwap extends StatefulWidget {
     super.key,
     required this.glyph,
     required this.child,
-    this.drawn,
     this.size = 16,
     this.colour,
   });
@@ -981,8 +969,8 @@ class _GlyphSwapState extends State<GlyphSwap>
     if (old.glyph == widget.glyph) return;
     final scope = ThemeScope.of(context);
     final motion = scope.motion;
-    final before = old.drawn, after = widget.drawn;
-    if (!motion.glyph.isStill && before != null && after != null) {
+    final before = old.glyph, after = widget.glyph;
+    if (!motion.glyph.isStill) {
       final run = _controller();
       final running = _morph;
       if (running != null && run.isAnimating && _from == after) {
@@ -1103,7 +1091,6 @@ class ToggleGlyph extends StatelessWidget {
     final drawn = on == null ? glyph : glyphFor(glyph, on: on!);
     return GlyphSwap(
       glyph: drawn,
-      drawn: drawn,
       size: size,
       colour: colour,
       child: LumitIcon(drawn,
@@ -1117,14 +1104,12 @@ bool loops(BuildContext context) =>
     !(MediaQuery.maybeDisableAnimationsOf(context) ?? false);
 
 class Shimmer extends StatefulWidget {
-  final bool on;
   final Color base;
   final Color highlight;
   final Widget child;
 
   const Shimmer({
     super.key,
-    this.on = true,
     required this.base,
     required this.highlight,
     required this.child,
@@ -1146,7 +1131,7 @@ class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final spec = ThemeScope.of(context).motion.loop;
-    if (!widget.on || !loops(context)) {
+    if (!loops(context)) {
       _run?.stop();
       return widget.child;
     }

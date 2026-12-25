@@ -64,15 +64,6 @@ pub fn fit_contain(src_w: u32, src_h: u32, dst_w: u32, dst_h: u32) -> (u32, u32,
 
 /// One colour channel as the processor carries it on the way to a file: eight
 /// bits or sixteen.
-///
-/// # In plain terms
-///
-/// A frame is a pile of numbers, and the only difference between an eight-bit
-/// frame and a sixteen-bit one is how big each number is allowed to be. Rather
-/// than write every pixel routine twice — once counting to 255 and once to
-/// 65535, with two chances to round differently — the routines are written
-/// once and this says what "full" means and how a channel is written into a
-/// file. Nothing here decides colour; it is arithmetic about width.
 pub trait Channel: Copy + Send + Sync {
     const FULL: Self;
     const SCALE: f64;
@@ -236,19 +227,8 @@ fn lanczos_taps(src: u32, dst: u32) -> Vec<Taps> {
                 .map(|s| lanczos3((s as f64 - centre) / filter_scale))
                 .collect();
             let sum: f64 = weights.iter().sum();
-            if sum.abs() > f64::EPSILON {
-                for w in &mut weights {
-                    *w /= sum;
-                }
-            } else {
-                // Degenerate (cannot happen for a > 0 support, but a zero sum
-                // would divide by nothing): fall back to the nearest sample.
-                weights.clear();
-                weights.push(1.0);
-                return Taps {
-                    first: centre.round() as i64,
-                    weights,
-                };
+            for w in &mut weights {
+                *w /= sum;
             }
             Taps { first, weights }
         })

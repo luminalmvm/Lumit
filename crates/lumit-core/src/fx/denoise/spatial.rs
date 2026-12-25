@@ -61,9 +61,6 @@ pub fn shrink(
 ) -> (Vec<f32>, Vec<f32>) {
     let n = (w as usize) * (h as usize) * 4;
     let mut details = vec![0.0f32; n];
-    if averaged.len() != n || current.len() != n {
-        return (details, averaged.to_vec());
-    }
     let mut prev = averaged.to_vec();
     for band in 0..LEVELS {
         let next = level(&prev, w, h, dilation(band));
@@ -121,13 +118,6 @@ pub fn finish(
     matte: &[f32],
 ) -> Vec<f32> {
     let n = (w as usize) * (h as usize) * 4;
-    if [current, details, coarse, averaged]
-        .iter()
-        .any(|s| s.len() != n)
-        || input.len() != n
-    {
-        return input.to_vec();
-    }
     let result = |i: usize| -> [f32; 3] {
         [
             coarse[i] + details[i],

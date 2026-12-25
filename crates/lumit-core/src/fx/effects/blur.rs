@@ -18,9 +18,6 @@ use lumit_fx_macros::Effect;
     category = BlurSharpen,
     cost = Moderate,
     roi = PaddedPx(3000.0),
-    // The blur claims the injected Matte row inside its own maths — see the
-    // `matte` doc below for what it means. The generic strength dissolve does
-    // not also run.
     matte = (
         "matte",
         "scales the blur radius per pixel: white blurs at the full Radius, grey \
@@ -31,11 +28,6 @@ use lumit_fx_macros::Effect;
 pub struct Blur {
     /// Kernel half-width, px@comp (§2.3). Default per §1.2's "drop it
     /// on and it already looks right".
-    ///
-    /// Declared `Px`, so the resolve step scales it to the raster in play (a
-    /// Half preview blurs the same part of the picture as the export) and
-    /// [`ResolvedStack::rescale_spatial`](crate::fx::params::ResolvedStack::
-    /// rescale_spatial) moves it again if the stack is reused at another size.
     #[slider(
         min = 0.0,
         max = 500.0,
@@ -65,13 +57,8 @@ pub struct Blur {
 }
 
 impl Blur {
-    /// The kernel half-width in raster pixels, the edge policy and the mix
-    /// (docs/impl/effect-registry.md §2.4). `radius` arrives already converted
-    /// from % diagonal by the resolve step, so this only floors it — the same
-    /// `.max(0.0)` the old arm applied to the same product. Edge is one of the
-    /// shared codes (docs/08 §3.8): 1 Repeat, 0 Transparent.
-    /// Both render paths read this one method, so the CPU reference and the
-    /// WGSL kernel cannot drift apart.
+    /// The kernel half-width in raster pixels, the edge policy and the mix. Edge
+    /// is one of the shared codes (docs/08 §3.8): 1 Repeat, 0 Transparent.
     pub fn packed(self) -> (f32, u32, f32) {
         (
             self.radius.max(0.0),

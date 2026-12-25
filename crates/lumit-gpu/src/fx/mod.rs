@@ -613,22 +613,6 @@ impl FxEngine {
             .wrapping_add(self.cloud.substitutions())
     }
 
-    /// Start making a lens's bake now, before any frame asks to draw it.
-    ///
-    /// The same queue a deferred miss uses, offered by name so a caller that
-    /// knows a lens is *about* to be wanted can have the optics started
-    /// early — and so the rule that a frame made while a bake is in flight is
-    /// unnameable can be checked without waiting on a real half-second of it.
-    ///
-    /// Answers whether it was queued: `false` when the key is already held or
-    /// already baking, or when this machine gave us no bake thread. Queueing
-    /// is never required — a miss makes the bake either way.
-    pub fn warm_flare_bake(&self, key: u64, bake: &lens_flare::tables::FlareBake) -> bool {
-        // The one flare call that *does* wait for the pipelines: a caller
-        // asking for a bake by name has decided a flare is wanted.
-        self.lens_flare.get().warm(key, bake)
-    }
-
     pub fn take_kept<T: std::any::Any + Send>(&self) -> Option<Box<T>> {
         let mut kept = self
             .kept

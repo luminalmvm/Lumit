@@ -234,20 +234,8 @@ pub struct CompFrame {
     /// each shutter moment, weighed once and held until this frame is done
     /// with. `None` on a pool nobody registered with the governor.
     ///
-    /// # In plain terms
-    ///
-    /// This is the renderer's largest allocation that is neither a cache entry
-    /// nor a frame's own texture, and it was the one nobody was counting. A
-    /// comp of twenty 4K layers, each with four temporal neighbours, a measured
-    /// flow field and eight shutter moments, is a decode job that reaches for
-    /// tens of gigabytes of ordinary memory before anything is drawn — every
-    /// piece of it a reasonable size on its own.
-    ///
-    /// It is made on the decode thread, sent down a channel, and dropped by
-    /// whoever finished drawing it, so there is no scope that spans its life
-    /// and no release anybody could be relied on to call. Which is exactly the
-    /// shape a reservation is for: it goes back when the frame does, including
-    /// when the frame is dropped because a newer one superseded it.
+    /// It goes back when the frame does, including when the frame is dropped
+    /// because a newer one superseded it.
     pub held: Option<lumit_budget::Reservation>,
 }
 
@@ -354,19 +342,11 @@ impl OpenDecoders {
 /// The decoders, the decoded-frame cache and the flow backend one decoding
 /// context owns.
 ///
-/// # In plain terms
-///
 /// Opening a video file is expensive and seeking around it is worse, so the
 /// pipeline keeps one open decoder per footage item and a byte-budgeted cache of
-/// the frames it has already read. This is that state, bundled so it can be
-/// owned by whoever is doing the decoding: the background worker thread that
-/// serves the egui Viewer, or — for the Flutter frontend, whose render calls
-/// already arrive on a worker — the headless renderer itself.
-///
-/// The decoded-frame cache is what makes a scrub cheap: revisiting a frame is a
-/// map lookup rather than a seek and a decode. Note that it holds *decoded
-/// source frames*, not finished comp frames — those are named and cached a level
-/// up, in [`crate::cache`].
+/// the frames it has already read. The cache holds *decoded source frames*, not
+/// finished comp frames — those are named and cached a level up, in
+/// [`crate::cache`].
 pub struct DecodePool {
     decoders: OpenDecoders,
     /// The file each item was last decoded from. An item is read from one
@@ -661,10 +641,8 @@ fn decode(
 ///
 /// **The one door both consumers go through.** A layer can want motion for two
 /// reasons at once — the retime policy inventing an in-between frame, and Fast
-/// motion blur or Datamosh streaking the current one — and before this they
-/// each ran DIS separately over the same footage. Whichever asks first pays;
-/// the other gets the answer. It is also what makes a scrub cheap, since going
-/// back over a span re-asks for pairs already measured.
+/// motion blur or Datamosh streaking the current one. Whichever asks first
+/// pays; the other gets the answer.
 ///
 /// Keyed by content, never by timeline position: the source, the two frames,
 /// and the settings that shape the measurement.
@@ -979,11 +957,7 @@ pub fn flow_settings(p: &lumit_core::retime::FlowParams) -> lumit_flow::FlowSett
 ///
 /// The pack is opened on the first frame that asks and kept for the life of
 /// the pool: opening one costs about a second while DirectML compiles the
-/// graph, and a scrub asks for a frame many times a second. A pack that
-/// refused to open is kept as the refusal for the same reason, so a machine
-/// with nothing installed does not try to open nothing sixty times a second.
-/// Installing one moves the addons folder's generation, and the next frame
-/// opens the pack that has just arrived.
+/// graph.
 pub(crate) fn synthesised(
     synthesis: &mut Option<(
         u64,

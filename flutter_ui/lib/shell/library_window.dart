@@ -300,13 +300,11 @@ class _LibraryWindowState extends State<LibraryWindow> {
   List<_Row> _rows(List<LibraryEntry> items) {
     final rows = <_Row>[];
     String? last;
-    var first = true;
     for (final e in items) {
       final head = _page.all ? libraryKindLabel(e.kind) : e.group;
-      if (head != last || first) {
-        if (head != null && (first || head != last)) rows.add(_Row.header(head));
+      if (head != last) {
+        if (head != null) rows.add(_Row.header(head));
         last = head;
-        first = false;
       }
       rows.add(_Row.item(e));
     }
@@ -771,14 +769,8 @@ class _LibraryWindowState extends State<LibraryWindow> {
 
   Widget _menuRow(String id, String label, void Function(void) close,
           Future<void> Function() then) =>
-      MenuRow(
-        key: ValueKey<String>('library-menu-$id'),
-        onPressed: () {
-          close(null);
-          unawaited(_safe(then()));
-        },
-        child: MenuLabel(label),
-      );
+      commandRow(label, () => unawaited(_safe(then())), () => close(null),
+          id: 'library-menu-$id');
 
   @override
   Widget build(BuildContext context) {
@@ -1113,8 +1105,6 @@ class _LibraryWindowState extends State<LibraryWindow> {
                           ? ''
                           : String.fromCharCode(m.name.trim().runes.first)
                               .toUpperCase(),
-                      size: 12,
-                      theme: t,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
@@ -1758,9 +1748,7 @@ class _DetailState extends State<_Detail> {
                           initial: m.name.trim().isEmpty
                               ? ''
                               : String.fromCharCode(m.name.trim().runes.first)
-                                  .toUpperCase(),
-                          size: 12,
-                          theme: t),
+                                  .toUpperCase()),
                       const SizedBox(width: 8),
                       Expanded(
                           child: Text(libraryMachineName(m),
@@ -2135,7 +2123,7 @@ class _ConflictBlock extends StatelessWidget {
         children: [
           Row(
             children: [
-              LibraryDisc(hold: LibraryHold.newest, initial: letter, size: 12, theme: t),
+              LibraryDisc(hold: LibraryHold.newest, initial: letter),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(who,

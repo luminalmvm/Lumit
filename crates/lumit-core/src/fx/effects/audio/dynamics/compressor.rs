@@ -60,8 +60,6 @@ const WET_PCT: f64 = 100.0;
     category = Audio,
     cost = Trivial,
     roi = Exact,
-    // Sound, and no picture at all: no matte row, and nothing to draw
-    // (docs/impl/audio-effects.md §2).
     matte = false,
 )]
 pub struct AudioCompressor {
@@ -96,7 +94,6 @@ pub struct AudioCompressor {
     pub wet: f32,
 }
 
-/// The Compressor's behaviour: one live instance per bake.
 pub struct AudioCompressorDef;
 
 impl EffectDef for AudioCompressorDef {
@@ -153,7 +150,7 @@ impl Compressor {
                 rate,
                 left: DelayLine::new(held),
                 right: DelayLine::new(held),
-                rms: RmsFollower::new(RMS_WINDOW_MS, RMS_WINDOW_MS, rate),
+                rms: RmsFollower::new(RMS_WINDOW_MS, rate),
                 reduction: GainReduction::new(
                     row(values, AudioCompressor::ATTACK, ATTACK_MS),
                     row(values, AudioCompressor::RELEASE, RELEASE_MS),

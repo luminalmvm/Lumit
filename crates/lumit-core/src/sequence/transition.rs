@@ -449,7 +449,6 @@ pub fn swept(
     height: f64,
     lt: f64,
 ) -> EffectInstance {
-    // Every bound here is a constant, so `clamp` has no reversed pair to panic on.
     let u = u.clamp(0.0, 1.0);
     let mut out = effect.clone();
     let float = |id: &str, or: f64| {

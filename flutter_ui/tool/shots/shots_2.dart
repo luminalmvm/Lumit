@@ -170,9 +170,6 @@ Future<void> main() async {
     await pause(2);
   }
 
-  /// The whole Timeline panel: the ruler gives the seam between outline and
-  /// lanes and the panel's right edge, the zoom slider is its floor, and the
-  /// outline runs to the window's left edge.
   // ---- Shot: the Timeline, outline left and lanes right -------------------
   await captureUi('timeline.png', scale: 2, crop: timelinePanelBox());
 

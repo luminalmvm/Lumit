@@ -41,12 +41,6 @@ macro_rules! mb_noise_ids {
     };
 }
 
-/// Shake's twirls (P4): the per-axis wobble (FX-11) — the master
-/// Amplitude/Frequency drive x and y together while this group biases each axis
-/// and adds the z (depth/scale) shake that replaced the old Zoom pump — and the
-/// Motion blur group (T18), the shake's own inter-frame smear (toggle,
-/// shutter, samples). Each group's ids are a contiguous run of the schema's
-/// `params`.
 pub const SHAKE_GROUPS: &[ParamGroup] = &[
     ParamGroup {
         label: "",
@@ -142,8 +136,6 @@ pub const SHAKE_ENABLED_WHEN: &[EnabledWhen] = &[
     // the frame key reads (lumit-eval).
     seeded = true,
     groups = SHAKE_GROUPS,
-    // The matte scales the displacement, inside the kernel (the owner's rule
-    // for mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
         "scales the shake's displacement per pixel, read where the pixel lands: \
@@ -154,11 +146,6 @@ pub const SHAKE_ENABLED_WHEN: &[EnabledWhen] = &[
 pub struct Shake {
     /// px@comp (§2.3): how far the wobble roams. The twist and the zoom go
     /// with it, × Amplitude / 30, so 0 leaves the picture where it is.
-    /// Declared `Px`, so the resolve step scales it to the raster in play and
-    /// [`ResolvedStack::rescale_spatial`](crate::fx::params::ResolvedStack::
-    /// rescale_spatial) moves it again if the stack is reused at another size.
-    /// The old arm scaled the *resolved offsets* by hand; declaring the unit
-    /// does it one multiply earlier.
     #[slider(
         min = 0.0,
         max = 400.0,
@@ -232,10 +219,7 @@ pub struct Shake {
     )]
     pub rotation: f32,
 
-    /// × the master Frequency, for the twist alone. The twist used to
-    /// be the one axis with an amount but no rate of its own, so a slow drift
-    /// with a fast shudder in it — the handheld look — could not be dialled:
-    /// raising the master Frequency sped the twist up with everything else.
+    /// × the master Frequency, for the twist alone.
     /// Defaults to 1, which multiplies the noise base by exactly one and so
     /// leaves every shake made before this row bit-for-bit itself.
     #[slider(
@@ -496,10 +480,10 @@ pub struct Shake {
     pub scale: f32,
 
     /// How the resample treats the border the wobble reveals (P3).
-    /// Default Mirror repeat (owner, 2026-07-19; was Edge repeat): the reflected border
-    /// reads more naturally under the shake's own motion blur than a smeared
-    /// repeat edge. What the kernel reads is [`Shake::DERIVED_EDGE`], not this
-    /// row: a project saved before FX-11 carries an `auto_scale` bool instead.
+    /// Default Mirror repeat: the reflected border reads more naturally under
+    /// the shake's own motion blur than a smeared repeat edge. What the kernel
+    /// reads is [`Shake::DERIVED_EDGE`], not this row: a project saved before
+    /// FX-11 carries an `auto_scale` bool instead.
     #[choice(label = "Edges", options = *crate::fx::builtins::EDGE_OPTIONS, default = 2)]
     pub edge: u32,
 
@@ -672,8 +656,7 @@ impl Shake {
     ///
     /// The motion-blur set is read by *presence*: [`ShakeDef::resolve_derived`]
     /// pushes the first Samples of it only when the toggle is on and the
-    /// shutter is non-zero, which is the one place that decision is taken (the
-    /// old arm took it in `f64`, on the stored value, and it still does).
+    /// shutter is non-zero, which is the one place that decision is taken.
     /// The set runs from the front and stops at the first id the resolver did
     /// not push, so a plain shake reads one absent id and no more.
     pub fn derived_of(p: Params<'_>) -> ShakeDerived {
@@ -705,10 +688,7 @@ impl Shake {
     /// from the pieces: `amp_px · axis amount · noise` for the offsets, `rotation
     /// amount · noise` for the twist, `1 + z · noise` for the zoom — the same
     /// association and the same `f64 → f32` cast points, so an untouched shake
-    /// is bit-for-bit itself. `amplitude` arrives already converted from
-    /// % diagonal by the resolve step, so this only floors it, as the old arm
-    /// floored the same product. Both render paths read this one method, so the
-    /// CPU reference and the WGSL kernel cannot drift apart.
+    /// is bit-for-bit itself.
     pub fn packed(self, d: ShakeDerived) -> Shaken {
         let amp_px = self.amplitude.max(0.0);
         let x_amp = self.x_amp.max(0.0);
@@ -843,13 +823,11 @@ impl EffectDef for ShakeDef {
         }]
     }
 
-    /// The noise, and the two legacy folds — the whole of what the old resolve
-    /// arm did beyond reading its rows, moved unchanged.
+    /// The noise, and the two legacy folds.
     ///
     /// Everything here that feeds the noise stays `f64` to the last step: layer
-    /// time, the master frequency and the per-axis multipliers, exactly as the
-    /// arm had them. Only the sample itself narrows to `f32`, at the point
-    /// [`ShakeWobble::at`](crate::fx::maths::ShakeWobble::at) narrowed it.
+    /// time, the master frequency and the per-axis multipliers. Only the sample
+    /// itself narrows to `f32`.
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         resolve::derived(cx, push);
     }

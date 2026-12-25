@@ -10,8 +10,6 @@
 // vertical or 45 degree line. Enter, Esc, a click outside the Viewer or another tool applies it open.
 // A click on either end of the selected layer's open path carries that path
 // on, and a click on its other end closes it.
-// (That gesture was briefly on the polygon tool; it is After Effects' pen, and
-// it belongs on the Pen.)
 //
 // **What it does with nothing selected.** Makes a *shape layer* — the art
 // itself rather than a hole in someone else's picture. It is the same
@@ -366,8 +364,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   /// The mark is the answer to "how close do I need to be" — the first vertex
   /// grows a ring, and the pointer says a click will close rather than place.
   /// Answered through [_space], so the ring appears whether the path is
-  /// becoming a mask or a shape layer — it used to need a selected layer, so
-  /// the half of the gesture that makes a shape layer had no closing mark.
+  /// becoming a mask or a shape layer.
   bool get _wouldClose {
     if (!_isPen || !_draft.canClose) return false;
     final at = _penPointer;
@@ -431,12 +428,9 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
 
   /// The space the art being drawn lives in, and how to get it back on screen.
   ///
-  /// The preview used to be drawn only when a layer was selected, because it
-  /// asked that layer's map to place every point. With nothing selected — the
-  /// case that makes a *shape layer*, which is most of the reason to reach for
-  /// a shape tool — there was no map, so nothing was drawn: you dragged and saw
-  /// nothing until you let go. The composition's own placement is the map in
-  /// that case.
+  /// With nothing selected — the case that makes a *shape layer* — there is no
+  /// layer map to place every point, and the composition's own placement is the
+  /// map.
   ShapeSpace get _space {
     final box = _boxFor(_carrying);
     if (box != null) return ShapeSpace.ofLayer(box);
@@ -936,14 +930,11 @@ List<BridgeVertex> _turned(List<BridgeVertex> path) => [
             tanOutY: v.tanInY),
     ];
 
-/// The shape being dragged, and the polygon being built.
 /// Where the art being drawn lives, and how to put it on screen.
 ///
 /// A shape tool draws in the selected layer's coordinates when there is one and
-/// in the composition's when there is not. Both are a pair of maps and
-/// nothing else, so the preview takes the pair rather than a layer it might not
-/// have — which is what used to leave the shape-layer half of the gesture with
-/// no preview at all.
+/// in the composition's when there is not. Both are a pair of maps and nothing
+/// else, so the preview takes the pair rather than a layer it might not have.
 class ShapeSpace {
   final Offset Function(double x, double y) toScreen;
   final (double, double) Function(Offset at) ofScreen;

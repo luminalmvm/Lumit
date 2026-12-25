@@ -642,6 +642,8 @@ impl LumitBridgeState {
             Self::handle_change_callback(c, id, &journal)
         }));
 
+        lumit_render::stabilise::opened(&state.store.snapshot());
+
         PROJECTS
             .write()
             .map_err(|_| BridgeError::WriteFailed)?

@@ -4,13 +4,7 @@
 // saved file does not contain: rotating autosaves, and a crash journal of edits
 // made since the last save.
 //
-// **The three buttons are the choice**. The dialogue used to ask twice:
-// pick a source in the body, then press *Recover* in the footer. It asks once
-// now — one sentence, and three ways to answer it along the bottom, in the
-// order they lose the most first: *Don't restore changes* opens the saved file
-// as it is, *Restore latest autosave* opens the last timed copy, and *Restore
-// all changes* replays the journal onto the saved file. The last is the filled
-// action and the focused one, because it is the answer that loses nothing.
+// **The three buttons are the choice**, in the order they lose the most first.
 //
 // **An autosave and the journal are not the same thing.** An autosave is a
 // whole document written on a timer — opening one loses whatever happened after
@@ -18,14 +12,6 @@
 // recovers everything up to the moment things stopped. That is the whole reason
 // *Restore all changes* is the default, and the tooltips carry the difference
 // for anyone who wants it in words.
-//
-// **The frame is the dialog pattern's** at a narrow width: the
-// title strip, the sentence, the footer. There are no label-left rows here at
-// all any more, so this dialogue has no row measurements of its own — only its
-// width, and the footer's actions **stack** rather than sit in a line, which is
-// §12A.6's ladder step 2 and the only way three of the owner's phrases fit a
-// narrow window. `dialog_frame.dart` holds the pieces; this file holds the
-// question.
 
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
@@ -44,13 +30,8 @@ enum RecoveryChoice { journal, autosave, discard }
 
 /// The frame this dialogue takes.
 ///
-/// **Measured, not chosen**. The row was tried first, as the owner
-/// asked. In Hanken Grotesk at 11 the three labels are 108.5, 116.5 and — the
-/// filled one being a 9px mono kicker tracked 0.12em (§12A.4) — 123.1, which
-/// with 12 either side of the two outlined buttons and 16 either side of the
-/// filled one comes to 428.1 of button. Add the footer's 14 insets and the 12
-/// before each button and one line needs **492**: 95% of the 520 this dialogue
-/// already was, which is not a narrow window by any reading.
+/// The three buttons on one line need **492**, which is not a narrow window by
+/// any reading.
 ///
 /// So the actions stack (§12A.6 step 2 — a run that will not fit drops to
 /// another line rather than eliding its words), and the width falls to the

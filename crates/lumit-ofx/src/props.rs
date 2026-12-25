@@ -158,11 +158,6 @@ impl PropertySet {
             .ok_or(Status::ErrUnknown)
     }
 
-    #[must_use]
-    pub fn contains(&self, key: &str) -> bool {
-        self.props.contains_key(key)
-    }
-
     pub fn dimension(&self, key: &str) -> Result<usize, Status> {
         Ok(self.get(key)?.dimension())
     }

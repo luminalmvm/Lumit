@@ -328,8 +328,7 @@ impl FxEngine {
         let mut combine = base;
         combine.dims = [w.div_ceil(2) as i32, h.div_ceil(2) as i32, 0, 0];
         let acc = if halves > 0 {
-            let (acc, origin) = self.lens_scatter_pyramid(ctx, fx, src, matte_tex, w, h, op, base);
-            combine.slots = [0, 0, origin[0], origin[1]];
+            let acc = self.lens_scatter_pyramid(ctx, fx, src, matte_tex, w, h, op, base);
             Some(acc)
         } else {
             None
@@ -380,7 +379,7 @@ impl FxEngine {
         h: u32,
         op: &LensScatterOp,
         base: Params,
-    ) -> (wgpu::Texture, [i32; 2]) {
+    ) -> wgpu::Texture {
         let halves = base.flags[0];
         let n = op.levels.len();
         let (w1, h1) = (w.div_ceil(2), h.div_ceil(2));
@@ -542,9 +541,9 @@ impl FxEngine {
         match from {
             Some(acc) => {
                 ctx.recycle(nears);
-                (acc, [0, 0])
+                acc
             }
-            None => (nears, [0, 0]),
+            None => nears,
         }
     }
 }

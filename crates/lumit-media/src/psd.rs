@@ -1,13 +1,9 @@
 //! Reading a Photoshop document one layer at a time.
 //!
-//! # In plain terms
-//!
-//! A `.psd` holds two things: the flattened picture, and the stack of layers
-//! it was flattened from. ffmpeg reads the first and has no way to reach the
-//! second. This module reads the second. [`open`] lists the layers with their
-//! names, opacity, blend mode and groups, and [`read_layer`] hands back one
-//! layer's pixels as an ordinary RGBA frame the size of the document, so a
-//! layer sits where it sat in Photoshop with no transform at all.
+//! ffmpeg reads the flattened picture and has no way to reach the layers.
+//! [`read_layer`] hands back one layer's pixels as an ordinary RGBA frame the
+//! size of the document, so a layer sits where it sat in Photoshop with no
+//! transform at all.
 //!
 //! A layer mask is baked into the alpha, and a clipping mask is too unless a
 //! matte in the comp does its work. A vector mask is too when the file holds

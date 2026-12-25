@@ -898,6 +898,7 @@ fn comp_walk(
                 // Do not make this predicate cleverer: a cleverer predicate is how
                 // the bug happened.
                 let plain = layer.masks.is_empty()
+                    && layer.puppet.is_none()
                     && layer.paint.is_empty()
                     && !layer.effects.iter().any(|e| e.enabled)
                     // A style draws on the layer's own raster exactly as an
@@ -984,7 +985,7 @@ fn comp_walk(
         let (rgba, w, h, natural, format) = source_at(layer, lt)?;
         Some((rgba.into_bytes(), w, h, natural, format))
     };
-    let pixels_for = |layer: &lumit_core::model::Layer| -> Option<LayerPixels> {
+    let warped = |layer: &lumit_core::model::Layer, expand| {
         // The layer's own clock, the same one its transform, its masks and its
         // paint are read at — a keyframed shape modifier travels with
         // the layer exactly as a keyframed mask does.
@@ -994,14 +995,15 @@ fn comp_walk(
         // decide what the picture *is*, and the puppet carries that picture
         // through its mesh. The mesh is built over the same solo picture at the
         // block's reference time, which is the alpha the pins were placed on.
-        puppet_warp::apply(&mut pixels, layer, lt, &solo_at);
-        Some(pixels)
+        let margin = puppet_warp::apply(&mut pixels, layer, lt, &solo_at, expand);
+        Some((pixels, margin))
     };
+    let pixels_for = |layer: &lumit_core::model::Layer| warped(layer, false).map(|p| p.0);
     let picture_at = |layer: &lumit_core::model::Layer, lt| {
         if !puppet_warp::active(layer, lt) {
             source_at(layer, lt)
         } else {
-            pixels_for(layer).map(|(bytes, w, h, n, f)| (bytes.into(), w, h, n, f))
+            warped(layer, true).map(|((bytes, w, h, n, f), margin)| (crate::draw::PicturePixels::from(bytes).with_margin(margin), w, h, n, f))
         }
     };
     let input_pixels = |layer: &lumit_core::model::Layer, masks: bool| {
@@ -1208,6 +1210,7 @@ fn comp_walk(
             place: None,
             points_schedules: Vec::new(),
             mask_paths: Vec::new(),
+            moment: false,
         })
     };
 
@@ -1808,6 +1811,7 @@ fn comp_walk(
                 place: None,
                 points_schedules,
                 mask_paths,
+                moment: false,
             })
         };
 
@@ -2033,6 +2037,7 @@ fn comp_walk(
             (None, None) => moments::plain_input(doc, src, input_pixels(src, true)?),
         };
         input.place = place;
+        input.moment = upto.is_some();
         if src.switches.fx {
             let (run, styles): (std::borrow::Cow<[_]>, &[_]) = match last {
                 Some(n) => (src.effects[..n.min(src.effects.len())].into(), &[]),
@@ -2488,6 +2493,7 @@ fn comp_walk(
                 paint_time: t_comp,
                 flow: None,
                 scale: 1.0,
+                held: false,
             },
             natural_size: (w, h),
             position: (w * 0.5, h * 0.5),
@@ -2712,6 +2718,7 @@ fn comp_walk(
                 Default::default()
             };
             fx.set_corner(corner_of(src.id, mlt));
+            fx.set_room(m_rgba.margin());
             // Everything its own effects are handed, as its own draw's are.
             // Empty when its stack is not being folded in, which is when there
             // are no ops to carry them to.
@@ -2939,6 +2946,7 @@ fn comp_walk(
                             paint_time: lt,
                             flow: None,
                             scale: 1.0,
+                            held: false,
                         },
                         (nested.width as f32, nested.height as f32),
                     ))
@@ -3362,6 +3370,7 @@ fn comp_walk(
                         paint_time: lt,
                         flow,
                         scale,
+                        held: false,
                     },
                     (nested.width as f32, nested.height as f32),
                 )
@@ -3789,16 +3798,20 @@ fn comp_walk(
             (
                 LayerKind::Shape { .. } | LayerKind::Text { .. },
                 DrawSource::Pixels { tex_w, tex_h, .. },
-            ) if effect_room.is_none() && !layer.styles.iter().any(|s| s.enabled) => points_room(
-                (comp.width as f32, comp.height as f32),
-                natural,
-                (*tex_w, *tex_h),
-                {
-                    let p = crate::placement::drawn_placement(layer, lt, &context);
-                    let corner = (p.position.0 - p.anchor.0, p.position.1 - p.anchor.1);
-                    (corner.0 as f32, corner.1 as f32)
-                },
-            ),
+            ) if !lumit_core::fx::room::wanted(layer)
+                && !layer.styles.iter().any(|s| s.enabled) =>
+            {
+                points_room(
+                    (comp.width as f32, comp.height as f32),
+                    natural,
+                    (*tex_w, *tex_h),
+                    {
+                        let p = crate::placement::drawn_placement(layer, lt, &context);
+                        let corner = (p.position.0 - p.anchor.0, p.position.1 - p.anchor.1);
+                        (corner.0 as f32, corner.1 as f32)
+                    },
+                )
+            }
             _ => None,
         };
 

@@ -1,17 +1,6 @@
 //! Type fill fills the frame with rows of words that stretch to
 //! fill the room a shape leaves them.
 //!
-//! **In plain terms.** The words, typed as `Flood|the|Grid`, are set in rows
-//! from top to bottom, each word in its own column, the columns as wide as the
-//! words naturally are. A **Region layer** (any layer: a shape, a letter, a
-//! precomp of shapes put together with blend modes) says where the words may
-//! go: along each row, a column keeps only the stretches the region leaves
-//! free, and the column's word is stretched across and down from its first
-//! stretch to its last, each stretch showing its own slice: a shape that
-//! cuts a column in two cuts the word, never shows it twice. Animate the
-//! region and the words flood the room it leaves, as Cavalry's Boolean,
-//! Contours to Sub-Meshes and Mesh distribution do together.
-//!
 //! The look comes from a Text layer, as Label points' does. This file says
 //! which word goes in which box; the renderer draws them, because the text
 //! engine sits above this crate.
@@ -426,9 +415,7 @@ impl TypeFill {
     /// with Word gap between them; a column keeps the parts of the free
     /// stretches it covers, less Word gap at the region's edges. Its word is
     /// stretched from the first part to the last, if that is as wide as Min
-    /// width, and each part shows its own slice of it: a shape that cuts a
-    /// column in two cuts its word, "t" on one side and "he" on the other,
-    /// and never shows the word twice.
+    /// width, and each part shows its own slice of it.
     #[must_use]
     pub fn pieces(
         &self,
@@ -591,9 +578,7 @@ impl TypeFill {
     /// A row's region is cut by its columns into pieces, one for each run of
     /// pixel columns the region reaches (Word gap is only the room between
     /// columns, not an inset at the region's edges);
-    /// each piece narrower than Min width stays empty, and each other
-    /// gets its column's word whole, fitted to the piece's box (as wide as
-    /// the run, as tall as the region reaches over it) at Piece scale.
+    /// each piece narrower than Min width stays empty.
     #[must_use]
     pub fn fit_pieces(
         &self,

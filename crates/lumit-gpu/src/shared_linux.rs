@@ -35,30 +35,16 @@
 //! byte copy, no re-encode).
 //!
 //! We use **linear tiling** (`VK_IMAGE_TILING_LINEAR`) rather than the DRM
-//! format-modifier route. The MIT reference (`flutter_wgpu_texture`) took the
-//! full modifier route (`VK_EXT_image_drm_format_modifier`, querying and
-//! selecting a modifier); linear tiling is the simpler, widely-supported fallback
-//! the task sanctions, and it needs only the external-memory extensions, not the
-//! modifier extension. The DRM fourcc reported is therefore `DRM_FORMAT_ABGR8888`
-//! (memory order R,G,B,A — matching `R8G8B8A8_UNORM` and Flutter's RGBA8888) with
-//! modifier `DRM_FORMAT_MOD_LINEAR` (0). The EGL import side states that modifier
-//! explicitly whenever the driver advertises
+//! format-modifier route. Linear tiling is simpler and widely supported, and it
+//! needs only the external-memory extensions, not the modifier extension
+//! (`VK_EXT_image_drm_format_modifier`). The DRM fourcc reported is therefore
+//! `DRM_FORMAT_ABGR8888` (memory order R,G,B,A — matching `R8G8B8A8_UNORM` and
+//! Flutter's RGBA8888) with modifier `DRM_FORMAT_MOD_LINEAR` (0). The EGL import
+//! side states that modifier explicitly whenever the driver advertises
 //! `EGL_EXT_image_dma_buf_import_modifiers`, and omits the attributes only when it
 //! does not (they are illegal without that extension). Stating them matters:
 //! Nvidia's driver guesses without an explicit modifier and the import then yields
 //! a black texture.
-//!
-//! # Device extensions (the runtime prerequisite)
-//!
-//! DMA-BUF export needs `VK_KHR_external_memory_fd` and
-//! `VK_EXT_external_memory_dma_buf` enabled *at device-creation time*. wgpu 24's
-//! Vulkan backend does not enable them by default (only its Windows sibling
-//! `VK_KHR_external_memory_win32`), so [`crate::GpuContext::headless`] opens the
-//! device itself through wgpu-hal with those extensions appended (see
-//! [`open_device`]). If the adapter cannot enable them the context
-//! falls back to a plain device and this path reports unavailable — the read-back
-//! path still works. Verifying the export actually lands on the collaborator's
-//! GPUs is their runtime gate (docs/GUIDE §9).
 //!
 //! # Two graphics cards
 //!
@@ -102,8 +88,7 @@ use ash::vk;
 /// Flutter's `kFlutterDesktopPixelFormatRGBA8888` / GL `RGBA8`.
 const DRM_FORMAT_ABGR8888: u32 = 0x3432_4241;
 
-/// `DRM_FORMAT_MOD_LINEAR` — the buffer has no vendor tiling, so the EGL import
-/// needs no modifier attributes.
+/// `DRM_FORMAT_MOD_LINEAR` — the buffer has no vendor tiling.
 const DRM_FORMAT_MOD_LINEAR: u64 = 0;
 
 /// The wgpu-side format of the shared texture. `Rgba8Unorm` (not `…Srgb`) so the
@@ -365,7 +350,6 @@ unsafe fn create_exportable_image(
         let stride = layout.row_pitch as u32;
         let offset = layout.offset as u32;
 
-        // 5. Wrap into a wgpu-hal texture whose drop callback frees image + memory.
         let cleanup_device = raw_device.clone();
         let drop_callback: wgpu::hal::DropCallback = Box::new(move || {
             cleanup_device.destroy_image(image, None);
@@ -466,8 +450,7 @@ pub(crate) fn drm_device(adapter: &wgpu::Adapter) -> DrmDevice {
 /// opens a plain device and the DMA-BUF path stays unavailable.
 ///
 /// `descriptor` is what a plain device would have been asked for, and this one
-/// asks for the same. It used to ask for no features, which held every Linux
-/// card to 16-bit colour and 4x anti-aliasing.
+/// asks for the same.
 ///
 /// # Safety
 /// Uses the raw Vulkan device/instance underneath wgpu; the returned wgpu device

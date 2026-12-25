@@ -255,13 +255,6 @@ class GraphEditorFrb extends StatefulWidget {
   State<GraphEditorFrb> createState() => GraphEditorFrbState();
 }
 
-/// A key drag in flight: which key was grabbed and how far the gesture has
-/// moved, applied to every selected key for the preview and committed once.
-/// A key drag in flight. The gesture's travel is kept **raw**, and the
-/// `Shift` constraint is applied where it is read rather than where it is
-/// accumulated — so the axis can change as the pointer moves, and letting
-/// `Shift` go mid-drag restores the full travel instead of losing whatever
-/// was suppressed while it was held.
 /// A middle-button drag on the pane: a pan, or with `Ctrl` a zoom.
 class _MiddleDrag {
   final bool zoom;
@@ -280,6 +273,11 @@ class _MiddleDrag {
   _MiddleDrag({required this.zoom, required this.start});
 }
 
+/// A key drag in flight. The gesture's travel is kept **raw**, and the
+/// `Shift` constraint is applied where it is read rather than where it is
+/// accumulated — so the axis can change as the pointer moves, and letting
+/// `Shift` go mid-drag restores the full travel instead of losing whatever
+/// was suppressed while it was held.
 class _KeyDrag {
   final String grabbedId;
 
@@ -584,8 +582,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   }
 
   /// Auto-fit frames what is on screen, so a scroll that changes what that
-  /// is reframes it. Scrolling moves the pane without rebuilding it, and the
-  /// framing used to stay as it was until something else rebuilt the panel.
+  /// is reframes it. Scrolling moves the pane without rebuilding it.
   void _scrolled() {
     if (SchedulerBinding.instance.schedulerPhase ==
         SchedulerPhase.persistentCallbacks) {
@@ -910,11 +907,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   /// screen**, plus what the curve reads at each edge of the view.
   ///
   /// Auto-fit frames the curves, and "the curves" means the part of them you
-  /// are looking at. Fitting over every key regardless left the vertical
-  /// framing fixed however far the time axis was zoomed in — zoom into a
-  /// quiet stretch of a curve that spikes somewhere off-screen and the pane
-  /// still made room for the spike, so the part under the pointer stayed a
-  /// flat line.
+  /// are looking at.
   ///
   /// The edge samples are what stop a span *between* two keys from framing on
   /// nothing: zoomed between them there is no key in view at all, and the
@@ -1226,8 +1219,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   /// nothing about the pane then looks broken — it looks *dead*: the curve is
   /// far outside the window, a pan of one wheel notch moves it by a fraction of
   /// a span nobody can see, and only another Alt+wheel — being multiplicative —
-  /// can climb back. That is the "no other scroll works until I press Alt
-  /// again" report, and it was never the Alt key at all.
+  /// can climb back.
   (double, double) _sane((double, double) range) {
     final fit = _fitRange();
     final reference = (fit.$2 - fit.$1).abs();
@@ -1626,9 +1618,6 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   _KeyMove _keyDragMove(_KeyDrag drag, (double, double) range, double height) {
     final dFrames = _snappedKeyTravel(drag).frames;
     return (channel, frame, value) {
-      // Per channel, because Normalise gives each curve its own range: the
-      // same travel in pixels is a different travel in value on each of them,
-      // and it is each curve's own scale the hand was working against.
       final own = range;
       final span = (own.$2 - own.$1).abs() < 1e-12 ? 1.0 : own.$2 - own.$1;
       final dValue =
@@ -1774,12 +1763,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     // A speed-lens dot in flight: the side being dragged sits at the speed the
     // pointer is asking for.
     //
-    // **Its sideways travel is not added here**. The paragraph above
-    // is the rule and this block used to break it: `_keysWithDotTimeMove` has
-    // already put the key at its new frame in [shown], so `x += dot.dxPx` moved
-    // the dot a second time and it ran away from the pointer at twice the
-    // speed. Release then committed the one move and the dot snapped back to
-    // where the hand actually was — the jump that gave it away.
+    // **Its sideways travel is not added here**: `_keysWithDotTimeMove` has
+    // already put the key at its new frame in [shown].
     // An acceleration dot needs none of this: its height comes off the shaped
     // keys in [shown], which is where the influence reached in the end.
     final dot = _handleDrag;
@@ -2399,14 +2384,9 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
 
   /// The gesture in flight, applied to the keys it holds.
   ///
-  /// **Why it lives here rather than in [_keyPoint].** The delta used to be
-  /// added to the glyph's coordinates alone, so a dragged key moved while
-  /// [_handleEndpointFor] and [_HandlesPainter] went on reading the document's
-  /// unmoved key: the handle line stretched from the travelling glyph to a
-  /// stranded dot, and the dot never moved at all. Folding the same move into
-  /// the shown keys moves the key *and* everything measured from it — the
-  /// curve, the handles, and the transform box's own edges — because they are
-  /// all measured from this one list.
+  /// Folding the move into the shown keys rather than in [_keyPoint] moves the
+  /// key *and* everything measured from it — the curve, the handles, and the
+  /// transform box's own edges.
   ///
   /// The order is left alone. A key dragged past its neighbour keeps its index
   /// for the length of the gesture — the ids in the selection, the glyph loop
@@ -2974,13 +2954,9 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
 
-    // An empty graph is still a graph. It used to be replaced outright by a
-    // line of text, which took the wheel handler, the grid, the value axis and
-    // the horizontal scrollbar with it: with nothing selected you could not
-    // Ctrl-scroll to zoom, could not pan, and had no axis to read — the pane
-    // only became a pane once it had something in it. The empty range is a
-    // real range (`fitValueRange` answers 0..1 for no data), so everything
-    // below works with no channels; the message is drawn over the top instead.
+    // An empty graph is still a graph: the empty range is a real range
+    // (`fitValueRange` answers 0..1 for no data), so everything below works
+    // with no channels.
     final plot = LayoutBuilder(
       builder: (context, constraints) {
         _shownMemo = {};
@@ -3061,10 +3037,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                         viewportLeft: _viewportLeft,
                         scroll: widget.hScroll,
                         viewportWidth: _viewportWidth(constraints.maxWidth),
-                        gutterFill: t.m.sunk.withValues(alpha: 0.85),
                         vegas: widget.vegas,
                         lit: _litCurve,
-                        unit: _axisUnit,
                         guides: {
                           for (final c in _channels)
                             if (_guideOf(c) case final speed?) speed,
@@ -3315,13 +3289,6 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     ];
   }
 
-  /// The drawing's **value hint pill**, riding beside the one key in hand:
-  /// `f<frame> · <value> · <in> / <out> %` (§6.2).
-  ///
-  /// Drawn from the selection, so it is transient by construction: it arrives
-  /// with the key being worked on, follows a drag live — the key it reads is
-  /// the *shown* key, travel and all — and leaves when the selection does (P1).
-  /// One key only: with a block in hand the block's own badge is the readout.
   /// The capture line: where a key drag's snap has taken it, drawn full height
   /// while the target holds the drag (docs/07 §4.5) and gone on release.
   List<Widget> _snapCapture(LumitTheme t) {
@@ -3376,6 +3343,13 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     ];
   }
 
+  /// The drawing's **value hint pill**, riding beside the one key in hand:
+  /// `f<frame> · <value> · <in> / <out> %` (§6.2).
+  ///
+  /// Drawn from the selection, so it is transient by construction: it arrives
+  /// with the key being worked on, follows a drag live — the key it reads is
+  /// the *shown* key, travel and all — and leaves when the selection does (P1).
+  /// One key only: with a block in hand the block's own badge is the readout.
   List<Widget> _valueHint(
       (double, double) range, double height, double paneWidth) {
     if (widget.selectedKeys.length != 1) return const [];
@@ -3523,13 +3497,6 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
               // `Alt`-click lifts the key. A plain click selects, with the Pen
               // armed too: the Pen is usually in hand for drawing in the
               // Viewer, and a click on a key there must not delete it.
-              //
-              // Deliberately **not** `onDoubleTap`. Registering one makes
-              // Flutter hold every single tap back until the double-tap timer
-              // expires, so selecting a key — the commonest thing anyone does
-              // here — would gain a visible delay. Double-click stays the
-              // gesture for *planting* a key on empty curve, where there is no
-              // competing single click to slow down.
               onTapUp: (d) {
                 _near = place.frame;
                 if (altActuallyHeld()) {
@@ -3623,13 +3590,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
               // The glyph is small; the target around it is not (see
               // [_keyGrab]).
               //
-              // **No cursor of its own** (owner, desktop testing): hovering a
-              // key used to swap the pointer for the move cursor, so crossing
-              // a curve full of keys made the cursor flicker between two
-              // shapes on the way to wherever the hand was actually going.
-              // The mark under the pointer already says a key is there, and
-              // it brightens to say so. The *drag* cursors stay — a handle
-              // swings up and down, a box edge scales — because those are
+              // **No cursor of its own**: crossing a curve full of keys would
+              // make it flicker. The *drag* cursors stay, because those are
               // gestures with one direction to promise.
               child: SizedBox(
                 width: _keyGrab,
@@ -3667,8 +3629,6 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
 
   /// The draggable tangent endpoints for selected keys, and for the sides of
   /// their neighbours that face them.
-  // The theme is not asked for here: the ring paints itself from it
-  // ([HandleRing]), so the dot's colours live where the dot is drawn.
   List<Widget> _tangentHandles((double, double) range, double height) {
     final out = <Widget>[];
     for (final channel in _channels) {
@@ -3817,8 +3777,6 @@ class _GraphPainter extends CustomPainter {
 
   final double viewportWidth;
 
-  final Color gutterFill;
-
   /// Whether Retime channels draw as the Vegas envelope — which puts
   /// their curve on the axis in **per cent** rather than in source seconds per
   /// second, so it lands on the points drawn over it.
@@ -3833,7 +3791,6 @@ class _GraphPainter extends CustomPainter {
   final Color? caughtColour;
 
   final String? lit;
-  final String unit;
 
   const _GraphPainter({
     required this.channels,
@@ -3851,14 +3808,12 @@ class _GraphPainter extends CustomPainter {
     required this.viewportLeft,
     this.scroll,
     required this.viewportWidth,
-    required this.gutterFill,
     this.vegas = false,
     this.guides = const {},
     this.guideLabel,
     this.caughtGuide,
     this.caughtColour,
     this.lit,
-    this.unit = '',
   });
 
   double _yOf(double v, (double, double) range, Size size) {
@@ -3886,9 +3841,6 @@ class _GraphPainter extends CustomPainter {
       // A Retime drawn as the Vegas envelope reads in per cent, so its curve
       // is scaled onto the same axis as its points.
       final envelope = vegas && channel.retime && lens == GraphLens.speed;
-      // **A shape draws its rate of change in the value lens too**: a path
-      // has no value to plot, so the value view would otherwise be an empty
-      // pane for a property that is plainly animating.
       final chLens =
           channel.isPath && lens == GraphLens.value ? GraphLens.speed : lens;
       final colour = palette[channel.colourIndex % palette.length];
@@ -4086,13 +4038,6 @@ class _GraphPainter extends CustomPainter {
   bool? hitTest(Offset position) => false;
 }
 
-/// The lines from selected keys to their tangent (or influence) endpoints:
-/// the drawing's dashed hairline, 2 on and 2 off, in `text_primary`.
-///
-/// Dashed rather than solid because the line is scaffolding — it says which dot
-/// belongs to which key, and it must not be mistaken for a curve. The dashes
-/// are stepped along the line here rather than cut out of a path's metrics: it
-/// is one straight segment, so the arithmetic is a lerp.
 class _ViewportBand extends StatefulWidget {
   final ScrollController? controller;
   final WidgetBuilder builder;
@@ -4144,6 +4089,13 @@ class _ViewportBandState extends State<_ViewportBand> {
   }
 }
 
+/// The lines from selected keys to their tangent (or influence) endpoints:
+/// the drawing's dashed hairline, 2 on and 2 off, in `text_primary`.
+///
+/// Dashed rather than solid because the line is scaffolding — it says which dot
+/// belongs to which key, and it must not be mistaken for a curve. The dashes
+/// are stepped along the line here rather than cut out of a path's metrics: it
+/// is one straight segment, so the arithmetic is a lerp.
 class _HandlesPainter extends CustomPainter {
   final GraphEditorFrbState state;
   final (double, double) range;
@@ -4209,12 +4161,9 @@ class _HandlesPainter extends CustomPainter {
 /// Lays [child] out at the size of the scroll view's viewport and draws it
 /// at the viewport's left edge, read **as it paints**.
 ///
-/// What stays put while the Timeline scrolls (the list of curves, the value
-/// gutter) used to be positioned at build from the scroll offset. A zoom
-/// corrects that offset during layout, after the build, and without telling
-/// anyone, so through a zoom those parts were drawn a frame behind the
-/// curves and shook. At paint time the offset is the one the frame is laid
-/// out with.
+/// A zoom corrects the scroll offset during layout, after the build, and
+/// without telling anyone. At paint time the offset is the one the frame is
+/// laid out with.
 class _PinToViewport extends SingleChildRenderObjectWidget {
   final ScrollController? controller;
 

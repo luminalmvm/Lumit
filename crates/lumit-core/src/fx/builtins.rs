@@ -129,10 +129,6 @@ pub const VST3_MATCH_PREFIX: &str = "vst3:";
 
 /// The plugin identifier inside an audio plugin's match name — a CLAP plugin id
 /// or a VST3 class id — or `None` for a name that is not an audio plugin's.
-///
-/// The pair of prefixes is spelled here and nowhere else, which is what this
-/// file already promises for each of them separately: every reader asks this
-/// rather than testing two prefixes of its own.
 #[must_use]
 pub fn audio_plugin_id(match_name: &str) -> Option<&str> {
     match_name
@@ -197,7 +193,6 @@ const FRAME_POINTS: &[(&str, &[&str])] = &[
     ("clone_to_points", &["dist_position"]),
 ];
 
-/// A new instance of a built-in, carrying the declared defaults.
 /// [`instantiate`], then centre any raster-anchored defaults on the target
 /// raster (owner T23): the Transform effect's Anchor and Position default to
 /// the raster's centre so a fresh instance rotates and scales about the
@@ -451,6 +446,8 @@ pub fn backfill_builtin_params(effects: &mut [EffectInstance]) {
                 value = EffectValue::Bool(true);
             } else if p.id == "glare" && e.effect.match_name == "lens_flare" {
                 value = EffectValue::Float(Property::fixed(0.0));
+            } else if p.id == "frames" && e.effect.match_name == "stabilise" {
+                value = EffectValue::Choice(0);
             } else if stretched.contains(&p.id) {
                 value = EffectValue::Choice(MapPlacement::Stretch as u32);
             }
@@ -767,21 +764,6 @@ pub fn spread_on_art(inst: &mut EffectInstance, kind: &crate::model::LayerKind) 
     }
 }
 
-/// Whether the parameter `id` is editable given what `inst` currently holds —
-/// the greyed-row rule of [`EnabledWhen`], evaluated.
-///
-/// **In plain terms.** Ticking "Use focus point" hands focus over to the point,
-/// so the focus *distance* number stops being what decides anything; this
-/// answers `false` for it while that tick is on, and the panel draws the row
-/// greyed. A parameter with no rule against it is always editable, which is
-/// nearly all of them.
-///
-/// This is the single authority on the question. The panel greys from it, and a
-/// write to a disabled parameter is still accepted — greying is an affordance
-/// telling you which control is in charge, not a lock. The resolve step
-/// implements the real branch independently and never calls this, so the two
-/// cannot drift into disagreeing about pixels: at worst a missing rule leaves a
-/// live control that does nothing, which is a panel bug, not a render bug.
 /// Whether a parameter's row is **on screen at all** for this instance — the
 /// visibility half of [`param_enabled`]'s question.
 ///

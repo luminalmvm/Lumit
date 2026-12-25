@@ -186,9 +186,6 @@ pub enum BridgeError {
     NoAudio,
     /// The layer has no retiming to edit.
     NotRetimed,
-    /// The retime curve is a ramp or an explicit map, so there is no single
-    /// speed to set — writing one would discard the shape.
-    RetimeVaries,
     /// The edit named a text layer and the layer is not one.
     NotText,
     /// The edit named a camera layer and the layer is not one.
@@ -352,9 +349,6 @@ impl fmt::Display for BridgeError {
                 write!(f, "There is no audio in this composition")
             }
             BridgeError::NotRetimed => write!(f, "That layer is not retimed"),
-            BridgeError::RetimeVaries => {
-                write!(f, "That layer's speed varies; edit it in the Retime graph")
-            }
             BridgeError::NotText => write!(f, "That is not a text layer"),
             BridgeError::NoTranscript => write!(f, "That footage has no transcript yet"),
             BridgeError::TranscriptionBusy => write!(f, "A transcription is already running"),

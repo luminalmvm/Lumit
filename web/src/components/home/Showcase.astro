@@ -9,11 +9,7 @@ import { releasesNewestFirst } from "../../scripts/releases";
 // src/assets/ so Astro resizes and re-encodes it at build time. To swap one,
 // overwrite the file - the name is the only thing the page knows about it.
 import heroShot from "../../assets/shots/hero.png";
-// The wide picture's clip: the same window with the edit playing, and the
-// picture is its first frame (see Stories.astro, which plays every clip).
 import heroClip from "../../assets/clips/hero.mp4";
-// The two cards under it each play a clip too: keyframes boxed up and moved
-// in the Timeline, and a shader's own rows dragged in Effect controls.
 import lanesShot from "../../assets/shots/lanes.png";
 import lanesClip from "../../assets/clips/lanes.mp4";
 import effectsShot from "../../assets/shots/effects.png";
@@ -34,7 +30,6 @@ const heroFull = await fullSize(heroShot);
 const sharedFull = await fullSize(sharedShot);
 const together = "Work together in real time seamlessly.";
 
-// The two cards under the wide one.
 const shots = [
   {
     src: lanesShot,
@@ -72,9 +67,6 @@ const [latest] = await releasesNewestFirst();
     }
   </SectionHead>
 
-  {/* The application on a real edit, with the hero's light coming up behind
-      it, and the edit playing. The two cards stand under it, and beside it
-      on a wide window, where the light is behind all three. */}
   <div class="set">
     <figure class="wide shot relative m-0 overflow-hidden rounded-card border border-line-2 bg-ink-2" data-reveal style="--i:1;--blur:4px">
       <figcaption class="shot-bar"><span>Lumit, mid-edit</span></figcaption>
@@ -126,7 +118,6 @@ const [latest] = await releasesNewestFirst();
       <p class="lede">Invite colleagues or friends to work on your project at the same time.</p>
     </header>
 
-    {/* Multi-edit, drawn and moving: three people in one project. */}
     <div class="drawn" data-rise style="--i:1">
       <p class="sr-only">
         Three people in the project Luma Key, each with a pointer in their own colour on the
@@ -159,7 +150,6 @@ const [latest] = await releasesNewestFirst();
 </section>
 
 <style>
-  /* The link to the newest release note: its version, and where it goes. */
   .release {
     display: inline-flex;
     align-items: center;

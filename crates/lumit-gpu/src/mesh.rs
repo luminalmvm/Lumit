@@ -781,24 +781,7 @@ impl MeshFx {
     }
 }
 
-impl MeshFx {
-    fn trim(&self) {
-        if let Ok(mut models) = self.models.lock() {
-            let half = models.len().div_ceil(2);
-            models.drain(..half);
-        }
-    }
-}
-
 impl FxEngine {
-    /// Let the older half of the kept models go, for a frame the card is
-    /// short of room for.
-    pub fn trim_models(&self) {
-        if let Some(fx) = self.mesh.get() {
-            fx.trim();
-        }
-    }
-
     /// One model drawn as `view` sees it, for the compositor to join with the
     /// comp's 3D layers. The scene is uploaded the first time it is drawn and
     /// kept while it is alive, so a later frame only draws.

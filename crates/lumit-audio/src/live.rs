@@ -77,13 +77,6 @@ impl LiveFader {
         self.mode.store(FOLLOW, Ordering::Release);
     }
 
-    /// Whether the control is held now, as a hold or a trim (a glide is not
-    /// held).
-    #[must_use]
-    pub fn held(&self) -> bool {
-        matches!(self.mode(), HOLD | TRIM)
-    }
-
     #[must_use]
     pub fn mode(&self) -> u8 {
         self.mode.load(Ordering::Acquire)
@@ -197,23 +190,6 @@ impl LiveBank {
         if let Some(f) = self.fader(i) {
             f.trim(gains);
         }
-    }
-
-    pub fn release(&self, i: usize, glide_frames: u32) {
-        if let Some(f) = self.fader(i) {
-            f.release(glide_frames);
-        }
-    }
-
-    pub fn drop_hold(&self, i: usize) {
-        if let Some(f) = self.fader(i) {
-            f.drop_hold();
-        }
-    }
-
-    #[must_use]
-    pub fn held(&self, i: usize) -> bool {
-        self.fader(i).is_some_and(LiveFader::held)
     }
 
     /// Take on the held and gliding state of the bank before a swap.

@@ -320,6 +320,7 @@ pub(super) fn read_fields(body: &str) -> Result<(Vec<ShaderField>, Vec<String>),
         } else {
             Box::leak(rules.into_boxed_slice())
         };
+        let reads_input = anns.iter().find(|a| a.name == "reads_input").map(|a| num(&a.args, 0).unwrap_or(0.0) as u32);
         match derive_rows(name, ty, &anns, &label) {
             Ok((params, default)) => fields.push(ShaderField {
                 name: leak(name),
@@ -327,6 +328,7 @@ pub(super) fn read_fields(body: &str) -> Result<(Vec<ShaderField>, Vec<String>),
                 offset: 0,
                 params: Box::leak(params.into_boxed_slice()),
                 default,
+                reads_input,
                 enabled_if,
             }),
             Err(why) => {
@@ -337,7 +339,8 @@ pub(super) fn read_fields(body: &str) -> Result<(Vec<ShaderField>, Vec<String>),
                     offset: 0,
                     params: &[],
                     default: [0.0; 4],
-                    enabled_if,
+                    reads_input,
+                enabled_if,
                 });
             }
         }

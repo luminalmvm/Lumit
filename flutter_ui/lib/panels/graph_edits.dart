@@ -308,10 +308,6 @@ BridgeScalar _inOrder(BridgeScalar scalar) => scalar is BridgeScalar_Keyframed
         (a, b) => rationalSeconds(a.time).compareTo(rationalSeconds(b.time))))
     : scalar;
 
-/// Commit new scalars for a set of channels in the fewest ops: one
-/// `setTransforms` batch per layer for its transform channels (one undo step),
-/// one staged `setEffects` per layer for its effect channels. A linked lead's
-/// partner is written in the same batch ([withLinkedPartners]).
 /// Writes one curve to [instance]: `param` alone is a one-number value,
 /// `param#i` is channel `i` of a Colour (r, g, b, a) or a Point (x, y), the
 /// other channels kept as they are.
@@ -401,6 +397,10 @@ BridgeScalar keptUnderExpression(BridgeScalar was, BridgeScalar next) =>
       _ => next,
     };
 
+/// Commit new scalars for a set of channels in the fewest ops: one
+/// `setTransforms` batch per layer for its transform channels (one undo step),
+/// one staged `setEffects` per layer for its effect channels. A linked lead's
+/// partner is written in the same batch ([withLinkedPartners]).
 /// [replace] writes each edit over an expression rather than under it: the
 /// expression editor's, whose keys or number take the
 /// expression off.

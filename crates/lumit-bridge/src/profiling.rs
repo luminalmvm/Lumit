@@ -15,13 +15,8 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// The wish. **On by default**: the numbers are what the column is for, and
-/// a diagnostic nobody can find is not shipped — the first arrangement asked
-/// the user to press a glyph in a column header, and the answer to "why is it
-/// empty" was "you have to switch it on", which is no answer at all. The
-/// frontend's switch now lives in the bottom strip beside the cache meters,
-/// where a session-wide toggle belongs, and both sides start in the same state
-/// without a call at startup.
+/// The wish. **On by default**, as the frontend's switch is, so both sides
+/// start in the same state without a call at startup.
 ///
 /// Relaxed ordering throughout: this decides whether the *next* frame is
 /// measured, and a frame either side of the change is a correct answer to a
@@ -39,12 +34,9 @@ pub(crate) fn set_wanted(on: bool) {
 /// Say — **once** per switching on — that a frame really was measured, and what
 /// came out of it.
 ///
-/// Two lines in a session's console, and they answer the question that took a
-/// day of guessing to answer without them: the column shows numbers only if the
-/// engine measures a frame *and* the frontend recognises the rows it names, and
-/// from the outside those two failures look identical. One line on the switch,
-/// one on the first measured frame: no second line means the engine never
-/// measured, and a second line with layers in it means the numbers left here.
+/// The column shows numbers only if the engine measures a frame *and* the
+/// frontend recognises the rows it names, and from the outside those two
+/// failures look identical.
 pub(crate) fn announce_first(frame: u64, layers: usize, total_ms: f32) {
     if !ANNOUNCED.swap(true, Ordering::Relaxed) {
         note!("Render profiling: measured frame {frame} — {layers} layer(s), {total_ms:.1} ms");

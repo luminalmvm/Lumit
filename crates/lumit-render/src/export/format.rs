@@ -91,13 +91,6 @@ pub enum ExportFormat {
 }
 
 /// What one output format can and cannot carry (docs/06 §7.4).
-///
-/// In plain terms: the export dialog draws every option, but not every option
-/// means anything in every file. A `.png` has no bitrate; an `.mp4` cannot hold
-/// an alpha channel; a `.wav` has no picture to set a depth on. This table says
-/// which is which, in one place, so the dialog and the exporter cannot disagree
-/// — and so a setting that a format cannot honour is refused rather than
-/// quietly ignored.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct FormatCaps {
     pub video: bool,
@@ -115,12 +108,8 @@ pub struct FormatCaps {
     /// The sample widths this format's audio stream can be written at, empty
     /// where it carries no sound at all.
     ///
-    /// AAC lists **sixteen only**, and that is not a claim about AAC's
-    /// precision: a lossy transform codec stores coefficients rather than
-    /// samples, so it has no sample width to set. Asking an `.mp4` or an
-    /// `.m4a` for twenty-four bits is therefore answered honestly — the
-    /// format cannot carry the choice — rather than by accepting the setting
-    /// and writing the same file either way.
+    /// AAC lists **sixteen only**: a lossy transform codec stores coefficients
+    /// rather than samples, so it has no sample width to set.
     pub audio_depths: &'static [AudioDepth],
     /// A video bitrate applies (lossless formats have none to choose).
     pub bit_rate: bool,

@@ -598,26 +598,14 @@ class _DataWindowState extends State<_DataWindow> {
                   context: context,
                   position: box.localToGlobal(Offset(0, box.size.height + 2)),
                   rows: (close) => [
-                    MenuRow(
-                      key: const ValueKey('template-data-menu-starting'),
-                      enabled: !_busy,
-                      onPressed: () {
-                        close(null);
-                        unawaited(_saveStarting());
-                      },
-                      child: MenuLabel(l10n.templateDataSaveStarting,
-                          enabled: !_busy),
-                    ),
-                    MenuRow(
-                      key: const ValueKey('template-data-menu-unlink'),
-                      enabled: !_busy,
-                      onPressed: () {
-                        close(null);
-                        _unlink();
-                      },
-                      child:
-                          MenuLabel(l10n.templateDataUnlink, enabled: !_busy),
-                    ),
+                    commandRow(
+                        l10n.templateDataSaveStarting,
+                        _busy ? null : () => unawaited(_saveStarting()),
+                        () => close(null),
+                        id: 'template-data-menu-starting'),
+                    commandRow(l10n.templateDataUnlink, _busy ? null : _unlink,
+                        () => close(null),
+                        id: 'template-data-menu-unlink'),
                   ],
                 );
               },
@@ -745,15 +733,11 @@ class _DataWindowState extends State<_DataWindow> {
               position: at,
               rows: (close) => [
                 for (final feed in _feeds)
-                  MenuRow(
-                    key: ValueKey<String>(
-                        'template-data-feed-$index-${feed.feeds.name}-${feed.control}'),
-                    onPressed: () {
-                      close(null);
-                      if (!feed.matches(column)) _feed(index, feed);
-                    },
-                    child: MenuLabel(feed.label, ticked: feed.matches(column)),
-                  ),
+                  commandRow(feed.label, () {
+                    if (!feed.matches(column)) _feed(index, feed);
+                  }, () => close(null),
+                      id: 'template-data-feed-$index-${feed.feeds.name}-${feed.control}',
+                      ticked: feed.matches(column)),
               ],
             );
         return HoverFill(

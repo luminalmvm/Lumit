@@ -48,13 +48,6 @@ import 'layer_link.dart';
 import 'timeline_snap.dart';
 import 'package:lumit_flutter/state/group_clock.dart';
 
-/// The Timeline's **panel header strip** (§12A.1, §12A.6: 22 tall): the panel's
-/// own kicker, then the open compositions as tabs running the full width, then
-/// the single filled Export action at the far right.
-///
-/// Clicking a tab fronts it; its × closes the tab (docs/07 §4: one tab per
-/// *open* comp — the comp itself stays in the project, and fronting it from the
-/// Project panel opens it again).
 /// A composition tab under Studio: the height of a project row,
 /// centred in the strip, so the tab is a chip and not the strip itself.
 const double compTabHeight = 18;
@@ -106,7 +99,7 @@ class CompTabsFrb extends StatelessWidget {
     final t = ThemeScope.of(context).theme;
     if (t.shape == ThemeShape.lantern) return _lanternLine(context, t);
     final selected = uiState.selectedComp?.internalid;
-    final comps = _openComps(selected);
+    final comps = _openComps();
     if (comps.isEmpty) return const SizedBox.shrink();
 
     return _wheeled(comps, dockTopLine(context, (room) => Container(
@@ -195,30 +188,22 @@ class CompTabsFrb extends StatelessWidget {
   /// walk: the item tree is only re-read when the engine says it changed
   /// shape. Filtered to the tabs the user has opened, so a deleted comp's tab
   /// also simply stops matching.
-  List<(CompositionReference, String)> _openComps(UuidValue? selected) {
+  List<(CompositionReference, String)> _openComps() {
     // In the tab strip's own order, not the project's: the strip is dragged
     // into whatever order suits the work, and `openComps` is where that order
     // lives (and what the workspace writes down).
     final byId = {
       for (final entry in state.comps()) entry.$1.internalid: entry
     };
-    final comps = [
+    return [
       for (final id in uiState.openComps)
         if (byId[id] != null) byId[id]!,
     ];
-    // A fronted comp always joins `openComps`, so this only catches a comp
-    // fronted from somewhere that has not been through `setSelectedComp` yet.
-    if (selected != null &&
-        !uiState.openComps.contains(selected) &&
-        byId[selected] != null) {
-      comps.add(byId[selected]!);
-    }
-    return comps;
   }
 
   Widget _lanternLine(BuildContext context, LumitTheme t) {
     final selected = uiState.selectedComp?.internalid;
-    final comps = _openComps(selected);
+    final comps = _openComps();
     if (comps.isEmpty) return const SizedBox.shrink();
     final mode = this.mode;
     final onMode = this.onMode;
@@ -656,13 +641,6 @@ Future<T?> showMenuAt<T>({
       },
     );
 
-/// The eight-colour **label picker** at [position], resolving to the colour
-/// picked or null when it is dismissed.
-///
-/// One row of chips, in the theme's own label palette — so no colour literal
-/// lives at either call site. Opened by a layer's label dot and by a group's
-/// colour tick, which drew the same popup twice; [keyPrefix] keeps each
-/// surface's long-standing chip keys.
 /// The ring a colour chip wears under the pointer, [lit] of the way there. A
 /// chip cannot brighten, being a colour somebody chose, so it is outlined
 /// instead. Painted over the chip, so it insets nothing.
@@ -747,9 +725,8 @@ Widget clipColourMenu(
       ),
     );
 
-/// The right-click menu on a marker flag: edit what it says, take it away, or
-/// — for a layer's own markers — clear the lot. Shared by the ruler's comp
-/// markers and the bars' layer markers, which had grown one copy each.
+/// The right-click menu on a marker flag: edit what it says, take it away, or —
+/// for a layer's own markers — clear the lot.
 ///
 /// [markers] is read when a command is picked, not when the menu opens, so an
 /// edit made while the label dialog was up is not silently overwritten.
@@ -934,9 +911,6 @@ class MarkerColourChips extends StatelessWidget {
   }
 }
 
-/// A comp tab's context menu. Only one entry so far — the same Composition
-/// settings dialog the Project panel's menu opens, reached from the comp the
-/// user is actually working in rather than by hunting for its project row.
 Future<void> showCompTabMenuFrb({
   required BuildContext context,
   required CompositionReference comp,
@@ -1137,8 +1111,7 @@ const double layerSearchWellHeight = 16;
 
 class LayerSearchFrb extends StatefulWidget {
   final ValueChanged<String> onChanged;
-  final double width;
-  const LayerSearchFrb({super.key, required this.onChanged, this.width = 120});
+  const LayerSearchFrb({super.key, required this.onChanged});
 
   @override
   State<LayerSearchFrb> createState() => _LayerSearchFrbState();
@@ -1162,18 +1135,12 @@ class _LayerSearchFrbState extends State<LayerSearchFrb> {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    // **16, the mockup's own well** (measured against the drawing, 2026-08-24
-    // — the artboard renders this field 16 tall inside its 19px row). It had
-    // been left to size itself to the 16px search glyph plus its hairline,
-    // which came out at 18 and filled the row edge to edge; the drawing keeps
-    // ground above and below, which is what makes the field read as a well
-    // sitting in a row rather than as the row itself.
     return SizedBox(
       height: layerSearchWellHeight,
       child: HouseTextField(
         key: const ValueKey('tl-search'),
         controller: _controller,
-        width: widget.width,
+        width: 1e9,
         padding: const EdgeInsets.symmetric(horizontal: 6),
         hint: l10n.searchLayers,
         // The well says "editable"; the glyph says *what* it edits — the field
@@ -1201,9 +1168,8 @@ Widget _linked(double width, Widget mark, Widget picker) => SizedBox(
 /// refuses it anyway, but offering a choice that always fails is a worse way to
 /// say so than not offering it.
 ///
-/// Costs no bridge calls at all: the current parent's name and every
-/// other layer's name come from the read model. This used to be one name call
-/// per other layer per row per rebuild — O(layers²) across the outline.
+/// Costs no bridge calls at all: the current parent's name and every other
+/// layer's name come from the read model.
 class ParentPickerFrb extends StatelessWidget {
   final LayerReference layer;
   final BridgeLayerInfo info;
@@ -1580,17 +1546,13 @@ class _MarkerEditorState extends State<_MarkerEditor> {
 
 /// The work area as the Timeline draws it, in frames.
 ///
-/// The engine stores "no work area" as null, which is right — it means the
-/// comp has not been narrowed. The *interface* has no such state: a comp that
-/// has not been narrowed is one whose work area is the whole thing, which is
-/// what every editor shows and what makes the ends grabbable from the first
-/// frame. Without this the handles had nothing to hang on and B and N had
-/// nothing to move, so the work area read as unimplemented.
+/// The engine stores "no work area" as null, which is right — it means the comp
+/// has not been narrowed. The *interface* has no such state: a comp that has
+/// not been narrowed is one whose work area is the whole thing, which is what
+/// makes the ends grabbable from the first frame.
 ///
 /// Frames, not a [BridgeSpan], because frames are what everything drawing it
-/// actually wants — an x on the axis. Handing back a span meant every caller
-/// converted it straight back, four bridge calls at a time, on a widget that
-/// rebuilds with the panel (docs/13). `whole` says the span covers the comp,
+/// actually wants — an x on the axis. `whole` says the span covers the comp,
 /// which is when there is no out-of-range ground to wash.
 ///
 /// Two bridge calls when nothing is set, four when it is. Work it out once per
@@ -1665,10 +1627,6 @@ LumitIcon iconForKind(BridgeLayerKind kind) => switch (kind) {
       // node.
       BridgeLayerKind.bus => LumitIcon.nodes,
       BridgeLayerKind.solid => LumitIcon.solid,
-      // An adjustment layer is a comp-sized effect container, and the set has
-      // its own mark for one — a half-filled circle. It used to borrow the
-      // solid's fill-colour glyph, which said "one flat colour" over a layer
-      // that has no colour of its own at all.
       BridgeLayerKind.adjustment => LumitIcon.adjustment,
       BridgeLayerKind.nullLayer => LumitIcon.nullLayer,
       BridgeLayerKind.particles => LumitIcon.particles,
@@ -1709,16 +1667,6 @@ class TimelineCacheBar extends StatefulWidget {
   final CompositionReference comp;
   final CacheBarAxis axis;
   final Listenable revision;
-
-  /// Three logical pixels — the approved mockup's own stripe, and
-  /// docs/15 §6.3. It is drawn **on the ruler's floor**, inside its 36
-  /// (§12A.6), over the work-area band's own row rather than as a strip of its
-  /// own below it: the mockup draws the cached segments on the band, and a
-  /// separate strip cut the band three pixels short of the lanes.
-  ///
-  /// The widget itself draws at `density.cacheBar`, which Lantern sets
-  /// to 4; this number is the Studio literal the tests measure against.
-  static const double height = 3;
 
   const TimelineCacheBar({
     super.key,

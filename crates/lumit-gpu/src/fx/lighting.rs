@@ -183,9 +183,7 @@ pub struct ShadowCasters {
 }
 
 /// Where a caster's picture sits in its square of `size`, in texels, as the
-/// oracle's `caster_box`: the longer side fills three quarters, less where
-/// `spread` needs a wider margin, and the shorter keeps the plane's shape, so
-/// a texel is square in comp pixels.
+/// oracle's `caster_box`.
 fn caster_box(size: u32, u_len: f32, v_len: f32, spread: f32) -> [u32; 4] {
     let long = u_len.max(v_len).max(1e-6);
     let share = (1.0 / (1.0 + 2.5 * spread.max(0.0) / long)).min(0.75);
@@ -373,8 +371,7 @@ struct LightingParams {
     /// own caster or -1.
     base: [f32; 4],
     /// x = caster count, y = the side of their squares, z = 1 for a layer
-    /// that takes no light, only shadows, w = how much of an environment it
-    /// reflects.
+    /// that takes no light, only shadows.
     casters_head: [f32; 4],
     grazing: [f32; 4],
     lights: [GpuLight; MAX_LIT_LIGHTS],

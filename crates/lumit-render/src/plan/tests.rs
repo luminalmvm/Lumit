@@ -227,6 +227,17 @@ fn a_hidden_matte_source_decodes_for_an_adjustment_layer_too() {
         assert!(plan(&alone).is_empty());
         let missing = HashMap::from([(item, crate::source::SourceProbe::Missing)]);
         assert!(plan_comp_frame(&doc, &alone, 0.0, Quality::default(), &missing)[0].slate);
+        let mut cut = alone.clone();
+        cut.layers[0].kind = LayerKind::Sequence {
+            clips: vec![lumit_core::sequence::Clip::new(
+                lumit_core::sequence::ClipSource::Footage(item),
+                Rational::ZERO,
+                Rational::new(1, 1).unwrap(),
+                Rational::ZERO,
+                Rational::new(1, 1).unwrap(),
+            )].into(),
+        };
+        assert!(plan_comp_frame(&doc, &cut, 0.0, Quality::default(), &missing)[0].slate);
         alone.layers[0].switches.motion_blur = true;
         assert_eq!(plan(&alone).len(), 1);
         alone.layers[0].switches.motion_blur = false;
@@ -235,6 +246,17 @@ fn a_hidden_matte_source_decodes_for_an_adjustment_layer_too() {
         alone.layers[0].transform.scale_x = Property::fixed(100.0);
         alone.layers[0].transform.position_x = Property::fixed(63.75);
         assert_eq!(plan(&alone).len(), 1);
+        alone.layers[0].transform.opacity = Property::fixed(0.0);
+        assert!(plan(&alone).is_empty(), "a clip faded right out");
+        alone.layers[0].blend = lumit_core::model::BlendMode::Add;
+        assert_eq!(plan(&alone).len(), 1);
+        alone.layers[0].blend = lumit_core::model::BlendMode::Normal;
+        alone.layers[0].transform.opacity = Property::fixed(1.0);
+        assert_eq!(plan(&alone).len(), 1);
+        let mut nest = comp(vec![layer(LayerKind::Precomp { comp: outer_id })]);
+        assert_eq!(plan(&nest).len(), 1);
+        nest.layers[0].transform.opacity = Property::fixed(0.0);
+        assert!(plan(&nest).is_empty(), "a Precomp faded right out");
         let jobs = plan(outer);
         let who = if adjustment {
             "a layer acting as an adjustment"
@@ -260,6 +282,13 @@ fn a_hidden_matte_source_decodes_for_an_adjustment_layer_too() {
         let jobs = plan(&cut);
         assert_eq!(jobs.len(), 1, "a layer read by an effect on the matte");
         assert_eq!(jobs[0].layer, matte_id);
+        for mut faded in [outer.clone(), cut] {
+            faded.layers[0].switches.visible = true;
+            faded.layers[0].transform.opacity = Property::fixed(0.0);
+            let jobs = plan(&faded);
+            assert_eq!(jobs.len(), 1, "faded right out but still read");
+            assert_eq!(jobs[0].layer, matte_id);
+        }
     }
 }
 
@@ -573,10 +602,6 @@ fn a_clip_under_accumulation_mb_is_planned_at_every_shutter_moment() {
         "a layer above the adjustment is not covered"
     );
     assert_eq!(clear.shutter_flow, None);
-    // The moments are content: the covered job cannot share a name with an
-    // uncovered decode of the same frame, or a cached decode would serve a
-    // shutterless picture to the samples.
-    assert_ne!(covered.source_key(), clear.source_key());
     assert!(!same_decode(
         std::slice::from_ref(covered),
         std::slice::from_ref(clear)

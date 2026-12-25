@@ -50,19 +50,14 @@ void writeSend(LayerReference layer, UuidValue bus,
 
 Widget muteSendRow(LayerReference layer, BridgeSend send,
         {required VoidCallback close, required VoidCallback onChanged}) =>
-    MenuRow(
-      key: ValueKey<String>('send-mute-${send.bus}'),
-      onPressed: () {
-        close();
-        try {
-          writeSend(layer, send.bus, muted: !send.muted);
-        } catch (_) {
-          // A locked layer refuses quietly.
-        }
-        onChanged();
-      },
-      child: MenuLabel(l10n.audioSendMute, ticked: send.muted),
-    );
+    commandRow(l10n.audioSendMute, () {
+      try {
+        writeSend(layer, send.bus, muted: !send.muted);
+      } catch (_) {
+        // A locked layer refuses quietly.
+      }
+      onChanged();
+    }, close, id: 'send-mute-${send.bus}', ticked: send.muted);
 
 /// A picture layer's sound moved on to an Audio layer of its own, and the
 /// picture layer muted. A layer with no sound to move says so in the status line.
@@ -305,26 +300,20 @@ List<Widget> audioLayerRows({
         child: MenuLabel(l10n.clipResetGain),
       ),
     if (!isBus)
-      MenuRow(
-        key: const ValueKey<String>('audio-menu-normalise'),
-        onPressed: () async {
-          closeParent();
-          await normaliseLayers(app, comp, normaliseTargetDb, sounding,
-              then: onChanged);
-        },
-        child: MenuLabel(l10n.audioNormalise),
-      ),
+      commandRow(
+          l10n.audioNormalise,
+          () => normaliseLayers(app, comp, normaliseTargetDb, sounding,
+              then: onChanged),
+          closeParent,
+          id: 'audio-menu-normalise'),
     // Several at once, moved by one change so their balance holds.
     if (!isBus && sounding.length > 1)
-      MenuRow(
-        key: const ValueKey<String>('audio-menu-normalise-together'),
-        onPressed: () {
-          closeParent();
-          normaliseTogether(app, normaliseTargetDb,
-              layers: sounding, then: onChanged);
-        },
-        child: MenuLabel(l10n.audioNormaliseTogether),
-      ),
+      commandRow(
+          l10n.audioNormaliseTogether,
+          () => normaliseTogether(app, normaliseTargetDb,
+              layers: sounding, then: onChanged),
+          closeParent,
+          id: 'audio-menu-normalise-together'),
     // The clip menu's loudness list, over every clip of the picked layers. A
     // layer that is one file has no loudness call yet, so it needs clips.
     if (!isBus && targets.any((t) => t.info.clips.isNotEmpty))
@@ -347,14 +336,9 @@ List<Widget> audioLayerRows({
             layers: sounding, then: onChanged, loudness: true),
       ),
     if (!isBus)
-      MenuRow(
-        key: const ValueKey<String>('audio-menu-beats'),
-        onPressed: () {
-          closeParent();
-          detectCompBeats(app, comp, layer: entry.layer);
-        },
-        child: MenuLabel(l10n.menuDetectBeats),
-      ),
+      commandRow(l10n.menuDetectBeats,
+          () => detectCompBeats(app, comp, layer: entry.layer), closeParent,
+          id: 'audio-menu-beats'),
     ...extra,
     const MenuDivider(),
     ...audioRouteRows(
@@ -451,17 +435,7 @@ List<Widget> soundClipRows({
   VoidCallback? onResetGain,
 }) {
   Widget row(String key, String label, VoidCallback? act, {bool? ticked}) =>
-      MenuRow(
-        key: ValueKey<String>('sound-clip-$key'),
-        enabled: act != null,
-        onPressed: () {
-          close();
-          act?.call();
-        },
-        child: MenuLabel(label,
-            ticked: ticked,
-            enabled: act != null),
-      );
+      commandRow(label, act, close, id: 'sound-clip-$key', ticked: ticked);
   return [
     if (onKeepPitch != null)
       row('keep-pitch', l10n.menuKeepPitch, onKeepPitch, ticked: keepPitch),

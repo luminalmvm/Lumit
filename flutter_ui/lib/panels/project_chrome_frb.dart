@@ -7,9 +7,8 @@
 // means, so the panel stays the one place that knows what is selected, what is
 // filtered and what is cached.
 //
-// The measurements here are the mockups' *computed* styles, as everywhere else
-// in this panel: the browser's own resolved numbers rather than a reading of
-// the CSS.
+// The measurements here are the mockups' *computed* styles: the browser's own
+// resolved numbers rather than a reading of the CSS.
 
 import 'dart:ui' as ui;
 
@@ -56,11 +55,7 @@ const double _footerCountTracking = 0.54;
 
 const double projectFooterIconSize = 13;
 
-/// The colour filter's one square, *inside* the search well at its left
-/// (replacing the earlier row of dots): 10 square, standing in the
-/// leading-mark slot with the well's own 6px inset standing it off the edge,
-/// and `HouseTextField` puts the usual 5 between a leading mark and the text
-/// after it.
+/// The colour filter's one square, *inside* the search well at its left.
 const double projectFilterSquare = 10;
 
 /// The four hues the [projectHueSquare] quarters itself into — azure, mint,
@@ -88,11 +83,6 @@ const double projectHeightForPreview = 260;
 /// plain rule
 /// with no drag and no resize cursor, and beside a column with a width of its
 /// own it is a handle.
-///
-/// It used to draw nothing at all where it could not drag, which left the
-/// `items|size` and `fps|path` boundaries unmarked while their neighbours were
-/// ruled — a header that looked half-finished rather than one that told you
-/// which seams move.
 class _ColumnSeam extends StatelessWidget {
   final ValueChanged<double>? onResize;
   const _ColumnSeam({super.key, required this.onResize});
@@ -267,12 +257,8 @@ Widget projectSearchRow(
             // 3px above and below would burst that.
             padding: const EdgeInsets.symmetric(horizontal: 6),
             hint: l10n.searchProject,
-            // **The swatch filter lives inside the well**, where a
-            // search field's leading mark goes — one control that narrows
-            // the list rather than two beside each other, and the well is
-            // the row's full width again. It is the one leading in the app
-            // that answers the pointer, because it is a control rather than
-            // a sign saying what the field is for.
+            // Answers the pointer, because it is a control rather than a sign
+            // saying what the field is for.
             leading: _labelFilterSquare(t, labelFilter, onFilter),
             leadingInteractive: true,
           ),
@@ -282,9 +268,7 @@ Widget projectSearchRow(
 
 /// A small square quartered into four of the label palette's hues — the mark
 /// that says "a colour lives here" without the control claiming any one
-/// colour. The search well's filter square wears it while no colour is held,
-/// and a row's own label square wears it always; both open the shared
-/// eight-colour picker.
+/// colour. The search well's filter square wears it while no colour is held.
 Widget projectHueSquare(LumitTheme t, {required double size}) => ClipRRect(
       borderRadius: BorderRadius.circular(t.tokens.rSm),
       child: SizedBox(
@@ -315,11 +299,8 @@ Widget projectHueSquare(LumitTheme t, {required double size}) => ClipRRect(
     );
 
 /// The colour-swatch filter, inside the search well at its left (§12A.3a):
-/// **one square that opens the eight-colour picker** (the owner's ask,
-/// replacing the row of five dots). It wears the held colour while one is
-/// held and the hue square while none is, so the control states its value
-/// the way every other control does — and it never changes size, so the row
-/// keeps its resting width (§12A.5).
+/// **one square that opens the eight-colour picker**. It never changes size, so
+/// the row keeps its resting width (§12A.5).
 ///
 /// The picker's first chip is the neutral one, and picking it shows
 /// everything — the same way back out the row menu's chip strip offers.
@@ -440,7 +421,6 @@ Widget projectFooter(
   required int missing,
   required String summary,
   required ValueListenable<Set<String>> picks,
-  required bool hasProject,
   required bool useProxies,
   required bool missingOnly,
   required VoidCallback onToggleMissing,
@@ -507,7 +487,7 @@ Widget projectFooter(
         // from the commands that make things. Its two strengths are the
         // switch conventions': `text_primary` on, `text_muted` off, and never
         // the accent (§3.1's list is closed).
-        if (hasProject && items > 0) ...[
+        if (items > 0) ...[
           Container(
               width: 1,
               height: 10,
@@ -536,9 +516,7 @@ Widget projectFooter(
         // translator sees each phrase whole, and the order is the layout's
         // business rather than something spliced into a sentence.
         // Flexible like the total beside it: both halves are the bar's
-        // truncating text (§12A.6's step 1), and the missing half used to be
-        // fixed — which meant a narrow bar carrying a broken item overflowed
-        // rather than shortening.
+        // truncating text (§12A.6's step 1).
         Expanded(
             child: LayoutBuilder(
                 builder: (context, box) => box.maxWidth <
@@ -567,8 +545,6 @@ Widget projectFooter(
               ),
             ),
           )),
-        // The count never pushes the bar wider than the panel: it is the
-        // flexible text the width ladder's first step truncates (§12A.6).
         if (items > 0)
           Flexible(
           child: LumitTooltip(

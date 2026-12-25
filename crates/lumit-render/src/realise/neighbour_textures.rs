@@ -29,6 +29,7 @@ use crate::draw::{CompLayerDraw, DrawSource, PicturePixels};
 use crate::gpufx::{AuxData, AuxKind, AuxSlot};
 
 const KEPT_SHARE: u64 = 4;
+const FIELDS_SHARE: u64 = 8;
 
 impl AuxSlot<'_> {
     pub fn neighbour(self, offset: i32) -> Option<wgpu::Texture> {
@@ -164,7 +165,7 @@ impl super::Realiser<'_> {
             divisor: 2,
             ..lumit_flow::FlowSettings::default()
         };
-        engine.field_texture(&self.ctx, a, b, &set, turned)
+        engine.field_texture(&self.ctx, a, b, &set, if turned { -1.0 } else { 1.0 })
     }
 
     pub(super) fn decoded_fields(&self, layer: &CompLayerDraw) -> TextureSamples {
@@ -227,7 +228,9 @@ impl super::Realiser<'_> {
                 1,
                 1,
             )),
-            FlowWant::Measured | FlowWant::Full => self.measure_flow(now, then, turned),
+            FlowWant::Measured | FlowWant::Full => {
+                self.measure_flow(now, then, turned)
+            }
         }
     }
 
@@ -279,17 +282,21 @@ impl super::Realiser<'_> {
         }
     }
 
+    pub(super) fn kept_name(&self, picture: &wgpu::Texture) -> Option<u128> {
+        let held = self.flow?.try_borrow().ok()?;
+        let mut kept = held.neighbours.kept.iter();
+        kept.find(|k| k.picture == *picture).map(|k| k.id)
+    }
+
     pub(super) fn rebuilt_neighbour(
         &self,
         l: &CompLayerDraw,
         offset: i32,
-        (width, height): (u32, u32),
+        size: (u32, u32),
         background: [f64; 4],
     ) -> Option<wgpu::Texture> {
         let (_, draws, camera, _) = l.flow_below.iter().find(|n| n.0 == offset)?;
-        let then = self.realise(*camera, width, height, background, draws);
-        self.ctx.flush_paced();
-        Some(then)
+        Some(self.realise_moment(*camera, size, background, draws))
     }
 
     pub(super) fn decoded_neighbour(
@@ -333,6 +340,7 @@ impl super::Realiser<'_> {
             flow.neighbours = NeighbourTextures::default();
             flow.auxiliary_textures.clear();
         }
+        crate::gpufx_timewarp::let_go(self.fx);
         lumit_gpu::fx::denoise::DenoiseKernels::let_go(self.fx);
         lumit_gpu::fx::clone_deformer::CloneDeformerKernels::let_go(self.fx);
         self.fx.let_go_of_lens_scatter();
@@ -340,6 +348,7 @@ impl super::Realiser<'_> {
 }
 
 struct Kept {
+    id: u128,
     /// The decoded frame. Held weakly, so keeping a picture never keeps a
     /// frame the cache has let go; while the handle lives, no other frame can
     /// be at its address, so the address is the frame's name.
@@ -349,6 +358,7 @@ struct Kept {
     picture: wgpu::Texture,
     charge: lumit_budget::Reservation,
     used: u64,
+    asks: u64,
 }
 
 struct KeptResident {
@@ -358,12 +368,24 @@ struct KeptResident {
     _held: lumit_budget::Reservation,
     used: u64,
 }
+impl Kept {
+    fn held(&self) -> bool {
+        self.name.is_some() || self.pixels.strong_count() > 0
+    }
+
+    fn saves(&self, frame: u64) -> u64 {
+        match self.used == frame {
+            true => self.asks.saturating_mul(self.charge.bytes()),
+            false => 0,
+        }
+    }
+}
 
 struct KeptField {
     between: [wgpu::Texture; 2],
     field: wgpu::Texture,
-    _held: lumit_budget::Reservation,
-    used: u64,
+    held: lumit_budget::Reservation,
+    last: u64,
 }
 
 type Read = (
@@ -387,12 +409,16 @@ pub struct NeighbourTextures {
     /// The colour config and the working format the pictures were made under.
     /// When either changes, nothing kept is the picture it would make now.
     made_under: Option<(Weak<crate::colour::Loaded>, wgpu::TextureFormat)>,
+    let_go: bool,
+    pressed: bool,
+    drawn: Option<(uuid::Uuid, u64)>,
+    turned_away: std::collections::HashMap<u128, u64>,
 }
 
 impl super::CompositeFlow {
     pub fn next_frame(&mut self, now: (uuid::Uuid, u64)) {
         if self.neighbours.last.replace(now) == Some(now) { return; }
-        self.neighbours.next_frame();
+        self.neighbours.next_frame(now);
         self.auxiliary_textures.next_frame();
     }
 
@@ -420,13 +446,17 @@ impl super::CompositeFlow {
 }
 
 impl NeighbourTextures {
-    fn next_frame(&mut self) {
+    fn next_frame(&mut self, at: (uuid::Uuid, u64)) {
+        self.pressed = std::mem::take(&mut self.let_go);
+        self.turned_away.clear();
+        if self.drawn.replace(at) == Some(at) {
+            return;
+        }
         self.frame += 1;
         let frame = self.frame;
-        self.kept
-            .retain(|k| k.used + 1 >= frame && (k.name.is_some() || k.pixels.strong_count() > 0));
         self.resident.retain(|k| k.used + 1 >= frame);
-        self.fields.retain(|f| f.used + 1 >= frame);
+        self.kept.retain(|k| k.used + 2 >= frame && k.held());
+        self.fields.retain(|f| f.last >= frame);
     }
 
     pub(super) fn field(
@@ -436,7 +466,7 @@ impl NeighbourTextures {
     ) -> Option<wgpu::Texture> {
         let mut fields = self.fields.iter_mut();
         let f = fields.find(|f| f.between[0] == *now && f.between[1] == *then)?;
-        f.used = self.frame;
+        f.last = f.last.max(self.frame);
         Some(f.field.clone())
     }
 
@@ -447,16 +477,30 @@ impl NeighbourTextures {
         field: &wgpu::Texture,
     ) {
         let kept = |t: &&wgpu::Texture| self.kept.iter().any(|k| k.picture == **t);
-        if !between.iter().all(kept) || ctx.vram_pressure().should_trim() {
+        if between.iter().all(kept) {
+            self.keep_rebuilt(ctx, between, field, 1);
+        }
+    }
+
+    pub(super) fn keep_rebuilt(
+        &mut self,
+        ctx: &lumit_gpu::GpuContext,
+        between: [&wgpu::Texture; 2],
+        field: &wgpu::Texture,
+        frames: u64,
+    ) {
+        let bytes = lumit_gpu::texture_bytes(field.format(), field.width(), field.height());
+        let most = ctx.ledger().budget(lumit_budget::Tier::Vram) / FIELDS_SHARE;
+        let kept: u64 = self.fields.iter().map(|f| f.held.bytes()).sum();
+        if ctx.vram_pressure().should_trim() || kept + bytes > most {
             return;
         }
-        let bytes = lumit_gpu::texture_bytes(field.format(), field.width(), field.height());
         if let Some(held) = ctx.ledger().try_reserve(lumit_budget::Tier::Vram, bytes) {
             self.fields.push(KeptField {
                 between: between.map(Clone::clone),
                 field: field.clone(),
-                _held: held,
-                used: self.frame,
+                held,
+                last: self.frame + frames,
             });
         }
     }
@@ -554,15 +598,15 @@ impl NeighbourTextures {
                 && (k.name.is_some() || std::ptr::eq(k.pixels.as_ptr(), Arc::as_ptr(pixels)))
         });
         if let Some(k) = found {
+            k.asks = if k.used == self.frame { k.asks + 1 } else { 1 };
             k.used = self.frame;
             return k.picture.clone();
         }
         let (w, h) = (read.0, read.1);
         let picture = upload();
         // A frame nobody holds any more will never be asked for again.
-        self.kept
-            .retain(|k| k.name.is_some() || k.pixels.strong_count() > 0);
-        // Nothing new is kept under pressure, as the effect cache files nothing.
+        self.kept.retain(Kept::held);
+        // Under pressure nothing new is kept until one frame asks for it twice.
         let bytes = lumit_gpu::texture_bytes(picture.format(), w, h);
         let most = ctx.ledger().budget(lumit_budget::Tier::Vram) / KEPT_SHARE;
         let mut kept: u64 = self.kept.iter().map(|k| k.charge.bytes()).sum();
@@ -573,24 +617,57 @@ impl NeighbourTextures {
                 kept = kept.saturating_sub(k.charge.bytes());
             }
         }
-        let held = match ctx.vram_pressure().should_trim() || kept + bytes > most {
+        let name = pixels.name();
+        let asks = 1 + name.map_or(0, |n| self.turned_away.get(&n).copied().unwrap_or(0));
+        let short = ctx.vram_pressure().should_trim() || kept + bytes > most;
+        let reserve = || ctx.ledger().try_reserve(lumit_budget::Tier::Vram, bytes);
+        let mut held = match short && asks == 1 {
             true => None,
-            false => ctx.ledger().try_reserve(lumit_budget::Tier::Vram, bytes),
+            false => reserve(),
         };
+        if held.is_none() && asks > 1 && self.swap_for(ctx.ledger(), bytes, asks) {
+            held = reserve();
+        }
+        if let (None, Some(name)) = (&held, name) {
+            self.turned_away.insert(name, asks);
+        }
         if let Some(held) = held {
             self.kept.push(Kept {
-                pixels: if pixels.name().is_some() {
-                    Weak::new()
-                } else {
-                    Arc::downgrade(pixels)
-                },
-                name: pixels.name(),
+                id: uuid::Uuid::now_v7().as_u128(),
+                pixels: if name.is_some() {Weak::new()} else {Arc::downgrade(pixels)},
+                name,
                 read,
                 picture: picture.clone(),
                 charge: held,
                 used: self.frame,
+                asks,
             });
         }
         picture
+    }
+
+    fn swap_for(&mut self, ledger: &lumit_budget::Ledger, bytes: u64, asks: u64) -> bool {
+        let frame = self.frame;
+        let mut room = ledger.free(lumit_budget::Tier::Vram);
+        let mut lost = 0u64;
+        self.kept.sort_by_key(|k| std::cmp::Reverse(k.saves(frame)));
+        let mut stay = self.kept.len();
+        while room < bytes {
+            let Some(k) = stay.checked_sub(1).and_then(|i| self.kept.get(i)) else {
+                return false;
+            };
+            room = room.saturating_add(k.charge.bytes());
+            lost = lost.saturating_add(k.saves(frame));
+            stay -= 1;
+        }
+        if lost >= asks.saturating_mul(bytes) {
+            return false;
+        }
+        for k in self.kept.drain(stay..) {
+            if let (true, Some(name)) = (k.used == frame, k.name) {
+                self.turned_away.insert(name, k.asks);
+            }
+        }
+        true
     }
 }

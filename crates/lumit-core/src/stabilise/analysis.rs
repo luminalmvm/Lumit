@@ -222,11 +222,18 @@ pub struct Filed {
     pub generation: u64,
     /// [`Analysis::points_key`], which a dropped list is kept against.
     pub points: [u8; 32],
+    pub name: [u8; 32],
+    pub joined: Arc<Vec<(u32, u32)>>,
+    pub clip: usize,
     pub analysis: Arc<Analysis>,
 }
 
-fn table() -> &'static RwLock<HashMap<Uuid, Filed>> {
-    static TABLE: OnceLock<RwLock<HashMap<Uuid, Filed>>> = OnceLock::new();
+const HELD: usize = 2;
+
+type Table = HashMap<Uuid, Vec<Filed>>;
+
+fn table() -> &'static RwLock<Table> {
+    static TABLE: OnceLock<RwLock<Table>> = OnceLock::new();
     TABLE.get_or_init(|| RwLock::new(HashMap::new()))
 }
 
@@ -235,23 +242,110 @@ fn next_generation() -> u64 {
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
+impl Filed {
+    #[must_use]
+    pub fn run_of(&self, id: u32) -> Option<u32> {
+        let id = match self.joined.binary_search_by_key(&id, |j| j.0) {
+            Ok(i) => self.joined.get(i)?.1,
+            Err(_) => id,
+        };
+        let runs = &self.analysis.runs;
+        runs.binary_search_by_key(&id, |r| r.id).ok().map(|_| id)
+    }
+
+    #[must_use]
+    pub fn all_ids(&self, runs: &[u32]) -> Vec<u32> {
+        let mut out: Vec<u32> = (self.joined.iter())
+            .filter(|j| runs.binary_search(&j.1).is_ok())
+            .map(|j| j.0)
+            .chain(runs.iter().copied())
+            .collect();
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+}
+
 pub fn publish(effect: Uuid, key: [u8; 32], source: Uuid, analysis: Analysis) {
+    let points = analysis.points_key();
+    let named = Named {
+        points,
+        name: key,
+        joined: Vec::new(),
+        clip: 0,
+    };
+    file(effect, key, source, named, analysis);
+}
+
+pub struct Named {
+    pub points: [u8; 32],
+    pub name: [u8; 32],
+    pub joined: Vec<(u32, u32)>,
+    pub clip: usize,
+}
+
+pub fn file(effect: Uuid, key: [u8; 32], source: Uuid, named: Named, analysis: Analysis) {
     let filed = Filed {
         key,
         source,
         generation: next_generation(),
-        points: analysis.points_key(),
+        points: named.points,
+        name: named.name,
+        joined: Arc::new(named.joined),
+        clip: named.clip,
         analysis: Arc::new(analysis),
     };
     if let Ok(mut held) = table().write() {
-        held.insert(effect, filed);
+        let list = held.entry(effect).or_default();
+        let grown = filed.name != filed.key;
+        list.retain(|f| grown && f.points == filed.points && f.source == source);
+        list.push(filed);
+        if list.len() > HELD {
+            list.remove(0);
+        }
     }
+}
+
+#[must_use]
+pub fn same_again(effect: Uuid, key: [u8; 32], source: Uuid, name: [u8; 32]) -> bool {
+    let Ok(mut held) = table().write() else {
+        return false;
+    };
+    let Some(list) = held.get_mut(&effect) else {
+        return false;
+    };
+    let Some(at) = list
+        .iter()
+        .position(|f| f.name == name && f.source == source)
+    else {
+        return false;
+    };
+    let mut filed = list.remove(at);
+    filed.key = key;
+    list.push(filed);
+    true
 }
 
 /// The analysis filed for `effect`, whatever it was asked under.
 #[must_use]
 pub fn filed(effect: Uuid) -> Option<Filed> {
-    table().read().ok()?.get(&effect).cloned()
+    table().read().ok()?.get(&effect)?.last().cloned()
+}
+
+#[must_use]
+pub fn filed_over(effect: Uuid, span: impl Fn(&Filed) -> (i64, i64)) -> Option<Filed> {
+    let list = table().read().ok()?.get(&effect)?.clone();
+    if list.len() < 2 {
+        return list.into_iter().next();
+    }
+    let covers = |f: &&Filed| {
+        let (from, to) = span(f);
+        f.analysis.first <= from && to < f.analysis.first + i64::from(f.analysis.frames)
+    };
+    (list.iter().rev().filter(covers))
+        .min_by_key(|f| f.analysis.frames)
+        .or(list.last())
+        .cloned()
 }
 
 pub type Missing = dyn Fn(Uuid, &Arc<crate::model::Document>, Uuid, Uuid) + Send + Sync;

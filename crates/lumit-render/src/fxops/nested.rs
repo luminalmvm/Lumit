@@ -93,6 +93,12 @@ impl FxCache {
     }
 
     pub fn nested(&mut self, key: u128) -> Option<Tex> {
+        let held = self.moment(key);
+        self.nested_made += u64::from(held.is_none());
+        held
+    }
+
+    pub(crate) fn moment(&mut self, key: u128) -> Option<Tex> {
         let meta = &mut self.ahead_meta;
         if !meta.asked.insert(key) || meta.asked_before.contains(&key) {
             meta.again.insert(key);
@@ -107,11 +113,7 @@ impl FxCache {
         if let Some(found) = &held {
             self.carry(key, found);
         }
-        if held.is_some() {
-            self.nested_served += 1;
-        } else {
-            self.nested_made += 1;
-        }
+        self.nested_served += u64::from(held.is_some());
         held
     }
 
@@ -120,9 +122,7 @@ impl FxCache {
     /// ([`Self::keep_outputs`]).
     pub fn put_nested(&mut self, key: u128, tex: Tex) {
         self.carry(key, &tex);
-        if self.files() {
-            self.file(key, tex);
-        }
+        self.file(key, tex);
         self.saw([key]);
     }
 
@@ -165,7 +165,7 @@ impl FxCache {
         next.contains_key(&key) || self.held(&key).is_some()
     }
 
-    fn carry(&mut self, key: u128, tex: &Tex) {
+    pub(crate) fn carry(&mut self, key: u128, tex: &Tex) {
         if self.ahead_meta.aside {
             return;
         }
@@ -185,6 +185,10 @@ impl FxCache {
         self.ahead_meta.depths.insert(key, depth);
         self.ahead_meta.bytes += bytes;
         self.ahead.insert(key, tex.clone());
+    }
+
+    pub(crate) fn carries(&self, tex: &Tex) -> bool {
+        self.ahead.values().any(|held| held == tex)
     }
 
     fn nested_kept(&self) -> usize {

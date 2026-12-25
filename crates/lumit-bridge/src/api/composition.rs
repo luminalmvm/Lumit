@@ -806,6 +806,38 @@ impl CompositionReference {
         crate::comp_view::CompView::of(proj.store.snapshot(), self.id)
             .ok_or(BridgeError::InvalidComp)
     }
+    #[frb(sync)]
+    pub fn set_layer_spans(
+        &self,
+        layer_ids: Vec<Uuid>,
+        spans: Vec<crate::api::layer::BridgeSpan>,
+    ) -> Result<(), BridgeError> {
+        use crate::api::layer::comp_time;
+        use lumit_core::time::CompTime;
+        let mut ops = Vec::with_capacity(layer_ids.len());
+        for (layer, span) in layer_ids.into_iter().zip(spans) {
+            ops.push(lumit_core::ops::Op::SetLayerSpan {
+                comp: self.id,
+                layer,
+                in_point: CompTime(comp_time(span.in_point)?),
+                out_point: CompTime(comp_time(span.out_point)?),
+                start_offset: CompTime(comp_time(span.start_offset)?),
+            });
+        }
+        self.commit_spans(ops)
+    }
+
+    fn commit_spans(&self, ops: Vec<lumit_core::ops::Op>) -> Result<(), BridgeError> {
+        if ops.is_empty() {
+            return Ok(());
+        }
+        let proj = self.project()?;
+        let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
+        proj.store
+            .commit(lumit_core::ops::Op::Batch { ops })
+            .map_err(BridgeError::OpError)?;
+        Ok(())
+    }
 }
 
 #[frb(ignore)]

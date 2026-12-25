@@ -77,22 +77,15 @@ class TimelinePlaybackRate extends StatelessWidget {
 }
 
 /// The outline's toolbar (docs/07 §4.1, §12A.1): the timecode and frame
-/// readouts at the far left, the layer search stretched across the middle as
-/// an inset well, and the Layers / Graph mode segments at the far right — with
-/// the master motion-blur and shy-filter buttons and the ⋯ menu (the
-/// layer/work-area/marker commands the old full-width toolbar carried) between
-/// the well and the segments.
+/// readouts at the far left, the layer search as an inset well, and the Layers
+/// / Graph mode segments at the far right.
 ///
 /// **The Timeline's first chrome row**, and so `t.density.timelineChromeRow` —
 /// **24** under Regular, 18 under Compact (docs/15 §12A.6) — **plus the
-/// navigator's band** (the owner's ruling): the time navigator
-/// stands over the lane area alone, and this row grows by exactly its band to
-/// meet the panel top, where the strip's blank half used to leave a sliver of
-/// dead ground above it. The row used to be a plain secondary row at 19 either
-/// way; the owner's ruling after desktop testing is that this row is aimed at
-/// all day and 19 was too small to hit comfortably. It plus the header row
-/// under it face exactly what the lane side spends on the strip and its ruler,
-/// which is what makes the two halves meet.
+/// navigator's band**: the time navigator stands over the lane area alone, and
+/// this row grows by exactly its band to meet the panel top. It plus the header
+/// row under it face exactly what the lane side spends on the strip and its
+/// ruler, which is what makes the two halves meet.
 ///
 /// **This is where the hit floor gives way** (§7.2): the buttons in
 /// this row are the row's own height, well under the 32 nothing interactive is
@@ -100,10 +93,7 @@ class TimelinePlaybackRate extends StatelessWidget {
 /// there is nowhere to take it from — a few pixels above is the composition
 /// tab strip and a few below is the column header's own drag-to-reorder and
 /// resize seams, so an expanded target here would swallow a neighbour's
-/// gesture rather than add one. Across, where a row like this is actually
-/// aimed, they keep their room. What an earlier change could do — and did — is
-/// give the row itself more height and grow every control in it to match,
-/// which is what [timelineChromeControl] is.
+/// gesture rather than add one.
 class Toolbar extends StatelessWidget {
   /// The read model, for the exact rate — no bridge calls in a build.
   final CompModel model;
@@ -141,7 +131,7 @@ class Toolbar extends StatelessWidget {
     final start = model.startFrame;
     return Container(
       key: const ValueKey('tl-toolbar'),
-      height: t.density.timelineChromeRow + t.density.navigatorBand,
+      height: t.density.timelineChromeRow + DensityTokens.navigatorBand,
       color: t.m.panel,
       padding: const EdgeInsets.only(left: 10, right: 8, bottom: 1),
       child: Row(
@@ -193,16 +183,9 @@ class Toolbar extends StatelessWidget {
             },
           ),
           // How many frames there are in all, after the frame the playhead is
-          // on: `F48 /250`, as the owner reads it after desktop testing. The
-          // mockup writes a space after the slash; on a real comp the phrase
-          // then breaks into three marks — a number, a lone stroke, another
-          // number — where it is one reading: *of* 250. The slash binds to the
-          // count it introduces, and the space before it is what separates the
-          // phrase from the frame counter. One muted colour throughout, so the
-          // count matches the counter rather than fading a step further.
-          // Outside the listener, because a comp's length does not move as the
-          // playhead does; outside the well, because the comp's length is not
-          // editable and a recess round it would say it was.
+          // on. Outside the listener, because a comp's length does not move as
+          // the playhead does; outside the well, because the comp's length is
+          // not editable and a recess round it would say it was.
           Text(
             ' / ${model.durationFrames}',
             style: t.mono.copyWith(fontSize: 10, color: t.textMuted),
@@ -228,7 +211,7 @@ class Toolbar extends StatelessWidget {
                 child: GestureDetector(
                   onSecondaryTapUp: (_) {},
                   child: timelineChromeControl(
-                      t, LayerSearchFrb(onChanged: onSearch, width: 1e9)),
+                      t, LayerSearchFrb(onChanged: onSearch)),
                 ),
               ),
             ),
@@ -340,18 +323,6 @@ Widget _compToggleButton(
   );
 }
 
-/// The commands that used to line the full-width toolbar, one menu deep:
-/// adding layers, the razor, the work area, markers and beat detection.
-///
-/// It rides in the panel's bottom bar with the other comp-wide switches
-/// (§12A.1); it was in the timecode row until the redesign, and every command
-/// and key in it is the one it always was.
-///
-/// A right-click on empty lane ground opens it too, at [position], with
-/// [frame] under the pointer as the "here" of the two work-area rows. The
-/// razor row stays on the button: the ground has no razor to hand over.
-/// The empty ground under the outline's rows opens it too, with no [frame],
-/// so "here" is the playhead.
 /// What Expand all and Collapse all run, null for a row with nothing to do,
 /// and the reveals the Animation menu has.
 typedef TimelineFoldRows = ({
@@ -387,6 +358,14 @@ List<Widget> timelineFoldRows(TimelineFoldRows fold, VoidCallback close) {
   ];
 }
 
+/// The commands one menu deep: adding layers, the razor, the work area, markers
+/// and beat detection.
+///
+/// A right-click on empty lane ground opens it too, at [position], with
+/// [frame] under the pointer as the "here" of the two work-area rows. The
+/// razor row stays on the button: the ground has no razor to hand over.
+/// The empty ground under the outline's rows opens it too, with no [frame],
+/// so "here" is the playhead.
 Future<void> showTimelineMoreMenu(
   BuildContext context, {
   required CompositionReference comp,
@@ -845,11 +824,7 @@ class ColumnToggles extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 4),
-            // The Animated filter, last of the outline's own marks (6.43). One
-            // toggle rather than the withdrawn Keys sheet's *Show — All /
-            // Animated* pair: two states are two states, and a word that reads
-            // like its neighbours on a strip of them says which is in force
-            // without spending a row on saying so twice.
+            // The Animated filter, last of the outline's own marks (6.43).
             LumitTooltip(
               message:
                   animatedOnly ? l10n.tipAnimatedShowing : l10n.tipAnimatedOnly,
@@ -874,9 +849,7 @@ class ColumnToggles extends StatelessWidget {
             // **The two groups read apart** (§12A.1): everything left of this
             // rule says which *columns* the outline draws; everything right of
             // it is comp-wide — shy, master motion blur, and the overflow of
-            // commands. They shared the timecode row until the redesign, where
-            // a column toggle and a document switch sat shoulder to shoulder
-            // with nothing to say they were different kinds of thing.
+            // commands.
             _stripRule(t),
             _compToggleButton(
               context,

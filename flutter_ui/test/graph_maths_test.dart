@@ -349,18 +349,23 @@ void main() {
     });
   });
 
-  group('gridValues', () {
+  group('gridLines', () {
     test('a range that is not a range rules nothing', () {
-      // Every one of these used to spin `powerOfTenUnder` for ever on the
+      // Every one of these used to spin a loop for ever on the
       // interface's own thread: the application froze where it stood and never
       // drew another frame. A test that fails by never finishing is the honest
       // shape for that.
-      expect(
-          gridValues(double.negativeInfinity, double.infinity, 360), isEmpty);
-      expect(gridValues(0, double.infinity, 360), isEmpty);
-      expect(gridValues(double.negativeInfinity, 0, 360), isEmpty);
-      expect(gridValues(double.nan, 1, 360), isEmpty);
-      expect(gridValues(0, double.nan, 360), isEmpty);
+      for (final (lo, hi) in const [
+        (double.negativeInfinity, double.infinity),
+        (0.0, double.infinity),
+        (double.negativeInfinity, 0.0),
+        (double.nan, 1.0),
+        (0.0, double.nan),
+      ]) {
+        final (major, minor) = gridSteps(hi - lo, 360, 10);
+        expect(minor, isNull);
+        expect(gridLines(lo, hi, major), isEmpty);
+      }
     });
   });
 
@@ -428,11 +433,10 @@ void tangentModeTests() {
     test('Free → Auto → Free keeps the custom ease', () {
       const custom = BridgeSideInterp.bezier(
           BridgeBezierSide(speed: 7.25, influence: .82));
-      expect(tangentModeOf(custom), TangentMode.free);
       final automatic = withTangentMode(custom, TangentMode.auto);
-      expect(tangentModeOf(automatic), TangentMode.auto);
+      expect((automatic as BridgeSideInterp_Auto).field0.clamped, isFalse);
       final clamped = withTangentMode(automatic, TangentMode.clamp);
-      expect(tangentModeOf(clamped), TangentMode.clamp);
+      expect((clamped as BridgeSideInterp_Auto).field0.clamped, isTrue);
       expect(withTangentMode(clamped, TangentMode.free), custom);
     });
   });

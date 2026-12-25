@@ -1988,7 +1988,7 @@ impl PendingReadback {
         // Progress the queue without waiting on it: `Poll` returns whatever has
         // already completed. `Wait` here would defeat the whole point.
         ctx.device.poll(wgpu::Maintain::Poll);
-        self.take_mapped()
+        self.take_mapped(ctx)
             .map(|pixels| pixels.and_then(MappedReadback::copy))
     }
 

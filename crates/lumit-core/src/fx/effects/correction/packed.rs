@@ -23,8 +23,6 @@ pub const POLY_AT: usize = TABLES * TABLE;
 
 pub const SMOOTH_STEPS: usize = 4;
 
-pub const POLY_MAX: usize = SHAPE_MAX_POINTS * SMOOTH_STEPS;
-
 /// Midtone detail's blur, px at comp size.
 pub const DETAIL_PX: f32 = 20.0;
 

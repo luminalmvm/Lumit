@@ -1,31 +1,7 @@
 //! Text animators: a Text layer's words moved a letter at a time.
 //!
-//! # In plain terms
-//!
-//! A Text layer normally moves as one picture — the whole line slides, turns
-//! and fades together. An **animator** lets the letters move *separately*, and
-//! a **range selector** says which letters are moved and by how much. Slide the
-//! range along the words over time and you have the cascade every title
-//! sequence is made of: each letter drops in, turns up, or fades on as the
-//! range reaches it, and settles once the range has gone past.
-//!
-//! Three things make one up:
-//!
-//! - the **properties** — how far a moved letter is pushed, turned, scaled,
-//!   faded and tinted. Ordinary keyframeable numbers, so they animate like
-//!   everything else in the document;
-//! - the **selector** — `start`, `end` and `offset`, all per cent of the run,
-//!   which mark out the stretch of the words the animator applies to;
-//! - the **weight** — what the selector hands each letter: `1` for a letter
-//!   fully inside the range, `0` for one outside it, and something in between
-//!   where the shape says so. The properties are applied *times* the weight, so
-//!   a letter half in the range is moved half as far.
-//!
-//! **What an animator holds.** As many selectors as it needs, each a Range,
-//! Proximity or Wiggly one with nine shapes and an optional random order, and
-//! properties from position and rotation through fill, tracking, blur and
-//! character offset. It started as the part that makes cascade titles and grew
-//! from there.
+//! An animator's properties are applied *times* the weight its selectors hand
+//! each letter, so a letter half in the range is moved half as far.
 
 use serde::{Deserialize, Serialize};
 
@@ -68,11 +44,6 @@ fn is_static_zero(p: &Property) -> bool {
 }
 
 /// One animator group: a set of per-letter offsets and the range they apply to.
-///
-/// **Every animator carries all five property groups**, defaulted to values
-/// that change nothing — After Effects offers a menu of properties to add one
-/// at a time, and a menu of thirty is not what makes a cascade. Adding an
-/// animator here gives you the five rows, four of which you leave alone.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TextAnimator {
     pub name: String,
@@ -81,7 +52,11 @@ pub struct TextAnimator {
     /// **More selectors** after the first, as After Effects' Add ▸ Selector
     /// stacks them: each is put together with the ones above it by its own
     /// [`RangeSelector::combine`] (or Subtract, its `invert`), top to bottom.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "selector::read_list",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub selectors: Vec<RangeSelector>,
     /// Off leaves every letter as if the animator were not there, as the eye
     /// beside an animator in After Effects.
@@ -402,10 +377,6 @@ pub fn offset_text(text: &str, xforms: &[GlyphXform]) -> Option<String> {
 }
 
 /// What one letter is asked to do, once every animator has had its say.
-///
-/// The identity — no push, no turn, full size, full opacity, no tint — is what
-/// a letter no animator reaches comes out as, and is what makes a layer with no
-/// animators draw exactly the bytes it drew before there were any.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GlyphXform {
     /// px@comp, in the letter's own frame.

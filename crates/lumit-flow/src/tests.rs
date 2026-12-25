@@ -598,7 +598,7 @@ fn gpu_texture_entry_matches_the_gray_entry() {
     assert_eq!((small.w, small.h), (w / 2, h / 2));
     let (u, v, c) = onto::field_onto(&small, &confidence(&small, &back), &solver::downsample(&a), &a);
     let tex = FlowEngine::with_context(&ctx)
-        .field_texture(&ctx, &ta, &tb, &half, true)
+        .field_texture(&ctx, &ta, &tb, &half, -1.0)
         .expect("resident field");
     let pixels = lumit_gpu::ColourEngine::new(&ctx)
         .readback_linear_f32(&ctx, &tex)

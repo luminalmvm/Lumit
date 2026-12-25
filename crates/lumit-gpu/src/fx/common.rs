@@ -375,6 +375,7 @@ fn read_planes<T: Default + Clone>(
             let _ = tx.send(r);
         });
         ctx.device.poll(wgpu::Maintain::Wait);
+        ctx.readable()?;
         rx.recv()
             .map_err(|e| GpuError::Readback(e.to_string()))?
             .map_err(|e| GpuError::Readback(e.to_string()))?;

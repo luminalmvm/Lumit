@@ -97,12 +97,10 @@ class PopOutWindow {
 
   bool get isActivated => _ask(() => _controller.isActivated);
   bool get isMaximised => _ask(() => _controller.isMaximized);
-  bool get isMinimised => _ask(() => _controller.isMinimized);
   bool get isFullScreen => _ask(() => _controller.isFullscreen);
 
   void activate() => _do(_controller.activate);
   void setMaximised(bool on) => _do(() => _controller.setMaximized(on));
-  void setMinimised(bool on) => _do(() => _controller.setMinimized(on));
   void setFullScreen(bool on) => _do(() => _controller.setFullscreen(on));
   void setTitle(String title) => _do(() => _controller.setTitle(title));
 

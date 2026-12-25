@@ -3,11 +3,9 @@
 //!
 //! # In plain terms
 //!
-//! `lumit_project::autosave` knows *how* to write a spare copy of a project;
-//! nothing until now knew *when*. This is the when. One thread wakes up every
-//! so often, looks at every open project, and writes a copy of the ones that
-//! have actually changed — so a crash costs at most the interval, and a session
-//! spent reading a project costs nothing at all.
+//! One thread wakes up every so often, looks at every open project, and writes
+//! a copy of the ones that have actually changed — so a crash costs at most the
+//! interval.
 //!
 //! Three rules it keeps, and they are the whole design:
 //!
@@ -20,8 +18,7 @@
 //!   crash journal is what covers that case (docs/10 §4).
 //! - **No lock is held across the write.** The decision and the snapshot are
 //!   taken under the project's read guard, the guard is dropped, and only then
-//!   does anything touch the disk — the rule from docs/14 §5, and the shape
-//!   `measure_document` was corrected into (9d96a24f). A save is seconds of
+//!   does anything touch the disk — the rule from docs/14 §5. A save is seconds of
 //!   serialising and an fsync; a read guard held across it is the interface
 //!   frozen, because a Rust `RwLock` turns new readers away once a writer is
 //!   waiting.
@@ -101,8 +98,6 @@ fn schedule_every(every: Duration, keep: u32) {
     THREAD.call_once(|| {
         #[cfg(target_arch = "wasm32")]
         crate::turns::start(page_turn());
-        // Named, because a thread that appears in a debugger as `<unnamed>` is
-        // a thread somebody has to identify by what it is doing.
         #[cfg(not(target_arch = "wasm32"))]
         let _ = std::thread::Builder::new()
             .name("lumit-autosave".into())
@@ -163,22 +158,21 @@ fn now() -> (Duration, u32) {
 
 /// One round: every open project considered, the moved ones written.
 ///
-/// Returns what was written, which is what the tests read. The registry guard
-/// is taken, copied out and dropped before any project's own lock — the lock
-/// order rule in `api/state.rs`.
-pub(crate) fn sweep(keep: u32) -> Vec<PathBuf> {
+/// The registry guard is taken, copied out and dropped before any project's
+/// own lock — the lock order rule in `api/state.rs`.
+pub(crate) fn sweep(keep: u32) {
     let open: Vec<Uuid> = match crate::api::state::PROJECTS.read() {
         Ok(projects) => projects.keys().copied().collect(),
-        Err(_) => return Vec::new(),
+        Err(_) => return,
     };
     // A closed project's mark is dead weight; without this a process that
     // opened projects all day would carry a revision for every one of them.
     lock(&LAST).retain(|id, _| open.contains(id));
     lock(&UNWRITTEN).retain(|id, _| open.contains(id));
 
-    open.into_iter()
-        .filter_map(|id| sweep_one(id, keep))
-        .collect()
+    for id in open {
+        sweep_one(id, keep);
+    }
 }
 
 pub(crate) fn sweep_one(id: Uuid, keep: u32) -> Option<PathBuf> {

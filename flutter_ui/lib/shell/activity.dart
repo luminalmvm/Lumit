@@ -6,7 +6,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/audio.dart'
-    show BridgeAudioMeter, audioMeters;
+    show audioMeters;
 import 'package:lumit_flutter/src/rust/api/effect.dart' show pluginMessages;
 import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
@@ -66,16 +66,12 @@ class _ActivityScope extends InheritedWidget {
 class ActivityHost extends StatefulWidget {
   final BridgeExportState Function()? poll;
   final BridgeProxyState Function()? proxyPollFn;
-  final List<String> Function()? pluginMessagesFn;
-  final List<BridgeAudioMeter> Function()? metersFn;
   final Widget child;
 
   const ActivityHost(
       {super.key,
       this.poll,
       this.proxyPollFn,
-      this.pluginMessagesFn,
-      this.metersFn,
       required this.child});
 
   @override
@@ -271,9 +267,7 @@ class _ActivityHostState extends State<ActivityHost> {
   }
 
   void _sayWhatThePluginsSaid() {
-    final said = (widget.pluginMessagesFn ?? pluginMessages)();
-    if (said.isEmpty) return;
-    for (final message in said) {
+    for (final message in pluginMessages()) {
       _app.postNotice(message);
     }
   }
@@ -336,7 +330,7 @@ class _ActivityHostState extends State<ActivityHost> {
 
   double? _readOutputPeak() {
     if (!_ui.playing.value) return null;
-    for (final meter in (widget.metersFn ?? audioMeters)()) {
+    for (final meter in audioMeters()) {
       if (meter.layer.isEmpty) {
         return amplitudeDb(math.max(meter.peakLeft, meter.peakRight));
       }

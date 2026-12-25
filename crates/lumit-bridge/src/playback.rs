@@ -134,14 +134,9 @@ pub(crate) fn lookahead_frames(p95_cost: Option<f64>, fps: f64) -> usize {
 /// When the next every-frame present falls due, given when the one just shown
 /// was scheduled and when it actually went out.
 ///
-/// The schedule is a GRID, not a stopwatch. The old rule — "at least one comp
-/// period since the last actual present" — re-anchored the clock at every
-/// present, so every scrap of loop overhead (the sleep waking a little late,
-/// the turn's bookkeeping) was added to every frame and never paid back: a
-/// 60 fps comp could not play faster than about 55, cached or not, and the
-/// shortfall grew with the rate. Keeping the due times on a grid means a
-/// present that goes out a millisecond late leaves the NEXT one due at the
-/// grid time, and the rate holds exactly.
+/// The schedule is a GRID, not a stopwatch. Keeping the due times on a grid
+/// means a present that goes out a millisecond late leaves the NEXT one due at
+/// the grid time, and the rate holds exactly.
 ///
 /// A present more than one whole period late is a genuine stall, and there the
 /// grid is re-anchored at now instead: every-frame never skips a frame and
@@ -234,13 +229,7 @@ pub(crate) const DISK_LOAD_PATIENCE: std::time::Duration = std::time::Duration::
 /// when every frame has been visited once, which is where the two ends meet.
 pub(crate) fn fill_order(anchor: u64, first: u64, last: u64) -> impl Iterator<Item = u64> {
     // An empty or inverted range yields nothing rather than panicking. `clamp`
-    // panics when its bounds cross, and they crossed for real: a work area
-    // dragged before frame zero gave a negative first frame, which cast
-    // unsigned became astronomically large, and the render worker died on
-    // `min > max` — taking every later frame request with it. The op that
-    // stores a work area now clamps it (lumit-core), so this is the second
-    // line: a document from disk, or any future caller, cannot reach that
-    // panic through here either (docs/14: no panics in engine crates).
+    // panics when its bounds cross (docs/14: no panics in engine crates).
     // A range of one frame yields nothing below, which is what an impossible
     // range should yield.
     let (first, last) = if first > last {
@@ -293,20 +282,11 @@ mod tests {
         assert_eq!(from_start, vec![1, 2, 5, 3, 4], "behind wraps 0 -> 5");
         assert_eq!(fill_order(9, 7, 9).collect::<Vec<_>>(), vec![7, 8]);
         assert_eq!(fill_order(99, 0, 0).count(), 0);
-        // An impossible range yields nothing rather than panicking. This is the
-        // shape a work area outside the comp used to take — a negative first
-        // frame cast unsigned — and `clamp` panics when its bounds cross, which
-        // killed the render worker outright.
+        // An impossible range yields nothing rather than panicking.
         assert_eq!(fill_order(7, u64::MAX - 100, 363).count(), 0);
         assert_eq!(fill_order(0, 9, 4).count(), 0);
     }
 
-    /// **The pacing-drift regression.** Presents are scheduled on a grid: a
-    /// present that goes out a little late (the sleep woke late, the turn had
-    /// bookkeeping) leaves the next one due at the grid time, so the overhead
-    /// is absorbed instead of compounding. Under the old
-    /// stopwatch-from-last-present rule each frame added its own lateness to
-    /// the schedule and a 60 fps comp could never actually play at 60.
     #[test]
     fn the_present_grid_absorbs_loop_overhead_instead_of_compounding_it() {
         let period = std::time::Duration::from_micros(16_667);

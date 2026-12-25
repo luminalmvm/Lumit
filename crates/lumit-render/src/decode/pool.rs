@@ -490,7 +490,7 @@ pub(super) fn decode_comp(
             .shutter
             .iter()
             .filter_map(|s| {
-                let key = moment_key(source_key, s.offset);
+                let key = job.moment(s).source_key();
                 let hit = job
                     .shutter_flow
                     .is_none()
@@ -551,10 +551,7 @@ pub(super) fn decode_comp(
                         temporal: Vec::new(),
                         flow_fields: Vec::new(),
                         shutter: Vec::new(),
-                        // A different picture, so a different name: the
-                        // per-effect cache must not hand this moment the
-                        // frame-time output.
-                        source_key: moment_key(source_key, s.offset),
+                        source_key: key,
                         source_frame: i64::try_from(s.source_frame).unwrap_or(0),
                         blend: s.blend.map(|(b, w)| (i64::try_from(b).unwrap_or(0), w)),
                     })),

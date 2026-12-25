@@ -4,12 +4,9 @@
 <dict>
 	<key>com.apple.security.device.audio-input</key>
 	<true/>
-	<!-- Sandbox off and library validation disabled: the bridge dlopens an
-	     unsigned, locally-built liblumit_bridge.dylib from the Cargo target
-	     dir (bridge.dart _candidatePaths), which a sandboxed/hardened-runtime
-	     process would refuse. Matches the unsigned, unsandboxed dev posture
-	     Windows/Linux already have; revisit once a signed macOS release
-	     exists. -->
+	<!-- Sandbox off and library validation disabled: a development build loads
+	     an unsigned, locally-built liblumit_bridge.dylib, which a
+	     sandboxed/hardened-runtime process would refuse. -->
 	<key>com.apple.security.app-sandbox</key>
 	<false/>
 	<key>com.apple.security.cs.allow-jit</key>

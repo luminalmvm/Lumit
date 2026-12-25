@@ -96,6 +96,24 @@ impl Realiser<'_> {
         output
     }
 
+    pub(super) fn render_op_inputs(
+        &self,
+        ops: &lumit_core::fx::params::ResolvedStack,
+        inputs: &[LayerInputDraw],
+        (w, h): (u32, u32),
+        of: (f32, f32),
+        below: Option<&wgpu::Texture>,
+    ) -> Vec<crate::fxops::LayerInput> {
+        let takes = |def| lumit_core::fx::moments::takes_layer_pictures(def);
+        let reads = ops.iter().filter(|op| takes(op.def));
+        let mut reads = reads.map(|op| op.def.reads_layer(op.params));
+        let read = |d| match reads.next() {
+            Some(false) => &LayerInputDraw::Absent,
+            _ => d,
+        };
+        self.render_each(inputs.iter().map(read), w, h, of, below)
+    }
+
     pub(crate) fn render_layer_inputs(
         &self,
         inputs: &[LayerInputDraw],
@@ -104,7 +122,18 @@ impl Realiser<'_> {
         of: (f32, f32),
         below: Option<&wgpu::Texture>,
     ) -> Vec<crate::fxops::LayerInput> {
-        let _trace = (!inputs.is_empty()).then(|| self.ctx.trace_span("effect inputs"));
+        self.render_each(inputs.iter(), w, h, of, below)
+    }
+
+    fn render_each<'a>(
+        &self,
+        inputs: impl ExactSizeIterator<Item = &'a LayerInputDraw>,
+        w: u32,
+        h: u32,
+        of: (f32, f32),
+        below: Option<&wgpu::Texture>,
+    ) -> Vec<crate::fxops::LayerInput> {
+        let _trace = (inputs.len() != 0).then(|| self.ctx.trace_span("effect inputs"));
         let mut rendered: Vec<LayerInput> = Vec::with_capacity(inputs.len());
         for slot in inputs {
             let input = match slot {
@@ -250,7 +279,7 @@ impl Realiser<'_> {
                     planes: &planes,
                     late: None,
                     neighbour: None,
-                    most: None,
+                    from: 0, most: None,
                 };
                 let px = if d.natural[0] > 0.0 {
                     d.tex_w as f32 / d.natural[0]
@@ -388,7 +417,7 @@ impl Realiser<'_> {
                     planes: &planes,
                     late: None,
                     neighbour: None,
-                    most: None,
+                    from: 0, most: None,
                 };
                 let px = if m.natural_size.0 > 0.0 {
                     lw as f32 / m.natural_size.0

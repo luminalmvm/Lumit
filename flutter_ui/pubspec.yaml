@@ -15,20 +15,16 @@ dependencies:
   crypto: ^3.0.7
   archive: ^4.6.0
   # Ed25519, for checking that a release really was signed by the key this
-  # application carries (lib/state/release_signature.dart). A digest published
-  # beside the download it describes proves the file arrived intact; only a
-  # signature made away from the release infrastructure proves who made it.
+  # application carries (lib/state/release_signature.dart).
   cryptography: ^2.7.0
   # The clock a widget test drives, so double-click timing holds on a slow machine.
   clock: ^1.1.2
   ffi: ^2.1.0
-  # Draws Lumit's own glyphs, which are inline SVG (docs/15-DESIGN.md §5).
+  # Draws Lumit's own glyphs, which are inline SVG.
   flutter_svg: ^2.3.0
   file_selector: ^1.1.0
   # Files dropped on the window from the OS file manager. Flutter 3.47
-  # has no drop API of its own — neither the framework nor the Windows
-  # embedder — so this is the smallest maintained way to hear the event: one
-  # method channel per platform, no native drag *sources*, no Rust toolchain.
+  # has no drop API of its own.
   desktop_drop: ^0.8.0
   lumit_bridge:
     path: rust_builder
@@ -82,8 +78,8 @@ flutter:
     - assets/licenses/
     - assets/licences/
   fonts:
-    # The two redesign faces (docs/15-DESIGN.md §7.1): Hanken Grotesk
-    # for UI text, Paper Mono for every number, timecode and container label.
+    # The two redesign faces: Hanken Grotesk for UI text, Paper Mono for every
+    # number, timecode and container label.
     - family: Hanken Grotesk
       fonts:
         - asset: assets/fonts/HankenGrotesk-Regular.otf
@@ -108,7 +104,6 @@ flutter:
           weight: 400
         - asset: assets/fonts/GeistMono-Medium.otf
           weight: 500
-    # Inter is on its way out; panels still name it until the panels phase.
     - family: Inter
       fonts:
         - asset: assets/fonts/Inter-Regular.otf

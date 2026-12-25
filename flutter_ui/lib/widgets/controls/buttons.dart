@@ -222,28 +222,13 @@ class _HouseButtonState extends State<HouseButton> {
 
 /// The label, held in the middle of whatever box the button was given.
 ///
-/// **Why this is needed at all.** A `Container`'s padding passes its own
-/// constraints straight down, so a button handed a *height* — the dialog
-/// footer states 24 (§12A.4), a bar states its own — hands the label a **tight**
-/// box 2px shorter. A paragraph in a tight box stretches to fill it and then
-/// paints its single line at the **top**, which is the "the text sits
-/// off-centre" every dialog footer showed: the label's rectangle was centred
-/// while its words were not.
-///
-/// **An `Align` with both factors set to 1** is the whole fix, and the factors
-/// are the point: they make it shrink-wrap, so under the loose constraints
-/// every other button gets it is exactly the size of the child and a button
-/// that was sizing itself to its own words still does, to the pixel. Under a
-/// stated height it is forced to that height instead and centres the label in
-/// it. `Container(alignment:)` would have centred too — and also made every
-/// button in a bounded row grow to that row's full height, which is a different
-/// change to every bar in the application.
-///
-/// A plain `Column` would centre as well, and was tried: it *reports* an
-/// overflow wherever a caller states a box **smaller** than its label, and the
-/// Export dialog has one such caller today. That is worth finding on its own
-/// account, but it is not this fix's business to start failing the suite over —
-/// `Align` takes the too-small box the way the padding always silently did.
+/// A `Container`'s padding passes its own constraints straight down, so a button
+/// handed a *height* hands the label a **tight** box, and a paragraph in a tight
+/// box paints its single line at the **top**. With both factors set to 1 the
+/// `Align` shrink-wraps, so a button sizing itself to its own words still does.
+/// `Container(alignment:)` would make every button in a bounded row grow to that
+/// row's full height, and a `Column` reports an overflow wherever a caller
+/// states a box **smaller** than its label.
 Widget _centred(Widget label) => Align(
       alignment: Alignment.center,
       widthFactor: 1,

@@ -98,7 +98,7 @@ impl Counting {
         ctx.device.poll(wgpu::Maintain::Poll);
         match self.told.try_recv() {
             Err(TryRecvError::Empty) => return Counted::Waiting,
-            Ok(true) => {}
+            Ok(true) if !ctx.device_lost() => {}
             _ => return Counted::Lost,
         }
         let bytes = self.staging.slice(..).get_mapped_range().to_vec();

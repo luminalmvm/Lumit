@@ -4,8 +4,7 @@ import 'animation_lanes.dart';
 //
 // A text layer gets its words, size and fill; a solid gets the asset's colour
 // and size. Which rows appear is decided by asking the layer, so a footage
-// layer simply has none. A camera's Zoom used to sit here and is now a Camera
-// options row in the Transform group, where it can be keyed.
+// layer simply has none.
 //
 // **The solid row says who else it affects, and means it.** A solid is an asset
 // in the Project panel, not a per-layer setting, so recolouring one recolours
@@ -610,12 +609,8 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
   /// How in-between frames are made — the one retiming-adjacent control that
   /// belongs on a card rather than in a graph.
   ///
-  /// This card used to carry a whole second retiming system beside it: an
-  /// enable switch, a constant speed and a reverse gate, writing a segment
-  /// store that rivalled the Retime property. An earlier change deleted it.
-  /// Retiming is **Ctrl+Alt+T** and the Retime graph now, which is the only
-  /// place a ramp was ever editable anyway; what is left here was never part
-  /// of the map (docs/04 §10) and applies whether or not the layer is retimed.
+  /// It is no part of the map (docs/04 §10) and applies whether or not the
+  /// layer is retimed.
   ///
   /// Shown on footage only. Every layer *has* the setting — it is a plain
   /// field with a default, and the engine asks any layer for it — but a layer
@@ -624,13 +619,11 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
   /// card on screen at all, so an offer here would give an adjustment layer a
   /// source card describing a source it does not have.
   ///
-  /// **Flow is not one of the choices here.** It used to be a third
-  /// entry in this dropdown, which made it look like a peer of Nearest and
-  /// Blend — a small setting you pick and forget. It is not: it carries eight
-  /// parameters of its own and is the most expensive thing a layer can ask for.
-  /// It is the Flow switch in the layer's switch cluster instead, which reveals
-  /// the Flow group. Choosing Nearest or Blend here turns it off, since
-  /// they are the same setting underneath.
+  /// **Flow is not one of the choices here.** It carries parameters of its own
+  /// and is the most expensive thing a layer can ask for, so it is the Flow
+  /// switch in the layer's switch cluster instead, which reveals the Flow
+  /// group. Choosing Nearest or Blend here turns it off, since they are the
+  /// same setting underneath.
   List<Widget> _retimeRows(LumitTheme t) {
     if (widget.info.kind != BridgeLayerKind.footage) return const [];
     // Flow has its own switch; a layer that is on it shows Nearest here, which

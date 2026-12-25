@@ -14,17 +14,8 @@
 // tool does by default, or, set to Rotation, on X, Y and Z Rotation, where a
 // Local ring turns its own one.
 //
-// **Why the pointer is painted rather than picked.** No operating system ships a
-// "rotate" cursor, and Flutter can only ask for cursors the platform has. So the
-// system pointer is hidden over the picture and this draws its own — which is
-// also what makes it able to *turn*: the arc leans the way the layer would turn
-// from where the pointer is, sharper at a corner and shallower along an edge, so
-// the pointer itself says which way the drag will go. That is a real cursor
-// behaviour we could not otherwise have, and the only reason hiding the system
-// one is worth it.
-//
-// The arithmetic — which way the arc leans, how tight it is, and what angle a
-// drag has swept — is pure and tested; the widget only listens and commits.
+// **Why the pointer is painted rather than picked.** No operating system ships
+// a "rotate" cursor, and Flutter can only ask for cursors the platform has.
 
 import '../state/preview_throttle.dart';
 import 'dart:math' as math;
@@ -67,11 +58,8 @@ const double rotateCursorCornerSweep = 2.1;
 /// How many positions the pointer takes: the four edges and the four corners,
 /// and nothing between.
 ///
-/// It used to lean by a continuously varying angle, which was true to the
-/// geometry and worse to read — a mark that is never twice the same shape is a
-/// mark the eye has to re-read every time. Eight settled shapes are eight things
-/// to recognise, and the one that is showing says which quarter of the layer the
-/// pointer is in, which is all it was ever telling you.
+/// A mark that is never twice the same shape is a mark the eye has to re-read
+/// every time. Eight settled shapes are eight things to recognise.
 const int rotateCursorPositions = 8;
 
 /// The radius the arc is drawn at, in screen pixels. A cursor, so a fixed size
@@ -409,9 +397,6 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
     if (_rings != null) return _preview3d();
     final turned = _rotations();
     // What the boxes over the picture are drawn at while the turn is in flight.
-    // Published for every selected layer, not only the one that
-    // previews: the wireframe follows the pointer whether or not the picture
-    // underneath can.
     widget.uiState.liveRotations.value = {
       for (final (box, degrees) in turned) box.id: degrees,
     };

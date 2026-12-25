@@ -47,20 +47,14 @@ const double _countSpare = 8;
 /// the row wears.
 const double _nameFloor = 96;
 
-/// The row's label square: an 8px hue-quartered mark in a 14px slot —
-/// the slot is the hit target, and its width is fixed so the squares
-/// stand in a column however deep the rows are indented.
-
 /// The label chip an untagged item's kind wears by default — the mockup's own
 /// per-type tints, which are the label palette's chips: azure for
 /// picture footage, indigo for sound, amber for solids. Folders and
 /// compositions stay muted, so they wear no chip at all (`0`).
 ///
-/// One function because two places must agree on it: the row's glyph draws
-/// this colour, and the panel's swatch filter matches on it — the colour a
-/// fresh item is *wearing* is an answer the filter has to honour, and
-/// the two used to disagree, which made a just-imported clip invisible to the
-/// very colour it was showing.
+/// One function because two places must agree on it: the row's glyph draws this
+/// colour, and the panel's swatch filter matches on it — the colour a fresh
+/// item is *wearing* is an answer the filter has to honour.
 int projectDefaultLabel(ItemReference item, {required bool audio}) =>
     switch (item) {
       ItemReference_Footage() => audio ? 6 : 1,
@@ -417,16 +411,11 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
   /// gesture arena — the arena waits out the empty-area double-tap window,
   /// which is exactly the lag being avoided.
   ///
-  /// All it settles is the one thing the down stroke could not: **a plain
-  /// click on one row of a multi-selection collapses the selection to it**.
-  /// A click on a row that is already the only one selected does nothing at
-  /// all, which is what clicking something already chosen means everywhere
-  /// else in the application. It used to *open* the row — and because
-  /// this is the raw pointer-up, "the second click of a double-click" and "a
-  /// click on a row selected a minute ago" were the same event: selecting a
-  /// clip and clicking it again raised New composition. That is exactly the
-  /// mistake click-to-rename was taken out for, made a second time under
-  /// another name. Opening is [_open], on the double-tap.
+  /// All it settles is the one thing the down stroke could not: **a plain click
+  /// on one row of a multi-selection collapses the selection to it**. A click
+  /// on a row that is already the only one selected does nothing at all, which
+  /// is what clicking something already chosen means everywhere else in the
+  /// application. Opening is [_open], on the double-tap.
   void _handlePointerUp(PointerUpEvent event) {
     if (!_primaryDown) return;
     _primaryDown = false;
@@ -523,15 +512,6 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
                 // desk test). The indent and the badges come out of it exactly
                 // as they always did.
                 Expanded(child: _nameAndBadges(t)),
-                // **The row's own label square** (the owner's ask): a
-                // hue-quartered mark that opens the eight-colour picker to
-                // tag this row — and the rest of the selection when the row
-                // is part of one, the same reach the menu's chip strip has.
-                // At the row's right, before the metadata columns, so the
-                // squares stand in their own column and the mockup's name
-                // cluster keeps its measured places. No gap of its own: the
-                // slot's inset either side of the 8px square is the standoff,
-                // and the first cell brings the usual row gap with it.
                 ...widget.columns.cells(
                   items: widget.cells.items,
                   size: widget.cells.size,
@@ -704,11 +684,9 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
   /// has not decoded yet.
   ///
   /// **A colour tag takes the glyph over** (docs/07 §3.1, §12A.3a: the tag
-  /// tints the icon's strokes rather than adding a dot). The per-type tint is
-  /// what an *untagged* item wears — a default, not a fact — so a tag that
-  /// left it alone would need a mark of its own, which is what the mockup
-  /// deliberately does not draw. Missing still wins over both: a file that is
-  /// not there is more urgent than what colour someone filed it under.
+  /// tints the icon's strokes rather than adding a dot). Missing still wins
+  /// over both: a file that is not there is more urgent than what colour
+  /// someone filed it under.
   ///
   /// **A folder hands its colour down** (A12): a row with no tag of its own
   /// wears the nearest tagged ancestor folder's, and only an item with neither

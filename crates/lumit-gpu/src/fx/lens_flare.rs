@@ -730,14 +730,6 @@ impl LensFlareFx {
         }
     }
 
-    /// Queue a bake by key without asking for a picture — see
-    /// [`FxEngine::warm_flare_bake`]. Answers whether anything was queued.
-    pub(super) fn warm(&self, key: u64, bake: &FlareBake) -> bool {
-        let before = self.generation.load(Ordering::Relaxed);
-        self.queue(key, bake);
-        self.generation.load(Ordering::Relaxed) != before
-    }
-
     /// Whether a bake is being made right now — so a frame drawn during it is
     /// showing a lens other than the one it names.
     pub(super) fn bake_pending(&self) -> bool {

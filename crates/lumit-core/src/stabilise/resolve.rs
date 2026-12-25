@@ -19,7 +19,7 @@ use super::rows::{choice, Reader};
 use super::shown::{nearest, Shown};
 use super::shutter::{motion_at, readout};
 use crate::fx::effects::stabilise::{
-    blend, dropped, frame_at, source_of, Planned, EDGES_DEFAULT, EDGES_FILL, MATCH_NAME,
+    blend, dropped_in, frame_at, source_of, Planned, EDGES_DEFAULT, EDGES_FILL, MATCH_NAME,
     MODE_REVERSE,
 };
 use crate::model::{Composition, Document, EffectInstance, Layer, LayerKind};
@@ -225,33 +225,38 @@ pub fn stamp(
     inst: &EffectInstance,
     lt: f64,
 ) -> Option<[u8; 32]> {
-    let (target, fx) = if choice(inst, "mode", 0) == MODE_REVERSE {
+    let reader = Reader {
+        doc,
+        comp,
+        layer,
+        inst,
+    };
+    let backwards = choice(inst, "mode", 0) == MODE_REVERSE;
+    let (target, fx) = if backwards {
         let (target, _) = reversed(doc, comp, layer, inst)?;
         (target, forward(target)?)
     } else {
         (layer, inst)
     };
-    let filed = super::analysis::filed(fx.id)?;
+    let filed = if backwards {
+        super::analysis::filed(fx.id)?
+    } else {
+        super::span::filed_for(&reader)?
+    };
     if Some(filed.source) != source_of(target) {
         return None;
     }
     let mut h = blake3::Hasher::new();
-    h.update(&filed.key);
+    h.update(&filed.name);
     h.update(&filed.points);
     h.update(&filed.analysis.frames.to_le_bytes());
-    for d in dropped(fx, &filed.points) {
+    for d in dropped_in(fx, &filed) {
         h.update(&d.to_le_bytes());
     }
     let mut feed = |v: &[f64]| {
         for x in v {
             h.update(&x.to_le_bytes());
         }
-    };
-    let reader = Reader {
-        doc,
-        comp,
-        layer,
-        inst,
     };
     if let Some(r) = resolve(&reader, lt) {
         for row in r.map {

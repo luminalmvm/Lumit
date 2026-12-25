@@ -93,9 +93,6 @@ void ViewerTextureBridge::HandleMethodCall(
   if (call.method_name() == "frameReady") {
     const int64_t id = static_cast<int64_t>(GetU64(args, "textureId"));
     MarkFrameAvailable(id);
-    // Answer with how many times Flutter has actually drawn this texture, so
-    // the caller can tell "registered and working" from "registered and
-    // silently never drawn" — the two look identical otherwise.
     result->Success(
         flutter::EncodableValue(static_cast<int64_t>(Presented(id))));
     return;

@@ -4697,7 +4697,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
           behavior: HitTestBehavior.opaque,
           onSecondaryTapDown: (d) => _insertMenu(ui, d.globalPosition),
           child: Container(
-            height: t.density.navigatorBand + t.density.ruler,
+            height: DensityTokens.navigatorBand + t.density.ruler,
             color: t.m.panel,
           ),
         ),

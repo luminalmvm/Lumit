@@ -13,9 +13,7 @@
 //! Everything in the engine that opens a decoder comes through here — the probe
 //! that fills the Project panel, the Viewer's decode, the decode-ahead thread,
 //! the Project panel's thumbnails — so the cache one of them warms is the cache
-//! the others read. It was not always so: the decode path used to scan the file
-//! itself, which is why the first preview frame after opening a project used to
-//! cost seconds that had already been paid.
+//! the others read.
 
 use lumit_media::{probe::MediaProbe, sequence::MediaSource, MediaError};
 use std::path::PathBuf;

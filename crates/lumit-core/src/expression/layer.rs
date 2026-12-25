@@ -131,11 +131,6 @@ impl Layer {
     }
 }
 
-// Rhai's `#[export_module]` expands to argument-unwrapping code of its own,
-// which trips `clippy::unwrap_used` on the generated `&mut` receivers. The
-// lint is about *our* unwraps, and there is no way to spell these differently
-// short of dropping the macro, so it is switched off for the generated module
-// only — not for the module's callers, and not for the helpers above.
 #[allow(clippy::unwrap_used)]
 #[export_module]
 pub mod layers {

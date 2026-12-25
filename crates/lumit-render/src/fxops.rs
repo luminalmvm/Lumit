@@ -506,6 +506,7 @@ pub enum LayerInput {
     /// list carries one.
     EffectKey(uuid::Uuid),
     Texture(Tex),
+    Named(Tex, u128),
     /// Distance in metres rather than a picture: a 3D precomp's Scene depth
     /// or a Depth wire. With the precomp's 3D layers when rays are to meet
     /// them.
@@ -536,7 +537,7 @@ impl LayerInput {
             | LayerInput::EffectOutput(_)
             | LayerInput::EffectKey(_) => None,
             LayerInput::ThisLayer => Some(current),
-            LayerInput::Texture(t) | LayerInput::Depth(t, _) | LayerInput::Part(t,_) => Some(t),
+            LayerInput::Texture(t) | LayerInput::Named(t, _) | LayerInput::Depth(t, _) | LayerInput::Part(t,_) => Some(t),
         }
     }
 
@@ -547,6 +548,7 @@ impl LayerInput {
             // An effect's output above is in the chain's own name already.
             LayerInput::Absent
             | LayerInput::ThisLayer
+            | LayerInput::Named(..)
             | LayerInput::EffectOutput(_)
             | LayerInput::EffectKey(_) => false,
             // A late list is pictures nothing names yet.
@@ -592,6 +594,7 @@ pub struct Side<'a> {
     pub late: Option<&'a dyn Fn(usize, usize) -> LayerInput>,
     pub neighbour: Option<lumit_gpu::fx::temporal::Fetching<'a>>,
     pub names: &'a [Option<u128>],
+    pub from: usize,
     pub most: Option<[u32;2]>,
 }
 
@@ -604,6 +607,7 @@ impl Side<'static> {
         neighbour: None,
         most: None,
         names: &[],
+        from: 0,
     };
 }
 
@@ -837,6 +841,7 @@ pub fn run_ops(
             }
         }
     }
+    start = start.max(side.from);
     if start == 0 && held_limit != 0 {
         if let Some(held) = side.auxiliary.and_then(|picture| picture.held()) {
             w = held.width();
@@ -1270,6 +1275,7 @@ pub fn run_ops(
         // table entry (an orchestration-only effect) passes the texture through
         // — the convention a missing LUT or flow field already uses, never a
         // fault (engine crates do not panic, 14-ENGINEERING-RULES §4).
+        let mut lent: Option<Tex> = None;
         if let Some(gpu) = gpu.filter(|_| !run.layers()) {
             // The Blend row: anything but Normal runs the kernel at
             // Mix 100 and applies the blend and the Mix itself, afterwards and
@@ -1311,7 +1317,10 @@ pub fn run_ops(
                         LayerInput::Depth(_, scene) => scene.clone(),
                         _ => None,
                     },
-                    name: None,
+                    name: match l {
+                        LayerInput::Named(_, name) => Some(*name),
+                        _ => None,
+                    },
                 })
             };
             let late = match layer_input {
@@ -1331,8 +1340,8 @@ pub fn run_ops(
                     list.iter().map(|(l, size)| fitted(l, *size)).collect()
                 }
                 Some(l) => {
-                    let named = |p| LayerPicture {
-                        name: layer_name,
+                    let named = |p: LayerPicture| LayerPicture {
+                        name: layer_name.or(p.name),
                         ..p
                     };
                     vec![fitted(l, None).map(named)]
@@ -1410,6 +1419,8 @@ pub fn run_ops(
                 }
             }
             tex = crate::gpufx_headroom::run(gpu, fx, ctx, &tex, [across, down], w, h, params, aux);
+            let mut pictures = layer_pictures.into_iter().flatten().map(|p| p.tex);
+            lent = pictures.find(|p| *p == tex);
             // A raster grown about its middle. The passes below and every op
             // after this one read texel by texel, so what they compare against
             // (the Blend row's input, the generic matte's input, the matte) is
@@ -1614,7 +1625,8 @@ pub fn run_ops(
         // costs nothing either: the next walk hits one op earlier and re-runs
         // a pass that draws nothing.
         let named = named.filter(|_| wanted.get(i).copied().unwrap_or(false));
-        if let (Some(key), true, true) = (named, filing, tex != given) {
+        let made_here = tex != given && lent.as_ref() != Some(&tex);
+        if let (Some(key), true, true) = (named, filing, made_here) {
             let bytes = intermediate_bytes(tex.width(), tex.height());
             if bytes <= room {
                 // Make room the way the store would, from the front: this
@@ -1651,7 +1663,7 @@ pub fn run_ops(
         // or is about to take, and never one an op passed straight through.
         let done_with = spent.take();
         if !queueing
-            && tex != given
+            && made_here
             && !keep
             && !(i == 0 && side.auxiliary.is_some_and(|p| p.keep(ctx, &tex)))
         {

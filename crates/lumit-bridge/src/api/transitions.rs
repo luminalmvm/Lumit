@@ -63,13 +63,11 @@ impl CompositionReference {
         let place = |id: Uuid| {
             comp.layers
                 .iter()
-                .position(|l| l.id == id)
+                .enumerate()
+                .find(|(_, l)| l.id == id)
                 .ok_or(BridgeError::InvalidLayer)
         };
-        let (a, b) = (place(first)?, place(second)?);
-        let (Some(la), Some(lb)) = (comp.layers.get(a), comp.layers.get(b)) else {
-            return Err(BridgeError::InvalidLayer);
-        };
+        let ((a, la), (b, lb)) = (place(first)?, place(second)?);
         let pictureless = |l: &Layer| {
             l.audio_only
                 || matches!(

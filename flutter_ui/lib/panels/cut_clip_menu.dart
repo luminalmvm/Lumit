@@ -315,10 +315,6 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     }
   }
 
-  /// A clip opened by a double-click: one playing a composition fronts it;
-  /// one playing footage loads the footage into the source view, stood on
-  /// the frame under the playhead when that is inside the clip and on its
-  /// first frame otherwise, with the In and Out marks on the clip's own span.
   void _openClip(LumitUiState ui, CompositionReference comp, CutTrack track,
       BridgeClip clip) {
     // A multicam clip shows its angles rather than opening its comp.
@@ -899,19 +895,14 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         for (var i = -1; i < blendModeNames().length; i++)
-                          MenuRow.option(
-                            key: ValueKey<String>('ctl-menu-blend-$i'),
-                            onPressed: () {
-                              close(null);
-                              _setBlend(i < 0 ? null : i);
-                            },
-                            child: MenuLabel(
+                          commandRow(
                               i < 0
                                   ? l10n.clipBlendFromLayer
                                   : engineLabel(blendModeNames()[i]),
-                              ticked: clip.blend == (i < 0 ? null : i),
-                            ),
-                          ),
+                              () => _setBlend(i < 0 ? null : i),
+                              () => close(null),
+                              id: 'ctl-menu-blend-$i',
+                              ticked: clip.blend == (i < 0 ? null : i)),
                       ],
                     ),
                   ),

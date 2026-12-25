@@ -263,6 +263,15 @@ fn posterize_held_time_snaps_to_the_grid() {
         let t = f64::from(k) / 25.0;
         assert_eq!(posterize_held_time(t, 25.0, 0.0), t, "frame {k}");
     }
+    let mut posterize = instantiate("posterize_time").unwrap();
+    let rate = posterize.params.iter_mut().find(|p| p.id == "rate");
+    rate.unwrap().value = EffectValue::Float(Property::fixed(23.976));
+    let stack = [posterize];
+    for k in 0..2000 {
+        let t = f64::from(k) * 1001.0 / 24_000.0;
+        let held = this_layer_effect_time(&stack, true, t, Rational::ZERO);
+        assert_eq!(held, t, "frame {k} at 23.976");
+    }
     assert_eq!(posterize_held_time(0.42, 0.0, 0.0), 0.42);
     assert_eq!(posterize_held_time(0.42, -5.0, 0.0), 0.42);
 }
@@ -6477,7 +6486,10 @@ fn every_parameter_declares_a_unit() {
             ("depth_points", "point_size"),
             ("smoke", "ember_size"),
             ("cloud", "cloud_size"),
+            ("cloud", "height"),
+            ("cloud", "altitude"),
             ("cloud", "detail_size"),
+            ("cloud", "high_cloud_height"),
             ("cloud", "wind_speed"),
             ("cloud", "fade_distance"),
             ("correction", "qual_blur"),
@@ -9689,6 +9701,9 @@ fn tile_grows_the_raster_only_above_a_hundred_per_cent() {
         (8192, 8192),
         "the growth stops at the largest picture"
     );
+    let mut off = of(1.0, 1.0, 100.0);
+    off.centre = [16.5, 12.25];
+    assert_eq!(cpu::tile_raster(w, h, &off), (w + 2, h));
 
     let img: Vec<f32> = (0..(w * h * 4))
         .map(|i| {

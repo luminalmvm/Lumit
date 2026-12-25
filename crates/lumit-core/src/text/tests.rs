@@ -6,6 +6,20 @@ use super::*;
 mod captions;
 
 #[test]
+fn a_selector_is_read_from_its_fields_alone() {
+    let read = |selectors| {
+        let sent = serde_json::json!({ "name": "Said", "selectors": selectors });
+        serde_json::from_value::<TextAnimator>(sent)
+    };
+    let two = read(serde_json::json!([{}, { "start": 20.0 }])).unwrap();
+    assert_eq!(two.selectors[0], two.selector);
+    assert_eq!(two.selectors[1].start, Property::fixed(20.0));
+    for not_fields in [serde_json::json!([[]]), serde_json::json!([[20.0]])] {
+        assert!(read(not_fields).is_err());
+    }
+}
+
+#[test]
 fn a_style_writes_only_what_was_changed() {
     assert_eq!(serde_json::to_string(&TextStyle::default()).unwrap(), "{}");
     assert_eq!(

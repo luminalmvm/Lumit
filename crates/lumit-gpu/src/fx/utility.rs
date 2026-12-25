@@ -1,7 +1,4 @@
-//! The utility and transition kernels (docs/08 §3.44, §3.46–§3.47, §3.94): Set
-//! matte, Linear wipe, Radial wipe and Set channels — the effects that decide
-//! how much of a pixel there is, or which of its numbers goes where, rather than
-//! what colour it is.
+//! The utility and transition kernels (docs/08 §3.44, §3.46–§3.47, §3.94).
 //!
 //! Each op mirrors its `lumit_core::fx::cpu` parameter struct field-for-field so
 //! the kernel and the CPU oracle consume the identical numbers. Nothing
@@ -108,9 +105,6 @@ struct RadialWipeParams {
 }
 
 impl FxEngine {
-    /// Apply one Set matte (docs/08 §3.44) to a linear working texture,
-    /// returning a new texture of the same size. One pass.
-    ///
     /// **The matte is the effect**, so it goes into the kernel and
     /// no dissolve runs beside this op. With none bound the kernel is a
     /// passthrough — the labelled no-op every layer-input effect follows — and
@@ -147,15 +141,9 @@ impl FxEngine {
         out
     }
 
-    /// Apply one Set channels (docs/08 §3.94) to a linear working texture,
-    /// returning a new texture of the same size. One pass.
-    ///
     /// `source` is this effect's **own** layer row, not a matte: it
     /// rides the ordinary auxiliary-layer carriage and reaches the kernel
-    /// through the same optional-second-texture seam a matte does. With none
-    /// bound every `Source …` pick reads zero, and the four `This layer` picks
-    /// still shuffle the picture, so the pass is not a passthrough merely
-    /// because no layer was named.
+    /// through the same optional-second-texture seam a matte does.
     pub fn set_channels(
         &self,
         ctx: &GpuContext,
@@ -684,9 +672,6 @@ struct LumaFadeParams {
 }
 
 impl FxEngine {
-    /// Apply one Luma fade to a linear working texture, returning a new
-    /// texture of the same size. One pass. With no matte bound the picture's
-    /// own brightness drives it.
     pub fn luma_fade(
         &self,
         ctx: &GpuContext,

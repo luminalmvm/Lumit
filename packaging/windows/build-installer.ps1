@@ -84,8 +84,8 @@ if ($null -eq $crt) {
     exit 1
 }
 Copy-Item "$crt\*.dll" $release -Exclude 'vccorlib140.dll' -Force
-# And beside lumit-cli in lib\, which looks for it in its own folder.
-Copy-Item "$crt\*.dll" "$release\lib" -Exclude 'vccorlib140.dll' -Force
+# lumit.iss puts it in lib\ too, so a copy left there by an older build goes.
+Remove-Item "$release\lib\*140*.dll" -ErrorAction SilentlyContinue
 Write-Host "Bundled the C++ runtime from $crt"
 
 # The vendored ACES bakes are read at runtime from data\colour beside the exe

@@ -18,14 +18,12 @@ impl HeadlessRenderer {
     /// A Retime drag is the one live edit that *does* change the decode — it
     /// moves to a different source frame — so it cannot ride the retained
     /// pixels. It arrives as a patched document like any other provisional
-    /// value, and the plan below re-reads the map from it. (A bespoke override
-    /// parameter for this existed here, threaded through every caller and
-    /// constructed by none of them; an earlier change removed it.)
+    /// value, and the plan below re-reads the map from it.
     ///
     /// The document handed in may be a throwaway with a drag's provisional value
     /// already patched in; nothing is cached against its identity here, so that
     /// costs nothing. `scale` shrinks the returned buffer for the trip back to
-    /// the frontend only (see [`resize_output`]).
+    /// the frontend only.
     ///
     /// A missing layer is drawn as colour bars by the compositor itself, so the
     /// returned buffer already carries the slate.
@@ -42,14 +40,10 @@ impl HeadlessRenderer {
             return Err("headless preview: renderer is unavailable after an earlier fault".into());
         };
 
-        // The interactive path now composites at the preview scale (the
-        // Realiser's `render_scale`), so on the Viewer path `shown` already IS
-        // the size the frontend asked for and no second pass runs at all. The
-        // resize below survives for the caller that composites full-size but
-        // wants a smaller buffer back (export's letterbox path, `render_rgba`
-        // with a scale) — reduced on the graphics card, before the read-back,
-        // using the same `scaled_size` rounding the composite target used, so
-        // the two can never disagree.
+        // The resize below is for the caller that composites full-size but
+        // wants a smaller buffer back, reduced on the graphics card, before the
+        // read-back, using the same `scaled_size` rounding the composite target
+        // used, so the two can never disagree.
         let (sw, sh) = scaled_size(cw, ch, scale);
         let reduced;
         let image = if (sw, sh) == (shown.width(), shown.height()) {

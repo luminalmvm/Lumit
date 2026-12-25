@@ -4,11 +4,15 @@ pub mod impact;
 
 impl DocumentStore {
     pub fn commit(&self, op: Op) -> Result<Arc<Document>, OpError> {
-        self.commit_as(op, None, self.journal.lock())
+        self.commit_as(op, false, None, self.journal.lock())
+    }
+
+    pub fn commit_apart(&self, op: Op) -> Result<Arc<Document>, OpError> {
+        self.commit_as(op, true, None, self.journal.lock())
     }
 
     pub fn commit_over(&self, op: Op, was: &Op) -> Result<Arc<Document>, OpError> {
-        self.commit_as(op, Some(was), self.journal.lock())
+        self.commit_as(op, false, Some(was), self.journal.lock())
     }
 
     pub fn commit_if_current(&self, base: &Arc<Document>, op: Op) -> Result<bool, OpError> {
@@ -16,13 +20,14 @@ impl DocumentStore {
         if !Arc::ptr_eq(base, &self.snapshot()) {
             return Ok(false);
         }
-        self.commit_as(op, None, journal)?;
+        self.commit_as(op, false, None, journal)?;
         Ok(true)
     }
 
     fn commit_as(
         &self,
         op: Op,
+        apart: bool,
         was: Option<&Op>,
         mut journal: parking_lot::MutexGuard<'_, Journal>,
     ) -> Result<Arc<Document>, OpError> {
@@ -39,10 +44,10 @@ impl DocumentStore {
                 (op, inverse)
             }
         };
-        if was.is_none() && journal.group.is_some() {
+        if !apart && was.is_none() && journal.group.is_some() {
             journal.spares.keep(&arc, &op);
         }
-        Ok(self.publish(arc, op, inverse, journal))
+        Ok(self.publish(arc, op, inverse, apart, journal))
     }
 
     fn publish(
@@ -50,6 +55,7 @@ impl DocumentStore {
         arc: Arc<Document>,
         mut op: Op,
         inverse: Op,
+        apart: bool,
         mut journal: parking_lot::MutexGuard<'_, Journal>,
     ) -> Arc<Document> {
         let name = op.name().into();
@@ -66,16 +72,18 @@ impl DocumentStore {
             };
             let merge = follows_passage(journal.undo.last(), &entry);
             match journal.group {
-                Some(ref mut held) => held.push(entry),
-                None if merge => {
+                Some(ref mut held) if !apart => held.push(entry),
+                None if !apart && merge => {
                     if let Some(last) = journal.undo.last_mut() {
                         last.op = entry.op;
                         last.at = at;
                     }
                 }
-                None => journal.push_step(entry),
+                _ => journal.push_step(entry),
             }
-            if journal.group.is_some() && journal.group_redo.is_none() {
+            if apart {
+                journal.group_redo = None;
+            } else if journal.group.is_some() && journal.group_redo.is_none() {
                 journal.group_redo = Some(std::mem::take(&mut journal.redo));
             }
             journal.redo.clear();
@@ -101,7 +109,7 @@ impl DocumentStore {
             if self.staging.take(&op) {
                 return Some(edit.base);
             }
-            return Some(self.publish(edit.view, op, inverse, journal));
+            return Some(self.publish(edit.view, op, inverse, false, journal));
         }
         let (ops, mut inverses): (Vec<_>, Vec<_>) = edit.changes.into_iter().unzip();
         let op = Op::Batch { ops };
@@ -109,7 +117,7 @@ impl DocumentStore {
             return Some(edit.base);
         }
         inverses.reverse();
-        Some(self.publish(edit.view, op, Op::Batch { ops: inverses }, journal))
+        Some(self.publish(edit.view, op, Op::Batch { ops: inverses }, false, journal))
     }
 
     pub fn begin_edit(&self) -> PendingEdit {

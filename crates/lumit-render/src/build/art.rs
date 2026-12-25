@@ -101,6 +101,6 @@ pub(super) fn before(
     let mut rgba = Arc::clone(rgba);
     stamp(layer,lt,None,&mut rgba,sizes,format);
     let mut made = (rgba, *w, *h, natural, format);
-    super::puppet_warp::apply(&mut made, layer, lt, solo_at);
+    super::puppet_warp::apply(&mut made, layer, lt, solo_at, false);
     Some(made.0)
 }

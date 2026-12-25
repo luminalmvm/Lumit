@@ -54,7 +54,7 @@ fn ae_grid(conv: &mut Conv<'_>, node: &Property, fx: &mut Fx<'_>) {
     seed(fx, "position_y", 0.5 * h);
     seed(fx, "line_width", 5.0);
     seed(fx, "major_line_spacing", 0.0);
-    fx.point(conv, "ADBE Grid-0001", "position_x", "position_y", 1.0);
+    fx.point(conv, "ADBE Grid-0001", "position_x", "position_y");
     let anchor = |axis| super::props::still(node.children(), "ADBE Grid-0001", axis);
     let (ax, ay) = (anchor(0).unwrap_or(0.5 * w), anchor(1).unwrap_or(0.5 * h));
     // 1 Corner point, 2 Width slider (square cells), 3 Width and height.
@@ -74,7 +74,7 @@ fn ae_grid(conv: &mut Conv<'_>, node: &Property, fx: &mut Fx<'_>) {
         _ => {
             seed(fx, "corner_x", 0.6 * w);
             seed(fx, "corner_y", 0.6 * h);
-            fx.point(conv, "ADBE Grid-0003", "corner_x", "corner_y", 1.0);
+            fx.point(conv, "ADBE Grid-0003", "corner_x", "corner_y");
         }
     }
     fx.float(conv, "ADBE Grid-0006", "line_width", 1.0, 0.0);

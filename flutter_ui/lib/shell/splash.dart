@@ -41,11 +41,6 @@ String openPhaseLabel(OpenPhase phase) => switch (phase) {
 /// mid-life — a sweep that turned into a fill a moment after appearing would
 /// read as a stumble — so a caller that will report progress reports it from
 /// the first frame.
-///
-/// [label] names what is being waited for. It defaults to opening a project,
-/// which is what the card was built for; a job that takes the same seconds and
-/// wants the same "hands off, this is working" reads its own line instead — see
-/// [BusyOverlay].
 class OpeningOverlay extends StatefulWidget {
   final String? label;
 
@@ -126,28 +121,19 @@ class _OpeningOverlayState extends State<OpeningOverlay> {
 
 /// The opening card over the shell for any other job that takes seconds.
 ///
-/// A job the interface must not be used during — beat detection is the first —
-/// puts its line into [busy] while it runs and clears it after, and this shows
-/// the same card the rest of the time it shows nothing.
-///
-/// [progress] is the fraction the job reports, where it reports one: beat
-/// detection does, and its bar fills and says the percentage exactly as an open
-/// does. A job with nothing to report leaves this out and keeps the sweep,
-/// which claims nothing about work it cannot see.
-///
 /// [cancel] is how the job is stopped, where it can be: packing a project can,
 /// and its card carries a Cancel button. It is read when the card goes up, and
 /// so is [cancelLabel], which is what the button says.
 class BusyOverlay extends StatelessWidget {
   final ValueListenable<String?> busy;
-  final ValueListenable<double?>? progress;
+  final ValueListenable<double?> progress;
   final ValueListenable<VoidCallback?>? cancel;
   final ValueListenable<String?>? cancelLabel;
 
   const BusyOverlay(
       {super.key,
       required this.busy,
-      this.progress,
+      required this.progress,
       this.cancel,
       this.cancelLabel});
 
@@ -156,15 +142,10 @@ class BusyOverlay extends StatelessWidget {
         valueListenable: busy,
         builder: (context, label, _) {
           if (label == null) return const SizedBox.shrink();
-          final reported = progress;
           final onCancel = cancel?.value;
           final says = cancelLabel?.value;
-          if (reported == null) {
-            return OpeningOverlay(
-                label: label, onCancel: onCancel, cancelLabel: says);
-          }
           return ValueListenableBuilder<double?>(
-            valueListenable: reported,
+            valueListenable: progress,
             builder: (context, fraction, _) => OpeningOverlay(
                 label: label,
                 fraction: fraction,

@@ -119,7 +119,6 @@ TranscriptModel _modelOf(BridgeCutTranscript b) {
     ],
     fpsNum: b.fpsNum,
     fpsDen: b.fpsDen,
-    language: b.language,
   );
 }
 
@@ -247,7 +246,6 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   final FocusNode _correctFocus = FocusNode();
 
   VoidCallback? _escapeRelease;
-  bool _claimed = false;
   bool Function()? _heldDelete, _heldCopy, _heldCut, _heldPaste;
 
   @override
@@ -816,8 +814,6 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   /// the focus instead, a second take kept a panel mounted meanwhile as what
   /// it passes to, and the claims beneath it were lost.
   void _claimKeys() {
-    if (_claimed) return;
-    _claimed = true;
     // A slot still holding the panel's own claim keeps what it held.
     if (_ui.deleteClaim != _deleteClaim) _heldDelete = _ui.deleteClaim;
     if (_ui.copyClaim != _copyClaim) _heldCopy = _ui.copyClaim;
@@ -830,8 +826,6 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   }
 
   void _releaseKeys() {
-    if (!_claimed) return;
-    _claimed = false;
     if (_ui.deleteClaim == _deleteClaim) _ui.deleteClaim = _heldDelete;
     if (_ui.copyClaim == _copyClaim) _ui.copyClaim = _heldCopy;
     if (_ui.cutClaim == _cutClaim) _ui.cutClaim = _heldCut;
@@ -1782,23 +1776,12 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (final (i, s) in _model.speakers.indexed)
-                    MenuRow.option(
-                      key: ValueKey<String>('transcript-menu-speaker-$i'),
-                      onPressed: () {
-                        dismiss();
-                        _setSpeaker(s.id);
-                      },
-                      child: MenuLabel(s.name, ticked: _selectedSpeaker == i),
-                    ),
+                    commandRow(s.name, () => _setSpeaker(s.id), dismiss,
+                        id: 'transcript-menu-speaker-$i',
+                        ticked: _selectedSpeaker == i),
                   if (_model.speakers.isNotEmpty) const MenuDivider(),
-                  MenuRow(
-                    key: const ValueKey('transcript-menu-speaker-new'),
-                    onPressed: () {
-                      dismiss();
-                      _newSpeaker();
-                    },
-                    child: MenuLabel(l10n.transcriptNewSpeaker),
-                  ),
+                  commandRow(l10n.transcriptNewSpeaker, _newSpeaker, dismiss,
+                      id: 'transcript-menu-speaker-new'),
                 ],
               ),
             ),
@@ -1969,14 +1952,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
                     ),
                     ('reset', l10n.reset, 13.0),
                   ])
-                    MenuRow(
-                      key: ValueKey<String>('transcript-more-size-$key'),
-                      onPressed: () {
-                        dismiss();
-                        _setTextSize(size);
-                      },
-                      child: MenuLabel(label),
-                    ),
+                    commandRow(label, () => _setTextSize(size), dismiss,
+                        id: 'transcript-more-size-$key'),
                 ],
               ),
             ),
@@ -2483,13 +2460,11 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
         return _placeholder(t,
             title: l10n.transcriptNotTranscribed, action: _transcribeRow(t));
       }
-      if (b.items.isNotEmpty) {
-        return Center(
-          child: Text(l10n.transcriptNoSpeech,
-              key: const ValueKey('transcript-no-speech'),
-              style: t.body.copyWith(color: t.textMuted)),
-        );
-      }
+      return Center(
+        child: Text(l10n.transcriptNoSpeech,
+            key: const ValueKey('transcript-no-speech'),
+            style: t.body.copyWith(color: t.textMuted)),
+      );
     }
     return _page(t);
   }

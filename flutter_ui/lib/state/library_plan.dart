@@ -38,16 +38,6 @@ class LibraryFile {
       : null;
 
   List<Object> toJson() => [name, hash, size];
-
-  @override
-  bool operator ==(Object other) =>
-      other is LibraryFile &&
-      other.name == name &&
-      other.hash == hash &&
-      other.size == size;
-
-  @override
-  int get hashCode => Object.hash(name, hash, size);
 }
 
 /// Whether two lists of files are the same item. Both are kept in name order.

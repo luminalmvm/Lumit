@@ -391,8 +391,6 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
     ui.shaderGraphNode.addListener(_onPickAsked);
     ui.graphBoxMenuAsk.addListener(_onMenuAsked);
     ui.selectAllRequest.addListener(_onSelectAll);
-    // While the inner graph is the panel's face, Ctrl+Space adds a shader
-    // box — the owner's "can't add options in the custom shader view".
     // Chained over the outer canvas's own claim, which stands down while a
     // shader is entered.
     if (ui.consoleClaim != _consoleClaim) _priorConsoleClaim = ui.consoleClaim;
@@ -1397,8 +1395,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
   }
 
   /// `comp › layer › shader` — the way back, worn where the outer panel wears
-  /// its toolbar (§4.2). The first two crumbs both leave: the road out of a
-  /// shader is one step long however it is spelt.
+  /// its toolbar (§4.2).
   Widget _breadcrumb(LumitTheme t) {
     Widget crumb(String key, String word, VoidCallback? onTap) => HoverMark(
           cursor: onTap == null ? MouseCursor.defer : SystemMouseCursors.click,

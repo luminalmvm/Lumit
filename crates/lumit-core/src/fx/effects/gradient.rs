@@ -1,11 +1,4 @@
 //! Gradient (docs/08 §3.35): a linear, radial or angle ramp of two to five colours, with scatter.
-//!
-//! **In plain terms.** Two points and two colours. Everything on the line
-//! through the first point is the first colour, everything at the second point
-//! is the second, and in between the two are mixed by how far along you are —
-//! or, in Radial, by how far *out*. Scatter jiggles that distance by a hair per
-//! pixel, which is the standard cure for the contour rings a long, shallow ramp
-//! shows on an 8-bit display.
 
 use crate::anim::Property;
 use crate::fx::{
@@ -59,14 +52,6 @@ pub const GRADIENT_GROUPS: &[ParamGroup] = &[
     },
 ];
 
-/// Gradient's controls.
-///
-/// The two points are px@comp (§2.3), declared `Px` so the resolve step converts
-/// them to the raster in play and
-/// [`ResolvedStack::rescale_spatial`](crate::fx::params::ResolvedStack::rescale_spatial)
-/// moves them **together** if the stack is reused at another size — a
-/// ramp that slid when the preview resolution changed would be a ramp nobody
-/// could grade against.
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "gradient",
@@ -220,13 +205,6 @@ pub struct Gradient {
 }
 
 impl Gradient {
-    /// The bundle both kernels consume (docs/impl/effect-registry.md §2.4).
-    ///
-    /// The axis's numbers are worked out once, by
-    /// [`GradientParams::aimed`](cpu::gradient::GradientParams::aimed). The two
-    /// points arrive already scaled to the raster by the declared `Px` unit.
-    /// Both render paths read this one method, so the CPU reference and the
-    /// WGSL kernel cannot drift apart.
     #[must_use]
     pub fn packed(self) -> cpu::gradient::GradientParams {
         let axis = [self.end_x - self.start_x, self.end_y - self.start_y];

@@ -110,6 +110,55 @@ void main() {
       expect([for (final k in keys.value) k.value], [10, 30]);
     });
 
+    testWidgets('a key dragged near the playhead catches on it',
+        (tester) async {
+      final p = withLayer();
+      p.uiState.playheadFrame.value = 160;
+      final fps = p.uiState.model.fps;
+      List<BridgeKeyframe>? written;
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: p.uiState,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 412,
+            height: 20,
+            child: FxKeyStripHost(
+              spanStart: 100,
+              spanFrames: 100,
+              width: 412,
+              child: FxKeyLane(
+                rowKey: 'row',
+                scalars: [
+                  BridgeScalar.keyframed([
+                    BridgeKeyframe(
+                      time: p.comp.timeOfFrame(frame: 120),
+                      value: 1,
+                      interpIn: const BridgeSideInterp.linear(),
+                      interpOut: const BridgeSideInterp.linear(),
+                    ),
+                  ]),
+                ],
+                onWrite: (next) =>
+                    written = (next.single as BridgeScalar_Keyframed).field0,
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.pump();
+      final hand = await tester.startGesture(
+          tester.getTopLeft(find.byType(FxKeyLane)) + const Offset(86, 10),
+          kind: PointerDeviceKind.mouse);
+      await hand.moveBy(const Offset(3, 0));
+      await hand.moveBy(const Offset(151, 0));
+      await hand.up();
+      await tester.pump();
+      final landed = written!.single.time;
+      expect(landed.num / landed.den * fps, closeTo(160, 0.01));
+    });
+
     BridgeScalar opacityOf(LayerReference layer) =>
         layer.getTransform().opacity;
 

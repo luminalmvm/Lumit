@@ -184,7 +184,6 @@ fn a_stepped_vst3_parameter_measured_from_nought_to_one_reaches_every_step() {
         module: module.path().to_owned(),
         label: reporter.to_string(),
         vendor: String::new(),
-        identifier: reporter.to_string(),
         descriptor,
     }]);
     let mut saved = lumit_core::fx::builtins::instantiate(&schema.match_name).expect("an effect");

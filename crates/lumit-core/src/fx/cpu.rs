@@ -2249,7 +2249,8 @@ pub fn tile_raster(w: u32, h: u32, p: &TileParams) -> (u32, u32) {
         if needed <= side {
             n
         } else {
-            crate::largest_picture::fit(needed.round() as u32).max(n)
+            let want = side + ((needed - side) * 0.5).round() * 2.0;
+            n + (crate::largest_picture::fit(want as u32).max(n) - n) / 2 * 2
         }
     };
     (

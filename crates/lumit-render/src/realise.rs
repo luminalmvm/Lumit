@@ -28,6 +28,7 @@ mod grow;
 mod kept;
 mod layer_inputs;
 pub(crate) mod lighting;
+mod looped;
 mod neighbour_textures;
 mod below_flow;
 mod order;
@@ -332,7 +333,7 @@ impl Realiser<'_> {
                     self.segment_key(acc_key, camera, at, background, &layers[start..i])
                 })
                 .flatten();
-            let below = self.kept_segment(&mut below_key, || {
+            let below = self.kept_segment(&mut below_key, !l.flow_below.is_empty(), || {
                 self.realise_segment(
                     camera,
                     width,
@@ -368,8 +369,13 @@ impl Realiser<'_> {
             // identical to export. The adjustment stack runs on the
             // comp-sized composite, so its depth inputs resample to comp size.
             let tables = self.load_tables(&l.colour_tables);
-            let layer_inputs =
-                self.render_layer_inputs(&l.dof_inputs, tw, th, l.natural_size, depth.as_ref());
+            let layer_inputs = self.render_op_inputs(
+                &l.fx,
+                &l.dof_inputs,
+                (tw, th),
+                l.natural_size,
+                depth.as_ref(),
+            );
             let mattes = self.render_layer_inputs(&l.mattes, tw, th, l.natural_size, None);
             let flare_lens = self.load_flare_lens(&l.flare_lens_files);
             // The stack was resolved against the comp raster; this render
@@ -403,7 +409,7 @@ impl Realiser<'_> {
             let fx_input = if let Some(ab) = &l.accumulation_below {
                 self.accumulate_below(width, height, background, ab, &below)
             } else if let Some(tb) = &l.temporal_below {
-                self.realise(tb.camera, width, height, background, &tb.draws)
+                self.realise_moment(tb.camera, (width, height), background, &tb.draws)
             } else {
                 below.clone()
             };

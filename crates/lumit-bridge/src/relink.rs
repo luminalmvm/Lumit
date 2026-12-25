@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 
 use lumit_core::model::{Document, Fingerprint, FootageItem, MediaRef, ProjectItem, SequenceRef};
 use lumit_core::ops::Op;
@@ -13,6 +12,8 @@ use crate::api::footage::FootageReference;
 use crate::api::BridgeError;
 
 const LANES: usize = 8;
+
+pub(crate) type Edits<'a> = dyn Fn(&Document) -> Vec<Op> + 'a;
 
 struct Pick {
     file: PathBuf,
@@ -32,17 +33,65 @@ fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
     lock.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+struct Turn {
+    id: Uuid,
+    project: Uuid,
+    document: Uuid,
+}
+
+static UNDER_WAY: Mutex<Vec<Turn>> = Mutex::new(Vec::new());
+static ENDED: Condvar = Condvar::new();
+
+struct Going(Uuid);
+
+impl Going {
+    fn next(project: Uuid, document: Uuid) -> Self {
+        let id = Uuid::now_v7();
+        let mut all = held(&UNDER_WAY);
+        all.push(Turn {
+            id,
+            project,
+            document,
+        });
+        while all
+            .iter()
+            .find(|turn| turn.project == project)
+            .is_some_and(|first| first.id != id)
+        {
+            all = ENDED.wait(all).unwrap_or_else(PoisonError::into_inner);
+        }
+        Self(id)
+    }
+}
+
+impl Drop for Going {
+    fn drop(&mut self) {
+        held(&UNDER_WAY).retain(|turn| turn.id != self.0);
+        ENDED.notify_all();
+        crate::export::relinked(self.0, None);
+    }
+}
+
+pub(crate) fn under_way(document: Uuid) -> Vec<Uuid> {
+    held(&UNDER_WAY)
+        .iter()
+        .filter(|turn| turn.document == document)
+        .map(|turn| turn.id)
+        .collect()
+}
+
 pub(crate) fn relink(
     of: &FootageReference,
     path: String,
     off_thread: bool,
 ) -> Result<(), BridgeError> {
-    static TURN: Mutex<()> = Mutex::new(());
-
     if path.trim().is_empty() {
         return Err(BridgeError::MediaPathUnresolved);
     }
-    let _turn = off_thread.then(|| held(&TURN));
+    let going = match off_thread {
+        true => Some(Going::next(of.project, of.snapshot()?.0.id)),
+        false => None,
+    };
     let (doc, project) = of.snapshot()?;
     let Some(ProjectItem::Footage(target)) = doc.item(of.id) else {
         return Err(BridgeError::InvalidItem);
@@ -50,10 +99,7 @@ pub(crate) fn relink(
     let pick = pick(target, PathBuf::from(path));
     let found = found(of, &doc, project.as_deref(), target, &pick, off_thread);
 
-    let own_step = off_thread && !cfg!(target_arch = "wasm32");
-    while !commit(of, &pick, &found, own_step)? {
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    commit(of, &pick, &found, going.as_ref())?;
 
     if !off_thread {
         for found in found.into_values() {
@@ -67,27 +113,31 @@ fn commit(
     of: &FootageReference,
     pick: &Pick,
     found: &HashMap<Uuid, Found>,
-    own_step: bool,
-) -> Result<bool, BridgeError> {
+    going: Option<&Going>,
+) -> Result<(), BridgeError> {
     let Ok(state) = of.project() else {
-        return Ok(true);
+        return Ok(());
     };
     let state = state.write().map_err(|_| BridgeError::WriteFailed)?;
-    if own_step && !state.store.begin_own_undo_group() {
-        return Ok(false);
-    }
-    let now = state.store.snapshot();
-    let ops = ops(&now, state.path.as_deref(), of.id, pick, found);
+    let project = state.path.clone();
+    let ops_for = |doc: &Document| ops(doc, project.as_deref(), of.id, pick, found);
+    let ops = ops_for(&state.store.snapshot());
     let op = match ops.len() {
         0 | 1 => ops.into_iter().next(),
         _ => Some(Op::Batch { ops }),
     };
-    let done = op.map(|op| state.store.commit(op)).transpose();
-    if own_step {
-        state.store.end_undo_group();
+    if let Some(op) = op {
+        match going {
+            Some(_) => state.store.commit_apart(op),
+            None => state.store.commit(op),
+        }
+        .map_err(BridgeError::OpError)?;
     }
-    done.map_err(BridgeError::OpError)?;
-    Ok(true)
+    drop(state);
+    if let Some(Going(id)) = going {
+        crate::export::relinked(*id, Some(&ops_for));
+    }
+    Ok(())
 }
 
 #[cfg(feature = "media")]
@@ -231,7 +281,9 @@ fn ops(
         };
         let is_target = item.id == target;
         let untouched = found.was == item.media;
-        if !is_target && !untouched {
+        let edited = found.was.relative_path != item.media.relative_path
+            || found.was.fingerprint != item.media.fingerprint;
+        if !is_target && edited {
             continue;
         }
 
@@ -303,4 +355,145 @@ fn ops(
         }
     }
     ops
+}
+
+#[cfg(all(test, feature = "media"))]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+    use crate::api::{project::ProjectReference, state::LumitBridgeState};
+    use crate::export::{
+        queue_add, queue_document_for_test, queue_list, queue_remove, QueueRowState,
+    };
+
+    struct Moved {
+        dir: tempfile::TempDir,
+        project: ProjectReference,
+        picked: FootageReference,
+        sibling: FootageReference,
+    }
+
+    impl Moved {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().expect("temp dir");
+            for folder in ["old", "new", "sent"] {
+                std::fs::create_dir(dir.path().join(folder)).expect("a folder");
+            }
+            let project = LumitBridgeState::new_project(None).expect("a new project");
+            let import = |name: &str| {
+                let old = dir.path().join("old").join(name);
+                let item = project
+                    .import_footage(old.to_string_lossy().into_owned())
+                    .expect("imported");
+                std::fs::write(dir.path().join("new").join(name), name).expect("a file");
+                item
+            };
+            let (picked, sibling) = (import("depth.mov"), import("world.mov"));
+            Self {
+                dir,
+                project,
+                picked,
+                sibling,
+            }
+        }
+
+        fn at(&self, folder: &str, name: &str) -> PathBuf {
+            self.dir.path().join(folder).join(name)
+        }
+
+        fn found(&self) -> (Pick, HashMap<Uuid, Found>) {
+            let (doc, path) = self.picked.snapshot().expect("read");
+            let Some(ProjectItem::Footage(target)) = doc.item(self.picked.id) else {
+                panic!("footage");
+            };
+            let pick = pick(target, self.at("new", "depth.mov"));
+            let found = found(&self.picked, &doc, path.as_deref(), target, &pick, true);
+            (pick, found)
+        }
+
+        fn going(&self) -> Going {
+            let (doc, _) = self.picked.snapshot().expect("read");
+            Going::next(self.project.id, doc.id)
+        }
+    }
+
+    #[test]
+    fn a_stand_in_arriving_meanwhile_does_not_stop_a_clip_being_relinked() {
+        let moved = Moved::new();
+        let (pick, found) = moved.found();
+
+        let stand_in = moved.at("sent", "world.mov");
+        std::fs::write(&stand_in, b"small").expect("a stand-in");
+        {
+            let state = moved.project.state().expect("state");
+            let state = state.read().expect("read");
+            let sent = stand_in.to_string_lossy().into_owned();
+            state.store.place_media(&[(moved.sibling.id, sent)]);
+        }
+
+        commit(&moved.picked, &pick, &found, Some(&moved.going())).expect("landed");
+        assert_eq!(
+            PathBuf::from(moved.sibling.file_path().expect("a path")),
+            moved.at("new", "world.mov"),
+        );
+    }
+
+    #[test]
+    fn an_export_queued_during_a_relink_waits_for_it_and_reads_what_it_found() {
+        let _queue = crate::api::tests::export_queue_test();
+        let moved = Moved::new();
+        let (pick, found) = moved.found();
+        let going = moved.going();
+
+        let (doc, _) = moved.picked.snapshot().expect("read");
+        let add = || {
+            let spec = crate::api::export::BridgeExportSpec::default();
+            let out = "never.mp4";
+            queue_add(doc.clone(), Uuid::nil(), "Gone".into(), &spec, out, true).unwrap()
+        };
+        let rows = [add(), add()];
+        let waits = |id| {
+            let row = queue_list().into_iter().find(|row| row.id == id);
+            matches!(row.map(|row| row.state), Some(QueueRowState::Waiting))
+        };
+        assert!(rows.iter().all(|id| waits(*id)));
+
+        commit(&moved.picked, &pick, &found, Some(&going)).expect("landed");
+        drop(going);
+        assert!(
+            !rows.iter().any(|id| waits(*id)),
+            "the queue goes on by itself"
+        );
+        for id in rows {
+            let doc = queue_document_for_test(id).expect("a document");
+            for (item, name) in [(&moved.picked, "depth.mov"), (&moved.sibling, "world.mov")] {
+                let Some(ProjectItem::Footage(item)) = doc.item(item.id) else {
+                    panic!("footage");
+                };
+                assert_eq!(
+                    PathBuf::from(&item.media.absolute_path),
+                    moved.at("new", name)
+                );
+            }
+            queue_remove(id);
+        }
+    }
+
+    #[test]
+    fn a_relink_waits_only_for_those_of_its_own_project() {
+        let first = Going::next(Uuid::from_u128(1), Uuid::nil());
+        drop(Going::next(Uuid::from_u128(2), Uuid::nil()));
+
+        let (landed, seen) = std::sync::mpsc::channel();
+        let later = std::thread::spawn(move || {
+            let turn = Going::next(Uuid::from_u128(1), Uuid::nil());
+            landed.send(()).expect("told");
+            drop(turn);
+        });
+        let soon = std::time::Duration::from_millis(100);
+        assert!(seen.recv_timeout(soon).is_err(), "the first has not landed");
+        drop(first);
+        later.join().expect("ended");
+        assert!(seen.try_recv().is_ok());
+    }
 }

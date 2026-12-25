@@ -406,9 +406,9 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
 
   VoidCallback? _escapeRelease;
 
-  /// Escape ends the edit, which the tool always promised and never did — the
-  /// ladder's gesture rung (widgets/escape_ladder.dart), because a sentence
-  /// being typed is the innermost thing on screen.
+  /// Escape ends the edit — the ladder's gesture rung
+  /// (widgets/escape_ladder.dart), because a sentence being typed is the
+  /// innermost thing on screen.
   bool _escape() {
     if (!_editingNow) return false;
     _finish();
@@ -418,11 +418,10 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
   /// The other key a typing session has to answer while the text field has the
   /// keyboard; Escape is [_escape] on the ladder.
   ///
-  /// **Ctrl+Z** ends the edit as well and then lets go: an undo pressed mid-sentence
-  /// used to be swallowed by the text field, so the document did not move and
-  /// the application looked as though undo had stopped working. Ending the edit
-  /// first is what makes the next `Ctrl+Z` undo the thing the user means — the
-  /// line they just typed, and after that the layer itself.
+  /// **Ctrl+Z** ends the edit as well and then lets go: an undo pressed
+  /// mid-sentence would be swallowed by the text field. Ending the edit first
+  /// is what makes the next `Ctrl+Z` undo the thing the user means — the line
+  /// they just typed, and after that the layer itself.
   ///
   /// **Shift+Enter** starts a new line. The keys that move by line are
   /// answered from the engine's layout in [_onLineKey], on the way to the
@@ -956,10 +955,9 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
 
   /// The topmost text layer whose box contains [at], or null.
   ///
-  /// Which layers are text comes off the read model, so a click costs
-  /// no bridge calls however deep the stack — it used to ask `getText()` of
-  /// every layer under the pointer. The one read the edit needs is asked of
-  /// the layer chosen, in [_begin].
+  /// Which layers are text comes off the read model, so a click costs no bridge
+  /// calls however deep the stack. The one read the edit needs is asked of the
+  /// layer chosen, in [_begin].
   ///
   /// Only a layer on screen at the playhead counts. One before its in point or
   /// past its out has no words in the picture to click, and opening it took
@@ -1081,10 +1079,6 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     }
     try {
       // One op, so one undo step, and undoing it takes the layer away.
-      // This used to be three — a layer saying "Text" in the middle of the
-      // composition, then an empty line written into it, then a move to the
-      // click — so `Ctrl+Z` walked back through two states nobody had ever
-      // seen before the layer finally went.
       //
       // The anchor the engine gives it sits on the left end of the baseline, so
       // what is typed runs to the right of the pointer and sits on it rather
@@ -1298,10 +1292,8 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
   /// Write what was typed, as **one** undo step.
   ///
   /// For a layer this tool made that means the document and the recentred
-  /// anchor together: they are one action to the user — "I typed a line" — and
-  /// committing them separately made the first `Ctrl+Z` undo a pivot the user
-  /// had never moved, leaving the words exactly where they were and the undo
-  /// looking broken.
+  /// anchor together: committed separately, the first `Ctrl+Z` would undo a
+  /// pivot the user had never moved.
   ///
   /// A layer still wearing the name it was made with takes the first line as
   /// its name in the same step, so a comp of titles doesn't read Text, Text.

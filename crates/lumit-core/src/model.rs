@@ -1985,7 +1985,7 @@ pub fn nested_source_time(layer: &Layer, nested: &Composition, lt: f64) -> f64 {
     if let Some(clip) = crate::sequence::placement::collapsed(layer, lt) {
         return clip.nested_time(nested, lt);
     }
-    let last = (nested.duration.0.to_f64() - 1.0 / nested.frame_rate.fps().max(1.0)).max(0.0);
+    let last = crate::time::on_grid(nested.duration.0.to_f64() - 1.0 / nested.frame_rate.fps().max(1.0)).max(0.0);
     if layer.retime.is_none() {
         // A template fits its intro and outro to the layer's span.
         let Some(timing) = nested.template_timing() else {
@@ -1997,7 +1997,8 @@ pub fn nested_source_time(layer: &Layer, nested: &Composition, lt: f64) -> f64 {
         );
         let start = layer.in_point.0.to_f64() - layer.start_offset.0.to_f64();
         let length = layer.out_point.0.to_f64() - layer.in_point.0.to_f64();
-        return crate::template::time::copy_time(timing, ends, length, lt - start).clamp(0.0, last);
+        let along = crate::time::on_grid(lt - start);
+        return crate::template::time::copy_time(timing, ends, length, along).clamp(0.0, last);
     }
     layer.source_time_at(lt).clamp(0.0, last)
 }
@@ -3108,7 +3109,9 @@ impl Layer {
     /// because this is asked from places that hold only the layer.
     pub fn source_time_at(&self, lt: f64) -> f64 {
         match &self.retime {
-            Some(retime) => retime.value_at_comp_time(lt, lt + self.start_offset.0.to_f64()),
+            Some(retime) => crate::time::on_grid(
+                retime.value_at_comp_time(lt, lt + self.start_offset.0.to_f64()),
+            ),
             None => lt,
         }
     }

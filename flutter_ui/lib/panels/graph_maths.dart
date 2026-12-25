@@ -2,12 +2,9 @@ import 'animation_lanes.dart';
 // The graph editor's maths, all pure so it unit-tests without a widget tree
 // and never crosses the bridge from a build or a paint.
 //
-// In plain terms: this file knows how to read a keyframe curve the exact way
-// the engine does (`crates/lumit-core/src/anim.rs`, ported line for line from
-// the binding algorithm in docs/impl/keyframe-eval.md), how a tangent handle's
-// position on screen maps to the speed/influence pair a keyframe stores, how
-// to frame a set of curves vertically so everything is in view, and how to
-// write and read the After Effects keyframe clipboard text.
+// Curves are read the exact way the engine does
+// (`crates/lumit-core/src/anim.rs`, ported line for line from the binding
+// algorithm in docs/impl/keyframe-eval.md).
 //
 // **Why a Dart copy of the engine's evaluator exists at all.** The painter
 // samples the curve at every few pixels; asking the engine per sample would be
@@ -41,12 +38,9 @@ BridgeSideInterp? Function() newKeySide = () => null;
 /// **Why a list of keys is ever out of order.** A key drag holds its index for
 /// the length of the gesture: the selection, the glyph loop and the tangent
 /// handles are all indexed into the shown list, and re-sorting under them
-/// mid-drag would re-aim them at each other's keys. So a marquee of selected
-/// keys dragged past a key it is *not* moving leaves the list in the moved
-/// order, not in time order — and the evaluator, which walks spans assuming
-/// time order, then drew nothing across the crossed key while the drag ran.
-/// The *drawing* wants time order and has no indices to protect, so it sorts
-/// here and the gesture's own bookkeeping is left alone.
+/// mid-drag would re-aim them at each other's keys. The evaluator walks spans
+/// assuming time order. The *drawing* wants time order and has no indices to
+/// protect, so it sorts here.
 ///
 /// The list is returned untouched when it is already in order, which is every
 /// paint but the ones during such a crossing.
@@ -203,12 +197,6 @@ class CubicSpan {
 /// The three tangent modes a keyframe side can be in — the graph strip's
 /// buttons. Mirrors `lumit_core::anim::TangentMode`.
 enum TangentMode { auto, clamp, free }
-
-TangentMode tangentModeOf(BridgeSideInterp side) => switch (side) {
-      BridgeSideInterp_Auto(:final field0) =>
-        field0.clamped ? TangentMode.clamp : TangentMode.auto,
-      _ => TangentMode.free,
-    };
 
 /// [side] put into [mode] — the engine's `SideInterp::with_tangent_mode`,
 /// ported.
@@ -1400,11 +1388,9 @@ String _number(double v) {
 
 /// The vertical range a Retime channel's envelope opens at, in per cent.
 ///
-/// Headroom over normal playback, and enough below zero to show that dragging
-/// a point down there runs the clip backwards. The room above 100% is the
-/// point of the top figure: at exactly 100 the flat line every un-retimed clip
-/// draws sat on the very top edge of the graph, with nowhere to go but down —
-/// which reads as a ceiling rather than as the ordinary speed it is. It only
+/// Headroom over normal playback, because at exactly 100 the flat line every
+/// un-retimed clip draws sits on the very top edge of the graph, and enough
+/// below zero to show that a point down there runs the clip backwards. It only
 /// ever grows: a curve reaching past either end reframes the axis.
 const (double, double) envelopeDefaultRange = (-25.0, 125.0);
 
@@ -1837,11 +1823,8 @@ List<BridgeKeyframe> setEnvelopeCurve(
 /// **The values are re-integrated, not carried over.** A key's stored tangent
 /// is a speed; the span's *chord* is its average. Move a key in time and the
 /// chord changes while the tangent does not, so a span that was straight stops
-/// being straight — the curve bulges and the graph starts describing playback
-/// that is not what the points say. Re-running the integration through the
-/// same speeds puts every span back on its own straight line, which is what a
-/// later speed drag was silently doing and why the fault appeared to fix
-/// itself the second time you touched a point.
+/// being straight. Re-running the integration through the same speeds puts
+/// every span back on its own straight line.
 List<BridgeKeyframe> moveEnvelopePoint(
     List<BridgeKeyframe> keys, int index, BridgeRational time) {
   if (index < 0 || index >= keys.length) return keys;
@@ -1935,26 +1918,6 @@ String speedText(double percent, {required bool fine}) =>
 String guideSpeedText(double percent) =>
     percent.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
 
-/// The power of ten at or just under [v] (0.03 -> 0.01, 30 -> 10).
-///
-/// **Anything that is not a finite positive number answers 1**, and that
-/// refusal is the whole reason this is a named function rather than four lines
-/// in a painter. The second loop asks `p * 10 <= v`, which never stops being
-/// true once [v] is infinity: `p` climbs to 1e308, becomes infinity itself, and
-/// infinity is not greater than infinity. On the interface's own thread that is
-/// not a wrong number on a grid, it is an application that never draws again.
-double powerOfTenUnder(double v) {
-  if (!v.isFinite || v <= 0) return 1;
-  var p = 1.0;
-  while (p > v) {
-    p /= 10;
-  }
-  while (p * 10 <= v) {
-    p *= 10;
-  }
-  return p;
-}
-
 /// The least distance, in logical pixels, between two major grid lines —
 /// Blender's *Minimum Grid Spacing*, at its default.
 const double graphGridMinSpacing = 45;
@@ -2024,33 +1987,10 @@ String gridStepLabel(double v, double step) {
   return double.parse(text) == 0 ? text.replaceFirst('-', '') : text;
 }
 
-/// The values a graph pane rules its major grid lines at between [lo] and
-/// [hi]: [gridSteps] down [height], from a base of ten, as Blender's Graph
-/// Editor does.
-///
-/// Empty when the range is not a range at all — **including a range with an
-/// infinity or a NaN at either end**. That bound used to reach
-/// [powerOfTenUnder] through a `clamp(1e-12, double.infinity)` that reads like
-/// a guard and is the opposite of one: Dart's `num.clamp` orders NaN above its
-/// upper limit, so a NaN step came back as exactly the infinity that hangs.
-/// The painter's own `isFinite` check sat below the call and never ran.
-List<double> gridValues(double lo, double hi, double height) {
-  if (!lo.isFinite || !hi.isFinite) return const [];
-  final span = (hi - lo).abs() < 1e-12 ? 1.0 : hi - lo;
-  final (major, _) = gridSteps(span, height, 10);
-  return gridLines(lo, hi, major);
-}
-
 /// **What interpolation a brand-new keyframe is born with** (M19).
 ///
-/// Not a fixed default: it takes after the keys it lands between. The half
-/// facing backwards takes the kind of the previous key's *outgoing* side, and
-/// the half facing forwards the kind of the next key's *incoming* side, so a
-/// key planted in the middle of a held run holds, one planted between two eased
-/// keys eases, and one planted between a hold and an ease does both — each side
-/// matching what it faces. With a neighbour on one side only, both halves take
-/// that one; with no neighbours at all, linear, which is what a first key has
-/// always been.
+/// Not a fixed default: it takes after the keys it lands between, each side
+/// matching what it faces.
 ///
 /// **The kind, not the shape.** A bezier side's speed is in value units per
 /// second and its influence is a reach in time — both belong to the key that

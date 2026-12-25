@@ -10,8 +10,6 @@
 #include <set>
 #include <memory>
 
-// Registers engine-created shared textures with Flutter and drives their
-// frame-available notifications, over the 'lumit/viewer_texture' channel.
 class ViewerTextureBridge {
  public:
   // Builds the bridge over the plugin registrar the engine hands out (see

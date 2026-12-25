@@ -2,9 +2,8 @@
 //!
 //! # In plain terms
 //!
-//! This is a very small program whose whole job is to be expendable. Lumit
-//! starts one of these per plugin bundle, hands it the bundle and a pipe, and
-//! never loads the plugin itself. Everything the plugin does — describing
+//! Lumit starts one of these per plugin bundle, hands it the bundle and a pipe,
+//! and never loads the plugin itself. Everything the plugin does — describing
 //! itself, asking for pictures, rendering — happens here, and every suite call
 //! it makes lands in `lumit-ofx`'s own stub, in *this* process, where the memory
 //! suite and the threading suite are answered on the spot and only clip images
@@ -14,12 +13,7 @@
 //! entire design (docs/12 §1, docs/impl/ofx-host.md §4).
 //!
 //! It reads two arguments — the `.ofx` binary inside the bundle, and the pipe
-//! name — and speaks the protocol in `lumit_ofx::ipc::proto`. Its first word is
-//! a version number, because two programs that disagree about the shape of a
-//! message must find out before one of them acts on the other's bytes.
-//!
-//! Nothing here is clever, and nothing here recovers. Recovery is Lumit's job,
-//! and it does it by starting this program again.
+//! name — and speaks the protocol in `lumit_ofx::ipc::proto`.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -43,8 +37,7 @@ use lumit_ofx::suites::message::{Question, Reply};
 
 /// The protocol version this broker announces. Normally
 /// [`PROTOCOL_VERSION`]; an environment variable overrides it so that a test
-/// can put a host and a broker that disagree in the same room and watch the
-/// host refuse rather than deserialise.
+/// can watch the host refuse.
 const PROTOCOL_ENV: &str = "LUMIT_OFX_BROKER_PROTOCOL";
 
 fn main() -> ExitCode {

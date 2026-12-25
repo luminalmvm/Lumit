@@ -85,6 +85,7 @@ impl Saved {
             let interrupted = matches!(job.state, ItemState::Running);
             run.queue.push(Item {
                 id: run.next_id,
+                relinks: Vec::new(),
                 comp_name: job.comp_name,
                 source: Source::Document(self.documents[job.document].clone()),
                 comp: job.comp,

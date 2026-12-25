@@ -1,23 +1,11 @@
 //! Connect points: lines drawn between the points of a stream that are near
 //! enough to each other — the plexus look.
 //!
-//! **In plain terms.** Wire a producer's teal Points socket into this effect and
-//! every pair of points closer together than **Max distance** is joined by a
-//! line. Particles drifting past each other web up and let go again; a Grid
-//! becomes a mesh; a Scatter inside a silhouette becomes the constellation
-//! everybody makes by hand out of a plugin they had to go and buy.
-//!
-//! Mode chooses the pairs instead: each point to the next, a mesh of
+//! Mode chooses other pairs: each point to the next, a mesh of
 //! triangles, or only the lines round the outside. Max distance still drops a
 //! line that is too long. Nearest joins each point to its closest few however
 //! far off they are. Between keeps the lines to the picked points, or to the
 //! ones that run from a picked point to one that is not.
-//!
-//! **A line is a capsule, and a capsule is a disc that has been stretched.**
-//! Nothing new is drawn here: the shared points draw already runs a dab from a
-//! head to a tail, so a segment is one entry in an ordinary stream whose
-//! tail is somewhere other than its head. Three effects and one rasteriser,
-//! still.
 //!
 //! **The pairing is deterministic and it is not a full comparison.** Naively
 //! every point asks every other point how far away it is, which is
@@ -325,9 +313,7 @@ pub struct ConnectPoints {
 
     /// **The budget dial**, the family's row: the most **points** that
     /// may be considered. A stream longer than this is trimmed to its newest by
-    /// birth index — the producer's own cap rule applied a second time — which
-    /// is what bounds the pairing as well as the drawing. Not animatable: it is
-    /// a capacity declaration.
+    /// birth index.
     #[counter(
         label = "Max points",
         min = 1,
@@ -364,19 +350,9 @@ impl ConnectPoints {
     /// The web, as a stream of segments: one entry per line, its position the
     /// nearer end and its tail the further one.
     ///
-    /// **Every decision is here**, in one expression both render paths read, so
-    /// the CPU oracle and the instanced draw cannot come to join different
-    /// pairs. `in_stream` is in the units the caller wants out — px@comp for a
+    /// `in_stream` is in the units the caller wants out — px@comp for a
     /// reader, raster pixels for a draw ([`PointsStream::rescaled`]) — and so
     /// are Max distance and Width, which travel through the bag's own rescale.
-    ///
-    /// The pairs are found through [`buckets`](Self::buckets); what is left
-    /// here is the rule about which of them survive, which is deliberately one
-    /// walk in one order:
-    ///
-    /// - points in `id` order — a fact of the evaluation, never of scheduling;
-    /// - each point's candidates by distance, `id` breaking every tie;
-    /// - a pair joined only while **both** ends are below Max connections.
     #[must_use]
     pub fn links(self, in_stream: &PointsStream) -> (PointsStream, Vec<[f32; 3]>) {
         let mut points = in_stream.clone();
@@ -731,12 +707,7 @@ impl ConnectPoints {
     }
 }
 
-/// Connect points' behaviour.
-///
-/// **No CPU reference through the trait**, the shape every points effect has:
-/// what it draws is a stream and a camera, neither of which is a number in the
-/// bag [`apply_cpu`](EffectDef::apply_cpu) is handed. Both ride the carriage
-/// beside the op. The §1.6 oracle is [`ConnectPoints::links`] with
+/// The §1.6 oracle is [`ConnectPoints::links`] with
 /// [`points::raster::draw_stream`], exercised directly from the test suite.
 pub struct ConnectPointsDef;
 

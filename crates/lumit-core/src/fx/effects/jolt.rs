@@ -647,8 +647,6 @@ impl EffectDef for JoltDef {
         ]
     }
 
-    /// When each kind of hit last fired and how hard, as unit-free numbers
-    /// for [`Jolt::packed`].
     /// A time hit shows the layer that many whole frames away, back at the
     /// frame itself as the hit settles. No moment at all while none is on.
     fn own_moments(

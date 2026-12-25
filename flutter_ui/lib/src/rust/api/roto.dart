@@ -62,11 +62,10 @@ int rotoSourceFrame({required LayerReference layer, required int frame}) =>
 /// Empty — no run, outside the propagated span, the cache folder deleted — is
 /// the passthrough's honest answer and never a fault.
 ///
-/// ponytail: a full-plane scan per frame change (~2 ms at 1080p) emitting
-/// stride-thinned edge *pixels* rather than a traced contour, so a hairline edge
-/// draws as dots rather than as a line. The upgrade is a contour traced once and
-/// filed with the run. Observable trigger: the boundary reading as dotted at
-/// ordinary magnification, or a scrub with the overlay up dropping frames.
+/// ponytail: a full-plane scan per frame change (~2 ms at 1080p) emitting edge
+/// *pixels*, which the overlay joins, rather than a traced contour. The upgrade
+/// is a contour traced once and filed with the run. Observable trigger: a scrub
+/// with the overlay up dropping frames.
 Float32List rotoBoundary({required UuidValue effect, required int frame}) =>
     BridgeLib.instance.api
         .crateApiRotoRotoBoundary(effect: effect, frame: frame);

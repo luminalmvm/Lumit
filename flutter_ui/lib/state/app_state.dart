@@ -136,7 +136,7 @@ class LumitState extends ChangeNotifier {
 
   int _historyHolds = 0;
 
-  bool get historyHeld => _historyHolds > 0;
+  bool get historyHeld => _historyHolds > 0 || relinking;
 
   VoidCallback holdHistory() {
     _historyHolds++;
@@ -147,28 +147,29 @@ class LumitState extends ChangeNotifier {
     };
   }
 
-  final _relinks = <Future<void>>{};
+  final _relinks = <(ProjectReference?, Future<void>)>{};
 
-  bool get relinking => _relinks.isNotEmpty;
+  bool get relinking => _relinks.any((r) => r.$1 == project);
 
   Future<void> relink(FootageReference footage, String path) async {
-    final release = holdHistory();
-    final done = footage.relink(path: path);
-    _relinks.add(done);
+    final going = (project, footage.relink(path: path));
+    _relinks.add(going);
     try {
-      await done;
+      await going.$2;
     } finally {
-      _relinks.remove(done);
-      release();
+      _relinks.remove(going);
     }
   }
 
-  Future<void> settleRelinks() async {
-    for (final done in _relinks.toList()) {
+  Future<bool> settleRelinks() async {
+    final of = project;
+    while (relinking) {
       try {
-        await done;
+        await _relinks.firstWhere((r) => r.$1 == of).$2;
       } catch (_) {}
+      if (project != of) return false;
     }
+    return true;
   }
 
 
@@ -372,6 +373,10 @@ class LumitState extends ChangeNotifier {
   bool get unsavedNeedsAsking {
     if (askUnsaved == null) return false;
     sendHeldTyping();
+    return holdsUnsaved;
+  }
+
+  bool get holdsUnsaved {
     if (relinking) return true;
     try {
       return project?.isDirty() ?? false;
@@ -1445,10 +1450,6 @@ class LumitState extends ChangeNotifier {
 
   /// Take over a freshly created or opened project: start its render worker and
   /// subscribe to both of its streams.
-  ///
-  /// Both subscriptions matter and `newProject` used to make neither properly —
-  /// it started the worker but dropped the returned stream, so no rendered frame
-  /// ever reached the Viewer for a new project.
   void _adopt(ProjectReference opened) {
     // The project being replaced is closed, not abandoned: left in the
     // engine's registry it would keep its render worker — and that worker's
@@ -1465,11 +1466,7 @@ class LumitState extends ChangeNotifier {
     transcription.adopt(opened);
     // The comp list is cached per document and invalidated when the
     // item tree changes — but adopting another project is not a change to the
-    // tree, it is a different tree. Left standing, every reader of `comps()`
-    // answers from the project that is no longer loaded until something
-    // happens to edit the new one: the session restore looked the reopened
-    // project's comps up in the *previous* project's list and found none of
-    // them, so a reopened project came back with no tabs and nothing fronted.
+    // tree, it is a different tree.
     _compsCache = null;
 
     workerStream?.cancel();
@@ -1512,11 +1509,9 @@ class LumitState extends ChangeNotifier {
 
   /// A project opened with no picture on file grows one, once.
   ///
-  /// Every save has filed a thumbnail since the engine could draw one, but
-  /// projects that predate it — an After Effects conversion, everything saved
-  /// before — have none, and their welcome rows are empty wells until the next
-  /// save. This is the one place that fixes them: the first time such a project
-  /// is opened, its first composition is drawn and filed.
+  /// Projects that predate the thumbnail every save files, an After Effects
+  /// conversion included, have none, and their welcome rows are empty wells
+  /// until the next save.
   ///
   /// Deliberately at the end of adopting, and deliberately not awaited: it is
   /// nobody's business but the welcome screen's, and an open must not wait for
@@ -1549,9 +1544,8 @@ class LumitState extends ChangeNotifier {
   /// Tell the app an edit landed, for callers that made one themselves rather
   /// than learning about it from the engine's change stream.
   ///
-  /// The stream is the right mechanism for edits made *elsewhere*, but a caller
-  /// that just performed an op should not wait for a Rust→Dart round trip to see
-  /// its own result — see the same reasoning in project_panel_frb.dart.
+  /// A caller that just performed an op should not wait for a Rust→Dart round
+  /// trip to see its own result.
   void notifyDocumentChanged() => notifyListeners();
 
   /// Give [layer] a Retime, or take it away again — the one implementation,
@@ -1574,9 +1568,6 @@ class LumitState extends ChangeNotifier {
 
   /// Import footage into the open project, and say whether anything landed.
   ///
-  /// Here rather than in the menu bar because the Project panel offers the same
-  /// command, and two copies of "import each path, then notify" is one copy too
-  /// many for something every new user's first action goes through.
   /// A batch is **one** undo step: picking six files in the dialogue,
   /// or dropping six on the panel, is one action the user took, so it is one
   /// Ctrl-Z. The engine reads the files off the interface's thread and files
@@ -1674,10 +1665,8 @@ class LumitState extends ChangeNotifier {
   /// Make a node graph composition and front it, asking for its settings first
   /// (docs/impl/node-graph-comp.md §4.4).
   ///
-  /// The Composition menu, the command palette and the Project panel's context
-  /// menu all come through here, so there is one answer to what "New node
-  /// graph" does. It fronts what it made, because a graph is worked on in the
-  /// Node graph panel and the panel draws the comp in front.
+  /// It fronts what it made, because a graph is worked on in the Node graph
+  /// panel and the panel draws the comp in front.
   ///
   /// Null when the project is closed or the dialogue was cancelled.
   Future<CompositionReference?> newNodeGraph(BuildContext context) async {
@@ -1706,10 +1695,9 @@ class LumitState extends ChangeNotifier {
     // **The item flag alone, not `item != null`**. This cache holds
     // every comp and its *name*, and only the item scope can change either:
     // `op_scope` sets it for adding, removing and renaming an item, and for
-    // comp settings, which carry the name. A layer op names its comp too — and
-    // that dropped the cache on every switch, every keyframe, every nudge, so
-    // the next build of the comp-tab strip re-read `get_settings` for all
-    // forty-eight comps in the project (docs/impl/ui-performance.md §4.5).
+    // comp settings, which carry the name. A layer op names its comp too, and
+    // dropping the cache on those would re-read `get_settings` for every comp
+    // in the project (docs/impl/ui-performance.md §4.5).
     if (event.items) {
       if (event.project != project || !refreshCompositionKinds()) return;
       _compsCache = null;
@@ -1728,7 +1716,7 @@ class LumitState extends ChangeNotifier {
     _onChange.add(event);
 
     // A change that names a subtree is that subtree's business: the comp read
-    // model and ProjectItemBuilder subscribe to the stream themselves.
+    // model subscribes to the stream itself.
     if (event.layer != null || event.item != null) return;
 
     _compsCache = null;

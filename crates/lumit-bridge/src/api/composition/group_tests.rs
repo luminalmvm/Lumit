@@ -169,6 +169,15 @@ fn a_headers_effect_copies_saves_resets_and_takes_a_preset() {
         assert_eq!(held[0].get_value(row.id).expect("a value"), row.value);
     }
 
+    member.add_effect("cloud".into()).expect("a cloud");
+    let cloud = &member.get_effects().expect("handles")[0];
+    let sun = (member.seeded_defaults(cloud.id()).expect("where it starts"))
+        .into_iter()
+        .find(|row| row.id == "sun_colour")
+        .expect("a colour is put back too");
+    assert_eq!(cloud.get_value(sun.id).expect("a value"), sun.value);
+    member.remove_effect(cloud).expect("removed");
+
     member.copy_effects(vec![id]).expect("copied");
     let text = member.save_preset("Move".into(), Some(id)).expect("saved");
     member
@@ -535,4 +544,34 @@ fn a_new_audio_layer_starts_on_the_audio_label() {
     comp.add_empty_audio_layer(Some(0)).expect("an audio layer");
     let model = comp.get_model().expect("the model");
     assert_eq!(model.layers[0].info.label, 1);
+}
+
+#[test]
+fn spans_given_together_are_one_step_and_a_refused_one_changes_nothing() {
+    let (project, comp, layers) = comp_with_four();
+    let all = ids(&layers);
+    let before = comp.get_model().expect("model");
+    let to = |frame: i64| {
+        let mut span = layers[0].get_span().expect("span");
+        span.out_point = comp.time_of_frame(frame).expect("a time");
+        span
+    };
+
+    comp.set_layer_spans(vec![all[0], all[2]], vec![to(12), to(30)])
+        .expect("both are trimmed");
+    let after = comp.get_model().expect("model");
+    assert_eq!(span(&after, 0).1, 12);
+    assert_eq!(span(&after, 2).1, 30);
+    assert_eq!(span(&after, 1), span(&before, 1));
+
+    project.undo().expect("undo");
+    let back = comp.get_model().expect("model");
+    for i in 0..4 {
+        assert_eq!(span(&back, i), span(&before, i));
+    }
+
+    assert!(comp
+        .set_layer_spans(vec![all[0], all[2]], vec![to(12), to(-1)])
+        .is_err());
+    assert_eq!(span(&comp.get_model().expect("model"), 0), span(&before, 0));
 }

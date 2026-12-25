@@ -1,8 +1,5 @@
-//! A small in-house complex FFT and fractional Fourier transform for the
-//! Lens flare bakes (docs/impl/lens-flare.md §5). Power-of-two sizes
-//! only; runs on the CPU at parameter-change time, never per frame, so
-//! clarity beats micro-speed. All internals are f64 (the chirp phases of the
-//! FRFT lose visible precision in f32); callers convert to f32 at the edge.
+//! A small in-house complex FFT. Power-of-two sizes only. All internals are
+//! f64; callers convert to f32 at the edge.
 //!
 //! In plain terms: a Fourier transform re-describes an image as a sum of
 //! waves, which is exactly what light diffracting through an aperture does
@@ -61,11 +58,9 @@ impl Cx {
 }
 
 /// In-place iterative radix-2 Cooley–Tukey FFT. `data.len()` must be a power
-/// of two — a non-power-of-two length is left untransformed (the bake only
-/// ever passes fixed power-of-two sizes; a guard beats a panic, docs/14 §4).
-/// `inverse` runs the inverse transform. Normalisation is **ortho** (both
-/// directions scale by 1/√n), matching numpy's `norm='ortho'` so the FRFT
-/// port below keeps realflare's constants unchanged.
+/// of two — a non-power-of-two length is left untransformed (a guard beats a
+/// panic, docs/14 §4). Normalisation is **ortho** (both directions scale by
+/// 1/√n).
 pub fn fft_inplace(data: &mut [Cx], inverse: bool) {
     let n = data.len();
     if n < 2 || !n.is_power_of_two() {

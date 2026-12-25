@@ -4,6 +4,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use uuid::Uuid;
 
+const STEP: u32 = 32;
+
 pub(super) fn footage_at<'a>(
     planned: &HashMap<Uuid, &'a CompLayerPixels>,
     shown: &HashMap<Uuid, &'a CompLayerPixels>,
@@ -138,10 +140,10 @@ pub(super) fn clip_picture(
                 ))
             })
             .unwrap_or_else(|| pixels.clone());
-        apply_at(&mut pixels, clip.id, clip.puppet.as_deref(), local, |_| {
+        let margin = apply_at(&mut pixels, clip.id, clip.puppet.as_deref(), local, |_| {
             Some(reference)
-        });
-        *rgba = pixels.0.into();
+        }, true);
+        *rgba = crate::draw::PicturePixels::from(pixels.0).with_margin(margin);
     }
     picture
 }
@@ -179,20 +181,23 @@ pub(super) fn apply(
     layer: &lumit_core::model::Layer,
     lt: f64,
     solo_at: &impl Fn(&lumit_core::model::Layer, f64) -> Option<LayerPixels>,
-) {
+    expand: bool,
+) -> [u32; 2] {
     if let Some(clip) = clip_at(layer, lt) {
         let start = clip.place_start.to_f64();
-        apply_at(
+        let margin = apply_at(
             pixels,
             clip.id,
             clip.puppet.as_deref(),
             lt - start,
             |time| solo_at(layer, start + time),
+            expand && layer.puppet.is_none(),
         );
+        if margin != [0; 2] { return margin; }
     }
     apply_at(pixels, layer.id, layer.puppet.as_ref(), lt, |time| {
         solo_at(layer, time)
-    });
+    }, expand)
 }
 
 pub(super) fn apply_at(
@@ -201,12 +206,13 @@ pub(super) fn apply_at(
     block: Option<&lumit_core::puppet::PuppetBlock>,
     lt: f64,
     reference_at: impl FnOnce(f64) -> Option<LayerPixels>,
-) {
+    expand: bool,
+) -> [u32; 2] {
     let Some(block) = block else {
         if let Some((density, expansion)) = crate::puppet::previewing(owner) {
             preview_puppet(pixels, owner, density, expansion);
         }
-        return;
+        return [0; 2];
     };
     let (_, w, h, natural, _) = pixels;
     let (w, h, natural) = (*w, *h, *natural);
@@ -215,12 +221,12 @@ pub(super) fn apply_at(
     // layer, in which case the overlay still wants the mesh to aim the next pin
     // at, and the block's own reference time is where it is cut from.
     if pins.is_empty() && crate::puppet::previewing(owner).is_none() {
-        return;
+        return [0; 2];
     }
     let nw = natural.0.round().max(1.0) as u32;
     let nh = natural.1.round().max(1.0) as u32;
     let Some((reference, rw, rh, _, rfmt)) = reference_at(block.reference_time.to_f64()) else {
-        return;
+        return [0; 2];
     };
     // The reference frame is read for its alpha alone, at whichever width it
     // arrived at — the bitmap that comes out is a silhouette either way.
@@ -238,7 +244,7 @@ pub(super) fn apply_at(
     };
     let Ok(mesh) = PUPPET.mesh(&alpha, nw, nh, block.density, block.expansion) else {
         crate::puppet::forget(owner);
-        return;
+        return [0; 2];
     };
     if pins.is_empty() {
         let deformed = mesh.vertices.clone();
@@ -250,7 +256,7 @@ pub(super) fn apply_at(
                 inert: Vec::new(),
             },
         );
-        return;
+        return [0; 2];
     }
     let factorisation = PUPPET.factorisation(&mesh, &pins);
     let solution = lumit_core::puppet::solve(&mesh, &pins, &factorisation);
@@ -264,29 +270,31 @@ pub(super) fn apply_at(
             inert: solution.inert.clone(),
         },
     );
-    let mut made = std::mem::take(&mut pixels.0);
+    let margin = if expand { margin_of(&mesh, &solution, natural, (w, h)) } else { [0; 2] };
     let deep = pixels.4 == lumit_media::decode::PixelFormat::Srgb16;
-    let mut codes = deep.then(|| lumit_media::decode::depth::f32_codes_of(&made));
+    let codes = deep.then(|| lumit_media::decode::depth::f32_codes_of(&pixels.0));
     let warp = match pixels.4 {
         lumit_media::decode::PixelFormat::Srgb8 => lumit_core::puppet::apply_puppet,
         _ => lumit_core::puppet::apply_puppet_f32,
     };
-    warp(
-        match codes.as_mut() {
-            Some(codes) => codes.as_mut_slice(),
-            None => Arc::make_mut(&mut made).as_mut_slice(),
-        },
-        w,
-        h,
-        f64::from(natural.0),
-        f64::from(natural.1),
+    let bent = warp(
+        codes.as_ref().map_or(pixels.0.as_slice(), Vec::as_slice),
+        (w, h),
+        (f64::from(natural.0), f64::from(natural.1)),
+        margin,
         &mesh,
         &solution,
     );
-    if let Some(codes) = codes {
-        made = Arc::new(lumit_media::decode::depth::srgb16_of_codes(&codes));
+    if let Some(bent) = bent {
+        let bent = if deep {
+            lumit_media::decode::depth::srgb16_of_codes(&bent)
+        } else {
+            bent
+        };
+        pixels.0 = Arc::new(bent);
+        return margin;
     }
-    pixels.0 = made;
+    [0; 2]
 }
 
 /// The unmoved mesh of a layer a puppet tool is armed on but nobody has pinned,
@@ -326,4 +334,31 @@ pub(super) fn preview_puppet(pixels: &LayerPixels, layer: Uuid, density: f64, ex
             inert: Vec::new(),
         },
     );
+}
+
+fn margin_of(
+    mesh: &lumit_core::puppet::PuppetMesh,
+    solution: &lumit_core::puppet::PuppetSolution,
+    natural: (f32, f32),
+    (w, h): (u32, u32),
+) -> [u32; 2] {
+    let (nw, nh) = (f64::from(natural.0.max(1.0)), f64::from(natural.1.max(1.0)));
+    let (sx, sy) = (f64::from(w) / nw, f64::from(h) / nh);
+    let mut past = [0.0f64; 2];
+    for ([x, y], [rx, ry]) in solution.vertices.iter().zip(&mesh.vertices) {
+        if (x - rx).abs().max((y - ry).abs()) > 0.5 {
+            past[0] = past[0].max(-x * sx).max((x - nw) * sx);
+            past[1] = past[1].max(-y * sy).max((y - nh) * sy);
+        }
+    }
+    let stepped = |past: f64| (past.ceil() as u32).div_ceil(STEP).saturating_mul(STEP);
+    let room = lumit_core::largest_picture::room;
+    let mut margin = [room(stepped(past[0]), w), room(stepped(past[1]), h)];
+    let most = super::SHAPE_RASTER_PIXELS.max(f64::from(w) * f64::from(h));
+    let area = |[x, y]: [u32; 2]| f64::from(w + x * 2) * f64::from(h + y * 2);
+    while area(margin) > most {
+        lumit_core::largest_picture::note_cut();
+        margin = margin.map(|m| m / 2);
+    }
+    margin
 }

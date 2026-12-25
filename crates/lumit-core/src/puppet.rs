@@ -1,36 +1,15 @@
 //! Puppet: the mesh, the deformer and the warp (docs/impl/puppet.md §1–§3).
 //!
-//! # In plain terms
+//! [`solve`] is two rounds of ordinary simultaneous equations (Igarashi,
+//! Moscovich & Hughes 2005): the first round lets each triangle turn *and*
+//! resize, the second round takes the resizing back out, which is what stops
+//! limbs inflating as they bend.
 //!
-//! You have a picture of a character — a cutout with an arm, say — and you want
-//! to wave the arm without cutting the layer apart. Puppet does it in three
-//! steps, and all three live in this file.
-//!
-//! First it lays a **mesh** of small triangles over the opaque part of the
-//! picture, like chicken wire bent to the silhouette. Finding the silhouette is
-//! [`build_mesh`]: grow the opaque region by a few pixels, walk its outline,
-//! straighten the outline's staircase into a handful of straight runs, and fill
-//! what is inside with triangles of roughly one size.
-//!
-//! Then you place **pins**: a pin says "this spot of the picture is under my
-//! thumb". [`solve`] moves the mesh so the pinned spots follow your thumbs while
-//! every triangle in between tries as hard as it can to keep its own shape — to
-//! turn and slide rather than stretch. That "tries to keep its shape" is the
-//! whole trick; it is what makes an arm *bend at the elbow* instead of smearing
-//! like taffy. The maths is two rounds of ordinary simultaneous equations
-//! (Igarashi, Moscovich & Hughes 2005): the first round lets each triangle turn
-//! *and* resize, the second round takes the resizing back out, which is what
-//! stops limbs inflating as they bend.
-//!
-//! Finally [`apply_puppet`] redraws the picture through the moved mesh: each
-//! triangle carries its patch of pixels to wherever it ended up.
-//!
-//! Three other pin kinds season that basic move. A **starch** pin stiffens a
-//! region, so a torso stays rigid while the limbs bend — it multiplies the
-//! "keep your shape" term for the triangles it covers. An **overlap** pin says
-//! which part draws in front when the picture folds over itself. A **bend** pin
-//! rotates and scales a region about itself, so a hand can wave from the wrist
-//! without the wrist travelling.
+//! A **starch** pin stiffens a region, so a torso stays rigid while the limbs
+//! bend — it multiplies the "keep your shape" term for the triangles it covers.
+//! An **overlap** pin says which part draws in front when the picture folds over
+//! itself. A **bend** pin rotates and scales a region about itself, so a hand
+//! can wave from the wrist without the wrist travelling.
 
 use std::sync::Arc;
 
@@ -635,14 +614,11 @@ fn triangulate(
         // blobs come out disjoint, which is why this is a conforming mesh and
         // not a clipped grid.
         //
-        // The centroid sample alone is not quite enough, and the weld test
-        // (§7.3) is where it shows: two blobs whose silhouettes share a
-        // straight edge — two legs standing on the same ground line — leave the
-        // hull triangulator a long, thin sliver bridging the gap, and that
-        // sliver's centroid sits a fraction of a pixel *inside* the shared
-        // edge. So the faces spade's own flood fill already called outer are
-        // dropped first. Cheaper than sampling a triangle at several points,
-        // and it is the same closed contours doing the deciding.
+        // The centroid sample alone is not quite enough: two blobs whose
+        // silhouettes share a straight edge leave a long, thin sliver bridging
+        // the gap, and that sliver's centroid sits a fraction of a pixel
+        // *inside* the shared edge. So the faces spade's own flood fill already
+        // called outer are dropped first.
         let mut remap = vec![u32::MAX; cdt.num_vertices()];
         let mut vertices: Vec<[f64; 2]> = Vec::new();
         let mut triangles: Vec<[u32; 3]> = Vec::new();
@@ -1539,52 +1515,53 @@ fn fallback(
 /// Redraw `rgba` through the deformed mesh: each triangle carries its patch of
 /// pixels to wherever the solve put it (docs/impl/puppet.md §3).
 ///
-/// `rgba` is premultiplied, `w`×`h`; `natural_w`/`natural_h` are the layer's
-/// natural size, which is the space the mesh lives in — the same convention
-/// paint uses.
+/// The mesh lives in the layer's `natural` size, as paint does. The picture made
+/// is `margin` texels bigger on every side, for what is bent past the edges.
+/// `None` is a picture nothing bends.
 pub fn apply_puppet(
-    rgba: &mut [u8],
-    w: u32,
-    h: u32,
-    natural_w: f64,
-    natural_h: f64,
+    rgba: &[u8],
+    size: (u32, u32),
+    natural: (f64, f64),
+    margin: [u32; 2],
     mesh: &PuppetMesh,
     solution: &PuppetSolution,
-) {
-    apply_puppet_as::<Rgba8>(rgba, w, h, natural_w, natural_h, mesh, solution);
+) -> Option<Vec<u8>> {
+    apply_puppet_as::<Rgba8>(rgba, size, natural, margin, mesh, solution)
 }
 
 pub fn apply_puppet_f32(
-    rgba: &mut [u8],
-    w: u32,
-    h: u32,
-    natural_w: f64,
-    natural_h: f64,
+    rgba: &[u8],
+    size: (u32, u32),
+    natural: (f64, f64),
+    margin: [u32; 2],
     mesh: &PuppetMesh,
     solution: &PuppetSolution,
-) {
-    apply_puppet_as::<LinearF32>(rgba, w, h, natural_w, natural_h, mesh, solution);
+) -> Option<Vec<u8>> {
+    apply_puppet_as::<LinearF32>(rgba, size, natural, margin, mesh, solution)
 }
 
 fn apply_puppet_as<R: Raster>(
-    rgba: &mut [u8],
-    w: u32,
-    h: u32,
-    natural_w: f64,
-    natural_h: f64,
+    src: &[u8],
+    (w, h): (u32, u32),
+    natural: (f64, f64),
+    margin: [u32; 2],
     mesh: &PuppetMesh,
     solution: &PuppetSolution,
-) {
+) -> Option<Vec<u8>> {
     if solution.identity || w == 0 || h == 0 {
-        return;
+        return None;
     }
-    if rgba.len() != (w as usize) * (h as usize) * R::BYTES {
-        return;
+    if src.len() != (w as usize) * (h as usize) * R::BYTES {
+        return None;
     }
-    let sx = f64::from(w) / natural_w.max(1.0);
-    let sy = f64::from(h) / natural_h.max(1.0);
-    let src = rgba.to_vec();
-    rgba.fill(0);
+    let sx = f64::from(w) / natural.0.max(1.0);
+    let sy = f64::from(h) / natural.1.max(1.0);
+    let [mx, my] = margin.map(f64::from);
+    let (ow, oh) = (
+        w as usize + margin[0] as usize * 2,
+        h as usize + margin[1] as usize * 2,
+    );
+    let mut out = vec![0; ow * oh * R::BYTES];
 
     // Painter's algorithm: more "in front" draws later, ties broken by triangle
     // index so the order is a fact about the mesh and not about the sort.
@@ -1617,7 +1594,7 @@ fn apply_puppet_as<R: Raster>(
                 ok = false;
                 break;
             };
-            dst[k] = [d[0] * sx, d[1] * sy];
+            dst[k] = [d[0] * sx + mx, d[1] * sy + my];
             rest[k] = [r[0] * sx, r[1] * sy];
         }
         if !ok {
@@ -1638,9 +1615,9 @@ fn apply_puppet_as<R: Raster>(
             continue;
         }
         let x0 = minx.floor().max(0.0) as usize;
-        let x1 = (maxx.ceil().max(0.0) as usize).min(iw);
+        let x1 = (maxx.ceil().max(0.0) as usize).min(ow);
         let y0 = miny.floor().max(0.0) as usize;
-        let y1 = (maxy.ceil().max(0.0) as usize).min(ih);
+        let y1 = (maxy.ceil().max(0.0) as usize).min(oh);
         // The barycentric coordinates are an **affine** function of the pixel,
         // so everything about the triangle is worked out here rather than per
         // pixel: one reciprocal instead of two divisions a pixel, which is most
@@ -1682,13 +1659,17 @@ fn apply_puppet_as<R: Raster>(
                 }
                 let sxp = l[0] * rest[0][0] + l[1] * rest[1][0] + l[2] * rest[2][0] - 0.5;
                 let syp = l[0] * rest[0][1] + l[1] * rest[1][1] + l[2] * rest[2][1] - 0.5;
-                let base = (py * iw + px) * R::BYTES;
-                if let Some(slot) = rgba.get_mut(base..base + R::BYTES) {
-                    R::sample_into(&src, iw, ih, sxp, syp, slot);
+                if sxp < -0.5 || syp < -0.5 || sxp > iw as f64 - 0.5 || syp > ih as f64 - 0.5 {
+                    continue;
+                }
+                let base = (py * ow + px) * R::BYTES;
+                if let Some(slot) = out.get_mut(base..base + R::BYTES) {
+                    R::sample_into(src, iw, ih, sxp, syp, slot);
                 }
             }
         }
     }
+    Some(out)
 }
 
 /// How one raster's pixels are read and written by the warp.
@@ -2080,10 +2061,8 @@ mod tests {
                 inert: Vec::new(),
                 identity: false,
             };
-            let mut buf = src.clone();
-            apply_puppet(
-                &mut buf, w as u32, h as u32, w as f64, h as f64, &mesh, &solution,
-            );
+            let (size, natural) = ((w as u32, h as u32), (w as f64, h as f64));
+            let buf = apply_puppet(&src, size, natural, [0; 2], &mesh, &solution).unwrap();
             let px = (20 * w + 40) * 4;
             [buf[px], buf[px + 2]]
         };
@@ -2123,12 +2102,12 @@ mod tests {
             inert: Vec::new(),
             identity: false,
         };
-        let mut plain = src.clone();
-        apply_puppet(&mut plain, 160, 40, 160.0, 40.0, &mesh, &solution);
-        let mut wide: Vec<u8> = (src.iter())
+        let (size, natural) = ((160, 40), (160.0, 40.0));
+        let plain = apply_puppet(&src, size, natural, [0; 2], &mesh, &solution).unwrap();
+        let wide: Vec<u8> = (src.iter())
             .flat_map(|v| (f32::from(*v) / 255.0).to_le_bytes())
             .collect();
-        apply_puppet_f32(&mut wide, 160, 40, 160.0, 40.0, &mesh, &solution);
+        let wide = apply_puppet_f32(&wide, size, natural, [0; 2], &mesh, &solution).unwrap();
         for (y, want) in [(12, [255, 0, 0, 255]), (20, [127, 0, 128, 255])] {
             for x in 20..60 {
                 let at = (y * w + x) * 4;

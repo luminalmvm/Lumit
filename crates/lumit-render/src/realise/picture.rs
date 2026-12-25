@@ -378,6 +378,7 @@ impl Realiser<'_> {
         let mut model_depth = None;
         let mut prepared = None;
         let stood_in = self.stood_in();
+        let looped = super::looped::looped_at(l);
         let tex = match &l.source {
             DrawSource::Transition(pair) => self.transition_pair(pair),
             DrawSource::Resident {
@@ -413,10 +414,11 @@ impl Realiser<'_> {
                 // linearise pass was asking it for anyway, so the picture
                 // is the same one and the working-format copy is never
                 // made.
+                let (w, h) = rgba.dimensions((*tex_w, *tex_h));
                 self.kept_source(
                     rgba,
-                    *tex_w,
-                    *tex_h,
+                    w,
+                    h,
                     *format,
                     colour_space,
                     true,
@@ -432,8 +434,15 @@ impl Realiser<'_> {
             } => {
                 let upload =
                     |rgba: &[u8], w, h| self.upload_source(rgba, w, h, *format, colour_space,false);
-                self.kept_source(rgba, *tex_w, *tex_h, *format, colour_space, false, upload)
+                let (w, h) = rgba.dimensions((*tex_w, *tex_h));
+                self.kept_source(rgba, w, h, *format, colour_space, false, upload)
             }
+            DrawSource::Nested {
+                width,
+                height,
+                scale,
+                ..
+            } if looped.is_some() => self.magnified(*scale).blank_nested(*width, *height),
             DrawSource::Nested {
                 width,
                 height,
@@ -445,6 +454,7 @@ impl Realiser<'_> {
                 paint_time,
                 flow,
                 scale,
+                held,
             } => {
                 if let Some((source, inputs)) = self.replacing_loop(l) {
                     prepared = Some(inputs);
@@ -452,8 +462,13 @@ impl Realiser<'_> {
                 } else {
                     let at = self.magnified(*scale);
                 let marks = self.nested_marks();
-                let mut nested =
-                    at.realise_nested(*key, *camera, *width, *height, *background, draws);
+                let mut nested = if key.is_none() && super::kept::shows_only_moments(l) {
+                    at.realise_nested(None, *camera, *width, *height, *background, &[])
+                } else if l.flow_below.is_empty() && !held {
+                    at.realise_nested(*key, *camera, *width, *height, *background, draws)
+                } else {
+                    at.realise_shown(*key, *camera, (*width, *height), *background, draws)
+                };
                 if let Some(f) = flow {
                     let then =
                         at.realise_nested(f.key, f.camera, *width, *height, *background, &f.draws);
@@ -514,7 +529,10 @@ impl Realiser<'_> {
         // The raster the stack starts from, kept because one effect can
         // grow it and the composite must then place a picture wider
         // than the layer it came from.
-        let (source_w, source_h) = (tex.width(), tex.height());
+        let (source_w, source_h) = match &l.source {
+            DrawSource::Pixels { tex_w, tex_h, .. } => (*tex_w, *tex_h),
+            _ => (tex.width(), tex.height()),
+        };
         // The effect stack runs on the linear source, after masks and
         // before the transform (docs/08 §1.5; docs/06 render order).
         let tex = if l.fx.is_empty() {
@@ -546,7 +564,7 @@ impl Realiser<'_> {
                 } else {
                     self.fx.premultiply(&self.ctx, &tex)
                 };
-                let (w, h) = (tex.width(), tex.height());
+                let (w, h) = (source_w, source_h);
                 // Neighbour source frames a temporal effect (echo) reads;
                 // empty for a plain stack, so this uploads nothing then.
                 // **A Precomp measures its own motion** (docs/08 §3.2).
@@ -652,7 +670,7 @@ impl Realiser<'_> {
                 // runs.
                 let (iw, ih, of) = roomed(l.fx.room(), (w, h), l.natural_size);
                 let layer_inputs = prepared
-                    .unwrap_or_else(|| self.render_layer_inputs(&l.dof_inputs, iw, ih, of, None));
+                    .unwrap_or_else(|| self.render_op_inputs(&l.fx, &l.dof_inputs, (iw, ih), of, None));
                 let mattes = self.render_layer_inputs(&l.mattes, iw, ih, of, None);
                 let flare_lens = self.load_flare_lens(&l.flare_lens_files);
                 // A stack resolved against a raster wider than the one it is
@@ -698,6 +716,7 @@ impl Realiser<'_> {
                 };
                 let side = crate::fxops::Side {names:&[],
                     auxiliary: None,
+                    from: looped.unwrap_or(0),
                     most: seen.and_then(|seen| super::grow::shown_room(l, (w, h), seen)),
                     neighbour: one_by_one
                         .then_some(super::neighbour_textures::fetching(l,&fetch)),

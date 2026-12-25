@@ -1,13 +1,6 @@
 // The easing editor: a unit box you shape an ease in, and a button that stamps
 // it onto the selected keyframes (docs/07 §5.3 and §5.4).
 //
-// The graph editor shapes one span at a time, in the units that span happens
-// to use. This is the same shape drawn once, in the abstract: the travel runs
-// left to right across the box, from nothing done to all done, and the two
-// handles bend it. Because the box is unitless the shape is reusable, and
-// Apply puts it on every span the selection covers, whatever those spans move
-// by (`applyEasingToSelection`).
-//
 // **One editor, shown two ways**. By default it is the Easing panel
 // (`easing_panel_frb.dart`), which stays on screen while the selection changes
 // underneath it. Settings ▸ Interface ▸ Editing turns it back into a popup that

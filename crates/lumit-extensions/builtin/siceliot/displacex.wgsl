@@ -9,7 +9,7 @@
 // own share of the transform.
 
 struct Params {
-    /// @choice("Layer itself", "Map layer", "Gradient ramp") @default("Layer itself") Map
+    /// @choice("Layer itself", "Map layer", "Gradient ramp") @default("Layer itself") @reads_input(1) Map
     map: u32,
     /// @choice("Luminance", "Red", "Green", "Blue", "Alpha", "Hue", "Saturation", "Lightness") @default("Luminance") @enabled_if(map != 2) Channel
     channel: u32,
@@ -177,6 +177,15 @@ fn dx_raw(uv: vec2<f32>, quick: bool) -> f32 {
     return clamp(v, 0.0, 1.0);
 }
 
+fn dx_split_for_16_bits(v: f32) -> vec4<f32> {
+    let short = unpack2x16float(pack2x16float(vec2<f32>(v, 0.0))).x;
+    return vec4<f32>(short, v - short, 0.0, 1.0);
+}
+
+fn dx_joined(c: vec4<f32>) -> f32 {
+    return c.r + c.g;
+}
+
 // Map softness as a Gaussian, half across and half down, in half-size pixels.
 const DX_TAPS: f32 = 48.0;
 
@@ -200,7 +209,7 @@ fn map_h(uv: vec2<f32>) -> vec4<f32> {
         sum += w * dx_raw(uv + vec2<f32>(off / size.x, 0.0), true);
         weight += w;
     }
-    return vec4<f32>(sum / max(weight, 1e-6), 0.0, 0.0, 1.0);
+    return dx_split_for_16_bits(sum / max(weight, 1e-6));
 }
 
 fn map_v(uv: vec2<f32>) -> vec4<f32> {
@@ -219,10 +228,10 @@ fn map_v(uv: vec2<f32>) -> vec4<f32> {
         let off = f32(i) * step;
         let w = exp(-0.5 * off * off / (sigma * sigma));
         let q = clamp(at + vec2<i32>(0, i * i32(step)), vec2<i32>(0), last);
-        sum += w * textureLoad(pass_map_h, q, 0).r;
+        sum += w * dx_joined(textureLoad(pass_map_h, q, 0));
         weight += w;
     }
-    return vec4<f32>(sum / max(weight, 1e-6), 0.0, 0.0, 1.0);
+    return dx_split_for_16_bits(sum / max(weight, 1e-6));
 }
 
 fn dx_ease(v: f32) -> f32 {
@@ -244,7 +253,7 @@ fn dx_ease(v: f32) -> f32 {
 fn dx_map(uv: vec2<f32>) -> f32 {
     var v = 0.0;
     if (p.softness > 0.0) {
-        v = lumit_read(pass_map_v, uv).r;
+        v = dx_joined(lumit_read(pass_map_v, uv));
     } else {
         v = dx_raw(uv, false);
     }

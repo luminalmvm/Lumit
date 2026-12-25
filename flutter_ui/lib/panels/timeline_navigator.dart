@@ -1,32 +1,16 @@
 // The time navigator: the whole composition as one slim strip, with the part
 // the lanes are showing drawn as a window on it (docs/07 §4.6, T5).
 //
-// # In plain terms
-//
-// Zoom the Timeline in and the lanes show a slice of the composition. Nothing
-// on screen said which slice, or how big it was against the whole: the
-// scrollbar under the lanes says where you are, but it says it in pixels of a
-// content width nobody can see, and it says nothing at all about the playhead.
-// So the strip above the lanes draws the comp end to end at a fixed size, and
-// on it: the visible span as a window, and the playhead as a line. Where you
-// are, how much you have, and where the frame you are on sits in the whole —
-// at a glance, without reading anything.
-//
-// It is a control as well as a readout, which is the half that makes it worth
-// the room. Drag the window and the lanes pan. Drag either end of it and the
+// The scrollbar under the lanes says nothing at all about the playhead, so the
+// strip draws the comp end to end at a fixed size, and on it the visible span
+// as a window and the playhead as a line. Drag either end of the window and the
 // lanes zoom, about the end you did *not* take hold of, so the frame you were
-// looking at stays where it is. Press anywhere on the track and the window
-// comes to you. That is After Effects' navigator, because it is the gesture
-// people arrive already knowing.
+// looking at stays where it is.
 //
 // **What it is not** is a second time ruler. It carries no numbers, no ticks,
 // no markers and no work area: everything it draws is about *the view*, and a
 // strip that also drew the document would be a ruler at the wrong scale
 // competing with the real one two pixels below it.
-//
-// The look is the ruler band's own: the lane ground it stands on, a hairline
-// under it like every band in the panel, and a window edged with the same drawn
-// tabs the work-area handles use — a step stronger under the pointer.
 
 import 'dart:math' as math;
 
@@ -82,7 +66,7 @@ import 'timeline_extras_frb.dart' show TimelineAxis, showMenuAt;
 /// Pure so the three gestures are one piece of arithmetic rather than three.
 /// [grab] says which part of the window was taken hold of. A window is never
 /// allowed off either end of the composition, and never narrower than
-/// [minSpan] — a window of no width is a view of no frames, and the zoom it
+/// one frame — a window of no width is a view of no frames, and the zoom it
 /// implies is a division by nothing.
 ///
 /// [hold] is how far into the window the pointer took hold of it, in frames,
@@ -103,14 +87,13 @@ import 'timeline_extras_frb.dart' show TimelineAxis, showMenuAt;
   required double end,
   required int frames,
   double hold = 0,
-  double minSpan = 1,
   double overhang = 0,
 }) {
   final total = frames.toDouble();
-  final least = math.min(minSpan, end - start);
+  final least = math.min(1.0, end - start);
   switch (grab) {
     case NavigatorGrab.body:
-      final span = end - start < minSpan ? minSpan : end - start;
+      final span = end - start < 1 ? 1.0 : end - start;
       final lo = -overhang;
       final hi = total - span + overhang;
       return (start: (frame - hold).clamp(lo, hi < lo ? lo : hi), span: span);
@@ -143,14 +126,10 @@ enum NavigatorGrab { start, end, body }
 
 /// The strip itself.
 ///
-/// It stands over the lane area alone, above the ruler; [trailing] is the
-/// width it leaves blank over the lanes' scroll gutter. The two halves are one
-/// table, so the outline spends exactly this widget's [band] growing its
-/// toolbar row to the panel top (the owner's ruling): the strip first
-/// spanned the whole panel and stood blank over the outline, which read as a
-/// sliver of dead ground above the timecode row. Either way the halves spend
-/// the same height above the chrome pair the ruler is derived from, which is
-/// what keeps every row level with its own name.
+/// It stands over the lane area alone, above the ruler; [trailing] is the width
+/// it leaves blank over the lanes' scroll gutter. The two halves are one table,
+/// so the outline spends exactly this widget's [band] growing its toolbar row
+/// to the panel top, which is what keeps every row level with its own name.
 class TimelineNavigator extends StatefulWidget {
   const TimelineNavigator({
     super.key,
@@ -207,7 +186,7 @@ class TimelineNavigator extends StatefulWidget {
   final VoidCallback? onFit;
 
   /// Studio's band: the strip's own 11 plus the hairline it closes with. The
-  /// strip itself stands at `density.navigatorBand`; this number is the Studio literal the tests measure against.
+  /// strip itself stands at `DensityTokens.navigatorBand`; this number is the Studio literal the tests measure against.
   static const double band = 12;
 
   /// How near an end of the window counts as taking hold of that end, the
@@ -326,7 +305,7 @@ class _TimelineNavigatorState extends State<TimelineNavigator> {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     return SizedBox(
-      height: widget.height ?? t.density.navigatorBand,
+      height: widget.height ?? DensityTokens.navigatorBand,
       child: Column(
         children: [
           Expanded(

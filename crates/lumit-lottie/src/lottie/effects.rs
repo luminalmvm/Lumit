@@ -19,8 +19,6 @@ use crate::check::{arg, Feature, Place, Report};
 use crate::fit::tolerance;
 use crate::walk::{rows_left_out, set_matte, set_matte_english, SetMatte};
 
-/// What the effect is called where it is listed: its own name, else its
-/// label.
 #[must_use]
 pub fn label(e: &EffectInstance) -> String {
     e.custom_name.clone().unwrap_or_else(|| {

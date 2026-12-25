@@ -670,7 +670,7 @@ class _PortfolioWindowState extends State<PortfolioWindow> {
     final name = _account.account?.name ?? '';
     final hooks = PortfolioPageHooks(
       choose: _choose,
-      open: (at, _) => _openCard(at),
+      open: _openCard,
       edit: _edit,
       keep: _keep,
       link: (i, anchor) {

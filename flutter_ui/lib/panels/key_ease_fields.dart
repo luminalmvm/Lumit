@@ -1,12 +1,5 @@
 // One keyframe's speed and influence as numbers you type (docs/07 §5.3).
 //
-// In plain terms: a tangent handle carries two numbers, how fast the curve
-// arrives or leaves and how far the handle reaches. Dragging the handle sets
-// them by eye, this sets them exactly, which is how a cut is synced. The same
-// four wells stand in three places: the Keyframe speed dialogue (the key's
-// menu, and Animation ▸ Keyframe speed…), the small box the graph's readout
-// pill opens, and the foot of the Easing panel while one key is selected.
-//
 // The fields report only the numbers an edit touched, as a [KeyEase] with the
 // rest null, so a side that was not typed into is never rewritten - a side
 // that was automatic stays automatic, a straight one stays straight.
@@ -80,8 +73,6 @@ Future<void> showKeyEasePopover({
       ),
     );
 
-/// The four wells, and the tick that keeps the two speeds one.
-///
 /// [ease] is what the wells open on, and a side with no numbers in it is not
 /// drawn, which is how an end key shows one side. When [ease] changes under
 /// the widget - a handle dragged while the panel shows the key - the wells

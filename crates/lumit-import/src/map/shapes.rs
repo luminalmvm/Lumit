@@ -925,13 +925,7 @@ fn shape_at(drawn: &Drawn, t: f64) -> BezierPath {
         }
         Make::Ellipse { size, at } => ellipse(v(&size[0]), v(&size[1]), v(&at[0]), v(&at[1])),
         Make::Star(s) => star(s, t),
-        Make::Path { still, keys } => {
-            if keys.is_empty() {
-                still.clone()
-            } else {
-                lumit_core::mask::path_at(keys, still, t).into_owned()
-            }
-        }
+        Make::Path { still, keys } => lumit_core::mask::path_at(keys, still, t).into_owned(),
     };
     placed(drawn, local, t)
 }

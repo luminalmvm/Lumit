@@ -6682,9 +6682,10 @@ fn the_flow_engine_writes_whole_with_the_group() {
 /// drew it, so the refusal is at the start and before a byte is written.
 #[test]
 fn an_export_refuses_a_model_engine_with_no_pack_installed() {
-    use crate::api::export::{export_cancel, BridgeExportSpec};
+    use crate::api::export::{export_cancel, export_poll, BridgeExportSpec, BridgeExportState};
     use crate::api::retime::BridgeFlowParams;
 
+    let _queue = export_queue_test();
     let (project, layer) = project_with_layer();
     let comp = CompositionReference::new(project.id, layer.comp_id());
     layer.set_flow_enabled(true).expect("flow on");
@@ -6744,6 +6745,11 @@ fn an_export_refuses_a_model_engine_with_no_pack_installed() {
         "an export either starts or explains itself: {started:?}"
     );
     export_cancel();
+    let begun = std::time::Instant::now();
+    while matches!(export_poll(), BridgeExportState::Running { .. }) {
+        assert!(begun.elapsed().as_secs() < 60, "the export stops");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
 }
 
 // --- Camera track: the effect's surface across the seam -------------------

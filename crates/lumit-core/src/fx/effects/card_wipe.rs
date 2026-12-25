@@ -1,20 +1,6 @@
 //! Card wipe (docs/08 §3.72): the frame as a grid of cards, turning away — AE's
 //! Card Wipe, in its camera-less form.
 //!
-//! **In plain terms.** The picture is cut into a grid of rectangles and each one
-//! turns edge-on and disappears, like a departures board changing. Rows and
-//! Columns say how many cards there are, Flip order which corner the wave starts
-//! from, Transition width how much they overlap, and Randomness how much the
-//! order is shuffled.
-//!
-//! Two things are worth knowing.
-//!
-//! **The cards are geometry, not particles.** A card is a rectangle with one
-//! rotation on it and a position that is a function of its place in the grid;
-//! nothing is simulated. That is the standing exclusion in
-//! docs/impl/ae-effect-parity.md — Lumit's particle system is a programme of its
-//! own — and a grid of flipping rectangles is on the right side of it.
-//!
 //! **The perspective is inverted, not drawn.** Lumit's effects *gather*: a pixel
 //! asks where it should read from, rather than a shape being drawn into the
 //! frame. So instead of transforming the card and rasterising it, the kernel
@@ -58,8 +44,6 @@ pub const FLIP_ORDER_OPTIONS: &[&str] = &[
     // describes the reach (§3.65's reasoning).
     roi = FullFrame,
     premultiplied = true,
-    // The matte scales the amount, inside the kernel (the owner's rule for
-    // mattes); the generic strength dissolve does not also run.
     matte = (
         "matte",
         "scales Completion per pixel: the cards have turned further where the \
@@ -71,9 +55,6 @@ pub const FLIP_ORDER_OPTIONS: &[&str] = &[
 pub struct CardWipe {
     /// How far through the wipe we are, per cent. **50 by default, where AE's is
     /// 0**, for docs/08 §3.46's reason (§1.2: no no-op defaults).
-    /// Closed 0..100: a wipe cannot be less than begun or more than
-    /// complete, so the range is the parameter, and typing past either end
-    /// would offer a picture that does not exist.
     #[bounded(min = 0.0, max = 100.0, default = 50.0, unit = Percent)]
     pub completion: f32,
 
@@ -83,11 +64,6 @@ pub struct CardWipe {
     /// wave. The default is half a nominal 1080p frame's width, and
     /// `instantiate_for_raster` writes half of the actual comp's, so a fresh
     /// Card wipe wipes the same way on a comp of any size.
-    ///
-    /// **It is a share of the frame that has become a distance**, not a share of
-    /// the *wipe*: the Flip order ramp is a position across the grid, so the
-    /// width of the band running along it is measured in the same space. The
-    /// share is taken once, host-side, in [`packed`](Self::packed).
     #[slider(
         label = "Transition width",
         min = 1.0,
@@ -147,21 +123,12 @@ pub struct CardWipe {
 }
 
 impl CardWipe {
-    /// How far the camera stands from the cards, in card half-widths — fixed,
-    /// and deliberately so (docs/08 §3.72's fourth decision). Lives beside the
-    /// kernel that uses it, [`cpu::CARD_VIEW_DISTANCE`].
-    pub const VIEW_DISTANCE: f32 = cpu::CARD_VIEW_DISTANCE;
-
     /// The bundle both kernels consume (docs/impl/effect-registry.md §2.4). Flip
     /// order collapses to an axis and an affine pair, so the kernel reads the
     /// ramp rather than branching four ways.
     ///
     /// The raster is passed because Transition width is px@comp and the
-    /// ramp it describes is a fraction of the frame: the band's width divides
-    /// through the raster's own extent along the order axis, once, here — so
-    /// the kernel is handed the same two numbers it always was and neither
-    /// path learns a new unit. Both the width and the raster carry the same
-    /// preview factor, so a Half preview wipes exactly as the export does.
+    /// ramp it describes is a fraction of the frame.
     #[must_use]
     pub fn packed(self, raster_w: f32, raster_h: f32) -> cpu::CardWipeParams {
         let (order_axis, order_bias, order_scale) = match self.flip_order {

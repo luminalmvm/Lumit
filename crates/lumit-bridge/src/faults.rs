@@ -1,23 +1,10 @@
 //! The file a crash leaves behind.
 //!
-//! # In plain terms
-//!
-//! When something goes badly wrong in the engine, the code says so with
-//! [`note!`](crate::note) — which writes to *standard error*. That is fine when
-//! Lumit was started from a terminal, and it is nothing at all when it was
-//! started the way people actually start it: a double-click on a windowed
-//! Windows build has no console attached, so every one of those lines is
-//! written to a handle that goes nowhere.
-//!
-//! That is why the render worker's crash net could catch a fault, name it, and
-//! still leave a bug report reading only "it froze and closed". The line was
-//! printed. Nobody could ever have seen it.
-//!
-//! So the worst lines are also appended to a file: a fault the crash net
-//! caught, and — through a process-wide panic hook — any panic anywhere,
-//! including the ones that are *not* caught and take the process with them.
-//! Whatever ends the session is named on disk before it ends, and the next
-//! occurrence can be read rather than guessed at.
+//! [`note!`](crate::note) writes to *standard error*, and a double-click on a
+//! windowed Windows build has no console attached. So the worst lines are also
+//! appended to a file: a fault the crash net caught, and — through a
+//! process-wide panic hook — any panic anywhere, including the ones that are
+//! *not* caught and take the process with them.
 //!
 //! It is deliberately not a logging framework. One file, appended to, capped so
 //! it cannot fill a disk, and never a reason to fail: every write here is
@@ -90,18 +77,11 @@ fn record_to(file: &std::path::Path, line: &str) {
 
 /// Write down which graphics card the renderer is on, once a session.
 ///
-/// **The report this exists for.** A laptop with two graphics cards crashed on
-/// its first frame, inside the display driver, where neither a panic nor the
-/// crash net is ever reached, and this file was not written at all. What
-/// explained it was which card each half of Lumit had been given, and that was
-/// only on the console, behind a variable nobody had been told to set. So the
-/// renderer's half is recorded here as soon as there is a renderer, before
-/// anything is drawn with it. The Flutter runner's half is appended to the same
-/// file, by the shell on Linux as soon as the runner knows it, and here on
-/// Windows, where the runner has already said.
-///
-/// Not a fault, and the only line in here that is not one. It earns its place
-/// because the next fault under it is read against it.
+/// The renderer's half is recorded here as soon as there is a renderer, before
+/// anything is drawn with it: a crash inside the display driver on the first
+/// frame reaches neither the panic hook nor the crash net. The Flutter runner's
+/// half is appended to the same file, by the shell on Linux as soon as the
+/// runner knows it, and here on Windows, where the runner has already said.
 pub(crate) fn record_adapter() {
     ADAPTER.call_once(|| {
         if let Some(adapter) = lumit_gpu::adapter_summary() {
@@ -134,13 +114,8 @@ pub(crate) fn record_dmabuf_failure(err: &str) {
 
 /// Install the process-wide panic hook, once for the life of the process.
 ///
-/// **The case this exists for.** The render worker's crash net catches the
-/// panics that happen inside a turn, and those are the ones we know how to
-/// recover from. A panic anywhere else — a background thread, a callback the
-/// platform drives, an unwind that reaches an FFI boundary and aborts — ends the
-/// process, and Dart reports it as nothing more informative than the device
-/// being lost. The hook runs *before* the unwind, so the message and the line it
-/// came from are on disk even when nothing survives to write them afterwards.
+/// The hook runs *before* the unwind, so the message and the line it came from
+/// are on disk even when nothing survives to write them afterwards.
 ///
 /// The hook that was already installed is called after this one, so nothing that
 /// depended on the default output loses it.
@@ -179,11 +154,8 @@ static HOOK: Once = Once::new();
 
 /// Arm the hook as the library loads, before any of Lumit's own code runs.
 ///
-/// The render worker used to be the only one who armed it, and a worker only
-/// exists once a project is open, so a panic on the way up took the process
-/// with it and left the file empty. The platform walks this list of
-/// initialisers when it loads the library, the same way a C++ global is built,
-/// which is the earliest moment there is.
+/// The platform walks this list of initialisers when it loads the library, the
+/// same way a C++ global is built, which is the earliest moment there is.
 #[used]
 #[cfg_attr(target_os = "windows", link_section = ".CRT$XCU")]
 #[cfg_attr(target_vendor = "apple", link_section = "__DATA,__mod_init_func")]

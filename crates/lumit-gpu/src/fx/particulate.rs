@@ -1,12 +1,9 @@
 //! Particulate's GPU passes (docs/08 §3.86; docs/impl/particulate.md §5–§7):
 //! evaluate, compact, draw.
 //!
-//! **In plain terms.** The kernel next door works out where every particle is
-//! and packs the live ones together; this file is the host half — it makes the
-//! buffers, hands the numbers over, and runs the four passes in order. Nothing
-//! here does arithmetic on a parameter: every value arrives already reduced by
-//! `lumit_core::fx::effects::particulate`'s own `packed`, so the CPU reference
-//! and this path multiply by numbers that came from one expression.
+//! Nothing here does arithmetic on a parameter: every value arrives already
+//! reduced by `lumit_core::fx::effects::particulate`'s own `packed`, so the CPU
+//! reference and this path multiply by numbers that came from one expression.
 //!
 //! **Why it is four passes and not one.** A particle system's output is
 //! *variable length* — how many are alive is not known until they have all been
@@ -35,24 +32,14 @@ const MAX_WORKGROUPS_PER_DIM: u32 = 65_535;
 
 /// The most births one frame's window may record before the oldest are let go.
 ///
-/// The candidate set is Emit rate times the longest life, and both of those are
-/// open-ended controls — a rate of a million and a life of an hour is a typeable
-/// document, and a buffer sized off it is an allocation with no ceiling
-/// (14-ENGINEERING-RULES §6). Dropping candidates *older* than this changes
-/// nothing the cap rule would not already have dropped: what survives an
-/// overload is the newest `cap`, and there are four times that many newer
-/// candidates still in play.
+/// Dropping candidates *older* than this changes nothing the cap rule would not
+/// already have dropped: what survives an overload is the newest `cap`, and there
+/// are four times that many newer candidates still in play.
 ///
-/// **Why it is this number and not a round one.** It was 8 000 000, chosen as a
-/// memory budget alone — thirty-two megabytes of flags. Memory was never the
-/// binding constraint: [`ParticulatePass::evaluate`] dispatches one workgroup
-/// per 64 candidates, so 8 000 000 candidates asks for 125 000 workgroups
-/// against a limit of 65 535, and the device rejects the dispatch. What the
-/// user saw was the whole frame break — the failed compute pass invalidates the
-/// encoder, so the draw that follows it cannot begin either, and every later
-/// frame at that rate does it again. Typing a big Emit rate is enough to reach
-/// it (the row's slider stops at 1 000 but its hard maximum is open), which is
-/// exactly how it was reached.
+/// **Why it is this number and not a round one.** [`ParticulatePass::evaluate`]
+/// dispatches one workgroup per 64 candidates, and past the limit the device
+/// rejects the dispatch: the failed compute pass invalidates the encoder, so the
+/// draw that follows it cannot begin either.
 ///
 /// So the ceiling is the *dispatch* limit, and the memory budget follows from
 /// it rather than the other way round: 65 535 × 64 candidates is 4 194 240, or
@@ -231,16 +218,6 @@ pub(super) const SCAN_BLOCK: u32 = 256;
 pub(super) const STREAM_WORDS: u64 = 19;
 
 impl FxEngine {
-    /// Draw one Particulate over a working texture, returning a new texture of
-    /// the same size (docs/08 §3.86).
-    ///
-    /// `sprite` is the Sprite layer's rendered picture, `None` in every
-    /// other mode **and** when the row is unset — in which case `op.mode` is
-    /// already Disc, because a render mode must always draw something.
-    ///
-    /// The picture is copied first and the particles drawn over it, so this is
-    /// an ordinary "picture in, picture out" pass with an instanced draw in the
-    /// middle rather than a compositor of its own.
     /// A clear picture of `w` by `h`: what a Particulate with Composite on
     /// original off draws over in place of its layer's picture. Cleared
     /// explicitly, as a pooled working texture holds whatever it last held.
@@ -258,6 +235,9 @@ impl FxEngine {
         out
     }
 
+    /// `sprite` is the Sprite layer's rendered picture, `None` in every
+    /// other mode **and** when the row is unset — in which case `op.mode` is
+    /// already Disc, because a render mode must always draw something.
     pub fn particulate(
         &self,
         ctx: &GpuContext,

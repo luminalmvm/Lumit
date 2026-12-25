@@ -21,15 +21,6 @@
 //! live: a plugin that overwrites its input halfway through and then reads it
 //! again produces sound that is wrong in a way nobody can hear until the mix is
 //! finished.
-//!
-//! # Denormals
-//!
-//! A denormal is a floating-point number so close to zero the processor stops
-//! being fast about it — a reverb tail decaying into silence generates
-//! thousands of them, and on some machines each one costs a hundred times what
-//! a normal number costs. Both plugin standards assume the host has switched
-//! denormals off before calling `process`, so [`Denormals`] does that and puts
-//! the setting back afterwards.
 
 use clap_sys::events::{
     clap_event_header, clap_event_param_value, clap_event_transport, clap_input_events,
@@ -178,16 +169,6 @@ impl Block {
     pub fn set_transport(&mut self, at: Transport) {
         self.transport = at.clap();
         self.context = at.vst3();
-    }
-
-    #[must_use]
-    pub fn input(&self) -> &[f32] {
-        &self.input
-    }
-
-    #[must_use]
-    pub fn output(&self) -> &[f32] {
-        &self.output
     }
 
     /// Everything the boundary needs at once: the two planar buffers, the

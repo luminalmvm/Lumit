@@ -14,23 +14,6 @@
 // `project_columns_frb.dart`. Those four are re-exported from here, so
 // everything that imported this panel still sees one library.
 //
-// **Behaviour is unchanged from the panel this replaces.** A click selects the
-// instant the button goes down; a click on the lone selected row *opens* it,
-// which makes a double-click "select, then open" in one motion, and what
-// opening means is the item's own answer: a comp fronts, footage
-// raises New composition on it, a folder shows or hides its children. Renaming
-// is `Enter` or the row menu. A right-click raises that menu; footage and comp
-// rows drag onto the Timeline (a comp lands as a Precomp layer);
-// double-clicking empty space imports, and files dragged in from the OS file
-// manager import the same way — the panel lights up while they hover.
-// A right-click anywhere brings up what can be done there: on a row, on the
-// blank ground and on the headings. Missing footage wears the mockup's
-// `missing` badge, and that badge *is* the relink control — clicking it opens
-// the file picker, which is where the old inline "Relink…" button's job went.
-// The "show only missing" filter moved onto the bottom bar's count, which
-// reads `1 missing · 10 items`: the owner's order, with the total hard right
-// where the eye looks for it and the broken half beside it.
-//
 // **What the panel reads and when.** The handles *are* the identity: a row
 // holds an `ItemReference` and calls `rename`/`delete`/`duplicate` straight on
 // it. Everything a row *draws* — its name, its column values, its badge — is
@@ -722,11 +705,9 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
 
   /// The same set, published for the rows to listen to.
   ///
-  /// A click used to be a `setState` on this panel, so lighting one row walked
-  /// every item in the project and redrew every row on screen. That was 982
-  /// widgets on a 240-item project, and it grew with the project. Each row
-  /// listens for its own share of this instead ([_PickedRow]), which is the
-  /// Timeline's rule for the same problem.
+  /// Each row listens for its own share of this ([_PickedRow]), because a
+  /// `setState` on this panel would walk every item in the project and redraw
+  /// every row on screen.
   final ValueNotifier<Set<String>> _rowPicks = ValueNotifier(const {});
 
   String? _anchorId;
@@ -785,12 +766,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   ///
   /// The three probes this panel fires - the poster frame, the container's
   /// facts, and whether the file is still on disc - each answer whenever they
-  /// answer, and each answer used to call `setState` on its own. Opening a
-  /// folder of twenty clips therefore booked up to sixty full rebuilds of the
-  /// panel, which is exactly the gesture that felt slowest and exactly the
-  /// frames a scroll wants for itself.
-  ///
-  /// They write into their caches and ask for **one** rebuild instead. Nothing
+  /// answer. They write into their caches and ask for **one** rebuild. Nothing
   /// is lost: every one of them is read during the next build, so the answers
   /// arrive together rather than one frame apart.
   bool _rebuildBooked = false;
@@ -947,9 +923,6 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   /// Each column's width. Dragging a header seam changes one of these and
   /// leaves the rest alone, so the panel's columns move by exactly what the
   /// drag moved — the Timeline outline's own rule (`_resizeGroup`).
-  ///
-  /// Session-lived, like the Timeline's group widths and like this panel's own
-  /// twirls: nothing writes a column width to the settings file.
   Map<ProjectColumn, double> _columnWidths = {...defaultProjectColumnWidths};
 
   /// Widen (or narrow) one column, never below what its cells need — and not
@@ -1366,11 +1339,6 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         ItemReference_Solid() => 2,
         ItemReference_Folder() => 3,
       }]++;
-      // Cached like every other row fact beside it: nothing asks the engine
-      // twice for an answer that only a document change can alter.
-      // The name was the one that was not, and it is the dearest of them:
-      // `ProjectItem::name` clones the whole item across the seam to read one
-      // string, so a composition's every layer was copied per row per build.
       final name = _names[id] ??= _nameOf(item);
       final ownMatch = _search.isEmpty || name.toLowerCase().contains(_search) ||
           (item is ItemReference_Footage && (_paths[id]??=_pathOf(item.field0)).toLowerCase().contains(_search));
@@ -1393,8 +1361,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       // kind's own default tint where it has neither. Filing a shoot into a
       // red folder colours the shoot, so picking red has to find it — and a
       // just-imported clip visibly wears azure, so picking azure has to find
-      // *it*: the filter used to stop at the inherited tag and missed every
-      // untagged item showing its per-type colour.
+      // *it*.
       final worn = label != 0
           ? label
           : inherited != 0
@@ -1468,10 +1435,8 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         Expanded(
           // The import sits **behind** the list, and the list takes the pointer
           // only where a row actually is. That is what makes the gesture the
-          // blank space's own. Wrapping the list put the import over every row
-          // instead: any two clicks inside the window were a double-tap to it,
-          // so a double-click that slipped across a row boundary, or two quick
-          // clicks picking one row and then the next, raised the file dialogue.
+          // blank space's own: wrapped round the list, any two quick clicks on
+          // rows would raise the file dialogue.
           //
           // Nothing is lost by a list that no longer takes the whole panel:
           // dragging blank space to scroll only means something when there is
@@ -1713,7 +1678,6 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         missing: missing,
         summary: _summary,
         picks: _rowPicks,
-        hasProject: project != null,
         useProxies: project != null && (_useProxies ??= project.useProxies()),
         missingOnly: _missingOnly,
         onToggleMissing: () => _filter(_missingOnly?_Filter.all:_Filter.missing),
@@ -2066,10 +2030,6 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     }
   }
 
-  /// This item's colour tag, and whether a composition places it. Both are
-  /// document questions with document answers, so both are cached rather than
-  /// asked per rebuild; the same calm-on-a-deleted-item rule the name read
-  /// follows applies to both.
   int _labelOf(ItemReference item) {
     try {
       return item.label();
@@ -2424,11 +2384,6 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
 }
 
 /// One row of the tree as the walk found it, before it is a widget.
-///
-/// The walk has to visit the whole open tree, because a `Shift`-click's range
-/// and `Ctrl+A` both mean "every row the filters leave". Only the rows in the
-/// viewport are worth building, so the walk collects these and the list turns
-/// the ones it reaches into rows.
 class _TreeRow {
   const _TreeRow(this.item, this.depth, this.shownDepth, this.inherited);
 

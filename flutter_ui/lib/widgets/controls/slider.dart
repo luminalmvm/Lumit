@@ -20,24 +20,16 @@ class HouseSlider extends StatefulWidget {
 
   final double width;
 
-  /// Whether the number is drawn beside the track.
-  ///
-  /// Off for a slider whose value is already said elsewhere — the Timeline's
-  /// zoom says it in a tooltip, and a readout repeating it would cost the
-  /// bottom bar room it does not have.
+  /// Whether the number is drawn beside the track. Off for a slider whose value
+  /// is already said elsewhere.
   final bool showValue;
   final ValueChanged<double> onChanged;
 
-  /// Called instead of [onChanged] while the handle is being **dragged**, for
-  /// a control whose live value costs something the committed one does not —
-  /// the Timeline's zoom applies a drag at once and only flies for a tap.
-  /// Unset, a drag reports through [onChanged] as it always did.
+  /// Called instead of [onChanged] while the handle is being **dragged**. Unset,
+  /// a drag reports through [onChanged].
   final ValueChanged<double>? onChangeLive;
 
-  /// Fired once when a drag begins, before the first [onChangeLive] — for a
-  /// caller that fixes something at the start of the gesture and holds it to
-  /// the end (the Timeline's zoom anchors on the playhead *once* per drag).
-  /// Omitted by callers with nothing to fix.
+  /// Fired once when a drag begins, before the first [onChangeLive].
   final VoidCallback? onChangeStart;
 
   final VoidCallback? onChangeEnd;

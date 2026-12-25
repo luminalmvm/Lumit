@@ -2,12 +2,9 @@ use crate::GpuContext;
 
 use super::{work_texture, FxEngine};
 
-/// One resolved echo (docs/08 §3.13; blend modes + 16-echo cap since
-/// FX-17). The neighbour frames arrive as textures keyed by offset;
-/// `weights[i]` is the tap intensity for the echo at offset `-(i+1)`
-/// (0 = skip). `mode` is the combine blend: 0 = Add, 1 = Behind, 2 = Max,
-/// 3 = Screen, 4 = Normal, 5 = Multiply, 6 = Overlay, 7 = Soft light,
-/// 8 = Hard light, 9 = Darken.
+/// One resolved echo (docs/08 §3.13). The neighbour frames arrive as textures
+/// keyed by offset; `weights[i]` is the tap intensity for the echo at offset
+/// `-(i+1)` (0 = skip). `mode` is the combine blend, read by `fx_echo.wgsl`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EchoOp {
     pub weights: [f32; 16],
@@ -347,27 +344,6 @@ impl FxEngine {
         self.echo_pass(ctx, &self.time_loop, &reads, w, h, &params)
     }
 
-    /// Apply one flow motion blur (docs/08 §3.2) to a linear working texture,
-    /// returning a new texture of the same size. The Guertin-class
-    /// reconstruction (docs/impl/optical-flow.md §4.5 item 3).
-    ///
-    /// **Two passes.** The first reduces `flow` to one dominant vector per
-    /// `MB_TILE`-square tile; the second does the blur, and each pixel reads the
-    /// 3×3 tile neighbourhood to learn what its surroundings are doing. That
-    /// second direction is what lets a fast object smear *over* the still
-    /// background it passes (v1, gathering only along each pixel's own vector,
-    /// could not), and it is what an unconfident pixel borrows its direction
-    /// from instead of freezing.
-    ///
-    /// The reduction lives here rather than at the upload seam deliberately:
-    /// computing it from the flow texture the kernel already has keeps the whole
-    /// change inside this crate — the decode worker, the render plan and the aux
-    /// slots all still carry exactly one field.
-    ///
-    /// `flow`'s vectors are consumed exactly as
-    /// `lumit_core::fx::cpu::motion_blur` reads its `u`/`v` slices, and the
-    /// reduction matches `lumit_core::fx::cpu::motion_blur_tiles`, so the two
-    /// agree (§1.6).
     /// Accumulation motion blur's average with a **per-pixel shutter** (docs/08
     /// §3.26): the same N sub-frame renders the equal-weight combine
     /// takes, but each pixel's weights decided by how far open the matte says
@@ -555,6 +531,21 @@ impl FxEngine {
         field
     }
 
+    /// The Guertin-class reconstruction (docs/impl/optical-flow.md §4.5 item 3).
+    ///
+    /// **Two passes.** The first reduces `flow` to one dominant vector per
+    /// `MB_TILE`-square tile; the second does the blur, and each pixel reads the
+    /// 3×3 tile neighbourhood to learn what its surroundings are doing. That
+    /// second direction is what lets a fast object smear *over* the still
+    /// background it passes, and it is what an unconfident pixel borrows its
+    /// direction from instead of freezing. The reduction lives here rather than
+    /// at the upload seam deliberately: the decode worker, the render plan and
+    /// the aux slots all carry exactly one field.
+    ///
+    /// `flow`'s vectors are consumed exactly as
+    /// `lumit_core::fx::cpu::motion_blur` reads its `u`/`v` slices, and the
+    /// reduction matches `lumit_core::fx::cpu::motion_blur_tiles`, so the two
+    /// agree (§1.6).
     #[allow(clippy::too_many_arguments)]
     pub fn motion_blur(
         &self,

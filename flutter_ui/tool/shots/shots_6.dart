@@ -168,10 +168,8 @@ Future<void> main() async {
 
 /// A docked panel with its tab strip on top and its empty tail cut off.
 ///
-/// `_dockTabHeight` above, because a panel photographed without the tab that
-/// names it is a list of rows nobody can place; the floor comes from the last
-/// row rather than from the panel, which in a working window is mostly space
-/// waiting for rows that are not there yet.
+/// A panel photographed without its tab is a list of rows nobody can place, and
+/// below its last row it is mostly space waiting for rows that are not there.
 Rect _panelCrop(Rect panel, String lastRowKey) {
   final last = boxOf(lastRowKey);
   return Rect.fromLTRB(

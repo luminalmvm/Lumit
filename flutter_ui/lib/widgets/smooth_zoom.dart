@@ -1,24 +1,4 @@
 // Zooming that flies rather than cuts, in one place (docs/07-UI-SPEC.md §4.6).
-//
-// **In plain terms.** Changing magnification is a *place* changing, not a value
-// being nudged: jump straight from one zoom to another and the reader loses
-// where they were. The Viewer already flies; the Timeline's time zoom, the
-// graph editor's and the Project panel's thumbnails all still cut. This is the
-// Viewer's shape lifted out so the other three read it rather than writing it
-// three more times.
-//
-// **Two things it adds over a plain animation.**
-//
-// *Zoom is a ratio, so it moves geometrically.* Lerping 1 → 8 linearly spends
-// half the flight between 4 and 8, which reads as a lurch then a crawl; lerping
-// the logarithm spends equal time on equal *ratios*, which is what the eye
-// calls even. The Viewer already does this and the comment there says why.
-//
-// *Notches that arrive fast zoom further.* A wheel rolled hard should cover
-// ground; the same wheel rolled one notch at a time should be precise. So a
-// notch is worth more the sooner it follows the last one — and when the hand
-// stops, the flight in progress finishes and settles rather than being cut off
-// where the last notch left it.
 
 import 'dart:math' as math;
 
@@ -39,10 +19,7 @@ const double smoothZoomMaxBoost = 4.0;
 ///
 /// One notch on its own is worth exactly itself. Notches arriving faster than
 /// [smoothZoomFastGap] are worth progressively more, up to [smoothZoomMaxBoost]
-/// — so a rolled wheel covers ground and a clicked one stays precise. The curve
-/// is linear in the *gap*, which is the thing the hand controls directly.
-///
-/// Pure, and the whole of the acceleration rule, so it is tested on its own.
+/// — so a rolled wheel covers ground and a clicked one stays precise.
 double zoomBoost(Duration sinceLast, {double max = smoothZoomMaxBoost}) {
   final gap = sinceLast.inMicroseconds;
   final fast = smoothZoomFastGap.inMicroseconds;
@@ -52,15 +29,9 @@ double zoomBoost(Duration sinceLast, {double max = smoothZoomMaxBoost}) {
   return 1 + (max - 1) * (1 - gap / fast);
 }
 
-/// A zoom factor that flies to where it is sent.
-///
-/// Holds two numbers: where the zoom *is* (what a caller should draw at, and
-/// what [value] answers) and where it is going. Sending it somewhere new while
+/// A zoom factor that flies to where it is sent. Sending it somewhere new while
 /// it is already moving retargets the flight from wherever it has reached, so a
 /// rolled wheel is one continuous motion rather than a series of restarts.
-///
-/// A `ChangeNotifier`, so a caller rebuilds on it the way it would on any other
-/// listenable, and disposes it with its state.
 class SmoothZoom extends ChangeNotifier {
   SmoothZoom({
     required TickerProvider vsync,
@@ -131,11 +102,8 @@ class SmoothZoom extends ChangeNotifier {
 
   static double _lerp(double a, double b, double t) => a + (b - a) * t;
 
-  /// Send the zoom to [to], flying there on [motion].
-  ///
-  /// A still [motion] arrives at once, which is what the shell's
-  /// reduced-motion setting asks for — the destination is the same either way,
-  /// so nothing about the result depends on the animation running.
+  /// Send the zoom to [to]. A still [motion] arrives at once, which is what the
+  /// shell's reduced-motion setting asks for.
   void goTo(double to, {required MotionSpec motion}) {
     final clamped = to.clamp(min, max).toDouble();
     if (clamped == _target && !_controller.isAnimating) return;
@@ -154,12 +122,8 @@ class SmoothZoom extends ChangeNotifier {
       ..forward(from: 0);
   }
 
-  /// One or more wheel notches, each multiplying the zoom by [factorPerNotch].
-  ///
-  /// The factor is raised to the boost from [zoomBoost], so notches arriving
-  /// quickly go further; the flight then finishes and settles on its own, which
-  /// is what makes a hard roll end cleanly rather than stopping dead wherever
-  /// the last notch fell.
+  /// One or more wheel notches, each multiplying the zoom by [factorPerNotch]
+  /// raised to the boost from [zoomBoost].
   void nudge(double factorPerNotch, {required MotionSpec motion}) {
     final now = _clock();
     final since = _lastNudge == null ? smoothZoomFastGap : now - _lastNudge!;
@@ -184,13 +148,8 @@ class SmoothZoom extends ChangeNotifier {
 /// Where a zoom sits on a slider whose left end is 1 (the whole composition)
 /// and whose right end is [maxZoom].
 ///
-/// **Logarithmic, for the same reason the flight is**: the slider should buy
-/// equal *ratio* for equal travel. On a ten-minute comp the linear mapping
-/// spends nine tenths of the slider's length inside the last handful of frames,
-/// so every useful zoom is crushed into the first centimetre.
-///
-/// A [maxZoom] of 1 or less — a composition already shorter than full zoom-in
-/// shows — has nowhere to travel, so the handle sits at the left.
+/// **Logarithmic**: on a ten-minute comp the linear mapping spends nine tenths
+/// of the slider's length inside the last handful of frames.
 double zoomSliderPosition(double zoom, double maxZoom) {
   if (maxZoom <= 1) return 0;
   final t = math.log(zoom.clamp(1, maxZoom)) / math.log(maxZoom);

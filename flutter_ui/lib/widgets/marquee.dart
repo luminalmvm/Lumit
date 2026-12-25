@@ -78,12 +78,9 @@ const double marqueeWashAlpha = 0.12;
 
 /// The box's painted face, on its own.
 ///
-/// [MarqueeSelect] draws it, and so does any surface that cannot use that
-/// widget — the Node graph reads its pointers through one raw `Listener` so
-/// that a socket can be grabbed without a gesture detector per socket, and a
-/// `GestureDetector` laid over that would take the grabs. It sweeps its box in
-/// its own handlers and puts this face on it, so there is still one description
-/// of what a selection box looks like.
+/// [MarqueeSelect] draws it, and so does the Node graph, which reads its pointers
+/// through one raw `Listener` so that a socket can be grabbed: a
+/// `GestureDetector` laid over that would take the grabs.
 class MarqueeBox extends StatelessWidget {
   const MarqueeBox({super.key});
 

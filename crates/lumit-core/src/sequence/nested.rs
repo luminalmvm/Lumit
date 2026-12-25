@@ -6,6 +6,7 @@ use crate::time::{CompTime, FrameRate, Rational};
 
 pub(super) fn source_time(clip: &Clip, nested: &Composition, lt: f64) -> f64 {
     let last = nested.duration.0.to_f64() - 1.0 / nested.frame_rate.fps().max(1.0);
+    let last = crate::time::on_grid(last);
     if clip.retime.is_some() {
         let time = clip.held_source_time(lt);
         if super::placement::SourceSpan::composition(nested) == super::placement::SourceSpan::Open {

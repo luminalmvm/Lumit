@@ -31,6 +31,10 @@ void main() {
       expect(keyShiftOf(barDragPreview('a', BarGrab.move, 12), 'a'), 12);
       expect(keyShiftOf(barDragPreview('a', BarGrab.trimIn, 12), 'a'), 0);
       expect(keyShiftOf(barDragPreview('a', BarGrab.trimOut, 12), 'a'), 0);
+      final both = barDragPreview('a', BarGrab.trimOut, 12,
+          trims: {'b': (0, 30)});
+      expect(both.layers, {'a', 'b'});
+      expect(keyShiftOf(both, 'b'), 0);
     });
   });
 
@@ -60,7 +64,8 @@ void main() {
         heading('effects/blur', 2),
         still(3),
       ];
-      expect(animatedFoldRows(rows), [rows[0], rows[1], rows[2]],
+      expect(revealFoldRows(rows, RevealFilter.keyframed),
+          [rows[0], rows[1], rows[2]],
           reason: 'the effect with nothing keyed goes, headings and all');
     });
 
