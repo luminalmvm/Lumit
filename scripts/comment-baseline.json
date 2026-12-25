@@ -986,7 +986,7 @@
   "crates/lumit-gpu/src/compiling.rs": 6,
   "crates/lumit-gpu/src/composite.rs": 188,
   "crates/lumit-gpu/src/composite.wgsl": 86,
-  "crates/lumit-gpu/src/composite/accumulation.rs": 69,
+  "crates/lumit-gpu/src/composite/accumulation.rs": 68,
   "crates/lumit-gpu/src/composite/cut.rs": 88,
   "crates/lumit-gpu/src/composite/display.rs": 17,
   "crates/lumit-gpu/src/composite/join.rs": 6,
