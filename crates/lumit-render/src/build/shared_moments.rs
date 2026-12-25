@@ -32,16 +32,6 @@ struct Name {
     pixels: u128,
 }
 
-#[cfg(test)]
-pub(crate) mod testing {
-    use std::cell::Cell;
-
-    thread_local! {
-        pub static APART: Cell<bool> = const { Cell::new(false) };
-        pub static REUSED: Cell<usize> = const { Cell::new(0) };
-    }
-}
-
 pub(super) struct Open(bool);
 
 pub(super) fn open() -> Open {
@@ -83,13 +73,10 @@ impl From<Sample> for ShutterSample {
 impl Moment<'_> {
     pub fn once(&self, build: impl FnOnce() -> Sample) -> Arc<ShutterSample> {
         let own = self.doc.comp(self.comp.id);
-        #[cfg_attr(not(test), allow(unused_mut))]
-        let mut plain = !own.is_some_and(|c| std::ptr::eq(c, self.comp));
+        let known = own.is_some_and(|c| std::ptr::eq(c, self.comp));
         #[cfg(test)]
-        {
-            plain |= testing::APART.get();
-        }
-        if plain {
+        let known = known && !testing::APART.get();
+        if !known {
             return Arc::new(build().into());
         }
         let step = |t: f64| (t * STEPS_A_SECOND).round() as i64;
@@ -159,5 +146,15 @@ fn feed(h: &mut blake3::Hasher, lp: &CompLayerPixels) {
         if let Some(moment) = moment {
             feed(h, moment);
         }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod testing {
+    use std::cell::Cell;
+
+    thread_local! {
+        pub static APART: Cell<bool> = const { Cell::new(false) };
+        pub static REUSED: Cell<usize> = const { Cell::new(0) };
     }
 }
