@@ -756,19 +756,6 @@ pub fn auto_bitrate(
     (target, peak)
 }
 
-/// Whether the export reads and writes the disk frame cache while it runs.
-///
-/// In plain terms: the cache of already-rendered frames on disk speeds up
-/// scrubbing, but an export is a single pass through the timeline — it would
-/// fill the cache with frames nobody is going to ask for again, evicting the
-/// ones the user *is* working with. Off is the honest default.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub enum DiskCachePolicy {
-    #[default]
-    Off,
-    ReadOnly,
-}
-
 /// The export's answer for motion blur (docs/15 §12A.4, the Time section's
 /// first row). Blur passes two gates — the composition's master switch and
 /// each layer's own switch (docs/06 §4) — so the three answers are the
@@ -819,7 +806,6 @@ pub struct RenderOptions {
     /// (docs/01-GLOSSARY.md §5: Full, Half, Third, Quarter). Full is what an
     /// export wants and what it gets unless something else is asked for.
     pub quality: crate::plan::Quality,
-    pub disk_cache: DiskCachePolicy,
     pub effects: bool,
     /// Honour solo switches. Off exports every visible layer even
     /// when one is soloed for working on — an export of a soloed comp is
@@ -849,7 +835,6 @@ impl Default for RenderOptions {
     fn default() -> Self {
         Self {
             quality: crate::plan::Quality::default(),
-            disk_cache: DiskCachePolicy::default(),
             effects: true,
             honour_solo: true,
             render_guides: false,

@@ -161,14 +161,15 @@ final Map<String, double> _lineWidths = {};
 
 /// Relink: ask which file [footage] is now, and point it there. The files
 /// that moved with it are found from the one. False when none was picked.
-Future<bool> relinkFootage(FootageReference footage,
-    {Future<String?> Function()? picker}) async {
+Future<bool> relinkFootage(LumitState app, FootageReference footage,
+    {Future<String?> Function()? picker, VoidCallback? onPicked}) async {
   final path = picker != null
       ? await picker()
       : await pickFootage()
           .then((paths) => paths.isEmpty ? null : paths.first);
   if (path == null) return false;
-  footage.relink(path: path);
+  onPicked?.call();
+  await app.relink(footage, path);
   return true;
 }
 
@@ -314,7 +315,7 @@ class ProjectRowFrb extends StatefulWidget {
   /// kind but a folder, which is what makes a folder row the only drop target.
   final void Function(List<ItemReference> items)? onDropItems;
   final void Function(List<ItemReference> items)? onFileOut;
-  final Future<String?> Function()? relinkPicker;
+  final ValueChanged<FootageReference> onRelink;
 
   /// Bring in the library's newer version of this composition's graphics
   /// template. Null when the library has none, and the row wears no Update
@@ -363,7 +364,7 @@ class ProjectRowFrb extends StatefulWidget {
     required this.onSetLabel,
     this.onDropItems,
     this.onFileOut,
-    this.relinkPicker,
+    required this.onRelink,
     this.onUpdate,
   });
 
@@ -510,12 +511,6 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
       return;
     }
     if (item is ItemReference_Folder) widget.onToggleFolder();
-  }
-
-  Future<void> _doRelink(FootageReference footage) async {
-    if (await relinkFootage(footage, picker: widget.relinkPicker)) {
-      widget.onLocalEdit();
-    }
   }
 
   @override
@@ -944,12 +939,12 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
                     builder: (context, lit) => GestureDetector(
                       key: ValueKey<String>(key),
                       behavior: HitTestBehavior.opaque,
-                      onTap: () =>
-                          _doRelink((item as ItemReference_Footage).field0),
+                      onTap: () => widget
+                          .onRelink((item as ItemReference_Footage).field0),
                       // Claims a double-click here too, so the row never
                       // opens New composition over the badge.
-                      onDoubleTap: () =>
-                          _doRelink((item as ItemReference_Footage).field0),
+                      onDoubleTap: () => widget
+                          .onRelink((item as ItemReference_Footage).field0),
                       child: HouseBadge(
                         label: label,
                         dot: false,

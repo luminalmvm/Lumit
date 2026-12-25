@@ -9,6 +9,7 @@ use crate::fx::cie;
 use crate::fx::fft::{fft2_inplace, fftshift2, Cx};
 
 const STARBURST_PEAK: f32 = 5.0;
+const LEAST_OPEN: f32 = 0.35;
 
 fn soften(pattern: &[f32], n: usize) -> Vec<f32> {
     let last = n.saturating_sub(1);
@@ -60,7 +61,7 @@ pub(crate) fn vignettes(baked: &FlareBaked, sensor_w_mm: f32) -> Vec<f32> {
     let front_z = baked.surfaces.first().map_or(0.0, |s| s.z_mm);
     let entrance_mm = (baked.focal_mm / (2.0 * baked.native_fstop.max(0.7)))
         .clamp(1.0, baked.front_semi_ap.max(1.0));
-    (0..STARBURST_FIELDS * n * n)
+    let mut passes: Vec<f32> = (0..STARBURST_FIELDS * n * n)
         .into_par_iter()
         .with_min_len(n)
         .map(|k| {
@@ -74,7 +75,20 @@ pub(crate) fn vignettes(baked: &FlareBaked, sensor_w_mm: f32) -> Vec<f32> {
             let origin = [u * entrance_mm - lead, v * entrance_mm, baked.start_z_mm];
             trace_transmit(baked, 550.0, origin, dir).unwrap_or(0.0)
         })
-        .collect()
+        .collect();
+    hold_open(&mut passes, n * n);
+    passes
+}
+
+fn hold_open(passes: &mut [f32], slice: usize) {
+    let open = |s: &[f32]| s.iter().sum::<f32>();
+    let least = LEAST_OPEN * open(&passes[..slice]);
+    for at in (slice..passes.len()).step_by(slice) {
+        let (nearer, here) = passes.split_at_mut(at);
+        if open(&here[..slice]) < least {
+            here[..slice].copy_from_slice(&nearer[at - slice..]);
+        }
+    }
 }
 
 pub(crate) fn starburst(mask: &[f32], vignettes: &[f32]) -> Vec<f32> {

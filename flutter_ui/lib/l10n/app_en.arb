@@ -5506,6 +5506,10 @@
   "@fxBoxOutline": {
     "description": "Effect controls: a Particulate control on the physical engine: a switch: a Box emitter gives birth only along its outline."
   },
+  "fxBurstOnEveryPoint": "Burst on every point",
+  "@fxBurstOnEveryPoint": {
+    "description": "Effect controls: a Particulate control on the physical engine: a switch: each burst from a Grid emitter puts one particle on every point of the grid."
+  },
   "fxBurningTime": "Burning time",
   "@fxBurningTime": {
     "description": "Effect controls: a Particulate control on the physical engine: how long a particle burns before it starts to cool, in seconds."
@@ -20148,18 +20152,6 @@
   "exportCaptionsEmbed": "In the video file",
   "@exportCaptionsEmbed": {
     "description": "Export dialog, Captions row: the captions are left out of the picture and carried inside the video file as subtitles that can be switched on and off."
-  },
-  "exportDiskCache": "Disk cache",
-  "@exportDiskCache": {
-    "description": "Export dialog, Composition group: whether the export reads frames already banked on disk."
-  },
-  "exportDiskCacheOff": "Off",
-  "@exportDiskCacheOff": {
-    "description": "Export dialog, Disk cache list: neither read nor written, which is what an export wants — a single pass would evict the frames you are working with."
-  },
-  "exportDiskCacheReadOnly": "Read only",
-  "@exportDiskCacheReadOnly": {
-    "description": "Export dialog, Disk cache list: read frames already banked, but bank nothing new."
   },
   "exportColourDepth": "Colour depth",
   "@exportColourDepth": {

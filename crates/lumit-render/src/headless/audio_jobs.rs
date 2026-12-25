@@ -33,26 +33,22 @@ pub(crate) fn driven_volume_of(
     })
 }
 
-/// The layer's **audio insert chain**, or `None` for a layer with an empty
-/// effect stack — which is most of them, and is what keeps a mix with no
+/// The layer's **audio insert chain**, or `None` where nothing switched on in
+/// its stack sounds — which is most layers, and is what keeps a mix with no
 /// plugin in it exactly the mix it was.
-///
-/// Whether any entry in the stack is *audio* is deliberately not asked here:
-/// the catalogue answers that when the chain opens, and asking twice would put
-/// the question in two places that could disagree.
 ///
 /// The layer's **fx switch** is read here (docs/09 §6): until the Audio
 /// timeline it silenced a layer's picture effects and left its audio plugins
 /// processing, so a project saved with the switch off on a layer carrying an
 /// audio plugin plays and exports without that plugin from this version on.
-pub(super) fn audio_chain_of(
+pub(crate) fn audio_chain_of(
     doc: &Arc<Document>,
     comp: &Composition,
     layer: &lumit_core::model::Layer,
     offset_s: f64,
     base_s: f64,
 ) -> Option<std::sync::Arc<crate::mix::jobs::AudioChain>> {
-    if layer.effects.is_empty() || !layer.switches.fx {
+    if !layer.switches.fx || !crate::mix::rack_stream::sounds(&layer.effects) {
         return None;
     }
     Some(std::sync::Arc::new(crate::mix::jobs::AudioChain {
@@ -90,8 +86,8 @@ fn master_carrier(nested: &Composition, offset_s: f64) -> Option<crate::mix::job
     })
 }
 
-/// The **clip's own** rack, or `None` where the clip has no stack or has
-/// bypassed it (docs/impl/audio-timeline.md §4).
+/// The **clip's own** rack, or `None` where nothing in the clip's stack sounds
+/// or the clip has bypassed it (docs/impl/audio-timeline.md §4).
 ///
 /// `offset_s` is the clip's own start on the mixed timeline, not the layer's:
 /// a parameter keyed on a clip's effect is keyed from the clip's start, as the
@@ -104,7 +100,7 @@ fn clip_chain_of(
     start_s: f64,
     base_s: f64,
 ) -> Option<std::sync::Arc<crate::mix::jobs::AudioChain>> {
-    if clip.effects.is_empty() || !clip.fx {
+    if !clip.fx || !crate::mix::rack_stream::sounds(&clip.effects) {
         return None;
     }
     Some(std::sync::Arc::new(crate::mix::jobs::AudioChain {
@@ -135,6 +131,21 @@ impl AudioJobsBuilder {
             fold: true,
             ..Self::default()
         }
+    }
+
+    pub(crate) fn folded_with_files(
+        doc: &Arc<Document>,
+        comp: &Composition,
+    ) -> (
+        Vec<AudioJob>,
+        Option<std::collections::HashSet<SoundSource>>,
+    ) {
+        let mut builder = Self {
+            asked: Some(Default::default()),
+            ..Self::folded()
+        };
+        let jobs = builder.audio_jobs(doc, comp);
+        (jobs, builder.asked)
     }
 
     /// The comp's audio jobs (empty for a silent comp) — the same list export,
@@ -372,7 +383,7 @@ impl AudioJobsBuilder {
                     // The layer's own rack is the **bus**: the mixer sums what
                     // arrives through this carrier and the rack hears the sum,
                     // ahead of the Volume and Pan beside it here.
-                    chain: bus_chain_of(doc, comp, layer, offset_s, base_s),
+                    chain: audio_chain_of(doc, comp, layer, offset_s, base_s),
                     retime,
                     scope: crate::mix::jobs::ExpressionScope::of(doc, comp.id, layer.id, base_s),
                 });
@@ -634,7 +645,7 @@ impl AudioJobsBuilder {
                     }
                     None => (clip_in, clip_out),
                 };
-                let rack = clip_chain_of(doc, comp, layer, clip, start_s, base_s);
+                let stacked = clip.fx && !clip.effects.is_empty();
                 let mut inner = carriers.to_vec();
                 inner.push(crate::mix::jobs::Carrier {
                     volume: layer.volume_db.clone(),
@@ -644,23 +655,23 @@ impl AudioJobsBuilder {
                     driven: driven.clone(),
                     // The row's rack as a bus over the comp's sum, as a
                     // Precomp layer's is.
-                    chain: bus_chain_of(doc, comp, layer, offset_s, base_s),
+                    chain: audio_chain_of(doc, comp, layer, offset_s, base_s),
                     // The retime is the clip's, so it goes on the innermost
                     // carrier and is heard ahead of both racks.
-                    retime: if rack.is_none() { retime.clone() } else { None },
+                    retime: if stacked { None } else { retime.clone() },
                     scope: crate::mix::jobs::ExpressionScope::of(doc, comp.id, layer.id, base_s),
                 });
                 // The clip's own rack is a bus inside the row's, so it
                 // hears the comp first, as a footage clip's rack hears its
                 // file ahead of the row's.
-                if let Some(rack) = rack {
+                if stacked {
                     inner.push(crate::mix::jobs::Carrier {
                         volume: lumit_core::anim::Property::zero(),
                         pan: lumit_core::anim::Property::zero(),
                         offset_s: start_s,
                         fade: None,
                         driven: None,
-                        chain: Some(rack),
+                        chain: clip_chain_of(doc, comp, layer, clip, start_s, base_s),
                         retime,
                         scope: None,
                     });
@@ -844,16 +855,22 @@ impl AudioJobsBuilder {
     /// this comment made rather than a thing that happened.
     pub fn item_audio_streams(&mut self, item: Uuid, path: &Path) -> u32 {
         let now = SoundSource::file(path);
-        let there = lumit_media::is_file(path);
+        if let Some(asked) = self.asked.as_mut().filter(|asked| !asked.contains(&now)) {
+            asked.insert(now.clone());
+        }
+        let mut last = 0;
         if let Ok(memo) = AUDIO_STREAMS.lock() {
-            let same = |at: &SoundSource| *at == now || (!there && at.path == path);
-            if let Some((_, count)) = memo.get(&item).filter(|(at, _)| same(at)) {
-                return *count;
+            if let Some((at, count)) = memo.get(&item).filter(|(at, _)| at.path == path) {
+                if *at == now {
+                    return *count;
+                }
+                last = *count;
             }
         }
         // A missing file isn't remembered, so a relinked clip is heard.
-        if !there {
-            return 0;
+        if !lumit_media::is_file(path) {
+            self.asked = None;
+            return last;
         }
         // The lock is not held across the probe: FFI, and as slow as opening a
         // file (14-ENGINEERING-RULES §5). Two threads racing one new item probe

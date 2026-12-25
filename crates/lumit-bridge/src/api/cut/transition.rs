@@ -1,6 +1,8 @@
 //! What an overlap on a picture row is: which Transition effect the incoming
 //! clip names, set on purpose or taken by an overlap a drag has just made.
 
+use std::collections::HashMap;
+
 use super::*;
 use lumit_core::model::EffectInstance;
 use lumit_core::sequence::transition;
@@ -19,12 +21,45 @@ fn stored<'c>(comp: &'c Composition, row: Uuid) -> &'c [Clip] {
         .unwrap_or(&[])
 }
 
-/// The clip `clip` overlaps across its start on the row: the one running into it.
 #[frb(ignore)]
-fn running_into<'c>(clips: &'c [Clip], clip: &Clip) -> Option<&'c Clip> {
-    clips
-        .iter()
-        .find(|o| o.id != clip.id && follows(o, clip) && clip.place_start < o.place_end())
+struct ByStart<'c> {
+    clips: &'c [Clip],
+    order: Vec<(Rational, Rational, usize)>,
+}
+
+#[frb(ignore)]
+impl<'c> ByStart<'c> {
+    fn new(clips: &'c [Clip]) -> Self {
+        let spans = clips.iter().enumerate();
+        let mut order: Vec<(Rational, Rational, usize)> = spans
+            .map(|(i, c)| (c.place_start, c.place_end(), i))
+            .collect();
+        order.sort_by_key(|(start, _, _)| *start);
+        let mut furthest: Option<Rational> = None;
+        for (_, end, _) in &mut order {
+            *end = furthest.map_or(*end, |far| far.max(*end));
+            furthest = Some(*end);
+        }
+        ByStart { clips, order }
+    }
+
+    /// The clip `clip` overlaps across its start on the row: the one running into it.
+    fn running_into(&self, clip: &Clip) -> Option<&'c Clip> {
+        let at = clip.place_start;
+        let past = self.order.partition_point(|(start, _, _)| *start <= at);
+        let over = |i: &usize| {
+            let o = &self.clips[*i];
+            o.id != clip.id && follows(o, clip) && at < o.place_end()
+        };
+        let first = self.order[..past]
+            .iter()
+            .rev()
+            .take_while(|(_, furthest, _)| *furthest > at)
+            .map(|(_, _, i)| *i)
+            .filter(over)
+            .min()?;
+        self.clips.get(first)
+    }
 }
 
 #[frb(ignore)]
@@ -350,14 +385,20 @@ impl Edit<'_> {
     pub(super) fn settle_transitions(&mut self) -> Cut {
         let arriving = self.arriving.clone();
         for r in 0..self.rows.len() {
-            if self.rows[r].audio_only {
+            let checked = |c: &Clip| arriving.is_some() || c.transition.is_some();
+            if self.rows[r].audio_only || !self.rows[r].clips.iter().any(checked) {
                 continue;
             }
             let row = self.rows[r].id;
             let was = stored(&self.comp, row);
+            let now = ByStart::new(&self.rows[r].clips);
+            let mut then: Option<(HashMap<Uuid, &Clip>, ByStart)> = None;
             let mut kinds: Vec<(usize, Option<EffectInstance>)> = Vec::new();
             for (at, clip) in self.rows[r].clips.iter().enumerate() {
-                let Some(other) = running_into(&self.rows[r].clips, clip) else {
+                if !checked(clip) {
+                    continue;
+                }
+                let Some(other) = now.running_into(clip) else {
                     if clip.transition.is_some() {
                         kinds.push((at, None));
                     }
@@ -366,8 +407,14 @@ impl Edit<'_> {
                 let Some(kind) = &arriving else {
                     continue;
                 };
-                let held = was.iter().find(|c| c.id == clip.id);
-                let before = held.and_then(|c| running_into(was, c));
+                let (held, then) = then.get_or_insert_with(|| {
+                    let mut held: HashMap<Uuid, &Clip> = HashMap::with_capacity(was.len());
+                    for c in was {
+                        held.entry(c.id).or_insert(c);
+                    }
+                    (held, ByStart::new(was))
+                });
+                let before = held.get(&clip.id).and_then(|c| then.running_into(c));
                 if before.is_some_and(|b| b.id == other.id) {
                     continue;
                 }
@@ -400,3 +447,7 @@ pub(crate) fn set_kind(
         edit.set_transition(clip, end_edge, frames, kind, look, linked)
     })
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests;
