@@ -241,12 +241,27 @@ fn combined_at(run: &[Lowered], t: f64, tolerance: f64) -> Vec<Vec<(f64, f64)>> 
             return Vec::new();
         }
     }
+    let from = first.item.path_at(t).vertices.first().map(|v| v.pos);
     acc.into_iter()
-        .map(|c| {
+        .map(|mut c| {
+            if let Some(from) = from {
+                start_near(&mut c, from);
+            }
             let around = c.iter().chain(c.first());
             around.map(|&[x, y]| (x, y)).collect()
         })
         .collect()
+}
+
+fn start_near(ring: &mut [[f64; 2]], from: (f64, f64)) {
+    const LEVEL: f64 = 1e-3;
+    let far = |p: &[f64; 2]| (p[0] - from.0).hypot(p[1] - from.1);
+    let least = ring.iter().map(far).fold(f64::INFINITY, f64::min);
+    let place = |p: &[f64; 2]| p[1] + p[0] * 0.37;
+    let start = (0..ring.len())
+        .filter(|&i| far(&ring[i]) <= least + LEVEL)
+        .min_by(|&a, &b| place(&ring[a]).total_cmp(&place(&ring[b])));
+    ring.rotate_left(start.unwrap_or(0));
 }
 
 /// One run of a layer's contents as it is drawn at `t`, before the repeater

@@ -415,3 +415,45 @@ fn every_piece_of_art_keeps_the_modifiers_that_act_on_it() {
         assert_eq!(got, want, "list {n}");
     }
 }
+
+#[test]
+fn a_combined_outline_starts_in_one_place_at_every_size() {
+    let shape = |points: &[(f64, f64)]| BezierPath {
+        vertices: points
+            .iter()
+            .map(|&pos| Vertex {
+                pos,
+                tan_in: (0.0, 0.0),
+                tan_out: (0.0, 0.0),
+            })
+            .collect(),
+        closed: true,
+    };
+    let first = item(shape(&[
+        (400.0, 200.0),
+        (1100.0, 250.0),
+        (900.0, 700.0),
+        (450.0, 600.0),
+    ]));
+    let mut cut = item(shape(&[(800.0, 100.0), (1200.0, 400.0), (850.0, 450.0)]));
+    cut.combine = 2;
+    let contents = entries(vec![first, cut]);
+    let items = modifier::lowered(&contents);
+    let starts = |px: Option<f64>| -> Vec<(f64, f64)> {
+        let art = Art::at_within(&items, 0..2, 0.0, px).unwrap();
+        let placed = art.placed(&Affine::IDENTITY);
+        placed.iter().map(|p| p.vertices[0].pos).collect()
+    };
+    let plain = starts(None);
+    assert_eq!(plain.len(), 2);
+    let off = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).hypot(a.1 - b.1);
+    assert!(plain.iter().any(|p| off(*p, (400.0, 200.0)) < 0.01));
+    for px in [0.05, 0.25, 0.5, 1.0, 2.0, 7.0] {
+        for a in starts(Some(px)) {
+            assert!(
+                plain.iter().any(|b| off(a, *b) < 0.01),
+                "{a:?} at {px}, {plain:?} plain"
+            );
+        }
+    }
+}
