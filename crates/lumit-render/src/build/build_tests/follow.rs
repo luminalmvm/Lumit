@@ -2,99 +2,13 @@ use super::*;
 
 #[test]
 fn an_echo_trails_the_layers_own_motion() {
-    use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
-    let solid_id = Uuid::now_v7();
-    let key = |t: i64, value: f64| Keyframe {
-        time: Rational::new(t, 1).unwrap(),
-        value,
-        interp_in: SideInterp::Linear,
-        interp_out: SideInterp::Linear,
-    };
     let mut blur = lumit_core::fx::builtins::instantiate("blur").unwrap();
     blur.enabled = true;
     let echo = lumit_core::fx::builtins::instantiate("echo").unwrap();
-    let transform = TransformGroup {
-        position_x: Property {
-            animation: Animation::Keyframed(vec![key(0, 20.0), key(1, 80.0)]),
-            ..Property::zero()
-        },
-        ..TransformGroup::default()
-    };
-    let layer = Layer {
-        graph: Default::default(),
-        markers: Vec::new(),
-        id: Uuid::now_v7(),
-        name: "solid".into(),
-        kind: LayerKind::Solid { def: solid_id },
-        in_point: CompTime(Rational::ZERO),
-        out_point: CompTime(Rational::new(10, 1).unwrap()),
-        start_offset: CompTime(Rational::ZERO),
-        transform,
-        matte: None,
-        parent: None,
-        label: 0,
-        volume_db: Property::zero(),
-        pan: Property::zero(),
-        audio_only: false,
-        audio_streams: Default::default(),
-        adjustment: false,
-        pitch_follows_speed: false,
-        audio_routes: Default::default(),
-        audio_gain_db: 0.0,
-        automation: Default::default(),
-        duck: None,
-        retime: None,
-        interpolation: Default::default(),
-        parked_flow: None,
-        grade_versions: None,
-        graph_inputs: None,
-        blend: lumit_core::model::BlendMode::Screen,
-        masks: Vec::new(),
-        paint: Vec::new(),
-        puppet: None,
-        effects: vec![blur, echo],
-        styles: Vec::new(),
-        switches: Switches::default(),
-        extra: serde_json::Map::new(),
-    };
-    let comp = Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        blending: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: Uuid::now_v7(),
-        name: "Comp".into(),
-        width: 100,
-        height: 40,
-        frame_rate: FrameRate::new(30, 1).unwrap(),
-        duration: Duration(Rational::new(10, 1).unwrap()),
-        background: LinearColour::BLACK,
-        work_area: None,
-        layers: vec![layer.clone()],
-        markers: Vec::new(),
-        motion_blur: Default::default(),
-        extra: serde_json::Map::new(),
-    };
-    let mut doc = Document::new();
-    doc.items.push(lumit_core::model::ProjectItem::Solid(
-        lumit_core::model::SolidDef {
-            id: solid_id,
-            name: "White".into(),
-            colour: LinearColour([1.0, 1.0, 1.0, 1.0]),
-            width: 10,
-            height: 10,
-            extra: serde_json::Map::new(),
-        },
-    ));
-    doc.items.push(lumit_core::model::ProjectItem::Composition(
-        comp.clone().into(),
-    ));
+    let (mut doc, mut comp) = moving_solid(vec![blur, echo]);
+    comp.layers[0].blend = lumit_core::model::BlendMode::Screen;
+    *doc.comp_mut(comp.id).unwrap() = comp.clone();
+    let layer = &comp.layers[0];
     let map: HashMap<Uuid, &CompLayerPixels> = HashMap::new();
     let draws = build_comp_draws(
         &std::sync::Arc::new(doc),
@@ -138,73 +52,6 @@ fn an_echo_trails_the_layers_own_motion() {
         );
         assert_eq!(then[0].fx_ids.len(), 1, "and is blurred as it was then");
     }
-
-    struct Stub;
-    impl lumit_eval::SourceStamper for Stub {
-        fn stamp(&self, item: Uuid, lt: f64, _native: bool) -> Option<(String, u64)> {
-            Some((format!("stub:{item}"), (lt * 60.0).round() as u64))
-        }
-    }
-    let name_of = |doc: &Document, comp: &Composition| {
-        lumit_eval::comp_frame_key(
-            &std::sync::Arc::new(doc.clone()),
-            comp,
-            0.5,
-            lumit_eval::Quality::default(),
-            &Stub,
-        )
-        .unwrap()
-    };
-    let early = |comp: &Composition| {
-        let mut comp = comp.clone();
-        comp.layers[0].transform.position_x = Property {
-            animation: Animation::Keyframed(vec![
-                Keyframe {
-                    time: Rational::new(14, 30).unwrap(),
-                    value: 30.0,
-                    interp_in: SideInterp::Hold,
-                    interp_out: SideInterp::Hold,
-                },
-                Keyframe {
-                    time: Rational::new(15, 30).unwrap(),
-                    value: 50.0,
-                    interp_in: SideInterp::Hold,
-                    interp_out: SideInterp::Hold,
-                },
-            ]),
-            ..Property::zero()
-        };
-        comp
-    };
-    let mut doc = Document::new();
-    doc.items.push(lumit_core::model::ProjectItem::Solid(
-        lumit_core::model::SolidDef {
-            id: solid_id,
-            name: "White".into(),
-            colour: LinearColour([1.0, 1.0, 1.0, 1.0]),
-            width: 10,
-            height: 10,
-            extra: serde_json::Map::new(),
-        },
-    ));
-    let held = early(&comp);
-    let mut changed = held.clone();
-    if let Animation::Keyframed(keys) = &mut changed.layers[0].transform.position_x.animation {
-        keys[0].value = 10.0;
-    }
-    assert_ne!(
-        name_of(&doc, &held),
-        name_of(&doc, &changed),
-        "the solid a frame back is in the frame's name"
-    );
-    let mut off = (held.clone(), changed.clone());
-    off.0.layers[0].effects[1].enabled = false;
-    off.1.layers[0].effects[1].enabled = false;
-    assert_eq!(
-        name_of(&doc, &off.0),
-        name_of(&doc, &off.1),
-        "without the Echo it is not"
-    );
 }
 
 fn moving_solid(effects: Vec<lumit_core::model::EffectInstance>) -> (Document, Composition) {

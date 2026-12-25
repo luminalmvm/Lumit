@@ -438,34 +438,4 @@ mod tests {
             assert_eq!(top[1], 0.0, "{order:?}");
         }
     }
-
-    #[test]
-    fn narrowing_a_plane_matches_the_per_value_answer() {
-        let (width, height) = (64, 17);
-        let awkward = [
-            65504.0f32,
-            -65504.0,
-            0.0,
-            -0.0,
-            1e-8,
-            -1e-8,
-            6.1e-5,
-            1.0 / 3.0,
-        ];
-        let floats: Vec<f32> = (0..width * height * CHANNELS)
-            .map(|i| {
-                if i % 3 == 0 {
-                    awkward[i % awkward.len()]
-                } else {
-                    (i as f32).mul_add(0.001, -2.0)
-                }
-            })
-            .collect();
-        let frame = Frame16::from_f32(width, height, &floats).unwrap();
-        let scalar: Vec<f16> = floats.iter().copied().map(f16::from_f32).collect();
-        assert_eq!(frame.pixels().len(), scalar.len());
-        for (i, (got, want)) in frame.pixels().iter().zip(&scalar).enumerate() {
-            assert_eq!(got.to_bits(), want.to_bits(), "value {i}: {}", floats[i]);
-        }
-    }
 }

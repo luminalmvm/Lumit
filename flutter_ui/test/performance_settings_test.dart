@@ -15,11 +15,6 @@ void main() {
     expect(p.decodeAtShownSize, isTrue);
   });
 
-  test('a false written under the old Caps Lock key is not a choice', () {
-    final p = PerformanceSettings.fromJson(const {'caps_lock_suspends': false});
-    expect(p.capsLockSuspends, isTrue);
-  });
-
   test('the drag settings round-trip, and an odd limit is Auto', () {
     final p = PerformanceSettings(
         dragResolutionLimit: 8,

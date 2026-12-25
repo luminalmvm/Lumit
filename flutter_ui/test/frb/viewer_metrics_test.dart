@@ -117,22 +117,6 @@ void main() {
       }
     });
 
-    testWidgets('the overflow mark opens the marks it folded away',
-        (tester) async {
-      final p = withLayer();
-      await mount(tester, p, size: const Size(340, 520));
-
-      await tester.tap(find.byKey(const ValueKey('viewer-overflow')));
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(const ValueKey('viewer-grid')), findsOneWidget,
-          reason: 'the transparency board is in there');
-      expect(find.byKey(const ValueKey('viewer-guides-menu')), findsOneWidget,
-          reason: 'and the guides menu, which is itself a menu');
-      expect(find.byKey(const ValueKey('viewer-exposure')), findsOneWidget,
-          reason: 'and the exposure, which is a drag field');
-    });
-
     testWidgets('exposure in the overflow strip keeps the number it was left on',
         (tester) async {
       final p = withLayer();

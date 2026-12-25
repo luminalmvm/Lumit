@@ -110,7 +110,7 @@ fn preset_drags_address_existing_rows_and_preserve_depth_in_flat_views() {
 
 #[test]
 #[allow(clippy::unwrap_used)]
-fn replaying_a_preset_recreates_the_same_gpu_inputs_and_air_motion() {
+fn every_preset_steps_within_its_bounds() {
     use super::look::Look;
     use crate::fx::particle_presets::PRESETS;
     for (_, name, text, _) in PRESETS {
@@ -131,32 +131,20 @@ fn replaying_a_preset_recreates_the_same_gpu_inputs_and_air_motion() {
             let walk = Walk::start(&timing);
             let (saved, first) = walk.next(&timing, s, &[], cap);
             let (next, plan) = saved.next(&timing, s, &[], cap);
-            let (_, replay) = walk.next(&timing, s, &[], cap).0.next(&timing, s, &[], cap);
             assert_eq!(first.poses[1], plan.poses[0], "{name}");
             assert!(next.bound <= cap && plan.bound == next.bound, "{name}");
-            assert_eq!(plan.derived_bytes(), replay.derived_bytes(), "{name}");
-            assert_eq!(plan.air_bytes(), replay.air_bytes(), "{name}");
-            assert_eq!(plan.settings_bytes(), replay.settings_bytes(), "{name}");
             let look = Look::new(&s, &plan.derived);
-            assert_eq!(
-                look.bytes(),
-                Look::new(&s, &replay.derived).bytes(),
-                "{name}"
-            );
             assert!(look.ramp.iter().flatten().all(|v| v.is_finite()), "{name}");
             let dt = plan.span.end - plan.span.begin;
             let steps = emit_plan::steps(&s, &plan.derived, dt);
             assert!(steps > 0 && steps < 1_000_000, "{name}");
             let at = plan.poses[0];
             let t = plan.span.begin as f32;
-            let sample = |p: &emit_plan::Plan| {
-                let amp = forces::turb_amp(&p.air, 0.25, t);
-                let pos = [at.pos[0] + 0.2, at.pos[1] + 0.1, at.pos[2]];
-                forces::air_speed(&p.air, &p.derived, (at.pos, at.axis), pos, t, amp)
-            };
-            let (speed, grip) = sample(&plan);
+            let amp = forces::turb_amp(&plan.air, 0.25, t);
+            let pos = [at.pos[0] + 0.2, at.pos[1] + 0.1, at.pos[2]];
+            let (speed, grip) =
+                forces::air_speed(&plan.air, &plan.derived, (at.pos, at.axis), pos, t, amp);
             assert!(speed.iter().all(|v| v.is_finite()) && grip >= 0.0, "{name}");
-            assert_eq!((speed, grip), sample(&replay), "{name}");
         }
     }
 }

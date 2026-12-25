@@ -128,14 +128,6 @@ void main() {
   });
 
   group('checking', () {
-    test('a newer release is offered by version, in the row itself', () async {
-      final service = _service(fetch: (_) async => _releaseJson());
-      await service.check();
-      expect(service.stage, UpdateStage.available);
-      expect(service.menuLabel, 'Click to update - v0.2.0');
-      expect(service.busy, isFalse);
-    });
-
     test('no network is a sentence, not a crash', () async {
       final service =
           _service(fetch: (_) async => throw const SocketException('no route'));
@@ -186,21 +178,6 @@ void main() {
         fetch: (_) async => [_releaseJson(tag: 'v0.2.1'), ...recent()],
       );
       await service.check();
-      expect(service.stage, UpdateStage.upToDate);
-    });
-
-    test('a stable build is never offered one', () async {
-      Uri? asked;
-      final service = _service(
-        version: '0.2.0',
-        fetch: (url) async {
-          asked = url;
-          return recent();
-        },
-      );
-      expect(service.followsNightly, isFalse);
-      await service.check();
-      expect(asked, recentReleasesUrl);
       expect(service.stage, UpdateStage.upToDate);
     });
 

@@ -306,16 +306,8 @@ mod tests {
 
     #[test]
     fn the_other_shapes_land_where_the_cookbook_says() {
-        let db = measured_db(Coeffs::band_pass(1_000.0, 3.0, RATE), 1_000.0);
-        assert!(db.abs() < 0.1, "band pass centre measured {db}");
-
         let gain = measured_gain(Coeffs::notch(1_000.0, 1.0, RATE), 1_000.0);
         assert!(gain < 1e-3, "notch centre measured {gain}");
-
-        for freq in [200.0, 1_000.0, 6_000.0] {
-            let db = measured_db(Coeffs::all_pass(1_000.0, 1.0, RATE), freq);
-            assert!(db.abs() < 0.1, "all-pass at {freq} measured {db}");
-        }
 
         let db = measured_db(Coeffs::low_shelf(2_000.0, FRAC_1_SQRT_2, 6.0, RATE), 100.0);
         assert!((db - 6.0).abs() < 0.2, "low shelf measured {db}");

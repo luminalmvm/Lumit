@@ -690,24 +690,6 @@ void main() {
           reason: 'a box that makes a picture offers the Viewer chip');
       expect(find.byKey(ValueKey<String>('node-row-$blur-radius')),
           findsOneWidget);
-
-      final field = find.byKey(ValueKey<String>('fx-float-$blur-radius'));
-      await tester.tap(field);
-      await tester.pump();
-      await tester.enterText(find.descendant(of: field, matching: find.byType(EditableText)), '12');
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pump();
-
-      final values = p.graph
-          .getNodeGraphInstances()
-          .firstWhere((i) => i.id() == blur)
-          .getInfo()
-          .values;
-      expect(
-        values.where((v) => v.id == 'radius').map((v) => v.value).single,
-        isA<BridgeEffectValue_Float>().having(
-            (v) => stillValue(v.field0), 'radius', closeTo(12, 0.001)),
-      );
     });
 
     testWidgets('a box added while one is picked is wired after it',

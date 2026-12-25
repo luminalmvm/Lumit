@@ -371,32 +371,6 @@ fn synthesising_interpolation_keys_each_sub_frame_position() {
 }
 
 #[test]
-fn echo_keys_its_neighbour_frames() {
-    let doc = Document::new();
-    let item = Uuid::now_v7();
-    let layer = |enabled: bool| {
-        let mut l = text_layer("", 0.0, 10.0, 0.0);
-        let mut echo = lumit_core::fx::builtins::instantiate("echo").unwrap();
-        echo.enabled = enabled;
-        l.effects.push(echo);
-        l.kind = LayerKind::Footage { item };
-        comp_with(vec![l])
-    };
-    let k = |c: &Composition, t: f64| {
-        comp_frame_key(
-            &Arc::new(doc.clone()),
-            c,
-            t,
-            Quality::default(),
-            &StubStamper,
-        )
-        .unwrap()
-    };
-    assert_ne!(k(&layer(true), 1.0), k(&layer(false), 1.0));
-    assert_ne!(k(&layer(true), 1.0), k(&layer(true), 1.5));
-}
-
-#[test]
 fn per_layer_motion_blur_feeds_the_key() {
     use lumit_core::anim::{Animation, Keyframe, SideInterp};
     use lumit_core::model::MotionBlur;

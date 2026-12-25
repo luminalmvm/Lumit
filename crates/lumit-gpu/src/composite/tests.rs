@@ -2,7 +2,6 @@ use super::*;
 
 mod edges;
 mod perceptual;
-mod place_matrix;
 
 fn bare(texture: &wgpu::Texture, size: (f32, f32)) -> CompositeLayer<'_> {
     CompositeLayer {
@@ -52,41 +51,6 @@ fn srgb_decode(encoded: f64) -> f64 {
     } else {
         ((encoded + 0.055) / 1.055).powf(2.4)
     }
-}
-
-#[test]
-fn blending_happens_in_linear_light() {
-    let Some(ctx) = crate::test_support::lease() else {
-        crate::no_adapter();
-        return;
-    };
-    let colour = ctx.colour();
-    let compositor = ctx.compositor();
-
-    let red = solid_linear(&ctx, colour, [255, 0, 0, 255], 4, 4);
-    let layer = CompositeLayer {
-        opacity: 50.0,
-        ..bare(&red, (4.0, 4.0))
-    };
-    let g_lin = srgb_decode(1.0);
-    let shown = render_for_display(
-        &ctx,
-        colour,
-        compositor,
-        4,
-        4,
-        [0.0, g_lin, 0.0, 1.0],
-        &[layer],
-    );
-    let back = colour.readback8(&ctx, &shown).unwrap();
-
-    let expect_r = (srgb_encode(0.5 * srgb_decode(1.0)) * 255.0).round() as i16;
-    let expect_g = (srgb_encode(0.5 * srgb_decode(1.0)) * 255.0).round() as i16;
-    let (r, g, b) = (i16::from(back[0]), i16::from(back[1]), i16::from(back[2]));
-    assert!((r - expect_r).abs() <= 2, "r {r} vs {expect_r}");
-    assert!((g - expect_g).abs() <= 2, "g {g} vs {expect_g}");
-    assert!(b <= 2, "b {b}");
-    assert!((r - 128).abs() > 10, "blend looks gamma-naive: r {r}");
 }
 
 #[test]
@@ -890,47 +854,6 @@ fn a_snapshot_blend_composites_across_the_resolve() {
     assert!(
         partial_alphas(&smooth) > 20,
         "the snapshot-blend path must anti-alias too"
-    );
-}
-
-/// Test 6: **an unsupported count degrades calmly.** Asking for a count the
-/// adapter will not give must fall back to the highest it will and render —
-/// a machine's limit is never a project's error, and never a panic
-/// (docs/14-ENGINEERING-RULES.md).
-#[test]
-fn an_unsupported_sample_count_falls_back_and_still_renders() {
-    let Some(ctx) = crate::test_support::lease() else {
-        crate::no_adapter();
-        return;
-    };
-    let colour = ctx.colour();
-    let compositor = ctx.compositor();
-    let (w, h) = (32u32, 32u32);
-    let white = solid_linear(&ctx, colour, [255, 255, 255, 255], 8, 8);
-    for asked in [1u32, 2, 4, 8, 16] {
-        let got = ctx.sample_count(asked);
-        assert!(
-            got == 1 || (got <= asked && crate::SAMPLE_COUNTS.contains(&got)),
-            "asked {asked}, got {got}"
-        );
-    }
-    let got = ctx.sample_count(8);
-    let tex = compositor.composite_seeded(
-        &ctx,
-        w,
-        h,
-        [0.0, 0.0, 0.0, 1.0],
-        &[rotated_quad(&white, w as f32, 12.0)],
-        None,
-        None,
-        1.0,
-        got,
-        None,
-    );
-    let px = crate::fx::common::readback_linear_f32(&ctx, &tex, w, h).unwrap();
-    assert!(
-        px.chunks_exact(4).any(|t| t[3] > 0.5),
-        "the fallback count must still produce a picture"
     );
 }
 

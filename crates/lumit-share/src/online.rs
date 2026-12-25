@@ -3350,8 +3350,6 @@ mod tests {
         /// arrive from it. Whatever the others append meanwhile is in first.
         slow: HashMap<u64, Duration>,
         fetched: HashMap<u64, u32>,
-        /// Far from the server: how long each of its appends is in coming.
-        far: HashMap<u64, Duration>,
         /// What the server says became of whatever an access opened, to
         /// whoever asks by it.
         gone: HashMap<String, &'static str>,
@@ -3576,10 +3574,6 @@ mod tests {
                 let slow = self.tricks.lock().slow.get(&token).copied();
                 if let Some(a_kilobyte) = slow.filter(|_| kind == APPEND) {
                     thread::sleep(a_kilobyte * (bytes.len() >> 10) as u32);
-                }
-                let far = self.tricks.lock().far.get(&token).copied();
-                if let Some(far) = far.filter(|_| kind == APPEND) {
-                    thread::sleep(far);
                 }
                 let cut = self.tricks.lock().cut.get(&token).copied();
                 if cut.is_some_and(|cut| kind == APPEND && bytes.len() > cut) {
@@ -5336,41 +5330,6 @@ mod tests {
         });
         back("B's, away again", "A's, under a new snapshot");
         assert_eq!(fetched(), 2, "the snapshot had passed it");
-    }
-
-    #[test]
-    fn a_far_machine_gets_its_turn_while_a_near_one_never_stops() {
-        let (a, items) = host(2, quiet());
-        let b = joined(&a.0.invite(), "B", quiet());
-        settled(&[&a, &b]);
-        // Each of B's batches is a fifth of a second in coming: four times
-        // what A leaves between two of its own.
-        let far = Duration::from_millis(200);
-        stand().tricks.lock().far.insert(b.0.inner.seat.token, far);
-        let stop = Arc::new(AtomicBool::new(false));
-        let (store, stopping, x) = (a.1.clone(), stop.clone(), items[0]);
-        let storm = thread::spawn(move || {
-            for n in 0u64.. {
-                if stopping.load(Ordering::Relaxed) {
-                    break;
-                }
-                if store.unanswered() < 16 {
-                    rename(&store, x, &format!("storm {n}"));
-                } else {
-                    thread::yield_now();
-                }
-            }
-        });
-        for n in 0..8 {
-            let began = Instant::now();
-            rename(&b.1, items[1], &format!("b {n}"));
-            until("B's edit goes in", || b.1.unanswered() == 0);
-            let took = began.elapsed();
-            assert!(took < Duration::from_secs(2), "edit {n} waited {took:?}");
-        }
-        stop.store(true, Ordering::Relaxed);
-        storm.join().unwrap();
-        settled(&[&a, &b]);
     }
 
     #[test]

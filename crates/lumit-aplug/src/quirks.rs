@@ -120,23 +120,3 @@ impl QuirksTable {
         quirks
     }
 }
-
-#[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_entry_overrides_only_what_it_names() {
-        let table = QuirksTable::parse(
-            r#"{"plugins":[{"identifier":"com.vendor.slow","block_floor_ms":50,
-                "note":"warms up on the first block"}]}"#,
-        )
-        .unwrap();
-        let quirks = table.for_plugin("com.vendor.slow");
-        assert_eq!(quirks.block_floor, Duration::from_millis(50));
-        assert_eq!(quirks.control_timeout, Duration::from_secs(2));
-        assert!(quirks.note.is_some());
-        assert_eq!(table.for_plugin("com.vendor.other"), Quirks::default());
-    }
-}

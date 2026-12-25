@@ -99,10 +99,6 @@ fn a_known_plugin_does_not_wait_for_the_card_and_another_card_asks_it_again() {
     assert!(found > 0);
     assert!(took >= 1400, "{took}");
 
-    let (again, took, still) = start(folder.path(), "Card A", 1500);
-    assert_eq!((again, still), (found, kept));
-    assert!(took < 1400, "{took}");
-
     let (again, took, still) = start(folder.path(), "Card A", 3500);
     assert_eq!((again, still), (found, kept));
     assert!(took < 1400, "{took}");

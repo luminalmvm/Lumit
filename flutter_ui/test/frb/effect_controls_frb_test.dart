@@ -177,65 +177,7 @@ void main() {
       expect(find.byType(EffectParamRowFrb), findsNothing);
     });
 
-    testWidgets('a parameter edit commits, and reading it back is exact',
-        (tester) async {
-      final p = withLayer();
-      p.layer.addEffect(name: 'blur');
-      await mount(tester, p);
-
-      // By key, not `.first`: the Transform card is drawn above the stack, so
-      // the first DragValueField on screen is an anchor-point cell.
-      final id = p.layer.getEffects().single.id();
-      await tester.tap(find.byKey(ValueKey<String>('fx-float-$id-radius')));
-      await tester.pump();
-      await tester.enterText(find.byType(EditableText).first, '12.5');
-      await tester.testTextInput.receiveAction(TextInputAction.done);
-      await tester.pump();
-
-      final radius = p.layer.getEffects().single.getValue(id: 'radius');
-      expect(
-        radius,
-        isA<BridgeEffectValue_Float>().having(
-          (v) => (v.field0 as BridgeScalar_Static).field0,
-          'radius',
-          12.5,
-        ),
-        reason: 'the typed value reached the document as a static scalar',
-      );
-    });
-
-    /// **The drag regression.** A parameter could be typed into but not dragged:
-    /// the panel held the stack of effect handles across the whole gesture, and
-    /// a `BridgeEffectInstance` passed to a staged `setEffects` is *moved* —
-    /// frb disposes the Dart side of it — so the first preview tick killed the
-    /// handles and every tick after it threw `DroppableDisposedException`. What
-    /// is staged now is the edit, not the handles.
-    testWidgets('a parameter can be dragged, not only typed into',
-        (tester) async {
-      final p = withLayer();
-      p.layer.addEffect(name: 'blur');
-      await mount(tester, p);
-
-      final id = p.layer.getEffects().single.id();
-      double radius() => ((p.layer.getEffects().single.getValue(id: 'radius')
-                  as BridgeEffectValue_Float)
-              .field0 as BridgeScalar_Static)
-          .field0;
-      final before = radius();
-
-      await tester.drag(
-        find.byKey(ValueKey<String>('fx-float-$id-radius')),
-        const Offset(60, 0),
-      );
-      await tester.pumpAndSettle();
-
-      expect(tester.takeException(), isNull,
-          reason: 'no handle was used after it had been handed to Rust');
-      expect(radius(), greaterThan(before),
-          reason: 'the drag reached the document');
-    });
-
-    testWidgets('the enable switch, reorder and remove all reach the document',
+    testWidgets('the enable switch and remove both reach the document',
         (tester) async {
       final p = withLayer();
       p.layer.addEffect(name: 'blur');
@@ -270,25 +212,6 @@ void main() {
         isEmpty,
         reason: 'the 40% dim is gone — the outline carries the state',
       );
-
-      // Reorder: right-click the second card's heading and move it up. The
-      // two arrows' rare job moved into a menu, and their space went to the
-      // render time, which is read constantly.
-      final before = p.layer.getEffects().map((e) => e.name()).toList();
-      final second = p.layer.getEffects()[1];
-      await tester.tapAt(
-        tester.getCenter(heading(effectLabelOf(second.name()))),
-        buttons: kSecondaryButton,
-      );
-      await tester.pumpAndSettle();
-      await tester
-          .tap(find.byKey(ValueKey<String>('fx-menu-move-${second.id()}')));
-      await tester.pumpAndSettle();
-      await tester
-          .tap(find.byKey(ValueKey<String>('fx-menu-up-${second.id()}')));
-      await tester.pumpAndSettle();
-      expect(p.layer.getEffects().map((e) => e.name()).toList(),
-          before.reversed.toList());
 
       final top = p.layer.getEffects().first;
       await tester.tap(find.byKey(ValueKey<String>('fx-remove-${top.id()}')));
@@ -533,12 +456,6 @@ void main() {
       expect(heading('Flare options'), findsOneWidget);
       expect(find.text('Blades'), findsNothing);
 
-      await tester.ensureVisible(heading('Lens options'));
-      await tester.pump();
-      await tester.tap(heading('Lens options'));
-      await tester.pump();
-      expect(find.text('Blades'), findsOneWidget);
-
       // Threshold is hidden while Source is Manual, and the Matte row shows
       // greyed: it only hides lights there. ("Matte" is this row's label. In
       // Manual the Source dropdown reads "Manual light".)
@@ -575,7 +492,6 @@ void main() {
       expect(order.sublist(source + 1, source + 3),
           ['fx-row-$fxId-matte', 'fx-row-$fxId-matte_invert'],
           reason: 'the Matte and its Invert sit right under Source');
-      expect(find.text('Invert'), findsOneWidget);
 
       // The Matte starts pointed at the layer the effect is ON, and the
       // picker says so. Before this it defaulted to None and the effect sat

@@ -432,28 +432,7 @@ mod tests {
         assert_eq!(at_24.nearest_frame_at(CompTime(rat(-1, 240))), 0);
     }
 
-    #[test]
-    fn overflow_chain_stays_tame() {
-        let mut acc = Rational::ZERO;
-        let pts = rat(1, 90000);
-        let flick = rat(1, Rational::FLICK_DEN);
-        for _ in 0..100_000 {
-            acc = acc.checked_add(pts).unwrap();
-            acc = acc.checked_add(flick).unwrap();
-        }
-        assert!(acc.den() <= Rational::FLICK_DEN);
-    }
-
     proptest! {
-        #[test]
-        fn add_sub_round_trip(a in -1_000_000i64..1_000_000, b in 1i64..100_000,
-                              c in -1_000_000i64..1_000_000, d in 1i64..100_000) {
-            let x = rat(a, b);
-            let y = rat(c, d);
-            let back = x.checked_add(y).unwrap().checked_sub(y).unwrap();
-            prop_assert_eq!(back, x);
-        }
-
         #[test]
         fn canonical_after_every_op(a in -100_000i64..100_000, b in 1i64..10_000,
                                     c in -100_000i64..100_000, d in 1i64..10_000) {

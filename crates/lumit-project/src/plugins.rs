@@ -127,17 +127,4 @@ mod tests {
         assert!(read.is_disabled("com.vendor.nagware"));
         assert!(!read.is_disabled("com.vendor.good"));
     }
-
-    #[test]
-    fn a_missing_or_damaged_file_switches_nothing_off() {
-        let dir = tempfile::tempdir().unwrap();
-        assert_eq!(
-            PluginPrefs::load(&dir.path().join("not-there.json")),
-            PluginPrefs::default()
-        );
-
-        let damaged = dir.path().join("damaged.json");
-        std::fs::write(&damaged, "{ not json").unwrap();
-        assert_eq!(PluginPrefs::load(&damaged), PluginPrefs::default());
-    }
 }

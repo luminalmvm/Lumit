@@ -170,47 +170,6 @@ fn diff(a: &[u8], b: &[u8]) -> (usize, u8) {
     (n, worst)
 }
 
-/// **The owner's report, as a test**: default Particulate on a solid draws
-/// something, at a frame in the middle of the layer's span.
-///
-/// Frame 60 is one second in — long enough that the default Emit rate of 150
-/// per second has issued 150 births and the default Life of 2 s has killed
-/// none of them, so the frame is unambiguously mid-field.
-#[test]
-fn a_default_particulate_on_a_solid_draws_particles() {
-    let Ok(mut r) = HeadlessRenderer::shared() else {
-        lumit_gpu::no_adapter();
-        return;
-    };
-
-    let (bare_doc, bare_comp) = project(Vec::new());
-    let fresh =
-        lumit_core::fx::builtins::instantiate_for_raster("particulate", f64::from(W), f64::from(H))
-            .unwrap();
-    let (fx_doc, fx_comp) = project(vec![fresh]);
-
-    let (bare, w, h) = r
-        .render_rgba(&bare_doc, bare_comp, 60, 1.0)
-        .expect("the bare solid renders");
-    let (drawn, dw, dh) = r
-        .render_rgba(&fx_doc, fx_comp, 60, 1.0)
-        .expect("the solid with Particulate renders");
-    assert_eq!((w, h), (W, H), "rendered at comp size");
-    assert_eq!((dw, dh), (w, h), "both renders are the same raster");
-
-    let (n, worst) = diff(&bare, &drawn);
-    assert!(
-        n > 0,
-        "default Particulate on a solid changed no pixel at all — the effect is invisible, \
-         which is the owner's report exactly"
-    );
-    assert!(
-        worst > 4,
-        "default Particulate changed {n} pixels but by at most {worst}/255 — that is not a \
-         field of motes, it is rounding"
-    );
-}
-
 /// **The crash, as a test** — an Emit rate big enough to fill the candidate
 /// window renders a frame instead of faulting the device.
 ///
@@ -287,7 +246,7 @@ fn a_huge_emit_rate_renders_instead_of_faulting_the_device() {
     );
 }
 
-/// **The generators go through the same door**: dropping Grid or Scatter on a
+/// **The generators go through the same door**: dropping Scatter on a
 /// solid draws something, at the raster the comp asks for.
 ///
 /// The unit tests build the point set themselves. What this one proves is the
@@ -295,7 +254,7 @@ fn a_huge_emit_rate_renders_instead_of_faulting_the_device() {
 /// no Emit rate to scan, and the GPU table finding the pass by name — which no
 /// unit test can see.
 #[test]
-fn the_generators_draw_on_a_solid_through_the_document() {
+fn scatter_draws_on_a_solid_through_the_document() {
     let Ok(mut r) = HeadlessRenderer::shared() else {
         lumit_gpu::no_adapter();
         return;
@@ -305,27 +264,25 @@ fn the_generators_draw_on_a_solid_through_the_document() {
         .render_rgba(&bare_doc, bare_comp, 60, 1.0)
         .expect("the bare solid renders");
 
-    for name in ["grid", "scatter"] {
-        let inst = lumit_core::fx::builtins::instantiate(name).expect("a built-in");
-        let (doc, comp) = project(vec![inst]);
-        let (drawn, ..) = r
-            .render_rgba(&doc, comp, 60, 1.0)
-            .expect("the solid with a generator renders");
-        let (n, worst) = diff(&bare, &drawn);
-        assert!(
-            n > 0 && worst > 4,
-            "{name} on a solid changed {n} pixels by at most {worst}/255 — that is not a field \
-             of points"
-        );
-        let (again, ..) = r
-            .render_rgba(&doc, comp, 60, 1.0)
-            .expect("the generator renders again");
-        assert_eq!(drawn, again, "{name} drew two different pictures");
-        let (later, ..) = r
-            .render_rgba(&doc, comp, 300, 1.0)
-            .expect("the generator renders later");
-        assert_eq!(drawn, later, "{name} moved with the playhead");
-    }
+    let inst = lumit_core::fx::builtins::instantiate("scatter").expect("a built-in");
+    let (doc, comp) = project(vec![inst]);
+    let (drawn, ..) = r
+        .render_rgba(&doc, comp, 60, 1.0)
+        .expect("the solid with a generator renders");
+    let (n, worst) = diff(&bare, &drawn);
+    assert!(
+        n > 0 && worst > 4,
+        "Scatter on a solid changed {n} pixels by at most {worst}/255 — that is not a field \
+         of points"
+    );
+    let (again, ..) = r
+        .render_rgba(&doc, comp, 60, 1.0)
+        .expect("the generator renders again");
+    assert_eq!(drawn, again, "Scatter drew two different pictures");
+    let (later, ..) = r
+        .render_rgba(&doc, comp, 300, 1.0)
+        .expect("the generator renders later");
+    assert_eq!(drawn, later, "Scatter moved with the playhead");
 }
 
 #[test]

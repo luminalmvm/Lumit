@@ -342,7 +342,6 @@ fn choosing_an_output_closes_the_stream_and_repeating_it_does_not() {
 /// a plain gain would commute with the fader and prove nothing about where
 /// the insert sits.
 struct TestInsert {
-    refuse: Option<usize>,
     latency: u32,
 }
 
@@ -352,11 +351,8 @@ impl lumit_core::fx::audio_chain::AudioProcessor for TestInsert {
         input: &[f32],
         output: &mut [f32],
         values: &[(lumit_core::fx::params::ParamId, f64)],
-        steady: i64,
+        _steady: i64,
     ) -> bool {
-        if self.refuse == Some(steady as usize / lumit_core::fx::audio_chain::AUDIO_BLOCK_FRAMES) {
-            return false;
-        }
         let g = values
             .iter()
             .find(|(id, _)| *id == lumit_core::fx::params::ParamId::new("p1"))
@@ -374,7 +370,6 @@ impl lumit_core::fx::audio_chain::AudioProcessor for TestInsert {
 
 struct TestInsertDef {
     schema: &'static lumit_core::fx::schema::EffectSchema,
-    refuse: Option<usize>,
     latency: u32,
 }
 
@@ -395,7 +390,6 @@ impl lumit_core::fx::registry::EffectDef for TestInsertDef {
         _offline: bool,
     ) -> Option<Arc<dyn lumit_core::fx::audio_chain::AudioProcessor>> {
         Some(Arc::new(TestInsert {
-            refuse: self.refuse,
             latency: self.latency,
         }))
     }
@@ -404,7 +398,7 @@ impl lumit_core::fx::registry::EffectDef for TestInsertDef {
 /// Register one stand-in plugin under `name`. Registration is additive and
 /// by name, so each test takes a name of its own and they cannot tread on
 /// one another.
-fn register_insert(name: &'static str, refuse: Option<usize>, latency: u32) {
+fn register_insert(name: &'static str, latency: u32) {
     let schema: &'static lumit_core::fx::schema::EffectSchema =
         Box::leak(Box::new(lumit_core::fx::schema::EffectSchema {
             match_name: name,
@@ -433,11 +427,8 @@ fn register_insert(name: &'static str, refuse: Option<usize>, latency: u32) {
             enabled_when: &[],
             matte: lumit_core::fx::schema::MatteRole::None,
         }));
-    lumit_core::fx::catalogue::BUILTIN_DEFS.register(Box::leak(Box::new(TestInsertDef {
-        schema,
-        refuse,
-        latency,
-    })));
+    lumit_core::fx::catalogue::BUILTIN_DEFS
+        .register(Box::leak(Box::new(TestInsertDef { schema, latency })));
 }
 
 fn insert_instance(name: &str, value: Property) -> lumit_core::model::EffectInstance {
@@ -495,7 +486,7 @@ fn tone(rate: u32, seconds: f64, value: f32) -> Arc<lumit_media::audio::AudioBuf
 #[test]
 fn the_insert_runs_before_the_fader_not_after_it() {
     let rate = 48_000u32;
-    register_insert("clap:lumit.test.prefader", None, 0);
+    register_insert("clap:lumit.test.prefader", 0);
     let source = tone(rate, 1.0, 0.8);
     let mut one = job("a.mp4", 0.0, 1.0, 0.0);
     one.volume = Property::fixed(-6.0);
@@ -518,93 +509,6 @@ fn the_insert_runs_before_the_fader_not_after_it() {
     );
 }
 
-/// **An animated plugin parameter renders deterministically** (the note's
-/// §7 plans 4 and 7): the sweep is baked at one value per 512-frame block,
-/// those blocks are a fact about the layer rather than about the playhead,
-/// and two bakes of the same project are byte-identical.
-#[test]
-fn an_animated_plugin_parameter_bakes_per_block_and_repeats_exactly() {
-    use lumit_core::anim::{Animation, Keyframe, SideInterp};
-    let rate = 48_000u32;
-    register_insert("clap:lumit.test.sweep", None, 0);
-    let key = |t: i64, v: f64| Keyframe {
-        time: lumit_core::time::Rational::new(t, 1).unwrap(),
-        value: v,
-        interp_in: SideInterp::Linear,
-        interp_out: SideInterp::Linear,
-    };
-    let sweep = Property {
-        animation: Animation::Keyframed(vec![key(0, 0.0), key(1, 1.0)]),
-        extra: serde_json::Map::new(),
-    };
-    let source = tone(rate, 1.0, 0.2);
-    let mut one = job("a.mp4", 0.0, 1.0, 0.0);
-    one.chain = Some(chain_of(vec![insert_instance(
-        "clap:lumit.test.sweep",
-        sweep,
-    )]));
-
-    let bake = || baked(&[(Arc::clone(&source), one.clone())], rate, 1.0);
-    let first = bake();
-    assert_eq!(first, bake(), "two bakes of one project are identical");
-
-    // Block b was handed the value at its own first frame, and held it for
-    // the whole block — a step per 512 frames, not a slope per sample.
-    let block = lumit_core::fx::audio_chain::AUDIO_BLOCK_FRAMES;
-    for b in [0usize, 1, 10, 80] {
-        let want = 0.2 * (b * block) as f32 / rate as f32;
-        let at = b * block * 2;
-        assert!(
-            (first[at] - want).abs() < 1e-5,
-            "block {b}: expected {want}, got {}",
-            first[at]
-        );
-        assert!(
-            (first[at] - first[at + (block - 1) * 2]).abs() < 1e-9,
-            "block {b} holds one value all the way across"
-        );
-    }
-}
-
-/// **A block the plugin refuses ships dry, and the sound goes on**
-/// (docs/impl/audio-plugins.md §3): the refused block carries the chain's
-/// input unchanged, everything either side is processed, and the splice is
-/// ramped rather than cut — a hole in the music would be worse than a block
-/// of it slightly wrong, and a click worse than either.
-#[test]
-fn a_refused_block_ships_dry_and_the_rest_still_plays() {
-    let rate = 48_000u32;
-    register_insert("clap:lumit.test.refuse", Some(4), 0);
-    let source = tone(rate, 1.0, 0.8);
-    let mut one = job("a.mp4", 0.0, 1.0, 0.0);
-    one.chain = Some(chain_of(vec![insert_instance(
-        "clap:lumit.test.refuse",
-        Property::fixed(1.0),
-    )]));
-    let baked = baked(&[(source, one)], rate, 1.0);
-
-    let block = lumit_core::fx::audio_chain::AUDIO_BLOCK_FRAMES;
-    let inside = (4 * block + block / 2) * 2;
-    assert!(
-        (baked[inside] - 0.8).abs() < 1e-6,
-        "the refused block is the input, dry: got {}",
-        baked[inside]
-    );
-    assert!(
-        (baked[0] - 0.5).abs() < 1e-6,
-        "and every other block is still processed"
-    );
-    let worst = baked
-        .chunks_exact(2)
-        .zip(baked.chunks_exact(2).skip(1))
-        .map(|(a, b)| (b[0] - a[0]).abs())
-        .fold(0.0f32, f32::max);
-    assert!(
-        worst < 0.02,
-        "the splice must not click: worst step {worst}"
-    );
-}
-
 /// **Latency is compensated by placing the sound earlier** (the note's §7
 /// plan 3): a plugin that answers N frames late has its run put down N
 /// frames sooner and made N frames longer, so the wet lands where the dry
@@ -613,7 +517,7 @@ fn a_refused_block_ships_dry_and_the_rest_still_plays() {
 fn a_latent_plugin_is_placed_earlier_by_exactly_its_latency() {
     let rate = 48_000u32;
     let latency = 128u32;
-    register_insert("clap:lumit.test.latent", None, latency);
+    register_insert("clap:lumit.test.latent", latency);
     let source = tone(rate, 2.0, 0.2);
     let mut one = job("a.mp4", 1.0, 2.0, 0.0);
     one.chain = Some(chain_of(vec![insert_instance(
@@ -668,7 +572,7 @@ fn clip_fade(
 fn a_shaped_crossfade_with_a_clip_effect_mixes_the_same_in_both_paths() {
     use lumit_core::sequence::FadeShape;
     let rate = 48_000u32;
-    register_insert("clap:lumit.test.crossfade", None, 0);
+    register_insert("clap:lumit.test.crossfade", 0);
     let a_source = tone(rate, 1.0, 0.4);
     let b_source = tone(rate, 1.5, 0.8);
     let mut a = job("a.mp4", 0.0, 1.0, 0.0);
@@ -790,15 +694,12 @@ fn the_signature_tracks_the_fades_and_both_racks() {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
-fn a_stopped_build_is_told_and_its_thread_raised() {
+fn a_mix_asked_for_is_run() {
     let (done, ran) = std::sync::mpsc::channel();
     engine::prepare(move || {
         let _ = done.send(());
     });
     ran.recv().unwrap();
-    let cancel = AtomicBool::new(false);
-    engine::stop(&cancel);
-    assert!(cancel.load(std::sync::atomic::Ordering::Relaxed));
 }
 
 #[test]

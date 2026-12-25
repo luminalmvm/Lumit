@@ -377,8 +377,8 @@ impl FxEngine {
 
 /// The most segments a Lightning bolt may occupy (docs/08 §3.74's first
 /// decision). Declared here as well as in `lumit_core::fx::cpu` because this
-/// crate does not depend on that one at build time; the two are pinned equal by
-/// `the_lightning_segment_cap_matches_the_core` in the fx tests.
+/// crate does not depend on that one at build time; core's arrays are assigned
+/// straight into [`LightningOp`], so unequal caps do not build.
 pub const LIGHTNING_SEGMENTS: usize = 192;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -589,8 +589,8 @@ struct VegasParams {
 
 /// The most straight pieces one path-drawn effect may occupy (docs/08 §3.78).
 /// Declared here as well as in `lumit_core::fx::cpu` because this crate does not
-/// depend on that one at build time; the two are pinned equal by
-/// `the_path_piece_cap_matches_the_core` in the fx tests.
+/// depend on that one at build time; core's arrays are assigned straight into
+/// [`PathDrawOp`], so unequal caps do not build.
 pub const PATH_PRIMITIVES: usize = 512;
 
 /// One resolved path drawing (docs/08 §3.78 Scribble, §3.79 Stroke, §3.76

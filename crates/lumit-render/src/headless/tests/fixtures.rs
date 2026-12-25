@@ -40,7 +40,7 @@ pub(super) fn push_read_graph_comp(doc: &mut Document, item: Uuid, idle: Option<
     id
 }
 
-/// The comp of `the_preview_and_export_paths_agree_on_an_audio_driven_comp`
+/// The comp of `a_driven_parameter_reads_the_sound_from_every_source`
 /// and its comp-mix twin: a solid whose Brightness is driven, through a
 /// Remap, by an Audio level reading whichever of its three sources
 /// (docs/impl/audio-nodes.md §3) `source` names: the composition's own
@@ -390,71 +390,4 @@ pub(super) fn matrix_top(doc: &mut Document, comp_id: Uuid, colour: LinearColour
         comp.layers.insert(0, layer);
     }
     (solid, layer_id)
-}
-
-pub(super) fn matte_doc(
-    w: u32,
-    h: u32,
-    red: LinearColour,
-    blue: LinearColour,
-    source: lumit_core::model::LayerInputSource,
-) -> (Document, Uuid, u64) {
-    let mut doc = Document::new();
-    let red_solid = Uuid::now_v7();
-    let blue_solid = Uuid::now_v7();
-    for (id, name, colour, sw, sh) in [
-        (red_solid, "Red", red, w, h),
-        (blue_solid, "Blue", blue, 12u32, 12u32),
-    ] {
-        doc.items.push(ProjectItem::Solid(SolidDef {
-            id,
-            name: name.into(),
-            colour,
-            width: sw,
-            height: sh,
-            extra: serde_json::Map::new(),
-        }));
-    }
-    let mut matte_layer = matrix_layer("Matte", LayerKind::Solid { def: blue_solid }, 12, 12);
-    matte_layer.switches.visible = false;
-    matte_layer
-        .masks
-        .push(lumit_core::mask::Mask::rectangle(0.0, 0.0, 6.0, 12.0));
-    matte_layer
-        .effects
-        .push(lumit_core::fx::builtins::instantiate("invert").unwrap());
-    let mut consumer = matrix_layer("Red", LayerKind::Solid { def: red_solid }, w, h);
-    consumer.matte = Some(lumit_core::model::MatteRef {
-        layer: matte_layer.id,
-        channel: lumit_core::model::MatteChannel::Alpha,
-        inverted: false,
-        source,
-    });
-    let comp_id = Uuid::now_v7();
-    let comp = Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        blending: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: comp_id,
-        name: "Scene".into(),
-        width: w,
-        height: h,
-        frame_rate: FrameRate::new(30, 1).unwrap(),
-        duration: Duration(Rational::new(5, 1).unwrap()),
-        background: LinearColour::BLACK,
-        work_area: None,
-        layers: vec![consumer, matte_layer],
-        markers: Vec::new(),
-        motion_blur: lumit_core::model::MotionBlur::default(),
-        extra: serde_json::Map::new(),
-    };
-    doc.items.push(ProjectItem::Composition(comp.into()));
-    (doc, comp_id, 0)
 }

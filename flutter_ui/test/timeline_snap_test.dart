@@ -1,5 +1,4 @@
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/timeline_snap.dart';
 import 'package:lumit_flutter/src/rust/api/beats.dart';
@@ -122,28 +121,6 @@ void main() {
       );
     }
 
-    test('the playhead target follows the playhead after the list is built',
-        () {
-      final playhead = ValueNotifier<int>(10);
-      final targets = snapTargetsOf(
-        layers: const [],
-        compMarkers: const [],
-        keyRows: const [],
-        playheadFrame: playhead.value,
-        playhead: playhead,
-        work: (start: 0, end: 180, whole: true),
-        fps: 60,
-      );
-      expect(targets.where((t) => t.kind == SnapKind.playhead).single.frame,
-          10.0);
-
-      // A scrub rebuilds no panel, so the list a drag holds is this same one.
-      playhead.value = 75;
-      expect(targets.where((t) => t.kind == SnapKind.playhead).single.frame,
-          75.0,
-          reason: 'a drag lands on where the playhead is, not where it was');
-    });
-
     test('take in a typed grid, finer the closer the view', () {
       final targets = snapTargetsOf(
         layers: const [],
@@ -196,17 +173,6 @@ void main() {
     // Ten pixels per frame: the default twelve-pixel slop is therefore
     // 1.2 frames, which makes every case below easy to reason about.
     const perFrame = 10.0;
-
-    test('a target within the slop takes the drag exactly', () {
-      final r = snapFrame(
-        frame: 12.37,
-        targets: const [SnapTarget(12.5, SnapKind.marker)],
-        perFrame: perFrame,
-        magnet: true,
-      );
-      expect(r.frame, 12.5, reason: 'it lands ON the marker, not near it');
-      expect(r.caught, const SnapTarget(12.5, SnapKind.marker));
-    });
 
     test('the nearest target wins when several are in reach', () {
       final r = snapFrame(

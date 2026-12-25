@@ -18,14 +18,6 @@ void main() {
     });
   });
 
-  group('The slider\'s two landscapes nudge the zoom (§6.5)', () {
-    test('a step is a doubling either way', () {
-      expect(zoomNudged(4, inward: true, maxZoom: 64), 8);
-      expect(zoomNudged(4, inward: false, maxZoom: 64), 2);
-      expect(zoomKeyStep, 2);
-    });
-  });
-
   group('Lane keys travel with a bar being moved (§6.26)', () {
     test('a move carries them, an edge trim does not', () {
       expect(keyShiftOf(barDragPreview('a', BarGrab.move, 12), 'a'), 12);

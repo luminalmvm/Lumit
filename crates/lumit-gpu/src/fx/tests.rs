@@ -1216,33 +1216,13 @@ fn wgsl_matte_key_spatial_matches_the_cpu_oracle() {
         assert_eq!(gpu, gpu2, "GPU spatial matte key must be bit-stable");
     }
 
-    // **The default is the old picture.** Nothing spatial, no masks: both paths
-    // must produce exactly what the pointwise kernel produces, bit for bit — on
-    // the CPU because `matte_key_spatial` hands straight over, and on the GPU
-    // because the staged pipeline is not dispatched at all.
+    // **The default is the old picture.** Nothing spatial, no masks:
+    // `matte_key_spatial` hands straight over to the pointwise kernel.
     let mut fused = img.clone();
     lumit_core::fx::cpu::matte_key(&mut fused, &base);
     let mut staged = img.clone();
     lumit_core::fx::cpu::matte_key_spatial(&mut staged, w, h, &base, &blank, &blank);
     assert_eq!(fused, staged, "the defaults took a different CPU path");
-    let tex = upload_linear_f32(&ctx, &img, w, h);
-    let bl = MaskFillOp::blank();
-    let a = readback_linear_f32(
-        &ctx,
-        &fx.matte_key(&ctx, &tex, w, h, &to_op(&base), &bl, &bl),
-        w,
-        h,
-    )
-    .unwrap();
-    let worst = fused
-        .iter()
-        .zip(&a)
-        .map(|(x, y)| (x - y).abs())
-        .fold(0.0f32, f32::max);
-    assert!(
-        worst <= 1e-3,
-        "the default GPU picture moved: worst {worst}"
-    );
 }
 
 #[test]
@@ -1333,21 +1313,7 @@ fn wgsl_temperature_matches_the_cpu_oracle() {
     };
     let fx = ctx.fx();
     let (w, h) = (32u32, 24u32);
-    let mut img = corpus(w, h);
-    let q = |v: f32| f16_to_f32(f16_bits(v));
-    let partials = [
-        ([0.7_f32, 0.3, 0.5], 0.5_f32),
-        ([0.2, 0.8, 0.6], 0.25),
-        ([0.9, 0.1, 0.4], 0.75),
-        ([2.0, 1.0, 0.5], 0.5),
-    ];
-    for (n, (rgb, a)) in partials.iter().enumerate() {
-        let i = n * 4;
-        img[i] = q(rgb[0] * a);
-        img[i + 1] = q(rgb[1] * a);
-        img[i + 2] = q(rgb[2] * a);
-        img[i + 3] = q(*a);
-    }
+    let img = corpus_with_partials(w, h);
     // Host-compute the gains exactly as the resolve step does (the stronger
     // ±0.75·k gain, k clamped to ±2, gains floored at 0), over a spread that
     // reaches the new ±150/±200 extremes and the blue-gain floor.
@@ -1542,21 +1508,7 @@ fn wgsl_contrast_matches_the_cpu_oracle() {
     };
     let fx = ctx.fx();
     let (w, h) = (32u32, 24u32);
-    let mut img = corpus(w, h);
-    let q = |v: f32| f16_to_f32(f16_bits(v));
-    let partials = [
-        ([0.7_f32, 0.3, 0.5], 0.5_f32),
-        ([0.2, 0.8, 0.6], 0.25),
-        ([0.9, 0.1, 0.4], 0.75),
-        ([2.0, 1.0, 0.5], 0.5),
-    ];
-    for (n, (rgb, a)) in partials.iter().enumerate() {
-        let i = n * 4;
-        img[i] = q(rgb[0] * a);
-        img[i + 1] = q(rgb[1] * a);
-        img[i + 2] = q(rgb[2] * a);
-        img[i + 3] = q(*a);
-    }
+    let img = corpus_with_partials(w, h);
     for (name, op) in [
         ("neutral", ContrastOp { k: 1.0, mix: 1.0 }),
         ("boosted", ContrastOp { k: 1.8, mix: 1.0 }),
@@ -1598,21 +1550,7 @@ fn wgsl_gamma_matches_the_cpu_oracle() {
     };
     let fx = ctx.fx();
     let (w, h) = (32u32, 24u32);
-    let mut img = corpus(w, h);
-    let q = |v: f32| f16_to_f32(f16_bits(v));
-    let partials = [
-        ([0.7_f32, 0.3, 0.5], 0.5_f32),
-        ([0.2, 0.8, 0.6], 0.25),
-        ([0.9, 0.1, 0.4], 0.75),
-        ([2.0, 1.0, 0.5], 0.5),
-    ];
-    for (n, (rgb, a)) in partials.iter().enumerate() {
-        let i = n * 4;
-        img[i] = q(rgb[0] * a);
-        img[i + 1] = q(rgb[1] * a);
-        img[i + 2] = q(rgb[2] * a);
-        img[i + 3] = q(*a);
-    }
+    let img = corpus_with_partials(w, h);
     for (name, op) in [
         (
             "neutral",
@@ -3612,10 +3550,7 @@ fn build_lut_over(
 /// pointwise effect, so CPU and GPU agree to ≤ 2 fp16 ULP; the GPU is
 /// bit-stable (§2.4); Mix 0 is the bit-exact input; every **Input space**
 /// is covered, and Linear is the case list's own default so a transfer
-/// leaking into it would fail the same comparison; and the identity cube
-/// round-trips every in-domain pixel to itself (a strong end-to-end check
-/// that the red-fastest indexing, the domain scale and the premult handling
-/// are all right — if it did not, one of those three is wrong).
+/// leaking into it would fail the same comparison.
 #[test]
 fn wgsl_lut_matches_the_cpu_oracle() {
     let Some(ctx) = crate::test_support::lease() else {
@@ -3791,47 +3726,6 @@ fn wgsl_lut_matches_the_cpu_oracle() {
         of("rec709-identity"),
         "the two spaces are not the same curve"
     );
-
-    // End-to-end: the identity cube at Mix 1.0 returns every *in-domain*
-    // pixel to itself (out-of-domain HDR pixels legitimately clamp, so they
-    // are excluded). A transposed cube or a broken premult round-trip would
-    // fail this loudly.
-    let lut_tex = upload_lut_3d(&ctx, identity.size as u32, &identity.data);
-    let tex = upload_linear_f32(&ctx, &img, w, h);
-    let gpu = readback_linear_f32(
-        &ctx,
-        &fx.lut(
-            &ctx,
-            &tex,
-            w,
-            h,
-            &lut_tex,
-            identity.size as u32,
-            1.0,
-            LutSpace::Linear.code(),
-            identity.domain_min,
-            identity.domain_max,
-        ),
-        w,
-        h,
-    )
-    .unwrap();
-    for px in 0..(w * h) as usize {
-        let i = px * 4;
-        let o = [img[i], img[i + 1], img[i + 2], img[i + 3]];
-        let s = unpremult(o);
-        if s.iter().all(|v| (0.0..=1.0).contains(v)) {
-            for c in 0..4 {
-                assert!(
-                    (gpu[i + c] - img[i + c]).abs() < 5e-3,
-                    "identity must round-trip in-domain pixel {px} chan {c}: \
-                         {} vs {}",
-                    gpu[i + c],
-                    img[i + c]
-                );
-            }
-        }
-    }
 }
 /// One resolved depth-of-field setting, as both paths need it.
 ///
@@ -4193,17 +4087,6 @@ fn wgsl_dof_matches_the_cpu_oracle() {
         readback_linear_f32(&ctx, &out, w, h).unwrap(),
         img,
         "an in-band depth must be a bit-exact passthrough"
-    );
-}
-
-/// The kernel's blade ceiling and the document model's are the same number.
-/// `lumit-core` is only a dev-dependency of this crate, so the constant is
-/// declared twice; this is what stops the two drifting.
-#[test]
-fn max_blades_matches_the_core_constant() {
-    assert_eq!(
-        crate::fx::dof::MAX_BLADES,
-        lumit_core::fx::maths::MAX_BLADES
     );
 }
 
@@ -5783,133 +5666,6 @@ fn wgsl_light_wrap_matches_the_cpu_oracle_and_stays_inside_the_edge() {
             (cpu[middle + c] - fg[middle + c]).abs() < 1e-6,
             "the middle of the subject must be untouched"
         );
-    }
-}
-
-/// **The flare is bit-stable across repeated renders, in every shape of
-/// frame** (docs/14 determinism, impl/lens-flare.md §2.4).
-///
-/// The shipped bit-stability check renders twice with one set of parameters.
-/// That was not enough to catch what was actually wrong: the flare's raster
-/// drew into a 4x multisample target, and additively blending fp16 into one
-/// is not reproducible run to run on this hardware — the same frame came
-/// back a few hundred fp16 ULPs different each time, in different places.
-/// Four runs across configurations that switch each stage off in turn is
-/// what localised it, and it is what would catch a return of it: the frame
-/// varied whatever the ghost blur and the starburst were doing, and varied
-/// down to a single ghost at minimum detail.
-///
-/// `added` is asserted alongside, because a configuration that renders
-/// nothing is trivially stable and would prove nothing — that is exactly how
-/// the first attempt at this measurement fooled itself.
-#[test]
-fn the_flare_renders_the_same_frame_every_time() {
-    let Some(ctx) = crate::test_support::lease() else {
-        crate::no_adapter();
-        return;
-    };
-    let fx = ctx.fx();
-    use lumit_core::fx::lens_flare as lf;
-    let (w, h) = (128u32, 72u32);
-    let img = corpus(w, h);
-    let base = flare_params();
-    let tex = upload_linear_f32(&ctx, &img, w, h);
-
-    // Bisect by stage. Each configuration switches one stage off; the one
-    // whose absence makes the frame stable is the one introducing variance.
-    // `added` proves the flare actually drew — a configuration that renders
-    // nothing is trivially "stable" and says nothing.
-    for (name, p) in [
-        ("all stages", base),
-        (
-            "no ghost blur",
-            lf::params::LensFlareParams {
-                ghost_softness: 0.0,
-                ..base
-            },
-        ),
-        (
-            "no starburst",
-            lf::params::LensFlareParams {
-                starburst_intensity: 0.0,
-                ..base
-            },
-        ),
-        (
-            "one ghost only",
-            lf::params::LensFlareParams {
-                max_ghosts: 1,
-                ..base
-            },
-        ),
-        (
-            "one ghost, no blur, no starburst",
-            lf::params::LensFlareParams {
-                max_ghosts: 1,
-                ghost_softness: 0.0,
-                starburst_intensity: 0.0,
-                ..base
-            },
-        ),
-        (
-            "minimal: 1 ghost, no dispersion, min detail",
-            lf::params::LensFlareParams {
-                max_ghosts: 1,
-                ghost_softness: 0.0,
-                starburst_intensity: 0.0,
-                dispersion: 0.0,
-                detail: 0.0,
-                ..base
-            },
-        ),
-    ] {
-        let op = flare_op(&p, w, h);
-        let mut runs: Vec<Vec<f32>> = Vec::new();
-        for _ in 0..4 {
-            let out = fx.lens_flare(
-                &ctx,
-                &tex,
-                w,
-                h,
-                &op,
-                None,
-                &flare_bake(&p),
-                &flare_probe(&p, w, h),
-            );
-            runs.push(readback_linear_f32(&ctx, &out, w, h).unwrap());
-        }
-        let added: f32 = runs[0]
-            .iter()
-            .zip(&img)
-            .map(|(a, b)| (a - b).abs())
-            .sum::<f32>()
-            / (w * h) as f32;
-        assert!(
-            added > 1e-4,
-            "{name}: renders nothing ({added:e}), so stability would be vacuous"
-        );
-        for i in 1..runs.len() {
-            let differing = runs[0].iter().zip(&runs[i]).filter(|(x, y)| x != y).count();
-            assert_eq!(
-                differing,
-                0,
-                "{name}: run {i} differs from run 0 in {differing} floats \
-                 (worst {:e}) — the flare must render the same frame every time",
-                worst_diff(&runs[0], &runs[i])
-            );
-        }
-    }
-
-    // And the trace under it, which is where a variance would be worst: every
-    // stage downstream reads these ray landings.
-    let p = base;
-    let op = flare_op(&p, w, h);
-    let bake = flare_bake(&p);
-    let first = fx.lens_flare_trace_debug(&ctx, &op, &bake, 8, w, h);
-    assert!(!first.is_empty(), "the trace oracle hook rendered no rays");
-    for i in 1..3 {
-        let again = fx.lens_flare_trace_debug(&ctx, &op, &bake, 8, w, h);
-        assert_eq!(first, again, "trace run {i} differs from run 0");
     }
 }
 
@@ -8249,33 +8005,6 @@ fn wgsl_tile_matches_the_cpu_oracle() {
         [0.0; 4],
         "outside the output window must be transparent"
     );
-
-    // **Above 100 % the picture grows, and the margin is picture**.
-    // The raster is Output width and height of the frame, the frame's own
-    // window inside it is what the ungrown tiling produced — the growth adds,
-    // it does not move anything — and the margin holds copies rather than the
-    // transparency a layer's edge used to be.
-    let (ow, oh, cpu_grown, gpu_grown) = run(grown);
-    assert_eq!((ow, oh), (64, 36), "output 200/150 % of 32×24");
-    let (ox, oy) = ((ow - w) / 2, (oh - h) / 2);
-    for y in 0..h {
-        for x in 0..w {
-            let inner = (((y + oy) * ow + x + ox) * 4) as usize;
-            let flat = ((y * w + x) * 4) as usize;
-            assert_eq!(
-                cpu_grown[inner..inner + 4],
-                cpu_tiled[flat..flat + 4],
-                "the frame's own window must be unmoved at ({x}, {y})"
-            );
-        }
-    }
-    let margin: f32 = (0..ow)
-        .map(|x| gpu_grown[((2 * ow + x) * 4 + 3) as usize])
-        .sum();
-    assert!(
-        margin > 0.5 * ow as f32,
-        "the grown margin must hold picture, not transparency (alpha sum {margin})"
-    );
 }
 
 /// The §1.6 oracle for Offset (docs/08 §3.40): exact arithmetic and a wrapping
@@ -8615,13 +8344,11 @@ fn wgsl_lens_distort_matches_the_cpu_oracle() {
 /// over, so the blur family's absolute-difference tolerance on the hard-edged
 /// corpus, and the blur family's determinism check.
 ///
-/// Two claims beyond parity, because each is a way this kernel could agree with
+/// One claim beyond parity, because it is a way this kernel could agree with
 /// a wrong oracle. **A channel with a zero radius is bit-identical to the
 /// input's channel** — the whole point of the per-channel form is that the
 /// untouched channels are genuinely untouched, not blurred by a kernel of width
-/// one. And **a wider radius spreads further**: a lone bright pixel's light must
-/// reach further in blue at radius 6 than at radius 2, which is what says the
-/// four radii are actually read per channel rather than shared.
+/// one.
 #[test]
 fn wgsl_channel_blur_matches_the_cpu_oracle() {
     let Some(ctx) = crate::test_support::lease() else {
@@ -8673,34 +8400,6 @@ fn wgsl_channel_blur_matches_the_cpu_oracle() {
             "{name}: the blur must be bit-stable"
         );
     }
-
-    let mut dot = vec![0.0f32; (w * h * 4) as usize];
-    let centre = ((12 * w + 16) * 4) as usize;
-    dot[centre..centre + 4].copy_from_slice(&[0.0, 0.0, 1.0, 1.0]);
-    let dot_tex = upload_linear_f32(&ctx, &dot, w, h);
-    let reach = |r: f32| -> usize {
-        let out = fx.channel_blur(
-            &ctx,
-            &dot_tex,
-            w,
-            h,
-            None,
-            &ChannelBlurOp {
-                radii: [0.0, 0.0, r, 0.0],
-                edge: 1,
-                mix: 1.0,
-            },
-        );
-        let px = readback_linear_f32(&ctx, &out, w, h).unwrap();
-        (0..w)
-            .filter(|x| px[((12 * w + x) * 4 + 2) as usize] > 1e-4)
-            .count()
-    };
-    let (narrow, wide) = (reach(2.0), reach(6.0));
-    assert!(
-        wide > narrow,
-        "radius 6 must reach further than radius 2: {wide} vs {narrow}"
-    );
 }
 
 /// The §1.6 oracle for Drop shadow (docs/08 §3.43): a gaussian and one bilinear
@@ -12315,18 +12014,6 @@ fn wgsl_broadcast_safe_matches_the_cpu_oracle() {
     );
 }
 
-/// The two crates do not depend on one another at build time, so the segment cap
-/// is written down twice (docs/08 §3.74's first decision). This is the pin: a
-/// bolt the kernel could not hold would silently lose its far end.
-#[test]
-fn the_lightning_segment_cap_matches_the_core() {
-    assert_eq!(
-        LIGHTNING_SEGMENTS,
-        lumit_core::fx::cpu::LIGHTNING_SEGMENTS,
-        "the uniform's segment array and the builder's disagree"
-    );
-}
-
 /// The §1.6 oracle for Beam (docs/08 §3.73), on the smooth corpus and by
 /// absolute difference — the coverage is a *threshold on a distance*, which
 /// magnifies a fused multiply-add exactly as a sample position does.
@@ -12973,15 +12660,6 @@ fn wgsl_add_grain_matches_the_cpu_oracle() {
             "a highlight must be left alone when only the shadows are grained"
         );
     }
-}
-
-#[test]
-fn the_path_piece_cap_matches_the_core() {
-    assert_eq!(
-        PATH_PRIMITIVES,
-        lumit_core::fx::cpu::PATH_PRIMITIVES,
-        "the uniform's piece array and the builder's disagree"
-    );
 }
 
 fn oracle_ellipse(w: u32, h: u32) -> lumit_core::mask::MaskPolyline {

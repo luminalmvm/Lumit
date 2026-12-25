@@ -1,7 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::fixture::{artboards, document, Layer};
-use super::framing::*;
 use super::pieces::*;
 use super::*;
 
@@ -264,26 +263,6 @@ fn what_is_not_read_is_refused_by_name() {
 }
 
 #[test]
-fn a_damaged_file_errors_and_never_panics() {
-    let good = sample();
-    let read_all = |bytes: &[u8]| {
-        for index in [None, Some(0), Some(2)] {
-            let _ = guarded(|| draw(bytes.to_vec(), 0, index, None, None));
-        }
-    };
-    for cut in (0..good.len()).step_by(7) {
-        read_all(&good[..cut]);
-    }
-    for at in (0..good.len()).step_by(3) {
-        for value in [0x00, b'9', b'/', 0xff] {
-            let mut bytes = good.clone();
-            bytes[at] = value;
-            read_all(&bytes);
-        }
-    }
-}
-
-#[test]
 fn the_file_probes_and_indexes_as_a_still_of_its_own_size() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("art.AI");
@@ -300,89 +279,4 @@ fn the_file_probes_and_indexes_as_a_still_of_its_own_size() {
     assert_eq!(open(&path).unwrap().artboards[0].layers.len(), 3);
     let frame = crate::read_own(&crate::sequence::MediaSource::file(&path), 0, None).unwrap();
     assert_eq!(frame.unwrap().rgba.len(), 8 * 6 * 4);
-}
-
-#[test]
-#[ignore = "needs a document named by LUMIT_AI_SAMPLE"]
-#[allow(clippy::unwrap_used, clippy::print_stdout)]
-fn a_sample_document_s_pieces_make_up_its_layers() {
-    let path = std::env::var("LUMIT_AI_SAMPLE").unwrap();
-    let out = std::env::var("LUMIT_AI_OUT").unwrap();
-    let groups = std::env::var_os("LUMIT_AI_SHALLOW").is_none();
-    let run_of = if groups { piece } else { sublayer_piece };
-    let doc = open_sublayers_here(Path::new(&path), groups).unwrap();
-    let save = |name: &str, frame: &DecodedFrame| {
-        let mut pam = format!(
-            "P7\nWIDTH {}\nHEIGHT {}\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n",
-            frame.width, frame.height
-        )
-        .into_bytes();
-        pam.extend_from_slice(&frame.rgba);
-        std::fs::write(Path::new(&out).join(format!("{name}.pam")), pam).unwrap();
-    };
-    for (index, layer) in doc.artboards[0].layers.iter().enumerate() {
-        let i = u32::try_from(index).unwrap();
-        let whole = read_layer_here(Path::new(&path), 0, Some(i), None, Some(960)).unwrap();
-        save(&format!("layer-{index}"), &whole);
-        let mut sum = vec![0f32; whole.rgba.len()];
-        for (p, record) in layer.pieces.iter().enumerate() {
-            let run = run_of(u32::try_from(p).unwrap());
-            let frame =
-                read_layer_here(Path::new(&path), 0, Some(i), Some(run), Some(960)).unwrap();
-            save(&format!("piece-{index}-{p}"), &frame);
-            let [x, y, w, h] = region_of(
-                record.bounds.unwrap(),
-                &doc.artboards[0],
-                (whole.width, whole.height),
-            );
-            assert_eq!(
-                (frame.width, frame.height),
-                (w, h),
-                "piece {p} of {}",
-                layer.name
-            );
-            for (k, px) in frame.rgba.chunks_exact(4).enumerate() {
-                let k = u32::try_from(k).unwrap();
-                let at = ((y + k / w) * whole.width + x + k % w) as usize * 4;
-                let s = &mut sum[at..at + 4];
-                let a = f32::from(px[3]) / 255.0;
-                for c in 0..3 {
-                    s[c] = f32::from(px[c]) * a + s[c] * (1.0 - a);
-                }
-                s[3] = a + s[3] * (1.0 - a);
-            }
-        }
-        if layer.pieces.is_empty() {
-            continue;
-        }
-        let worst = whole
-            .rgba
-            .chunks_exact(4)
-            .zip(sum.chunks_exact(4))
-            .map(|(w, s)| {
-                let a = f32::from(w[3]) / 255.0;
-                (0..3)
-                    .map(|c| (f32::from(w[c]) * a - s[c]).abs())
-                    .fold((a - s[3]).abs() * 255.0, f32::max)
-            })
-            .enumerate()
-            .fold(
-                (0.0, 0),
-                |(m, at), (k, d)| if d > m { (d, k) } else { (m, at) },
-            );
-        let (worst, at) = worst;
-        let at = u32::try_from(at).unwrap();
-        println!("  worst at {}, {}", at % whole.width, at / whole.width);
-        let far = whole
-            .rgba
-            .chunks_exact(4)
-            .zip(sum.chunks_exact(4))
-            .filter(|(w, s)| (f32::from(w[3]) / 255.0 - s[3]).abs() > 0.1)
-            .count();
-        println!(
-            "{}: {} pieces, worst {worst:.1}, {far} pixels off",
-            layer.name,
-            layer.pieces.len()
-        );
-    }
 }

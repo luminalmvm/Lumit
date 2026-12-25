@@ -5,6 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use lumit_core::anim::Property;
+use lumit_core::edits::{base_layer, new_comp_ops, CompSettings};
 use lumit_core::fx::builtins::instantiate;
 use lumit_core::fx::effects::particulate::Particulate;
 use lumit_core::fx::noise::hash01;
@@ -15,10 +16,10 @@ use lumit_core::fx::points::{
 };
 use lumit_core::fx::registry::EffectMetadata;
 use lumit_core::model::{
-    Composition, Document, EffectValue, Layer, LayerKind, LinearColour, ProjectItem, SolidDef,
-    Switches, TransformGroup,
+    Document, EffectValue, LayerKind, LinearColour, ProjectItem, SolidDef, TransformGroup,
 };
-use lumit_core::time::{CompTime, Duration, FrameRate, Rational};
+use lumit_core::ops::apply;
+use lumit_core::time::FrameRate;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -134,11 +135,8 @@ fn walk(rows: &Particulate, dt: f64) -> Vec<Part> {
                 let (mut to, mut vel) = integrate(q.at, v0, &p.forces, h);
                 // == the floor in `sim_first` and `sim_move`, Bounce with no friction.
                 if q.at[1] < FLOOR && to[1] >= FLOOR {
-                    let s = (FLOOR - q.at[1]) / (to[1] - q.at[1]);
                     let rest = (to[1] - FLOOR) * phys.keep;
-                    let on: V = std::array::from_fn(|k| q.at[k] + (to[k] - q.at[k]) * s);
                     to = [to[0], FLOOR - 1e-3 - rest, to[2]];
-                    let _ = on;
                     vel[1] = -vel[1] * phys.keep;
                 }
                 (q.at, q.vel, q.age) = (to, vel, age);
@@ -170,46 +168,6 @@ fn walk(rows: &Particulate, dt: f64) -> Vec<Part> {
         ledger.advance(rows.emitter.emit_rate, &steady);
     }
     parts
-}
-
-fn layer(def: Uuid) -> Layer {
-    Layer {
-        graph: Default::default(),
-        markers: Vec::new(),
-        id: Uuid::now_v7(),
-        name: "Particles".into(),
-        kind: LayerKind::Solid { def },
-        in_point: CompTime(Rational::ZERO),
-        out_point: CompTime(Rational::new(30, 1).unwrap()),
-        start_offset: CompTime(Rational::ZERO),
-        transform: TransformGroup::default(),
-        matte: None,
-        parent: None,
-        label: 2,
-        volume_db: Property::zero(),
-        pan: Property::zero(),
-        audio_only: false,
-        audio_streams: Default::default(),
-        adjustment: false,
-        pitch_follows_speed: false,
-        audio_routes: Default::default(),
-        audio_gain_db: 0.0,
-        automation: Default::default(),
-        duck: None,
-        retime: None,
-        interpolation: Default::default(),
-        parked_flow: None,
-        grade_versions: None,
-        graph_inputs: None,
-        blend: Default::default(),
-        masks: Vec::new(),
-        paint: Vec::new(),
-        puppet: None,
-        effects: Vec::new(),
-        styles: Vec::new(),
-        switches: Switches::default(),
-        extra: serde_json::Map::new(),
-    }
 }
 
 #[test]
@@ -262,35 +220,24 @@ fn the_card_walks_where_the_reference_walks() {
         height: 1080,
         extra: serde_json::Map::new(),
     }));
-    let mut host = layer(def);
+    let settings = CompSettings {
+        frame_rate: FrameRate::new(FPS, 1).unwrap(),
+        ..CompSettings::default()
+    };
+    let (id, ops) = new_comp_ops(&doc, settings, None);
+    for op in &ops {
+        apply(&mut doc, op).unwrap();
+    }
+    let comp = doc.comp_mut(id).unwrap();
+    let mut host = base_layer(
+        "Particles".into(),
+        LayerKind::Solid { def },
+        comp.duration.0,
+        TransformGroup::default(),
+    );
     let host_id = host.id;
     host.effects = vec![e];
-    let comp = Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        blending: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: Uuid::now_v7(),
-        name: "Sim".into(),
-        width: 1920,
-        height: 1080,
-        frame_rate: FrameRate::new(FPS, 1).unwrap(),
-        duration: Duration(Rational::new(30, 1).unwrap()),
-        background: LinearColour::BLACK,
-        work_area: None,
-        layers: vec![host],
-        markers: Vec::new(),
-        motion_blur: Default::default(),
-        extra: serde_json::Map::new(),
-    };
-    let id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp.into()));
+    comp.layers.push(host);
     let doc = Arc::new(doc);
     let Some(card) = lumit_render::sim::state_after(&doc, id, host_id, effect, FRAMES) else {
         return;

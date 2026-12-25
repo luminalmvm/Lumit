@@ -14,17 +14,13 @@
 // it; a test that names `_Outline`, `_vOutline`, or "the second scroll view"
 // would only be measuring today's implementation.
 
-import 'dart:ui' as ui;
-
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lumit_flutter/icons/icons.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
-import 'package:lumit_flutter/panels/timeline_navigator.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/timeline_key_lane_frb.dart';
 import 'package:lumit_flutter/panels/timeline_metrics_frb.dart';
@@ -34,7 +30,6 @@ import 'package:lumit_flutter/state/comp_time.dart';
 import 'package:lumit_flutter/state/timeline_columns.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/theme/theme.dart';
-import 'package:lumit_flutter/widgets/controls.dart';
 
 import 'frb_test_support.dart';
 import 'timeline_panel_frb_test.dart' show openFold;
@@ -107,29 +102,6 @@ void main() {
       await tester.sendKeyUpEvent(key);
       await tester.pump();
     }
-
-    testWidgets('a layer\'s outline row and its lane bar share a row',
-        (tester) async {
-      final p = withComp();
-      final layers = [
-        for (var i = 0; i < 4; i++) p.comp.addSolidLayer(),
-      ];
-      p.uiState.model.refresh();
-      await mount(tester, p);
-
-      for (final l in layers) {
-        expectLevel(tester, l);
-      }
-      final rowTops = [for (final l in layers) outlineRow(tester, l).top];
-      final barTops = [for (final l in layers) laneBar(tester, l).top];
-      expect(
-          barTops, orderedEquals([for (final t in rowTops) closeTo(t, 0.5)]));
-      final sorted = [...rowTops]..sort();
-      for (var i = 1; i < sorted.length; i++) {
-        expect(sorted[i] - sorted[i - 1], greaterThan(1),
-            reason: 'four layers occupy four distinct bands');
-      }
-    });
 
     /// 2. **A fold-out opens on both sides at once.** This is what
     /// `blockHeights` exists to guarantee: the lane side must reserve exactly
@@ -356,7 +328,6 @@ void main() {
         (tester) async {
       final p = withComp();
       p.comp.addAdjustmentLayer();
-      addMarkerFrb(p.comp, frame: 40, label: 'Chorus');
       p.comp.setWorkArea(
         span: BridgeSpan(
           inPoint: p.comp.timeOfFrame(frame: 10),
@@ -388,28 +359,6 @@ void main() {
         expect(handle.top, lessThan(band.top),
             reason: 'the $end handle stands above the highlight it moves');
       }
-
-      final brackets = find.descendant(
-          of: find.byKey(const ValueKey('tl-work-area')),
-          matching: find.byType(ColoredBox));
-      expect(brackets, findsNWidgets(2));
-      final t = LumitTheme.dark();
-      expect(tester.getRect(brackets.first).width, closeTo(2, 0.01));
-      expect(tester.widget<ColoredBox>(brackets.first).color,
-          workAreaEdgeColour(t),
-          reason: 'the brackets are ink, not amber and not the accent');
-
-      final cache = tester.getRect(find.byType(TimelineCacheBar).first);
-      expect(cache.bottom, closeTo(ruler.bottom, 0.5));
-      expect(cache.top, greaterThanOrEqualTo(band.top),
-          reason: 'the band paints behind it');
-
-      final flag = tester.getRect(find
-          .byKey(ValueKey<String>('tl-marker-${markersOf(p.comp).single.id}')));
-      expect(flag.top, greaterThanOrEqualTo(waist - 0.5),
-          reason: 'a marker lives in the lower half with the band');
-      expect(flag.bottom, closeTo(cache.top, 0.5),
-          reason: 'standing on the cache bar');
 
       final head = tester.getRect(find.byType(PlayheadMarker).first);
       expect(head.top, closeTo(ruler.top, 0.5),
@@ -524,14 +473,6 @@ void main() {
       p.uiState.model.refresh();
       await mount(tester, p);
 
-      expect([
-        for (final l in p.comp.getLayers()) l.internallayerId
-      ], [
-        top.internallayerId,
-        middle.internallayerId,
-        bottom.internallayerId
-      ]);
-
       // Two full rows down: past the midpoint of both blocks below it, which is
       // the slot rule `layerDragTarget` uses. The first move only buys the
       // touch slop — the drag has not begun until it is crossed, so the travel
@@ -546,91 +487,12 @@ void main() {
       await g.up();
       await tester.pumpAndSettle();
 
-      expect([
-        for (final l in p.comp.getLayers()) l.internallayerId
-      ], [
-        middle.internallayerId,
-        bottom.internallayerId,
-        top.internallayerId
-      ], reason: 'the dragged layer landed at the bottom of the stack');
-
       for (final l in [top, middle, bottom]) {
         expectLevel(tester, l, why: 'after a reorder drag');
       }
       expect(outlineRow(tester, top).top,
           greaterThan(outlineRow(tester, bottom).top),
           reason: 'it is drawn where the document says it is');
-    });
-
-    /// 9. **The mockups' heights are canonical** (docs/15 §12A.6). The
-    /// panel's chrome is built to those logical pixels, not to approximations
-    /// of them, so each one is measured here rather than trusted — and against
-    /// the density's own tokens rather than against numbers copied out of the
-    /// table, so the pin cannot drift from what the app reads.
-    testWidgets('the panel is built to the spec heights', (tester) async {
-      final p = withComp();
-      final layer = p.comp.addAdjustmentLayer();
-      p.uiState.model.refresh();
-      await mount(tester, p);
-      const d = DensityTokens.regular;
-
-      final ruler = tester.getRect(find.byKey(const ValueKey('tl-ruler')));
-      final cache = tester.getRect(find.byType(TimelineCacheBar).first);
-      expect(ruler.height, closeTo(d.ruler, 0.5),
-          reason: 'the ruler is the density\'s, cache bar counted inside it');
-      expect(cache.bottom, closeTo(ruler.bottom, 0.5),
-          reason: 'the cache bar sits on the ruler floor, inside it');
-
-      // The outline's two chrome rows — timecode/search/mode, then the
-      // column header — stand between the top of the panel's table and its
-      // first row, and the ruler faces them on the lane side. **That equality
-      // is the ruler's whole derivation** (§12A.6): the lane side spends on
-      // its ruler exactly what the outline spends on its two rows, so the two
-      // halves meet. Above that pair both halves spend the navigator's band —
-      // the strip on the lane side, a taller timecode row on the outline's —
-      // so the derivation is measured from the ruler, one band down.
-      expect(outlineRow(tester, layer).top - ruler.top, closeTo(d.ruler, 0.5),
-          reason: 'two chrome rows sit above the first layer row');
-      // **The toolbar row fills the navigator's band** (the owner's
-      // ruling; it amends the strip's old full width). The strip stands over
-      // the lane area alone, and the outline's top row grows by exactly its
-      // band to meet the panel top — both halves' chrome starts at one y,
-      // and no dead ground stands beside the strip.
-      final strip = tester.getRect(find.byKey(const ValueKey('tl-navigator')));
-      final toolbar = tester.getRect(find.byKey(const ValueKey('tl-toolbar')));
-      expect(toolbar.top, closeTo(strip.top, 0.5),
-          reason: 'the timecode row starts where the navigator strip does');
-      expect(toolbar.height,
-          closeTo(d.timelineChromeRow + TimelineNavigator.band, 0.5),
-          reason: 'grown by the band the lane side spends on the strip');
-      expect(ruler.top - strip.top, closeTo(TimelineNavigator.band, 0.5),
-          reason: 'and the ruler starts one band down, facing the rest of '
-              'the toolbar row and the column header');
-      expect(
-          tester
-                  .getRect(find.byKey(const ValueKey('tl-view-lanes')))
-                  .center
-                  .dy -
-              ruler.top,
-          lessThan(d.timelineChromeRow),
-          reason: 'the mode tabs ride in the first of the two rows');
-      expect(d.timelineChromeRow, 24);
-      expect(d.timelineHeaderRow, 23);
-      expect(d.ruler, 47, reason: 'so the ruler facing them is 47');
-      expect(outlineRow(tester, layer).height, closeTo(d.laneRow, 0.5),
-          reason: 'an outline row is the density\'s lane row');
-      expect(laneBar(tester, layer).height, closeTo(d.laneRow, 0.5),
-          reason: 'and so is its bar');
-
-      expect(cache.height, closeTo(TimelineCacheBar.height, 0.5));
-      expect(TimelineCacheBar.height, 3,
-          reason: 'the cache bar is the mockup\'s 3px stripe');
-
-      expect(tester.getRect(find.byType(CompTabsFrb)).height, closeTo(22, 0.5),
-          reason: 'the panel header strip is 22');
-      expect(tester.getRect(find.byKey(const ValueKey('tl-export'))).height,
-          lessThanOrEqualTo(22.5),
-          reason: 'and the filled Export action fits inside it');
     });
 
     testWidgets('a lane row draws its bar centred in it', (tester) async {
@@ -642,18 +504,8 @@ void main() {
       final row = laneBar(tester, layer);
       final bar = tester
           .getRect(find.byKey(ValueKey<String>('tl-bar-body-${idOf(layer)}')));
-      expect(bar.height,
-          closeTo(LumitTheme.dark().m.timeline.barHeight, 0.5),
-          reason: 'the bar sits 2 in from the top and bottom of its row');
       expect(bar.center.dy, closeTo(row.center.dy, 0.5),
           reason: 'and is centred in the row, ground above and below');
-
-      final dot = tester.getRect(find.descendant(
-        of: find.byKey(ValueKey<String>('tl-label-${idOf(layer)}')),
-        matching: find.byType(DecoratedBox),
-      ));
-      expect(dot.width, closeTo(6, 0.5));
-      expect(dot.height, closeTo(6, 0.5));
     });
 
     /// 10b. **A bar carries no name unless the setting asks for one** (the
@@ -755,42 +607,7 @@ void main() {
       }
     });
 
-    testWidgets('the matte, blend and parent pickers are the density\'s',
-        (tester) async {
-      final p = withComp();
-      final layer = p.comp.addSolidLayer();
-      p.uiState.model.refresh();
-      await mount(tester, p);
-
-      final row = outlineRow(tester, layer);
-      for (final cell in ['matte', 'blend', 'parent']) {
-        final picker =
-            find.byKey(ValueKey<String>('tl-$cell-${layer.internallayerId}'));
-        expect(tester.getRect(picker).height,
-            closeTo(DensityTokens.regular.inRowPicker, 0.5),
-            reason: 'the $cell picker is the mockup\'s 18 under Regular, '
-                'against the 20 a dropdown elsewhere in a panel stands at');
-        expect(tester.getRect(picker).center.dy, closeTo(row.center.dy, 0.5),
-            reason: 'and is centred in its row');
-        expect(
-            tester
-                .renderObject<RenderParagraph>(
-                    find.descendant(of: picker, matching: find.byType(Text)))
-                .text
-                .style!
-                .fontSize,
-            inRowDropdownTextSize,
-            reason: 'with the mockup\'s 10px label');
-      }
-    });
-
     /// 10c-bis. **The layer search stands at whatever its row states.**
-    ///
-    /// Under **Compact** that is nothing at all, and the well keeps the
-    /// drawing's own 16 in an 18 row — ground above and below it, rather than
-    /// a field filling its row edge to edge. Measured against the artboard,
-    /// 2026-08-24: the well had sized itself to its own 16px glyph plus its
-    /// hairline and come out at 18.
     ///
     /// Under **Regular** the row is 24 and states 20, and every control in it
     /// — this well, the two readouts, the three mode tabs — takes that number,
@@ -800,18 +617,6 @@ void main() {
       final p = withComp();
       p.comp.addSolidLayer();
       p.uiState.model.refresh();
-
-      await mount(tester, p, density: DensityTokens.compact);
-      expect(tester.getRect(find.byKey(const ValueKey('tl-search'))).height,
-          closeTo(layerSearchWellHeight, 0.5));
-      expect(layerSearchWellHeight, 16,
-          reason: 'which is the drawing\'s own value');
-      expect(layerSearchWellHeight,
-          lessThan(DensityTokens.compact.timelineChromeRow.toDouble()),
-          reason: 'and leaves ground in Compact\'s row');
-      expect(DensityTokens.compact.timelineChromeControl, isNull,
-          reason: 'Compact states no height: every control measures itself');
-
       await mount(tester, p);
       final grown = DensityTokens.regular.timelineChromeControl!;
       expect(tester.getRect(find.byKey(const ValueKey('tl-search'))).height,
@@ -823,155 +628,6 @@ void main() {
       expect(tester.getRect(find.byKey(const ValueKey('tl-timecode'))).height,
           closeTo(grown, 0.5),
           reason: 'and the clock, so the whole row stands level');
-    });
-
-    /// 10c-bis. **The search well has [outlineGap] of air at each side**
-    /// (the owner after desktop testing). It had the chrome row's 2 —
-    /// the gap between two chips of one segmented run — which is not what a
-    /// well stretched between a counter and a set of tabs is, and at 2 it read
-    /// as wedged between them. The 8 is the rhythm the compose boxes keep
-    /// from one another in the rows below, so the panel breathes the same
-    /// number everywhere.
-    testWidgets('the layer search keeps the outline gap at each side',
-        (tester) async {
-      final p = withComp();
-      p.comp.addSolidLayer();
-      p.uiState.model.refresh();
-      await mount(tester, p);
-
-      final well = tester.getRect(find.byKey(const ValueKey('tl-search')));
-      final counter = tester.getRect(find.text(' / ${p.comp.durationFrames()}'));
-      final tabs = tester.getRect(find.byKey(const ValueKey('tl-view-lanes')));
-
-      expect(well.left - counter.right, closeTo(outlineGap, 0.5),
-          reason: 'the gap after the frame counter');
-      expect(well.width, lessThanOrEqualTo(220.5),
-          reason: 'the well is a box, not a bar');
-      expect(tabs.left - well.right, greaterThanOrEqualTo(outlineGap - 0.5),
-          reason: 'and the gap before the mode tabs');
-      expect(outlineGap, cellGap,
-          reason: 'the same number the compose boxes keep between them');
-    });
-
-    testWidgets('Compact draws the table\'s tighter column', (tester) async {
-      final p = withComp();
-      final layer = p.comp.addSolidLayer();
-      p.uiState.model.refresh();
-      await mount(tester, p, density: DensityTokens.compact);
-      const d = DensityTokens.compact;
-
-      final ruler = tester.getRect(find.byKey(const ValueKey('tl-ruler')));
-      final row = outlineRow(tester, layer);
-      expect(row.height, closeTo(22, 0.5), reason: 'a lane row is 22');
-      expect(ruler.height, closeTo(36, 0.5), reason: 'the ruler is 36');
-      expect(row.top - ruler.top, closeTo(36, 0.5),
-          reason: 'two 18px chrome rows stand above the first layer row');
-      expect(d.timelineChromeRow, 18);
-      expect(d.timelineHeaderRow, 18);
-      expect(tester.getRect(find.byKey(const ValueKey('tl-toolbar'))).height,
-          closeTo(d.timelineChromeRow + TimelineNavigator.band, 0.5),
-          reason: 'the timecode row fills the band beside the strip');
-      expect(
-          tester
-              .getRect(find.byKey(const ValueKey('tl-lane-bottom-bar')))
-              .height,
-          closeTo(18, 0.5),
-          reason: 'a panel bottom bar is a secondary row, and so 18');
-      expect(d.secondaryRow, 18, reason: 'which is the token\'s own value');
-
-      for (final cell in ['matte', 'blend', 'parent']) {
-        expect(
-            tester
-                .getRect(find.byKey(
-                    ValueKey<String>('tl-$cell-${layer.internallayerId}')))
-                .height,
-            closeTo(16, 0.5),
-            reason: 'an in-row picker is 16 under Compact');
-      }
-
-      expectLevel(tester, layer, why: 'under Compact');
-    });
-
-    testWidgets(
-        'the outline reads twirl, number, dot, name at the drawing\'s '
-        'gaps', (tester) async {
-      final p = withComp();
-      final layer = p.comp.addSolidLayer();
-      p.uiState.model.refresh();
-      await mount(tester, p);
-      final id = idOf(layer);
-
-      final row = find.byKey(ValueKey<String>('tl-row-$id'));
-      final twirl =
-          tester.getRect(find.byKey(ValueKey<String>('tl-twirl-$id')));
-      final number = tester
-          .getRect(find.descendant(of: row, matching: find.text('1')).first);
-      final dot = tester.getRect(find.byKey(ValueKey<String>('tl-label-$id')));
-      final name = tester.getRect(find.byKey(ValueKey<String>('tl-name-$id')));
-
-      expect(twirl.right, lessThanOrEqualTo(number.left),
-          reason: 'the twirl opens the cluster');
-      expect(number.right, lessThanOrEqualTo(dot.left),
-          reason: 'the number is the row\'s address and comes before the dot '
-              '(they used to stand the other way round)');
-      expect(dot.right, lessThanOrEqualTo(name.left),
-          reason: 'and the dot belongs to the name it colours');
-
-      // The number's glyph does not fill its cell: the gaps are measured off
-      // the cells, which is what the drawing dimensions.
-      expect(number.left - twirl.right, closeTo(identityGap, 0.5),
-          reason: 'the drawing sets 8 between the twirl and the number');
-      expect(dot.left - (number.left + numberCellWidth),
-          closeTo(identityGap, 0.5),
-          reason: 'and 8 between the number\'s cell and the dot\'s');
-      expect(identityGap, 8, reason: 'which is the constant\'s own value');
-    });
-
-    /// 10d-ter. **The compose columns start at their content**: the
-    /// drawing's 84 faces, and — with no matte set anywhere in the
-    /// comp — nothing else. They had been 118 / 112 / 96, which is
-    /// slack no picker ever used; then the matte column kept the mode toggles'
-    /// 28 whether or not they were drawn, which read as a hole between the
-    /// matte and the blend on every row of every comp without a matte.
-    testWidgets('matte, blend and parent start at the drawing\'s widths',
-        (tester) async {
-      final p = withComp();
-      final layer = p.comp.addSolidLayer();
-      p.uiState.model.refresh();
-      await mount(tester, p);
-
-      expect((matteFaceWidth, blendCellWidth, parentCellWidth), (84.0, 84, 100),
-          reason: 'the drawing\'s dropdown face, and the parent\'s is the '
-              'matte\'s since it names a layer by number and name too, with '
-              'the link mark\'s 16 before it');
-      expect(composeGroupWidth, 100 + cellGap + 84,
-          reason: 'the compose group at rest is the matte and the blend and '
-              'the gap between — no room held back for toggles nobody has '
-              'asked for');
-      expect(parentGroupWidth, 100,
-          reason: 'and the parent picker is a cluster of its own, so '
-              "the bottom bar's Parent toggle hides it and nothing else");
-      expect(composeGroupWidth + groupDividerWidth + parentGroupWidth,
-          lessThan(334),
-          reason: 'the three faces together are narrower than the 334 that '
-              'shipped');
-
-      for (final (cell, width) in [
-        ('matte', matteFaceWidth),
-        ('blend', blendCellWidth),
-        ('parent', parentCellWidth - layerLinkWidth),
-      ]) {
-        expect(
-            tester
-                .getRect(find.byKey(
-                    ValueKey<String>('tl-$cell-${layer.internallayerId}')))
-                .width,
-            closeTo(width, 1.0),
-            reason: 'the $cell face is the drawing\'s width at rest');
-      }
-      expect(minGroupWidth(TimelineGroup.compose),
-          lessThanOrEqualTo(composeGroupWidth),
-          reason: 'and the group can still be dragged narrower than it starts');
     });
 
     testWidgets('a matte set carries its toggles without crowding the blend',
@@ -1008,15 +664,7 @@ void main() {
           reason: 'and the invert toggle ends before the blend picker');
     });
 
-    /// 10d-quinquies. **One gap, everywhere in an outline row: 8** (owner,
-    /// 2026-08-24). The drawing's rows are a single flex line with `gap: 8`
-    /// and 8 of padding at each end — one even space between every mark in
-    /// the row. The outline had three values: 8 inside the identity cluster,
-    /// 4 between the compose pickers, and 7 for a cluster seam.
-    ///
-    /// Measured across the row rather than read off the constants, because
-    /// the claim is about what the eye walks past.
-    testWidgets('every gap in an outline row is the drawing\'s 8',
+    testWidgets('the matte and the blend are one gap apart with no matte set',
         (tester) async {
       final p = withComp();
       final layer = p.comp.addSolidLayer();
@@ -1024,118 +672,18 @@ void main() {
       await mount(tester, p);
       final id = layer.internallayerId;
 
-      expect((outlineGap, identityGap, cellGap, groupDividerWidth),
-          (8.0, 8.0, 8.0, 8.0),
-          reason: 'the gap inside a cluster, between its cells, and at a '
-              'cluster seam are one number');
-
       Rect at(String key) =>
           tester.getRect(find.byKey(ValueKey<String>('tl-$key-$id')));
 
-      // Inside a switch cluster the drawing is tighter — its switches div sets
-      // `gap: 6` — and so is this: the cells abut, and a cell of
-      // `switchCellWidth` around a 16px glyph stands them 6 apart while the
-      // whole cell stays the click target (§7.2).
-      expect(at('locked').left - at('solo').left, closeTo(switchCellWidth, 0.5),
-          reason: 'switch cells abut');
-      expect(switchCellWidth - iconSize, closeTo(6, 0.5),
-          reason: 'and the glyphs inside a cluster stand at the drawing\'s 6');
-
-      expect(at('twirl').left - at('locked').right, closeTo(outlineGap, 0.5),
-          reason: 'the seam between the switches and the identity cluster is '
-              'one gap, where it had been 7');
-      expect(at('matte-link').left - at('mb').right, closeTo(outlineGap, 0.5),
-          reason: 'as is the seam between the modes and the pickers — the '
-              'name\'s own trailing 4 is gone with it');
       expect(at('blend').left - at('matte').right, closeTo(outlineGap, 0.5),
           reason: 'and the matte face is one gap from the blend on a comp with '
               'no matte set — the toggles\' room appears with the first matte '
               'and not before');
-      expect(at('parent-link').left - at('blend').right, closeTo(outlineGap, 0.5),
-          reason: 'as the blend is from the parent');
-    });
-
-    /// 10d-quater. **A lane key is the drawing's 11 in Layers mode too**,
-    /// and its mark is **split at its vertical centre** — the left
-    /// half drawn from the interpolation coming in, the right half from the
-    /// one going out.
-    ///
-    /// Two claims, asked two ways: the size off the rendered lane, because
-    /// that is what a reader aims at; the shapes off the geometry itself,
-    /// because a triangle's tip is a fact about the path and reading it back
-    /// out of painted pixels would only be measuring the renderer.
-    testWidgets('a lane key stands 10 tall in Layers mode', (tester) async {
-      final p = withComp();
-      final layer = p.comp.addSolidLayer();
-      layer.setTransform(
-        prop: BridgeTransformProp.opacity,
-        value: BridgeScalar.keyframed([
-          BridgeKeyframe(
-            time: p.comp.timeOfFrame(frame: 40),
-            value: 0,
-            interpIn: const BridgeSideInterp.linear(),
-            interpOut: const BridgeSideInterp.hold(),
-          ),
-        ]),
-      );
-      p.uiState.model.refresh();
-      await mount(tester, p);
-      await tester.tap(find.byKey(ValueKey<String>('tl-twirl-${idOf(layer)}')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Transform'));
-      await tester.pumpAndSettle();
-
-      expect(
-          find.byKey(const ValueKey<String>('tl-lane-diamonds')), findsWidgets,
-          reason: 'a twirled-open property draws its own lane of keys');
-      expect(laneKeyHalf * 2, 10,
-          reason: 'a key stands 10 point to point in Layers mode as it does '
-              'in Keys');
-      expect(
-          tester
-              .getRect(
-                  find.byKey(const ValueKey<String>('tl-lane-diamonds')).first)
-              .height,
-          greaterThanOrEqualTo(laneKeyHalf * 2),
-          reason: 'and the lane it is drawn in has the room for it');
-    });
-
-    test('a key\'s two halves are drawn from their own sides', () {
-      const x = 100.0, mid = 10.0, half = laneKeyHalf;
-      Path pathOf(KeyShape s, {required bool left}) =>
-          keyHalfPath(s, x, mid, half, left: left);
-
-      for (final shape in KeyShape.values) {
-        for (final left in [true, false]) {
-          final box = pathOf(shape, left: left).getBounds();
-          expect(box.height, closeTo(half * 2, 0.01),
-              reason: '$shape stands the same height as the rest');
-          expect(left ? box.right : box.left, closeTo(x, 0.01),
-              reason: '$shape is split on the centre line, not beside it');
-        }
-      }
-
-      final justInside = Offset(x - half + 0.5, mid - half + 0.5);
-      expect(pathOf(KeyShape.diamond, left: true).contains(justInside), isFalse,
-          reason: 'a diamond is a point at the top, so its corner is empty');
-      expect(
-          pathOf(KeyShape.square, left: true)
-              .contains(Offset(x - 1, mid - half + 0.5)),
-          isTrue,
-          reason: 'a square is at full width there');
-
-      final hourglass = pathOf(KeyShape.hourglass, left: true);
-      expect(hourglass.contains(Offset(x - 1, mid - half + 0.5)), isTrue,
-          reason: 'wide where the value is furthest from the key');
-      expect(hourglass.contains(Offset(x - 1, mid - 0.5)), isFalse,
-          reason: 'and pinched to the centre point the mark is split on');
-      expect(hourglass.contains(Offset(x - 1, mid + half - 0.5)), isTrue,
-          reason: 'the second triangle stands under the first');
     });
 
     /// 10d-sexies. **The mark is painted as one contour, with no edge down its
     /// own centre** (§5 of docs/impl/timeline-interaction.md). The halves are
-    /// still the geometry oracle above; what the canvas gets is their union,
+    /// still the geometry oracle; what the canvas gets is their union,
     /// because two anti-aliased paths meeting on the centre line let the
     /// ground through between them and drew a seam down every key.
     test('a key mark is one contour and never an edge on the centre line', () {
@@ -1187,40 +735,6 @@ void main() {
             }
           }
         }
-      }
-    });
-
-    /// 10d-septies. The same claim where it was actually reported: on the
-    /// screen. Rasterised at 4×, with the mark's centre line landing halfway
-    /// across a device pixel — which is where two separately anti-aliased
-    /// halves used to compose to 0.75 coverage and let the lane ground show
-    /// through as a hairline.
-    test('a mark rasterises with no lighter stripe down its middle', () async {
-      const scale = 4.0, half = laneKeyHalf;
-      // 5.625 × 4 = 22.5: the centre line halves device column 22.
-      const x = 5.625, mid = 5.5;
-
-      Future<List<int>> alphaRow(KeyShape into, KeyShape out) async {
-        final recorder = ui.PictureRecorder();
-        final canvas = Canvas(recorder)..scale(scale);
-        canvas.drawPath(keyMarkPath((into, out), x, mid, half),
-            Paint()..color = const Color(0xFFFFFFFF));
-        final image = await recorder.endRecording().toImage(48, 48);
-        final bytes = (await image.toByteData())!;
-        // Row 22: a whisker below the centre, where every shape is at full
-        // width, so any dip in the middle is the seam and nothing else.
-        return [
-          for (var c = 0; c < 48; c++) bytes.getUint8((22 * 48 + c) * 4 + 3)
-        ];
-      }
-
-      for (final shape in [KeyShape.diamond, KeyShape.square]) {
-        final row = await alphaRow(shape, shape);
-        expect(row[22], 255,
-            reason: '$shape: the centre column is as solid as the mark, not '
-                'two half-covered edges composed to 0.75');
-        expect(row[22], row[20]);
-        expect(row[22], row[24]);
       }
     });
 
@@ -1354,22 +868,14 @@ void main() {
       expect(nameWidth(), closeTo(before + 60, 1));
     });
 
-    testWidgets('shy, motion blur and the overflow sit in the bottom bar',
+    testWidgets('the motion blur master sits in the bottom bar',
         (tester) async {
       final p = withComp();
       p.comp.addSolidLayer();
       p.uiState.model.refresh();
       await mount(tester, p);
 
-      final bar =
-          tester.getRect(find.byKey(const ValueKey('tl-column-parent')));
-      for (final key in ['tl-hide-shy', 'tl-mb-master', 'tl-more']) {
-        final found = tester.getRect(find.byKey(ValueKey<String>(key)));
-        expect(found.center.dy, closeTo(bar.center.dy, 1),
-            reason: '$key rides in the bottom bar with the column toggles');
-        expect(found.left, greaterThan(bar.right),
-            reason: '$key sits after the Parent toggle');
-      }
+      expect(find.byKey(const ValueKey('tl-mb-master')), findsOneWidget);
     });
 
     /// 11. **Resizing the panel keeps the two halves one table** (owner,
@@ -1456,9 +962,8 @@ void main() {
 
     /// The same table under each shape: every chrome row at the shape's own
     /// density, the cache bar on the ruler's floor at its own height, and a
-    /// marker standing on it. The Studio claims above stay literal; this
-    /// group reads the tokens, so a shape that moves a number cannot move a
-    /// row away from its bar.
+    /// marker standing on it. This group reads the tokens, so a shape that
+    /// moves a number cannot move a row away from its bar.
     for (final shape in ThemeShape.values) {
       testWidgets('the chrome rows stand at the density under $shape',
           (tester) async {

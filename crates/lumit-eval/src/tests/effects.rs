@@ -125,10 +125,7 @@ fn a_matte_keys_on_its_sources_layer_styles() {
 #[test]
 fn effects_and_masks_matte_keys_on_the_source_stack() {
     use lumit_core::anim::{Animation, Keyframe, SideInterp};
-    use lumit_core::model::{
-        EffectInstance, EffectKey, EffectNamespace, EffectParam, EffectValue, LayerInputSource,
-        MatteChannel, MatteRef,
-    };
+    use lumit_core::model::{EffectValue, LayerInputSource, MatteChannel, MatteRef};
     use lumit_core::time::Rational;
     let doc = Document::new();
     let mut source = text_layer("m", 0.0, 10.0, 0.0);
@@ -144,22 +141,14 @@ fn effects_and_masks_matte_keys_on_the_source_stack() {
     let comp = comp_with(vec![consumer, source]);
     let base = key(&doc, &comp, 1.0);
 
-    let glow = |radius: lumit_core::anim::Property| EffectInstance {
-        id: Uuid::now_v7(),
-        effect: EffectKey {
-            namespace: EffectNamespace::Builtin,
-            match_name: "glow".into(),
-            version: 1,
-            extra: serde_json::Map::new(),
-        },
-        roto: None,
-        enabled: true,
-        params: vec![EffectParam::new("radius", EffectValue::Float(radius))],
-        sample_temporally: true,
-        custom_name: None,
-        linked_pairs: Vec::new(),
-        plugin_state: None,
-        extra: serde_json::Map::new(),
+    let glow = |radius: lumit_core::anim::Property| {
+        let mut g = lumit_core::fx::builtins::instantiate("glow").unwrap();
+        for p in &mut g.params {
+            if p.id == "radius" {
+                p.value = EffectValue::Float(radius.clone());
+            }
+        }
+        g
     };
 
     let mut src_fx = comp.clone();

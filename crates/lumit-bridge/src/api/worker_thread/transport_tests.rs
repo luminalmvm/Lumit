@@ -48,14 +48,6 @@ fn playback(mode: BridgePlaybackMode, last: u64) -> Playback {
     }
 }
 
-#[test]
-fn drawing_goes_on_while_a_picture_is_on_its_way() {
-    let mut p = playback(BridgePlaybackMode::EveryFrame, 100);
-    assert!(p.may_draw_on());
-    p.ended = true;
-    assert!(!p.may_draw_on(), "nothing is left to draw");
-}
-
 /// **The pacing regression, on the present side.** Renders are free to run
 /// ahead into the ring — that is the scheduler's point — so the PRESENT is
 /// what paces playback now. Without [`Playback::present_choice`]'s clock

@@ -70,9 +70,7 @@ cube 65
 …
 ```
 
-A file without those lines is not a golden, it is a table somebody found —
-and `builtin::tests::every_vendored_style_has_an_artefact_with_its_provenance`
-says so out loud rather than letting a truncated file surface as a wrong picture.
+A file without those lines is not a golden, it is a table somebody found.
 
 ## The bake-generation recipe
 
@@ -102,9 +100,8 @@ the outer loop. That is Lumit's order everywhere (docs/impl/lut.md §1) and it i
 the OPPOSITE of CLF's, so a script copied from a CLF writer transposes red and
 blue. The file is read back positionally, and a transposed cube is the classic
 silent LUT bug: it survives every test that only looks at neutrals. That is why
-`builtin::tests::a_vendored_cube_is_read_in_the_order_it_was_written` checks a
-grid point with three *different* indices against the reference library's own
-answer there.
+the rows in `../tests/fixtures/aces-cg.fixture` hold colours with three
+*different* channels to the reference library's own answers.
 
 Then add the style to `VENDORED` in `src/builtin.rs` — the registry is that
 list: `vendored()` only looks on disk for a style the list names, and the style

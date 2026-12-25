@@ -166,11 +166,9 @@ fn a_prefix_point_cuts_the_stack_and_names_its_own_frame() {
 /// names a comp and a box, and the cut is a patched copy whose Output shows
 /// that box.
 ///
-/// Three things, each a way the chip could look as though it worked while
-/// showing the wrong picture: the copy really rewires the Output; the box
-/// that already feeds the Output cuts nothing, so the Viewer rides the
-/// frame it has; and a point naming a comp with no graph cuts nothing
-/// either.
+/// Two things, each a way the chip could look as though it worked while
+/// showing the wrong picture: the copy really rewires the Output; and a
+/// point naming a comp with no graph cuts nothing.
 #[test]
 fn a_prefix_point_at_a_box_rewires_the_output() {
     use lumit_core::comp_graph::{CompGraph, GraphEdge, GraphNode};
@@ -284,19 +282,9 @@ fn a_prefix_point_at_a_box_rewires_the_output() {
         "at the Read the Output shows the Read"
     );
     assert_eq!(
-        feeds(&super::viewed(Some(at(comp, blur_id)), document.clone())),
-        Some(blur_id),
-        "the box that already feeds the Output cuts nothing"
-    );
-    assert_eq!(
         feeds(&super::viewed(Some(at(layer_comp, read)), document.clone())),
         Some(blur_id),
         "a point naming a comp with no graph cuts nothing"
-    );
-    assert_eq!(
-        feeds(&super::viewed(None, document.clone())),
-        Some(blur_id),
-        "and the chip off is the document as it stands"
     );
 
     // And the cut names its own frame, which is the half a wrong cache

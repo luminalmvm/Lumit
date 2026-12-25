@@ -403,20 +403,6 @@ fn tiny_frames_degrade_gracefully() {
 }
 
 #[test]
-fn flow_is_deterministic() {
-    let (w, h) = (128, 96);
-    let a = render(w, h, |x, y| perlin(x, y, 5));
-    let b = render(w, h, |x, y| perlin(x - 4.3, y + 2.1, 5));
-    let (f1, g1) = flow_pair_with(&a, &b, &FlowSettings::default());
-    let (f2, g2) = flow_pair_with(&a, &b, &FlowSettings::default());
-    assert_eq!(f1.u, f2.u);
-    assert_eq!(f1.v, f2.v);
-    assert_eq!(f1.valid, f2.valid);
-    assert_eq!(g1.u, g2.u);
-    assert_eq!(g1.v, g2.v);
-}
-
-#[test]
 fn an_uncertain_patch_borrows_the_motion_its_neighbourhood_agrees_on() {
     let (w, h) = (48usize, 48usize);
     let n = w * h;

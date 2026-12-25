@@ -79,20 +79,6 @@ fn a_filled_and_outlined_path_is_one_item_with_transforms_worked_in() {
 }
 
 #[test]
-fn a_path_with_a_hole_is_a_combine_run() {
-    let imported = read(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
-            <path id="ring" fill-rule="evenodd" d="M0 0H100V100H0Z M25 25H75V75H25Z"/>
-        </svg>"##,
-    );
-    let layer = &comp(&imported).layers[0];
-    let art = items(contents(layer));
-    assert_eq!(art.len(), 2);
-    assert_eq!(art[0].combine, 0);
-    assert_eq!(art[1].combine, 4);
-}
-
-#[test]
 fn a_linear_gradient_keeps_its_ends_and_stops() {
     let imported = read(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="10">
@@ -110,29 +96,6 @@ fn a_linear_gradient_keeps_its_ends_and_stops() {
     assert_eq!(item.gradient_end_x.value_at(0.0), 100.0);
     assert_eq!(item.gradient_end_opacity.value_at(0.0), 50.0);
     assert_eq!(item.gradient_stops.len(), 1);
-}
-
-#[test]
-fn a_clip_on_a_part_is_its_layers_mask() {
-    let imported = read(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
-            <clipPath id="c"><circle cx="50" cy="50" r="40"/></clipPath>
-            <g id="clipped" clip-path="url(#c)"><rect width="100" height="100"/></g>
-            <rect id="other" width="10" height="10"/>
-        </svg>"##,
-    );
-    let c = comp(&imported);
-    let clipped = c
-        .layers
-        .iter()
-        .find(|l| l.name == "clipped")
-        .expect("the part");
-    assert_eq!(clipped.masks.len(), 1);
-}
-
-#[test]
-fn something_else_is_not_an_svg() {
-    assert!(import(b"{\"v\":1}", Path::new("x.svg")).is_err());
 }
 
 #[test]

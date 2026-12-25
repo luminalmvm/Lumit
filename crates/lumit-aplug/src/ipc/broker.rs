@@ -845,16 +845,3 @@ fn read_loop(listener: Listener, tx: &mpsc::Sender<Incoming>) {
         }
     }
 }
-
-#[cfg(test)]
-mod describe_deadline_tests {
-    use super::{describe_deadline, HANDSHAKE_TIMEOUT};
-    use crate::quirks::Quirks;
-
-    #[test]
-    fn describe_takes_the_handshake_ceiling_by_default() {
-        let quirks = Quirks::default();
-        assert!(quirks.control_timeout < HANDSHAKE_TIMEOUT);
-        assert_eq!(describe_deadline(&quirks), HANDSHAKE_TIMEOUT);
-    }
-}

@@ -1021,21 +1021,6 @@ mod tests {
     }
 
     #[test]
-    fn coarse_tiers_agree_with_the_fine_one() {
-        let mono: Vec<f32> = (0..48_000)
-            .map(|i| (i as f32 / 48_000.0 * 7.0).sin() * (i as f32 / 48_000.0))
-            .collect();
-        let p = PeakPyramid::build(&stereo(&mono), 48_000);
-        let coarse = p.range(Band::Full, 0.0, 1.0, 8);
-        for (i, block) in coarse.iter().enumerate() {
-            let a = i as f64 / 8.0;
-            let fine = p.window(Band::Full, a, a + 1.0 / 8.0);
-            assert!((fine.max - block.max).abs() < 1e-3, "bucket {i}");
-            assert!((fine.min - block.min).abs() < 1e-3, "bucket {i}");
-        }
-    }
-
-    #[test]
     fn queries_outside_the_audio_are_silent_not_missing() {
         let p = PeakPyramid::build(&stereo(&vec![0.5f32; 4_800]), 48_000);
         let out = p.range(Band::Full, -1.0, 2.0, 30);

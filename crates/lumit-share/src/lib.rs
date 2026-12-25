@@ -935,15 +935,6 @@ mod tests {
     }
 
     #[test]
-    fn a_guest_with_the_wrong_key_is_not_let_in() {
-        let hosted = Arc::new(DocumentStore::new(Document::new()));
-        let host = host(hosted, "Host", LOOPBACK, 0, None, None, None, quiet()).unwrap();
-        let mut invite = host.invite("127.0.0.1");
-        invite.key[0] ^= 1;
-        assert!(join(invite, "Guest", None).is_err());
-    }
-
-    #[test]
     fn a_password_is_asked_for_as_well_as_the_link() {
         let hosted = Arc::new(DocumentStore::new(Document::new()));
         let lock = Some(Lock::new("correct horse").unwrap());

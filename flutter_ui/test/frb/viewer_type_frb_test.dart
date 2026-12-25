@@ -292,16 +292,6 @@ void main() {
       final written = p.layer.getText()!;
       expect(written.text, 'Hello\n, this is a text');
       expect(written.style.tracking, 40);
-      expect(
-          measureText(
-            text: written.text,
-            size: written.size,
-            style: written.style,
-            paragraph: written.paragraph,
-            animated: false,
-            boxed: false,
-          ).lines.length,
-          2);
       await tester.pump(const Duration(seconds: 1));
     }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
   });

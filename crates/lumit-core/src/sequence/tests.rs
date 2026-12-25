@@ -16,18 +16,6 @@ fn clip(src: Uuid, place_start: i64, place_dur: i64) -> Clip {
 }
 
 #[test]
-fn with_ramp_sets_a_speed_ramp() {
-    let base = clip(Uuid::now_v7(), 0, 4);
-    let ramp = base.with_ramp(rat(1, 1), rat(3, 1));
-    assert_eq!(ramp.place_duration, base.place_duration);
-    assert_eq!(ramp.source_out, rat(8, 1));
-    let (v0, v1) = ramp.ramp_view().unwrap();
-    assert!((v0 - 1.0).abs() < 1e-9 && (v1 - 3.0).abs() < 1e-9);
-    assert_eq!(ramp.constant_speed(), None);
-    assert!((ramp.source_time(0.0) - 0.0).abs() < 1e-9);
-}
-
-#[test]
 fn a_shape_cut_short_keeps_its_speeds_and_ends_where_the_clip_does() {
     let ramp = clip(Uuid::now_v7(), 0, 4).with_ramp(rat(1, 2), rat(3, 2));
     let source = ClipSource::Footage(Uuid::now_v7());

@@ -161,37 +161,3 @@ fn a_retimers_declared_frames_land_in_the_temporal_window() {
         vec![-1, 0, 1]
     );
 }
-
-#[test]
-fn a_plugin_instance_resolves_between_two_builtins() {
-    let schema = a_registered_schema("ofx:test.core.stack", &[0]);
-    let def: &'static RegisteredDef = Box::leak(Box::new(RegisteredDef {
-        schema,
-        window: None,
-    }));
-    assert!(BUILTIN_DEFS.register(def));
-
-    let stack = vec![
-        instantiate("invert").expect("a built-in"),
-        a_plugin_instance("ofx:test.core.stack"),
-        instantiate("exposure").expect("a built-in"),
-    ];
-    let resolved = super::resolved::resolve_stack(
-        &stack,
-        1.5,
-        1000.0,
-        1.0,
-        &MarkerContext::NONE,
-        Arc::new(ExpressionContext::detached()),
-    );
-    let names: Vec<&str> = resolved
-        .iter()
-        .map(|op| op.def.schema().match_name)
-        .collect();
-    assert_eq!(names, vec!["invert", "ofx:test.core.stack", "exposure"]);
-    let plugin_op = resolved.get(1).expect("the middle op");
-    assert!(
-        (plugin_op.lt - 1.5).abs() < 1e-9,
-        "the op carries the layer time its values were read at"
-    );
-}

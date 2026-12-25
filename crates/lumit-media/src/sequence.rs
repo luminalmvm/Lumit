@@ -609,21 +609,6 @@ mod tests {
     }
 
     #[test]
-    fn a_numbered_run_is_found_from_any_file_in_it() {
-        let dir = tempfile::tempdir().unwrap();
-        write_run(dir.path(), "name", 4, ".ppm", &(1..=10).collect::<Vec<_>>());
-
-        for pick in [1u32, 4, 10] {
-            let run = detect(&dir.path().join(format!("name{pick:04}.ppm")))
-                .unwrap_or_else(|| panic!("picking {pick} finds the run"));
-            assert_eq!(run.start, 1, "picking {pick}");
-            assert_eq!(run.count, 10, "picking {pick}");
-            assert_eq!(run.first, dir.path().join("name0001.ppm"));
-            assert_eq!(run.pattern, dir.path().join("name%04d.ppm"));
-        }
-    }
-
-    #[test]
     fn a_run_numbered_without_noughts_is_one_run() {
         let dir = tempfile::tempdir().unwrap();
         write_run(

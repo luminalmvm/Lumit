@@ -79,26 +79,6 @@ fn a_flare_from_lights_takes_the_tint_and_the_white_switch() {
 }
 
 #[test]
-fn films_seed_is_open_while_anything_reads_it() {
-    let mut film = instantiate("film").unwrap();
-    for (grain, weave, flicker) in [
-        (true, false, false),
-        (false, true, false),
-        (false, false, true),
-        (false, false, false),
-    ] {
-        for (id, on) in [("grain", grain), ("weave", weave), ("flicker", flicker)] {
-            let row = film.params.iter_mut().find(|p| p.id == id).unwrap();
-            row.value = EffectValue::Bool(on);
-        }
-        assert_eq!(
-            enabled::param_enabled(&film, "seed"),
-            grain || weave || flicker
-        );
-    }
-}
-
-#[test]
 fn a_black_tint_is_no_tint() {
     use effects::black_and_white::BlackAndWhite;
     let mut fx = BlackAndWhite::read(Params::EMPTY);

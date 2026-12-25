@@ -9,12 +9,6 @@ pub(super) struct ArenaPool<'a> {
     settled: Option<&'a Settled>,
     pub(super) arenas: Vec<ResolvedStack>,
     answered: HashMap<(Uuid, ParamId, u64), Option<Value>>,
-    #[cfg(test)]
-    pub(super) allocations: usize,
-    #[cfg(test)]
-    pub(super) reuses: usize,
-    #[cfg(test)]
-    pub(super) high_water: usize,
 }
 
 impl Eval<'_> {
@@ -80,24 +74,4 @@ impl<'a> ArenaPool<'a> {
             ..Self::default()
         }
     }
-
-    #[cfg(test)]
-    pub(super) fn checked_out(&mut self, reused: bool) {
-        if reused {
-            self.reuses += 1;
-        } else {
-            self.allocations += 1;
-        }
-    }
-
-    #[cfg(not(test))]
-    pub(super) fn checked_out(&mut self, _reused: bool) {}
-
-    #[cfg(test)]
-    pub(super) fn returned(&mut self) {
-        self.high_water = self.high_water.max(self.arenas.len());
-    }
-
-    #[cfg(not(test))]
-    pub(super) fn returned(&mut self) {}
 }

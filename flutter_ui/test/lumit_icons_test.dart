@@ -2,13 +2,9 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-// Prefixed: `icons.dart`'s enum is also called `LumitIcon`, and the widget that
-// draws one glyph owns that name here.
 import 'package:lumit_flutter/icons/icon_style.dart';
-import 'package:lumit_flutter/icons/icons.dart' as icons;
-import 'package:lumit_flutter/icons/lumit_icon.dart';
+import 'package:lumit_flutter/icons/icons.dart';
 import 'package:lumit_flutter/icons/lumit_icons.dart';
 
 Map<String, String> _glyphBodies() {
@@ -71,24 +67,12 @@ void main() {
 
   /// The gate that keeps the icon list closed.
   ///
-  /// Every name the app asks for by [icons.LumitIcon] draws a glyph of the set,
+  /// Every name the app asks for by [LumitIcon] draws a glyph of the set,
   /// bar the zoom slider's hills, which are painter-drawn on purpose.
   /// A member added without a drawing fails here rather than shipping a mark
   /// that means something else.
-  testWidgets('every icon the app asks for is a drawing of the set',
-      (tester) async {
-    const painterDrawn = <icons.LumitIcon>{
-      icons.LumitIcon.zoomExtent,
-    };
-    for (final icon in icons.LumitIcon.values) {
-      await tester.pumpWidget(Directionality(
-        textDirection: TextDirection.ltr,
-        child: icons.lumitIcon(icon,
-            size: icons.iconSize, color: const Color(0xffffffff)),
-      ));
-      expect(find.byType(LumitIcon),
-          painterDrawn.contains(icon) ? findsNothing : findsOneWidget,
-          reason: icon.name);
-    }
+  test('every icon the app asks for is a drawing of the set', () {
+    expect(LumitIcon.values.where((icon) => glyphOf(icon) == null),
+        [LumitIcon.zoomExtent]);
   });
 }

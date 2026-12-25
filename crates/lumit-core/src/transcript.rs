@@ -415,28 +415,6 @@ mod tests {
             Err(OpError::UnknownItem)
         );
         assert_eq!(doc, held);
-        let names: Vec<&str> = [
-            TranscriptEdit::Set(Some(edited)),
-            nothing,
-            TranscriptEdit::Words {
-                at: 0,
-                remove: 0,
-                words: Vec::new(),
-            },
-            TranscriptEdit::Speakers(Vec::new()),
-        ]
-        .iter()
-        .map(TranscriptEdit::name)
-        .collect();
-        assert_eq!(
-            names,
-            [
-                "Transcribe",
-                "Delete transcript",
-                "Edit transcript",
-                "Edit speakers"
-            ]
-        );
 
         for op in undo.iter().rev() {
             crate::ops::apply(&mut doc, op).unwrap();

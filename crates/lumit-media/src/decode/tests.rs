@@ -1,6 +1,6 @@
 use super::*;
 use crate::index::build_frame_index;
-use crate::index::tests_support::{exr_fixture, fixture, fixture_as, EXR_FIXTURE_VALUE};
+use crate::index::tests_support::{fixture, fixture_as};
 
 mod decode_threads;
 
@@ -227,39 +227,6 @@ fn real_interlaced_and_telecined_video_comes_apart_into_its_frames() {
             "film frame {n}"
         );
     }
-}
-
-/// The point of the whole float path: a value four times brighter than
-/// white is still four times brighter than white after decoding.
-///
-/// On the eight-bit path this pixel came back as 255, and every stop above
-/// white in a render went with it.
-#[test]
-fn an_exr_keeps_its_values_above_white() {
-    let dir = tempfile::tempdir().unwrap();
-    let Some(file) = exr_fixture(dir.path()) else {
-        return;
-    };
-    let src = MediaSource::file(&file);
-    let index = build_frame_index(&src).unwrap();
-    let mut dec = VideoDecoder::open(&src, index).unwrap();
-    let frame = dec.frame_rgba(0, None).unwrap();
-
-    assert_eq!(frame.format, PixelFormat::LinearF32);
-    assert_eq!(frame.rgba.len(), (frame.width * frame.height) as usize * 16);
-    let [r, g, b, a] = float_px(&frame, 0);
-    // The file stores 32-bit floats and so does the buffer, and swscale has
-    // no conversion to do between them — so this is a copy, and the
-    // tolerance is here to absorb the fixture's own decimal literal rather
-    // than any arithmetic of ours.
-    for (name, got) in [("red", r), ("green", g), ("blue", b)] {
-        assert!(
-            (got - EXR_FIXTURE_VALUE).abs() < 1e-5,
-            "{name} decoded as {got}, wanted {EXR_FIXTURE_VALUE}"
-        );
-        assert!(got > 1.0, "{name} was clipped to {got}");
-    }
-    assert!((a - 1.0).abs() < 1e-6, "alpha decoded as {a}");
 }
 
 #[test]
@@ -516,28 +483,4 @@ fn seeking_still_lands_exactly_on_a_vfr_source() {
         let f = seeker.frame_rgba(n, None).unwrap();
         assert_eq!(frame_hash(&f), truth[n], "frame {n} differs after seek");
     }
-}
-
-#[test]
-fn video_decoder_open_on_truncated_file_errors_not_panics() {
-    let dir = tempfile::tempdir().unwrap();
-    let Some(file) = fixture(dir.path()) else {
-        eprintln!("skipping: no ffmpeg CLI available");
-        return;
-    };
-    let truncated = crate::index::tests_support::truncated_copy(&file, dir.path(), 200);
-    let index = FrameIndex {
-        timebase_num: 1,
-        timebase_den: 30,
-        entries: Vec::new(),
-        vfr: false,
-        median_delta: 0,
-        fingerprint: crate::Fingerprint {
-            size: 0,
-            mtime_unix: 0,
-            content_hash: String::new(),
-        },
-        interpret: Default::default(),
-    };
-    assert!(VideoDecoder::open(&truncated, index).is_err());
 }

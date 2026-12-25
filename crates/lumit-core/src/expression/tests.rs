@@ -60,13 +60,7 @@ fn a_number_prints_as_words() {
 }
 
 #[test]
-fn the_field_is_optional_on_disk() {
-    let old = r#"{"text":"hi","size":12.0,"fill":[1.0,1.0,1.0,1.0]}"#;
-    let d: TextDocument = serde_json::from_str(old).unwrap();
-    assert_eq!(d.expression, None);
-    // Absent rather than null, so an untouched project file does not grow.
-    assert!(!serde_json::to_string(&d).unwrap().contains("expression"));
-
+fn a_text_expression_survives_saving() {
     let driven = document(Some("time"));
     let json = serde_json::to_string(&driven).unwrap();
     assert_eq!(serde_json::from_str::<TextDocument>(&json).unwrap(), driven);

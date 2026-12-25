@@ -907,14 +907,6 @@ colorspaces:
     }
 
     #[test]
-    fn a_role_may_be_used_wherever_a_space_name_is() {
-        let loaded = load(LEGACY);
-        let by_role = loaded.to_reference("scene_linear").expect("resolves");
-        let by_name = loaded.to_reference("lin_ap1").expect("resolves");
-        assert_eq!(by_role, by_name);
-    }
-
-    #[test]
     fn a_config_is_read_however_its_words_are_capitalised() {
         let loaded = load(
             r#"

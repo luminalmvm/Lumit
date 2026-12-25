@@ -167,14 +167,6 @@ fn walked_alone(doc: &Arc<Document>, comp: Uuid, frame: u64) -> Option<Vec<u8>> 
 /// renderer has never drawn it. What export reads is what the Viewer showed.
 #[test]
 fn a_frame_is_the_same_however_it_is_reached() {
-    let (doc, id) = project(|_| {});
-    let Some(walked) = walked_alone(&doc, id, 44) else {
-        return;
-    };
-    assert!(walked.iter().step_by(4).any(|v| *v > 40), "particles drew");
-    let _ = pixels(&doc, id, 57);
-    assert!(pixels(&doc, id, 44).unwrap() == walked, "scrubbed back");
-    assert!(pixels(&doc, id, 33).unwrap() != walked, "another frame");
     let (doc, id) = project(|e| {
         set(e, "ground", EffectValue::Bool(true));
         set(
@@ -183,9 +175,13 @@ fn a_frame_is_the_same_however_it_is_reached() {
             EffectValue::Float(moving(-60.0, 80.0, Rational::new(3, 2).unwrap())),
         );
     });
-    let walked = walked_alone(&doc, id, 44).unwrap();
+    let Some(walked) = walked_alone(&doc, id, 44) else {
+        return;
+    };
+    assert!(walked.iter().step_by(4).any(|v| *v > 40), "particles drew");
     let _ = pixels(&doc, id, 57);
     assert!(pixels(&doc, id, 44).unwrap() == walked, "moving floor");
+    assert!(pixels(&doc, id, 33).unwrap() != walked, "another frame");
     let (doc, id) = project(|e| {
         set(e, "ground", EffectValue::Bool(true));
         float(e, "ground_height", 0.0);

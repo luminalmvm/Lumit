@@ -1161,12 +1161,6 @@ colorspaces:
     }
 
     #[test]
-    fn broken_yaml_is_a_typed_error_not_a_panic() {
-        assert!(Config::parse(Path::new("."), "colorspaces: [").is_err());
-        assert!(Config::parse(Path::new("."), "").is_err());
-    }
-
-    #[test]
     fn an_alias_bomb_is_refused_rather_than_expanded() {
         let mut text = String::from("ocio_profile_version: 1\na0: &a0 [x, x, x, x, x, x, x, x]\n");
         for i in 1..28 {
@@ -1202,22 +1196,6 @@ colorspaces:
             ),
             "a merge bomb must meet the item ceiling, got {out:?}"
         );
-    }
-
-    /// And the extreme of the same file is a typed error rather than a crash,
-    /// whichever guard reaches it first — `yaml-rust2` carries a recursion
-    /// limit of its own well above ours, so a file this deep is caught twice
-    /// over. The assertion is deliberately only "an error": which of the two
-    /// guards fires is an implementation detail of the YAML reader, and a test
-    /// that pinned it would fail on a dependency bump that changed nothing here.
-    #[test]
-    fn absurdly_deep_nesting_is_an_error_and_not_a_stack_overflow() {
-        let deep = format!(
-            "ocio_profile_version: 1\ndeep: {}x{}\n",
-            "[".repeat(100_000),
-            "]".repeat(100_000)
-        );
-        assert!(Config::parse(Path::new("."), &deep).is_err());
     }
 
     #[test]

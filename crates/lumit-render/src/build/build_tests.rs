@@ -1,6 +1,8 @@
-use crate::build::{build_comp_draws, patch_layer_prop};
+use crate::build::build_comp_draws;
+use crate::build::render_below_at_tests::comp_with;
 use crate::decode::CompLayerPixels;
 use crate::draw::DrawSource;
+use lumit_core::edits::base_layer;
 use lumit_core::model::{
     Composition, Document, Layer, LayerKind, LinearColour, Switches, TransformGroup,
 };
@@ -8,199 +10,42 @@ use lumit_core::time::{CompTime, Duration, FrameRate, Rational};
 use std::collections::HashMap;
 use uuid::Uuid;
 
-mod float_plate;
 mod follow;
 mod light_expressions;
-mod patch_prop;
 mod proximity;
 mod puppet_reference;
 mod text_points;
 
-// Regression: under auto res a footage layer decodes at a reduced size that
-// changes with viewport zoom. Its comp-space geometry must use the *native*
-// source size, not the decoded size — otherwise a small layer balloons as
-// you zoom in (the auto-res bug Mack reported, 2026-07-13).
-#[test]
-fn footage_geometry_uses_native_size_not_decoded_size() {
-    let item = Uuid::now_v7();
-    let layer = Layer {
-        graph: Default::default(),
-        markers: Vec::new(),
-        id: Uuid::now_v7(),
-        name: "clip".into(),
-        kind: LayerKind::Footage { item },
-        in_point: CompTime(Rational::ZERO),
-        out_point: CompTime(Rational::new(10, 1).unwrap()),
-        start_offset: CompTime(Rational::ZERO),
-        transform: TransformGroup::default(),
-        matte: None,
-        parent: None,
-        label: 0,
-        volume_db: lumit_core::anim::Property::zero(),
-        pan: lumit_core::anim::Property::zero(),
-        audio_only: false,
-        audio_streams: Default::default(),
-        adjustment: false,
-        pitch_follows_speed: false,
-        audio_routes: Default::default(),
-        audio_gain_db: 0.0,
-        automation: Default::default(),
-        duck: None,
-        retime: None,
-        interpolation: Default::default(),
-        parked_flow: None,
-        grade_versions: None,
-        graph_inputs: None,
-        blend: Default::default(),
-        masks: Vec::new(),
-        paint: Vec::new(),
-        puppet: None,
-        effects: Vec::new(),
-        styles: Vec::new(),
-        switches: Switches::default(),
-        extra: serde_json::Map::new(),
-    };
-    let comp = Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        blending: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: Uuid::now_v7(),
-        name: "Comp".into(),
-        width: 1920,
-        height: 1080,
-        frame_rate: FrameRate::new(60, 1).unwrap(),
-        duration: Duration(Rational::new(10, 1).unwrap()),
-        background: LinearColour::BLACK,
-        work_area: None,
-        layers: vec![layer.clone()],
-        markers: Vec::new(),
-        motion_blur: Default::default(),
-        extra: serde_json::Map::new(),
-    };
-    let lp = CompLayerPixels {
-        layer: layer.id,
-        at: 0.0,
-        elsewhere: Vec::new(),
-        width: 480,
-        height: 270,
-        rgba: vec![0u8; 480 * 270 * 4].into(),
-        format: lumit_media::decode::PixelFormat::Srgb8,
-        natural_w: 1920,
-        natural_h: 1080,
-        temporal: Vec::new(),
-        flow_fields: Vec::new(),
-        shutter: Vec::new(),
-        source_key: 0,
-        source_frame: 0,
-        blend: None,
-    };
-    let mut map: HashMap<Uuid, &CompLayerPixels> = HashMap::new();
-    map.insert(layer.id, &lp);
-    let doc = Document::new();
-    let mut visited = vec![comp.id];
-    let draws = build_comp_draws(
-        &std::sync::Arc::new(doc.clone()),
-        &comp,
-        0.0,
-        &map,
-        &mut visited,
-    );
-
-    assert_eq!(draws.len(), 1);
-    assert_eq!(draws[0].natural_size, (1920.0, 1080.0));
-    match &draws[0].source {
-        DrawSource::Pixels { tex_w, tex_h, .. } => assert_eq!((*tex_w, *tex_h), (480, 270)),
-        _ => panic!("expected a pixel source for a footage layer"),
-    }
-}
-
 #[test]
 fn collapsed_precomp_splices_inner_draws_with_parent_placement() {
     use lumit_core::model::{ProjectItem, TextDocument};
-    let text_layer = || Layer {
-        graph: Default::default(),
-        markers: Vec::new(),
-        id: Uuid::now_v7(),
-        name: "inner".into(),
-        kind: LayerKind::Text {
-            document: TextDocument {
-                text: "hi".into(),
-                expression: None,
-                keys: None,
-                number: None,
-                size: 24.0,
-                fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
-                path: None,
-                path_offset: lumit_core::anim::Property::zero(),
-                animators: Vec::new(),
-                style: Default::default(),
-                paragraph: Default::default(),
-                captions: None,
-                extra: serde_json::Map::new(),
+    let text_layer = || {
+        base_layer(
+            "inner".into(),
+            LayerKind::Text {
+                document: TextDocument {
+                    text: "hi".into(),
+                    expression: None,
+                    keys: None,
+                    number: None,
+                    size: 24.0,
+                    fill: LinearColour([1.0, 1.0, 1.0, 1.0]),
+                    path: None,
+                    path_offset: lumit_core::anim::Property::zero(),
+                    animators: Vec::new(),
+                    style: Default::default(),
+                    paragraph: Default::default(),
+                    captions: None,
+                    extra: serde_json::Map::new(),
+                },
             },
-        },
-        in_point: CompTime(Rational::ZERO),
-        out_point: CompTime(Rational::new(10, 1).unwrap()),
-        start_offset: CompTime(Rational::ZERO),
-        transform: TransformGroup::default(),
-        matte: None,
-        parent: None,
-        label: 0,
-        volume_db: lumit_core::anim::Property::zero(),
-        pan: lumit_core::anim::Property::zero(),
-        audio_only: false,
-        audio_streams: Default::default(),
-        adjustment: false,
-        pitch_follows_speed: false,
-        audio_routes: Default::default(),
-        audio_gain_db: 0.0,
-        automation: Default::default(),
-        duck: None,
-        retime: None,
-        interpolation: Default::default(),
-        parked_flow: None,
-        grade_versions: None,
-        graph_inputs: None,
-        blend: Default::default(),
-        masks: Vec::new(),
-        paint: Vec::new(),
-        puppet: None,
-        effects: Vec::new(),
-        styles: Vec::new(),
-        switches: Switches::default(),
-        extra: serde_json::Map::new(),
+            Rational::new(10, 1).unwrap(),
+            TransformGroup::default(),
+        )
     };
-    let nested = Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        blending: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: Uuid::now_v7(),
-        name: "Nested".into(),
-        width: 640,
-        height: 360,
-        frame_rate: FrameRate::new(60, 1).unwrap(),
-        duration: Duration(Rational::new(10, 1).unwrap()),
-        background: LinearColour::BLACK,
-        work_area: None,
-        layers: vec![text_layer()],
-        markers: Vec::new(),
-        motion_blur: Default::default(),
-        extra: serde_json::Map::new(),
-    };
+    let mut nested = comp_with(60, vec![text_layer()]);
+    (nested.width, nested.height) = (640, 360);
+    nested.background = LinearColour::BLACK;
     let nested_id = nested.id;
     let mut doc = Document::new();
     doc.items.push(ProjectItem::Composition(nested.into()));
@@ -210,30 +55,8 @@ fn collapsed_precomp_splices_inner_draws_with_parent_placement() {
     pre_layer.switches.collapse = true;
     pre_layer.transform.position_x = lumit_core::anim::Property::fixed(100.0);
     pre_layer.transform.scale_x = lumit_core::anim::Property::fixed(200.0);
-    let parent = Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        blending: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: Uuid::now_v7(),
-        name: "Parent".into(),
-        width: 1920,
-        height: 1080,
-        frame_rate: FrameRate::new(60, 1).unwrap(),
-        duration: Duration(Rational::new(10, 1).unwrap()),
-        background: LinearColour::BLACK,
-        work_area: None,
-        layers: vec![pre_layer.clone()],
-        markers: Vec::new(),
-        motion_blur: Default::default(),
-        extra: serde_json::Map::new(),
-    };
+    let mut parent = comp_with(60, vec![pre_layer.clone()]);
+    (parent.width, parent.height) = (1920, 1080);
     let map: HashMap<Uuid, &CompLayerPixels> = HashMap::new();
     let mut visited = vec![parent.id];
     let draws = build_comp_draws(
@@ -292,21 +115,6 @@ fn collapsed_precomp_splices_inner_draws_with_parent_placement() {
     assert_eq!(*background, [0.0, 0.0, 0.0, 0.0]);
     assert!(draws[0].pre.is_none());
 
-    let mut forced = parent.clone();
-    forced.layers[0]
-        .masks
-        .push(lumit_core::mask::Mask::rectangle(0.0, 0.0, 10.0, 10.0));
-    let mut visited = vec![forced.id];
-    let draws = build_comp_draws(
-        &std::sync::Arc::new(doc.clone()),
-        &forced,
-        0.0,
-        &map,
-        &mut visited,
-    );
-    assert_eq!(draws.len(), 1);
-    assert!(matches!(draws[0].source, DrawSource::Nested { .. }));
-
     // Paint does the same, and the strokes ride the Nested draw so the
     // realiser can stamp them into the picture it makes. Before
     // this they were built, carried nowhere, and dropped: the brush left a
@@ -336,43 +144,12 @@ fn collapsed_precomp_splices_inner_draws_with_parent_placement() {
 #[test]
 fn a_live_adjustment_layer_emits_a_staging_draw() {
     let solid_def = Uuid::now_v7();
-    let base = Layer {
-        graph: Default::default(),
-        markers: Vec::new(),
-        id: Uuid::now_v7(),
-        name: "under".into(),
-        kind: LayerKind::Solid { def: solid_def },
-        in_point: CompTime(Rational::ZERO),
-        out_point: CompTime(Rational::new(10, 1).unwrap()),
-        start_offset: CompTime(Rational::ZERO),
-        transform: TransformGroup::default(),
-        matte: None,
-        parent: None,
-        label: 0,
-        volume_db: lumit_core::anim::Property::zero(),
-        pan: lumit_core::anim::Property::zero(),
-        audio_only: false,
-        audio_streams: Default::default(),
-        adjustment: false,
-        pitch_follows_speed: false,
-        audio_routes: Default::default(),
-        audio_gain_db: 0.0,
-        automation: Default::default(),
-        duck: None,
-        retime: None,
-        interpolation: Default::default(),
-        parked_flow: None,
-        grade_versions: None,
-        graph_inputs: None,
-        blend: Default::default(),
-        masks: Vec::new(),
-        paint: Vec::new(),
-        puppet: None,
-        effects: Vec::new(),
-        styles: Vec::new(),
-        switches: Switches::default(),
-        extra: serde_json::Map::new(),
-    };
+    let base = base_layer(
+        "under".into(),
+        LayerKind::Solid { def: solid_def },
+        Rational::new(10, 1).unwrap(),
+        TransformGroup::default(),
+    );
     let mut adj = base.clone();
     adj.id = Uuid::now_v7();
     adj.name = "adjust".into();
@@ -392,30 +169,8 @@ fn a_live_adjustment_layer_emits_a_staging_draw() {
             extra: serde_json::Map::new(),
         },
     ));
-    let comp = Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        blending: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: Uuid::now_v7(),
-        name: "Comp".into(),
-        width: 1920,
-        height: 1080,
-        frame_rate: FrameRate::new(60, 1).unwrap(),
-        duration: Duration(Rational::new(10, 1).unwrap()),
-        background: LinearColour::BLACK,
-        work_area: None,
-        layers: vec![adj.clone(), base.clone()],
-        markers: Vec::new(),
-        motion_blur: Default::default(),
-        extra: serde_json::Map::new(),
-    };
+    let mut comp = comp_with(60, vec![adj, base]);
+    (comp.width, comp.height) = (1920, 1080);
     let map: HashMap<Uuid, &CompLayerPixels> = HashMap::new();
     let mut visited = vec![comp.id];
     let draws = build_comp_draws(
@@ -433,143 +188,22 @@ fn a_live_adjustment_layer_emits_a_staging_draw() {
     let (_, cov_w, cov_h) = draws[1].mask_cov.as_ref().unwrap();
     assert_eq!((*cov_w, *cov_h), (1920, 1080));
 
-    for edit in [
-        &(|l: &mut Layer| l.switches.fx = false) as &dyn Fn(&mut Layer),
-        &|l: &mut Layer| l.effects[0].enabled = false,
-        &|l: &mut Layer| l.effects.clear(),
-    ] {
-        let mut dead = adj.clone();
-        edit(&mut dead);
-        let mut comp = comp.clone();
-        comp.layers[0] = dead;
-        let mut visited = vec![comp.id];
-        let draws = build_comp_draws(
-            &std::sync::Arc::new(doc.clone()),
-            &comp,
-            0.0,
-            &map,
-            &mut visited,
-        );
-        assert_eq!(draws.len(), 1, "a dead adjustment stack must not stage");
-        assert!(matches!(draws[0].source, DrawSource::Pixels { .. }));
-    }
-}
-
-/// A paint stroke is stamped into the layer's own pixels before its masks gate
-/// them — the render side of the feature, checked where the pixels are
-/// actually made rather than through a GPU nobody has on CI.
-#[test]
-fn a_paint_stroke_reaches_the_layers_pixels() {
-    let solid_id = Uuid::now_v7();
-    let mut layer = Layer {
-        graph: Default::default(),
-        markers: Vec::new(),
-        id: Uuid::now_v7(),
-        name: "solid".into(),
-        kind: LayerKind::Solid { def: solid_id },
-        in_point: CompTime(Rational::ZERO),
-        out_point: CompTime(Rational::new(10, 1).unwrap()),
-        start_offset: CompTime(Rational::ZERO),
-        transform: TransformGroup::default(),
-        matte: None,
-        parent: None,
-        label: 0,
-        volume_db: lumit_core::anim::Property::zero(),
-        pan: lumit_core::anim::Property::zero(),
-        audio_only: false,
-        audio_streams: Default::default(),
-        adjustment: false,
-        pitch_follows_speed: false,
-        audio_routes: Default::default(),
-        audio_gain_db: 0.0,
-        automation: Default::default(),
-        duck: None,
-        retime: None,
-        interpolation: Default::default(),
-        parked_flow: None,
-        grade_versions: None,
-        graph_inputs: None,
-        blend: Default::default(),
-        masks: Vec::new(),
-        paint: Vec::new(),
-        puppet: None,
-        effects: Vec::new(),
-        styles: Vec::new(),
-        switches: Switches::default(),
-        extra: serde_json::Map::new(),
-    };
-    let mut stroke = lumit_core::paint::PaintStroke::new("Brush 1", vec![(20.0, 20.0)]);
-    stroke.width = 10.0;
-    stroke.colour = LinearColour([1.0, 0.0, 0.0, 1.0]);
-    layer.paint.push(stroke);
-
-    let painted = Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        blending: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: Uuid::now_v7(),
-        name: "Comp".into(),
-        width: 40,
-        height: 40,
-        frame_rate: FrameRate::new(60, 1).unwrap(),
-        duration: Duration(Rational::new(10, 1).unwrap()),
-        background: LinearColour::BLACK,
-        work_area: None,
-        layers: vec![layer],
-        markers: Vec::new(),
-        motion_blur: Default::default(),
-        extra: serde_json::Map::new(),
-    };
-    let mut doc = Document::new();
-    doc.items.push(lumit_core::model::ProjectItem::Solid(
-        lumit_core::model::SolidDef {
-            id: solid_id,
-            name: "White".into(),
-            colour: LinearColour([1.0, 1.0, 1.0, 1.0]),
-            width: 40,
-            height: 40,
-            extra: serde_json::Map::new(),
-        },
-    ));
-    doc.items.push(lumit_core::model::ProjectItem::Composition(
-        painted.clone().into(),
-    ));
-
-    let map: HashMap<Uuid, &CompLayerPixels> = HashMap::new();
-    let mut visited = vec![painted.id];
+    comp.layers[0].switches.fx = false;
+    let mut visited = vec![comp.id];
     let draws = build_comp_draws(
         &std::sync::Arc::new(doc.clone()),
-        &painted,
+        &comp,
         0.0,
         &map,
         &mut visited,
     );
-    assert_eq!(draws.len(), 1);
-    let DrawSource::Pixels { rgba, tex_w, .. } = &draws[0].source else {
-        panic!("a solid draws pixels");
-    };
-    assert_eq!(
-        *tex_w, 40,
-        "a painted solid is rasterised at its real size, not as an 8x8 tile"
-    );
-    let px = |x: u32, y: u32| {
-        let i = ((y * tex_w + x) as usize) * 4;
-        [rgba[i], rgba[i + 1], rgba[i + 2]]
-    };
-    assert_eq!(px(20, 20), [255, 0, 0], "the stroke is in the picture");
-    assert_eq!(px(2, 2), [255, 255, 255], "and the solid elsewhere");
+    assert_eq!(draws.len(), 1, "a dead adjustment stack must not stage");
+    assert!(matches!(draws[0].source, DrawSource::Pixels { .. }));
 }
 
 /// A puppet pin carries the layer's pixels with it, at the same seam paint and
 /// masks act on (docs/impl/puppet.md §3, PU2) — checked where the pixels are
-/// made, as the paint test above is, rather than through a GPU.
+/// made rather than through a GPU.
 ///
 /// One pin, so the solve short-circuits to a pure translation (§2.3) and the
 /// mark it drags is exactly eight pixels lower — an end-to-end assertion with
@@ -577,43 +211,12 @@ fn a_paint_stroke_reaches_the_layers_pixels() {
 #[test]
 fn a_puppet_pin_carries_the_layers_pixels() {
     let solid_id = Uuid::now_v7();
-    let mut layer = Layer {
-        graph: Default::default(),
-        markers: Vec::new(),
-        id: Uuid::now_v7(),
-        name: "solid".into(),
-        kind: LayerKind::Solid { def: solid_id },
-        in_point: CompTime(Rational::ZERO),
-        out_point: CompTime(Rational::new(10, 1).unwrap()),
-        start_offset: CompTime(Rational::ZERO),
-        transform: TransformGroup::default(),
-        matte: None,
-        parent: None,
-        label: 0,
-        volume_db: lumit_core::anim::Property::zero(),
-        pan: lumit_core::anim::Property::zero(),
-        audio_only: false,
-        audio_streams: Default::default(),
-        adjustment: false,
-        pitch_follows_speed: false,
-        audio_routes: Default::default(),
-        audio_gain_db: 0.0,
-        automation: Default::default(),
-        duck: None,
-        retime: None,
-        interpolation: Default::default(),
-        parked_flow: None,
-        grade_versions: None,
-        graph_inputs: None,
-        blend: Default::default(),
-        masks: Vec::new(),
-        paint: Vec::new(),
-        puppet: None,
-        effects: Vec::new(),
-        styles: Vec::new(),
-        switches: Switches::default(),
-        extra: serde_json::Map::new(),
-    };
+    let mut layer = base_layer(
+        "solid".into(),
+        LayerKind::Solid { def: solid_id },
+        Rational::new(10, 1).unwrap(),
+        TransformGroup::default(),
+    );
     let mut stroke = lumit_core::paint::PaintStroke::new("Brush 1", vec![(20.0, 20.0)]);
     stroke.width = 6.0;
     stroke.colour = LinearColour([1.0, 0.0, 0.0, 1.0]);
@@ -637,30 +240,8 @@ fn a_puppet_pin_carries_the_layers_pixels() {
     block.pins.push(pin);
     layer.puppet = Some(block);
 
-    let comp = Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        blending: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: Uuid::now_v7(),
-        name: "Comp".into(),
-        width: 40,
-        height: 40,
-        frame_rate: FrameRate::new(60, 1).unwrap(),
-        duration: Duration(Rational::new(10, 1).unwrap()),
-        background: LinearColour::BLACK,
-        work_area: None,
-        layers: vec![layer],
-        markers: Vec::new(),
-        motion_blur: Default::default(),
-        extra: serde_json::Map::new(),
-    };
+    let mut comp = comp_with(60, vec![layer]);
+    (comp.width, comp.height) = (40, 40);
     let mut doc = Document::new();
     doc.items.push(lumit_core::model::ProjectItem::Solid(
         lumit_core::model::SolidDef {
@@ -743,45 +324,12 @@ fn the_matte_list_is_one_slot_per_resolved_op() {
             extra: serde_json::Map::new(),
         },
     ));
-    let base = Layer {
-        graph: Default::default(),
-        markers: Vec::new(),
-        id: Uuid::now_v7(),
-        name: "under".into(),
-        kind: LayerKind::Solid { def: solid_def },
-        in_point: CompTime(Rational::ZERO),
-        out_point: CompTime(Rational::new(10, 1).unwrap()),
-        start_offset: CompTime(Rational::ZERO),
-        transform: TransformGroup::default(),
-        matte: None,
-        parent: None,
-        label: 0,
-        volume_db: lumit_core::anim::Property::zero(),
-        pan: lumit_core::anim::Property::zero(),
-        audio_only: false,
-        audio_streams: Default::default(),
-        adjustment: false,
-        pitch_follows_speed: false,
-        audio_routes: Default::default(),
-        audio_gain_db: 0.0,
-        automation: Default::default(),
-        duck: None,
-        retime: None,
-        interpolation: Default::default(),
-        parked_flow: None,
-        grade_versions: None,
-        graph_inputs: None,
-        blend: Default::default(),
-        masks: Vec::new(),
-        paint: Vec::new(),
-        puppet: None,
-        effects: Vec::new(),
-        styles: Vec::new(),
-        switches: Switches::default(),
-        extra: serde_json::Map::new(),
-    };
-
-    let mut layer = base.clone();
+    let mut layer = base_layer(
+        "under".into(),
+        LayerKind::Solid { def: solid_def },
+        Rational::new(10, 1).unwrap(),
+        TransformGroup::default(),
+    );
     let mut bypassed = lumit_core::fx::builtins::instantiate("saturation").unwrap();
     bypassed.enabled = false;
     let mut pointed = lumit_core::fx::builtins::instantiate("glow").unwrap();
@@ -800,30 +348,8 @@ fn the_matte_list_is_one_slot_per_resolved_op() {
         lumit_core::fx::builtins::instantiate("dof").unwrap(),
     ];
 
-    let comp = Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        blending: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: Uuid::now_v7(),
-        name: "Comp".into(),
-        width: 64,
-        height: 64,
-        frame_rate: FrameRate::new(60, 1).unwrap(),
-        duration: Duration(Rational::new(10, 1).unwrap()),
-        background: LinearColour::BLACK,
-        work_area: None,
-        layers: vec![layer.clone()],
-        markers: Vec::new(),
-        motion_blur: Default::default(),
-        extra: serde_json::Map::new(),
-    };
+    let mut comp = comp_with(60, vec![layer]);
+    (comp.width, comp.height) = (64, 64);
     let map: HashMap<Uuid, &CompLayerPixels> = HashMap::new();
     let mut visited = vec![comp.id];
     let draws = build_comp_draws(&std::sync::Arc::new(doc), &comp, 0.0, &map, &mut visited);

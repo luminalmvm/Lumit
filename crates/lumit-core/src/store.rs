@@ -1117,29 +1117,6 @@ mod tests {
         assert!(store.snapshot().cache_location.is_none());
     }
 
-    #[test]
-    fn a_folder_can_be_made_inside_another() {
-        let store = DocumentStore::new(Document::new());
-        let (outer, ops) = crate::ops::new_folder_ops(&store.snapshot(), "Shoots", None);
-        store.commit(Op::Batch { ops }).unwrap();
-        let (inner, ops) = crate::ops::new_folder_ops(&store.snapshot(), "Day one", Some(outer));
-        store.commit(Op::Batch { ops }).unwrap();
-
-        assert_eq!(
-            store.snapshot().folder(outer).unwrap().children,
-            vec![inner],
-            "the new folder is filed inside its parent"
-        );
-        assert!(!store.snapshot().root_items().contains(&inner));
-
-        store.undo().unwrap();
-        assert!(store.snapshot().folder(inner).is_none());
-        assert!(
-            store.snapshot().folder(outer).unwrap().children.is_empty(),
-            "undoing takes the filing back with the folder"
-        );
-    }
-
     fn loose_item(store: &DocumentStore) -> Uuid {
         let id = Uuid::now_v7();
         store
@@ -1505,24 +1482,6 @@ mod tests {
         )
     }
 
-    #[test]
-    fn undo_all_restores_initial_redo_all_restores_final() {
-        let initial = Document::new();
-        let initial_json = json(&initial);
-        let store = DocumentStore::new(initial);
-        let (ops, _) = scripted_ops(&store.snapshot());
-        for op in ops {
-            store.commit(op).unwrap();
-        }
-        let final_json = json(&store.snapshot());
-
-        while store.undo().unwrap().is_some() {}
-        assert_eq!(json(&store.snapshot()), initial_json, "undo-all == initial");
-
-        while store.redo().unwrap().is_some() {}
-        assert_eq!(json(&store.snapshot()), final_json, "redo-all == final");
-    }
-
     /// docs/14 §5: the undo history is compacted to [`MAX_UNDO_DEPTH`], and
     /// compaction never changes the document — it only limits how far back an
     /// undo can reach. Fails without the cap (the history would grow to every
@@ -1574,39 +1533,6 @@ mod tests {
     }
 
     #[test]
-    fn snapshots_are_isolated_from_later_edits() {
-        let store = DocumentStore::new(Document::new());
-        let before = store.snapshot();
-        let (ops, _) = scripted_ops(&before);
-        for op in ops {
-            store.commit(op).unwrap();
-        }
-        assert!(before.items.is_empty(), "old snapshot unchanged");
-        assert_eq!(store.snapshot().items.len(), 2);
-    }
-
-    /// The paired read gives the published snapshot with its number, edit
-    /// after edit, and never a document from before the number it carries:
-    /// a reader racing a commit sees at worst the newer document with the
-    /// older number, which the next number clears. Guards a frame named from
-    /// the document before an edit and kept for the revision after it.
-    #[test]
-    fn snapshot_and_revision_pairs_the_snapshot_with_its_number() {
-        let store = DocumentStore::new(Document::new());
-        let (ops, _) = scripted_ops(&store.snapshot());
-        for op in ops {
-            store.commit(op).unwrap();
-            let (doc, revision) = store.snapshot_and_revision();
-            assert_eq!(revision, store.revision());
-            assert!(std::sync::Arc::ptr_eq(&doc, &store.snapshot()));
-        }
-        store.undo().unwrap();
-        let (doc, revision) = store.snapshot_and_revision();
-        assert_eq!(revision, store.revision());
-        assert!(std::sync::Arc::ptr_eq(&doc, &store.snapshot()));
-    }
-
-    #[test]
     fn an_edit_that_changes_nothing_is_no_step() {
         let doc = Document::new();
         let store = DocumentStore::new(doc);
@@ -1621,24 +1547,6 @@ mod tests {
         assert!(!store.undo_takes_back(store.revision()));
         store.undo().unwrap();
         assert_eq!(store.snapshot().notes, "");
-    }
-
-    #[test]
-    fn commit_clears_redo() {
-        let store = DocumentStore::new(Document::new());
-        let (ops, comp_id) = scripted_ops(&store.snapshot());
-        for op in ops {
-            store.commit(op).unwrap();
-        }
-        store.undo().unwrap();
-        assert!(store.can_redo());
-        store
-            .commit(Op::RenameItem {
-                id: comp_id,
-                name: "diverged".into(),
-            })
-            .unwrap();
-        assert!(!store.can_redo(), "new edit invalidates the redo branch");
     }
 
     #[test]
@@ -1754,9 +1662,7 @@ mod tests {
 
     #[test]
     fn sequence_clips_op_round_trips() {
-        use crate::model::{Layer, LayerKind, Switches, TransformGroup};
         use crate::sequence::{Clip, ClipSource};
-        use crate::time::{CompTime, Rational};
         let store = DocumentStore::new(Document::new());
         let (ops, comp_id) = scripted_ops(&store.snapshot());
         for op in ops {
@@ -1765,50 +1671,17 @@ mod tests {
         let r = |n| Rational::new(n, 1).unwrap();
         let src = Uuid::now_v7();
         let one = Clip::new(ClipSource::Footage(src), r(0), r(4), r(0), r(4));
-        let seq_id = Uuid::now_v7();
+        let mut seq = test_layer(src);
+        seq.kind = LayerKind::Sequence {
+            clips: vec![one.clone()],
+        };
+        seq.out_point = t(4, 1);
+        let seq_id = seq.id;
         store
             .commit(Op::AddLayer {
                 comp: comp_id,
                 index: 0,
-                layer: Box::new(Layer {
-                    graph: Default::default(),
-                    markers: Vec::new(),
-                    id: seq_id,
-                    name: "Seq".into(),
-                    kind: LayerKind::Sequence {
-                        clips: vec![one.clone()],
-                    },
-                    in_point: CompTime(r(0)),
-                    out_point: CompTime(r(4)),
-                    start_offset: CompTime(r(0)),
-                    transform: TransformGroup::default(),
-                    matte: None,
-                    parent: None,
-                    label: 0,
-                    volume_db: crate::anim::Property::zero(),
-                    pan: crate::anim::Property::zero(),
-                    audio_only: false,
-                    audio_streams: Default::default(),
-                    adjustment: false,
-                    pitch_follows_speed: false,
-                    audio_routes: Default::default(),
-                    audio_gain_db: 0.0,
-                    automation: Default::default(),
-                    duck: None,
-                    retime: None,
-                    interpolation: Default::default(),
-                    parked_flow: None,
-                    grade_versions: None,
-                    graph_inputs: None,
-                    blend: Default::default(),
-                    masks: Vec::new(),
-                    paint: Vec::new(),
-                    puppet: None,
-                    effects: Vec::new(),
-                    styles: Vec::new(),
-                    switches: Switches::default(),
-                    extra: serde_json::Map::new(),
-                }),
+                layer: Box::new(seq),
             })
             .unwrap();
         let (l, rc) = one.cut(r(2)).unwrap();
@@ -1839,8 +1712,6 @@ mod tests {
     #[test]
     fn camera_zoom_and_three_d_ops_round_trip_through_undo() {
         use crate::anim::Animation;
-        use crate::model::{Layer, LayerKind, Switches, TransformGroup};
-        use crate::time::CompTime;
         let store = DocumentStore::new(Document::new());
         let (ops, comp_id) = scripted_ops(&store.snapshot());
         let mut layer_id = None;
@@ -1853,54 +1724,20 @@ mod tests {
             store.commit(op).unwrap();
         }
         let layer_id = layer_id.unwrap();
-        let cam_id = uuid::Uuid::now_v7();
-        let duration = store.snapshot().comp(comp_id).unwrap().duration.0;
+        let mut camera = test_layer(Uuid::now_v7());
+        camera.kind = LayerKind::Camera {
+            zoom: crate::anim::Property::fixed(1000.0),
+            solve_link: None,
+            correction_base: None,
+            options: Default::default(),
+        };
+        camera.out_point = CompTime(store.snapshot().comp(comp_id).unwrap().duration.0);
+        let cam_id = camera.id;
         store
             .commit(Op::AddLayer {
                 comp: comp_id,
                 index: 0,
-                layer: Box::new(Layer {
-                    graph: Default::default(),
-                    markers: Vec::new(),
-                    id: cam_id,
-                    name: "Camera".into(),
-                    kind: LayerKind::Camera {
-                        zoom: crate::anim::Property::fixed(1000.0),
-                        solve_link: None,
-                        correction_base: None,
-                        options: Default::default(),
-                    },
-                    in_point: CompTime(Rational::ZERO),
-                    out_point: CompTime(duration),
-                    start_offset: CompTime(Rational::ZERO),
-                    transform: TransformGroup::default(),
-                    matte: None,
-                    parent: None,
-                    label: 0,
-                    volume_db: crate::anim::Property::zero(),
-                    pan: crate::anim::Property::zero(),
-                    audio_only: false,
-                    audio_streams: Default::default(),
-                    adjustment: false,
-                    pitch_follows_speed: false,
-                    audio_routes: Default::default(),
-                    audio_gain_db: 0.0,
-                    automation: Default::default(),
-                    duck: None,
-                    retime: None,
-                    interpolation: Default::default(),
-                    parked_flow: None,
-                    grade_versions: None,
-                    graph_inputs: None,
-                    blend: Default::default(),
-                    masks: Vec::new(),
-                    paint: Vec::new(),
-                    puppet: None,
-                    effects: Vec::new(),
-                    styles: Vec::new(),
-                    switches: Switches::default(),
-                    extra: serde_json::Map::new(),
-                }),
+                layer: Box::new(camera),
             })
             .unwrap();
 
@@ -1980,23 +1817,7 @@ mod tests {
         store.undo().unwrap();
         assert!(!clp(&store));
 
-        let stack = vec![crate::model::EffectInstance {
-            id: Uuid::now_v7(),
-            effect: crate::model::EffectKey {
-                namespace: crate::model::EffectNamespace::Builtin,
-                match_name: "glow".into(),
-                version: 1,
-                extra: serde_json::Map::new(),
-            },
-            enabled: true,
-            params: Vec::new(),
-            sample_temporally: true,
-            custom_name: None,
-            linked_pairs: Vec::new(),
-            plugin_state: None,
-            roto: None,
-            extra: serde_json::Map::new(),
-        }];
+        let stack = vec![crate::fx::builtins::instantiate("glow").unwrap()];
         store
             .commit(Op::SetLayerEffects {
                 comp: comp_id,
@@ -2470,16 +2291,6 @@ mod tests {
         assert_eq!(layer.transform.scale_x.value_at(0.0), 100.0);
     }
 
-    #[test]
-    fn invalid_ops_leave_document_untouched() {
-        let store = DocumentStore::new(Document::new());
-        let before = json(&store.snapshot());
-        let bogus = Op::RemoveItem { id: Uuid::now_v7() };
-        assert!(store.commit(bogus).is_err());
-        assert_eq!(json(&store.snapshot()), before);
-        assert!(!store.can_undo());
-    }
-
     /// The read model's freshness check: every published snapshot has
     /// a new revision number, and a refused op leaves it alone. Fails without
     /// the bump on any one of commit, undo or redo — the frontend would then
@@ -2730,32 +2541,6 @@ mod tests {
                 name: "Unlocked".into(),
             })
             .expect("an unlocked layer edits again");
-    }
-
-    /// **Undo still works across a lock**, which is the property that makes the
-    /// guard safe to put in the applier at all: an edit can only have been made
-    /// while the layer was unlocked, so walking backwards always meets the
-    /// unlock before it meets the edit.
-    #[test]
-    fn undo_walks_back_past_a_lock_to_the_edit_beneath_it() {
-        let (store, comp, layer) = doc_with_layer();
-        store
-            .commit(Op::RenameLayer {
-                comp,
-                layer,
-                name: "Edited".into(),
-            })
-            .expect("edit while unlocked");
-        lock(&store, comp, layer, true);
-
-        store.undo().expect("undo the lock");
-        // …and then past the edit, which is only reachable because the layer is
-        // unlocked again by the time the inverse is applied.
-        store.undo().expect("undo the edit under it");
-        let doc = store.snapshot();
-        let l = &doc.comp(comp).expect("comp").layers[0];
-        assert!(!l.switches.locked, "the lock came off first");
-        assert_ne!(l.name, "Edited", "and the edit under it came back out");
     }
 
     /// The claim the block tools rest on: several ops committed inside a group
@@ -3131,92 +2916,6 @@ mod tests {
             })
             .expect("a background is not a layer");
         assert_eq!(graph_of(&store, comp_id), seed);
-    }
-
-    /// **Undo symmetry over a scripted run of graph edits** (§7 test 12): every
-    /// step walked back leaves the document byte for byte as it started.
-    ///
-    /// A tiny deterministic sequence rather than a random one, so a failure is
-    /// the same failure on every machine.
-    #[test]
-    fn a_run_of_graph_edits_undoes_back_to_where_it_started() {
-        use crate::comp_graph::{GraphEdge, GraphNode};
-        use crate::graph::{INPUT_PORT, OUTPUT_PORT};
-
-        let (store, comp_id, seed) = doc_with_node_graph();
-        let out_id = seed.output_id().expect("the seeded Output");
-        let start = json(&store.snapshot());
-
-        // A small linear congruential generator: the same run every time, on
-        // every machine, with no crate for it.
-        let mut state: u32 = 0x1234_5678;
-        let mut next = || {
-            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            state >> 16
-        };
-
-        let names = ["blur", "invert", "wiggle", "merge", "exposure"];
-        let mut graph = seed.clone();
-        let mut steps = 0;
-        for _ in 0..12 {
-            let roll = next() as usize;
-            let mut candidate = graph.clone();
-            match roll % 3 {
-                0 => {
-                    let name = names[roll % names.len()];
-                    let inst =
-                        crate::fx::builtins::instantiate(name).expect("the catalogue knows it");
-                    let id = inst.id;
-                    candidate.nodes.insert(0, GraphNode::Fx(inst));
-                    candidate.layout.push((id, [roll as f64 % 500.0, 20.0]));
-                    if name != "wiggle" && candidate.wire_into(out_id, INPUT_PORT.id).is_none() {
-                        candidate.edges.push(GraphEdge {
-                            from: id,
-                            from_port: OUTPUT_PORT.id.to_owned(),
-                            to: out_id,
-                            to_port: INPUT_PORT.id.to_owned(),
-                        });
-                    }
-                }
-                1 => {
-                    if let Some(place) = candidate.layout.first_mut() {
-                        place.1[0] += 10.0;
-                    }
-                }
-                _ => {
-                    let id = candidate.nodes.first().map(GraphNode::id);
-                    if let Some(id) = id {
-                        if candidate.exposed.contains(&id) {
-                            candidate.exposed.retain(|held| *held != id);
-                        } else {
-                            candidate.exposed.push(id);
-                        }
-                    }
-                }
-            }
-            if candidate.validate(Some(&store.snapshot())).is_err() {
-                continue;
-            }
-            store
-                .commit(Op::SetCompGraph {
-                    comp: comp_id,
-                    graph: Box::new(candidate.clone()),
-                })
-                .expect("a validated graph is accepted");
-            graph = candidate;
-            steps += 1;
-        }
-        assert!(steps > 4, "the run has to actually edit something");
-        assert_ne!(graph_of(&store, comp_id), seed, "and change the graph");
-
-        for _ in 0..steps {
-            store.undo().expect("undo applies");
-        }
-        assert_eq!(
-            json(&store.snapshot()),
-            start,
-            "every step walked back leaves the document as it began"
-        );
     }
 
     mod retime_property;

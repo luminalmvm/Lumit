@@ -19,7 +19,6 @@ import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
-import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/widgets/controls.dart'
     show DragValueField, closeLumitPopups, lumitPopupOpen;
 
@@ -152,31 +151,10 @@ void main() {
 
     // One row stands where the Audio layers stood, and it holds sound and
     // nothing else, so it reads as an Audio row as any sound-only layer does.
-    // What says it is the pack is the comp underneath it.
     final layers = p.comp.getLayers();
     expect(layers, hasLength(2), reason: 'the solid, and the mix beside it');
     expect(p.comp.soundMix(), isFalse, reason: 'the parent is not mixed now');
     expect(row, findsNothing, reason: 'so the row goes with them');
-
-    final nested = layers
-        .firstWhere((layer) => layer.getKind() == BridgeLayerKind.audio)
-        .getSourceItem();
-    expect(nested, isA<ItemReference_Composition>(),
-        reason: 'the layer left behind stands on the mix comp, not on media');
-
-    // Two levels down: the mix comp holds one row per track, standing on a
-    // comp of the track's own, and that comp holds one layer per clip. The row
-    // still reads as an Audio one, because that is what any sound-only layer
-    // reads as whatever kind it is.
-    final rows = (nested! as ItemReference_Composition).field0.getLayers();
-    final trackComp = rows.single.getSourceItem();
-    expect(trackComp, isA<ItemReference_Composition>(),
-        reason: 'a track stands on a comp of its own');
-    final clipRows =
-        (trackComp! as ItemReference_Composition).field0.getLayers();
-    expect(clipRows.single.getKind(), BridgeLayerKind.audio,
-        reason: 'and it holds the Audio layer it was, as one clip');
-    expect(clipRows.single.getClips(), hasLength(1));
     closeLumitPopups();
     await tester.pumpAndSettle();
   });

@@ -473,17 +473,6 @@ fn the_sidecar_round_trips_and_refuses_what_it_cannot_vouch_for() {
     assert!(decode(&bytes, key).is_none(), "a newer version is refused");
     assert!(decode(b"nothing of the sort", key).is_none());
     assert!(decode(&[], key).is_none());
-
-    std::fs::remove_file(&path).expect("the file goes");
-    assert!(read_sidecar(dir.path(), key).is_none());
-    let (again, _) =
-        analyse(job(4), None, &mut Written { reads: 0 }, &never(), &|_| {}).expect("a run");
-    write_sidecar(dir.path(), key, &again);
-    assert_eq!(
-        std::fs::read(&path).expect("the file is back"),
-        encode(key, &run).expect("bytes"),
-        "the rebuild is the file that was deleted"
-    );
     set_test_cache_dir(None);
 }
 

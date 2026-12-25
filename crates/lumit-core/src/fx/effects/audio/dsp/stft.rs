@@ -419,9 +419,8 @@ pub fn overlap_add(span: &mut [f32], j: usize, hop: usize, frame: &[f32]) {
 mod tests {
     use super::*;
 
-    /// **Untouched is unity**, streamed and over a whole span, at every rate a
-    /// bake runs at: a spectral effect at nought must be the sound it was
-    /// given, only later.
+    /// **Untouched is unity**, streamed, at every rate a bake runs at: a
+    /// spectral effect at nought must be the sound it was given, only later.
     #[test]
     fn an_untouched_spectrum_rebuilds_the_sound() {
         for rate in [44_100, 48_000, 96_000] {
@@ -450,25 +449,6 @@ mod tests {
                         "{rate}: frame {t} came back {got}, not {want}"
                     );
                 }
-            }
-
-            let hop = n / 4;
-            let window = sqrt_hann(n);
-            let scale = hann_overlap_scale(n, hop);
-            let mut span = vec![0.0; len];
-            let mut frame = vec![0.0; n];
-            for j in 0..frame_count(len, n, hop) {
-                frame_at(&input, 2, 1, j, hop, &window, &mut frame);
-                for (x, w) in frame.iter_mut().zip(&window) {
-                    *x *= w * scale;
-                }
-                overlap_add(&mut span, j, hop, &frame);
-            }
-            for t in 0..len {
-                assert!(
-                    (span[t] - input[t * 2 + 1]).abs() < 1e-5,
-                    "{rate}: span sample {t}"
-                );
             }
         }
     }

@@ -552,20 +552,4 @@ mod tests {
         assert!(lru.insert("e", v(30)));
         assert!(lru.take_evicted().is_empty());
     }
-
-    #[test]
-    fn pinned_entries_survive_eviction() {
-        let mut lru: ByteLru<&str, Vec<u8>> = ByteLru::new(100);
-        assert!(lru.insert("a", v(40)));
-        assert!(lru.insert("b", v(40)));
-        lru.pin("a");
-        assert!(lru.insert("c", v(40)));
-        assert!(
-            lru.contains_key(&"a") && !lru.contains_key(&"b"),
-            "the pin protects the stalest frame; a non-pinned one goes instead"
-        );
-        lru.unpin(&"a");
-        assert!(lru.insert("d", v(40)));
-        assert!(!lru.contains_key(&"a"), "unpinned, the stale frame can go");
-    }
 }

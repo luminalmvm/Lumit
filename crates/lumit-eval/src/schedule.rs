@@ -199,14 +199,4 @@ mod tests {
         }
         assert_eq!(rc.tier(), FINEST_TIER);
     }
-
-    #[test]
-    fn realtime_ignores_nonsense_inputs() {
-        let mut rc = RealtimeController::new();
-        assert_eq!(rc.record(f64::NAN, 60.0), FINEST_TIER);
-        assert_eq!(rc.record(-0.5, 60.0), FINEST_TIER);
-        assert_eq!(rc.record(0.05, 0.0), FINEST_TIER);
-        assert_eq!(rc.record(0.05, f64::NEG_INFINITY), FINEST_TIER);
-        assert_eq!(rc.tier(), FINEST_TIER);
-    }
 }

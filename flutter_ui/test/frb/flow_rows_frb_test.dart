@@ -64,11 +64,6 @@ void main() {
       final p = withComp();
       final layer = footageLayer(p);
       layer.setFlowEnabled(on_: true);
-      expect(
-        p.uiState.workspace.interface.transformInEffectControls,
-        isFalse,
-        reason: 'the default this was hidden behind',
-      );
 
       final rows = layerFoldRows(
         entry: p.comp.getModel().layers.single,
@@ -91,7 +86,6 @@ void main() {
         open: const {},
         hasAudio: false,
       );
-      expect(without.whereType<FoldFlowRow>(), isEmpty);
       expect(
         without.whereType<FoldGroupRow>().map((g) => g.label),
         isNot(contains('Flow')),

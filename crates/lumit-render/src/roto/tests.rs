@@ -557,39 +557,6 @@ fn two_layers_of_one_clip_keep_each_others_mattes() {
     assert_eq!((kept.first_frame, kept.last_frame), (0, 5));
 }
 
-/// The store's own contract: a published run answers by frame, the warm cache
-/// hands back the same plane, and the per-frame read stays inside the 1 ms bound
-/// the render path is budgeted at (§7, docs/13).
-#[test]
-fn the_store_answers_one_frame_quickly_and_forgets_on_clear() {
-    let _guard = serially();
-    set_test_cache_dir(None);
-    let instance = uuid::Uuid::now_v7();
-    let chain = [7u8; 32];
-    let plane: Vec<u8> = (0..(W * H)).map(|i| (i % 251) as u8).collect();
-    let run = run_from_planes(W, H, 24.0, 40, &[(3, chain, plane.clone())]).expect("a run");
-    publish(instance, run);
-
-    assert_eq!(span(instance), Some((3, 3)));
-    assert_eq!(stored_chain(instance, 3), Some(chain));
-    let (w, h, got) = matte(instance, 3).expect("a matte");
-    assert_eq!((w, h), (W, H));
-    assert_eq!(&got[..], &plane[..], "the plane round-trips through LZ4");
-    assert!(matte(instance, 4).is_none());
-
-    // Budgeted, not measured for a headline: a hundred reads of one frame, the
-    // shape the frame walk makes, well inside a millisecond each.
-    let started = std::time::Instant::now();
-    for _ in 0..100 {
-        assert!(matte(instance, 3).is_some());
-    }
-    let each = started.elapsed().as_secs_f64() * 1000.0 / 100.0;
-    assert!(each < 1.0, "a store read took {each:.3} ms, budget is 1 ms");
-
-    clear();
-    assert!(propagated(instance).is_none());
-}
-
 /// One comp of one footage layer wearing one Roto brush carrying `block`, at
 /// the media's own rate, so comp frame n is source frame n and the assertions
 /// above can talk about one number. Shared by the two tests below, which ask

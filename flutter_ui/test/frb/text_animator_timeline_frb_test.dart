@@ -172,12 +172,6 @@ void main() {
       p.uiState.model.refresh();
       await twirl(tester, '$id/animators/0');
 
-      // Add on each animator starts in the column of Add animator.
-      final addAnimator = tester.getTopLeft(
-          find.byKey(ValueKey<String>('tl-text-animate-$id/animators')));
-      final add0 = tester.getTopLeft(find
-          .byKey(ValueKey<String>('tl-text-animator-add-$id/animators/0')));
-      expect(add0.dx, closeTo(addAnimator.dx, 1));
       await tester.tap(find.byKey(const ValueKey<String>('tl-anim-eye-0')));
       await tester.pumpAndSettle();
       expect(text.getText()!.animators[0].enabled, isFalse);

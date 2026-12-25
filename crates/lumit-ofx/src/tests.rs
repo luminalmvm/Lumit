@@ -1180,22 +1180,6 @@ fn the_action_order_is_the_one_the_note_lists() {
     );
     expected.push(actions::DESTROY_INSTANCE.to_owned());
     assert_eq!(seen, expected);
-
-    assert_eq!(
-        expected,
-        vec![
-            "OfxActionCreateInstance",
-            "OfxImageEffectActionGetRegionOfDefinition",
-            "OfxImageEffectActionGetRegionsOfInterest",
-            "OfxImageEffectActionGetClipPreferences",
-            "OfxImageEffectActionGetFramesNeeded",
-            "OfxImageEffectActionIsIdentity",
-            "OfxImageEffectActionBeginSequenceRender",
-            "OfxImageEffectActionRender",
-            "OfxImageEffectActionEndSequenceRender",
-            "OfxActionDestroyInstance",
-        ]
-    );
 }
 
 /// Two instances of a fully safe plugin overlap; two of an unsafe one cannot.

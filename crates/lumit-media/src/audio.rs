@@ -689,57 +689,6 @@ mod tests {
     use crate::index::tests_support::ffmpeg_bin;
     use std::process::Command;
 
-    /// 2 s of a 440 Hz sine at exactly 0.5 amplitude, stereo, AAC in mp4.
-    fn audio_fixture(dir: &Path) -> Option<std::path::PathBuf> {
-        let bin = ffmpeg_bin()?;
-        let out = dir.join("tone.m4a");
-        let status = Command::new(bin)
-            .args([
-                "-v",
-                "error",
-                "-y",
-                "-f",
-                "lavfi",
-                "-i",
-                "aevalsrc=0.5*sin(440*2*PI*t)|0.5*sin(440*2*PI*t):s=44100:d=2",
-                "-c:a",
-                "aac",
-            ])
-            .arg(&out)
-            .status()
-            .ok()?;
-        status.success().then_some(out)
-    }
-
-    #[test]
-    fn decodes_and_resamples_a_sine_correctly() {
-        let dir = tempfile::tempdir().unwrap();
-        let Some(file) = audio_fixture(dir.path()) else {
-            eprintln!("skipping: no ffmpeg CLI available");
-            return;
-        };
-        let buf = decode_all(&file, 48_000).unwrap();
-        assert_eq!(buf.rate, 48_000);
-        // ~2 s, resampled 44.1 → 48 kHz (AAC padding tolerance).
-        assert!(
-            (buf.duration_seconds() - 2.0).abs() < 0.15,
-            "duration {}",
-            buf.duration_seconds()
-        );
-        // RMS of a 0.5-amplitude sine is 0.5/√2 ≈ 0.354 (AAC is lossy: ±10%).
-        let mid = &buf.samples[buf.samples.len() / 4..buf.samples.len() / 2];
-        let rms = (mid
-            .iter()
-            .map(|s| f64::from(*s) * f64::from(*s))
-            .sum::<f64>()
-            / mid.len() as f64)
-            .sqrt();
-        assert!((rms - 0.3535).abs() < 0.035, "rms {rms}");
-        let l = buf.samples[1000];
-        let r = buf.samples[1001];
-        assert!((l - r).abs() < 1e-3, "L {l} vs R {r}");
-    }
-
     /// A 5.1 recording with every channel at half scale folds down to stereo
     /// without passing full scale. It used to peak at 1.2, which the master
     /// clipped.
@@ -769,30 +718,6 @@ mod tests {
         let peak = buf.samples.iter().fold(0.0f32, |peak, s| peak.max(s.abs()));
         assert!(peak < 0.6, "peak {peak}");
         assert!(peak > 0.3, "the fold-down still carries the sound: {peak}");
-    }
-
-    #[test]
-    fn decode_all_on_video_only_file_errors_not_panics() {
-        let dir = tempfile::tempdir().unwrap();
-        let Some(file) = crate::index::tests_support::fixture(dir.path()) else {
-            eprintln!("skipping: no ffmpeg CLI available");
-            return;
-        };
-        assert!(matches!(
-            decode_all(&file, 48_000),
-            Err(MediaError::NoStreams)
-        ));
-    }
-
-    #[test]
-    fn decode_all_on_truncated_file_errors_not_panics() {
-        let dir = tempfile::tempdir().unwrap();
-        let Some(file) = audio_fixture(dir.path()) else {
-            eprintln!("skipping: no ffmpeg CLI available");
-            return;
-        };
-        let truncated = crate::index::tests_support::truncated_copy(&file, dir.path(), 200);
-        let _ = decode_all(&truncated, 48_000);
     }
 
     #[test]

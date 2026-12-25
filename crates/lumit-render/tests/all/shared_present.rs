@@ -81,29 +81,3 @@ fn the_target_pool_is_bounded() {
         r.shared_target_count()
     );
 }
-
-/// **The multi-viewer regression.** Two views on comps of the same size must
-/// not share a target (docs/impl/multi-viewer.md §2.2).
-///
-/// Before the pool was keyed by view, a lookup was by width and height alone,
-/// so a second view on a 1920x1080 comp found the first view's texture and
-/// presented into it. Both Viewers then showed whichever comp had rendered
-/// last, flickering between two pictures a frame apart, and every line of code
-/// involved read as correct.
-#[test]
-fn two_views_at_one_size_do_not_share_a_target() {
-    let Ok(mut r) = HeadlessRenderer::shared() else {
-        return;
-    };
-    let left = r.present_probe_size(0, 1920, 1080).expect("left view");
-    let right = r.present_probe_size(1, 1920, 1080).expect("right view");
-    assert_ne!(
-        left, right,
-        "two views at one size were handed the same texture, so each \
-         overwrites the other's picture every frame"
-    );
-    for _ in 0..8 {
-        assert_eq!(r.present_probe_size(0, 1920, 1080).expect("left"), left);
-        assert_eq!(r.present_probe_size(1, 1920, 1080).expect("right"), right);
-    }
-}

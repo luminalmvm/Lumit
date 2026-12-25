@@ -167,24 +167,3 @@ pub fn document_with(
     doc.items.push(ProjectItem::Composition(scratch.into()));
     Some(Arc::new(doc))
 }
-
-#[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod tests {
-    use super::*;
-
-    /// A footage view and a layer view of the same uuid are different
-    /// questions and must not share a picture.
-    #[test]
-    fn the_two_kinds_never_collide() {
-        let id = Uuid::now_v7();
-        assert_ne!(
-            ScratchOf::Footage(id).comp_id(),
-            ScratchOf::Layer {
-                comp: id,
-                layer: id
-            }
-            .comp_id()
-        );
-    }
-}

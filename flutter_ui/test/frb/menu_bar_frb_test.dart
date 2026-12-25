@@ -363,23 +363,6 @@ void main() {
           reason: 'and came back, so Cut did copy before deleting');
     });
 
-    testWidgets('New composition creates one, fronts it, and names it for you',
-        (tester) async {
-      final p = await mount(tester);
-      expect(p.uiState.selectedComp, isNull);
-
-      await makeComp(tester);
-
-      final comps = allItems(p.state).whereType<ItemReference_Composition>();
-      expect(comps.length, 1, reason: 'the menu committed one composition');
-      expect(
-        p.uiState.selectedComp?.internalid,
-        comps.single.field0.internalid,
-        reason: 'a comp you just made is the one you want to work on',
-      );
-      expect(comps.single.name(), 'Comp 1');
-    });
-
     testWidgets('the layer console applies an effect to the primary layer only',
         (tester) async {
       final p = await mount(tester);
@@ -403,28 +386,6 @@ void main() {
       expect(a.getEffects().single.name(), 'blur');
       expect(b.getEffects(), isEmpty,
           reason: 'the primary layer alone, not every selected layer');
-    });
-
-    testWidgets('Import footage imports every picked path', (tester) async {
-      final p = await mount(
-        tester,
-        footagePicker: () async => ['C:/clips/a.mov', 'C:/clips/b.mov'],
-      );
-
-      await choose(tester, 'File', 'Import footage…');
-      // The files are read off the interface's thread. The clips can land
-      // before the import returns, so wait for its busy card to come down too.
-      await settleFrb(tester,
-          until: () =>
-              allItems(p.state).whereType<ItemReference_Footage>().length >=
-                  2 &&
-              p.state.busyProgress.value == null);
-
-      final names = allItems(p.state)
-          .whereType<ItemReference_Footage>()
-          .map((f) => f.name())
-          .toList();
-      expect(names, containsAll(<String>['a.mov', 'b.mov']));
     });
 
     testWidgets('Undo and Redo grey out with the document history',

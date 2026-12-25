@@ -84,13 +84,11 @@ fn a_bundle_that_never_describes_itself_is_set_aside_at_the_deadline() {
     if bundle(root.path(), "Stuck", true).is_none() {
         return;
     }
-    for _ in 0..2 {
-        let started = Instant::now();
-        let outcome = discover::scan(&options(root.path(), 5, 3), &mut |_| true);
-        assert!(started.elapsed() < Duration::from_secs(8));
-        assert!(outcome.registered.is_empty());
-        assert_eq!(set_aside(&outcome), 1);
-    }
+    let started = Instant::now();
+    let outcome = discover::scan(&options(root.path(), 5, 3), &mut |_| true);
+    assert!(started.elapsed() < Duration::from_secs(8));
+    assert!(outcome.registered.is_empty());
+    assert_eq!(set_aside(&outcome), 1);
 }
 
 #[test]

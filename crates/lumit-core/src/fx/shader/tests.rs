@@ -306,47 +306,6 @@ fn the_starter_shader_compiles_and_changes_nothing() {
     );
 }
 
-/// The shader draws as you type, so every settle of the keyboard asks for a new
-/// distinct source. Without a ceiling that is a slow leak with a person on the
-/// other end of it, since the cache cannot let anything go while its entries are
-/// `&'static` (see `program_for`).
-///
-/// Driven against a cache of this test's own, with a ceiling of three: the
-/// shipped one is process-wide and holds four thousand, so a test that filled it
-/// would leave every test scheduled after it unable to read a shader. The lines
-/// under test are the same ones.
-#[test]
-fn a_session_may_not_read_shaders_without_end() {
-    use crate::fx::shader::{program_in, ProgramCache, ShaderRefusal};
-
-    let cache = ProgramCache::default();
-    let source = |n: usize| {
-        format!(
-            "// {n}\nfn shade(uv: vec2<f32>) -> vec4<f32> {{ return vec4<f32>(uv, 0.0, 1.0); }}\n"
-        )
-    };
-
-    for n in 0..3 {
-        assert!(
-            program_in(&cache, &source(n), 3).is_ok(),
-            "an ordinary shader was refused below the ceiling"
-        );
-    }
-
-    let refused = program_in(&cache, &source(3), 3);
-    assert!(
-        matches!(refused, Err(ShaderRefusal::TooManyPrograms { limit: 3 })),
-        "{refused:?}"
-    );
-    let words = ShaderRefusal::TooManyPrograms { limit: 3 }.to_string();
-    assert!(words.contains('3'), "{words}");
-
-    assert!(
-        program_in(&cache, &source(0), 3).is_ok(),
-        "a source already read must still be served after the ceiling"
-    );
-}
-
 #[test]
 fn a_parameter_can_carry_a_comment_or_share_a_line() {
     let source = |fields: &str| {

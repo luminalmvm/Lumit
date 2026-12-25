@@ -145,33 +145,11 @@ fn the_points_socket_hands_on_the_tips() {
     let id = e.id;
     let graph = crate::graph::LayerGraph::default();
     let mut doc = crate::model::Document::new();
-    let comp = crate::model::Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        blending: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: uuid::Uuid::now_v7(),
-        name: "c".into(),
-        width: 1920,
-        height: 1080,
-        frame_rate: crate::time::FrameRate::new(60, 1).unwrap(),
-        duration: crate::time::Duration(crate::time::Rational::new(10, 1).unwrap()),
-        background: crate::model::LinearColour::BLACK,
-        work_area: None,
-        layers: Vec::new(),
-        markers: Vec::new(),
-        motion_blur: Default::default(),
-        extra: serde_json::Map::new(),
-    };
-    let comp_id = comp.id;
-    doc.items
-        .push(crate::model::ProjectItem::Composition(comp.into()));
+    let (comp_id, ops) =
+        crate::edits::new_comp_ops(&doc, crate::edits::CompSettings::default(), None);
+    for op in &ops {
+        crate::ops::apply(&mut doc, op).unwrap();
+    }
     let context = Arc::new(ExpressionContext {
         document: Arc::new(doc),
         comp: Some(comp_id),

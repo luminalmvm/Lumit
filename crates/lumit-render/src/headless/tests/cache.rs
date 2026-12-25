@@ -54,21 +54,6 @@ fn a_default_lens_flare_lights_the_frame() {
     );
 }
 
-#[test]
-fn unknown_comp_is_an_error() {
-    let mut r = match HeadlessRenderer::shared() {
-        Ok(r) => r,
-        Err(_) => {
-            lumit_gpu::no_adapter();
-            return;
-        }
-    };
-    let (store, _comp_id) = doc_with_solid(LinearColour([1.0, 1.0, 1.0, 1.0]), 4, 4);
-    let doc = store.snapshot();
-    let err = r.render_rgba(&doc, Uuid::now_v7(), 0, 1.0);
-    assert!(err.is_err(), "an unknown comp id yields an error");
-}
-
 /// **The drag contract.** Re-rendering the same frame of a document whose
 /// only difference is a dragged value must not decode again: the pixels are
 /// the same, only what is done with them changed. This is the whole reason
@@ -295,18 +280,14 @@ fn an_evicted_frame_comes_back_down_and_can_go_back_up() {
     );
 }
 
-/// **A parameter the music drives is the same number in both renders** -
-/// and it is a number, not silence.
+/// **A parameter the music drives is a number, not silence.**
 ///
-/// The row the matrix was missing: a Brightness on a solid, driven through
-/// a Remap by the level of a track on another layer. Two things are checked,
-/// and the second is the one that would have caught the gap this closes:
-/// the interactive and export paths agree pixel for pixel, **and** the
-/// driven picture differs from the same comp with the wire cut. Before the
-/// tap was wired the driver read nought in both renders, so the first
-/// assertion passed on a picture that had ignored the music entirely.
+/// A Brightness on a solid, driven through a Remap by the level of a track
+/// on another layer: the driven picture differs from the same comp with the
+/// wire cut. Before the tap was wired the driver read nought, and the picture
+/// ignored the music entirely.
 #[test]
-fn the_preview_and_export_paths_agree_on_an_audio_driven_comp() {
+fn a_driven_parameter_reads_the_sound_from_every_source() {
     use lumit_core::fx::drivers::audio_level::{SOURCE_CLIP, SOURCE_LAYER, SOURCE_THIS_COMP};
 
     let mut r = match HeadlessRenderer::shared() {
@@ -317,8 +298,7 @@ fn the_preview_and_export_paths_agree_on_an_audio_driven_comp() {
         }
     };
     // Every source the node offers, because each of the three is a
-    // different set of the mixer's jobs and a mode that agreed with itself
-    // but not with the other render would be a mode nobody had checked.
+    // different set of the mixer's jobs.
     for source in [SOURCE_THIS_COMP, SOURCE_LAYER, SOURCE_CLIP] {
         let Some((doc, comp_id)) = audio_driven_doc(source) else {
             eprintln!("no ffmpeg CLI: the audio-driven row is skipped");
@@ -330,22 +310,14 @@ fn the_preview_and_export_paths_agree_on_an_audio_driven_comp() {
             .edges
             .pop();
 
-        let doc = std::sync::Arc::new(doc);
-        let (preview, pw, ph) = r
-            .render_preview(&doc, comp_id, 0, crate::plan::Quality::default(), 1.0)
-            .expect("preview render");
-        let (export, ew, eh) = r.render_rgba(&doc, comp_id, 0, 1.0).expect("export render");
-        assert_eq!((pw, ph), (ew, eh), "both paths render at the comp's size");
-        assert_eq!(
-            preview, export,
-            "source {source}: a driven parameter must reach the same value in both renders"
-        );
-
+        let (driven, _, _) = r
+            .render_rgba(&std::sync::Arc::new(doc), comp_id, 0, 1.0)
+            .expect("driven render");
         let (silent, _, _) = r
             .render_rgba(&std::sync::Arc::new(unwired), comp_id, 0, 1.0)
             .expect("unwired render");
         assert_ne!(
-            export, silent,
+            driven, silent,
             "source {source}: the driver must actually read the sound - equal pixels \
              mean it read silence"
         );

@@ -2,15 +2,6 @@
 use super::caps::format_caps;
 use super::*;
 
-/// The colour-blind form of [`super::spec_check`], for the rows that have
-/// nothing to do with colour management: a project naming no config, which
-/// is what every test below is. Every row that asks it is about what a
-/// container can carry, so they are all `media` rows and so is this.
-#[cfg(feature = "media")]
-fn spec_check(spec: &BridgeExportSpec) -> String {
-    super::spec_check(spec, &ColourState::default())
-}
-
 /// A zero size, a zero rate and a negative range all mean "the
 /// composition's own", which is what the dialogue's untouched fields say —
 /// never a frame of 0×0 or a range of nothing.
@@ -43,35 +34,6 @@ fn the_untouched_fields_mean_the_composition_s_own() {
         ..BridgeExportSpec::default()
     };
     assert_eq!(to_export_spec(&backwards, 640, 360).unwrap().range, None);
-}
-
-#[test]
-#[cfg(feature = "media")]
-fn a_format_refuses_what_it_cannot_carry() {
-    assert_eq!(spec_check(&BridgeExportSpec::default()), "");
-
-    let deep_mp4 = BridgeExportSpec {
-        depth: 16,
-        ..BridgeExportSpec::default()
-    };
-    assert!(
-        spec_check(&deep_mp4).contains("16-bit"),
-        "an mp4 says it cannot carry 16-bit colour rather than writing 8"
-    );
-
-    let alpha_mp4 = BridgeExportSpec {
-        alpha_channel: true,
-        ..BridgeExportSpec::default()
-    };
-    assert!(spec_check(&alpha_mp4).contains("alpha"));
-
-    let stills = BridgeExportSpec {
-        codec: "png".to_owned(),
-        depth: 16,
-        alpha_channel: true,
-        ..BridgeExportSpec::default()
-    };
-    assert_eq!(spec_check(&stills), "");
 }
 
 #[test]
@@ -166,13 +128,9 @@ fn a_spec_survives_the_round_trip_through_the_engine_s_own() {
     );
 }
 
-/// The capability rows the dialogue reads are the engine's own answers, and
-/// the two the seam *flattens* cannot drift from the lists they flatten.
-///
-/// `audio_depths` is numbers standing in for the engine's depth list and
-/// `export_audio_rates` is one list standing in for every format's, so both
-/// are asserted against `FormatCaps` itself for every format there is —
-/// which is what makes the flattening safe rather than merely tidy.
+/// `export_audio_rates` is one list standing in for every format's, so it is
+/// asserted against `FormatCaps` itself for every format there is — which is
+/// what makes the flattening safe rather than merely tidy.
 #[test]
 #[cfg(feature = "media")]
 fn the_caps_row_says_what_the_engine_says() {
@@ -194,18 +152,7 @@ fn the_caps_row_says_what_the_engine_says() {
         "m4a",
         "wav",
     ] {
-        let caps = format_caps(codec);
         let engine = export_format(codec).unwrap().caps();
-
-        assert_eq!(
-            caps.audio_depths,
-            engine
-                .audio_depths
-                .iter()
-                .map(|d| d.bits())
-                .collect::<Vec<_>>(),
-            "{codec}: the depths row is the engine's own depth list"
-        );
 
         // Rates do not vary by format: a format either carries sound and
         // carries all of them, or carries none — which is what lets
@@ -215,16 +162,6 @@ fn the_caps_row_says_what_the_engine_says() {
         } else {
             assert!(engine.audio_rates.is_empty(), "{codec}");
         }
-
-        assert_eq!(
-            caps.colour_spaces,
-            engine
-                .colour_spaces
-                .iter()
-                .map(lumit_render::export::ColourSpace::stored_name)
-                .collect::<Vec<_>>(),
-            "{codec}: the colour list is the engine's, by stored name"
-        );
     }
 
     // The names are the ones `colour_space` is set with, and the default

@@ -458,19 +458,6 @@ mod tests {
     }
 
     #[test]
-    fn a_frame_parked_before_packing_still_loads() {
-        let rgba = frame(8, 4, 3);
-        let mut file = MAGIC.to_vec();
-        for word in [FORMAT_RGBA8, COLOURSPACE_SRGB, 8, 4] {
-            file.extend_from_slice(&word.to_le_bytes());
-        }
-        file.extend_from_slice(&lz4_flex::compress_prepend_size(&rgba));
-        let read = parse_kfr(&file).unwrap();
-        assert_eq!((read.width, read.height, read.bgra), (8, 4, false));
-        assert_eq!(read.bytes, rgba);
-    }
-
-    #[test]
     fn a_packed_frame_is_kept_as_it_is_with_its_channel_order() {
         let dir = tempfile::tempdir().unwrap();
         let mut c = DiskCache::open(dir.path().to_path_buf(), u64::MAX);
@@ -689,17 +676,6 @@ mod tests {
         assert!(!root.join("index.bin").exists());
         assert!(!root.join("sim").exists());
         assert!(DiskCache::open(root, u64::MAX).is_empty(), "no frame left");
-    }
-
-    #[test]
-    fn an_old_cache_is_emptied_folder_and_all() {
-        let dir = tempfile::tempdir().unwrap();
-        let (root, bytes) = old_cache(dir.path(), "old");
-        let open = dir.path().join("open");
-        assert_eq!(make_room_beside(&open, 1, bytes + 1), bytes, "it fits");
-        assert!(root.join("index.bin").exists());
-        assert_eq!(make_room_beside(&open, 1, bytes), 0);
-        assert!(!root.exists());
     }
 
     #[test]

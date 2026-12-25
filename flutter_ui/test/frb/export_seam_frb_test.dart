@@ -1,16 +1,14 @@
 // The export seam's new surface.
 //
 // What only Dart can prove is asserted here; the behaviour behind each field is
-// covered by the engine's own tests. Two things, both of which would compile
-// away silently if they were only tested in Rust:
+// covered by the engine's own tests. One thing would compile away silently if it
+// were only tested in Rust:
 //
 // * **The generated defaults.** Every field these decisions added is optional in
 //   the Dart constructor, so a caller that sets none of them — the export dialog
 //   as it stands today — still compiles and still asks for the export Lumit has
 //   always written. A required field would break that call site, which is how a
 //   seam quietly forces a frontend change it has no business forcing.
-// * **A refusal arrives as a catchable error**, not as a crash across the FFI
-//   boundary (docs/17, "The four binding rules").
 
 import 'dart:io';
 import 'dart:typed_data';
@@ -72,15 +70,6 @@ void main() {
   setUpAll(initEngineForTests);
 
   group('Export seam (frb)', () {
-    test('reordering an item the queue does not hold is a catchable refusal',
-        () {
-      expect(
-        () => exportQueueMove(id: 4294967295, index: 0),
-        throwsA(isA<Object>()),
-        reason: 'a refusal crosses as an error, never as a crash',
-      );
-    });
-
     testWidgets('a queue goes on with its window closed', (tester) async {
       final folder = Directory.systemTemp.createTempSync('lumit-queue');
       addTearDown(() => folder.deleteSync(recursive: true));

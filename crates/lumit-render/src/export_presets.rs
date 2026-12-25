@@ -254,24 +254,9 @@ mod tests {
     }
 
     #[test]
-    fn a_user_preset_round_trips_through_the_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("nested").join("export-presets.json");
-
-        let mut lib = PresetLibrary::default();
-        lib.put("My delivery", a_spec()).unwrap();
-        lib.save(&path).unwrap();
-
-        let back = PresetLibrary::load(&path);
-        assert_eq!(back.user_count(), 1);
-        let spec = back.get("My delivery").expect("saved preset is there");
-        assert_eq!(spec, held());
-    }
-
-    #[test]
     fn a_preset_from_a_newer_version_is_kept_and_hides_no_other() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("export-presets.json");
+        let path = dir.path().join("nested").join("export-presets.json");
         let mut lib = PresetLibrary::default();
         lib.put("Mine", a_spec()).unwrap();
         lib.save(&path).unwrap();

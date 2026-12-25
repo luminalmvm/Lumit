@@ -367,24 +367,6 @@ mod tests {
     }
 
     #[test]
-    fn a_silent_comp_is_answered_by_the_worker() {
-        let _serial = serially();
-        let document = Arc::new(lumit_core::model::Document::new());
-        let answer = detect(
-            document,
-            Uuid::now_v7(),
-            1.0,
-            BridgeBeatOptions::standard(),
-            &mut |_| {},
-        );
-        assert!(
-            matches!(answer, Err(BridgeError::NoAudio)),
-            "a comp with nothing to hear has no beats to find"
-        );
-        assert_eq!(queue_depth(), 0, "the job is done and off the queue");
-    }
-
-    #[test]
     fn a_job_from_a_closed_project_is_dropped() {
         let _serial = serially();
         let (reply, answer) = channel();

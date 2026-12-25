@@ -200,17 +200,3 @@ fn a_long_composition_is_sampled_then_refined_to_the_truth() {
     let refined = refine_bar_strip(&mut sampled.tiers, 0, refined, 100, &mut { tier });
     assert_eq!(refined, 12);
 }
-
-/// Degenerate spans do nothing rather than panicking — an empty composition
-/// and a zero-length turn both reach here from ordinary interface states.
-#[test]
-fn empty_strips_and_empty_turns_are_calm() {
-    let mut none: Vec<u8> = Vec::new();
-    assert_eq!(refine_bar_strip(&mut none, 0, 0, 8, &mut |_| 2), 0);
-    let mut some = vec![0u8; 4];
-    assert_eq!(refine_bar_strip(&mut some, 0, 0, 0, &mut |_| 2), 0);
-    assert_eq!(some, vec![0; 4]);
-    assert!(sample_bar_strip(0, 4, &mut |_| 2).tiers.is_empty());
-    // A stride of zero would divide by nothing; it is floored to one.
-    assert_eq!(sample_bar_strip(2, 0, &mut |_| 2).tiers, vec![2, 2]);
-}

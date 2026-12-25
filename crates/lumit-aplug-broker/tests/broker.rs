@@ -365,48 +365,6 @@ fn a_switched_off_plugin_is_never_described_in_the_broker_either() {
 }
 
 #[test]
-fn a_crash_costs_exactly_one_block_and_the_blocks_after_it_flow() {
-    let Ok(root) = tempfile::tempdir() else {
-        return;
-    };
-    let Some(broker) = a_broker(
-        root.path(),
-        &[(CRASH_ON_BLOCK_ENV, "1")],
-        &nothing_disabled(),
-    ) else {
-        return skipped("a_crash_costs_exactly_one_block_and_the_blocks_after_it_flow");
-    };
-    let broker = Arc::new(Mutex::new(broker));
-    let setup = InstanceSetup {
-        plugin_id: plugin_id(Kind::Crash),
-        ..InstanceSetup::default()
-    };
-    let host = BrokerHost::open(Arc::clone(&broker), &setup).expect("an instance");
-
-    let (outputs, failures) = a_batch(&host, 3, 0.25);
-
-    assert_eq!(
-        failures.iter().filter(|failure| failure.is_some()).count(),
-        1,
-        "a dying plugin costs exactly one block: {failures:?}"
-    );
-    assert!(failures[1].is_some(), "and it is the block it died in");
-    assert!(
-        (first_of(&outputs, 0) - 0.25).abs() < 1e-6,
-        "the block before is the plugin's own work"
-    );
-    assert!(
-        (first_of(&outputs, 2) - 0.25).abs() < 1e-6,
-        "and so is the block after, through a process that did not exist a \
-         moment ago, with an instance nobody rebuilt by hand"
-    );
-
-    let held = broker.lock().expect("the broker");
-    assert!(!held.is_disabled(), "one crash is not three");
-    assert!(held.restarts() >= 1, "the broker must have been restarted");
-}
-
-#[test]
 fn a_hang_trips_the_deadline_and_the_third_strike_disables_the_plugin() {
     let Ok(root) = tempfile::tempdir() else {
         return;

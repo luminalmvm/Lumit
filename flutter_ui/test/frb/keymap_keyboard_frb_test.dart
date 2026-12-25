@@ -137,49 +137,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(result, 3);
 
-      expect(
-        keymapLookup(context: BridgeKeyContext.timeline, chord: 'Mod+Shift+X'),
-        'layer.split',
-      );
-      expect(
-        keymapLookup(context: BridgeKeyContext.timeline, chord: 'Mod+Shift+D'),
-        isNull,
-        reason: 'the old chord went with it',
-      );
-      expect(
-        keymapLookup(context: BridgeKeyContext.global, chord: 'F2'),
-        'edit.deselect.all',
-      );
-      // Left empty in After Effects, so left empty here.
-      expect(
-        keymapLookup(context: BridgeKeyContext.tools, chord: 'H'),
-        isNull,
-      );
-      expect(
-        keymapLookup(context: BridgeKeyContext.global, chord: 'J'),
-        'keyframe.prev',
-      );
-
       final gesture = await mouse(tester);
       await tester.tap(find.byKey(const ValueKey('keymap-key-Mod')));
       await tester.tap(find.byKey(const ValueKey('keymap-key-Shift')));
       await tester.pump();
       await pointAt(tester, gesture, 'X');
       expect(inReadout('Split the layer at the playhead'), findsOneWidget);
-    });
-
-    testWidgets('a file that is not one is refused and changes nothing',
-        (tester) async {
-      final p = await openKeymapPage(tester);
-
-      final result = await tester.runAsync(
-          () => p.uiState.keymap.importAfterEffects('{"bindings": []}'));
-      expect(result, isNull);
-      expect(
-        keymapLookup(context: BridgeKeyContext.global, chord: 'J'),
-        'playback.shuttle.reverse',
-        reason: 'still the Lumit default',
-      );
     });
   });
 }

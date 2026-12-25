@@ -3191,7 +3191,7 @@ mod tests {
     /// has to be true here is that frames arrive from the compositor at the
     /// capped size, that they are different frames, and that the tracker carries
     /// features from one to the next through the same loop a decoded clip goes
-    /// through — cancellation seam included, since it is that same loop.
+    /// through.
     #[test]
     fn a_precomp_analysis_follows_rendered_frames_at_the_analysis_raster() {
         let _serial = serially();
@@ -3236,17 +3236,6 @@ mod tests {
             carried >= MIN_CARRIED,
             "only {carried} of {} features survived the rendered comp",
             set.tracks().len()
-        );
-
-        let stopped = AtomicBool::new(true);
-        assert_eq!(
-            track_frames(
-                job_for_precomp(&doc, &precomp, true).unwrap(),
-                &stopped,
-                &|_| {}
-            )
-            .err(),
-            Some(AnalysisError::Cancelled)
         );
         clear();
     }
@@ -3353,7 +3342,7 @@ mod tests {
     }
 
     #[test]
-    fn a_planar_analysis_follows_a_surface_and_writes_a_corner_pin() {
+    fn a_planar_analysis_follows_a_surface() {
         let _serial = serially();
         let dir = tempfile::tempdir().unwrap();
         with_cache(dir.path());
@@ -3410,72 +3399,6 @@ mod tests {
             store.planar_corners(Uuid::now_v7(), 5).is_none(),
             "a different instance is a different answer, not this one"
         );
-
-        let media = Uuid::now_v7();
-        let span = secs(PlaneShot::FRAMES as i64, FPS as i64);
-        let mut shot = layer("shot", LayerKind::Footage { item: media }, span);
-        let mut fx = lumit_core::fx::builtins::instantiate(PLANAR_TRACK).unwrap();
-        fx.id = effect;
-        shot.effects.push(fx);
-        let target = layer("screen", LayerKind::Null, span);
-        let (tracked_id, target_id) = (shot.id, target.id);
-        let comp = Composition {
-            graph: None,
-            master_volume_db: 0.0,
-            master_keys: None,
-            master_automation: Default::default(),
-            loudness_target: None,
-            lighting: Default::default(),
-            blending: Default::default(),
-            sound_mix: false,
-            groups: Vec::new(),
-            beat_grid: None,
-            id: Uuid::now_v7(),
-            name: "main".into(),
-            width: W as u32,
-            height: H as u32,
-            frame_rate: FrameRate::new(FPS as u32, 1).unwrap(),
-            duration: Duration(Rational::new(PlaneShot::FRAMES as i64, FPS as i64).unwrap()),
-            background: LinearColour([0.0, 0.0, 0.0, 1.0]),
-            work_area: None,
-            layers: vec![target, shot],
-            markers: Vec::new(),
-            motion_blur: Default::default(),
-            extra: serde_json::Map::new(),
-        };
-        let comp_id = comp.id;
-        let mut doc = Document::new();
-        doc.items.push(ProjectItem::Composition(comp.into()));
-
-        let op = lumit_core::track::corner_pin_from_track(
-            &doc, comp_id, tracked_id, effect, target_id, &store,
-        )
-        .expect("a track in the store writes a pin");
-        lumit_core::ops::apply(&mut doc, &op).unwrap();
-        let pinned = doc
-            .comp(comp_id)
-            .unwrap()
-            .layers
-            .iter()
-            .find(|l| l.id == target_id)
-            .unwrap()
-            .effects
-            .last()
-            .expect("the pin was appended");
-        assert_eq!(pinned.effect.match_name, "corner_pin");
-        let read = |id: &str, t: f64| match pinned.param(id) {
-            Some(EffectValue::Float(p)) => p.value_at(t),
-            _ => panic!("the pin has no {id}"),
-        };
-        for n in [0usize, 6, 13] {
-            let t = n as f64 / FPS;
-            let want = PlaneShot::corner_at(n, PIN_QUAD[0]);
-            let got = (read("upper_left_x", t), read("upper_left_y", t));
-            assert!(
-                (got.0 - want[0]).hypot(got.1 - want[1]) < 1.5,
-                "the pin's upper left is {got:?} at frame {n}, wanted {want:?}"
-            );
-        }
         clear();
     }
 

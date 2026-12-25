@@ -553,8 +553,7 @@ pub fn no_adapter() {
 
 /// Whether [`REQUIRE_ADAPTER_ENV`]'s value demands an adapter. Unset, empty and
 /// `0` all mean "skip politely"; anything else means "this machine has one, and
-/// not finding it is the bug". Split out from [`no_adapter`] so the rule can be
-/// tested without a process-global environment variable in a parallel suite.
+/// not finding it is the bug".
 #[must_use]
 fn adapter_is_required(value: Option<&str>) -> bool {
     matches!(value, Some(v) if !v.is_empty() && v != "0")
@@ -918,9 +917,6 @@ pub struct SharedGpu {
     pub fx: fx::FxEngine,
     pub scope: scope::ScopeEngine,
 }
-
-#[cfg(test)]
-mod counter_tests;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

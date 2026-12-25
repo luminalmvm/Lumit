@@ -656,25 +656,6 @@ fn viewing_at_a_box_rewires_the_output_to_it() {
 }
 
 #[test]
-fn a_whole_graph_round_trips_through_json() {
-    let (mut graph, source_id, blur_id, _) = read_blur_output();
-    graph.nodes.push(input("amount", InputKind::Number, 7.0));
-    graph.nodes.push(fx("wiggle"));
-    graph.nodes.push(fx("merge"));
-    graph.layout = vec![(source_id, [10.5, -20.25])];
-    graph.exposed = vec![blur_id];
-    graph.groups = vec![GraphGroup {
-        name: "The plate".into(),
-        colour: 3,
-        members: vec![source_id],
-    }];
-
-    let json = serde_json::to_string(&graph).expect("it serialises");
-    let back: CompGraph = serde_json::from_str(&json).expect("and reads back");
-    assert_eq!(back, graph);
-}
-
-#[test]
 fn a_repeat_pair_holds_the_boxes_between_it() {
     let src = read(Uuid::now_v7());
     let (start, end) = (fx(REPEAT_START), fx(REPEAT_END));

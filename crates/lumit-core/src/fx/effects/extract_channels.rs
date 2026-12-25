@@ -260,20 +260,6 @@ mod tests {
         ));
     }
 
-    /// Two callers building the same list at once still end up with one
-    /// pointer, which is the race two of these tests hit on the macOS runner.
-    #[test]
-    fn two_callers_at_once_still_share_one_list() {
-        let handles: Vec<_> = (0..8)
-            .map(|_| std::thread::spawn(|| rows_for(&["G".into(), "N.Y".into()]).as_ptr() as usize))
-            .collect();
-        let seen: Vec<usize> = handles
-            .into_iter()
-            .map(|h| h.join().expect("a thread that finished"))
-            .collect();
-        assert!(seen.iter().all(|p| *p == seen[0]), "{seen:?}");
-    }
-
     #[test]
     fn an_index_past_the_list_reads_as_unset() {
         let mut inst = instance(&["R"]);

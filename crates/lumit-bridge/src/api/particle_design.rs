@@ -344,34 +344,3 @@ impl CompositionReference {
         })
     }
 }
-
-#[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_preview_of_a_staged_copy_leaves_the_effect_alone() {
-        let project = crate::api::state::LumitBridgeState::new_project(None).expect("project");
-        let comp = project.new_composition("Scene".into(), None).expect("comp");
-        let layer = comp.add_solid_layer(None).expect("layer");
-        layer.add_effect("particulate".into()).expect("added");
-        let stack = || -> Vec<EffectInstance> {
-            let staged = layer.get_effects().expect("stack");
-            staged
-                .iter()
-                .map(BridgeEffectInstance::get_effects)
-                .collect()
-        };
-        let before = stack();
-        let mut staged = layer.get_effects().expect("stack");
-        for p in staged.iter_mut().flat_map(|e| e.effect.params.iter_mut()) {
-            if p.id == "overall_amount" {
-                p.value = EffectValue::Float(Property::fixed(5.0));
-            }
-        }
-        comp.still_with_effects(0, 64, layer, staged, true, true, false)
-            .expect("a preview");
-        assert_eq!(stack(), before);
-    }
-}
