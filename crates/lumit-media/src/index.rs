@@ -232,7 +232,7 @@ fn scan(
     fingerprint: Fingerprint,
     stopped: &impl Fn() -> bool,
 ) -> Result<FrameIndex, MediaError> {
-    let mut input = crate::probe::open_input(src)?;
+    let mut input = crate::known::open(src)?;
 
     let (stream_index, timebase, rate) = crate::undated::picture(&input)
         .and_then(|at| input.streams().get(at))
