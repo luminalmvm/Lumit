@@ -13,6 +13,14 @@ impl Compositor {
     /// The premultiplied average of one layer drawn at N sub-frame placements —
     /// the per-layer motion-blur smear (docs/06 §4).
     ///
+    /// The SAME `texture` is composited at each [`MbSample`] placement into a
+    /// fresh transparent comp-sized target with a pure-additive blend (BOTH
+    /// colour and alpha add) at weight `1/N`, so the target holds
+    /// `(1/N)·Σ premul(sample_k)` — the arithmetic mean of the premultiplied
+    /// sub-frame images. A static layer (every placement equal) averages back
+    /// to itself, alpha and all; a moving one smears, its coverage translucent
+    /// in proportion to how much of the shutter each pixel was covered.
+    ///
     /// `three_d`, `pre` and `camera` place every sub-copy exactly as the
     /// layer's own draw would be placed, a sample's own `pre` standing in for
     /// the layer's when its parents or the camera move. `mask` is in the layer's
@@ -20,16 +28,23 @@ impl Compositor {
     /// returned texture 1:1 over the [`Region`] it covers, carrying the layer's
     /// real blend, opacity and matte, so those apply once to the averaged image.
     ///
-    /// An empty `samples` returns a transparent frame.
+    /// This is the single helper both the preview and the export path call, so
+    /// per-layer motion blur is identical between them. An empty
+    /// `samples` returns a transparent frame (the caller only invokes this with
+    /// a non-empty set, so that is a defensive no-op, never a panic).
     ///
-    /// Placements stay in LOGICAL comp pixels, the smear target and fp32
-    /// accumulators take the ACTUAL pixels of the part of the comp the layer
-    /// crosses. Export passes a `render_scale` of 1.0.
+    /// `render_scale` splits logical from actual exactly as
+    /// [`Self::composite_seeded`] does: placements stay in LOGICAL comp
+    /// pixels, the smear target and fp32 accumulators take the ACTUAL
+    /// pixels of the part of the comp the layer crosses. Export passes 1.0.
     ///
     /// `aa_samples` is the project's anti-aliasing count, and it must be the
-    /// same one the composite is drawn at: an anti-aliased composite with an
-    /// aliased smear would show the seam on every blurring layer
-    /// (docs/impl/anti-aliasing.md, trap 4).
+    /// same one the composite is drawn at: each sub-frame placement is a quad
+    /// placed exactly as the layer's own draw would be, so an anti-aliased
+    /// composite with an aliased smear would show the seam on every blurring
+    /// layer (docs/impl/anti-aliasing.md, trap 4). The fp32 add and resolve
+    /// passes are full-frame with no geometry of their own and stay
+    /// single-sample, reading the resolved placement.
     #[allow(clippy::too_many_arguments)]
     pub fn motion_blur_average(
         &self,
@@ -100,6 +115,10 @@ impl Compositor {
             view_formats: &[],
         });
         let view = target.create_view(&Default::default());
+        // Equal weights sum to 1: N copies each contributing 1/N. The weight is
+        // NOT baked into the placement (which renders at full alpha into the
+        // fp16 temp) — it is applied in f32 by the add pass, so a static layer
+        // stays bit-exact (docs/06 §4).
         let weight_frac = if samples.is_empty() {
             0.0
         } else {

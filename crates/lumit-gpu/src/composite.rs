@@ -1,6 +1,11 @@
-//! The compositor: transformed, opacity-blended layer quads rendered bottom-up.
-//! The stacking maths happens in linear light, where "add two lights" is
-//! physically correct.
+//! The compositor seed (evaluator v0): transformed, opacity-blended layer
+//! quads rendered bottom-up into the linear fp16 working format.
+//!
+//! In plain terms: each layer is a picture on a piece of glass; the
+//! compositor stacks the glass. Position/scale/rotation move the glass (as a
+//! full 4×4 matrix so 3D later needs no rewrite), opacity fades it, and the
+//! stacking maths happens in linear light where "add two lights" is physically
+//! correct — the same working format the colour golden test locks.
 
 use crate::OwnShaders;
 use crate::{ColourEngine, GpuContext};
@@ -41,7 +46,9 @@ struct LayerUniform {
     piece: [[f32; 4]; PIECE_CORNERS / 2],
 }
 
-/// Composite operator (docs/06-RENDER-PIPELINE.md §blend).
+/// Composite operator (docs/06-RENDER-PIPELINE.md §blend). Normal / Add /
+/// Multiply are fixed-function linear blends; the rest are shader-computed
+/// from a destination snapshot (the full After Effects set, T24).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Blend {
     #[default]
@@ -642,6 +649,10 @@ impl Compositor {
                 bind_group_layouts: &[&layout],
                 push_constant_ranges: &[],
             });
+        // fp32 accumulation layout (docs/06 §4): src (filterable fp16 sub-frame)
+        // + sampler + uniform, plus the running sum at binding 6 as an
+        // UNFILTERABLE float — an Rgba32Float view lives here and is read by
+        // textureLoad, so it must not be declared filterable.
         let picture = |binding, filterable| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -735,7 +746,8 @@ impl Compositor {
             )),
         )]);
         // Full-frame add of a cleared fp16 temp into the fp32 running sum, for
-        // per-layer motion blur (docs/06 §4).
+        // per-layer motion blur (docs/06 §4). Same layout as the accumulate
+        // pipelines; the temp rides in at binding 0, the running sum at 6.
         let pipeline_add_f32 = ctx
             .device
             .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -812,7 +824,9 @@ impl Compositor {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        // Count 1 is built up front. Higher counts arrive on first use.
+        // Count 1 — today's picture, and every path that anti-aliasing is off
+        // for — is built up front so an un-anti-aliased frame costs exactly what
+        // it always did. Higher counts arrive on first use.
         let mut pipelines = std::collections::HashMap::new();
         pipelines.insert(
             (1, ctx.working(), None),
