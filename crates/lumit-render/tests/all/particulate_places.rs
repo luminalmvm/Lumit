@@ -19,6 +19,7 @@ const W: u32 = 480;
 const H: u32 = 270;
 const AT: u64 = 24;
 const WHOLE_VIEW: u32 = 8;
+const SEED: u32 = 39_596;
 
 fn blank() -> (Document, Uuid) {
     let mut doc = Document::new();
@@ -108,6 +109,7 @@ fn particles() -> EffectInstance {
             ("glow", 0.0),
         ],
     );
+    choose(&mut e, "seed", EffectValue::Seed(SEED));
     e
 }
 
@@ -203,6 +205,7 @@ fn a_group_and_a_graph_draw_the_particles_a_layer_does() {
 }
 
 fn whole_view(e: &mut EffectInstance) {
+    choose(e, "seed", EffectValue::Seed(SEED));
     choose(e, "emitter_shape", EffectValue::Choice(WHOLE_VIEW));
     put(
         e,
