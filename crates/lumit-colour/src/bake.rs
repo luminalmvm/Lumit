@@ -339,11 +339,10 @@ pub fn bake_cube(chain: &Chain, shaper: Shaper) -> Result<Artefact> {
     Ok(Artefact::ShaperCube { shaper, cube })
 }
 
-/// The vendored-artefact text format, version 1. A header line, any number of
-/// `#` provenance lines, the shaper, then the cube red-fastest, one sample per
-/// line. Only the shaper + cube shape is written: the factorised shape keeps
-/// live steps for its out-of-domain tail, which is code, not data.
-const ARTEFACT_HEADER: &str = "lumit-colour artefact 1";
+/// `vendored/README.md` has the format.
+const ARTEFACT_HEADER: &str = "lumit-colour artefact 2";
+
+const CUBE_BYTES: usize = CUBE_SIZE * CUBE_SIZE * CUBE_SIZE * 12;
 
 /// A baked artefact plus where it came from — the provenance docs/impl/ocio.md
 /// §4.1 requires of every vendored reference bake (library version, generation
@@ -355,119 +354,125 @@ pub struct VendoredArtefact {
 }
 
 impl VendoredArtefact {
-    /// Write the artefact out. Floats print in Rust's shortest round-tripping
-    /// form, so reading the file back gives the same bits.
-    pub fn to_text(&self) -> Result<String> {
-        let Artefact::ShaperCube { shaper, cube } = &self.artefact else {
-            return Err(ColourError::Parse {
-                what: "a vendored artefact".to_string(),
-                reason: "only the shaper and cube shape can be written to a file".to_string(),
-            });
-        };
-        let mut s = String::with_capacity(cube.data.len() * 24);
-        s.push_str(ARTEFACT_HEADER);
-        s.push('\n');
-        for line in &self.provenance {
-            s.push_str("# ");
-            s.push_str(line);
-            s.push('\n');
-        }
-        match shaper {
-            Shaper::Lg2 {
-                min_log2,
-                max_log2,
-                offset,
-            } => s.push_str(&format!("shaper lg2 {min_log2} {max_log2} {offset}\n")),
-            Shaper::Uniform { min, max } => s.push_str(&format!("shaper uniform {min} {max}\n")),
-        }
-        s.push_str(&format!("cube {}\n", cube.size));
-        for sample in &cube.data {
-            s.push_str(&format!("{} {} {}\n", sample[0], sample[1], sample[2]));
-        }
-        Ok(s)
-    }
-
-    pub fn from_text(what: &str, text: &str) -> Result<Self> {
+    pub fn from_bytes(what: &str, file: &[u8]) -> Result<Self> {
         let bad = |reason: String| ColourError::Parse {
             what: what.to_string(),
             reason,
         };
+        let mut rest = file;
+        let mut line = || {
+            let end = rest.iter().position(|b| *b == b'\n')?;
+            let text = std::str::from_utf8(rest.get(..end)?).ok()?;
+            rest = rest.get(end + 1..)?;
+            Some(text)
+        };
+        if line() != Some(ARTEFACT_HEADER) {
+            return Err(bad(format!(
+                "expected {ARTEFACT_HEADER:?} on the first line"
+            )));
+        }
         let mut provenance = Vec::new();
-        let mut shaper: Option<Shaper> = None;
-        let mut size: Option<usize> = None;
-        let mut data: Vec<[f32; 3]> = Vec::new();
-        let mut seen_header = false;
-
-        for raw in text.lines() {
-            let line = raw.trim();
-            if line.is_empty() {
+        let mut shaper = None;
+        let mut size = None;
+        loop {
+            let text = line().ok_or_else(|| bad("the file is cut short".to_string()))?;
+            if text == "data" {
+                break;
+            }
+            if let Some(note) = text.strip_prefix('#') {
+                provenance.push(note.trim().to_string());
                 continue;
             }
-            if !seen_header {
-                if line != ARTEFACT_HEADER {
-                    return Err(bad(format!(
-                        "expected {ARTEFACT_HEADER:?} on the first line"
-                    )));
+            let words: Vec<&str> = text.split_whitespace().collect();
+            let number = |t: &str| {
+                t.parse::<f32>()
+                    .map_err(|_| bad(format!("could not read the line {text:?}")))
+            };
+            match words.as_slice() {
+                ["shaper", "lg2", min, max, offset] => {
+                    shaper = Some(Shaper::Lg2 {
+                        min_log2: number(min)?,
+                        max_log2: number(max)?,
+                        offset: number(offset)?,
+                    });
                 }
-                seen_header = true;
-                continue;
-            }
-            if let Some(rest) = line.strip_prefix('#') {
-                provenance.push(rest.trim().to_string());
-                continue;
-            }
-            let mut tokens = line.split_whitespace();
-            match tokens.next() {
-                Some("shaper") => {
-                    let nums: Vec<f32> = tokens
-                        .clone()
-                        .skip(1)
-                        .filter_map(|t| t.parse::<f32>().ok())
-                        .collect();
-                    shaper = match (tokens.next(), nums.as_slice()) {
-                        (Some("lg2"), [min_log2, max_log2, offset]) => Some(Shaper::Lg2 {
-                            min_log2: *min_log2,
-                            max_log2: *max_log2,
-                            offset: *offset,
-                        }),
-                        (Some("uniform"), [min, max]) => Some(Shaper::Uniform {
-                            min: *min,
-                            max: *max,
-                        }),
-                        _ => return Err(bad(format!("could not read the shaper line {line:?}"))),
-                    };
-                }
-                Some("cube") => {
-                    let n = tokens
-                        .next()
-                        .and_then(|t| t.parse::<usize>().ok())
-                        .ok_or_else(|| bad(format!("could not read the cube size in {line:?}")))?;
-                    data.reserve(n.saturating_mul(n).saturating_mul(n).min(1 << 22));
-                    size = Some(n);
-                }
-                Some(first) => {
-                    let rest: Vec<&str> = tokens.collect();
-                    let (Ok(r), [g, b]) = (first.parse::<f32>(), rest.as_slice()) else {
-                        return Err(bad(format!("could not read the sample line {line:?}")));
-                    };
-                    let (Ok(g), Ok(b)) = (g.parse::<f32>(), b.parse::<f32>()) else {
-                        return Err(bad(format!("could not read the sample line {line:?}")));
-                    };
-                    data.push([r, g, b]);
-                }
-                None => continue,
+                ["cube", n] => size = n.parse::<usize>().ok(),
+                _ => return Err(bad(format!("could not read the line {text:?}"))),
             }
         }
-
-        let (Some(shaper), Some(size)) = (shaper, size) else {
-            return Err(bad("the file states no shaper or no cube size".to_string()));
+        let (Some(shaper), Some(CUBE_SIZE)) = (shaper, size) else {
+            return Err(bad(format!(
+                "the file states no shaper or no {CUBE_SIZE}-point cube"
+            )));
         };
-        let cube = Cube::new(what, size, [0.0; 3], [1.0; 3], data)?;
+        if rest.len() != CUBE_BYTES + 8 {
+            return Err(bad(format!(
+                "expected {} bytes of samples but found {}",
+                CUBE_BYTES + 8,
+                rest.len()
+            )));
+        }
+        let (samples, _) = rest.split_at(CUBE_BYTES);
+        let (body, sum) = file.split_at(file.len() - 8);
+        if checksum(body).to_le_bytes() != sum {
+            return Err(bad("the file is damaged".to_string()));
+        }
+        let cube = Cube::new(
+            what,
+            CUBE_SIZE,
+            [0.0; 3],
+            [1.0; 3],
+            cube_from_bytes(samples),
+        )?;
         Ok(Self {
             provenance,
             artefact: Artefact::ShaperCube { shaper, cube },
         })
     }
+}
+
+/// FNV-1a, 64 bit.
+pub(crate) fn checksum(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |sum, b| {
+        (sum ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// Undoes `encode` in `vendored/bake.py`, bit for bit. The lowest byte of
+/// every number comes first: all of red's, then green's, then blue's.
+fn cube_from_bytes(bytes: &[u8]) -> Vec<[f32; 3]> {
+    let points = CUBE_SIZE * CUBE_SIZE * CUBE_SIZE;
+    let mut data = vec![[0.0_f32; 3]; points];
+    let mut channel = vec![0_u32; points];
+    for c in 0..3 {
+        channel.fill(0);
+        for (plane, all) in bytes.chunks_exact(points * 3).enumerate() {
+            let own = all.iter().skip(c * points);
+            for (value, byte) in channel.iter_mut().zip(own) {
+                *value |= u32::from(*byte) << (8 * plane);
+            }
+        }
+        // The lowest bit holds the difference's sign.
+        for value in &mut channel {
+            *value = (*value >> 1) ^ (*value & 1).wrapping_neg();
+        }
+        for step in [1, CUBE_SIZE, CUBE_SIZE * CUBE_SIZE] {
+            for block in channel.chunks_exact_mut(step * CUBE_SIZE) {
+                for i in step..block.len() {
+                    block[i] = block[i].wrapping_add(block[i - step]);
+                }
+            }
+        }
+        // `encode` numbered the bits in the same order as the numbers.
+        for (sample, value) in data.iter_mut().zip(&channel) {
+            sample[c] = f32::from_bits(if value >> 31 == 1 {
+                value & 0x7fff_ffff
+            } else {
+                !value
+            });
+        }
+    }
+    data
 }
 
 #[cfg(test)]
@@ -684,5 +689,41 @@ mod tests {
         let f1 = bake(&srgb_chain(), Shaper::DEFAULT).expect("bakes");
         let f2 = bake(&srgb_chain(), Shaper::DEFAULT).expect("bakes");
         assert!(f1 == f2, "two factorised bakes of one chain differed");
+    }
+
+    #[test]
+    fn a_damaged_or_old_vendored_file_is_refused() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/vendored/ACES-LMT - ACES 1.3 Reference Gamut Compression.artefact"
+        );
+        let file = std::fs::read(path).expect("reads");
+        let read = |bytes: &[u8]| VendoredArtefact::from_bytes("a table", bytes);
+        let refused = |bytes: &[u8]| read(bytes).expect_err("refused").to_string();
+        assert!(read(&file).is_ok());
+
+        let data = file.len() - CUBE_BYTES - 8;
+        for at in [data, data + CUBE_BYTES / 2, file.len() - 1] {
+            let mut hurt = file.clone();
+            hurt[at] ^= 1;
+            assert!(refused(&hurt).contains("damaged"), "byte {at}");
+        }
+        let header = std::str::from_utf8(&file[..data]).expect("text");
+        let swap = |from: &str, to: &str| {
+            assert!(header.contains(from));
+            [header.replace(from, to).as_bytes(), &file[data..]].concat()
+        };
+        assert!(refused(&swap("lg2 -8", "lg2 -7")).contains("damaged"));
+        assert!(refused(&swap("lg2 -8", "lg2 x")).contains("shaper lg2 x"));
+        assert!(refused(&swap("cube 65", "cube 4000000000")).contains("65-point"));
+        assert!(refused(&swap("artefact 2", "artefact 1")).contains("first line"));
+
+        for keep in [0, 10, data - 6, data, data + 100, file.len() - 1] {
+            read(&file[..keep]).expect_err("cut short");
+        }
+        read(&[&file[..], &[0]].concat()).expect_err("too long");
+        let text =
+            "lumit-colour artefact 1\n# style: x\nshaper lg2 -8 5 0.00390625\ncube 65\n0 0 0\n";
+        assert!(refused(text.as_bytes()).contains("first line"));
     }
 }
