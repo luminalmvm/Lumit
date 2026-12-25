@@ -55,11 +55,18 @@ impl GpuContext {
 
     /// [`Self::from_parts`] over the same device as `other`, **on `other`'s ledger and gate**.
     ///
-    /// One card, one account of it: a second context over the same device is
-    /// spending the same video memory (docs/13 §3).
+    /// # In plain terms
+    ///
+    /// One card, one account of it. A second context over the same device is
+    /// spending the same video memory, so giving it a ledger of its own would
+    /// leave two of them each believing they had the whole card — which is the
+    /// one thing docs/13 §3's "one component owns memory" is there to prevent.
+    /// The engine's compute side-paths (flow synthesis, the decode pool's
+    /// colour conversion) are built this way.
     ///
     /// The adapter's answers are not carried, exactly as [`Self::from_parts`]
-    /// does not carry them, so this is for compute paths that never multisample.
+    /// does not carry them: these are compute paths that never multisample. A
+    /// caller that wants them wants [`Self::clone_handle`].
     #[must_use]
     pub fn sharing(other: &Self) -> Self {
         Self {
@@ -186,7 +193,11 @@ impl GpuContext {
     }
 
     /// Has this device been lost? Cheap enough to ask once a turn, which is
-    /// what the render worker does. Never clears.
+    /// what the render worker does.
+    ///
+    /// Never clears: a lost device does not come back, and the answer is only
+    /// useful to whoever is about to throw the context away. A rebuilt context
+    /// is a new one, with a flag of its own that starts down.
     #[must_use]
     pub fn device_lost(&self) -> bool {
         self.lost.load(std::sync::atomic::Ordering::Relaxed)
@@ -195,9 +206,17 @@ impl GpuContext {
     /// Lose this device on purpose — the only way to test the recovery path
     /// without a driver crash to hand.
     ///
-    /// wgpu delivers the device-lost callback from a maintain pass, and only
-    /// once the queue has drained, so this waits for the queue and the news
-    /// arrives before the call returns.
+    /// Not a fake: `destroy` really does take the device away, so every later
+    /// use of this context fails exactly as it would after a driver reset, and
+    /// the flag above is raised by the *real* callback rather than by this
+    /// function.
+    ///
+    /// The wait is not politeness. wgpu delivers that callback from a maintain
+    /// pass, and only once the queue has drained — so a destroy with work still
+    /// in flight is not reported until some later poll. In the engine that is
+    /// exactly right (the worker polls every turn and hears about it on one of
+    /// them); in a test it would be a race, so this waits for the queue and the
+    /// news arrives before the call returns.
     pub fn simulate_device_loss(&self) {
         self.device.destroy();
         self.device.poll(wgpu::Maintain::Wait);
@@ -271,7 +290,12 @@ impl GpuContext {
 
         // Which adapter was picked is the first thing anyone asks when the
         // Viewer is black or a hybrid-GPU machine chose the wrong card, so the
-        // line is printed on every run.
+        // line is printed on every run. It used to be opt-in behind
+        // `LUMIT_GPU_DEBUG`, on the grounds that it was noise. Then a laptop
+        // with two cards crashed on its first frame, and the report had to go
+        // round twice because the one line that explained it was the one
+        // nobody had been told to ask for. One line per context is a price
+        // worth paying for a report that answers itself.
         //
         // On Linux the line ends with the card's device node, which is what the
         // Flutter runner compares against the card *it* is on before it takes
@@ -354,7 +378,10 @@ impl GpuContext {
         // with 22 GB free and step the ladder down for no reason, and a 4 GB
         // card told the same would hand out twice what it has and lose the
         // device. `video_memory_bytes` answers 0 where the platform will not
-        // say, which is where the fallback belongs.
+        // say, which is where the fallback belongs and the only place it is
+        // used. Host memory is left at its fallback here — a graphics context
+        // has no business asking what the machine has — and the frontend sets
+        // it from the figure it already reads (`set_budget`).
         let ledger = lumit_budget::Ledger::new();
         let (known_vram, known_ram) = lumit_budget::machine();
         let reported = if known_vram == 0 {
