@@ -142,6 +142,8 @@ fn a_flare_keeps_its_parts_when_its_light_is_in_the_exact_middle() {
     }
 }
 
+type Slide<'a> = (&'a str, &'a str, f64, f64, &'a [(&'a str, f64)]);
+
 #[test]
 fn a_slider_that_counts_pixels_moves_the_picture_smoothly() {
     let Some(ctx) = lumit_gpu::test_support::lease() else {
@@ -157,7 +159,7 @@ fn a_slider_that_counts_pixels_moves_the_picture_smoothly() {
         ("halo", 0.0),
         ("glow_intensity", 0.0),
     ];
-    let cases: [(&str, &str, f64, f64, &[(&str, f64)]); 12] = [
+    let cases: [Slide; 12] = [
         ("sharpen_simple", "radius", 1.0, 0.1, &[("amount", 0.5)]),
         ("median", "radius", 0.0, 0.1, &[]),
         ("median", "radius", 1.0, 0.1, &[("alpha", 1.0)]),
