@@ -218,9 +218,10 @@ impl HolographicFoilFx {
     }
 
     pub(super) fn build(&self) {
-        for at in 0..self.pipelines.len() {
+        use rayon::prelude::*;
+        (0..self.pipelines.len()).into_par_iter().for_each(|at| {
             self.pipeline(at);
-        }
+        });
     }
 
     /// Pipeline `at` (kernel times two, plus one for the full one), built on

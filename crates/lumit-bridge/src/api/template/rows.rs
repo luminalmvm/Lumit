@@ -324,6 +324,7 @@ impl CompositionReference {
             layer.in_point = CompTime(at);
             layer.start_offset = CompTime(at);
             layer.out_point = CompTime(out);
+            lumit_core::edits::solo_on_arrival(&mut layer, outer.layers.iter());
             let pictures = |file: &Path| template.held_picture(&doc, file);
             layer.graph_inputs = version::fed(template.id, &controls, &data, row, None, &pictures);
             // Each above the last, so the stack reads down in time.

@@ -68,7 +68,7 @@ class GroupHeaderControls extends StatelessWidget {
               comp: onGroupClock(comp, group.id),
               rowKey: 'group-retime-${group.id}',
               fixedColumns: true,
-              onSeek: (frame) => ui.playheadFrame.value = frame,
+              onSeek: ui.scrubTo,
               onWrite: (next) => setGroupRetime(context, comp, group, true, next.single),
             ),
       control: curve == null

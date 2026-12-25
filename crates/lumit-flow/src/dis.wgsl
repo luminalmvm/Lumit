@@ -680,6 +680,7 @@ fn vr_round_between(@builtin(workgroup_id) tile: vec3u, @builtin(local_invocatio
 }
 
 const PICK_NEAR: f32 = 0.25;
+const PICK_NEAR_FAR: f32 = 1.0;
 const PICK_SIGMA2: f32 = 0.0025;
 const PICK_CAP: f32 = 0.03;
 const PICK_GAIN: f32 = 0.9;
@@ -816,6 +817,25 @@ fn ring(n: u32) -> vec2i {
     return vec2i(at % 3 - 1, at / 3 - 1) * reach;
 }
 
+fn furthest(i: u32, by: u32, own: vec2f) -> f32 {
+    let up = i - by * P.w;
+    let down = i + by * P.w;
+    var most = max(abs(field[up - by] - own), abs(field[up] - own));
+    most = max(most, max(abs(field[up + by] - own), abs(field[i - by] - own)));
+    most = max(most, max(abs(field[i + by] - own), abs(field[down - by] - own)));
+    most = max(most, max(abs(field[down] - own), abs(field[down + by] - own)));
+    return max(most.x, most.y);
+}
+
+fn moves_alone(x: u32, y: u32, own: vec2f) -> bool {
+    let far = u32(PICK_FAR);
+    if (min(x, y) < far || x + far >= P.w || y + far >= P.h) {
+        return true;
+    }
+    let i = y * P.w + x;
+    return furthest(i, u32(PICK_CLOSE), own) >= PICK_NEAR || furthest(i, far, own) >= PICK_NEAR_FAR;
+}
+
 @compute @workgroup_size(8, 8)
 fn vr_pick(@builtin(global_invocation_id) gid: vec3u) {
     let x = gid.x;
@@ -825,6 +845,10 @@ fn vr_pick(@builtin(global_invocation_id) gid: vec3u) {
     }
     let i = y * P.w + x;
     let own = field[i];
+    if (!moves_alone(x, y, own)) {
+        out_field[i] = own;
+        return;
+    }
     var best = own;
     var least = -1.0;
     var all = 0.0;
@@ -838,7 +862,7 @@ fn vr_pick(@builtin(global_invocation_id) gid: vec3u) {
         let f = field[u32(at.y) * P.w + u32(at.x)];
         let from_own = abs(f - own);
         let from_best = abs(f - best);
-        if (max(from_own.x, from_own.y) < PICK_NEAR
+        if (max(from_own.x, from_own.y) < select(PICK_NEAR_FAR, PICK_NEAR, n < 8u)
             || max(from_best.x, from_best.y) < PICK_NEAR) {
             continue;
         }

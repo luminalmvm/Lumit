@@ -22,6 +22,17 @@ pub(super) fn adjusts_everything(l: &CompLayerDraw, (width, height): (u32, u32))
         )
 }
 
+pub(super) fn stays_solid(l: &CompLayerDraw, below: &[CompLayerDraw], ground: [f64; 4]) -> bool {
+    use lumit_gpu::composite::Blend;
+    let cuts = |b: &CompLayerDraw| {
+        b.blend == Blend::Erase || matches!(b.source, DrawSource::Model(_) | DrawSource::Haze(_))
+    };
+    ground[3] >= 1.0
+        && l.blend == Blend::Normal
+        && !below.iter().any(cuts)
+        && (l.fx.iter()).all(|op| lumit_core::fx::crop_reach::keeps_solid(&op))
+}
+
 impl Realiser<'_> {
     /// Accumulation motion blur (docs/08 §3.26, docs/impl/temporal-rerender.md
     /// §3): render each sub-frame below-stack through the same realise path,
@@ -84,8 +95,19 @@ impl Realiser<'_> {
         // that byte for byte against the previous implementation.
         let n = ab.samples.len();
         let sample_at = |k: usize| -> Option<wgpu::Texture> {
-            let (draws, camera) = ab.samples.get(k)?;
-            let frame = self.realise(*camera, width, height, background, draws);
+            let sample = ab.samples.get(k)?;
+            let (draws, camera) = (&sample.draws, sample.camera);
+            if let Some(name) = sample.name.get() {
+                return Some(self.realise_nested(
+                    Some(*name),
+                    camera,
+                    width,
+                    height,
+                    background,
+                    draws,
+                ));
+            }
+            let frame = self.realise(camera, width, height, background, draws);
             // Hand this sample's work to the card, no more than a batch behind.
             // A frame is one batch, and nothing a batch allocates comes back
             // until it has run: with the N samples inside it, every sample's
@@ -167,7 +189,7 @@ impl Realiser<'_> {
                 self.compositor
                     .add_into(&self.ctx, &mut running, &frame, weight);
             }
-            self.compositor.resolve(&self.ctx, &running)
+            self.compositor.resolve(&self.ctx, running)
         };
         let (mode, mix) = shutter.mix;
         if mode != 0 {
@@ -261,6 +283,7 @@ impl Realiser<'_> {
                 late: None,
                 neighbour: None,
                 most: None,
+                names: &[],
             };
             // The graphs the matte source's own Node graph effects apply,
             // at the raster its stack runs on.

@@ -521,20 +521,22 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   Widget? _wide(LumitTheme t, String title, Widget child,
       [SettingState? setting]) {
     if (!_matches(title)) return null;
-    final row = _keyed(
+    return _listed(
         title,
         withSetting(t, _carry(setting, child), Padding(
           padding: const EdgeInsets.symmetric(horizontal: settingsRowPadding),
           child: child,
         )));
-    if (_keepEveryRow && _saysQuery(title)) _matched.add(row);
-    return row;
   }
 
   Widget? _row(LumitTheme t, String title, Widget control,
       {String description = ''}) {
     if (!_matches(title)) return null;
-    final row = _keyed(title, settingsRow(t, title, description, control));
+    return _listed(title, settingsRow(t, title, description, control));
+  }
+
+  Widget _listed(String title, Widget child) {
+    final row = _keyed(title, child);
     if (_keepEveryRow && _saysQuery(title)) _matched.add(row);
     return row;
   }
@@ -1351,7 +1353,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             // under it is the part that says what was found, and a stale
             // sentence beside a live button would be worse than either alone.
             if (_matches(l10n.settingsThisVersion))
-              ListenableBuilder(
+              _listed(l10n.settingsThisVersion, ListenableBuilder(
                 listenable: ui.updates,
                 builder: (context, _) => settingsRow(
                   t,
@@ -1379,7 +1381,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                     child: Text(ui.updates.menuLabel, style: t.small),
                   )),
                 ),
-              ),
+              )),
           ],
         ),
         (
@@ -2281,7 +2283,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           ? workspace.colorScheme
           : workspace.activeCustomTheme?.base;
       await File(path).writeAsString(
-          encodeThemeFile(CustomTheme.from(name, ui.theme, base: base)));
+          encodeThemeFile(CustomTheme.from(name, workspace.solidTheme, base: base)));
       if (mounted) setState(() => _themeMessage = l10n.themeExported(name));
     } catch (e) {
       if (mounted) {
@@ -3316,7 +3318,11 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           small: true,
           onPressed: () async {
             final folder = await pickFolder();
-            if (folder != null) await service.addFolder(folder);
+            if (folder == null || await service.addFolder(folder)) return;
+            if (!mounted) return;
+            context
+                .read<LumitState>()
+                .postNotice(l10n.settingsExtensionsFolderNotAdded, error: true);
           },
           child: Text(l10n.chooseEllipsis, style: t.small),
         ),

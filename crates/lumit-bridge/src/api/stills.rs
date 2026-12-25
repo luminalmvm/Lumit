@@ -508,7 +508,8 @@ fn safe_name(name: &str) -> Result<String, BridgeError> {
 fn free_stem(folder: &Path, base: &str, own: Option<&Path>) -> Result<String, BridgeError> {
     numbered(base, |stem| {
         let (still, png) = still_paths(folder, stem);
-        own.is_some_and(|own| own == still) || (!still.exists() && !png.exists())
+        own.is_some_and(|own| own == still || (still.exists() && same_file(own, &still)))
+            || (!still.exists() && !png.exists())
     })
 }
 

@@ -18,6 +18,10 @@ impl FlowEngine {
         }
     }
 
+    pub fn kernels_ahead() -> [fn(&lumit_gpu::GpuContext); 2] {
+        [|ctx| drop(gpu::GpuFlow::build(ctx)), between::warm]
+    }
+
     pub fn cpu() -> Self {
         FlowEngine {
             gpu: None,

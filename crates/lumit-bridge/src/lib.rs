@@ -85,6 +85,7 @@ mod audio;
 mod autosave;
 mod awake;
 mod beats;
+mod brought_back;
 mod captioning;
 mod cdl;
 mod claim;

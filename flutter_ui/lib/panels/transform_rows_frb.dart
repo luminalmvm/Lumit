@@ -778,6 +778,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
   }
 
   void _clearLive() {
+    rowValueDrag.value = null;
     if (_ui.liveTransforms.value.isNotEmpty) {
       _ui.liveTransforms.value = const {};
     }
@@ -1148,6 +1149,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
             _keyMates(group, axis)),
         onStart: () => _keyOnDragStart(
             axis.prop, scalar, sampled, frame, _keyMates(group, axis)),
+        onEnd: _clearLive,
       ),
     );
   }
@@ -1341,7 +1343,6 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     // The write is the last word: a held preview tick after it would put the
     // provisional picture back, and the graph reads the document again.
     _clearLive();
-    rowValueDrag.value = null;
     _writeKeyed(prop, scalar, value, frame, partners, mates);
     _tick.cancel();
     _linkRatios.clear();

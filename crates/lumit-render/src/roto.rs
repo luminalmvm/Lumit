@@ -968,7 +968,7 @@ pub fn request(job: RotoJob) -> Requested {
         .spawn(move || run(job, &cancel));
     if spawned.is_err() {
         // The slot was claimed above and nothing would ever release it.
-        finish(instance, None);
+        finish(instance, None, true);
         return Requested::Refused(RotoFailure::Busy);
     }
     Requested::Started
@@ -1008,9 +1008,13 @@ fn report(instance: Uuid, step: Progress) {
 
 /// Take the job off the running slot and publish its outcome. `None` **forgets**
 /// the instance: a warm pass that found nothing has nothing to say about it.
-fn finish(instance: Uuid, outcome: Option<Progress>) {
+fn finish(instance: Uuid, outcome: Option<Progress>, owns_slot: bool) {
     if let Ok(mut held) = jobs().lock() {
-        if held.running.as_ref().is_some_and(|(i, _)| *i == instance) {
+        let running = held.running.as_ref().is_some_and(|(i, _)| *i == instance);
+        if running && !owns_slot {
+            return;
+        }
+        if running {
             held.running = None;
         }
         match outcome {
@@ -1024,6 +1028,7 @@ fn finish(instance: Uuid, outcome: Option<Progress>) {
 /// if there is nothing there, propagate.
 pub(crate) fn run(job: RotoJob, cancel: &AtomicBool) {
     let instance = job.instance;
+    let owns_slot = job.propagate;
     let key = job.key;
     let dir = cache_dir();
 
@@ -1044,14 +1049,14 @@ pub(crate) fn run(job: RotoJob, cancel: &AtomicBool) {
         };
         if !job.propagate || satisfied {
             publish(instance, hit);
-            finish(instance, Some(Progress::Done));
+            finish(instance, Some(Progress::Done), owns_slot);
             return;
         }
     }
     if !job.propagate {
         // A warm pass found nothing. That is not a failure and must not look
         // like one: nobody asked for this shot to be cut.
-        finish(instance, None);
+        finish(instance, None, owns_slot);
         return;
     }
 
@@ -1073,9 +1078,10 @@ pub(crate) fn run(job: RotoJob, cancel: &AtomicBool) {
                 } else {
                     Progress::Done
                 }),
+                owns_slot,
             );
         }
-        Err(e) => finish(instance, Some(Progress::Failed(e))),
+        Err(e) => finish(instance, Some(Progress::Failed(e)), owns_slot),
     }
 }
 

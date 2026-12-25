@@ -58,7 +58,7 @@ pub(crate) mod raster_scale;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod ready;
 mod region;
-mod room;
+pub(crate) mod room;
 mod samples;
 pub(crate) mod shading;
 mod text_raster;
@@ -1013,7 +1013,7 @@ fn comp_walk(
         // through its mesh. The mesh is built over the same solo picture at the
         // block's reference time, which is the alpha the pins were placed on.
         if let Some(block) = &layer.puppet {
-            puppet_warp::warp_puppet(&mut pixels, layer, block, lt, &solo_at);
+            puppet_warp::warp_puppet(&mut pixels, layer, block, (lt, true), &solo_at);
         } else if let Some((density, expansion)) = crate::puppet::previewing(layer.id) {
             // A puppet tool is armed on a layer nobody has pinned yet: the mesh
             // the first click has to land inside does not exist until this
@@ -1136,8 +1136,8 @@ fn comp_walk(
             let draws = comp_walk(
                 doc,
                 &within,
-                t_comp,
-                frame_t,
+                clocks.comp_time(src.id, t_comp),
+                clocks.comp_time(src.id, frame_t),
                 pixels_by_layer,
                 &mut visited_path.clone(),
                 keys,
@@ -1482,21 +1482,13 @@ fn comp_walk(
                         .map_or([0, 0], |(texels, _)| texels);
                     let scale = room.map_or(1.0, |(_, scale)| scale.max(1e-6));
                     let inset = [grow[0] as f32 / scale, grow[1] as f32 / scale];
-                    let moved = |p: lumit_core::fx::points::Projection| {
-                        let [mut x, mut y, w] = p.m;
-                        for ((x, y), w) in x.iter_mut().zip(y.iter_mut()).zip(w) {
-                            *x += inset[0] * w;
-                            *y += inset[1] * w;
-                        }
-                        lumit_core::fx::points::Projection { m: [x, y, w] }
-                    };
                     let projection = if grow == [0, 0] {
                         projection
                     } else {
                         for stream in &mut wired.streams {
-                            stream.projection = moved(stream.projection);
+                            stream.projection = stream.projection.moved_by(inset);
                         }
-                        Some(moved(projection.unwrap_or_default()))
+                        Some(projection.unwrap_or_default().moved_by(inset))
                     };
                     let size = |l: &lumit_core::model::Layer| pixels_for(l).map(|p| p.3);
                     let projection =
@@ -1567,9 +1559,7 @@ fn comp_walk(
                     // **A Particulate with Trails on** draws every frame from the
                     // in point on the card, each from the driver walk at its own
                     // time, so there is nothing to scan here.
-                    if let Some(layer) =
-                        owner.filter(|_| lumit_core::fx::points::stepped::carried(comp, e))
-                    {
+                    if lumit_core::fx::points::stepped::carried(comp, e) {
                         return lumit_core::fx::points::schedule::PointsSchedule {
                             schedule: lumit_core::fx::points::schedule::Schedule::default(),
                             t,
@@ -1583,14 +1573,23 @@ fn comp_walk(
                             label,
                             grow,
                             stepped: None,
-                            trails: Some(crate::trails::carriage(
-                                &context.document,
-                                comp,
-                                layer,
-                                e,
-                                clone_number,
-                                inset,
-                            )),
+                            trails: match owner {
+                                Some(layer) => Some(crate::trails::carriage(
+                                    &context.document,
+                                    comp,
+                                    layer,
+                                    e,
+                                    clone_number,
+                                    inset,
+                                )),
+                                None => crate::sim::stand_in::carriage(
+                                    doc,
+                                    comp,
+                                    (effects, &Default::default()),
+                                    e,
+                                    clone_number,
+                                ),
+                            },
                             clone_shapes: None,
                             boolean_shape: None,
                         };
@@ -2651,6 +2650,7 @@ fn comp_walk(
             temporal_below: None,
             accumulation_below: None,
             flow_below: Vec::new(),
+            before: None,
             in_scene: None,
         });
     };
@@ -3129,7 +3129,7 @@ fn comp_walk(
                                 .filter(|_| !with.rebuild)
                                 .filter_map(|(o, measure)| {
                                     let at = t_comp + f64::from(o) * dt;
-                                    let lt = clocks.local_time(layer, at);
+                                    let lt = clocks.local_step(layer, t_comp, o, dt);
                                     match picture(clip, (lt, at), None, Some((false, None)))? {
                                         (DrawSource::Nested { draws, camera, .. }, _) => {
                                             Some((o, draws, camera, measure))
@@ -3148,7 +3148,7 @@ fn comp_walk(
                 }
                 let mut offsets = crate::overlap::neighbours(doc, layer, &clocks, t_comp, dt);
                 let at = |o: i32| spliced_reads.at(o, t_comp, dt);
-                let lt_at = |o: i32| clocks.local_time(layer, at(o));
+                let lt_at = |o: i32| spliced_reads.local(&clocks, layer, o, (t_comp, dt));
                 if let Some(Shown::One { clip, gain }) = comp_clips {
                     if let Some(nested) = lumit_core::multicam::nested_for(doc, clip) {
                         let names = |o| match lumit_core::sequence::shown_at(clips, lt_at(o)) {
@@ -3179,7 +3179,8 @@ fn comp_walk(
                     .filter(|_| !with.rebuild)
                     .filter_map(|(o, measure)| {
                         let at = (lt_at(o), at(o));
-                        let (draws, camera) = seen_then(at, f64::from(o), (false, None))?;
+                        let filed = clocks.filed_at(layer.id, t_comp, o);
+                        let (draws, camera) = seen_then(at, filed, (false, None))?;
                         Some((o, draws, camera, measure))
                     })
                     .collect();
@@ -3234,10 +3235,8 @@ fn comp_walk(
                     (st, frame_st) = (a, a);
                 }
                 let fps = comp.frame_rate.fps();
-                if let Some((a, _, _)) = with
-                    .sampled
-                    .then(|| lumit_core::precomp_flow::pair(layer, nested, frame_lt, fps))
-                    .flatten()
+                if let Some((a, _, _)) =
+                    lumit_core::precomp_flow::pair(layer, nested, frame_lt, fps)
                 {
                     frame_st = a;
                 }
@@ -3358,12 +3357,9 @@ fn comp_walk(
                 // the neighbour's own moment (`pixels_at_moment`).
                 // Empty unless one of those effects is live.
                 let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+                let lt_at = |o: i32| spliced_reads.local(&clocks, layer, o, (t_comp, dt));
                 let nested_at = |offset: i32| {
-                    lumit_core::model::nested_source_time(
-                        layer,
-                        nested,
-                        clocks.local_time(layer, spliced_reads.at(offset, t_comp, dt)),
-                    )
+                    lumit_core::model::nested_source_time(layer, nested, lt_at(offset))
                 };
                 let crosses =
                     |o| lumit_core::fx::temporal::cut_between(&nested.layers, st, nested_at(o));
@@ -3373,8 +3369,7 @@ fn comp_walk(
                     Some(nested_at(o))
                 });
                 let mut nested_then =
-                    |at: f64, nt: f64, sampled: bool, force: Option<MotionBlur>| {
-                        let lt = clocks.local_time(layer, at);
+                    |(lt, at): (f64, f64), nt: f64, sampled: bool, force: Option<MotionBlur>| {
                         let placed = lumit_core::template::placed::for_layer(
                             project, comp, layer, lt, at, None,
                         );
@@ -3421,7 +3416,7 @@ fn comp_walk(
                     .into_iter()
                     .filter(|_| !with.rebuild)
                     .map(|(offset, measure)| {
-                        let at = spliced_reads.at(offset, t_comp, dt);
+                        let at = (lt_at(offset), spliced_reads.at(offset, t_comp, dt));
                         let (then, camera) = nested_then(at, nested_at(offset), false, None);
                         (offset, then, camera, measure)
                     })
@@ -3435,7 +3430,7 @@ fn comp_walk(
                                 repeats::name(keys, (project, comp), layer, *nested_id, (at, nt))
                             };
                             accumulation::precomp(shutter, (t_comp, st), name, |at, nt, force| {
-                                nested_then(at, nt, true, force)
+                                nested_then((clocks.local_time(layer, at), at), nt, true, force)
                             })
                         })
                         .map(|mut ab| {
@@ -3732,6 +3727,7 @@ fn comp_walk(
                     // below-stack again at each neighbour time. Empty unless
                     // one of those effects is live, which is the whole cost
                     // gate — nothing else on an adjustment layer builds it.
+                    before: None,
                     flow_below: if with.rebuild {
                         Vec::new()
                     } else {
@@ -3870,6 +3866,9 @@ fn comp_walk(
             .filter(|_| comp_clips.is_none())
             .map(|lp| spliced_reads.decoded(lp, t_comp, comp.frame_rate.fps()))
             .unwrap_or_default();
+        let dt = 1.0 / comp.frame_rate.fps().max(1.0);
+        let at = spliced_reads.local(&clocks, layer, -1, (t_comp, dt));
+        let before = art::before(layer, &neighbours, at, &source, natural, &solo_at);
         // The dense motion fields, one per offset a flow-consuming effect
         // asked for, shared from the same decode job.
         let flow_fields = pixels_by_layer
@@ -4011,6 +4010,7 @@ fn comp_walk(
             temporal_below: None,
             accumulation_below,
             flow_below,
+            before,
             in_scene: crate::realise::scene::carried(
                 doc,
                 comp,
@@ -4258,6 +4258,7 @@ pub(crate) fn read_draw(
         temporal_below: None,
         accumulation_below: None,
         flow_below: Vec::new(),
+        before: None,
         in_scene: None,
     }
 }
@@ -4362,9 +4363,9 @@ fn below_draws_cloned(
     sampled: bool,
 ) -> (Vec<CompLayerDraw>, Option<lumit_core::model::CameraPose>) {
     // A below-only view of the comp: the same size, background, frame rate,
-    // markers and camera, the layers beneath the adjustment, and the cameras,
-    // lights and nulls above it, which draw nothing but say how the rest is seen
-    // and lit. `frame_t` is the true playhead, so an effect
+    // markers and camera, the layers beneath the adjustment, and those above it
+    // hidden, so a parent, a matte or a Layer row still finds its layer.
+    // `frame_t` is the true playhead, so an effect
     // in the below-stack flagged sample_temporally == false holds at the frame
     // time instead of the sample time `tau` (docs/impl/temporal-rerender.md §5).
     let mut below_comp = comp.clone();
@@ -4411,18 +4412,16 @@ fn seeing_above(
     below: &[lumit_core::model::Layer],
 ) -> Vec<lumit_core::model::Layer> {
     use lumit_core::model::LayerKind;
-    let seeing = |l: &&lumit_core::model::Layer| {
-        matches!(
+    let under: std::collections::HashSet<_> = below.iter().map(|l| l.id).collect();
+    let above = comp.layers.iter().filter(|l| !under.contains(&l.id));
+    let hidden = above.cloned().map(|mut l| {
+        l.switches.visible &= matches!(
             l.kind,
             LayerKind::Camera { .. } | LayerKind::Light { .. } | LayerKind::Null
-        ) && !below.iter().any(|b| b.id == l.id)
-    };
-    comp.layers
-        .iter()
-        .filter(seeing)
-        .chain(below)
-        .cloned()
-        .collect()
+        );
+        l
+    });
+    hidden.chain(below.iter().cloned()).collect()
 }
 
 /// The held below-stack for a temporal adjustment (Posterize Time everything-
@@ -4482,6 +4481,7 @@ pub(crate) mod motion_blur;
 mod puppet_warp;
 mod reparent_position;
 mod repeats;
+pub(crate) mod shared_moments;
 pub(crate) mod walk;
 
 #[cfg(test)]
@@ -4502,7 +4502,7 @@ mod points_projection_tests;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod render_below_at_tests;
+pub(crate) mod render_below_at_tests;
 
 #[cfg(test)]
 #[allow(clippy::expect_used)]

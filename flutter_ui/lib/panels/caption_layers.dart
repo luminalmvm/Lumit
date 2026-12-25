@@ -7,6 +7,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 
 import '../state/dock.dart';
+import '../state/group_clock.dart';
 
 /// What each text layer turned out to be, by id. A layer is made a caption
 /// layer when it is made and never stops being one, so the answer is asked
@@ -60,6 +61,34 @@ int captionFrame(BridgeRational t, (int, int) fps) {
   return (t.num * fps.$1 / b - 1e-3).ceil();
 }
 
+typedef CaptionSpan = ({int from, int to, bool backwards});
+
+List<CaptionSpan> captionSpans(
+    BridgeCue cue, (int, int) fps, GroupClock? clock) {
+  final (start, end) = (cue.start, cue.end);
+  if (start == null || end == null) return const [];
+  if (clock == null) {
+    return [
+      (
+        from: captionFrame(start, fps),
+        to: captionFrame(end, fps),
+        backwards: false
+      ),
+    ];
+  }
+  double own(BridgeRational t) => t.num / t.den * fps.$1 / fps.$2;
+  int first(double frame) => (frame - 1e-3).ceil();
+  int past(double frame) => (frame + 1e-3).floor() + 1;
+  return [
+    for (final s in clock.spansOrEdge(own(start), own(end)))
+      (
+        from: s.backwards && s.atOut ? past(s.from) : first(s.from),
+        to: s.backwards && s.atIn ? past(s.to) : first(s.to),
+        backwards: s.backwards
+      ),
+  ];
+}
+
 void frontCaptionsPanel(LumitUiState ui) {
   setPanelVisible(ui.split, Panel.captions, true);
   activatePanelTab(ui.split, Panel.captions);
@@ -76,16 +105,17 @@ bool stepToCaption(LumitUiState ui, {required bool forward}) {
   try {
     captions = entry?.layer.captions();
   } catch (_) {}
-  if (captions == null) return false;
+  if (entry == null || captions == null) return false;
+  final clock = clockOf(entry.layer);
   final fps = ui.model.fpsExact;
   final now = ui.playheadFrame.value;
   int? best;
   for (final cue in captions.cues) {
-    final start = cue.start;
-    if (start == null) continue;
-    final frame = captionFrame(start, fps);
-    if (forward ? frame <= now : frame >= now) continue;
-    if (best == null || (forward ? frame < best : frame > best)) best = frame;
+    for (final (:from, :to, backwards: _) in captionSpans(cue, fps, clock)) {
+      if (clock != null && from >= to) continue;
+      if (forward ? from <= now : from >= now) continue;
+      if (best == null || (forward ? from < best : from > best)) best = from;
+    }
   }
   if (best == null) return false;
   ui.scrubTo(best);

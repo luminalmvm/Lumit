@@ -573,6 +573,22 @@ fn a_thrown_styled_letter_reaches_past_its_room() {
 }
 
 #[test]
+fn a_still_letter_that_draws_past_its_room_is_not_cut_off() {
+    let paragraph = ParagraphStyle::default();
+    let style = TextStyle {
+        tracking: -1000.0,
+        ..kerned()
+    };
+    let b = block("WI", &style, &paragraph);
+    let drawn = |grow| ink(&rasterise_zoomed(&b, &[], 1.0, None, grow));
+    let reach = crate::animated::overhang(&b, &[]);
+    assert!(drawn([0; 4]) < drawn([400; 4]), "it needs the room");
+    assert_eq!(drawn(reach), drawn([400; 4]), "{reach:?}");
+    let tabbed = layout(&block("a\tb", &style, &paragraph), false);
+    assert_eq!(tabbed, layout(&block("a b", &style, &paragraph), false));
+}
+
+#[test]
 fn spaced_and_blurred_letters_are_not_cut_off() {
     let drawn = |b: &TextBlock<'_>, xforms: &[GlyphXform], grow| match b.plain() {
         true => crate::animated::rasterise_line_grown(b.text, b.size, b.fill, xforms, grow),
@@ -831,4 +847,48 @@ fn a_faux_bold_letters_outline_is_as_thick_as_the_letter() {
         ..bold
     };
     assert!(near(widths(&outlined), &[72.0 * 0.04, 9.0]));
+}
+
+#[test]
+fn a_stroke_in_the_letters_own_colour_leaves_no_gap() {
+    let paragraph = ParagraphStyle::default();
+    let nearly_white = LinearColour([1.0, 1.0, 0.99, 1.0]);
+    for scale in [0.5, 1.0, 3.0] {
+        let window = crate::window::Window {
+            scale,
+            corner: (-8.0, -8.0),
+            size: ((460.0 * scale) as u32, (130.0 * scale) as u32),
+        };
+        for (stroke_over, strokes_together) in
+            [(true, false), (true, true), (false, false), (false, true)]
+        {
+            for stroke_width in [0.6, 2.0, 6.0] {
+                let drawn = |stroke: LinearColour| {
+                    let style = TextStyle {
+                        stroke_on: true,
+                        stroke_width,
+                        stroke,
+                        stroke_over,
+                        strokes_together,
+                        ..kerned()
+                    };
+                    let b = block("Guide.wav", &style, &paragraph);
+                    crate::window::rasterise(&b, &[], None, [0; 4], &window, false)
+                };
+                let (same, apart) = (drawn(WHITE), drawn(nearly_white));
+                let solid = apart.chunks_exact(4).filter(|p| p[3] == 255).count();
+                assert!(solid > 100, "{solid}");
+                let worst = same
+                    .chunks_exact(4)
+                    .zip(apart.chunks_exact(4))
+                    .map(|(a, b)| a[3].abs_diff(b[3]))
+                    .max()
+                    .unwrap();
+                assert!(
+                    worst <= 1,
+                    "{worst} at {scale}, {stroke_width}, {stroke_over}, {strokes_together}"
+                );
+            }
+        }
+    }
 }

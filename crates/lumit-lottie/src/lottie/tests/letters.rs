@@ -2,7 +2,7 @@ use super::*;
 use crate::settings::TextMode;
 use lumit_core::captions::cues::{Cue, CueWord};
 use lumit_core::captions::Captions;
-use lumit_core::text::selector::SelectorBasis;
+use lumit_core::text::selector::{SelectorBasis, SelectorUnits};
 use lumit_core::text::{Caps, TextAnimator};
 use serde_json::json;
 
@@ -58,6 +58,7 @@ fn a_text_layers_letters_are_exported_as_they_are_set() {
     half.position_y = Property::fixed(30.0);
     half.amount = Property::fixed(50.0);
     half.selector.basis = SelectorBasis::Lines;
+    half.selector.units = SelectorUnits::Index;
     let mut document = words(vec![off, half.clone()]);
     document.style.caps = Caps::All;
     let (title, told) = exported(document, TextMode::Text);
@@ -65,6 +66,8 @@ fn a_text_layers_letters_are_exported_as_they_are_set() {
     assert_eq!(animators.len(), 1);
     assert_eq!(animators[0]["s"]["a"]["k"], 50);
     assert_eq!(animators[0]["s"]["b"], 4);
+    assert_eq!(animators[0]["s"]["r"], 2);
+    assert_eq!(animators[0]["s"]["sm"]["k"], 0);
     assert_eq!(title["t"]["d"]["k"][0]["s"]["ca"], 1);
     assert!(!told);
 

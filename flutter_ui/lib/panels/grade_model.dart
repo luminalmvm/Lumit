@@ -812,7 +812,8 @@ mixin _GradeModel on State<GradePanelFrb> {
     return _scopeOn(shot) != null
         ? kind == GradeNodeKind.serial
         : _engine.canAdd(kind, shot) &&
-            (kind != GradeNodeKind.outside || _node?.name == correctionName);
+            (kind != GradeNodeKind.outside ||
+                (_shared == null && _node?.name == correctionName));
   }
 
   void _reveal({bool whole = false}) {
@@ -1027,7 +1028,7 @@ mixin _GradeModel on State<GradePanelFrb> {
           : KeyframeControlsFrb(
               scalars: scalars,
               comp: comp,
-              onSeek: (frame) => ui.playheadFrame.value = frame,
+              onSeek: ui.scrubTo,
               rowKey: 'grade-$_nodeName-$id',
               onWrite: (next) => write((_) => rebuilt(next), all: false),
             ),

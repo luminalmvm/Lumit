@@ -65,6 +65,7 @@ impl Extras {
 #[derive(Default)]
 pub(super) struct Spliced {
     pub held: Option<f64>,
+    from: Option<f64>,
     echoes: Vec<(i32, f64)>,
 }
 
@@ -83,12 +84,16 @@ impl Spliced {
             return Self::default();
         };
         match how {
-            Follow::Hold => Self {
-                held: follow::times(doc, comp, clocks, layer, t, frame)
+            Follow::Hold => {
+                let held = follow::times(doc, comp, clocks, layer, t, frame)
                     .first()
-                    .map(|held| clocks.local_time_at(layer, held)),
-                ..Self::default()
-            },
+                    .copied();
+                Self {
+                    held: held.map(|held| clocks.local_time_at(layer, &held)),
+                    from: held.map(|held| held.time),
+                    ..Self::default()
+                }
+            }
             Follow::Neighbours if window_is_the_echoes(layer, at) => {
                 let dt = 1.0 / comp.frame_rate.fps().max(1.0);
                 let lt = clocks.local_time(layer, t);
@@ -105,7 +110,19 @@ impl Spliced {
 
     pub(super) fn at(&self, offset: i32, t: f64, dt: f64) -> f64 {
         let echo = self.echoes.iter().find(|(o, _)| *o == offset);
-        echo.map_or(t + f64::from(offset) * dt, |(_, at)| *at)
+        let from = self.from.unwrap_or(t);
+        echo.map_or(from + f64::from(offset) * dt, |(_, at)| *at)
+    }
+
+    pub(super) fn local(
+        &self,
+        clocks: &GroupClocks<'_>,
+        layer: &Layer,
+        offset: i32,
+        (t, dt): (f64, f64),
+    ) -> f64 {
+        let own = self.at(offset, clocks.comp_time(layer.id, t), dt);
+        lumit_core::time::layer_time(own, layer.start_offset.0)
     }
 }
 
@@ -429,6 +446,7 @@ pub(super) fn wrap(
         temporal_below: None,
         accumulation_below: None,
         flow_below,
+        before: None,
         in_scene: None,
     })
 }

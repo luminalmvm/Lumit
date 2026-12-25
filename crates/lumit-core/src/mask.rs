@@ -69,6 +69,14 @@ impl MaskMode {
     fn starts_empty(self) -> bool {
         matches!(self, MaskMode::Add | MaskMode::Lighten)
     }
+
+    pub fn difference_from_nothing(masks: &mut [Mask]) {
+        if let Some(first) = masks.iter_mut().find(|m| m.mode != MaskMode::None) {
+            if first.mode == MaskMode::Difference {
+                first.mode = MaskMode::Add;
+            }
+        }
+    }
 }
 
 /// True when this property is a plain, still zero — the default for feather and

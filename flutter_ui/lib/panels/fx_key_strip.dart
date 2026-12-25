@@ -353,7 +353,6 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
     _unbind();
     _open.dispose();
     _selected.dispose();
-    _stretch.dispose();
     super.dispose();
   }
 

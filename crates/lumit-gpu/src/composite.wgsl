@@ -410,14 +410,20 @@ fn fs_seed(in: VsOut) -> @location(0) vec4<f32> {
 // sub-frames in an Rgba32Float target, so a still scene averages back to itself
 // bit-for-bit (an fp16 target rounds the 0.75·v partial sum and drifts a LSB on
 // fractional coverage). Each pass reads the running sum (accum_prev, an
-// unfilterable float read by textureLoad — never sampled) and adds this
-// sub-frame's weighted premultiplied texel; the host ping-pongs two fp32 targets.
+// unfilterable float read by textureLoad — never sampled) and adds up to four
+// sub-frames, weighed by params; the host ping-pongs two fp32 targets.
 @group(0) @binding(6) var accum_prev: texture_2d<f32>;
+@group(0) @binding(7) var second: texture_2d<f32>;
+@group(0) @binding(8) var third: texture_2d<f32>;
+@group(0) @binding(9) var fourth: texture_2d<f32>;
 
 @fragment
 fn fs_accumulate_f32(in: VsOut) -> @location(0) vec4<f32> {
-    let prev = textureLoad(accum_prev, vec2<i32>(in.pos.xy), 0);
-    return prev + textureSample(src, samp, in.uv) * layer.params.x;
+    var sum = textureLoad(accum_prev, vec2<i32>(in.pos.xy), 0);
+    sum += textureSample(src, samp, in.uv) * layer.params.x;
+    sum += textureSample(second, samp, in.uv) * layer.params.y;
+    sum += textureSample(third, samp, in.uv) * layer.params.z;
+    return sum + textureSample(fourth, samp, in.uv) * layer.params.w;
 }
 
 @fragment
