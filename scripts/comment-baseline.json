@@ -1397,6 +1397,7 @@
   "crates/lumit-ofx/src/image.rs": 109,
   "crates/lumit-ofx/src/instance.rs": 265,
   "crates/lumit-ofx/src/ipc/broker.rs": 216,
+  "crates/lumit-ofx/src/ipc/broker/launch.rs": 27,
   "crates/lumit-ofx/src/ipc/mod.rs": 22,
   "crates/lumit-ofx/src/ipc/pipe.rs": 54,
   "crates/lumit-ofx/src/ipc/proto.rs": 99,

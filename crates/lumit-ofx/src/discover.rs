@@ -48,7 +48,7 @@ use crate::def::{BrokerHost, LocalHost, OfxEffectDef, PluginHost, Rendering, Sha
 use crate::describe::{describe_bundle, Context, PluginDescriptor};
 use crate::image::Frame16;
 use crate::instance::{ParamSnapshot, Settled};
-use crate::ipc::broker::{Broker, BrokerConfig, BrokerError};
+use crate::ipc::broker::{Broker, BrokerConfig};
 use crate::schema::schema_of;
 
 mod cache;
@@ -229,36 +229,11 @@ struct Gated {
 impl PluginHost for Gated {
     fn render(
         &self,
-        instance: Uuid,
-        time: f64,
-        params: &ParamSnapshot,
-        source: Frame16,
-        neighbours: &[(i32, Frame16)],
-    ) -> Rendering {
-        self.render_inputs(instance, time, params, source, neighbours, None)
-    }
-
-    fn render_shared(
-        &self,
-        id: Uuid,
-        time: f64,
-        params: &ParamSnapshot,
-        planes: &lumit_core::fx::registry::working::Shared,
-    ) -> Result<Option<usize>, String> {
-        if is_disabled(&self.identifier) {
-            return Err(DISABLED_REASON.to_owned());
-        }
-        self.inner.render_shared(id, time, params, planes)
-    }
-
-    fn render_inputs(
-        &self,
         inst: Uuid,
         time: f64,
         params: &ParamSnapshot,
         source: Frame16,
         neighbours: &[(i32, Frame16)],
-        target: Option<Frame16>,
     ) -> Rendering {
         if is_disabled(&self.identifier) {
             return Rendering {
@@ -266,8 +241,7 @@ impl PluginHost for Gated {
                 error: Some(DISABLED_REASON.to_owned()),
             };
         }
-        self.inner
-            .render_inputs(inst, time, params, source, neighbours, target)
+        self.inner.render(inst, time, params, source, neighbours)
     }
 
     fn frames_needed(&self, inst: Uuid, time: f64, params: &ParamSnapshot) -> Option<Vec<i32>> {
@@ -340,67 +314,79 @@ pub fn scan_reporting(
         (Some(file), Hosting::Broker) => Some((KnownEmpty::load(file), false)),
         _ => None,
     };
-    let catalogue = file
-        .as_ref()
-        .filter(|_| options.hosting == Hosting::Broker)
-        .map(|file| file.with_file_name("ofx-descriptions-v1.bin"));
-    let mut descriptions = catalogue.as_deref().map(cache::Descriptions::load);
-    std::thread::scope(|scope| {
-        let mut pending = std::collections::VecDeque::new();
-        let mut candidates = binaries.iter().enumerate();
-        let limit = std::thread::available_parallelism()
-            .map_or(1, usize::from)
-            .min(4);
+    if options.hosting == Hosting::InProcess {
         for (index, binary) in binaries.iter().enumerate() {
             bundle(binary, index, binaries.len());
-            if options.hosting == Hosting::InProcess {
-                scan_in_process(binary, options, register, &mut outcome);
-                continue;
+            scan_in_process(binary, options, register, &mut outcome);
+        }
+    } else {
+        let mut cache = file
+            .as_deref()
+            .and_then(|file| cache::Cache::open(file, &binaries));
+        let mut pending = Vec::new();
+        let mut scans = Vec::with_capacity(binaries.len());
+        for binary in &binaries {
+            let scan = if known.as_ref().is_some_and(|(list, _)| list.holds(binary)) {
+                Scan::Empty
+            } else if let Some(broker) = cache.as_ref().and_then(|cache| cache.restore(binary)) {
+                Scan::Cached(Box::new(broker))
+            } else {
+                let (tx, rx) = std::sync::mpsc::sync_channel(1);
+                pending.push((stamp(binary), binary.clone(), tx));
+                Scan::Pending(rx)
+            };
+            scans.push(scan);
+        }
+        pending.sort_by_key(|(stamp, _, _)| std::cmp::Reverse(stamp.map(|(size, _)| size)));
+        let pool = (pending.len() > 1)
+            .then(|| rayon::ThreadPoolBuilder::new().num_threads(4).build().ok())
+            .flatten();
+        for (before, path, tx) in pending {
+            let load = move || {
+                let result = Broker::probe(BrokerConfig::new(path, SCAN_FRAME));
+                let _ = tx.send(result.map(|broker| (broker, before)));
+            };
+            if let Some(pool) = &pool {
+                pool.spawn_fifo(load);
+            } else {
+                load();
             }
-            while pending.len() < limit {
-                let Some((i, path)) = candidates.next() else {
-                    break;
-                };
-                if known.as_ref().is_some_and(|(list, _)| list.holds(path))
-                    || descriptions
-                        .as_ref()
-                        .and_then(|cache| cache.get(path))
-                        .is_some()
-                {
+        }
+        for (index, (binary, scan)) in binaries.iter().zip(scans).enumerate() {
+            bundle(binary, index, binaries.len());
+            let broker = match scan {
+                Scan::Empty => {
+                    outcome.skipped.push(skip_line(
+                        binary,
+                        "it holds no effect this host can drive (as at the last scan)",
+                    ));
                     continue;
                 }
-                if let Ok(task) = std::thread::Builder::new()
-                    .name("lumit-ofx-describe".into())
-                    .spawn_scoped(scope, move || describe(path))
+                Scan::Cached(broker) => *broker,
+                Scan::Pending(rx) => match rx
+                    .recv()
+                    .unwrap_or(Err(crate::ipc::broker::BrokerError::NoHandshake))
                 {
-                    pending.push_back((i, task));
-                }
-            }
-            let opened = pending.pop_front_if(|(i, _)| *i == index).map(|(_, task)| {
-                task.join()
-                    .map_err(|_| {
-                        BrokerError::Spawn(std::io::Error::other(
-                            "effect description worker stopped",
-                        ))
-                    })
-                    .and_then(|result| result)
-            });
-            scan_through_broker(
-                binary,
-                options,
-                register,
-                &mut outcome,
-                &mut known,
-                descriptions.as_mut(),
-                opened,
-            );
+                    Ok((broker, before)) => {
+                        if let Some(cache) = &mut cache {
+                            cache.record(binary, &broker, before);
+                        }
+                        broker
+                    }
+                    Err(error) => {
+                        outcome.skipped.push(skip_line(binary, &error.to_string()));
+                        continue;
+                    }
+                },
+            };
+            scan_through_broker(binary, broker, options, register, &mut outcome, &mut known);
         }
-    });
+        if let Some(cache) = cache {
+            cache.save();
+        }
+    }
     if let (Some(file), Some((list, true))) = (&file, &known) {
         list.save(file);
-    }
-    if let (Some(file), Some(descriptions)) = (catalogue, descriptions) {
-        descriptions.finish(&file, &binaries);
     }
     renote_paths();
     outcome
@@ -490,58 +476,23 @@ fn stamp(binary: &std::path::Path) -> Option<(u64, u128)> {
     Some((meta.len(), written))
 }
 
-fn describe(binary: &std::path::Path) -> Result<Broker, BrokerError> {
-    let mut broker = Broker::spawn(BrokerConfig::new(binary, SCAN_FRAME))?;
-    broker.describe()?;
-    broker.park();
-    Ok(broker)
+type Described = Result<(Broker, Option<(u64, u128)>), crate::ipc::broker::BrokerError>;
+
+enum Scan {
+    Empty,
+    Cached(Box<Broker>),
+    Pending(std::sync::mpsc::Receiver<Described>),
 }
 
 fn scan_through_broker(
     binary: &std::path::Path,
+    broker: Broker,
     options: &ScanOptions,
     register: &mut dyn FnMut(&'static dyn EffectDef) -> bool,
     outcome: &mut ScanOutcome,
     known: &mut Option<(KnownEmpty, bool)>,
-    mut descriptions: Option<&mut cache::Descriptions>,
-    opened: Option<Result<Broker, BrokerError>>,
 ) {
-    if known.as_ref().is_some_and(|(list, _)| list.holds(binary)) {
-        outcome.skipped.push(skip_line(
-            binary,
-            "it holds no effect this host can drive (as at the last scan)",
-        ));
-        return;
-    }
-    let cached = descriptions.as_ref().and_then(|cache| cache.get(binary));
-    let result = if let Some(entry) = cached {
-        Broker::parked(BrokerConfig::new(binary, SCAN_FRAME)).map(|mut broker| {
-            broker.restore_description(
-                entry.plugins.clone(),
-                entry.paths.clone(),
-                entry.refused.clone(),
-            );
-            broker
-        })
-    } else {
-        opened
-            .unwrap_or_else(|| describe(binary))
-            .inspect(|broker| {
-                if !broker.descriptors().is_empty() {
-                    if let Some(cache) = descriptions.as_mut() {
-                        cache.note(binary, broker);
-                    }
-                }
-            })
-    };
-    let broker = match result {
-        Ok(broker) => broker,
-        Err(error) => {
-            outcome.skipped.push(skip_line(binary, &error.to_string()));
-            return;
-        }
-    };
-    let descriptors = broker.descriptors().to_vec();
+    let descriptors = broker.shared_descriptors();
     for refused in broker.refused() {
         outcome.skipped.push(skip_line(binary, refused));
     }

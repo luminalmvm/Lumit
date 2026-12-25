@@ -55,6 +55,7 @@ impl Broker {
                 Ok(BrokerMessage::Ask { text }) => {
                     expiry += self.answer(message, text)?;
                 }
+                Ok(BrokerMessage::RingOpened) => self.ring.unlink_now_it_is_shared(),
                 Ok(reply) => return Ok(reply),
                 Err(fault) => return Err(fault),
             }
@@ -107,7 +108,7 @@ impl Broker {
         Ok(())
     }
 
-    pub(super) fn ring_is_shared(&mut self) {
+    pub(super) fn ring_is_shared(&mut self) -> bool {
         let expiry = Instant::now() + HANDSHAKE_TIMEOUT;
         loop {
             let left = expiry.saturating_duration_since(Instant::now());
@@ -115,11 +116,10 @@ impl Broker {
                 Ok(BrokerMessage::Note { kind, text }) => self.note(kind, text),
                 Ok(BrokerMessage::RingOpened) => {
                     self.ring.unlink_now_it_is_shared();
-                    return;
+                    return true;
                 }
-
-                Ok(BrokerMessage::RingRefused) => return,
-                _ => return,
+                Ok(BrokerMessage::RingRefused) => return true,
+                _ => return false,
             }
         }
     }

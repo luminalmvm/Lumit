@@ -35,8 +35,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
-use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::mpsc::RecvTimeoutError;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use thiserror::Error;
@@ -46,17 +46,14 @@ use crate::gpu::GpuApi;
 use crate::image::{Frame16, RectI};
 use crate::instance::{ParamSnapshot, Settled};
 use crate::ipc::pipe::{self, PipeError};
-use crate::ipc::proto::{
-    BrokerMessage, FrameRef, FrameWanted, HostMessage, InstanceId, Slot, PROTOCOL_VERSION,
-};
+use crate::ipc::proto::{BrokerMessage, FrameRef, FrameWanted, HostMessage, InstanceId, Slot};
 use crate::ipc::shm::{slot_bytes_for, Ring, ShmError};
-use crate::ipc::spawn::{
-    allow_foreground, fresh_identifier, no_console, read_loop, ring_path, Incoming, Link,
-};
+use crate::ipc::spawn::{allow_foreground, fresh_identifier, ring_path, Incoming, Link};
 use crate::quirks::Quirks;
 use crate::render::{RenderRequest, SOURCE_CLIP};
 
 mod heard;
+mod launch;
 
 pub const STRIKES_BEFORE_DISABLED: u32 = 3;
 
@@ -222,7 +219,7 @@ pub struct Broker {
     /// at the size the scan opened with.
     ring_frame: (usize, usize),
     link: Option<Link>,
-    descriptors: Vec<PluginDescriptor>,
+    descriptors: Arc<[PluginDescriptor]>,
     pub(crate) paths: Vec<Option<GpuApi>>,
     refused: Vec<String>,
     instances: BTreeMap<InstanceId, InstanceRecord>,
@@ -239,166 +236,6 @@ pub struct Broker {
 }
 
 impl Broker {
-    pub fn spawn(config: BrokerConfig) -> Result<Self, BrokerError> {
-        let identifier = fresh_identifier()?;
-        let mut broker = Self::parked(config)?;
-        broker.start(&identifier)?;
-        Ok(broker)
-    }
-
-    pub(crate) fn parked(config: BrokerConfig) -> Result<Self, BrokerError> {
-        let identifier = fresh_identifier()?;
-        let ring = Ring::create(&ring_path(&identifier), config.frame.0, config.frame.1)?;
-
-        let ring_frame = config.frame;
-        Ok(Self {
-            config,
-            ring,
-            ring_frame,
-            link: None,
-            descriptors: Vec::new(),
-            paths: Vec::new(),
-            refused: Vec::new(),
-            instances: BTreeMap::new(),
-            warm: BTreeSet::new(),
-            next_instance: 1,
-            next_slot: 0,
-            strikes: 0,
-            disabled: false,
-            shipments: 0,
-            restarts: 0,
-            notes: Vec::new(),
-        })
-    }
-
-    pub(crate) fn restore_description(
-        &mut self,
-        plugins: Vec<PluginDescriptor>,
-        paths: Vec<Option<GpuApi>>,
-        refused: Vec<String>,
-    ) {
-        self.descriptors = plugins;
-        self.refused = refused;
-        self.note_paths(paths);
-    }
-
-    fn start(&mut self, identifier: &str) -> Result<(), BrokerError> {
-        let name = pipe::pipe_name(identifier);
-        let listener = pipe::listen(&name)?;
-
-        // One secret per broker, per start. A restart after a crash mints a
-        // new one, so nothing learned about a dead broker is worth anything
-        // against its replacement.
-        let secret = lumit_peer::Secret::generate().map_err(BrokerError::Peer)?;
-
-        let exe = self.config.exe.clone().unwrap_or_else(broker_exe);
-        let mut command = Command::new(exe);
-        command
-            .arg(&self.config.bundle)
-            .arg(&name)
-            // A plugin that writes a file without saying where writes it
-            // here. The OFX support library logs to `ofxTestLog.txt` that
-            // way, and it used to land in Lumit's own install folder.
-            .current_dir(std::env::temp_dir())
-            // The secret goes down standard input, never on the command line
-            // beside the pipe name: `/proc/<pid>/cmdline` is readable by every
-            // process on the machine on Linux, and a command line is in every
-            // `ps` listing on all of them. Standard input is the child's own.
-            .stdin(Stdio::piped())
-            // The child's own output is its own: a plugin that prints must not
-            // be able to reach the protocol, which is why the protocol is not
-            // on standard output in the first place (see `ipc::pipe`).
-            .stdout(Stdio::null());
-        no_console(&mut command);
-        for (key, value) in &self.config.env {
-            command.env(key, value);
-        }
-        let mut child = super::spawn::BrokerProcess::launch(&mut command)?;
-
-        // Hand the credential over and close the pipe. Closing matters: the
-        // child reads exactly one line and would otherwise wait for an end that
-        // never comes if this process died between the two.
-        match child.process.stdin.take() {
-            Some(stdin) => secret.hand_over(stdin).map_err(BrokerError::Peer)?,
-            None => {
-                return Err(BrokerError::Peer(lumit_peer::PeerError::Handover(
-                    "the broker was spawned without a standard input".into(),
-                )));
-            }
-        }
-
-        let (tx, rx) = mpsc::sync_channel(16);
-        std::thread::spawn(move || read_loop(listener, &tx));
-
-        let sender = match rx.recv_timeout(HANDSHAKE_TIMEOUT) {
-            Ok(Incoming::Connected(sender)) => sender,
-            _ => return Err(BrokerError::NoHandshake),
-        };
-        self.link = Some(Link {
-            child,
-            sender,
-            incoming: rx,
-        });
-
-        // Whoever connected says a nonce first. That much anybody can do; it
-        // proves nothing and reveals nothing.
-        let theirs = match self.wait_for(HANDSHAKE_TIMEOUT) {
-            Ok(BrokerMessage::Ready { nonce }) => nonce,
-            Ok(_) => {
-                self.kill();
-                return Err(BrokerError::Unexpected("something other than a nonce"));
-            }
-            Err(_) => {
-                self.kill();
-                return Err(BrokerError::NoHandshake);
-            }
-        };
-
-        // The host answers it — which is how a genuine broker knows it is
-        // talking to Lumit — and sets its own for the broker to answer.
-        let ours = lumit_peer::Nonce::generate().map_err(BrokerError::Peer)?;
-        self.send(&HostMessage::Challenge {
-            nonce: ours,
-            proof: lumit_peer::Proof::host(&secret, theirs),
-        })?;
-
-        match self.wait_for(HANDSHAKE_TIMEOUT) {
-            Ok(BrokerMessage::Hello { version, proof }) => {
-                // Who, before what: a peer that cannot prove who it is has no
-                // version worth hearing, and answering a mismatch first would
-                // tell an impostor which build it is up against.
-                if !proof.matches(&lumit_peer::Proof::broker(&secret, ours)) {
-                    self.kill();
-                    return Err(BrokerError::Peer(lumit_peer::PeerError::NotAuthenticated));
-                }
-                if version != PROTOCOL_VERSION {
-                    self.kill();
-                    return Err(BrokerError::ProtocolMismatch {
-                        theirs: version,
-                        ours: PROTOCOL_VERSION,
-                    });
-                }
-            }
-            Ok(_) => {
-                self.kill();
-                return Err(BrokerError::Unexpected("something other than hello"));
-            }
-            Err(_) => {
-                self.kill();
-                return Err(BrokerError::NoHandshake);
-            }
-        }
-
-        let spec = self.ring.spec().clone();
-        self.send(&HostMessage::Open { ring: spec })?;
-        // And once the broker has it mapped, the ring's name comes out of the
-        // directory: on Unix a mapping outlives the name, so from here the file
-        // is reachable only by the two processes holding it and the kernel
-        // reclaims it when the last of them goes — a crash included.
-        self.ring_is_shared();
-        Ok(())
-    }
-
     pub fn describe(&mut self) -> Result<&[PluginDescriptor], BrokerError> {
         let deadline = describe_deadline(&self.config.quirks);
         match self.action(&HostMessage::Describe, deadline, None) {
@@ -407,7 +244,7 @@ impl Broker {
                 refused,
                 paths,
             }) => {
-                self.descriptors = plugins;
+                self.descriptors = plugins.into();
                 self.refused = refused;
                 self.note_paths(paths);
                 Ok(&self.descriptors)
@@ -455,6 +292,11 @@ impl Broker {
         if let Some(descriptor) = self.descriptors.get(index) {
             crate::gpu::note_path(&descriptor.identifier, descriptor.version, path);
         }
+    }
+
+    #[must_use]
+    pub(crate) fn shared_descriptors(&self) -> Arc<[PluginDescriptor]> {
+        Arc::clone(&self.descriptors)
     }
 
     #[must_use]
@@ -938,12 +780,28 @@ impl Broker {
 
         let describe = describe_deadline(&self.config.quirks);
         let warm_up = self.warm_up_deadline();
-        if let Ok(BrokerMessage::Described { plugins, paths, .. }) =
-            self.exchange(&HostMessage::Describe, describe, None)
+        let Ok(BrokerMessage::Described {
+            plugins,
+            paths,
+            refused,
+        }) = self.exchange(&HostMessage::Describe, describe, None)
+        else {
+            self.kill();
+            return Err(BrokerError::Unexpected("no description on restart"));
+        };
+        if !self.descriptors.is_empty()
+            && (plugins.len() != self.descriptors.len()
+                || plugins
+                    .iter()
+                    .zip(self.descriptors.iter())
+                    .any(|(a, b)| a.identifier != b.identifier || a.version != b.version))
         {
-            self.descriptors = plugins;
-            self.note_paths(paths);
+            self.kill();
+            return Err(BrokerError::Unexpected("a changed plugin list"));
         }
+        self.descriptors = plugins.into();
+        self.refused = refused;
+        self.note_paths(paths);
         let records: Vec<(InstanceId, InstanceRecord)> = self
             .instances
             .iter()

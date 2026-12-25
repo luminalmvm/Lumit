@@ -97,8 +97,6 @@ Future<void> _start(List<String> args) async {
   } else {
     unawaited(graphics);
   }
-  await ExpressionsMetadata.load();
-  await ExpressionTextEditingController.initSyntaxHighlighting();
   unawaited(Wave.load());
   final state = LumitState();
   warnBeforeLeaving(() => state.unsavedNeedsAsking);
@@ -133,7 +131,11 @@ Future<void> _start(List<String> args) async {
   if (!kIsWeb && probeProjectPath.isEmpty) {
     unawaited(exportQueueRestore());
   }
-  await _scanPlugins();
+  await Future.wait([
+    _scanPlugins(),
+    ExpressionsMetadata.load(),
+    ExpressionTextEditingController.initSyntaxHighlighting(),
+  ]);
   splashTimer.cancel();
   await showing;
   _splash?.say(l10n.bootStartingUp, fraction: 1);

@@ -211,6 +211,19 @@ impl Drop for Ring {
 }
 
 impl Ring {
+    pub(super) fn parked() -> Result<Self, ShmError> {
+        Ok(Self {
+            spec: RingSpec {
+                path: String::new(),
+                slots: 0,
+                slot_bytes: 0,
+            },
+            map: MmapMut::map_anon(CONTROL_BYTES)?,
+            owned: None,
+            file: None,
+        })
+    }
+
     pub fn create(path: &Path, width: usize, height: usize) -> Result<Self, ShmError> {
         let slot_bytes = slot_bytes_for(width, height).max(HEADER_BYTES as u64);
         let slots = (RING_BUDGET_BYTES / slot_bytes.max(1))

@@ -32,7 +32,7 @@ rayon = "1"
 # The quirks table is data, not code (docs/12 §2.5), so it is a JSON file the
 # crate embeds and parses. The same derives put the control protocol's messages
 # on the wire (`ipc::proto`).
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 thiserror = "2"
 # An effect instance is named by a uuid, and a plugin definition keeps one live
