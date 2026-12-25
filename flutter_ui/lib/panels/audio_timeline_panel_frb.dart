@@ -1814,7 +1814,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
         key: ValueKey<String>(key),
         onPressed: act,
         child: Row(children: [
-          menuTick(ticked),
+          MenuTick(ticked),
           CustomPaint(
             size: const Size.square(iconSize),
             painter: LaneGlyphPainter(
@@ -1854,7 +1854,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
           ],
         ),
       ),
-      child: MenuLabel(l10n.columnLane, ticked: false),
+      child: MenuLabel(l10n.columnLane),
     );
   }
 
@@ -1955,7 +1955,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
             setState(_trackRows.clear);
           },
           child: MenuLabel(l10n.audioTracksResetHeights,
-              ticked: false, enabled: _trackRows.isNotEmpty),
+              enabled: _trackRows.isNotEmpty),
         ),
       ],
     );
@@ -2180,7 +2180,9 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
           case BarGrab.move:
             final to = clip.startFrame + edit.shift;
             final fps = _ui?.model.fps ?? 0;
-            final ticks = fps > 0 ? (edit.sub / fps * 48000).round() : 0;
+            int ticksOf(double part) =>
+                fps > 0 ? (part / fps * 48000).round() : 0;
+            final ticks = ticksOf(edit.sub);
             if (onward != null || toNewTrack) {
               if (crossed != null &&
                   crossed.info.kind != BridgeLayerKind.sequence) {
@@ -2193,11 +2195,13 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
               // On to another track and between two frames: the move puts it
               // on the frame, and the part of a frame follows on its new
               // layer, inside the same undo step.
-              if (onward != null && ticks != 0) {
+              final rest = ticksOf(
+                  clip.startExact - clip.startFrame.toInt() + edit.sub);
+              if (onward != null && rest != 0) {
                 onward.slideClip(
                     clip: clip.id,
                     toFrame: ownFrameOf(onward, at).floorNear,
-                    overlap: true, nudgeTicks: ticks);
+                    overlap: true, nudgeTicks: rest);
               }
             } else if (edit.shift != 0 || ticks != 0) {
               layer.slideClip(
@@ -2402,7 +2406,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
             _pasteClips();
           },
           child: MenuLabel(l10n.menuPaste,
-              action: 'edit.paste', enabled: _clipsHeld, ticked: false),
+              action: 'edit.paste', enabled: _clipsHeld),
         ),
         const MenuDivider(),
         for (final (action, label) in [
@@ -2416,7 +2420,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
               insertEmptyLayer(ui, comp, action);
               _afterWrite();
             },
-            child: MenuLabel(label, action: action, ticked: false),
+            child: MenuLabel(label, action: action),
           ),
         const MenuDivider(),
         _selectAllRow(() => close(null)),
@@ -2446,7 +2450,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
             _pasteClips(onto: track.entry.layer);
           },
           child: MenuLabel(l10n.menuPaste,
-              action: 'edit.paste', enabled: _clipsHeld, ticked: false),
+              action: 'edit.paste', enabled: _clipsHeld),
         ),
         MenuRow(
           key: const ValueKey<String>('atl-menu-gap-close'),
@@ -2456,7 +2460,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
             _afterCut(_cut(() =>
                 comp.cutCloseGap(layer: track.entry.layer, atFrame: own)));
           },
-          child: MenuLabel(l10n.cutCloseGap, enabled: canClose, ticked: false),
+          child: MenuLabel(l10n.cutCloseGap, enabled: canClose),
         ),
         const MenuDivider(),
         _selectAllRow(() => close(null)),
@@ -2476,7 +2480,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
               });
         },
         child: MenuLabel(l10n.menuSelectAll,
-            action: 'edit.select.all', ticked: false),
+            action: 'edit.select.all'),
       );
 
   Widget _addMarkerRow(
@@ -2489,7 +2493,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
           _afterWrite();
         },
         child: MenuLabel(l10n.menuAddMarkerHere,
-            action: 'marker.add', ticked: false),
+            action: 'marker.add'),
       );
 
   /// The fade menu: a right click on a fade, or anywhere in an overlap. The
@@ -2532,7 +2536,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                   into: into, outgoing: outgoing, incoming: incoming),
             );
           },
-          child: MenuLabel(l10n.clipFadeCustom, ticked: false),
+          child: MenuLabel(l10n.clipFadeCustom),
         ),
         // An overlap is its fade: it goes when the clips stop overlapping.
         if (partner == null && held.seconds > 0)
@@ -2543,8 +2547,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
               _writeFade(track, (clip: clip, into: into, seconds: 0));
             },
             child: MenuLabel(
-                into ? l10n.cutRemoveFadeIn : l10n.cutRemoveFadeOut,
-                ticked: false),
+                into ? l10n.cutRemoveFadeIn : l10n.cutRemoveFadeOut),
           ),
       ],
     );
@@ -2655,7 +2658,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
           ),
         );
     Widget row(String key, String label, VoidCallback act, void Function() close,
-            {String? action, bool enabled = true, bool? ticked = false}) =>
+            {String? action, bool enabled = true, bool? ticked}) =>
         MenuRow(
           key: ValueKey<String>('atl-clip-$key-${clip?.id ?? track.id}'),
           enabled: enabled,
@@ -2710,7 +2713,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                   ],
                 ),
               ),
-              child: MenuLabel(l10n.cutTrimMenu, ticked: false),
+              child: MenuLabel(l10n.cutTrimMenu),
             ),
           SubmenuRow(
             key: ValueKey<String>('atl-clip-transition-${clip?.id ?? track.id}'),
@@ -2738,7 +2741,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                 ],
               ),
             ),
-            child: MenuLabel(l10n.cutTransitionMenu, ticked: false),
+            child: MenuLabel(l10n.cutTransitionMenu),
           ),
           if (clip != null)
             row('freeze', l10n.cutFreezeFrame, () {
@@ -2746,7 +2749,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
             }, close, enabled: first <= playhead && playhead < last),
           ...soundClipRows(
             close: close,
-            tickColumn: true,
             keepPitch: !follows,
             onKeepPitch: () {
               layer.setPitchFollowsSpeed(follows: !follows);
@@ -2805,12 +2807,12 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                           _afterCut(_cut(() =>
                               comp.cutDeleteTake(clip: clip.id, take: 0)));
                         },
-                        child: MenuLabel(l10n.cutDeleteTake, ticked: false),
+                        child: MenuLabel(l10n.cutDeleteTake),
                       ),
                     ],
                   ),
                 ),
-                child: MenuLabel(l10n.cutTakeMenu, ticked: false),
+                child: MenuLabel(l10n.cutTakeMenu),
               ),
             if (several) ...[
               audioStreamsSubmenu(
@@ -2851,7 +2853,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                 });
                 _afterStackEdit();
               }),
-              child: MenuLabel(l10n.audioAddEffect, ticked: false),
+              child: MenuLabel(l10n.audioAddEffect),
             ),
           ],
           _laneSubmenu([track], close),
@@ -2950,7 +2952,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                 });
               },
             ),
-            child: MenuLabel(l10n.clipColour, ticked: false),
+            child: MenuLabel(l10n.clipColour),
           ),
           if (clip != null && clip.effects.isNotEmpty)
             row('bypass', l10n.cutBypassEffects, () {
@@ -3402,7 +3404,9 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   /// rows and a lane knows only its own.
   void _moveHeldKeys(KeyStretch moved, List<AudioTrackRow> tracks, double fps,
       int fpsNum, int fpsDen) {
+    final ids = <String, String>{};
     if (commitKeyGesture(
+      ids: ids,
       places: [
         // On each row's own clock: the travel is the same number in both, and
         // a clip's key is written where the clip counts from.
@@ -3416,6 +3420,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       fpsDen: fpsDen,
       project: Provider.of<LumitState>(context, listen: false).project,
     )) {
+      _laneKeys.value = {for (final id in _laneKeys.value) ids[id] ?? id};
       _afterWrite();
     }
   }

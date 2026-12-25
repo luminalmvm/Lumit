@@ -48,8 +48,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
-use lumit_core::model::{Document, EffectInstance, Fingerprint, LayerKind};
-use lumit_core::planes::{PlaneTask, TIER_VERSION};
+use lumit_core::model::{Document, EffectInstance, Fingerprint};
+use lumit_core::planes::{sources, PlaneTask, TIER_VERSION};
+use lumit_core::sequence::ClipSource;
 use uuid::Uuid;
 
 use crate::frames::RotoFrames;
@@ -1329,14 +1330,6 @@ fn warm_job_for_comp(fx: &EffectInstance, comp: Uuid) -> Option<PlaneJob> {
     })
 }
 
-pub(crate) fn shown_by(
-    layer: &lumit_core::model::Layer,
-) -> impl Iterator<Item = std::borrow::Cow<'_, lumit_core::model::Layer>> {
-    use lumit_core::planes::sources;
-    let own = sources::of_layer(layer).into_iter();
-    own.chain(sources::of_clips(layer))
-}
-
 /// Every cached run a document could be holding, as warm-pass jobs: one per
 /// enabled planes-tier effect on a footage layer whose media has a fingerprint
 /// or on a Precomp layer, and one per such box in a node graph, against the
@@ -1361,22 +1354,20 @@ pub fn warm_jobs(doc: &Document) -> Vec<PlaneJob> {
         let lumit_core::model::ProjectItem::Composition(comp) = item else {
             continue;
         };
-        for layer in comp.layers.iter().flat_map(shown_by) {
-            if let LayerKind::Precomp { comp: nested } = layer.kind {
-                let found = lumit_core::planes::analyses(&layer.effects);
-                out.extend(found.filter_map(|fx| warm_job_for_comp(fx, nested)));
-                continue;
-            }
-            let LayerKind::Footage { item: media, .. } = layer.kind else {
-                continue;
-            };
-            let Some((path, fingerprint)) = source_of(media) else {
-                continue;
-            };
-            for fx in lumit_core::planes::analyses(&layer.effects) {
-                if let Some(job) = job_for(fx, path.clone(), &fingerprint, false) {
-                    out.push(job);
+        for (source, effects) in comp.layers.iter().flat_map(sources::shown_by) {
+            let mut found = lumit_core::planes::analyses(effects).peekable();
+            let media = match source {
+                _ if found.peek().is_none() => continue,
+                ClipSource::Footage(media) => media,
+                ClipSource::Comp(nested) => {
+                    out.extend(found.filter_map(|fx| warm_job_for_comp(fx, nested)));
+                    continue;
                 }
+                ClipSource::Solid(_) => continue,
+            };
+            if let Some((path, fingerprint)) = source_of(media) {
+                let job = |fx| job_for(fx, path.clone(), &fingerprint, false);
+                out.extend(found.filter_map(job));
             }
         }
         for (fx, _, media) in comp.graph.iter().flat_map(|g| g.analysis_boxes()) {

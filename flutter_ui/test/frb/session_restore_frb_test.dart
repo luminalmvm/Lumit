@@ -64,13 +64,15 @@ void main() {
     workspace.dock.shares[0] = 0.31;
     ui.folds.foldedGroups.add('a-group');
     final arranged = layoutOf(workspace);
+    SavedSession? onFile() => (Workspace()..load()).sessionFor(path);
     ui.rememberSession();
-    final kept = (Workspace()..load()).sessionFor(path)!;
-    expect(kept.preset, 'edit');
-    expect(kept.folds?['folded_groups'], ['a-group']);
+    await tester.pump(const Duration(seconds: 1));
+    expect(onFile()?.preset, 'edit');
+    expect(onFile()?.folds?['folded_groups'], ['a-group']);
     ui.playheadFrame.value = 19;
 
     state.newProject();
+    expect(onFile()?.frame, 19, reason: 'leaving it writes at once');
     expect(ui.openComps, isEmpty, reason: 'a new project starts on nothing');
     expect(ui.selectedComp, isNull);
     workspace.applyWorkspacePreset(WorkspacePreset.colour);

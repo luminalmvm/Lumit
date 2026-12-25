@@ -961,7 +961,7 @@ pub fn keys_kept_in(extra: &serde_json::Map<String, serde_json::Value>) -> Optio
     let kept = extra
         .get(crate::expression::script::SLOT_KEY)?
         .get(KEYS_UNDER_EXPRESSION)?;
-    let keys: Vec<Keyframe> = serde_json::from_value(kept.clone()).ok()?;
+    let keys = Vec::<Keyframe>::deserialize(kept).ok()?;
     (!keys.is_empty()).then_some(keys)
 }
 

@@ -33,7 +33,8 @@
 
 import 'package:flutter/foundation.dart'
     show ValueListenable, listEquals, setEquals;
-import 'package:flutter/gestures.dart' show kDoubleTapSlop, kDoubleTapTimeout;
+import 'package:flutter/gestures.dart'
+    show DragStartBehavior, kDoubleTapSlop, kDoubleTapTimeout;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -45,6 +46,7 @@ import '../l10n/strings.dart';
 import '../state/app_state.dart' show LumitState;
 import '../state/staged_edit.dart';
 import '../widgets/controls.dart';
+import '../widgets/drag_escape.dart';
 import 'graph_maths.dart';
 import 'layer_fold_frb.dart';
 import 'timeline_metrics_frb.dart' show KeyShape, keyMarkPath, keyShapeOf;
@@ -431,6 +433,7 @@ class VolumeBandState extends State<VolumeBand> {
     // The value changed under a held drag (an undo, say): let go, write
     // nothing.
     if (_drag != null && _targetOf(oldWidget).scalar != _scalar) {
+      _escape.end();
       _dropLive();
       _tick.cancel();
       _drag = null;
@@ -438,6 +441,13 @@ class VolumeBandState extends State<VolumeBand> {
   }
 
   final StagedEdit _tick = StagedEdit();
+  final DragEscape _escape = DragEscape();
+
+  void _abandon() {
+    _dropLive();
+    _tick.cancel();
+    setState(() => _drag = null);
+  }
 
   BridgeScalar? _nextOf(int? index, double value) {
     final keys = _keys;
@@ -457,6 +467,7 @@ class VolumeBandState extends State<VolumeBand> {
 
   @override
   void dispose() {
+    _escape.dispose();
     _dropLive();
     _tick.cancel();
     _hover.dispose();
@@ -612,6 +623,7 @@ class VolumeBandState extends State<VolumeBand> {
   }
 
   void _startDrag(Offset local) {
+    _escape.begin(_abandon);
     final keys = _keys;
     final key = keys.isEmpty ? null : _keyNear(local);
     // Off every key, the line between two takes the span, as Vegas does;
@@ -673,6 +685,7 @@ class VolumeBandState extends State<VolumeBand> {
   }
 
   void _commitDrag() {
+    _escape.end();
     _commitHeld();
     _tick.cancel();
   }
@@ -870,31 +883,28 @@ class VolumeBandState extends State<VolumeBand> {
           MenuRow(
               key: const ValueKey('band-set-point'),
               onPressed: () => close('set'),
-              child: MenuLabel(l10n.envelopePointSet, ticked: false)),
+              child: MenuLabel(l10n.envelopePointSet)),
           MenuRow(
               key: const ValueKey('band-reset-point'),
               onPressed: () => close('reset'),
-              child: MenuLabel(l10n.envelopePointReset, ticked: false)),
+              child: MenuLabel(l10n.envelopePointReset)),
           const MenuDivider(),
           MenuRow(
               key: const ValueKey('band-delete-point'),
               onPressed: () => close('delete'),
-              child: MenuLabel(l10n.delete, ticked: false)),
+              child: MenuLabel(l10n.delete)),
         ] else ...[
           MenuRow(
               key: const ValueKey('band-add-point'),
               onPressed: () => close('add'),
-              child: MenuLabel(l10n.speedPointAdd, ticked: false)),
+              child: MenuLabel(l10n.speedPointAdd)),
           if (span != null) ...[
             const MenuDivider(),
             for (final MapEntry(key: curve, value: name) in names.entries)
               MenuRow.option(
                 key: ValueKey<String>('band-curve-${curve.name}'),
                 onPressed: () => close(curve),
-                child: Row(children: [
-                  menuTick(curve == current),
-                  Expanded(child: Text(name)),
-                ]),
+                child: MenuLabel(name, ticked: curve == current),
               ),
           ],
           const MenuDivider(),
@@ -902,29 +912,27 @@ class VolumeBandState extends State<VolumeBand> {
             MenuRow(
                 key: const ValueKey('band-thin'),
                 onPressed: () => close('thin'),
-                child: MenuLabel(l10n.envelopeThin, ticked: false)),
+                child: MenuLabel(l10n.envelopeThin)),
           if (_pan)
             MenuRow(
                 key: const ValueKey('band-flip'),
                 enabled: changed,
                 onPressed: () => close('flip'),
                 child: MenuLabel(l10n.envelopeFlipAll,
-                    enabled: changed, ticked: false)),
+                    enabled: changed)),
           if (!_target.clip) ...[
             MenuRow(
                 key: const ValueKey('band-copy'),
                 onPressed: () => close('copy'),
                 child: MenuLabel(
-                    _pan ? l10n.envelopeCopyPan : l10n.envelopeCopyVolume,
-                    ticked: false)),
+                    _pan ? l10n.envelopeCopyPan : l10n.envelopeCopyVolume)),
             MenuRow(
                 key: const ValueKey('band-paste'),
                 enabled: _bandClipboard[_target.kind] != null,
                 onPressed: () => close('paste'),
                 child: MenuLabel(
                     _pan ? l10n.envelopePastePan : l10n.envelopePasteVolume,
-                    enabled: _bandClipboard[_target.kind] != null,
-                    ticked: false)),
+                    enabled: _bandClipboard[_target.kind] != null)),
           ],
           MenuRow(
               key: const ValueKey('band-reset-all'),
@@ -936,8 +944,7 @@ class VolumeBandState extends State<VolumeBand> {
                       : _pan
                           ? l10n.audioResetPan
                           : l10n.audioResetVolume,
-                  enabled: changed,
-                  ticked: false)),
+                  enabled: changed)),
           if (widget.onHide != null) ...[
             const MenuDivider(),
             MenuRow(
@@ -1014,6 +1021,7 @@ class VolumeBandState extends State<VolumeBand> {
         if (_drag == null) _hover.value = null;
       },
       child: GestureDetector(
+        dragStartBehavior: DragStartBehavior.down,
         key: ValueKey<String>(
             _pan ? 'tl-pan-band-$id' : 'tl-volume-band-$id'),
         behavior: HitTestBehavior.deferToChild,
@@ -1025,11 +1033,7 @@ class VolumeBandState extends State<VolumeBand> {
         onPanStart: (d) => _startDrag(d.localPosition),
         onPanUpdate: (d) => _moveDrag(d.delta),
         onPanEnd: (_) => _commitDrag(),
-        onPanCancel: () {
-          _dropLive();
-          _tick.cancel();
-          setState(() => _drag = null);
-        },
+        onPanCancel: _escape.revert,
         child: Listener(
           onPointerDown: (e) => claimed = e.pointer,
           child: CustomPaint(
@@ -1070,7 +1074,7 @@ class VolumeBandState extends State<VolumeBand> {
       ? panLabel(value)
       : value <= volumeBandFloorDb
           ? l10n.volumeNegInf
-          : '${value.toStringAsFixed(1)} ${l10n.unitSymbolDb}';
+          : '${fixedText(value, 1)} ${l10n.unitSymbolDb}';
 }
 
 BridgeKeyframe _flipped(BridgeKeyframe k, double value) {

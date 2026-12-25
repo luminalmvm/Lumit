@@ -30,6 +30,7 @@ section below, and when the release note is written the lines move into it.
 - With Depth of field on **Camera**, Physical particles take the iris of the camera's lens, and with **Composition camera** on they blur when the camera or their layer moves while the shutter is open.
 - Lens flare's modern lenses have a different coating on each element, so ghosts come in several colours, and the light's starburst follows the iris more closely.
 - Lens flare draws a large bright area as one smooth flare in that area's own shape, where a grid could show through it, and draws faster with only a few lights. A flare from a **Matte**, and Sprite flare's, also keeps its brightness as its light moves and in smaller previews, so existing flares can look brighter or dimmer.
+- Lens flare draws each lens at its real width, where it was twice as wide, so existing flares look different. Ghosts change size and shape, and some lenses are dimmer near the edge of the frame. A lens you duplicate or import also keeps the f-stop of the lens it came from. For the old look, duplicate the lens and keep its name, double every **Diameter**, and set the **F-stop** to the copy's lowest. If the flare was stopped down, raise the copy's F-stop from there in the same proportion.
 - Lens dirt lights its specks from the picture close by and gives each disc the colour of that light. With **Ignore camera lens** off, its discs also take the number of blades, roundness and rotation of the lens. Its look changes in existing projects.
 - Glass mirrors what lies around it in its rounded edge, so its edges look different.
 - Depth of field pro spreads its samples differently, so grain in a strong blur can move.
@@ -40,6 +41,7 @@ section below, and when the release note is written the lines move into it.
 - Mosaic's blocks are the average of every pixel in them, where they were taken from a few, so their colours can change slightly.
 - Motion blur, Datamosh, Timewarp, Denoise and Optical flow slow motion measure movement more accurately, in plain areas, at the edges of moving things and through flashes, so they can look slightly different. They also measure it much faster.
 - Optical flow slow motion and Timewarp make cleaner frames, where a faint ghost of the other frame could show beside something moving, and those frames are sharper.
+- Optical flow slow motion and Timewarp crossfade where they can't follow the motion. Titles over moving footage no longer have grey smears beside the letters.
 - Lens aberrations stays smooth at a large Size, where a small bright light broke up into separate dots.
 - Smoke and fire is rebuilt. Fire and smoke are far more detailed and draw much faster, fires throw off embers, the camera's depth of field blurs them, the effect has more than twice as many controls and 18 presets, and existing smoke and fire looks different. Bake any baked simulation again.
 - Smoke and fire goes round the layers its Collision rows name, where it passed through them.
@@ -90,5 +92,23 @@ section below, and when the release note is written the lines move into it.
 - Normal maps are lit the right way up on 3D text, solid shapes and 3D models whose files carry no tangents, where bumps looked like dents. If you flipped a map to make up for that, flip it back.
 - Colorama keeps red and blue the right way round when it changes only the hue, lightness or saturation, where it swapped them.
 - A node graph on a layer or group holds and blurs its video with Posterize time and Accumulation motion blur above it, as the layer's own does.
+- Posterize time in a nested composition holds its video when Accumulation motion blur is above that composition, where the video smeared as if it played on. A node graph on a layer with its own Posterize time shows the right frame under those effects too.
+- Duplicating a folder that holds a composition from your template library makes an ordinary copy, where saving the copy could replace your template.
+- Scribble's lines waver evenly to both sides, where they leaned to one.
+- Water drop starts with its first drop, where rings from an earlier one could show.
+- Glass and other effects that use what's behind their layer follow lines drawn along its masks, such as Stroke's, where they left them out.
+- Particulate's electric arcs show in full with **In scene** on, where the part beyond their own layer was cut off.
+- Scene pass set to **Normal** gives a mirrored Model layer's surface detail the right way round, where it was flipped along one axis.
+- One line of text over 512 px with **Kerning** off is no longer cut off at the top and right.
+- A look that a colour config describes only in reverse is applied the right way round.
+- A Delay or Reverb keyed upwards rings out after its clip ends in a Sequence layer or a nested composition, where it stopped short.
+- Changing a setting that alters an audio plugin's delay, such as lookahead, keeps the preview in step with the picture, where the sound drifted until the project was opened again.
+- In a project kept online, an edit too large to share now says it was dropped and keeps your copy, where it vanished without a word.
+- A VST3 effect is found when a project moves between Windows and a Mac or Linux.
+- Slow motion and Motion blur follow dark parts of an EXR clip, where they saw no movement and slow motion only faded between frames.
+- Tracking and Stabilise see the dark parts of an EXR clip, where they came down to a few shades. Track the clip again to pick it up.
+- A camera solve reads a wide pan or tilt the same in every direction, where a large turn one way could come out wrong. On a long lens a few degrees was enough. Solve the shot again to pick it up.
+- Sound in a WebM with Opus, or an MKV with Opus or AC-3, starts exactly in step with the picture, where it played 5 to 7 milliseconds early.
 - 3D models made in centimetres, as Mixamo and Maya save them, are shaded smoothly, where they looked faceted. A grey bump picture on an OBJ or FBX model is read as height, where it shaded black. A Mixamo character starts on a take that moves.
 - The long tails and thick outlines of script letters are drawn whole, where they were cut off at the layer's edge. A pasted tab is a space, where it drew an empty box.
+- Blur and other picture effects on a layer in a nested composition no longer leave a short gap in its sound, so effects that follow that sound, such as Audio spectrum, can move slightly differently.

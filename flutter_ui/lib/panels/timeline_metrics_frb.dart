@@ -288,7 +288,9 @@ class LayerRow {
   /// draws while it is shut (§12A.1). Empty while the layer is open: each
   /// property then draws its own on its own lane, and saying it twice would
   /// put a small diamond behind every large one.
-  final List<BridgeKeyframe> summaryKeys;
+  late final List<BridgeKeyframe> summaryKeys =
+      _summaryKeys?.call() ?? const [];
+  final List<BridgeKeyframe> Function()? _summaryKeys;
 
   final GroupHeader? groupHeader;
 
@@ -297,13 +299,13 @@ class LayerRow {
   List<LayerFoldRow> get drawnGroupRows =>
       (groupHeader?.folded ?? true) ? const [] : groupFoldRows;
 
-  const LayerRow({
+  LayerRow({
     required BridgeLayerEntry entry,
     required this.id,
     required this.open,
     required this.foldRows,
     required this.rowHeight,
-    this.summaryKeys = const [],
+    List<BridgeKeyframe> Function()? summaryKeys,
     required this.sequenceExtra,
     this.captions = false,
     this.hasAudio = false,
@@ -311,7 +313,8 @@ class LayerRow {
     this.groupHeader,
     this.groupFoldRows = const [],
     this.depth = 0,
-  }) : layerEntry = entry;
+  })  : layerEntry = entry,
+        _summaryKeys = summaryKeys;
 
   LayerRow.group({
     required GroupHeader header,
@@ -323,7 +326,7 @@ class LayerRow {
         depth = header.group.depth,
         open = false,
         foldRows = const [],
-        summaryKeys = const [],
+        _summaryKeys = null,
         sequenceExtra = null,
         captions = false,
         hasAudio = false,
@@ -516,12 +519,14 @@ List<LayerRow> layerRows({
   for (final entry in layers) {
     final id = entry.layer.internallayerId.toString();
     final filter = reveal[id];
+    final flow = flowParams[id];
+    final volume = volumeDb[id];
     final built = layerFoldRows(
         entry: entry,
         open: filter != null ? everyFoldPath : open,
         hasAudio: hasAudio[id] ?? false,
-        flowParams: flowParams[id],
-        volumeDb: volumeDb[id],
+        flowParams: flow,
+        volumeDb: volume,
         driven: driven[id] ?? const {},
         busNames: busNames);
     final fold = filter == null
@@ -542,12 +547,8 @@ List<LayerRow> layerRows({
       foldRows: fold,
       // Only for a shut layer: an open one shows the real thing.
       summaryKeys: isOpen
-          ? const []
-          : layerKeys(
-              entry: entry,
-              flowParams: flowParams[id],
-              volumeDb: volumeDb[id],
-            ),
+          ? null
+          : () => layerKeys(entry: entry, flowParams: flow, volumeDb: volume),
       sequenceExtra: sequenceExtra[id],
       captions: captionLayers.contains(id),
       hasAudio: hasAudio[id] ?? false,

@@ -258,13 +258,13 @@ class _ExpressionsPanelFrbState extends State<ExpressionsPanelFrb> {
           fault != null
               ? TextSpan(text: fault, style: t.small.copyWith(color: t.error))
               : TextSpan(
-                  text: '= ${sampleScalarWithContext(
+                  text: '= ${fixedText(sampleScalarWithContext(
                     scalar: BridgeScalar_Expression(_code.text, _language),
                     time: time,
                     layer: layer,
                     held: on.scalar,
                     row: on.expressionRow,
-                  ).toStringAsFixed(expressionDecimals(on))}'
+                  ), expressionDecimals(on))}'
                       '${unit == null ? '' : ' $unit'}',
                   style: t.mono.copyWith(color: t.textMuted),
                 ),

@@ -125,6 +125,30 @@ class LumitState extends ChangeNotifier {
     };
   }
 
+  final _relinks = <Future<void>>{};
+
+  bool get relinking => _relinks.isNotEmpty;
+
+  Future<void> relink(FootageReference footage, String path) async {
+    final release = holdHistory();
+    final done = footage.relink(path: path);
+    _relinks.add(done);
+    try {
+      await done;
+    } finally {
+      _relinks.remove(done);
+      release();
+    }
+  }
+
+  Future<void> settleRelinks() async {
+    for (final done in _relinks.toList()) {
+      try {
+        await done;
+      } catch (_) {}
+    }
+  }
+
   void undo() => _step((project) => project.undo());
 
   void redo() => _step((project) => project.redo());
@@ -324,6 +348,7 @@ class LumitState extends ChangeNotifier {
   bool get unsavedNeedsAsking {
     if (askUnsaved == null) return false;
     sendHeldTyping();
+    if (relinking) return true;
     try {
       return project?.isDirty() ?? false;
     } catch (_) {
@@ -893,6 +918,13 @@ class LumitState extends ChangeNotifier {
         // Said then, in the words it was told on joining, so the two read
         // as one fact. The engine says it once for a run of edits.
         _sayShare(l10n.shareLookJoined);
+      case BridgeShareEvent_Dropped(:final what):
+        share.readReturnCopies();
+        share.setDropped(what.length, what);
+        _sayShare(l10n.shareDropped(what.length),
+            error: true,
+            sticky: true,
+            onTap: () => share.showActivity?.call());
       case BridgeShareEvent_LookInvite():
         share.onlineSaid();
       case BridgeShareEvent_TooLarge(:final tooLarge):

@@ -411,6 +411,64 @@ fn a_cut_takes_the_rest_of_its_group_along() {
 }
 
 #[test]
+fn a_linked_edge_is_not_pulled_over_the_neighbour_on_its_own_row() {
+    let (_project, comp, top, length) = cut_row(2);
+    let below = comp.add_sequence_layer(None).expect("a row");
+    let mut clips = row_clips(&top);
+    let above = [clips[0].id, clips[1].id];
+    clips.iter_mut().for_each(|c| c.id = Uuid::now_v7());
+    let under = [clips[0].id, clips[1].id];
+    put(&below, clips);
+    let done = comp.cut_trim(under[0], 0, length - 4, false, false, false, None);
+    assert_eq!(done.expect("trimmed"), BridgeCutResult::Done);
+    let grouped = |i: usize| {
+        for (row, clips) in [(&top, above), (&below, under)] {
+            row.set_clip_group(clips[1 - i], None).expect("alone");
+            row.set_clip_group(clips[i], Some(Uuid::from_u128(1)))
+                .expect("grouped");
+        }
+    };
+
+    grouped(1);
+    let rolled = |linked| comp.cut_roll(above[1], false, length - 8, linked);
+    assert_eq!(rolled(true).expect("answered"), BridgeCutResult::Overlap);
+    assert_eq!(rolled(false).expect("answered"), BridgeCutResult::Done);
+
+    grouped(0);
+    for (clip, start, end) in [
+        (under[0], 0, length - 14),
+        (under[1], length - 12, 2 * length),
+    ] {
+        let done = comp.cut_trim(clip, start, end, false, false, false, None);
+        assert_eq!(done.expect("trimmed"), BridgeCutResult::Done);
+    }
+    let pulled = comp.cut_trim(above[0], 0, length, true, true, false, None);
+    assert_eq!(pulled.expect("answered"), BridgeCutResult::Overlap);
+}
+
+#[test]
+fn a_dissolve_over_the_whole_of_a_short_clip_comes_off() {
+    let (_project, comp, top, length) = cut_row(3);
+    let mut clips = row_clips(&top);
+    let (going, short) = (clips[0].id, clips[1].id);
+    clips.swap(1, 2);
+    put(&top, clips);
+    let done = comp.cut_trim(short, length, length + 4, true, false, false, None);
+    assert_eq!(done.expect("trimmed"), BridgeCutResult::Done);
+    let dissolve = |frames| {
+        let done = comp.cut_transition(going, true, frames, false);
+        assert_eq!(done.expect("answered"), BridgeCutResult::Done);
+        let clips = row_clips(&top);
+        let of = |id| clips.iter().find(|c| c.id == id).expect("there").clone();
+        (of(going).place_end(), of(short))
+    };
+    let (end, over) = dissolve(12);
+    assert_eq!(end, over.place_end());
+    let (end, off) = dissolve(0);
+    assert_eq!(end, off.place_start);
+}
+
+#[test]
 fn pasted_attributes_of_a_picture_leave_the_sound_alone() {
     let _clipboard = clipboard();
     let (_project, comp, top, length) = cut_row(2);
@@ -573,4 +631,33 @@ fn replacing_a_clip_keeps_the_dissolves_either_side() {
     assert_eq!(done.expect("replaced"), BridgeCutResult::Done);
     assert_eq!(row_frames(&top), joined);
     assert_ne!(row_clips(&top)[1].id, clips[1].id);
+}
+
+#[test]
+fn a_ripple_stretch_from_the_head_keeps_the_start() {
+    let (_project, comp, top, length) = cut_row(3);
+    let middle = row_clips(&top)[1].id;
+    let done = comp.cut_stretch(middle, length - 6, 2 * length, true, false);
+    assert_eq!(done.expect("stretched"), BridgeCutResult::Done);
+    let (a, b) = (2 * length + 6, 3 * length + 6);
+    assert_eq!(row_frames(&top), [(0, length), (length, a), (a, b)]);
+}
+
+#[test]
+fn a_clip_dropped_before_a_rows_own_start_lands_there() {
+    let (project, comp, row) = offset_audio_row();
+    let held = row.get_clips().expect("clips").remove(0);
+    let footage = project
+        .import_footage("C:/clips/voice.wav".into())
+        .expect("imported");
+    let other = comp.add_sequence_layer(None).expect("a second row");
+    other.add_clip(&footage, 40, true).expect("dropped");
+    let moved = row_clips(&other)[0].id;
+    row.add_clip(&footage, 6, true).expect("dropped");
+    other
+        .move_clip(moved, Some(row), 3, true)
+        .expect("moved across");
+    let clips = row.get_clips().expect("clips");
+    let starts: Vec<i64> = clips.iter().map(|c| c.start_frame).collect();
+    assert_eq!(starts, [held.start_frame, 6, 3]);
 }

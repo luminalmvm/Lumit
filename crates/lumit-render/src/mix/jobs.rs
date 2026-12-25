@@ -48,11 +48,11 @@ pub struct AudioJob {
     pub driven: Option<Arc<DrivenVolume>>,
     /// The layer's **audio insert chain** — the audio-typed effects in its
     /// stack, ahead of Volume and Pan. `None` for a layer carrying no
-    /// effects at all, which is what keeps every mix without a plugin
+    /// audio effect, which is what keeps every mix without a plugin
     /// byte-identical to the one before this field existed.
     pub chain: Option<Arc<AudioChain>>,
-    /// The **clip's own** insert chain, where the clip carries a stack of its
-    /// own and has not bypassed it (docs/impl/audio-timeline.md §4). It runs
+    /// The **clip's own** insert chain, where the clip carries an audio effect
+    /// and has not bypassed its stack (docs/impl/audio-timeline.md §4). It runs
     /// before [`Self::chain`]: the clip's rack, then the row's, which is the
     /// order the two racks read on screen. `None` for every whole-layer job.
     pub clip_chain: Option<Arc<AudioChain>>,
@@ -201,8 +201,7 @@ impl PartialEq for DrivenVolume {
 /// the mixed timeline.
 ///
 /// Which entries are audio is not decided here: the catalogue is asked, once,
-/// when the chain opens ([`lumit_core::fx::registry::EffectDef::open_audio`]). A stack
-/// full of blurs opens nothing and the sound goes through untouched.
+/// when the chain opens ([`lumit_core::fx::registry::EffectDef::open_audio`]).
 ///
 /// A **Precomp** layer's chain is a chain like any other, and it rides on the
 /// carrier rather than on a job ([`Carrier::chain`]): everything arriving

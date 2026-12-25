@@ -916,6 +916,9 @@ impl Grid {
                     i += 1;
                 }
             }
+            if out.is_empty() {
+                break;
+            }
         }
         out
     }

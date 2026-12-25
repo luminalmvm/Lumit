@@ -25,6 +25,11 @@ const HUD_STATIC_HI: f32 = 1.0;
 const HUD_TEX_LO: f32 = 0.02;
 const HUD_TEX_HI: f32 = 0.08;
 
+fn brightness(c: vec4f) -> f32 {
+    let luma = dot(c.rgb, vec3f(0.2126, 0.7152, 0.0722));
+    return select(luma, sqrt(max(luma, 0.0)), P.words == 0u || P.words == 4u);
+}
+
 fn motion_size() -> vec2f {
     return vec2f(f32(P.fw), f32(P.fh));
 }
@@ -63,6 +68,14 @@ fn agreed(which: u32, at: vec2i) -> f32 {
     return clamp(1.0 - length(own + other) / slack, 0.0, 1.0);
 }
 
+fn encoded(c: vec3f) -> vec3f {
+    if (P.words == 1u || P.words == 2u) {
+        return c;
+    }
+    let v = clamp(c, vec3f(0.0), vec3f(65504.0));
+    return select(1.055 * pow(v, vec3f(1.0 / 2.4)) - 0.055, v * 12.92, v <= vec3f(0.0031308));
+}
+
 @compute @workgroup_size(8, 8)
 fn syn_prep(@builtin(global_invocation_id) gid: vec3u) {
     if (gid.x >= P.fw || gid.y >= P.fh) {
@@ -73,7 +86,7 @@ fn syn_prep(@builtin(global_invocation_id) gid: vec3u) {
     let t = at - floor(at);
     let a = mix(picture_at(0u, q), picture_at(0u, q + vec2i(1, 0)), t.x);
     let b = mix(picture_at(0u, q + vec2i(0, 1)), picture_at(0u, q + vec2i(1, 1)), t.x);
-    let luma = dot(mix(a, b, t.y).rgb, vec3f(0.2126, 0.7152, 0.0722));
+    let luma = dot(encoded(mix(a, b, t.y).rgb), vec3f(0.2126, 0.7152, 0.0722));
     let own = vec2i(gid.xy);
     rough[gid.y * P.fw + gid.x] = vec4f(agreed(0u, own), agreed(1u, own), 0.0, luma);
 }
