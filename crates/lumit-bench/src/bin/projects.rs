@@ -28,7 +28,28 @@ struct Options {
     export: Option<PathBuf>,
 }
 
+const HELP: &str = "\
+projects [options] [project ...]
+Times drawing Lumit's example projects, or the .lum files named.
+
+  --frames N     frames to draw in each of three runs (16)
+  --divisor N    draw at 1/N of the size (1)
+  --ahead N      frames to decode ahead (0)
+  --card N       memory on the graphics card, in GB (16)
+  --memory N     the PC's memory, in GB (64)
+  --settle       wait for the graphics card after every frame
+  --each         print every frame's time
+  --layers       print each layer's time
+  --hash         print a hash of every frame
+  --save FOLDER  save every frame
+  --export FOLDER  export instead of drawing
+  --comp NAME    the composition to draw";
+
 fn main() -> ExitCode {
+    if std::env::args().any(|a| a == "--help" || a == "-h") {
+        println!("{HELP}");
+        return ExitCode::SUCCESS;
+    }
     match options().and_then(|o| run(&o)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -79,6 +100,7 @@ fn options() -> Result<Options, String> {
                 o.export = Some(PathBuf::from(args.next().ok_or("--export needs a folder")?));
             }
             "--comp" => o.comp = Some(args.next().ok_or("--comp needs a name")?),
+            name if name.starts_with('-') => return Err(format!("no option is called {name}")),
             name if name.ends_with(".lum") => o.projects.push(PathBuf::from(name)),
             name => o.projects.push(folder.join(format!("{name}.lum"))),
         }
