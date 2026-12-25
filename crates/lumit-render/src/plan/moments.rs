@@ -123,7 +123,7 @@ pub(super) fn under_adjustments(
 fn stepped_then(
     comp: &Composition,
     clocks: &GroupClocks<'_>,
-    rebuilt: &[&[Moment]],
+    (stepped, rebuilt): (&[f64], &[&[Moment]]),
 ) -> Vec<Vec<Moment>> {
     use lumit_core::fx::temporal::posterize_sample_times;
     let mut out: Vec<Vec<Moment>> = vec![Vec::new(); comp.layers.len()];
@@ -140,9 +140,14 @@ fn stepped_then(
         }
         seen.push(at.time);
         let sampled = posterize_sample_times(comp, clocks, at.time);
-        for ((out, held), rebuilt) in out.iter_mut().zip(sampled).zip(rebuilt) {
+        let shown = sampled.into_iter().zip(stepped);
+        for ((out, (held, shown)), rebuilt) in out.iter_mut().zip(shown).zip(rebuilt) {
             let held = Moment::plain(held.time);
-            if held.time != at.time && rebuilt.contains(at) && !out.contains(&held) {
+            if held.time != at.time
+                && held.time != *shown
+                && rebuilt.contains(at)
+                && !out.contains(&held)
+            {
                 out.push(held);
             }
         }
@@ -158,7 +163,7 @@ pub(super) fn read_across(
     (stepped, opened, rebuilt): (&[f64], &[Vec<Open>], &[&[Moment]]),
 ) -> Vec<Vec<Moment>> {
     use lumit_core::model::EffectValue;
-    let mut out = stepped_then(comp, clocks, rebuilt);
+    let mut out = stepped_then(comp, clocks, (stepped, rebuilt));
     let mut read = vec![false; comp.layers.len()];
     let timed = |idx: usize| {
         let open = opened[idx].iter().map(|open| Moment::plain(open.time));
@@ -198,6 +203,13 @@ pub(super) fn read_across(
                     out[at].push(moment);
                 }
             }
+        }
+    }
+    for (layer, asked) in comp.layers.iter().zip(&mut out) {
+        for at in 0..asked.len() {
+            let own =
+                lumit_core::fx::moments::own_moments_at(doc, comp, clocks, layer, &asked[at], t);
+            asked.extend(own);
         }
     }
     out
