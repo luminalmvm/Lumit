@@ -148,10 +148,8 @@ fn physical(e: &EffectInstance) -> bool {
 }
 
 fn scaled(p: &mut Property, by: f64) {
-    match &mut p.animation {
-        Animation::Static(v) => *v *= by,
-        Animation::Keyframed(keys) => keys.iter_mut().for_each(|k| k.value *= by),
-        Animation::Expression(_) => {}
+    if let Some(scaled) = lumit_core::anim::remapped(&p.animation, by, 0.0) {
+        p.animation = scaled;
     }
 }
 
