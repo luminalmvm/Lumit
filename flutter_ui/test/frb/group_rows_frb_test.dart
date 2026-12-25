@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/cut_timeline_lane.dart';
 import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
@@ -9,6 +12,7 @@ import 'package:lumit_flutter/panels/layer_fold_frb.dart';
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/cut/selection.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/state/dock.dart';
@@ -31,8 +35,27 @@ const Map<String, (List<Curve>, BridgeSideInterp)> clocks = {
   'nested': ([[(0, 0), (4, 2)], [(0, 1), (2, 0), (4, 3)]], linear),
 };
 
+class _Previews extends BaseHandler {
+  final frames = <int>[];
+
+  @override
+  S executeSync<S, E extends Object, WireSyncType>(
+      SyncTask<S, E, WireSyncType> task) {
+    if (task.constMeta.debugName == 'composition_reference_preview_selection') {
+      frames.add(task.argValues[1] as int);
+    }
+    return super.executeSync(task);
+  }
+}
+
 void main() {
-  setUpAll(initEngineForTests);
+  final previews = _Previews();
+  setUpAll(() => initEngineForTests(handler: previews));
+
+  int laneFrames(WidgetTester tester) => tester
+      .widget<TimelineRuler>(find.byType(TimelineRuler).first)
+      .axis
+      .frames;
 
   BridgeScalar keyed(Curve curve, BridgeSideInterp interp) =>
       BridgeScalar.keyframed([
@@ -150,7 +173,7 @@ void main() {
     final lane = tester.getRect(
         find.byKey(ValueKey<String>('tl-keys-$id/transform/opacity')));
     final perFrame =
-        (lane.width - TimelineAxis.pad * 2) / comp.durationFrames();
+        (lane.width - TimelineAxis.pad * 2) / laneFrames(tester);
     double frameAt(String name) =>
         (tester.getCenter(handle(name)).dx - lane.left - TimelineAxis.pad) /
         perFrame;
@@ -162,6 +185,74 @@ void main() {
     await tester.pumpAndSettle();
     expect(shown(), [one - 12, 3 * one + 12]);
     expect(frameAt('0@1'), closeTo(3 * one + 12, 0.01));
+  });
+
+  testWidgets('a row in a slowed group reads its value where it is shown',
+      (tester) async {
+    final (comp, layer, p) = scene(clocks['slower']!.$1, linear);
+    final fps = p.uiState.model.fps as double;
+    layer.setTransform(
+      prop: BridgeTransformProp.opacity,
+      value: keyed([(0, 0), (4, 100)], linear),
+    );
+    p.uiState.model.refresh();
+    p.uiState.playheadFrame.value = (2 * fps).round();
+    tester.view.physicalSize = const Size(1440, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(hostPanel(
+      child: const TimelinePanelFrb(),
+      state: p.state,
+      uiState: p.uiState,
+      size: const Size(1440, 600),
+    ));
+    await tester.pump();
+    final id = layer.internallayerId;
+    await tester.tap(find.byKey(ValueKey<String>('tl-twirl-$id')));
+    await tester.pump();
+    await tester.tap(find.text('Transform'));
+    await tester.pump();
+    final row = find.byKey(ValueKey<String>('tl-keys-prop-$id/transform/opacity'));
+    expect(comp.durationFrames(), greaterThan(4 * fps));
+    expect(find.descendant(of: row, matching: find.textContaining('25')),
+        findsOneWidget);
+  });
+
+  testWidgets('a trim in a slowed group previews the edge where it is shown',
+      (tester) async {
+    final p = freshProject();
+    final project = p.state.project!;
+    final comp = project.newComposition(name: 'Scene');
+    comp.addFootageLayer(
+        footage: project.importFootage(
+            path: File('../web/src/assets/projects/stack.mp4').absolute.path));
+    final layer = comp.getLayers().single;
+    comp.setGroupRetime(
+        group: comp.groupLayers(
+            layerIds: [layer.internallayerId], name: 'Group'),
+        enabled: true,
+        value: keyed(clocks['slower']!.$1.single, linear));
+    p.uiState.setSelectedComp(comp);
+    clearGroupClocks();
+    p.uiState.model.refresh();
+    final clip = layer.getClips().first;
+    final preview = ClipEditPreview()
+      ..update(
+          p.uiState,
+          p.uiState.model.heldRevision!,
+          layer,
+          clip,
+          BridgeSelectionEdit.trim(
+              clip: clip.id,
+              startFrame: clip.startFrame,
+              endFrame: clip.startFrame + 21,
+              ripple: false,
+              linked: false,
+              overlap: false));
+    await tester.pump();
+    preview.finish();
+    expect(previews.frames, [compFrameOf(layer, clip.startFrame + 20)]);
+    expect(previews.frames.single, closeTo(2 * (clip.startFrame + 20), 1));
   });
 
   for (final (name, curve, grab, by) in const [
@@ -218,7 +309,8 @@ void main() {
 
       final lane = tester.getRect(
           find.byKey(const ValueKey<String>('ctl-lane-blocks')));
-      final axis = TimelineAxis(frames: 240, width: lane.width);
+      final axis =
+          TimelineAxis(frames: laneFrames(tester), width: lane.width);
       final row = tester.getRect(find
           .byWidgetPredicate(
               (w) => w is CustomPaint && w.painter is CutTrackPainter)

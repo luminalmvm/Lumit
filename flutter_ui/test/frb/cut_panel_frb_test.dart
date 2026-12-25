@@ -195,6 +195,95 @@ void main() {
           findsOneWidget);
     });
 
+    testWidgets('the clock counts frames when the setting says so',
+        (tester) async {
+      final p = withComp();
+      p.comp.setStartTimecode(start: const BridgeRational(num: 10, den: 1));
+      p.uiState.playheadFrame.value = 12;
+      await mount(tester, p);
+      Finder reads(String text) => find.descendant(
+          of: find.byKey(const ValueKey('ctl-timecode')),
+          matching: find.text(text));
+      expect(reads('00:00:10:12'), findsOneWidget);
+
+      p.uiState.workspace.interface.timeInFrames = true;
+      p.uiState.workspace.settingsChanged();
+      await tester.pump();
+      expect(reads('252'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('ctl-timecode')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(EditableText), '300');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(p.uiState.playheadFrame.value, 60);
+    });
+
+    testWidgets('a click on a clip takes over from the time selection',
+        (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSequenceLayer();
+      final other = p.comp.addSequenceLayer();
+      for (final row in [layer, other]) {
+        p.comp.cutPlaceComp(target: row, comp: p.shot, atFrame: 0);
+      }
+      await mount(tester, p);
+      p.uiState.cutTimeSelection.value =
+          (comp: p.comp.internalid, start: 24, end: 48);
+      await tester.tapAt(clipAt(tester, layer, 120));
+      await tester.pump(const Duration(seconds: 1));
+      expect(p.uiState.cutTimeSelection.value, isNull);
+
+      expect(p.uiState.deleteClaim!(), isTrue);
+      await tester.pump(const Duration(seconds: 1));
+      expect(layer.getClips(), isEmpty);
+      expect(other.getClips(), hasLength(1));
+    });
+
+    testWidgets('a clip moved on its own leaves its linked clip behind',
+        (tester) async {
+      final p = withComp();
+      final layer = p.comp.addSequenceLayer();
+      final other = p.comp.addSequenceLayer();
+      for (final row in [layer, other]) {
+        p.comp.cutPlaceComp(target: row, comp: p.shot, atFrame: 0);
+      }
+      final group = UuidValue.fromString(const Uuid().v4());
+      for (final row in [layer, other]) {
+        row.setClipGroup(clip: row.getClips().single.id, group: group);
+      }
+      await mount(tester, p);
+      final axis = painterOf(tester, layer).axis;
+      Future<void> drag() async {
+        final g = await tester.startGesture(clipAt(tester, layer, 120),
+            kind: PointerDeviceKind.mouse);
+        for (var i = 1; i <= 4; i++) {
+          await g.moveBy(Offset(axis.perFrame * 6, 0));
+          await tester.pump();
+        }
+        await g.up();
+        await tester.pump(const Duration(seconds: 1));
+      }
+
+      List<int> starts() => [
+            for (final row in [layer, other])
+              row.getClips().single.startFrame.toInt(),
+          ];
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.tapAt(clipAt(tester, layer, 120));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await tester.pump(const Duration(seconds: 1));
+      await drag();
+      expect(starts(), [24, 0]);
+
+      p.state.undo();
+      await tester.pump();
+      await tester.tapAt(clipAt(tester, other, 200));
+      await tester.pump(const Duration(seconds: 1));
+      await drag();
+      expect(starts(), [24, 24]);
+    });
+
     testWidgets('one undo takes the default transition off every track',
         (tester) async {
       final p = withComp();
