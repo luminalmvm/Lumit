@@ -587,7 +587,7 @@ pub struct Side<'a> {
     /// Makes a [`LayerInput::Late`] list from its layer-input slot and how many
     /// points the op's stream holds. `None` leaves such a slot absent.
     pub late: Option<&'a dyn Fn(usize, usize) -> LayerInput>,
-    pub neighbour: Option<&'a dyn Fn(i32) -> Option<Tex>>,
+    pub neighbour: Option<lumit_gpu::fx::temporal::Fetching<'a>>,
     pub most: Option<[u32; 2]>,
 }
 
@@ -1141,20 +1141,12 @@ pub fn run_ops(
             .max(1e-6);
         let inset = [moved[0] as f32 / px_scale, moved[1] as f32 / px_scale];
         let moved_schedule = schedule.filter(|_| moved != [0, 0]).map(|s| {
-            let slid = |p: lumit_core::fx::points::Projection| {
-                let [mut x, mut y, w] = p.m;
-                for ((x, y), w) in x.iter_mut().zip(y.iter_mut()).zip(w) {
-                    *x += inset[0] * w;
-                    *y += inset[1] * w;
-                }
-                lumit_core::fx::points::Projection { m: [x, y, w] }
-            };
             let mut s = s.clone();
             if !crate::realise::scene::placed_in_scene(&resolved) {
-                s.projection = Some(slid(s.projection.unwrap_or_default()));
+                s.projection = Some(s.projection.unwrap_or_default().moved_by(inset));
             }
             for stream in &mut s.input {
-                stream.projection = slid(stream.projection);
+                stream.projection = stream.projection.moved_by(inset);
             }
             s
         });
@@ -1340,6 +1332,15 @@ pub fn run_ops(
                 };
                 *slot = fitted(&picture, None).map(|p| LayerPicture { name, ..p });
             }
+            let flows = matches!(gpu.aux(), AuxKind::FlowField | AuxKind::FlowFields);
+            let grown = |list: &[(i32, Tex)]| -> Vec<(i32, Tex)> {
+                let fit = |t: &Tex| lumit_gpu::fx::fit_centred(ctx, t.clone(), w, h);
+                list.iter().map(|(o, t)| (*o, fit(t))).collect()
+            };
+            let room = (flows && (w, h) != stamps).then(|| (grown(neighbours), grown(flow_fields)));
+            let (neighbours, flow_fields) = room
+                .as_ref()
+                .map_or((neighbours, flow_fields), |(n, f)| (&n[..], &f[..]));
             let data = match gpu.aux() {
                 AuxKind::None => AuxData::None,
                 AuxKind::Lut => {
@@ -1660,7 +1661,7 @@ pub fn run_ops(
             ctx.flush();
             ctx.device.poll(wgpu::Maintain::Wait);
             into.push(started.elapsed().as_secs_f32() * 1000.0);
-        } else if ctx.unified_memory || ctx.vram_pressure() == lumit_budget::Pressure::Full {
+        } else if ctx.flush_is_due() || ctx.vram_pressure() == lumit_budget::Pressure::Full {
             // **Submission lifetime** (issue #132 finding 15). Handing a
             // texture back to the frame's pool is an engine-side promise; the
             // driver only stops holding what a recorded command still refers to

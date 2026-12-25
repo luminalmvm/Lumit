@@ -1,57 +1,68 @@
-// Denoise's running sums (temporal::accumulate), kept in 32-bit float so a
-// long average loses nothing: .xyz the weighted Y'CbCr, .w the weights, and
-// the squared weights beside them. One pass a neighbour, so the memory is the
-// same at any Frames. The common part is pasted ahead of this text.
+// Denoise's average (temporal::accumulate): the current frame (in0) and up to
+// four neighbours lined up with it (in1 to in4), each by how well its 3x3 patch
+// agrees. The common part is pasted ahead of this text. More neighbours take
+// more passes, the average so far (in5) carried between them.
 
-@group(0) @binding(6) var out_sum: texture_storage_2d<rgba32float, write>;
-@group(0) @binding(7) var out_sq: texture_storage_2d<r32float, write>;
+fn count() -> u32 { return p.pass_.x; }
+fn going_on() -> bool { return (p.pass_.w & 8u) != 0u; }
 
-@compute @workgroup_size(8, 8)
-fn init(@builtin(global_invocation_id) g: vec3<u32>) {
-    if (g.x >= p.dims.x || g.y >= p.dims.y) {
-        return;
-    }
-    let q = vec2<i32>(g.xy);
-    textureStore(out_sum, q, vec4<f32>(textureLoad(in0, q, 0).xyz, 1.0));
-    textureStore(out_sq, q, vec4<f32>(1.0, 0.0, 0.0, 0.0));
+@group(0) @binding(6) var out_mid: texture_storage_2d<rgba16float, write>;
+
+fn sum_of_9_around(squares: texture_2d<f32>, q: vec2<i32>) -> vec4<f32> {
+    let px = 1.0 / vec2<f32>(p.dims.xy);
+    let at = (vec2<f32>(q) + 0.5) * px;
+    let near = at - 0.5 * px;
+    let far = at + px;
+    let sum = textureSampleLevel(squares, between, near, 0.0) * 4.0
+        + textureSampleLevel(squares, between, vec2<f32>(far.x, near.y), 0.0) * 2.0
+        + textureSampleLevel(squares, between, vec2<f32>(near.x, far.y), 0.0) * 2.0
+        + textureSampleLevel(squares, between, far, 0.0);
+    return sum / SQUARES_FIT_HALF_FLOAT;
 }
 
-// One aligned neighbour (in1) added by how well its 3x3 patch agrees with the
-// current frame's (in0), onto the sums so far (in2, in3).
+// Both sums are at most 32. Divided so, the bits never spell an infinity or a
+// number too small to keep.
+fn packed(sums: vec2<f32>) -> f32 {
+    return bitcast<f32>(pack2x16unorm(sums / 32.0));
+}
+
+fn carried(v: f32) -> vec2<f32> {
+    return unpack2x16unorm(bitcast<u32>(v)) * 32.0;
+}
+
 @compute @workgroup_size(8, 8)
-fn accumulate(@builtin(global_invocation_id) g: vec3<u32>) {
+fn average(@builtin(global_invocation_id) g: vec3<u32>) {
     if (g.x >= p.dims.x || g.y >= p.dims.y) {
         return;
     }
     let q = vec2<i32>(g.xy);
-    let x = i32(g.x);
-    let y = i32(g.y);
     let cur = textureLoad(in0, q, 0);
     let sl = p.sig.x * tone_at(cur.x);
     let sc = p.sig.y;
-    let il = 1.0 / (2.0 * max(sl * sl, 1e-12));
-    let ic = 1.0 / (2.0 * max(sc * sc, 1e-12));
-    var d = 0.0;
-    for (var dy = -1; dy <= 1; dy = dy + 1) {
-        for (var dx = -1; dx <= 1; dx = dx + 1) {
-            let c = ld(in0, x + dx, y + dy);
-            let o = ld(in1, x + dx, y + dy);
-            let dl = c.x - o.x;
-            let db = c.y - o.y;
-            let dr = c.z - o.z;
-            d = d + dl * dl * il + (db * db + dr * dr) * ic;
-        }
+    let per = 1.0 / (2.0 * max(vec2<f32>(sl * sl, sc * sc), vec2<f32>(1e-12)));
+    var sum = cur.xyz;
+    var sums = vec2<f32>(1.0);
+    if (going_on()) {
+        let so_far = textureLoad(in5, q, 0);
+        sums = carried(so_far.w);
+        sum = so_far.xyz * sums.x;
     }
-    d = d / 27.0;
-    var wgt = 0.0;
+    var agree = vec4<f32>(0.0);
     if (p.tone.w > 0.0 && p.sig.w > 0.0) {
-        let k = clamp(1.0 - (d - p.sig.z) / p.sig.w, 0.0, 1.0);
-        wgt = k * k;
+        let d = sum_of_9_around(squares0, q) * per.x + sum_of_9_around(squares1, q) * per.y;
+        agree = clamp(1.0 - (d / 27.0 - p.sig.z) / p.sig.w, vec4<f32>(0.0), vec4<f32>(1.0));
     }
-    let a = textureLoad(in1, q, 0);
-    wgt = a.w * wgt;
-    let s = textureLoad(in2, q, 0);
-    let s2 = textureLoad(in3, q, 0).x;
-    textureStore(out_sum, q, vec4<f32>(s.xyz + wgt * a.xyz, s.w + wgt));
-    textureStore(out_sq, q, vec4<f32>(s2 + wgt * wgt, 0.0, 0.0, 0.0));
+    let one = textureLoad(in1, q, 0);
+    let two = textureLoad(in2, q, 0);
+    let three = textureLoad(in3, q, 0);
+    let four = textureLoad(in4, q, 0);
+    let bound = vec4<f32>(vec4<u32>(0u, 1u, 2u, 3u) < vec4<u32>(count()));
+    let wgt = agree * agree * vec4<f32>(one.w, two.w, three.w, four.w) * bound;
+    sum = sum + wgt.x * one.xyz + wgt.y * two.xyz + wgt.z * three.xyz + wgt.w * four.xyz;
+    sums = sums + vec2<f32>(dot(wgt, vec4<f32>(1.0)), dot(wgt, wgt));
+    var w = sums.x * sums.x / sums.y;
+    if (p.pass_.y != 0u) {
+        w = packed(sums);
+    }
+    textureStore(out_mid, q, vec4<f32>(sum / sums.x, w));
 }

@@ -19,13 +19,14 @@ import '../l10n/strings.dart';
 import '../shell/menu_bar_frb.dart' show MenuEntry;
 import '../shell/menu_layer_frb.dart' show onSelection;
 import '../state/animated_mask_paths.dart';
-import '../state/comp_time.dart';
 import '../state/scene_layers.dart';
 import '../state/view_projection.dart' show flatView;
+import 'graph_maths.dart' show rationalSeconds;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'transform_rows_frb.dart' show writeTransforms;
 import 'viewer_layer_map.dart';
 import 'viewer_stage.dart' show layerMapOf, mapMoved, parentMatrix, readInComp, wordsMoved;
+import 'package:lumit_flutter/state/group_clock.dart';
 
 enum LayerFit { inside, fill, width, height }
 
@@ -50,7 +51,7 @@ bool canFit(BridgeLayerEntry entry) {
   final size = ui.layerBounds.boundsOf(entry,
       compSize: comp.getSize(),
       revision: ui.model.heldRevision,
-      t: frame / ui.model.heldFps,
+      t: rationalSeconds(ui.timeOn(entry.layer, comp)),
       frame: frame,
       art: paths.artOf(entry));
   final (dx, dy) = paths.shiftOf(entry.layer.internallayerId);
@@ -60,7 +61,7 @@ bool canFit(BridgeLayerEntry entry) {
 ViewerLayerMap mapInComp(
     BridgeLayerEntry entry, LumitUiState ui, CompositionReference comp) {
   final frame = ui.playheadFrame.value;
-  final at = timeOfFrame(comp, frame);
+  BridgeRational at(LayerReference layer) => ui.timeOn(layer, comp);
   final revision = ui.model.heldRevision;
   final placed = layerMapOf(
     entry,
@@ -71,7 +72,7 @@ ViewerLayerMap mapInComp(
     origin: Offset.zero,
     viewScale: 1,
     view: () => flatView,
-    time: () => at,
+    time: at,
     orientTurn: (e) => ui.orientTurns.of(e,
         frame: frame, revision: revision, generation: ui.solveLanded.value),
     cameraPose: (camera) => ui.cameraPoses.ownOf(camera.layer,
@@ -90,7 +91,7 @@ void _fit(
   CompositionReference comp,
 ) {
   final frame = ui.playheadFrame.value;
-  final at = timeOfFrame(comp, frame);
+  BridgeRational at(LayerReference layer) => ui.timeOn(layer, comp);
   final revision = ui.model.heldRevision;
   final read = readInComp(
       AnimatedMaskPaths.at(comp, frame, ui.model.heldLayers), at, revision);
@@ -100,7 +101,7 @@ void _fit(
   BridgeOrientTurn? turnOf(BridgeLayerEntry e) => ui.orientTurns.of(e,
       frame: frame, revision: revision, generation: ui.solveLanded.value);
   final parent = parentMatrix(entry, byId, (e) => e.info.transform, read,
-          time: () => at, orientTurn: turnOf)
+          time: at, orientTurn: turnOf)
       ?.storage;
   final tf = entry.info.transform;
   double value(BridgeScalar s, BridgeTransformProp p) =>
@@ -139,6 +140,7 @@ void _fit(
           ),
   );
   final size = comp.getSize();
+  final clocked = onClock(comp, entry.layer);
   final corners = [
     map.toScreen(0, 0),
     map.toScreen(bounds.width, 0),
@@ -173,10 +175,10 @@ void _fit(
       BridgeTransformProp.positionY,
     ],
     values: [
-      scalarWithValueAt(tf.scaleX, sx * k, comp, frame),
-      scalarWithValueAt(tf.scaleY, sy * k, comp, frame),
-      scalarWithValueAt(tf.positionX, place.dx, comp, frame),
-      scalarWithValueAt(tf.positionY, place.dy, comp, frame),
+      scalarWithValueAt(tf.scaleX, sx * k, clocked, ui.playheadFrame.value),
+      scalarWithValueAt(tf.scaleY, sy * k, clocked, ui.playheadFrame.value),
+      scalarWithValueAt(tf.positionX, place.dx, clocked, ui.playheadFrame.value),
+      scalarWithValueAt(tf.positionY, place.dy, clocked, ui.playheadFrame.value),
     ],
   );
 }

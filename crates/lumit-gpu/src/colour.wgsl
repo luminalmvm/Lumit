@@ -73,10 +73,32 @@ fn fs_copy(in: VsOut) -> @location(0) vec4<f32> {
     return shade(in);
 }
 
+fn decoded(s: vec4<f32>) -> vec4<f32> {
+    return vec4<f32>(srgb_decode(s.r), srgb_decode(s.g), srgb_decode(s.b), s.a);
+}
+
 @fragment
 fn fs_decode(in: VsOut) -> @location(0) vec4<f32> {
-    let s = shade(in);
-    return vec4<f32>(srgb_decode(s.r), srgb_decode(s.g), srgb_decode(s.b), s.a);
+    return decoded(shade(in));
+}
+
+fn alpha_in(c: vec4<f32>) -> vec4<f32> {
+    return vec4<f32>(c.rgb * c.a, c.a);
+}
+
+@fragment
+fn fs_copy_alpha_in(in: VsOut) -> @location(0) vec4<f32> {
+    return alpha_in(shade(in));
+}
+
+@fragment
+fn fs_decode_alpha_in(in: VsOut) -> @location(0) vec4<f32> {
+    return alpha_in(decoded(shade(in)));
+}
+
+@fragment
+fn fs_ocio_alpha_in(in: VsOut) -> @location(0) vec4<f32> {
+    return alpha_in(ocio_shade(in));
 }
 
 fn srgb_decode(c: f32) -> f32 {

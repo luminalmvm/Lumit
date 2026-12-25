@@ -1046,6 +1046,54 @@ fn a_rectangle_comes_in_as_a_rectangle_with_its_keys() {
 }
 
 #[test]
+fn a_morphing_path_arrives_with_its_own_keys() {
+    let square =
+        |s: f64| serde_json::json!({ "vertices": [[0.0, 0.0], [s, 0.0], [s, s]], "closed": true });
+    let key = |t: f64, size: f64, out: &str| {
+        serde_json::json!({
+            "t": t, "v": square(size), "in_interp": "LINEAR", "out_interp": out,
+            "out_ease": [{ "speed": 0.0, "influence": 80.0 }]
+        })
+    };
+    let capture = serde_json::from_value(serde_json::json!({
+        "items": [{ "id": 1, "kind": "comp", "name": "Main" }],
+        "comps": [{
+            "id": 1, "name": "Main", "width": 640, "height": 360, "fps": 25.0, "duration": 8.0,
+            "layers": [{
+                "index": 1, "name": "Morph", "kind": "shape", "in_point": 0.0, "out_point": 8.0,
+                "properties": [{ "match_name": "ADBE Root Vectors Group", "group": [{
+                    "match_name": "ADBE Vector Group", "group": [
+                        { "match_name": "ADBE Vectors Group", "group": [
+                            { "match_name": "ADBE Vector Shape - Group", "group": [{
+                                "match_name": "ADBE Vector Shape",
+                                "keyframes": [key(0.0, 100.0, "BEZIER"), key(2.0, 200.0, "LINEAR"), key(3.0, 50.0, "LINEAR")]
+                            }] },
+                            { "match_name": "ADBE Vector Graphic - Fill", "group": [] }
+                        ] },
+                        { "match_name": "ADBE Vector Transform Group", "group": [
+                            { "match_name": "ADBE Vector Position", "value_type": "point", "value": [100.0, 50.0] },
+                            { "match_name": "ADBE Vector Scale", "value_type": "point", "value": [200.0, 200.0] }
+                        ] }
+                    ]
+                }] }]
+            }]
+        }]
+    }))
+    .expect("the capture parses");
+    let (doc, _) = map_capture(&capture);
+    let LayerKind::Shape { contents } = &layer(comp(&doc, "Main"), "Morph").kind else {
+        panic!("a shape layer");
+    };
+    let art = lumit_core::shape::modifier::items(contents)[0];
+    let times: Vec<f64> = art.path_keys.iter().map(|k| k.time.to_f64()).collect();
+    assert_eq!(times, [0.0, 2.0, 3.0]);
+    let corner = |t: f64| art.path_at(t).vertices[1].pos.0;
+    assert!((corner(0.0) - 300.0).abs() < 1e-9 && (corner(2.0) - 500.0).abs() < 1e-9);
+    assert!((corner(2.5) - 350.0).abs() < 1e-9, "{}", corner(2.5));
+    assert!(corner(0.4) < 330.0, "the ease is kept: {}", corner(0.4));
+}
+
+#[test]
 fn an_eased_position_keeps_to_its_path_and_feather_keeps_its_keys() {
     let capture: lumit_import::capture::Capture = serde_json::from_value(serde_json::json!({
         "items": [{ "id": 1, "kind": "comp", "name": "Main" }],

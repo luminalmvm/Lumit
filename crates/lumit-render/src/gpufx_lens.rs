@@ -184,6 +184,7 @@ impl GpuEffect for LensAberrations {
                 squeeze: s.squeeze,
                 pupil: s.pupil,
                 count: s.count,
+                taps_lie_apart: s.taps_lie_apart(),
                 mix: s.mix,
                 half: 0.5 * (fw * fw + fh * fh).sqrt(),
             },

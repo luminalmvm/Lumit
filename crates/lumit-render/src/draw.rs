@@ -43,7 +43,7 @@ pub(crate) struct Extras {
     pub planes: Vec<Option<PlaneDraw>>,
     pub points_schedules: Vec<lumit_core::fx::points::schedule::PointsSchedule>,
     pub flare_lens_files: Vec<Option<lumit_core::fx::lens::LensSource>>,
-    pub graph_fx: Vec<GraphDraw>,
+    pub graph_fx: Vec<crate::graph_draw::GraphDraw>,
 }
 
 pub struct MatteDraw {
@@ -197,7 +197,7 @@ pub struct DofInputDraw {
     /// the `node_graph` ops in `fx` exactly as [`CompLayerDraw::graph_fx`] is
     /// with a layer's own. Empty unless its stack is folded in and applies a
     /// graph.
-    pub graph_fx: Vec<GraphDraw>,
+    pub graph_fx: Vec<crate::graph_draw::GraphDraw>,
     /// The birth schedules of the referenced layer's own points effects, 1:1
     /// with them as [`CompLayerDraw::points_schedules`] is with a layer's own,
     /// so a Particulate in a stack drawn at another moment, or for another
@@ -347,122 +347,6 @@ impl NestedInputDraw {
     }
 }
 
-/// One node graph's picture as plain data (docs/impl/node-graph-comp.md §2.3):
-/// the steps to walk, in an order where a step's inputs are always earlier
-/// than the step itself, and which one the Output shows.
-///
-/// # In plain terms
-///
-/// A node graph composition has boxes and wires instead of layers, so it needs
-/// its own middle step. This is it: the same honest description a draw list is,
-/// with one entry per box the Output can reach. Nothing here touches the
-/// graphics card. [`crate::realise::Realiser::realise_graph`] walks it and
-/// keeps one texture per step.
-pub struct GraphDraw {
-    /// The graph's own frame in logical pixels, whatever raster it is walked
-    /// at. Applied as an effect the walk runs at the host layer's raster
-    /// instead, and this is then the space the placements are written in.
-    pub width: u32,
-    pub height: u32,
-    /// Only what the Output reaches, in document order with the wires
-    /// respected, so an idle branch costs nothing.
-    pub steps: Vec<GraphStep>,
-    /// How far past the frame a box keeps its picture, in frames past each
-    /// edge, with 0 for as far as the widest texture allows.
-    pub room: u32,
-    /// The step wired into the Output. `None` hands the picture back
-    /// unchanged: an Output nothing feeds, a graph this build could not lower,
-    /// and the passthrough a dangling Node graph effect degrades to.
-    pub output: Option<usize>,
-}
-
-/// One box of a [`GraphDraw`], with its inputs named as indices into the same
-/// plan's earlier steps. `None` anywhere an input could be is transparent,
-/// which is what an unwired socket reads.
-pub enum GraphStep {
-    /// The first picture Input: the picture handed in from outside, which is
-    /// the host layer's when the graph is applied as an effect and transparent
-    /// when the comp is viewed on its own.
-    Provided,
-    /// A further picture Input: a layer rendered alone, on the same carriage a
-    /// Light wrap's background plate travels (docs/impl/layer-input.md).
-    Picture(LayerInputDraw),
-    /// A project item at default placement, realised alone into the graph's
-    /// frame - the synthetic layer of §2.1.
-    Read(Box<CompLayerDraw>),
-    /// A Read's Depth output: the comp it reads as distance, metres.
-    SceneDepth(Box<NestedInputDraw>),
-    /// One catalogue effect, resolved to plain numbers at this frame. Always
-    /// exactly one op: the graph runs each box on its own, so `ops` holds one
-    /// entry and the parallel lists hold one slot each.
-    Fx {
-        /// The picture the op runs on, transparent when nothing is wired.
-        input: Option<usize>,
-        ops: lumit_core::fx::params::ResolvedStack,
-        /// The instance behind each op, as [`CompLayerDraw::fx_ids`] carries
-        /// it, so the profiler can name the box that spent the millisecond.
-        fx_ids: Vec<uuid::Uuid>,
-        /// The step wired into the `matte` socket. The row's own Channel and
-        /// Invert still apply, through the carriage they apply on a layer.
-        matte: Option<usize>,
-        /// The step wired into the effect's first non-matte layer-reference
-        /// socket - Light wrap's Background, Texturize's Texture. A second
-        /// such row on one effect is not carried: `EffectDef::graph_layer_row`
-        /// answers with one parameter, and that is the one the walk binds.
-        picture: Option<usize>,
-        /// The picture comes down a Depth wire, so it is metres rather than a
-        /// picture.
-        picture_depth: bool,
-        /// 1:1 with the op, as [`CompLayerDraw::lut_files`] is with its stack.
-        colour_tables: Vec<Option<crate::colour::TableRequest>>,
-        /// 1:1 with the op, as [`CompLayerDraw::flare_lens_files`] is.
-        flare_lens_files: Vec<Option<lumit_core::fx::lens::LensSource>>,
-        /// What a background analysis filed for this box at this frame: a Roto
-        /// brush's matte, or a planes-tier plane. Both describe the **file**
-        /// the box reads, which is the footage of the Read its picture comes
-        /// from ([`lumit_core::comp_graph::CompGraph::read_behind`]). `None`
-        /// on every other box, and wherever nothing has been filed.
-        roto: Option<RotoMatteDraw>,
-        plane: Option<Box<PlaneDraw>>,
-        /// That Read's own step, whose placement the baked picture takes: it
-        /// was made from the file's frame, so it is laid in the graph's frame
-        /// exactly where the file's picture is.
-        baked_from: Option<usize>,
-        /// A points box's birth schedule or wired streams, as a layer's points
-        /// effects are handed theirs. Empty for every other box.
-        points: Vec<lumit_core::fx::points::schedule::PointsSchedule>,
-        mask_paths: Vec<lumit_core::mask::MaskPolyline>,
-    },
-    Merge {
-        a: Option<usize>,
-        b: Option<usize>,
-        /// An index into `BlendMode::ALL`, which is the Mode row's own menu.
-        mode: u32,
-        /// How much of A is laid on, 0 to 100.
-        opacity: f32,
-    },
-    /// One of several pictures, chosen by a number that keyframes and takes a
-    /// wire like any other. Out of range reads transparent, which is what an
-    /// unwired socket reads anyway.
-    Switch {
-        inputs: Vec<Option<usize>>,
-        index: i64,
-    },
-    /// A Node graph box's picture laid on the one it was handed by its Blend
-    /// and Mix rows, then dissolved back to it where its Matte is dark. Every other
-    /// box runs as one op, which does this itself.
-    Dissolve {
-        input: Option<usize>,
-        output: Option<usize>,
-        mode: u32,
-        mix: f32,
-        matte: Option<usize>,
-        /// The Matte row's Channel pick, where the effect has one.
-        channel: Option<u32>,
-        invert: bool,
-    },
-}
-
 /// The frame after, for a Precomp on Flow, and how far towards it the picture
 /// sits. The realiser makes the picture from the motion between the two.
 pub struct NestedFlow {
@@ -540,7 +424,7 @@ pub enum DrawSource {
     /// whole of such a comp's draw list is one of these at identity placement,
     /// so the Precomp layer arm, the matte arm and the layer-input arm all
     /// reach it through the calls they already make.
-    Graph(Box<GraphDraw>),
+    Graph(Box<crate::graph_draw::GraphDraw>),
     /// Volumetric light and smoke (`crate::haze`): the comp's lights that show
     /// in the air and its boxes of smoke, laid over everything below it once that
     /// is composited.
@@ -726,6 +610,7 @@ pub struct CompLayerDraw {
     /// keyed by frame offset — same sRGB8 form and decoded size as a Pixels
     /// source. Empty unless the stack is temporal.
     pub neighbours: Vec<(i32, std::sync::Arc<Vec<u8>>, u32, u32)>,
+    pub before: Option<Bytes>,
     /// The layer's dense forward flow fields `(offset, field)`, one
     /// per neighbour offset a flow-consuming effect asked for — Fast
     /// motion blur (docs/08 §3.2) reads `+1`, Datamosh (§3.12) reads `-1`, and a
@@ -836,7 +721,7 @@ pub struct CompLayerDraw {
     /// the picture back unchanged, which is the degrade a dangling reference
     /// gets everywhere else. Empty on every layer that applies no graph, which
     /// is almost all of them.
-    pub graph_fx: Vec<GraphDraw>,
+    pub graph_fx: Vec<crate::graph_draw::GraphDraw>,
     /// The lens each of the layer's enabled built-in lens effects reads other
     /// than its Lens row (a kept lens or a Lens file), 1:1 with the stack's
     /// lens ops, `None` for the Lens row. The caller reads and hashes each and
@@ -984,6 +869,7 @@ impl CompLayerDraw {
             temporal_below: None,
             accumulation_below: None,
             flow_below: Vec::new(),
+            before: None,
             in_scene: None,
         }
     }

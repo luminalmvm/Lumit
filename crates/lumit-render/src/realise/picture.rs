@@ -166,13 +166,11 @@ impl Realiser<'_> {
             DrawSource::Video(src, _) => {
                 if straight_to_composite(l, camera) && (shadows.2.is_none() || !l.three_d) {
                     src.clone()
+                } else if l.fx.is_empty() {
+                    self.engine.linearise(&self.ctx, src)
                 } else {
-                    let tex = self.engine.linearise(&self.ctx, src);
-                    if l.fx.is_empty() {
-                        tex
-                    } else {
-                        self.fx.premultiply(&self.ctx, &tex)
-                    }
+                    self.engine
+                        .linearise_premultiplied(&self.ctx, src, None, false)
                 }
             }
             DrawSource::Pixels {
@@ -320,7 +318,10 @@ impl Realiser<'_> {
                         .neighbours
                         .iter()
                         .map(|(offset, rgba, nw, nh)| {
-                            let rgba = std::sync::Arc::clone(rgba).into();
+                            let rgba = match &l.before {
+                                Some(before) if *offset == -1 => before.clone(),
+                                _ => std::sync::Arc::clone(rgba).into(),
+                            };
                             (*offset, self.kept_source(l, (&rgba, None), *nw, *nh, false))
                         })
                         .collect();
@@ -391,7 +392,7 @@ impl Realiser<'_> {
                 roto: &roto_mattes,
                 planes: &planes,
                 late: Some(&late),
-                neighbour: one_by_one.then_some(&fetch as &dyn Fn(i32) -> Option<wgpu::Texture>),
+                neighbour: one_by_one.then_some(super::neighbour_textures::fetching(l, &fetch)),
                 most: seen.and_then(|seen| super::grow::shown_room(l, (w, h), seen)),
             };
             crate::fxops::run_ops(

@@ -1,7 +1,6 @@
 // Denoise's passes that write a working picture (lumit_core::fx::denoise):
-// into Y'CbCr, a neighbour lined up, the average resolved, the a-trous
-// levels and the band shrink. Each mirrors the CPU function named beside it.
-// The common part is pasted ahead of this text.
+// into Y'CbCr, a neighbour lined up and the a-trous levels.
+// Each mirrors the CPU function named beside it; the common part goes ahead.
 
 @group(0) @binding(6) var out_mid: texture_storage_2d<rgba16float, write>;
 
@@ -11,7 +10,7 @@ fn prep(@builtin(global_invocation_id) g: vec3<u32>) {
         return;
     }
     let q = vec2<i32>(g.xy);
-    textureStore(out_mid, q, pixel_to_ycc(textureLoad(in0, q, 0)));
+    textureStore(out_mid, q, vec4<f32>(pixel_to_ycc(textureLoad(in0, q, 0)).xyz, 1.0));
 }
 
 // == temporal::Field::sample: the field (in1, its own size) at field pixel
@@ -53,18 +52,20 @@ fn bicubic(px: f32, py: f32) -> vec4<f32> {
     let ix = i32(fx);
     let iy = i32(fy);
     var out = vec4<f32>(0.0);
+    var lo = vec4<f32>(1e30);
+    var hi = vec4<f32>(-1e30);
     for (var j = 0; j < 4; j = j + 1) {
-        var row = vec4<f32>(0.0);
-        for (var i = 0; i < 4; i = i + 1) {
-            row = row + wx[i] * ld(in0, ix - 1 + i, iy - 1 + j);
+        let a = ld(in0, ix - 1, iy - 1 + j);
+        let b = ld(in0, ix, iy - 1 + j);
+        let c = ld(in0, ix + 1, iy - 1 + j);
+        let d = ld(in0, ix + 2, iy - 1 + j);
+        out = out + wy[j] * (wx.x * a + wx.y * b + wx.z * c + wx.w * d);
+        if (j == 1 || j == 2) {
+            lo = min(lo, min(b, c));
+            hi = max(hi, max(b, c));
         }
-        out = out + wy[j] * row;
     }
-    let a = ld(in0, ix, iy);
-    let b = ld(in0, ix + 1, iy);
-    let c = ld(in0, ix, iy + 1);
-    let d = ld(in0, ix + 1, iy + 1);
-    return clamp(out, min(min(a, b), min(c, d)), max(max(a, b), max(c, d)));
+    return clamp(out, lo, hi);
 }
 
 // A neighbour (in0) moved onto this frame along the field (in1), in Y'CbCr
@@ -91,30 +92,7 @@ fn warp(@builtin(global_invocation_id) g: vec3<u32>) {
     textureStore(out_mid, vec2<i32>(g.xy), vec4<f32>(c.xyz, conf));
 }
 
-// The running sums (in0) and squared weights (in1) as an average and the
-// frames it stands for.
-@compute @workgroup_size(8, 8)
-fn resolve(@builtin(global_invocation_id) g: vec3<u32>) {
-    if (g.x >= p.dims.x || g.y >= p.dims.y) {
-        return;
-    }
-    let q = vec2<i32>(g.xy);
-    let s = textureLoad(in0, q, 0);
-    let w2 = textureLoad(in1, q, 0).x;
-    textureStore(out_mid, q, vec4<f32>(s.xyz / s.w, s.w * s.w / w2));
-}
-
-@compute @workgroup_size(8, 8)
-fn plain(@builtin(global_invocation_id) g: vec3<u32>) {
-    if (g.x >= p.dims.x || g.y >= p.dims.y) {
-        return;
-    }
-    let q = vec2<i32>(g.xy);
-    textureStore(out_mid, q, vec4<f32>(textureLoad(in0, q, 0).xyz, 1.0));
-}
-
-// == atrous::TAPS, by tap number. Spelled out rather than as an array, which
-// one of the shader compilers cannot hand back from a function.
+// == atrous::TAPS, spelled out: one shader compiler cannot index an array here.
 fn tap(k: i32) -> f32 {
     let d = abs(k - 2);
     if (d == 0) {
@@ -126,92 +104,29 @@ fn tap(k: i32) -> f32 {
     return 1.0 / 16.0;
 }
 
-@compute @workgroup_size(8, 8)
-fn atrous_h(@builtin(global_invocation_id) g: vec3<u32>) {
-    if (g.x >= p.dims.x || g.y >= p.dims.y) {
-        return;
-    }
-    let dil = i32(p.pass_.x);
+fn smoothed(q: vec2<i32>, step: vec2<i32>) -> vec4<f32> {
     let s = pic();
-    let x = i32(g.x);
-    let y = i32(g.y);
     var acc = vec4<f32>(0.0);
     for (var k = 0; k < 5; k = k + 1) {
-        acc = acc + tap(k) * textureLoad(in0, vec2<i32>(mirror(x + (k - 2) * dil, s.x), y), 0);
+        let at = q + (k - 2) * i32(p.pass_.x) * step;
+        acc = acc + tap(k) * textureLoad(in0, vec2<i32>(mirror(at.x, s.x), mirror(at.y, s.y)), 0);
     }
-    textureStore(out_mid, vec2<i32>(g.xy), acc);
+    return acc;
+}
+
+// == atrous::level: one smoothing, across and then down.
+@compute @workgroup_size(8, 8)
+fn atrous_h(@builtin(global_invocation_id) g: vec3<u32>) {
+    if (g.x < p.dims.x && g.y < p.dims.y) {
+        let q = vec2<i32>(g.xy);
+        textureStore(out_mid, q, smoothed(q, vec2<i32>(1, 0)));
+    }
 }
 
 @compute @workgroup_size(8, 8)
 fn atrous_v(@builtin(global_invocation_id) g: vec3<u32>) {
-    if (g.x >= p.dims.x || g.y >= p.dims.y) {
-        return;
+    if (g.x < p.dims.x && g.y < p.dims.y) {
+        let q = vec2<i32>(g.xy);
+        textureStore(out_mid, q, smoothed(q, vec2<i32>(0, 1)));
     }
-    let dil = i32(p.pass_.x);
-    let s = pic();
-    let x = i32(g.x);
-    let y = i32(g.y);
-    var acc = vec4<f32>(0.0);
-    for (var k = 0; k < 5; k = k + 1) {
-        acc = acc + tap(k) * textureLoad(in0, vec2<i32>(x, mirror(y + (k - 2) * dil, s.y)), 0);
-    }
-    textureStore(out_mid, vec2<i32>(g.xy), acc);
-}
-
-var<workgroup> bands: array<vec3<f32>, 144>;
-
-// One band shrunk and added to the sum so far (spatial::shrink): the level
-// above (in0), the level below (in1), the average for the frames blended
-// (in2), the current frame for its luma (in3), the sum so far (in4).
-@compute @workgroup_size(8, 8)
-fn shrink(@builtin(global_invocation_id) g: vec3<u32>, @builtin(local_invocation_id) l: vec3<u32>,
-          @builtin(local_invocation_index) n: u32) {
-    let corner = vec2<i32>(g.xy) - vec2<i32>(l.xy) - 2;
-    for (var k = n; k < 144u; k = k + 64u) {
-        let at = corner + vec2<i32>(i32(k % 12u), i32(k / 12u));
-        bands[k] = ld(in0, at.x, at.y).xyz - ld(in1, at.x, at.y).xyz;
-    }
-    workgroupBarrier();
-    if (g.x >= p.dims.x || g.y >= p.dims.y) {
-        return;
-    }
-    let q = vec2<i32>(g.xy);
-    let band = p.pass_.y;
-    let blended = max(textureLoad(in2, q, 0).w, 1.0);
-    let luma = textureLoad(in3, q, 0).x;
-    var e = vec3<f32>(0.0);
-    for (var dy = 0u; dy < 5u; dy = dy + 1u) {
-        for (var dx = 0u; dx < 5u; dx = dx + 1u) {
-            if (dx == 2u && dy == 2u) {
-                continue;
-            }
-            let d = bands[(l.y + dy) * 12u + l.x + dx];
-            e = e + d * d;
-        }
-    }
-    e = e / 24.0;
-    let d = bands[(l.y + 2u) * 12u + l.x + 2u];
-    var r = vec3<f32>(0.0);
-    if ((p.pass_.w & 2u) == 0u) {
-        r = textureLoad(in4, q, 0).xyz;
-    }
-    for (var c = 0; c < 3; c = c + 1) {
-        var s = p.sig.y * p.cband[band];
-        var amount = p.fin.y * p.bamt[band];
-        if (c == 0) {
-            s = p.sig.x * tone_at(luma) * p.lband[band];
-            amount = p.fin.x * p.bamt[band];
-        }
-        let v = s * s / blended;
-        var gain = max(1.0 - v / (e[c] + 1e-12), 0.0);
-        if (band < 2u && v > 0.0) {
-            gain = gain + p.fin.z * (1.0 - gain) * clamp(e[c] / v - 1.0, 0.0, 1.0);
-        }
-        var dv = d[c] * (1.0 - amount * (1.0 - gain));
-        if (band < 2u && c == 0) {
-            dv = dv * (1.0 + p.fin.w * 0.5 * gain);
-        }
-        r[c] = r[c] + dv;
-    }
-    textureStore(out_mid, q, vec4<f32>(r, 0.0));
 }

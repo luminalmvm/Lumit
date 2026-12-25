@@ -78,22 +78,26 @@ class KeyStretch {
   /// every other gesture.
   final Map<String, double>? fan;
 
+  final double? near;
+
   const KeyStretch({
     required this.keys,
     required this.anchor,
     required this.from,
     required this.to,
   })  : shift = 0,
+        near = null,
         fan = null;
 
-  const KeyStretch.shift({required this.keys, required double by})
+  const KeyStretch.shift({required this.keys, required double by, this.near})
       : anchor = 0,
         from = 0,
         to = 0,
         shift = by,
         fan = null;
 
-  const KeyStretch.fan({required this.keys, required Map<String, double> byRow})
+  const KeyStretch.fan(
+      {required this.keys, required Map<String, double> byRow, this.near})
       : anchor = 0,
         from = 0,
         to = 0,

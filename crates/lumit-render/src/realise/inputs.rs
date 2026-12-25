@@ -23,24 +23,40 @@ impl Realiser<'_> {
         h: u32,
         format: lumit_media::decode::PixelFormat,
         colour_space: &Option<String>,
+        premultiply: bool,
     ) -> wgpu::Texture {
         use lumit_media::decode::PixelFormat;
         let ocio = self.input_transform(colour_space);
         match format {
             PixelFormat::LinearF32 => {
                 let src = self.engine.upload_float_frame(&self.ctx, rgba, w, h);
-                if ocio.is_none() {
-                    return src;
+                match ocio {
+                    None if premultiply => self.fx.premultiply(&self.ctx, &src),
+                    None => src,
+                    _ if premultiply => self
+                        .engine
+                        .linearise_premultiplied(&self.ctx, &src, ocio, false),
+                    _ => self
+                        .engine
+                        .linearise_into(&self.ctx, &src, ocio, src.format()),
                 }
-                self.engine
-                    .linearise_into(&self.ctx, &src, ocio, src.format())
             }
             PixelFormat::Srgb8 => {
                 let src = self.engine.upload_srgb8(&self.ctx, rgba, w, h);
+                if premultiply {
+                    return self
+                        .engine
+                        .linearise_premultiplied(&self.ctx, &src, ocio, false);
+                }
                 self.engine.linearise_through(&self.ctx, &src, ocio)
             }
             PixelFormat::Srgb16 => {
                 let src = self.engine.upload_srgb16(&self.ctx, rgba, w, h);
+                if premultiply {
+                    return self
+                        .engine
+                        .linearise_premultiplied(&self.ctx, &src, ocio, true);
+                }
                 self.engine.linearise_codes(&self.ctx, &src, ocio)
             }
         }
@@ -469,7 +485,8 @@ impl Realiser<'_> {
                     // a background plate is a picture like any other, and it is
                     // read as what it is rather than as what the layer reading
                     // it happens to be.
-                    self.kept_input(&d.rgba, (d.tex_w, d.tex_h), d.format, &d.colour_space)
+                    let size = (d.tex_w, d.tex_h);
+                    self.kept_input(&d.rgba, size, d.format, &d.colour_space, !d.fx.is_empty())
                 };
                 // The size it came out at. A comp is realised at the render
                 // scale, so in a zoomed-out Viewer it is smaller than `d.tex_w`.
@@ -477,11 +494,6 @@ impl Realiser<'_> {
                 let linear = if d.fx.is_empty() {
                     linear
                 } else {
-                    let linear = if d.nested.is_some() {
-                        linear
-                    } else {
-                        self.fx.premultiply(&self.ctx, &linear)
-                    };
                     let tables = self.load_tables(&d.colour_tables);
                     // The referenced layer's **own** baked pictures. Without
                     // these its stack ran with every carriage empty, so a Roto

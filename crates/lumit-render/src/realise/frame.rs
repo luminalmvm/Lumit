@@ -2,6 +2,7 @@
 
 use super::Realiser;
 use crate::draw::{CompLayerDraw, DrawSource};
+use lumit_gpu::fx::temporal::ECHOES_A_PASS;
 
 impl Realiser<'_> {
     /// Reserve this frame's video memory and open its command batch, stepping
@@ -157,10 +158,15 @@ impl Realiser<'_> {
             .max()
             .unwrap_or(0)
             .saturating_add(held(l.flow_below.len(), picture));
+        let most = if one_by_one {
+            ECHOES_A_PASS
+        } else {
+            usize::MAX
+        };
         let decoded = l
             .neighbours
             .iter()
-            .take(at_once(usize::MAX))
+            .take(most)
             .map(|(_, _, nw, nh)| lumit_gpu::texture_bytes(self.ctx.working(), *nw, *nh))
             .sum::<u64>();
         let shutter = l.accumulation_below.as_ref().map_or(0, |ab| {

@@ -121,8 +121,8 @@ fn want_of(
     let wide = |v: u32| i32::try_from(v).unwrap_or(i32::MAX);
     let (width, height) =
         crate::decode::scaled_size(wide(size.0), wide(size.1), target_width, it.pixel_aspect);
-    // Half a frame in, so the page lands inside the frame and not on its edge.
-    let ticks = entry.pts as f64 + index.median_delta as f64 / 2.0;
+    // An eighth of a frame in: inside it, and inside one far shorter than most.
+    let ticks = entry.pts as f64 + index.median_delta as f64 / 8.0;
     Some(Want {
         raw,
         width: u32::try_from(width).unwrap_or(0),

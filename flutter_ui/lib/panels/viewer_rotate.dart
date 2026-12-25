@@ -39,7 +39,7 @@ import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
 import '../state/comp_time.dart'
-    show sampledOrientation, sampledScalar, timeOfFrame;
+    show sampledOrientation, sampledScalar;
 import '../state/staged_edit.dart';
 import '../state/tools.dart' show GizmoAxes, RotateSets;
 import '../theme/materials.dart' show Materials;
@@ -51,6 +51,7 @@ import 'viewer_anchor.dart' show constrainToAxis;
 import 'viewer_gizmo.dart';
 import 'viewer_gizmo_3d.dart';
 import 'viewer_tool_cursor.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 
 /// How wide the drawn pointer's arc is, in radians: shallow when the pointer is
 /// out along an edge, tight when it is out towards a corner.
@@ -415,7 +416,6 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
   }
 
   void _write(List<(LayerBox, double)> turned) {
-    final frame = widget.uiState.playheadFrame.value;
     asOneUndoStep(
       turned.length > 1
           ? Provider.of<LumitState>(context, listen: false).project
@@ -428,8 +428,8 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
               value: scalarWithValueAt(
                   box.transform?.rotation ?? BridgeScalar.static_(degrees),
                   degrees,
-                  widget.comp,
-                  frame),
+                  onClock(widget.comp, box.layer),
+                  widget.uiState.playheadFrame.value),
             );
           } catch (_) {
             // A layer deleted mid-drag. The rest still turn.
@@ -624,7 +624,6 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
   }
 
   bool _write3d(Map<UuidValue, _Turn> turned) {
-    final frame = widget.uiState.playheadFrame.value;
     var landed = false;
     asOneUndoStep(
       turned.length > 1
@@ -649,7 +648,8 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
             final scalar = scalarOf(tf, prop);
             if (scalar == null) continue;
             props.add(prop);
-            values.add(scalarWithValueAt(scalar, now, widget.comp, frame));
+            values.add(scalarWithValueAt(scalar, now, onClock(widget.comp, box.layer),
+                widget.uiState.playheadFrame.value));
           }
           if (props.isEmpty) continue;
           try {
@@ -692,10 +692,10 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
   Vec3 _orientationOf(LayerBox box) {
     final d = box.transform?.depth;
     if (d == null) return (0, 0, 0);
-    final time = timeOfFrame(widget.comp, widget.uiState.playheadFrame.value);
+    final time = widget.uiState.timeOn(box.layer, widget.comp);
     double read(BridgeScalar s) => switch (s) {
           BridgeScalar_Static(:final field0) => field0,
-          _ => sampledScalar(s, time),
+          _ => sampledScalar(s, time, on: box.layer),
         };
     return sampledOrientation(
             d.orientationX, d.orientationY, d.orientationZ, time) ??

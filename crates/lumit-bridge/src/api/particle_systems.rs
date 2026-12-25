@@ -47,7 +47,7 @@ impl LayerReference {
         lumit_core::fx::particle_presets::fit(text, &mut fresh, (comp.width, comp.height), own);
         let at = comp
             .frame_rate
-            .time_of_frame(at_frame.max(0))
+            .time_of_frame(lumit_core::group::retime::shown_frame(&comp, layer.id, at_frame).max(0))
             .and_then(|t| t.delta(layer.start_offset))
             .map_err(|_| BridgeError::InvalidTime)?;
         let first = lumit_core::preset::first_key_time(&fresh);
@@ -141,11 +141,13 @@ impl LayerReference {
 
     #[frb(sync)]
     pub fn get_model_box_owners(&self, at_frame: i64) -> Result<Vec<Uuid>, BridgeError> {
+        let doc = self.snapshot()?;
+        let frame = self.own_frame(&doc, at_frame);
         Ok(lumit_render::sim::phys_box::owners(
-            &self.snapshot()?,
+            &doc,
             self.comp_id,
             self.layer_id,
-            at_frame,
+            frame,
         ))
     }
 }

@@ -53,6 +53,7 @@ impl GpuEffect for Dof {
                 roundness: d.roundness,
                 rim: d.rim,
                 aspect_scale: d.aspect_scale,
+                reach: lumit_core::fx::cpu::dof_reach(&d),
                 threshold: d.threshold,
                 bokeh_power: d.bokeh_power,
                 repeat_edge: d.repeat_edge,

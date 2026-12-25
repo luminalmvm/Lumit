@@ -49,6 +49,9 @@ pub(super) struct Sampled {
     pub(super) rays_light: Kernel,
     pub(super) rays_gather: Kernel,
     pub(super) rays_combine: Kernel,
+    flow_in_half_floats: Kernel,
+    pub(super) motion_blur: Kernel,
+    pub(super) datamosh: Kernel,
 }
 
 fn entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
@@ -99,6 +102,9 @@ pub(super) fn build(ctx: &GpuContext) {
         &fx.rays_light,
         &fx.rays_gather,
         &fx.rays_combine,
+        &fx.flow_in_half_floats,
+        &fx.motion_blur,
+        &fx.datamosh,
     ] {
         std::sync::LazyLock::force(&kernel.pipeline);
     }
@@ -157,8 +163,8 @@ impl Sampled {
             Kernel {
                 aside: to_aside,
                 fills: match name {
-                    "streak" | "radial_blur" | "vector_blur" => Fills::Src,
-                    "lr_combine" => Fills::Orig,
+                    "streak" | "radial_blur" | "vector_blur" | "motion_blur" => Fills::Src,
+                    "lr_combine" | "flow_in_half_floats" | "datamosh" => Fills::Orig,
                     "mosaic_rows" | "mosaic_cells" => Fills::Part,
                     _ => Fills::Dst,
                 },
@@ -189,6 +195,9 @@ impl Sampled {
         let radial = include_str!("../fx_radialblur.wgsl");
         let vector = include_str!("../fx_vecblur.wgsl");
         let mosaic = include_str!("../fx_mosaic.wgsl");
+        let half_flow = include_str!("../fx_half_flow.wgsl");
+        let motion_blur = include_str!("../fx_motionblur.wgsl");
+        let datamosh = include_str!("../fx_datamosh.wgsl");
         let rays = concat!(
             include_str!("../fx_blend_core.wgsl"),
             include_str!("../fx_light_rays.wgsl")
@@ -219,13 +228,11 @@ impl Sampled {
             rays_light: kernel(rays, "lr_light", false),
             rays_gather: kernel(rays, "lr_gather", false),
             rays_combine: kernel(rays, "lr_combine", false),
+            flow_in_half_floats: kernel(half_flow, "flow_in_half_floats", true),
+            motion_blur: kernel(motion_blur, "motion_blur", false),
+            datamosh: kernel(datamosh, "datamosh", false),
             layouts,
-            sampler: ctx.device.create_sampler(&wgpu::SamplerDescriptor {
-                label: Some("fx-sampled"),
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Linear,
-                ..Default::default()
-            }),
+            sampler: super::engine::between_texels(ctx),
             aside,
         }
     }
@@ -258,6 +265,19 @@ impl Sampled {
         }
         let groups = [w.div_ceil(8), h.div_ceil(8)];
         self.run_over(ctx, kernel, from, dst, params, groups);
+    }
+
+    pub(super) fn half_flow(
+        &self,
+        ctx: &GpuContext,
+        flow: &wgpu::Texture,
+        any_picture: &wgpu::Texture,
+    ) -> wgpu::Texture {
+        let (w, h) = (flow.width(), flow.height());
+        let out = super::work_texture_as(ctx, w, h, self.aside, "fx-half-flow");
+        let from = [any_picture, flow, any_picture];
+        self.run(ctx, &self.flow_in_half_floats, from, &out, &[0; 16]);
+        out
     }
 
     pub(super) fn run_over(

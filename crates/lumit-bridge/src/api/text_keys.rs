@@ -167,7 +167,11 @@ impl LayerReference {
         };
         let lt = comp
             .frame_rate
-            .time_of_frame(frame)
+            .time_of_frame(lumit_core::group::retime::shown_frame(
+                comp,
+                self.layer_id,
+                frame,
+            ))
             .ok()
             .and_then(|t| t.0.checked_sub(layer.start_offset.0).ok())
             .ok_or(BridgeError::InvalidTime)?;
@@ -248,12 +252,12 @@ impl LayerReference {
         let LayerKind::Text { document } = &layer.kind else {
             return Err(BridgeError::NotText);
         };
-        let comp_time = comp
-            .frame_rate
-            .time_of_frame(frame)
-            .map_err(|_| BridgeError::InvalidTime)?
-            .0
-            .to_f64();
+        let clocks = lumit_core::group::retime::GroupClocks::new(comp);
+        let comp_time =
+            lumit_core::group::retime::moment_shown(comp, &clocks, self.layer_id, frame)
+                .ok_or(BridgeError::InvalidTime)?
+                .0
+                .to_f64();
         let context = lumit_core::expression::ExpressionContext {
             document: doc.clone(),
             comp: Some(self.comp_id),

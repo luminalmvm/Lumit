@@ -731,10 +731,6 @@ impl ProjectReference {
     /// composition for each id, in the order asked.
     ///
     /// Not `#[frb(sync)]`: it reads a whole file and looks for its footage.
-    // ponytail: what a layer had worked out, a track, a roto matte, a depth
-    // pass, is filed in memory under ids that are new here, as it is for a
-    // duplicated layer. It is read back when the project is next opened. Warm
-    // those stores here if that wait shows.
     pub fn bring_comps(
         &self,
         path: String,

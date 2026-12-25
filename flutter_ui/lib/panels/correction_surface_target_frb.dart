@@ -10,6 +10,7 @@
 
 import 'dart:ui' show Offset;
 
+import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/surface.dart';
 import 'package:uuid/uuid.dart';
@@ -24,6 +25,7 @@ import 'effect_param_row_frb.dart' show EffectStackEditor, defaultEffectValue;
 import 'grade_actions.dart';
 import 'grade_wheel.dart' show wheelChroma, wheelMaster, wheelRgb;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'viewer_grade.dart' show onGradeClock;
 
 /// Rows a node's structure hangs on, which Reset node leaves alone.
 const Set<String> _structure = {'space', 'combine'};
@@ -104,14 +106,19 @@ class CorrectionSurfaceTarget implements GradeSurfaceTarget {
     }
   }
 
-  double _read(BridgeScalar s) => switch (_ui.selectedComp) {
+  CompositionReference? get _clocked => switch (_ui.selectedComp) {
+        final comp? => onGradeClock(_ui, comp, _ui.gradeShot.value),
+        null => null,
+      };
+
+  double _read(BridgeScalar s) => switch (_clocked) {
         final comp? =>
           sampledScalar(s, timeOfFrame(comp, _ui.playheadFrame.value)),
         null => 0,
       };
 
   /// [s] holding [v] at the playhead: a key there for an animated row.
-  BridgeScalar _put(BridgeScalar s, double v) => switch (_ui.selectedComp) {
+  BridgeScalar _put(BridgeScalar s, double v) => switch (_clocked) {
         final comp? => scalarWithValueAt(s, v, comp, _ui.playheadFrame.value),
         null => BridgeScalar.static_(v),
       };

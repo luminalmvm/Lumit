@@ -4,34 +4,8 @@ use std::sync::Arc;
 use crate::audio::{AudioBuffer, AudioReader};
 use crate::MediaError;
 
-fn at_rate(from: u32, samples: Arc<[f32]>, rate: u32) -> Arc<[f32]> {
-    if from == rate || from == 0 || rate == 0 {
-        return samples;
-    }
-    let frames = samples.len() / 2;
-    let out_frames = (frames as u64 * u64::from(rate) / u64::from(from)) as usize;
-    let step = f64::from(from) / f64::from(rate);
-    let sample = |frame: usize, channel: usize| {
-        samples
-            .get(frame.min(frames.saturating_sub(1)) * 2 + channel)
-            .copied()
-            .unwrap_or(0.0)
-    };
-    let mut out = Vec::with_capacity(out_frames * 2);
-    for i in 0..out_frames {
-        let x = i as f64 * step;
-        let (a, t) = (x as usize, x.fract() as f32);
-        for channel in 0..2 {
-            let (s0, s1) = (sample(a, channel), sample(a + 1, channel));
-            out.push(s0 + (s1 - s0) * t);
-        }
-    }
-    out.into()
-}
-
 fn sound_at(path: &Path, stream: u32, rate: u32) -> Result<Arc<[f32]>, MediaError> {
-    let (from, samples) = super::sound(path, stream).ok_or(MediaError::NoStreams)?;
-    Ok(at_rate(from, samples, rate))
+    super::sound_at(path, stream, rate).ok_or(MediaError::NoStreams)
 }
 
 pub(crate) fn decode_all(path: &Path, target_rate: u32) -> Result<AudioBuffer, MediaError> {

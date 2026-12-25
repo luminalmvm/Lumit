@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+pub mod clock_table;
 pub mod order;
 pub mod retime;
 

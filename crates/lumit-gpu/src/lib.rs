@@ -218,7 +218,7 @@ pub struct GpuContext {
     /// that falls behind.
     frames_in_flight: pacing::Behind,
     /// Every submission to this device not yet waited for, shared with every
-    /// handle: see [`pacing::SUBMITS_IN_FLIGHT`].
+    /// handle: see [`pacing::submits_in_flight`].
     submitted: pacing::Behind,
     /// Frames that can never fit the budget, shared with every handle.
     over_budget: std::sync::Arc<frame_budget::Gate>,
@@ -584,6 +584,12 @@ pub struct ColourEngine {
     /// a pipeline set per multisample count, and the same lazy map.
     linearise: std::sync::Mutex<
         std::collections::HashMap<wgpu::TextureFormat, std::sync::Arc<LinearisePair>>,
+    >,
+    premultiplied: std::sync::Mutex<
+        std::collections::HashMap<
+            (wgpu::TextureFormat, &'static str),
+            std::sync::Arc<wgpu::RenderPipeline>,
+        >,
     >,
     /// What [`Self::linearise`] is built from, kept so a format nobody has
     /// asked for yet can still be built later.

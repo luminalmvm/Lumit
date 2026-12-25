@@ -21,6 +21,10 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart' show LayerReference;
 import 'package:uuid/uuid.dart';
 
+import 'group_clock.dart';
+
+export 'group_clock.dart' show onClock, onGroupClock, clockOf;
+
 /// Frame → comp time, per composition. Keyed by the reference itself, which
 /// compares by project and comp id, so two panels holding their own handle to
 /// the same comp share one set of answers.
@@ -50,6 +54,7 @@ const _page = 1 << _pageBits;
 /// seconds of 60 fps scrubbing instead of one per frame, and it is the same
 /// arithmetic the engine was doing either way (§4.5).
 BridgeRational timeOfFrame(CompositionReference comp, int frame) {
+  if (comp is ClockedComp) return comp.timeOfFrame(frame: frame);
   final times = _times[comp] ??= {};
   final held = times[frame];
   if (held != null) return held;
@@ -79,10 +84,17 @@ final _frames = <CompositionReference, Map<BridgeRational, int>>{};
 /// count as different questions here, so the worst a mismatch costs is a call
 /// that would have happened anyway.
 int frameAtTime(CompositionReference comp, BridgeRational time) {
+  if (comp is ClockedComp) return comp.frameAtTime(time: time);
   final frames = _frames[comp] ??= {};
   if (frames.length >= _maxPerComp) frames.clear();
   return frames[time] ??= comp.frameAtTime(time: time);
 }
+
+Iterable<int> framesShowing(CompositionReference comp, BridgeRational time,
+        {int? besides}) =>
+    comp is ClockedComp
+        ? comp.framesShowing(time, besides: besides)
+        : [frameAtTime(comp, time)];
 
 /// A comp's markers, remembered until the document changes.
 ///
@@ -98,7 +110,7 @@ final _markers = <CompositionReference, List<BridgeMarker>>{};
 /// paint. Anything that *writes* markers must go through [writeMarkers], which
 /// is what keeps this honest.
 List<BridgeMarker> markersOf(CompositionReference comp) =>
-    _markers[comp] ??= comp.getMarkers();
+    _markers[flatComp(comp)] ??= comp.getMarkers();
 
 /// Replace a comp's whole marker list and forget the remembered copy.
 ///
@@ -108,7 +120,7 @@ List<BridgeMarker> markersOf(CompositionReference comp) =>
 /// marker springing back after you drag it.
 void writeMarkers(CompositionReference comp, List<BridgeMarker> markers) {
   comp.setMarkers(markers: markers);
-  _markers.remove(comp);
+  _markers.remove(flatComp(comp));
 }
 
 /// A comp's confirmed beat grid, remembered until the document
@@ -120,6 +132,7 @@ final _beatGrids = <CompositionReference, BridgeBeatGrid?>{};
 /// The comp's beat grid, from memory when it is there. Prefer this to
 /// `comp.getBeatGrid()` anywhere that runs during a build or a paint.
 BridgeBeatGrid? beatGridOf(CompositionReference comp) {
+  comp = flatComp(comp);
   if (_beatGrids.containsKey(comp)) return _beatGrids[comp];
   BridgeBeatGrid? grid;
   try {
@@ -169,7 +182,11 @@ BridgeRational? _hotTime;
 /// Prefer this to `sampleScalar` anywhere a row shows the value under the
 /// playhead. `sampleScalarWithContext` is a different question — an expression
 /// needs the layer it runs on — and stays as it is.
-double sampledScalar(BridgeScalar scalar, BridgeRational time) {
+double sampledScalar(BridgeScalar scalar, BridgeRational time,
+    {LayerReference? on}) {
+  if (on != null && scalar is BridgeScalar_Expression) {
+    return sampledExpression(scalar, time, on, _expressionRevision);
+  }
   if (_scalarSamples.length >= 8192) _scalarSamples.clear();
   final held = _scalarSamples[(scalar, time)];
   if (held == null) _sampleHot(time, scalar: scalar);
@@ -286,9 +303,11 @@ void clearCompTimeCache({bool rate = true}) {
     _times.clear();
     _frames.clear();
   }
+  clearGroupClocks();
   _markers.clear();
   _beatGrids.clear();
   _scalarSamples.clear();
+  _expressionSamples.clear();
   _orientationSamples.clear();
   // [_hot] deliberately survives: it is not an answer that can go stale, only
   // the list of curves something drew last. Emptying it would cost the next
@@ -299,8 +318,7 @@ void clearCompTimeCache({bool rate = true}) {
 List<double> sampledColour(
     BridgeColour colour, BridgeRational time, LayerReference layer) {
   final channels = [colour.r, colour.g, colour.b, colour.a];
-  if (!channels.any((s) => s is BridgeScalar_Keyframed) ||
-      channels.any((s) => s is BridgeScalar_Expression)) {
+  if (channels.every((s) => s is BridgeScalar_Static)) {
     return [for (final s in channels) sampledScalar(s, time)];
   }
   return sampleColourWithContext(

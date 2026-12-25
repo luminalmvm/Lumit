@@ -48,6 +48,8 @@ import 'package:lumit_flutter/panels/viewer_tool_cursor.dart'
     show DrawnPointerRegion;
 import 'package:lumit_flutter/panels/viewer_zoom.dart';
 import 'package:lumit_flutter/state/dropper.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
+import 'package:lumit_flutter/state/motion_paths.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:lumit_flutter/state/settings.dart';
 import 'package:lumit_flutter/state/viewer_view.dart';
@@ -1369,6 +1371,59 @@ void main() {
       final undone = p.layer.getTransform().positionX as BridgeScalar_Keyframed;
       expect(undone.field0[1].value, 400,
           reason: 'one undo puts the whole drag back');
+    });
+
+    testWidgets('a motion path in a slowed group follows the ruler',
+        (tester) async {
+      final p = withLayer();
+      const linear = BridgeSideInterp.linear();
+      BridgeScalar keyed(List<(int, double)> keys) => BridgeScalar.keyframed([
+            for (final (frame, value) in keys)
+              BridgeKeyframe(
+                  time: p.comp.timeOfFrame(frame: frame),
+                  value: value,
+                  interpIn: linear,
+                  interpOut: linear),
+          ]);
+      p.layer.setTransforms(props: [
+        BridgeTransformProp.positionX,
+        BridgeTransformProp.positionY,
+      ], values: [
+        keyed([(0, 300), (20, 900), (60, 1500)]),
+        keyed([(0, 300), (20, 800), (60, 300)]),
+      ]);
+      p.layer.setCurvedPath(curved: true);
+      final group = p.comp.createLayerGroup(name: 'Slow');
+      p.comp.moveGroupEntries(
+          entries: [p.layer.internallayerId],
+          target: group,
+          drop: BridgeGroupDrop.inside);
+      p.comp.setGroupRetime(
+          group: group, enabled: true, value: keyed([(0, 0), (120, 1)]));
+      clearGroupClocks();
+      p.uiState.model.refresh();
+      p.uiState.playheadFrame.value = 30;
+      await mount(tester, p);
+      await tester.pumpAndSettle();
+      final own = ownFrameOf(p.layer, 30);
+      expect(own, lessThan(20));
+
+      final gizmo = find.byKey(const ValueKey('viewer-gizmo'));
+      final box = ((tester.widget<CustomPaint>(gizmo).painter as dynamic)
+              .motionPaths as List<LayerBox>)
+          .single;
+      final (x, y, _) = motionPointAt(box.motionPath!, own)!;
+      expect(Offset(box.map.px, box.map.py), offsetMoreOrLessEquals(Offset(x, y)));
+
+      await tester.tapAt(
+          tester.getTopLeft(gizmo) + motionKeyScreen(box, box.motionPath!.keys[1]),
+          buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Go to keyframe'));
+      await tester.pumpAndSettle();
+      expect(p.uiState.playheadFrame.value, compFrameOf(p.layer, 20));
+      expect(p.uiState.playheadFrame.value, greaterThan(20));
+      clearGroupClocks();
     });
 
     testWidgets('an eased path\'s keys and handles drag with a drawing tool',

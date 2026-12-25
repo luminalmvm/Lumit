@@ -759,13 +759,18 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
             [255, 0, 0],
             "a phase of zero is red",
         );
+        let enc = lumit_core::pixels::srgb_encode;
+        near(
+            render(&[zero.clone(), ("modify", EffectValue::Choice(1))]),
+            [enc(0.6), enc(0.25), enc(0.25)],
+            "Modify Hue turns the plate red",
+        );
         let turned = ("phase_shift", EffectValue::Float(Property::fixed(120.0)));
         near(
             render(&[zero, turned]),
             [0, 0, 255],
             "a third of a turn on, anticlockwise, is blue",
         );
-        let enc = lumit_core::pixels::srgb_encode;
         let plate = [enc(0.25), enc(0.4), enc(0.6)];
         near(
             render(&[("modify", EffectValue::Choice(10))]),

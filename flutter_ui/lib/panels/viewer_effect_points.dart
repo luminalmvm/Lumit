@@ -22,6 +22,7 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:uuid/uuid.dart';
@@ -257,14 +258,15 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
     final frame = _ui.playheadFrame.value;
     if (m.ramp case final ramp?) {
       try {
-        writeRampPoint(m.layer, ramp, to, widget.comp, frame);
+        writeRampPoint(
+            m.layer, ramp, to, onClock(widget.comp, m.layer), frame);
       } catch (_) {
         return;
       }
     } else {
       _editor.writeAll(m.layer, m.effect, {
-        m.x: _value(m.xWas, to.dx, frame),
-        m.y: _value(m.yWas, to.dy, frame),
+        m.x: _value(m, m.xWas, to.dx, frame),
+        m.y: _value(m, m.yWas, to.dy, frame),
       });
     }
     widget.onChanged();
@@ -344,8 +346,8 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
     _cancel();
     if (m.locked || _wired(m)) return;
     final frame = _ui.playheadFrame.value;
-    final x = scalarValueAt(m.xWas, widget.comp, frame);
-    final y = scalarValueAt(m.yWas, widget.comp, frame);
+    final x = scalarValueAt(m.xWas, onClock(widget.comp, m.layer), frame);
+    final y = scalarValueAt(m.yWas, onClock(widget.comp, m.layer), frame);
     if (x == null || y == null) return;
     _escape.begin(_drop);
     setState(() {
@@ -393,21 +395,23 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
     if (m.ramp case final ramp?) {
       _ramps.tick(
           ProjectReference(internalid: m.layer.internalprojectId),
-          () => writeRampPoint(m.layer, ramp, to, widget.comp, frame));
+          () => writeRampPoint(
+            m.layer, ramp, to, onClock(widget.comp, m.layer), frame));
       return;
     }
     for (final (id, was, v) in [(m.x, m.xWas, to.dx), (m.y, m.yWas, to.dy)]) {
-      _editor.live(widget.comp, m.layer, m.effect, id, _value(was, v, frame),
+      _editor.live(widget.comp, m.layer, m.effect, id, _value(m, was, v, frame),
           frame: frame, scale: _ui.viewerScale);
     }
   }
 
   /// A keyed half takes a key at the playhead and a still one stays still,
   /// the rule a typed value and a pick both follow.
-  BridgeEffectValue _value(BridgeScalar? was, double v, int frame) =>
+  BridgeEffectValue _value(
+          _Mark m, BridgeScalar? was, double v, int frame) =>
       BridgeEffectValue.float(was == null
           ? BridgeScalar.static_(v)
-          : scalarWithValueAt(was, v, widget.comp, frame));
+          : scalarWithValueAt(was, v, onClock(widget.comp, m.layer), frame));
 
   void _end() {
     _escape.end();
@@ -441,16 +445,17 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
     if (picked.isEmpty && rows.isEmpty) return const [];
     final owner = _ui.selectedEffectsLayer?.internallayerId;
     final staged = EffectStackEditor.staging.value;
-    final frame = _ui.playheadFrame.value;
     late final boxes = {for (final b in widget.boxes()) b.id: b};
     final out = <_Mark>[];
     for (final entry in _ui.model.layers) {
       final layerId = entry.layer.internallayerId;
+      final comp = onClock(widget.comp, entry.layer);
+      final frame = _ui.playheadFrame.value;
       if (entry.info.kind == BridgeLayerKind.shape) {
         final ramps = pickedRamps(entry.info.shapeContents, '$layerId', rows);
         if (ramps.isNotEmpty) {
           if (boxes[layerId] case final box? when !box.bounds.isEmpty) {
-            _rampMarks(out, entry, box, ramps, frame);
+            _rampMarks(out, entry, box, ramps, comp, frame);
           }
         }
       }
@@ -493,10 +498,10 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
           double? at(String id) {
             final s = scalar(staged[(fx.id, id)]) ?? held(id);
             return s is BridgeScalar_Expression
-                ? sampledExpression(s, timeOfFrame(widget.comp, frame),
+                ? sampledExpression(s, timeOfFrame(comp, frame),
                     entry.layer, _ui.model.heldRevision,
                     row: BridgeExpressionRow.effect(effect: fx.id, param: id))
-                : scalarValueAt(s, widget.comp, frame);
+                : scalarValueAt(s, comp, frame);
           }
 
           final x = at(pair.x), y = at(pair.y);
@@ -536,6 +541,7 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
       BridgeLayerEntry entry,
       LayerBox box,
       List<(BridgeShapeItem, RampPoint, RampPoint)> ramps,
+      CompositionReference comp,
       int frame) {
     final layer = '${entry.layer.internallayerId}';
     for (final (item, start, end) in ramps) {
@@ -545,8 +551,8 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
         final y = shapeScalarOf(item, point.y);
         final to = _held?.key == key ? _to : null;
         final p = (to ??
-                Offset(rampValueAt(x, widget.comp, frame),
-                    rampValueAt(y, widget.comp, frame))) -
+                Offset(rampValueAt(x, entry.layer, comp, frame),
+                    rampValueAt(y, entry.layer, comp, frame))) -
             box.artOrigin;
         if (!box.map.inFront(p.dx, p.dy)) continue;
         out.add(_Mark(

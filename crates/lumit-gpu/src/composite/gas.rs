@@ -2,7 +2,7 @@ use super::gas_soft::{Front, Soft};
 use super::{CompositeLayer, Compositor, Cut, LayerUniform, PipelineSet, Region, PIECE_CORNERS};
 use crate::fx::cloud::{shader_source, Gas};
 use crate::mesh::ModelPicture;
-use crate::pace::{tiles, Pace};
+use crate::pace::{sent, tiles, Pace};
 use crate::{GpuContext, OwnShaders};
 use glam::Mat4;
 use std::collections::HashMap;
@@ -37,7 +37,7 @@ pub(super) struct Gases {
 impl Default for Gases {
     fn default() -> Self {
         Self {
-            pace: Pace::starting_at(1 << 12),
+            pace: Pace::patchy(1 << 12),
             modules: Default::default(),
             soft: OnceLock::default(),
             sets: Mutex::default(),
@@ -78,6 +78,7 @@ impl Paced<'_> {
 impl Compositor {
     pub(super) fn gas_tiles(
         &self,
+        ctx: &GpuContext,
         size: (u32, u32),
         gas: Option<&Gas>,
         marches: usize,
@@ -85,8 +86,10 @@ impl Compositor {
         if gas.is_none_or(|g| g.ahead()) || marches == 0 {
             return vec![[0, 0, size.0, size.1]];
         }
-        let each = self.gases.pace.units().min(MOST_IN_ONE);
-        tiles(size, (each / marches as u64).max(256))
+        tiles(
+            size,
+            self.gases.pace.each(ctx.unified_memory, marches as u64),
+        )
     }
 
     pub(super) fn gas_soft(&self, ctx: &GpuContext, gas: &Gas) -> &Soft {
@@ -372,10 +375,16 @@ impl Compositor {
             let wide = (room / u64::from(tall)).max(16).min(u64::from(w - x)) as u32;
             let first = std::mem::take(&mut fresh);
             run.timed(ctx, u64::from(wide) * u64::from(tall) * marches, || {
-                let mut encoder = ctx.encoder("composite-gas-base");
-                let mut pass = paced.pass(&mut encoder, first);
-                pass.set_scissor_rect(left + x, top + y, wide, tall);
-                draw(&mut pass);
+                let jobs = sent((wide, tall), ctx.unified_memory, marches);
+                for (k, [ax, ay, w, h]) in jobs.into_iter().enumerate() {
+                    let mut encoder = ctx.encoder("composite-gas-base");
+                    let mut pass = paced.pass(&mut encoder, first && k == 0);
+                    pass.set_scissor_rect(left + x + ax, top + y + ay, w, h);
+                    draw(&mut pass);
+                    drop(pass);
+                    drop(encoder);
+                    ctx.flush();
+                }
             });
             x += wide;
             if x >= w {

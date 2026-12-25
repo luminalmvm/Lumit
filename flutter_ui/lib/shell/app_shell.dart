@@ -11,8 +11,8 @@ import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/panels/control_rows.dart' show addToControlsRow;
 import 'package:lumit_flutter/panels/grade_actions.dart' show runGradeAction;
 import 'package:lumit_flutter/panels/grade_clipboard.dart' show copyGrade, pasteGrade;
-import 'package:lumit_flutter/panels/graph_channels.dart' show keyHeldFrame;
-import 'package:lumit_flutter/panels/layer_fold_frb.dart' show layerKeys;
+import 'package:lumit_flutter/panels/layer_fold_frb.dart'
+    show laneKeyFrames, layerKeys;
 import 'package:lumit_flutter/panels/noise_actions.dart'
     show learnSelectedNoise, toggleRemovedOnly;
 import 'package:lumit_flutter/panels/panels_frb.dart';
@@ -60,6 +60,7 @@ import 'package:lumit_flutter/shell/splash.dart';
 import 'package:lumit_flutter/shell/activity.dart';
 import 'package:lumit_flutter/shell/tool_bar_frb.dart';
 import 'package:lumit_flutter/shell/tour_frb.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/theme/style_sheet.dart';
 import 'package:lumit_flutter/shell/unsaved_changes_frb.dart';
 import 'package:lumit_flutter/shell/vector_export_frb.dart';
@@ -978,13 +979,14 @@ class _LumitAppViewState extends State<LumitAppView> {
                         entry.info.flow ? entry.layer.getFlowParams() : null,
                     volumeDb: entry.info.volumeDb,
                   ))
-                    keyHeldFrame(key, ui.model.fps),
+                    for (final at in laneKeyFrames([key], ui.model.fps,
+                        onClock(compOfLayer(entry.layer), entry.layer)))
+                      (at + 1e-6).floor(),
                 ]
               : [
-                  for (final clip in entry.layer.getClips()) ...[
-                    clip.startFrame,
-                    clip.endFrame,
-                  ],
+                  for (final clip in entry.layer.getClips())
+                    for (final edge in [clip.startFrame, clip.endFrame])
+                      compFrameOf(entry.layer, edge, near: at),
                 ];
           for (final frame in frames) {
             if (frame < 0 || frame >= ui.model.durationFrames) continue;
@@ -1042,7 +1044,8 @@ class _LumitAppViewState extends State<LumitAppView> {
         if (entry == null) {
           handled = false;
         } else {
-          ui.scrubTo(_endFrame(entry.info.inFrame, entry.info.outFrame,
+          final (from, to) = shownEnds(entry, ui.model.fps);
+          ui.scrubTo(_endFrame(from.ceil(), to.ceil(),
               (comp?.durationFrames() ?? 1) - 1,
               start: action == 'playback.layer.in'));
         }

@@ -6,7 +6,7 @@ use uuid::Uuid;
 use super::{order::GroupOrder, LayerGroup};
 use crate::anim::{Animation, Property};
 use crate::model::{Composition, Layer};
-use crate::time::Rational;
+use crate::time::{CompTime, Rational};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Moment {
@@ -81,6 +81,15 @@ impl<'a> GroupClocks<'a> {
 
     pub fn local_time(&self, layer: &Layer, time: f64) -> f64 {
         crate::time::layer_time(self.comp_time(layer.id, time), layer.start_offset.0)
+    }
+
+    pub fn local_step(&self, layer: &Layer, time: f64, frames: i32, dt: f64) -> f64 {
+        let own = self.comp_time(layer.id, time) + f64::from(frames) * dt;
+        crate::time::layer_time(own, layer.start_offset.0)
+    }
+
+    pub fn filed_at(&self, layer: Uuid, frame: f64, offset: i32) -> f64 {
+        self.on(layer, frame).map_or(0.0, |on| on.tag) + f64::from(offset)
     }
 
     pub fn in_span(&self, layer: &Layer, time: f64) -> bool {
@@ -189,6 +198,31 @@ pub fn stilled(comp: &Composition, t: f64) -> Cow<'_, Composition> {
     }
     still.groups.iter_mut().for_each(|g| g.retime = None);
     Cow::Owned(still)
+}
+
+#[must_use]
+pub fn moment_shown(
+    comp: &Composition,
+    clocks: &GroupClocks,
+    layer: Uuid,
+    frame: i64,
+) -> Option<CompTime> {
+    let rate = comp.frame_rate;
+    let t = rate.time_of_frame(frame).ok()?;
+    if clocks.groups(layer).is_empty() {
+        return Some(t);
+    }
+    let shown = clocks.comp_time(layer, t.0.to_f64());
+    let shown = CompTime(Rational::from_f64_on_grid(shown, Rational::FLICK_DEN).ok()?);
+    let whole = rate.time_of_frame(rate.nearest_frame_at(shown)).ok()?;
+    let off = (whole.0.to_f64() - shown.0.to_f64()).abs();
+    Some(if off < 1e-6 { whole } else { shown })
+}
+
+#[must_use]
+pub fn shown_frame(comp: &Composition, layer: Uuid, frame: i64) -> i64 {
+    moment_shown(comp, &GroupClocks::new(comp), layer, frame)
+        .map_or(frame, |t| comp.frame_rate.frame_at(t))
 }
 
 #[must_use]

@@ -14,9 +14,8 @@
 //! Because every caller drives this one walk, a comp looks the same in the
 //! viewport, in Flutter, and in the exported file.
 
-use crate::draw::{
-    AccumulationBelow, CompLayerDraw, DrawSource, GraphDraw, GraphStep, LayerInputDraw,
-};
+use crate::draw::{AccumulationBelow, CompLayerDraw, DrawSource, LayerInputDraw};
+use crate::graph_draw::{GraphDraw, GraphStep};
 use grow::{grow_offset, grow_size};
 use order::{draw_order, gas_under, runs_of};
 use shadows::{casts_shadows, shadow_only};
@@ -447,8 +446,7 @@ impl Realiser<'_> {
                     late: Some(&|slot: usize, points: usize| {
                         self.late_clones(l.dof_inputs.get(slot), points, tw, th, l.natural_size)
                     }),
-                    neighbour: one_by_one
-                        .then_some(&rebuild as &dyn Fn(i32) -> Option<wgpu::Texture>),
+                    neighbour: one_by_one.then_some(neighbour_textures::fetching(l, &rebuild)),
                     most: Some([0, 0]),
                     ..crate::fxops::Side::NONE
                 },

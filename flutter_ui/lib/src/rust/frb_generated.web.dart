@@ -21,6 +21,7 @@ import 'api/colour.dart';
 import 'api/colour_expression.dart';
 import 'api/comp_graph.dart';
 import 'api/composition.dart';
+import 'api/composition/groups.dart';
 import 'api/cut.dart';
 import 'api/cut/multicam.dart';
 import 'api/cut/transcript.dart';
@@ -169,6 +170,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   BridgeEffectInstance
       dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeEffectInstance(
+          dynamic raw);
+
+  @protected
+  BridgeError
+      dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError(
           dynamic raw);
 
   @protected
@@ -1310,6 +1316,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeGraphWiring dco_decode_bridge_graph_wiring(dynamic raw);
 
   @protected
+  BridgeGroupClock dco_decode_bridge_group_clock(dynamic raw);
+
+  @protected
   BridgeGroupDelete dco_decode_bridge_group_delete(dynamic raw);
 
   @protected
@@ -2044,6 +2053,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeShotId dco_decode_bridge_shot_id(dynamic raw);
 
   @protected
+  BridgeShownFrames dco_decode_bridge_shown_frames(dynamic raw);
+
+  @protected
   BridgeShownText dco_decode_bridge_shown_text(dynamic raw);
 
   @protected
@@ -2564,6 +2576,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   List<BridgeGraphNote> dco_decode_list_bridge_graph_note(dynamic raw);
 
   @protected
+  List<BridgeGroupClock> dco_decode_list_bridge_group_clock(dynamic raw);
+
+  @protected
   List<BridgeHistoryEntry> dco_decode_list_bridge_history_entry(dynamic raw);
 
   @protected
@@ -2788,6 +2803,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeShotId> dco_decode_list_bridge_shot_id(dynamic raw);
+
+  @protected
+  List<BridgeShownFrames> dco_decode_list_bridge_shown_frames(dynamic raw);
 
   @protected
   List<BridgeSittingComp> dco_decode_list_bridge_sitting_comp(dynamic raw);
@@ -3462,6 +3480,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   BridgeEffectInstance
       sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeEffectInstance(
+          SseDeserializer deserializer);
+
+  @protected
+  BridgeError
+      sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError(
           SseDeserializer deserializer);
 
   @protected
@@ -4811,6 +4834,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeGroupClock sse_decode_bridge_group_clock(SseDeserializer deserializer);
+
+  @protected
   BridgeGroupDelete sse_decode_bridge_group_delete(
       SseDeserializer deserializer);
 
@@ -5663,6 +5689,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeShotId sse_decode_bridge_shot_id(SseDeserializer deserializer);
 
   @protected
+  BridgeShownFrames sse_decode_bridge_shown_frames(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeShownText sse_decode_bridge_shown_text(SseDeserializer deserializer);
 
   @protected
@@ -6280,6 +6310,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<BridgeGroupClock> sse_decode_list_bridge_group_clock(
+      SseDeserializer deserializer);
+
+  @protected
   List<BridgeHistoryEntry> sse_decode_list_bridge_history_entry(
       SseDeserializer deserializer);
 
@@ -6565,6 +6599,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeShotId> sse_decode_list_bridge_shot_id(
+      SseDeserializer deserializer);
+
+  @protected
+  List<BridgeShownFrames> sse_decode_list_bridge_shown_frames(
       SseDeserializer deserializer);
 
   @protected
@@ -7343,6 +7381,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   void
       sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeEffectInstance(
           BridgeEffectInstance self, SseSerializer serializer);
+
+  @protected
+  void
+      sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError(
+          BridgeError self, SseSerializer serializer);
 
   @protected
   void sse_encode_CastedPrimitive_i_64(int self, SseSerializer serializer);
@@ -8763,6 +8806,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeGraphWiring self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_group_clock(
+      BridgeGroupClock self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_group_delete(
       BridgeGroupDelete self, SseSerializer serializer);
 
@@ -9717,6 +9764,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   void sse_encode_bridge_shot_id(BridgeShotId self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_shown_frames(
+      BridgeShownFrames self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_shown_text(
       BridgeShownText self, SseSerializer serializer);
 
@@ -10372,6 +10423,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       List<BridgeGraphNote> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_bridge_group_clock(
+      List<BridgeGroupClock> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_bridge_history_entry(
       List<BridgeHistoryEntry> self, SseSerializer serializer);
 
@@ -10662,6 +10717,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_list_bridge_shot_id(
       List<BridgeShotId> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bridge_shown_frames(
+      List<BridgeShownFrames> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_bridge_sitting_comp(

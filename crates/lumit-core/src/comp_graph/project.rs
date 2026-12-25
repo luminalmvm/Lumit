@@ -102,6 +102,16 @@ impl CompGraph {
     /// sockets is left out, unless something else in the cone reads it too.
     #[must_use]
     pub fn cone_picked(&self, node: Uuid, picks: &[(Uuid, i64)]) -> Vec<Uuid> {
+        self.cone_shown(node, picks, |_| true)
+    }
+
+    #[must_use]
+    pub fn cone_shown(
+        &self,
+        node: Uuid,
+        picks: &[(Uuid, i64)],
+        followed: impl Fn(&GraphEdge) -> bool,
+    ) -> Vec<Uuid> {
         let shown = |e: &GraphEdge| match picks.iter().find(|(id, _)| *id == e.to) {
             // The Index wire and anything else that is not a picture socket
             // is always followed.
@@ -112,6 +122,7 @@ impl CompGraph {
                 .is_none_or(|n| n == *index),
             None => true,
         };
+        let shown = |e: &GraphEdge| shown(e) && followed(e);
         let mut wanted: Vec<Uuid> = vec![node];
         let mut seen = 0usize;
         while seen < wanted.len() {
@@ -132,7 +143,10 @@ impl CompGraph {
                 .filter(|id| wanted.contains(id) && !order.contains(id))
                 .filter(|id| {
                     !self.edges.iter().any(|e| {
-                        e.to == *id && wanted.contains(&e.from) && !order.contains(&e.from)
+                        e.to == *id
+                            && shown(e)
+                            && wanted.contains(&e.from)
+                            && !order.contains(&e.from)
                     })
                 })
                 .collect();
@@ -175,57 +189,5 @@ impl CompGraph {
             i64::from(op.params.int(crate::fx::params::ParamId::new("index"), 0))
         });
         Some(index)
-    }
-
-    /// Every `(box, time)` the picture at `root` and time `t` is made from
-    /// (§5.2), the root itself first.
-    ///
-    /// **One rule**: a box's input at another time is its input cone evaluated
-    /// at that time. `input_times` answers the times one box asks its input at,
-    /// its own time first; a box that is not an Fx box asks its sources at its
-    /// own time. **The bound** is the layer path's `strip_temporal_inputs` rule
-    /// stated once: at any time other than the graph's own `t`, only the first
-    /// of those times is taken, so a shift always applies and a window never
-    /// nests. Deduplicated on the exact bits, in first-seen order, so the
-    /// lowering, the planner and the frame key cannot disagree.
-    ///
-    /// The frame `dt` a window is measured in is the caller's, held by the
-    /// closure it hands in: [`crate::fx::temporal::input_times`] wants it and this walk
-    /// has no other use for it.
-    #[must_use]
-    pub fn time_demands(
-        &self,
-        root: Uuid,
-        t: f64,
-        input_times: &dyn Fn(&EffectInstance, f64) -> Vec<f64>,
-    ) -> Vec<(Uuid, f64)> {
-        let mut out: Vec<(Uuid, f64)> = vec![(root, t)];
-        let mut seen = 0usize;
-        while seen < out.len() {
-            let (node, tau) = out[seen];
-            seen += 1;
-            let mut times = match self.node(node) {
-                Some(GraphNode::Fx(inst)) => input_times(inst, tau),
-                _ => vec![tau],
-            };
-            if times.is_empty() {
-                times.push(tau);
-            }
-            if tau.to_bits() != t.to_bits() {
-                times.truncate(1);
-            }
-            for e in self.edges.iter().filter(|e| e.to == node) {
-                for at in &times {
-                    let demand = (e.from, *at);
-                    if !out
-                        .iter()
-                        .any(|(n, a)| *n == demand.0 && a.to_bits() == at.to_bits())
-                    {
-                        out.push(demand);
-                    }
-                }
-            }
-        }
-        out
     }
 }
