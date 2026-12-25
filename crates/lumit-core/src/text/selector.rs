@@ -466,8 +466,8 @@ impl Default for RangeSelector {
 impl RangeSelector {
     #[must_use]
     pub fn wiggly_weights(&self, units: usize, lt: f64) -> Vec<f32> {
-        let rate = self.wiggles.value_at(lt);
-        let x = if rate.is_finite() { lt * rate } else { 0.0 };
+        let x = self.wiggles.run(lt);
+        let x = if x.is_finite() { x } else { 0.0 };
         let together = (self.correlation.value_at(lt) / 100.0).clamp(0.0, 1.0);
         let (lo, hi) = (
             self.min_amount.value_at(lt) / 100.0,

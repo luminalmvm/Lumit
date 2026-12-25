@@ -405,6 +405,7 @@ impl EffectDef for PickPointsDef {
 
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
         push(PickPoints::DERIVED_PX_SCALE, Value::Float(cx.px_scale));
+        crate::fx::drivers::pace::push_pace(cx, "noise_speed", push);
     }
 
     /// `None` while it needs a picture and has none, which leaves the stream
@@ -414,7 +415,8 @@ impl EffectDef for PickPointsDef {
         p: Params<'_>,
         cx: &crate::fx::registry::ModifyCx<'_>,
     ) -> Option<PointsStream> {
-        let pick = PickPoints::read(p);
+        let mut pick = PickPoints::read(p);
+        pick.noise_speed = crate::fx::drivers::pace::pace(p, pick.noise_speed);
         if pick.needs_picture() && cx.sampled.is_none() {
             return None;
         }

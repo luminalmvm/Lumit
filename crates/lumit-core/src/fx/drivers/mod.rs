@@ -64,7 +64,7 @@ pub mod layer_points;
 pub mod math;
 pub mod measure;
 pub mod memo;
-mod pace;
+pub(crate) mod pace;
 pub mod per_copy;
 pub mod points_sample;
 pub mod remap;

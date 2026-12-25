@@ -5255,7 +5255,7 @@ impl GpuEffect for LabelPoints {
         aux: AuxSlot<'_>,
     ) -> Tex {
         use lumit_core::fx::effects::label_points::LabelPoints as L;
-        let inst = L::read(p);
+        let inst = L::paced(p);
         let px_scale = L::px_scale_of(p);
         let mix = (inst.mix / 100.0).clamp(0.0, 1.0);
         let sched = aux.schedule();

@@ -327,7 +327,9 @@ impl TvSignal {
     pub fn plan_of(p: Params<'_>, w: u32, h: u32) -> plan::Plan {
         let frame = crate::fx::schema::frame_rect(p)
             .map_or([0, 0, w as i32, h as i32], |r| r.map(|v| v.round() as i32));
-        Self::read(p).plan_in(w, h, frame, Self::moment(p))
+        let mut tv = Self::read(p);
+        tv.warp_speed = crate::fx::drivers::pace::pace(p, tv.warp_speed);
+        tv.plan_in(w, h, frame, Self::moment(p))
     }
 
     #[must_use]
@@ -371,15 +373,14 @@ impl EffectDef for TvSignalDef {
         if !moves_with_time(cx.inst) {
             return;
         }
-        let fl = |id: &str, or: f64| {
-            cx.inst
-                .float_at_with_context(id, cx.lt, cx.context.clone())
-                .unwrap_or(or)
-        };
-        let rate = fl("time_rate", 8.0).max(0.0);
+        let rate = (cx.inst)
+            .mean_rate("time_rate", (0.0, cx.lt), cx.context.clone())
+            .unwrap_or(8.0)
+            .max(0.0);
         let step = crate::time::ticks(cx.lt, rate).clamp(-1e9, 1e9);
         push(TvSignal::DERIVED_STEP, Value::Float(step as f32));
         push(TvSignal::DERIVED_TIME, Value::Float(cx.lt as f32));
+        crate::fx::drivers::pace::push_pace(cx, "warp_speed", push);
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
