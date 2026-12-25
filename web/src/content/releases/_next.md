@@ -124,6 +124,7 @@ section below, and when the release note is written the lines move into it.
 - An Ogg Theora clip keeps its colours in every frame, where patches of a frame could now and then show the colours of an earlier one.
 - A frame saved by a script, and the pictures made from a template's data rows, wait for Stabilise to finish analysing, where they went out unsteadied.
 - Custom shader never makes a pixel more than fully opaque. With the starter shader's **Gain** above 1, the layers underneath were taken away from the picture.
+- Tile keeps the picture sharp and in place when **Output width** or **Output height** reaches past the layer by an odd number of pixels. It used to move it by half a pixel.
 - An export waits for a Stabilise inside a node graph, a group or a clip's effects to finish analysing, where its first frames could go out unsteadied.
 - An HEVC clip with transparency, as Final Cut and Compressor write, is see-through, where it came in solid.
 - See-through footage read in a colour space from an OpenColorIO configuration keeps its colours, where soft edges and part-clear areas came out far too bright. The same goes for text and shape edges in a project that works in the configuration's scene-linear space.
