@@ -7,10 +7,11 @@ use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::ExpressionContext;
+use super::{ExpressionContext, OnLayer};
 use crate::anim::Property;
 use crate::group::retime::GroupClocks;
-use crate::model::{Composition, Document, Layer, LayerKind};
+use crate::model::{Composition, Document, Layer, LayerKind, ProjectItem};
+use crate::shape::contents_bounds;
 
 type Found = (Weak<Document>, HashMap<Uuid, Arc<[Uuid]>>);
 
@@ -41,6 +42,52 @@ fn driven(layer: &Layer) -> bool {
         _ => false,
     };
     words || expressed(&(&layer.masks, &layer.paint, &layer.puppet))
+}
+
+impl OnLayer {
+    pub fn head(document: Arc<Document>, comp: Uuid, layer: &Layer) -> Self {
+        let context = ExpressionContext {
+            document,
+            comp: Some(comp),
+            layer: Some(layer.id),
+            comp_time: layer.start_offset.0.to_f64(),
+            current_depth: 0,
+            inputs: None,
+        };
+        Self::at(Arc::new(context), 0.0)
+    }
+}
+
+pub fn shape_corners(doc: &Document) -> Vec<(Uuid, Uuid, (f64, f64))> {
+    let mut held = None;
+    let mut moved = Vec::new();
+    for comp in doc.items.iter().filter_map(|item| match item {
+        ProjectItem::Composition(comp) => Some(comp),
+        _ => None,
+    }) {
+        for layer in &comp.layers {
+            let LayerKind::Shape { contents } = &layer.kind else {
+                continue;
+            };
+            if !expressed(contents) {
+                continue;
+            }
+            let alone = {
+                let _off = OnLayer::none();
+                contents_bounds(contents, 0.0)
+            };
+            let whole = held.get_or_insert_with(|| Arc::new(doc.clone()));
+            let _on = OnLayer::head(Arc::clone(whole), comp.id, layer);
+            if let (Some((x0, y0, ..)), Some((x1, y1, ..))) =
+                (alone, contents_bounds(contents, 0.0))
+            {
+                if (x0, y0) != (x1, y1) {
+                    moved.push((comp.id, layer.id, (x0 - x1, y0 - y1)));
+                }
+            }
+        }
+    }
+    moved
 }
 
 fn driven_in(doc: &Arc<Document>, comp: Uuid) -> Arc<[Uuid]> {

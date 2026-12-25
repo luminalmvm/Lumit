@@ -37,6 +37,7 @@ impl LayerReference {
                 (&item.path_keys, Some(contents))
             }
         };
+        let _on = self.at_head(&layer);
         let mut picked = Vec::with_capacity(times.len());
         let mut corners = Vec::with_capacity(times.len());
         for key in keys {
@@ -98,6 +99,7 @@ impl LayerReference {
             self.commit_masks(masks)?;
             return Ok(true);
         }
+        let _on = self.at_head(&layer);
         let before = shape_contents(&layer)?;
         let from_mask = copied.shape_art_corners.is_none();
         let shift = |_, at: Rational| {
