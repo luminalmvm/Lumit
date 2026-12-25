@@ -21,7 +21,7 @@ impl PendingReadback {
         // Progress the queue without waiting on it: `Poll` returns whatever has
         // already completed. `Wait` here would defeat the whole point.
         ctx.device.poll(wgpu::Maintain::Poll);
-        self.take_mapped()
+        self.take_mapped(ctx)
             .map(|pixels| pixels.and_then(MappedReadback::copy))
     }
 
@@ -36,13 +36,13 @@ impl PendingReadback {
             self.submitted.clone(),
         ));
         ctx.device.poll(wgpu::Maintain::Poll);
-        if let Some(mapped) = self.take_mapped() {
+        if let Some(mapped) = self.take_mapped(ctx) {
             return mapped;
         }
         // The mapping is answered on a poll after the copy, so one more that
         // waits for everything settles it.
         ctx.device.poll(wgpu::Maintain::Wait);
-        self.take_mapped()
+        self.take_mapped(ctx)
             .unwrap_or_else(|| Err(GpuError::Readback("read-back never finished".into())))
     }
 
