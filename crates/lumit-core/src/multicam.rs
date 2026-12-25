@@ -171,6 +171,28 @@ pub fn nested_for<'a>(doc: &'a Document, clip: &Clip) -> Option<Cow<'a, Composit
     })
 }
 
+#[must_use]
+pub fn shot_changes(doc: &Document, clips: &[Clip], a: f64, b: f64) -> bool {
+    use crate::sequence::Shown;
+    let ids = |lt: f64| match crate::sequence::shown_at(clips, lt) {
+        Shown::Nothing => [None, None],
+        Shown::One { clip, .. } => [Some(clip.id), None],
+        Shown::Two {
+            outgoing, incoming, ..
+        } => [Some(outgoing.id), Some(incoming.id)],
+    };
+    ids(a) != ids(b)
+        || crate::sequence::active_clip(clips, a).is_some_and(|clip| cut_inside(doc, clip, a, b))
+}
+
+#[must_use]
+pub fn cut_inside(doc: &Document, clip: &Clip, a: f64, b: f64) -> bool {
+    nested_for(doc, clip).is_some_and(|nested| {
+        let at = |lt| clip.nested_time(&nested, lt);
+        crate::fx::temporal::cut_between(&nested.layers, at(a), at(b))
+    })
+}
+
 /// The footage items a clip's angle plays, or `None` for a clip that names no
 /// angle. What a probe ahead of a multicam clip needs, rather than every file
 /// of every angle.

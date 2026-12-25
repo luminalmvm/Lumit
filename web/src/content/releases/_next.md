@@ -227,3 +227,4 @@ section below, and when the release note is written the lines move into it.
 - A see-through 3D material keeps the colours of its **Base colour layer** along soft edges, where they came out too dark.
 - Pictures a 3D model names on a different network share are no longer loaded. Copy them beside the model to keep them.
 - Motion blur and Datamosh hold steady on slowed video, and on video with fewer frames a second than the composition, where they came and went from frame to frame. Such clips can look more blurred than before.
+- Motion blur covers the last frame before a cut, which came out sharp or smeared towards the next shot.

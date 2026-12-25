@@ -183,3 +183,48 @@ fn a_box_in_a_node_graph_is_measured_to_the_next_frame_too() {
         }
     }
 }
+
+#[test]
+fn the_frame_before_a_cut_is_measured_a_frame_back() {
+    use lumit_core::fx::follow;
+    use lumit_core::fx::temporal::{effect_flow_field_keys, FlowWant};
+    use lumit_core::time::CompTime;
+    let mut doc = Document::new();
+    let (footage, probes) = clip(&mut doc);
+    let at = |s| Rational::new(s, 1).unwrap();
+    let trimmed = |mut layer: Layer| {
+        layer.out_point = CompTime(at(2));
+        layer
+    };
+    let mut next = footage.clone();
+    next.id = uuid::Uuid::now_v7();
+    next.in_point = CompTime(at(2));
+    let shots = comp_with(10, vec![trimmed(footage.clone()), next]);
+    let mut placed = text_layer(0.0);
+    placed.kind = LayerKind::Precomp { comp: shots.id };
+    doc.items.push(ProjectItem::Composition(shots.into()));
+    let mut row = on_a_sequence(&footage);
+    if let LayerKind::Sequence { clips } = &mut row.kind {
+        let source = clips[0].source.clone();
+        let cut = |from, to| Clip::new(source.clone(), at(from), at(to), at(from), at(to - from));
+        *clips = vec![cut(0, 2), cut(2, 4)];
+    }
+    let [ahead, back] = effect_flow_field_keys("motion_blur").unwrap();
+    for (which, layer) in [trimmed(footage), placed, row].into_iter().enumerate() {
+        let layer = blurred(layer, "motion_blur");
+        let comp = comp_with(10, vec![layer.clone()]);
+        let clocks = lumit_core::group::retime::GroupClocks::new(&comp);
+        for (t, side, key) in [(1.8, 1, ahead), (1.9, -1, back)] {
+            let read = follow::neighbour_moments(&doc, &clocks, &layer, (t, t), t, 0.1);
+            let measured = read.iter().find(|(_, _, m)| !m.is_empty()).unwrap();
+            assert_eq!(
+                (measured.0, &measured.2),
+                (side, &vec![(key, FlowWant::Full)])
+            );
+            let jobs = plan_comp_frame(&doc, &comp, t, Quality::default(), &probes);
+            let then = moment(&jobs[0], f64::from(side)).0;
+            let shown = jobs[0].source_frame as i32;
+            assert_eq!(then as i32, shown + side, "set-up {which} at {t}");
+        }
+    }
+}

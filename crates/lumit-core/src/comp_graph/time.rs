@@ -269,10 +269,10 @@ pub fn box_times(
             .map(|(o, t, measure)| {
                 let at = At {
                     bounded,
-                    measured: matches!(measure, Some((_, FlowWant::Full))),
+                    measured: measure.iter().any(|(_, want)| *want == FlowWant::Full),
                     ..at.to(t)
                 };
-                (o, at, measure)
+                (o, at, measure.first().copied())
             })
             .collect();
     }
