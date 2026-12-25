@@ -75,3 +75,4 @@ section below, and when the release note is written the lines move into it.
 - In an 8-bit or 32-bit project, Type fill draws its words, where they were missing. Label points, Roto brush mattes, depth passes and OpenFX plugins now work at the project's depth there too, so those layers can look different.
 - Time offset, Posterize time and Accumulation motion blur now work in a node graph, and Echo, Motion blur and Datamosh see the frames before and after there. They did nothing or saw only the current frame, so graphs that hold them will look different.
 - An outline whose **Dash** is 0 with a **Gap** set draws a row of dots, or squares when its ends are square, where it drew nothing. Dotted outlines in imported SVG and Lottie files show too.
+- Normal maps are lit the right way up on 3D text, solid shapes and 3D models whose files carry no tangents, where bumps looked like dents. If you flipped a map to make up for that, flip it back.

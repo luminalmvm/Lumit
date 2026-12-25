@@ -93,7 +93,8 @@ fn each_side_of_a_mirrored_uv_seam_keeps_its_own_tangents() {
     for face in p.indices.chunks_exact(3) {
         let side: f32 = face.iter().map(|&i| p.positions[i as usize][0]).sum();
         for &i in face {
-            let tangent = p.tangents[i as usize][0];
+            let [tangent, _, _, way] = p.tangents[i as usize];
+            assert_eq!(way, -side.signum(), "up a normal map is against v");
             assert!((tangent - side.signum()).abs() < 1e-4, "{face:?} {tangent}");
         }
     }
