@@ -5532,6 +5532,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         selected: selected.contains(entry.layer),
         playheadFrame: () => ui.playheadFrame.value,
         onSelect: () => ui.setSelection([entry.layer]),
+        onOpenSequence: entry.info.kind == BridgeLayerKind.precomp
+            ? () => _openPrecomp(ui, entry.layer)
+            : null,
         onRazor: (frame) {
           final targets = razorTargets([entry], frame, clicked: entry, allLayers: false);
           final result = razorCut(targets, frame);
@@ -5545,6 +5548,19 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         snapTargets: _snapTargets, magnet: _magnet, showName: true,
       ),
     );
+  }
+
+  /// Front the composition a Precomp layer plays, on the frame it is
+  /// showing, as a double-click on its bar does in the Timeline.
+  void _openPrecomp(LumitUiState ui, LayerReference layer) {
+    final ItemReference? source;
+    try {
+      source = layer.getSourceItem();
+    } catch (_) {
+      return;
+    }
+    if (source is! ItemReference_Composition) return;
+    ui.openNestedComp(layer, source.field0);
   }
 
   Widget _laneArea(
