@@ -56,12 +56,13 @@ pub const TAP_RATE: u32 = 48_000;
 /// The least decoded sound the process keeps. Stereo f32 at 48 kHz is about
 /// 23 MB a minute, so this is roughly ten minutes of track.
 const LEAST_CACHE_BYTES: usize = 256 * 1024 * 1024;
+const MOST_CACHE_BYTES: usize = 2 * 1024 * 1024 * 1024;
 
 fn cache_budget() -> usize {
     let (_, memory) = lumit_budget::machine();
     usize::try_from(memory / 8)
         .unwrap_or(usize::MAX)
-        .max(LEAST_CACHE_BYTES)
+        .clamp(LEAST_CACHE_BYTES, MOST_CACHE_BYTES)
 }
 
 /// One cache entry: when it was last read, and what was decoded (`None` for a
