@@ -210,11 +210,14 @@ fn an_obj_tiles_its_picture_and_cuts_it_with_another() {
     .unwrap();
     std::fs::write(
         dir.join("quad.mtl"),
-        "newmtl a\nmap_Kd -s 4 2 -o 0.5 0.25 paint.bmp\nmap_d mask.bmp\n",
+        "newmtl a\nmap_Kd -s 4 2 -o 0.5 0.25 paint.bmp\nmap_d mask.bmp\nmap_Bump step.tga\n",
     )
     .unwrap();
     std::fs::write(dir.join("paint.bmp"), bitmap([30, 20, 10])).unwrap();
     std::fs::write(dir.join("mask.bmp"), bitmap([90, 90, 90])).unwrap();
+    let mut step = vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 1, 0, 24, 32];
+    step.extend([0u8, 0, 0, 0, 0, 0, 255, 255, 255]);
+    std::fs::write(dir.join("step.tga"), step).unwrap();
 
     let scene = lumit_scene::read(&path, Limits::MODEL, &dir, &AtomicBool::new(false)).unwrap();
     let m = scene.materials.iter().find(|m| m.name == "a").unwrap();
@@ -223,6 +226,9 @@ fn an_obj_tiles_its_picture_and_cuts_it_with_another() {
     assert_eq!((placed.scale, placed.offset), ([4.0, 2.0], [0.5, -1.25]));
     let image = scene.textures[paint.texture].image.as_ref().unwrap();
     assert_eq!(image.rgba8, [10, 20, 30, 90]);
+    let slopes = m.normal_texture.unwrap().texture;
+    let slopes = &scene.textures[slopes].image.as_ref().unwrap().rgba8;
+    assert_eq!(slopes[..8], [242, 128, 185, 255, 13, 128, 185, 255]);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

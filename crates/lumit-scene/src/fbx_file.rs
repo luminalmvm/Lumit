@@ -215,6 +215,7 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
     }
     pack_metal_rough(r, &root, &mut scene, &id)?;
     pack_opacity(r, &root, &mut scene, &id)?;
+    slope_bumps(r, &mut scene)?;
 
     scene.cameras = root
         .cameras
@@ -560,6 +561,55 @@ fn tiling(t: &ufbx::Texture) -> Option<UvTransform> {
             ((a * d - b * c) / a.hypot(c).max(1e-9)) as f32,
         ],
     })
+}
+
+fn slope_bumps(r: &mut Reader, scene: &mut ModelScene) -> Result<(), SceneError> {
+    let mut made = std::collections::HashMap::new();
+    for m in &mut scene.materials {
+        let Some(bump) = m.normal_texture.as_mut() else {
+            continue;
+        };
+        if let Some(&slopes) = made.get(&bump.texture) {
+            bump.texture = slopes;
+            continue;
+        }
+        let Some(texture) = scene.textures.get(bump.texture) else {
+            continue;
+        };
+        let grey = |p: &[u8]| p[0].abs_diff(p[1]).max(p[1].abs_diff(p[2])) < 8;
+        let Some(image) = texture
+            .image
+            .as_ref()
+            .filter(|i| i.rgba8.chunks_exact(4).all(grey))
+        else {
+            continue;
+        };
+        let (w, h) = (image.width as usize, image.height as usize);
+        r.take(w * h * 4)?;
+        let at = |x: usize, y: usize| f32::from(image.rgba8[(y % h * w + x % w) * 4]) / 255.0;
+        let mut rgba8 = Vec::with_capacity(w * h * 4);
+        for y in 0..h {
+            for x in 0..w {
+                let across = at(x + w - 1, y) - at(x + 1, y);
+                let up = at(x, y + 1) - at(x, y + h - 1);
+                let n = glam::Vec3::new(across, up, 0.5).normalize() * 0.5 + 0.5;
+                rgba8.extend((n * 255.0).round().to_array().map(|v| v as u8));
+                rgba8.push(255);
+            }
+        }
+        let slopes = Texture {
+            image: Some(Image {
+                width: image.width,
+                height: image.height,
+                rgba8,
+            }),
+            ..texture.clone()
+        };
+        made.insert(bump.texture, scene.textures.len());
+        bump.texture = scene.textures.len();
+        scene.textures.push(slopes);
+    }
+    Ok(())
 }
 
 fn pack_opacity(
