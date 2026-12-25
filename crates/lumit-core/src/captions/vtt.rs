@@ -56,7 +56,7 @@ fn timed_lines(cue: &Cue) -> Vec<String> {
     let mut timed = cue.clone();
     for (i, word) in timed.words.iter_mut().enumerate() {
         let text = escape(&word.text);
-        word.text = if i == 0 || word.start <= cue.start || cue.extra.contains_key("untimed") {
+        word.text = if i == 0 || word.start <= cue.start || word.start >= word.end || cue.extra.contains_key("untimed") {
             text
         } else {
             format!("<{}>{text}", stamp(word.start, Stamp::Vtt))

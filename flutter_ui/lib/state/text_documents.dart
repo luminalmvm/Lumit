@@ -131,6 +131,7 @@ extension TextStyleCopy on BridgeTextStyle {
   /// means "leave it alone".
   BridgeTextStyle copyWith({
     String? family,
+    String? emojiFamily,
     String? face,
     List<BridgeFontAxisValue>? axes,
     BridgeAxisSpacing? axisSpacing,
@@ -160,6 +161,7 @@ extension TextStyleCopy on BridgeTextStyle {
   }) =>
       BridgeTextStyle(
         family: family ?? this.family,
+        emojiFamily: emojiFamily ?? this.emojiFamily,
         face: face ?? this.face,
         axes: axes ?? this.axes,
         axisSpacing: axisSpacing ?? this.axisSpacing,

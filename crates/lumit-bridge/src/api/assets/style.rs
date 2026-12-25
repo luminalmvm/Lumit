@@ -28,6 +28,7 @@ pub(super) fn read_style(style: &lumit_core::text::TextStyle) -> BridgeTextStyle
     use lumit_core::text::{Caps, Kerning, Script};
     BridgeTextStyle {
         family: style.family.clone(),
+        emoji_family: (!style.emoji_family.is_empty()).then(|| style.emoji_family.clone()),
         face: style.face.clone(),
         axes: style
             .axes
@@ -84,6 +85,7 @@ pub(super) fn style_of(style: BridgeTextStyle) -> lumit_core::text::TextStyle {
     let px = |v: f64| if v.is_finite() { v.max(0.0) } else { 0.0 };
     lumit_core::text::TextStyle {
         family: style.family,
+        emoji_family: style.emoji_family.unwrap_or_default(),
         face: style.face,
         axes: style
             .axes

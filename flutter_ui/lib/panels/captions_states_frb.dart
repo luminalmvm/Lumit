@@ -29,14 +29,7 @@ Widget captionsEmpty(BuildContext context, LumitUiState ui,
           HouseButton(
             key: const ValueKey('captions-empty-create'),
             small: true,
-            onPressed: canCreate
-                ? () {
-                    final layer = ui.selectedLayer.value;
-                    if (layer != null) {
-                      unawaited(createCaptionsFrb(context, layer));
-                    }
-                  }
-                : null,
+            onPressed: canCreate ? () => unawaited(captionsFromDialogue(context)) : null,
             child: Text(l10n.captionsCreate),
           ),
           HouseButton(

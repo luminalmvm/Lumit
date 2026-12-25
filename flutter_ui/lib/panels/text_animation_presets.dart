@@ -232,7 +232,7 @@ bool addTextPreset(
 /// every menu that offers them: the same list as the Timeline's Add animator.
 List<MenuEntry> textPresetRows(LumitState app, LumitUiState ui) {
   bool isText(BridgeLayerEntry entry) =>
-      entry.info.kind == BridgeLayerKind.text;
+      entry.info.textSource != null;
   final comp = ui.selectedComp;
   // The axes of the picked layer's font, offered to every picked text layer.
   BridgeTextStyle? style;
@@ -388,7 +388,7 @@ BridgeTextAnimator captionPresetAnimator(CaptionAnimationPreset preset) {
 }
 
 List<MenuEntry> captionPresetRows(LumitState app, LumitUiState ui) {
-  bool isText(BridgeLayerEntry entry) => entry.info.kind == BridgeLayerKind.text;
+  bool isText(BridgeLayerEntry entry) => entry.info.textSource != null;
   return [
     for (final preset in CaptionAnimationPreset.values)
       MenuEntry(

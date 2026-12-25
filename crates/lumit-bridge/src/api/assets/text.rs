@@ -31,6 +31,10 @@ impl LayerReference {
     pub fn get_text(&self) -> Result<Option<BridgeTextDocument>, BridgeError> {
         let layer = self.item()?;
         let offset = layer.start_offset.0;
+        if lumit_core::captions::titles::is_row(&layer){
+            let text=lumit_core::captions::titles::template(&*self.document()?,&layer).ok_or(BridgeError::NotCaptions)?;
+            return Ok(Some(BridgeTextDocument::read(&text,offset)));
+        }
         let lumit_core::model::LayerKind::Text { document } = layer.kind else {
             return Ok(None);
         };
@@ -49,6 +53,10 @@ impl LayerReference {
         after: lumit_core::model::TextDocument,
     ) -> Result<(), BridgeError> {
         let layer = self.item()?;
+        if lumit_core::captions::titles::is_row(&layer){
+            use crate::captioning::titles_edit::{style, Scope};
+            return style(self, Some(after), Scope::Defaults);
+        }
         let lumit_core::model::LayerKind::Text { document: before } = &layer.kind else {
             return Err(BridgeError::NotText);
         };

@@ -8,11 +8,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'dart:ui' show Offset;
-
 import 'package:flutter/foundation.dart';
 import 'package:lumit_flutter/src/rust/api/captions.dart';
-import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/state.dart' show ScopedChange;
@@ -20,48 +17,59 @@ import 'package:lumit_flutter/state/ui_state.dart';
 
 double _seconds(BridgeRational r) => r.den == 0 ? 0 : r.num / r.den;
 
+double _edge(BridgeRational time, double fps) =>
+    (_seconds(time) * fps - 1e-7).ceilToDouble();
+
+typedef CaptionSegment = ({
+  int at,
+  int? word,
+  double start,
+  double end,
+  double low,
+  double high,
+});
+
 /// A caption layer's captions as the Timeline draws them: only those in the
 /// edit, in the order they start, with their ends in comp frames.
 class CaptionTrack {
-  CaptionTrack._(this.cues, this.starts, this.ends, this.linked, this.source,
-      this.fps, this.revision);
-
-  factory CaptionTrack.of(BridgeCaptions captions, double fps, int? revision) {
-    final shown = [
-      for (final c in captions.cues)
-        if (c.start != null && c.end != null) c
-    ]..sort((a, b) => _seconds(a.start!).compareTo(_seconds(b.start!)));
-    final starts = Float64List(shown.length);
-    final ends = Float64List(shown.length);
-    for (var i = 0; i < shown.length; i++) {
-      starts[i] = _seconds(shown[i].start!) * fps;
-      ends[i] = _seconds(shown[i].end!) * fps;
+  CaptionTrack._(this.captions, this.cues, this.starts, this.ends,
+      this.fps, this.revision) {
+    for (final (at, cue) in cues.indexed) {
+      _places[cue.index] = at;
+      if (at > 0) {
+        final left = cues[at - 1];
+        if (left.index + 1 == cue.index && left.canGroupNext &&
+            left.end == cue.start && cue.words.firstOrNull?.start != null) {
+          boundaries.add((at: at - 1, frame: starts[at]));
+        }
+      }
+      for (final (i, w) in cue.words.indexed) {
+        if (w.start == null || w.end == null) continue;
+        final start = _seconds(w.start!) * fps;
+        final end = _seconds(w.end!) * fps;
+        if (end <= start) continue;
+        speech.add((at: at, word: i, start: start, end: end, low: 0.0, high: double.infinity));
+      }
     }
-    return CaptionTrack._(shown, starts, ends, captions.linked,
-        captions.source?.toString(), fps, revision);
+    speech.sort((a, b) => a.start.compareTo(b.start));
+    for (var i = 0; i < speech.length; i++) {
+      final s = speech[i];
+      speech[i] = (at: s.at, word: s.word, start: s.start, end: s.end,
+        low: i == 0 ? 0.0 : speech[i - 1].end,
+        high: i + 1 == speech.length ? double.infinity : speech[i + 1].start);
+    }
   }
 
-  final List<BridgeCue> cues;
-  final Float64List starts;
-  final Float64List ends;
+  final _places = <int,int>{};
+  final speech = <CaptionSegment>[];
+  final boundaries = <({int at, double frame})>[];
+  BridgeCueWord wordAt(int i) => cues[speech[i].at].words[speech[i].word!];
 
-  /// Made from a layer and following it, so an edit to another layer can
-  /// move these.
-  final bool linked;
-
-  /// That layer's id, while it is in the composition.
-  final String? source;
-  final double fps;
-
-  final int? revision;
-
-  int get length => cues.length;
-
-  int before(double frame) {
-    var lo = 0, hi = starts.length;
+  int _lower(double frame, int length, double Function(int) time) {
+    var lo = 0, hi = length;
     while (lo < hi) {
       final mid = (lo + hi) >> 1;
-      if (starts[mid] < frame) {
+      if (time(mid) < frame) {
         lo = mid + 1;
       } else {
         hi = mid;
@@ -69,6 +77,60 @@ class CaptionTrack {
     }
     return lo;
   }
+
+  double get speechTick => fps / 16000;
+
+  bool sharedEdge(int i) {
+    if (i < 0 || i + 1 >= speech.length) return false;
+    final left = speech[i], right = speech[i + 1];
+    if (left.end != right.start || right.end - left.start <= 2 * speechTick) return false;
+    if (left.at == right.at) return left.word! + 1 == right.word;
+    final cue = cues[left.at];
+    return cue.canGroupNext && cue.index + 1 == cues[right.at].index &&
+        left.word == cue.words.length - 1 && right.word == 0;
+  }
+
+  int speechBefore(double frame) => _lower(frame, speech.length, (i) => speech[i].start);
+  int boundaryBefore(double frame) => _lower(frame, boundaries.length, (i) => boundaries[i].frame);
+  int? speechAt(double frame) {
+    var i = speechBefore(frame);
+    if (i < speech.length && speech[i].start == frame) return i;
+    if (--i >= 0 && speech[i].end > frame) return i;
+    return null;
+  }
+
+  factory CaptionTrack.of(BridgeCaptions captions, double fps, int? revision) {
+    final shown = [
+      for (final c in captions.cues)
+        if (c.start != null && c.end != null && _edge(c.start!, fps) < _edge(c.end!, fps)) c
+    ]..sort((a, b) => _seconds(a.start!).compareTo(_seconds(b.start!)));
+    final starts = Float64List(shown.length);
+    final ends = Float64List(shown.length);
+    for (var i = 0; i < shown.length; i++) {
+      starts[i] = _edge(shown[i].start!, fps);
+      ends[i] = _edge(shown[i].end!, fps);
+    }
+    return CaptionTrack._(captions, shown, starts, ends, fps, revision);
+  }
+
+  final BridgeCaptions captions;
+  final List<BridgeCue> cues;
+  final Float64List starts;
+  final Float64List ends;
+
+  final double fps;
+
+  final int? revision;
+
+  int get length => cues.length;
+
+  CaptionSegment segment(int at) => (
+    at: at, word: null, start: starts[at], end: ends[at],
+    low: at == 0 ? 0.0 : ends[at - 1],
+    high: at + 1 == length ? double.infinity : starts[at + 1],
+  );
+
+  int before(double frame) => _lower(frame, starts.length, (i) => starts[i]);
 
   /// The first caption that may still show at [frame]: the one before the
   /// first to start there, which may not have ended yet.
@@ -85,12 +147,7 @@ class CaptionTrack {
   bool raised(int i) => cues[i].offsetX != 0 || cues[i].offsetY != 0;
 
   /// Where caption [i] is by its place in the layer's own list.
-  int? placeOf(int index) {
-    for (var i = 0; i < cues.length; i++) {
-      if (cues[i].index == index) return i;
-    }
-    return null;
-  }
+  int? placeOf(int index) => _places[index];
 }
 
 /// Every caption layer in the fronted comp, read when its layer changes and
@@ -112,24 +169,14 @@ class CaptionTracks extends ChangeNotifier {
   late final StreamSubscription<ScopedChange> _changes;
   final Map<String, CaptionTrack> _tracks = {};
 
-  /// Text layers that are not caption layers, so they are not asked again.
-  final Set<String> _plain = {};
-
-  Map<String, BridgeLayerEntry> _sources = const {};
+  final _placements = <String, Object>{};
+  final _owners = <String, Set<String>>{};
   String? _comp;
 
   CaptionTrack? track(String id) => _tracks[id];
+  bool owns(String comp) => _owners.containsKey(comp);
   bool has(String id) => _tracks.containsKey(id);
   Set<String> get ids => _tracks.keys.toSet();
-
-  /// How far the caption showing on layer [id] at comp [frame] is moved off
-  /// the layer's place, in its own pixels, or null when it is not.
-  Offset? offsetAt(String id, int frame) {
-    final track = _tracks[id];
-    final i = track?.at(frame.toDouble());
-    if (track == null || i == null || !track.raised(i)) return null;
-    return Offset(track.cues[i].offsetX, track.cues[i].offsetY);
-  }
 
   @override
   void dispose() {
@@ -151,7 +198,9 @@ class CaptionTracks extends ChangeNotifier {
     try {
       revision = comp?.documentRevision();
       final held = _tracks[id];
-      if (held != null && revision != null && held.revision == revision &&
+      if (held != null &&
+          revision != null &&
+          held.revision == revision &&
           held.fps == _ui.model.heldFps) {
         return false;
       }
@@ -160,10 +209,8 @@ class CaptionTracks extends ChangeNotifier {
       captions = null;
     }
     if (captions == null) {
-      _plain.add(id);
       return _tracks.remove(id) != null;
     }
-    _plain.remove(id);
     _tracks[id] = CaptionTrack.of(captions, _ui.model.heldFps, revision);
     return true;
   }
@@ -175,36 +222,31 @@ class CaptionTracks extends ChangeNotifier {
       _comp = comp;
       moved = _tracks.isNotEmpty;
       _tracks.clear();
-      _plain.clear();
-      _sources = const {};
+      _placements.clear();
+      _owners.clear();
     }
-    final fps = _ui.model.heldFps;
-    final layers = _ui.model.heldLayers;
-    final text = <String, LayerReference>{};
-    for (final entry in layers) {
-      if (entry.info.kind != BridgeLayerKind.text) continue;
+    final rows = <String>{};
+    _owners.clear();
+    for (final entry in _ui.model.heldLayers) {
+      if (!entry.info.captionRow) continue;
       final id = entry.layer.internallayerId.toString();
-      text[id] = entry.layer;
-      if (!_tracks.containsKey(id) && !_plain.contains(id)) {
+      rows.add(id);
+      if (!identical(_placements[id], entry.info.clips) ||
+          _tracks[id]?.fps != _ui.model.heldFps) {
+        _placements[id] = entry.info.clips;
         moved |= _read(entry.layer);
+      }
+      final timed = _tracks[id]?.cues.map((cue) => cue.clip).toSet();
+      for (final clip in entry.info.clips) {
+        if (timed?.contains(clip.id) == true) {
+          (_owners[clip.source.toString()] ??= {}).add(id);
+        }
       }
     }
     final before = _tracks.length;
-    _tracks.removeWhere((id, _) => !text.containsKey(id));
-    _plain.removeWhere((id) => !text.containsKey(id));
+    _tracks.removeWhere((id, _) => !rows.contains(id));
+    _placements.removeWhere((id, _) => !rows.contains(id));
     moved |= _tracks.length != before;
-    final sources = _tracks.values.any((t) => t.linked)
-        ? {for (final e in layers) e.layer.internallayerId.toString(): e}
-        : const <String, BridgeLayerEntry>{};
-    for (final id in text.keys) {
-      final track = _tracks[id];
-      if (track == null) continue;
-      if (track.fps != fps ||
-          track.linked && !identical(_sources[track.source], sources[track.source])) {
-        moved |= _read(text[id]!);
-      }
-    }
-    _sources = sources;
     if (moved) notifyListeners();
   }
 
@@ -212,22 +254,16 @@ class CaptionTracks extends ChangeNotifier {
     final layer = change.layer;
     var moved = false;
     if (layer == null) {
-      // Wider than one layer: an undo across several, or a transcript.
-      if (change.items && change.item == null) return;
       for (final e in _ui.model.heldLayers) {
-        if (_tracks.containsKey(e.layer.internallayerId.toString())) {
-          moved |= _read(e.layer);
-        }
+        if (e.info.captionRow) moved |= _read(e.layer);
       }
     } else if (layer.internalcompId.toString() == _comp) {
-      final id = layer.internallayerId.toString();
-      if (_tracks.containsKey(id) || _plain.contains(id)) {
-        moved = _read(layer);
-      }
-      // A linked caption layer follows its source, Retime curve and all.
-      for (final e in _ui.model.heldLayers) {
-        if (_tracks[e.layer.internallayerId.toString()]?.source == id) {
-          moved |= _read(e.layer);
+      if (has(layer.internallayerId.toString())) moved = _read(layer);
+    } else {
+      final rows = _owners[layer.internalcompId.toString()];
+      if (rows != null) {
+        for (final e in _ui.model.heldLayers) {
+          if (rows.contains(e.layer.internallayerId.toString())) moved |= _read(e.layer);
         }
       }
     }

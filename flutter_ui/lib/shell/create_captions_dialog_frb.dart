@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:lumit_flutter/src/rust/api/cut/transcript.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/captions.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -22,12 +23,82 @@ import 'dialog_frame.dart';
 import 'speech_install_dialog_frb.dart';
 import 'speech_choices_frb.dart';
 
+Widget captionPunctuation(int value, ValueChanged<int> change,
+    {bool removal = false}) {
+  final marks = [
+    '.',
+    ',',
+    '?',
+    '!',
+    ':',
+    ';',
+    '…',
+    '—',
+    if (removal) ...['“”', '’', '()']
+  ];
+  return Row(
+    children: [
+      for (final (i, mark) in marks.indexed) ...[
+        if (i > 0) const SizedBox(width: 2),
+        Flexible(
+          child: SizedBox(
+            width: 25,
+            height: dialogControlHeight,
+            child: HouseButton(
+              active: value & (1 << i) != 0,
+              small: true,
+              padding: EdgeInsets.zero,
+              onPressed: () => change(value ^ (1 << i)),
+              child: Text(mark),
+            ),
+          ),
+        ),
+      ],
+    ],
+  );
+}
+
+class CaptionPunctuationRemoval extends StatefulWidget {
+  const CaptionPunctuationRemoval(this.value, this.onChanged, {super.key});
+
+  final int value;
+  final ValueChanged<int> onChanged;
+
+  @override
+  State<CaptionPunctuationRemoval> createState() =>
+      _CaptionPunctuationRemovalState();
+}
+
+class _CaptionPunctuationRemovalState extends State<CaptionPunctuationRemoval> {
+  int _last = 0x7ff & ~(1 << 9);
+
+  @override
+  Widget build(BuildContext context) => Row(
+        children: [
+          HouseToggle(
+            value: widget.value != 0,
+            onChanged: (on) {
+              if (!on) _last = widget.value;
+              widget.onChanged(on ? _last : 0);
+            },
+          ),
+          if (widget.value != 0) ...[
+            const SizedBox(width: 8),
+            Expanded(
+                child: captionPunctuation(widget.value, widget.onChanged,
+                    removal: true)),
+          ],
+        ],
+      );
+}
+
 class CaptionSettings {
   /// A language code, or empty to have it heard.
   final String language;
 
   /// Nought tells the voices apart, one is one speaker, more is that many.
   final int speakers;
+  final bool separateOverlap;
   final String style;
   final BridgeCaptionLimits limits;
   final bool fillers;
@@ -39,6 +110,7 @@ class CaptionSettings {
   const CaptionSettings({
     required this.language,
     required this.speakers,
+    this.separateOverlap = true,
     required this.style,
     required this.limits,
     required this.fillers,
@@ -58,15 +130,21 @@ class CaptionSettings {
     return CaptionSettings(
       language: language,
       speakers: number('speakers', 0),
+      separateOverlap: j['separate_overlap'] != false,
       style:
           j['style'] is String ? j['style'] as String : CaptionStyle.plain.name,
       limits: usual.copyWith(
         charsPerLine: number('chars_per_line', usual.charsPerLine),
         lines: number('lines', usual.lines),
         words: number('words', usual.words),
+        splitPunctuation: number('split_punctuation', usual.splitPunctuation),
+        removePunctuation: number('remove_punctuation', 0) & 0x7ff,
         minDurationMs: number('shortest_ms', usual.minDurationMs),
         maxDurationMs: number('longest_ms', usual.maxDurationMs),
         gapFrames: number('gap_frames', usual.gapFrames),
+        fillGapsUpToMs: number('fill_gaps_up_to_ms', usual.fillGapsUpToMs),
+        pauseMs: number('pause_ms', usual.pauseMs),
+        balanceLines: j['balance_lines'] as bool? ?? usual.balanceLines,
         readingSpeed: number('reading_speed', usual.readingSpeed),
         speakerLabels:
             BridgeSpeakerLabels.values.asNameMap()[j['speaker_labels']] ??
@@ -81,13 +159,19 @@ class CaptionSettings {
   Map<String, dynamic> toJson() => {
         'language': language,
         'speakers': speakers,
+        'separate_overlap': separateOverlap,
         'style': style,
         'chars_per_line': limits.charsPerLine,
         'lines': limits.lines,
         'words': limits.words,
+        'split_punctuation': limits.splitPunctuation,
+        'remove_punctuation': limits.removePunctuation,
         'shortest_ms': limits.minDurationMs,
         'longest_ms': limits.maxDurationMs,
         'gap_frames': limits.gapFrames,
+        'fill_gaps_up_to_ms': limits.fillGapsUpToMs,
+        'pause_ms': limits.pauseMs,
+        'balance_lines': limits.balanceLines,
         'reading_speed': limits.readingSpeed,
         'speaker_labels': limits.speakerLabels.name,
         'fillers': fillers,
@@ -100,6 +184,7 @@ class CaptionSettings {
         aligner: aligner,
         language: language,
         speakers: speakers,
+        separateOverlap: separateOverlap,
         stream: stream,
         translate: translate,
         speakerName: l10n.captionsSpeakerName('{n}'),
@@ -111,6 +196,7 @@ BridgeTranscribeOptions rememberedTranscribeOptions(Workspace workspace) {
   final j = workspace.captionSettings;
   return BridgeTranscribeOptions(
     language: j['language'] is String ? j['language'] as String : '',
+    separateOverlap: j['separate_overlap'] != false,
     speakers: (j['speakers'] as num?)?.toInt() ?? 0,
     translate: j['translate'] == true,
     speakerName: l10n.captionsSpeakerName('{n}'),
@@ -129,8 +215,13 @@ BridgeCaptionLimits _usual(CompositionReference comp, String language) {
       minDurationMs: 700,
       maxDurationMs: 7000,
       gapFrames: 2,
+      fillGapsUpToMs: 0,
       readingSpeed: 17,
       splitOnSpeaker: true,
+      splitPunctuation: 0x4d,
+      removePunctuation: 0,
+      pauseMs: 1500,
+      balanceLines: true,
       speakerLabels: BridgeSpeakerLabels.off,
     );
   }
@@ -144,15 +235,32 @@ bool _heard(FootageReference item) {
   }
 }
 
-Future<void> createCaptionsFrb(
-    BuildContext context, LayerReference source) async {
-  final app = context.read<LumitState>();
+Future<void> captionsFromDialogue(BuildContext context) async {
   final ui = context.read<LumitUiState>();
   final comp = ui.selectedComp;
   if (comp == null) return;
+  await createCaptionsFrb(context, null);
+}
+
+Future<void> createCaptionsFrb(
+    BuildContext context, LayerReference? source) async {
+  final app = context.read<LumitState>();
+  final ui = context.read<LumitUiState>();
+  final comp = ui.selectedComp;
+  await loadCaptionStyles(ui.workspace);
+  if (!context.mounted) return;
+  if (comp == null) return;
   List<FootageReference> heard;
   try {
-    heard = source.heardItems();
+    if (source == null) {
+      final page = await comp.cutTranscript(
+          look: const BridgeSpokenLook(pauseMs: 0, showRemoved: false));
+      if (!context.mounted || ui.selectedComp != comp) return;
+      heard = page.items.where(_heard).toList();
+      if (heard.isEmpty) heard = page.untranscribed;
+    } else {
+      heard = source.heardItems();
+    }
   } catch (_) {
     heard = const [];
   }
@@ -175,7 +283,7 @@ Future<void> createCaptionsFrb(
   } catch (_) {}
   String sourceName;
   try {
-    sourceName = source.getName();
+    sourceName = source?.getName() ?? l10n.panelTranscript;
   } catch (_) {
     sourceName = '';
   }
@@ -226,17 +334,22 @@ Future<void> createCaptionsFrb(
   final named = languages.where((l) => l.code == language).firstOrNull?.name;
   final choice = captionLookChoice(ui.workspace, settings.style);
   try {
-    final layer = comp.createCaptions(
-      source: source,
-      options: BridgeCaptionOptions(
-        limits: settings.limits,
-        name: named == null
-            ? l10n.captionsLayerName
-            : l10n.captionsLayerNamed(named),
-        fillers: settings.fillers,
-      ),
-      look: choice.look(height: comp.getSettings().height),
+    final options = BridgeCaptionOptions(
+      limits: settings.limits,
+      name: named == null
+          ? l10n.captionsLayerName
+          : l10n.captionsLayerNamed(named),
+      fillers: settings.fillers,
     );
+    final look = choice.look(height: comp.getSettings().height);
+    final layer = source != null
+        ? comp.createCaptions(source: source, options: options, look: look)
+        : await comp.createScopedCaptions(
+            rows: const [],
+            clips: const [],
+            region: null,
+            options: options,
+            look: look);
     _landed(app, ui, comp, layer);
   } catch (_) {
     app.postNotice(l10n.captionsCreateFailed, error: true);
@@ -245,7 +358,6 @@ Future<void> createCaptionsFrb(
 
 void _landed(LumitState app, LumitUiState ui, CompositionReference comp,
     LayerReference layer) {
-  noteCaptionLayer(layer);
   app.notifyDocumentChanged();
   ui.model.refresh();
   if (ui.selectedComp != comp) return;
@@ -257,6 +369,8 @@ Future<void> importCaptionsFrb(BuildContext context, {String? path}) async {
   final app = context.read<LumitState>();
   final ui = context.read<LumitUiState>();
   final comp = ui.selectedComp;
+  await loadCaptionStyles(ui.workspace);
+  if (!context.mounted) return;
   if (comp == null) return;
   final picked = path ?? await pickCaptionsToOpen();
   if (picked == null) return;
@@ -311,9 +425,8 @@ class CreateCaptionsBody extends StatefulWidget {
 
 class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
   late String _language = widget.start.language;
-  late int _speakers = widget.ready.speakers || widget.start.speakers != 0
-      ? widget.start.speakers
-      : 1;
+  late int _speakers = widget.start.speakers;
+  late bool _separate = widget.start.separateOverlap;
   late String _style = widget.start.style;
   late BridgeCaptionLimits _limits = widget.start.limits;
   late bool _fillers = widget.start.fillers;
@@ -366,6 +479,7 @@ class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
         CaptionSettings(
           language: _language,
           speakers: _speakers,
+          separateOverlap: _separate,
           style: _style,
           limits: _limits,
           fillers: _fillers,
@@ -426,7 +540,11 @@ class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
             min: min,
             max: max,
             decimals: decimals,
-            speed: decimals > 0 ? 0.1 : 1,
+            speed: decimals == 2
+                ? 0.01
+                : decimals > 0
+                    ? 0.1
+                    : 1,
             suffix: suffix == null ? null : ' $suffix',
             zeroLabel: zero,
             onChanged: onChanged,
@@ -447,7 +565,7 @@ class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
     Widget row(String label, Widget control) =>
         dialogRow(t, label, control, labelColumn: _labels);
     final choices = captionLookChoices(w.workspace);
-    final speakers = [if (w.ready.speakers) 0, 1, 2, 3, 4, 5, 6];
+    const speakers = [0, 1, 2, 3, 4, 5, 6, 7, 8];
     const words = [0, 1, 2, 3, 4, 5, 6, 8, 10];
     final seconds = l10n.unitSymbolSeconds;
 
@@ -466,6 +584,20 @@ class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
                     setState(() => _limits = _limits.copyWith(words: n)))),
       ),
       row(
+        l10n.captionsSplitPunctuation,
+        captionPunctuation(
+            _limits.splitPunctuation,
+            (v) => setState(
+                () => _limits = _limits.copyWith(splitPunctuation: v))),
+      ),
+      row(
+        l10n.captionsRemovePunctuation,
+        CaptionPunctuationRemoval(
+            _limits.removePunctuation,
+            (v) => setState(
+                () => _limits = _limits.copyWith(removePunctuation: v))),
+      ),
+      row(
         l10n.captionsGap,
         _number(t,
             id: 'captions-gap',
@@ -477,28 +609,39 @@ class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
                 () => _limits = _limits.copyWith(gapFrames: v.round()))),
       ),
       row(
+        l10n.captionsFillGapsUpTo,
+        _number(t,
+            id: 'captions-fill-gaps',
+            value: _limits.fillGapsUpToMs / 1000,
+            min: 0,
+            max: 20,
+            decimals: 2,
+            suffix: seconds,
+            zero: l10n.captionsOff,
+            onChanged: (v) => setState(() => _limits =
+                _limits.copyWith(fillGapsUpToMs: (v * 1000).round()))),
+      ),
+      row(
         l10n.captionsShortest,
         _number(t,
             id: 'captions-shortest',
             value: _limits.minDurationMs / 1000,
-            min: 0.1,
+            min: 0.01,
             max: 10,
-            decimals: 1,
+            decimals: 2,
             suffix: seconds,
-            onChanged: (v) => setState(() =>
-                _limits = _limits.copyWith(minDurationMs: (v * 1000).round()))),
+            onChanged: (v) => setState(() => _limits = _limits.shortest(v))),
       ),
       row(
         l10n.captionsLongest,
         _number(t,
             id: 'captions-longest',
             value: _limits.maxDurationMs / 1000,
-            min: 1,
+            min: 0.01,
             max: 20,
-            decimals: 1,
+            decimals: 2,
             suffix: seconds,
-            onChanged: (v) => setState(() =>
-                _limits = _limits.copyWith(maxDurationMs: (v * 1000).round()))),
+            onChanged: (v) => setState(() => _limits = _limits.longest(v))),
       ),
       row(
         l10n.captionsReadingSpeed,
@@ -613,6 +756,14 @@ class _CreateCaptionsBodyState extends State<CreateCaptionsBody> {
                                 },
                             onChanged: (n) => setState(() => _speakers = n))),
                   ),
+                  if (_speakers != 1)
+                    row(
+                        l10n.speechSeparateOverlap,
+                        LumitTooltip(
+                            message: l10n.speechSeparateOverlapTip,
+                            maxWidth: 280,
+                            child: _check('captions-separate', _separate,
+                                (v) => setState(() => _separate = v)))),
                   if (w.streams.length > 1)
                     row(
                       l10n.captionsAudioStream,

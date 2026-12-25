@@ -103,6 +103,7 @@ pub enum BridgeTextAlign {
 pub struct BridgeTextStyle {
     /// The font family as the system lists it. Empty is the built-in Inter.
     pub family: String,
+    pub emoji_family: Option<String>,
     /// The face inside the family, such as "Bold Italic". Empty is the
     /// family's regular face.
     pub face: String,
@@ -261,6 +262,8 @@ pub enum BridgeSelectorMode {
     Said,
     Unsaid,
     Emphasis,
+    CaptionIn,
+    CaptionOut,
 }
 
 /// How a selector picks its letters: by place in the words, or by how near
@@ -295,9 +298,12 @@ pub struct BridgeRangeSelector {
     pub basis: BridgeSelectorBasis,
     pub shape: BridgeSelectorShape,
     pub curve: Vec<Vec<f32>>,
+    pub shape_graph: Option<BridgeScalar>,
     pub mode: BridgeSelectorMode,
     /// Seconds a spoken word takes to change.
     pub ease: f64,
+    pub caption_frames: Option<u32>,
+    pub caption_stagger: Option<u8>,
     pub kind: BridgeSelectorKind,
     /// The layer a Proximity selector measures from, in the same comp.
     pub target: Option<Uuid>,
@@ -928,15 +934,8 @@ pub(crate) fn text_document_of(
 /// worse surprise than a converted layer a few pixels out.
 #[frb(ignore)]
 pub(crate) fn shift_property(property: &mut lumit_core::anim::Property, delta: f64) {
-    use lumit_core::anim::Animation;
-    match &mut property.animation {
-        Animation::Static(v) => *v += delta,
-        Animation::Keyframed(keys) => {
-            for k in keys.iter_mut() {
-                k.value += delta;
-            }
-        }
-        Animation::Expression(_) => {}
+    if let Some(mapped) = lumit_core::anim::remapped(&property.animation, 1.0, delta) {
+        property.animation = mapped;
     }
 }
 

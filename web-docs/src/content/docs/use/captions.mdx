@@ -7,16 +7,60 @@ sidebar:
 
 import Shot from "../../../components/Shot.astro";
 
-A **caption layer** is a Text layer that shows the words being said, a few at a time. Lumit
-hears the speech in a layer, writes it down word by word, and cuts the words into captions.
-The hearing runs on your own computer.
+Each caption is a **Text clip**. Create captions to copy the wording and word timings
+from the transcript into a new Sequence layer. You can then change either version
+independently. Caption edits never start speech recognition or alignment.
+
+For a conversation, **Create captions** makes a separate Sequence layer for
+each speaker in the chosen range. Grouping and gap filling run separately for
+each voice. When two captions overlap, Lumit places the later one above the
+first. Each title stays editable. Undo once to remove the whole set.
+
+The Captions panel opens on **All speakers** when there are several layers.
+Pick a layer from the list to isolate it. Selecting a word targets its own
+layer, so splitting, joining and moving words keep each speaker's text together.
+
 
 <Shot file="captions-panel.png" caption="The Captions panel." eager/>
 
+Caption starts and ends snap in both timelines. Each block runs from the first
+frame that shows the caption up to the first frame without it. Turning off
+snapping frees the block from nearby edits while keeping it on whole frames.
+
+On the NLE timeline, click **Word timing** beside the layer name to show a
+second row. On the compositing timeline, double-click the caption layer to
+open both rows. Untimed subtitles have only the upper row.
+
+- **Visibility** — drag the upper block or trim an edge to change when the
+  caption appears. The word row and the caption’s keyframes move with the clip
+  when you drag it. Trimming hides or reveals words without moving their times.
+  You can extend a caption before its first word or after its last word.
+  Whole caption in and out animations follow the new edges.
+- **Grouping** — drag the T where two caption clips touch on the same row to move whole words
+  between them. A gap has no shared handle. Drag left to bring words into this
+  caption or right to send them to the previous one. Moving the last word
+  out of either caption merges the pair. The text previews as you drag.
+  The T works with **Word timing** closed and leaves speech timing intact.
+- **Speech** — drag the paired vertical marks between touching words to
+  move their shared boundary, even across a caption break. To change one
+  edge alone, hover over the word and drag the single mark just inside it.
+  Drag the middle to move the word or double-click for **Word timing**.
+  The upper row uses whole frames. The lower row keeps the exact speech times,
+  including words shorter than one frame. Zoom in to separate their edges.
+- **Review timing** — double-click a word or right-click it and choose **Review timing**.
+  Set its start and end, then click **Apply**. Only this clip changes.
+
+Caption entrances and exits follow the upper row. Spoken-word animation follows
+the lower row.
+
+In **Captions**, the up arrow sends the first word to the previous caption.
+The down arrow beside the last word sends it to the next caption. Hover in the space between two words
+and click the scissors to split the caption there.
+
 ## Make captions
 
-1. Select a layer with sound: footage, a Sequence layer or a Precomp layer.
-2. Choose **Layer ▸ Audio ▸ Create captions…**.
+1. Check the words in **Transcript**. Dialogue can come from several audio layers.
+2. Choose **Create captions** in Captions or the Transcript menu. Both use the composition transcript, even with nothing selected. To work with one layer instead, select it and choose **Layer ▸ Audio ▸ Create captions…**.
 3. Pick the **Language**, the **Style** and how many **Lines**, then press **Create
    captions**.
 
@@ -36,12 +80,13 @@ words already written down.
 
 The new caption layer goes at the top of the stack, and the **Captions** panel opens on it.
 **Window ▸ Panels ▸ Captions** opens the panel at any time. With no caption layer in the
-composition it shows **Create captions**, for the selected layer, and **Import captions…**.
+composition it shows **Create captions**, and **Import captions…**.
 
 | Control | What it does |
 | --- | --- |
 | **Language** | The language spoken. **Detect** hears it from the first speech. |
-| **Speakers** | **Detect** tells the voices apart. **One** puts every word to one speaker. A number, up to 6, tells that many apart. |
+| **Speakers** | **Detect** tells the voices apart. **One** skips speaker detection. Choose a number up to 8 if you know how many people speak. |
+| **Separate overlapping speech** | Transcribe up to 5 simultaneous voices independently. The speaker count applies to the whole recording. Turn this off to follow the dominant voice during interruptions. |
 | **Audio stream** | Which of the file's sounds to hear, for a file that carries several. |
 | **Style** | How the captions look. See [styles](#styles). |
 | **Lines** | One or two lines a caption. |
@@ -52,10 +97,13 @@ composition it shows **Create captions**, for the selected layer, and **Import c
 | Control | What it does |
 | --- | --- |
 | **Words per caption** | The most words a caption holds, up to 10. **Any** sets no limit. **1** shows one word at a time. |
-| **Gap** | Frames left empty between two captions, up to 60. |
-| **Shortest**, **Longest** | How long a caption stays up, in seconds: from 0.1 to 10, and from 1 to 20. |
-| **Reading speed** | Characters a second, up to 40. A caption stays up longer to meet it, when there is room. **Off** leaves it out. |
-| **Speaker names** | **Names** puts the speaker's name in front when the speaker changes. **Dashes** puts a dash in front of each speaker's line when two share a caption. **Off** shows neither. |
+| **Gap** | Frames to leave empty before the next caption, up to 60. This can shorten the current caption. Zero requires no blank frames. |
+| **Fill gaps up to** | Keep the current caption on screen through short pauses. Lumit checks the remaining gap after grouping and reading time. If the gap is within this limit, the caption stays up until the next one, leaving the frames set by **Gap**. This final hold can exceed **Longest**. Word timings stay unchanged. Off by default. |
+| **Split after** | Start a new caption after the selected punctuation marks. Full stops, questions, exclamations and ellipses are on by default for new captions. Clear all eight to leave breaks to the grouping rules. Lumit checks the original words before hiding punctuation. |
+| **Remove punctuation** | Hide selected marks in captions and subtitle exports. The switch starts off. Turning it on selects all groups except apostrophes. Each button also covers equivalent marks in other scripts. |
+| **Shortest**, **Longest** | Set the minimum from 0.01 to 10 seconds and the maximum from 0.01 to 20 seconds. Moving one past the other adjusts both. A nearby caption can limit the minimum, and a single longer word stays intact. The timeline displays whole frames. |
+| **Reading speed** | At 20 characters per second (CPS), 40 characters need two seconds. Lumit extends the caption when there is room, up to **Longest**. Set it to **Off** to skip this extra reading time. |
+| **Speaker names** | **Names** puts the speaker's name in front when the speaker changes. **Off** shows neither. |
 | **Keep um and uh** | Keeps the sounds people make between words. |
 | **Words to expect** | Names and words the speakers use, so they are heard and spelt right. |
 | **Into English** | Writes what was said in English. Only with a speech pack that translates. |
@@ -66,8 +114,9 @@ composition it shows **Create captions**, for the selected layer, and **Import c
 only when some of the footage has not been heard yet. Picking a **Language** sets
 **Characters per line** and **Reading speed** to that language's usual.
 
-Captions break at pauses, at the ends of sentences and where the speaker changes, and never
-run past the limits.
+Each speaker's captions break at pauses and the selected punctuation. **Gap**
+and **Fill gaps up to** use the next caption by that speaker. Another speaker
+can start a caption while the first one is still visible.
 
 ## Transcripts
 
@@ -79,29 +128,35 @@ Right-click footage in the Project panel and choose **Transcribe** to write one 
 making captions. **Remove transcript** lets it go. Relinking the footage to a different file
 removes it too.
 
-## Captions follow the edit
+## Keep captions in sync
 
-A caption layer made from a layer stays linked to it. Cut, trim, move or slow down that
-layer, or the clips in it, and the captions follow: each word stays on the moment it is
-said, and words cut out of the edit leave the captions with them. If you paste a short
-excerpt, only the words in that excerpt appear there. An adjacent repeat starts its
-own word animation and subtitle entry.
-
-Captions imported from a file keep their own times on the caption layer.
+Moving, copying or deleting the original footage leaves existing captions alone.
+Include the Text clips in a move or ripple edit to move the captions too.
+To use a revised transcript, create another caption layer. You can keep both
+versions until you are happy with the new one.
 
 ## Edit captions
 
 The **Captions** panel lists the captions of the selected caption layer, or of the top one
 in the composition, in the order they show. With several caption layers, the list at the
-left of the panel's bar picks one. The caption being said is marked. Click one to move the
-playhead to it.
+left of the panel's bar picks one. Click a timed word to seek to it. The highlight follows
+the spoken word during playback, even when you trim the caption past it.
+The list stays still until the active caption nears an edge, then scrolls it toward the middle.
+Click the row outside the words to seek to the caption start. Untimed text also goes to the caption start.
 
 - `↑` and `↓` step through the captions. `Shift`+click and `Ctrl`+click select several.
-- Double-click a caption, or press `Enter`, to retype it. `Shift+Enter` starts a new line.
-  Changes here belong to this caption layer. The transcript and other caption layers keep their wording.
+- Double-click a caption or press `Enter` to edit it. `Shift+Enter` starts a new line.
+  Changing spelling or case keeps the timing. Replacing a word with several divides
+  its time between them. Combining words uses their full span. An emoji attached to a word
+  shares its timing. Type `nice✨` for one timing block or `nice ✨` for two.
+  Adjust the emoji’s edges in **Word timing**, just like any other word.
+  Deleting a word leaves the other words in place.
+  After a rewrite, check the estimated times in **Word timing**.
 - Double-click a time to change it.
-- **Split** cuts the caption at the playhead, between the words either side of it.
-- **Join** makes the selected captions one, or one caption and the next.
+- **Split** and the razor in either timeline cut at the nearest word boundary
+  inside the caption. Use the scissors between two words to choose the exact
+  boundary. A caption with only one word stays in one piece.
+- **Join** combines the selected captions, or one caption and the next. Joining, splitting and moving words keep existing line breaks within each group. **Characters per line** guides automatic grouping only. In **All speakers**, choose two captions from the same layer to join them.
 - **Add** puts a new caption at the playhead.
 - `Delete` removes the selected captions.
 - **Find** searches the captions, and `Enter` and `Shift+Enter` go to the next and previous
@@ -114,15 +169,13 @@ amber above the layer's **Reading speed**.
 
 <Shot file="use-captions-retype.webp" caption="The Captions panel with a caption open for retyping, and each caption's reading speed at the right." />
 
-Double-click a caption layer's name or bar in the Timeline to see its captions as blocks
-under the bar. An outline in the playhead colour follows the caption being spoken.
-Double-clicking the row's empty ground shuts it. Click a block to move the
-playhead to its first frame, `Shift`+click and `Ctrl`+click to select several, and `Esc` to
-let them go. Drag an end to retime one, or the middle to move it, as far as the blocks either
-side. With the [Razor](/panels/toolbar/) armed, a click splits the caption under it.
-Double-click one to retype it in the Captions panel. Right-click one for **Split at the
-playhead**, **Join with next**, **Raise to top** and **Delete**, and `Delete` removes the
-selected ones. Double-clicking a caption layer in the Viewer retypes the caption showing.
+Select, move, trim, copy and delete captions like other Text clips. After a
+split, each half keeps its own words and their timings. Both halves keep the
+animation at its original timeline times, including keys outside the new edges.
+Extending a half reveals those keys again. To bring words back, drag the T
+between touching captions or use **Join**.
+To animate a title you typed yourself, right-click its clip on the NLE timeline,
+choose **Word timing** and adjust the initial word positions.
 
 <Shot file="use-captions-blocks.webp" caption="A caption layer opened in the Timeline, with its captions as blocks under its bar." />
 
@@ -133,6 +186,11 @@ Right-click a word in a caption to **Emphasise** it. The built-in styles colour 
 emphasising** puts it back.
 
 <Shot file="use-captions-word-menu.webp" caption="A word's right-click menu in the Captions panel." />
+
+In **Limits**, change **Remove punctuation** to update existing captions immediately.
+For example, select the comma in both **Split after** and **Remove punctuation**
+to break at commas without showing them. Turn removal off to show the marks again.
+The transcript and word timings stay intact.
 
 **Limits** sets the lines, up to three, the characters per line, the words per caption and
 the timing the layer keeps. **Make captions again** cuts the captions again from their words,
@@ -157,11 +215,23 @@ The first three work while the Captions panel has focus. All of them change in
 
 ## Styles
 
-A caption layer is styled like any Text layer: its font, size, fill, outline and background
-in the [Text panel](/use/text/#style-it), its box in the Paragraph panel. Its animators can
-follow the words as they are said.
+On a caption layer with a fixed paragraph box, the Transform handles follow the box.
+Change alignment in **Paragraph** to move the words inside it. Use **Transform** to
+move, scale or rotate the box and its words together.
 
-**Style** in the Captions panel sets all of that at once:
+Select the **caption track header** to change the default Text, Paragraph and
+Animator settings for its Text clips. New titles created on that track start
+with the same look. **Style** in Captions changes the track defaults too.
+
+Select a clip to give it its own look. For example, enlarge one caption and
+then change the font on the track. That caption keeps its size and takes the
+new font. An edited animator stack stays together as one override. A setting
+that matches the track default follows future changes again.
+
+Right-click a Text clip on the NLE timeline and choose **Use caption track style**
+to restore its defaults. Choose **Apply style to all captions** to replace the
+track defaults and all individual looks with the selected caption's styling and
+animators. Both commands keep the words and timing of every clip.
 
 | Style | Looks like |
 | --- | --- |
@@ -181,6 +251,39 @@ for **Rename…** and **Delete**.
 
 <Shot file="use-captions-saved-style.webp" caption="Style in the Captions panel, with a saved style's right-click menu open." />
 
+## Animate a whole caption
+
+Add **Scale** to a Text animator on a caption clip. Set **Follows** to
+**Whole caption in**, choose **Bounce**, and set **Duration** to 15 frames.
+Try 70% on both axes to start small. Each caption grows around one centre,
+overshoots slightly and settles at its regular size.
+
+For a matching exit, use **Add ▸ Selector ▸ Range** on the same animator.
+Set the second selector to **Whole caption out**, **Bounce** and 10 frames.
+The caption swells slightly, then shrinks toward 70% over its last 10 frames.
+For a different exit size or different properties, use a second animator instead.
+
+**Based on** starts at **Whole caption**. Choose **Characters**, **Characters excluding
+spaces**, **Words** or **Lines** to animate those units within the same duration.
+For a 15-frame pop that starts in the middle, choose **Characters excluding spaces**,
+set **Order** to **From centre** and try **Stagger** at 50%.
+
+At 0% every unit moves together around its own centre. At 100% each step finishes
+before the next one starts. The steps overlap in between. **Forward** follows
+the text, **Backward** reverses it, **From centre** and **From edges** move in
+pairs, and **Random** repeats the same order until you change **Seed**.
+The entrance and exit can use different settings. Neither changes spoken word times.
+
+Both timings follow each caption as you trim it. If the caption is shorter
+than the two durations combined, the animations overlap. A longer animation keeps
+its speed. For example, a 30-frame caption shows the first half of a 60-frame
+entrance or the last half of a 60-frame exit.
+
+Choose **Custom** and click the small curve beside **Shape** to open **Easing**.
+Pick a preset or adjust the curve and click **Apply**. Entrances and exits
+can each use their own shape. The same shape repeats on every caption. You can still add
+another animator that follows individual words.
+
 ## Subtitle files
 
 **Export** in the Captions panel writes the captions as **SRT**, **WebVTT**, **Timed Text**
@@ -188,15 +291,13 @@ or plain **Text**, on the composition's clock. WebVTT can also carry word times.
 Choose captions in the picture when you want to keep Text animators, colours and positioning.
 
 **File ▸ Import ▸ Captions…** makes a caption layer from an `.srt`, `.vtt`, `.ttml`, `.dfxp`,
-`.xml`, `.ass`, `.ssa` or `.lrc` file. Captions without word times show as plain lines. Select captions and
-choose **Align to transcript** to match them to the speech within their display times.
-Ambiguous matches stay unchanged. For rewritten lines, set **Word timing** on individual
-words. Changing caption start and end times adjusts the display without moving the spoken words.
+`.xml`, `.ass`, `.ssa` or `.lrc` file. Captions without word times show as plain lines. Use
+**Word timing** to set their times by hand.
 
-Duplicate a caption layer to try a second treatment. Both copies follow the source edit.
+Duplicate a caption layer to try a second treatment.
 Each copy keeps its own style, grouping and wording changes.
 
-The [export](/use/export/) dialog's **Captions** row chooses how caption layers leave with
+The [Export](/use/export/) page's **Captions** row chooses how caption layers leave with
 the video: burned into the picture, as a subtitle file beside it, or carried inside it.
 
 :::note[Limitation]

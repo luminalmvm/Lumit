@@ -9,7 +9,7 @@ import 'package:lumit_flutter/src/rust/api/transcript.dart';
 
 import '../l10n/strings.dart';
 import '../shell/create_captions_dialog_frb.dart'
-    show importCaptionsFrb, speakerLabelsName;
+    show CaptionPunctuationRemoval, captionPunctuation, importCaptionsFrb, speakerLabelsName;
 import '../shell/dialog_frame.dart';
 import '../shell/menu_bar_frb.dart' show MenuEntry;
 import '../shell/theme_name_dialog.dart';
@@ -51,7 +51,9 @@ Future<void> showCaptionStylePopover(
   required CompositionReference comp,
   required LayerReference layer,
   required VoidCallback onEdited,
-}) {
+}) async {
+  await loadCaptionStyles(ui.workspace);
+  if (!context.mounted) return;
   final height = comp.getSettings().height;
   String? worn() {
     try {
@@ -104,7 +106,13 @@ Future<void> showCaptionStylePopover(
               suggested: name,
               confirm: l10n.save);
           if (chosen == null || chosen.trim().isEmpty) return;
-          saveCaptionStyle(ui.workspace, chosen.trim(), layer);
+          try {
+            await saveCaptionStyle(ui.workspace, chosen.trim(), layer);
+          } catch (_) {
+            app.postNotice(l10n.captionsEditFailed, error: true);
+            return;
+          }
+          if (!context.mounted) return;
           setState(() => wearing = worn());
         }
 
@@ -226,7 +234,7 @@ Future<void> showCaptionLimitsPopover(
                 min: min,
                 max: max,
                 decimals: decimals,
-                speed: decimals > 0 ? 0.1 : 1,
+                speed: decimals == 2 ? 0.01 : decimals > 0 ? 0.1 : 1,
                 suffix: suffix == null ? null : ' $suffix',
                 zeroLabel: zero,
                 onChanged: onChanged,
@@ -236,7 +244,7 @@ Future<void> showCaptionLimitsPopover(
       const words = [0, 1, 2, 3, 4, 5, 6, 8, 10];
       final seconds = l10n.unitSymbolSeconds;
       return FloatSurface(
-        width: 260,
+        width: 460,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
           child: Column(
@@ -273,15 +281,30 @@ Future<void> showCaptionLimitsPopover(
                     suffix: l10n.unitSymbolFramesShort),
               ),
               row(
+                l10n.captionsFillGapsUpTo,
+                number('caption-limits-fill-gaps', held.fillGapsUpToMs / 1000, 0, 20,
+                    (v) => keep(held.copyWith(fillGapsUpToMs: (v * 1000).round())),
+                    decimals: 2, suffix: seconds, zero: l10n.captionsOff),
+              ),
+              row(
+                l10n.captionsSplitPunctuation,
+                captionPunctuation(held.splitPunctuation,
+                    (v) => keep(held.copyWith(splitPunctuation: v))),
+              ),
+              row(
+                l10n.captionsRemovePunctuation,
+                CaptionPunctuationRemoval(held.removePunctuation,
+                    (v) => keep(held.copyWith(removePunctuation: v))),
+              ),
+              row(
                 l10n.captionsShortest,
                 number(
                     'caption-limits-shortest',
                     held.minDurationMs / 1000,
-                    0.1,
+                    0.01,
                     10,
-                    (v) =>
-                        keep(held.copyWith(minDurationMs: (v * 1000).round())),
-                    decimals: 1,
+                    (v) => keep(held.shortest(v)),
+                    decimals: 2,
                     suffix: seconds),
               ),
               row(
@@ -289,11 +312,10 @@ Future<void> showCaptionLimitsPopover(
                 number(
                     'caption-limits-longest',
                     held.maxDurationMs / 1000,
-                    1,
+                    0.01,
                     20,
-                    (v) =>
-                        keep(held.copyWith(maxDurationMs: (v * 1000).round())),
-                    decimals: 1,
+                    (v) => keep(held.longest(v)),
+                    decimals: 2,
                     suffix: seconds),
               ),
               row(

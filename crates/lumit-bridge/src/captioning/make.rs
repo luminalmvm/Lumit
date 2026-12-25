@@ -117,45 +117,130 @@ fn caption_layer(
     captions: Captions,
 ) -> Result<LayerReference, BridgeError> {
     use lumit_core::anim::Property;
+    use lumit_core::model::ProjectItem;
     use lumit_core::model::TransformGroup;
-    let lines = captions.limits.lines;
-    let mut document = placed_look(
-        comp,
-        crate::api::assets::text_document_of(look, Rational::ZERO)?,
-        lines,
-    );
-    document.text = String::new();
-    document.expression = None;
-    // Measured with a line of the same size, so the anchor is the bottom of
-    // the box wherever the words fall in it.
-    let sample = captions
-        .cues
-        .iter()
-        .map(Cue::text)
-        .max_by_key(|t| t.chars().count())
-        .unwrap_or_else(|| "Ag".to_owned());
-    let box_ = lumit_text::layout(
-        &lumit_text::TextBlock::of(&document, &sample),
-        !document.animators.is_empty(),
-    );
-    let bottom = box_
-        .lines
-        .last()
-        .map_or(box_.height as f32, |l| l.baseline + box_.descent);
-    document.captions = Some(Arc::new(captions));
-    let layer = crate::edits::base_layer(
-        name,
-        LayerKind::Text { document },
-        comp.duration.0,
-        TransformGroup {
-            anchor_x: Property::fixed(f64::from(box_.left + box_.right) * 0.5),
-            anchor_y: Property::fixed(f64::from(bottom)),
-            position_x: Property::fixed(f64::from(comp.width) * 0.5),
-            position_y: Property::fixed(f64::from(comp.height) * 0.925),
-            ..TransformGroup::default()
-        },
-    );
-    comp_ref.add_at(layer, None)
+    let mut groups: Vec<(Option<Uuid>, Vec<Cue>)> = Vec::new();
+    let mut captions = captions;
+    for cue in std::mem::take(&mut captions.cues) {
+        let speaker = cue.words.first().and_then(|w| w.speaker);
+        if let Some((_, group)) = groups.iter_mut().find(|(id, _)| *id == speaker) {
+            group.push(cue);
+        } else {
+            groups.push((speaker, vec![cue]));
+        }
+    }
+    let multi = groups.len() > 1;
+    let mut ops = vec![];
+    let mut first = None;
+    let doc = comp_ref.document()?;
+    let mut index = doc.items.len();
+    let mut added = Vec::new();
+    for (id, cues) in groups {
+        let name = if multi {
+            id.and_then(|id| captions.speakers.iter().find(|s| s.id == id))
+                .map_or_else(|| name.clone(), |s| format!("{} · {}", name, s.name))
+        } else {
+            name.clone()
+        };
+        let mut captions = captions.clone();
+        captions.cues = cues;
+        captions.speakers.retain(|s| Some(s.id) == id);
+        let lines = captions.limits.lines;
+        let mut document = placed_look(
+            comp,
+            crate::api::assets::text_document_of(look.clone(), Rational::ZERO)?,
+            lines,
+        );
+        document.text = String::new();
+        document.expression = None;
+        let (anchor_x, anchor_y, lift) = match lumit_text::restyle::caption_centre(&document) {
+            Some((x, y)) => (x, y, f64::from(document.paragraph.box_height) * 0.5),
+            None => {
+                let block = lumit_text::layout(
+                    &lumit_text::TextBlock::of(&document, "Ag"),
+                    !document.animators.is_empty(),
+                );
+                let bottom = block
+                    .lines
+                    .last()
+                    .map_or(block.height as f32, |l| l.baseline + block.descent);
+                (
+                    f64::from(block.left + block.right) * 0.5,
+                    f64::from(bottom),
+                    0.0,
+                )
+            }
+        };
+        let step = f64::from(document.paragraph.box_height) + document.size * 0.25;
+        document.captions = Some(Arc::new(captions));
+        let layer = crate::edits::base_layer(
+            name,
+            LayerKind::Text { document },
+            comp.duration.0,
+            TransformGroup {
+                anchor_x: Property::fixed(anchor_x),
+                anchor_y: Property::fixed(anchor_y),
+                position_x: Property::fixed(f64::from(comp.width) * 0.5),
+                position_y: Property::fixed(f64::from(comp.height) * 0.925 - lift),
+                ..TransformGroup::default()
+            },
+        );
+        let (mut row, items) = titles::convert(&doc, comp, layer).map_err(BridgeError::OpError)?;
+        if let LayerKind::Sequence { clips } = &row.kind {
+            if let Some((start, end)) = lumit_core::sequence::clips_span(clips) {
+                row.in_point = lumit_core::time::CompTime(start);
+                row.out_point = lumit_core::time::CompTime(end);
+            }
+        }
+        crate::edits::solo_on_arrival(&mut row, comp.layers.iter());
+        let id = row.id;
+        first.get_or_insert(id);
+        added.push((row, items, step));
+    }
+    let mut placements = vec![];
+    for (i, (row, _, _)) in added.iter().enumerate() {
+        if let LayerKind::Sequence { clips } = &row.kind {
+            for (j, clip) in clips.iter().enumerate() {
+                placements.push((clip.place_start, clip.place_end(), i, j));
+            }
+        }
+    }
+    placements.sort_by_key(|v| v.0);
+    let mut ends = Vec::new();
+    for (start, end, i, j) in placements {
+        let slot = ends.iter().position(|t| *t <= start).unwrap_or(ends.len());
+        if slot == ends.len() {
+            ends.push(end);
+        } else {
+            ends[slot] = end;
+        }
+        if slot > 0 {
+            let (_, items, step) = &mut added[i];
+            if let Some(ProjectItem::Composition(artwork)) = items.get_mut(j) {
+                if let Some(layer) = Arc::make_mut(artwork).layers.first_mut() {
+                    let y = &mut layer.transform.position_y;
+                    *y = Property::fixed(y.value_at(0.) - *step * slot as f64);
+                }
+            }
+        }
+    }
+    for (row, items, _) in added {
+        for item in items {
+            ops.push(Op::AddItem {
+                index,
+                item: Box::new(item),
+            });
+            index += 1;
+        }
+        ops.push(Op::AddLayer {
+            comp: comp.id,
+            index: 0,
+            layer: Box::new(row),
+        });
+    }
+    let id = first.ok_or(BridgeError::NoSpeech)?;
+    comp_ref.commit(Op::Batch { ops })?;
+    Ok(LayerReference::new(comp_ref.project, comp.id, id))
 }
 
 pub(super) fn check_timing(cue: &mut Cue, source: &lumit_core::transcript::Transcript) {
@@ -188,6 +273,9 @@ pub(crate) fn create(
         .iter()
         .find(|l| l.id == source)
         .ok_or(BridgeError::InvalidLayer)?;
+    if layer.audio_only && matches!(layer.kind, LayerKind::Sequence { .. }) {
+        return scoped(comp_ref, vec![source], Vec::new(), None, options, look);
+    }
     let heard = heard_words(&doc, layer)?;
     let limits = limits_in(comp, &options.limits);
     let mut speakers: Vec<lumit_core::transcript::Speaker> = Vec::new();
@@ -212,11 +300,18 @@ pub(crate) fn create(
         } else {
             words
                 .iter()
-                .filter(|w| !is_filler(&w.text))
+                .filter(|w| !lumit_core::captions::generate::is_filler(&w.text))
                 .cloned()
                 .collect()
         };
-        for mut cue in cues::build(&words, &limits, &names) {
+        let mut groups = std::collections::BTreeMap::new();
+        for w in words {
+            groups.entry(w.speaker).or_insert_with(Vec::new).push(w);
+        }
+        for mut cue in groups
+            .into_values()
+            .flat_map(|group| cues::build(&group, &limits, &names))
+        {
             cue.item = Some(*item);
             if let Some(t) = doc.transcripts.get(item) {
                 cue.extra.insert("stream".into(), t.stream.into());
@@ -225,6 +320,7 @@ pub(crate) fn create(
             cues_out.push(cue);
         }
     }
+    cues_out.sort_by_key(|cue| cue.start);
     if cues_out.is_empty() {
         return Err(BridgeError::NoSpeech);
     }
@@ -239,16 +335,65 @@ pub(crate) fn create(
     caption_layer(comp_ref, comp, options.name, look, captions)
 }
 
-fn is_filler(text: &str) -> bool {
-    let bare: String = text
-        .chars()
-        .filter(|c| c.is_alphabetic())
-        .collect::<String>()
-        .to_lowercase();
-    matches!(
-        bare.as_str(),
-        "um" | "umm" | "uh" | "uhh" | "er" | "erm" | "ah" | "hmm" | "mm" | "mhm" | "eh"
-    )
+pub(crate) fn scoped(
+    comp_ref: &CompositionReference,
+    rows: Vec<Uuid>,
+    clips: Vec<Uuid>,
+    region: Option<(Rational, Rational)>,
+    options: BridgeCaptionOptions,
+    look: crate::api::assets::BridgeTextDocument,
+) -> Result<LayerReference, BridgeError> {
+    let doc = comp_ref.document()?;
+    let comp = doc.comp(comp_ref.id).ok_or(BridgeError::InvalidComp)?;
+    let whole = rows.is_empty() && clips.is_empty();
+    let heard = lumit_core::sequence::spoken::heard(&doc, comp);
+    let scope = if whole && region.is_some() {
+        heard.iter().map(|h| h.row).collect()
+    } else {
+        rows.iter().copied().collect()
+    };
+    let mut speakers = Vec::new();
+    let mut language = String::new();
+    for h in heard {
+        if !whole && !rows.contains(&h.row) && !h.clip.is_some_and(|id| clips.contains(&id)) {
+            continue;
+        }
+        let Some(t) = doc.transcripts.get(&h.item) else {
+            continue;
+        };
+        if language.is_empty() {
+            language = t.language.clone();
+        }
+        for s in &t.speakers {
+            if !speakers
+                .iter()
+                .any(|other: &lumit_core::transcript::Speaker| other.id == s.id)
+            {
+                speakers.push(s.clone());
+            }
+        }
+    }
+    let mut captions = Captions {
+        source: None,
+        cues: Vec::new(),
+        limits: limits_in(comp, &options.limits),
+        language,
+        speakers,
+        extra: Default::default(),
+    };
+    lumit_core::captions::generate::generate(
+        &doc,
+        comp,
+        scope,
+        clips.into_iter().collect(),
+        region,
+        options.fillers,
+        &mut captions,
+    );
+    if captions.cues.is_empty() {
+        return Err(BridgeError::NoSpeech);
+    }
+    caption_layer(comp_ref, comp, options.name, look, captions)
 }
 
 pub(crate) fn import(
@@ -259,7 +404,17 @@ pub(crate) fn import(
 ) -> Result<LayerReference, BridgeError> {
     let bytes = lumit_ingress::files::read(std::path::Path::new(&path))
         .map_err(|_| BridgeError::CaptionsUnreadable(0))?;
-    let cues_in = lumit_core::captions::read_bytes(&path, &bytes).map_err(|e| match e {
+    from_bytes(comp_ref, &path, &bytes, name, look)
+}
+
+pub(crate) fn from_bytes(
+    comp_ref: &CompositionReference,
+    path: &str,
+    bytes: &[u8],
+    name: String,
+    look: crate::api::assets::BridgeTextDocument,
+) -> Result<LayerReference, BridgeError> {
+    let cues_in = lumit_core::captions::read_bytes(path, bytes).map_err(|e| match e {
         lumit_core::captions::CaptionsError::Unreadable { line } => {
             BridgeError::CaptionsUnreadable(u32::try_from(line).unwrap_or(u32::MAX))
         }

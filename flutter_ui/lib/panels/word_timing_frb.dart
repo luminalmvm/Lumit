@@ -8,6 +8,8 @@ import '../shell/dialog_frame.dart';
 import '../src/rust/api/audio.dart' show audioStop;
 import '../src/rust/api/effect.dart';
 import '../src/rust/api/footage.dart';
+import '../src/rust/api/layer.dart';
+import '../src/rust/api/captions.dart';
 import '../state/ui_state.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart' show ThemeScope, showLumitModal;
@@ -15,6 +17,23 @@ import 'timeline_source_wave.dart';
 import 'waveform_frb.dart';
 
 typedef WordEdges = (BridgeRational, BridgeRational);
+
+Future<VoidCallback?> captionWordTiming(
+    BuildContext context, LayerReference layer, BridgeCue cue, int index,
+    {BridgeRational? before, BridgeRational? after}) async {
+  final word = cue.words[index];
+  final edges = await wordTiming(
+    context,
+    word.text,
+    word.start ?? cue.start!,
+    word.end ?? cue.end!,
+    before: index > 0 ? cue.words[index - 1].end : before,
+    after: index + 1 < cue.words.length ? cue.words[index + 1].start : after,
+  );
+  if (edges == null) return null;
+  return () => layer.timeCueWord(index: cue.index, word: index,
+      start: edges.$1, end: edges.$2);
+}
 
 Future<WordEdges?> wordTiming(
   BuildContext context,
@@ -70,9 +89,15 @@ class _WordTimingState extends State<_WordTiming>
   );
   late int _a = _tick(widget.start).clamp(_low, _high - 1);
   late int _b = _tick(widget.end).clamp(_a + 1, _high);
+  BridgeRational _edge(int tick, BridgeRational original, BridgeRational? limit) {
+    if (tick == _tick(original)) return original;
+    if (limit != null && tick == _tick(limit)) return limit;
+    return BridgeRational(num: tick, den: _rate);
+  }
+
   WordEdges get _edges => (
-    BridgeRational(num: _a, den: _rate),
-    BridgeRational(num: _b, den: _rate),
+    _edge(_a, widget.start, widget.before),
+    _edge(_b, widget.end, widget.after),
   );
   TimelineSourceWaves? _wave;
   bool _heard = false;

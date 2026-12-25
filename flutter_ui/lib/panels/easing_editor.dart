@@ -156,6 +156,7 @@ Future<void> showEasingPopup({
   required BuildContext context,
   required Offset position,
   required ApplyEasing onApply,
+  EasingCurve? initial,
 }) =>
     showLumitPopup<void>(
       context: context,
@@ -172,6 +173,7 @@ Future<void> showEasingPopup({
             width: _popupWidth + 16,
             child: EasingEditor(
               onApply: onApply,
+              initial: initial,
               onClose: () => close(null),
             ),
           ),
@@ -187,6 +189,7 @@ Future<void> showEasingPopup({
 /// [footer] stands under the buttons, where the panel puts the selected key.
 class EasingEditor extends StatefulWidget {
   final ApplyEasing? onApply;
+  final EasingCurve? initial;
   final VoidCallback? onClose;
   final String? whyNot;
   final ValueListenable<EasingCurve?>? span;
@@ -195,6 +198,7 @@ class EasingEditor extends StatefulWidget {
   const EasingEditor({
     super.key,
     required this.onApply,
+    this.initial,
     this.onClose,
     this.whyNot,
     this.span,
@@ -207,9 +211,7 @@ class EasingEditor extends StatefulWidget {
 
 class _EasingEditorState extends State<EasingEditor>
     with SingleTickerProviderStateMixin {
-  /// It opens on the gentlest preset, and the shape survives a selection
-  /// change: the panel keeps this State for its whole life.
-  EasingCurve _curve = easingPresets.first.curve;
+  late EasingCurve _curve = widget.initial ?? easingPresets.first.curve;
 
   final _remembered = <BridgeDynamicKind?, EasingCurve>{};
   final _escape = DragEscape();
@@ -426,18 +428,44 @@ class _EasingEditorState extends State<EasingEditor>
     _applyIfLive();
   }
 
-  String _cssOf(EasingCurve c) => 'cubic-bezier(${[
+  EasingCurve _directed(EasingCurve curve, EaseSides sides) {
+    if (curve is! DynamicEasingCurve || sides == EaseSides.both) return curve;
+    return DynamicEasingCurve(curve.side.withValues(
+      direction: sides == EaseSides.into ? BridgeEaseDirection.in_ : BridgeEaseDirection.out,
+    ));
+  }
+
+  String _applyLabel(EasingCurve curve, EaseSides sides, String label) {
+    if (curve is! DynamicEasingCurve || sides == EaseSides.both) return label;
+    return dynamicShapeName(curve.side.kind,
+        sides == EaseSides.into ? BridgeEaseDirection.in_ : BridgeEaseDirection.out);
+  }
+
+  void _applyCurve(EasingCurve curve, EaseSides sides) {
+    final directed = _directed(curve, sides);
+    if (_curve != directed) _show(directed);
+    widget.onApply?.call(directed, directed is DynamicEasingCurve ? EaseSides.both : sides);
+  }
+
+  String _copyText(EasingCurve c) => c is DynamicEasingCurve
+      ? SavedEasing.copyDynamic(c) : 'cubic-bezier(${[
         c.x1,
         c.y1,
         c.x2,
         c.y2
       ].map((v) => v.toStringAsFixed(2)).join(', ')})';
 
-  String get _css => _cssOf(_curve);
-
-  /// Any four numbers on the clipboard, in CSS or bare.
   Future<void> _paste() async {
     final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+    if (!mounted) return;
+    if (text.trimLeft().startsWith('{')) {
+      final pasted = SavedEasing.pasteDynamic(text);
+      if (pasted != null) {
+        _show(pasted);
+        _applyIfLive();
+      }
+      return;
+    }
     final n = RegExp(r'-?\d*\.?\d+')
         .allMatches(text)
         .map((m) => double.parse(m[0]!))
@@ -600,32 +628,27 @@ class _EasingEditorState extends State<EasingEditor>
             (l10n.easingApplyOut, EaseSides.outOf),
           ])
             MenuRow(
-              enabled:
-                  apply != null && (sides == EaseSides.both || !_dynamic),
+              enabled: apply != null,
               onPressed: () {
                 close();
-                apply?.call(_curve, sides);
+                _applyCurve(_curve, sides);
               },
-              child: MenuLabel(label,
-                  enabled: apply != null &&
-                      (sides == EaseSides.both || !_dynamic)),
+              child: MenuLabel(_applyLabel(_curve, sides, label), enabled: apply != null),
             ),
           const MenuDivider(),
           MenuRow(
-            enabled: !_dynamic,
             onPressed: () {
               close();
-              Clipboard.setData(ClipboardData(text: _css));
+              Clipboard.setData(ClipboardData(text: _copyText(_curve)));
             },
-            child: MenuLabel(l10n.easingCopyCss, enabled: !_dynamic),
+            child: MenuLabel(_dynamic ? l10n.menuCopy : l10n.easingCopyCss),
           ),
           MenuRow(
-            enabled: !_dynamic,
             onPressed: () {
               close();
               _paste();
             },
-            child: MenuLabel(l10n.menuPaste, enabled: !_dynamic),
+            child: MenuLabel(l10n.menuPaste),
           ),
           const MenuDivider(),
           MenuRow(
@@ -637,12 +660,11 @@ class _EasingEditorState extends State<EasingEditor>
             child: MenuLabel(l10n.easingReverse),
           ),
           MenuRow(
-            enabled: !_dynamic,
             onPressed: () {
               close();
               _startNaming('');
             },
-            child: MenuLabel(l10n.easingSaveEllipsis, enabled: !_dynamic),
+            child: MenuLabel(l10n.easingSaveEllipsis),
           ),
           MenuRow(
             enabled: _curve != _resetCurve,
@@ -750,8 +772,7 @@ class _EasingEditorState extends State<EasingEditor>
             active: _live,
             onPressed: () => setState(() => _live = !_live),
           ),
-          if (!_dynamic)
-            _iconButton(
+          _iconButton(
               t,
               key: 'easing-save',
               glyph: LumitIcons.star,
@@ -954,7 +975,10 @@ class _EasingEditorState extends State<EasingEditor>
   Widget _library(LumitTheme t, double available) {
     // Past this a wider panel only stretches the thumbnails.
     final width = available.clamp(0.0, 480.0).toDouble();
-    final saved = CustomEasings.all;
+    final saved = CustomEasings.all.where((s) {
+      final curve = s.curve;
+      return curve is DynamicEasingCurve ? curve.side.kind == _family : !_dynamic;
+    }).toList();
     final yours = saved.isNotEmpty && (_yours ?? true);
     Widget tab(String key, String label, bool on) => HouseButton(
           key: ValueKey(key),
@@ -969,7 +993,7 @@ class _EasingEditorState extends State<EasingEditor>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (saved.isNotEmpty && !_dynamic) ...[
+          if (saved.isNotEmpty) ...[
             Row(
               children: [
                 tab('easing-tab-built-in', l10n.easingBuiltIn, !yours),
@@ -979,11 +1003,9 @@ class _EasingEditorState extends State<EasingEditor>
             ),
             const SizedBox(height: _gap),
           ],
-          _dynamic
-              ? _dynamicTiles(t, width)
-              : yours
-                  ? _saved(t, width, saved)
-                  : _builtIn(t, width),
+          yours
+              ? _saved(t, width, saved)
+              : _dynamic ? _dynamicTiles(t, width) : _builtIn(t, width),
         ],
       ),
     );
@@ -1067,16 +1089,15 @@ class _EasingEditorState extends State<EasingEditor>
     final apply = widget.onApply;
     final bezier = curve is! DynamicEasingCurve;
     Widget applyRow(String key, String label, EaseSides sides) {
-      final on = apply != null && (bezier || sides == EaseSides.both);
+      final on = apply != null;
       return MenuRow(
         key: ValueKey<String>('easing-menu-$key'),
         enabled: on,
         onPressed: () {
           close();
-          _show(curve);
-          apply?.call(curve, sides);
+          _applyCurve(curve, sides);
         },
-        child: MenuLabel(label, enabled: on),
+        child: MenuLabel(_applyLabel(curve, sides, label), enabled: on),
       );
     }
 
@@ -1087,23 +1108,21 @@ class _EasingEditorState extends State<EasingEditor>
       const MenuDivider(),
       MenuRow(
         key: const ValueKey('easing-menu-css'),
-        enabled: bezier,
         onPressed: () {
           close();
-          Clipboard.setData(ClipboardData(text: _cssOf(curve)));
+          Clipboard.setData(ClipboardData(text: _copyText(curve)));
         },
-        child: MenuLabel(l10n.easingCopyCss, enabled: bezier),
+        child: MenuLabel(bezier ? l10n.easingCopyCss : l10n.menuCopy),
       ),
       if (saved == null)
         MenuRow(
           key: const ValueKey('easing-menu-save'),
-          enabled: bezier,
           onPressed: () {
             close();
             _show(curve);
             _startNaming('');
           },
-          child: MenuLabel(l10n.easingSaveEllipsis, enabled: bezier),
+          child: MenuLabel(l10n.easingSaveEllipsis),
         )
       else ...[
         const MenuDivider(),
@@ -1136,11 +1155,10 @@ class _EasingEditorState extends State<EasingEditor>
       active: current,
       padding: const EdgeInsets.all(2),
       onPressed: () {
-        _show(curve);
         final keys = HardwareKeyboard.instance;
-        widget.onApply?.call(
+        _applyCurve(
             curve,
-            keys.isShiftPressed && curve is! DynamicEasingCurve
+            keys.isShiftPressed
                 ? EaseSides.into
                 : keys.isControlPressed
                     ? EaseSides.outOf

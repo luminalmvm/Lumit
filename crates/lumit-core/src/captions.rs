@@ -1,32 +1,16 @@
-//! Captions: a Text layer whose words change with the speech.
-//!
-//! # In plain terms
-//!
-//! A caption layer is an ordinary Text layer that also carries a list of
-//! captions, each a few timed words. At every frame it shows the caption being
-//! said, styled like any Text layer, and its animators can follow the words as
-//! they are spoken.
-//!
-//! Captions made from a layer stay linked to it. Their times are kept in the
-//! source time of the footage the words were heard in, and each frame carries
-//! them through that layer's clips, trims and Retime ([`show`]). So when the
-//! layer is cut, moved or slowed down, the captions follow, and words cut out
-//! of the edit drop out of the captions too. Captions read from a subtitle
-//! file, or typed, keep their own times on the caption layer's clock.
-//!
-//! # Thread role and contract
-//!
-//! Pure data and the edits on it. Edited through [`Op::EditCaptions`] on
-//! whichever thread commits; read by the render workers from their snapshot.
-
 pub mod ass;
 pub mod cues;
 mod files;
+pub mod generate;
 pub mod lrc;
+mod punctuation;
 pub mod show;
 pub mod srt;
+pub mod titles;
 pub mod ttml;
+pub mod visibility;
 pub mod vtt;
+pub mod wording;
 
 use std::sync::Arc;
 
@@ -34,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    model::{Document, Layer, LayerKind},
+    model::{Document, LayerKind},
     ops::{Op, OpError},
 };
 
@@ -65,6 +49,7 @@ pub enum CaptionsEdit {
     /// Make the layer a caption layer, change everything about its captions,
     /// or turn it back into plain text with `None`.
     Set(Option<Arc<Captions>>),
+    Defaults(Option<Box<crate::model::TextDocument>>),
     /// Put `cues` where the `remove` cues from `at` were. Typing, timing,
     /// splitting and joining all go through this, carrying whole cues so the
     /// inverse is exact.
@@ -80,7 +65,9 @@ impl CaptionsEdit {
     pub fn name(&self) -> &'static str {
         match self {
             CaptionsEdit::Set(None) => "Remove captions",
-            CaptionsEdit::Set(Some(_)) | CaptionsEdit::Cues { .. } => "Edit captions",
+            CaptionsEdit::Defaults(_) | CaptionsEdit::Set(Some(_)) | CaptionsEdit::Cues { .. } => {
+                "Edit captions"
+            }
         }
     }
 }
@@ -106,10 +93,24 @@ pub(crate) fn apply(
         .iter_mut()
         .find(|l| l.id == layer)
         .ok_or(OpError::UnknownLayer)?;
+    if let CaptionsEdit::Defaults(next) = edit {
+        let old = titles::defaults(layer_ref).map(Box::new);
+        if let Some(text) = next {
+            titles::store_defaults(layer_ref, text)?;
+        } else {
+            titles::clear_defaults(layer_ref);
+        }
+        return Ok(Op::EditCaptions {
+            comp,
+            layer,
+            edit: Box::new(CaptionsEdit::Defaults(old)),
+        });
+    }
     let LayerKind::Text { document } = &mut layer_ref.kind else {
         return Err(OpError::KindNotConvertible);
     };
     let undo = match edit {
+        CaptionsEdit::Defaults(_) => return Err(OpError::KindNotConvertible),
         CaptionsEdit::Set(next) => {
             if let Some(next) = next {
                 check(next)?;
@@ -145,22 +146,6 @@ pub(crate) fn apply(
         comp,
         layer,
         edit: Box::new(undo),
-    })
-}
-
-pub(crate) fn repointed(comp: Uuid, layer: &Layer, from: &[Uuid], to: Uuid) -> Option<Op> {
-    let LayerKind::Text { document } = &layer.kind else {
-        return None;
-    };
-    let captions = document.captions.as_ref()?;
-    captions.source.filter(|s| *s != to && from.contains(s))?;
-    Some(Op::EditCaptions {
-        comp,
-        layer: layer.id,
-        edit: Box::new(CaptionsEdit::Set(Some(Arc::new(Captions {
-            source: Some(to),
-            ..(**captions).clone()
-        })))),
     })
 }
 
@@ -209,10 +194,6 @@ pub fn tidy(mut cues: Vec<Cue>) -> Vec<Cue> {
         if let Some(next) = next {
             let cue = &mut cues[i];
             cue.end = cue.end.min(next).max(cue.start);
-            for word in &mut cue.words {
-                word.end = word.end.min(cue.end).max(word.start.min(cue.end));
-                word.start = word.start.min(word.end);
-            }
         }
     }
     cues
@@ -439,9 +420,11 @@ mod tests {
 
         let mut blank = cue("", 0, 100);
         blank.words.clear();
-        let tidied = tidy(vec![cue("Late", 2000, 3000), cue("Early", 0, 2500), blank]);
+        let early = cue("Early", 0, 2500);
+        let speech = early.words.clone();
+        let tidied = tidy(vec![cue("Late", 2000, 3000), early, blank]);
         let spans: Vec<(Rational, Rational)> = tidied.iter().map(|c| (c.start, c.end)).collect();
         assert_eq!(spans, vec![(s(0), s(2000)), (s(2000), s(3000))]);
-        assert_eq!(tidied[0].words[0].end, s(2000));
+        assert_eq!(tidied[0].words, speech);
     }
 }

@@ -31,11 +31,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::anim::Property;
 
+pub mod emoji;
 pub mod keys;
 pub mod number;
 pub mod orientation;
 pub mod ports;
 pub mod selector;
+mod animator;
+mod pivot;
 mod spoken;
 #[cfg(test)]
 mod tests;
@@ -345,183 +348,6 @@ fn is_static_box_blue(p: &Property) -> bool {
     is_static(p, BOX[2])
 }
 
-impl TextAnimator {
-    #[must_use]
-    pub fn new(name: impl Into<String>) -> Self {
-        Self {
-            name: name.into(),
-            selector: RangeSelector::default(),
-            selectors: Vec::new(),
-            enabled: true,
-            solo: false,
-            amount: hundred(),
-            follow: None,
-            follow_offset: 0.0,
-            skew: Property::zero(),
-            skew_axis: Property::zero(),
-            tracking: Property::zero(),
-            blur: Property::zero(),
-            character_offset: Property::zero(),
-            position_x: Property::zero(),
-            position_y: Property::zero(),
-            rotation: Property::zero(),
-            position_z: Property::zero(),
-            rotation_x: Property::zero(),
-            rotation_y: Property::zero(),
-            scale_x: hundred(),
-            scale_y: hundred(),
-            opacity: hundred(),
-            fill_r: Property::zero(),
-            fill_g: Property::zero(),
-            fill_b: Property::zero(),
-            box_opacity: Property::zero(),
-            box_r: box_red(),
-            box_g: box_green(),
-            box_b: box_blue(),
-            axes: Vec::new(),
-            properties: None,
-            extra: serde_json::Map::new(),
-        }
-    }
-
-    #[must_use]
-    pub fn has_box(&self) -> bool {
-        !is_static_zero(&self.box_opacity)
-    }
-
-    /// The first selector, then the ones added after it, top to bottom.
-    pub fn all_selectors(&self) -> impl Iterator<Item = &RangeSelector> {
-        std::iter::once(&self.selector).chain(&self.selectors)
-    }
-
-    /// Selector `k`, the first being 0.
-    #[must_use]
-    pub fn selector_at(&self, k: usize) -> Option<&RangeSelector> {
-        if k == 0 {
-            Some(&self.selector)
-        } else {
-            self.selectors.get(k - 1)
-        }
-    }
-
-    /// The same, to change.
-    pub fn selector_at_mut(&mut self, k: usize) -> Option<&mut RangeSelector> {
-        if k == 0 {
-            Some(&mut self.selector)
-        } else {
-            self.selectors.get_mut(k - 1)
-        }
-    }
-}
-
-/// How animator weights `acc` from the selectors above and `w` from the next
-/// one are put together under that one's mode. `w` is the selector's own
-/// weight, not turned over.
-fn combine(acc: f32, w: f32, subtract: bool, mode: SelectorCombine) -> f32 {
-    if subtract {
-        // Down to nothing, not below, unless the weights above were already.
-        return (acc - w).max(acc.min(0.0));
-    }
-    match mode {
-        // Up to the whole way, not past it, unless a weight already was.
-        SelectorCombine::Add => (acc + w).min(acc.max(w).max(1.0)),
-        SelectorCombine::Intersect => acc * w,
-        SelectorCombine::Min => acc.min(w),
-        SelectorCombine::Max => acc.max(w),
-        SelectorCombine::Difference => (acc - w).abs(),
-    }
-}
-
-/// Each of `text`'s `count` characters' weight from one selector at `lt`,
-/// turned over when it is set to Subtract.
-fn selector_weights(
-    selector: &RangeSelector,
-    text: &str,
-    count: usize,
-    lt: f64,
-    spoken: &[SpokenWord],
-    near: &Near,
-) -> Vec<f32> {
-    if selector.mode != SelectorMode::Range {
-        return spoken::weights(selector, count, lt, spoken);
-    }
-    let (units, total) = unit_indices(text, selector.basis);
-    let weights = match selector.kind {
-        SelectorKind::Range => selector.weights_at(total, lt),
-        SelectorKind::Wiggly => selector.wiggly_weights(total, lt),
-        SelectorKind::Stagger => selector.stagger_weights(total, lt),
-        SelectorKind::Proximity => {
-            let mut sums = vec![([0.0f32; 2], 0u32); total];
-            for (ch, unit) in units.iter().enumerate() {
-                if let (Some(Some(m)), Some(sum)) = (near.middles.get(ch), sums.get_mut(*unit)) {
-                    sum.0[0] += m[0];
-                    sum.0[1] += m[1];
-                    sum.1 += 1;
-                }
-            }
-            #[allow(clippy::cast_precision_loss)]
-            let middles: Vec<Option<[f32; 2]>> = sums
-                .iter()
-                .map(|(s, n)| (*n > 0).then(|| [s[0] / *n as f32, s[1] / *n as f32]))
-                .collect();
-            selector.proximity_weights(&middles, near.target(selector.target), lt)
-        }
-    };
-    let at = |u: &usize| weights.get(*u).copied().unwrap_or(0.0);
-    units.iter().map(at).collect()
-}
-
-/// How far each character is reached by `animators[index]`'s selectors, all
-/// of them put together, at `lt`, before its Amount. Following another
-/// animator reads that one's instead; a chain of follows ends after a few,
-/// so two animators following each other reach nothing.
-#[allow(clippy::too_many_arguments)]
-fn animator_selection(
-    animators: &[TextAnimator],
-    index: usize,
-    text: &str,
-    count: usize,
-    lt: f64,
-    spoken: &[SpokenWord],
-    near: &Near,
-    depth: u8,
-) -> Vec<f32> {
-    let animator = &animators[index];
-    if let Some(name) = &animator.follow {
-        if depth >= 8 {
-            return Vec::new();
-        }
-        let followed = animators
-            .iter()
-            .enumerate()
-            .find(|(i, a)| *i != index && a.name == *name);
-        if let Some((other, _)) = followed {
-            let at = lt - animator.follow_offset;
-            return animator_selection(animators, other, text, count, at, spoken, near, depth + 1);
-        }
-    }
-    let mut out: Vec<f32> = Vec::new();
-    for (k, selector) in animator.all_selectors().enumerate() {
-        let mut w = selector_weights(selector, text, count, lt, spoken, near);
-        if k == 0 {
-            out = w;
-            continue;
-        }
-        // A selector reaching nothing (spoken words with no words) is all
-        // nought.
-        w.resize(count, if selector.invert { 1.0 } else { 0.0 });
-        if out.is_empty() {
-            out = vec![0.0; count];
-        }
-        for (acc, w) in out.iter_mut().zip(&w) {
-            // The selector's own weight, not turned over.
-            let own = if selector.invert { 1.0 - w } else { *w };
-            *acc = combine(*acc, own, selector.invert, selector.combine);
-        }
-    }
-    out
-}
-
 /// The animators that count: those switched on, and of those only the
 /// soloed ones while any is.
 #[must_use]
@@ -790,113 +616,7 @@ pub fn glyph_xforms_near(
     spoken: &[SpokenWord],
     near: &Near,
 ) -> Vec<GlyphXform> {
-    if animators.is_empty() {
-        return Vec::new();
-    }
-    let count = text.chars().count();
-    if count == 0 {
-        return Vec::new();
-    }
-    let mut out = vec![GlyphXform::default(); count];
-    for index in counting_animators(animators) {
-        let animator = &animators[index];
-        let mut weights = animator_selection(animators, index, text, count, lt, spoken, near, 0);
-        if weights.is_empty() {
-            continue;
-        }
-        // The animator's own Amount scales every letter's weight.
-        if !is_static_hundred(&animator.amount) {
-            #[allow(clippy::cast_possible_truncation)] // a weight
-            let amount = (animator.amount.value_at(lt) / 100.0) as f32;
-            let amount = if amount.is_finite() { amount } else { 0.0 };
-            for w in &mut weights {
-                *w *= amount;
-            }
-        }
-        #[allow(clippy::cast_possible_truncation)] // degrees, px and em/1000, f32 pictures
-        let (skew, skew_axis, tracking, blur, char_offset) = (
-            animator.skew.value_at(lt) as f32,
-            animator.skew_axis.value_at(lt) as f32,
-            animator.tracking.value_at(lt) as f32,
-            animator.blur.value_at(lt) as f32,
-            animator.character_offset.value_at(lt) as f32,
-        );
-        #[allow(clippy::cast_possible_truncation)]
-        let axes: Vec<([u8; 4], f32)> = animator
-            .axes
-            .iter()
-            .filter_map(|a| Some((axis_tag(&a.tag)?, a.value.value_at(lt) as f32)))
-            .filter(|(_, v)| v.is_finite())
-            .collect();
-        #[allow(clippy::cast_possible_truncation)]
-        let (px, py, rot, sx, sy, opacity, fr, fg, fb) = (
-            animator.position_x.value_at(lt) as f32,
-            animator.position_y.value_at(lt) as f32,
-            animator.rotation.value_at(lt) as f32,
-            animator.scale_x.value_at(lt) as f32 / 100.0,
-            animator.scale_y.value_at(lt) as f32 / 100.0,
-            animator.opacity.value_at(lt) as f32 / 100.0,
-            animator.fill_r.value_at(lt) as f32,
-            animator.fill_g.value_at(lt) as f32,
-            animator.fill_b.value_at(lt) as f32,
-        );
-        #[allow(clippy::cast_possible_truncation)]
-        let (depth, turn_x, turn_y) = (
-            animator.position_z.value_at(lt) as f32,
-            animator.rotation_x.value_at(lt) as f32,
-            animator.rotation_y.value_at(lt) as f32,
-        );
-        #[allow(clippy::cast_possible_truncation)]
-        let (box_opacity, box_colour) = (
-            animator.box_opacity.value_at(lt) as f32 / 100.0,
-            [
-                animator.box_r.value_at(lt) as f32,
-                animator.box_g.value_at(lt) as f32,
-                animator.box_b.value_at(lt) as f32,
-            ],
-        );
-        for (x, &w) in out.iter_mut().zip(&weights) {
-            if w == 0.0 {
-                continue;
-            }
-            x.position[0] += w * px;
-            x.position[1] += w * py;
-            x.rotation += w * rot;
-            x.depth += w * depth;
-            x.turn[0] += w * turn_x;
-            x.turn[1] += w * turn_y;
-            // A scale of 100 % has to leave the letter alone at every weight,
-            // so the weight interpolates from 1 rather than from 0.
-            x.scale[0] *= 1.0 + w * (sx - 1.0);
-            x.scale[1] *= 1.0 + w * (sy - 1.0);
-            x.opacity *= 1.0 + w * (opacity - 1.0);
-            x.fill[0] += w * fr;
-            x.fill[1] += w * fg;
-            x.fill[2] += w * fb;
-            x.skew += w * skew;
-            if w * skew != 0.0 {
-                // The line it slants along is not an amount: the latest wins.
-                x.skew_axis = skew_axis;
-            }
-            x.tracking += w * tracking;
-            x.blur += (w * blur).max(0.0);
-            x.char_offset += w * char_offset;
-            for (tag, value) in &axes {
-                x.axes.mix(*tag, *value, w);
-            }
-            // A later animator's box lies over an earlier one's.
-            let a = (w * box_opacity).clamp(0.0, 1.0);
-            if a > 0.0 {
-                let under = x.plate[3] * (1.0 - a);
-                let total = a + under;
-                for (c, top) in box_colour.iter().enumerate() {
-                    x.plate[c] = (top * a + x.plate[c] * under) / total;
-                }
-                x.plate[3] = total;
-            }
-        }
-    }
-    out
+    animator::glyph_xforms_near(animators, text, lt, spoken, near)
 }
 
 fn is_default<T: Default + PartialEq>(v: &T) -> bool {
@@ -1022,11 +742,10 @@ pub enum TextAlign {
 /// it holds its default, so a layer nobody has styled writes no `style` key.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TextStyle {
-    /// The font family as the system lists it. Empty is the built-in Inter.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub family: String,
-    /// The face inside the family, such as "Bold Italic". Empty is the
-    /// family's regular face.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub emoji_family: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub face: String,
     /// **A variable font's axes**, set for the whole layer on top of the face:
@@ -1111,6 +830,7 @@ impl Default for TextStyle {
     fn default() -> Self {
         Self {
             family: String::new(),
+            emoji_family: String::new(),
             face: String::new(),
             axes: Vec::new(),
             axis_spacing: AxisSpacing::Adaptive,

@@ -230,7 +230,27 @@ pub fn layer_glyph_xforms(
     spoken: &[SpokenWord],
 ) -> Vec<GlyphXform> {
     let lt = crate::time::layer_time(t_comp, layer.start_offset.0);
-    let near = super::selector::near_of(doc, comp, layer, document, line, t_comp);
+    let mut near = super::selector::near_of(doc, comp, layer, document, line, t_comp);
+    if document.animators.iter().flat_map(super::TextAnimator::all_selectors)
+        .any(|s| s.mode.whole_caption())
+    {
+        if let Some(captions) = document.captions.as_deref() {
+            let fps = comp.frame_rate.fps();
+            let offset = layer.start_offset.0.to_f64();
+            let edge = |t: f64| (t * fps - 1e-7).ceil() / fps - offset;
+            let interval = if crate::captions::titles::timed(captions) {
+                Some((layer.in_point.0.to_f64(), layer.out_point.0.to_f64()))
+            } else {
+                crate::captions::show::interval(doc, comp, captions, t_comp, offset)
+            };
+            near.caption = interval
+                .map(|(start, end)| super::selector::CaptionSpan {
+                    start: edge(start),
+                    end: edge(end),
+                    fps,
+                });
+        }
+    }
     // A number a driver is wired into on the layer's Source box follows the
     // driver instead of its own keys.
     let driven = if layer.graph.edges.iter().any(|e| is_text_port(&e.to)) {

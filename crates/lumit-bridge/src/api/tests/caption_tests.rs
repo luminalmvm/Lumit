@@ -103,6 +103,7 @@ fn captions_from_a_transcript_edit_and_write_out() {
     assert_eq!(texts(&layer)[0], "Hello there, friend.");
     project.undo().expect("restore groups");
     let change = |at, text: &str, expected: &str| crate::api::cut::transcript::BridgeWordsEdit {
+        boundary: None,
         item: footage.clone(),
         at,
         remove: 1,
@@ -114,11 +115,11 @@ fn captions_from_a_transcript_edit_and_write_out() {
     project
         .correct_words(vec![change(0, "HELLO", "Hello"), change(2, "HOW", "How")])
         .expect("corrected");
-    assert_eq!(texts(&layer), ["Hello there, friend.", "HOW are you?"]);
+    assert_eq!(texts(&layer), ["Hello there, friend.", "How are you?"]);
     assert!(project
         .correct_words(vec![change(2, "bad", "How")])
         .is_err());
-    project.undo().expect("restore source and linked words");
+    project.undo().expect("restore transcript");
     assert_eq!(texts(&layer), ["Hello there, friend.", "How are you?"]);
     assert_eq!(
         footage.transcript().unwrap().unwrap().words[0].text,

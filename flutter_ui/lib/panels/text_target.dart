@@ -65,6 +65,24 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
   static BridgeTextStyle? _copiedStyle;
   static BridgeParagraphStyle? _copiedParagraph;
 
+  VoidCallback? _restoreTrackStyle(LumitUiState ui, TextTarget target) {
+    final clip = target.artwork;
+    if (clip == null ||
+        ui.model.byId(clip.layer.internallayerId)?.info.captionRow != true) {
+      return null;
+    }
+    return () {
+      if (target.binding?.host != ui.selectedComp) return;
+      if (PropertyChanges.run(clip.layer, (changes) {
+        changes.bind(clip.layer).resetCaptionStyle(clip: clip.clip);
+        return true;
+      }, scope: ui.propertyScope)) {
+        context.read<LumitState>().notifyDocumentChanged();
+        ui.model.refresh();
+      }
+    };
+  }
+
   Widget styleMenu(LumitUiState ui, TextTarget target, Widget child) =>
       textPanelMenu(
         context,
@@ -74,6 +92,7 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
                 for (final preset in TextAnimationPreset.values)
                   MenuEntry(preset.title, () => _animateArtwork(ui, target, preset)),
               ],
+        onUseTrackStyle: _restoreTrackStyle(ui, target),
         onCopy: () => _copiedStyle = target.document.style,
         onPaste: _copiedStyle == null
             ? null
@@ -86,6 +105,7 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
   Widget paragraphMenu(LumitUiState ui, TextTarget target, Widget child) =>
       textPanelMenu(
         context,
+        onUseTrackStyle: _restoreTrackStyle(ui, target),
         onCopy: () => _copiedParagraph = target.document.paragraph,
         onPaste: _copiedParagraph == null
             ? null
@@ -336,6 +356,7 @@ Widget textPanelMenu(
   required VoidCallback onCopy,
   required VoidCallback? onPaste,
   required VoidCallback onReset,
+  VoidCallback? onUseTrackStyle,
   required Widget child,
   List<MenuEntry>? animate,
 }) =>
@@ -356,6 +377,11 @@ Widget textPanelMenu(
               onPressed: () => run(onReset),
               child: Text(l10n.reset),
             ),
+            if (onUseTrackStyle != null)
+              MenuRow(
+                onPressed: () => run(onUseTrackStyle),
+                child: Text(l10n.captionsUseTrackStyle),
+              ),
             const MenuDivider(),
             MenuRow(
               key: const ValueKey('text-menu-copy-style'),

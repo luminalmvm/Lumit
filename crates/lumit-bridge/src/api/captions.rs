@@ -40,9 +40,14 @@ pub struct BridgeCaptionLimits {
     pub max_duration_ms: u32,
     /// Frames of the comp left empty between two captions.
     pub gap_frames: u32,
+    pub fill_gaps_up_to_ms: u32,
     /// Characters a second a caption stays readable at; nought leaves it out.
     pub reading_speed: u32,
     pub split_on_speaker: bool,
+    pub split_punctuation: u8,
+    pub remove_punctuation: u16,
+    pub pause_ms: u32,
+    pub balance_lines: bool,
     pub speaker_labels: BridgeSpeakerLabels,
 }
 
@@ -62,12 +67,6 @@ pub struct BridgeCaptionOptions {
 #[derive(Debug, Clone, PartialEq)]
 pub struct BridgeCaptions {
     pub language: String,
-    /// Made from a layer, and following it.
-    pub linked: bool,
-    /// That layer, while it is in the composition.
-    pub source: Option<Uuid>,
-    /// That layer's name.
-    pub source_name: Option<String>,
     pub limits: BridgeCaptionLimits,
     pub speakers: Vec<BridgeSpeaker>,
     /// In the order they show; captions whose speech is not in the edit come
@@ -79,6 +78,9 @@ pub struct BridgeCaptions {
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct BridgeCue {
+    pub original: Option<String>,
+    pub clip: Option<Uuid>,
+    pub can_group_next: bool,
     pub protected: bool,
     /// Its place in the layer's own list, which every edit names it by.
     pub index: u32,
@@ -102,10 +104,10 @@ pub struct BridgeCue {
     pub offset_y: f64,
 }
 
-/// One word of a caption, in comp time.
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct BridgeCueWord {
+    pub needs_review: bool,
     pub text: String,
     pub start: Option<BridgeRational>,
     pub end: Option<BridgeRational>,
@@ -136,6 +138,27 @@ impl CompositionReference {
         look: BridgeTextDocument,
     ) -> Result<LayerReference, BridgeError> {
         crate::captioning::make::create(self, source.layer_id, options, look)
+    }
+
+    pub fn create_scoped_captions(
+        &self,
+        rows: Vec<Uuid>,
+        clips: Vec<Uuid>,
+        region: Option<(BridgeRational, BridgeRational)>,
+        options: BridgeCaptionOptions,
+        look: BridgeTextDocument,
+    ) -> Result<LayerReference, BridgeError> {
+        let region = region
+            .map(|(a, b)| {
+                let a = crate::speech::time_of(a)?;
+                let b = crate::speech::time_of(b)?;
+                if b <= a {
+                    return Err(BridgeError::InvalidTime);
+                }
+                Ok((a, b))
+            })
+            .transpose()?;
+        crate::captioning::make::scoped(self, rows, clips, region, options, look)
     }
 
     /// A caption layer from an `.srt` or `.vtt` file, styled as `look`. One
@@ -186,6 +209,21 @@ impl LayerReference {
         crate::captioning::edit::set_text(self, cue, text)
     }
 
+    #[frb(sync)]
+    pub fn set_caption_boundary(&self, first: u32, left_words: u32) -> Result<(), BridgeError> {
+        crate::captioning::grouping::boundary(self, first, left_words)
+    }
+
+    #[frb(sync)]
+    pub fn reset_cue_edge(&self, cue: u32, end: bool) -> Result<(), BridgeError> {
+        crate::captioning::timing::reset_edge(self, cue, end)
+    }
+
+    #[frb(sync)]
+    pub fn move_caption_word(&self, cue: u32, previous: bool) -> Result<u32, BridgeError> {
+        crate::captioning::grouping::move_word(self, cue, previous)
+    }
+
     /// Show caption `cue` from `start` to `end`, in comp time.
     #[frb(sync)]
     pub fn set_cue_span(
@@ -194,19 +232,21 @@ impl LayerReference {
         start: BridgeRational,
         end: BridgeRational,
     ) -> Result<(), BridgeError> {
-        crate::captioning::edit::set_span(self, cue, start, end)
+        crate::captioning::timing::set_span(self, cue, start, end)
     }
 
     /// Cut caption `cue` in two before its word `at_word`.
     #[frb(sync)]
     pub fn split_cue(&self, cue: u32, at_word: u32) -> Result<(), BridgeError> {
-        crate::captioning::edit::split(self, cue, at_word)
+        use crate::api::cut::razor::{split_caption, Boundary};
+        split_caption(self, Boundary::Word { cue, word: at_word })
     }
 
     /// Cut the caption showing at comp time `at` in two there.
     #[frb(sync)]
     pub fn split_cue_at(&self, at: BridgeRational) -> Result<(), BridgeError> {
-        crate::captioning::edit::split_at(self, at)
+        use crate::api::cut::razor::{split_caption, Boundary};
+        split_caption(self, Boundary::Time(crate::speech::time_of(at)?))
     }
 
     /// Join `count` captions from `first` into one.
@@ -305,6 +345,16 @@ impl LayerReference {
         crate::captioning::edit::changes(self, changes)
     }
     #[frb(sync)]
+    pub fn time_word_boundary(
+        &self,
+        index: u32,
+        word: u32,
+        at: BridgeRational,
+    ) -> Result<(), BridgeError> {
+        crate::captioning::timing::boundary(self, index, word, at)
+    }
+
+    #[frb(sync)]
     pub fn time_cue_word(
         &self,
         index: u32,
@@ -312,12 +362,26 @@ impl LayerReference {
         start: BridgeRational,
         end: BridgeRational,
     ) -> Result<(), BridgeError> {
-        crate::captioning::edit::time_word(self, index, word, start, end)
+        crate::captioning::timing::time_word(self, index, word, start, end)
     }
 }
 
 impl LayerReference {
-    pub fn align_captions(&self, indices: Vec<u32>) -> Result<u32, BridgeError> {
-        crate::captioning::edit::align(self, indices)
+    #[frb(sync)]
+    pub fn apply_caption_style(&self, document: BridgeTextDocument) -> Result<(), BridgeError> {
+        use crate::captioning::titles_edit::{style, Scope};
+        let text = crate::api::assets::text_document_of(document, self.item()?.start_offset.0)?;
+        style(self, Some(text), Scope::All)
+    }
+
+    #[frb(sync)]
+    pub fn reset_caption_style(&self, clip: Uuid) -> Result<(), BridgeError> {
+        use crate::captioning::titles_edit::{style, Scope};
+        style(self, None, Scope::Clip(clip))
+    }
+
+    #[frb(sync)]
+    pub fn enable_word_timing(&self, clip: Uuid) -> Result<(), BridgeError> {
+        crate::captioning::titles_edit::enable(self, clip)
     }
 }

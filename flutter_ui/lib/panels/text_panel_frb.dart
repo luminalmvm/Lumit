@@ -5,6 +5,7 @@
 // always shown, and More opens the rest: scale, baseline shift, the faux
 // styles, capitals and ligatures.
 
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
@@ -13,6 +14,8 @@ import 'package:provider/provider.dart';
 
 import '../icons/icons.dart';
 import '../l10n/strings.dart';
+import '../shell/dialog_frame.dart' show askLumitChoice;
+import '../state/external_links.dart' show openExternalLink;
 import '../state/font_axes.dart';
 import '../state/library.dart' show LibraryState;
 import '../state/template_controls.dart' show ControlRow;
@@ -147,6 +150,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
                 // The family and the face are the one font to a control.
                 textCell(t, l10n.textFont,
                     _named(_familyPicker(ui, target), font, mark: true)),
+                textCell(t, l10n.textEmojiStyle, _emojiPicker(ui, target)),
                 textCell(
                     t, l10n.textFace, _named(_facePicker(ui, target), font)),
                 textCell(
@@ -901,6 +905,55 @@ class _TextPanelFrbState extends State<TextPanelFrb>
         target,
         restyle((s) => s.copyWith(family: names[i], face: '')),
       ),
+    );
+  }
+
+  Future<void> _getEmojiFont() async {
+    final file = defaultTargetPlatform == TargetPlatform.windows
+        ? 'AppleColorEmoji-Windows.ttf'
+        : 'AppleColorEmoji-Linux.ttf';
+    final open = await askLumitChoice<bool>(
+      context: context,
+      title: l10n.emojiInstallTitle,
+      question: l10n.emojiInstallInstructions(file),
+      answers: [(l10n.emojiOpenReleases, true)],
+      width: 420,
+    );
+    if (open != true || !mounted) return;
+    const url = 'https://github.com/samuelngs/apple-emoji-ttf/releases/latest';
+    final app = context.read<LumitState>();
+    if (!await openExternalLink(url)) {
+      app.postNotice(l10n.couldNotOpenLink(url), error: true);
+    }
+  }
+
+  Widget _emojiPicker(LumitUiState ui, TextTarget target) {
+    final family = target.document.style.emojiFamily ?? '';
+    final choices = <String, String>{
+      '': l10n.emojiAndroid,
+      'Apple Color Emoji': l10n.emojiApple,
+      'Fluent Emoji Flat': l10n.emojiWindows,
+      'Noto Emoji': l10n.emojiMono,
+    };
+    final missing = _families != null && !_families!.contains('Apple Color Emoji');
+    final getFont = missing && (defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.linux);
+    return BareDropdown<String>(
+      key: const ValueKey('text-emoji-style'),
+      value: family,
+      options: choices.keys.toList(),
+      label: (name) => choices[name] ?? name,
+      aside: (name) => name == 'Apple Color Emoji' && getFont
+          ? l10n.emojiGetFont : null,
+      disabledReason: (name) => name == 'Apple Color Emoji' && missing && !getFont
+          ? l10n.textFontMissing(name) : null,
+      onChanged: (name) {
+        if (name == 'Apple Color Emoji' && getFont) {
+          _getEmojiFont();
+          return;
+        }
+        commitText(ui, target, restyle((s) => s.copyWith(emojiFamily: name)));
+      },
     );
   }
 

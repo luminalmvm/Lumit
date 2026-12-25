@@ -102,6 +102,21 @@ pub enum SelectorMode {
     Said,
     Unsaid,
     Emphasis,
+    CaptionIn,
+    CaptionOut,
+}
+
+impl SelectorMode {
+    pub(super) fn whole_caption(self) -> bool {
+        matches!(self, Self::CaptionIn | Self::CaptionOut)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CaptionSpan {
+    pub start: f64,
+    pub end: f64,
+    pub fps: f64,
 }
 
 /// How a selector picks its letters: by where they come in the words, or by
@@ -237,11 +252,17 @@ pub struct RangeSelector {
     pub shape: SelectorShape,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub curve: Vec<[f32; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape_graph: Option<Property>,
     #[serde(default, skip_serializing_if = "is_default")]
     pub mode: SelectorMode,
     /// Seconds a spoken word takes to change.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub ease: f64,
+    #[serde(default, alias = "entrance_frames", skip_serializing_if = "Option::is_none")]
+    pub caption_frames: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption_stagger: Option<u8>,
     /// Range or Proximity. A Proximity selector ignores `start`, `end` and
     /// `offset` and reads the three fields below instead.
     #[serde(default, skip_serializing_if = "is_default_kind")]
@@ -410,8 +431,11 @@ impl Default for RangeSelector {
             basis: SelectorBasis::default(),
             shape: SelectorShape::default(),
             curve: Vec::new(),
+            shape_graph: None,
             mode: SelectorMode::default(),
             ease: 0.0,
+            caption_frames: None,
+            caption_stagger: None,
             kind: SelectorKind::default(),
             target: None,
             radius: two_hundred(),
@@ -442,6 +466,21 @@ impl Default for RangeSelector {
 }
 
 impl RangeSelector {
+    pub(super) fn custom_table(&self) -> Option<[f32; crate::fx::cpu::CURVE_TABLE]> {
+        use crate::fx::cpu::{curve_table, CURVE_TABLE};
+        if self.shape != SelectorShape::Custom {
+            return None;
+        }
+        if let Some(graph) = &self.shape_graph {
+            #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+            return Some(std::array::from_fn(|i| {
+                (graph.value_at(i as f64 / (CURVE_TABLE - 1) as f64) / 100.) as f32
+            }));
+        }
+        Some(curve_table(&crate::fx::params::CurvePoints::sanitised(&self.curve)))
+    }
+
+
     #[must_use]
     pub fn wiggly_weights(&self, units: usize, lt: f64) -> Vec<f32> {
         let rate = self.wiggles.value_at(lt);
@@ -531,7 +570,7 @@ impl RangeSelector {
         if self.repeat == StaggerRepeat::Once {
             return at;
         }
-        let crate::anim::Animation::Keyframed(keys) = &self.amount.animation else {
+        let crate::anim::Animation::Keyframed(keys) = self.amount.animation.base() else {
             return at;
         };
         let (Some(first), Some(last)) = (keys.first(), keys.last()) else {
@@ -557,7 +596,7 @@ impl RangeSelector {
         if amp == 0.0 || !amp.is_finite() {
             return 0.0;
         }
-        let crate::anim::Animation::Keyframed(keys) = &self.amount.animation else {
+        let crate::anim::Animation::Keyframed(keys) = self.amount.animation.base() else {
             return 0.0;
         };
         let Some(at_key) = keys.iter().rposition(|k| k.time.to_f64() <= at) else {
@@ -586,7 +625,7 @@ impl RangeSelector {
     /// Each unit's place in a Stagger selector's order, 0 for the first to
     /// start. Units the same distance from the middle (or the edges) start
     /// together.
-    fn stagger_ranks(&self, units: usize) -> Vec<usize> {
+    pub(super) fn stagger_ranks(&self, units: usize) -> Vec<usize> {
         #[allow(clippy::cast_precision_loss)] // a line is short
         let mid = (units as f64 - 1.0) * 0.5;
         #[allow(
@@ -650,9 +689,7 @@ impl RangeSelector {
             std::mem::swap(&mut lo, &mut hi);
         }
         let shape = self.shape;
-        let table = (shape == SelectorShape::Custom).then(|| {
-            crate::fx::cpu::curve_table(&crate::fx::params::CurvePoints::sanitised(&self.curve))
-        });
+        let table = self.custom_table();
         let ease = Ease {
             high: (self.ease_high.value_at(lt) / 100.0).clamp(-1.0, 1.0),
             low: (self.ease_low.value_at(lt) / 100.0).clamp(-1.0, 1.0),
@@ -832,6 +869,7 @@ pub struct Near {
     /// One per character; `None` for a character with no place, such as a
     /// line break. Empty when the letters weren't laid out.
     pub middles: Vec<Option<[f32; 2]>>,
+    pub caption: Option<CaptionSpan>,
     pub targets: Vec<(uuid::Uuid, [f32; 2])>,
 }
 
@@ -863,7 +901,20 @@ pub fn near_of(
         .collect();
     ids.sort_unstable();
     ids.dedup();
-    if ids.is_empty() {
+    let local = crate::time::layer_time(t_comp, layer.start_offset.0);
+    if ids.is_empty()
+        && !document.animators.iter().any(|a| {
+            a.enabled
+                && (a.selector.mode.whole_caption() || matches!(
+                    a.selector.basis,
+                    SelectorBasis::Words | SelectorBasis::Lines
+                ) || a.selectors.iter().any(|s| s.mode.whole_caption()))
+                && (a.scale_x.value_at(local) != 100.
+                    || a.scale_y.value_at(local) != 100.
+                    || a.rotation.value_at(local) != 0.
+                    || a.skew.value_at(local) != 0.)
+        })
+    {
         return Near::default();
     }
     #[allow(clippy::cast_possible_truncation)]
@@ -878,6 +929,7 @@ pub fn near_of(
         .collect();
     let lt = crate::time::layer_time(t_comp, layer.start_offset.0);
     Near {
+        caption: None,
         middles: super::GLYPH_MIDDLES
             .get()
             .map(|middles| middles(layer, document, line, lt))

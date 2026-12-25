@@ -11,7 +11,6 @@ import '../state/text_documents.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
@@ -29,12 +28,13 @@ import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../shell/theme_name_dialog.dart' show askThemeName;
 import '../widgets/controls.dart';
-import '../widgets/curve_editor.dart' show curveSample, showCurveEditorPopup;
+import '../widgets/curve_editor.dart' show curveSample;
 import '../widgets/layer_picker.dart';
 import 'effect_param_row_frb.dart' show curvePointsOf;
 import 'graph_maths.dart' show evaluateScalar, keysOf, rationalSeconds;
 import '../state/font_axes.dart' show fontAxesReady;
-import '../state/staged_edit.dart';
+import 'easing_curve.dart';
+import 'easing_editor.dart' show showEasingPopup;
 import 'fx_section.dart'
     show FxRenameField, fxKeyColumnWidth, fxRowHeight, fxTwoColumnRow;
 import 'text_animation_presets.dart' show reversedAnimator, reversedScalar;
@@ -172,6 +172,11 @@ String selectorBasisLabel(BridgeSelectorBasis b) => switch (b) {
       BridgeSelectorBasis.lines => l10n.textAnimatorBasisLines,
     };
 
+extension CaptionAnimationMode on BridgeSelectorMode {
+  bool get wholeCaption =>
+      this == BridgeSelectorMode.captionIn || this == BridgeSelectorMode.captionOut;
+}
+
 String selectorShapeLabel(BridgeSelectorShape s) => switch (s) {
       BridgeSelectorShape.square => l10n.textAnimatorShapeSquare,
       BridgeSelectorShape.ramp => l10n.textAnimatorShapeRamp,
@@ -200,16 +205,18 @@ List<BridgeSelectorShape> selectorShapesFor(BridgeRangeSelector s) =>
             BridgeSelectorShape.bounce,
             BridgeSelectorShape.custom,
           ]
-        : const [
+        : [
             BridgeSelectorShape.square,
             BridgeSelectorShape.ramp,
             BridgeSelectorShape.smooth,
             BridgeSelectorShape.bounce,
+            if (s.kind == BridgeSelectorKind.range) BridgeSelectorShape.custom,
           ];
 
-List<Float32List> _rawCurve(List<List<double>> points) => [
-      for (final p in points) Float32List.fromList([p[0], p[1]]),
-    ];
+double _customWeight(BridgeRangeSelector selector, double u) =>
+    selector.shapeGraph != null
+        ? evaluateScalar(selector.shapeGraph!, u) / 100
+        : curveSample(curvePointsOf(selector.curve), u);
 
 Widget _shapeMark(
     BuildContext context, BridgeRangeSelector s, BridgeSelectorShape shape) {
@@ -307,6 +314,7 @@ enum AnimatorSetting {
   mode,
   units,
   basis,
+  captionStagger,
   shape,
   randomize,
   seed,
@@ -325,6 +333,7 @@ String animatorSettingLabel(AnimatorSetting setting) => switch (setting) {
       AnimatorSetting.mode => l10n.textAnimatorMode,
       AnimatorSetting.units => l10n.textAnimatorUnits,
       AnimatorSetting.basis => l10n.textAnimatorBasis,
+      AnimatorSetting.captionStagger => l10n.textAnimatorSelectorStagger,
       AnimatorSetting.shape => l10n.textAnimatorShape,
       AnimatorSetting.randomize => l10n.textAnimatorRandomize,
       AnimatorSetting.seed => l10n.textAnimatorSeed,
@@ -367,6 +376,14 @@ List<SelectorItem> selectorItemsOf(BridgeRangeSelector s, int k) {
     // changes.
     return [
       const SelectorSettingItem(AnimatorSetting.basis),
+      if (s.mode.wholeCaption && s.captionStagger != null) ...[
+        const SelectorSettingItem(AnimatorSetting.captionStagger),
+        if (s.captionStagger != 0) ...[
+          const SelectorSettingItem(AnimatorSetting.order),
+          if (s.order == BridgeStaggerOrder.random)
+            const SelectorSettingItem(AnimatorSetting.seed),
+        ],
+      ],
       const SelectorSettingItem(AnimatorSetting.shape),
       if (k > 0) const SelectorSettingItem(AnimatorSetting.mode),
     ];
@@ -518,13 +535,29 @@ Widget animatorSettingControl(
         },
         onChanged: (u) => put(selectorWith(s, units: u)),
       ),
-    AnimatorSetting.basis => BareDropdown<BridgeSelectorBasis>(
+    AnimatorSetting.basis => BareDropdown<BridgeSelectorBasis?>(
         key: key,
         dense: dense,
-        value: s.basis,
-        options: BridgeSelectorBasis.values,
-        label: selectorBasisLabel,
-        onChanged: (b) => put(selectorWith(s, basis: b)),
+        value: s.mode.wholeCaption && s.captionStagger == null ? null : s.basis,
+        options: [if (s.mode.wholeCaption) null, ...BridgeSelectorBasis.values],
+        label: (b) => b == null ? l10n.textAnimatorBasisCaption : selectorBasisLabel(b),
+        onChanged: (b) => put(selectorWith(
+          s,
+          basis: b,
+          clearCaptionStagger: b == null,
+          captionStagger: s.mode.wholeCaption ? s.captionStagger ?? 50 : null,
+        )),
+      ),
+    AnimatorSetting.captionStagger => DragValueField(
+        key: key,
+        value: s.captionStagger ?? 50,
+        min: 0,
+        max: 100,
+        decimals: 0,
+        suffix: '%',
+        resetTo: 50,
+        speed: 0.5,
+        onChanged: (v) => put(selectorWith(s, captionStagger: v.round())),
       ),
     AnimatorSetting.shape => Row(
         mainAxisSize: MainAxisSize.min,
@@ -547,8 +580,9 @@ Widget animatorSettingControl(
             layer: layer,
             index: index,
             k: k,
-            onEdit: s.shape == BridgeSelectorShape.custom && _shapedByRange(s)
-                ? put
+            onShape: s.shape == BridgeSelectorShape.custom &&
+                    s.kind == BridgeSelectorKind.range
+                ? (graph) => put(selectorWith(s, shapeGraph: graph))
                 : null,
           ),
         ],
@@ -623,7 +657,10 @@ bool animatorSettingChanged(BridgeRangeSelector s, AnimatorSetting setting) =>
       AnimatorSetting.mode =>
         selectorModeOf(s) != SelectorModeChoice.add,
       AnimatorSetting.units => s.units != BridgeSelectorUnits.percentage,
-      AnimatorSetting.basis => s.basis != BridgeSelectorBasis.characters,
+      AnimatorSetting.basis => s.mode.wholeCaption
+          ? s.captionStagger != null
+          : s.basis != BridgeSelectorBasis.characters,
+      AnimatorSetting.captionStagger => (s.captionStagger ?? 50) != 50,
       AnimatorSetting.shape => s.shape != BridgeSelectorShape.square,
       AnimatorSetting.randomize => s.randomize,
       AnimatorSetting.seed => s.seed != 0,
@@ -661,14 +698,14 @@ class SelectorCurvePreview extends StatelessWidget {
   final LayerReference? layer;
   final int index;
   final int k;
-  final ValueChanged<BridgeRangeSelector>? onEdit;
+  final ValueChanged<BridgeScalar>? onShape;
   const SelectorCurvePreview({
     super.key,
     required this.selector,
     this.layer,
     this.index = 0,
     this.k = 0,
-    this.onEdit,
+    this.onShape,
   });
 
   @override
@@ -676,7 +713,8 @@ class SelectorCurvePreview extends StatelessWidget {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final t = ThemeScope.of(context).theme;
     final layer = this.layer;
-    final edit = onEdit;
+    final write = onShape;
+    final editable = write != null;
     final picture = ListenableBuilder(
       listenable: Listenable.merge([ui.playheadFrame, liveSelector]),
       builder: (context, _) {
@@ -696,39 +734,41 @@ class SelectorCurvePreview extends StatelessWidget {
           size: const Size(36, 16),
           painter: _CurvePainter(
             weights: selectorPreviewWeights(s, seconds),
-            ink: edit == null ? t.textSecondary : t.textPrimary,
-            ground: edit == null ? t.hairline : t.hairlineStrong,
+            ink: !editable ? t.textSecondary : t.textPrimary,
+            ground: !editable ? t.hairline : t.hairlineStrong,
           ),
         );
       },
     );
-    if (edit == null || layer == null) return picture;
+    if (!editable || layer == null) return picture;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () async {
-          final project =
-              Provider.of<LumitState>(context, listen: false).project;
-          final tick = StagedEdit();
-          BridgeRangeSelector drawn(List<List<double>> p) =>
-              selectorWith(selector, curve: _rawCurve(p));
-          await showCurveEditorPopup(
-            context,
-            points: curvePointsOf(selector.curve),
-            onLive: (p) {
-              final next = drawn(p);
-              showLiveSelector(layer, index, k, next);
-              tick.tick(project, () => edit(next));
-            },
-            onCommit: (p) {
-              liveSelector.value = null;
-              edit(drawn(p));
-              tick.cancel();
+        onTapUp: (details) {
+          final keys = selector.shapeGraph == null
+              ? [
+                  for (final point in curvePointsOf(selector.curve))
+                    BridgeKeyframe(
+                      time: BridgeRational(num: (point.first * 1000000000).round(), den: 1000000000),
+                      value: point.last * 100,
+                      interpIn: const BridgeSideInterp.linear(),
+                      interpOut: const BridgeSideInterp.linear(),
+                    ),
+                ]
+              : [...keysOf(selector.shapeGraph!)];
+          showEasingPopup(
+            context: context,
+            position: details.globalPosition,
+            initial: easingCurveOfSpan(keys, 0),
+            onApply: (curve, sides) {
+              if (!context.mounted) return;
+              for (var i = 0; i + 1 < keys.length; i++) {
+                easeSpan(keys, i, curve, sides);
+              }
+              write(BridgeScalar.keyframed(List.of(keys)));
             },
           );
-          liveSelector.value = null;
-          tick.cancel();
         },
         child: picture,
       ),
@@ -748,15 +788,17 @@ List<double> selectorPreviewWeights(BridgeRangeSelector s, double seconds) {
       BridgeSelectorShape.square => u >= 1 ? 1 : 0,
       BridgeSelectorShape.ramp ||
       BridgeSelectorShape.rampDown ||
-      BridgeSelectorShape.triangle ||
-      BridgeSelectorShape.custom =>
-        u,
+      BridgeSelectorShape.triangle => u,
+      BridgeSelectorShape.custom => _customWeight(s, u),
       BridgeSelectorShape.smooth ||
       BridgeSelectorShape.bell =>
         u * u * (3 - 2 * u),
       BridgeSelectorShape.round => math.sqrt(1 - (1 - u) * (1 - u)),
       BridgeSelectorShape.bounce => () {
           const k = 1.70158;
+          if (s.mode == BridgeSelectorMode.captionOut) {
+            return (k + 1) * u * u * u - k * u * u;
+          }
           final v = u - 1;
           return 1 + (k + 1) * v * v * v + k * v * v;
         }(),
@@ -775,6 +817,9 @@ List<double> selectorPreviewWeights(BridgeRangeSelector s, double seconds) {
         evaluateScalar(s.amount, t0 + (t1 - t0) * i / (n - 1)) / 100,
     ];
   }
+  if (s.kind == BridgeSelectorKind.range && s.mode != BridgeSelectorMode.range) {
+    return [for (var i = 0; i < n; i++) shaped(i / (n - 1))];
+  }
   if (s.kind != BridgeSelectorKind.range) {
     return [for (var i = 0; i < n; i++) shaped(1 - i / (n - 1))];
   }
@@ -786,7 +831,6 @@ List<double> selectorPreviewWeights(BridgeRangeSelector s, double seconds) {
   final high = (at(s.easeHigh) / 100).clamp(-1.0, 1.0);
   final low = (at(s.easeLow) / 100).clamp(-1.0, 1.0);
   final flat = hi <= lo;
-  final points = curvePointsOf(s.curve);
   return [
     for (var i = 0; i < n; i++)
       () {
@@ -802,7 +846,7 @@ List<double> selectorPreviewWeights(BridgeRangeSelector s, double seconds) {
             flat || p < lo || p > hi
                 ? 0.0
                 : shaped(_bend(1 - (2 * t - 1).abs(), high, low)),
-          BridgeSelectorShape.custom => curveSample(points, t),
+          BridgeSelectorShape.custom => _customWeight(s, t),
           BridgeSelectorShape.rampDown =>
             flat ? 1 - t : 1 - _bend(t, high, low),
           _ => flat ? t : shaped(_bend(t, high, low)),
@@ -1090,8 +1134,8 @@ Future<bool> saveAnimatorPreset(
   try {
     final json = await textAnimatorsToJson(animators: animators, from: from);
     dir.createSync(recursive: true);
-    File('${dir.path}${Platform.pathSeparator}$safe.json')
-        .writeAsStringSync(json);
+    await File('${dir.path}${Platform.pathSeparator}$safe.json').writeAsString(json);
+    if(context.mounted)context.read<LumitUiState>().presetsChanged.value++;
     return true;
   } catch (_) {
     return false;

@@ -12,6 +12,7 @@ import '../shell/dialog_frame.dart' show askLumitChoice;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show kDoubleTapSlop;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:uuid/uuid.dart' show UuidValue;
@@ -24,17 +25,20 @@ import 'package:provider/provider.dart';
 import '../icons/icons.dart';
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
+import '../state/caption_tracks.dart';
 import '../state/comp_time.dart';
 import '../state/dock.dart' show Panel;
 import '../state/timecode.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import '../widgets/measured_list.dart';
 import 'caption_layers.dart';
 import 'captions_rows_frb.dart';
 import 'captions_states_frb.dart';
 import 'captions_tools_frb.dart';
 import 'expressions_panel_frb.dart' show panelBar;
 import 'placeholder.dart';
+import 'timeline_extras_frb.dart' show DoubleTap;
 import 'timeline_layer_menu_frb.dart' show showMenuEntriesAt;
 import '../shell/menu_bar_frb.dart' show MenuEntry;
 
@@ -58,17 +62,56 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
   BridgeCaptions? _captions;
   List<CaptionRow> _rows = const [];
   UuidValue? _readLayer;
-  int? _readRevision;
+  CaptionTrack? _track;
+  final _sources = <UuidValue, _CaptionSource>{};
+  final _shown = <_ShownCaption>[];
+  final _positions = <(UuidValue, int), int>{};
+  bool _all = true;
+  bool get _combined => _all && _sources.length > 1;
+  int _following = -1;
+
+  void _projectRows() {
+    _shown.clear();
+    _positions.clear();
+    _tops.length = 1;
+    for (final source in _sources.values) {
+      if (!_all && source.id != _readLayer) continue;
+      for (final (index, row) in source.rows.indexed) {
+        _shown.add((source: source, index: index, row: row));
+      }
+    }
+    if (_combined) {
+      _shown.sort((a, b) {
+        final c = a.row.start.compareTo(b.row.start);
+        return c == 0 ? a.source.order.compareTo(b.source.order) : c;
+      });
+    }
+    for (final (index, entry) in _shown.indexed) {
+      _positions[(entry.source.id, entry.index)] = index;
+    }
+    _following = -1;
+  }
+
+  bool _focusRow(_ShownCaption item) {
+    final id = item.source.id;
+    if (_sources[id] != item.source) return false;
+    if (_readLayer != id) {
+      _picked = id;
+      _ui.setSelection([item.source.entry.layer]);
+      _sync();
+    }
+    return _readLayer == id && _rows.elementAtOrNull(item.index) == item.row;
+  }
 
   bool _canCreate = false;
 
   int _current = -1;
+  final _canSplit = ValueNotifier(false);
 
   int? _anchor;
 
-  final ScrollController _scroll = ScrollController();
+  final _scroll = ReadingScrollController();
   DateTime _scrolledByHand = DateTime.fromMillisecondsSinceEpoch(0);
-  bool _scrollingForPlayhead = false;
 
   final TextEditingController _find = TextEditingController();
   final FocusNode _findFocus = FocusNode();
@@ -91,17 +134,14 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
 
   bool Function()? _priorDelete;
 
-  Timer? _later;
-  bool _urgent = false;
-
   @override
   void initState() {
     super.initState();
+    _ui.captionTracks.addListener(_sync);
     _ui.model.addListener(_sync);
     _ui.selectedLayer.addListener(_sync);
     _ui.playheadFrame.addListener(_playheadMoved);
     _ui.captionSelection.addListener(_redraw);
-    _ui.captionSelection.typeRequest.addListener(_typeAsked);
     _ui.panelSearchRequest.addListener(_searchAsked);
     _ui.selectAllRequest.addListener(_selectAllAsked);
     _find.addListener(_findChanged);
@@ -109,24 +149,24 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     _ui.deleteClaim = _deleteClaim;
     HardwareKeyboard.instance.addHandler(_onKey);
     _sync();
-    if (_ui.captionSelection.typing != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _typeAsked());
-    }
   }
 
   @override
   void dispose() {
-    _commitTyping();
-    _later?.cancel();
+    _ui.captionTracks.removeListener(_sync);
+    for (final source in _sources.values) {
+      source.cursor.dispose();
+    }
     HardwareKeyboard.instance.removeHandler(_onKey);
     if (_ui.deleteClaim == _deleteClaim) _ui.deleteClaim = _priorDelete;
     _ui.model.removeListener(_sync);
     _ui.selectedLayer.removeListener(_sync);
     _ui.playheadFrame.removeListener(_playheadMoved);
     _ui.captionSelection.removeListener(_redraw);
-    _ui.captionSelection.typeRequest.removeListener(_typeAsked);
     _ui.panelSearchRequest.removeListener(_searchAsked);
     _ui.selectAllRequest.removeListener(_selectAllAsked);
+    _commitTyping(closing: true);
+    _canSplit.dispose();
     _scroll.dispose();
     _find.dispose();
     _findFocus.dispose();
@@ -146,30 +186,42 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
   void _sync() {
     if (!mounted) return;
     final comp = _ui.selectedComp;
-    final layers =
-        comp == null ? const <BridgeLayerEntry>[] : captionLayersIn(_ui);
+    final tracks = _ui.captionTracks;
+    final layers = [
+      if (comp != null)
+        for (final entry in _ui.model.heldLayers)
+          if (tracks.has(entry.layer.internallayerId.toString())) entry,
+    ];
+    final stale = _sources.keys.toSet();
+    var changed = false;
+    for (final (i, layer) in layers.indexed) {
+      final key = layer.layer.internallayerId;
+      final data = tracks.track(key.toString());
+      if (data == null) continue;
+      stale.remove(key);
+      final current = _sources[key];
+      if (current != null &&
+          identical(data, current.track) &&
+          current.fps == _fps) {
+        changed |= current.order != i || current.entry.info != layer.info;
+        current.entry = layer;
+        current.order = i;
+      } else {
+        changed = true;
+        current?.cursor.dispose();
+        _sources[key] = _CaptionSource(layer, i, data, _fps);
+      }
+    }
+    for (final key in stale) {
+      _sources.remove(key)?.cursor.dispose();
+      changed = true;
+    }
     final entry = shownCaptionLayer(_ui, layers, picked: _picked);
     final id = entry?.layer.internallayerId;
-    final revision = _ui.model.revision;
-    var canCreate = false;
-    if (entry == null) {
-      try {
-        canCreate = _ui.selectedLayer.value?.heardItems().isNotEmpty ?? false;
-      } catch (_) {}
-    }
+    final track = id == null ? null : tracks.track(id.toString());
+    final canCreate = comp != null;
     final other = id != _readLayer;
-    var moved = other || revision != _readRevision;
-    // A long layer is read again a moment after the document stops moving
-    // under it, so dragging something else is not slowed by it. Its own
-    // edits and a change of layer are read at once.
-    if (moved && !other && !_urgent && _rows.length > 400) {
-      _later?.cancel();
-      _later = Timer(const Duration(milliseconds: 150), () {
-        _urgent = true;
-        _sync();
-      });
-      moved = false;
-    }
+    final moved = other || !identical(track, _track);
     if (moved) {
       if (other) {
         _commitTyping();
@@ -177,16 +229,19 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
         _timing = null;
         _anchor = null;
       }
-      _later?.cancel();
-      _urgent = false;
       _readLayer = id;
       _findScope = null;
       _foundAt = -1;
-      _readRevision = revision;
-      _read(entry);
+      _read(track);
     }
-    if (!moved &&
+    if (changed || other) {
+      _projectRows();
+      _updateCursor();
+    }
+    if (!changed &&
+        !moved &&
         canCreate == _canCreate &&
+        entry?.info.switches.locked == _entry?.info.switches.locked &&
         listEquals(_ids(layers), _ids(_layers))) {
       return;
     }
@@ -200,82 +255,89 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
   List<UuidValue> _ids(List<BridgeLayerEntry> layers) =>
       [for (final e in layers) e.layer.internallayerId];
 
-  void _read(BridgeLayerEntry? entry) {
-    BridgeCaptions? captions;
-    try {
-      captions = entry?.layer.captions();
-    } catch (_) {}
-    final fps = _fps;
-    _captions = captions;
-    _rows = [
-      for (final cue in captions?.cues ?? const <BridgeCue>[])
-        if (cue.start != null && cue.end != null) CaptionRow.of(cue, fps),
-    ];
-    _current = _rowAt(_ui.playheadFrame.value);
+  void _read(CaptionTrack? track) {
+    _tops.length = 1;
+    _track = track;
+    _captions = track?.captions;
+    _rows = _sources[_readLayer]?.rows ?? const [];
     _refind();
   }
 
-  int _rowAt(int frame) {
-    var low = 0, high = _rows.length - 1, at = -1;
-    while (low <= high) {
-      final mid = (low + high) >> 1;
-      if (_rows[mid].start <= frame) {
-        at = mid;
-        low = mid + 1;
-      } else {
-        high = mid - 1;
+  int _rowAt(int frame) => _track?.at(frame.toDouble()) ?? -1;
+
+  int _rowOf(int cue) => _track?.placeOf(cue) ?? -1;
+
+  void _updateCursor() {
+    final frame = _ui.playheadFrame.value.toDouble();
+    var follow = -1;
+    _current = _rowAt(_ui.playheadFrame.value);
+    _canSplit.value = _current >= 0;
+    for (final source in _sources.values) {
+      final track = source.track;
+      final at = track.at(frame);
+      final i = track.speechAt(frame);
+      final hit = i == null ? null : track.speech[i];
+      source.cursor.value = (
+        cue: at == null ? null : source.rows[at].index,
+        spoken: hit == null ? null : source.rows[hit.at].index,
+        word: hit?.word,
+      );
+      if (at != null) {
+        final place = _positions[(source.id, at)] ?? -1;
+        if (place > follow) follow = place;
       }
     }
-    return at >= 0 && frame < _rows[at].end ? at : -1;
+    _following = follow;
   }
-
-  int _rowOf(int cue) => _rows.indexWhere((r) => r.index == cue);
 
   void _playheadMoved() {
     if (!mounted) return;
-    final at = _rowAt(_ui.playheadFrame.value);
-    if (at == _current) return;
-    setState(() => _current = at);
+    final previous = _following;
+    _updateCursor();
+    if (previous == _following) return;
     final byHand =
         DateTime.now().difference(_scrolledByHand) < const Duration(seconds: 4);
-    if (at >= 0 && _ui.playing.value && !byHand) _reveal(at, ease: true);
+    if (_following >= 0 && _ui.playing.value && !byHand) {
+      _revealPlace(_following, ease: true);
+    }
   }
 
-  double _extent(int row) => _heights.of(_rows[row],
-      wide: _wide,
-      typing: _rows[row].index == _typing,
-      timing: _rows[row].index == _timing?.$1);
+  double _rowTop(int i) {
+    _measureThrough(i - 1);
+    return _tops[i];
+  }
+
+  void _measureThrough(int row) {
+    while (_tops.length <= row + 1) {
+      _tops.add(_tops.last + _measure(_tops.length - 1));
+    }
+  }
+
+  double _measure(int i) {
+    final item = _shown[i];
+    final active = item.source.id == _readLayer;
+    return (_combined ? 18 : 0) +
+        _heights.of(item.row,
+            wide: _wide,
+            typing: active && item.row.index == _typing,
+            timing: active && item.row.index == _timing?.$1);
+  }
 
   bool _wide = false;
   final CaptionRowHeights _heights = CaptionRowHeights();
+  final _tops = <double>[0];
+  (int?, int?)? _editingHeights;
 
   void _reveal(int row, {bool ease = false}) {
-    if (!_scroll.hasClients || row < 0 || row >= _rows.length) return;
-    var top = 0.0;
-    for (var i = 0; i < row; i++) {
-      top += _extent(i);
-    }
-    final bottom = top + _extent(row);
-    final position = _scroll.position;
-    final view = position.viewportDimension;
-    double? to;
-    if (top < position.pixels) {
-      to = top;
-    } else if (bottom > position.pixels + view) {
-      to = ease ? top - view * 0.25 : bottom - view;
-    }
-    if (to == null) return;
-    to = to.clamp(0.0, position.maxScrollExtent);
-    _scrollingForPlayhead = true;
-    final reveal = ThemeScope.of(context).motion.reveal;
-    if (ease && !reveal.isStill) {
-      _scroll
-          .animateTo(to, duration: reveal.duration, curve: reveal.curve)
-          .whenComplete(() => _scrollingForPlayhead = false);
-    } else {
-      _scroll.jumpTo(to);
-      _scrollingForPlayhead = false;
-    }
+    final at = _readLayer;
+    if (at != null) _revealPlace(_positions[(at, row)] ?? -1, ease: ease);
+  }
+
+  void _revealPlace(int row, {bool ease = false}) {
+    if (!_scroll.hasClients || row < 0 || row >= _shown.length) return;
+    _measureThrough(row);
+    _scroll.reveal(_tops[row], _tops[row + 1],
+        motion: ease ? ThemeScope.of(context).motion.reveal : null);
   }
 
   Set<int> get _picks {
@@ -285,9 +347,23 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
 
   void _choose(Set<int> cues) => _ui.captionSelection.choose(_readLayer, cues);
 
-  void _press(int row) {
+  final _taps = DoubleTap();
+  (UuidValue?, int, int?, bool?)? _target;
+
+  void _press(int row, Offset at, int? word, bool? end) {
     final keys = HardwareKeyboard.instance;
     final cue = _rows[row].index;
+    final target = (_readLayer, cue, word, end);
+    final twice = _taps.tap(at: at, slop: kDoubleTapSlop) && _target == target;
+    _target = target;
+    if (twice) {
+      if (end == null) {
+        _type(cue);
+      } else {
+        _time(cue, end);
+      }
+      return;
+    }
     if (keys.isShiftPressed && _anchor != null) {
       final from = _anchor!.clamp(0, _rows.length - 1);
       final (a, b) = from <= row ? (from, row) : (row, from);
@@ -301,7 +377,8 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
       _choose({cue});
       _anchor = row;
     }
-    _ui.scrubTo(_rows[row].start);
+    final start = word == null ? null : _rows[row].cue.words[word].start;
+    _ui.scrubTo(start == null ? _rows[row].start : captionFrame(start, _fps));
   }
 
   bool _step(int by) {
@@ -335,7 +412,8 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
   }
 
   void _edited() {
-    _urgent = true;
+    final entry = _entry;
+    if (entry != null) _ui.captionTracks.reread(entry.layer);
     _app.notifyDocumentChanged();
     _ui.model.refresh();
   }
@@ -371,33 +449,18 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     });
   }
 
-  void _commitTyping() {
+  void _commitTyping({bool closing = false}) {
     final cue = _typing;
     final layer = _entry?.layer;
     if (cue == null) return;
     _typing = null;
     final text = _typeText.text.trim();
-    if (layer == null || text == _typed.trim()) {
-      if (mounted) setState(() {});
-      return;
-    }
+    if (!closing) setState(() {});
+    if (layer == null || text == _typed.trim()) return;
     _try(() => layer.setCueText(cue: cue, text: text));
   }
 
   void _cancelTyping() => setState(() => _typing = null);
-
-  void _typeAsked() {
-    final selection = _ui.captionSelection;
-    final cue = selection.typing;
-    if (!mounted || cue == null) return;
-    if (selection.layer != null && selection.layer != _readLayer) {
-      _picked = selection.layer;
-      _sync();
-    }
-    if (selection.layer != _readLayer) return;
-    selection.typing = null;
-    _type(cue);
-  }
 
   void _time(int cue, bool end) {
     _commitTyping();
@@ -554,7 +617,8 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
       for (final entry in byRow.entries)
         BridgeCueChange(
             index: _rows[entry.key].index,
-            original: _rows[entry.key].cue.text,
+            original:
+                _rows[entry.key].cue.original ?? _rows[entry.key].cue.text,
             replacement: entry.value)
     ];
     if (all) {
@@ -686,7 +750,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
                 : captionsStrip(t, _app, event);
           },
         ),
-        Expanded(child: _list(t, captions)),
+        Expanded(child: _list(t)),
       ],
     );
   }
@@ -715,16 +779,21 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
               SizedBox(
                 width: 108,
                 height: 20,
-                child: BareDropdown<UuidValue>(
+                child: BareDropdown<int>(
                   key: const ValueKey('captions-layer'),
                   dense: true,
-                  value: layer.internallayerId,
-                  options: _ids(_layers),
-                  label: (id) => _layers
-                      .firstWhere((e) => e.layer.internallayerId == id)
-                      .info
-                      .name,
-                  onChanged: (id) {
+                  value: _all ? -1 : _layers.indexOf(entry),
+                  options: [-1, for (var i = 0; i < _layers.length; i++) i],
+                  label: (i) =>
+                      i < 0 ? l10n.captionsAllSpeakers : _layers[i].info.name,
+                  onChanged: (i) {
+                    setState(() {
+                      _all = i < 0;
+                      _projectRows();
+                      _updateCursor();
+                    });
+                    if (_all) return;
+                    final id = _layers[i].layer.internallayerId;
                     _picked = id;
                     final picked = _layers
                         .firstWhere((e) => e.layer.internallayerId == id);
@@ -786,9 +855,16 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
             captionsMark(t, 'captions-add', l10n.captionsAdd,
                 LumitIcons.addToQueue, (_) => _add(),
                 action: 'captions.add'),
-            captionsMark(t, 'captions-split', l10n.captionsSplit,
-                LumitIcons.razor, _current >= 0 ? (_) => _split() : null,
-                action: 'captions.split'),
+            ValueListenableBuilder<bool>(
+              valueListenable: _canSplit,
+              builder: (_, enabled, child) => captionsMark(
+                  t,
+                  'captions-split',
+                  l10n.captionsSplit,
+                  LumitIcons.razor,
+                  enabled ? (_) => _split() : null,
+                  action: 'captions.split'),
+            ),
             captionsMark(t, 'captions-join', l10n.captionsJoin, LumitIcons.heal,
                 hasRows ? (_) => _join() : null,
                 action: 'captions.merge'),
@@ -842,7 +918,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     );
   }
 
-  Widget _list(LumitTheme t, BridgeCaptions captions) {
+  Widget _list(LumitTheme t) {
     final (n, d) = _fps;
     final startFrame = _ui.model.startFrame;
     final style = captionTimeStyle(t);
@@ -856,41 +932,52 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     final picks = _picks;
     final find = _find.text;
     return LayoutBuilder(builder: (context, box) {
-      _wide = box.maxWidth >= timeWidth * 2 + 320;
-      final wide = _wide;
+      final wide = box.maxWidth >= timeWidth * 2 + 320;
       final words = box.maxWidth -
           (wide ? (timeWidth + 8) * 2 + 6 : timeWidth + 8) -
-          (2 + 6 + 2 + 8 + 22 + 8);
-      _heights.lay(
-          words, captionWordStyle(t), MediaQuery.textScalerOf(context));
+          (2 + 6 + 2 + 8 + 22 + 8 + captionArrowWidth);
+      final editing = (_typing, _timing?.$1);
+      if (_heights.lay(
+              words, captionWordStyle(t), MediaQuery.textScalerOf(context)) ||
+          _editingHeights != editing ||
+          _wide != wide) {
+        _wide = wide;
+        _tops.length = 1;
+        _editingHeights = editing;
+      }
       return NotificationListener<ScrollNotification>(
         onNotification: (note) {
-          if (note is UserScrollNotification && !_scrollingForPlayhead) {
+          if (note is UserScrollNotification && !_scroll.following) {
             _scrolledByHand = DateTime.now();
           }
           return false;
         },
-        child: ListView.builder(
+        child: MeasuredList(
           key: const ValueKey('captions-list'),
           controller: _scroll,
-          itemCount: _rows.length,
-          itemExtentBuilder: (i, _) => i < _rows.length ? _extent(i) : null,
-          itemBuilder: (context, i) {
-            final row = _rows[i];
-            final typing = row.index == _typing;
-            final timing = _timing?.$1 == row.index ? _timing : null;
-            return CaptionRowView(
-              key: ValueKey<int>(row.index),
+          itemCount: _shown.length,
+          top: _rowTop,
+          itemBuilder: (context, place) {
+            final item = _shown[place];
+            final source = item.source;
+            final row = item.row;
+            final i = item.index;
+            final active = source.id == _readLayer;
+            final editable = !source.entry.info.switches.locked;
+            final typing = active && row.index == _typing;
+            final timing = active && _timing?.$1 == row.index ? _timing : null;
+            final view = CaptionRowView(
+              key: ValueKey((source.id, row.index)),
               row: row,
               fps: (n, d),
               startFrame: startFrame,
               wide: wide,
               timeWidth: timeWidth,
-              selected: picks.contains(row.index),
-              current: i == _current,
-              readingSpeed: captions.limits.readingSpeed,
+              selected: active && picks.contains(row.index),
+              cursor: source.cursor,
+              readingSpeed: source.track.captions.limits.readingSpeed,
               find: find,
-              activeHit: _foundAt >= 0 && _found[_foundAt].$1 == i
+              activeHit: active && _foundAt >= 0 && _found[_foundAt].$1 == i
                   ? _found[_foundAt].$2
                   : null,
               matchCase: _matchCase,
@@ -917,15 +1004,78 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
                       onCancelled: () => setState(() => _timing = null),
                     ),
               timingEnd: timing?.$2 ?? false,
-              onTapDown: (_) => _press(i),
-              onDoubleTap: () => _type(row.index),
-              onTimeDoubleTap: (end) => _time(row.index, end),
-              onMenu: (at, word) => _rowMenu(row, at, word),
+              onPress: (at, word, end) {
+                if (_focusRow(item)) _press(i, at, word, end);
+              },
+              onMenu: (at, word) {
+                if (_focusRow(item)) _rowMenu(row, at, word);
+              },
+              onPrevious: editable &&
+                      i > 0 &&
+                      source.rows[i - 1].cue.canGroupNext &&
+                      source.rows[i - 1].index == row.index - 1
+                  ? () {
+                      if (_focusRow(item)) _moveWord(row, true);
+                    }
+                  : null,
+              onNext: editable &&
+                      row.cue.canGroupNext &&
+                      i + 1 < source.rows.length &&
+                      source.rows[i + 1].index == row.index + 1
+                  ? () {
+                      if (_focusRow(item)) _moveWord(row, false);
+                    }
+                  : null,
+              onSplit: !editable
+                  ? null
+                  : (word) {
+                      if (!_focusRow(item)) return;
+                      final layer = _entry?.layer;
+                      if (layer != null &&
+                          _try(() =>
+                              layer.splitCue(cue: row.index, atWord: word))) {
+                        _choose({row.index + 1});
+                      }
+                    },
             );
+            if (!_combined) return view;
+            return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                      height: 18,
+                      child: Row(children: [
+                        const SizedBox(width: 8),
+                        Container(
+                            height: 6,
+                            width: 6,
+                            decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: t.labelColour(source.order + 1))),
+                        const SizedBox(width: 6),
+                        Expanded(
+                            child: Text(source.entry.info.name,
+                                style: t.small,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis)),
+                      ])),
+                  Expanded(child: view)
+                ]);
           },
         ),
       );
     });
+  }
+
+  void _moveWord(CaptionRow row, bool previous) {
+    final layer = _entry?.layer;
+    if (layer == null) return;
+    var destination = row.index;
+    if (_try(() {
+      destination = layer.moveCaptionWord(cue: row.index, previous: previous);
+    })) {
+      _choose({destination});
+    }
   }
 
   void _rowMenu(CaptionRow row, Offset at, int? word) {
@@ -946,30 +1096,25 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
         if (r.index != row.index && _picks.contains(r.index)) r.cue,
     ];
     unawaited(showMenuEntriesAt(context, at, [
-      MenuEntry(l10n.speechAlign, () async {
-        try {
-          final n = await layer
-              .alignCaptions(indices: [for (final cue in cues) cue.index]);
-          if (!mounted) return;
-          if (n > 0) {
-            _ui.model.refresh();
-            _app.notifyDocumentChanged();
-          }
-          _app.postNotice(l10n.speechAligned(n, cues.length));
-        } catch (_) {
-          if (mounted) _app.postNotice(l10n.captionsEditFailed, error: true);
-        }
-      }),
       MenuEntry(l10n.captionsRetype, () => _type(row.index)),
       if (word != null && row.cue.words.isNotEmpty)
-        MenuEntry(l10n.speechWordTiming, () async {
-          final w = row.cue.words[word];
-          final edges = await wordTiming(
-              context, w.text, w.start ?? row.cue.start!, w.end ?? row.cue.end!,
-              before: row.cue.start, after: row.cue.end);
-          if (!mounted || edges == null || !_rows.contains(row)) return;
-          _try(() => layer.timeCueWord(
-              index: row.index, word: word, start: edges.$1, end: edges.$2));
+        MenuEntry(
+            row.cue.words[word].needsReview
+                ? l10n.speechNeedsTiming
+                : l10n.speechWordTiming, () async {
+          final at = _rowOf(row.index);
+          if (at < 0) return;
+          try {
+            final apply = await captionWordTiming(context, layer, row.cue, word,
+                before: at > 0 ? _rows[at - 1].cue.words.lastOrNull?.end : null,
+                after: at + 1 < _rows.length
+                    ? _rows[at + 1].cue.words.firstOrNull?.start
+                    : null);
+            if (!mounted || apply == null || !_rows.contains(row)) return;
+            _try(apply);
+          } catch (_) {
+            if (mounted) _app.postNotice(l10n.speechWordsChanged, error: true);
+          }
         }),
       if (word != null)
         MenuEntry(
@@ -980,7 +1125,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
           action: 'captions.split'),
       MenuEntry(
           l10n.captionsJoinNext,
-          last
+          last || !row.cue.canGroupNext
               ? null
               : () => _try(() => layer.mergeCues(first: row.index, count: 2),
                   refused: l10n.captionsNothingToJoin)),
@@ -1000,4 +1145,18 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
       MenuEntry(l10n.delete, () => _remove(_picks)),
     ]));
   }
+}
+
+typedef _ShownCaption = ({_CaptionSource source, int index, CaptionRow row});
+
+class _CaptionSource {
+  BridgeLayerEntry entry;
+  int order;
+  final CaptionTrack track;
+  final (int, int) fps;
+  late final rows = [for (final cue in track.cues) CaptionRow.of(cue, fps)];
+  final cursor =
+      ValueNotifier<CaptionCursor>((cue: null, spoken: null, word: null));
+  UuidValue get id => entry.layer.internallayerId;
+  _CaptionSource(this.entry, this.order, this.track, this.fps);
 }

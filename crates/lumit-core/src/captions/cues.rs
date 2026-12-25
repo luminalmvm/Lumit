@@ -88,10 +88,17 @@ pub struct Limits {
     /// The longest a caption may run, in seconds. A single word may run over.
     pub max_duration: Rational,
     pub gap: Rational,
+    pub fill_gaps_up_to: Rational,
     /// Characters a second a caption should be readable at. It stays up longer
     /// to meet it, room permitting. Nought leaves it out.
     pub reading_speed: u32,
     pub split_on_speaker: bool,
+    pub split_punctuation: u8,
+    pub remove_punctuation: u16,
+    #[serde(default = "default_pause")]
+    pub pause: Rational,
+    #[serde(default = "is_balanced")]
+    pub balance_lines: bool,
     pub speaker_labels: SpeakerLabels,
 }
 
@@ -104,8 +111,13 @@ impl Default for Limits {
             min_duration: Rational::ONE,
             max_duration: Rational::new(7, 1).unwrap_or(Rational::ONE),
             gap: Rational::ZERO,
+            fill_gaps_up_to: Rational::ZERO,
             reading_speed: 20,
             split_on_speaker: true,
+            split_punctuation: 0,
+            remove_punctuation: 0,
+            pause: default_pause(),
+            balance_lines: true,
             speaker_labels: SpeakerLabels::Off,
         }
     }
@@ -118,6 +130,7 @@ impl Limits {
     pub fn for_language(language: &str) -> Self {
         let dense = matches!(language, "zh" | "ja" | "ko" | "yue");
         Self {
+            split_punctuation: 0b0100_1101,
             chars_per_line: if dense { 16 } else { 42 },
             reading_speed: if dense { 9 } else { 20 },
             ..Self::default()
@@ -125,7 +138,8 @@ impl Limits {
     }
 }
 
-const PAUSE: f64 = 1.5;
+fn default_pause() -> Rational { Rational::new(3, 2).unwrap_or(Rational::ONE) }
+fn is_balanced() -> bool { true }
 
 #[must_use]
 pub(super) fn unspaced(c: char) -> bool {
@@ -184,7 +198,10 @@ impl Cue {
         for &at in self.breaks.iter().chain(std::iter::once(&self.words.len())) {
             let at = at.clamp(from, self.words.len());
             if at > from {
-                lines.push(join(self.words[from..at].iter().map(|w| w.text.as_str())));
+                let line = join(self.words[from..at].iter().map(|w| w.text.as_str()).filter(|s| !s.is_empty()));
+                if !line.is_empty() {
+                    lines.push(line);
+                }
             }
             from = at;
         }
@@ -242,6 +259,16 @@ pub fn build(
     limits: &Limits,
     names: &dyn Fn(Uuid) -> Option<String>,
 ) -> Vec<Cue> {
+    let mut cues = build_run(words, limits, names);
+    fill_gaps(&mut cues, limits, |_| true);
+    cues
+}
+
+pub(super) fn build_run(
+    words: &[CueWord],
+    limits: &Limits,
+    names: &dyn Fn(Uuid) -> Option<String>,
+) -> Vec<Cue> {
     let mut cues: Vec<Cue> = Vec::new();
     for (from, to) in passages(words, limits) {
         for (start, end) in group(&words[from..to], limits) {
@@ -287,7 +314,10 @@ fn passages(words: &[CueWord], limits: &Limits) -> Vec<(usize, usize)> {
             .checked_sub(words[i - 1].end)
             .map_or(0.0, Rational::to_f64);
         let new_speaker = limits.split_on_speaker && words[i].speaker != words[i - 1].speaker;
-        if pause >= PAUSE || new_speaker {
+        if (limits.pause > Rational::ZERO && pause >= limits.pause.to_f64())
+            || new_speaker
+            || punctuation_break(&words[i - 1].text, limits.split_punctuation)
+        {
             out.push((from, i));
             from = i;
         }
@@ -298,11 +328,26 @@ fn passages(words: &[CueWord], limits: &Limits) -> Vec<(usize, usize)> {
     out
 }
 
+fn punctuation_break(word: &str, selected: u8) -> bool {
+    if selected == 0 {
+        return false;
+    }
+    let tail = unquoted(word);
+    let mark = if tail.ends_with("...") {
+        64
+    } else {
+        tail.chars().next_back().map_or(0, super::punctuation::mark)
+    };
+    u16::from(selected) & mark != 0
+}
+
+fn unquoted(word: &str) -> &str {
+    word
+        .trim_end_matches(['"', '\'', ')', ']', '”', '’', '»', '」', '』', '】', '）', '》'])
+}
+
 fn ending(word: &str) -> (bool, bool) {
-    let last = word
-        .trim_end_matches(['"', '\'', ')', ']', '”', '’', '»', '」', '』'])
-        .chars()
-        .next_back();
+    let last = unquoted(word).chars().next_back();
     let sentence = matches!(last, Some('.' | '?' | '!' | '…' | '。' | '？' | '！'));
     let clause = matches!(
         last,
@@ -438,6 +483,7 @@ fn breaks(words: &[CueWord], limits: &Limits, dashes: bool) -> Vec<usize> {
     if lines <= 1 {
         return Vec::new();
     }
+    if !limits.balance_lines { return starts[1..].to_vec() }
     let per_line = limits.chars_per_line.max(1) as usize;
     // Every way to cut the words into exactly `lines` lines that each fit,
     // scored; two or three lines is all a caption ever has, so the search is
@@ -543,27 +589,49 @@ fn label(cues: &mut [Cue], limits: &Limits, names: &dyn Fn(Uuid) -> Option<Strin
 /// then longer to reach the shortest time and the reading speed, but never so
 /// long that it runs into the next caption's gap.
 fn time(cues: &mut [Cue], limits: &Limits) {
-    let starts: Vec<Rational> = cues.iter().map(|c| c.start).collect();
-    for (i, cue) in cues.iter_mut().enumerate() {
-        let mut end = cue.end;
-        if let Ok(shortest) = cue.start.checked_add(limits.min_duration) {
-            end = end.max(shortest);
-        }
-        if limits.reading_speed > 0 {
-            let chars: usize = cue.lines().iter().map(|l| l.chars().count()).sum();
-            let chars = i64::try_from(chars).unwrap_or(i64::MAX);
-            if let Ok(needed) = Rational::new(chars, i64::from(limits.reading_speed)) {
-                if let Ok(readable) = cue.start.checked_add(needed) {
-                    end = end.max(readable);
-                }
+    for i in 0..cues.len() {
+        let next = cues.get(i + 1).map(|cue| cue.start);
+        cues[i].end = reading_end(&cues[i], cues[i].end, limits, next);
+    }
+}
+
+pub(super) fn reading_end(cue: &Cue, mut end: Rational, limits: &Limits, next: Option<Rational>) -> Rational {
+    let spoken_end = end;
+    if let Ok(shortest) = cue.start.checked_add(limits.min_duration) {
+        end = end.max(shortest);
+    }
+    if limits.reading_speed > 0 {
+        let chars: usize = cue.displayed(limits).lines().iter().map(|l| l.chars().count()).sum();
+        let chars = i64::try_from(chars).unwrap_or(i64::MAX);
+        if let Ok(needed) = Rational::new(chars, i64::from(limits.reading_speed)) {
+            if let Ok(readable) = cue.start.checked_add(needed) {
+                end = end.max(readable);
             }
         }
-        if let Some(next) = starts.get(i + 1) {
-            if let Ok(room) = next.checked_sub(limits.gap) {
-                end = end.min(room);
-            }
+    }
+    if let Ok(longest) = cue.start.checked_add(limits.max_duration) {
+        end = end.min(longest.max(spoken_end));
+    }
+    if let Some(room) = next.and_then(|t| t.checked_sub(limits.gap).ok()) {
+        end = end.min(room);
+    }
+    end.max(cue.start)
+}
+
+pub(super) fn fill_gaps(cues: &mut [Cue], limits: &Limits, automatic: impl Fn(&Cue) -> bool) {
+    if limits.fill_gaps_up_to <= Rational::ZERO {
+        return;
+    }
+    for i in 1..cues.len() {
+        let next = cues[i].start;
+        let cue = &mut cues[i - 1];
+        let Ok(gap) = next.checked_sub(cue.end) else { continue };
+        if gap <= limits.gap || gap > limits.fill_gaps_up_to || !automatic(cue) {
+            continue;
         }
-        cue.end = end.max(cue.start);
+        if let Ok(until) = next.checked_sub(limits.gap) {
+            cue.end = until;
+        }
     }
 }
 
@@ -660,6 +728,29 @@ mod tests {
             Limits::default().min_duration
         );
         assert!((last.clone().rebroken(&one).reading_speed() - 4.0).abs() < 1e-9);
+
+        let mut pair = words("a b", 1500);
+        pair[0].end = Rational::new(1, 4).unwrap();
+        let mut fill = Limits {
+            fill_gaps_up_to: Rational::new(1, 2).unwrap(),
+            ..one
+        };
+        let end = |limits: &Limits| build(&pair, limits, &names)[0].end;
+        assert_eq!(end(&fill), pair[1].start);
+        fill.gap = Rational::new(1, 10).unwrap();
+        assert_eq!(end(&fill), Rational::new(7, 5).unwrap());
+        fill.max_duration = Rational::new(6, 5).unwrap();
+        assert_eq!(end(&fill), Rational::new(7, 5).unwrap());
+        fill.fill_gaps_up_to = Rational::new(499, 1000).unwrap();
+        assert_eq!(end(&fill), Rational::ONE);
+        fill.gap = Rational::ZERO;
+        fill.min_duration = Rational::new(7, 10).unwrap();
+        fill.max_duration = fill.min_duration;
+        fill.fill_gaps_up_to = Rational::ONE;
+        let filled = build(&pair, &fill, &names);
+        assert_eq!(filled[0].end, filled[1].start);
+        assert_eq!(filled[0].words, pair[..1]);
+        assert_eq!(filled[1].end, Rational::new(149, 50).unwrap());
 
         let dense = Limits::for_language("ja");
         assert_eq!((dense.chars_per_line, dense.reading_speed), (16, 9));

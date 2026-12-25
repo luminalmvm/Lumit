@@ -172,13 +172,13 @@ class _TimelineTextRowState extends State<TimelineTextRow> {
             builder: (context, lit) => GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: widget.onLabelTap,
-              child: Text(
+              child: Row(children: [propertyLabel(t, null, Text(
                   t.propertyCase(
                       source.counts ? l10n.sourceTextValue : l10n.sourceText),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: t.body.copyWith(
-                      color: Color.lerp(t.textMuted, t.textPrimary, lit))),
+                      color: Color.lerp(t.textMuted, t.textPrimary, lit))))]),
             ),
           ),
         ),
