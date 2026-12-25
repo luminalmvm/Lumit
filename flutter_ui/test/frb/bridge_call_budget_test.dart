@@ -1872,7 +1872,7 @@ void main() {
         counter
           ..reset()
           ..counting = true;
-        for (final (step, moves) in [(3.0, 20), (-3.0, 19)]) {
+        for (final (step, moves) in [(3.0, 20), (-3.0, 20)]) {
           for (var i = 0; i < moves; i++) {
             await gesture.moveBy(Offset(step, 0));
             await tester.pump(const Duration(milliseconds: 16));

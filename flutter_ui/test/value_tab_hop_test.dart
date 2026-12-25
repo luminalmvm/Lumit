@@ -97,4 +97,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(_written, [7, 12]);
   });
+
+  testWidgets('Enter on an untouched number keeps every digit it has',
+      (tester) async {
+    num? written;
+    await tester.pumpWidget(MaterialApp(
+      home: ThemeScope(
+        theme: LumitTheme.dark(),
+        animationLevel: AnimationLevel.none,
+        showTooltips: false,
+        child: Center(
+          child: DragValueField(
+            value: 33.3333,
+            min: 0,
+            max: 100,
+            decimals: 1,
+            onChanged: (v) => written = v,
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.byType(DragValueField));
+    await tester.pumpAndSettle();
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(written, 33.3333);
+  });
 }

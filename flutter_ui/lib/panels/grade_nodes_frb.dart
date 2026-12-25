@@ -36,6 +36,7 @@ import '../state/grade_target.dart';
 import '../state/keymap.dart' show wheelDelta;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import '../widgets/drag_escape.dart';
 import 'grade_actions.dart';
 import 'grade_clipboard.dart';
 import 'effect_param_row_frb.dart' show effectLabelOf;
@@ -88,6 +89,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
   String? _viewOf;
 
   UuidValue? _dragging;
+  final DragEscape _escape = DragEscape();
   Offset _dragAt = Offset.zero;
 
   UuidValue? _renaming;
@@ -407,6 +409,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
 
   void _wireEnd(_Layout l, List<BridgeEffectInstanceInfo> nodes,
       Set<UuidValue> mattes) {
+    _escape.end();
     final w = _wiring;
     setState(() => _wiring = null);
     if (w == null) return;
@@ -967,6 +970,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
 
   @override
   void dispose() {
+    _escape.dispose();
     _playhead.removeListener(_playheadMoved);
     _settle?.cancel();
     _dropPictures();
@@ -1298,8 +1302,10 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
           supportedDevices: dragDevices,
           key: ValueKey<String>(key),
           behavior: HitTestBehavior.opaque,
-          onPanStart: (d) =>
-              setState(() => _wiring = start(corner + d.localPosition)),
+          onPanStart: (d) {
+            _escape.begin(() => setState(() => _wiring = null));
+            setState(() => _wiring = start(corner + d.localPosition));
+          },
           onPanUpdate: (d) {
             final w = _wiring;
             if (w == null) return;
@@ -1307,7 +1313,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
                 (from: w.from, was: w.was, at: corner + d.localPosition));
           },
           onPanEnd: (_) => _wireEnd(l, nodes, mattes),
-          onPanCancel: () => setState(() => _wiring = null),
+          onPanCancel: _escape.revert,
         ),
       ),
     );
@@ -1360,8 +1366,10 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
           _select(e.id);
           if (_double.tap()) setState(() => _renaming = e.id);
         },
+        dragStartBehavior: DragStartBehavior.down,
         onPanStart: (d) {
           start = d.localPosition;
+          _escape.begin(() => setState(() => _dragging = null));
           _select(e.id);
           setState(() {
             _dragging = e.id;
@@ -1370,6 +1378,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
         },
         onPanUpdate: (d) => setState(() => _dragAt += d.delta / _zoomShown),
         onPanEnd: (_) {
+          _escape.end();
           final moved = _dragging;
           final to = moved == null ? null : _dropIndex(l, _dragAt, moved);
           setState(() => _dragging = null);
@@ -1382,7 +1391,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
           ];
           _move(moved, to < others.length ? others[to] : null);
         },
-        onPanCancel: () => setState(() => _dragging = null),
+        onPanCancel: _escape.revert,
         child: Opacity(
           opacity: _dragging == e.id ? 0.3 : 1,
           child: _face(t, tile, current),

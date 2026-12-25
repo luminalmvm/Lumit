@@ -1362,10 +1362,17 @@ pub fn slide_between(clips: &[Clip], chosen: &[Uuid], delta: Rational) -> Option
             }
         }
         out[i] = moved;
-        spans.push((start, end));
+        let passed = (start.min(c.place_end()), end.max(c.place_start));
+        spans.push(((start, end), passed));
     }
-    let hit = |o: &Clip| spans.iter().any(|(start, end)| overlaps(o, *start, *end));
-    if spans.is_empty() || out.iter().any(|o| !chosen.contains(&o.id) && hit(o)) {
+    let hit = |(o, was): (&Clip, &Clip)| {
+        !chosen.contains(&o.id)
+            && spans.iter().any(|(lands, passed)| {
+                let (start, end) = if o == was { passed } else { lands };
+                overlaps(o, *start, *end)
+            })
+    };
+    if spans.is_empty() || out.iter().zip(clips).any(hit) {
         return None;
     }
     Some(out)

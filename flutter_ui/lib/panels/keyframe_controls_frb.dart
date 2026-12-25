@@ -332,6 +332,12 @@ class _KeyedValueFieldState extends State<KeyedValueField> {
         onDragCancel: () {
           setState(() => _staged = null);
           (widget.onCancel ?? widget.onEnd)?.call();
+          if (_planted) {
+            Provider.of<LumitState>(context, listen: false)
+                .project
+                ?.abandonUndoGroup();
+            Provider.of<LumitUiState>(context, listen: false).model.refresh();
+          }
           _planted = false;
         },
       );
