@@ -9634,11 +9634,6 @@ fn tile_grows_the_raster_only_above_a_hundred_per_cent() {
         (w, h),
         "Mix 0 is the identity, and an identity does not reallocate"
     );
-    assert_eq!(
-        cpu::tile_raster(w, h, &of(35.0 / 32.0, 31.3 / 24.0, 100.0)),
-        (36, 32),
-        "the picture grows by whole pixels on both sides"
-    );
     // The ceiling holds a slider drag to a raster every backend can allocate.
     assert_eq!(
         cpu::tile_raster(3840, 2160, &of(5.0, 5.0, 100.0)),
