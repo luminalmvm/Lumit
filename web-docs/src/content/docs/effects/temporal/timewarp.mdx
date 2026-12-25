@@ -60,8 +60,9 @@ In the Effect Controls panel:
 
 - **Adjust time by** picks whether **Speed** or **Source frame** sets the time shown. The
   other of the two is hidden.
-- **Speed** is a percentage of real time, counted from the start of the layer. A negative
-  speed runs backwards, as far as the start of the layer.
+- **Speed** is a percentage of real time, counted from the start of the layer, or of the
+  clip when Timewarp is on a clip in Cut. A negative speed runs backwards, as far as that
+  start.
 - **Source frame** is the frame shown now, at the composition's rate. Keyframed, it retimes
   the layer.
 - **Method** sets how a time between two frames is shown. **Whole frames** holds the
@@ -98,7 +99,6 @@ On the effect's menu, under **Presets**. Keyframes start at the playhead.
 - Above Timewarp, effects that read another layer, a mask path or neighbouring frames read
   nothing at its other moments.
 - An expression on Speed or Source frame is read as one value, not over time.
-- As a clip effect in Cut, Timewarp shows the frame as it is.
 :::
 
 ## Related

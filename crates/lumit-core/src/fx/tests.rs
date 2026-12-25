@@ -2534,6 +2534,7 @@ fn beat_ctx(beats: &[f64], fps: f64) -> MarkerContext {
         beats: beats.to_vec(),
         fps,
         cues: Vec::new(),
+        clips: Vec::new(),
     }
 }
 

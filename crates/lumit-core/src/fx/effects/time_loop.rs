@@ -23,6 +23,7 @@
 //! particles with no second layer.
 //! The effects below Time loop run on the looped picture.
 
+use crate::fx::markers::MarkerContext;
 use crate::fx::{
     params::ParamId, params::Params, params::Value, registry::EffectDef, registry::EffectMetadata,
     registry::ResolveCx, registry::Signature, schema::EffectSchema, schema::EnabledCond,
@@ -202,6 +203,14 @@ impl TimeLoop {
             .collect()
     }
 
+    fn on_its_clip(e: &EffectInstance, lt: f64, markers: &MarkerContext) -> Self {
+        let mut c = Self::stored(e, lt);
+        if let Some(clip) = markers.clip_of(e.id, lt) {
+            c.start += clip.from as f32;
+        }
+        c
+    }
+
     #[must_use]
     pub fn stored(e: &EffectInstance, lt: f64) -> Self {
         let mut c = Self::read(Params::EMPTY);
@@ -243,9 +252,9 @@ impl EffectDef for TimeLoopDef {
         &self,
         e: &EffectInstance,
         lt: f64,
-        _markers: &crate::fx::markers::MarkerContext,
+        markers: &MarkerContext,
     ) -> Option<crate::fx::moments::OwnMoments> {
-        let m = TimeLoop::stored(e, lt).moments(lt);
+        let m = TimeLoop::on_its_clip(e, lt, markers).moments(lt);
         Some(crate::fx::moments::OwnMoments {
             a: m.now,
             b: m.next.map(|n| (n, m.next_share)),
@@ -264,12 +273,16 @@ impl EffectDef for TimeLoopDef {
     }
 
     fn resolve_derived(&self, cx: &ResolveCx<'_>, push: &mut dyn FnMut(ParamId, Value)) {
-        let m = TimeLoop::stored(cx.inst, cx.lt).moments(cx.lt);
-        push(TimeLoop::DERIVED_NEXT_SHARE, Value::Float(m.next_share));
         let own = cx
             .inst
             .layer_ref("source")
             .is_none_or(|s| Some(s) == cx.context.layer);
+        let looped = match own {
+            true => TimeLoop::on_its_clip(cx.inst, cx.lt, cx.markers),
+            false => TimeLoop::stored(cx.inst, cx.lt),
+        };
+        let m = looped.moments(cx.lt);
+        push(TimeLoop::DERIVED_NEXT_SHARE, Value::Float(m.next_share));
         push(
             TimeLoop::DERIVED_OWN,
             Value::Float(if own { 1.0 } else { 0.0 }),

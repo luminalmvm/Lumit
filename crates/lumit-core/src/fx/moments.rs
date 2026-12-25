@@ -54,7 +54,16 @@ pub fn stack_own_moments(
         let def = crate::fx::builtins::def(&e.effect.match_name)?;
         def.wants_own_moments(e, owner).then_some((i, e, def))
     })?;
-    def.own_moments(e, lt, markers).map(|m| (i, m))
+    let own = def.own_moments(e, lt, markers)?;
+    let held = markers.clip_of(e.id, lt).map(|clip| {
+        let last = (clip.to - 1.0 / markers.fps.max(1.0)).max(clip.from);
+        let hold = |t: f64| t.min(last).max(clip.from);
+        OwnMoments {
+            a: hold(own.a),
+            b: own.b.map(|(b, share)| (hold(b), share)),
+        }
+    });
+    Some((i, held.unwrap_or(own)))
 }
 
 /// Whether an op of `def` takes a slot in its layer's list of layer pictures:

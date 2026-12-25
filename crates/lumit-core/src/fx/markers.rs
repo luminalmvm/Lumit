@@ -1,6 +1,6 @@
 use crate::anim::{Animation, Property};
 use crate::group::retime::GroupClocks;
-use crate::model::{Composition, EffectInstance, EffectNamespace, EffectValue, Layer};
+use crate::model::{Composition, EffectInstance, EffectNamespace, EffectValue, Layer, LayerKind};
 
 /// The Flash trigger envelope (docs/08 §3.7, manual form). A static Trigger
 /// is a constant flash. A keyframed Trigger reads each keyframe as a hit:
@@ -214,6 +214,29 @@ pub struct MarkerContext {
     /// Every other marker the layer sees, in the same time base, sorted: its
     /// own markers and the comp's markers that are not beats.
     pub cues: Vec<f64>,
+    pub clips: Vec<ClipSpan>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClipSpan {
+    pub from: f64,
+    pub to: f64,
+    effects: Vec<uuid::Uuid>,
+}
+
+impl ClipSpan {
+    fn all(layer: &Layer) -> Vec<Self> {
+        let LayerKind::Sequence { clips } = &layer.kind else {
+            return Vec::new();
+        };
+        let worn = clips.iter().filter(|c| c.fx && !c.effects.is_empty());
+        worn.map(|clip| Self {
+            from: clip.place_start.to_f64(),
+            to: clip.place_end().to_f64(),
+            effects: clip.effects.iter().map(|e| e.id).collect(),
+        })
+        .collect()
+    }
 }
 
 impl MarkerContext {
@@ -224,6 +247,7 @@ impl MarkerContext {
         beats: Vec::new(),
         fps: 0.0,
         cues: Vec::new(),
+        clips: Vec::new(),
     };
 
     /// The context for one layer of `comp`: the comp's beat markers, and the
@@ -236,6 +260,7 @@ impl MarkerContext {
         ctx.cues
             .extend(layer.markers.iter().map(|m| m.time.0.to_f64()));
         ctx.cues.sort_by(f64::total_cmp);
+        ctx.clips = ClipSpan::all(layer);
         ctx
     }
 
@@ -277,7 +302,14 @@ impl MarkerContext {
             beats,
             fps: comp.frame_rate.fps(),
             cues,
+            clips: Vec::new(),
         }
+    }
+
+    #[must_use]
+    pub fn clip_of(&self, effect: uuid::Uuid, lt: f64) -> Option<&ClipSpan> {
+        let on = |c: &&ClipSpan| c.from <= lt && lt < c.to && c.effects.contains(&effect);
+        self.clips.iter().find(on)
     }
 
     /// The ordered beat times within `[from_s, to_s]` local seconds — the

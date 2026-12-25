@@ -13,6 +13,7 @@
 //! at Input rate when one is set, so footage shot faster than the composition
 //! can show every frame it has.
 
+use crate::anim::Animation;
 use crate::fx::markers::MarkerContext;
 use crate::fx::{
     moments::OwnMoments, params::ParamId, params::Params, params::Value, presets::EffectPreset,
@@ -189,25 +190,28 @@ pub struct TimewarpParams {
 /// start. Speed is read from the start of the layer, so a keyframed Speed is a
 /// ramp. `None` when the instance carries neither row.
 #[must_use]
-pub fn source_time(e: &EffectInstance, lt: f64, comp_fps: f64) -> Option<f64> {
+pub fn source_time(e: &EffectInstance, lt: f64, comp_fps: f64, start: f64) -> Option<f64> {
     let fps = comp_fps.max(1.0);
     let t = match e.param("adjust") {
-        Some(EffectValue::Choice(1)) => e.float_at("source_frame", lt)? / fps,
+        Some(EffectValue::Choice(1)) => start + e.float_at("source_frame", lt)? / fps,
         _ => match e.param("speed") {
-            Some(EffectValue::Float(p)) => p.run(lt) / 100.0,
+            Some(EffectValue::Float(p)) if matches!(p.animation, Animation::Keyframed(_)) => {
+                start + (p.run(lt) - p.run(start)) / 100.0
+            }
+            Some(EffectValue::Float(p)) => start + p.value_at(lt) * (lt - start) / 100.0,
             _ => return None,
         },
     };
-    Some(if t.is_finite() { t.max(0.0) } else { 0.0 })
+    Some(if t.is_finite() { t.max(start) } else { start })
 }
 
 /// How fast the shown time moves at `lt`, input seconds a second.
 #[must_use]
-pub fn rate_of_change(e: &EffectInstance, lt: f64, comp_fps: f64) -> f64 {
+pub fn rate_of_change(e: &EffectInstance, lt: f64, comp_fps: f64, start: f64) -> f64 {
     let h = 0.5 / comp_fps.max(1.0);
-    let at = |t| source_time(e, t, comp_fps).unwrap_or(0.0);
+    let at = |t| source_time(e, t, comp_fps, start).unwrap_or(start);
     // One-sided at the very start, where the time is held at the layer's start.
-    let (t0, t1) = if lt - h < 0.0 {
+    let (t0, t1) = if lt - h < start {
         (lt, lt + h)
     } else {
         (lt - h, lt + h)
@@ -555,7 +559,8 @@ impl EffectDef for TimewarpDef {
         markers: &MarkerContext,
     ) -> Option<OwnMoments> {
         let comp_fps = markers.fps;
-        let t = source_time(e, lt, comp_fps)?;
+        let start = markers.clip_of(e.id, lt).map_or(0.0, |clip| clip.from);
+        let t = source_time(e, lt, comp_fps, start)?;
         let rate = match e.float_at("input_rate", lt) {
             Some(r) if r >= 1.0 => r,
             _ => comp_fps.max(1.0),
@@ -589,7 +594,9 @@ impl EffectDef for TimewarpDef {
             Some(r) if r >= 1.0 => r,
             _ => fps,
         };
-        let advance = rate_of_change(cx.inst, cx.lt, fps) * rate / fps;
+        let clip = cx.markers.clip_of(cx.inst.id, cx.lt);
+        let start = clip.map_or(0.0, |clip| clip.from);
+        let advance = rate_of_change(cx.inst, cx.lt, fps, start) * rate / fps;
         push(Timewarp::DERIVED_PHASE, Value::Float(phase));
         push(Timewarp::DERIVED_ADVANCE, Value::Float(advance as f32));
     }

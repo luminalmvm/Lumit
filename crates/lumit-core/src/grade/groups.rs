@@ -65,12 +65,12 @@ impl GradeGroup {
 /// to a group's effects changes the picture and the frame's name together.
 #[must_use]
 pub fn worn_at(doc: &Document, layer: &Layer, lt: f64) -> Option<Layer> {
-    dressed(doc, layer, crate::sequence::worn_at(doc, layer, lt, false))
+    dressed(doc, layer, crate::sequence::worn::at(doc, layer, lt, false))
 }
 
 #[must_use]
 pub fn seen_at<'a>(doc: &Document, layer: &'a Layer, lt: f64) -> Cow<'a, Layer> {
-    dressed(doc, layer, crate::sequence::worn_at(doc, layer, lt, true))
+    dressed(doc, layer, crate::sequence::worn::at(doc, layer, lt, true))
         .map_or(Cow::Borrowed(layer), Cow::Owned)
 }
 

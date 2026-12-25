@@ -19,7 +19,7 @@
 //! elsewhere; cutting (§8) and the graph lenses (§9) build on top.
 
 use crate::anim::{Animation, CubicSpan, Keyframe, Property, SideInterp};
-use crate::model::{default_true, is_true, Composition, EffectInstance, Layer, LayerKind};
+use crate::model::{default_true, is_true, Composition, EffectInstance};
 use crate::retime::Interpolation;
 use crate::time::Rational;
 use serde::{Deserialize, Serialize};
@@ -31,6 +31,7 @@ mod speed;
 pub mod spoken;
 pub mod takes;
 pub mod transition;
+pub mod worn;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ClipSource {
@@ -1475,77 +1476,20 @@ pub fn shown_at(clips: &[Clip], lt: f64) -> Shown<'_> {
     }
 }
 
-#[must_use]
-pub fn worn_at(doc: &crate::model::Document, layer: &Layer, lt: f64, mixed: bool) -> Option<Layer> {
-    let LayerKind::Sequence { clips } = &layer.kind else {
-        return None;
-    };
-    if layer.audio_only {
-        return None;
-    }
-    let (shares, lead): (Vec<(&Clip, f64)>, &Clip) = match shown_at(clips, lt) {
-        Shown::Nothing => return None,
-        Shown::One { clip, .. } => (vec![(clip, 1.0)], clip),
-        Shown::Two {
-            outgoing,
-            incoming,
-            gain,
-            ..
-        } => (
-            // An overlap drawn apart draws each clip on its own, each with its own stack.
-            if !mixed && transition::drawn_apart(doc, layer, outgoing, incoming) {
-                Vec::new()
-            } else {
-                vec![(outgoing, 1.0 - gain), (incoming, gain)]
-            },
-            if gain >= 0.5 { incoming } else { outgoing },
-        ),
-    };
-    let stacked = |clip: &Clip| clip.fx && !clip.effects.is_empty();
-    if !shares.iter().any(|(clip, _)| stacked(clip)) && lead.blend.is_none() {
-        return None;
-    }
-    let mut worn = layer.clone();
-    let mut effects = Vec::new();
-    for (clip, share) in shares {
-        if !stacked(clip) {
-            continue;
-        }
-        let mut stack = clip.effects.clone();
-        crate::preset::shift_keys(&mut stack, clip.place_start);
-        if share < 1.0 {
-            scale_mix(&mut stack, share);
-        }
-        effects.extend(stack);
-    }
-    effects.extend(worn.effects);
-    worn.effects = effects;
-    if let Some(blend) = lead.blend {
-        worn.blend = blend;
-    }
-    Some(worn)
-}
-
-fn scale_mix(effects: &mut [EffectInstance], share: f64) {
-    for effect in effects {
-        for param in &mut effect.params {
-            if param.id != crate::fx::schema::MIX_PARAM {
-                continue;
-            }
-            if let crate::model::EffectValue::Float(mix) = &mut param.value {
-                if let Some(scaled) = crate::anim::remapped(&mix.animation, share, 0.0) {
-                    mix.animation = scaled;
-                }
-            }
-        }
-    }
-}
-
 /// A fade's gain as an opacity. A Custom shape may overshoot, which a level
 /// can follow and an opacity cannot. The bounds are constants, so `clamp` has
 /// no reversed pair to panic on (docs/14 §4).
 fn opacity(shape: FadeShape, u: f64) -> f64 {
     shape.gain(u).clamp(0.0, 1.0)
+}
+
+fn joined_ends(clips: &[Clip], clip: &Clip) -> [bool; 2] {
+    let (start, end) = (clip.place_start, clip.place_end());
+    let others = || clips.iter().filter(|o| o.id != clip.id);
+    [
+        others().any(|o| o.place_start <= start && start < o.place_end()),
+        others().any(|o| o.place_start < end && end <= o.place_end()),
+    ]
 }
 
 /// How opaque `clip` is at `lt` where it is the only clip there: its own two
@@ -1556,20 +1500,19 @@ fn lone_gain(clips: &[Clip], clip: &Clip, lt: f64) -> f64 {
     // A stored fade is never longer than its clip, as the sound mix reads it.
     let span = clip.place_duration.to_f64();
     let stored = |fade: &Fade| fade.seconds.to_f64().max(0.0).min(span);
+    let joined = joined_ends(clips, clip);
     let mut gain = 1.0;
     let head = stored(&clip.fade_in);
     let since = lt - start.to_f64();
     if since < head {
-        let joined = |o: &Clip| o.id != clip.id && o.place_start <= start && start < o.place_end();
-        if !clips.iter().any(joined) {
+        if !joined[0] {
             gain *= opacity(clip.fade_in.shape, since / head);
         }
     }
     let tail = stored(&clip.fade_out);
     let left = end.to_f64() - lt;
     if left < tail {
-        let joined = |o: &Clip| o.id != clip.id && o.place_start < end && end <= o.place_end();
-        if !clips.iter().any(joined) {
+        if !joined[1] {
             gain *= opacity(clip.fade_out.shape, left / tail);
         }
     }

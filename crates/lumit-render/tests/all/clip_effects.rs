@@ -223,7 +223,7 @@ fn a_clips_effects_run_on_its_own_picture_through_a_dissolve() {
         },
     );
     let mix = |lt: f64| {
-        lumit_core::sequence::worn_at(&Document::new(), &row, lt, false)
+        lumit_core::sequence::worn::at(&Document::new(), &row, lt, false)
             .and_then(|worn| worn.effects.first()?.float_at("mix", lt))
     };
     assert_eq!(mix(0.5), Some(100.0), "whole before the dissolve");
@@ -533,5 +533,80 @@ fn a_clips_effect_keeps_its_matte_through_a_transition() {
             key_of(&Arc::new(doc), comp, 1.25)
         };
         assert_ne!(set(&shut), set(&open), "row effects {on}");
+    }
+}
+
+#[test]
+fn a_time_effect_on_a_clip_reads_that_clip_alone_from_its_own_start() {
+    use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
+    use lumit_core::model::EffectValue;
+    let Ok(mut r) = lumit_render::headless::HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let second = |n: i64| Rational::new(n, 1).unwrap();
+    let mut doc = Document::new();
+    let (red, white) = (Uuid::now_v7(), Uuid::now_v7());
+    doc.items
+        .push(solid(red, "red", [1.0, 0.0, 0.0, 1.0], COMP, COMP));
+    doc.items
+        .push(solid(white, "white", [1.0, 1.0, 1.0, 1.0], 12, 12));
+    let mut moving = layer("moving", LayerKind::Solid { def: white });
+    let key = |at: i64, value: f64| Keyframe {
+        time: second(at),
+        value,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    };
+    moving.transform.position_x = Property {
+        animation: Animation::Keyframed(vec![key(0, 4.0), key(2, 60.0)]),
+        ..Property::zero()
+    };
+    moving.transform.position_y = Property::fixed(30.0);
+    let [still, moving] = [layer("red", LayerKind::Solid { def: red }), moving].map(|l| {
+        let comp = comp_of("Inner", vec![l]);
+        let id = comp.id;
+        doc.items.push(ProjectItem::Composition(comp.into()));
+        id
+    });
+    let clip = |comp: Uuid, at: i64| {
+        let source = ClipSource::Comp(comp);
+        Clip::new(source, Rational::ZERO, second(1), second(at), second(1))
+    };
+    let mut shown = |clips: Vec<Clip>, frame: u64| {
+        let comp = comp_of("Comp", vec![layer("row", LayerKind::Sequence { clips })]);
+        let (mut doc, id) = (doc.clone(), comp.id);
+        doc.items.push(ProjectItem::Composition(comp.into()));
+        r.render_rgba(&Arc::new(doc), id, frame, 1.0).unwrap().0
+    };
+    for (name, speed) in [
+        ("timewarp", Some(50.0)),
+        ("timewarp", Some(200.0)),
+        ("time_loop", None),
+        ("echo", None),
+        ("motion_blur", None),
+    ] {
+        let mut effect = lumit_core::fx::builtins::instantiate(name).unwrap();
+        for p in &mut effect.params {
+            match (p.id.as_str(), speed) {
+                ("speed", Some(v)) => p.value = EffectValue::Float(Property::fixed(v)),
+                ("duration", _) => p.value = EffectValue::Float(Property::fixed(0.25)),
+                _ => {}
+            }
+        }
+        let worn = |at| {
+            let mut clip = clip(moving, at);
+            clip.effects = vec![effect.clone()];
+            clip
+        };
+        let mut before = Vec::new();
+        for frame in [0, 20, 40, 59] {
+            let first = shown(vec![worn(0)], frame);
+            let later = shown(vec![clip(still, 0), worn(1)], frame + 60);
+            let apart = first.iter().zip(&later).map(|(a, b)| a.abs_diff(*b)).max();
+            assert!(apart <= Some(1), "{name} at {speed:?}, frame {frame}");
+            assert!(first != before, "{name} at {speed:?} moves on at {frame}");
+            before = first;
+        }
     }
 }
