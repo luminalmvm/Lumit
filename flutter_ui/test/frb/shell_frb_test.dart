@@ -1419,6 +1419,8 @@ void main() {
         await openExportPage(context: context, comp: comp);
         expect(ui.workspace.activePreset, WorkspacePreset.export);
       }
+      ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+      await tester.pumpAndSettle();
     });
 
     /// Drag one row by [dy], in steps rather than one jump: a lift needs a
