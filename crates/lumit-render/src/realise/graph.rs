@@ -589,6 +589,9 @@ impl Realiser<'_> {
                 };
                 let (mut neighbours, mut fields) = (Vec::new(), Vec::new());
                 for (offset, step, measure) in others.iter().filter(|_| !lazy) {
+                    if measure.is_some() && plan.shows_nothing(*step) {
+                        continue;
+                    }
                     let then = then(step);
                     if let Some((under, want)) = measure {
                         let turned = under != offset;
