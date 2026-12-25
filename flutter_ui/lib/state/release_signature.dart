@@ -1,34 +1,19 @@
 // Whether a downloaded release really is one of ours.
 //
-// # In plain terms
+// The updater checks each download against the SHA-256 GitHub gives for it, and
+// that is not provenance. The digest arrives in the same answer as the address
+// it describes, from the same account: anything that could put a different
+// installer on the release could put its digest beside it.
 //
-// The updater asks GitHub what the newest release is, and GitHub answers with a
-// download address and — on newer responses — the attachment's SHA-256. The
-// updater then checks the file against that digest before running it.
-//
-// That check is worth having, and it is not provenance. The digest arrives in
-// the same answer as the address it describes, from the same account, over the
-// same connection: anything that could put a different installer on the release
-// could put its digest beside it, and the check would pass. What it defends
-// against is the file being damaged or swapped *in transit*. What it cannot
-// defend against is the release infrastructure itself going wrong, which is the
-// threat that matters, because the file at the end of it is an installer and an
-// installer is the most dangerous thing Lumit ever touches.
-//
-// So a release carries one more thing: a small **manifest** naming every
-// attachment and its size and digest, and a **detached signature** over that
-// manifest made with a key whose private half never touches GitHub. The
-// application carries the matching public keys, compiled in
-// ([updateSigningKeys]). A release is believed when one of these keys made
-// the signature, and an attachment is believed when the signed manifest says
-// that is its size and its digest. A compromised release account can publish
-// whatever it likes; without a private key it cannot make this application run
-// any of it.
+// So a release carries a small **manifest** naming every attachment and its
+// size and digest, and a **detached signature** over that manifest made with a
+// key whose private half never touches GitHub. The application carries the
+// matching public keys, compiled in ([updateSigningKeys]).
 //
 // **Pinning a key is a deliberate act.** While [updateSigningKeys] is empty
 // this file refuses nothing, and the updater falls back to the digest check.
 // With a key pinned, a signed manifest is compulsory and an update that has
-// none is refused. That is the whole of the switch. CI leaves each release as
+// none is refused. CI leaves each release as
 // a draft, and `scripts/sign-release.ps1` makes the keys, signs the draft on
 // the machine that publishes releases, and publishes it.
 //
@@ -97,10 +82,6 @@ enum ReleaseTrust {
 
   badSignature,
 
-  /// The signature checks out and the manifest does not name the attachment
-  /// that was downloaded, or names it with a different size or digest.
-  notInManifest,
-
   /// The manifest is not a manifest: too big, not JSON, or the wrong shape.
   malformed,
 }
@@ -155,9 +136,7 @@ Future<(VerifiedManifest?, ReleaseTrust)> verifyManifestWithKey(
   } on FormatException {
     return (null, ReleaseTrust.badSignature);
   }
-  // Ed25519: a 32-byte public key and a 64-byte signature, always. Checking the
-  // lengths here means a truncated or padded file is a refusal rather than
-  // something the library has to have an opinion about.
+  // Ed25519: a 32-byte public key and a 64-byte signature, always.
   if (key.length != 32 || signature.length != 64) {
     return (null, ReleaseTrust.badSignature);
   }
@@ -208,9 +187,7 @@ VerifiedManifest? parseManifest(List<int> bytes) {
     if (name is! String || name.isEmpty) return null;
     if (size is! int || size <= 0) return null;
     if (digest is! String) return null;
-    // Exactly 64 hex characters. A digest that is nearly a digest is not one,
-    // and a comparison against it would be a comparison that always fails or,
-    // worse, one that is never made.
+    // Exactly 64 hex characters.
     final normalised = digest.toLowerCase();
     if (normalised.length != 64 ||
         !normalised.split('').every((c) => '0123456789abcdef'.contains(c))) {

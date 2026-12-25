@@ -365,12 +365,8 @@ pub fn search_paths() -> Vec<PathBuf> {
 
 /// How far below a search path a bundle is looked for.
 ///
-/// **Not nought, which is what this used to be.** The OFX plugin path is
-/// searched *recursively*, and vendors rely on it: Red Giant Universe installs
-/// into `OFX/Plugins/Red Giant Universe/`, Magic Bullet into
-/// `OFX/Plugins/Magic Bullet Suite/`, and Boris and Sapphire do the same. A
-/// scan that read only the top of the folder found none of them — a machine
-/// with a hundred plugins on it offered nothing at all.
+/// The OFX plugin path is searched *recursively*, and vendors rely on it: Red
+/// Giant Universe installs into `OFX/Plugins/Red Giant Universe/`.
 ///
 /// Four levels is more than any installer uses and is also the floor under a
 /// folder that contains itself: this walk follows directories, and a symbolic

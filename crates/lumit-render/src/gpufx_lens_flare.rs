@@ -68,13 +68,6 @@ impl GpuEffect for LensFlare {
         "lens_flare"
     }
     /// The custom `.lens` prescription: the k-th flare op binds the k-th entry.
-    ///
-    /// **The Matte source is no longer counted here**. It used to ride
-    /// beside the prescription off one index, because both were the flare's
-    /// private business; it is now the generic matte every effect can take, and
-    /// the flare is simply one of the four that claim it inside their own maths
-    /// — it reaches [`AuxSlot::matte`] off the one carriage, not a list of the
-    /// flare's own.
     fn aux(&self) -> AuxKind {
         AuxKind::LensFile
     }
@@ -85,11 +78,6 @@ impl GpuEffect for LensFlare {
     /// run beside the frame rather than inside it
     /// (`FxEngine::set_deferred_flare_bakes`). What the iris decides is handed
     /// over apart from it, and is quick enough to make inside the frame.
-    ///
-    /// Everything below the bake is still the registry's rule: no arithmetic of
-    /// its own. Every frame-time number comes out of the one `lumit-core` module
-    /// that owns the formulas (the CPU reference and the kernels read
-    /// identical values), through the effect's `packed`.
     fn run(
         &self,
         fx: &FxEngine,

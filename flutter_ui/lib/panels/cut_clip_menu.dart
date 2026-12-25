@@ -319,10 +319,6 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     }
   }
 
-  /// A clip opened by a double-click: one playing a composition fronts it;
-  /// one playing footage loads the footage into the source view, stood on
-  /// the frame under the playhead when that is inside the clip and on its
-  /// first frame otherwise, with the In and Out marks on the clip's own span.
   void _openClip(LumitUiState ui, CompositionReference comp, CutTrack track,
       BridgeClip clip) {
     // A multicam clip shows its angles rather than opening its comp.
@@ -478,10 +474,6 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     }
   }
 
-  /// A clip's button pressed: its effects in Effect controls, and for
-  /// Pan/Crop a Crop and a Transform on the clip first where it has none.
-  /// The Crop takes edges off the picture, and the Transform's position,
-  /// scale and rotation pan, zoom and turn what is left.
   void _badge(LumitUiState ui, CutTrack track, BridgeClip clip, CutBadge kind) {
     // Pan/Crop opens its own window: the clip's frame with the area shown
     // boxed on it.
@@ -901,19 +893,14 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         for (var i = -1; i < blendModeNames().length; i++)
-                          MenuRow.option(
-                            key: ValueKey<String>('ctl-menu-blend-$i'),
-                            onPressed: () {
-                              close(null);
-                              _setBlend(i < 0 ? null : i);
-                            },
-                            child: MenuLabel(
+                          commandRow(
                               i < 0
                                   ? l10n.clipBlendFromLayer
                                   : engineLabel(blendModeNames()[i]),
-                              ticked: clip.blend == (i < 0 ? null : i),
-                            ),
-                          ),
+                              () => _setBlend(i < 0 ? null : i),
+                              () => close(null),
+                              id: 'ctl-menu-blend-$i',
+                              ticked: clip.blend == (i < 0 ? null : i)),
                       ],
                     ),
                   ),

@@ -71,17 +71,10 @@ void EnableFullDpiSupportIfAvailable(HWND hwnd) {
 // (`%APPDATA%\lumit`). This is machine state, never project state — nothing
 // about a window's geometry belongs in a `.lum`.
 //
-// The file is a `WINDOWPLACEMENT` struct written raw. That is not laziness for
-// its own sake: it is a fixed-size record with no pointers in it, it carries
-// its own size in its first field so a struct from another build is spotted
-// rather than misread, and it is the one structure that already describes a
-// maximised window *and* the rectangle it un-maximises to. Losing it costs a
-// window opening maximised, which is where it opens anyway.
-//
-// The folder is created here rather than in the save alone, so both halves go
-// through one function; on every run after the first that is one failed
-// `CreateDirectory` call at startup. Empty when `%APPDATA%` is unset or absurd,
-// in which case nothing is remembered and nothing is an error.
+// The file is a `WINDOWPLACEMENT` struct written raw. It carries its own size in
+// its first field, so a struct from another build is spotted rather than
+// misread. Empty when `%APPDATA%` is unset or absurd, in which case nothing is
+// remembered.
 std::wstring WindowPlacementPath() {
   wchar_t app_data[MAX_PATH];
   DWORD length = GetEnvironmentVariable(L"APPDATA", app_data, MAX_PATH);
@@ -409,7 +402,6 @@ Win32Window::MessageHandler(HWND hwnd,
     case WM_SIZE: {
       RECT rect = GetClientArea();
       if (child_content_ != nullptr) {
-        // Size and position the child window.
         MoveWindow(child_content_, rect.left, rect.top, rect.right - rect.left,
                    rect.bottom - rect.top, TRUE);
       }
@@ -490,12 +482,10 @@ void Win32Window::SetQuitOnClose(bool quit_on_close) {
 }
 
 bool Win32Window::OnCreate() {
-  // No-op; provided for subclasses.
   return true;
 }
 
 void Win32Window::OnDestroy() {
-  // No-op; provided for subclasses.
 }
 
 void Win32Window::UpdateTheme(HWND const window) {

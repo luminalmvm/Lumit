@@ -131,9 +131,7 @@ pub struct Item {
     /// not a byte offset. [`Item::path`] is then that folder.
     pub is_sequence: Option<bool>,
     /// A sequence's file name up to its number (`Depth`) and from the end of
-    /// its number (`_depth.exr`). Recorded because they are the only thing
-    /// After Effects knows about the run that the folder itself does not say;
-    /// nothing reads them yet.
+    /// its number (`_depth.exr`).
     pub sequence_prefix: Option<String>,
     pub sequence_suffix: Option<String>,
     pub is_placeholder: Option<bool>,
@@ -431,10 +429,6 @@ pub struct Shape {
 }
 
 /// One keyframe, with everything docs/11 §2.2 item 5 lists.
-///
-/// Because Lumit's keyframe maths is AE-compatible, this is a value
-/// copy and not a conversion — which is exactly why every side of every handle
-/// has to survive the trip.
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 pub struct Keyframe {
     /// Time in the DOM's float seconds.
@@ -471,10 +465,6 @@ pub struct Ease {
 }
 
 /// `report.json` — what the Bridge itself already knows went wrong.
-///
-/// Only unreadables so far: the walker has no other opinions to record. This
-/// is the human-facing half of the bundle, so its rows name things the way a
-/// report row shows them.
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 pub struct Report {
     #[serde(default)]

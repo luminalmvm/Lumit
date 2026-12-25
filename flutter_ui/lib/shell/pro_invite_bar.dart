@@ -41,7 +41,6 @@ class _Bar extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     return BorderBeam(
-      mode: BeamMode.inside,
       radius: t.m.rMd,
       child: HouseCard(
         key: const ValueKey('pro-invite-bar'),

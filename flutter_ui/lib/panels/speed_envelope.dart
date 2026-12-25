@@ -37,8 +37,6 @@ import 'layer_fold_frb.dart';
 import 'timeline_extras_frb.dart';
 import 'timeline_metrics_frb.dart' show keyMarkPath, keyShapeOf;
 
-/// The speed envelope: every clip's map drawn as points and straight lines,
-/// against an axis that grows to hold whatever the curves reach.
 /// The speed line Copy speed took, in its clip's own time. For this run of
 /// the app only.
 List<BridgeKeyframe>? speedLineClipboard;
@@ -237,11 +235,8 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
   /// A clip's envelope keys — the map it actually plays by, which the engine
   /// hands over whether or not the clip has one of its own.
   ///
-  /// Nothing is constructed here on purpose. This used to fabricate the flat
-  /// line for an un-retimed clip and started it at source **zero**, which is
-  /// true only of a clip nobody has cut: every clip after a cut begins part
-  /// way into its media, so ramping one sent it back to the top of the file
-  /// and it played the same frame or two throughout.
+  /// Nothing is constructed here on purpose: every clip after a cut begins part
+  /// way into its media, so a flat line from source **zero** is wrong for it.
   List<BridgeKeyframe> _keysOf(BridgeClip clip) => keysOf(clip.retime);
 
   /// The axis as it was when the drag began, held for the whole gesture.
@@ -301,12 +296,10 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
         if (widget.onClip && height < 30) return const SizedBox.shrink();
         final dragged = _drag;
         final draggedKeys = dragged == null ? null : _shown(dragged.clip);
-        // **Every child keyed.** Flutter matches a Stack's children by
-        // position when they are not, so the readout appearing mid-drag took
-        // the slot before the gesture detector and rebuilt its element from
-        // scratch — taking with it the recogniser holding the drag, which
-        // ended the gesture the instant the readout showed up. The same trap
-        // that caught the trimmed-layer ghost.
+        // **Every child keyed.** Flutter matches a Stack's children by position
+        // when they are not, so the readout appearing mid-drag would take the
+        // slot before the gesture detector and rebuild its element from scratch
+        // — taking with it the recogniser holding the drag.
         return Stack(
           children: [
             Positioned.fill(
@@ -331,7 +324,6 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                       ],
                       xOfKey: _xOfKey,
                       y: (s) => _y(s, height),
-                      chosen: t.textPrimary,
                       selected: _selected,
                       typing: _typing ??
                           (dragged == null
@@ -354,7 +346,6 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                           held.clip.id.toString(),
                         _ => null,
                       },
-                      range: _range,
                       line: t.hairline,
                       curve: t.curve.first,
                       // A halo in the ground's colour, so the words keep
@@ -697,14 +688,9 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
     }
   }
 
-  /// The envelope point [local] means: the nearest one within reach, or —
-  /// failing that — the nearest point of whichever clip the pointer is over.
-  ///
-  /// The fallback is what makes the band usable. A point is a 7px dot on a
-  /// 2px line; asking for a direct hit on one would make re-speeding a clip a
-  /// test of aim, when the obvious reading of "drag anywhere on this clip's
-  /// line" is never ambiguous — a clip's points are its own.
-  ({BridgeClip clip, int index})? _nearestPoint(Offset local, double height) {
+  /// The envelope point [local] is on, or null when it is on none: the nearest
+  /// one in reach.
+  ({BridgeClip clip, int index})? _pointAt(Offset local, double height) {
     ({BridgeClip clip, int index})? best;
     var bestD = 14.0;
     for (final clip in _clips) {
@@ -723,21 +709,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
         }
       }
     }
-    if (best != null) return best;
-
-    final over = _clipAt(local.dx);
-    if (over == null) return null;
-    final keys = _keysOf(over);
-    var nearest = 0;
-    var nearestD = double.infinity;
-    for (var i = 0; i < keys.length; i++) {
-      final d = (_xOfKey(over, keys[i]) - local.dx).abs();
-      if (d < nearestD) {
-        nearestD = d;
-        nearest = i;
-      }
-    }
-    return (clip: over, index: nearest);
+    return best;
   }
 
   BridgeClip? _clipAt(double x) {
@@ -756,7 +728,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
     final over = on == null ? _clipAt(local.dx) : null;
     final found = over != null
         ? (clip: over, index: _spanAt(over, local.dx))
-        : on ?? _nearestPoint(local, height);
+        : on;
     if (found == null) return;
     final speeds = envelopeSpeeds(_keysOf(found.clip));
     if (found.index >= speeds.length) return;
@@ -774,19 +746,6 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
         fine: false,
       );
     });
-  }
-
-  /// The point [local] is on, or null when it is on none: the nearest one in
-  /// reach, without the fallback a drag takes.
-  ({BridgeClip clip, int index})? _pointAt(Offset local, double height) {
-    final found = _nearestPoint(local, height);
-    if (found == null) return null;
-    final keys = _keysOf(found.clip);
-    // A clip whose map is an expression has no points to be on.
-    if (found.index >= keys.length) return null;
-    final at = Offset(_xOfKey(found.clip, keys[found.index]),
-        _y(envelopeSpeeds(keys)[found.index], height));
-    return (at - local).distance < 14 ? found : null;
   }
 
   Future<void> _pointMenu(Offset local, Offset global, double height) async {
@@ -1106,11 +1065,9 @@ class _SpeedEnvelopePainter extends CustomPainter {
   final List<({BridgeClip clip, List<BridgeKeyframe> keys})> lanes;
   final double Function(BridgeClip, BridgeKeyframe) xOfKey;
   final double Function(double) y;
-  final (double, double) range;
   final Color line;
   final Color curve;
 
-  final Color chosen;
   final Set<String> selected;
 
   final String? typing;
@@ -1136,10 +1093,8 @@ class _SpeedEnvelopePainter extends CustomPainter {
     required this.lanes,
     required this.xOfKey,
     required this.y,
-    required this.range,
     required this.line,
     required this.curve,
-    required this.chosen,
     required this.selected,
     required this.typing,
     this.hover,
@@ -1229,11 +1184,7 @@ class _SpeedEnvelopePainter extends CustomPainter {
           keyMarkPath(keyShapeOf(lane.keys[i]), points[i].dx, points[i].dy,
               (caught ? 5 : 4) + (hovered ? 1.5 : 0)),
           Paint()
-            ..color = hovered
-                ? lit
-                : caught
-                    ? chosen
-                    : curve,
+            ..color = hovered || caught ? lit : curve,
         );
       }
     }
@@ -1304,16 +1255,7 @@ class _SpeedEnvelopePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_SpeedEnvelopePainter old) =>
-      old.lanes != lanes ||
-      old.range != range ||
-      old.curve != curve ||
-      old.selected != selected ||
-      old.typing != typing ||
-      old.hover != hover ||
-      old.caught != caught ||
-      old.viewportLeft != viewportLeft ||
-      old.bare != bare;
+  bool shouldRepaint(_SpeedEnvelopePainter old) => true;
 }
 
 class _HitWhere extends SingleChildRenderObjectWidget {

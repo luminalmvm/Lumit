@@ -1,3 +1,18 @@
+const FROM_THE_MIDDLE: [&str; 7] = [
+    "dof_pro",
+    "hologram",
+    "holographic_foil",
+    "lens_aberrations",
+    "lens_dirt",
+    "lens_flare",
+    "lens_scatter",
+];
+
+#[must_use]
+pub fn measured_from_the_middle(match_name: &str) -> bool {
+    FROM_THE_MIDDLE.contains(&match_name)
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Laid {
     pub corner: [u32; 2],

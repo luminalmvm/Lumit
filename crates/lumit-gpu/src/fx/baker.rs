@@ -38,15 +38,10 @@ impl<D: Send + 'static> Baker<D> {
     /// are dropped before they start.
     fn run(queue: &Receiver<BakeJob<D>>, finished: &Sender<(u64, Option<D>)>) {
         while let Ok(job) = queue.recv() {
-            // Everything else already waiting, so the newest is known before
-            // anything is baked.
             let mut pending: Vec<BakeJob<D>> = vec![job];
             while let Ok(next) = queue.try_recv() {
                 pending.push(next);
             }
-            // Only the last survives, and only if nothing else asked for it
-            // in the meantime — the ones before it are keys nobody is looking
-            // at any more.
             let Some(wanted) = pending.pop() else {
                 continue;
             };

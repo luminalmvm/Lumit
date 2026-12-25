@@ -28,7 +28,6 @@ flate2 = "1.1"
 # files with, so the addon installer adds no compression codec to the graph.
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
-# Native only: the browser build has no ONNX Runtime.
 web-time = "1"
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # ONNX Runtime through its safe Rust wrapper. `load-dynamic` is the whole

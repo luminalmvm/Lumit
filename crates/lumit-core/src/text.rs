@@ -80,7 +80,11 @@ pub struct TextAnimator {
     /// **More selectors** after the first, as After Effects' Add ▸ Selector
     /// stacks them: each is put together with the ones above it by its own
     /// [`RangeSelector::combine`] (or Subtract, its `invert`), top to bottom.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        deserialize_with = "selector::read_list",
+        skip_serializing_if = "Vec::is_empty"
+    )]
     pub selectors: Vec<RangeSelector>,
     /// Off leaves every letter as if the animator were not there, as the eye
     /// beside an animator in After Effects.

@@ -104,7 +104,6 @@ set()})})`,
       lastUpdated: true,
       components: {
         PageTitle: "./src/components/PageTitle.astro",
-        LastUpdated: "./src/components/LastUpdated.astro",
         // Emptied: one ramp, dark, so there is nothing for a theme picker to pick.
         ThemeSelect: "./src/components/ThemeSelect.astro",
         // The bar's places, at the foot of the menu on a phone.

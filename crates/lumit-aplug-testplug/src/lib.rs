@@ -829,8 +829,10 @@ unsafe extern "C" fn params_get_value(
     }
     let held = if id == PARAM_GAIN {
         this.gain
-    } else {
+    } else if this.activated {
         decl.start()
+    } else {
+        decl.default
     };
     // SAFETY: the host gave a writable double.
     unsafe { *out = held };

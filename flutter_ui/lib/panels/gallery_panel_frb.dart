@@ -425,17 +425,9 @@ class _GalleryPanelFrbState extends State<GalleryPanelFrb> {
     );
   }
 
-  MenuRow _row(String key, String label, VoidCallback close, VoidCallback? run,
+  Widget _row(String key, String label, VoidCallback close, VoidCallback? run,
           {bool? ticked}) =>
-      MenuRow(
-        key: ValueKey<String>(key),
-        enabled: run != null,
-        onPressed: () {
-          close();
-          run?.call();
-        },
-        child: MenuLabel(label, ticked: ticked, enabled: run != null),
-      );
+      commandRow(label, run, close, id: key, ticked: ticked);
 
   List<Widget> _albumRows(VoidCallback close) {
     final real = _albums.contains(_album);

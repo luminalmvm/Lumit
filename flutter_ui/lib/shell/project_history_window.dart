@@ -1,21 +1,3 @@
-// The Project history window: a project's earlier saves, and the ways back
-// to one.
-//
-// With Lumit Pro every save of a project is kept on Lumit's server as a
-// version, and so is an autosave now and then between saves. This window
-// lists them newest first, shows the one that is chosen with what changed
-// in it, and offers four things to do with it: open it as a copy, bring one
-// composition back from it, put it back whole, or give it a name so it is
-// kept for good. The foot of the window has the two that decide, open a
-// copy and put back. A row's own menu holds all four, and deleting.
-//
-// It is Lumit's own surfaces and type. The sweep marks Pro and a backup
-// that is up to date, and nothing else.
-//
-// The words for a backup's state live here too, with the mark the bottom
-// strip shows for the open project, and Save a version, which saves and
-// names in one go.
-
 import 'dart:async';
 import 'dart:io' hide Platform;
 import 'dart:math' as math;
@@ -50,6 +32,7 @@ import 'profile_chip.dart';
 import 'settings_account.dart' show askBefore;
 import 'settings_window_frb.dart' show SettingsPage, showSettingsWindowFrb;
 import 'sign_in_window.dart';
+import 'status_line_frb.dart' show LineBubble;
 import 'welcome_frb.dart' show projectDisplayName;
 import 'package:lumit_flutter/state/platform.dart'
     if (dart.library.js_interop) 'package:lumit_flutter/state/platform_web.dart';
@@ -107,8 +90,6 @@ bool isYesterday(DateTime at) {
   return _sameDay(at, DateTime(now.year, now.month, now.day - 1));
 }
 
-/// Today, Yesterday, or the date written out, with its year only when it
-/// is not this one.
 String backupDay(DateTime at) {
   final now = DateTime.now();
   if (_sameDay(at, now)) return l10n.backupDayToday;
@@ -135,8 +116,6 @@ String backupWhenWithin(DateTime at) {
   return l10n.backupDayTime(day, backupTime(at));
 }
 
-/// How the state of a backup is to be read: there is nothing to do, there
-/// is something to know, or the save was refused.
 enum BackupTone { quiet, told, refused }
 
 /// How the open project's backup stands, in words, and how they are to be
@@ -183,12 +162,7 @@ BackupVersion? backupComparedWith(
       (at + 1 < versions.length ? versions[at + 1] : null);
 }
 
-/// What changed in a version since the one before it, one kind of change to
-/// a line: how many, and the words that follow the number, as in 3 and
-/// "layers changed in Titles". Empty when nothing a person would call a
-/// change did.
 List<(int, String)> backupChangeLines(ProjectChanges changes) {
-  // At most three compositions by name, and the rest as a number.
   String where(List<String> names) => switch (names.length) {
         0 => '',
         1 => names[0],
@@ -223,10 +197,6 @@ List<(int, String)> backupChangeLines(ProjectChanges changes) {
       .toList();
 }
 
-/// The state of a backup as a small mark, one to a state: a tick in the
-/// sweep when it is backed up, a ring while a save is going, a loop while
-/// one waits to go, a warning when one was refused, and an arrow down when
-/// another machine has saved a version this one has not got.
 class BackupGlyph extends StatelessWidget {
   final BackupState backup;
   final double size;
@@ -269,10 +239,8 @@ class BackupGlyph extends StatelessWidget {
 /// saved. Nothing at all without Pro, or for a project with no history.
 /// A press opens the Project history window.
 class BackupMark extends StatefulWidget {
-  final Widget Function(Widget child) wrap;
-
   final bool unsaved;
-  const BackupMark({super.key, required this.wrap, this.unsaved = false});
+  const BackupMark({super.key, this.unsaved = false});
 
   @override
   State<BackupMark> createState() => _BackupMarkState();
@@ -308,7 +276,7 @@ class _BackupMarkState extends State<BackupMark> {
           if (!_ui.account.pro || backup.id == null || words.isEmpty) {
             return const SizedBox.shrink();
           }
-          return widget.wrap(
+          return LineBubble(
             Padding(
               padding: const EdgeInsetsDirectional.only(start: 2),
               child: LumitTooltip(
@@ -475,11 +443,6 @@ Widget backupLine(LumitTheme t, String words,
 
 const Widget backupWaiting = SizedBox(
   height: backupBodyHeight,
-  child: Center(child: SizedBox(width: 20, height: 20, child: SyncRing())),
-);
-
-const Widget backupWaitingLine = SizedBox(
-  height: _lineHeight,
   child: Center(child: SizedBox(width: 20, height: 20, child: SyncRing())),
 );
 
@@ -785,9 +748,7 @@ class _HistoryState extends State<_History> {
   CloudError? _error;
   int? _chosen;
 
-  /// The hash of the open project's file as it is on disk, read each time
-  /// the list is asked for. It says which version the file is, or that it
-  /// is none of them.
+  /// The hash of the open project's file as it is on disk.
   String? _onDisk;
 
   bool _namedOnly = false;
@@ -815,9 +776,7 @@ class _HistoryState extends State<_History> {
 
   final _moreWords = ValueNotifier(false);
 
-  /// Where each row sits in the list and how tall it is, by version number,
-  /// and where each day's heading sits. Noted as the list is built, for the
-  /// heading held at its top and for keeping the chosen row in view.
+  /// Where each row sits in the list and how tall it is, by version number.
   Map<int, (double, double)> _rowAt = const {};
   List<(double, String)> _dayAt = const [];
 
@@ -1000,11 +959,6 @@ class _HistoryState extends State<_History> {
     if (chosen != null) unawaited(_workOut(chosen));
   }
 
-  /// Up and down move the choice, Page Up and Page Down move it by as much
-  /// as the list shows at once, Home and End take it to the ends, and Enter
-  /// is the window's filled button. The choice moves among the rows there
-  /// are, and a run of autosaves folded to one row is one of them: Right or
-  /// Enter opens it, and Left on a row of an open run folds it again.
   KeyEventResult _key(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent || _busy) return KeyEventResult.ignored;
     final shown = _rowed;
@@ -1065,8 +1019,6 @@ class _HistoryState extends State<_History> {
     return to;
   }
 
-  /// Scroll the list as little as brings version [n] into view, clear of
-  /// the day held at its top.
   void _reveal(int n) {
     final place = _rowAt[n];
     if (place == null || !_scroll.hasClients) return;
@@ -1141,8 +1093,6 @@ class _HistoryState extends State<_History> {
     }
   }
 
-  /// What a question calls [version]: its name when it has one, and
-  /// otherwise when it was saved, the way the list says it.
   String _asked(BackupVersion version,
           {required String Function(String) named,
           required String Function(String) dated}) =>
@@ -1282,9 +1232,6 @@ class _HistoryState extends State<_History> {
     }, saying: l10n.backupFetching);
   }
 
-  /// To where room is made when the account's storage is full: the Open
-  /// from backup window, which says how much is used and lets a project go.
-  /// The file is tried again when that window closes.
   Future<void> _freeUp() async {
     await showBackups(context, full: true);
     if (!mounted) return;
@@ -1305,19 +1252,9 @@ class _HistoryState extends State<_History> {
   }
 
   List<Widget> _menu(BackupVersion version, VoidCallback close) {
-    Widget row(String id, String label, VoidCallback? then) {
-      final live = then != null && !_busy;
-      return MenuRow(
-        key: ValueKey<String>('history-$id-${version.n}'),
-        enabled: live,
-        onPressed: () {
-          close();
-          then?.call();
-        },
-        child: MenuLabel(label, enabled: live),
-      );
-    }
-
+    Widget row(String id, String label, VoidCallback? then) =>
+        commandRow(label, _busy ? null : then, close,
+            id: 'history-$id-${version.n}');
     final run = _runOf[version.n];
     return [
       if (_open)
@@ -1351,9 +1288,6 @@ class _HistoryState extends State<_History> {
     ));
   }
 
-  /// The one line the window has to say when it has no list to show, and the
-  /// one thing to press about it. Null while there is a list, or one is on its
-  /// way.
   (String, String?, VoidCallback?)? get _line {
     final versions = _versions;
     if (versions != null && versions.isNotEmpty) return null;
@@ -1653,17 +1587,14 @@ class _HistoryState extends State<_History> {
               context: context,
               position: at,
               rows: (close) => [
-                MenuRow(
-                  key: ValueKey<String>('history-unfold-${version.n}'),
-                  onPressed: () {
-                    close(null);
-                    setState(() {
-                      _unfolded.add(version.n);
-                      _foldAt = null;
-                    });
-                  },
-                  child: MenuLabel(l10n.backupUnfoldAutosaves),
-                ),
+                commandRow(
+                    l10n.backupUnfoldAutosaves,
+                    () => setState(() {
+                          _unfolded.add(version.n);
+                          _foldAt = null;
+                        }),
+                    () => close(null),
+                    id: 'history-unfold-${version.n}'),
               ],
             )),
           ));
@@ -2028,10 +1959,6 @@ class _LastSaveTag extends StatelessWidget {
   }
 }
 
-/// The rail down the side of the list, with a mark where a version sits on
-/// it: a small dot for an autosave, a ring for a save, and the diamond of a
-/// value that is set for a version with a name. The mark of the version the
-/// project's file is, is filled.
 class _Rail extends StatelessWidget {
   final double height;
   final bool dot, lastSave, small, named, above, below;
@@ -2102,8 +2029,6 @@ class _Rail extends StatelessWidget {
   }
 }
 
-/// A run of autosaves between two saves, as one quiet line that says how
-/// many there are and when the newest was. A press opens it in place.
 class _FoldRow extends StatefulWidget {
   final int count;
   final DateTime newest;
@@ -2213,9 +2138,6 @@ class _DayHeading extends StatelessWidget {
   }
 }
 
-/// One version in the list: when it was saved, how it looked, and what it
-/// is, which is its name, a save or an autosave. An autosave nobody has
-/// named is one quiet line with no picture.
 class _VersionRow extends StatefulWidget {
   final BackupState backup;
   final String id;

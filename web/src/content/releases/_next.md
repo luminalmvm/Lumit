@@ -168,6 +168,7 @@ section below, and when the release note is written the lines move into it.
 - Text on a path is drawn whole where its letters pass the layer's left or top edge, where it was cut off in a straight line there.
 - An effect with a place on the picture, such as Light rays' source or Twirl's centre, stays where it is on a Text layer while a text animator moves letters past the layer's left or top edge. It moved with them.
 - A Node graph effect below one that spreads past the layer, such as Light rays or Drop shadow, keeps its effects where they are placed. They were drawn up and to the left.
+- Words stay still while an expression takes a text animator's Box opacity to 0. They moved by the box's padding.
 - A clip in the Cut timeline whose file is missing shows colour bars, as a layer does, where it showed nothing.
 - Mesh warp keeps its shape when Rows or Columns has an expression, where it went flat, so a layer set up that way is bent again.
 - A baked Particulate or Smoke and fire with an expression on it, or hitting a layer placed by one, needs baking again.

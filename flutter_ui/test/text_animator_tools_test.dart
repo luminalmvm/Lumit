@@ -85,10 +85,11 @@ void main() {
     // Two of one name, as a preset lays: the first to the first.
     expect(animatorMoves([a, a, b], [b, a, a]), [1, 2, 0]);
     expect(animatorMoves([a, a], [animatorWith(a, name: 'Wave'), a]), [0, 1]);
-    expect(movedAnimatorKey('L/animators/2/advanced', 'L/animators/', [1, 2, 0]),
-        'L/animators/0/advanced');
-    expect(movedAnimatorKey('L/animators/1', 'L/animators/', [0, null, 1]), isNull);
-    expect(movedAnimatorKey('L/transform', 'L/animators/', [1, 0]), 'L/transform');
+    String? tl(String k, List<int?> moves) =>
+        followedAnimatorKey(k, 'L/animators/', moves, const {}, timeline: true);
+    expect(tl('L/animators/2/advanced', [1, 2, 0]), 'L/animators/0/advanced');
+    expect(tl('L/animators/1', [0, null, 1]), isNull);
+    expect(tl('L/transform', [1, 0]), 'L/transform');
   });
 
   test('a selector taken out moves the rows, Advanced and keys after it up',

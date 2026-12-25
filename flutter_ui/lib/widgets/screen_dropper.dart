@@ -1,18 +1,9 @@
 // The colour picker's eyedropper: a colour lifted off anything in the window
 // by its pixels on screen.
 //
-// **In plain terms.** Press the pipette in a colour picker and the pointer
-// becomes a crosshair over the whole of Lumit: the Viewer, a swatch in a panel,
-// a thumbnail, the picker itself. A little tag beside the pointer shows the
-// colour under it. A click takes that colour; a right-click or Escape puts the
-// pipette away and changes nothing.
-//
-// **Why the screen and not the engine.** The Viewer's own dropper (an effect
-// colour row's, state/dropper.dart) reads the composition through the engine,
-// and only over the Viewer. A picker is often open where that one cannot
-// reach: over a dialogue such as New Solid, or wanting a colour that is only
-// on a panel. Reading the window's own picture works everywhere a colour can
-// be seen, and what it reads is exactly the colour seen.
+// It reads the window and not the engine because a picker is often open where
+// the Viewer's own dropper (state/dropper.dart) cannot reach: over a dialogue
+// such as New Solid, or wanting a colour that is only on a panel.
 
 import 'dart:async';
 import 'dart:ui' as ui;

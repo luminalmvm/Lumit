@@ -76,10 +76,6 @@ double volumeBandY(double db, double height, {double topDb = volumeBandTopDb}) {
   return 1 + unit * (height - 2);
 }
 
-double volumeBandDbOfY(double y, double height,
-        {double topDb = volumeBandTopDb}) =>
-    topDb - (y - 1) / (height - 2) * (topDb - volumeBandFloorDb);
-
 /// Which property a band draws and edits. A send's level and the master are
 /// volumes: in dB, on the volume clipboard, with the volume menu's words.
 enum BandKind { volume, pan }
