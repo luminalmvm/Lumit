@@ -108,7 +108,7 @@ impl super::FxEngine {
     }
 
     #[must_use]
-    pub fn kernels_of_their_own() -> [fn(&crate::GpuContext); 25] {
+    pub fn kernels_of_their_own() -> [fn(&crate::GpuContext); 23] {
         use super::*;
         [
             |ctx| {
@@ -118,8 +118,6 @@ impl super::FxEngine {
             |ctx| drop(crate::yuv_pack::YuvPacker::new(ctx)),
             |ctx| drop(environment::EnvironmentFx::new(&ctx.device)),
             |ctx| drop(sprite_flare::SpriteFlareFx::new(&ctx.device, ctx.working())),
-            |ctx| hologram::HologramFx::new(&ctx.device, ctx.working()).build(),
-            |ctx| holographic_foil::HolographicFoilFx::new(&ctx.device, ctx.working()).build(),
             |ctx| drop(energy_line::EnergyLineFx::new(&ctx.device, ctx.working())),
             |ctx| drop(minimax::MinimaxFx::new(ctx, &engine::shared_layout(ctx))),
             |ctx| drop(grade_fx::GradeFx::new(ctx, &engine::shared_layout(ctx))),
@@ -140,6 +138,15 @@ impl super::FxEngine {
             |ctx| {
                 audio_spectrum::LazyAudioSpectrum::default().get(ctx);
             },
+        ]
+    }
+
+    #[must_use]
+    pub fn slowest_kernels() -> [fn(&crate::GpuContext); 2] {
+        use super::*;
+        [
+            |ctx| hologram::HologramFx::new(&ctx.device, ctx.working()).build(),
+            |ctx| holographic_foil::HolographicFoilFx::new(&ctx.device, ctx.working()).build(),
         ]
     }
 
