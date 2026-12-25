@@ -3141,8 +3141,16 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
               // that drops the selection also takes the handles away.
               // Speed lens: the dot is on top — it is the keyframe itself, and
               // its influence bar runs out sideways from underneath it.
-              if (widget.otherKeys.isNotEmpty)
-                ..._otherKeyRings(t, range, height),
+              Positioned.fill(
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    if (widget.otherKeys.isNotEmpty)
+                      ..._otherKeyRings(t, range, height),
+                    ..._valueHint(range, height, constraints.maxWidth),
+                  ],
+                ),
+              ),
               if (widget.lens == GraphLens.value) ...[
                 _keyHandleLayer(t, range, height),
                 ..._tangentHandles(range, height),
@@ -3151,7 +3159,6 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                 _keyHandleLayer(t, range, height),
               ],
               ..._snapCapture(t),
-              ..._valueHint(range, height, constraints.maxWidth),
               ..._speedHint(range, height),
             ],
           ),
