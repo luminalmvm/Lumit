@@ -6,6 +6,51 @@ class _LibraryTemplate extends TemplateDragData {
       {super.seconds, super.pictureInput});
 }
 
+typedef _Listed = ({List<LibraryAsset> items, List<String> keys, bool gone});
+
+String _searchKey(LibraryAsset a) =>
+    '${a.name}\n${a.tags}\n${a.path}'.toLowerCase();
+
+int _byKey(LibraryAsset a, String aKey, LibraryAsset b, String bKey) =>
+    a.folder != b.folder ? (a.folder ? -1 : 1) : aKey.compareTo(bKey);
+
+Future<_Listed> _listFolder(String top, String id, {required bool deep}) =>
+    Isolate.run(() {
+      final root = id.split('|').first;
+      final found = <(LibraryAsset, String)>[];
+      final waiting = [top];
+      var gone = false;
+      while (waiting.isNotEmpty) {
+        final dir = waiting.removeLast();
+        final parent = dir == top ? id : '$root|$dir';
+        final List<FileSystemEntity> inside;
+        try {
+          inside = Directory(dir).listSync(followLinks: false);
+        } on FileSystemException {
+          gone |= dir == top;
+          continue;
+        }
+        for (final f in inside) {
+          final name = assetName(f.path);
+          if (name.startsWith('.') ||
+              f is! Directory && !(f is File && _allowed(f.path))) {
+            continue;
+          }
+          final item = LibraryAsset('$root|${f.path}', name,
+              f is Directory ? AssetKind.external : AssetKind.media,
+              parent: parent, path: f.path);
+          found.add((item, _searchKey(item)));
+          if (deep && f is Directory) waiting.add(f.path);
+        }
+      }
+      found.sort((a, b) => _byKey(a.$1, a.$2, b.$1, b.$2));
+      return (
+        items: [for (final (item, _) in found) item],
+        keys: [for (final (_, key) in found) key],
+        gone: gone
+      );
+    });
+
 class _LibraryContents extends StatefulWidget {
   final _Browse browse;
   final VoidCallback project;
@@ -20,7 +65,7 @@ class _LibraryContents extends StatefulWidget {
 }
 
 class _LibraryContentsState extends State<_LibraryContents> {
-  late final MediaLibrary lib;
+  late MediaLibrary lib;
   late final _Browse b;
   Set<String> get selected => b.selection;
   String? anchor, cursor;
@@ -39,7 +84,9 @@ class _LibraryContentsState extends State<_LibraryContents> {
   final search = TextEditingController();
   final focus = ControlFocusNode();
   Map<String, LibraryAsset> get external => b.external;
-  final shown = <String>{};
+  List<_Listed> listed = const [];
+  final deepLists = <String, Future<_Listed>>{};
+  final deepWatchers = <String, StreamSubscription<FileSystemEvent>>{};
   StreamSubscription<FileSystemEvent>? watcher;
   Timer? debounce;
   bool missing = false;
@@ -68,8 +115,14 @@ class _LibraryContentsState extends State<_LibraryContents> {
     ui.selectAllRequest.addListener(_selectAll);
     ui.libraryPickRequest.addListener(_reveal);
     bound = ui;
-    lib.ready.then((_) {
-      if (!mounted) return;
+    _open();
+  }
+
+  void _open() {
+    final library = lib;
+    library.ready.then((_) {
+      if (!mounted || library != lib) return;
+      unawaited(library.refresh());
       if (bound.libraryPickRequest.value != null) {
         _reveal();
       } else {
@@ -128,7 +181,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
     if (scroll.hasClients) scroll.jumpTo(0);
     _redraw();
     debounce?.cancel();
-    debounce = Timer(const Duration(milliseconds: 220), _scan);
+    debounce = Timer(const Duration(milliseconds: 150), _scan);
   }
 
   Object? _listing;
@@ -155,6 +208,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
     b.anchor = anchor;
     b.cursor = cursor;
     watcher?.cancel();
+    _forgetFolders();
     debounce?.cancel();
     lib.removeListener(_catalogChanged);
     search.dispose();
@@ -169,7 +223,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
     _clear();
     _listing = null;
     search.clear();
-    shown.clear();
+    listed = const [];
     debounce?.cancel();
     _watch();
     _redraw();
@@ -196,54 +250,70 @@ class _LibraryContentsState extends State<_LibraryContents> {
     _scan();
   }
 
+  void _forgetFolders() {
+    for (final watcher in deepWatchers.values) {
+      watcher.cancel();
+    }
+    deepWatchers.clear();
+    deepLists.clear();
+  }
+
+  void _refresh() {
+    _forgetFolders();
+    _watch();
+    _redraw();
+  }
+
+  Future<_Listed> _deepList(LibraryAsset dir) {
+    if (!deepWatchers.containsKey(dir.path)) {
+      try {
+        deepWatchers[dir.path] =
+            Directory(dir.path).watch(recursive: true).listen((_) {
+          deepLists.remove(dir.path);
+          if (!_searchesDisk) return;
+          debounce?.cancel();
+          debounce = Timer(const Duration(milliseconds: 300), _scan);
+        }, onError: (_) => deepLists.remove(dir.path));
+      } catch (_) {
+        // Nothing to watch it with, so Refresh reads it again.
+      }
+    }
+    return deepLists[dir.path] ??= _listFolder(dir.path, dir.id, deep: true);
+  }
+
+  bool get _searchesDisk =>
+      search.text.trim().isNotEmpty ||
+      const {_Filter.video, _Filter.stills, _Filter.audio}.contains(b.filter);
+
   Future<void> _scan() async {
     final token = ++generation;
     final folder = find(b.folder);
-    final recursive = search.text.trim().isNotEmpty ||
-        {_Filter.video, _Filter.stills, _Filter.audio}.contains(b.filter);
-    final dirs = folder?.kind == AssetKind.external
-        ? [folder!]
-        : recursive
-            ? lib.entries.values
-                .where(
-                    (e) => e.kind == AssetKind.external && _under(e, b.folder))
-                .toList()
-            : <LibraryAsset>[];
-    final next = <String, LibraryAsset>{};
-    var unavailable = false;
-    for (final dir in dirs) {
-      try {
-        await for (final f in Directory(dir.path)
-            .list(recursive: recursive, followLinks: false)) {
-          if (!mounted || token != generation) return;
-          final name = assetName(f.path);
-          if (name.startsWith('.') ||
-              f is! Directory && !(f is File && _allowed(f.path))) {
-            continue;
-          }
-          final root = dir.id.split('|').first;
-          final id = '$root|${f.path}';
-          final parent =
-              f.parent.path == dir.path ? dir.id : '$root|${f.parent.path}';
-          next[id] = LibraryAsset(
-              id, name, f is Directory ? AssetKind.external : AssetKind.media,
-              parent: parent, path: f.path);
-        }
-      } on FileSystemException {
-        if (folder == dir) unavailable = true;
-      }
-    }
+    final connected = folder?.kind == AssetKind.external ? folder : null;
+    final found = _searchesDisk
+        ? await Future.wait([
+            if (connected != null)
+              _deepList(connected)
+            else
+              for (final e in lib.entries.values)
+                if (e.kind == AssetKind.external && _under(e, b.folder))
+                  _deepList(e)
+          ])
+        : [
+            if (connected != null)
+              await _listFolder(connected.path, connected.id, deep: false)
+          ];
     if (!mounted || token != generation) return;
-    missing = unavailable;
-    shown
-      ..clear()
-      ..addAll(next.keys);
-    final chain = _trail;
-    external.removeWhere((k, e) =>
-        !chain.any((c) => c.$1 == k) &&
-        !b.back.contains(k) &&
-        !b.forward.contains(k));
-    external.addAll(next);
+    final gone = connected != null && found.single.gone;
+    if (gone == missing && listEquals(found, listed)) return;
+    missing = gone;
+    listed = found;
+    final chain = {for (final (id, _) in _trail) id, ...b.back, ...b.forward};
+    external
+      ..removeWhere((id, _) => !chain.contains(id))
+      ..addAll({
+        for (final list in found)
+          for (final item in list.items) item.id: item
+      });
     _catalogChanged();
   }
 
@@ -281,35 +351,59 @@ class _LibraryContentsState extends State<_LibraryContents> {
   List<LibraryAsset> _results() {
     final needle = search.text.trim().toLowerCase();
     final deep = needle.isNotEmpty || b.filter != _Filter.all;
-    final result = [
-      for (final item in [
-        ...lib.entries.values,
-        ...external.values.where((e) => shown.contains(e.id))
-      ])
-        if ((deep ? _under(item, b.folder) : item.parent == b.folder) &&
-            (needle.isEmpty ||
-                [item.name, item.tags, item.path]
-                    .any((s) => s.toLowerCase().contains(needle))) &&
-            switch (b.filter) {
-              _Filter.all => true,
-              _Filter.favourites => item.favourite,
-              _Filter.recent => item.recent > 0,
-              _ => b.filter == _kind(item)
-            })
-          item
-    ];
-    if (b.newest && b.filter != _Filter.recent) {
+    bool wanted(LibraryAsset item, String key) =>
+        (needle.isEmpty || key.contains(needle)) &&
+        switch (b.filter) {
+          _Filter.all => true,
+          _Filter.favourites => item.favourite,
+          _Filter.recent => item.recent > 0,
+          _ => b.filter == _kind(item)
+        };
+    bool here(LibraryAsset item) => deep
+        ? _under(item, b.folder)
+        : item.parent == b.folder || b.folder.isEmpty && lib.lost(item.parent);
+    final saved = <(LibraryAsset, String)>[];
+    for (final item in lib.entries.values) {
+      final key = _searchKey(item);
+      if (wanted(item, key) && here(item)) saved.add((item, key));
+    }
+    if (b.filter == _Filter.recent) {
+      saved.sort((a, c) => c.$1.recent.compareTo(a.$1.recent));
       return [
-        ...result.reversed.where((e) => e.folder),
-        ...result.reversed.where((e) => !e.folder)
+        for (final (item, _) in saved) if (item.folder) item,
+        for (final (item, _) in saved) if (!item.folder) item,
       ];
     }
-    result.sort((a, c) => a.folder != c.folder
-        ? (a.folder ? -1 : 1)
-        : b.filter == _Filter.recent
-            ? c.recent.compareTo(a.recent)
-            : a.name.toLowerCase().compareTo(c.name.toLowerCase()));
-    return result;
+    if (!b.newest) saved.sort((a, c) => _byKey(a.$1, a.$2, c.$1, c.$2));
+    var result = saved;
+    for (final list in listed) {
+      final next = <(LibraryAsset, String)>[
+        for (final (i, item) in list.items.indexed)
+          if ((deep || item.parent == b.folder) && wanted(item, list.keys[i]))
+            (item, list.keys[i])
+      ];
+      if (b.newest) {
+        result.addAll(next);
+        continue;
+      }
+      final both = <(LibraryAsset, String)>[];
+      var at = 0;
+      for (final item in result) {
+        while (at < next.length &&
+            _byKey(next[at].$1, next[at].$2, item.$1, item.$2) < 0) {
+          both.add(next[at++]);
+        }
+        both.add(item);
+      }
+      result = both..addAll(next.skip(at));
+    }
+    if (b.newest) {
+      return [
+        for (final (item, _) in result.reversed) if (item.folder) item,
+        for (final (item, _) in result.reversed) if (!item.folder) item,
+      ];
+    }
+    return [for (final (item, _) in result) item];
   }
 
   (Set<String>,String?,String?) _beforeBox = (const {},null,null);
@@ -365,6 +459,10 @@ class _LibraryContentsState extends State<_LibraryContents> {
   }
 
   bool _onKey(LogicalKeyboardKey key) {
+    final keys = HardwareKeyboard.instance;
+    if (keys.isControlPressed || keys.isAltPressed || keys.isMetaPressed) {
+      return false;
+    }
     final e = _picked.firstOrNull;
     if (key == LogicalKeyboardKey.enter) {
       if (e != null && selected.length == 1) _use(e);
@@ -412,7 +510,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
       AssetKind.media => '',
       _ => _filterTitle(type)
     };
-    final card = GestureDetector(
+    final card = Semantics(container: true, button: true, selected: pick, child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () {
           final open = taps.tap() && tapped == e.id;
@@ -456,7 +554,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
                 detail: detail,
                 favourite: e.favourite,
                 onStar: saved ? () => _star(e) : null,
-                onPosition: (f) => positions[e.id] = f)));
+                onPosition: (f) => positions[e.id] = f))));
     final group = pick && selected.length > 1;
     final payload = group ? _groupPayload : _payload([e]);
     final child = e.folder ? _drop(e.id, card) : card;
@@ -544,10 +642,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
       extra: () => [
             (
               l10n.assetsRefresh,
-              () {
-                _watch();
-                _redraw();
-              },
+              _refresh,
               null
             )
           ]);
@@ -635,7 +730,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
               _button(
                   t, l10n.assetsConnect, LumitIcons.link, (_) => _connect()),
           ] else
-            _button(t, l10n.assetsRefresh, LumitIcons.loop, (_) => _watch()),
+            _button(t, l10n.assetsRefresh, LumitIcons.loop, (_) => _refresh()),
           if (lib.busy)
             _button(t, l10n.assetsCancel, LumitIcons.stop,
                 (_) => lib.cancelled = true),
@@ -722,6 +817,24 @@ class _LibraryContentsState extends State<_LibraryContents> {
     context
         .select<LumitUiState, CompositionReference?>((ui) => ui.selectedComp);
     context.select<LumitState, ProjectReference?>((app) => app.project);
+    final now = context.select<LumitUiState, MediaLibrary>(
+        (_) => MediaLibrary.current);
+    if (now != lib) {
+      lib.removeListener(_catalogChanged);
+      lib = now..addListener(_catalogChanged);
+      _forgetFolders();
+      watcher?.cancel();
+      listed = const [];
+      external.clear();
+      b
+        ..back.clear()
+        ..forward.clear()
+        ..offsets.clear()
+        ..folder = '';
+      _clear();
+      _listing = null;
+      _open();
+    }
     return _browserPane(
         b,
         _enter,
@@ -749,7 +862,9 @@ class _LibraryContentsState extends State<_LibraryContents> {
             for (final e in lib.entries.values) {
               folderCounts.update(e.parent, (n) => n + 1, ifAbsent: () => 1);
             }
-            selected.retainAll(current.map((e) => e.id).toSet());
+            if (selected.isNotEmpty) {
+              selected.retainAll(current.map((e) => e.id).toSet());
+            }
           }
           _groupPayload =
               selected.length > 1 ? _payload(_picked.toList()) : null;
@@ -771,7 +886,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
                         context,
                         d.globalPosition,
                         connected
-                            ? [(l10n.assetsRefresh, _watch, null)]
+                            ? [(l10n.assetsRefresh, _refresh, null)]
                             : _addMenu),
                     child: current.isEmpty
                         ? _empty(t)
