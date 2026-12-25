@@ -44,6 +44,21 @@ impl ColourEngine {
         texture
     }
 
+    /// Decoded footage to linear light: 16-bit pictures hold their codes as
+    /// they are, and 8-bit ones are decoded as they are read.
+    pub fn linearise_video(
+        &self,
+        ctx: &GpuContext,
+        src: &wgpu::Texture,
+        ocio: Option<&OcioArtefact>,
+    ) -> wgpu::Texture {
+        if src.format() == wgpu::TextureFormat::Rgba16Float {
+            self.linearise_codes(ctx, src, ocio)
+        } else {
+            self.linearise_through(ctx, src, ocio)
+        }
+    }
+
     pub fn linearise_codes(
         &self,
         ctx: &GpuContext,

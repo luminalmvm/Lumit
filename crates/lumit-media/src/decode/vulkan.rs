@@ -9,7 +9,7 @@ pub mod colour;
 pub mod renderer_device;
 
 #[derive(Clone)]
-pub struct DecodedPicture(AVFrame);
+pub struct DecodedPicture(#[cfg_attr(not(feature = "desktop-vulkan"), allow(dead_code))] AVFrame);
 
 pub struct VulkanVideoDecoder(VideoDecoder);
 
@@ -93,19 +93,19 @@ mod tests {
             );
             assert_eq!(frame.0.format, ffi::AV_PIX_FMT_VULKAN);
             #[cfg(feature = "desktop-vulkan")]
-            converted.push((n, colour.rgba(frame.clone())?));
+            converted.push((n, colour.rgba_sized(frame.0.clone(), None)?));
             held.push((n, frame));
         }
         #[cfg(feature = "desktop-vulkan")]
         {
             for (n, frame) in converted {
-                assert_eq!(frame.0.format, ffi::AV_PIX_FMT_VULKAN);
+                assert_eq!(frame.format, ffi::AV_PIX_FMT_VULKAN);
                 assert_eq!(
-                    frame.0.pts,
+                    frame.pts,
                     index.pts_of_frame(n).ok_or("missing frame timestamp")?
                 );
                 let mut download = AVFrame::new();
-                download.hwframe_transfer_data(&frame.0)?;
+                download.hwframe_transfer_data(&frame)?;
                 let actual = super::super::hw::flat(&download).ok_or("missing pixels")?;
                 let expected = software.frame_rgba(n, None)?;
                 assert_eq!(actual.len(), expected.rgba.len());

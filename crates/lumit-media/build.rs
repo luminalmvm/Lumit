@@ -45,7 +45,6 @@ fn build_vulkan() -> Result<(), Box<dyn std::error::Error>> {
         println!("cargo:rerun-if-env-changed={var}");
     }
     let shader = "src/decode/vulkan/convert.comp";
-    let binary = output.join("convert.spv");
     let glslc = env::var_os("GLSLC")
         .map(PathBuf::from)
         .or_else(|| {
@@ -58,23 +57,28 @@ fn build_vulkan() -> Result<(), Box<dyn std::error::Error>> {
             })
         })
         .unwrap_or_else(|| PathBuf::from("glslc"));
-    let status = Command::new(glslc)
-        .args(["-O", "--target-env=vulkan1.1", shader, "-o"])
-        .arg(&binary)
-        .status()?;
-    if !status.success() {
-        return Err(format!("Vulkan colour shader compilation failed ({status})").into());
+    for (name, define) in [("convert", None), ("convert_deep", Some("-DDEEP"))] {
+        let binary = output.join(name).with_extension("spv");
+        let status = Command::new(&glslc)
+            .args(["-O", "--target-env=vulkan1.1"])
+            .args(define)
+            .args([shader, "-o"])
+            .arg(&binary)
+            .status()?;
+        if !status.success() {
+            return Err(format!("Vulkan colour shader compilation failed ({status})").into());
+        }
+        let bytes = std::fs::read(&binary)?;
+        let (words, tail) = bytes.as_chunks::<4>();
+        if words.is_empty() || !tail.is_empty() {
+            return Err("Invalid SPIR-V module".into());
+        }
+        let words: Vec<_> = words
+            .iter()
+            .map(|w| format!("0x{:08x}u", u32::from_le_bytes(*w)))
+            .collect();
+        std::fs::write(binary.with_extension("spv.inc"), words.join(", "))?;
     }
-    let bytes = std::fs::read(binary)?;
-    let (words, tail) = bytes.as_chunks::<4>();
-    if words.is_empty() || !tail.is_empty() {
-        return Err("Invalid SPIR-V module".into());
-    }
-    let words: Vec<_> = words
-        .iter()
-        .map(|w| format!("0x{:08x}u", u32::from_le_bytes(*w)))
-        .collect();
-    std::fs::write(output.join("convert.spv.inc"), words.join(", "))?;
     compiler.include(output).try_compile("lumit_vulkan_media")?;
     println!(
         "cargo:rustc-link-lib={}",

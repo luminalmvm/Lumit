@@ -4,6 +4,7 @@ use wgpu::util::DeviceExt;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const ENCODED: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+const DEEP: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 #[repr(u32)]
 #[derive(Clone, Copy)]
@@ -13,7 +14,10 @@ pub(super) enum Mode {
     Fade,
 }
 
-pub(super) struct Mix(wgpu::RenderPipeline);
+pub(super) struct Mix {
+    plain: wgpu::RenderPipeline,
+    deep: wgpu::RenderPipeline,
+}
 
 impl Mix {
     pub(super) fn new(ctx: &GpuContext) -> Self {
@@ -23,7 +27,7 @@ impl Mix {
                 label: Some("video frame mix"),
                 source: wgpu::ShaderSource::Wgsl(include_str!("mix.wgsl").into()),
             });
-        Self(
+        let pipeline = |format, entry| {
             ctx.device
                 .cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some("video frame mix"),
@@ -39,18 +43,22 @@ impl Mix {
                     multisample: Default::default(),
                     fragment: Some(wgpu::FragmentState {
                         module: &shader,
-                        entry_point: Some("fragment"),
+                        entry_point: Some(entry),
                         compilation_options: Default::default(),
                         targets: &[Some(wgpu::ColorTargetState {
-                            format: FORMAT,
+                            format,
                             blend: None,
                             write_mask: wgpu::ColorWrites::ALL,
                         })],
                     }),
                     multiview: None,
                     cache: None,
-                }),
-        )
+                })
+        };
+        Self {
+            plain: pipeline(FORMAT, "fragment"),
+            deep: pipeline(DEEP, "fragment_codes"),
+        }
     }
 
     pub(super) fn frame(
@@ -65,19 +73,26 @@ impl Mix {
             Mode::Dissolve => b.size(),
             _ => a.size(),
         };
+        let deep = a.format() == DEEP || b.format() == DEEP;
+        let (format, views): (_, &[_]) = if deep {
+            (DEEP, &[])
+        } else {
+            (FORMAT, &[ENCODED])
+        };
+        let mix = if deep { &self.deep } else { &self.plain };
         let output = ctx.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("mixed video frame"),
             size,
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: FORMAT,
+            format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[ENCODED],
+            view_formats: views,
         });
         let encoded = |texture: &wgpu::Texture| {
             texture.create_view(&wgpu::TextureViewDescriptor {
-                format: Some(ENCODED),
+                format: (texture.format() == FORMAT).then_some(ENCODED),
                 ..Default::default()
             })
         };
@@ -98,7 +113,7 @@ impl Mix {
             });
         let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("video frame mix inputs"),
-            layout: &self.0.get_bind_group_layout(0),
+            layout: &mix.get_bind_group_layout(0),
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -130,7 +145,7 @@ impl Mix {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
-            pass.set_pipeline(&self.0);
+            pass.set_pipeline(mix);
             pass.set_bind_group(0, &group, &[]);
             pass.draw(0..3, 0..1);
         }
@@ -176,6 +191,79 @@ mod tests {
             assert_eq!(actual.len(), b.len());
             let error = actual.iter().zip(b).map(|(a, b)| a.abs_diff(b)).max();
             assert!(error.is_some_and(|e| e <= 2), "dissolve error {error:?}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_deep_mix_keeps_steps_finer_than_eight_bits() -> Result<(), Box<dyn std::error::Error>> {
+        let Some(ctx) = lumit_gpu::test_support::lease() else {
+            lumit_gpu::no_adapter();
+            return Ok(());
+        };
+        let colour = lumit_gpu::ColourEngine::new(&ctx);
+        let mix = Mix::new(&ctx);
+        let light = |v: f32| {
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        let code = |from: u16, i: u32| (f32::from(from) + i as f32) / 1023.0;
+        let ramp = |from: u16| {
+            let data: Vec<u8> = (0..64)
+                .flat_map(|i| [code(from, i), code(from, i), code(from, i), 1.0])
+                .flat_map(|v| half::f16::from_f32(v).to_le_bytes())
+                .collect();
+            let size = wgpu::Extent3d {
+                width: 64,
+                height: 1,
+                depth_or_array_layers: 1,
+            };
+            let texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("deep video frame"),
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: DEEP,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            ctx.queue.write_texture(
+                texture.as_image_copy(),
+                &data,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(64 * 8),
+                    rows_per_image: None,
+                },
+                size,
+            );
+            texture
+        };
+        let (first, second) = (ramp(400), ramp(600));
+        for (mode, expected) in [
+            (
+                Mode::Blend,
+                (|a, b, light| light((a + b) / 2.0)) as fn(f32, f32, &dyn Fn(f32) -> f32) -> f32,
+            ),
+            (Mode::Dissolve, |a, b, light| (light(a) + light(b)) / 2.0),
+        ] {
+            let mixed = mix.frame(&ctx, &first, &second, 0.5, mode);
+            assert_eq!(mixed.format(), DEEP);
+            let read =
+                colour.readback_linear_f32(&ctx, &colour.linearise_video(&ctx, &mixed, None))?;
+            for (i, px) in (0..).zip(read.chunks_exact(4)) {
+                let want = expected(code(400, i), code(600, i), &light);
+                assert!((px[0] - want).abs() < 6e-4, "{i}: {} not {want}", px[0]);
+                assert!((px[3] - 1.0).abs() < 1e-3);
+            }
+            assert!(read
+                .chunks_exact(4)
+                .zip(read.chunks_exact(4).skip(1))
+                .all(|(a, b)| b[0] > a[0]));
         }
         Ok(())
     }
