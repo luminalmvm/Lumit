@@ -45,7 +45,7 @@ struct Kept {
     ribbons: Option<lumit_gpu::fx::phys_ribbon::RibbonDraw>,
 }
 
-fn flat_camera(ppm: f32, w: u32, h: u32, [x, y]: [f32; 2]) -> (Pose, f32) {
+pub(crate) fn flat_camera(ppm: f32, w: u32, h: u32, [x, y]: [f32; 2]) -> (Pose, f32) {
     let ppm = ppm.max(1e-3);
     let zoom = lumit_core::camera::default_zoom(f64::from(w)) as f32;
     (
@@ -251,7 +251,7 @@ fn unit(v: [f64; 3]) -> Option<([f64; 3], f64)> {
     (n > 1e-12).then(|| (scaled(v, 1.0 / n), n))
 }
 
-fn seen_camera(m: [[f32; 4]; 3], ppm: f32) -> Option<(Pose, f32, [f32; 2], f32)> {
+pub(crate) fn seen_camera(m: [[f32; 4]; 3], ppm: f32) -> Option<(Pose, f32, [f32; 2], f32)> {
     let k = [f64::from(ppm), -f64::from(ppm), -f64::from(ppm)];
     let row = |r: usize| -> [f64; 3] {
         let src = m.get(r).copied().unwrap_or([0.0; 4]);
@@ -296,6 +296,7 @@ pub(crate) struct Rows<'a> {
     pub(crate) ppm: f32,
     pub(crate) px_scale: f32,
     pub(crate) projection: Option<[[f32; 4]; 3]>,
+    pub(crate) frame: Option<[f32; 4]>,
     pub(crate) sprite: Option<&'a sprites::Sprite>,
 }
 
@@ -329,6 +330,7 @@ pub(crate) fn draw(
             .and_then(|sched| sched.projection)
             .filter(|proj| !proj.is_flat())
             .map(|proj| proj.rescaled(px_scale).m),
+        frame: lumit_core::fx::schema::frame_rect(p),
         sprite: sprite.as_ref(),
     };
     draw_with(fx, ctx, input, (w, h), &rows, aux, src, walked, t)
@@ -353,6 +355,7 @@ pub(crate) fn draw_with(
         ppm,
         px_scale,
         projection,
+        frame,
         sprite,
     } = *rows;
     let derived = Prepared::new(&s);
@@ -426,19 +429,29 @@ pub(crate) fn draw_with(
         .as_ref()
         .map_or_else(|| onto.as_ref().map_or((w, h), |o| o.2 .1), |sc| sc.target);
     let seen = scene.as_ref().map(|sc| sc.to_frame).or(projection);
+    let frame = frame.filter(|_| scene.is_none());
     let (pose, f_px, centre, w_per_m) = seen
         .filter(|_| scene.is_some())
         .and_then(|m| seen_camera(m, ppm))
         .map_or_else(
             || {
-                let shift = seen.map_or([0.0; 2], |m| [m[0][3], m[1][3]]);
-                let (pose, f) = flat_camera(ppm, w, h, shift);
-                (pose, f, None, 0.0)
+                let [x, y] = seen.map_or([0.0; 2], |m| [m[0][3], m[1][3]]);
+                let Some([left, top, across, down]) = frame else {
+                    let (pose, f) = flat_camera(ppm, w, h, [x, y]);
+                    return (pose, f, None, 0.0);
+                };
+                let size = [across, down].map(|n| n.max(1.0) as u32);
+                let (pose, f) = flat_camera(ppm, size[0], size[1], [x - left, y - top]);
+                let centre = [left + across * 0.5, top + down * 0.5];
+                (pose, f, Some(centre), 0.0)
             },
             |(pose, f, c, k)| (pose, f, Some(c), k),
         );
     let lens = match inst.physical_lens.depth_of_field {
-        DOF_OWN => Some(own_lens(&inst, &s, &pose, f_px, w)),
+        DOF_OWN => {
+            let across = frame.map_or(w, |f| f[2] as u32);
+            Some(own_lens(&inst, &s, &pose, f_px, across))
+        }
         DOF_CAMERA if scene.is_some() => scene.as_ref().and_then(|sc| {
             let zoom = sc.camera.zoom.max(1.0);
             sc.camera.dof.map(|dof| {
