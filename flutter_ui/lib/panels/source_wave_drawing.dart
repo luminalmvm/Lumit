@@ -104,7 +104,8 @@ class _WavePath {
   void paint(Canvas canvas) {
     close(0);
     close(1);
-    canvas.drawPath(_outer, Paint()..color = ink.withValues(alpha: ink.a * .58));
+    canvas.drawPath(
+        _outer, Paint()..color = ink.withValues(alpha: ink.a * .58));
     canvas.drawPath(_inner, Paint()..color = ink);
     canvas.drawPath(
         _outer,
@@ -112,5 +113,70 @@ class _WavePath {
           ..color = ink
           ..style = PaintingStyle.stroke
           ..strokeWidth = .7);
+  }
+}
+
+class WaveformWindow {
+  WaveformWindow(BridgeAudioPeaks peaks)
+      : start = peaks.startSeconds,
+        end = peaks.endSeconds,
+        step = (peaks.endSeconds - peaks.startSeconds) / peaks.buckets,
+        planes = peaks.channels * peaks.bands,
+        count = peaks.buckets,
+        values = peaks.values;
+
+  final double start, end, step;
+  final int count, planes;
+  final Float32List values;
+
+  bool covers(double a, double b) => a >= start - 1e-8 && b <= end + 1e-8;
+
+  bool aligned(double a, double width) {
+    if ((width - step).abs() > 1e-6 * step) return false;
+    final i = (a - start) / step;
+    return (i - i.round()).abs() < 1e-5;
+  }
+
+  Float32List columns(Float64List samples) {
+    final result = Float32List((samples.length - 1) * 3 * planes);
+    for (var x = 0; x + 1 < samples.length; x++) {
+      final a = samples[x] / _rate, b = samples[x + 1] / _rate;
+      for (var p = 0; p < planes; p++) {
+        column(a, b, result, (x * planes + p) * 3, p);
+      }
+    }
+    return result;
+  }
+
+  void column(double a, double b, Float32List out, int at, [int plane = 0]) {
+    final offset = plane * count;
+    if (a >= end || b <= start) {
+      out[at + 2] = double.nan;
+      return;
+    }
+    final cell = ((a - start) / step).round();
+    if (cell >= 0 && cell < count && aligned(a, b - a)) {
+      out.setRange(at, at + 3, values, (offset + cell) * 3);
+      return;
+    }
+    final lo = math.max(a, start);
+    final hi = math.min(b, end);
+    final first = ((lo - start) / step + 1e-8).floor().clamp(0, count - 1);
+    final last = ((hi - start) / step - 1e-8).ceil().clamp(first + 1, count);
+    var low = double.infinity, high = double.negativeInfinity, energy = 0.0;
+    for (var i = first; i < last; i++) {
+      final j = (offset + i) * 3;
+      final rms = values[j + 2];
+      low = math.min(low, values[j]);
+      high = math.max(high, values[j + 1]);
+      energy += rms * rms;
+    }
+    if (!low.isFinite) {
+      out[at + 2] = double.nan;
+      return;
+    }
+    out[at] = low;
+    out[at + 1] = high;
+    out[at + 2] = math.sqrt(energy / (last - first));
   }
 }

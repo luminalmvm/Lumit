@@ -37,7 +37,6 @@ import 'dart:typed_data';
 // `ui`, and a local of that name would shadow the prefix where it is needed.
 import 'dart:ui' as dartui;
 
-import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
@@ -61,6 +60,8 @@ import '../l10n/strings.dart';
 import '../shell/dock_widget.dart' show DockOffTopLine, DockPaneHandle;
 import '../shell/model_settings_dialog.dart' show showDroppedModelSettingsFrb;
 import '../shell/welcome_frb.dart' show EmptyStageFrb;
+import 'media_waveform.dart';
+import '../src/rust/api/template/media_library.dart' show scrubSource;
 import '../state/audio_notices.dart';
 import '../state/dock.dart';
 import '../state/drag_payloads.dart';
@@ -90,7 +91,9 @@ import 'viewer_strips.dart';
 import 'viewer_shape_layer.dart' show ShapeSpace;
 import 'viewer_zoom.dart';
 import 'angle_viewer_frb.dart';
-import 'timeline_extras_frb.dart' show showMenuAt;
+import 'timeline_extras_frb.dart' show showMenuAt, TimelineAxis, TimelineTicksPainter, PlayheadMarker;
+import 'timeline_time_selection.dart';
+import 'timeline_snap.dart' show PlayheadSnap, SnapTarget, SnapKind;
 import 'place_items.dart';
 
 // The Viewer used to be one file, and every panel, test and tool that wanted a
@@ -100,6 +103,8 @@ export 'viewer_bar.dart';
 export 'viewer_dropper_layer.dart';
 export 'viewer_stage.dart';
 export 'viewer_strips.dart';
+
+part 'source_timeline.dart';
 
 // --- The project's own picture ----------------------------------------------
 //
@@ -223,8 +228,13 @@ class _ViewerPanelLayoutState extends State<ViewerPanelFrb>
         // has the pane until a clip is opened into it.
         final shown = [
           for (final view in views)
-            if (view.mode != ViewMode.footage || view.itemId != null) view,
+            if (view.mode != ViewMode.footage || view.sourceKey != null) view,
         ];
+        if (shown.length == 2 && ui.selectedComp == null &&
+            shown.any((v)=>v.mode==ViewMode.composition && v.compId==null) &&
+            shown.any((v)=>v.mode==ViewMode.footage)) {
+          return _surface(ui,shown.firstWhere((v)=>v.mode==ViewMode.footage),alone:true);
+        }
         if (shown.length < 2) {
           return _surface(ui, shown.isEmpty ? views.first : shown.first,
               alone: true);
@@ -852,32 +862,33 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
           loop: ui.workspace.performance.loop,
           onLoop: ui.workspace.setLoopMode,
           viewId: widget.view.engineId,
-          leading: split
-              ? const []
-              : [
-                  DockPaneHandle(
-                    child: viewerTitle(
-                      t,
-                      Text(
-                          t.paneTitleCase(viewport
-                              ? l10n.panel3dViewport
-                              : l10n.panelViewer),
-                          style: t.paneTitleOn),
+          title: split
+              ? null
+              : DockPaneHandle(
+                  child: viewerTitle(
+                    t,
+                    Text(
+                      t.paneTitleCase(
+                          viewport ? l10n.panel3dViewport : l10n.panelViewer),
+                      style: t.paneTitleOn,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  viewerBarGapBox(viewerBarGap),
-                  ...viewerPickers(
-                    zoom: _zoom,
-                    shownScale: _shownScale,
-                    look: ui.viewerLook,
-                    showToneMap: ui.workspace.interface.showToneMap,
-                    onToneMap: ui.toggleViewerToneMap,
-                    onZoom: goToNamedZoom,
-                    quality: !deck,
-                    viewId: widget.view.engineId,
-                    host: _menus,
-                  ),
-                ],
+                ),
+          pickers: split
+              ? const []
+              : viewerPickers(
+                  zoom: _zoom,
+                  shownScale: _shownScale,
+                  look: ui.viewerLook,
+                  showToneMap: ui.workspace.interface.showToneMap,
+                  onToneMap: ui.toggleViewerToneMap,
+                  onZoom: goToNamedZoom,
+                  quality: !deck,
+                  viewId: widget.view.engineId,
+                  host: _menus,
+                ),
         ),
       ),
     );
@@ -909,7 +920,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
               from: size.width == 0 ? 1 : fitted.width / size.width,
             );
 
-        final exporting = panelVisible(ui.split, Panel.exportSettings);
+        final exporting = ui.workspace.activePreset == WorkspacePreset.export;
         final live = DragTarget<Object>(
           onWillAcceptWithDetails: (details) =>
               details.data is FootageDragData ||
@@ -1057,7 +1068,6 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
                 loop: ui.workspace.performance.loop,
                 muted: muted,
                 detached: round,
-                showProgress: widget.view.engineId == ui.activeViewId,
               ),
             ),
           ),
@@ -1393,8 +1403,12 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
   /// a stutter.
   void _seek(CompositionReference comp, LumitUiState state, int frame) {
     final last = comp.durationFrames() - 1;
+    final before = state.playheadFrame.value;
     state.playheadFrame.value = frame.clamp(0, last < 0 ? 0 : last);
     audioSeek(secs: state.playheadFrame.value / comp.fps());
+    if ((state.playheadFrame.value - before).abs() == 1) {
+      PlayheadScrub.step(state, comp, state.playheadFrame.value);
+    }
   }
 
   /// Start or stop playback. Two calls, because that is all a transport is:
@@ -1484,12 +1498,11 @@ class FootageStageFrb extends StatelessWidget {
   Widget build(BuildContext context) {
     if (view.angles) return AngleStageFrb(view: view);
     final ui = Provider.of<LumitUiState>(context);
-    final footage = ui.footageOf(view);
-    final facts = footage == null ? null : ui.itemFacts(footage);
-    // Being probed, gone from the project, or a file with no picture in it:
-    // the empty state is the honest answer to all three.
-    if (facts == null || facts.width <= 0 || facts.height <= 0) {
-      return const EmptyStageFrb();
+    final facts = ui.factsOfSource(view);
+    if (facts == null) {
+      if (view.sourceKey == null) return const EmptyStageFrb();
+      return Center(child: ui.probingSource(view) ? const SizedBox.shrink() :
+        Text(l10n.assetsUnavailable,style:ThemeScope.of(context).theme.body));
     }
     final t = ThemeScope.of(context).theme;
     final frames = LumitUiState.framesOf(facts);
@@ -1535,12 +1548,57 @@ class FootageStageFrb extends StatelessWidget {
     );
     // The composition stage's own ground, so the two pictures stand side by
     // side on one surround whatever the scheme.
+    final markers = ui.sourceMarkers(view, facts);
+    List<Widget> rows(VoidCallback close) => [
+          ...viewerSourceRows(ui, view, close),
+          if (view.library == null) ...[
+          const MenuDivider(),
+          viewerRow(l10n.sourceAddMarker, () => ui.addSourceMarker(view),
+              close,
+              id: 'source-menu-add-marker'),
+          viewerRow(
+              l10n.sourceClearMarkers,
+              markers.isEmpty ? null : () => ui.clearSourceMarkers(view),
+              close,
+              id: 'source-menu-clear-markers'),
+          ],
+        ];
+    final audioPath = facts.videoCodec == null ? ui.soundPath(view) : null;
+    final strip = SourceTimeline(
+      key: ValueKey((view.id,view.sourceKey)),
+      facts: facts,
+      audioPath: audioPath,
+      view: view,
+      frames: frames,
+      detached: round,
+      markers: [for (final m in markers) m.frame],
+      onSeek: (frame) {
+        if(ui.sourcePlaying.value) ui.sourcePlayToggle?.call();
+        ui.seekFootageView(view, frame);
+      },
+      onMenu: (at, near) => showMenuAt<void>(
+        context: context,
+        position: at,
+        rows: (close) => [
+          if (near != null) ...[
+            viewerRow(
+                l10n.deleteMarker,
+                () => ui.removeSourceMarker(view, markers[near].id),
+                () => close(null),
+                id: 'source-menu-delete-marker'),
+            const MenuDivider(),
+          ],
+          ...rows(() => close(null)),
+        ],
+      ),
+    );
     final picture = ColoredBox(
       color: viewerSurroundFor(t,
           themed: ui.workspace.themedViewerSurround),
       child: LayoutBuilder(
         key: const ValueKey('footage-view-picture'),
         builder: (context, box) {
+          if (audioPath != null) return strip;
           final drawn = _fitted(box, facts);
           // How much of the item's own resolution is actually on screen, which
           // is what the picture is asked for at. Reported after the frame, not
@@ -1563,47 +1621,12 @@ class FootageStageFrb extends StatelessWidget {
         },
       ),
     );
-    final markers = ui.sourceMarkers(view, facts);
-    List<Widget> rows(VoidCallback close) => [
-          ...viewerSourceRows(ui, view, close),
-          const MenuDivider(),
-          viewerRow(l10n.sourceAddMarker, () => ui.addSourceMarker(view),
-              close,
-              id: 'source-menu-add-marker'),
-          viewerRow(
-              l10n.sourceClearMarkers,
-              markers.isEmpty ? null : () => ui.clearSourceMarkers(view),
-              close,
-              id: 'source-menu-clear-markers'),
-        ];
-    final strip = SourceStrip(
-      view: view,
-      frames: frames,
-      detached: round,
-      markers: [for (final m in markers) m.frame],
-      onSeek: (frame) => ui.seekFootageView(view, frame),
-      onMenu: (at, near) => showMenuAt<void>(
-        context: context,
-        position: at,
-        rows: (close) => [
-          if (near != null) ...[
-            viewerRow(
-                l10n.deleteMarker,
-                () => ui.removeSourceMarker(view, markers[near].id),
-                () => close(null),
-                id: 'source-menu-delete-marker'),
-            const MenuDivider(),
-          ],
-          ...rows(() => close(null)),
-        ],
-      ),
-    );
     final bar = SourceBar(view: view, facts: facts, detached: round);
     Widget menu(Widget child) => ViewerRightClick(rows: rows, child: child);
     if (!round) {
       return menu(Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [header, Expanded(child: picture), strip, bar],
+        children: [header, Expanded(child: picture), if (audioPath == null) strip, bar],
       ));
     }
     final gap = SizedBox(height: t.tokens.tileGap);
@@ -1624,8 +1647,7 @@ class FootageStageFrb extends StatelessWidget {
               child: picture,
             ),
           ),
-          gap,
-          strip,
+          if (audioPath == null) ...[gap, strip],
           gap,
           bar,
         ],
@@ -1656,146 +1678,6 @@ class _FootagePicture extends StatelessWidget {
             ? const SizedBox.expand()
             : pictureChannelFilter(view.channel, viewerPicture(textureId)),
       );
-}
-
-/// **The item's own time**, under the picture (docs/07 §2.1): the one control a
-/// file has. A press or a drag anywhere along it stands the view on that frame.
-///
-/// The stretch between the In and Out marks is tinted, and the frame the view
-/// stands on is a line across it.
-class SourceStrip extends StatelessWidget {
-  final ViewerSurface view;
-  final int frames;
-  final ValueChanged<int> onSeek;
-
-  final List<int> markers;
-
-  /// A right-click on the strip, with the index of the marker under the
-  /// pointer when one is. Null leaves the menu to whatever is round the strip.
-  final void Function(Offset at, int? near)? onMenu;
-
-  final bool detached;
-
-  const SourceStrip({
-    super.key,
-    required this.view,
-    required this.frames,
-    required this.onSeek,
-    this.markers = const [],
-    this.onMenu,
-    this.detached = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final t = ThemeScope.of(context).theme;
-    return LayoutBuilder(
-      builder: (context, box) {
-        void seekTo(double x) {
-          if (box.maxWidth <= 0) return;
-          onSeek((x / box.maxWidth * frames).floor().clamp(0, frames - 1));
-        }
-
-        int? near(double x) {
-          if (box.maxWidth <= 0) return null;
-          for (var i = 0; i < markers.length; i++) {
-            final tick = box.maxWidth * markers[i] / (frames < 1 ? 1 : frames);
-            if ((tick - x).abs() <= 4) return i;
-          }
-          return null;
-        }
-
-        final menu = onMenu;
-        return GestureDetector(
-          key: const ValueKey('footage-source-strip'),
-          behavior: HitTestBehavior.opaque,
-          onTapDown: (down) => seekTo(down.localPosition.dx),
-          onHorizontalDragUpdate: (drag) {
-            playheadDragged(true);
-            seekTo(drag.localPosition.dx);
-          },
-          onHorizontalDragEnd: (_) => playheadDragged(false),
-          onHorizontalDragCancel: () => playheadDragged(false),
-          onSecondaryTapUp: menu == null
-              ? null
-              : (up) => menu(up.globalPosition, near(up.localPosition.dx)),
-          child: Container(
-            height: viewerStripHeight,
-            decoration: viewerStripDecoration(t, detached),
-            // The marked stretch runs to the strip's ends, so a pill clips it.
-            clipBehavior: detached ? Clip.antiAlias : Clip.none,
-            child: CustomPaint(
-              size: Size.infinite,
-              painter: _SourceStripPainter(
-                frames: frames,
-                at: view.sourceFrame,
-                markIn: view.sourceIn,
-                markOut: view.sourceOut,
-                markers: markers,
-                colour: t.accent,
-                markerColour: t.marker,
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _SourceStripPainter extends CustomPainter {
-  final int frames;
-  final int at;
-  final int? markIn;
-  final int? markOut;
-  final List<int> markers;
-  final Color colour;
-  final Color markerColour;
-
-  const _SourceStripPainter({
-    required this.frames,
-    required this.at,
-    required this.markIn,
-    required this.markOut,
-    required this.markers,
-    required this.colour,
-    required this.markerColour,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final count = frames < 1 ? 1 : frames;
-    double x(int frame) => size.width * frame / count;
-    if (markIn != null || markOut != null) {
-      // Out is the last frame kept, so the tint runs to that frame's far edge.
-      canvas.drawRect(
-        Rect.fromLTRB(
-            x(markIn ?? 0), 0, x((markOut ?? count - 1) + 1), size.height),
-        Paint()..color = colour.withValues(alpha: 0.35),
-      );
-    }
-    final tick = Paint()..color = markerColour;
-    for (final marker in markers) {
-      canvas.drawRect(
-        Rect.fromLTWH(x(marker).clamp(0, size.width - 1), 0, 1, size.height / 2),
-        tick,
-      );
-    }
-    canvas.drawRect(
-      Rect.fromLTWH(x(at).clamp(0, size.width - 2), 0, 2, size.height),
-      Paint()..color = colour,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_SourceStripPainter old) =>
-      old.frames != frames ||
-      old.at != at ||
-      old.markIn != markIn ||
-      old.markOut != markOut ||
-      !listEquals(old.markers, markers) ||
-      old.colour != colour ||
-      old.markerColour != markerColour;
 }
 
 /// The source side's own bar: mark the stretch to take, then put it in the
@@ -1838,13 +1720,6 @@ class _SourceBarState extends State<SourceBar>
   bool _canFit = false;
   int? _fitAskedAt;
 
-  /// How wide the bar has to be to show Replace and Fit to fill as well, and
-  /// to show the steps and the jumps to the marks beside Play. The edits win:
-  /// the steps go first, and come back once the edits have gone too.
-  static const double _roomForEveryEdit = 560;
-  static const double _roomForStepsBesideEdits = 620;
-  static const double _roomForSteps = 420;
-
   ViewerSurface get view => widget.view;
   BridgeMediaInfo get facts => widget.facts;
   double get _rate => facts.fpsNum / (facts.fpsDen <= 0 ? 1 : facts.fpsDen);
@@ -1862,13 +1737,16 @@ class _SourceBarState extends State<SourceBar>
 
   void _letGo() {
     _ui?.playing.removeListener(_onTransport);
-    if (_ui?.sourcePlayToggle == _toggle) _ui!.sourcePlayToggle = null;
+    if (_ui?.sourcePlayToggle == _toggle) {
+      _ui!.sourcePlayToggle = null;
+      if (_ticker.isActive) _ui!.sourcePlaying.value = false;
+    }
   }
 
   @override
   void didUpdateWidget(SourceBar old) {
     super.didUpdateWidget(old);
-    if (old.view.itemId != view.itemId) _stop();
+    if (old.view.sourceKey != view.sourceKey) _stop();
   }
 
   @override
@@ -1892,7 +1770,7 @@ class _SourceBarState extends State<SourceBar>
 
   void _start() {
     final ui = _ui;
-    final footage = ui?.footageOf(view);
+    final listen = view.library?.source.previewAudioFrom ?? ui?.footageOf(view)?.previewAudioFrom;
     if (ui == null || facts.fpsNum <= 0) return;
     if (ui.playing.value) ui.requestTogglePlay();
     final frames = LumitUiState.framesOf(facts);
@@ -1901,9 +1779,9 @@ class _SourceBarState extends State<SourceBar>
     _heard = false;
     _sound = false;
     // An angle viewer has no footage of its own to hear: counted on silent.
-    if (footage != null && facts.audioCodec != null) {
+    if (listen != null && (facts.audioCodec != null || view.previewingPackage)) {
       try {
-        _sound = footage.previewAudioFrom(
+        _sound = listen(
             startSeconds: _from / _rate, arrival: ui.streamsArrival);
       } catch (_) {
       }
@@ -2017,15 +1895,52 @@ class _SourceBarState extends State<SourceBar>
             child: Text(label),
           ),
         );
-    final canPlace = ui.selectedComp != null;
+    final canPlace = ui.selectedComp != null && !view.previewingPackage;
     return Container(
-      height: viewerStripHeightFor(t),
       decoration: viewerStripDecoration(t, widget.detached),
       padding: EdgeInsets.symmetric(horizontal: viewerStripPaddingFor(t)),
       child: LayoutBuilder(builder: (context, box) {
-      final wide = box.maxWidth >= _roomForEveryEdit;
-      final steps = box.maxWidth >=
-          (wide ? _roomForStepsBesideEdits : _roomForSteps);
+      final height = viewerStripHeightFor(t);
+      final stacked = canPlace && box.maxWidth < 568;
+      final steps = box.maxWidth >= (canPlace && !stacked ? 672 : 362);
+      final edits = <Widget>[
+        if (canPlace && box.maxWidth >= 168) ...[
+          button('insert', l10n.sourceInsert, l10n.sourceInsertTip,
+              () => ui.placeSource(view, insert: true),
+              action: 'cut.insert'),
+          const SizedBox(width: viewerHeaderGap),
+          button('overwrite', l10n.sourceOverwrite, l10n.sourceOverwriteTip,
+              () => ui.placeSource(view, insert: false),
+              action: 'cut.overwrite'),
+          if (box.maxWidth >= 306 && !view.angles)
+            ListenableBuilder(
+              listenable: Listenable.merge(
+                  [ui.model, ui.cutClip, ui.cutTimeSelection, ui.workspace]),
+              builder: (context, _) {
+                final revision = ui.model.revision;
+                if (revision == null || revision != _fitAskedAt) {
+                  _fitAskedAt = revision;
+                  _canFit = ui.selectedComp?.getWorkArea() != null;
+                }
+                return Row(mainAxisSize: MainAxisSize.min, children: [
+                  const SizedBox(width: viewerHeaderGap),
+                  button('replace', l10n.sourceReplace, l10n.sourceReplaceTip,
+                      canReplace(ui) ? () => ui.replaceSource(view) : null,
+                      action: 'cut.replace'),
+                  const SizedBox(width: viewerHeaderGap),
+                  button('fit', l10n.sourceFitToFill,
+                      ui.activeCutTimeSelection != null || ui.isCutEditing
+                          ? l10n.sourceFitToFillSelectionTip
+                          : l10n.sourceFitToFillTip,
+                      (ui.activeCutTimeSelection != null || (!ui.isCutEditing && _canFit))
+                          ? () => ui.fitSource(view)
+                          : null,
+                      action: 'cut.fit.fill'),
+                ]);
+              },
+            ),
+        ],
+      ];
       final last = LumitUiState.framesOf(facts) - 1;
       final start = facts.startFrame.toInt();
       final n = facts.fpsNum;
@@ -2044,7 +1959,7 @@ class _SourceBarState extends State<SourceBar>
             tip: tip,
             action: action,
           );
-      return Row(
+      final transport = SizedBox(height: height, child: Row(
         children: [
           if (steps) ...[
             mark('go-in', LumitIcon.toStart, l10n.sourceGoToIn, view.sourceIn,
@@ -2069,6 +1984,7 @@ class _SourceBarState extends State<SourceBar>
             mark('go-out', LumitIcon.toEnd, l10n.sourceGoToOut, view.sourceOut,
                 action: 'cut.goto.out'),
           ],
+          if (box.maxWidth >= 224) ...[
           const SizedBox(width: viewerBarGap),
           button('mark-in', l10n.sourceMarkIn, l10n.sourceMarkInTip,
               () => ui.markSource(view, markIn: true),
@@ -2077,47 +1993,15 @@ class _SourceBarState extends State<SourceBar>
           button('mark-out', l10n.sourceMarkOut, l10n.sourceMarkOutTip,
               () => ui.markSource(view, markIn: false),
               action: 'cut.mark.out'),
-          const SizedBox(width: viewerBarGap * 2),
-          button('insert', l10n.sourceInsert, l10n.sourceInsertTip,
-              canPlace ? () => ui.placeSource(view, insert: true) : null,
-              action: 'cut.insert'),
-          const SizedBox(width: viewerHeaderGap),
-          button('overwrite', l10n.sourceOverwrite, l10n.sourceOverwriteTip,
-              canPlace ? () => ui.placeSource(view, insert: false) : null,
-              action: 'cut.overwrite'),
-          // The other two edits, while the bar has room. The menu and the
-          // keys have them at any width. Neither places angles.
-          if (wide && !view.angles)
-            ListenableBuilder(
-              listenable: Listenable.merge(
-                  [ui.model, ui.cutClip, ui.cutTimeSelection, ui.workspace]),
-              builder: (context, _) {
-                final revision = ui.model.revision;
-                if (revision == null || revision != _fitAskedAt) {
-                  _fitAskedAt = revision;
-                  _canFit = ui.selectedComp?.getWorkArea() != null;
-                }
-                return Row(children: [
-                  const SizedBox(width: viewerHeaderGap),
-                  button('replace', l10n.sourceReplace, l10n.sourceReplaceTip,
-                      canReplace(ui) ? () => ui.replaceSource(view) : null,
-                      action: 'cut.replace'),
-                  const SizedBox(width: viewerHeaderGap),
-                  button('fit', l10n.sourceFitToFill,
-                      ui.activeCutTimeSelection != null || ui.isCutEditing
-                          ? l10n.sourceFitToFillSelectionTip
-                          : l10n.sourceFitToFillTip,
-                      (ui.activeCutTimeSelection != null || (!ui.isCutEditing && _canFit))
-                          ? () => ui.fitSource(view)
-                          : null,
-                      action: 'cut.fit.fill'),
-                ]);
-              },
-            ),
+          ],
+          if (!stacked && edits.isNotEmpty) ...[
+            const SizedBox(width: viewerBarGap * 2),
+            ...edits,
+          ],
           Expanded(child: _marks(t)),
           const SizedBox(width: viewerBarGap),
-          TimeReadout(
-            key: ValueKey(('source-timecode', view.itemId, view.compId)),
+          if(box.maxWidth >= 136) TimeReadout(
+            key: ValueKey(('source-timecode', view.sourceKey, view.compId)),
             frame: view.sourceFrame,
             format: (frame) => timecodeOfRate(frame + start, n, d,
                 dropFrame: facts.startDropFrame),
@@ -2138,7 +2022,12 @@ class _SourceBarState extends State<SourceBar>
                 fontSize: viewerTimecodeSize, color: t.textSecondary),
           ),
         ],
-      );
+      ));
+      if (!stacked || edits.isEmpty) return transport;
+      return Column(mainAxisSize: MainAxisSize.min, children: [
+        transport,
+        SizedBox(height: height, child: Row(mainAxisAlignment: MainAxisAlignment.center, children: edits)),
+      ]);
       }),
     );
   }

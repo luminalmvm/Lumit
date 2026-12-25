@@ -1,5 +1,6 @@
 
 import 'package:flutter/widgets.dart';
+import '../shell/export_controls.dart';
 import '../shell/export_dialog_frb.dart' show ExportSettingsPanel;
 import '../shell/export_queue_frb.dart' show ExportQueuePanel;
 import 'package:lumit_flutter/main.dart' show LumitUiState;
@@ -45,6 +46,7 @@ const Set<Panel> _changing = {
   Panel.effectControls,
   Panel.properties,
   Panel.effectsAndPresets,
+  Panel.presets,
   Panel.grade,
   Panel.gallery,
   Panel.gradeNodes,
@@ -123,11 +125,20 @@ Widget _panelBody(PaneId pane) => switch (pane.panel) {
       Panel.project => const ProjectPanelFrb(),
       // The one panel that can be in the arrangement more than once, so the
       // pane is what tells it which views it holds.
-      Panel.viewer => ViewerPanelFrb(pane: pane),
+      Panel.viewer => pane.instance == 0 ? LayoutBuilder(
+        builder: (context, size) => Column(children: [
+          Expanded(child: ViewerPanelFrb(pane: pane)),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: size.maxHeight * 0.55),
+            child: const ExportControls(),
+          ),
+        ]),
+      ) : ViewerPanelFrb(pane: pane),
       Panel.timeline => const TimelinePanelFrb(),
       Panel.effectControls => const EffectControlsPanelFrb(),
       Panel.properties => const PropertiesPanelFrb(),
       Panel.effectsAndPresets => const EffectsPresetsPanelFrb(),
+      Panel.presets => const PresetsPanelFrb(),
       Panel.scopes => ScopesPanelFrb(instance: pane.instance),
       Panel.grade => const GradePanelFrb(),
       Panel.gallery => const GalleryPanelFrb(),

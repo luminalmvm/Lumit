@@ -70,7 +70,7 @@ double panelMinWidth(Panel panel) => switch (panel) {
       Panel.properties => 240,
       // The toolbar folds into one mark and the canvas draws at any size.
       Panel.graph => 200,
-      Panel.effectsAndPresets => 180,
+      Panel.effectsAndPresets || Panel.presets => 180,
       Panel.node => 200,
       Panel.scopes => 160,
       // A primary's name, its track and its number; the wheels stack under
@@ -757,8 +757,8 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
     _ghosts.clear();
   }
 
-  void _commitMove(PaneId dragged, PaneId target, DropPosition pos) {
-    setState(() => movePanel(widget.root, dragged, target, pos));
+  void _commitMove(PaneId dragged, PaneId target, DropPosition pos, bool? afterTab) {
+    setState(() => movePanel(widget.root, dragged, target, pos, afterTab: afterTab));
     widget.activePanel.value = dragged;
     widget.onLayoutChanged();
   }
@@ -1186,7 +1186,7 @@ class _DragController extends ChangeNotifier {
   final Future<void> Function() onStart;
   final VoidCallback onGhostShow;
   final VoidCallback onGhostHide;
-  final void Function(PaneId dragged, PaneId target, DropPosition pos) onCommit;
+  final void Function(PaneId dragged, PaneId target, DropPosition pos, bool? afterTab) onCommit;
 
   /// Make a window of the dragged pane, at [bounds] in the system's units.
   final void Function(PaneId pane, {Rect? bounds, bool group}) onFloat;
@@ -1224,6 +1224,8 @@ class _DragController extends ChangeNotifier {
   Size? size;
   PaneId? hoveredPanel;
   DropPosition? dropPosition;
+  bool? afterTab;
+  final tabKeys = <PaneId,GlobalKey>{};
 
   /// Over none of Lumit's windows: letting go makes a window there.
   bool outside = false;
@@ -1270,6 +1272,7 @@ class _DragController extends ChangeNotifier {
     final dragged = this.dragged;
     final target = hoveredPanel;
     final pos = dropPosition;
+    final tabSide = afterTab;
     final apart = detach || outside;
     final bounds = newWindowBounds;
     _reset();
@@ -1280,7 +1283,7 @@ class _DragController extends ChangeNotifier {
     if (apart) {
       onFloat(dragged, bounds: bounds);
     } else if (target != null && pos != null) {
-      onCommit(dragged, target, pos);
+      onCommit(dragged, target, pos, tabSide);
     }
   }
 
@@ -1339,7 +1342,17 @@ class _DragController extends ChangeNotifier {
     detach = defaultTargetPlatform == TargetPlatform.macOS
         ? keys.isMetaPressed
         : keys.isControlPressed;
+    afterTab = null;
     if (detach) return;
+    for (final entry in tabKeys.entries) {
+      final hit = _hit(entry.value);
+      if (hit == null) continue;
+      hoveredPanel = entry.key;
+      dropPosition = DropPosition.stack;
+      final rtl = Directionality.of(entry.value.currentContext!) == TextDirection.rtl;
+      afterTab = (hit.point.dx >= hit.rect.center.dx) != rtl;
+      return;
+    }
     for (final id in panes()) {
       final hit = _hit(paneKey(id));
       if (hit == null) continue;
@@ -2133,6 +2146,7 @@ class _TabStripState extends State<_TabStrip> {
               children: [
                 for (final i in widget.shown)
                   _TabPill(
+                    key: widget.drag.tabKeys.putIfAbsent(widget.tabs.children[i].id, GlobalKey.new),
                     pane: widget.tabs.children[i].id,
                     title: paneTitle(widget.tabs.children[i].id),
                     compactTitle: caps[i] == null ? null : _compactName(i),
@@ -2268,6 +2282,7 @@ class _TabPill extends StatefulWidget {
   final void Function(BuildContext context, Offset at, PaneId pane) onMenu;
 
   const _TabPill({
+    super.key,
     required this.pane,
     required this.title,
     this.compactTitle,
@@ -2374,10 +2389,20 @@ class _TabPillState extends State<_TabPill> {
           // its footprint — egui leaves the gap while the ghost floats free.
           child: AnimatedBuilder(
             animation: widget.drag,
-            builder: (context, child) => Opacity(
-              opacity: widget.drag.dragged == widget.pane ? 0.0 : 1.0,
-              child: child,
-            ),
+            builder: (context, child) {
+              final drag = widget.drag;
+              final edge = drag.hoveredPanel == widget.pane && drag.dragged != widget.pane
+                  ? drag.afterTab : null;
+              final side = BorderSide(color: t.m.drop, width: 2);
+              return DecoratedBox(
+                position: DecorationPosition.foreground,
+                decoration: BoxDecoration(border: BorderDirectional(
+                  start: edge == false ? side : BorderSide.none,
+                  end: edge == true ? side : BorderSide.none,
+                )),
+                child: Opacity(opacity: drag.dragged == widget.pane ? 0 : 1, child: child),
+              );
+            },
             child: pill,
           ),
         ),
@@ -2705,6 +2730,7 @@ List<List<Panel>> panelGroups(DockNode root) {
       Panel.effectControls,
       Panel.properties,
       Panel.effectsAndPresets,
+      Panel.presets,
     ],
     [Panel.scopes, Panel.grade, Panel.gradeNodes, Panel.shots, Panel.gallery],
     [Panel.graph, Panel.node],

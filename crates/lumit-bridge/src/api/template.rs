@@ -26,6 +26,8 @@ use crate::api::{
 pub mod copy;
 pub mod data;
 pub mod library;
+pub mod media_library;
+pub mod library_source;
 pub mod menu;
 pub mod rows;
 

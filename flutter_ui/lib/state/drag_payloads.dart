@@ -74,13 +74,23 @@ class ProjectItemsDragData {
 /// A graphics template dragged from the library in Effects & presets. It is
 /// brought into the project where it lands, and then placed as a composition
 /// dragged from the Project panel would be.
+class LibraryDragData {
+  final List<String> paths;
+  final List<String> ids;
+  final String label;
+  final bool arrangement;
+  final double seconds;
+  const LibraryDragData(this.paths,this.ids,this.label,{this.seconds=0,this.arrangement=false});
+}
+
 class TemplateDragData {
+  final bool pictureInput;
   final String path;
 
   final String label;
 
   final double seconds;
-  const TemplateDragData(this.path, this.label, {this.seconds = 0});
+  const TemplateDragData(this.path, this.label, {this.seconds = 0, this.pictureInput = false});
 }
 
 class EffectDragData {

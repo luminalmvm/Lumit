@@ -72,6 +72,18 @@ pub fn bring(
                 continue;
             }
         }
+        if let ProjectItem::Composition(comp) = item {
+            for layer in &comp.layers {
+                if let lumit_core::model::LayerKind::Sequence { clips } = &layer.kind {
+                    for clip in clips.iter() {
+                        for id in clip.link.into_iter().chain(clip.group) {
+                            ids.entry(id.to_string())
+                                .or_insert_with(|| Uuid::now_v7().to_string());
+                        }
+                    }
+                }
+            }
+        }
         defined(&value, &mut ids);
         added.push((item, value));
     }

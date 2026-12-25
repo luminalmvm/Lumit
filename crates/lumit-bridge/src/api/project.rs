@@ -15,6 +15,7 @@ use crate::api::{
 use crate::frb_generated::StreamSink;
 
 mod contents;
+mod filing;
 mod swatch;
 
 /// Whether undo and redo have anything to do, for greying the menu items.
@@ -151,10 +152,7 @@ impl ProjectReference {
     pub fn state(
         &self,
     ) -> Result<Arc<std::sync::RwLock<super::state::LumitBridgeState>>, BridgeError> {
-        let projects = PROJECTS.read().map_err(|_| BridgeError::ReadFailed)?;
-        let project = projects.get(&self.id).ok_or(BridgeError::InvalidProject)?;
-
-        Ok(project.clone())
+        crate::api::state::lookup::project(self.id)
     }
 
     #[frb(sync)]
@@ -464,12 +462,14 @@ impl ProjectReference {
         &self,
         paths: Vec<String>,
         bins: Vec<String>,
+        parent: Option<Uuid>,
         on_progress: Option<StreamSink<f64>>,
     ) -> Result<BridgeImported, BridgeError> {
         crate::packing::begin();
         self.import_while(
             paths,
             bins,
+            parent,
             &mut crate::packing::progress(|fraction| {
                 if let Some(sink) = &on_progress {
                     let _ = sink.add(fraction);
@@ -490,6 +490,7 @@ impl ProjectReference {
         &self,
         paths: Vec<String>,
         bins: Vec<String>,
+        parent: Option<Uuid>,
         carry_on: &mut dyn FnMut(u64, u64) -> bool,
     ) -> Result<BridgeImported, BridgeError> {
         let total = paths.len() as u64;
@@ -519,7 +520,7 @@ impl ProjectReference {
             });
         }
 
-        let group = paths.len() > 1 || bins.iter().any(|b| !b.is_empty());
+        let group = parent.is_some() || paths.len() > 1 || bins.iter().any(|b| !b.is_empty());
         if group {
             self.begin_undo_group()?;
         }
@@ -536,8 +537,11 @@ impl ProjectReference {
                 return Ok(left_out);
             };
             let footage = self.file_footage(item?)?;
-            if let Some(bin) = bins.get(at).filter(|b| !b.is_empty()) {
-                let folder = self.bin_folder(bin, &mut made)?;
+            let folder = match bins.get(at).filter(|b| !b.is_empty()) {
+                Some(bin) => Some(self.bin_folder(parent, bin, &mut made)?),
+                None => parent,
+            };
+            if let Some(folder) = folder {
                 self.file_into(footage.id, folder)?;
             }
             Ok(left_out)
@@ -550,50 +554,6 @@ impl ProjectReference {
             cancelled: false,
             left_out: left_out?,
         })
-    }
-
-    /// The folder `bin` names, made along with any folder above it the first
-    /// time this import asks for it. `made` remembers them by their bin.
-    #[frb(ignore)]
-    fn bin_folder(
-        &self,
-        bin: &str,
-        made: &mut std::collections::HashMap<String, Uuid>,
-    ) -> Result<Uuid, BridgeError> {
-        let mut parent = None;
-        let mut key = String::new();
-        for name in bin.split('/') {
-            key.push_str(name);
-            key.push('/');
-            let id = match made.get(&key) {
-                Some(id) => *id,
-                None => {
-                    let id = self.new_folder(name.into(), parent)?.id;
-                    made.insert(key.clone(), id);
-                    id
-                }
-            };
-            parent = Some(id);
-        }
-        parent.ok_or(BridgeError::InvalidItem)
-    }
-
-    /// File `item` into `folder`. A run of stills the import found again is
-    /// already there, and that changes nothing.
-    #[frb(ignore)]
-    fn file_into(&self, item: Uuid, folder: Uuid) -> Result<(), BridgeError> {
-        let state = self.state()?;
-        let state = state.write().map_err(|_| BridgeError::WriteFailed)?;
-        let ops = lumit_core::ops::move_to_folder_ops(&state.store.snapshot(), item, folder)
-            .ok_or(BridgeError::InvalidItem)?;
-        if ops.is_empty() {
-            return Ok(());
-        }
-        state
-            .store
-            .commit(Op::Batch { ops })
-            .map(|_| ())
-            .map_err(BridgeError::OpError)
     }
 
     /// Record `path` as a footage item, as one undo step.

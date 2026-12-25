@@ -35,7 +35,7 @@ pub const FORMAT: &str = "lumit-template";
 
 const INFO_ENTRY: &str = "template.json";
 const POSTER_ENTRY: &str = "poster.png";
-const PREVIEW_ENTRY: &str = "preview.jpg";
+const PREVIEW_ENTRY: &str = "preview.png";
 const FONTS_PREFIX: &str = "fonts/";
 
 /// The most `template.json` may decompress to. It is a few lines for each
@@ -81,6 +81,8 @@ pub struct TemplateInfo {
     /// The frame the library shows for it. `None` is the first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub poster: Option<Rational>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_span: Option<(i64, i64)>,
     /// The moment the intro ends. `None` is no intro.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intro: Option<Rational>,
@@ -90,6 +92,8 @@ pub struct TemplateInfo {
     /// The controls, in the order a copy shows them.
     #[serde(default)]
     pub controls: Vec<ControlInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graph_inputs: Option<Vec<TemplateInput>>,
     #[serde(default)]
     pub fonts: Vec<FontUse>,
     /// The archive entries of the footage it carries. [`write`] fills this in.
@@ -97,6 +101,12 @@ pub struct TemplateInfo {
     pub footage: Vec<String>,
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TemplateInput {
+    pub label: String,
+    pub kind: lumit_core::comp_graph::InputKind,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -129,8 +139,8 @@ pub struct FontUse {
 pub struct Pictures {
     /// The poster frame, as a PNG. Empty leaves it out.
     pub poster_png: Vec<u8>,
-    /// A strip of frames for scrubbing, as a JPEG. Empty leaves it out.
-    pub preview_jpg: Vec<u8>,
+    /// A strip of frames for scrubbing, as a PNG. Empty leaves it out.
+    pub preview_png: Vec<u8>,
 }
 
 #[derive(Debug, Clone)]
@@ -197,8 +207,18 @@ pub fn info_of(
         frame_rate: c.frame_rate,
         duration: c.duration,
         poster: template.and_then(|t| t.poster),
+        preview_span: None,
         intro: template.and_then(|t| t.intro),
         outro: template.and_then(|t| t.outro),
+        graph_inputs: c.graph.as_ref().map(|graph| {
+            graph
+                .inputs()
+                .map(|input| TemplateInput {
+                    label: input.label.clone(),
+                    kind: input.kind,
+                })
+                .collect()
+        }),
         controls: controls
             .iter()
             .map(|control| ControlInfo {
@@ -310,7 +330,7 @@ pub fn write_from(
         // Compressed already, as footage is.
         for (entry, bytes) in [
             (POSTER_ENTRY, &pictures.poster_png),
-            (PREVIEW_ENTRY, &pictures.preview_jpg),
+            (PREVIEW_ENTRY, &pictures.preview_png),
         ] {
             if !bytes.is_empty() {
                 zip.start_file(entry, stored)?;
@@ -474,10 +494,16 @@ pub fn read_poster(path: &Path) -> Result<Vec<u8>, ProjectError> {
     entry_bytes(&mut archive(path)?, POSTER_ENTRY, PICTURE_MAX_BYTES)
 }
 
-/// The strip of frames for scrubbing, as a JPEG. Empty when the file has
+/// The strip of frames for scrubbing, as a PNG. Empty when the file has
 /// none.
 pub fn read_preview(path: &Path) -> Result<Vec<u8>, ProjectError> {
-    entry_bytes(&mut archive(path)?, PREVIEW_ENTRY, PICTURE_MAX_BYTES)
+    let mut zip = archive(path)?;
+    let name = if zip.index_for_name(PREVIEW_ENTRY).is_some() {
+        PREVIEW_ENTRY
+    } else {
+        "preview.jpg"
+    };
+    entry_bytes(&mut zip, name, PICTURE_MAX_BYTES)
 }
 
 /// The whole template: its document, with every footage item pointing at a
@@ -681,7 +707,7 @@ mod tests {
         }];
         let pictures = Pictures {
             poster_png: b"a poster".to_vec(),
-            preview_jpg: Vec::new(),
+            preview_png: Vec::new(),
         };
         let id = Uuid::now_v7();
         let info = info_of(&held, comp, "Lower third", id, 3, "2026-11-11T14:03:22Z").unwrap();

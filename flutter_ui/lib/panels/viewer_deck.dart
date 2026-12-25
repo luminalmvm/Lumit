@@ -1,4 +1,3 @@
-
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -12,20 +11,15 @@ import '../state/settings.dart';
 import '../state/viewer_view.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
-import '../widgets/edge_fade.dart';
+import '../widgets/time_readout.dart' show monoSlotWidth;
 import 'timeline_extras_frb.dart' show workAreaFrames;
 import 'viewer_bar.dart';
 import 'viewer_menus.dart';
-import 'viewer_progress_bar.dart';
 import 'viewer_strips.dart';
 
 /// The clock on the deck: the one large number in the application under
 /// Lantern; Studio keeps the bar's 11.
 const double _deckClockSize = 15;
-
-/// Below this the deck stops spreading and slides sideways instead. Nothing is
-/// shed: the transport is first on the row, so it is what a narrow deck keeps.
-const double _deckMinimum = 800;
 
 class ViewerDeck extends StatelessWidget {
   final bool playing;
@@ -43,7 +37,6 @@ class ViewerDeck extends StatelessWidget {
   /// Drawn as a tile of its own under Lantern, welded to the panel edge under
   /// Studio.
   final bool detached;
-  final bool showProgress;
 
   const ViewerDeck({
     super.key,
@@ -56,7 +49,6 @@ class ViewerDeck extends StatelessWidget {
     required this.loop,
     required this.muted,
     required this.detached,
-    this.showProgress = true,
   });
 
   @override
@@ -74,12 +66,11 @@ class ViewerDeck extends StatelessWidget {
     final concentric = math.max(0.0, (height - viewerTransportPillHeight) / 2);
     return Container(
       key: const ValueKey('viewer-deck'),
-      height: height,
+      constraints: BoxConstraints(minHeight: height),
       decoration: viewerStripDecoration(t, detached),
       padding: EdgeInsets.only(
-        left: t.tokens.roomed
-            ? concentric
-            : viewerStripPadding - viewerMarkEdge,
+        left:
+            t.tokens.roomed ? concentric : viewerStripPadding - viewerMarkEdge,
         // The right-hand end holds a bar and its label, not a capsule, so it
         // takes the capsule's end inset rather than the concentric one.
         right: t.tokens.roomed
@@ -90,160 +81,159 @@ class ViewerDeck extends StatelessWidget {
         rows: (close) => viewerBarRows(ui, close),
         child: LayoutBuilder(
           builder: (context, constraints) {
-            // Below this the row keeps its own width and the deck scrolls.
-            final loose = constraints.maxWidth >= _deckMinimum;
-            final row = Row(
-                mainAxisSize: loose ? MainAxisSize.max : MainAxisSize.min,
-                children: [
-                  ViewerRightClick(
-                    rows: (close) =>
-                        viewerClockRows(ui, settings, comp, onSeek, close),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      ...viewerTransportMarks(
-                        t,
-                        playing: playing,
-                        playhead: ui.playheadFrame,
-                        settings: settings,
-                        comp: comp,
-                        onPlayPause: onPlayPause,
-                        onSeek: onSeek,
-                        detached: detached,
-                        clockSize: t.shape == ThemeShape.studio
-                            ? viewerTimecodeSize
-                            : _deckClockSize,
-                        playFilled: detached,
-                      ),
-                      viewerBarGapBox(viewerBarGap),
-                      // The frame count beside the clock: where the playhead is,
-                      // out of how many. Off the held settings, never the engine.
-                      Text(
-                        'F$frame/$duration',
-                        key: const ValueKey('viewer-frame-count'),
-                        style: valueStyle,
-                      ),
-                    ]),
-                  ),
-                  viewerBarGapBox(viewerBarGap),
-                  ViewerRightClick(
-                    rows: (close) => viewerQualityRows(ui),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      LumitTooltip(
-                        message: l10n.viewerQualityPlayback,
-                        child: BareDropdown<PlaybackMode>(
-                          key: const ValueKey('viewer-preview-mode'),
-                          dense: true,
-                          value: ui.workspace.performance.playback,
-                          options: PlaybackMode.values,
-                          label: (mode) => mode == PlaybackMode.adaptive
-                              ? l10n.playbackAdaptiveShort
-                              : l10n.playbackEveryFrame,
-                          onChanged: (mode) {
-                            ui.workspace.performance.playback = mode;
-                            ui.workspace.touch();
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: viewerHeaderGap),
-                      LumitTooltip(
-                        message: l10n.viewerQualityResolution,
-                        child: BareDropdown<PreviewResolution>(
-                          key: const ValueKey('viewer-quality'),
-                          dense: true,
-                          value: ui.previewResolution,
-                          options: PreviewResolution.values,
-                          label: (r) => r.title,
-                          onChanged: ui.setPreviewResolution,
-                        ),
-                      ),
-                    ]),
-                  ),
-                  const SizedBox(width: viewerHeaderGap),
-                  const ViewerSpeedPicker(),
-                  viewerBarGapBox(viewerBarGap),
-                  viewerLoopMark(t,
-                      loop: loop, onLoop: ui.workspace.setLoopMode),
-                  viewerBarGapBox(viewerBarGap),
-                  viewerBarMark(
-                    key: const ValueKey('viewer-shown-size'),
-                    icon: LumitIcon.footage,
-                    colour: ui.workspace.performance.decodeAtShownSize
-                        ? t.textPrimary
-                        : t.textMuted,
-                    on: ui.workspace.performance.decodeAtShownSize,
-                    onPressed: () => ui.setDecodeAtShownSize(
-                        !ui.workspace.performance.decodeAtShownSize),
-                    tip: l10n.tipShownSize,
-                  ),
-                  viewerBarMark(
-                    key: const ValueKey('viewer-wireframe-drags'),
-                    icon: LumitIcon.wireframe,
-                    colour: ui.workspace.performance.wireframeDrags
-                        ? t.textPrimary
-                        : t.textMuted,
-                    on: ui.workspace.performance.wireframeDrags,
-                    onPressed: () => ui.setWireframeWhileDragging(
-                        !ui.workspace.performance.wireframeDrags),
-                    tip: l10n.tipWireframeDrags,
-                  ),
-                  LumitTooltip(
-                    message: l10n.settingsAdaptiveResolutionLimit,
-                    child: BareDropdown<int>(
-                      key: const ValueKey('viewer-drag-limit'),
-                      dense: true,
-                      value: ui.workspace.performance.dragResolutionLimit,
-                      options: const [0, 2, 4, 8, 16],
-                      label: (d) => d == 0 ? l10n.menuAuto : '1/$d',
-                      onChanged: ui.setAdaptiveResolutionLimit,
-                    ),
-                  ),
-                  ValueListenableBuilder<bool>(
-                    valueListenable: ui.viewerSuspended,
-                    builder: (context, suspended, _) => viewerBarMark(
-                      key: const ValueKey('viewer-updates'),
-                      icon: suspended ? LumitIcon.eyeClosed : LumitIcon.eye,
-                      colour: suspended ? t.error : t.textMuted,
-                      onPressed: () => ui.setViewerSuspended(!suspended),
-                      tip: suspended
-                          ? l10n.tipResumeUpdates
-                          : l10n.tipSuspendUpdates,
-                    ),
-                  ),
-                  viewerBarGapBox(viewerBarGap),
-                  viewerBarMark(
-                    key: const ValueKey('viewer-mute'),
-                    icon: muted ? LumitIcon.mute : LumitIcon.audio,
-                    colour: muted ? t.textPrimary : t.textMuted,
-                    onPressed: () => ui.setAudioMuted(!muted),
-                    tip: muted ? l10n.tipTransportUnmute : l10n.tipTransportMute,
-                  ),
-                  viewerBarGapBox(viewerBarGap),
-                  LumitTooltip(
-                    message: l10n.viewerPreviewCache,
-                    child: BareDropdown<bool>(
-                      key: const ValueKey('viewer-preview-cache'),
-                      dense: true,
-                      value: ui.workspace.performance.previewCacheEnabled,
-                      options: const [true, false],
-                      label: (enabled) => enabled
-                          ? l10n.viewerPreviewCacheOn
-                          : l10n.viewerPreviewCacheOff,
-                      onChanged: ui.setPreviewCache,
-                    ),
-                  ),
-                  if (ui.workspace.performance.previewCacheEnabled)
-                    _CacheMeter(comp: comp, duration: duration),
-                  if (loose) const Spacer() else const SizedBox(width: 24),
-                  if (showProgress)
-                    ViewerProgressBar(
-                      tracker: ui.previewProgress,
-                      analysis: ui.stabiliseProgress,
-                    ),
-                ]);
-            return loose
-                ? row
-                : EdgeFade(
-                    child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal, child: row));
+            final width = constraints.maxWidth;
+            Widget quality(Widget child) => ViewerRightClick(
+                  rows: (close) => viewerQualityRows(ui),
+                  child: child,
+                );
+            final mode = quality(
+              LumitTooltip(
+                message: l10n.viewerQualityPlayback,
+                child: BareDropdown<PlaybackMode>(
+                  key: const ValueKey('viewer-preview-mode'),
+                  dense: true,
+                  value: ui.workspace.performance.playback,
+                  options: PlaybackMode.values,
+                  label: (mode) => mode == PlaybackMode.adaptive
+                      ? l10n.playbackAdaptiveShort
+                      : l10n.playbackEveryFrame,
+                  onChanged: (mode) {
+                    ui.workspace.performance.playback = mode;
+                    ui.workspace.touch();
+                  },
+                ),
+              ),
+            );
+            final resolution = quality(
+              LumitTooltip(
+                message: l10n.viewerQualityResolution,
+                child: BareDropdown<PreviewResolution>(
+                  key: const ValueKey('viewer-quality'),
+                  dense: true,
+                  value: ui.previewResolution,
+                  options: PreviewResolution.values,
+                  label: (r) => r.title,
+                  onChanged: ui.setPreviewResolution,
+                ),
+              ),
+            );
+            const speed = ViewerSpeedPicker();
+            final loopMark =
+                viewerLoopMark(t, loop: loop, onLoop: ui.workspace.setLoopMode);
+            final extras = <Widget>[
+              viewerBarMark(
+                key: const ValueKey('viewer-shown-size'),
+                icon: LumitIcon.footage,
+                colour: ui.workspace.performance.decodeAtShownSize
+                    ? t.textPrimary
+                    : t.textMuted,
+                on: ui.workspace.performance.decodeAtShownSize,
+                onPressed: () => ui.setDecodeAtShownSize(
+                    !ui.workspace.performance.decodeAtShownSize),
+                tip: l10n.tipShownSize,
+              ),
+              viewerBarMark(
+                key: const ValueKey('viewer-wireframe-drags'),
+                icon: LumitIcon.wireframe,
+                colour: ui.workspace.performance.wireframeDrags
+                    ? t.textPrimary
+                    : t.textMuted,
+                on: ui.workspace.performance.wireframeDrags,
+                onPressed: () => ui.setWireframeWhileDragging(
+                    !ui.workspace.performance.wireframeDrags),
+                tip: l10n.tipWireframeDrags,
+              ),
+              LumitTooltip(
+                message: l10n.settingsAdaptiveResolutionLimit,
+                child: BareDropdown<int>(
+                  key: const ValueKey('viewer-drag-limit'),
+                  dense: true,
+                  value: ui.workspace.performance.dragResolutionLimit,
+                  options: const [0, 2, 4, 8, 16],
+                  label: (d) => d == 0 ? l10n.menuAuto : '1/$d',
+                  onChanged: ui.setAdaptiveResolutionLimit,
+                ),
+              ),
+              ValueListenableBuilder<bool>(
+                valueListenable: ui.viewerSuspended,
+                builder: (context, suspended, _) => viewerBarMark(
+                  key: const ValueKey('viewer-updates'),
+                  icon: suspended ? LumitIcon.eyeClosed : LumitIcon.eye,
+                  colour: suspended ? t.error : t.textMuted,
+                  onPressed: () => ui.setViewerSuspended(!suspended),
+                  tip: suspended
+                      ? l10n.tipResumeUpdates
+                      : l10n.tipSuspendUpdates,
+                ),
+              ),
+            ];
+            final cache = <Widget>[
+              LumitTooltip(
+                message: l10n.viewerPreviewCache,
+                child: BareDropdown<bool>(
+                  key: const ValueKey('viewer-preview-cache'),
+                  dense: true,
+                  value: ui.workspace.performance.previewCacheEnabled,
+                  options: const [true, false],
+                  label: (enabled) => enabled
+                      ? l10n.viewerPreviewCacheOn
+                      : l10n.viewerPreviewCacheOff,
+                  onChanged: ui.setPreviewCache,
+                ),
+              ),
+              if (ui.workspace.performance.previewCacheEnabled)
+                _CacheMeter(comp: comp, duration: duration),
+            ];
+            final transport = viewerTransportMarks(
+              t,
+              playing: playing,
+              playhead: ui.playheadFrame,
+              settings: settings,
+              comp: comp,
+              onPlayPause: onPlayPause,
+              onSeek: onSeek,
+              detached: detached,
+              clockSize: width < 360 || t.shape == ThemeShape.studio
+                  ? viewerTimecodeSize
+                  : _deckClockSize,
+              playFilled: detached,
+              wrap: true,
+            );
+            final frameCount = ViewerRightClick(
+              rows: (close) =>
+                  viewerClockRows(ui, settings, comp, onSeek, close),
+              child: SizedBox(
+                width: monoSlotWidth(
+                    valueStyle, 2 + duration.toString().length * 2),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text('F$frame/$duration',
+                      key: const ValueKey('viewer-frame-count'),
+                      style: valueStyle),
+                ),
+              ),
+            );
+            final controls = [
+              ...transport,
+              frameCount,
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                speed,
+                loopMark,
+                viewerBarMark(
+                  key: const ValueKey('viewer-mute'),
+                  icon: muted ? LumitIcon.mute : LumitIcon.audio,
+                  colour: muted ? t.textPrimary : t.textMuted,
+                  onPressed: () => ui.setAudioMuted(!muted),
+                  tip: muted ? l10n.tipTransportUnmute : l10n.tipTransportMute,
+                ),
+              ]),
+              mode,
+              resolution,
+              Row(mainAxisSize: MainAxisSize.min, children: extras),
+              ...cache,
+            ];
+            return viewerControlRows(controls, height, detached);
           },
         ),
       ),
@@ -334,7 +324,7 @@ class _CacheMeterState extends State<_CacheMeter> {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    if ((_fraction * 100).round() == 0) return const SizedBox.shrink();
+
     final radius = BorderRadius.circular(t.tokens.rAction);
     return LumitTooltip(
       message: l10n.tipViewerCacheReady,
@@ -358,10 +348,14 @@ class _CacheMeterState extends State<_CacheMeter> {
             ),
           ),
           const SizedBox(width: 4),
-          Text(
-            '${(_fraction * 100).round()}%',
-            style:
-                t.mono.copyWith(fontSize: barValueTextSize, color: t.textMuted),
+          SizedBox(
+            width:
+                monoSlotWidth(t.mono.copyWith(fontSize: barValueTextSize), 4),
+            child: Text(
+              '${(_fraction * 100).round()}%',
+              style: t.mono
+                  .copyWith(fontSize: barValueTextSize, color: t.textMuted),
+            ),
           ),
         ],
       ),

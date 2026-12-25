@@ -10,10 +10,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use flutter_rust_bridge::frb;
-use image::ImageEncoder;
 use lumit_core::model::{Document, ProjectItem};
 use lumit_core::ops::Op;
 use lumit_core::template::Template;
+use lumit_core::time::CompTime;
 use lumit_project::template_file::{self, FontFile, Pictures, TemplateInfo};
 use uuid::Uuid;
 
@@ -42,8 +42,13 @@ pub struct BridgeLibraryTemplate {
     pub height: u32,
     pub frames_per_second: f64,
     pub seconds: f64,
+    pub poster_frame: i64,
+    pub preview_start: Option<i64>,
+    pub preview_end: Option<i64>,
     /// Its controls' names, which a search looks in.
     pub controls: Vec<String>,
+    pub node_graph: bool,
+    pub picture_input: bool,
     /// The fonts it names that are neither on this machine nor in the file.
     pub missing_fonts: Vec<String>,
 }
@@ -131,7 +136,7 @@ fn group_of(root: &Path, file: &Path) -> String {
         .unwrap_or_default()
 }
 
-fn listed(root: &Path, file: &Path, info: TemplateInfo) -> BridgeLibraryTemplate {
+pub(super) fn listed(root: &Path, file: &Path, info: TemplateInfo) -> BridgeLibraryTemplate {
     let missing_fonts = info
         .fonts
         .iter()
@@ -148,7 +153,23 @@ fn listed(root: &Path, file: &Path, info: TemplateInfo) -> BridgeLibraryTemplate
         height: info.height,
         frames_per_second: info.frame_rate.fps(),
         seconds: info.duration.0.to_f64(),
-        controls: info.controls.into_iter().map(|c| c.label).collect(),
+        poster_frame: info.poster.map_or(0, |time| {
+            info.frame_rate.nearest_frame_at(CompTime(time)).max(0)
+        }),
+        preview_start: info.preview_span.map(|span| span.0),
+        preview_end: info.preview_span.map(|span| span.1),
+        node_graph: info.graph_inputs.is_some(),
+        picture_input: info
+            .graph_inputs
+            .iter()
+            .flatten()
+            .any(|i| i.kind == lumit_core::comp_graph::InputKind::Picture),
+        controls: info
+            .controls
+            .into_iter()
+            .map(|c| c.label)
+            .chain(info.graph_inputs.into_iter().flatten().map(|i| i.label))
+            .collect(),
         missing_fonts,
     }
 }
@@ -191,7 +212,7 @@ pub fn template_poster(path: String) -> Result<Vec<u8>, BridgeError> {
     template_file::read_poster(Path::new(&path)).map_err(|_| BridgeError::InvalidPreset)
 }
 
-/// A template's strip of frames for scrubbing its tile, as JPEG bytes: the
+/// A template's strip of frames for scrubbing its tile, as PNG or JPEG bytes: the
 /// frames side by side, each as wide as the strip is tall times the
 /// template's own shape. Empty when the file has none.
 pub fn template_preview(path: String) -> Result<Vec<u8>, BridgeError> {
@@ -332,88 +353,77 @@ fn newest(id: Uuid) -> Option<(PathBuf, TemplateInfo)> {
         .max_by_key(|(_, info)| info.version)
 }
 
-/// RGBA bytes as a PNG.
-fn png_of(rgba: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
-    let mut bytes = Vec::new();
-    let mut encoder = png::Encoder::new(&mut bytes, width, height);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    let mut writer = encoder.write_header().ok()?;
-    writer.write_image_data(rgba).ok()?;
-    writer.finish().ok()?;
-    Some(bytes)
+#[frb(non_opaque)]
+pub struct BridgeTemplatePreview {
+    pub poster: Option<i64>,
+    pub work_area: bool,
 }
 
-/// The poster and the strip of `comp` in `doc`. Empty on a machine with no
-/// graphics adapter, where the file is written without pictures.
-fn pictures(doc: &Arc<Document>, comp: Uuid, template: &Template) -> Pictures {
+pub(super) fn pictures(doc: &Arc<Document>, info: &mut TemplateInfo, work_area: bool) -> Pictures {
     let mut made = Pictures {
         poster_png: Vec::new(),
-        preview_jpg: Vec::new(),
+        preview_png: Vec::new(),
     };
-    let Some(c) = doc.comp(comp) else {
+    let Some(c) = doc.comp(info.comp) else {
         return made;
     };
-    let fps = c.frame_rate.fps().max(1.0);
-    let frames = ((c.duration.0.to_f64() * fps).round() as u64).max(1);
-    let poster = template
+    let frame = |time| c.frame_rate.nearest_frame_at(time);
+    let frames = frame(CompTime(c.duration.0)).max(1);
+    let (first, end) = c
+        .work_area
+        .filter(|_| work_area)
+        .map_or((0, frames), |(a, b)| {
+            let start = frame(a).clamp(0, frames - 1);
+            (start, frame(b).clamp(start + 1, frames))
+        });
+    info.preview_span = Some((first, end));
+    let poster = info
         .poster
-        .map_or(0, |t| (t.to_f64() * fps).round().max(0.0) as u64)
-        .min(frames - 1);
-    let scale_to = |width: u32| (f64::from(width) / f64::from(c.width.max(1))).min(1.0) as f32;
-    if let Some((rgba, w, h)) = crate::render::thumbnail(doc, comp, poster, scale_to(POSTER_WIDTH))
-    {
-        made.poster_png = png_of(&rgba, w, h).unwrap_or_default();
+        .map_or(0, |t| frame(CompTime(t)))
+        .clamp(0, frames - 1);
+    let picture = |at, edge| {
+        crate::render::preset_picture(
+            doc,
+            info.comp,
+            at as u64,
+            edge,
+            crate::render::PreviewAlpha::Straight,
+        )
+    };
+    if let Some((rgba, w, h)) = picture(poster, POSTER_WIDTH) {
+        made.poster_png = crate::render::png_of(&rgba, w, h).unwrap_or_default();
     }
-    // The strip: frames side by side, opaque over black, as a tile shows it.
-    let mut strip: Vec<u8> = Vec::new();
-    let mut cell: Option<(u32, u32)> = None;
-    let mut cells = 0u32;
+    let mut strip = Vec::new();
+    let mut cell = None;
     for n in 0..STRIP_FRAMES {
-        let frame = (u64::from(n) * frames / u64::from(STRIP_FRAMES)).min(frames - 1);
-        let Some((rgba, w, h)) = crate::render::thumbnail(doc, comp, frame, scale_to(STRIP_WIDTH))
-        else {
+        let at = first + i64::from(n) * (end - first - 1) / i64::from(STRIP_FRAMES - 1);
+        let Some((rgba, w, h)) = picture(at, STRIP_WIDTH) else {
             return made;
         };
-        let (cw, ch) = *cell.get_or_insert((w, h));
-        if (w, h) != (cw, ch) {
+        if *cell.get_or_insert((w, h)) != (w, h) {
             return made;
         }
+        let row = w as usize * 4;
+        if row == 0 {
+            return made;
+        }
+        let stride = row * STRIP_FRAMES as usize;
         if strip.is_empty() {
-            strip = vec![0u8; (cw * STRIP_FRAMES * ch * 3) as usize];
+            strip.resize(stride * h as usize, 0);
         }
-        for y in 0..ch as usize {
-            for x in 0..cw as usize {
-                let from = (y * cw as usize + x) * 4;
-                let to = (y * (cw * STRIP_FRAMES) as usize + (n * cw) as usize + x) * 3;
-                let alpha = u32::from(rgba[from + 3]);
-                for k in 0..3 {
-                    strip[to + k] = ((u32::from(rgba[from + k]) * alpha) / 255) as u8;
-                }
-            }
+        for (src, dst) in rgba.chunks_exact(row).zip(strip.chunks_exact_mut(stride)) {
+            let start = n as usize * row;
+            dst[start..start + row].copy_from_slice(src);
         }
-        cells += 1;
     }
-    if let Some((cw, ch)) = cell.filter(|_| cells == STRIP_FRAMES) {
-        let mut bytes = Vec::new();
-        let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 82);
-        if encoder
-            .write_image(
-                &strip,
-                cw * STRIP_FRAMES,
-                ch,
-                image::ExtendedColorType::Rgb8,
-            )
-            .is_ok()
-        {
-            made.preview_jpg = bytes;
-        }
+    if let Some((w, h)) = cell {
+        made.preview_png = crate::render::png_of(&strip, w * STRIP_FRAMES, h).unwrap_or_default();
     }
     made
 }
 
 /// Now, in UTC, as `template.json` writes it.
-fn now_utc() -> String {
+pub(super) fn now_utc() -> String {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
@@ -465,6 +475,7 @@ impl CompositionReference {
         name: String,
         group: String,
         pack_fonts: bool,
+        preview: Option<BridgeTemplatePreview>,
     ) -> Result<String, BridgeError> {
         let doc = self.document()?;
         let beside = {
@@ -476,7 +487,8 @@ impl CompositionReference {
                 .and_then(|p| p.parent().map(Path::to_path_buf))
                 .unwrap_or_default()
         };
-        let (path, template) = save_to_library(&doc, self.id, &name, &group, pack_fonts, &beside)?;
+        let (path, template) =
+            save_to_library(&doc, self.id, &name, &group, pack_fonts, &beside, preview)?;
         // The project's copy wears the same marks, so it knows which version
         // it is and that nothing has changed since.
         self.commit(Op::SetCompTemplate {
@@ -501,6 +513,7 @@ pub(crate) fn save_to_library(
     group: &str,
     pack_fonts: bool,
     beside: &Path,
+    preview: Option<BridgeTemplatePreview>,
 ) -> Result<(PathBuf, Template), BridgeError> {
     let name = name.trim();
     if name.is_empty() {
@@ -530,6 +543,15 @@ pub(crate) fn save_to_library(
         ),
         None => (Uuid::now_v7(), 1),
     };
+    if let Some(frame) = preview.as_ref().and_then(|p| p.poster) {
+        template.poster = Some(
+            held_comp
+                .frame_rate
+                .time_of_frame(frame.max(0))
+                .map_err(|_| BridgeError::InvalidTime)?
+                .0,
+        );
+    }
     template.library = Some(id);
     template.version = version;
     template.saved = lumit_core::template::design_stamp(doc, comp);
@@ -541,7 +563,7 @@ pub(crate) fn save_to_library(
         c.set_template(Some(&template));
     }
     let held = template_file::document_of(&stamped, comp).map_err(|_| BridgeError::InvalidComp)?;
-    let info = template_file::info_of(&held, comp, name, id, version, &now_utc())
+    let mut info = template_file::info_of(&held, comp, name, id, version, &now_utc())
         .ok_or(BridgeError::InvalidComp)?;
     let fonts: Vec<FontFile> = if pack_fonts {
         lumit_core::template::fonts::used(&held, comp)
@@ -554,7 +576,7 @@ pub(crate) fn save_to_library(
     } else {
         Vec::new()
     };
-    let pictures = pictures(doc, comp, &template);
+    let pictures = pictures(doc, &mut info, preview.is_some_and(|p| p.work_area));
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|_| BridgeError::WriteFailed)?;
     }

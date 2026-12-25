@@ -627,6 +627,17 @@ class WindowPlacement {
 
 bool showColourMixingRows = false;
 
+class WorkspaceTab {
+  final WorkspacePreset? preset;
+  final String? user;
+
+  WorkspaceTab.preset(WorkspacePreset page) : preset = page, user = null;
+  WorkspaceTab.user(String name) : user = name, preset = null;
+
+  String get id => preset?.name ?? 'user-$user';
+  String get title => preset?.title ?? user!;
+}
+
 class Workspace extends ChangeNotifier {
   DockSplit dock = defaultLayout();
 
@@ -661,6 +672,8 @@ class Workspace extends ChangeNotifier {
   static String? libraryHome;
 
   static String stylesFolder() => _libraryFolder('styles');
+
+  static String mediaLibraryFolder() => _libraryFolder('media-library');
 
   static String themesFolder() => _libraryFolder('themes');
 
@@ -921,6 +934,9 @@ class Workspace extends ChangeNotifier {
   /// switched and the application being restarted, which is exactly what this
   /// file is for. Opaque keys, so the panel decides what may be starred
   /// without this file learning about effect schemas.
+  final Map<String, dynamic> assetBrowser = {};
+  final Map<String, dynamic> presetBrowser = {};
+
   final Set<String> favouriteEffects = <String>{};
 
   bool isFavouriteEffect(String key) => favouriteEffects.contains(key);
@@ -1293,6 +1309,51 @@ class Workspace extends ChangeNotifier {
   void setTouchReturnMs(int ms) {
     touchReturnMs = ms;
     save();
+  }
+
+  static const shuttleSpeeds = [2, 3, 4, 5, 6, 7, 8, 16, 32];
+  static const defaultShuttleSpeeds = {2, 4, 8, 16, 32};
+  Set<int> _selectedShuttleSpeeds = defaultShuttleSpeeds;
+  Set<int> get selectedShuttleSpeeds => _selectedShuttleSpeeds;
+  int _shuttleStepPercent = 50;
+  double get shuttleStep => _shuttleStepPercent / 100;
+  BridgeShuttleAudio shuttleAudio = BridgeShuttleAudio.speech;
+
+  void setShuttleSpeeds(Set<int> speeds) {
+    _selectedShuttleSpeeds = Set.unmodifiable(shuttleSpeeds.where(speeds.contains));
+    save();
+  }
+
+  void setShuttleStep(double value) {
+    final percent = (value * 100).round().clamp(1, 3100);
+    if (percent == _shuttleStepPercent) return;
+    _shuttleStepPercent = percent;
+    save();
+  }
+
+  void setShuttleAudio(BridgeShuttleAudio mode) {
+    shuttleAudio = mode;
+    save();
+  }
+
+  int nextShuttlePercent(int current, int direction, {required bool fine}) {
+    if (direction == 0) return current;
+    if (current == 0) return direction.sign * 100;
+    final speed = current.abs();
+    final faster = current.sign == direction.sign;
+    if (!faster && speed == 100) return 0;
+    if (fine) {
+      final next = speed + (faster ? _shuttleStepPercent : -_shuttleStepPercent);
+      return current.sign * next.clamp(100, shuttleSpeeds.last * 100);
+    }
+    for (final preset in faster ? shuttleSpeeds : shuttleSpeeds.reversed) {
+      if (!_selectedShuttleSpeeds.contains(preset)) continue;
+      final percent = preset * 100;
+      if (faster ? percent > speed : percent < speed) {
+        return current.sign * percent;
+      }
+    }
+    return faster ? current : current.sign * 100;
   }
 
   bool scrubOnDrag = false;
@@ -2044,13 +2105,24 @@ class Workspace extends ChangeNotifier {
     save();
   }
 
-  void resetWorkspaceLayout() =>
-      applyWorkspacePreset(activePreset ?? WorkspacePreset.edit);
+  final _pageLayouts = <WorkspacePreset, Map<String,dynamic>>{};
 
-  /// Rearrange to one of the four shipped presets (docs/07 §1.6). Only the
-  /// arrangement changes: no panel closes, reloads or re-evaluates anything.
+  void resetWorkspaceLayout([WorkspacePreset? target]) {
+    final preset = target ?? activePreset ?? WorkspacePreset.edit;
+    if (activePreset != preset) rememberActiveWorkspaceLayout();
+    _pageLayouts.remove(preset);
+    _openPreset(preset, presetLayout(preset));
+  }
+
   void applyWorkspacePreset(WorkspacePreset preset) {
-    dock = presetLayout(preset);
+    rememberActiveWorkspaceLayout();
+    final saved = _pageLayouts[preset];
+    final restored = saved == null ? null : DockNode.fromJson(saved);
+    _openPreset(preset, restored is DockSplit ? restored : presetLayout(preset));
+  }
+
+  void _openPreset(WorkspacePreset preset, DockSplit layout) {
+    dock = layout;
     activePreset = preset;
     activeUserWorkspace = null;
     notifyListeners();
@@ -2096,27 +2168,12 @@ class Workspace extends ChangeNotifier {
         jsonEncode(d.toJson()).replaceAll(RegExp(r'"active":\d+,'), '');
     final now = placed(dock);
     activePreset = WorkspacePreset.values
-        .where((p) => placed(presetLayout(p)) == now)
+        .where((p) => (_pageLayouts[p] == null ? placed(presetLayout(p)) : placed(DockNode.fromJson(_pageLayouts[p]!) as DockSplit)) == now)
         .firstOrNull;
   }
 
-  /// The arrangements the user has saved, in name order — which is the order
-  /// the strip lists them in, after the shipped presets.
-  ///
-  /// Name order rather than the order they were saved in, because the store is
-  /// a folder of files: an insertion order would have to be a number written
-  /// into each of them, kept in step across rename, delete and import, to
-  /// answer a question the alphabet already answers. Name order also means
-  /// `Alt+Shift+7` reaches the same workspace on the next launch.
   final List<UserWorkspace> userWorkspaces = [];
-
-  /// Which of the user's own the arrangement was last set to, for the strip to
-  /// tick and for a drag to be written back to.
-  ///
-  /// Session-only, exactly as [activePreset] is and for the same reason: what
-  /// persists is the arrangement itself, which the user is free to drag about,
-  /// so a name ticked after a restart could claim a layout the panels no
-  /// longer match.
+  final _workspaceOrder = <String>[];
   String? activeUserWorkspace;
 
   /// The folder the user's workspaces live in — `%APPDATA%\lumit\workspaces`
@@ -2184,6 +2241,7 @@ class Workspace extends ChangeNotifier {
   /// new workspace…*) and switch to it. Returns the name it landed under,
   /// which differs from [wanted] when that was taken.
   String saveWorkspaceAs(String wanted) {
+    rememberActiveWorkspaceLayout();
     final saved = UserWorkspace(availableWorkspaceName(wanted), dock.toJson());
     userWorkspaces.add(saved);
     _sortUserWorkspaces();
@@ -2201,6 +2259,7 @@ class Workspace extends ChangeNotifier {
     if (at < 0) return;
     final parsed = DockNode.fromJson(userWorkspaces[at].dock);
     if (parsed is! DockSplit) return;
+    rememberActiveWorkspaceLayout();
     dock = parsed;
     activePreset = null;
     activeUserWorkspace = name;
@@ -2219,12 +2278,15 @@ class Workspace extends ChangeNotifier {
     if (wanted.isEmpty || wanted == from) return from;
     final renamed =
         UserWorkspace(availableWorkspaceName(wanted), userWorkspaces[at].dock);
+    final slot = _workspaceOrder.indexOf(WorkspaceTab.user(from).id);
+    if (slot >= 0) _workspaceOrder[slot] = WorkspaceTab.user(renamed.name).id;
     userWorkspaces[at] = renamed;
     _sortUserWorkspaces();
     _deleteUserWorkspaceFile(from);
     _writeUserWorkspace(renamed);
     if (activeUserWorkspace == from) activeUserWorkspace = renamed.name;
     notifyListeners();
+    save();
     return renamed.name;
   }
 
@@ -2235,7 +2297,9 @@ class Workspace extends ChangeNotifier {
     userWorkspaces.removeWhere((w) => w.name == name);
     _deleteUserWorkspaceFile(name);
     if (activeUserWorkspace == name) activeUserWorkspace = null;
+    _workspaceOrder.remove(WorkspaceTab.user(name).id);
     notifyListeners();
+    save();
   }
 
   static void _deleteUserWorkspaceFile(String name) {
@@ -2258,47 +2322,62 @@ class Workspace extends ChangeNotifier {
     return landed.name;
   }
 
-  /// The workspace in strip slot [slot], counting the shipped presets first
-  /// and the user's own after them — what `Alt+Shift+1…9` switches by (docs/07
-  /// §1.4, §15). Answers whether there was one, so a chord pointing past the
-  /// end of the strip falls through to whatever else wants it rather than
-  /// appearing to do nothing.
-  bool switchToWorkspaceSlot(int slot) {
-    const presets = WorkspacePreset.values;
-    if (slot < 1) return false;
-    if (slot <= presets.length) {
-      applyWorkspacePreset(presets[slot - 1]);
-      return true;
+  List<WorkspaceTab> get workspaceTabs {
+    final tabs = [
+      for (final preset in WorkspacePreset.values) WorkspaceTab.preset(preset),
+      for (final saved in userWorkspaces) WorkspaceTab.user(saved.name),
+    ];
+    if (_workspaceOrder.isEmpty) return tabs;
+    final remaining = {for (final tab in tabs) tab.id: tab};
+    return [
+      for (final id in _workspaceOrder)
+        if (remaining.remove(id) case final tab?) tab,
+      ...remaining.values,
+    ];
+  }
+
+  bool isActiveTab(WorkspaceTab tab) => tab.preset != null
+      ? activePreset == tab.preset
+      : activeUserWorkspace == tab.user;
+
+  void openWorkspace(WorkspaceTab tab) {
+    if (tab.preset case final preset?) {
+      applyWorkspacePreset(preset);
+    } else {
+      applyUserWorkspace(tab.user!);
     }
-    final at = slot - presets.length - 1;
-    if (at >= userWorkspaces.length) return false;
-    applyUserWorkspace(userWorkspaces[at].name);
+  }
+
+  void moveWorkspace(WorkspaceTab from, WorkspaceTab to) {
+    final ids = workspaceTabs.map((t) => t.id).toList();
+    final old = ids.indexOf(from.id);
+    final next = ids.indexOf(to.id);
+    if (old < 0 || next < 0 || old == next) return;
+    ids.insert(next, ids.removeAt(old));
+    _workspaceOrder
+      ..clear()
+      ..addAll(ids);
+    notifyListeners();
+    save();
+  }
+
+  bool switchToWorkspaceSlot(int slot) {
+    final tabs = workspaceTabs;
+    if (slot < 1 || slot > tabs.length) return false;
+    openWorkspace(tabs[slot - 1]);
     return true;
   }
 
-  /// Which strip slot the arrangement in force occupies, or null when it is
-  /// not one of the workspaces on the strip — the inverse of
-  /// [switchToWorkspaceSlot], and what Window ▸ Assign shortcut binds.
-  ///
-  /// **The chord follows the slot, not the name**. Slots count the presets
-  /// first and then the user's own in name order, so a workspace renamed past
-  /// one of its neighbours changes slot with it. That is what makes
-  /// `Alt+Shift+7` reach the same *place* on the strip every launch, and it is
-  /// what the dialogue says out loud.
   int? get activeWorkspaceSlot {
-    const presets = WorkspacePreset.values;
-    if (activePreset case final preset?) return presets.indexOf(preset) + 1;
-    final active = activeUserWorkspace;
-    if (active == null) return null;
-    final at = userWorkspaces.indexWhere((w) => w.name == active);
-    return at < 0 ? null : presets.length + at + 1;
+    final index = workspaceTabs.indexWhere(isActiveTab);
+    return index < 0 ? null : index + 1;
   }
 
-  /// The arrangement moved: write it back to the user workspace in force, if
-  /// there is one (docs/07 §1.4 — layout changes persist automatically to the
-  /// active workspace). A no-op under a preset, whose factory layout is not the
-  /// user's to overwrite.
   void rememberActiveWorkspaceLayout() {
+    if (activePreset case final preset?) {
+      _pageLayouts[preset] = dock.toJson();
+      return;
+    }
     final active = activeUserWorkspace;
     if (active == null) return;
     final at = userWorkspaces.indexWhere((w) => w.name == active);
@@ -2454,6 +2533,12 @@ class Workspace extends ChangeNotifier {
         // stores written before it changed — see [applyJson].
         'version': 2,
         'dock': dock.toJson(),
+        'page_layouts': {
+          for (final entry in _pageLayouts.entries) entry.key.name: entry.value,
+          if (activePreset case final current?) current.name: dock.toJson(),
+        },
+        'active_page': activePreset?.name,
+        if (_workspaceOrder.isNotEmpty) 'workspace_order': _workspaceOrder.toList(),
         'color_scheme': colorScheme.name,
         'theme_shape': themeShape.name,
         'custom_style': customStyle,
@@ -2499,6 +2584,9 @@ class Workspace extends ChangeNotifier {
         'audio_offset_ms': audioOffsetMs,
         'touch_return_ms': touchReturnMs,
         'scrub_on_drag': scrubOnDrag,
+        'shuttle_speeds': selectedShuttleSpeeds.toList(),
+        'shuttle_step_percent': _shuttleStepPercent,
+        'shuttle_audio': shuttleAudio.name,
         'share_name': shareName,
         'share_router': shareOutside,
         'share_relay': shareRelay,
@@ -2530,6 +2618,8 @@ class Workspace extends ChangeNotifier {
           for (final e in scopeSetups.entries) '${e.key}': e.value,
         },
         'themed_splash': themedSplash,
+        'asset_browser': assetBrowser,
+        'preset_browser': presetBrowser,
         'favourite_effects': favouriteEffects.toList()..sort(),
         'saved_expressions': savedExpressions,
         'saved_expression_languages': _encodedExpressionLanguages(),
@@ -2579,7 +2669,22 @@ class Workspace extends ChangeNotifier {
       final parsed = DockNode.fromJson(d);
       if (parsed is DockSplit) dock = parsed;
     }
+    _workspaceOrder.clear();
+    if (j['workspace_order'] case final List order) {
+      _workspaceOrder.addAll(order.whereType<String>().toSet());
+    }
+    _pageLayouts.clear();
+    if (j['page_layouts'] case final Map pages) {
+      for (final page in WorkspacePreset.values) {
+        final saved = pages[page.name];
+        if (saved is! Map<String,dynamic>) continue;
+        try {
+          if (DockNode.fromJson(saved) is DockSplit) _pageLayouts[page]=saved;
+        } catch (_) {}
+      }
+    }
     tickMatchingPreset();
+    activePreset = WorkspacePreset.values.asNameMap()[j['active_page']] ?? activePreset;
     colorScheme = LumitColorScheme.values.asNameMap()[j['color_scheme']] ??
         LumitColorScheme.dark;
     // The shapes were once called Sharp and Round, and a settings file written
@@ -2694,6 +2799,14 @@ class Workspace extends ChangeNotifier {
     audioOffsetMs = j['audio_offset_ms'] as int? ?? 0;
     touchReturnMs = (j['touch_return_ms'] as int? ?? 250).clamp(0, 2000);
     scrubOnDrag = j['scrub_on_drag'] == true;
+    final speeds = j['shuttle_speeds'] ?? j['shuttle_steps'];
+    _selectedShuttleSpeeds = speeds is List
+        ? Set.unmodifiable(shuttleSpeeds.where(speeds.contains))
+        : defaultShuttleSpeeds;
+    final step = j['shuttle_step_percent'];
+    _shuttleStepPercent = step is int ? step.clamp(1, 3100) : 50;
+    shuttleAudio = BridgeShuttleAudio.values.asNameMap()[j['shuttle_audio']] ??
+        BridgeShuttleAudio.speech;
     final sharedAs = j['share_name'];
     shareName = sharedAs is String && sharedAs.isNotEmpty ? sharedAs : null;
     // Under a new name: the old one was written as off for everybody, back
@@ -2783,6 +2896,12 @@ class Workspace extends ChangeNotifier {
               n: value.cast<String, dynamic>(),
       });
     themedSplash = j['themed_splash'] != false;
+    assetBrowser
+      ..clear()
+      ..addAll({if (j['asset_browser'] case final Map saved) ...saved.cast<String, dynamic>()});
+    presetBrowser
+      ..clear()
+      ..addAll({if (j['preset_browser'] case final Map saved) ...saved.cast<String, dynamic>()});
     favouriteEffects
       ..clear()
       ..addAll([

@@ -23,9 +23,73 @@ outside a timeline.
 | **Solid** | A solid colour. |
 | **3D model** | A footage item pointing at a model file. Its row wears the cube. See [Importing media](/use/importing/#3d-models). |
 
-Top to bottom the panel is a search well with the colour filter inside it, a row of column
-headings, the tree, a preview card while one item is selected, and a bottom bar. `Ctrl+0`
-shows or hides the panel.
+## Browsing
+
+`Ctrl+0` shows or hides the Project panel. **Project** holds this project's items.
+**Library** holds material you can use in any project. Switch between them at the
+top of the panel. Each keeps its own folder, search and selection as you switch.
+
+Drag **Preview size** at the top to change how much you see. At the left end,
+names fit in compact rows. Click a column heading in Project to sort. As you drag
+right, previews grow beside the names, media details appear and the files flow
+into a grid. The size is shared across Project and Library and saved per workspace.
+
+Folders stay compact as previews grow. A small count beside a folder shows how
+many items it contains. In thumbnail rows, Lumit shows the details that fit.
+Hover over a shortened line of details to read the rest.
+
+Double-click a folder or select it and press
+`Enter` to go inside. In Project, click the chevron to expand a folder in place.
+Click a name in the path to go back up. The arrows and the Back and Forward mouse
+buttons retrace your steps.
+Importing footage in a project folder files it there.
+
+Use the filter menu to find a type, favourites or recent items. Project can also
+show missing and unused items. Use the star beside a preview to mark a favourite. `Ctrl+F` focuses search. Library searches names, tags and paths.
+
+## Library
+
+Choose **Add** at the bottom of Library to add material or save an arrangement.
+**Add files** keeps references to the original files. **Copy into Library** stores
+a separate copy in your profile. Identical copies with the same extension share disk
+space. **Connect folder** browses a folder on disk and follows changes while you have
+it open. Connecting a folder does not import everything in it into a project.
+
+Drag items from Project onto **Library**, or use **Add to Library** on the item menu.
+You can also drop files and folders from your computer. Create folders inside Library
+to organise your collection, use Ctrl or Shift to select several items, and use the
+item menu to move or tag them. Removing an entry or disconnecting a folder keeps the
+files on disk. Use **Show in folder** to find them.
+
+Select one item or several media files. **Add to project** brings in the selection
+and shows it in Project. Dragging the selection onto **Project** does the same.
+**Insert** places it at the playhead. You can also drag it onto the timeline.
+Double-click an item or choose **Preview** to play it in the source view without
+adding it to the project. This works for files, compositions, node graphs and
+arrangements. For a file, mark In and Out in Source and use Insert or Overwrite
+to place just that stretch. Lumit reuses an existing project item when possible.
+When only that file is selected, **Insert** in Library also uses the marked range.
+The marks last while the preview is open.
+
+To change the source of a project item, select that footage in Project, switch to Library and use **Replace
+footage** on the replacement. This changes every use of the selected footage in
+the project.
+
+### Saving an edit
+
+Save a composition or node graph from Project to keep it as a unit. To keep the
+individual pieces editable on the destination timeline, select the clips or layers
+and choose **Save arrangement** from **Add** in Library or by right-clicking empty space in Project. You can also drag a selection
+onto Library. Include any parents and mattes the layers need. Linked selection applies
+to clips as it does on the timeline.
+
+Lumit saves the edit and its available source files in a `.lumt` package. This can
+take as much space as the original footage, even for a short selection. Inserting an
+arrangement puts its first piece at the drop point and preserves the distances between
+the pieces. Undo removes the insertion in one step. Changes in the destination
+project leave the saved edit alone.
+
+## Project list
 
 Click a column heading to sort the tree by that column, and again to reverse the order. A
 folder keeps its own items. Numbers in a name sort by value, *Shot 2* before *Shot 10*. The
@@ -59,26 +123,20 @@ last until the panel is closed.
 **Thumbnails on footage rows**, in **Settings ▸ Appearance ▸ Panels**, draws each footage
 row's first frame in place of its glyph, at the row's height. Off by default.
 
-## The preview card
+## Previewing footage
 
-Select one item and the card under the tree shows what Lumit knows about it: a thumbnail, the
-name, the facts (resolution, frame rate, duration, codec), how many times it is used, and
-the folder its file is in. Sound reads its rate and channels; a folder reads how many items
-it holds. A file with more than one audio stream reads how many. With nothing selected, or
-several, there is no card, and a panel under 300 pixels wide or 260 tall has none.
+Click once to select. Move across a video thumbnail to scrub it, then right-click
+and choose **Set poster frame** to keep that frame. **Filmstrip** shows three
+samples. Move across an audio waveform, or a compact audio row, to hear the sound
+at the pointer while playback is stopped.
 
-A composition's thumbnail is the frame at the playhead when it is the open composition,
-and its middle frame otherwise. A right-click on the card opens the item's
-[menu](#the-row-menu).
+Double-click to open the [source view](/use/cutting/#the-source-view). For sound,
+click the waveform to seek or drag to scrub. You can listen before making a
+composition. With the source view active, `Space` plays the source. Click the
+timeline to drive the composition again. Selecting a file in Project or Library
+does not take over playback.
 
-Move the pointer across the thumbnail to scrub the clip. Leaving it puts the first frame
-back. A still and a sound file have nothing to scrub.
-
-A sound file carries a play button where the thumbnail would be. It plays the file from
-the start, with no composition behind it. Pressing it again stops it, and so does
-selecting something else or playing a composition.
-
-<Shot file="project-sound-card.webp" caption="The preview card for a sound file, with its play button."/>
+Turn on **Information** in the view menu for extra details about a single selection.
 
 ## Bringing things in
 
@@ -89,13 +147,12 @@ selecting something else or playing a composition.
   filed in project folders of the same names.
 - **Paste** with `Ctrl+V` imports a picture, or picture files, from the system clipboard.
   See [Paste a picture](/use/importing/#paste-a-picture).
-- **Drag a graphics template's tile** from [Effects & presets](/panels/effects-presets/) onto
+- **Drag a graphics template's tile** from [Presets](/panels/effects-presets/) onto
   the panel and the template comes into the project's **Graphics templates** folder, placed
   in no composition.
 - **Double-click empty space** in the tree to open the import dialogue.
 - **Import footage** on the bottom bar opens the same dialogue.
-- An empty project shows **Import…** and **New composition** in place of the search well,
-  the column headings and the tree.
+- An empty project offers **Import…** and **New composition**.
 
 <Shot file="project-empty.webp" caption="The Project panel in an empty project."/>
 
@@ -134,7 +191,7 @@ A double-click **opens** the row.
 | **Multicam comp** | Shows its angles in the source view when the layout has a Viewer. Use **Open composition** to edit the angle layers. |
 | **Node graph** | Fronts it in the Node graph panel. |
 | **Footage** | Opens beside the composition when the layout has a Viewer. Without one, opens [New composition](/use/compositions/#make-a-composition) with the footage settings. |
-| **Folder** | Shows or hides its children. |
+| **Folder** | Opens the folder. Use the chevron to show or hide its children in Project. |
 
 With several footage items selected, each of them lands in the new composition as a layer.
 
@@ -167,7 +224,7 @@ and an empty name is refused.
 
 ## Search
 
-Typing in **Search project** narrows the tree to the rows whose names match. A folder whose
+Typing in **Search project** finds matching names and footage paths. A folder whose
 name matches shows everything in it. Every folder is open while the tree is narrowed. A
 tree narrowed to nothing reads **No matches**. `Ctrl+F` puts the cursor in the well.
 
@@ -253,14 +310,15 @@ table says one row.
 
 | Command | On | Does |
 | --- | --- | --- |
-| **Expand**, **Collapse** | Folders | Shows or hides what the folder holds. |
+| **Open** | Folders | Enters the folder. |
 | **New folder** | Folders | Makes a folder inside this one. |
 | **Make proxies** | Folders | Queues a proxy for every footage item in the folder and in the folders inside it. |
 | **Update all** | The **Graphics templates** folder, while the library has a newer version of one in it | Updates each of them. |
 | **Open** | One composition | Fronts it. |
+| **Save as preset…** | One composition or node graph | Saves a [generator](/use/presets/#generators) in Presets. |
 | **Composition settings…** | One composition | Opens the composition's [settings](/use/compositions/#the-settings). |
 | **Multicam** | One composition | Makes it a [multicam comp](/use/multicam/), or an ordinary composition again. |
-| **Export…** | One composition | Opens the [export](/use/export/) dialogue on it. |
+| **Export…** | One composition | Opens the [Export](/use/export/) page on it. |
 | **Update graphics template** | One graphics template the library has a newer version of | Brings that version in. See [Graphics templates](/use/graphics-templates/#the-library). |
 | **Add to composition**, **Reveal in composition** | Footage, compositions, solids | See [Into a composition](#into-a-composition). |
 | **New composition from selection** | Footage | Raises **New composition** on the selected footage. |
@@ -272,7 +330,7 @@ table says one row.
 | **Replace footage…** | One footage item that is found | Points the item at a different file. |
 | **Find missing footage** | Footage, while any is missing | Narrows the tree to the missing rows. |
 | **Reload footage** | Footage that is found | Reads the file again, as for an image sequence that has gained frames. |
-| **Show in folder** | One footage item that is found | Opens the folder the file is in. |
+| **Show in folder** | One footage item that is found | Opens its folder. On Windows, Explorer selects the file. |
 | **Edit in 3D app** | A `.blend` file | Opens the file in the 3D app. |
 | **Interpret** | Footage that is found | **Interpret footage…**, **Remember interpretation** and **Apply interpretation**, see [Importing](/use/importing/#interpretation). **Apply interpretation** is disabled until one is remembered. |
 | **Proxy** | Footage | **Set proxy…**, **Make proxy**, **Use proxy** and **Clear proxy**, see [Proxies](/use/proxies/). The last two are listed once the item has a proxy. |

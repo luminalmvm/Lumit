@@ -890,7 +890,7 @@ List<Widget> viewerSourceRows(
   ViewerSurface view,
   VoidCallback close,
 ) {
-  final canPlace = ui.selectedComp != null;
+  final canPlace = ui.selectedComp != null && !view.previewingPackage;
   final marked = view.sourceIn != null || view.sourceOut != null;
   VoidCallback? seekTo(int? frame) =>
       frame == null ? null : () => ui.seekFootageView(view, frame);
@@ -902,11 +902,7 @@ List<Widget> viewerSourceRows(
     viewerRow(
         l10n.viewerMenuClearMarks,
         marked
-            ? () {
-                view.sourceIn = null;
-                view.sourceOut = null;
-                ui.views.touch();
-              }
+            ? () => ui.setSourceRegion(view)
             : null,
         close,
         id: 'source-menu-clear'),
@@ -915,6 +911,7 @@ List<Widget> viewerSourceRows(
     viewerRow(l10n.sourceGoToOut, seekTo(view.sourceOut), close,
         id: 'source-menu-go-out', action: 'cut.goto.out'),
     const MenuDivider(),
+    if (!view.previewingPackage) ...[
     viewerRow(l10n.sourceInsert,
         canPlace ? () => ui.placeSource(view, insert: true) : null, close,
         id: 'source-menu-insert', action: 'cut.insert'),
@@ -928,7 +925,8 @@ List<Widget> viewerSourceRows(
         canFit(ui) ? () => ui.fitSource(view) : null, close,
         id: 'source-menu-fit', action: 'cut.fit.fill'),
     const MenuDivider(),
-    viewerRow(
+    ],
+    if (view.library == null) viewerRow(
         l10n.menuRevealInProject,
         switch (ui.footageOf(view)) {
           final footage? => () =>
@@ -937,11 +935,7 @@ List<Widget> viewerSourceRows(
         },
         close,
         id: 'source-menu-reveal'),
-    viewerRow(l10n.viewerMenuCloseSource, () {
-      view.itemId = null;
-      view.sourceIn = null;
-      view.sourceOut = null;
-      ui.views.touch();
-    }, close, id: 'source-menu-close'),
+    viewerRow(l10n.viewerMenuCloseSource, () => ui.clearSourceView(view),
+        close, id: 'source-menu-close'),
   ];
 }

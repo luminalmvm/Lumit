@@ -58,8 +58,7 @@ Zoom in and Zoom out double and halve the magnification. They, **Fit** and the p
 fixed steps put a panned picture back in the middle of the panel. **Auto** and **Third**
 have no shortcut.
 
-A narrow strip drops the composition's name. A narrower one keeps the magnification and
-folds the other pickers into one mark.
+When the strip narrows, the pickers wrap onto extra rows alongside the composition name.
 
 ## The strip below
 
@@ -125,18 +124,14 @@ bottom strip to arrange the strips.
 
 ### When the Viewer is narrow
 
-A Viewer docked into a sidebar has less width than the bar wants, so pieces leave in
-order: the reading, then the loop mark. The ways of looking then fold into one overflow
-mark, and the clock goes last. The five transport buttons are the last items remaining.
-
-The overflow mark is **More controls**. It opens the ways of looking in a floating strip.
-
-<Shot file="viewer-narrow-overflow.webp" caption="A narrow Viewer, with the More controls strip open above the bar." />
+As the Viewer narrows, the resolution and playback frame rate move to a separate
+line outside the picture. Controls above and below the picture wrap onto extra rows,
+keeping the playback buttons together.
 
 The two strips can also be gathered into one, at the top or at the bottom, under
 **Edit ▸ Settings ▸ Appearance ▸ Viewer**. Gathered, the panel's name and the pickers lead
-the bar, and the reading starts with the composition's name, as `Title · 1920×1080`. With
-the preview at the composition's size, the name goes first as the bar narrows.
+the bar, and the reading starts with the composition's name, as `Title · 1920×1080`. When
+space is tight, the name shortens to leave room for the resolution and playback rate.
 
 <Shot file="viewer-one-bar.webp" caption="The Viewer with its bars set to One bar, at the top." />
 
@@ -166,13 +161,13 @@ about playing sits in a strip under it:
 | **Adaptive resolution limit** | How coarse a slow drag may be drawn: Auto, or 1/2 to 1/16. |
 | **Suspend updates** | An eye. A press keeps the Viewer on the picture it has, and the eye turns red and shut. Another press, **Resume updates**, draws the frame. See [Preview and playback](/use/preview/#suspend-updates). |
 | **Mute** | Silences the sound output. It is not remembered between launches. |
-| **Cache ready** | How much of the work area is cached at the size the Viewer shows, as a meter and a percentage. It shows once something is cached. |
-| **Progress** | The [progress bar](/use/preview/#the-progress-bar), at the right. |
+| **Cache ready** | How much of the work area is cached at the size the Viewer shows, as a meter and a percentage. The percentage updates as frames are cached. |
 
 <Shot file="viewer-deck.webp" caption="The Viewer with its bars set to Deck." />
 
-A deck too narrow for its row scrolls sideways. The strip above carries the reading, which
-starts with the composition's name.
+The deck wraps onto more rows as the Viewer narrows. Playback, sound, quality
+and cache controls stay visible. The strip above the picture shows the composition
+name, resolution, playback rate and preview progress.
 
 ## Guides, grid and rulers
 
@@ -235,8 +230,14 @@ per composition and never reaches an export.
 
 ## In the picture
 
-Select a layer and the Viewer draws its wireframe with a transform gizmo. The handles move,
-scale and rotate it. See [Transforming layers](/use/transform/#the-gizmo). The tag at the
+Select **Transform** in Effect controls or the Timeline to move, scale or rotate a layer
+or clip with the handles in the Viewer. Selecting a **Transform** effect gives its own
+anchor, position, scale and rotation the same handles. On a caption layer the outline
+follows the visible caption. Select the layer to move all captions or a clip to move just one.
+
+Select a mask or an effect with on-screen controls
+to work on that instead. Click the **Transform** heading to bring its handles back.
+See [Transforming layers](/use/transform/#the-gizmo). The tag at the
 top left names what is selected, with a count of the other selected layers beside it.
 
 The outline, the handles and the motion path follow the layer's parents. A keyed shape path
@@ -483,13 +484,14 @@ names it. In a compare against the snapshot, its side reads **Snapshot**.
 
 ### Footage in a view
 
-In the **Cut** workspace, double-click footage in the [Project panel](/panels/project/) and
-a view shows the file on its own: the **source view**, with a strip to drag through it,
-**In** and **Out** marks, **Insert** and **Overwrite**, and, where the bar has room,
-**Replace** and **Fit to fill**. The strip shows the footage's markers. With a mark set,
+Double-click footage in the [Project panel](/panels/project/) to open the **source view**.
+Use the source ruler under a picture or the waveform for sound. Left-drag to
+scrub. Right-drag to mark a region, then drag either edge to adjust it. The region
+sets **In** and **Out** for **Insert**, **Overwrite**, **Replace** and **Fit to fill**.
+The ruler also shows the footage's markers. With a mark set,
 the bar reads In, Out and the marked length. A narrower bar reads the length alone, with In
-and Out in its tooltip. It has no layer controls or guides. In the other workspaces the
-double-click opens **New composition**. See [Cutting](/use/cutting/#the-source-view).
+and Out in its tooltip. It has no layer controls or guides. If the workspace has no Viewer,
+double-clicking a Project item of footage opens **New composition**. See [Cutting](/use/cutting/#the-source-view).
 
 <Shot file="viewer-source-view.webp" caption="The Cut workspace, with footage in the source view beside the composition." />
 

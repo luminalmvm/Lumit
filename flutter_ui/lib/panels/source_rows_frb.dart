@@ -1,3 +1,5 @@
+import 'animation_lane_controls.dart';
+import 'animation_lanes.dart';
 // The rows for what a layer is *made of*, above its Transform.
 //
 // A text layer gets its words, size and fill; a solid gets the asset's colour
@@ -38,7 +40,7 @@ import '../widgets/controls.dart';
 import 'clip_artwork_binding.dart';
 import 'fx_key_strip.dart';
 import 'fx_section.dart';
-import 'layer_fold_frb.dart' show ClipSourceField;
+import 'layer_fold_frb.dart' show ClipSourceField, textSourcePath;
 import 'keyframe_controls_frb.dart';
 
 class SourceRowsFrb extends StatefulWidget {
@@ -122,7 +124,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
     final t = ThemeScope.of(context).theme;
     final info = widget.info;
     final rows = <Widget>[
-      if (info.textSource case final text?) ..._textRows(t, text),
+      if (info.textSource case final text? when !info.captionRow) ..._textRows(t, text),
       if ((info.source, info.solidSource) case (ItemReference_Solid(:final field0), final definition?))
         ..._solidRows(context, t, field0, definition, widget.onChanged),
       if (widget.artwork == null) ..._retimeRows(t),
@@ -466,6 +468,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
     _suffix = _held(_suffix, number.suffix);
     final playhead = _playhead;
     final scalars = [number.value];
+    final path = '${textSourcePath(widget.layer.internallayerId.toString())}/words';
     void writeValue(List<BridgeScalar> next) => put(value: next.first);
 
     Widget valueAt(int frame) => fxTwoColumnRow(
@@ -487,7 +490,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
             width: _cellWidth,
             child: DragValueField(
               key: const ValueKey('src-number-value'),
-              value: switch (number.value) {
+              value: switch (number.value.baseCurve) {
                 BridgeScalar_Static(:final field0) => field0,
                 final s => sampledScalar(s, timeOfFrame(widget.comp, frame)),
               },
@@ -502,13 +505,10 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
         );
 
     return [
-      if (number.value is BridgeScalar_Static)
-        valueAt(playhead.value)
-      else
-        ValueListenableBuilder<int>(
-          valueListenable: playhead,
-          builder: (context, frame, _) => valueAt(frame),
-        ),
+      effectAnimationRows(context,number.value is BridgeScalar_Static ? valueAt(playhead.value)
+        : ValueListenableBuilder<int>(valueListenable:playhead,builder:(context, frame, _) => valueAt(frame)),
+        widget.artwork?.placement.propertyPath(path) ?? path,widget.comp,
+        [widget.artwork?.placement.onProgrammeClock(number.value) ?? number.value],_seek,widget.onChanged),
       _row(
         t,
         l10n.sourceTextDecimals,

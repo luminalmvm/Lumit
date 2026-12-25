@@ -207,7 +207,8 @@ fn move_camera_to_the_eye(layer: &mut serde_json::Value) {
         let s = shift_at(0.0);
         let shift = |p: &Property, by: f64| Property {
             animation: match &p.animation {
-                Animation::Static(v) => Animation::Static(v - by),
+                Animation::Layered(_) => lumit_core::anim::remapped(&p.animation,1.0,-by).unwrap_or_else(||p.animation.clone()),
+                    Animation::Static(v) => Animation::Static(v - by),
                 Animation::Keyframed(keys) => Animation::Keyframed(
                     keys.iter()
                         .map(|k| Keyframe {
@@ -582,6 +583,7 @@ fn read_project<R: Read + Seek>(
     };
     let mut doc = doc;
     forward_migrate(&mut doc)?;
+    lumit_core::captions::titles::upgrade(&mut doc);
     Ok(doc)
 }
 

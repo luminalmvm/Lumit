@@ -22,8 +22,9 @@ import 'package:provider/provider.dart';
 import '../l10n/engine_labels.dart' show deleteStepName;
 import '../l10n/strings.dart';
 import '../shell/comp_settings_frb.dart';
+import '../shell/template_save_dialog.dart';
 import '../shell/dialog_frame.dart' show askLumitChoice;
-import '../shell/export_dialog_frb.dart' show showExportDialogFrb;
+import '../state/export_session.dart';
 import '../shell/interpret_footage_frb.dart';
 import '../shell/create_captions_dialog_frb.dart'
     show rememberedTranscribeOptions;
@@ -39,16 +40,22 @@ import 'place_items.dart';
 import 'project_columns_frb.dart';
 
 enum _ProjectMenuAction {
+  saveLibrary,
+  copyLibrary,
+  revealLibrary,
+  poster,
+  favourite,
   open,
   export,
   addToComp,
   revealInComp,
   newCompFromSelection,
   timelineFromComp,
+  saveGenerator,
   newMulticam,
   multicam,
   openInSource,
-  toggleFolder,
+  openFolder,
   newFolder,
   copy,
   paste,
@@ -214,6 +221,11 @@ void addItemsToOpenComp(BuildContext context, List<ItemReference> items) {
 /// The item's own commands, then the clipboard, then where it is filed and its
 /// colour, with Delete last.
 Future<void> showProjectMenuFrb({
+  void Function(bool)? onSaveLibrary,
+  VoidCallback? onRevealLibrary,
+  VoidCallback? onPoster,
+  VoidCallback? onFavourite,
+  bool starred=false,
   required BuildContext context,
   required ItemReference item,
   required bool missing,
@@ -274,8 +286,7 @@ Future<void> showProjectMenuFrb({
 
   VoidCallback? onPaste,
 
-  bool folderOpen = true,
-  VoidCallback? onToggleFolder,
+  VoidCallback? onOpenFolder,
 
   VoidCallback? onNewFolder,
 
@@ -383,8 +394,8 @@ Future<void> showProjectMenuFrb({
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (item is ItemReference_Folder) ...[
-              row(_ProjectMenuAction.toggleFolder,
-                  folderOpen ? l10n.collapse : l10n.expand,
+              row(_ProjectMenuAction.openFolder,
+                  l10n.assetsOpen,
                   key: 'toggle-folder'),
               row(_ProjectMenuAction.newFolder, l10n.newFolder,
                   key: 'new-folder'),
@@ -400,6 +411,8 @@ Future<void> showProjectMenuFrb({
                   key: 'open', enabled: !several),
               row(_ProjectMenuAction.timelineFromComp, l10n.cutTimelineFromSource,
                   key: 'timeline-from-comp', enabled: !several),
+              row(_ProjectMenuAction.saveGenerator, l10n.presetAsGenerator,
+                  key: 'save-generator', enabled: !several),
               row(_ProjectMenuAction.compSettings,
                   l10n.compositionSettingsEllipsis,
                   key: 'comp-settings',
@@ -595,6 +608,11 @@ Future<void> showProjectMenuFrb({
                 key: 'copy', chord: 'edit.copy'),
             row(_ProjectMenuAction.paste, l10n.menuPaste,
                 key: 'paste', chord: 'edit.paste', enabled: onPaste != null),
+            if(onSaveLibrary!=null)row(_ProjectMenuAction.saveLibrary,l10n.assetsAdd,key:'save-library'),
+            if(onSaveLibrary!=null&&item is ItemReference_Footage)row(_ProjectMenuAction.copyLibrary,l10n.assetsCopy,key:'copy-library'),
+            if(onRevealLibrary!=null)row(_ProjectMenuAction.revealLibrary,l10n.assetsReveal,key:'reveal-library'),
+            if(onFavourite!=null)row(_ProjectMenuAction.favourite,starred?l10n.assetsUnstar:l10n.assetsStar,key:'favourite'),
+            if(onPoster!=null)row(_ProjectMenuAction.poster,l10n.assetsPoster,key:'poster'),
             row(_ProjectMenuAction.duplicate, l10n.menuDuplicate,
                 key: 'duplicate', chord: 'item.duplicate'),
             const MenuDivider(),
@@ -696,13 +714,17 @@ Future<void> showProjectMenuFrb({
       }
     case _ProjectMenuAction.export:
       if (item case ItemReference_Composition(:final field0)) {
-        await showExportDialogFrb(context: context, comp: field0);
+        await openExportPage(context: context, comp: field0);
       }
     case _ProjectMenuAction.addToComp:
       addItemsToOpenComp(context, acts);
       onLocalEdit();
     case _ProjectMenuAction.revealInComp:
       revealInComposition(ui, item);
+    case _ProjectMenuAction.saveGenerator:
+      if (item case ItemReference_Composition(:final field0)) {
+        await saveGraphicsTemplate(context, field0);
+      }
     case _ProjectMenuAction.timelineFromComp:
       if (item case ItemReference_Composition(:final field0)) {
         final app = context.read<LumitState>();
@@ -740,8 +762,8 @@ Future<void> showProjectMenuFrb({
       if (item case ItemReference_Footage(:final field0)) {
         ui.openFootageView(field0);
       }
-    case _ProjectMenuAction.toggleFolder:
-      onToggleFolder?.call();
+    case _ProjectMenuAction.openFolder:
+      onOpenFolder?.call();
     case _ProjectMenuAction.newFolder:
       onNewFolder?.call();
     case _ProjectMenuAction.copy:
@@ -754,6 +776,11 @@ Future<void> showProjectMenuFrb({
           onLocalEdit();
         }
       }
+    case _ProjectMenuAction.saveLibrary:onSaveLibrary?.call(false);
+    case _ProjectMenuAction.copyLibrary:onSaveLibrary?.call(true);
+    case _ProjectMenuAction.revealLibrary:onRevealLibrary?.call();
+    case _ProjectMenuAction.poster:onPoster?.call();
+    case _ProjectMenuAction.favourite:onFavourite?.call();
     case _ProjectMenuAction.duplicate:
       final copies = await duplicateProjectItems(context, acts);
       if (copies.isNotEmpty) {
@@ -795,7 +822,12 @@ Future<void> showProjectMenuFrb({
       });
       onLocalEdit();
     case _ProjectMenuAction.reveal:
-      if (item case ItemReference_Footage(:final field0)) field0.reveal();
+      if (item case ItemReference_Footage(:final field0)) {
+        final app = Provider.of<LumitState>(context, listen: false);
+        if (!await field0.reveal()) {
+          app.postNotice(l10n.footageRevealFailed, error: true);
+        }
+      }
     case _ProjectMenuAction.editInBlender:
       if (item case ItemReference_Footage(:final field0)) {
         unawaited(field0.editInBlender());
@@ -928,6 +960,7 @@ void showProjectGroundMenu({
   required VoidCallback? onNewFolder,
   required VoidCallback? onImport,
   required VoidCallback? onImportFolder,
+  VoidCallback? onSaveArrangement,
   required VoidCallback? onPaste,
   required VoidCallback? onSelectAll,
   required ProjectColumn? sort,
@@ -969,6 +1002,7 @@ void showProjectGroundMenu({
             const MenuDivider(),
             row('import', l10n.menuImport, onImport, chord: 'file.import'),
             row('import-folder', l10n.menuImportFolder, onImportFolder),
+            if(onSaveArrangement!=null)row('save-arrangement',l10n.assetsSave,onSaveArrangement),
             const MenuDivider(),
             row('paste', l10n.menuPaste, onPaste, chord: 'edit.paste'),
             row('select-all', l10n.menuSelectAll, onSelectAll,

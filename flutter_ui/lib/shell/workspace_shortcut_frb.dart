@@ -5,11 +5,7 @@
 //
 // **What the chord is actually bound to** is the workspace's *place on the
 // strip*, not its name: the engine's keymap has nine actions,
-// `workspace.switch.1` … `9`, and the strip counts the shipped presets first
-// and the user's own after them, in name order. So a workspace renamed past
-// one of its neighbours swaps chords with it. That is deliberate — it is what
-// makes `Alt+Shift+7` reach the same place on the strip on every launch — and
-// the dialogue says so rather than letting it be a surprise later.
+// `workspace.switch.1` … `9`.
 //
 // The capture is the Keymap page's, one layer smaller: the dialogue listens
 // from the moment it opens, shows what it heard, and the Apply is what

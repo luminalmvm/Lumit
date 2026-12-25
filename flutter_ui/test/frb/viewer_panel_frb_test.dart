@@ -35,6 +35,7 @@ import 'package:lumit_flutter/icons/lumit_icon.dart' as glyph;
 import 'package:lumit_flutter/icons/lumit_icons.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
+import 'package:lumit_flutter/panels/layer_fold_frb.dart' show transformPath;
 import 'package:lumit_flutter/panels/viewer_gizmo.dart';
 import 'package:lumit_flutter/panels/viewer_camera.dart' show CameraPose;
 import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
@@ -1060,6 +1061,8 @@ void main() {
         ]),
       );
       p.uiState.model.refresh();
+      p.uiState.focusPictureProperty(
+          transformPath(p.layer.internallayerId.toString()));
       await mount(tester, p);
       await tester.pumpAndSettle();
 
@@ -1211,6 +1214,8 @@ void main() {
       final p = withLayer();
       halveIt(p.layer);
       p.uiState.model.refresh();
+      p.uiState.focusPictureProperty(
+          transformPath(p.layer.internallayerId.toString()));
       await mount(tester, p);
 
       final before =

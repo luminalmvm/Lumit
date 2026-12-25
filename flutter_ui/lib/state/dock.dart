@@ -18,6 +18,7 @@ enum Panel {
   effectControls,
   properties,
   effectsAndPresets,
+  presets,
   scopes,
 
   /// The selected layer's grade as wheels, primaries, curves and a look,
@@ -118,7 +119,8 @@ enum Panel {
         Panel.timeline => l10n.panelCompositingTimeline,
         Panel.effectControls => l10n.effectControls,
         Panel.properties => l10n.panelProperties,
-        Panel.effectsAndPresets => l10n.panelEffectsAndPresets,
+        Panel.effectsAndPresets => l10n.tabEffectsAndPresets,
+        Panel.presets => l10n.effectPresets,
         Panel.scopes => l10n.panelScopes,
         Panel.grade => l10n.panelGrade,
         Panel.gallery => l10n.panelGallery,
@@ -633,6 +635,7 @@ DockSplit defaultLayout() => DockSplit(
             DockTabs(
               [
                 DockPane(Panel.effectsAndPresets),
+                DockPane(Panel.presets),
                 DockPane(Panel.properties),
                 DockPane(Panel.text),
                 DockPane(Panel.paragraph),
@@ -719,6 +722,7 @@ DockSplit presetLayout(WorkspacePreset preset) => switch (preset) {
                 DockTabs(
                   [
                     DockPane(Panel.effectsAndPresets),
+                    DockPane(Panel.presets),
                     DockPane(Panel.expressions),
                     DockPane(Panel.scopes),
                     DockPane(Panel.graphicsTemplate),
@@ -760,6 +764,7 @@ DockSplit presetLayout(WorkspacePreset preset) => switch (preset) {
                   [
                     DockPane(Panel.node),
                     DockPane(Panel.effectsAndPresets),
+                    DockPane(Panel.presets),
                     DockPane(Panel.expressions),
                   ],
                   stacked: true,
@@ -825,6 +830,7 @@ DockSplit presetLayout(WorkspacePreset preset) => switch (preset) {
                   [
                     DockTabs([
                       DockPane(Panel.effectsAndPresets),
+                      DockPane(Panel.presets),
                       DockPane(Panel.effectControls),
                       DockPane(Panel.project),
                     ]),
@@ -859,6 +865,7 @@ DockSplit presetLayout(WorkspacePreset preset) => switch (preset) {
                   DockPane(Panel.project),
                   DockPane(Panel.effectControls),
                   DockPane(Panel.effectsAndPresets),
+                  DockPane(Panel.presets),
                 ]),
                 DockPane(Panel.viewer),
                 DockTabs(
@@ -914,6 +921,7 @@ DockSplit presetLayout(WorkspacePreset preset) => switch (preset) {
                   DockPane(Panel.transcript),
                   DockPane(Panel.effectControls),
                   DockPane(Panel.effectsAndPresets),
+                  DockPane(Panel.presets),
                   DockPane(Panel.notes),
                 ]),
                 DockPane(Panel.viewer),
@@ -1025,15 +1033,16 @@ bool frontedOver(DockNode node, Panel panel, Panel behind) => switch (node) {
 
 /// The first tab group in visit order, or null when every panel sits alone.
 /// With [stacked], the first group drawn as a stack.
-DockTabs? _firstTabs(DockNode node, {bool stacked = false}) {
+DockTabs? _firstTabs(DockNode node, {bool stacked = false, Panel? containing}) {
   switch (node) {
     case DockPane():
       return null;
     case DockTabs():
+      if (containing != null && !node.children.any((p) => p.panel == containing)) return null;
       return !stacked || node.stacked ? node : null;
     case DockSplit(:final children):
       for (final child in children) {
-        final found = _firstTabs(child, stacked: stacked);
+        final found = _firstTabs(child, stacked: stacked, containing: containing);
         if (found != null) return found;
       }
       return null;
@@ -1166,7 +1175,7 @@ void movePanel(
   DockSplit root,
   PaneId dragged,
   PaneId target,
-  DropPosition pos,
+  DropPosition pos, {bool? afterTab}
 ) {
   if (dragged == target) return;
   final present = panesIn(root).toSet();
@@ -1191,16 +1200,17 @@ void movePanel(
   if (pos == DropPosition.stack) {
     final tile = loc.tile;
     if (tile is DockTabs) {
-      // A stack is read top to bottom, so a panel dropped on one lands under
-      // the panel it was dropped on. A tab group takes it at the end.
-      final at = tile.stacked
-          ? tile.children.indexWhere((c) => c.id == target) + 1
+      final at = afterTab != null
+          ? tile.children.indexWhere((c) => c.id == target) + (afterTab ? 1 : 0)
+          : tile.stacked ? tile.children.indexWhere((c) => c.id == target) + 1
           : tile.children.length;
       tile.children.insert(at, draggedPane);
       tile.front(at);
     } else {
       loc.split.children[loc.index] =
-          DockTabs([tile as DockPane, draggedPane], active: 1);
+          afterTab == false
+              ? DockTabs([draggedPane,tile as DockPane],active:0)
+              : DockTabs([tile as DockPane, draggedPane], active: 1);
     }
   } else {
     final axis = (pos == DropPosition.left || pos == DropPosition.right)
