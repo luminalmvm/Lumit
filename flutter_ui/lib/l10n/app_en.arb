@@ -24158,7 +24158,7 @@
   },
   "viewerPictureCutMark": "Cut",
   "@viewerPictureCutMark": {
-    "description": "Viewer, bottom right, a small mark in the warning colour: some of this frame was cut, or made smaller, because it was bigger than the Largest picture setting allows, or more than 16 layers cast shadows and the rest were left out. Its tooltip is viewerPictureCut, and clicking it opens that setting."
+    "description": "Viewer, bottom right, a small mark in the warning colour: some of this frame was cut, or made smaller, because it was bigger than the Largest picture setting allows. Its tooltip is viewerPictureCut, and clicking it opens that setting."
   },
   "viewerNearestFrameMark": "Nearest frame",
   "@viewerNearestFrameMark": {
@@ -25264,9 +25264,9 @@
   "@viewerGpuMismatch": {
     "description": "Shown in the middle of the Viewer, in place of the picture, on a Linux laptop with two graphics cards when the picture and the window have ended up on different cards and cannot be shared. 'NVIDIA Performance mode' and 'PRIME render offload' are the names the NVIDIA driver and Linux desktops use for the two fixes, so keep them recognisable."
   },
-  "viewerPictureCut": "Cut to the largest picture, or to 16 shadows",
+  "viewerPictureCut": "Cut to the largest picture",
   "@viewerPictureCut": {
-    "description": "Viewer, bottom right in the warning colour: some of this frame was cut, or made smaller, because it was bigger than the Largest picture setting allows, or more than 16 layers cast shadows and the rest were left out. Clicking it opens the Largest picture setting."
+    "description": "Viewer, bottom right in the warning colour: some of this frame was cut, or made smaller, because it was bigger than the Largest picture setting allows. Clicking it opens that setting."
   },
   "colourPickerWas": "Was",
   "@colourPickerWas": {

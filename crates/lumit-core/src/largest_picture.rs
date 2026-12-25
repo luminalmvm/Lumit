@@ -53,13 +53,6 @@ pub fn cuts() -> u64 {
     CUTS.load(Relaxed)
 }
 
-pub fn keep<T>(items: &mut Vec<T>, most: usize) {
-    if items.len() > most {
-        note_cut();
-        items.truncate(most);
-    }
-}
-
 #[must_use]
 pub fn fit(want: u32) -> u32 {
     let most = side();
@@ -78,18 +71,4 @@ pub fn room(want: u32, n: u32) -> u32 {
         return most;
     }
     want
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn leaving_some_out_marks_the_frame_cut() {
-        let mut casters: Vec<u32> = (0..17).collect();
-        let before = cuts();
-        keep(&mut casters, 16);
-        assert_eq!(casters.last(), Some(&15));
-        assert!(cuts() > before);
-    }
 }
