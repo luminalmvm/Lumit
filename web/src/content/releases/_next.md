@@ -30,6 +30,7 @@ section below, and when the release note is written the lines move into it.
 - With Depth of field on **Camera**, Physical particles take the iris of the camera's lens, and with **Composition camera** on they blur when the camera or their layer moves while the shutter is open.
 - Lens flare's modern lenses have a different coating on each element, so ghosts come in several colours, and the light's starburst follows the iris more closely.
 - Lens flare draws a large bright area as one smooth flare in that area's own shape, where a grid could show through it, and draws faster with only a few lights. A flare from a **Matte**, and Sprite flare's, also keeps its brightness as its light moves and in smaller previews, so existing flares can look brighter or dimmer.
+- Lens flare reads each lens's glass at its real width, where it was twice as wide, so ghosts change size and shape in existing projects. A lens you duplicate or import keeps the f-stop of the lens it came from.
 - Lens dirt lights its specks from the picture close by and gives each disc the colour of that light. With **Ignore camera lens** off, its discs also take the number of blades, roundness and rotation of the lens. Its look changes in existing projects.
 - Glass mirrors what lies around it in its rounded edge, so its edges look different.
 - Depth of field pro spreads its samples differently, so grain in a strong blur can move.
