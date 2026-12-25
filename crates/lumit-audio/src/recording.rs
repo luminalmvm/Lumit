@@ -1,5 +1,5 @@
 use std::fs::{File, OpenOptions};
-use std::io::{BufWriter, Seek, SeekFrom, Write};
+use std::io::{Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI16, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc};
@@ -295,8 +295,10 @@ fn capture(stream: cpal::Stream, input: &Input, wav: &mut Wav) -> Result<Take, C
             break;
         }
     }
-    wav.finish()?;
-    let frames = wav.bytes as usize / (usize::from(wav.channels) * 2);
+    if wav.finish().is_err() {
+        input.interrupted.store(true, Ordering::Release);
+    }
+    let frames = wav.frames();
     if frames == 0 {
         return Err(CaptureError::Empty);
     }
@@ -307,46 +309,71 @@ fn capture(stream: cpal::Stream, input: &Input, wav: &mut Wav) -> Result<Take, C
     })
 }
 
-struct Wav {
-    file: BufWriter<File>,
+struct Wav<F = File> {
+    file: F,
     channels: u16,
     rate: u32,
     bytes: u32,
+    told: u32,
 }
 
 impl Wav {
     fn new(path: &std::path::Path, channels: u16, rate: u32) -> std::io::Result<Self> {
-        let mut file = BufWriter::new(OpenOptions::new().write(true).create_new(true).open(path)?);
+        let file = OpenOptions::new().write(true).create_new(true).open(path)?;
+        Self::on(file, channels, rate)
+    }
+
+    fn finish(&mut self) -> std::io::Result<()> {
+        self.tell()?;
+        self.file.sync_all()
+    }
+}
+
+impl<F: Write + Seek> Wav<F> {
+    fn on(mut file: F, channels: u16, rate: u32) -> std::io::Result<Self> {
         file.write_all(&header(channels, rate, 0))?;
         Ok(Self {
             file,
             channels,
             rate,
             bytes: 0,
+            told: 0,
         })
     }
 
-    fn append(&mut self, data: &[u8]) -> Result<(), CaptureError> {
-        let bytes = self
-            .bytes
-            .checked_add(data.len() as u32)
-            .filter(|&size| size <= u32::MAX - 36)
-            .ok_or(CaptureError::File)?;
-        self.file.write_all(data).map_err(|_| CaptureError::File)?;
-        self.bytes = bytes;
+    fn frames(&self) -> usize {
+        self.bytes as usize / (usize::from(self.channels) * 2)
+    }
+
+    fn append(&mut self, mut data: &[u8]) -> std::io::Result<()> {
+        if data.len() as u64 + u64::from(self.bytes) > u64::from(u32::MAX - 36) {
+            return Err(std::io::ErrorKind::FileTooLarge.into());
+        }
+        while !data.is_empty() {
+            match self.file.write(data) {
+                Ok(0) => return Err(std::io::ErrorKind::WriteZero.into()),
+                Ok(count) => {
+                    self.bytes += count as u32;
+                    data = &data[count..];
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(error),
+            }
+        }
+        if self.bytes - self.told >= self.rate * u32::from(self.channels) * 2 {
+            self.tell()?;
+        }
         Ok(())
     }
 
-    fn finish(&mut self) -> Result<(), CaptureError> {
+    fn tell(&mut self) -> std::io::Result<()> {
+        let bytes = (self.frames() * usize::from(self.channels) * 2) as u32;
+        self.file.seek(SeekFrom::Start(0))?;
         self.file
-            .seek(SeekFrom::Start(0))
-            .and_then(|_| {
-                self.file
-                    .write_all(&header(self.channels, self.rate, self.bytes))
-            })
-            .and_then(|_| self.file.flush())
-            .and_then(|_| self.file.get_ref().sync_all())
-            .map_err(|_| CaptureError::File)
+            .write_all(&header(self.channels, self.rate, bytes))?;
+        self.file.seek(SeekFrom::End(0))?;
+        self.told = self.bytes;
+        Ok(())
     }
 }
 
@@ -393,6 +420,63 @@ mod tests {
         drop(wav);
         let audio = lumit_media::audio::decode_all(&path, 48_000)?;
         assert_eq!(audio.frames(), 5);
+        Ok(())
+    }
+
+    struct Full {
+        file: File,
+        room: usize,
+    }
+
+    impl Write for Full {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            let at = self.file.stream_position()? as usize;
+            let room = self.room.saturating_sub(at).min(data.len());
+            if room == 0 {
+                return Err(std::io::ErrorKind::StorageFull.into());
+            }
+            self.file.write(&data[..room])
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            self.file.flush()
+        }
+    }
+
+    impl Seek for Full {
+        fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+            self.file.seek(to)
+        }
+    }
+
+    #[test]
+    fn a_take_plays_as_far_as_the_disk_or_a_crash_let_it() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let scratch = Scratch::new("recording-cut-short");
+        let path = scratch.0.join("full.wav");
+        let file = Full {
+            file: File::create(&path)?,
+            room: 44 + 4 * 700 + 3,
+        };
+        let mut wav = Wav::on(file, 2, 48_000)?;
+        let block = [1u8; 4 * 512];
+        wav.append(&block)?;
+        assert!(wav.append(&block).is_err());
+        assert_eq!(wav.frames(), 700);
+        wav.tell()?;
+        drop(wav);
+        assert_eq!(lumit_media::audio::decode_all(&path, 48_000)?.frames(), 700);
+
+        let path = scratch.0.join("crash.wav");
+        let mut wav = Wav::new(&path, 1, 8_000)?;
+        for _ in 0..5 {
+            wav.append(&[1u8; 2 * 4_096])?;
+        }
+        drop(wav);
+        assert_eq!(
+            lumit_media::audio::decode_all(&path, 8_000)?.frames(),
+            4 * 4_096
+        );
         Ok(())
     }
 }
