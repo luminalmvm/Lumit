@@ -85,7 +85,8 @@ flutter analyze
   package name.
 - `flutter run` builds the Rust side itself. A Rust change needs `q` and a fresh run.
 - The dev profile optimises (`opt-level` 1, deps 2, hot crates 3), so a
-  debugger steps unevenly. Use the tests.
+  debugger steps unevenly. Use the tests. It also keeps line numbers only. To see variables
+  in a debugger, set `CARGO_PROFILE_DEV_DEBUG=full` before you build.
 
 ### Short test runs and disk space
 

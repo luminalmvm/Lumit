@@ -45,6 +45,7 @@ arrayvec = "0.7"
 bitflags = { version = "2", features = ["serde", "std"] }
 bytemuck = { version = "1", features = ["aarch64_simd", "extern_crate_alloc", "min_const_generics", "wasm_simd"] }
 either = { version = "1", features = ["use_std"] }
+getrandom = { version = "0.3", features = ["std"] }
 half = { version = "2", features = ["bytemuck"] }
 hashbrown = { version = "0.17", features = ["raw-entry"] }
 libc = { version = "0.2", features = ["extra_traits"] }

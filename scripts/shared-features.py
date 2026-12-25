@@ -16,14 +16,16 @@ PACKAGES = [
     "lumit-media", "lumit-ofx", "lumit-project", "lumit-render", "lumit-script", "lumit-share",
     "lumit-text", "lumit-track",
 ]
+WITH_CORE_TESTS = ["lumit-core", "--workspace"]
 
 
 def under_core(package):
     """Each dependency below lumit-core, with every set of features it is built with."""
+    which = [package] if package.startswith("-") else ["-p", package]
     out = subprocess.run(
-        ["cargo", "tree", "--locked", "-p", package, "-e", "normal,build,dev", "--no-dedupe",
+        ["cargo", "tree", "--locked", *which, "-e", "normal,build,dev", "--no-dedupe",
          "--prefix", "depth", "-f", " {p}|{f}"],
-        check=True, capture_output=True, text=True,
+        check=True, stdout=subprocess.PIPE, text=True,
     ).stdout
     found, core = collections.defaultdict(set), None
     for line in out.splitlines():
@@ -43,6 +45,10 @@ def under_core(package):
 def main():
     os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
     found = {package: under_core(package) for package in PACKAGES}
+    shipped = set().union(*found.values())
+    for package in WITH_CORE_TESTS:
+        built = under_core(package)
+        found[package] = collections.defaultdict(set, {name: built[name] for name in shipped})
     differ = []
     for name in sorted(set().union(*found.values())):
         ways = {frozenset(built[name]) for built in found.values()}

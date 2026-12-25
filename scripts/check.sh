@@ -30,22 +30,23 @@ run() { echo "> $*"; "$@"; }
 
 if [ "$tests" = changed ] && [ ${#crates[@]} -eq 0 ]; then
   if base="$(git merge-base HEAD origin/main origin/nightly 2> /dev/null)"; then
-    changed="$(git -c core.quotePath=false diff --name-only "$base"
+    changed="$(git -c core.quotePath=false diff --no-renames --name-only "$base"
       git -c core.quotePath=false ls-files --others --exclude-standard)"
-    if python3 -c '
+    shared="$(python3 -c '
 import sys
 sys.path.insert(0, "scripts/ci")
 from plan import ENGINE
 paths = sys.stdin.read().splitlines()
-sys.exit(not any(p and p in ENGINE and not p.startswith("crates/") for p in paths))
-' <<< "$changed"; then
+print(any(p and p in ENGINE and not p.startswith("crates/") for p in paths))
+' <<< "$changed")"
+    if [ "$shared" = True ]; then
       tests=all
     else
       while read -r folder; do
         if [ -f "$folder/Cargo.toml" ]; then
           crates+=(-p "$(sed -n 's/^name = "\(.*\)"/\1/p' "$folder/Cargo.toml" | head -1)")
         fi
-      done < <(sed -nE 's|^(crates/[^/]+)/.*|\1|p' <<< "$changed" | sort -u)
+      done < <(sed -nE -e 's|^crates/lumit-fx-macros/.*|crates/lumit-core|p' -e 's|^(crates/[^/]+)/.*|\1|p' <<< "$changed" | sort -u)
     fi
   else
     echo "No origin/main and origin/nightly to compare with, so this tests everything."
@@ -55,6 +56,7 @@ fi
 
 run python3 scripts/comments.py check
 if [ -n "$fix" ]; then run cargo fmt --all; else run cargo fmt --all --check; fi
+run python3 scripts/shared-features.py
 run cargo clippy --workspace --all-targets -- -D warnings
 if [ "$tests" = all ]; then
   run cargo test --workspace
