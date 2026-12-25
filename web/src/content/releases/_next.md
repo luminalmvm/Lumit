@@ -89,5 +89,22 @@ section below, and when the release note is written the lines move into it.
 - Normal maps are lit the right way up on 3D text, solid shapes and 3D models whose files carry no tangents, where bumps looked like dents. If you flipped a map to make up for that, flip it back.
 - Colorama keeps red and blue the right way round when it changes only the hue, lightness or saturation, where it swapped them.
 - A node graph on a layer or group holds and blurs its video with Posterize time and Accumulation motion blur above it, as the layer's own does.
+- Posterize time in a nested composition holds its video when Accumulation motion blur is above that composition, where the video smeared as if it played on. A node graph on a layer with its own Posterize time shows the right frame under those effects too.
+- Duplicating a folder that holds a composition from your template library makes an ordinary copy, where saving the copy could replace your template.
+- Scribble's lines waver evenly to both sides, where they leaned to one.
+- Water drop starts with its first drop, where rings from an earlier one could show.
+- Glass and other effects that use what's behind their layer follow lines drawn along its masks, such as Stroke's, where they left them out.
+- Particulate's electric arcs show in full with **In scene** on, where the part beyond their own layer was cut off.
+- Scene pass set to **Normal** gives a mirrored Model layer's surface detail the right way round, where it was flipped along one axis.
+- One line of text over 512 px with **Kerning** off is no longer cut off at the top and right.
+- A look that a colour config describes only in reverse is applied the right way round.
+- A Delay or Reverb keyed upwards rings out after its clip ends in a Sequence layer or a nested composition, where it stopped short.
+- Changing a setting that alters an audio plugin's delay, such as lookahead, keeps the preview in step with the picture, where the sound drifted until the project was opened again.
+- In a project kept online, an edit too large to share now says it was dropped and keeps your copy, where it vanished without a word.
+- A VST3 effect is found when a project moves between Windows and a Mac or Linux.
+- Slow motion and Motion blur follow dark parts of an EXR clip, where they saw no movement and slow motion only faded between frames.
+- Tracking and Stabilise see the dark parts of an EXR clip, where they came down to a few shades. Track the clip again to pick it up.
+- A camera solve reads a wide pan or tilt the same in every direction, where a large turn one way could come out wrong. On a long lens a few degrees was enough. Solve the shot again to pick it up.
+- Sound in a WebM with Opus, or an MKV with Opus or AC-3, starts exactly in step with the picture, where it played 5 to 7 milliseconds early.
 - 3D models made in centimetres, as Mixamo and Maya save them, are shaded smoothly, where they looked faceted. A grey bump picture on an OBJ or FBX model is read as height, where it shaded black. A Mixamo character starts on a take that moves.
 - The long tails and thick outlines of script letters are drawn whole, where they were cut off at the layer's edge. A pasted tab is a space, where it drew an empty box.

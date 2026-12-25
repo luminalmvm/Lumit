@@ -514,7 +514,15 @@ fn depth_of_field_on_the_part_that_is_seen_is_the_same_picture() {
     let mut masked = at(60.0, (10.0, 10.0));
     let hole = lumit_core::mask::Mask::ellipse(450.0, 300.0, 120.0, 90.0);
     masked.masks.push(hole);
+    let turned = |by: f64| {
+        let mut wall = at(120.0, (0.0, by));
+        wall.transform.position_x = Property::fixed(0.0);
+        wall.transform.scale_y = Property::fixed(300.0);
+        vec![wall]
+    };
     let cases = [
+        ("turned", turned(30.0), 1.0, true),
+        ("turned the other way", turned(-30.0), 1.0, true),
         ("large", vec![at(60.0, (0.0, 0.0))], 1.0, true),
         ("past the eye", vec![at(0.0, (-80.0, 0.0))], 1.0, false),
         ("masked", vec![masked], 1.0, true),

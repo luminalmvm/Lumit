@@ -87,6 +87,23 @@ fn a_config_that_loads_is_usable_and_offers_its_vocabulary() {
     assert_eq!(displays[0].0, "sRGB");
     assert_eq!(displays[0].1, vec!["Standard".to_string()]);
 
+    let listed = "displays:
+  Hidden:
+    - !<View> {name: Standard, colorspace: out_srgb}
+  sRGB:
+    - !<View> {name: Raw, colorspace: lin}";
+    let some = GOOD.replace("displays:\n  sRGB:", listed);
+    let some = format!("{some}\nactive_displays: [sRGB]\nactive_views: [Standard]\n");
+    std::fs::write(&path, some).unwrap();
+    let mut state = ColourState::default();
+    state.sync(&doc_naming(&path));
+    let hiding = state.loaded().unwrap();
+    assert!(hiding.usable(), "{:?}", hiding.problem);
+    assert_eq!(hiding.vocabulary().1, displays);
+    assert!(hiding
+        .artefact(&Edge::DisplayView("Hidden".into(), "Standard".into()))
+        .is_some());
+
     assert!(loaded
         .artefact(&Edge::Input("srgb_texture".into()))
         .is_some());

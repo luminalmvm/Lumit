@@ -192,7 +192,8 @@ fn fs_model(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<
         }
         t = safe_unit(t - n * dot(n, t));
         if (any(t != vec3<f32>(0.0))) {
-            let b = cross(n, t) * select(1.0, -1.0, w < 0.0);
+            let b = cross(n, t) * select(1.0, -1.0, w < 0.0)
+                * select(1.0, -1.0, draw.normal0.w > 0.5);
             let s = mat.params.z;
             n = safe_unit(t * mapped.x * s + b * mapped.y * s + n * mapped.z);
         }

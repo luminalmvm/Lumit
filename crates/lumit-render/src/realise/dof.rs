@@ -242,7 +242,20 @@ pub(super) fn dof_blur(
         crate::build::raster_scale::part_of((w, h), &sides).map(|[x0, y0, x1, y1]| {
             let low = |v: f64| (v - SAMPLED).max(0.0) as u32;
             let high = |v: f64, n: f64| (v + SAMPLED).ceil().min(n) as u32;
-            ([low(x0), low(y0), high(x1, w), high(y1, h)], widest(y))
+            let part @ [left, top, right, bottom] = [low(x0), low(y0), high(x1, w), high(y1, h)];
+            let radius = |(u, v): (u32, u32)| {
+                let c = corner + x * u as f32 + y * v as f32;
+                if c.z > 0.0 {
+                    texels(c, y)
+                } else {
+                    DOF_REACH
+                }
+            };
+            let furthest = [(left, top), (right, top), (left, bottom), (right, bottom)]
+                .map(radius)
+                .into_iter()
+                .fold(0.0, f32::max);
+            (part, furthest.min(DOF_REACH).ceil() as u32)
         })
     } else {
         None

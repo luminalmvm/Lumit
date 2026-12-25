@@ -2408,7 +2408,11 @@ impl Inner {
                 // Too large for the server ever to take, so it can never be
                 // shared, and every edit made after it would wait behind
                 // it. It is taken back.
+                let before = self.store.snapshot();
+                let dropped = crate::local::dropped(&[edits.remove(0).1], &before);
                 let _ = self.store.reject(id);
+                kept::keep_before(&before, 1, &dropped);
+                (self.events)(Event::Dropped(dropped));
                 return None;
             }
             edits.truncate(edits.len() / 2);
@@ -5414,6 +5418,20 @@ mod tests {
         settled(&[&a, &b]);
         assert_eq!(name_of(&a.1, x).as_deref(), Some("made while away"));
         assert_eq!(told(), 1);
+    }
+
+    #[test]
+    fn an_edit_too_large_to_share_is_said_to_be_dropped() {
+        let (events, heard) = hearing();
+        let (a, items) = host(1, events);
+        settled(&[&a]);
+        rename(&a.1, items[0], &"a".repeat(BATCH_PLAIN));
+        until("the person is told", || {
+            let one = |event: &Event| matches!(event, Event::Dropped(what) if what.len() == 1);
+            heard.lock().iter().any(one)
+        });
+        assert_eq!(name_of(&a.1, items[0]).unwrap(), "solid 0");
+        assert_eq!(kept::before_returns(a.1.snapshot().id).len(), 1);
     }
 
     /// A batch too big for the socket is stored whole by a call of its own,

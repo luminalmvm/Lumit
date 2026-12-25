@@ -674,7 +674,10 @@ pub(crate) fn draw_with(
                     [at - half, at + half]
                 };
                 let frame = [at, at + fd * speed];
-                let arcs = arcs::lay(ctx, pipes, sum, &camera, &light, &s, shutter, frame)?;
+                let arcs = {
+                    let drawn = (&camera, &light, occluder);
+                    arcs::lay(ctx, pipes, sum, drawn, &s, shutter, frame)?
+                };
                 let lit = floor::Lit {
                     state: lumit_gpu::fx::phys_floor::FloorState {
                         look: look.bytes(),
