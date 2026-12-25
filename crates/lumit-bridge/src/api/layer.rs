@@ -1221,9 +1221,7 @@ pub(crate) fn clip_source_duration(
             }
             #[cfg(feature = "media")]
             {
-                // The answer already held, not a fresh look at the disk: this
-                // runs for every clip of the comp each time the read model is
-                // built.
+                // The answer already held, not a fresh look at the disk.
                 let probed = crate::probe::held_or_probed(&_path)?;
                 // The only sanctioned route back from the container's
                 // floating-point duration is an explicit grid
@@ -1248,7 +1246,7 @@ fn bridge_clip(
     clip: &lumit_core::sequence::Clip,
 ) -> BridgeClip {
     use lumit_core::time::CompTime;
-    let source_duration = clip_source_duration(state, doc, clip.source);
+    let source_duration = crate::probe::drawn_length(state, doc, clip.source);
     // A clip's `place_*` are in layer time; every frame below carries the
     // layer's own zero already added.
     let at = |t: lumit_core::time::Rational| {

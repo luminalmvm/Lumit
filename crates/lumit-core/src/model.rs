@@ -19,6 +19,7 @@ pub mod parent_placement;
 mod places;
 mod seed;
 mod speed;
+mod used;
 
 /// Linear-light RGBA (docs/10-FILE-FORMAT.md §1.1).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -3638,10 +3639,6 @@ pub(crate) fn applies_graph(inst: &EffectInstance, id: Uuid) -> bool {
         && crate::fx::effects::node_graph::comp_of(inst) == Some(id)
 }
 
-fn effects_apply_graph(effects: &[EffectInstance], id: Uuid) -> bool {
-    effects.iter().any(|e| applies_graph(e, id))
-}
-
 fn collect_graph_effect_footage(
     doc: &Document,
     effects: &[EffectInstance],
@@ -3697,50 +3694,14 @@ pub struct CompLink {
 /// graph is placed by the effect that applies it as much as by a layer, so
 /// this asks every list and a graph cannot under-report.
 pub(crate) fn comp_places(comp: &Composition, id: Uuid) -> bool {
-    comp.layers
-        .iter()
-        .any(|l| layer_names_item(l, id) || effects_apply_graph(&l.effects, id))
-        || comp
-            .groups
-            .iter()
-            .any(|g| effects_apply_graph(&g.effects, id))
-        || comp.graph.as_ref().is_some_and(|g| {
-            g.read_names_item(id)
-                || g.nodes.iter().any(|n| {
-                    matches!(n, crate::comp_graph::GraphNode::Fx(inst)
-                        if applies_graph(inst, id))
-                })
-        })
-        || comp
-            .effects()
-            .flat_map(pictures)
-            .any(|(_, item)| item == id)
+    used::placed(comp).any(|item| item == id)
 }
 
 /// Whether `layer` names project item `id` as its source — one layer's
 /// contribution to [`Document::item_is_used`].
-///
-/// Written as an exhaustive match so a new [`LayerKind`] cannot quietly place
-/// an item the `in use` badge then fails to notice: the compiler asks.
 #[must_use]
 pub(crate) fn layer_names_item(layer: &Layer, id: Uuid) -> bool {
-    match &layer.kind {
-        LayerKind::Footage { item } | LayerKind::Model { item, .. } => *item == id,
-        LayerKind::Solid { def } => *def == id,
-        LayerKind::Precomp { comp } => *comp == id,
-        LayerKind::Sequence { clips } => clips.iter().flat_map(|c| c.sources()).any(|s| match s {
-            crate::sequence::ClipSource::Footage(item) => item == id,
-            crate::sequence::ClipSource::Comp(comp) => comp == id,
-            crate::sequence::ClipSource::Solid(def) => def == id,
-        }),
-        LayerKind::Text { .. }
-        | LayerKind::Shape { .. }
-        | LayerKind::Camera { .. }
-        | LayerKind::Light { .. }
-        | LayerKind::Mesh { .. }
-        | LayerKind::Adjustment
-        | LayerKind::Null => false,
-    }
+    used::named(layer).any(|item| item == id)
 }
 
 // Footage is the large one, and boxing it would touch every place an item is
