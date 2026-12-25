@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 
@@ -16,13 +17,31 @@ void main() {
         value: value,
         interpIn: const BridgeSideInterp.linear(),
         interpOut: const BridgeSideInterp.linear());
-    final shot = project.newComposition(name: 'Shot');
+    CompositionReference small(String name) {
+      final comp = project.newComposition(name: name);
+      final was = comp.getSettings();
+      comp.setSettings(
+          settings: BridgeCompSettings(
+              name: name,
+              width: 320,
+              height: 180,
+              fpsNum: was.fpsNum,
+              fpsDen: was.fpsDen,
+              duration: const BridgeRational(num: 1, den: 1),
+              background: was.background,
+              shutterAngle: was.shutterAngle,
+              motionBlurSamples: was.motionBlurSamples,
+              motionBlurLimit: was.motionBlurLimit));
+      return comp;
+    }
+
+    final shot = small('Shot');
     shot.addTextLayer().setTransforms(props: [
       BridgeTransformProp.rotation
     ], values: [
       BridgeScalar.keyframed([key(0, 0), key(1, 90)])
     ]);
-    final comp = project.newComposition(name: 'Comp');
+    final comp = small('Comp');
     comp.addPrecompLayer(comp: shot).addEffect(name: 'stabilise');
 
     Future<List<int>> frame() async => (await tester
