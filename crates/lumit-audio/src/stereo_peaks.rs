@@ -38,7 +38,9 @@ pub fn load_or_build_channels(
                 .ok()
                 .and_then(|bytes| PeakPyramid::from_bytes(&bytes, fp, sample_rate))
         };
-        if let (Some(left), Some(right)) = (read("l"), read("r")) {
+        if let (Some(mut left), Some(mut right)) = (read("l"), read("r")) {
+            left.source = Some((sound.clone(), |f| f[0]));
+            right.source = Some((sound.clone(), |f| f[1]));
             return Some([left, right]);
         }
         // A mono sound leaves a marker naming the file as it was, so the next
@@ -99,4 +101,32 @@ pub fn load_or_build_channels(
         }
     }
     Some(pyramids)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::peaks::Band;
+
+    #[test]
+    fn a_side_read_back_from_its_file_still_draws_its_own_samples() {
+        const RATE: u32 = 8_000;
+        let dir = crate::stream::tests::Scratch::new("sides");
+        let path = crate::stream::tests::ramp_wav(&dir.0, "ramp.wav", RATE, 2);
+        let sound = SoundSource::file(path);
+        let built = load_or_build_channels(&sound, RATE, Some(&dir.0)).unwrap();
+        let read = load_or_build_channels(&sound, RATE, Some(&dir.0)).unwrap();
+        for (built, read) in built.iter().zip(&read) {
+            for n in 0..50 {
+                let from = 1.0 + f64::from(n * 4) / f64::from(RATE);
+                let to = from + 4.0 / f64::from(RATE);
+                let (a, b) = (
+                    built.window(Band::Full, from, to),
+                    read.window(Band::Full, from, to),
+                );
+                assert_eq!((a.min, a.max), (b.min, b.max), "{n}");
+            }
+        }
+    }
 }

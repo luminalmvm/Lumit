@@ -1477,19 +1477,7 @@ pub fn run_ops(
                 .choice(lumit_core::fx::effects::roto_brush::MODE_ID, 0)
                 == 1;
             tex = if view == 1 {
-                fx.set_matte(
-                    ctx,
-                    &plane,
-                    w,
-                    h,
-                    None,
-                    &lumit_gpu::fx::utility::SetMatteOp {
-                        channel: 0,
-                        combine: false,
-                        invert,
-                        mix: 1.0,
-                    },
-                )
+                fx.matte_prepare(ctx, &plane, w, h, 0, invert)
             } else {
                 fx.set_matte(
                     ctx,

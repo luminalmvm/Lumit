@@ -248,6 +248,7 @@ impl BrokerConfig {
 #[derive(Clone)]
 struct InstanceRecord {
     bring: Bring,
+    restart: bool,
 }
 
 pub struct Created {
@@ -523,6 +524,7 @@ impl Broker {
         let instance = handle.bits();
         let record = InstanceRecord {
             bring: bring.clone(),
+            restart: false,
         };
         let message = HostMessage::CreateInstance { instance, bring };
         let load = describe_deadline(&self.config.quirks);
@@ -582,13 +584,23 @@ impl Broker {
         };
         let deadline = self.config.quirks.block_deadline(margin);
         match self.action(&message, deadline) {
-            Ok(BrokerMessage::Processed { slot }) => match self.ring.read_block(slot, output) {
-                Ok(_) => Ok(()),
-                Err(error) => Err(error.to_string()),
-            },
+            Ok(BrokerMessage::Processed { slot, restart }) => {
+                if let Some(record) = self.instances.get_mut(&instance) {
+                    record.restart = restart;
+                }
+                match self.ring.read_block(slot, output) {
+                    Ok(_) => Ok(()),
+                    Err(error) => Err(error.to_string()),
+                }
+            }
             Ok(_) => Err("the broker answered out of turn".to_owned()),
             Err(fault) => Err(fault.sentence()),
         }
+    }
+
+    #[must_use]
+    pub fn wants_restart(&self, instance: InstanceId) -> bool {
+        self.instances.get(&instance).is_some_and(|r| r.restart)
     }
 
     pub fn save(&mut self, instance: InstanceId) -> Result<Vec<u8>, BrokerError> {

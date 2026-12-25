@@ -293,6 +293,22 @@ fn an_evicted_frame_comes_back_down_and_can_go_back_up() {
         !came_down.contains(&first),
         "a promoted frame is not read back a second time"
     );
+
+    r.set_frame_texture_budget(4 * (8 * 8 * 4 + 64));
+    r.upload_frame_texture(demoted[0].promotion())
+        .expect("held on the card and below");
+    if let Some(comp) = doc.comp_mut(comp_id) {
+        comp.layers[0].transform.opacity = lumit_core::anim::Property::fixed(50.0);
+    }
+    let doc = std::sync::Arc::new(doc);
+    let newest = r.frame_key(&doc, comp_id, 0, q).expect("nameable");
+    r.render_prepared(&doc, comp_id, 0, q, false, true)
+        .expect("a fourth picture beside it");
+    let parked = |key: u128| key != first && key != newest;
+    assert!(
+        r.start_backup(&parked),
+        "a frame already held below doesn't stop the next one being copied"
+    );
 }
 
 /// **A parameter the music drives is the same number in both renders** -
