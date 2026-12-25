@@ -99,7 +99,8 @@ fn by_itself(
         return;
     };
     let mut own = clip.clone();
-    if matches!(stack_split(doc, stack), Some((_, Follow::Neighbours))) {
+    let follow = stack_split(doc, stack).map(|(_, follow)| follow);
+    if matches!(follow, Some(Follow::Neighbours | Follow::Hold)) {
         let joined = super::joined_ends(clips, clip);
         for (fade, joined) in [&mut own.fade_in, &mut own.fade_out]
             .into_iter()

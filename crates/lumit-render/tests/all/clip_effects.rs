@@ -585,12 +585,14 @@ fn a_time_effect_on_a_clip_reads_that_clip_alone_from_its_own_start() {
         ("time_loop", None),
         ("echo", None),
         ("motion_blur", None),
+        ("posterize_time", None),
     ] {
         let mut effect = lumit_core::fx::builtins::instantiate(name).unwrap();
         for p in &mut effect.params {
             match (p.id.as_str(), speed) {
                 ("speed", Some(v)) => p.value = EffectValue::Float(Property::fixed(v)),
                 ("duration", _) => p.value = EffectValue::Float(Property::fixed(0.25)),
+                ("rate", _) => p.value = EffectValue::Float(Property::fixed(2.5)),
                 _ => {}
             }
         }
@@ -601,7 +603,10 @@ fn a_time_effect_on_a_clip_reads_that_clip_alone_from_its_own_start() {
         };
         let mut before = Vec::new();
         for frame in [0, 20, 40, 59] {
-            let first = shown(vec![worn(0)], frame);
+            let first = match name {
+                "posterize_time" => shown(vec![worn(1)], frame + 60),
+                _ => shown(vec![worn(0)], frame),
+            };
             let later = shown(vec![clip(still, 0), worn(1)], frame + 60);
             let apart = first.iter().zip(&later).map(|(a, b)| a.abs_diff(*b)).max();
             assert!(apart <= Some(1), "{name} at {speed:?}, frame {frame}");
