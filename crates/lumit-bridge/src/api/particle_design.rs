@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use flutter_rust_bridge::frb;
-use lumit_core::anim::{Animation, Property};
+use lumit_core::anim::Property;
 use lumit_core::fx::effects::particulate::design;
 use lumit_core::model::{Document, EffectInstance, EffectValue, LinearColour};
 use lumit_eval::epoch::{Epoch, EpochToken};
