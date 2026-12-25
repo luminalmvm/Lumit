@@ -338,8 +338,18 @@ would clash in one panel swap keys.
   while playing, not to export, and is kept for this machine.
 - **Normalise to**, −24 to 0 dB, −1 by default. Where **Normalise** puts a sound's loudest
   sample.
-- **Scrub when dragging the playhead**: a plain drag on a ruler plays the sound as
-  [scrubbing](/use/audio/#scrubbing) does with `Ctrl`. Off by default.
+- **Scrub when dragging the playhead** lets you hear [short snippets](/use/audio/#scrubbing)
+  while dragging the ruler or moving the playhead with `C`. Off by default.
+- **Shuttle speeds** selects the speeds above 1× for `J` and `L`. Pick any combination
+  of 2× through 8×, 16× and 32×. Normal speed is always available.
+- **Shuttle step** sets how much `Shift+J` and `Shift+L` change the current speed
+  in either direction. The default is 0.5×. Fine steps can land between the selected
+  speeds and reach up to 32×.
+- **Shuttle audio** controls sound during `J` and `L` playback. **Speech** is the default.
+  It matches and overlaps sections of the waveform to keep voices at their usual pitch.
+  **Spectral (music)** preserves pitch by processing the frequencies in the mix.
+  **VariSpeed (tape)** changes pitch with speed. The choice applies in both directions
+  and leaves ordinary playback and scrubbing alone.
 - **Touch return**, 0 to 2000 ms, 250 by default. How long a control let go in
   [Touch or Trim](/use/mixing/#automation) takes to glide back to its keys.
 
@@ -354,7 +364,7 @@ The copies go in an `autosaves/` folder beside the project. See
 
 ## Export
 
-What the export dialogue opens on.
+What the Export page opens on.
 
 <Shot file="settings-export.webp" caption="The Export page."/>
 
@@ -484,7 +494,7 @@ Some settings stay on this computer and are not synced. They are listed under
 :::note[Not built yet]
 **Audio plugins** manages the folders and installed effects for [CLAP and VST3](/use/audio-plugins/).
 For [OpenFX plugins](/use/plugins/), switching one off is a command
-on its row in the Effects & presets panel.
+on its row in the Effects panel.
 :::
 
 ## In the browser

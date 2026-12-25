@@ -12,6 +12,13 @@ applying in that order.
 
 <Shot file="effect-menu.png" caption="The Effect menu." eager/>
 
+Saved effects carry the size of the picture where you created them. When you
+apply a preset to another size, points such as Transform’s Anchor and Position,
+Radial blur’s centre and Corner pin’s corners keep their relative positions.
+Their keyframes follow the same rule. Scale stays in percent and distances such
+as a blur radius keep their pixel values. Older presets with no size keep their
+pixel coordinates.
+
 ## Apply an effect
 
 1. Select a layer.
@@ -24,7 +31,7 @@ An effect is also applied from:
 - **Add effect** in the header of [Effect controls](/panels/effect-controls/), which lists
   the same categories.
 - The [Effects console](/use/fx-console/), `Ctrl+Space`.
-- [Effects & presets](/panels/effects-presets/), by a double-click, or by a drag onto a
+- [Effects](/panels/effects-presets/), by a double-click, or by a drag onto a
   layer in the Timeline, onto Effect controls, onto a clip in the NLE timeline or onto the
   [node graph](/use/nodes/).
 - The command palette, where every effect is a row.
@@ -56,7 +63,7 @@ read by [expressions](/use/expressions/).
 
 | Applied from | Goes on |
 | --- | --- |
-| The Effect menu, a layer's right-click menu, the command palette, a double-click in Effects & presets | Every selected layer, as one undo step. |
+| The Effect menu, a layer's right-click menu, the command palette, a double-click in Effects | Every selected layer, as one undo step. |
 | The Effects console | The primary layer. |
 | **Add effect** in Effect controls | The layer the panel is showing. |
 | A drag | The layer or clip it is dropped on. |

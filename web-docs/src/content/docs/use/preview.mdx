@@ -9,13 +9,6 @@ import Shot from "../../../components/Shot.astro";
 
 **Preview** is playback inside Lumit.
 
-During composition playback, look for the FPS badge in the upper-right corner of the
-active Viewer. On Windows and Linux it measures the latest gap between new pictures. If the next
-picture is late, the rate falls as the wait grows. The peak shows the longest
-gap in the last two seconds, in milliseconds, so a brief hitch stays visible
-after playback recovers. On macOS, the badge shows the rate over the last
-second. The badge disappears when playback stops.
-
 <Shot file="cache-bar.png" caption="The cache bar filling above the Timeline." eager/>
 
 ## Play
@@ -23,9 +16,28 @@ second. The badge disappears when playback stops.
 Press play, or `space` by default. The playhead will begin moving and the Viewer will update.
 `K` stops playback.
 
-`L` plays forwards and `J` plays backwards. Each further press doubles the speed, up to
-eight times, and a press the other way steps back down. Up to four times, forwards or
-backwards, the sound plays at that speed and its pitch follows. At eight times it is silent.
+Press `L` to play forwards or `J` to play backwards. Press the same key again to
+reach the next selected speed. The defaults are 1×, 2×, 4×, 8×, 16× and 32×.
+Press the opposite key to slow down one step at a time, then stop. `K` stops immediately.
+
+Hold `Shift` with `J` or `L` to adjust the same playback speed in smaller steps.
+With the default 0.5× step, press `L` twice for 2×, then `Shift+L` for 2.5×.
+Press `L` again for 4× or `Shift+J` to go back to 2×. Both pairs start at 1×
+from a stop and slow to 1× before stopping.
+
+The timeline shows the speed beside the timecode while playing. A minus sign means
+backwards. In **Settings ▸ Audio ▸ Playback**, choose the speeds, fine step and how the
+shuttle sounds. **Speech** keeps voices at their original pitch. **Spectral (music)**
+keeps musical pitch. **VariSpeed (tape)** raises the pitch as you speed up. All three
+play continuously. Backwards playback reverses the sound too. Lumit applies clip, audio track and bus
+effects before changing the speed or reversing the mix. At higher speeds, demanding
+plug-ins can fall behind. Use 1× forwards to judge long echoes and reverb tails.
+
+During playback the Viewer bar compares the average over the last second with the target. For example, **48 / 60 fps**
+means the Viewer is showing about 48 frames a second on a 60 fps composition.
+The reading turns amber when it falls more than 3% behind. Hover to see the decimal
+rate and, on Windows and Linux, the longest frame gap in the last two seconds. Shuttling
+at 2× steps through twice as much material at the same target frame rate.
 
 Playback starts at the playhead and runs to the end of the **work area**, which is the
 whole composition until it is narrowed. Started from past the work area's end, it plays on

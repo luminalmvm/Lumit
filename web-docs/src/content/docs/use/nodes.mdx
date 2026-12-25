@@ -97,7 +97,7 @@ three switches, **Frame selected** and **Frame all**.
 - A **primary drag on empty canvas** selects nodes as the box touches them. Drag back to
   leave nodes out or press `Esc` to cancel. With `Shift` or `Ctrl` held it adds to the selection. Click replaces the
   selection, `Ctrl`-click toggles one, `Shift`-click adds, and `Ctrl+A` selects everything.
-- **Dragging an effect** from [Effects & presets](/panels/effects-presets/) onto the canvas
+- **Dragging an effect** from [Effects](/panels/effects-presets/) onto the canvas
   adds it: an effect joins the stack, a driver lands where it is let go.
 - A **right-click on empty canvas** opens the canvas menu: **Add node…**, **Paste**,
   **Select all**, **Frame selected**, **Frame all**, **Add note**, **Group**,
@@ -162,6 +162,10 @@ Right-click a socket for **Disconnect** and the twirl's two names. Right-click a
 **Add reroute** and **Delete**.
 
 ## Groups
+
+Saved groups appear under **Nodes** in [Presets](/use/presets/). Drop a layer group
+of nodes on a layer’s graph or a node graph group on a node graph. Each placement
+is a separate copy. To keep a live reference to a project graph, drag it from Project.
 
 A **group** is a named, coloured frame behind some boxes. It follows them as they move, and
 a group can sit inside another.
@@ -266,7 +270,7 @@ The [Siceliot](/effects/#siceliot) drivers give each copy
 
 Add one from the effect console, `ctrl+space`, where they are grouped under **Controls**
 and **Siceliot**, and wire its output to a parameter's socket. A driver chosen from the
-**Drivers** menu, the **Effect** menu or [Effects & presets](/panels/effects-presets/)
+**Drivers** menu, the **Effect** menu or [Effects](/panels/effects-presets/)
 lands on the graph too, unwired. With a wire in hand the console lists only the drivers
 that wire can join.
 
@@ -382,7 +386,7 @@ effects, the [Roto brush](/effects/utility/roto-brush/),
 <Shot file="nodes-workspace.png" caption="The Nodes workspace: the graph across most of the window, a small Viewer and the Node panel down the right." />
 
 The **Nodes** workspace puts the node graph across most of the window, with the Timeline
-beneath it, and a Viewer and the **Node panel** at the right. **Effects & presets** and
+beneath it, and a Viewer and the **Node panel** at the right. **Effects** and
 **Expressions** sit shut under the Node panel.
 
 :::note[What the graph does not draw]

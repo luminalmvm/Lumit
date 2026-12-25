@@ -9,6 +9,8 @@ its entry here first. AE and Vegas names are noted only to help people arriving 
 |---|---|
 | **Project** | The whole document, saved as a `.lum` file. One open at a time |
 | **Asset** | Anything in the Project panel: footage, audio, sequences, stills, comps |
+| **Media Library** | The reusable assets, external folders and saved arrangements in a profile. Called **Library** in the browser |
+| **Arrangement** | An editable selection of clips or layers kept together with their relative timing and sources |
 | **Footage item** | An asset pointing at a media file. Lumit never changes the file |
 | **Interpretation** | How a footage item's file is read: its alpha, frame rate, fields, pixel aspect ratio, loop and colour. Kept on the item. The verb is **interpret** |
 | **3D model** | A footage item pointing at a glTF, GLB, FBX or OBJ file: meshes, materials and pictures. Never just *model*, which a **Model pack** holds |
@@ -33,7 +35,8 @@ its entry here first. AE and Vegas names are noted only to help people arriving 
 | **Node graph** | A comp whose picture is made by nodes and wires instead of layers |
 | **Multicam comp** | A comp whose Sequence layers are the **angles** of one shoot, each holding one camera's or recorder's files at the moments they were filmed. Made from footage by **New multicam comp**, which **syncs** the files by their sound, their timecode, their In marks or their first markers |
 | **Angle** | One Sequence layer of a multicam comp, numbered from the top. A **sound angle** is an audio-only one, such as a recorder |
-| **Graphics template** | A comp with **controls**, saved to the library as a `.lumt` file to place in any project. Never just *template*, which Settings uses for the project a new one starts from |
+| **Generator** | A preset of a complete composition or node graph. It creates content when placed. A node graph with a picture Input can also process a picture as an effect |
+| **Graphics template** | A generator with **controls**, saved to the library as a `.lumt` file to place in any project. Never just *template*, which Settings uses for the project a new one starts from |
 | **Control** | A row inside a comp that every Precomp layer or clip placing it can set for itself. To **add to controls** makes a row one. Each placing is a **copy**, and a copy that has not set a control follows the template |
 | **Data** | Rows from a CSV, TSV or JSON file feeding a graphics template's controls, one version for each row. A copy can **follow** a row |
 | **Intro**, **Outro** | The stretch at a graphics template's start and at its end that keeps its speed when a copy is made longer or shorter |
@@ -235,7 +238,9 @@ Not interchangeable.
 | **Addon** | An optional download from Settings: the model runtime and model packs. Analysis only, never generation: a model measures a picture or hears speech, and makes no picture of its own |
 | **Model pack** | One addon holding one model |
 | **Extension** | A folder somebody else made, with an `extension.json`, that adds panels or effects. Its panel is shown in the dock. It reaches Lumit only through what its manifest asked to be allowed. Not *plugin*, which is an effect |
-| **Preset** | Saved effects, properties or animation |
+| **Preset** | A reusable configuration of effects, properties, animation, expressions, nodes, text styles or transitions |
+| **Presets panel** | The searchable library of presets, including generators, shared across projects |
+| **Effects panel** | The catalogue of effects and plug-ins |
 | **Script** | A JavaScript file that edits a project through the same commands the command line and MCP use. After Effects `.jsx` scripts run as they are |
 
 ## 9. Words we don't use
