@@ -90,6 +90,7 @@ class FxConsoleEntry {
 
 class FxConsoleModel {
   final List<FxConsoleEntry> entries;
+  final Future<List<FxConsoleEntry>>? presets;
 
   /// Save the frame on screen as a PNG. Null where there is nothing to save
   /// (no composition open), which greys the button.
@@ -102,6 +103,7 @@ class FxConsoleModel {
 
   const FxConsoleModel({
     required this.entries,
+    this.presets,
     this.onSnapshot,
     this.keyHint,
   });
@@ -249,6 +251,7 @@ const double _listMax = 260;
 
 class _FxConsoleState extends State<_FxConsole> {
   final TextEditingController _query = TextEditingController();
+  late List<FxConsoleEntry> _entries;
 
   /// The search field's focus, held here because the console steers it: the
   /// field is focused on open and *kept* focused for the console's whole life,
@@ -263,6 +266,15 @@ class _FxConsoleState extends State<_FxConsole> {
   @override
   void initState() {
     super.initState();
+    _entries = widget.model.entries;
+    widget.model.presets?.then((items) {
+      if (!mounted || items.isEmpty) return;
+      final selected = _highlighted > 0 ? _matches.elementAtOrNull(_highlighted) : null;
+      setState(() {
+        _entries = [...items, ...widget.model.entries];
+        if (selected != null) _highlighted = _matches.indexOf(selected);
+      });
+    }, onError: (Object _) {});
     _query.addListener(() => setState(() => _highlighted = 0));
     if (widget.exhibit) return;
     // Escape has to work with focus anywhere. A handler on the search field's
@@ -329,7 +341,7 @@ class _FxConsoleState extends State<_FxConsole> {
     // A Dart map keeps insertion order, so first appearance in rank order is
     // the group order.
     final buckets = <String?, List<FxConsoleEntry>>{};
-    for (final entry in fxConsoleMatches(widget.model.entries, _query.text)) {
+    for (final entry in fxConsoleMatches(_entries, _query.text)) {
       if (_category != null && entry.group != _category) continue;
       (buckets[_headingOf(entry)] ??= []).add(entry);
     }
@@ -341,7 +353,7 @@ class _FxConsoleState extends State<_FxConsole> {
   /// Controls before they ever get here).
   List<String> get _groups {
     final seen = <String>[];
-    for (final entry in widget.model.entries) {
+    for (final entry in _entries) {
       final group = entry.group;
       if (group != null && !seen.contains(group)) seen.add(group);
     }

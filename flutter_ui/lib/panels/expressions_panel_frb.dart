@@ -15,6 +15,8 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'preset_actions.dart';
+import 'expression_starters.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:provider/provider.dart';
@@ -400,22 +402,8 @@ class _ExpressionsPanelFrbState extends State<ExpressionsPanelFrb> {
     _pick(ui, copy);
   }
 
-  /// The few that come with Lumit, so the list has something to start from.
-  /// Written in JavaScript whatever Settings names: each reads the property's
-  /// own `value` or its keys, and Rhai can read neither.
-  static List<(String, String)> get _starters => [
-        (l10n.expressionStarterWiggle, 'wiggle(2, 20)'),
-        (l10n.expressionStarterLoop, 'loopOut("cycle")'),
-        (
-          l10n.expressionStarterBounce,
-          'var t = time - inPoint;\n'
-              'value + 40 * Math.sin(t * 6 * Math.PI) / Math.exp(t * 5)'
-        ),
-        (l10n.expressionStarterOverTime, 'value + time * 30'),
-      ];
-
   static String? _starterCode(String name) {
-    for (final (named, code) in _starters) {
+    for (final (_, named, code) in expressionStarters) {
       if (named == name) return code;
     }
     return null;
@@ -465,10 +453,7 @@ class _ExpressionsPanelFrbState extends State<ExpressionsPanelFrb> {
   void _apply(LumitState app, LumitUiState ui) {
     final targets = _targets(ui);
     if (targets.isEmpty || _code.text.trim().isEmpty) return;
-    commitChannelEdits({
-      for (final channel in targets)
-        channel: BridgeScalar.expression(_code.text, _language),
-    });
+    if(!putExpression(targets,_code.text,_language))return;
     app.notifyDocumentChanged();
     ui.model.refresh();
   }
@@ -490,7 +475,7 @@ class _ExpressionsPanelFrbState extends State<ExpressionsPanelFrb> {
           key,
     ]..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
     final starters = [
-      for (final (name, code) in _starters)
+      for (final (_, name, code) in expressionStarters)
         if (!saved.containsKey(name) &&
             (name.toLowerCase().contains(needle) ||
                 code.toLowerCase().contains(needle)))

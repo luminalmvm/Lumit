@@ -3,11 +3,17 @@
 //! A group is a folder inside the library, so the folders on disk are the
 //! only record of which groups there are and what is in them.
 
+pub mod preview;
+
 use std::path::{Component, Path, PathBuf};
 
 use flutter_rust_bridge::frb;
 
-use crate::api::{effect::BridgeFfxImport, BridgeError};
+use crate::api::effect::{BridgeFfxImport, BridgePresetInfo, BridgeRational, BridgeScalar};
+use crate::api::template::library::BridgeLibraryTemplate;
+use crate::api::BridgeError;
+use lumit_core::anim::Property;
+use lumit_core::time::Rational;
 
 /// Every group in the preset library, with `/` between nested folders, sorted
 /// by name. An empty folder is a group too.
@@ -99,6 +105,27 @@ pub fn move_preset(path: String, group: String) -> Result<(), BridgeError> {
     let folder = folder_of(&library, &group).ok_or(BridgeError::InvalidPreset)?;
     std::fs::create_dir_all(&folder).map_err(|_| BridgeError::WriteFailed)?;
     move_to(from, &folder.join(name))
+}
+
+pub fn move_preset_files(
+    paths: Vec<String>,
+    group: String,
+) -> Result<Vec<Option<String>>, BridgeError> {
+    let root = lumit_project::presets_dir().ok_or(BridgeError::InvalidPreset)?;
+    let folder = folder_of(&root, &group).ok_or(BridgeError::InvalidPreset)?;
+    let templates = lumit_project::templates_dir();
+    Ok(paths
+        .into_iter()
+        .map(|path| {
+            let from = Path::new(&path);
+            if templates.as_ref().is_some_and(|dir| from.starts_with(dir)) {
+                return crate::api::template::library::move_template(path, group.clone()).ok();
+            }
+            let to = folder.join(from.file_name()?);
+            move_preset(path, group.clone()).ok()?;
+            Some(to.to_string_lossy().into_owned())
+        })
+        .collect())
 }
 
 /// `root` and every folder inside it, however deep. A link to a folder is not
@@ -261,4 +288,69 @@ fn same_effects(path: &Path, text: &str) -> bool {
     saved
         .and_then(|saved| plain(&saved))
         .is_some_and(|saved| plain(text) == Some(saved))
+}
+
+#[frb(non_opaque)]
+pub struct BridgePresetIndex {
+    pub effects: Vec<BridgePresetInfo>,
+    pub groups: Vec<String>,
+    pub nodes: Vec<BridgePresetInfo>,
+    pub graphs: Vec<BridgePresetInfo>,
+    pub templates: Vec<BridgeLibraryTemplate>,
+    pub root: Option<String>,
+}
+
+pub fn preset_index() -> BridgePresetIndex {
+    use crate::api::effect;
+    BridgePresetIndex {
+        effects: effect::list_presets(),
+        groups: list_preset_groups(),
+        nodes: effect::list_node_groups(),
+        graphs: effect::list_graph_groups(),
+        templates: crate::api::template::library::list_templates(),
+        root: effect::presets_dir_path(),
+    }
+}
+
+pub fn encode_preset_values(values: Vec<BridgeScalar>) -> Result<String, BridgeError> {
+    let mut properties = Vec::with_capacity(values.len());
+    for scalar in values {
+        let mut property = Property::zero();
+        let animation = scalar.animation_at(Rational::ZERO)?;
+        scalar.put(&mut property, animation, Rational::ZERO);
+        if let Some(keys) = scalar.keys_under_at(Rational::ZERO) {
+            property.set_keys_under_expression(&keys);
+        }
+        properties.push(property);
+    }
+    serde_json::to_string(&properties).map_err(|_| BridgeError::InvalidPreset)
+}
+
+pub fn decode_preset_values(
+    text: String,
+    at: BridgeRational,
+) -> Result<Vec<BridgeScalar>, BridgeError> {
+    let properties: Vec<Property> =
+        serde_json::from_str(&text).map_err(|_| BridgeError::InvalidPreset)?;
+    let mut first = None;
+    for property in &properties {
+        let mut note = |t| first = Some(first.map_or(t, |old: Rational| old.min(t)));
+        property.animation.visit_times(&mut note);
+        if let Some(keys) = property.keys_under_expression() {
+            for key in keys {
+                note(key.time);
+            }
+        }
+    }
+    let shift = Rational::new(at.num, at.den)
+        .and_then(|t| t.checked_sub(first.unwrap_or(t)))
+        .map_err(|_| BridgeError::InvalidTime)?;
+    properties
+        .iter()
+        .map(|property| {
+            let value = BridgeScalar::read_at(property, shift);
+            value.animation_at(Rational::ZERO)?;
+            Ok(value)
+        })
+        .collect()
 }

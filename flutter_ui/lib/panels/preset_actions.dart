@@ -1,0 +1,567 @@
+import 'package:provider/provider.dart';
+import '../shell/settings_account.dart' show askBefore;
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/widgets.dart';
+import 'package:uuid/uuid.dart';
+import '../main.dart' show LumitState, LumitUiState;
+import '../l10n/strings.dart';
+import '../shell/theme_name_dialog.dart';
+import '../src/rust/api/assets.dart';
+import 'cut_kinds.dart';
+import '../src/rust/api/cut.dart' show BridgeCutResult;
+import '../src/rust/api/effect.dart';
+import '../src/rust/api/layer.dart';
+import '../src/rust/api/presets.dart';
+import '../state/text_documents.dart';
+import '../state/effect_target.dart';
+import '../state/drag_payloads.dart';
+import 'artwork_edit_target.dart';
+import 'caption_styles.dart';
+import 'graph_channels.dart';
+import 'graph_edits.dart';
+import 'layer_fold_frb.dart';
+import 'preset_library.dart';
+import '../src/rust/api/effect/samples.dart';
+import 'keyframe_controls_frb.dart' show keysOfScalar;
+import 'template_place.dart';
+import 'text_animator_rows_frb.dart' show addTextAnimator;
+
+Future<void> saveTextStylePreset(
+    BuildContext context, LumitUiState ui, LayerReference text) async {
+  final name =
+      await askThemeName(context, title: l10n.presetBrowserText, suggested: '');
+  if (name == null || name.trim().isEmpty || !context.mounted) return;
+  if (ui.workspace.captionStyles.any((s) => s['name'] == name.trim()) &&
+      !await askBefore(
+          context, l10n.presetReplace(name), l10n.gradeLookReplaceYes)) {
+    return;
+  }
+  await saveCaptionStyle(ui.workspace, name.trim(), text);
+}
+
+String? transitionName(BridgeClip c, bool? edge) => switch (edge) {
+      null => c.transition,
+      true => c.transitionOut,
+      false => c.transitionIn,
+    };
+
+int transitionFrames(LumitUiState ui) =>
+    (ui.model.fps * ui.workspace.interface.transitionSeconds)
+        .round()
+        .clamp(1, 100000);
+
+Future<Map<String, dynamic>?> readTransition(
+    LumitUiState ui, BridgeClip clip, bool? edge) async {
+  final track = ui.model.placement(clip.id.toString())?.entry;
+  final clips =
+      track?.cutInfo?.clips ?? track?.info.clips ?? const <BridgeClip>[];
+  final fx = track?.layer.getClipTransition(clip: clip.id, edge: edge);
+  final name = transitionName(clip, edge);
+  if (fx == null || name == null) return null;
+  final i = clips.indexWhere((c) => c.id == clip.id);
+  if (i < 0 || edge == null && i == 0) return null;
+  final frames = edge == null
+      ? clips[i - 1].endFrame - clip.startFrame
+      : ((edge ? clip.fadeOut : clip.fadeIn).seconds * ui.model.fps).round();
+  return {
+    'match': name,
+    'frames': frames,
+    'settings': await fx.transitionSettings()
+  };
+}
+
+Future<void> saveTransitionPreset(
+    BuildContext context, LumitUiState ui, BridgeClip clip,
+    {bool? edge}) async {
+  final app = Provider.of<LumitState>(context, listen: false);
+  final name = await askThemeName(context,
+      title: l10n.presetBrowserTransition, suggested: '');
+  if (name == null || name.trim().isEmpty || !context.mounted) return;
+  try {
+    final root = presetsDirPath();
+    final data = await readTransition(ui, clip, edge);
+    if (root == null || data == null) {
+      app.postNotice(l10n.presetBrowserWriteFailed);
+      return;
+    }
+    final id = const Uuid().v4();
+    await Directory(root).create(recursive: true);
+    await File('$root/$id.lumprop').writeAsString(jsonEncode({
+      'kind': PresetKind.transitions.name,
+      'version': 1,
+      'name': name.trim(),
+      'id': id,
+      ...data,
+    }));
+    ui.presetsChanged.value++;
+  } catch (_) {
+    app.postNotice(l10n.presetBrowserWriteFailed);
+  }
+}
+
+ArtworkEditTarget? presetArtwork(LumitUiState ui, EffectTarget target) {
+  final host = ui.selectedComp;
+  final clip = target.clip;
+  return host == null || clip == null
+      ? null
+      : ui.artworkTargets
+          .read(host, ui.model, (layer: target.layer, clip: clip));
+}
+
+List<GraphChannel> presetChannels(LumitUiState ui, [String? path]) {
+  final paths = ui.selectedProperties.value;
+  return currentGraphChannels(
+          ui, path == null || paths.contains(path) ? paths : [path])
+      .where((c) => !c.isPath && !c.isWords)
+      .toList();
+}
+
+BridgeScalar_Expression? presetExpression(Iterable<GraphChannel> channels) {
+  BridgeScalar_Expression? picked;
+  for (final channel in channels) {
+    final value = channel.scalar;
+    if (value is! BridgeScalar_Expression || value.field0.trim().isEmpty) continue;
+    if (picked != null &&
+        (picked.field0 != value.field0 || picked.field1 != value.field1)) {
+      return null;
+    }
+    picked = value;
+  }
+  return picked;
+}
+
+Future<void> saveExpressionPreset(BuildContext context, LumitUiState ui,
+    BridgeScalar_Expression expression) async {
+  final name = (await askThemeName(context,
+      title: l10n.presetSaveExpression, suggested: ''))?.trim();
+  if (name == null || name.isEmpty || !context.mounted) return;
+  if (ui.workspace.savedExpressions.containsKey(name) &&
+      !await askBefore(context, l10n.presetReplace(name), l10n.gradeLookReplaceYes)) {
+    return;
+  }
+  ui.workspace.saveExpression(name, expression.field0, expression.field1);
+}
+
+Future<bool> savePropertyPreset(BuildContext context, LumitUiState ui,
+    [String? path]) async {
+  final channels = presetChannels(ui, path);
+  if (channels.isEmpty) return false;
+  final rows = <Map<String, dynamic>>[];
+  final values = <BridgeScalar>[];
+  final seen = <String>{};
+  final leads = <String, String>{};
+  for (final c in channels) {
+    final owner = c.laneOwner ?? c;
+    if (!seen.add(owner.id)) continue;
+    final native = owner.artwork?.source ?? owner;
+    final param = native.param;
+    final fx = native.effect;
+    final suffix = native.path.substring(native.path.indexOf('/') + 1);
+    rows.add({
+      'row': suffix,
+      if (native.prop != null) ...{
+        'prop': native.prop!.name,
+        'lead': leads.putIfAbsent(native.path, () => native.prop!.name)
+      },
+      if (native.prop == null && fx != null && param != null) ...{
+        'effect': fx.name,
+        'param': param.id,
+        'slot': (native.clip?.effects ?? native.entry.info.effects)
+            .where((e) => e.name == fx.name)
+            .toList()
+            .indexWhere((e) => e.id == fx.id)
+            .clamp(0, 999),
+      },
+      if (owner.artwork != null) 'art': true,
+      'axis': native.component,
+    });
+    values.add(owner.stored);
+  }
+  final name =
+      await askThemeName(context, title: l10n.presetSaveTitle, suggested: '');
+  final root = presetsDirPath();
+  if (name == null || name.trim().isEmpty || root == null) return false;
+  final data = await encodePresetValues(values: values);
+  List<double>? samples;
+  for (final channel in channels) {
+    final keys = keysOfScalar(channel.stored);
+    if (keys == null || keys.length < 2) continue;
+    try {
+      final curve = await sampleGraphCurve(
+          scalar: channel.stored,
+          layer: channel.entry.layer,
+          start: keys.first.time,
+          end: keys.last.time,
+          intervals: 60);
+      if (curve.every((v) => v.isFinite)) samples = curve.toList();
+    } catch (_) {}
+    break;
+  }
+  final dir = Directory(root);
+  await dir.create(recursive: true);
+  final id = const Uuid().v4();
+  final file = File('$root/$id.lumprop');
+  await file.writeAsString(jsonEncode({
+    'version': 1,
+    'kind': PresetKind.animation.name,
+    'name': name.trim(),
+    'id': id,
+    'audio': channels.every((c) => {BridgeLayerKind.audio, BridgeLayerKind.bus}
+        .contains(c.entry.info.kind)),
+    'rows': rows,
+    'values': data,
+    if (samples != null) 'samples': samples
+  }));
+  ui.presetsChanged.value++;
+  return true;
+}
+
+class PresetDrag extends EffectDragData {
+  final LibraryPreset item;
+  final LumitState app;
+  final LumitUiState ui;
+  PresetDrag(this.item, this.app, this.ui)
+      : super('', item.name,
+            audio:
+                item.kind == PresetKind.audio || item.data?['audio'] == true);
+
+  @override
+  Future<void> landOn(LayerReference layer,
+      {UuidValue? clip, required int atFrame}) async {
+    await applyLibraryPreset(app, ui, item,
+        target: (layer: layer, clip: clip), frame: atFrame);
+  }
+}
+
+class PropertyPresetDrag {
+  final LibraryPreset item;
+  const PropertyPresetDrag(this.item);
+}
+
+bool canApplyPreset(LumitUiState ui, LibraryPreset item) {
+  if (ui.selectedComp == null) return false;
+  if (item.kind == PresetKind.generators || item.composition) return true;
+  if (item.kind == PresetKind.expressions) return presetChannels(ui).isNotEmpty;
+
+  return selectedEffectTargets(ui, ui.selectedLayers.value)
+      .any((target) => compatiblePreset(ui, item, target));
+}
+
+bool compatiblePreset(
+    LumitUiState ui, LibraryPreset item, EffectTarget target) {
+  final row = ui.model
+      .byId(target.layer.internallayerId, placement: target.clip != null);
+  if (row == null || row.info.switches.locked) return false;
+  if (target.audioOnly(ui)) {
+    return item.kind == PresetKind.audio || item.data?['audio'] == true;
+  }
+  if (item.kind == PresetKind.audio || item.data?['audio'] == true) {
+    return false;
+  }
+  if (item.kind == PresetKind.text) {
+    if (target.clip == null) {
+      return row.info.textSource != null ||
+          row.info.kind == BridgeLayerKind.text;
+    }
+    return ui.model.placement(target.clip.toString())?.clip.artworkLabel !=
+        null;
+  }
+  return !item.composition;
+}
+
+bool putExpression(Iterable<GraphChannel> channels, String code,
+    BridgeExpressionLanguage language) {
+  if (code.trim().isEmpty) return false;
+  return commitChannelEdits({
+    for (final c in channels)
+      if (!c.isPath && !c.isWords) c: BridgeScalar.expression(code, language)
+  });
+}
+
+bool _writeLook(LumitUiState ui, EffectTarget target, BridgeTextDocument look) {
+  final art = presetArtwork(ui, target);
+  bool changed = false;
+  void write(LayerReference layer) {
+    final now = layer.getText();
+    if (now == null) return;
+    layer.setText(
+        document: BridgeTextDocument(
+            text: now.text,
+            keys: now.keys,
+            expression: now.expression,
+            number: now.number,
+            path: now.path,
+            pathOffset: now.pathOffset,
+            size: look.size,
+            fill: look.fill,
+            style: look.style,
+            paragraph: look.paragraph.copyWith(
+                boxWidth: now.paragraph.boxWidth,
+                boxHeight: now.paragraph.boxHeight),
+            animators: look.animators));
+    changed = true;
+  }
+
+  if (art != null) {
+    if (!art.edit(write)) return false;
+  } else if (target.clip == null) {
+    write(target.layer);
+  }
+  return changed;
+}
+
+List<GraphChannel> _resolveRow(LumitUiState ui, EffectTarget target, Map row) {
+  final clip = target.clip == null
+      ? null
+      : ui.model.placement(target.clip.toString())?.clip;
+  final art = presetArtwork(ui, target);
+  final useArt = art != null &&
+      (row['art'] == true ||
+          row['prop'] != null && clip?.placementTransform == null);
+  final root = useArt ? art.propertyRoot : target.path;
+  String path = '$root/${row['row']}';
+  if (row['prop'] case final String name) {
+    final prop =
+        BridgeTransformProp.values.byName(row['lead'] as String? ?? name);
+    path = !useArt && clip != null
+        ? clip.transformPath(prop)
+        : '${transformPath(root)}/$name';
+  } else if (row['effect'] case final String name) {
+    final list = useArt
+        ? art.info.effects
+        : clip?.effects ??
+            ui.model.byId(target.layer.internallayerId)?.info.effects ??
+            const <BridgeEffectInstanceInfo>[];
+    final fx = list
+        .where((e) => e.name == name)
+        .skip(row['slot'] as int? ?? 0)
+        .firstOrNull;
+    if (fx == null) return [];
+    path = '${effectPath(root, fx.id.toString())}/${row['param']}';
+  }
+  return currentGraphChannels(ui, [path]);
+}
+
+bool _applyRows(LumitUiState ui, List<EffectTarget> targets, List rows,
+    List<BridgeScalar> values, String? path) {
+  if (rows.isEmpty || rows.length != values.length) return false;
+  if (path != null) {
+    final direct = currentGraphChannels(ui, [path])
+        .where((c) => !c.isPath && !c.isWords)
+        .toList();
+    if (direct.length != values.length) return false;
+    return commitChannelEdits(
+        {for (var i = 0; i < direct.length; i++) direct[i]: values[i]});
+  }
+  final controls = Object();
+  ui.model.showControls(controls, {
+    for (final t in targets)
+      if (t.clip != null) t.clip!
+  });
+  try {
+    final missing = <(EffectTarget, String)>{};
+    for (final t in targets) {
+      for (final row in rows.cast<Map>()) {
+        if (_resolveRow(ui, t, row).isNotEmpty) continue;
+        final name = row['effect'];
+        if (name is! String || row['art'] == true || row['slot'] != 0) {
+          return false;
+        }
+        if (missing.contains((t, name))) continue;
+        final fx = listEffects().where((fx) => fx.name == name).firstOrNull;
+        if (fx == null ||
+            t.audioOnly(ui) && fx.category != 'audio' ||
+            listParameters(effect: name).every((p) => p.id != row['param'])) {
+          return false;
+        }
+        if (t.instances().any((fx) => fx.name() == name)) return false;
+        missing.add((t, name));
+      }
+    }
+    for (final (t, name) in missing) {
+      if (t.clip == null) {
+        t.layer.addEffect(name: name);
+      } else {
+        t.layer.addClipEffect(clip: t.clip!, name: name);
+      }
+    }
+    if (missing.isNotEmpty) ui.model.refresh();
+    final changes = <GraphChannel, BridgeScalar>{};
+    for (final target in targets) {
+      final mapped = <GraphChannel, BridgeScalar>{};
+      for (var i = 0; i < rows.length; i++) {
+        final row = rows[i] as Map;
+        final found = _resolveRow(ui, target, row);
+        final match = found
+            .where((c) => row['prop'] != null
+                ? c.prop?.name == row['prop']
+                : c.component == row['axis'])
+            .firstOrNull;
+        if (match == null || match.isPath || match.isWords) return false;
+        mapped[match] = values[i];
+      }
+      changes.addAll(mapped);
+    }
+    return commitChannelEdits(changes);
+  } finally {
+    ui.model.showControls(controls, {});
+  }
+}
+
+Future<bool> applyLibraryPreset(
+  LumitState app,
+  LumitUiState ui,
+  LibraryPreset item, {
+  EffectTarget? target,
+  List<EffectTarget>? previewTargets,
+  String? path,
+  int? frame,
+  Offset? point,
+}) async {
+  final preview = previewTargets != null;
+  if (item.template != null) {
+    if (preview) return false;
+    await placeTemplateAtPlayhead(app, ui, item.template!.path);
+    ui.workspace.usedPreset(item.id);
+    return true;
+  }
+  final comp = ui.selectedComp;
+  if (comp == null) return false;
+  final at = frame ?? ui.playheadFrame.value;
+  final revision = ui.model.heldRevision;
+  final expressions = item.kind == PresetKind.expressions
+      ? (path == null ? presetChannels(ui) : currentGraphChannels(ui, [path]))
+      : const <GraphChannel>[];
+  final targets = (previewTargets ??
+          (target == null
+              ? selectedEffectTargets(ui, ui.selectedLayers.value)
+              : [target]))
+      .where((t) => compatiblePreset(ui, item, t))
+      .toList();
+  final data = item.data;
+  final place = point ?? const Offset(64, 64);
+  try {
+    final text = item.file != null
+        ? await readEffectPreset(path: item.file!.path)
+        : null;
+    final values = data?['values'] == null
+        ? null
+        : await decodePresetValues(
+            text: data!['values'] as String, at: comp.timeOfFrame(frame: at));
+    final style = data?['style'];
+    final motion = item.animatorFile
+        ? await File(item.path!).readAsString()
+        : data?['animators'] as String?;
+    final animators = <int, List<BridgeTextAnimator>>{};
+    if (motion != null) {
+      for (final t in targets) {
+        final local = presetArtwork(ui, t)?.sourceFrame(at) ?? at;
+        animators[local] ??= await textAnimatorsFromJson(
+            json: motion, at: comp.timeOfFrame(frame: local));
+      }
+    }
+    if (style != null) {
+      await loadCaptionStyles(ui.workspace, additional: style as Map);
+    }
+    if (ui.selectedComp != comp || ui.model.heldRevision != revision) {
+      return false;
+    }
+    var changed = false;
+    asOneUndoStep(app.project, () {
+      if (item.kind == PresetKind.expressions) {
+        changed = putExpression(expressions, data!['code'] as String,
+            BridgeExpressionLanguage.values.byName(data['language'] as String));
+      } else if (values != null) {
+        changed = _applyRows(ui, targets, data!['rows'] as List, values, path);
+      } else if (item.composition) {
+        comp.pasteGraphBoxes(text: text!, x: place.dx, y: place.dy);
+        changed = true;
+      } else if (item.kind == PresetKind.transitions) {
+        final kind = data!['match'] as String;
+        final look = data['look'] as int?;
+        final settings = data['settings'] as String?;
+        final clips = targets.where((t) => t.clip != null).toList();
+        if (clips.isNotEmpty) {
+          final p = ui.model.placement(clips.first.clip.toString())!.clip;
+          final selected =
+              !preview && target == null ? ui.cutOverlap.value : null;
+          final end = selected?.clip == p.id
+              ? selected!.edge == true
+              : at - p.startFrame > p.endFrame - at;
+          final edit = setClipTransition(
+              clip: p.id,
+              endEdge: end,
+              frames: data['frames'] as int? ?? transitionFrames(ui),
+              kind: kind,
+              settings: settings,
+              look: look);
+          changed = preview
+              ? comp.editSelection(action: edit, revision: revision).result ==
+                  BridgeCutResult.done
+              : ui.commitClipEdit(edit);
+        } else if (targets.length == 2) {
+          changed = comp.transitionBetween(
+              first: targets.first.layer.internallayerId,
+              second: targets.last.layer.internallayerId,
+              kind: kind,
+              settings: settings,
+              look: look);
+        }
+      } else {
+        for (final t in targets) {
+          if (item.kind == PresetKind.nodes) {
+            t.layer
+                .forGraph(t.clip)
+                .insertNodeGroup(text: text!, x: place.dx, y: place.dy);
+          } else if (motion != null) {
+            final art = presetArtwork(ui, t);
+            final adding = animators[art?.sourceFrame(at) ?? at]!;
+            if (adding.isEmpty) continue;
+            if (art == null) {
+              if (t.clip != null || !addTextAnimator(t.layer, adding: adding)) {
+                continue;
+              }
+            } else if (art.layer.getText() == null ||
+                !art.edit((layer) => addTextAnimator(layer, adding: adding))) {
+              continue;
+            }
+          } else if (text != null) {
+            final art =
+                item.kind == PresetKind.text ? presetArtwork(ui, t) : null;
+            if (art == null) {
+              t.paste(text, at);
+            } else {
+              if (!art.edit((layer) => layer.pasteEffects(
+                  text: text, atFrame: art.sourceFrame(at)))) {
+                continue;
+              }
+            }
+          } else if (item.kind == PresetKind.text) {
+            final look = style != null
+                ? storedCaptionLook(ui.workspace, style as Map<String, dynamic>)
+                : captionLook(
+                    CaptionStyle.values.byName(data!['caption'] as String),
+                    height: comp.getSettings().height);
+            if (!_writeLook(ui, t, look)) continue;
+          } else {
+            continue;
+          }
+          changed = true;
+        }
+      }
+    }, name: item.name);
+    if (!changed) {
+      if (!preview) app.postNotice(l10n.presetBrowserTarget);
+      return false;
+    }
+    if (preview) return true;
+    ui.workspace.usedPreset(item.id);
+    ui.model.refresh();
+    app.notifyDocumentChanged();
+    return true;
+  } catch (_) {
+    if (!preview) app.postNotice(l10n.presetBrowserFailed);
+    return false;
+  }
+}

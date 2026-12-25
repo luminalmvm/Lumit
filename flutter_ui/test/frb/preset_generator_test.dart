@@ -1,0 +1,134 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/graph_panel.dart' show graphCompById;
+import 'package:lumit_flutter/panels/preset_library.dart';
+import 'package:lumit_flutter/panels/template_place.dart';
+import 'package:lumit_flutter/src/rust/api/comp_graph.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/library.dart';
+import 'package:lumit_flutter/src/rust/api/presets/preview.dart';
+import 'package:lumit_flutter/src/rust/lib.dart' show F64Array4;
+import 'package:uuid/uuid.dart';
+
+import 'frb_test_support.dart';
+
+void main() {
+  setUpAll(initEngineForTests);
+
+  testWidgets(
+      'a selection preview cannot change the edit or become a cached tile',
+      (tester) async {
+    final project = freshProject().state.project!;
+    final comp = project.newComposition(name: 'Original');
+    final original = comp.addSolidLayer();
+    await tester.runAsync(() async {
+      final preview = await presetStage(source: comp);
+      try {
+        final scene = await preview.scene(kind: PresetScene.picture);
+        final copy = scene.getLayers().single;
+        expect(copy.internallayerId, original.internallayerId);
+        copy.addEffect(name: 'blur');
+        expect(copy.getEffects(), hasLength(1));
+        expect(original.getEffects(), isEmpty);
+        await expectLater(
+            presetImage(
+                key: const Uuid().v4(), frame: 0, edge: 128, scene: scene),
+            throwsA(anything));
+      } finally {
+        preview.dispose();
+      }
+    });
+    project.undo();
+    expect(comp.getLayers(), isEmpty);
+  });
+
+  testWidgets('the text sample carries actual word times for caption animation',
+      (tester) async {
+    await tester.runAsync(() async {
+      final stage = await presetStage();
+      try {
+        final scene = await stage.scene(kind: PresetScene.text);
+        final words = scene.getLayers().single.captions()!.cues.single.words;
+        expect(words.length, greaterThan(1));
+        expect(words.any((word) => word.emphasis), isFalse);
+        final picture = await presetImage(
+            key: const Uuid().v4(), frame: 30, edge: 0, scene: scene);
+        if (picture != null) {
+          expect((picture.width, picture.height), (1920, 1080));
+          expect(picture.rgba[3], 0);
+          expect(picture.rgba.any((v) => v > 0), isTrue);
+        }
+        expect(
+            words.every(
+                (w) => !w.needsReview && w.start != null && w.end != null),
+            isTrue);
+      } finally {
+        stage.dispose();
+      }
+    });
+  });
+
+  testWidgets(
+      'a saved graph carries its picture input and nested preview into another project',
+      (tester) async {
+    final dir = Directory.systemTemp.createTempSync('lumit-generator-');
+    libraryUseHome(home: dir.path);
+    addTearDown(() {
+      libraryUseHome();
+      dir.deleteSync(recursive: true);
+    });
+    final source = freshProject().state.project!;
+    final preview = source.newComposition(name: 'Preview');
+    preview.addSolidLayer();
+    final graph = source.newNodeGraph(name: 'Look');
+    final w = graph.getNodeGraph().wiring;
+    final id = UuidValue.fromString(const Uuid().v4());
+    graph.setNodeGraph(
+      instances: graph.getNodeGraphInstances(),
+      wiring: BridgeCompWiring(
+        reads: w.reads,
+        output: w.output,
+        edges: [
+          BridgeCompEdge(
+              from: id, fromPort: 'output', to: w.output, toPort: 'input')
+        ],
+        exposed: w.exposed,
+        groups: w.groups,
+        inputs: [
+          BridgeInputNode(
+              id: id,
+              input: BridgeGraphInput(
+                id: 'base',
+                label: 'Background',
+                kind: BridgeInputKind.picture,
+                preview: preview.internalid,
+                default_: F64Array4(Float64List(4)),
+                min: 0,
+                max: 100,
+                unit: BridgeUnit.raw,
+              )),
+        ],
+        layout: [...w.layout, BridgeCompNodePosition(node: id, x: 10, y: 15)],
+      ),
+    );
+    final dest = freshProject();
+    await tester.runAsync(() async {
+      final path =
+          await graph.saveTemplate(name: 'Look', group: '', packFonts: false);
+      final library = await PresetLibrary.read(dest.uiState);
+      final entry = library.index.templates.singleWhere((t) => t.path == path);
+      expect(entry.nodeGraph, isTrue);
+      expect(entry.pictureInput, isTrue);
+      expect(entry.controls, contains('Background'));
+      final copy = await bringTemplate(dest.state, path);
+      final restored = copy!.getNodeGraph().wiring;
+      expect(restored.edges.single.from, restored.inputs.single.id);
+      final linked = restored.inputs.single.input.preview;
+      expect(linked, isNotNull);
+      expect(
+          graphCompById(dest.state.project, linked)?.getLayers(), hasLength(1));
+    });
+  });
+}

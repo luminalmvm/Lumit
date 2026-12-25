@@ -299,7 +299,7 @@ class EffectCommands {
           ? materialPreset(
               material: instances().firstWhere((e) => e.id() == info.id),
               name: name)
-          : layer.savePreset(name: name, only: info.id));
+          : layer.forGraph(clip).savePreset(name: name, only: info.id));
     } catch (_) {
       return;
     }
