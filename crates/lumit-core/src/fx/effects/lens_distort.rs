@@ -10,8 +10,7 @@
 
 use crate::fx::{
     cpu, optics::warp, params::Params, registry::EffectDef, registry::EffectMetadata,
-    schema::EdgesMode, schema::EffectSchema, schema::EnabledCond, schema::EnabledWhen,
-    schema::ParamGroup,
+    schema::EffectSchema, schema::EnabledCond, schema::EnabledWhen, schema::ParamGroup,
 };
 use lumit_fx_macros::Effect;
 
@@ -336,9 +335,7 @@ impl LensDistort {
             zoom: 1.0,
             breathe: breathe(self.focus_m),
             reverse: self.reverse,
-            edge: EdgesMode::from_code(self.edge.min(2))
-                .unwrap_or(EdgesMode::Transparent)
-                .code(),
+            edge: self.edge.min(2),
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
         };
         if self.fill_frame {
@@ -396,9 +393,7 @@ impl LensDistort {
             reverse: self.reverse,
             half_kind: self.orientation.min(2),
             centre: [self.centre_x, self.centre_y],
-            edge: EdgesMode::from_code(self.edge.min(2))
-                .unwrap_or(EdgesMode::Transparent)
-                .code(),
+            edge: self.edge.min(2),
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
             frame: [0.0, 0.0],
         }

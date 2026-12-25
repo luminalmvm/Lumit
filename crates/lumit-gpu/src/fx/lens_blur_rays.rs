@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use crate::GpuContext;
 
-use super::lens_blur::{scratch, LensBlurFx, LensBlurOp, CACHE_CAP};
+use super::lens_blur::{LensBlurFx, LensBlurOp, CACHE_CAP};
+use super::work_texture_as;
 
 /// The most 3D layers Ray traced meets in a precomp. More falls back to the
 /// precomp's depth.
@@ -118,7 +119,6 @@ pub(super) fn trace(
 ) {
     use wgpu::util::DeviceExt;
     use wgpu::BindingResource::TextureView as T;
-    use wgpu::TextureUsages as U;
     let view = |t: &wgpu::Texture| t.create_view(&Default::default());
     let (data, glass) = &**rl;
     let field = 0.5 * op.sensor_w_mm * (w as f32).hypot(h as f32) / op.frame[0].max(1.0);
@@ -167,22 +167,12 @@ pub(super) fn trace(
     });
     let (m1w, m1h) = (w.div_ceil(8), h.div_ceil(8));
     let (m2w, m2h) = (m1w.div_ceil(8), m1h.div_ceil(8));
-    let minz = |w, h, label| {
-        scratch(
-            ctx,
-            w,
-            h,
-            wgpu::TextureFormat::R32Float,
-            U::STORAGE_BINDING | U::TEXTURE_BINDING,
-            label,
-        )
-    };
-    let back = scratch(
+    let minz = |w, h, label| work_texture_as(ctx, w, h, wgpu::TextureFormat::R32Float, label);
+    let back = work_texture_as(
         ctx,
         w,
         h,
         wgpu::TextureFormat::Rgba16Float,
-        U::STORAGE_BINDING | U::TEXTURE_BINDING,
         "fx-lens-blur-back",
     );
     let backz = minz(w, h, "fx-lens-blur-backz");

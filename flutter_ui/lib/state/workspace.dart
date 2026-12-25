@@ -2671,13 +2671,20 @@ class Workspace extends ChangeNotifier {
     save();
   }
 
-  /// Remember [session] for the project at [path], persisted immediately so the
-  /// next open restores it. A no-op write when the session is unchanged, so the
-  /// piggybacked [save] does not churn the store on every identical update.
+  /// Remember [session] for the project at [path], so the next open restores
+  /// it. Written once the changes have stopped for a second, or by whatever
+  /// calls [flushSession] or [save] first. Nothing when it is unchanged.
   void rememberSession(String path, SavedSession session) {
     if (sessions[path] == session) return;
     sessions[path] = session;
-    save();
+    _sessionSoon?.cancel();
+    _sessionSoon = Timer(const Duration(seconds: 1), save);
+  }
+
+  Timer? _sessionSoon;
+
+  void flushSession() {
+    if (_sessionSoon != null) save();
   }
 
   SavedSession? sessionFor(String path) => sessions[path];
@@ -3403,6 +3410,8 @@ class Workspace extends ChangeNotifier {
       _themesKept != null && _themesKeptFor == themesFolder();
 
   void save() {
+    _sessionSoon?.cancel();
+    _sessionSoon = null;
     try {
       final f = storeFile();
       f.parent.createSync(recursive: true);

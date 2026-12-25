@@ -131,22 +131,15 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
 
     for t in document.textures() {
         r.check()?;
-        let (file, bytes) = match t.source().source() {
+        let bytes = match t.source().source() {
             gltf::image::Source::View { view, .. } => {
                 let start = view.offset();
-                let bytes = buffers
+                buffers
                     .get(view.buffer().index())
                     .and_then(|b| b.get(start..start.saturating_add(view.length())))
-                    .map(<[u8]>::to_vec);
-                (None, bytes)
+                    .map(<[u8]>::to_vec)
             }
-            gltf::image::Source::Uri { uri, .. } if uri.starts_with("data:") => {
-                (None, r.fetch(uri)?)
-            }
-            gltf::image::Source::Uri { uri, .. } => {
-                let file = crate::files::find(&r.dir, &lumit_ingress::unescape(uri));
-                (file, r.fetch(uri)?)
-            }
+            gltf::image::Source::Uri { uri, .. } => r.fetch(uri)?,
         };
         let name = match t.source().source() {
             gltf::image::Source::Uri { uri, .. } if !uri.starts_with("data:") => uri,
@@ -163,7 +156,6 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
                 .or(t.source().name())
                 .unwrap_or_default()
                 .to_string(),
-            file,
             image,
             wrap_u: wrap(sampler.wrap_s()),
             wrap_v: wrap(sampler.wrap_t()),
@@ -219,14 +211,10 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
             gltf::camera::Projection::Perspective(p) => Camera {
                 name: c.name().unwrap_or_default().to_string(),
                 projection: Projection::Perspective { yfov: p.yfov() },
-                znear: p.znear(),
-                zfar: p.zfar(),
             },
             gltf::camera::Projection::Orthographic(o) => Camera {
                 name: c.name().unwrap_or_default().to_string(),
                 projection: Projection::Orthographic { ymag: o.ymag() },
-                znear: o.znear(),
-                zfar: Some(o.zfar()),
             },
         })
         .collect();
@@ -250,7 +238,6 @@ pub(crate) fn read(r: &mut Reader) -> Result<ModelScene, SceneError> {
                 kind,
                 colour: l.color(),
                 intensity: l.intensity(),
-                range: l.range(),
                 inner_cone,
                 outer_cone,
             }

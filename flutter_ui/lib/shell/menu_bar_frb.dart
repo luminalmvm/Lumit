@@ -1328,7 +1328,7 @@ class LumitMenuBarFrb extends StatelessWidget {
                       )
                   : null,
             ),
-          for (final effect in listEffects())
+          for (final effect in effectSchema.effects)
             FxConsoleEntry(
               label: engineLabel(effect.label),
               kind: FxConsoleKind.effect,
@@ -2716,11 +2716,8 @@ bool _dirty(ProjectReference? project) {
 void addEffectToLayers(LumitState app, LumitUiState ui,
     Iterable<LayerReference> layers, String name,
     {bool onPickedClip = true}) {
-  asOneUndoStep(app.project, () {
-    for (final layer in layers) {
-      ui.addEffect(layer, name, onPickedClip: onPickedClip);
-    }
-  });
+  asOneUndoStep(app.project,
+      () => ui.addEffects([...layers], name, onPickedClip: onPickedClip));
   app.notifyDocumentChanged();
 }
 
@@ -3685,8 +3682,10 @@ Future<void> unpackProjectFrb(LumitState app, LumitUiState ui) async {
   if (project == null) return;
   try {
     final done = await app.withBusyCard(l10n.unpackingProject,
-        (progress) => project.unpack(onProgress: progress),
-        cancel: project.cancelPacking);
+        (progress) async {
+      await app.settleRelinks();
+      return project.unpack(onProgress: progress);
+    }, cancel: project.cancelPacking);
     if (done.cancelled) {
       app.postNotice(l10n.unpackCancelled);
     } else if (done.kept > 0) {
@@ -3745,6 +3744,7 @@ Future<void> saveProjectFrb(
     if (picked == null) return;
     target = picked;
   }
+  if (app.relinking && !await app.settleRelinks()) return;
   // How the interface is arranged goes into the file, so a project handed to
   // someone else opens the way it was left. Written here rather than as it
   // changes, because this is the moment it is asked for: recording a panel
@@ -3831,7 +3831,7 @@ MenuEntry updateMenuEntry(
               context,
               updates: updates,
               notice: app.postNotice,
-              projectIsDirty: () => app.project?.isDirty() ?? false,
+              projectIsDirty: () => app.holdsUnsaved,
               saveProject: () => saveProjectFrb(app, ui,
                   picker: savePicker, leaving: true),
             ),

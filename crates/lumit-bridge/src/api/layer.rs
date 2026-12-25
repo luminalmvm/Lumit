@@ -1221,9 +1221,7 @@ pub(crate) fn clip_source_duration(
             }
             #[cfg(feature = "media")]
             {
-                // The answer already held, not a fresh look at the disk: this
-                // runs for every clip of the comp each time the read model is
-                // built.
+                // The answer already held, not a fresh look at the disk.
                 let probed = crate::probe::held_or_probed(&_path)?;
                 // The only sanctioned route back from the container's
                 // floating-point duration is an explicit grid
@@ -1248,7 +1246,7 @@ fn bridge_clip(
     clip: &lumit_core::sequence::Clip,
 ) -> BridgeClip {
     use lumit_core::time::CompTime;
-    let source_duration = clip_source_duration(state, doc, clip.source);
+    let source_duration = crate::probe::drawn_length(state, doc, clip.source);
     // A clip's `place_*` are in layer time; every frame below carries the
     // layer's own zero already added.
     let at = |t: lumit_core::time::Rational| {
@@ -2490,7 +2488,7 @@ pub(crate) fn rational_of(r: lumit_core::time::Rational) -> BridgeRational {
 /// normalised: it means the caller built a time wrongly, and quietly fixing it
 /// would put a span somewhere nobody asked for.
 #[frb(ignore)]
-fn comp_time(r: BridgeRational) -> Result<lumit_core::time::Rational, BridgeError> {
+pub(crate) fn comp_time(r: BridgeRational) -> Result<lumit_core::time::Rational, BridgeError> {
     lumit_core::time::Rational::new(r.num, r.den).map_err(|_| BridgeError::InvalidTime)
 }
 
@@ -6322,6 +6320,7 @@ impl LayerReference {
                     ClipSource::Solid(def) => doc.solid(def).map(|s| (s.width, s.height)),
                 })
                 .reduce(|a, b| (a.0.max(b.0), a.1.max(b.1)))?,
+            LayerKind::Text { .. } => lumit_text::seed::seed_size(&doc, comp, layer),
             _ => return None,
         };
         (w > 0 && h > 0).then_some((w, h))

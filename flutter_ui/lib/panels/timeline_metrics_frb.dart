@@ -20,24 +20,11 @@ export 'timeline_layer_drag.dart';
 /// comp of a hundred layers or more still writes each number on one line.
 const double numberCellWidth = 19;
 
-/// How thick a scrollbar thumb is — 7 (docs/15 §12A.6, where it is
-/// named for the graph side's horizontal bar; the lanes' bar carries the same
-/// one, so the two modes do not swap bar shapes on the switch).
-///
-/// **The vertical thumbs in the gutters are the same 7** (§6.15). They were
-/// whatever [scrollGutterWidth] left after a 3px margin each side, which came
-/// out 6 — one pixel thinner than the bar along the bottom of the very same
-/// view, for no reason beyond the two being written in different units. The
-/// gutter keeps its width; the thumb is centred in it. That is the Studio
-/// literal the tests measure against; the gutter itself reads
-/// `density.scrollbar`.
-const double scrollbarThickness = 7;
-
 /// Where something [size] across starts when it is centred in [extent] **on
 /// whole pixels**: an odd remainder is floored rather than split.
 ///
 /// Half a pixel off centre cannot be seen; half a pixel across the grid can.
-/// A filled block draws its edge grey ([scrollbarThickness] in a 12px gutter,
+/// A filled block draws its edge grey (a 7px thumb in a 12px gutter,
 /// §6.15) and a glyph's strokes smear — and where the glyph carries the icon
 /// set's own half-pixel nudge onto the grid, a fractional base moves
 /// it back off again, which is the switch column's drift (§6.20).
@@ -288,7 +275,9 @@ class LayerRow {
   /// draws while it is shut (§12A.1). Empty while the layer is open: each
   /// property then draws its own on its own lane, and saying it twice would
   /// put a small diamond behind every large one.
-  final List<BridgeKeyframe> summaryKeys;
+  late final List<BridgeKeyframe> summaryKeys =
+      _summaryKeys?.call() ?? const [];
+  final List<BridgeKeyframe> Function()? _summaryKeys;
 
   final GroupHeader? groupHeader;
 
@@ -297,13 +286,13 @@ class LayerRow {
   List<LayerFoldRow> get drawnGroupRows =>
       (groupHeader?.folded ?? true) ? const [] : groupFoldRows;
 
-  const LayerRow({
+  LayerRow({
     required BridgeLayerEntry entry,
     required this.id,
     required this.open,
     required this.foldRows,
     required this.rowHeight,
-    this.summaryKeys = const [],
+    List<BridgeKeyframe> Function()? summaryKeys,
     required this.sequenceExtra,
     this.captions = false,
     this.hasAudio = false,
@@ -311,7 +300,8 @@ class LayerRow {
     this.groupHeader,
     this.groupFoldRows = const [],
     this.depth = 0,
-  }) : layerEntry = entry;
+  })  : layerEntry = entry,
+        _summaryKeys = summaryKeys;
 
   LayerRow.group({
     required GroupHeader header,
@@ -323,7 +313,7 @@ class LayerRow {
         depth = header.group.depth,
         open = false,
         foldRows = const [],
-        summaryKeys = const [],
+        _summaryKeys = null,
         sequenceExtra = null,
         captions = false,
         hasAudio = false,
@@ -516,12 +506,14 @@ List<LayerRow> layerRows({
   for (final entry in layers) {
     final id = entry.layer.internallayerId.toString();
     final filter = reveal[id];
+    final flow = flowParams[id];
+    final volume = volumeDb[id];
     final built = layerFoldRows(
         entry: entry,
         open: filter != null ? everyFoldPath : open,
         hasAudio: hasAudio[id] ?? false,
-        flowParams: flowParams[id],
-        volumeDb: volumeDb[id],
+        flowParams: flow,
+        volumeDb: volume,
         driven: driven[id] ?? const {},
         busNames: busNames);
     final fold = filter == null
@@ -542,12 +534,8 @@ List<LayerRow> layerRows({
       foldRows: fold,
       // Only for a shut layer: an open one shows the real thing.
       summaryKeys: isOpen
-          ? const []
-          : layerKeys(
-              entry: entry,
-              flowParams: flowParams[id],
-              volumeDb: volumeDb[id],
-            ),
+          ? null
+          : () => layerKeys(entry: entry, flowParams: flow, volumeDb: volume),
       sequenceExtra: sequenceExtra[id],
       captions: captionLayers.contains(id),
       hasAudio: hasAudio[id] ?? false,

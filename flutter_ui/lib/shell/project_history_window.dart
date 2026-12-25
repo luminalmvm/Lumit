@@ -592,6 +592,7 @@ Future<bool> putBackVersion(
   final id = backup.id;
   final path = project?.path();
   if (project == null || id == null || path == null) return false;
+  if (!await app.settleRelinks()) return false;
   if (project.isDirty()) {
     await saveProjectFrb(app, ui);
     // The save says so itself when it fails.
@@ -608,7 +609,7 @@ Future<bool> putBackVersion(
     await backup.fetch(id, version, fetched.path);
     if (!(wanted?.call() ?? true) ||
         !identical(app.project, project) ||
-        project.isDirty() ||
+        app.holdsUnsaved ||
         file.statSync().modified != was) {
       return false;
     }
@@ -673,7 +674,7 @@ Future<void> noticeMissingFootage(LumitState app, LumitUiState ui) async {
         if (!identical(app.project, project)) return;
         ui.projectPickRequest.value = ItemReference.footage(missing.first);
         // The panel hears of the edit as it does of any made outside it.
-        unawaited(relinkFootage(missing.first));
+        unawaited(relinkFootage(app, missing.first));
       });
 }
 

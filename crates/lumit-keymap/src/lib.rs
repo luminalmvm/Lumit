@@ -826,13 +826,6 @@ impl Keymap {
         }
     }
 
-    pub fn unbind(&mut self, context: KeyContext, chord: &Chord) -> bool {
-        let before = self.bindings.len();
-        self.bindings
-            .retain(|b| !(b.context == context && &b.chord == chord));
-        self.bindings.len() != before
-    }
-
     /// The chord currently bound to `action` in `context`, if any. The table in
     /// Settings → Keymap is one row per (context, action), so this is what fills
     /// its right-hand column — one action, one chord, like everything else

@@ -1,6 +1,7 @@
 use super::{
     collect_comp_jobs, comp_clips, fit_texture, graph_time, media_source, moment_filed, moments,
-    outside::outside_frame, puppet_reference, rebuild_offsets, PlanContext,
+    outside::{faded_out, outside_frame},
+    puppet_reference, rebuild_offsets, PlanContext,
 };
 use crate::decode::{CompJob, Cut};
 use crate::overlap::under_incoming;
@@ -372,6 +373,11 @@ pub(super) fn walk(
                 }
             }
         }
+        let only_drawn = flat
+            && matches!(needed, Needed::Draw)
+            && layer_moments[idx].is_empty()
+            && opened[idx].is_empty()
+            && at == t;
         match &layer.kind {
             // No footage source to decode (an adjustment layer processes
             // the composite below; solids/text/cameras rasterise elsewhere).
@@ -408,7 +414,11 @@ pub(super) fn walk(
                     // item's pixels come from, and the probe to believe about
                     // them (always the original's — see `effective_media`).
                     let (media, probe) = crate::source::effective_media(doc, probes, item)?;
-                    let (fps, nat_w, nat_h, src_frames) = probe.video()?;
+                    let (fps, nat_w, nat_h, src_frames) = if probe.slates() {
+                        (1.0, comp.width, comp.height, 1)
+                    } else {
+                        probe.video()?
+                    };
                     let interpolation = pick.unwrap_or(&clip.interpolation);
                     // Same engagement gate as a Footage layer; the
                     // clip's own retime supplies the speed.
@@ -454,7 +464,7 @@ pub(super) fn walk(
                         flow,
                         temporal: Vec::new(),
                         flow_neighbours: Vec::new(),
-                        slate: false,
+                        slate: probe.slates(),
                         channels: lumit_core::fx::temporal::stack_extracted_channels(
                             &layer.effects,
                             layer.switches.fx,
@@ -652,7 +662,7 @@ pub(super) fn walk(
                 jobs.push(job);
             }
             LayerKind::Precomp { comp: nested_id } => {
-                if visited.contains(nested_id) {
+                if visited.contains(nested_id) || (only_drawn && faded_out(layer, lt)) {
                     continue;
                 }
                 if let Some(nested) = doc.comp(*nested_id) {
@@ -829,12 +839,8 @@ pub(super) fn walk(
                 let Some((fps, nat_w, nat_h, src_frames)) = probe.video() else {
                     continue;
                 };
-                if flat
-                    && matches!(needed, Needed::Draw)
-                    && layer_moments[idx].is_empty()
-                    && opened[idx].is_empty()
-                    && sample_times[idx] == t
-                    && outside_frame(comp, layer, lt, nat_w, nat_h)
+                if only_drawn
+                    && (faded_out(layer, lt) || outside_frame(comp, layer, lt, nat_w, nat_h))
                 {
                     continue;
                 }

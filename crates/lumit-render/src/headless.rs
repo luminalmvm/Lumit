@@ -42,7 +42,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use uuid::Uuid;
 
-use audio_jobs::audio_chain_of;
 use probing::probe_item;
 use probing::seen;
 
@@ -739,30 +738,11 @@ pub struct AudioJobsBuilder {
     heard: Option<Uuid>,
     /// Route and solo the comp being mixed in the jobs, as a nested comp is.
     fold: bool,
+    asked: Option<std::collections::HashSet<SoundSource>>,
 }
 
 static AUDIO_STREAMS: LazyLock<Mutex<HashMap<Uuid, (SoundSource, u32)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
-
-/// The Precomp layer's **bus** chain: its rack, where the stack holds
-/// anything that sounds (docs/09 §3.1).
-///
-/// Everything arriving through the layer is summed and run through this, so
-/// the family is asked here rather than left to the chain to answer when it
-/// opens: a picture effect on a Precomp layer is the ordinary case, and it
-/// must not put a whole nested comp through the bus stage for nothing.
-pub(crate) fn bus_chain_of(
-    doc: &Arc<Document>,
-    comp: &Composition,
-    layer: &lumit_core::model::Layer,
-    offset_s: f64,
-    base_s: f64,
-) -> Option<std::sync::Arc<crate::mix::jobs::AudioChain>> {
-    if !crate::mix::rack_stream::sounds(&layer.effects) {
-        return None;
-    }
-    audio_chain_of(doc, comp, layer, offset_s, base_s)
-}
 
 /// Which display target a composite is presented into: the Viewer's own
 /// RGBA8, the shared-texture Viewer's BGRA8 (ANGLE matches share handles

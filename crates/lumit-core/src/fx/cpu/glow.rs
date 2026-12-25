@@ -13,11 +13,7 @@ pub fn glow_seed(
         .zip(src.chunks_exact(4))
         .enumerate()
     {
-        let k = if matte.is_empty() {
-            1.0
-        } else {
-            super::matte_strength(matte, i * 4)
-        };
+        let k = super::matte_strength(matte, i * 4);
         let gate = glow_gate(px[0].max(px[1]).max(px[2]) * k, threshold, knee);
         for (o, x) in out.iter_mut().zip(px) {
             *o = if whole_colour {

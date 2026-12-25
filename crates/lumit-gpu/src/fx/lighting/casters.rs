@@ -365,7 +365,6 @@ fn reach(p: &CasterPlane, place: [f32; 4], side: u32, spread: f32) -> Option<[[f
     ])
 }
 
-/// The lights left out of the bins, once those are full, try every caster.
 fn binned(casters: &[(CasterPlane, [f32; 4], u32)], lights: &mut Vec<LightingLight>) -> Vec<u32> {
     let n = casters.len();
     let mut out: Vec<u32> = (0..n as u32).collect();

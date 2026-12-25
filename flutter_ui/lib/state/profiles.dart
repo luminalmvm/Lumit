@@ -522,7 +522,8 @@ class ProfilesState extends ChangeNotifier {
   Future<void> remove(Profile profile) async {
     if (profile == current || !all.remove(profile)) return;
     await deleteSecret(profile.slot);
-    for (final what in const [
+    for (final what in [
+      for (final group in ProfileGroup.values) 'before-sync.${group.name}',
       'settings',
       'synced',
       'reviews',

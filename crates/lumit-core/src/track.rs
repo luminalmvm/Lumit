@@ -529,16 +529,10 @@ pub fn tracked_source_id(layer: &Layer) -> Option<Uuid> {
     match layer.kind {
         LayerKind::Footage { item } => Some(item),
         LayerKind::Precomp { comp } => Some(comp),
-        LayerKind::Sequence { .. } => {
-            let played = crate::planes::sources::of_layer(layer);
-            match played.as_slice() {
-                [one] => match one.kind {
-                    LayerKind::Footage { item } => Some(item),
-                    _ => None,
-                },
-                _ => None,
-            }
-        }
+        LayerKind::Sequence { .. } => match crate::planes::sources::files(layer).as_slice() {
+            [one] => Some(*one),
+            _ => None,
+        },
         _ => None,
     }
 }

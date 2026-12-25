@@ -144,6 +144,7 @@ pub fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
 }
 
 pub const SHOT: u32 = 6;
+pub const GRID: u32 = 9;
 pub const WHOLE_VIEW: u32 = 8;
 
 fn wobble(x: f64, salt: u32) -> f32 {
@@ -548,6 +549,7 @@ pub fn kernel_words() -> String {
             carried,
             carry_from,
             carry_to,
+            grid_points,
         ]
     );
     words!(

@@ -383,7 +383,15 @@ class _LiveTargets extends ListBase<SnapTarget> implements NearTargets {
 }
 
 class HeldSnapTargets extends ListBase<SnapTarget> implements NearTargets {
-  List<SnapTarget> held = const [];
+  List<SnapTarget> Function() _gather = () => const [];
+  List<SnapTarget>? _gathered;
+
+  set gather(List<SnapTarget> Function() gather) {
+    _gather = gather;
+    _gathered = null;
+  }
+
+  List<SnapTarget> get held => _gathered ??= _gather();
 
   @override
   Iterable<SnapTarget> where(bool Function(SnapTarget) test) =>
@@ -410,13 +418,21 @@ class HeldSnapTargets extends ListBase<SnapTarget> implements NearTargets {
 }
 
 List<SnapTarget> onOwnClock(List<SnapTarget> targets, TimelineAxis axis) =>
-    axis is ClockedAxis ? _OwnTargets(targets, axis) : targets;
+    axis is ClockedAxis
+        ? _MovedTargets(targets, (frame) {
+            final shown = frame >= axis.run.from && frame <= axis.run.to;
+            return shown ? axis.clock.ownAt(frame) : double.negativeInfinity;
+          })
+        : targets;
 
-class _OwnTargets extends ListBase<SnapTarget> {
-  _OwnTargets(this._targets, this._axis);
+List<SnapTarget> shiftedBy(List<SnapTarget> targets, int frames) =>
+    _MovedTargets(targets, (frame) => frame + frames);
+
+class _MovedTargets extends ListBase<SnapTarget> {
+  _MovedTargets(this._targets, this._place);
 
   final List<SnapTarget> _targets;
-  final ClockedAxis _axis;
+  final double Function(double frame) _place;
 
   @override
   int get length => _targets.length;
@@ -427,11 +443,7 @@ class _OwnTargets extends ListBase<SnapTarget> {
   @override
   SnapTarget operator [](int index) {
     final target = _targets[index];
-    final run = _axis.run;
-    final shown = target.frame >= run.from && target.frame <= run.to;
-    return SnapTarget(
-        shown ? _axis.clock.ownAt(target.frame) : double.negativeInfinity,
-        target.kind,
+    return SnapTarget(_place(target.frame), target.kind,
         minPerFrame: target.minPerFrame);
   }
 

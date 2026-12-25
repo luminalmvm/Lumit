@@ -114,7 +114,7 @@ class LumitState extends ChangeNotifier {
 
   int _historyHolds = 0;
 
-  bool get historyHeld => _historyHolds > 0;
+  bool get historyHeld => _historyHolds > 0 || relinking;
 
   VoidCallback holdHistory() {
     _historyHolds++;
@@ -125,12 +125,49 @@ class LumitState extends ChangeNotifier {
     };
   }
 
+  final _relinks = <(ProjectReference?, Future<void>)>{};
+
+  bool get relinking => _relinks.any((r) => r.$1 == project);
+
+  Future<void> relink(FootageReference footage, String path) async {
+    final going = (project, footage.relink(path: path));
+    _relinks.add(going);
+    try {
+      await going.$2;
+    } finally {
+      _relinks.remove(going);
+    }
+  }
+
+  Future<bool> settleRelinks() async {
+    final of = project;
+    while (relinking) {
+      try {
+        await _relinks.firstWhere((r) => r.$1 == of).$2;
+      } catch (_) {}
+      if (project != of) return false;
+    }
+    return true;
+  }
+
   void undo() => _step((project) => project.undo());
 
   void redo() => _step((project) => project.redo());
 
+  ProjectReference? _stepWaits;
+
   void _step(void Function(ProjectReference) take) {
-    if (historyHeld) return;
+    if (_historyHolds > 0) return;
+    if (relinking) {
+      final of = project;
+      if (_stepWaits == of) return;
+      _stepWaits = of;
+      unawaited(settleRelinks().then((here) {
+        if (_stepWaits == of) _stepWaits = null;
+        if (here) _step(take);
+      }));
+      return;
+    }
     settleHistory();
     if (project case final open?) take(open);
     notifyDocumentChanged();
@@ -324,6 +361,11 @@ class LumitState extends ChangeNotifier {
   bool get unsavedNeedsAsking {
     if (askUnsaved == null) return false;
     sendHeldTyping();
+    return holdsUnsaved;
+  }
+
+  bool get holdsUnsaved {
+    if (relinking) return true;
     try {
       return project?.isDirty() ?? false;
     } catch (_) {

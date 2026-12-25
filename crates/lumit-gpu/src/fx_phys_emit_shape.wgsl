@@ -102,8 +102,37 @@ fn phys_density(p: vec3<f32>, f: f32) -> f32 {
     return f32(phys_map[PHYS_MAP_CDF + mw * mh + row * mw + col] >> 24u) / 255.0;
 }
 
+fn phys_shuffled(i: u32, n: u32, seed: u32) -> u32 {
+    let bits = 32u - countLeadingZeros(n - 1u);
+    let mask = (1u << bits) - 1u;
+    let s = max(bits / 2u, 1u);
+    var x = i;
+    loop {
+        var k = seed;
+        for (var r = 0u; r < 4u; r++) {
+            k = phys_mix32(k + 0x9E3779B9u);
+            x = (x * (k | 1u) + (k >> 7u)) & mask;
+            x = x ^ (x >> s);
+        }
+        if (x < n) {
+            break;
+        }
+    }
+    return x;
+}
+
+fn phys_grid_point(id: u32) -> vec3<f32> {
+    let points = vec3<u32>(phys_su(PS_GRID_POINTS), phys_su(PS_GRID_POINTS + 1u), phys_su(PS_GRID_POINTS + 2u));
+    let n = points.x * points.y * points.z;
+    let i = phys_shuffled(id % n, n, phys_du(PD_SEED_HASH));
+    let cell = vec3<u32>(i % points.x, (i / points.x) % points.y, i / points.x / points.y);
+    let steps = max(points, vec3<u32>(2u)) - 1u;
+    return phys_dv(PD_BOX_EXTENT) * (vec3<f32>(cell) / vec3<f32>(steps) - 0.5);
+}
+
 fn phys_reshape(
     emitter: u32,
+    id: u32,
     c: vec3<f32>,
     axis: vec3<f32>,
     f: f32,
@@ -113,6 +142,9 @@ fn phys_reshape(
     st: ptr<function, u32>,
 ) {
     var p = phys_shaped_at(emitter, *pos, c, axis, st);
+    if (emitter == 9u) {
+        p = phys_turned(phys_grid_point(id)) + c;
+    }
     if (phys_su(PS_SHAPE_DENSITY) != 0u && emitter != 5u) {
         let tries = select(1u, PHYS_DENSITY_TRIES, emitter <= 3u);
         var kept = phys_draw01(st) < phys_density(p, f);

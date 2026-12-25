@@ -32,12 +32,14 @@ import 'package:lumit_flutter/state/platform.dart'
 /// Nothing is reported here beyond what the status line already says: the
 /// strip polls the exporter and shows the finished path itself, which is the
 /// same feedback any other export gives.
-void saveSnapshotFrb(LumitState app, LumitUiState ui) {
+Future<void> saveSnapshotFrb(LumitState app, LumitUiState ui) async {
   final comp = ui.selectedComp;
   if (comp == null) return;
+  final frame = ui.playheadFrame.value;
+  if (app.relinking && !await app.settleRelinks()) return;
   final path = snapshotPathFor(
     compName: comp.getSettings().name,
-    frame: ui.playheadFrame.value,
+    frame: frame,
     projectPath: app.project?.path(),
   );
   try {
@@ -56,8 +58,8 @@ void saveSnapshotFrb(LumitState app, LumitUiState ui) {
         bitrateAuto: false,
         constantBitrate: false,
         fps: 0,
-        rangeStartFrame: ui.playheadFrame.value,
-        rangeEndFrame: ui.playheadFrame.value + 1,
+        rangeStartFrame: frame,
+        rangeEndFrame: frame + 1,
         includeAudio: false,
         audioBitRate: 0,
         depth: 8,
@@ -72,7 +74,6 @@ void saveSnapshotFrb(LumitState app, LumitUiState ui) {
         region: Float64List(0),
         metadata: const [],
         qualityDivisor: 1,
-        diskCacheReadOnly: false,
         effects: true,
         honourSolo: true,
         makeANoise: false,

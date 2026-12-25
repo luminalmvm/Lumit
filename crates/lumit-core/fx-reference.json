@@ -5404,7 +5404,12 @@
         {
           "param": "use_focus_point",
           "on": "depth",
-          "cond": "layer_set"
+          "cond": "or",
+          "value": {
+            "cond": "layer_set",
+            "or": "use_focus_point",
+            "value": null
+          }
         },
         {
           "param": "depth_channel",
@@ -19997,7 +20002,8 @@
             "Layer",
             "Shot",
             "Mask path",
-            "Whole view"
+            "Whole view",
+            "Grid"
           ],
           "dividers_after": []
         },
@@ -20253,6 +20259,79 @@
           "default": 0.0,
           "slider_min": -2000.0,
           "slider_max": 2000.0
+        },
+        {
+          "id": "grid_columns",
+          "label": "Columns",
+          "kind": "int",
+          "unit": "raw",
+          "default": 10,
+          "slider_min": 1.0,
+          "slider_max": 100.0,
+          "hard_min": 1.0,
+          "hard_max": 1000.0
+        },
+        {
+          "id": "grid_rows",
+          "label": "Rows",
+          "kind": "int",
+          "unit": "raw",
+          "default": 6,
+          "slider_min": 1.0,
+          "slider_max": 100.0,
+          "hard_min": 1.0,
+          "hard_max": 1000.0
+        },
+        {
+          "id": "grid_planes",
+          "label": "Planes",
+          "kind": "int",
+          "unit": "raw",
+          "default": 1,
+          "slider_min": 1.0,
+          "slider_max": 100.0,
+          "hard_min": 1.0,
+          "hard_max": 1000.0
+        },
+        {
+          "id": "grid_spacing_x",
+          "label": "Spacing x",
+          "kind": "float",
+          "unit": "px",
+          "default": 120.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 1000000.0
+        },
+        {
+          "id": "grid_spacing_y",
+          "label": "Spacing y",
+          "kind": "float",
+          "unit": "px",
+          "default": 120.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 1000000.0
+        },
+        {
+          "id": "grid_spacing_z",
+          "label": "Spacing z",
+          "kind": "float",
+          "unit": "px",
+          "default": 120.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 1000000.0
+        },
+        {
+          "id": "grid_full",
+          "label": "Burst on every point",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
         },
         {
           "id": "begin_at",
@@ -24327,6 +24406,25 @@
           "collapsed": false
         },
         {
+          "label": "Grid",
+          "params": [
+            "grid_columns",
+            "grid_rows",
+            "grid_planes",
+            "grid_spacing_x",
+            "grid_spacing_y",
+            "grid_spacing_z",
+            "grid_full"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "emitter_shape",
+            "values": [
+              9
+            ]
+          }
+        },
+        {
           "label": "Timing",
           "params": [
             "begin_at",
@@ -26917,6 +27015,12 @@
           "value": 8
         },
         {
+          "param": "target_x",
+          "on": "emitter_shape",
+          "cond": "choice_is_not",
+          "value": 9
+        },
+        {
           "param": "target_y",
           "on": "emitter_shape",
           "cond": "choice_is_not",
@@ -26959,6 +27063,12 @@
           "value": 8
         },
         {
+          "param": "target_y",
+          "on": "emitter_shape",
+          "cond": "choice_is_not",
+          "value": 9
+        },
+        {
           "param": "target_z",
           "on": "emitter_shape",
           "cond": "choice_is_not",
@@ -26999,6 +27109,12 @@
           "on": "emitter_shape",
           "cond": "choice_is_not",
           "value": 8
+        },
+        {
+          "param": "target_z",
+          "on": "emitter_shape",
+          "cond": "choice_is_not",
+          "value": 9
         },
         {
           "param": "sheen",
@@ -28008,6 +28124,12 @@
           "value": 8
         },
         {
+          "param": "emitter_depth",
+          "on": "emitter_shape",
+          "cond": "choice_is_not",
+          "value": 9
+        },
+        {
           "param": "emitter_turn",
           "on": "emitter_shape",
           "cond": "choice_is_not",
@@ -28090,6 +28212,30 @@
           "on": "emitter_shape",
           "cond": "choice_is_not",
           "value": 8
+        },
+        {
+          "param": "emitter_filled",
+          "on": "emitter_shape",
+          "cond": "choice_is_not",
+          "value": 9
+        },
+        {
+          "param": "grid_full",
+          "on": "burst_mode",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "emit_burst_count",
+          "on": "grid_full",
+          "cond": "bool_is",
+          "value": false
+        },
+        {
+          "param": "emitter_size",
+          "on": "emitter_shape",
+          "cond": "choice_is_not",
+          "value": 9
         },
         {
           "param": "ellipse_width",
@@ -48102,21 +48248,29 @@
         },
         {
           "param": "animate",
-          "on": "grain",
-          "cond": "bool_is",
-          "value": true
+          "on": "dust",
+          "cond": "or",
+          "value": {
+            "cond": "not_nought",
+            "or": "grain",
+            "value": null
+          }
         },
         {
           "param": "seed",
-          "on": "grain",
+          "on": "dust",
           "cond": "or",
           "value": {
             "cond": "or",
-            "or": "weave",
+            "or": "grain",
             "value": {
-              "cond": "bool_is",
-              "or": "flicker",
-              "value": true
+              "cond": "or",
+              "or": "weave",
+              "value": {
+                "cond": "not_nought",
+                "or": "flicker",
+                "value": null
+              }
             }
           }
         },

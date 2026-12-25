@@ -3,7 +3,6 @@
 // takes it declares what it reads: `p`, with `casters_head`, then `casters`,
 // `caster_bins`, `squares` and `square_sampler`.
 
-// Whether there can be more casters than a mask has room for.
 override MANY: bool = true;
 
 const BIN_SIDE: u32 = 32u;

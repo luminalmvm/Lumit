@@ -5113,10 +5113,10 @@ fn wgsl_lens_flare_trace_matches_the_cpu_reference() {
     let (w, h) = (192u32, 108u32);
     // Lens 17 (the Zeiss Biotar) carries the FOUR-BOUNCE phases:
     // its two-bounce family runs out at rank 45, so a deep enough combo
-    // window reaches paths the extra two phases actually walk. The other
-    // two lenses rank no four-bounce path anywhere near the top and check
-    // the two-bounce walk at the shallow window they always did.
-    for (lens, max_ghosts, combo_limit) in [(16u32, 10u32, 60u32), (5, 10, 12), (17, 60, 180)] {
+    // window reaches paths the extra two phases actually walk. Lens 16's
+    // first ghosts lose nearly every ray to the glass's edges with the light
+    // near the corner, so it's checked as deep.
+    for (lens, max_ghosts, combo_limit) in [(16u32, 60u32, 180u32), (5, 10, 12), (17, 60, 180)] {
         for light_frac in [[0.33f32, 0.30f32], [0.85, 0.75]] {
             let p = lf::params::LensFlareParams {
                 lens,

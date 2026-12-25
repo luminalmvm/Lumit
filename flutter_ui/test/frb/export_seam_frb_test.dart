@@ -61,7 +61,6 @@ BridgeExportSpec plainSpec({
       region: Float64List.fromList(const []),
       metadata: const [],
       qualityDivisor: 1,
-      diskCacheReadOnly: false,
       effects: true,
       honourSolo: true,
       makeANoise: false,

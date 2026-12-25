@@ -116,6 +116,7 @@ bool commitKeyGesture({
   }
   if (byRow.isEmpty) return false;
   var changed = false;
+  final alsoMoving = {...byRow.keys};
   asOneUndoStep(project, () {
     for (final (place, times) in byRow.values) {
       if (moveLaneKeys(
@@ -123,7 +124,7 @@ bool commitKeyGesture({
           row: place.row,
           times: times,
           comp: comp,
-          alsoMoving: {...byRow.keys})) {
+          alsoMoving: alsoMoving)) {
         changed = true;
         ids?.addAll(keyIdsAfter(place.rowId, laneKeysOf(place.row), times));
       }
@@ -537,8 +538,15 @@ class LayerArea extends StatelessWidget {
   /// box that no longer fits what it holds.
   ///
   /// Ordered top to bottom, which is the order Stagger's *top down* means.
-  List<SelectedKey> _selectedKeyPlaces() =>
-      _keyPlaces(selectedKeys.value.contains);
+  List<SelectedKey> _selectedKeyPlaces() {
+    final keys = selectedKeys.value;
+    if (keys.isEmpty) return const [];
+    return _keyPlaces(keys.contains, onRows: {
+      for (final id in keys)
+        if (id.lastIndexOf('#') case final at when at >= 0)
+          id.substring(0, at),
+    });
+  }
 
   /// The selected keys' rows grouped into what a stagger drag moves
   /// together, in the Stagger panel's order: a layer each when the keys are
@@ -563,12 +571,14 @@ class LayerArea extends StatelessWidget {
     ];
   }
 
-  List<SelectedKey> _keyPlaces(bool Function(String id) held) {
+  List<SelectedKey> _keyPlaces(bool Function(String id) held,
+      {Set<String>? onRows}) {
     final out = <SelectedKey>[];
     var y = 0.0;
     void placesOf(LayerRow layer, LayerFoldRow row, double step, double top,
         [CompositionReference? on]) {
       final rowId = foldRowPath(layer.id, row);
+      if (onRows != null && !onRows.contains(rowId)) return;
       final keys = laneKeysOf(row);
       for (var i = 0; i < keys.length; i++) {
         if (!held('$rowId#$i')) continue;
@@ -616,10 +626,7 @@ class LayerArea extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     // Gathered once for the whole area, not once per lane (docs/07 §4.5).
-    final snap = switch (snapInto) {
-      final into? => into..held = _snapTargets(),
-      null => _snapTargets(),
-    };
+    final snap = (snapInto ?? HeldSnapTargets())..gather = _snapTargets;
     // Where a razor cut lands, as a frame — the *one* answer the blade's line
     // and the cut itself both read, so the mark cannot stand anywhere but
     // where the edge bites. The cut was always quantised (`frameAt` rounds);
@@ -1293,9 +1300,7 @@ class LayerArea extends StatelessWidget {
         valueListenable: dragPreview,
         builder: (context, preview, _) {
           // Whether the drag in flight carries **this** layer — its own bar,
-          // or a selection-mate's move it rides along with. The three
-          // deltas are the mover's, which for the only plural grab (a move)
-          // are one number for the whole set, or this layer's share of a fan.
+          // or a selection-mate's drag it rides along with.
           final p = preview != null && preview.layers.contains(id) ? preview : null;
           final fanned = p?.fan?[id];
           final span = entry.info.span;
@@ -1304,15 +1309,17 @@ class LayerArea extends StatelessWidget {
           // carries its transients with it in realtime.
           final ownShift = ownKeyShift(preview, entry, fps);
           final clocked = clockOf(entry.layer) != null;
-          final (num inFrame, num outFrame) = !clocked
-              ? (
-                  entry.info.inFrame + (fanned ?? p?.deltaIn ?? 0),
-                  entry.info.outFrame + (fanned ?? p?.deltaOut ?? 0)
-                )
-              : (id == p?.layerId ? p?.own : null) ??
-                  switch (ownSpan(entry, fps)) {
-                    (final from, final to) => (from + ownShift, to + ownShift),
-                  };
+          final (num inFrame, num outFrame) = p?.trims[id] ??
+              (!clocked
+                  ? (
+                      entry.info.inFrame + (fanned ?? p?.deltaIn ?? 0),
+                      entry.info.outFrame + (fanned ?? p?.deltaOut ?? 0)
+                    )
+                  : (id == p?.layerId ? p?.own : null) ??
+                      switch (ownSpan(entry, fps)) {
+                        (final from, final to) =>
+                          (from + ownShift, to + ownShift),
+                      });
           final startOffset = rationalSeconds(span.startOffset) +
               (clocked ? ownShift : fanned ?? p?.offsetShift ?? 0) / fps;
           final mode = laneModes.of(id);
