@@ -485,7 +485,6 @@ fn layers_under_a_full_frame_opaque_solid_are_culled_without_changing_a_pixel() 
 
 #[test]
 fn a_frame_the_card_had_no_room_for_is_not_kept() {
-    use std::sync::atomic::{AtomicBool, Ordering};
     let Ok(mut r) = HeadlessRenderer::shared() else {
         lumit_gpu::no_adapter();
         return;
@@ -493,24 +492,9 @@ fn a_frame_the_card_had_no_room_for_is_not_kept() {
     let (store, comp_id) = doc_with_solid(LinearColour([0.2, 0.5, 0.9, 1.0]), 8, 8);
     let doc = store.snapshot();
     let q = crate::plan::Quality::default();
-    let done = AtomicBool::new(false);
-    let card = lumit_gpu::GpuContext::sharing(&r.gpu);
-    let from = r.gpu.starved();
-    std::thread::scope(|s| {
-        s.spawn(|| {
-            let card = card;
-            while !done.load(Ordering::Relaxed) {
-                card.starve();
-                std::hint::spin_loop();
-            }
-        });
-        while r.gpu.starved() == from {
-            std::thread::yield_now();
-        }
-        let made = r.render_prepared(&doc, comp_id, 0, q, false, true);
-        done.store(true, Ordering::Relaxed);
-        made.expect("the frame is still shown");
-    });
+    super::super::frame_textures::NO_ROOM.set(true);
+    r.render_prepared(&doc, comp_id, 0, q, false, true)
+        .expect("the frame is still shown");
     assert_eq!(r.frame_texture_stats().2, 0, "but never kept");
     r.render_prepared(&doc, comp_id, 0, q, false, true)
         .expect("render");

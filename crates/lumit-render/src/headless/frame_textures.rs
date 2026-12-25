@@ -1,5 +1,10 @@
 use super::*;
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static NO_ROOM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 impl HeadlessRenderer {
     /// Render composition `comp_id` at integer `frame` to tightly-packed RGBA8,
     /// returning `(pixels, width, height)`. `scale` of 1.0 is the comp's own
@@ -96,6 +101,10 @@ impl HeadlessRenderer {
         let subs_before = self.flare_substitutions();
         let cuts_before = lumit_core::largest_picture::cuts();
         let starved_before = self.gpu.starved();
+        #[cfg(test)]
+        if NO_ROOM.take() {
+            self.gpu.starve();
+        }
         let (texture, _, _) = self.preview_display_texture_fmt(
             doc,
             comp_id,
