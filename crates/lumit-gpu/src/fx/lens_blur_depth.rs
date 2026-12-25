@@ -1,6 +1,7 @@
 use crate::{GpuContext, OwnShaders};
 
-use super::lens_blur::{bind_layout, scratch, LensBlurOp, Slot};
+use super::lens_blur::{bind_layout, LensBlurOp, Slot};
+use super::work_texture_as;
 
 const EDGE_MAX_PX: f32 = 64.0;
 
@@ -158,7 +159,6 @@ pub(super) fn metres(
     use wgpu::util::DeviceExt;
     use wgpu::BindingResource::TextureView as T;
     use wgpu::TextureFormat as F;
-    use wgpu::TextureUsages as U;
     let prep = &op.prep;
     let edge_px = prep.edge_px.clamp(0.0, EDGE_MAX_PX).round() as u32;
     let params = Params {
@@ -186,16 +186,7 @@ pub(super) fn metres(
             usage: wgpu::BufferUsages::UNIFORM,
         });
     let u = ubuf.as_entire_binding();
-    let tex = |format, label| {
-        scratch(
-            ctx,
-            w,
-            h,
-            format,
-            U::STORAGE_BINDING | U::TEXTURE_BINDING,
-            label,
-        )
-    };
+    let tex = |format, label| work_texture_as(ctx, w, h, format, label);
     let view = |t: &wgpu::Texture| t.create_view(&Default::default());
     let bind = |bgl: &wgpu::BindGroupLayout, entries: &[(u32, wgpu::BindingResource<'_>)]| {
         let entries: Vec<_> = entries

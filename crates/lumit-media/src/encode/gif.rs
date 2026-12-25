@@ -339,7 +339,7 @@ impl GifEncoder {
 
     fn encode(&mut self, frame: Option<&AVFrame>) -> Result<(), MediaError> {
         self.video.send_frame(frame)?;
-        drain_packets(&mut self.video, &mut self.output, 0, frame.is_none())
+        drain_packets(&mut self.video, &mut self.output, 0)
     }
 
     pub fn finish(&mut self) -> Result<(), MediaError> {

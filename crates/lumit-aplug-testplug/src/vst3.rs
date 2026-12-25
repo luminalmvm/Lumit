@@ -213,7 +213,6 @@ struct Plug {
     state: RefCell<Vec<u8>>,
     loaded: Cell<bool>,
     block: Cell<u32>,
-    activated: Cell<bool>,
 }
 
 impl Plug {
@@ -229,7 +228,6 @@ impl Plug {
             state: RefCell::new(Vec::new()),
             loaded: Cell::new(false),
             block: Cell::new(0),
-            activated: Cell::new(false),
         }
     }
 }
@@ -323,7 +321,6 @@ impl IComponentTrait for Plug {
 
     unsafe fn setActive(&self, state: TBool) -> tresult {
         note(self.kind, "setActive");
-        self.activated.set(state != 0);
         if state != 0 {
             self.block.set(0);
         }
@@ -827,9 +824,6 @@ fn vst3_flags_of(decl: &ParamDecl) -> int32 {
 
 fn normalised_of(decl: &ParamDecl, plain: f64) -> f64 {
     let span = decl.max - decl.min;
-    if span <= 0.0 {
-        return 0.0;
-    }
     ((plain - decl.min) / span).clamp(0.0, 1.0)
 }
 

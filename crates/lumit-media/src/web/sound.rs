@@ -19,7 +19,6 @@ pub(crate) fn decode_all(path: &Path, target_rate: u32) -> Result<AudioBuffer, M
 /// is as near as any other.
 pub(crate) struct Sound {
     samples: Arc<[f32]>,
-    next: u64,
 }
 
 impl Sound {
@@ -36,18 +35,7 @@ impl AudioReader {
     pub fn open_stream(path: &Path, stream: u32, target_rate: u32) -> Result<Self, MediaError> {
         Ok(Self(Sound {
             samples: sound_at(path, stream, target_rate)?,
-            next: 0,
         }))
-    }
-
-    #[must_use]
-    pub fn lands(&self) -> bool {
-        true
-    }
-
-    #[must_use]
-    pub fn position(&self) -> u64 {
-        self.0.next
     }
 
     #[must_use]
@@ -76,7 +64,6 @@ impl AudioReader {
             .get(start as usize * 2..end as usize * 2)
             .unwrap_or_default()
             .to_vec();
-        self.0.next = end;
         Ok((out, true))
     }
 

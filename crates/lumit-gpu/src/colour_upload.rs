@@ -293,7 +293,7 @@ impl ColourEngine {
     /// the tiers below VRAM worth nothing.
     ///
     /// `bgra` picks the channel order the bytes are in, matching
-    /// [`Self::display`] / [`Self::display_bgra`], so a frame goes back up in the
+    /// [`Self::display`] / [`Self::display_bgra_through`], so a frame goes back up in the
     /// order it came down and no per-frame swizzle is needed. The usages are the
     /// ones a present and a further read-back need (`COPY_SRC`), so an uploaded
     /// frame behaves exactly like a freshly composited one.

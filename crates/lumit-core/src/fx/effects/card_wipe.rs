@@ -147,11 +147,6 @@ pub struct CardWipe {
 }
 
 impl CardWipe {
-    /// How far the camera stands from the cards, in card half-widths — fixed,
-    /// and deliberately so (docs/08 §3.72's fourth decision). Lives beside the
-    /// kernel that uses it, [`cpu::CARD_VIEW_DISTANCE`].
-    pub const VIEW_DISTANCE: f32 = cpu::CARD_VIEW_DISTANCE;
-
     /// The bundle both kernels consume (docs/impl/effect-registry.md §2.4). Flip
     /// order collapses to an axis and an affine pair, so the kernel reads the
     /// ramp rather than branching four ways.

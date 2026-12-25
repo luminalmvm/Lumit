@@ -2,7 +2,6 @@ use lumit_fx_macros::Rows;
 
 pub const DOF_CAMERA: u32 = 0;
 pub const DOF_OWN: u32 = 1;
-pub const DOF_LEAVE: u32 = 2;
 pub const SHOW_DEPTH: u32 = 1;
 pub const SHOW_MOTION: u32 = 2;
 
