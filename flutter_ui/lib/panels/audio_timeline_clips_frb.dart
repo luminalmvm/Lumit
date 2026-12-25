@@ -325,15 +325,6 @@ class _AudioClipStripState extends State<AudioClipStrip> {
 
   final DragEscape _escape = DragEscape();
 
-  /// Whether the press that is running began on one of the header's controls.
-  ///
-  /// The header stands over the box, so a press on it hits the box's own
-  /// `Listener` as well - a `Listener` watches every pointer that reaches it
-  /// and cannot be won away from. Without this a tap on the fx toggle also
-  /// picked the clip, and with the razor in hand it also cut it. The header is
-  /// hit first, being on top, so the flag is set before the box sees anything.
-  bool _pressedControl = false;
-
   /// The clip the pointer is on, for what waits for it: the header's controls,
   /// and a gain line still at its usual level. Its own notifier, so the pointer
   /// crossing a clip rebuilds those and not the box or its wave.
@@ -509,7 +500,6 @@ class _AudioClipStripState extends State<AudioClipStrip> {
   void _cancel() {
     if (!mounted) return;
     _escape.end();
-    _pressedControl = false;
     setState(() => _drag = null);
     _publish();
     widget.onStage?.call(null);
@@ -547,7 +537,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
         ));
     _publish();
     final now = _drag;
-    if (now != null && !_pressedControl && !widget.razor) {
+    if (now != null && !widget.razor) {
       final edit = _editOf(now);
       if (edit != null) widget.onStage?.call(edit);
     }
@@ -557,14 +547,9 @@ class _AudioClipStripState extends State<AudioClipStrip> {
     if (!mounted) return;
     final held = _drag;
     final commit = _escape.end();
-    final onControl = _pressedControl;
-    _pressedControl = false;
     setState(() => _drag = null);
     _publish();
     if (held == null || !commit) return;
-    // The header's own control answered this press; the clip is not also
-    // picked by it, and the razor does not also cut through it.
-    if (onControl) return;
     if (widget.razor) {
       if (!held.moved) {
         widget.onRazor(widget.razorFrameAt(_localX(held.from)).round());
@@ -1007,7 +992,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
                 child: Text(
               held.db <= volumeBandFloorDb
                   ? l10n.volumeNegInf
-                  : '${held.db.toStringAsFixed(1)} dB',
+                  : '${held.db.toStringAsFixed(1)} ${l10n.unitSymbolDb}',
               style: t.mono.copyWith(fontSize: 9, color: t.textPrimary),
             )),
           ),
@@ -1249,16 +1234,12 @@ class _AudioClipStripState extends State<AudioClipStrip> {
     return LumitTooltip(
       message: tip,
       child: HoverMark(
-        builder: (buttonContext, lit) => Listener(
-          // Says the press was the control's, before the box beneath sees it.
-          onPointerDown: (_) => _pressedControl = true,
-          child: GestureDetector(
-            key: ValueKey<String>('atl-clip-$id-${clip.id}'),
-            behavior: HitTestBehavior.opaque,
-            onTap: () => onPressed(clip, buttonContext),
-            onSecondaryTapUp: (d) => widget.onMenu(clip, d.globalPosition),
-            child: cell(lit),
-          ),
+        builder: (buttonContext, lit) => GestureDetector(
+          key: ValueKey<String>('atl-clip-$id-${clip.id}'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onPressed(clip, buttonContext),
+          onSecondaryTapUp: (d) => widget.onMenu(clip, d.globalPosition),
+          child: cell(lit),
         ),
       ),
     );

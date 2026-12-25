@@ -12,7 +12,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
+import 'package:flutter/gestures.dart' show kDoubleTapTimeout, kPrimaryButton;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
@@ -38,7 +38,7 @@ import '../state/staged_edit.dart';
 import '../state/workspace.dart' show writeWhole;
 import 'fx_section.dart'
     show FxRenameField, fxKeyColumnWidth, fxRowHeight, fxTwoColumnRow;
-import 'text_animation_presets.dart' show reversedAnimator, reversedScalar;
+import 'text_animation_presets.dart' show reversedAnimator;
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'timeline_mask_rows_frb.dart' show RowButton;
 import 'layer_fold_frb.dart' show animatorsPath;
@@ -1021,7 +1021,7 @@ double? firstKeySeconds(List<BridgeTextAnimator> animators) {
 BridgeTextAnimator outAnimator(
     BridgeTextAnimator a, CompositionReference comp, int frame,
     List<BridgeTextAnimator> others) {
-  final reversed = animatorMapped(a, reversedScalar);
+  final reversed = reversedAnimator(a);
   final first = firstKeySeconds([reversed]);
   final at = rationalSeconds(comp.timeOfFrame(frame: frame));
   final by = first == null ? 0.0 : at - first;
@@ -1716,6 +1716,7 @@ class _DoubleClickListenerState extends State<DoubleClickListener> {
   Widget build(BuildContext context) => Listener(
         behavior: HitTestBehavior.translucent,
         onPointerDown: (e) {
+          if (e.buttons != kPrimaryButton) return;
           final last = _last;
           if (last != null && e.timeStamp - last < kDoubleTapTimeout) {
             _last = null;

@@ -250,6 +250,11 @@ class _KeyLaneState extends State<KeyLane> {
     _escape.dispose();
     _hoverIx.dispose();
     _tick.cancel();
+    if (_dragging != null) {
+      final stretch = widget.stretch;
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => stretch.value = null);
+    }
     super.dispose();
   }
 

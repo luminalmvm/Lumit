@@ -1455,7 +1455,10 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
           row('transcript-menu-correct', l10n.transcriptCorrect,
               run != null ? _startCorrect : null,
               action: 'transcript.correct'),
-          SubmenuRow(
+          if (!some)
+            row('transcript-menu-speaker', l10n.transcriptSpeaker, null)
+          else
+            SubmenuRow(
             key: const ValueKey('transcript-menu-speaker'),
             closeParent: () => close(null),
             submenu: (dismiss) => FloatSurface(
@@ -1485,7 +1488,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
                 ],
               ),
             ),
-            child: MenuLabel(l10n.transcriptSpeaker, enabled: some),
+            child: MenuLabel(l10n.transcriptSpeaker),
           ),
           if (!_source)
             row('transcript-menu-mark', l10n.transcriptMarkWorkArea,

@@ -14,6 +14,7 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #ifdef GDK_WINDOWING_WAYLAND
 #include <gdk/gdkwayland.h>
@@ -336,12 +337,25 @@ struct _LumitDmabufTexture {
   GLuint gl_texture;
   GLenum target;
   EGLImageKHR egl_image;
+  EGLDisplay egl_display;
   // Bumped on the raster thread in `populate`, read on the platform thread in
   // `frameReady`, so it must be atomic (the Windows sibling does the same).
   std::atomic<uint64_t> presented;
 };
 
 G_DEFINE_TYPE(LumitDmabufTexture, lumit_dmabuf_texture, fl_texture_gl_get_type())
+
+static std::mutex finished_textures_lock;
+static std::vector<GLuint> finished_textures;
+
+static void delete_finished_textures() {
+  std::lock_guard<std::mutex> hold(finished_textures_lock);
+  if (!finished_textures.empty()) {
+    glDeleteTextures(static_cast<GLsizei>(finished_textures.size()),
+                     finished_textures.data());
+    finished_textures.clear();
+  }
+}
 
 // Import the DMA-BUF into an EGLImage and bind it to a fresh GL texture. Runs on
 // the render thread with the Flutter GL context current (called from populate).
@@ -471,6 +485,7 @@ static gboolean lumit_dmabuf_texture_create(LumitDmabufTexture* self,
 
   self->target = target;
   self->egl_image = image;
+  self->egl_display = display;
   self->gl_texture = texture;
   return TRUE;
 }
@@ -480,6 +495,7 @@ static gboolean lumit_dmabuf_texture_populate(FlTextureGL* texture,
                                               uint32_t* width, uint32_t* height,
                                               GError** error) {
   LumitDmabufTexture* self = LUMIT_DMABUF_TEXTURE(texture);
+  delete_finished_textures();
   if (self->failed) {
     g_set_error(error, g_quark_from_static_string("lumit"), 0,
                 "dma-buf texture import failed earlier");
@@ -513,14 +529,14 @@ static void lumit_dmabuf_texture_dispose(GObject* object) {
     static PFNEGLDESTROYIMAGEKHRPROC destroy_image =
         reinterpret_cast<PFNEGLDESTROYIMAGEKHRPROC>(
             eglGetProcAddress("eglDestroyImageKHR"));
-    EGLDisplay display = eglGetCurrentDisplay();
-    if (destroy_image != nullptr && display != EGL_NO_DISPLAY) {
-      destroy_image(display, self->egl_image);
+    if (destroy_image != nullptr) {
+      destroy_image(self->egl_display, self->egl_image);
     }
     self->egl_image = nullptr;
   }
   if (self->gl_texture != 0) {
-    glDeleteTextures(1, &self->gl_texture);
+    std::lock_guard<std::mutex> hold(finished_textures_lock);
+    finished_textures.push_back(self->gl_texture);
     self->gl_texture = 0;
   }
   if (self->fd >= 0) {
@@ -655,8 +671,9 @@ static void handle_register(ViewerTextureBridge* bridge, FlValue* args,
   g_hash_table_insert(bridge->textures, GINT_TO_POINTER(id), texture);
   g_object_unref(texture);
 
+  g_autoptr(FlValue) value = fl_value_new_int(id);
   g_autoptr(FlMethodResponse) response =
-      FL_METHOD_RESPONSE(fl_method_success_response_new(fl_value_new_int(id)));
+      FL_METHOD_RESPONSE(fl_method_success_response_new(value));
   fl_method_call_respond(call, response, nullptr);
 }
 
@@ -685,8 +702,9 @@ static void handle_frame_ready(ViewerTextureBridge* bridge, FlValue* args,
         LUMIT_DMABUF_TEXTURE(texture)->presented.load(
             std::memory_order_relaxed));
   }
+  g_autoptr(FlValue) value = fl_value_new_int(presented);
   g_autoptr(FlMethodResponse) response =
-      FL_METHOD_RESPONSE(fl_method_success_response_new(fl_value_new_int(presented)));
+      FL_METHOD_RESPONSE(fl_method_success_response_new(value));
   fl_method_call_respond(call, response, nullptr);
 }
 
@@ -699,8 +717,9 @@ static void handle_unregister(ViewerTextureBridge* bridge, FlValue* args,
                                             FL_TEXTURE(texture));
     g_hash_table_remove(bridge->textures, GINT_TO_POINTER(id));
   }
+  g_autoptr(FlValue) value = fl_value_new_null();
   g_autoptr(FlMethodResponse) response =
-      FL_METHOD_RESPONSE(fl_method_success_response_new(fl_value_new_null()));
+      FL_METHOD_RESPONSE(fl_method_success_response_new(value));
   fl_method_call_respond(call, response, nullptr);
 }
 
@@ -713,10 +732,10 @@ static void handle_display_gpu(FlMethodCall* call) {
     std::lock_guard<std::mutex> hold(display_gpu_lock);
     said = display_gpu_said;
   }
-  g_autoptr(FlMethodResponse) response = FL_METHOD_RESPONSE(
-      fl_method_success_response_new(said.empty()
-                                         ? fl_value_new_null()
-                                         : fl_value_new_string(said.c_str())));
+  g_autoptr(FlValue) value = said.empty() ? fl_value_new_null()
+                                          : fl_value_new_string(said.c_str());
+  g_autoptr(FlMethodResponse) response =
+      FL_METHOD_RESPONSE(fl_method_success_response_new(value));
   fl_method_call_respond(call, response, nullptr);
 }
 

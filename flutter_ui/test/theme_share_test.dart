@@ -48,6 +48,16 @@ void main() {
       }
     });
 
+    test('a theme kept in the settings keeps its see-through colours', () {
+      final made = CustomTheme.from('Mine', LumitTheme.dark());
+      final got = CustomTheme.fromJson(made.toJson())!.build(ThemeShape.studio);
+      final want = made.build(ThemeShape.studio);
+      for (final token in themeTokens) {
+        expect(token.read(got).a, closeTo(token.read(want).a, 0.005),
+            reason: token.key);
+      }
+    });
+
     /// Picking the wrong file is a normal thing to do, so it comes back as a
     /// sentence rather than an exception.
     test('what is not a theme is refused with a reason', () {

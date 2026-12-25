@@ -348,6 +348,9 @@ fn open(src: &MediaSource, sized: bool) -> Result<AVFormatContextInput, MediaErr
         Some(size) => open_sized(&cpath, std::ptr::null(), None, size),
         None => {
             let mut input = AVFormatContextInput::open(&cpath)?;
+            if input.nb_streams == 0 {
+                return Err(MediaError::NoStreams);
+            }
             crate::undated::fill_in(&mut input);
             Ok(input)
         }

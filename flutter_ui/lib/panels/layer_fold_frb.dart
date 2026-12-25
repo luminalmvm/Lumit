@@ -1265,6 +1265,7 @@ List<LayerFoldRow> withHeadingsShut(
         depth: row.depth,
         enabled: row.enabled,
         named: row.named,
+        shown: row.shown,
         inside: [
           ...rows.skip(index + 1).takeWhile((r) => r.depth > row.depth),
         ],

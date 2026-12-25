@@ -1419,7 +1419,7 @@ class _ExportDialogState extends State<_ExportDialog> {
                     ),
               onChanged: (d) => _edit(() => _divisor = d),
             ),
-            dimmed: dim,
+            dimmed: dim || _resize,
           ),
           _row(
             t,
