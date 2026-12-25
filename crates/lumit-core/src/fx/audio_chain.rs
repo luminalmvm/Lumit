@@ -121,6 +121,10 @@ pub trait AudioProcessor: Send + Sync {
         self.tail()
     }
 
+    fn wants_reopen(&self) -> bool {
+        false
+    }
+
     /// Whether this effect has to hear its whole input before its first
     /// block: one that learns from all of the sound it is given, such as a
     /// noise floor found over the whole clip. A rack holding one is baked

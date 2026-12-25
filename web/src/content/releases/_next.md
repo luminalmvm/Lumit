@@ -94,4 +94,5 @@ section below, and when the release note is written the lines move into it.
 - One line of text over 512 px with **Kerning** off is no longer cut off at the top and right.
 - A look that a colour config describes only in reverse is applied the right way round.
 - A Delay or Reverb keyed upwards rings out after its clip ends in a Sequence layer or a nested composition, where it stopped short.
+- Changing a setting that alters an audio plugin's delay, such as lookahead, keeps the preview in step with the picture, where the sound drifted until the project was opened again.
 - A VST3 effect is found when a project moves between Windows and a Mac or Linux.
