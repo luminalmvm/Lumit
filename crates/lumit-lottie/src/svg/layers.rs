@@ -281,8 +281,12 @@ impl Svg<'_> {
             && (keyed(&tr.position_x) || keyed(&tr.position_y));
         if curved {
             let flat = !layer.switches.three_d;
+            let start = layer.start_offset.0.to_f64();
             let p = self.sampled(scope, layer, &[px, px], &mut |lt| {
-                let at = position(tr, lt, flat, &|p| p.value_at(lt));
+                let context = self.context(scope, layer, lt + start);
+                let at = position(tr, lt, flat, &|p| {
+                    p.value_at_with_context(lt, context.clone())
+                });
                 vec![at.0, at.1]
             });
             open += self.factor(out, "translate", &p, &[px, px], &pair);
