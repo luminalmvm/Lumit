@@ -1634,7 +1634,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
             ? (dropped) => _fileInto(item, dropped)
             : null,
         onFileOut: row.depth == 0 ? null : (items) => _fileOut(item, items),
-        relinkPicker: widget.relinkPicker,
+        onRelink: _relink,
         onUpdate: switch (item) {
           ItemReference_Composition(:final field0)
               when _updates.forComp(field0.internalid) != null =>
@@ -1719,12 +1719,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       label: _labels[id] ?? 0,
       inherited: row?.inherited ?? 0,
       onRelink: switch (item) {
-        ItemReference_Footage(:final field0) => () async {
-            if (await relinkFootage(field0, picker: widget.relinkPicker) &&
-                mounted) {
-              _documentChanged();
-            }
-          },
+        ItemReference_Footage(:final field0) => () => _relink(field0),
         _ => null,
       },
       proxy: _proxies[id],
@@ -2408,6 +2403,19 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     } catch (_) {
       return null;
     }
+  }
+
+  Future<void> _relink(FootageReference footage) async {
+    (ProjectReference, int)? before;
+    final relinked = await relinkFootage(
+      Provider.of<LumitState>(context, listen: false),
+      footage,
+      picker: widget.relinkPicker,
+      onPicked: () => before = mounted ? _revision() : null,
+    );
+    if (!relinked || !mounted) return;
+    final now = _revision();
+    if (now == before || now != _answered) _documentChanged();
   }
 
   void _documentChanged([Iterable<String>? touched]) {

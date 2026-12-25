@@ -131,6 +131,7 @@ mod probe;
 mod profiling;
 mod proxy;
 mod realtime;
+mod relink;
 mod remote;
 mod render;
 mod saving;

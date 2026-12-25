@@ -3727,6 +3727,10 @@ Future<void> saveProjectFrb(
 }) async {
   final project = app.project;
   if (project == null) return;
+  if (app.relinking) {
+    await app.settleRelinks();
+    if (app.project != project) return;
+  }
   app.sendHeldTyping();
 
   var target = '';
