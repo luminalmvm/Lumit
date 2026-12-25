@@ -50,6 +50,14 @@ pub fn path_for(primary: &Path, also: &AlsoWrite) -> PathBuf {
     primary.with_file_name(format!("{stem}{}.{}", also.suffix, also.format.extension()))
 }
 
+fn not_in_a_name(c: char) -> bool {
+    c.is_control() || "/\\:*?\"<>|".contains(c)
+}
+
+pub(super) fn part_of_a_name(text: &str) -> String {
+    text.replace(not_in_a_name, "_")
+}
+
 /// Refuse files that cannot be written beside the chosen one. They share one
 /// render, so each has to take the chosen file's frames, depth and colour as
 /// they are.
@@ -76,11 +84,7 @@ pub(super) fn check(spec: &ExportSpec) -> Result<(), String> {
         if !picture(also.format) {
             return Err(format!("{ext} cannot be written beside another file"));
         }
-        if also
-            .suffix
-            .chars()
-            .any(|c| c.is_control() || "/\\:*?\"<>|".contains(c))
-        {
+        if also.suffix.contains(not_in_a_name) {
             return Err(format!("\"{}\" cannot be part of a file name", also.suffix));
         }
         let name = (ext.to_lowercase(), also.suffix.to_lowercase());
@@ -108,6 +112,22 @@ mod tests {
     use lumit_media::encode::{sequence_frame_path, ImageFormat, VideoCodec};
 
     const PNG: ExportFormat = ExportFormat::Images(ImageFormat::Png);
+
+    #[test]
+    fn a_name_that_cannot_be_written_is_refused_first() {
+        let (doc, comp) = solid_doc(32, 16);
+        let dir = tempfile::tempdir().unwrap();
+        let mut both = spec(ExportFormat::Video(VideoCodec::H264), 32, 16);
+        both.also = vec![AlsoWrite {
+            format: ExportFormat::Video(VideoCodec::ProRes422),
+            suffix: "a/b".into(),
+        }];
+        let never = std::sync::atomic::AtomicBool::new(false);
+        let mut earlier = super::super::earlier::Earlier::default();
+        let out = dir.path().join("cut.mp4");
+        let moved = earlier.make_way(&doc, comp, &[], &out, &both, &never);
+        assert!(moved.is_err_and(|e| e.contains("cannot be part of a file name")));
+    }
 
     #[test]
     fn one_export_writes_a_video_and_stills_from_the_same_frames() {

@@ -1067,7 +1067,7 @@ pub enum Resolved {
 /// by content, so it recognises a file that was moved or renamed.
 pub fn resolve_media(media: &MediaRef, project_dir: &Path, search_roots: &[PathBuf]) -> Resolved {
     let rel = project_dir.join(&media.relative_path);
-    if lumit_ingress::files::is_file(&rel) {
+    if !media.by_name_only() && lumit_ingress::files::is_file(&rel) {
         return Resolved::Found {
             path: rel,
             how: ResolveStep::RelativePath,
@@ -1243,7 +1243,7 @@ fn rebase_one(media: &mut lumit_core::model::MediaRef, project_dir: &Path) {
         })
         .filter(|_| !cfg!(target_arch = "wasm32"))
         .unwrap_or_else(|| located.to_string_lossy().into_owned());
-    if media.fingerprint.is_none() {
+    if media.fingerprint.is_none() && !media.by_name_only() {
         media.fingerprint = fingerprint_path(&located).ok();
     }
 }
@@ -1277,9 +1277,12 @@ pub fn resolve_all_media(
         // folder is not a file, so every step below would call it missing. One
         // look inside turns it into the run's first frame, which is what a
         // sequence item points at everywhere else.
-        if f.sequence.is_some() {
-            if let Some(frame) = first_numbered_file(Path::new(&f.media.absolute_path))
-                .or_else(|| first_numbered_file(&project_dir.join(&f.media.relative_path)))
+        if f.sequence.is_some() && !f.media.by_name_only() {
+            if let Some(frame) =
+                first_numbered_file(Path::new(&f.media.absolute_path)).or_else(|| {
+                    let named = Some(&f.media.relative_path).filter(|name| !name.is_empty())?;
+                    first_numbered_file(&project_dir.join(named))
+                })
             {
                 f.media.relative_path = relative_between(project_dir, &frame)
                     .unwrap_or_else(|| f.media.relative_path.clone());
@@ -1315,7 +1318,8 @@ pub fn resolve_all_media(
             };
             let found = file_name_of(&f.media.relative_path)
                 .or_else(|| file_name_of(&f.media.absolute_path))
-                .and_then(|name| beside.get(name));
+                .and_then(|name| beside.get(name))
+                .filter(|_| !f.media.by_name_only());
             match found {
                 Some(path) => {
                     relinked += 1;
@@ -2008,6 +2012,55 @@ mod tests {
         };
         assert_eq!(abs(0), here.to_string_lossy());
         assert_eq!(abs(1), moved.to_string_lossy(), "found by content");
+    }
+
+    #[test]
+    fn a_clip_with_only_a_name_waits_to_be_linked() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("cut.lum");
+        let deeper = dir.path().join("deeper");
+        fs::create_dir_all(&deeper).unwrap();
+        fs::write(dir.path().join("mine.bin"), b"mine").unwrap();
+        fs::write(deeper.join("other.bin"), b"other").unwrap();
+        fs::write(deeper.join("shot_001.png"), b"one").unwrap();
+
+        let mut doc = Document::new();
+        let mut add = |name: &str, sent: bool| {
+            let mut item = footage(name);
+            item.media.relative_path = name.into();
+            item.media.absolute_path = String::new();
+            item.media.fingerprint = None;
+            if sent {
+                let mark = MediaRef::SENT_BY_NAME.to_owned();
+                item.media.extra.insert(mark, true.into());
+            }
+            doc.items.push(ProjectItem::Footage(item));
+        };
+        for sent in [true, false] {
+            add("mine.bin", sent);
+            add("other.bin", sent);
+        }
+        add("deeper", true);
+        if let Some(ProjectItem::Footage(run)) = doc.items.last_mut() {
+            run.sequence = Some(lumit_core::model::SequenceRef::default());
+        }
+        let check = |doc: &Document| {
+            let media = doc.items.iter().map(|item| match item {
+                ProjectItem::Footage(f) => &f.media,
+                _ => unreachable!(),
+            });
+            for (n, media) in media.enumerate() {
+                let sent = media.extra.contains_key(MediaRef::SENT_BY_NAME);
+                assert_eq!(media.absolute_path.is_empty(), sent, "{n}");
+                assert!(!sent || media.fingerprint.is_none(), "{n}");
+            }
+        };
+        resolve_all_media(&mut doc, dir.path(), &[]);
+        check(&doc);
+        save(&rebase_for_save(&doc, dir.path()), &project).unwrap();
+        let (mut doc, _) = open(&project).unwrap();
+        resolve_all_media(&mut doc, dir.path(), &[]);
+        check(&doc);
     }
 
     #[test]

@@ -278,7 +278,7 @@ impl OfxEffectDef {
             })
         });
         if let Some(kept) = inst.plugin_state_bytes().and_then(|bytes| unpack(&bytes)) {
-            recall(&mut snapshot, &kept.memory);
+            recall(&self.routes, &mut snapshot, &kept.memory);
         }
         for route in &self.routes {
             if self.moving(inst, route) {
@@ -608,8 +608,11 @@ fn rows_under(
         .collect()
 }
 
-fn recall(snapshot: &mut ParamSnapshot, memory: &ParamSnapshot) {
+fn recall(routes: &[ValueRoute], snapshot: &mut ParamSnapshot, memory: &ParamSnapshot) {
     for (name, value) in memory.iter() {
+        if routes.iter().any(|route| &route.name == name) {
+            continue;
+        }
         snapshot.set(name, value.clone());
     }
 }
@@ -692,7 +695,7 @@ impl EffectDef for OfxEffectDef {
             .get(&inst)
             .map(|(_, memory)| Arc::clone(memory));
         if let Some(memory) = memory {
-            recall(&mut snapshot, &memory);
+            recall(&self.routes, &mut snapshot, &memory);
         }
         let rendered = self
             .host
