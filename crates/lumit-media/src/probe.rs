@@ -198,6 +198,7 @@ pub(crate) fn quarter_turns(par: &ffi::AVCodecParameters) -> u8 {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) const MIRRORED: u8 = 4;
 
 pub fn facts(src: &MediaSource) -> Result<FileFacts, MediaError> {

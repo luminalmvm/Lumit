@@ -57,6 +57,7 @@ impl FrameIndex {
             .unwrap_or(0)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn first_keyframe(&self) -> Option<usize> {
         self.entries.iter().position(|e| e.keyframe)
     }
