@@ -4,7 +4,7 @@ use super::modifier::{self, Deform, ModifierKind, ShapeEntry, Smooth, Twist};
 use super::raster::{Art, Pressed, TAPER_TIP};
 use super::tests::{alpha_at, entries, item, points_of, square, with};
 use super::*;
-use crate::mask::Mask;
+use crate::mask::{Mask, Vertex};
 
 fn circle() -> BezierPath {
     Mask::ellipse(50.0, 50.0, 40.0, 40.0).path
