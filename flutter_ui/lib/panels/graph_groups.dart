@@ -1140,6 +1140,7 @@ class GraphNoteCard extends StatelessWidget {
                   supportedDevices: dragDevices,
                   behavior: HitTestBehavior.opaque,
                   onDoubleTap: onEdit,
+                  dragStartBehavior: DragStartBehavior.down,
                   onPanUpdate: (details) => onDrag?.call(details.delta),
                   onPanEnd: (_) => onDragEnd?.call(),
                   child: Padding(
