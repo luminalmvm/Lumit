@@ -70,10 +70,10 @@ pub fn register(path: PathBuf, opened: Opened) {
     let (entries, vfr, median_delta) = crate::index::evenly(entries, (1, ticks), rate);
     let index = FrameIndex {
         timebase_num: 1,
-        timebase_den: i32::try_from(opened.ticks.max(1)).unwrap_or(i32::MAX),
+        timebase_den: ticks,
         entries: entries.into(),
-        vfr: false,
-        median_delta: deltas.get(deltas.len() / 2).copied().unwrap_or(0),
+        vfr,
+        median_delta,
         fingerprint: fingerprint.clone(),
         interpret: Default::default(),
     };
@@ -219,6 +219,16 @@ impl Encoder {
         _path: &Path,
         _audio: &AudioSettings,
         _samples: usize,
+        _metadata: &Metadata,
+    ) -> Result<Self, MediaError> {
+        Err(no_ffmpeg())
+    }
+
+    pub fn open_with_subtitles(
+        _path: &Path,
+        _video: Option<&VideoSettings>,
+        _audio: Option<&AudioSettings>,
+        _languages: &[String],
         _metadata: &Metadata,
     ) -> Result<Self, MediaError> {
         Err(no_ffmpeg())
