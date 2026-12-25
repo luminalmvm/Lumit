@@ -37,6 +37,7 @@ import 'package:provider/provider.dart';
 import '../icons/icons.dart' show iconSize;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
+import '../state/comp_time.dart' show beatGridOf, markersOf;
 import '../state/dock.dart' show Panel;
 import '../state/playhead_drag.dart';
 import '../theme/theme.dart';
@@ -72,6 +73,7 @@ import 'timeline_extras_frb.dart'
 import 'timeline_key_block_frb.dart' show LaneKeysPainter;
 import 'timeline_key_lane_frb.dart' show KeyLane, keyMenuRows, keyMenuWidth;
 import 'timeline_metrics_frb.dart' show keyShapeOf, laneKeyHalf;
+import 'timeline_snap.dart' show SnapTarget, shiftedBy, snapTargetsOf;
 import 'package:lumit_flutter/state/group_clock.dart';
 
 const double fxKeyStripMinWidth = 120;
@@ -1260,6 +1262,23 @@ class _FxKeyLaneState extends State<FxKeyLane> {
 
   List<BridgeKeyframe> get _keys => rowKeysOf(widget.scalars);
 
+  List<SnapTarget> _snapTargets(FxKeyStripScope scope) {
+    final ui = Provider.of<LumitUiState>(context, listen: false);
+    final comp = scope.on ?? ui.selectedComp;
+    final targets = snapTargetsOf(
+      layers: const [],
+      compMarkers: comp == null ? const [] : markersOf(comp),
+      keyRows: const [],
+      playheadFrame: scope.playhead.value,
+      playhead: scope.playhead,
+      work: (start: 0, end: 0, whole: true),
+      fps: scope.fps,
+      grid: comp == null ? null : beatGridOf(comp),
+      frames: ui.model.durationFrames,
+    );
+    return shiftedBy(targets, -scope.spanStart);
+  }
+
   /// A click on the lane's ground: `Ctrl` plants a key on an animated row at
   /// that frame, a plain click lets everything go, as the Timeline's ground
   /// does.
@@ -1353,7 +1372,7 @@ class _FxKeyLaneState extends State<FxKeyLane> {
                 magnet: true,
                 barShift: scope.shift,
                 on: scope.on,
-                snapTargets: const [],
+                snapTargets: _snapTargets(scope),
                 selectedKeys: selected,
                 stretch: scope.stretch,
                 onSelectKey: (i, additive) =>
