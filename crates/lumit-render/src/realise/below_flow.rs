@@ -31,6 +31,10 @@ impl Realiser<'_> {
     ) -> (Vec<(i32, wgpu::Texture)>, Vec<(i32, wgpu::Texture)>) {
         let mut neighbours = Vec::with_capacity(l.flow_below.len());
         let mut fields = Vec::with_capacity(l.flow_below.len());
+        let asked = |side: i32| {
+            let mut every = l.flow_below.iter().flat_map(|(.., measure)| measure);
+            every.any(|&(under, want)| under == side && want != FlowWant::Still)
+        };
         for (offset, draws, camera, measure) in &l.flow_below {
             let then = self.realise_moment(*camera, (width, height), background, draws);
             // Only an offset a flow consumer asked for is measured. An Echo
@@ -38,7 +42,10 @@ impl Realiser<'_> {
             // field measured on the other side of the frame is turned round.
             for &(under, want) in measure {
                 let field = match under == *offset && want != FlowWant::Still {
-                    true => self.rebuilt_field([now, &then], offset.unsigned_abs().into()),
+                    true => {
+                        let ahead = asked(-offset).then(|| offset.unsigned_abs().into());
+                        self.rebuilt_field([now, &then], ahead)
+                    }
                     false => self.field_to(now, &then, under != *offset, want),
                 };
                 fields.extend(field.map(|field| (under, field)));
@@ -48,9 +55,13 @@ impl Realiser<'_> {
         (neighbours, fields)
     }
 
-    /// Motion between two rebuilt pictures `frames` apart. Both ways are kept:
-    /// a frame ahead asks for this pair the other way round.
-    fn rebuilt_field(&self, between: [&wgpu::Texture; 2], frames: u64) -> Option<wgpu::Texture> {
+    /// Motion between two rebuilt pictures. Both ways are measured and kept
+    /// where a frame `ahead` frames on asks for this pair the other way round.
+    fn rebuilt_field(
+        &self,
+        between: [&wgpu::Texture; 2],
+        ahead: Option<u64>,
+    ) -> Option<wgpu::Texture> {
         let [now, then] = between;
         let carried = between.map(|t| self.fx_cache.borrow().carries(t));
         if carried != [true; 2] {
@@ -60,12 +71,21 @@ impl Realiser<'_> {
         if known.is_some() {
             return known;
         }
-        let set = neighbour_fields::settings();
-        let (on, back) =
-            self.measuring(|engine| engine.fields_both_ways(&self.ctx, between, &set))?;
+        let (on, back) = match ahead {
+            Some(_) => {
+                let set = neighbour_fields::settings();
+                let both = |engine: &mut lumit_flow::FlowEngine| {
+                    engine.fields_both_ways(&self.ctx, between, &set)
+                };
+                self.measuring(both).map(|(on, back)| (on, Some(back)))?
+            }
+            None => (self.measure_flow(now, then, 1.0)?, None),
+        };
         let mut held = self.flow?.borrow_mut();
         let store = &mut held.neighbours;
-        store.keep_rebuilt(&self.ctx, [then, now], &back, frames);
+        if let Some((back, frames)) = back.zip(ahead) {
+            store.keep_rebuilt(&self.ctx, [then, now], &back, frames);
+        }
         store.keep_rebuilt(&self.ctx, between, &on, 0);
         Some(on)
     }
