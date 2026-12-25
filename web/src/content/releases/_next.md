@@ -144,6 +144,7 @@ section below, and when the release note is written the lines move into it.
 - **Expansion** on an inverted mask grows the hole in an SVG export, as it does in the Viewer, where it shrank it.
 - In an SVG export, a value whose easing passes its limit, such as **Opacity** past 100%, keeps its timing.
 - An outline with two points almost touching stays whole in an SVG export and in effects that follow it, such as Contour points and Energy line, where it could be split and its fill lose wedges.
+- Chorus, Vibrato, Phaser, Wah, Distortion and the repair effects finish their sound on a clip or inside a nested composition, where they stopped dead at its end and could tick.
 - A WebM with mono sound exports, where it stopped with an error at the usual audio bitrate.
 - A screen recording made in a web browser plays, where it came in as a single still. So does a WebM Lumit exported at 144 frames a second or more.
 - 3D models made in centimetres, as Mixamo and Maya save them, are shaded smoothly, where they looked faceted. A grey bump picture on an OBJ or FBX model is read as height, where it shaded black. A Mixamo character starts on a take that moves.
