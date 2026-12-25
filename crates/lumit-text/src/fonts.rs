@@ -14,9 +14,6 @@
 //! files are read into memory, never mapped, so the library can replace or
 //! delete one while Lumit runs. A library family hides an installed family of
 //! the same name.
-//!
-//! ponytail: a missing glyph draws the font's own empty box, there is no
-//! fallback to a second font for a script the first doesn't cover.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -63,6 +60,10 @@ impl Face {
     /// The same font as the outlines and metrics read it.
     pub(crate) fn font(&self) -> Option<FontRef<'_>> {
         FontRef::from_index((*self.bytes).as_ref(), self.index).ok()
+    }
+
+    pub(crate) fn bitmap_face(&self) -> Option<ttf_parser::Face<'_>> {
+        ttf_parser::Face::parse((*self.bytes).as_ref(), self.index).ok()
     }
 
     fn named_place(&self) -> Vec<([u8; 4], f32)> {
@@ -234,6 +235,53 @@ pub(crate) fn builtin() -> Arc<Face> {
             Arc::new(Face::new(bytes, 0, None).expect("embedded Inter font parses"))
         })
         .clone()
+}
+
+const APPLE_EMOJI: &str = "Apple Color Emoji";
+
+fn windows_emoji(family: &str) -> Option<PathBuf> {
+    if !cfg!(windows) || family != APPLE_EMOJI {
+        return None;
+    }
+    [
+        ("LOCALAPPDATA", "Microsoft/Windows/Fonts"),
+        ("WINDIR", "Fonts"),
+    ]
+    .into_iter()
+    .filter_map(|(root, folder)| Some(PathBuf::from(std::env::var_os(root)?).join(folder)))
+    .map(|dir| dir.join("AppleColorEmoji-Windows.ttf"))
+    .find(|path| path.is_file())
+}
+
+pub(crate) fn emoji(family: &str) -> Arc<Face> {
+    static COLOR: OnceLock<Arc<Face>> = OnceLock::new();
+    static MONO: OnceLock<Arc<Face>> = OnceLock::new();
+    static FLUENT: OnceLock<Arc<Face>> = OnceLock::new();
+    let (slot, bytes): (_, &'static [u8]) = match family {
+        "Fluent Emoji Flat" => (
+            &FLUENT,
+            include_bytes!("../../../assets/fonts/FluentEmojiFlat.ttf"),
+        ),
+        "Noto Emoji" => (&MONO, include_bytes!("../../../assets/fonts/NotoEmoji.ttf")),
+        "" | "Noto Color Emoji" => (
+            &COLOR,
+            include_bytes!("../../../assets/fonts/NotoColorEmoji.ttf"),
+        ),
+        other => {
+            let custom = face(other, "");
+            return if Arc::ptr_eq(&custom, &builtin()) {
+                emoji("")
+            } else {
+                custom
+            };
+        }
+    };
+    slot.get_or_init(|| {
+        Face::new(Arc::new(bytes), 0, None)
+            .map(Arc::new)
+            .unwrap_or_else(builtin)
+    })
+    .clone()
 }
 
 const INTER: &str = "Inter";
@@ -502,6 +550,10 @@ pub fn families() -> Vec<String> {
     let mut registry = registry().lock().unwrap_or_else(PoisonError::into_inner);
     let mut names: Vec<String> = registry.system.family_names().map(str::to_owned).collect();
     names.extend(registry.registered.family_names().map(str::to_owned));
+    drop(registry);
+    if windows_emoji(APPLE_EMOJI).is_some() {
+        names.push(APPLE_EMOJI.to_owned());
+    }
     names.push(INTER.to_owned());
     names.sort_by_key(|n| n.to_lowercase());
     names.dedup();
@@ -596,6 +648,9 @@ fn holds(font: &fontique::FontInfo, wanted: &str) -> bool {
 /// would be drawn with a stand-in has no file.
 #[must_use]
 pub fn file_of(family: &str, face: &str) -> Option<PathBuf> {
+    if let Some(path) = windows_emoji(family) {
+        return Some(path);
+    }
     let fonts = fonts_named(family);
     let passes: &[&str] = if face.is_empty() {
         &["Regular", ""]
@@ -620,7 +675,7 @@ pub fn file_of(family: &str, face: &str) -> Option<PathBuf> {
 
 #[must_use]
 pub fn installed(family: &str, face: &str) -> bool {
-    if family.is_empty() || bundled(family, face).is_some() {
+    if family.is_empty() || bundled(family, face).is_some() || windows_emoji(family).is_some() {
         return true;
     }
     let fonts = fonts_named(family);
@@ -694,8 +749,11 @@ pub(crate) fn face(family: &str, face: &str) -> Arc<Face> {
     // Read with the lock let go of. Two threads after the same new face both
     // read it, and the first one in is the one kept.
     let fonts = fonts_named(family);
-    let found = bundled(family, face)
-        .filter(|_| !has_face(&fonts, face))
+    let found = windows_emoji(family)
+        .and_then(|path| std::fs::read(path).ok())
+        .and_then(|bytes| Face::new(Arc::new(bytes), 0, None))
+        .map(Arc::new)
+        .or_else(|| bundled(family, face).filter(|_| !has_face(&fonts, face)))
         .or_else(|| load(&fonts, face))
         .unwrap_or_else(builtin);
     let mut registry = registry().lock().unwrap_or_else(PoisonError::into_inner);

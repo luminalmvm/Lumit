@@ -7,6 +7,8 @@ pub(super) struct Setting<'a, 'f> {
     pub(super) features: Vec<harfrust::Feature>,
     pub(super) caps: Caps,
     pub(super) unit: f32,
+    pub(super) size: f32,
+    pub(super) emoji_family: &'a str,
     pub(super) script_scale: f32,
     pub(super) scale: (f32, f32),
     pub(super) tracking: f32,
@@ -37,6 +39,19 @@ pub(super) struct Row {
 
 impl Setting<'_, '_> {
     pub(super) fn shape(&self, chars: &[char], backwards: Option<bool>) -> Shaped {
+        if chars
+            .iter()
+            .copied()
+            .any(lumit_core::text::emoji::candidate)
+        {
+            if let Some(run) = super::emoji::mixed(self, chars, backwards) {
+                return run;
+            }
+        }
+        self.run(chars, backwards)
+    }
+
+    pub(super) fn run(&self, chars: &[char], backwards: Option<bool>) -> Shaped {
         let (scale_x, scale_y) = self.scale;
         let mut buffer = harfrust::Buffer::new();
         let mut small = vec![false; chars.len()];
@@ -114,6 +129,7 @@ impl Setting<'_, '_> {
                 };
                 glyphs.push(Placed {
                     glyph: info.glyph_id,
+                    emoji: None,
                     ch: k,
                     line: 0,
                     x: pen + dx,

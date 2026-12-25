@@ -629,3 +629,42 @@ fn vertical_type_runs_down_in_columns_from_the_right() {
     assert!(l.lines[0].baseline > l.lines[1].baseline);
     assert!(l.lines[0].carets.windows(2).all(|c| c[0] < c[1]));
 }
+
+#[test]
+fn emoji_ink_and_clusters() {
+    let paragraph = ParagraphStyle::default();
+    let mut colours = Vec::new();
+    let mut families = vec!["", "Fluent Emoji Flat", "Noto Emoji"];
+    if crate::fonts::families()
+        .iter()
+        .any(|f| f == "Apple Color Emoji")
+    {
+        families.push("Apple Color Emoji");
+    }
+    for family in families {
+        let style = TextStyle {
+            emoji_family: family.into(),
+            ..TextStyle::default()
+        };
+        let raster = crate::rasterise(&block("✨", &style, &paragraph), &[]);
+        assert!(ink(&raster) > 5000, "{family} empty");
+        let colour = raster
+            .rgba
+            .chunks_exact(4)
+            .any(|p| p[3] > 128 && p[0] != p[2]);
+        assert_eq!(colour, family != "Noto Emoji", "{family} palette");
+        colours.push(raster.rgba);
+        let b = block("a👩‍💻b", &style, &paragraph);
+        let laid = lay(&b, &face_of(&b));
+        assert_eq!(
+            laid.glyphs.iter().map(|g| g.ch).collect::<Vec<_>>(),
+            [0, 1, 4],
+            "{family}"
+        );
+        assert!(laid.glyphs[1].emoji.is_some());
+    }
+    assert_ne!(colours[0], colours[1]);
+    if let Some(apple) = colours.get(3) {
+        assert_ne!(&colours[0], apple);
+    }
+}

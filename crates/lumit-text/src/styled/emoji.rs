@@ -1,0 +1,300 @@
+use super::shape::{Setting, Shaped};
+use super::{DrawSettings, Face, Fill, LocationRef, Path, Size, Transform};
+use lumit_core::text::{emoji::presentation, Caps};
+use skrifa::{raw::TableProvider, GlyphId, MetadataProvider};
+use unicode_segmentation::UnicodeSegmentation;
+use zeno::{Command, Point};
+
+pub(super) fn mixed(
+    setting: &Setting<'_, '_>,
+    chars: &[char],
+    rtl: Option<bool>,
+) -> Option<Shaped> {
+    let line: String = chars.iter().collect();
+    let mut ranges = Vec::new();
+    let mut start = 0;
+    let mut i = 0;
+    for cluster in line.graphemes(true) {
+        let end = i + cluster.chars().count();
+        if presentation(cluster) {
+            if start < i {
+                ranges.push((start, i, false));
+            }
+            ranges.push((i, end, true));
+            start = end;
+        }
+        i = end;
+    }
+    if ranges.is_empty() {
+        return None;
+    }
+    if start < i {
+        ranges.push((start, i, false));
+    }
+    let backwards = rtl.unwrap_or(false);
+    if backwards {
+        ranges.reverse();
+    }
+    let mut out = Shaped {
+        backwards,
+        glyphs: Vec::new(),
+        spans: Vec::new(),
+        pen: 0.0,
+    };
+    for (a, b, emoji) in ranges {
+        let slice = chars.get(a..b)?;
+        let mut run = if emoji {
+            let shape = |family: &str| {
+                let face = crate::fonts::emoji(family);
+                let fallback = Setting {
+                    shaper: harfrust::ShaperFont::new(&face.shaper),
+                    features: Vec::new(),
+                    caps: Caps::Normal,
+                    size: setting.size,
+                    emoji_family: "",
+                    unit: setting.size / f32::from(face.shaper.units_per_em()).max(1.0),
+                    script_scale: setting.script_scale,
+                    scale: setting.scale,
+                    tracking: setting.tracking,
+                    lift: setting.lift,
+                    upright: setting.upright,
+                };
+                let mut run = fallback.run(slice, Some(false));
+                for g in &mut run.glyphs {
+                    g.emoji = Some(face.clone());
+                }
+                run
+            };
+            let run = shape(setting.emoji_family);
+            if !setting.emoji_family.is_empty()
+                && (run.glyphs.is_empty() || run.glyphs.iter().any(|g| g.glyph == 0))
+            {
+                shape("")
+            } else {
+                run
+            }
+        } else {
+            setting.run(slice, rtl)
+        };
+        for g in &mut run.glyphs {
+            g.ch += a;
+            g.x += out.pen;
+        }
+        out.glyphs.extend(run.glyphs);
+        out.spans.extend(
+            run.spans
+                .into_iter()
+                .map(|(ch, x, y)| (ch + a, x + out.pen, y + out.pen)),
+        );
+        out.pen += run.pen;
+    }
+    if backwards {
+        out.spans.sort_by_key(|s| s.0);
+    }
+    Some(out)
+}
+
+pub(super) enum Art {
+    Layers(Vec<(Vec<Command>, [u8; 4])>),
+    Pixels(Bitmap),
+    Mono(Vec<Command>),
+}
+
+#[derive(Default)]
+pub(super) struct Images(std::collections::HashMap<(*const Face, u32), Option<Art>>);
+
+impl Images {
+    pub(super) fn get(&mut self, face: &Face, id: u32) -> Option<&Art> {
+        self.0
+            .entry((std::ptr::from_ref(face), id))
+            .or_insert_with(|| Art::load(face, id))
+            .as_ref()
+    }
+}
+
+impl Art {
+    pub(super) fn draw(
+        &self,
+        rgba: &mut [u8],
+        scratch: &mut Vec<u8>,
+        dims: (u32, u32),
+        matrix: Transform,
+        opacity: f32,
+        blur: f32,
+    ) {
+        if blur.is_finite() && blur >= 0.5 {
+            scratch.resize(rgba.len(), 0);
+            if let Some(rect) = self.colour(scratch, dims, matrix, opacity) {
+                crate::blur::blur_over(scratch, rgba, dims, rect, blur);
+            }
+        } else {
+            self.colour(rgba, dims, matrix, opacity);
+        }
+    }
+
+    pub(super) fn load(face: &Face, id: u32) -> Option<Self> {
+        let gid = GlyphId::new(id);
+        let font = face.font()?;
+        let outlines = font.outline_glyphs();
+        let outline = |g| {
+            let mut path = Path(Vec::new());
+            outlines
+                .get(g)?
+                .draw(
+                    DrawSettings::unhinted(Size::unscaled(), LocationRef::default()),
+                    &mut path,
+                )
+                .ok()?;
+            Some(path.0)
+        };
+        if let Ok(colr) = font.colr() {
+            if let Some(range) = colr.v0_base_glyph(gid) {
+                let palette = font.cpal().ok()?;
+                let colours = palette.color_records_array()?.ok()?;
+                let start = usize::from(palette.color_record_indices().first()?.get());
+                let mut layers = Vec::new();
+                for index in range {
+                    let (g, n) = colr.v0_layer(index)?;
+                    let c = colours.get(start + usize::from(n))?;
+                    layers.push((
+                        outline(g.into())?,
+                        [c.red(), c.green(), c.blue(), c.alpha()],
+                    ));
+                }
+                return Some(Self::Layers(layers));
+            }
+        }
+        if let Some(pixels) = Bitmap::load(face, id) {
+            return Some(Self::Pixels(pixels));
+        }
+        Some(Self::Mono(outline(gid)?))
+    }
+
+    pub(super) fn colour(
+        &self,
+        rgba: &mut [u8],
+        dims: (u32, u32),
+        matrix: Transform,
+        opacity: f32,
+    ) -> Option<[u32; 4]> {
+        match self {
+            Self::Layers(layers) => layers
+                .iter()
+                .filter_map(|(path, c)| {
+                    super::paint(rgba, dims, path, matrix, Fill::NonZero, *c, opacity)
+                })
+                .reduce(|a, b| {
+                    [
+                        a[0].min(b[0]),
+                        a[1].min(b[1]),
+                        a[2].max(b[2]),
+                        a[3].max(b[3]),
+                    ]
+                }),
+            Self::Pixels(image) => image.draw(rgba, dims, matrix, opacity),
+            Self::Mono(_) => None,
+        }
+    }
+}
+
+pub(super) struct Bitmap {
+    rgba: Vec<u8>,
+    width: u32,
+    height: u32,
+    units: Transform,
+}
+
+impl Bitmap {
+    fn load(face: &Face, id: u32) -> Option<Self> {
+        let font = face.bitmap_face()?;
+        let image =
+            font.glyph_raster_image(ttf_parser::GlyphId(u16::try_from(id).ok()?), u16::MAX)?;
+        if image.format != ttf_parser::RasterImageFormat::PNG || image.pixels_per_em == 0 {
+            return None;
+        }
+        let mut decoder = png::Decoder::new(std::io::Cursor::new(image.data));
+        decoder.set_transformations(
+            png::Transformations::normalize_to_color8() | png::Transformations::ALPHA,
+        );
+        let mut reader = decoder.read_info().ok()?;
+        let mut rgba = vec![
+            0;
+            reader
+                .output_buffer_size()
+                .filter(|n| *n <= 4 * 1024 * 1024)?
+        ];
+        let info = reader.next_frame(&mut rgba).ok()?;
+        if info.color_type != png::ColorType::Rgba {
+            return None;
+        }
+        let k = f32::from(font.units_per_em()) / f32::from(image.pixels_per_em);
+        let units = Transform::new(
+            k,
+            0.,
+            0.,
+            -k,
+            k * f32::from(image.x),
+            k * (f32::from(image.y) + info.height as f32),
+        );
+        Some(Self {
+            rgba,
+            width: info.width,
+            height: info.height,
+            units,
+        })
+    }
+
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    fn draw(
+        &self,
+        dest: &mut [u8],
+        (w, h): (u32, u32),
+        matrix: Transform,
+        opacity: f32,
+    ) -> Option<[u32; 4]> {
+        let map = self.units.then(&matrix);
+        let inverse = map.invert()?;
+        let (mut l, mut t, mut r, mut b) = (w, h, 0, 0);
+        for x in [0., self.width as f32] {
+            for y in [0., self.height as f32] {
+                let p = map.transform_point(Point::new(x, y));
+                l = l.min(p.x as u32);
+                t = t.min(p.y as u32);
+                r = r.max(p.x.ceil() as u32).min(w);
+                b = b.max(p.y.ceil() as u32).min(h);
+            }
+        }
+        for y in t..b {
+            for x in l..r {
+                let p = inverse.transform_point(Point::new(x as f32 + 0.5, y as f32 + 0.5));
+                if p.x < 0. || p.y < 0. || p.x >= self.width as f32 || p.y >= self.height as f32 {
+                    continue;
+                }
+                let (u, v) = ((p.x - 0.5).max(0.), (p.y - 0.5).max(0.));
+                let (dx, dy) = (u.fract(), v.fract());
+                let mut pixel = [0.; 4];
+                for (j, wy) in [(v as u32, 1. - dy), (v as u32 + 1, dy)] {
+                    for (i, wx) in [(u as u32, 1. - dx), (u as u32 + 1, dx)] {
+                        let at = ((j.min(self.height - 1) * self.width + i.min(self.width - 1)) * 4)
+                            as usize;
+                        let c = self.rgba.get(at..at + 4)?;
+                        let a = wx * wy * f32::from(c[3]);
+                        for k in 0..3 {
+                            pixel[k] += a * f32::from(c[k]);
+                        }
+                        pixel[3] += a;
+                    }
+                }
+                if pixel[3] > 0. {
+                    let pos = ((y * w + x) * 4) as usize;
+                    super::over(
+                        dest.get_mut(pos..pos + 4)?,
+                        [0, 1, 2].map(|k| (pixel[k] / pixel[3]).round() as u8),
+                        opacity * pixel[3] / 255.,
+                    );
+                }
+            }
+        }
+        Some([l, t, r, b])
+    }
+}
