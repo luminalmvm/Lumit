@@ -4,9 +4,8 @@
 //! # In plain terms
 //!
 //! This crate is the part of Lumit that actually makes pictures. It is an
-//! *engine* crate: it knows nothing about egui, Flutter, the bridge, or windows.
-//! Both frontends drive it, which is the point — a comp must look the same in
-//! the egui Viewer, in the Flutter Viewer, and in the exported file, and the
+//! *engine* crate: it knows nothing about Flutter, the bridge, or windows. A
+//! comp must look the same in the Viewer and in the exported file, and the
 //! surest way to guarantee that is for there to be only one implementation.
 //!
 //! ## The five steps of a frame

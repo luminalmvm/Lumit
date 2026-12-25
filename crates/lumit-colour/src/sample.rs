@@ -11,10 +11,9 @@
 //! why it is the film industry's reference and what our golden fixtures are
 //! generated with.
 //!
-//! The formulation here is **binding**: the WGSL sampler WP3 writes must be this
-//! arithmetic byte for byte, ties broken the same way, or preview stops equalling
-//! export. It is copied from docs/impl/ocio.md §4.3, top branch first,
-//! `≥` exactly as written.
+//! The formulation here is **binding**: the WGSL sampler must be this arithmetic
+//! byte for byte, ties broken the same way, or preview stops equalling export.
+//! Top branch first, `≥` exactly as written.
 
 use crate::error::{ColourError, Result};
 

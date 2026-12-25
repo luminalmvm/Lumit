@@ -31,7 +31,6 @@ use std::ffi::{c_void, CStr, CString};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use clap_sys::audio_buffer::clap_audio_buffer;
 use clap_sys::ext::audio_ports::{
     clap_audio_port_info, clap_plugin_audio_ports, CLAP_AUDIO_PORT_IS_MAIN, CLAP_EXT_AUDIO_PORTS,
 };
@@ -48,6 +47,7 @@ use clap_sys::stream::{clap_istream, clap_ostream};
 use clap_sys::version::CLAP_VERSION;
 use thiserror::Error;
 
+use crate::clap_buses::Buses;
 use crate::describe::{ParamDescription, PortInfo, Ports};
 use crate::module::{text, Module, ModuleError};
 use crate::process::ParamEvent;
@@ -211,6 +211,7 @@ pub struct Instance {
     module: Arc<Module>,
     host: Box<HostBox>,
     plugin: *const clap_plugin,
+    buses: Buses,
     activated: bool,
     processing: bool,
 }
@@ -242,6 +243,7 @@ impl Instance {
             module,
             host,
             plugin,
+            buses: Buses::default(),
             activated: false,
             processing: false,
         };
@@ -252,7 +254,20 @@ impl Instance {
         if !unsafe { init(instance.plugin) } {
             return Err(HostError::InitRefused);
         }
+        instance.answer_callback();
         Ok(instance)
+    }
+
+    fn answer_callback(&self) {
+        let asked = self
+            .host_flags()
+            .wants_callback
+            .swap(false, Ordering::Relaxed);
+        if let Some(call) = self.vtable().on_main_thread.filter(|_| asked) {
+            // SAFETY: the plugin's own function, on the one thread that drives
+            // it, outside every other call into it.
+            unsafe { call(self.plugin) };
+        }
     }
 
     #[must_use]
@@ -445,6 +460,7 @@ impl Instance {
         // SAFETY: the extension's own function, with a stream whose context
         // outlives the call.
         if unsafe { load(self.plugin, &stream) } {
+            self.answer_callback();
             Ok(())
         } else {
             Err(HostError::StateRefused)
@@ -512,6 +528,7 @@ impl Instance {
         // SAFETY: the extension's own function, with two lists that outlive the
         // call.
         unsafe { flush(self.plugin, &incoming, &outgoing) };
+        self.answer_callback();
         Ok(())
     }
 
@@ -529,6 +546,7 @@ impl Instance {
         if self.activated {
             return Ok(());
         }
+        self.buses = Buses::of(&self.ports());
         let frames = u32::try_from(BLOCK_FRAMES).unwrap_or(u32::MAX);
         let Some(activate) = self.vtable().activate else {
             return Err(HostError::ActivateRefused);
@@ -538,6 +556,7 @@ impl Instance {
             return Err(HostError::ActivateRefused);
         }
         self.activated = true;
+        self.answer_callback();
         Ok(())
     }
 
@@ -588,29 +607,16 @@ impl Instance {
         let mut in_planes: [*mut f32; CHANNELS] = [in_left.as_mut_ptr(), in_right.as_mut_ptr()];
         let mut out_planes: [*mut f32; CHANNELS] = [out_left.as_mut_ptr(), out_right.as_mut_ptr()];
 
-        let incoming_audio = clap_audio_buffer {
-            data32: in_planes.as_mut_ptr(),
-            data64: std::ptr::null_mut(),
-            channel_count: u32::try_from(CHANNELS).unwrap_or(2),
-            latency: 0,
-            constant_mask: 0,
-        };
-        let mut outgoing_audio = clap_audio_buffer {
-            data32: out_planes.as_mut_ptr(),
-            data64: std::ptr::null_mut(),
-            channel_count: u32::try_from(CHANNELS).unwrap_or(2),
-            latency: 0,
-            constant_mask: 0,
-        };
+        let (incoming_audio, outgoing_audio) = self.buses.filled(&mut in_planes, &mut out_planes);
 
         let call = clap_process {
             steady_time: steady,
             frames_count: u32::try_from(BLOCK_FRAMES).unwrap_or(u32::MAX),
             transport,
-            audio_inputs: &incoming_audio,
-            audio_outputs: &mut outgoing_audio,
-            audio_inputs_count: 1,
-            audio_outputs_count: 1,
+            audio_inputs: incoming_audio.as_ptr(),
+            audio_outputs: outgoing_audio.as_mut_ptr(),
+            audio_inputs_count: u32::try_from(incoming_audio.len()).unwrap_or(1),
+            audio_outputs_count: u32::try_from(outgoing_audio.len()).unwrap_or(1),
             in_events: &incoming,
             out_events: &outgoing,
         };
@@ -626,6 +632,7 @@ impl Instance {
         if status == CLAP_PROCESS_ERROR {
             return Err(HostError::ProcessFailed);
         }
+        self.answer_callback();
         Ok(())
     }
 

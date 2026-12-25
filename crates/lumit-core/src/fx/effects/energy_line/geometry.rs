@@ -68,8 +68,7 @@ pub fn pieces_each(
     let n = poly.points.len().min(poly.arc.len());
     let mut from = 0;
     for i in 1..=n {
-        let step = i < n && poly.arc[i] <= poly.arc[i - 1] && poly.points[i] != poly.points[i - 1];
-        if i < n && !step {
+        if i < n && !poly.starts_path(i) {
             continue;
         }
         if i - from >= 2 {

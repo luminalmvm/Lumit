@@ -3,7 +3,7 @@
 //!
 //! The outlines are the ones Lumit converts a Text layer to shapes with
 //! ([`lumit_text::shape_items`]), a group per letter, so they sit exactly on
-//! the ink the Viewer draws. Animators on a straight line move each letter
+//! the ink the Viewer draws. Animators on straight lines move each letter
 //! as Lumit's rasteriser does: pushed, turned and scaled about the middle of
 //! its advance on the baseline, faded and tinted, sampled at every frame.
 //! Words an expression writes are a set of letters per distinct line, each
@@ -69,9 +69,7 @@ impl Svg<'_> {
                     .masks
                     .iter()
                     .any(|m| Some(m.id) == document.path && m.path_is_animated()));
-        if !document.animators.is_empty()
-            && (on_path || !distinct.iter().all(|w| plain(document, &w.text)))
-        {
+        if !document.animators.is_empty() && on_path {
             self.report.left_out(
                 place,
                 "text_animators",
@@ -126,12 +124,11 @@ impl Svg<'_> {
                 spine.as_ref(),
                 document.path_offset.value_at(lt0) as f32,
             );
-            let animated =
-                !document.animators.is_empty() && spine.is_none() && plain(document, text);
-            let room = if document.animators.is_empty() || animated || spine.is_some() {
-                [0.0; 2]
-            } else {
+            let animated = !document.animators.is_empty() && spine.is_none();
+            let room = if animated {
                 lumit_text::spacing::room(&block)
+            } else {
+                [0.0; 2]
             };
             let (dx, dy) = (dx + room[0], dy + room[1]);
             let moved = dx != 0.0 || dy != 0.0;
@@ -175,10 +172,9 @@ impl Svg<'_> {
     ) -> Result<(), LottieError> {
         let block = lumit_text::TextBlock::of(document, text);
         let laid = lumit_text::layout(&block, true);
-        let Some(line) = laid.lines.first() else {
-            return Ok(());
-        };
-        let margin = lumit_text::animated::animator_margin(document.size as f32);
+        let pivots = letters::pivots(&block, &laid);
+        let down = lumit_text::vertical::is_vertical(block.paragraph);
+        let [room_x, room_y] = lumit_text::spacing::room(&block);
         let chars: Vec<char> = text.chars().collect();
         let clock = Svg::layer_clock(scope, layer);
         let frames: Vec<Vec<lumit_core::text::GlyphXform>> = self
@@ -197,14 +193,6 @@ impl Svg<'_> {
                 .changed(place, "text_animators", english, Vec::new());
         }
         let fill = document.fill.0.map(f64::from);
-        // The outlines are laid out as if nothing moved; an animated line
-        // sits a margin in from the layer's edge.
-        let _ = write!(
-            out,
-            "<g transform=\"translate({},{})\">",
-            self.px(f64::from(margin)),
-            self.px(f64::from(margin))
-        );
         let mut index = 0usize;
         for glyph in glyphs {
             let ShapeEntry::Group(g) = glyph else {
@@ -216,16 +204,11 @@ impl Svg<'_> {
             }
             let i = index;
             index += 1;
-            let (Some(a), Some(b)) = (line.carets.get(i), line.carets.get(i + 1)) else {
+            let Some((x, y)) = pivots.get(i).copied().flatten() else {
                 self.shape_entries(scope, layer, &g.entries, place, None, out)?;
                 continue;
             };
-            // The middle of its advance on the baseline, a margin less since
-            // the group above puts the margin back.
-            let pivot = (
-                f64::from((a + b) * 0.5 - margin),
-                f64::from(line.baseline - margin),
-            );
+            let pivot = (x - room_x, y - room_y);
             let samples: Vec<Vec<f64>> = frames
                 .iter()
                 .map(|xs| {
@@ -235,12 +218,14 @@ impl Svg<'_> {
                         fill[1] + f64::from(x.fill[1]),
                         fill[2] + f64::from(x.fill[2]),
                     ]);
+                    let [dx, dy] = letters::push(&x, down);
+                    let [sx, sy] = letters::size(&x, down);
                     vec![
-                        f64::from(x.position[0]),
-                        f64::from(x.position[1]),
+                        dx,
+                        dy,
                         f64::from(x.rotation),
-                        f64::from(x.scale[0]),
-                        f64::from(x.scale[1]),
+                        sx,
+                        sy,
                         f64::from(x.opacity).clamp(0.0, 1.0),
                         tint[0],
                         tint[1],
@@ -311,7 +296,6 @@ impl Svg<'_> {
             self.shape_entries(scope, layer, &g.entries, place, Some(&tint), out)?;
             out.push_str("</g></g></g></g></g>");
         }
-        out.push_str("</g>");
         Ok(())
     }
 
@@ -391,8 +375,4 @@ impl Svg<'_> {
         }
         Ok(())
     }
-}
-
-fn plain(document: &TextDocument, text: &str) -> bool {
-    document.style.is_default() && document.paragraph.is_default() && !text.contains(['\n', '\r'])
 }

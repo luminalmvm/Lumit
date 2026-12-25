@@ -34,17 +34,9 @@ pub struct Contrast {
 }
 
 impl Contrast {
-    /// The factor the kernel multiplies by, and the mix
-    /// (docs/impl/effect-registry.md §2.4). Both render paths read this one
-    /// method, so the CPU reference and the WGSL kernel cannot drift apart.
-    ///
-    /// `k = 1 + t|t|`, where `t` is the distance from neutral in hundredths
-    /// (`contrast / 100 − 1`): the response is **quadratic** in that distance,
-    /// not linear. A per cent either side of 100 moves a hundredth of
-    /// what it used to, which is what the slider needed to be usable near
-    /// neutral, and the two ends are exactly where they were — 0 flattens to
-    /// grey, 200 doubles. Neutral is `t == 0`, so 100 % is still the bit-exact
-    /// identity both paths short-circuit on.
+    /// The factor the kernel multiplies by, and the mix, read by both render
+    /// paths. The response is **quadratic** in the distance from neutral, and
+    /// 100 % is the bit-exact identity both paths short-circuit on.
     pub fn packed(self) -> (f32, f32) {
         let t = self.contrast / 100.0 - 1.0;
         (

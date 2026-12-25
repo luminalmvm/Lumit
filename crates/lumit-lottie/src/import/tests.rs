@@ -526,3 +526,111 @@ fn merged_paths_backwards_trims_and_difference_masks_still_draw() {
     });
     assert_eq!(ends, Some((0.0, 100.0)));
 }
+
+#[test]
+fn keyed_gradients_and_masks_on_growing_art_land_as_a_player_draws_them() {
+    let still = |k: Value| json!({"a": 0, "k": k});
+    let ramp = |c: f64, at: f64, faded: f64| {
+        json!([0, c, 0, 0, at, 0, c, 0, 1, 0, 0, c, 0, faded, at, 1, 1, faded])
+    };
+    let keyed = |a: Value, b: Value| {
+        json!({"a": 1, "k": [
+            {"t": 0, "s": a, "o": {"x": 0, "y": 0}, "i": {"x": 1, "y": 1}}, {"t": 60, "s": b}
+        ]})
+    };
+    let gradient = |ty: &str| {
+        json!({"ty": ty, "o": still(json!(100)), "t": 2, "w": still(json!(4)),
+            "s": still(json!([0, 0])), "e": still(json!([50, 0])),
+            "h": still(json!(40)), "a": still(json!(90)),
+            "g": {"p": 3, "k": keyed(ramp(0.0, 0.25, 1.0), ramp(1.0, 0.75, 0.0))}})
+    };
+    let corner = json!({"v": [[10, 10], [30, 10], [30, 30]], "i": [[0, 0], [0, 0], [0, 0]],
+        "o": [[0, 0], [0, 0], [0, 0]], "c": true});
+    let layer = json!({"ty": 4, "ind": 1, "ip": 0, "op": 60, "st": 0, "ks": {},
+    "hasMask": true, "masksProperties": [{"mode": "a", "pt": still(corner), "o": still(json!(100))}],
+    "shapes": [
+        {"ty": "rc", "p": still(json!([0, 0])), "r": still(json!(0)),
+            "s": keyed(json!([100, 100]), json!([300, 200]))},
+        gradient("gs"), gradient("gf")
+    ]});
+    let file =
+        json!({"v": "5.7.4", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 100, "layers": [layer]});
+    let imported = import(file.to_string().as_bytes(), Path::new("ramp.json")).unwrap();
+    let layer = &main_comp(&imported.items).layers[0];
+    let LayerKind::Shape { contents } = &layer.kind else {
+        panic!("a shape layer");
+    };
+    let items = lumit_core::shape::modifier::items(contents);
+    let half = crate::colour::srgb_decode(0.5);
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-3, "{a} is not {b}");
+
+    let fill = items.iter().find(|i| i.gradient == 2).unwrap();
+    let from = fill.fill.as_ref().unwrap();
+    let shown = lumit_core::shape::colour::mixed_at(from, 1.0, lumit_core::oklab::OKLAB);
+    near(f64::from(shown.0[0]), half);
+    let outline = items
+        .iter()
+        .find_map(|i| i.stroke_gradient.as_ref())
+        .unwrap();
+    assert_eq!(outline.kind, 2);
+    for (stops, start_opacity, highlight, angle) in [
+        (
+            &fill.gradient_stops,
+            &fill.gradient_start_opacity,
+            &fill.gradient_highlight,
+            &fill.gradient_highlight_angle,
+        ),
+        (
+            &outline.stops,
+            &outline.start_opacity,
+            &outline.highlight,
+            &outline.highlight_angle,
+        ),
+    ] {
+        assert_eq!(stops.len(), 1);
+        near(stops[0].position.value_at(1.0), 50.0);
+        near(stops[0].colour[1].value_at(2.0), 1.0);
+        near(start_opacity.value_at(1.0), 50.0);
+        near(highlight.value_at(0.0), 40.0);
+        near(angle.value_at(0.0), 90.0);
+    }
+
+    for frame in [0.0, 17.0, 30.0, 59.0] {
+        let t = frame / 30.0;
+        let corner = lumit_core::shape::contents_bounds(contents, t).unwrap();
+        let first = layer.masks[0].path_at(t).vertices[0].pos;
+        near(first.0 + corner.0, 10.0);
+        near(first.1 + corner.1, 10.0);
+    }
+    assert_eq!(layer.masks[0].path_keys.len(), 2);
+}
+
+#[test]
+fn two_colours_meeting_in_a_gradient_keep_their_hard_edge() {
+    let still = |k: Value| json!({"a": 0, "k": k});
+    let ramp = json!([0, 1, 0, 0, 0.5, 1, 0, 0, 0.5, 0, 0, 1, 1, 0, 0, 1]);
+    let layer = json!({"ty": 4, "ind": 1, "ip": 0, "op": 60, "st": 0, "ks": {}, "shapes": [
+        {"ty": "rc", "p": still(json!([0, 0])), "r": still(json!(0)), "s": still(json!([40, 40]))},
+        {"ty": "gf", "o": still(json!(100)), "t": 1, "s": still(json!([-20, 0])),
+            "e": still(json!([20, 0])), "g": {"p": 4, "k": still(ramp)}}
+    ]});
+    let file =
+        json!({"v": "5.7.4", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 100, "layers": [layer]});
+    let imported = import(file.to_string().as_bytes(), Path::new("edge.json")).unwrap();
+    let LayerKind::Shape { contents } = &main_comp(&imported.items).layers[0].kind else {
+        panic!("a shape layer");
+    };
+    let items = lumit_core::shape::modifier::items(contents);
+    let stops: Vec<[f64; 3]> = items[0]
+        .gradient_stops
+        .iter()
+        .map(|s| {
+            [
+                s.position.value_at(0.0),
+                s.colour[0].value_at(0.0),
+                s.colour[2].value_at(0.0),
+            ]
+        })
+        .collect();
+    assert_eq!(stops, [[50.0, 1.0, 0.0], [50.0, 0.0, 1.0]]);
+}

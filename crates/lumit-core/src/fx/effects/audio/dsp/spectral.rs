@@ -142,9 +142,6 @@ impl SpectralGain {
     }
 
     pub fn gains(&mut self, power: &[f32], noise: &[f32], floor: &[f32]) -> &[f32] {
-        // The raw gain, allowed [`INNER`] under the floor so that the
-        // smoothing after it, which can only ever lift a gain, leaves steady
-        // noise close to the floor rather than well above it.
         let (mut voiced, mut judged) = (0usize, 0usize);
         for (k, (&p, &n)) in power.iter().zip(noise).enumerate() {
             let hz = k as f64 * self.bin_hz;

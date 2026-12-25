@@ -50,7 +50,6 @@ pub struct Lightning {
     #[slider(label = "Origin x", min = 0.0, max = 3840.0, default = 300.0, unit = Px)]
     pub origin_x: f32,
 
-    /// px@comp; see [`origin_x`](Self::origin_x).
     #[slider(label = "Origin y", min = 0.0, max = 2160.0, default = 900.0, unit = Px)]
     pub origin_y: f32,
 
@@ -59,7 +58,6 @@ pub struct Lightning {
     #[slider(label = "Direction x", min = 0.0, max = 3840.0, default = 1620.0, unit = Px)]
     pub direction_x: f32,
 
-    /// px@comp; see [`direction_x`](Self::direction_x).
     #[slider(label = "Direction y", min = 0.0, max = 2160.0, default = 200.0, unit = Px)]
     pub direction_y: f32,
 
@@ -114,7 +112,6 @@ pub struct Lightning {
     )]
     pub decay: f32,
 
-    /// The bright filament's half-width, px@comp (§2.3).
     #[slider(
         label = "Core radius",
         min = 0.0,
@@ -129,7 +126,6 @@ pub struct Lightning {
     #[colour(label = "Core colour", default = [1.0, 1.0, 1.0, 1.0], max = 4.0)]
     pub core_colour: [f32; 4],
 
-    /// How far the halo reaches, px@comp.
     #[slider(
         label = "Glow radius",
         min = 0.0,
@@ -143,7 +139,6 @@ pub struct Lightning {
     #[colour(label = "Glow colour", default = [0.25, 0.45, 1.0, 1.0], max = 4.0)]
     pub glow_colour: [f32; 4],
 
-    /// How strong the halo is, per cent.
     #[slider(
         label = "Glow opacity",
         min = 0.0,

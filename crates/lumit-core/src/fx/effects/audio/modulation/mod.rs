@@ -1,5 +1,4 @@
-//! Modulation: the audio effects an LFO drives
-//! (docs/impl/audio-effects.md §4).
+//! Modulation: the audio effects an LFO drives.
 //!
 //! # In plain terms
 //!
@@ -8,7 +7,7 @@
 //! [`Phase`](super::dsp::lfo::Phase) in its own state and steps it a frame at
 //! a time, so a Rate row that moves changes the speed of the cycle instead of
 //! jumping it, and a run split at a block edge with the state carried is the
-//! run the whole input would have made (§3).
+//! run the whole input would have made.
 //!
 //! [`gain`] and [`stereo_width`] sit here as well. They are the mixer's two
 //! utility effects rather than modulation, and a module of their own holding

@@ -135,12 +135,8 @@ fn colour(
         return Ok(());
     };
     let clock = cx.clock;
-    let channel = |d: usize| keys::property(&read.track, d, &clock, 1.0);
-    set(
-        fx,
-        id,
-        EffectValue::Colour([channel(0), channel(1), channel(2), Property::fixed(1.0)]),
-    );
+    let channels = super::paints::channels(&read.track, 0, &clock);
+    set(fx, id, EffectValue::Colour(channels));
     Ok(())
 }
 

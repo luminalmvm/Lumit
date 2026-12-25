@@ -9,9 +9,6 @@
 //! as `if identifier == …` (docs/12 §2.5). So the deviations live in
 //! `quirks.json`, keyed by the plugin's own identifier and version, and the
 //! code only ever asks the table a question.
-//!
-//! Today the table is empty, and an empty table that parses is exactly the
-//! shipping default: no plugin has yet earned an entry.
 
 use std::time::Duration;
 

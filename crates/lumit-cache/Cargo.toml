@@ -12,6 +12,7 @@ publish = false
 # on its own; this is how the budgets stop being private to each other.
 lumit-budget = { path = "../lumit-budget" }
 lz4_flex = "0.11"
+twox-hash = { version = "2", default-features = false, features = ["std", "xxhash3_64"] }
 web-time = "1"
 
 [dev-dependencies]

@@ -83,6 +83,14 @@ fn read_of(plan: &crate::graph_draw::GraphDraw) -> u8 {
     }
 }
 
+fn frame(draw: &CompLayerDraw) -> u8 {
+    match (draw.graph_fx.first(), &draw.source) {
+        (Some(plan), _) => read_of(plan),
+        (None, DrawSource::Nested { draws, .. }) => frame(draws.first().expect("a picture")),
+        _ => shows(draw),
+    }
+}
+
 fn of(draws: &[CompLayerDraw], layer: Uuid) -> &CompLayerDraw {
     draws.iter().find(|d| d.layer == layer).expect("drawn")
 }
@@ -348,24 +356,30 @@ fn posterize_time_holds_video_at_each_moment_of_a_shutter() {
     graph.graph = Some(wired.clone());
     let mut inst = lumit_core::fx::builtins::instantiate("node_graph").unwrap();
     lumit_core::fx::effects::node_graph::bind(&mut inst, graph.id, &wired);
+    let mut drawn = placed(graph.id, 0);
     doc.items.push(ProjectItem::Composition(graph.into()));
     let post = posterize_adjustment(1.0);
     let mut worn = text_layer(0.0);
     worn.effects = vec![inst];
-    let mut own = worn.clone();
-    own.effects.extend(post.effects.clone());
+    let scene = comp_with(10, vec![footage.clone()]);
+    let mut inside = placed(scene.id, 0);
+    doc.items.push(ProjectItem::Composition(scene.into()));
+    let (mut own, mut clip) = (worn.clone(), footage.clone());
+    for layer in [&mut own, &mut clip, &mut drawn, &mut inside] {
+        layer.id = Uuid::now_v7();
+        layer.effects.extend(post.effects.clone());
+    }
 
     let blur = accumulation_adjustment(4.0);
     let shutter = lumit_core::fx::temporal::stack_accumulation_mb(&blur.effects, true, 0.0);
     let offsets = shutter.unwrap().sample_offsets();
-    let frame = |draw: &CompLayerDraw| match draw.graph_fx.first() {
-        Some(plan) => read_of(plan),
-        None => shows(draw),
-    };
     for (what, layer, above) in [
         ("video", footage, true),
         ("a graph on a layer", worn, true),
         ("a graph on a layer that holds itself", own, false),
+        ("video that holds itself", clip, false),
+        ("a graph composition that holds itself", drawn, false),
+        ("a composition that holds itself", inside, false),
     ] {
         let id = layer.id;
         let layers: Vec<Layer> = above
@@ -380,6 +394,15 @@ fn posterize_time_holds_video_at_each_moment_of_a_shutter() {
         let mut flat = vec![blur.clone()];
         flat.extend(layers);
         let deep = vec![blur.clone(), outer.clone()];
+        let mut stepped = vec![posterize_adjustment(2.0)];
+        stepped.extend(flat[1..].iter().cloned());
+        let (_, draws) = built(&doc, &comp_with(10, stepped.clone()), 2.7, &probes);
+        let held = of(&draws, stepped[0].id).temporal_below.as_ref();
+        let mut below = held.expect("held");
+        if above {
+            below = of(&below.draws, post.id).temporal_below.as_ref().unwrap();
+        }
+        assert_eq!(frame(of(&below.draws, id)), 20, "{what} under a hold");
         for (layers, t) in [(&flat, 1.5), (&flat, 2.0), (&deep, 1.5), (&deep, 2.0)] {
             let (_, draws) = built(&doc, &comp_with(10, layers.clone()), t, &probes);
             let below = of(&draws, blur.id).accumulation_below.as_ref();
@@ -397,6 +420,76 @@ fn posterize_time_holds_video_at_each_moment_of_a_shutter() {
                 assert_eq!(found, wanted, "{what} at {t} and {off}");
             }
         }
+    }
+}
+
+#[test]
+fn a_slowed_graph_shows_the_same_video_under_a_time_adjustment() {
+    use crate::draw::LayerInputDraw;
+    let mut doc = Document::new();
+    let (footage, probes) = clip(&mut doc);
+    let LayerKind::Footage { item } = footage.kind else {
+        panic!("a footage layer");
+    };
+    let read = Uuid::now_v7();
+    let mut wired = CompGraph::new_with_output();
+    wired.edges.push(GraphEdge {
+        from: read,
+        from_port: "output".into(),
+        to: wired.output_id().unwrap(),
+        to_port: "input".into(),
+    });
+    wired.nodes.push(GraphNode::Read {
+        id: read,
+        item,
+        custom_name: None,
+    });
+    let mut graph = comp_with(10, Vec::new());
+    graph.graph = Some(wired.clone());
+    let of_stack = |name: &str| lumit_core::fx::builtins::instantiate(name).unwrap();
+    let mut inst = of_stack("node_graph");
+    lumit_core::fx::effects::node_graph::bind(&mut inst, graph.id, &wired);
+    doc.items.push(ProjectItem::Composition(graph.into()));
+    let mut slow = text_layer(0.0);
+    slow.effects = vec![inst, of_stack("timewarp")];
+    let pictures = |draw: &CompLayerDraw| {
+        let several = draw.dof_inputs.iter().find_map(|input| match input {
+            LayerInputDraw::Several(pictures) => Some(pictures),
+            _ => None,
+        });
+        let shown = several.expect("Timewarp's pictures").iter();
+        shown
+            .map(|picture| match picture {
+                LayerInputDraw::Layer(p) => match &p.nested {
+                    Some(nested) => frame(&nested.draws[0]),
+                    None => read_of(&p.graph_fx[0]),
+                },
+                _ => panic!("a picture"),
+            })
+            .collect::<Vec<u8>>()
+    };
+    let alone = |t: f64| {
+        let (_, draws) = built(&doc, &comp_with(10, vec![slow.clone()]), t, &probes);
+        pictures(of(&draws, slow.id))
+    };
+    let post = posterize_adjustment(1.0);
+    let comp = comp_with(10, vec![post.clone(), slow.clone()]);
+    let (_, draws) = built(&doc, &comp, 3.5, &probes);
+    let held = of(&draws, post.id).temporal_below.as_ref().expect("held");
+    assert_eq!(pictures(of(&held.draws, slow.id)), alone(3.0));
+
+    let blur = accumulation_adjustment(4.0);
+    let shutter = lumit_core::fx::temporal::stack_accumulation_mb(&blur.effects, true, 0.0);
+    let offsets = shutter.unwrap().sample_offsets();
+    let comp = comp_with(10, vec![blur.clone(), slow.clone()]);
+    let (_, draws) = built(&doc, &comp, 3.0, &probes);
+    let below = of(&draws, blur.id).accumulation_below.as_ref();
+    for (off, sample) in offsets.iter().zip(&below.expect("a shutter").samples) {
+        assert_eq!(
+            pictures(of(&sample.draws, slow.id)),
+            alone(3.0 + off * 0.1),
+            "{off}"
+        );
     }
 }
 

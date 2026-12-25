@@ -27,7 +27,10 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
+use lumit_core::comp_graph::GraphNode;
+use lumit_core::fx::effects::node_graph;
 use lumit_core::fx::effects::stabilise::{MATCH_NAME, MODE_REVERSE};
+use lumit_core::fx::effects::template::pictures;
 use lumit_core::model::{
     Document, EffectInstance, EffectValue, Fingerprint, Layer, LayerKind, ProjectItem,
 };
@@ -388,7 +391,7 @@ pub fn forget_document(doc: &Document) {
     forget(|id| !mine.contains(id));
 }
 
-/// A project was opened: from now on a frame that finds a Stabilise with no
+/// A project was opened or made: from now on a frame that finds a Stabilise with no
 /// analysis asks for one, and every Stabilise in it is asked for now. Another
 /// open project's analyses are its own, and only closing it lets them go
 /// ([`forget_document`]), as the trackers' are.
@@ -459,6 +462,18 @@ fn drawn(doc: &Document, comp: Option<Uuid>) -> Vec<(Uuid, Uuid)> {
                         .filter(|l| l.switches.visible && !l.switches.guide)
                         .map(|l| (id, l.id)),
                 );
+                for group in &c.groups {
+                    read_by(&group.effects, id, &mut comps, &mut layers);
+                }
+                for node in c.graph.iter().flat_map(|graph| &graph.nodes) {
+                    match node {
+                        GraphNode::Read { item, .. } => comps.push(*item),
+                        GraphNode::Fx(inst) => {
+                            read_by(std::slice::from_ref(inst), id, &mut comps, &mut layers);
+                        }
+                        GraphNode::Input { .. } | GraphNode::Output { .. } => {}
+                    }
+                }
             }
         }
         let Some((cid, lid)) = layers.pop() else {
@@ -480,18 +495,31 @@ fn drawn(doc: &Document, comp: Option<Uuid>) -> Vec<(Uuid, Uuid)> {
                 comps.extend(clips.iter().filter_map(|c| match c.source {
                     ClipSource::Comp(nested) => Some(nested),
                     _ => None,
-                }))
+                }));
+                for clip in clips {
+                    comps.extend(clip.inputs.iter().flat_map(pictures).map(|(_, item)| item));
+                    read_by(&clip.effects, cid, &mut comps, &mut layers);
+                }
             }
             _ => {}
         }
+        comps.extend(
+            l.graph_inputs
+                .iter()
+                .flat_map(pictures)
+                .map(|(_, item)| item),
+        );
         if forward(l).is_some() {
             out.push((cid, lid));
         }
         if let Some(m) = &l.matte {
             layers.push((cid, m.layer));
         }
-        let live = l.effects.iter().filter(|e| e.enabled && l.switches.fx);
-        for e in live {
+        if !l.switches.fx {
+            continue;
+        }
+        read_by(&l.effects, cid, &mut comps, &mut layers);
+        for e in l.effects.iter().filter(|e| e.enabled) {
             if e.effect.match_name == MATCH_NAME && choice(e, "mode", 0) == MODE_REVERSE {
                 if let Some((target, via)) = reversed(doc, c, l, e) {
                     let inner = match via.map(|p| &p.kind) {
@@ -503,22 +531,33 @@ fn drawn(doc: &Document, comp: Option<Uuid>) -> Vec<(Uuid, Uuid)> {
                     }
                 }
             }
-            // A layer an effect's row reads for its picture is drawn too. A
-            // row read for its layer's shapes, as Reverse's is, draws nothing.
-            let def = lumit_core::fx::catalogue::BUILTIN_DEFS.get(&e.effect.match_name);
-            for p in &e.params {
-                let EffectValue::Layer(Some(read)) = p.value else {
-                    continue;
-                };
-                if def.is_none_or(|d| !d.shape_inputs().contains(&p.id.as_str())) {
-                    layers.push((cid, read));
-                }
-            }
         }
     }
     out.sort_unstable();
     out.dedup();
     out
+}
+
+/// The comps and the layers of `comp` that `effects` put in the picture. A
+/// row read for its layer's shapes, as Reverse's is, draws nothing.
+fn read_by(
+    effects: &[EffectInstance],
+    comp: Uuid,
+    comps: &mut Vec<Uuid>,
+    layers: &mut Vec<(Uuid, Uuid)>,
+) {
+    for e in effects.iter().filter(|e| e.enabled) {
+        comps.extend(node_graph::comp_of(e));
+        let def = lumit_core::fx::catalogue::BUILTIN_DEFS.get(&e.effect.match_name);
+        for p in &e.params {
+            let EffectValue::Layer(Some(read)) = p.value else {
+                continue;
+            };
+            if def.is_none_or(|d| !d.shape_inputs().contains(&p.id.as_str())) {
+                layers.push((comp, read));
+            }
+        }
+    }
 }
 
 fn pending(of: &[(Uuid, Key)]) -> bool {

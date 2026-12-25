@@ -25,10 +25,6 @@
 //! with a report entry*. So a plugin whose only context is one we cannot drive
 //! is rejected **with a reason**, the scan carries on, and the reason is a line
 //! in the report rather than a silence.
-//!
-//! Nothing here holds the host lock across a call into a plugin: the plugin
-//! re-enters the suites from inside every action, and a held lock would
-//! deadlock on the first property it read (docs/14 §7).
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
