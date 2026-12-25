@@ -490,7 +490,7 @@ fn collect_graph_jobs(
                 comp,
                 layer: None,
                 t,
-                between: &[],
+                between: ctx.between,
             };
             nested_graph_jobs(ctx, &host, inst, t, moments, jobs, visited);
             continue;
@@ -647,7 +647,7 @@ fn nested_graph_jobs(
         return;
     };
     let ctx = &PlanContext {
-        between: &[],
+        between: host.between,
         filed: None,
         inputs: None,
         ..*ctx
@@ -655,10 +655,6 @@ fn nested_graph_jobs(
     visited.push(named);
     match nested.graph.as_ref() {
         Some(graph) if lumit_core::comp_graph::time::reads_other_times(ctx.doc, graph) => {
-            let ctx = &PlanContext {
-                between: host.between,
-                ..*ctx
-            };
             let values = |at| host.values(ctx, inst, graph, at);
             let (clock, times) = (host.clock(), (t, moments));
             graph_time::collect(

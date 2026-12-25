@@ -51,7 +51,8 @@ pub(super) fn plan(
     };
     let clocks = lumit_core::group::retime::GroupClocks::new(comp);
     let passed = ctx.between.iter().map(|&at| clocks.local_time(layer, at));
-    let mut mixed = shutter.iter().map(|open| open.local).chain(passed);
+    let open = shutter.iter().filter(|open| !open.held);
+    let mut mixed = open.map(|open| open.local).chain(passed);
     let between = nested_times(&mut mixed);
     let mut nested_moments = nested_times(&mut moments.iter().copied());
     nested_moments.extend(&between);

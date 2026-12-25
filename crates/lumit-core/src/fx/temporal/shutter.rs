@@ -7,6 +7,7 @@ pub struct Open {
     pub offset: f64,
     pub time: f64,
     pub local: f64,
+    pub held: bool,
 }
 
 impl Open {
@@ -23,6 +24,7 @@ impl Open {
             offset,
             time,
             local: clocks.local_time(layer, time),
+            held: false,
         }
     }
 
@@ -35,6 +37,7 @@ impl Open {
             local: held
                 .and_then(|held| held.held_on_group)
                 .unwrap_or_else(|| clocks.local_time(layer, time)),
+            held: self.held || held.is_some(),
         }
     }
 }

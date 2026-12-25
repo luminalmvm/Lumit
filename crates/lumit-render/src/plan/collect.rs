@@ -513,7 +513,8 @@ pub(super) fn walk(
                 let lt_of = |o: i32| clocks.local_step(layer, t, o, comp_dt);
                 // The other moments it is drawn at: the shutter's, picked as Blend picks,
                 // and those a temporal effect above rebuilds it at, unless Posterize-held.
-                let shutter = opened[idx].iter().map(|o| (o.offset, o.local, mixed));
+                let pick = |o: &Open| if o.held { whole } else { mixed };
+                let shutter = opened[idx].iter().map(|o| (o.offset, o.local, pick(o)));
                 let at_moment = |m: &Moment| {
                     let at = clocks.local_time_at(layer, m);
                     let pick = if moments::mixes(ctx.between, m) {
@@ -932,8 +933,9 @@ pub(super) fn walk(
                     .iter()
                     .map(|open| {
                         let sst = layer.source_time_at(open.local);
+                        let mixed = !open.held;
                         let (source_frame, blend) =
-                            lumit_core::pixels::frame_pick(sst, fps, src_frames, true, sample_fps);
+                            lumit_core::pixels::frame_pick(sst, fps, src_frames, mixed, sample_fps);
                         crate::decode::ShutterSample {
                             offset: open.offset,
                             source_frame,

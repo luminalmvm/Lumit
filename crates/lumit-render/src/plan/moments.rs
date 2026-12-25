@@ -31,7 +31,12 @@ pub(super) fn of_nested(
     let nested_at = |lt: f64| lumit_core::model::nested_source_time(layer, nested, lt);
     let own = lumit_core::fx::temporal::precomp_shutter(comp, layer, nested, clocks, t);
     let own = own.into_iter().flat_map(|(_, times)| times);
-    let open = shutter.iter().map(|open| open.local);
+    let open = |held| move |open: &&Open| open.held == held;
+    let (stepped, open) = (
+        shutter.iter().filter(open(true)),
+        shutter.iter().filter(open(false)),
+    );
+    let open = open.map(|open| open.local);
     let passed = ctx.between.iter().map(|&at| clocks.local_time(layer, at));
     let between: Vec<f64> = own
         .map(|(_, at)| at)
@@ -39,6 +44,7 @@ pub(super) fn of_nested(
         .collect();
     let mut out: Vec<f64> = rebuilt.iter().map(nested_at_moment).collect();
     out.extend(&between);
+    out.extend(stepped.map(|open| nested_at(open.local)));
     if !collapsed && !layer.is_adjustment() {
         let stepped = |o| {
             let lt = clocks.local_step(layer, t, o, dt);
@@ -107,6 +113,36 @@ pub(super) fn under_adjustments(
     }
 }
 
+fn stepped_then(
+    comp: &Composition,
+    clocks: &GroupClocks<'_>,
+    rebuilt: &[&[Moment]],
+) -> Vec<Vec<Moment>> {
+    use lumit_core::fx::temporal::posterize_sample_times;
+    let mut out: Vec<Vec<Moment>> = vec![Vec::new(); comp.layers.len()];
+    let steps = |e: &lumit_core::model::EffectInstance| {
+        e.enabled && e.effect.match_name == "posterize_time"
+    };
+    if !comp.layers.iter().any(|l| l.effects.iter().any(steps)) {
+        return out;
+    }
+    let mut seen: Vec<f64> = Vec::new();
+    for at in rebuilt.iter().flat_map(|at| at.iter()) {
+        if at.on.is_some() || has(&seen, at.time) {
+            continue;
+        }
+        seen.push(at.time);
+        let sampled = posterize_sample_times(comp, clocks, at.time);
+        for ((out, held), rebuilt) in out.iter_mut().zip(sampled).zip(rebuilt) {
+            let held = Moment::plain(held.time);
+            if held.time != at.time && rebuilt.contains(at) && !out.contains(&held) {
+                out.push(held);
+            }
+        }
+    }
+    out
+}
+
 pub(super) fn read_across(
     doc: &Document,
     comp: &Composition,
@@ -115,7 +151,7 @@ pub(super) fn read_across(
     (stepped, opened, rebuilt): (&[f64], &[Vec<Open>], &[&[Moment]]),
 ) -> Vec<Vec<Moment>> {
     use lumit_core::model::EffectValue;
-    let mut out: Vec<Vec<Moment>> = vec![Vec::new(); comp.layers.len()];
+    let mut out = stepped_then(comp, clocks, rebuilt);
     let mut read = vec![false; comp.layers.len()];
     let timed = |idx: usize| {
         let open = opened[idx].iter().map(|open| Moment::plain(open.time));

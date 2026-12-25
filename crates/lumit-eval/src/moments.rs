@@ -232,9 +232,22 @@ fn feed_between(
             _ => {}
         }
     }
+    let headers = comp.groups.iter();
+    let headers = headers.filter(|g| lumit_core::group::header_live(g));
+    for inst in headers.flat_map(|g| &g.effects) {
+        if let Some((graph, _)) = lumit_core::comp_graph::time::applied(doc, inst) {
+            within(h, doc, graph, t);
+        }
+    }
     let clocks = GroupClocks::new(comp);
     for layer in comp.layers.iter().filter(|l| clocks.in_span(l, t)) {
         let lt = clocks.local_time(layer, t);
+        for inst in layer.effects.iter().filter(|_| layer.switches.fx) {
+            if let Some((graph, _)) = lumit_core::comp_graph::time::applied(doc, inst) {
+                let at = lumit_core::fx::temporal::effect_time_on(layer, lt);
+                within(h, doc, graph, at);
+            }
+        }
         match &layer.kind {
             LayerKind::Footage { item } => {
                 let shown = Some((layer, &layer.interpolation, lt));

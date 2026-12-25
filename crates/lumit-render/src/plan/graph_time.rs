@@ -395,7 +395,9 @@ impl Hosts<'_> {
         let on = |at: &Moment| clocks.local_time_at(layer, at);
         let open = self.opened[idx].iter().map(|open| open.local);
         let mixed = self.moments[idx].iter().filter(|m| mixes(ctx.between, m));
-        let between: Vec<f64> = mixed.map(on).chain(open.clone()).collect();
+        let smooth = self.opened[idx].iter().filter(|open| !open.held);
+        let smooth = smooth.map(|open| open.local);
+        let between: Vec<f64> = mixed.map(on).chain(smooth).collect();
         let own = clocks.local_time(layer, self.t) != lt;
         let from = ctx.filed.filter(|_| !own);
         let from = from.map_or(lt, |filed| clocks.local_time(layer, filed));
@@ -421,19 +423,25 @@ impl Hosts<'_> {
     ) {
         let from = ctx.filed.unwrap_or(self.t);
         let layers = self.comp.layers.iter().enumerate();
-        let members = layers.filter(|(_, l)| group.members.contains(&l.id));
-        let times = members.flat_map(|(idx, _)| {
+        let members: Vec<usize> = layers
+            .filter(|(_, l)| group.members.contains(&l.id))
+            .map(|(idx, _)| idx)
+            .collect();
+        let times = members.iter().flat_map(|&idx| {
             let open = self.opened[idx].iter().map(|open| open.time);
             let moments = self.moments[idx].iter().map(|at| at.time);
             let drawn = [self.t, self.stepped[idx]].into_iter();
             drawn.chain(open).chain(moments)
         });
         let times: Vec<f64> = times.filter(|at| *at != from).collect();
+        let smooth = members.iter().flat_map(|&idx| &self.opened[idx]);
+        let smooth = smooth.filter(|open| !open.held).map(|open| open.time);
+        let between: Vec<f64> = smooth.chain(ctx.between.iter().copied()).collect();
         let host = Host {
             comp: self.comp,
             layer: None,
             t: self.t,
-            between: &[],
+            between: &between,
         };
         for e in &group.effects {
             nested_graph_jobs(ctx, &host, e, from, &times, jobs, visited);

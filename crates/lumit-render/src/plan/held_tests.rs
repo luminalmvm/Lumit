@@ -48,6 +48,11 @@ fn footage_under_time_adjustments_is_planned_at_the_moments_they_show() {
         picks(vec![grid(1.0), shutter(), footage.clone()], 1.5),
         Some((10, spread(10.0)))
     );
+    assert_eq!(
+        picks(vec![shutter(), grid(3.0), footage.clone()], 1.4),
+        Some((13, vec![13.0; 4])),
+        "a step between two frames shows one of them"
+    );
     let mut off = grid(1.0);
     off.switches.visible = false;
     assert_eq!(
@@ -113,4 +118,53 @@ fn a_precomp_held_over_a_shutter_is_planned_as_the_frame_it_holds() {
             "filed from the playhead"
         );
     }
+}
+
+#[test]
+fn a_shutter_reads_each_step_of_a_nested_posterize() {
+    let mut doc = Document::new();
+    let (footage, probes) = clip(&mut doc);
+    let scene = comp_with(10, vec![posterize_adjustment(1.0), footage]);
+    let mut placed = text_layer(0.0);
+    placed.kind = LayerKind::Precomp { comp: scene.id };
+    doc.items.push(ProjectItem::Composition(scene.into()));
+    let outer = comp_with(10, vec![shutter(), placed]);
+    let jobs = plan_comp_frame(&doc, &outer, 2.0, Quality::default(), &probes);
+    assert_eq!(jobs[0].source_frame, 20);
+    let step = jobs[0].shutter.iter().find(|s| s.offset == -10.0);
+    assert_eq!(step.map(|s| s.source_frame), Some(10));
+}
+
+#[test]
+fn a_graph_on_a_layer_smears_its_video_under_a_shutter() {
+    use lumit_core::comp_graph::{CompGraph, GraphEdge, GraphNode};
+    let mut doc = Document::new();
+    let (footage, probes) = clip(&mut doc);
+    let LayerKind::Footage { item } = footage.kind else {
+        panic!("a footage layer");
+    };
+    let mut graph = CompGraph::new_with_output();
+    let read = uuid::Uuid::now_v7();
+    graph.edges.push(GraphEdge {
+        from: read,
+        from_port: "output".into(),
+        to: graph.output_id().unwrap(),
+        to_port: "input".into(),
+    });
+    graph.nodes.push(GraphNode::Read {
+        id: read,
+        item,
+        custom_name: None,
+    });
+    let mut wired = comp_with(10, Vec::new());
+    wired.graph = Some(graph.clone());
+    let mut inst = instantiate("node_graph").unwrap();
+    lumit_core::fx::effects::node_graph::bind(&mut inst, wired.id, &graph);
+    doc.items.push(ProjectItem::Composition(wired.into()));
+    let mut host = text_layer(0.0);
+    host.effects = vec![inst];
+    let comp = comp_with(10, vec![shutter(), host]);
+    let jobs = plan_comp_frame(&doc, &comp, 1.5, Quality::default(), &probes);
+    assert_eq!(jobs[0].shutter.len(), 4);
+    assert!(jobs[0].shutter.iter().all(|s| s.blend.is_some()));
 }
