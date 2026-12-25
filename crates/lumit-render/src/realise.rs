@@ -25,16 +25,20 @@ pub(crate) mod below;
 mod below_flow;
 mod bounds;
 mod frame;
+mod graph;
 mod grow;
+mod inputs;
 mod kept;
 mod layer_inputs;
 pub(crate) mod lighting;
 mod looped;
+mod mattes;
 mod neighbour_textures;
 mod order;
 mod paint;
 mod passes;
 mod picture;
+mod segment;
 mod shadows;
 
 pub(crate) mod dof;
@@ -275,7 +279,7 @@ impl Realiser<'_> {
             p.resolve(&self.ctx);
         }
         self.ctx.end_frame();
-        if !self.ctx.in_frame() {
+        if !self.ctx.inside_frame() {
             self.compositor.drop_unreserved();
             self.fx_cache.borrow_mut().close_nested();
         }
@@ -492,8 +496,15 @@ impl Realiser<'_> {
                     (width, height),
                 )
             };
-            let adjusted =
-                self.blend_adjustment(camera, (width, height), l, &below, processed, background);
+            let solid = on_ground && mattes::stays_solid(l, &layers[..i], background);
+            let adjusted = self.blend_adjustment(
+                camera,
+                (width, height),
+                l,
+                &below,
+                processed,
+                (background, solid),
+            );
             acc = Some(match particles {
                 Some(ref colour) => self.overlay(
                     &adjusted,
@@ -606,11 +617,3 @@ fn upload_roto_matte(ctx: &lumit_gpu::GpuContext, m: &crate::draw::RotoMatteDraw
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests;
-
-mod graph;
-
-mod inputs;
-
-mod segment;
-
-mod mattes;

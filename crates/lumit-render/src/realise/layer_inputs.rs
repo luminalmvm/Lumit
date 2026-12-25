@@ -1,5 +1,5 @@
-use super::{auxiliary_cache, GraphClosure, Realiser};
-use crate::draw::{LayerInputDraw, MatteDraw};
+use super::{auxiliary_cache, grow_offset, grow_size, GraphClosure, Realiser};
+use crate::draw::{DofInputDraw, LayerInputDraw, MatteDraw};
 use crate::fxops::LayerInput;
 
 pub(super) struct MatteTextures<'a> {
@@ -26,15 +26,34 @@ fn reusable_matte(matte: &MatteDraw) -> Option<u128> {
         matte.sources.is_empty()
             && matte.nested.is_none()
             && matte.resident.is_none()
-            && matte.own.colour_tables.iter().all(Option::is_none)
-            && matte.own.flare_lens_files.iter().all(Option::is_none)
-            && matte.own.roto_mattes.is_empty()
-            && matte.own.planes.is_empty()
-            && matte.own.graph_fx.is_empty()
-            && matte.own.mask_paths.is_empty()
-            && matte.own.points_schedules.is_empty(),
+            && needs_nothing_else(matte),
     )
     .map(|key| key.full)
+}
+
+fn needs_nothing_else(matte: &MatteDraw) -> bool {
+    let own = &matte.own;
+    own.colour_tables.iter().all(Option::is_none)
+        && own.flare_lens_files.iter().all(Option::is_none)
+        && own.roto_mattes.is_empty()
+        && own.planes.is_empty()
+        && own.graph_fx.is_empty()
+        && own.mask_paths.is_empty()
+        && own.points_schedules.is_empty()
+        && (own.dof_inputs.iter().chain(&own.mattes))
+            .all(|slot| matches!(slot, LayerInputDraw::Absent))
+}
+
+fn shows_nothing(d: &DofInputDraw) -> bool {
+    d.fx.is_empty()
+        && d.place.as_ref().is_none_or(|p| p.ground == [0.0; 4])
+        && d.nested.as_ref().is_some_and(|n| {
+            n.key.is_none()
+                && n.read.is_none()
+                && n.draws.is_empty()
+                && n.paint.is_empty()
+                && n.background == [0.0; 4]
+        })
 }
 
 fn same_matte_raster(a: &MatteDraw, b: &MatteDraw) -> bool {
@@ -70,7 +89,7 @@ impl Realiser<'_> {
         };
         let mut made = std::collections::HashMap::<_, (usize, &MatteDraw)>::new();
         for layer in layers {
-            let Some(matte) = &layer.matte else {
+            let Some(matte) = layer.matte.as_ref().filter(|_| layer.opacity > 0.0) else {
                 output.textures.push(None);
                 continue;
             };
@@ -114,6 +133,12 @@ impl Realiser<'_> {
         self.render_each(inputs.iter().map(read), w, h, of, below)
     }
 
+    /// [`LayerInputDraw::ThisLayer`] renders nothing here: it names the texture
+    /// `run_ops` is carrying, so it passes through as [`LayerInput::ThisLayer`].
+    ///
+    /// `of` is the consuming layer's own size, px at comp size, which a map
+    /// set down where its layer sits is measured against. `below` is the
+    /// depth of the layers below an adjustment layer, when it was made.
     pub(crate) fn render_layer_inputs(
         &self,
         inputs: &[LayerInputDraw],
@@ -134,52 +159,59 @@ impl Realiser<'_> {
         below: Option<&wgpu::Texture>,
     ) -> Vec<crate::fxops::LayerInput> {
         let _trace = (inputs.len() != 0).then(|| self.ctx.trace_span("effect inputs"));
+        let mut blank = None;
+        let mut plain = std::collections::HashMap::<u128, (&DofInputDraw, LayerInput)>::new();
         let mut rendered: Vec<LayerInput> = Vec::with_capacity(inputs.len());
         for slot in inputs {
             let input = match slot {
-                LayerInputDraw::Reused(index) => match rendered.get(*index) {
-                    Some(LayerInput::Texture(tex)) => LayerInput::Texture(tex.clone()),
-                    Some(LayerInput::Depth(tex, scene)) => {
-                        LayerInput::Depth(tex.clone(), scene.clone())
+                LayerInputDraw::Absent => LayerInput::Absent,
+                LayerInputDraw::Reused(index) => {
+                    rendered.get(*index).cloned().unwrap_or(LayerInput::Absent)
+                }
+                LayerInputDraw::ThisLayer => LayerInput::ThisLayer,
+                LayerInputDraw::Below(..) => below.map_or(LayerInput::Absent, |d| {
+                    LayerInput::Depth(lumit_gpu::fx::fit_centred(&self.ctx, d.clone(), w, h), None)
+                }),
+                LayerInputDraw::EffectOutput(id) => LayerInput::EffectOutput(*id),
+                LayerInputDraw::EffectKey(id) => LayerInput::EffectKey(*id),
+                LayerInputDraw::Late(_) => LayerInput::Late,
+                LayerInputDraw::Several(list) => self.several(list, w, h, of, below),
+                LayerInputDraw::Layer(d) if shows_nothing(d) => LayerInput::Texture(
+                    blank.get_or_insert_with(|| self.transparent(w, h)).clone(),
+                ),
+                LayerInputDraw::Layer(d) => {
+                    let name = d.plain_name();
+                    let same = name
+                        .and_then(|n| plain.get(&n))
+                        .filter(|(first, _)| first.lies_like(d));
+                    match same {
+                        Some((_, made)) => made.clone(),
+                        None => {
+                            let made = self.render_layer_input(d, w, h, of);
+                            if let Some(name) = name {
+                                plain.insert(name, (d, made.clone()));
+                            }
+                            made
+                        }
                     }
-                    _ => LayerInput::Absent,
-                },
-                _ => self.render_layer_input(slot, w, h, of, below),
+                }
             };
             rendered.push(input);
         }
         rendered
     }
 
-    fn render_layer_input(
-        &self,
-        slot: &LayerInputDraw,
-        w: u32,
-        h: u32,
-        of: (f32, f32),
-        below: Option<&wgpu::Texture>,
-    ) -> LayerInput {
-        let d = match slot {
-            LayerInputDraw::Absent | LayerInputDraw::Reused(_) => {
-                return LayerInput::Absent;
-            }
-            LayerInputDraw::ThisLayer => return LayerInput::ThisLayer,
-            LayerInputDraw::Below(..) => {
-                return below.map_or(LayerInput::Absent, |d| {
-                    LayerInput::Depth(lumit_gpu::fx::fit_centred(&self.ctx, d.clone(), w, h), None)
-                })
-            }
-            LayerInputDraw::EffectOutput(id) => return LayerInput::EffectOutput(*id),
-            LayerInputDraw::EffectKey(id) => return LayerInput::EffectKey(*id),
-            LayerInputDraw::Late(_) => return LayerInput::Late,
-            LayerInputDraw::Several(list) => return self.several(list, w, h, of, below),
-            LayerInputDraw::Layer(d) => d,
-        };
+    fn render_layer_input(&self, d: &DofInputDraw, w: u32, h: u32, of: (f32, f32)) -> LayerInput {
         let premultiplied = d.nested.is_some()
             || d.resident
                 .as_ref()
                 .is_some_and(crate::draw::ResidentInput::premultiplied);
-        let set_down = |linear: &wgpu::Texture| match &d.place {
+        let past = match &d.place {
+            Some(_) => d.rgba.margin(),
+            None => [0; 2],
+        };
+        let (natural, place) = d.past_edges(past);
+        let set_down = |linear: &wgpu::Texture| match &place {
             Some(place) => crate::fxops::layer_input::place_layer_input(
                 self.compositor,
                 &self.ctx,
@@ -187,68 +219,72 @@ impl Realiser<'_> {
                 h,
                 linear,
                 premultiplied || !d.fx.is_empty(),
-                d.natural,
+                natural,
                 place,
                 of,
-            ),
-            None => Some((
-                crate::fxops::layer_input::render_layer_input(
-                    self.compositor,
-                    &self.ctx,
-                    w,
-                    h,
-                    linear,
-                    d.nested.is_some() || !d.fx.is_empty(),
-                    d.tex_w as f32,
-                    d.tex_h as f32,
-                ),
-                None,
+            )
+            .map_or(LayerInput::Absent, |(made, part)| match part {
+                Some(part) => LayerInput::Part(made, part),
+                None => LayerInput::Texture(made),
+            }),
+            None => LayerInput::Texture(crate::fxops::layer_input::render_layer_input(
+                self.compositor,
+                &self.ctx,
+                w,
+                h,
+                linear,
+                premultiplied || !d.fx.is_empty(),
+                d.tex_w as f32,
+                d.tex_h as f32,
             )),
         };
-        let placed = |tex: &wgpu::Texture| match set_down(tex) {
-            Some((made, Some(part))) => LayerInput::Part(made, part),
-            Some((made, None)) => LayerInput::Texture(made),
-            None => LayerInput::Absent,
-        };
         let linear = if let Some(n) = d.nested.as_ref().filter(|n| n.reads_depth()) {
+            // Distance, not a picture, so the referenced layer's own
+            // stack below has nothing to work on.
             let mut scene = None;
             let depth = self.realise_scene_depth(n, n.trace_layers.then_some(&mut scene));
-            return set_down(&depth).map_or(LayerInput::Absent, |(tex, _)| {
-                LayerInput::Depth(tex, scene.map(std::sync::Arc::new))
-            });
+            return match set_down(&depth) {
+                LayerInput::Texture(t) => LayerInput::Depth(t, scene.map(std::sync::Arc::new)),
+                other => other,
+            };
         } else if let Some((n, read)) = d.nested.as_ref().and_then(|n| Some((n, n.read.as_ref()?)))
         {
             return match self.realise_scene_pass(n, read) {
-                Some(pass) => placed(&pass),
+                Some(pass) => set_down(&pass),
                 None => LayerInput::Absent,
             };
         } else if let Some(n) = &d.nested {
             self.painted_input(n)
         } else if let Some(input) = &d.resident {
-            self.linear_resident(&input.texture, &d.colour_space, input.coverage.as_deref())
+            let stacked = !d.fx.is_empty();
+            let coverage = input.coverage.as_deref();
+            self.resident_picture(&input.texture, &d.colour_space, coverage, stacked)
         } else {
-            let upload = |rgba: &[u8], w, h| {
-                self.upload_source(rgba, w, h, d.format, &d.colour_space, false)
-            };
-            self.kept_source(
-                &d.rgba,
-                d.tex_w,
-                d.tex_h,
-                d.format,
-                &d.colour_space,
-                false,
-                upload,
-            )
+            // Through the referenced layer's own colour space:
+            // a background plate is a picture like any other, and it is
+            // read as what it is rather than as what the layer reading
+            // it happens to be.
+            let size = d.rgba.dimensions((d.tex_w, d.tex_h));
+            self.kept_input(&d.rgba, size, d.format, &d.colour_space, !d.fx.is_empty())
         };
-        let (lw, lh) = (linear.width(), linear.height());
+        // The size it came out at. A comp is realised at the render
+        // scale, so in a zoomed-out Viewer it is smaller than `d.tex_w`.
+        let raster = (linear.width(), linear.height());
+        let (lw, lh) = match d.nested.is_some() || d.resident.is_some() {
+            true => raster,
+            false => (d.tex_w, d.tex_h),
+        };
         let linear = if d.fx.is_empty() {
             linear
         } else {
+            // A comp comes out at the render scale, so its stack runs
+            // at that size, its distances scaled to match.
             let mut fx = d.fx.clone();
             fx.rescale_spatial(lw as f32 / d.tex_w.max(1) as f32);
+            fx.set_room(d.rgba.margin());
             let key = auxiliary_cache::key(
                 &fx,
-                (lw, lh),
+                raster,
                 premultiplied,
                 d.nested.is_none()
                     && d.colour_tables.iter().all(Option::is_none)
@@ -260,12 +296,14 @@ impl Realiser<'_> {
                     && d.points_schedules.is_empty(),
             );
             self.fold_auxiliary(key, linear, |linear, auxiliary| {
-                let linear = if premultiplied {
-                    linear
-                } else {
-                    self.fx.premultiply(&self.ctx, &linear)
-                };
                 let tables = self.load_tables(&d.colour_tables);
+                // The referenced layer's **own** baked pictures. Without
+                // these its stack ran with every carriage empty, so a Roto
+                // brush or a Depth on the layer somebody pointed a Matte
+                // row at rendered as a passthrough and the consumer read
+                // the plain footage instead (docs/impl/addons.md §13). The
+                // carriage is filled by the same predicate and the same
+                // (instance, source frame) lookup the layer's own is.
                 let roto: Vec<Option<wgpu::Texture>> = d
                     .roto_mattes
                     .iter()
@@ -274,10 +312,7 @@ impl Realiser<'_> {
                 let planes: Vec<Option<wgpu::Texture>> = d
                     .planes
                     .iter()
-                    .map(|slot| {
-                        slot.as_ref()
-                            .map(|p| self.plane_texture(p, d.tex_w, d.tex_h))
-                    })
+                    .map(|slot| slot.as_ref().map(|p| self.plane_texture(p, lw, lh)))
                     .collect();
                 let side = crate::fxops::Side {
                     names: &[],
@@ -289,8 +324,10 @@ impl Realiser<'_> {
                     from: 0,
                     most: None,
                 };
+                // The graphs the referenced layer's own Node graph
+                // effects apply, at the raster its stack runs on.
                 let px = if d.natural[0] > 0.0 {
-                    d.tex_w as f32 / d.natural[0]
+                    lw as f32 / d.natural[0]
                 } else {
                     1.0
                 };
@@ -319,25 +356,40 @@ impl Realiser<'_> {
                     &self.load_flare_lens(&d.flare_lens_files),
                     &[],
                     &d.mask_paths,
+                    // Its own birth schedules, so a Particulate in the
+                    // referenced layer's stack draws its particles.
                     &d.points_schedules,
                     &side,
                     &graphs,
+                    // A matte's own stack is part of the effect that reads
+                    // it, not a row of its own: its cost is inside that
+                    // layer's span already.
                     None,
                     None,
                 )
             })
         };
+        // The referenced layer is placed by `d.tex_w × d.tex_h`
+        // just below, so its own stack is cropped back to that
+        // raster rather than growing it, unlike a track matte's.
+        let (lw, lh) = (lw + past[0] * 2, lh + past[1] * 2);
         let linear = lumit_gpu::fx::fit_centred(&self.ctx, linear, lw, lh);
-        let cov = d.nested.as_ref().and_then(|n| n.mask_cov.as_ref());
-        let linear = match cov.map(|cov| self.mask_texture(cov, (1.0, 1.0))) {
-            Some(mask) => {
-                crate::fxops::layer_input::masked(self.compositor, &self.ctx, &linear, &mask)
-            }
-            None => linear,
-        };
-        placed(&linear)
+        set_down(&linear)
     }
 
+    /// One matte source rendered alone into comp space.
+    ///
+    /// Deliberately at FULL comp resolution whatever the render scale: the
+    /// fragment samples the matte by normalised comp UV, so any size is
+    /// correct — shrink it later if it ever shows in a profile.
+    ///
+    /// Both places a matte gates something come through here — an ordinary
+    /// layer's picture, and an adjustment layer's coverage — so the two can
+    /// never disagree about what a matte source looks like.
+    ///
+    /// `region` is the window the layer it gates is drawn into. The matte is
+    /// read by where it sits in that target, so it has to cover the same window
+    /// or the whole comp gets squeezed into it.
     pub(super) fn matte_texture(
         &self,
         width: u32,
@@ -370,45 +422,38 @@ impl Realiser<'_> {
         let linear = if let Some(n) = &m.nested {
             self.painted_input(n)
         } else if let Some(input) = &m.resident {
-            self.linear_resident(&input.texture, &m.colour_space, input.coverage.as_deref())
+            let stacked = !m.fx.is_empty();
+            let coverage = input.coverage.as_deref();
+            self.resident_picture(&input.texture, &m.colour_space, coverage, stacked)
         } else {
-            let upload = |rgba: &[u8], w, h| {
-                self.upload_source(rgba, w, h, m.format, &m.colour_space, false)
-            };
-            self.kept_source(
-                &m.rgba,
-                m.tex_w,
-                m.tex_h,
-                m.format,
-                &m.colour_space,
-                false,
-                upload,
-            )
+            // Through the matte source's own colour space,
+            // as its own picture would be: log footage read as
+            // sRGB gates by the wrong shape, and a matte is
+            // nothing but a shape.
+            let size = m.rgba.dimensions((m.tex_w, m.tex_h));
+            self.kept_input(&m.rgba, size, m.format, &m.colour_space, !m.fx.is_empty())
         };
-        let (lw, lh) = (linear.width(), linear.height());
+        // As for a layer input: a comp comes out at the render scale.
+        let raster = (linear.width(), linear.height());
+        let (lw, lh) = match m.nested.is_some() || m.resident.is_some() {
+            true => raster,
+            false => (m.tex_w, m.tex_h),
+        };
         let linear = if m.fx.is_empty() {
             linear
         } else {
             let key = auxiliary_cache::key(
                 &m.fx,
-                (lw, lh),
+                raster,
                 premultiplied,
-                m.nested.is_none()
-                    && m.own.colour_tables.iter().all(Option::is_none)
-                    && m.own.flare_lens_files.iter().all(Option::is_none)
-                    && m.own.roto_mattes.is_empty()
-                    && m.own.planes.is_empty()
-                    && m.own.graph_fx.is_empty()
-                    && m.own.mask_paths.is_empty()
-                    && m.own.points_schedules.is_empty(),
+                m.nested.is_none() && needs_nothing_else(m),
             );
             self.fold_auxiliary(key, linear, |linear, auxiliary| {
-                let linear = if premultiplied {
-                    linear
-                } else {
-                    self.fx.premultiply(&self.ctx, &linear)
-                };
                 let tables = self.load_tables(&m.own.colour_tables);
+                // The matte source's **own** baked pictures, uploaded exactly as
+                // the layer-input path uploads a referenced layer's. Without them
+                // a track matte whose source wears a Roto brush or a Depth gated
+                // the consumer with the source's plain footage.
                 let roto: Vec<Option<wgpu::Texture>> = m
                     .own
                     .roto_mattes
@@ -431,6 +476,8 @@ impl Realiser<'_> {
                     from: 0,
                     most: None,
                 };
+                // The graphs the matte source's own Node graph effects apply,
+                // at the raster its stack runs on.
                 let px = if m.natural_size.0 > 0.0 {
                     lw as f32 / m.natural_size.0
                 } else {
@@ -463,24 +510,28 @@ impl Realiser<'_> {
                     &[],
                     &[],
                     &tables,
-                    &[],
+                    &self.render_op_inputs(&m.fx, &m.own.dof_inputs, (lw, lh), m.natural_size, None),
                     &self.load_flare_lens(&m.own.flare_lens_files),
-                    &[],
+                    &self.render_layer_inputs(&m.own.mattes, lw, lh, m.natural_size, None),
                     &m.own.mask_paths,
                     &m.own.points_schedules,
                     &side,
                     &graphs,
+                    // A matte's own stack is part of the layer it
+                    // gates, not a row of its own.
                     None,
                     None,
                 )
             })
         };
-        let linear = lumit_gpu::fx::fit_centred(&self.ctx, linear, lw, lh);
-        let mask = m
-            .nested
-            .as_ref()
-            .and_then(|n| n.mask_cov.as_ref())
-            .map(|cov| self.mask_texture(cov, (1.0, 1.0)));
+        // A stack that grew the raster (a Stroke outside, a
+        // glow) is placed as the layer's own grown picture is,
+        // so the matte reaches as far as the layer does.
+        let grow = (
+            linear.width() as f32 / lw as f32,
+            linear.height() as f32 / lh as f32,
+        );
+        let (dx, dy) = grow_offset(m.natural_size, grow);
         self.compositor.composite_seeded(
             &self.ctx,
             width,
@@ -488,9 +539,9 @@ impl Realiser<'_> {
             [0.0, 0.0, 0.0, 0.0],
             &[lumit_gpu::composite::CompositeLayer {
                 texture: &linear,
-                size: m.natural_size,
+                size: grow_size(m.natural_size, grow),
                 position: m.position,
-                anchor: m.anchor,
+                anchor: (m.anchor.0 + dx, m.anchor.1 + dy),
                 scale: m.scale,
                 rotation_deg: m.rotation_deg,
                 opacity: m.opacity,
@@ -506,7 +557,7 @@ impl Realiser<'_> {
                 rotation_x_deg: m.rotation_x_deg,
                 rotation_y_deg: m.rotation_y_deg,
                 three_d: m.three_d,
-                layer_mask: mask.as_ref(),
+                layer_mask: None,
                 pre: m.pre,
                 premultiplied: premultiplied || !m.fx.is_empty(),
             }],

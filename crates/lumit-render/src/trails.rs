@@ -130,16 +130,32 @@ fn sprite_name(d: &DofInputDraw) -> Option<u128> {
     }
     let mut h = blake3::Hasher::new();
     match (&d.resident, &d.nested) {
-        (_, Some(nested)) => h.update(&nested.key?.to_le_bytes()),
+        (_, Some(nested)) => {
+            h.update(&nested.key?.to_le_bytes());
+            h.update(format!("{:?} {:?}", nested.background, nested.read).as_bytes());
+            for stroke in &nested.paint {
+                let ends = [&stroke.start, &stroke.end].map(|p| p.value_at(nested.paint_time));
+                h.update(format!("{ends:?} {stroke:?}").as_bytes());
+            }
+            if let Some((cover, w, height)) = &nested.mask_cov {
+                h.update(format!("mask {w} {height}").as_bytes());
+                h.update(cover);
+            }
+        }
         (Some(input), _) => {
             h.update(&input.source_key.to_le_bytes());
-            h.update(input.coverage.as_deref().unwrap_or_default())
+            h.update(input.coverage.as_deref().unwrap_or_default());
         }
         (None, None) => match d.rgba.name() {
-            Some(key) => h.update(&key.to_le_bytes()),
-            None => h.update(&d.rgba),
+            Some(key) => {
+                h.update(&key.to_le_bytes());
+            }
+            None => {
+                h.update(&d.rgba);
+            }
         },
-    };
+    }
+    h.update(format!("{:?} {:?}", d.flare_lens_files, d.mask_paths).as_bytes());
     h.update(&d.tex_w.to_le_bytes());
     h.update(&d.tex_h.to_le_bytes());
     h.update(format!("{:?} {:?}", d.format, d.colour_space).as_bytes());

@@ -490,6 +490,7 @@ pub fn nested_texture_key(frame_key: u128, render_scale: f32, samples: u32) -> u
     u128::from_le_bytes(k)
 }
 
+#[derive(Clone)]
 pub enum LayerInput {
     Part(Tex, layer_input::Part),
     /// Nothing to read: the effect degrades to its labelled no-op.
@@ -772,8 +773,6 @@ pub fn run_ops(
         let sides = [across.to_le_bytes(), down.to_le_bytes()].concat();
         *key = key.map(|key| crate::cache::folded(b"trimmed/", key, &sides));
     }
-    // The longest held prefix, found from the *last* op backwards.
-
     // The longest held prefix, found from the *last* op backwards: an edit
     // to the last effect is the common case, and it is answered by the op
     // before it in one lookup.
