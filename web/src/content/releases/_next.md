@@ -147,6 +147,7 @@ section below, and when the release note is written the lines move into it.
 - Chorus, Vibrato, Phaser, Wah, Distortion and the repair effects finish their sound on a clip or inside a nested composition, where they stopped dead at its end and could tick.
 - A clip or layer with a new speed plays its sound in step with its picture. It came early on slowed clips, by 60 milliseconds at 25%, and late on fast ones. Playing the Viewer slowly had the same fault.
 - Cutting a clip with a new speed no longer puts a click in its sound at the cut.
+- The first frame of a clip on **Flow** is the footage's own frame at 100% speed or faster, where Flow could make one up. The same goes for the frame where a speed ramp turns.
 - A reversed clip that keeps its pitch sounds reversed, where it played short forward pieces in reverse order.
 - A WebM with mono sound exports, where it stopped with an error at the usual audio bitrate.
 - A screen recording made in a web browser plays, where it came in as a single still. So does a WebM Lumit exported at 144 frames a second or more.
