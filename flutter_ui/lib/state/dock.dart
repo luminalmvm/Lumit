@@ -1122,12 +1122,13 @@ PaneId addPane(DockSplit root, Panel panel, {PaneId? beside}) {
 /// item 6.28), and the tab is nearly always fronted already — a front that
 /// changes no tab must not repaint the shell or write the workspace to disk
 /// (docs/impl/ui-performance.md §4.4).
-bool activatePanelTab(DockNode node, Panel panel) {
+bool activatePanelTab(DockNode node, Panel panel, {PaneId? pane}) {
   switch (node) {
     case DockPane():
       return false;
     case DockTabs(:final children):
-      final i = children.indexWhere((c) => c.panel == panel);
+      final i = children.indexWhere(
+          (c) => c.panel == panel && (pane == null || c.id == pane));
       if (i < 0) return false;
       final shut = node.stacked && !node.isOpen(children[i].id);
       if (node.active == i && !shut) return false;
@@ -1136,7 +1137,7 @@ bool activatePanelTab(DockNode node, Panel panel) {
     case DockSplit(:final children, :final windows):
       var moved = false;
       for (final c in [...children, for (final w in windows) w.root]) {
-        if (activatePanelTab(c, panel)) moved = true;
+        if (activatePanelTab(c, panel, pane: pane)) moved = true;
       }
       return moved;
   }
