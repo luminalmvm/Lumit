@@ -1,6 +1,7 @@
 //! What an overlap on a picture row is: which Transition effect the incoming
 //! clip names, set on purpose or taken by an overlap a drag has just made.
 
+
 use super::*;
 use lumit_core::model::EffectInstance;
 use lumit_core::sequence::transition;
@@ -173,15 +174,7 @@ impl Edit<'_> {
         if linked {
             let (r, c) = self.find(clip)?;
             let this = &self.rows[r].clips[c];
-            let meets = |o: &&Clip| {
-                o.id != clip
-                    && if end_edge {
-                        follows(this, o)
-                    } else {
-                        follows(o, this)
-                    }
-            };
-            if let Some(other) = self.rows[r].clips.iter().find(meets).map(|o| o.id) {
+            if let Some(other) = across(&self.rows[r].clips, this, end_edge).map(|o| o.id) {
                 for id in self.chosen(&[other], true)? {
                     if id != other && !edges.iter().any(|(e, _)| *e == id) {
                         edges.push((id, !end_edge));
@@ -219,17 +212,7 @@ impl Edit<'_> {
             let (r, c) = self.find(id)?;
             let row = &self.rows[r];
             let this = &row.clips[c];
-            // The clip across the edit point: one this edge meets, or
-            // already runs into.
-            let across = |o: &&Clip| {
-                o.id != id
-                    && if end_edge {
-                        follows(this, o)
-                    } else {
-                        follows(o, this)
-                    }
-            };
-            let Some(other) = row.clips.iter().find(across) else {
+            let Some(other) = across(&row.clips, this, end_edge) else {
                 alone.push((id, end_edge));
                 continue;
             };
@@ -421,7 +404,8 @@ impl Edit<'_> {
     pub(super) fn settle_transitions(&mut self) -> Cut {
         let arriving = self.arriving.clone();
         for r in 0..self.rows.len() {
-            if self.rows[r].audio_only {
+            let checked = |c: &Clip| arriving.is_some() || c.transition.is_some();
+            if self.rows[r].audio_only || !self.rows[r].clips.iter().any(checked) {
                 continue;
             }
             let clips = &self.rows[r].clips;
@@ -600,5 +584,18 @@ impl Edit<'_> {
             }
         }
         Ok(())
+    }
+}
+
+fn across<'c>(clips: &'c [Clip], this: &Clip, end_edge: bool) -> Option<&'c Clip> {
+    let others = clips.iter().filter(|o| o.id != this.id);
+    if end_edge {
+        others
+            .filter(|o| follows(this, o))
+            .min_by_key(|o| o.place_start)
+    } else {
+        others
+            .filter(|o| follows(o, this))
+            .max_by_key(|o| o.place_end())
     }
 }

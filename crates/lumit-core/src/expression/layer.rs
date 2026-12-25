@@ -4,6 +4,7 @@ use rhai::plugin::*;
 use uuid::Uuid;
 
 use crate::expression::space::Way;
+use crate::group::retime::GroupClocks;
 use crate::{expression::ExpressionContext, model};
 
 #[derive(Clone, CustomType)]
@@ -21,13 +22,17 @@ pub struct Layer {
 fn with_layer<T>(
     context: &NativeCallContext,
     this: &Layer,
-    read: impl FnOnce(&Arc<ExpressionContext>, &model::Layer) -> T,
+    read: impl FnOnce(ExpressionContext, &model::Layer) -> T,
 ) -> Option<T> {
     let (comp_id, layer_id) = this.ids?;
     let context = ExpressionContext::from_call(context);
     let comp = context.document.comp(comp_id)?;
     let layer = comp.layers.iter().find(|l| l.id == layer_id)?;
-    Some(read(&context, layer))
+    let mut deeper = context.increase_depth();
+    deeper.layer = Some(layer.id);
+    deeper.comp_time =
+        GroupClocks::new(comp).comp_time_from(context.layer, layer.id, context.comp_time);
+    Some(read(deeper, layer))
 }
 
 fn _time(context: &NativeCallContext, this: &mut Layer) -> f64 {
@@ -62,9 +67,7 @@ fn layer_property(
 ) -> f64 {
     with_layer(call, this, |context, layer| {
         let t = crate::time::layer_time(context.comp_time, layer.start_offset.0);
-        let mut deeper = context.increase_depth();
-        deeper.layer = Some(layer.id);
-        Some(pick(layer)?.value_at_with_context(t, Arc::new(deeper)))
+        Some(pick(layer)?.value_at_with_context(t, Arc::new(context)))
     })
     .flatten()
     .unwrap_or(-1.0)
@@ -108,8 +111,10 @@ fn convert(
             .and_then(crate::expression::as_f64)
             .filter(|t| t.is_finite())
             .unwrap_or(context.comp_time);
-        let read = super::space::reader(&context, comp_id, t);
-        let space = super::space::space(&context.document, comp, layer, t, &read);
+        let clocks = GroupClocks::new(comp);
+        let at = |l: &model::Layer| clocks.comp_time_from(context.layer, l.id, t);
+        let read = super::space::reader(&context, comp_id, at);
+        let space = super::space::space(&context.document, comp, layer, &at, &read);
         // Each layer placed reads nine properties.
         if !super::budget::charge(space.cost.saturating_mul(9)) {
             return None;
@@ -247,9 +252,7 @@ pub mod layers {
     pub fn orientation(context: NativeCallContext, this: &mut Layer) -> rhai::Array {
         let o = with_layer(&context, this, |context, layer| {
             let t = crate::time::layer_time(context.comp_time, layer.start_offset.0);
-            let mut deeper = context.increase_depth();
-            deeper.layer = Some(layer.id);
-            let deeper = Arc::new(deeper);
+            let deeper = Arc::new(context);
             let read = |p: &crate::anim::Property| p.value_at_with_context(t, deeper.clone());
             layer.transform.orientation_at(t, &read)
         });

@@ -33,8 +33,10 @@ mod graph;
 mod inputs;
 use graph::{collect_graph_jobs, nested_graph_jobs};
 mod media_requirements;
+mod graph_time;
 mod media_source;
 pub(crate) mod moments;
+mod outside;
 pub(crate) mod puppet_reference;
 mod synthesis_key;
 
@@ -275,6 +277,8 @@ pub struct PlanContext<'a> {
     pub(crate) chain: &'a [f32],
     media: &'a media_requirements::MediaRequirements<'a>,
     pub(crate) between: &'a [f64],
+    pub(crate) filed: Option<f64>,
+    pub inputs: Option<&'a dyn Fn(f64) -> Vec<(String, lumit_core::model::EffectValue)>>,
 }
 
 fn moment_filed(at: &lumit_core::group::retime::Moment, t: f64, comp_dt: f64) -> f64 {
@@ -357,6 +361,8 @@ fn plan_frame(
         chain: &[],
         media: &media,
         between: &[],
+        filed: None,
+        inputs: None,
     };
     let mut jobs = Vec::new();
     let mut visited = vec![comp.id];
@@ -502,6 +508,9 @@ impl CompJob {
     }
 }
 
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod held_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;

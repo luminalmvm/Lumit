@@ -677,6 +677,11 @@ impl ResolvedStack {
         });
     }
 
+    pub(super) fn reserve(&mut self, params: usize) {
+        self.entries.reserve(params);
+        self.ids.reserve(params);
+    }
+
     /// Tell the op most recently begun which rows its **instance** declared
     /// beyond its schema's (docs/impl/custom-shader.md §1.5). Ignored before the
     /// first `begin`, exactly as [`Self::push`] is.

@@ -249,10 +249,7 @@ class CutTrackPainter extends CustomPainter {
   }
 
   void _paintLane(Canvas canvas, Size size) {
-    final viewLeft = hScroll.hasClients ? hScroll.offset : 0.0;
-    final viewWidth = hScroll.hasClients
-        ? hScroll.position.viewportDimension
-        : size.width;
+    final (viewLeft, viewWidth) = hScroll.hasClients ? (hScroll.offset,hScroll.position.viewportDimension) : (0.0,size.width);
     final held = drag.value;
     final locked = track.entry.info.switches.locked;
     final rippleHeld = track.holdsRipple(held);

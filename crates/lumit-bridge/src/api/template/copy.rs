@@ -469,7 +469,7 @@ impl LayerReference {
         let Some(mut inst) = held else {
             return Ok(());
         };
-        let (offset, rate) = {
+        let (offset, rate, at_frame) = {
             let layer = self.item()?;
             let mut offset = layer.start_offset.0;
             if let Some(clip) = clip {
@@ -479,7 +479,8 @@ impl LayerReference {
                     .map_err(|_| BridgeError::InvalidTime)?;
             }
             let host = doc.comp(self.comp_id).ok_or(BridgeError::InvalidComp)?;
-            (offset.to_f64(), host.frame_rate)
+            let shown = lumit_core::group::retime::shown_frame(host, self.layer_id, at_frame);
+            (offset.to_f64(), host.frame_rate, shown)
         };
         let at = rate
             .time_of_frame(at_frame)

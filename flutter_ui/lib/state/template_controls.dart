@@ -39,6 +39,7 @@ class TemplateControls extends ChangeNotifier {
   CompModel? _model;
   CompositionReference? Function() _front = _none;
   VoidCallback? _edited;
+  VoidCallback? _full;
 
   CompositionReference? _comp;
   BridgeTemplate? _template;
@@ -50,11 +51,12 @@ class TemplateControls extends ChangeNotifier {
   /// [edited] is told after an edit made here, so the rest of the app hears
   /// of it without waiting for the engine.
   void follow(CompModel model, CompositionReference? Function() front,
-      {VoidCallback? edited}) {
+      {VoidCallback? edited, VoidCallback? full}) {
     _model?.removeListener(_read);
     _model = model;
     _front = front;
     _edited = edited;
+    _full = full;
     model.addListener(_read);
     _read();
   }
@@ -96,10 +98,16 @@ class TemplateControls extends ChangeNotifier {
     } catch (_) {
       return false;
     }
+    if (made.length < rows.length &&
+        controls.length + made.length >= _mostControls) {
+      _full?.call();
+    }
     if (made.isEmpty) return false;
     _afterEdit();
     return true;
   }
+
+  static const int _mostControls = 256;
 
   /// Remove from controls: the controls that set [rows], as one undo step.
   bool remove(List<BridgeRowRef> rows) {

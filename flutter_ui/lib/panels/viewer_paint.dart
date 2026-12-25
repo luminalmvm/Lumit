@@ -295,7 +295,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
                 Positioned.fill(
                   child: CustomPaint(
                     painter: _StrokePainter(
-                      stroke: _stroke,
+                      stroke: List.of(_stroke),
                       width: tools.brushSize * scale,
                       colour: colourOf(tools.fill,
                           opacity: tools.brushOpacity / 100),

@@ -31,6 +31,7 @@ import 'timeline_layer_rows_frb.dart';
 import 'timeline_bar_frb.dart';
 import 'timeline_group_row_frb.dart';
 import 'timeline_outline_row_frb.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 
 /// A scrollbar for a scroll view that is somewhere else in the tree.
 ///
@@ -534,7 +535,7 @@ class ColumnHeader extends StatelessWidget {
 /// A number written the way the Timeline writes numbers: whole numbers plain, everything else
 /// to two places — the drawing's own `960, 540`, `100`, `1.60`, `0.60`.
 String keysNumberText(double v) =>
-    v == v.roundToDouble() ? v.round().toString() : v.toStringAsFixed(2);
+    v == v.roundToDouble() ? v.round().toString() : fixedText(v, 2);
 
 /// The **Key readout row** (§3.3, `GraphMode.dc.html`): pinned at the foot of
 /// Graph mode's outline while exactly one key is selected, reading
@@ -1221,7 +1222,7 @@ class Outline extends StatelessWidget {
                     child: NoRowMarquee(child: FoldRow(
                       key: ValueKey<String>(
                           'tl-keys-prop-${foldRowPath(rows[i].id, row)}'),
-                      comp: comp,
+                      comp: onClock(comp, rows[i].entry.layer),
                       layer: rows[i].entry.layer,
                       row: row,
                       valueColumn: valueColumn,

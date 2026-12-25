@@ -158,6 +158,11 @@ bool closeLumitFlyout(BuildContext context) {
 /// this is for tests and for Escape, not for gating commands.
 bool get lumitPopupOpen => _popupChain.isNotEmpty;
 
+int? get lumitPopupView {
+  final body = _popupChain.firstOrNull?.body.currentContext;
+  return body == null ? null : View.maybeOf(body)?.viewId;
+}
+
 final ValueNotifier<bool> lumitPopupUp = ValueNotifier<bool>(false);
 
 /// Escape while a chain is up dismisses all of it.

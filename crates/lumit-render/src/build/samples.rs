@@ -38,7 +38,8 @@ pub(super) fn adjustment_flow_below(
     // The comp's own frame interval: the shutter this effect smears over is a
     // frame of the render, not a frame of some source nobody here has.
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
-    let lt = lumit_core::group::retime::GroupClocks::new(comp).local_time(layer, t_comp);
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
+    let lt = clocks.local_time(layer, t_comp);
     let below = &comp.layers[idx + 1..];
     let crosses = |o| {
         lumit_core::fx::temporal::cut_between(
@@ -85,12 +86,12 @@ pub(super) fn pixels_at_moment<'a>(
     comp: &lumit_core::model::Composition,
     (t_comp, frame_t): (f64, f64),
     pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &'a CompLayerPixels>,
-    clocks: &lumit_core::group::retime::GroupClocks<'_>,
     on: Option<lumit_core::group::retime::On>,
 ) -> Option<std::collections::HashMap<uuid::Uuid, &'a CompLayerPixels>> {
     if on.is_none() && t_comp.to_bits() == frame_t.to_bits() {
         return None;
     }
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
     let tag = on.map_or(0.0, |on| on.tag);
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
     let mut out = None;
@@ -157,6 +158,7 @@ pub(super) fn pixels_at_moment<'a>(
 /// effect that is not sampled in time at the frame's own time. A stack that
 /// asks for none of those is the same either way.
 pub(super) fn plain_stack(layer: &lumit_core::model::Layer, lt: f64) -> bool {
+    let _on = lumit_core::expression::OnLayer::of(layer, lt);
     let fx_on = layer.switches.fx;
     let fx = &layer.effects;
     fx.iter().chain(&layer.styles).all(|e| e.sample_temporally)
@@ -342,6 +344,22 @@ mod tests {
             source_key: 0,
             source_frame: 0,
             blend: None,
+        }
+    }
+
+    #[test]
+    fn a_soloed_sound_hides_no_layer_from_a_rebuild() {
+        use crate::build::render_below_at_tests::{comp_with, text_layer};
+        let mut held = text_layer(0.0);
+        held.effects = vec![lumit_core::fx::builtins::instantiate("posterize_time").unwrap()];
+        let mut music = text_layer(0.0);
+        music.audio_only = true;
+        let doc = lumit_core::model::Document::new();
+        let mut comp = comp_with(30, vec![held, music]);
+        for solo in [false, true] {
+            comp.layers[1].switches.solo = solo;
+            let itself = rebuilt_as_itself(&doc, &comp, 0.5, 0.5, &Default::default(), 0);
+            assert!(!itself, "solo {solo}");
         }
     }
 

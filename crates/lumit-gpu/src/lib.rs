@@ -215,7 +215,7 @@ pub struct GpuContext {
     frames_in_flight: pacing::Behind,
     subcomposite: bool,
     /// Every submission to this device not yet waited for, shared with every
-    /// handle: see [`pacing::SUBMITS_IN_FLIGHT`].
+    /// handle: see [`pacing::submits_in_flight`].
     submitted: pacing::Behind,
     /// Frames that can never fit the budget, shared with every handle.
     over_budget: std::sync::Arc<frame_budget::Gate>,
@@ -789,6 +789,13 @@ impl GpuContext {
     }
 
     #[must_use]
+    pub fn working_in<T>(&self, format: wgpu::TextureFormat, draw: impl FnOnce() -> T) -> T {
+        let before = self.working.replace(format);
+        let drawn = draw();
+        self.working.set(before);
+        drawn
+    }
+
     pub fn working(&self) -> wgpu::TextureFormat {
         self.working.get()
     }
@@ -1565,6 +1572,12 @@ pub struct ColourEngine {
     linearise: std::sync::Mutex<
         std::collections::HashMap<wgpu::TextureFormat, std::sync::Arc<LinearisePair>>,
     >,
+    premultiplied: std::sync::Mutex<
+        std::collections::HashMap<
+            (wgpu::TextureFormat, &'static str),
+            std::sync::Arc<DeferredRenderPipeline>,
+        >,
+    >,
     /// What [`Self::linearise`] is built from, kept so a format nobody has
     /// asked for yet can still be built later.
     shader: wgpu::ShaderModule,
@@ -2186,6 +2199,7 @@ impl ColourEngine {
             yuv_packer: Default::default(),
             spans: upload::spans::pipeline(&ctx.device),
             linearise: Default::default(),
+            premultiplied: Default::default(),
             display,
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
             snapshot,
@@ -3159,7 +3173,6 @@ mod counter_tests;
 mod tests;
 
 pub mod card;
-mod compiling;
 pub mod composite;
 #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 pub mod desktop_device;
@@ -3172,6 +3185,8 @@ pub mod frame_budget;
 pub mod fx;
 pub mod mesh;
 mod pacing;
+pub mod compiling;
+mod pace;
 pub mod own_shader;
 pub mod yuv_pack;
 pub mod pipeline_cache;

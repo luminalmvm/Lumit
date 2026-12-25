@@ -191,6 +191,13 @@ pub(crate) fn provider_file(name: &str) -> Option<PathBuf> {
 }
 
 #[must_use]
+pub fn other_provider() -> Option<&'static str> {
+    let other = if provider() == CPU {
+        LOADED.get()?.as_ref().ok()?.provider
+    } else { CPU };
+    (other != provider()).then_some(other)
+}
+
 pub fn provider() -> &'static str {
     selected(&VISUAL)
         .or_else(|| selected(&PREFERENCE))

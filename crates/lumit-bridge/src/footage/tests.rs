@@ -12,10 +12,7 @@ fn until(what: &str, done: impl Fn() -> bool) {
     }
 }
 
-#[test]
-fn a_clip_missing_here_is_read_from_what_another_person_sends() {
-    let dir = tempfile::tempdir().unwrap();
-    let clip = dir.path().join("clip.mp4");
+fn write_clip(clip: &Path, frames: u8) {
     let settings = VideoSettings {
         codec: VideoCodec::H264,
         width: 320,
@@ -28,12 +25,39 @@ fn a_clip_missing_here_is_read_from_what_another_person_sends() {
         colour: ColourTags::default(),
         depth: lumit_media::encode::BitDepth::Eight,
     };
-    let mut encoder = Encoder::open(&clip, Some(&settings), None, &Metadata::new()).unwrap();
-    for n in 0..12u8 {
-        let frame: Vec<u8> = [n * 20, 90, 200, 255].repeat(320 * 240);
+    let mut encoder = Encoder::open(clip, Some(&settings), None, &Metadata::new()).unwrap();
+    for n in 0..frames {
+        let frame: Vec<u8> = [n.wrapping_mul(20), 90, 200, 255].repeat(320 * 240);
         encoder.write_rgba(&frame).unwrap();
     }
     encoder.finish().unwrap();
+}
+
+#[test]
+fn two_guests_asking_at_once_are_given_one_whole_stand_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let (clip, dest) = (dir.path().join("clip.mp4"), dir.path().join("standin.mp4"));
+    write_clip(&clip, 90);
+    let stop = AtomicBool::new(false);
+    let start = std::sync::Barrier::new(3);
+    std::thread::scope(|threads| {
+        for _ in 0..3 {
+            threads.spawn(|| {
+                start.wait();
+                assert!(made(&clip, &dest, None, Smaller::NOT, &stop));
+            });
+        }
+    });
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    let frames = |path: &Path| frames_of(path).unwrap();
+    assert_eq!(frames(&dest), frames(&clip));
+}
+
+#[test]
+fn a_clip_missing_here_is_read_from_what_another_person_sends() {
+    let dir = tempfile::tempdir().unwrap();
+    let clip = dir.path().join("clip.mp4");
+    write_clip(&clip, 12);
 
     let item = Uuid::now_v7();
     let value = json!({ "id": item, "name": "clip", "media": { "relative_path": "clip.mp4" } });
@@ -313,6 +337,26 @@ fn an_export_fetches_its_frames_or_is_asked_of_whoever_has_them() {
         };
         rig.guests.asking() == refused
     });
+}
+
+#[test]
+fn an_image_sequence_is_never_offered_as_the_one_frame_it_names() {
+    let rig = rig();
+    let doc = rig.hosted.snapshot();
+    let mut run = footage(&doc, rig.item).unwrap().clone();
+    run.id = Uuid::now_v7();
+    run.sequence = Some(lumit_core::model::SequenceRef::default());
+    let original = |item| {
+        let stop = AtomicBool::new(false);
+        rig.hosts.make(&Wanted::Original { item }, &stop)
+    };
+    assert!(original(rig.item).is_some());
+    let added = Op::AddItem {
+        index: 0,
+        item: Box::new(ProjectItem::Footage(run.clone())),
+    };
+    rig.hosted.commit(added).unwrap();
+    assert!(original(run.id).is_none());
 }
 
 /// The whole of an export done by another machine: asked, agreed to,

@@ -5,9 +5,16 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/audio_meters_feed.dart';
+import 'package:lumit_flutter/panels/graph_maths.dart' show keysOf, rationalSeconds;
+import 'package:lumit_flutter/panels/mixer_live.dart';
+import 'package:lumit_flutter/panels/mixer_meter.dart' show MixFader;
 import 'package:lumit_flutter/panels/mixer_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/audio.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
+import 'package:lumit_flutter/state/comp_time.dart' show sampledColour;
+import 'package:lumit_flutter/state/group_clock.dart';
 
 import 'frb_test_support.dart';
 
@@ -91,6 +98,44 @@ void main() {
       expect(p.comp.masterVolumeDb(), -7.0);
     });
 
+    testWidgets('a fader let go in a slowed group keys the playhead',
+        (tester) async {
+      final p = freshProject();
+      final comp = p.state.project!.newComposition(name: 'Mix');
+      comp.addSolidLayer();
+      final layer = comp.getLayers().single;
+      final fps = comp.fps();
+      BridgeScalar keyed(List<(int, double)> keys) => BridgeScalar.keyframed([
+            for (final (frame, value) in keys)
+              BridgeKeyframe(
+                  time: comp.timeOfFrame(frame: frame),
+                  value: value,
+                  interpIn: const BridgeSideInterp.linear(),
+                  interpOut: const BridgeSideInterp.linear()),
+          ]);
+      layer.setVolumeDb(value: keyed([(0, 0), (100, 0)]));
+      final group = comp.createLayerGroup(name: 'Slow');
+      comp.moveGroupEntries(
+          entries: [layer.internallayerId],
+          target: group,
+          drop: BridgeGroupDrop.inside);
+      comp.setGroupRetime(
+          group: group, enabled: true, value: keyed([(0, 0), (240, 120 / fps)]));
+      clearGroupClocks();
+      p.uiState.setSelectedComp(comp);
+      p.uiState.model.refresh();
+      p.uiState.playheadFrame.value = 80;
+      final entry = p.uiState.model.layers.single;
+      final on = onClock(comp, layer);
+      mixerTouch(on, volumeOf(entry), -6);
+      mixerRelease(on, volumeOf(entry), p.uiState);
+      p.uiState.model.refresh();
+      final keys = keysOf(p.uiState.model.layers.single.info.volumeDb);
+      expect(keys, hasLength(3));
+      expect(rationalSeconds(keys[1].time) * fps, closeTo(40, 1e-3));
+      clearGroupClocks();
+    });
+
     testWidgets('sound a layer is given later gets its strip', (tester) async {
       final p = await mount(tester);
       final item = p.state.project!.importFootage(path: 'C:/nowhere/a.mp4');
@@ -102,10 +147,35 @@ void main() {
       await settleFrb(tester, minRounds: 8);
       expect(strip, findsNothing);
 
-      item.relink(path: silentWavFile());
+      await tester.runAsync(() => item.relink(path: silentWavFile()));
       p.ui.model.refresh();
       await settleFrb(tester, until: () => strip.evaluate().isNotEmpty);
       expect(strip, findsOneWidget);
+    });
+
+    testWidgets('a level with an expression reads what it comes to',
+        (tester) async {
+      final p = await mount(tester);
+      final item = p.state.project!.importFootage(path: silentWavFile());
+      p.comp.addFootageLayer(footage: item, asSequence: false);
+      final layer = p.comp.getLayers().firstWhere(
+          (l) => l.getInfo().source == ItemReference.footage(item));
+      const minus = BridgeScalar.expression(
+          'time * -10', BridgeExpressionLanguage.javaScript);
+      layer.setVolumeDb(value: minus);
+      p.ui.model.refresh();
+      p.ui.playheadFrame.value = p.comp.fps().round();
+      final fader = find.byKey(ValueKey('fader-${layer.internallayerId}'));
+      await settleFrb(tester, until: () => fader.evaluate().isNotEmpty);
+      expect(tester.widget<MixFader>(fader).db, closeTo(-10, 0.2));
+      const second =
+          BridgeScalar.expression('time', BridgeExpressionLanguage.javaScript);
+      expect(
+          sampledColour(
+              const BridgeColour(r: second, g: second, b: second, a: second),
+              const BridgeRational(num: 1, den: 2),
+              layer),
+          everyElement(closeTo(0.5, 1e-6)));
     });
 
     /// The repaint gate this panel ships with: a meter tick repaints the meter

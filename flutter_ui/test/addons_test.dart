@@ -27,7 +27,7 @@ void main() {
   final body = List<int>.generate(2048, (i) => i % 251);
   final digest = crypto.sha256.convert(body).toString();
 
-  String indexJson({String? sha256, int? size}) => jsonEncode({
+  String indexJson({String? sha256, int? size, int runtimeSize = 2048}) => jsonEncode({
         'format': 1,
         'addons': [
           {
@@ -36,7 +36,7 @@ void main() {
             'name': 'ONNX Runtime',
             'version': '1.24.4',
             'licence': 'MIT',
-            'size': 2048,
+            'size': runtimeSize,
             'platforms': {
               'windows-x86_64': {
                 'downloads': [
@@ -179,6 +179,12 @@ void main() {
       expect(rife.sizeBytes, 2048);
     });
 
+    test('a pack is as big as what this machine fetches', () {
+      final found = parseCatalogue(indexJson(runtimeSize: 205000000),
+          platformKey: 'windows-x86_64')!;
+      expect(found.first.sizeBytes, 2048);
+    });
+
     test('something that is not a catalogue is said so, not thrown', () async {
       final service = serviceWith(fetch: (url) async => 'not json at all');
       await service.check();
@@ -278,6 +284,31 @@ void main() {
               .whereType<File>(),
           isEmpty,
           reason: 'nothing is left behind');
+    });
+
+    test('what arrived before the network went is kept, and never trusted',
+        () async {
+      final had = <int>[];
+      final service = serviceWith(download: (url, into,
+          {required onProgress, required cancelled}) async {
+        had.add(downloadStarted(into) ? into.lengthSync() : 0);
+        File('${into.path}.etag').writeAsStringSync('"one"');
+        if (had.length == 1) {
+          into.writeAsBytesSync(List.filled(9, 1));
+          throw const SocketException('gone');
+        }
+        into.writeAsBytesSync(body.sublist(had.last),
+            mode: had.last == 0 ? FileMode.write : FileMode.append);
+      });
+      await service.check();
+      await service.install('rife');
+      expect(service.failure, AddonFailure.network);
+
+      service.refresh();
+      await service.install('rife');
+      expect(had, [0, 9, 0]);
+      expect(service.stage, AddonStage.done);
+      expect(installs, hasLength(1));
     });
 
     test('cancel stops between chunks and takes the part file with it',

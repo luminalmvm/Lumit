@@ -602,6 +602,8 @@ pub struct TransformGroup {
     pub axis_modes: AxisModes,
     #[serde(default, skip_serializing_if = "crate::orient::Orient::is_off")]
     pub orient: crate::orient::Orient,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub z_along_path: bool,
     #[serde(
         default,
         skip_serializing_if = "crate::motion_path::MotionPath::is_straight"
@@ -768,6 +770,7 @@ impl Default for TransformGroup {
             anchor_z: Property::zero(),
             scale_z: Property::fixed(100.0),
             orient: crate::orient::Orient::Off,
+            z_along_path: false,
             motion_path: crate::motion_path::MotionPath::Straight,
             after_effects_order: false,
             opacity: Property::fixed(100.0),
@@ -2591,9 +2594,10 @@ impl Composition {
     /// for which camera is active has to serve both readings.
     #[must_use]
     pub fn active_camera(&self, t: f64) -> Option<&Layer> {
+        let clocks = crate::group::retime::GroupClocks::new(self);
         self.layers
             .iter()
-            .find(|l| crate::precomp_camera::active(l, t))
+            .find(|l| crate::precomp_camera::active(l, clocks.comp_time(l.id, t)))
     }
 
     /// The active camera's placement at comp time `t`, read off its **own**
@@ -2607,11 +2611,12 @@ impl Composition {
     /// No document is to hand here, so expressions that read another layer
     /// don't work; the render reads [`crate::track::camera_pose_at`].
     pub fn camera_pose(&self, t: f64) -> Option<CameraPose> {
-        let camera = self.active_camera(t)?;
-        let context = timed_context(self, t);
+        let comp = &*crate::group::retime::stilled(self, t);
+        let camera = comp.active_camera(t)?;
+        let context = timed_context(comp, t);
         let read = context_reader(&context, t);
         let pose = stored_camera_pose(camera, t, &read)?;
-        let space = parent_space(self, camera, t, &read, None);
+        let space = parent_space(comp, camera, t, &read, None);
         Some(space.map_or(pose, |space| space.pose(pose)))
     }
 
@@ -2638,7 +2643,8 @@ impl Composition {
         solves: Solves<'_>,
         mixing: u32,
     ) -> Vec<ResolvedLight> {
-        self.layers
+        let comp = &*crate::group::retime::stilled(self, t);
+        comp.layers
             .iter()
             .filter_map(|l| {
                 let LayerKind::Light { light } = &l.kind else {
@@ -2657,7 +2663,7 @@ impl Composition {
                 let gain = (at(&light.intensity) / 100.0) as f32;
                 let half = light.size.each_ref().map(|p| (at(p) / 2.0).max(0.0));
                 let tint = light.colour_at(lt, mixing, at).map(|c| (c as f32).max(0.0));
-                let eye = eye_in_comp(self, l, t, read, solves);
+                let eye = eye_in_comp(comp, l, t, read, solves);
                 Some(ResolvedLight {
                     kind: light.kind,
                     position: (eye.position.0, eye.position.1),
@@ -3501,9 +3507,6 @@ pub(crate) fn comp_places(comp: &Composition, id: Uuid) -> bool {
 
 /// Whether `layer` names project item `id` as its source — one layer's
 /// contribution to [`Document::item_is_used`].
-///
-/// Written as an exhaustive match so a new [`LayerKind`] cannot quietly place
-/// an item the `in use` badge then fails to notice: the compiler asks.
 #[must_use]
 pub(crate) fn layer_names_item(layer: &Layer, id: Uuid) -> bool {
     dependencies::kind(&layer.kind).any(|(target, _)| target == id)

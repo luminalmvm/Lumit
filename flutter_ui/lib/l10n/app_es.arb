@@ -5607,8 +5607,8 @@
   "@fxHorizontalDistortion": {
     "description": "Effect controls — a control on Warp."
   },
-  "fxHorizontalPhaseShift": "Cambio de fase horizontal",
-  "@fxHorizontalPhaseShift": {
+  "fxVerticalPhaseShift": "Cambio de fase vertical",
+  "@fxVerticalPhaseShift": {
     "description": "Effect controls — a control on Tile."
   },
   "fxHueAndSaturation": "Tono y saturación",

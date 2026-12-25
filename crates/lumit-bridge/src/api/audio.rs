@@ -231,6 +231,7 @@ impl CompositionReference {
             ),
         );
         layer.audio_only = true;
+        layer.label = 1;
         crate::edits::solo_on_arrival(&mut layer, comp.layers.iter());
         let id = layer.id;
         let state = self.project()?;

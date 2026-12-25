@@ -12,7 +12,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/gestures.dart' show DragStartBehavior, kSecondaryButton;
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
@@ -22,6 +22,7 @@ import 'package:provider/provider.dart';
 import '../theme/theme.dart';
 import '../widgets/colour_picker.dart' show hsvToRgb;
 import '../widgets/controls.dart' show ThemeScope, dragDevices;
+import '../widgets/drag_escape.dart';
 import 'scopes_panel_frb.dart' show scopeColoursFor;
 
 /// Where red sits round the vectorscope, as the engine counts hue from it.
@@ -80,6 +81,7 @@ class _GradeWarperMeshState extends State<GradeWarperMesh> {
   List<Offset>? _held;
   int? _point;
   int? _hover;
+  final DragEscape _escape = DragEscape();
 
   ui.Image? _trace;
 
@@ -99,6 +101,7 @@ class _GradeWarperMeshState extends State<GradeWarperMesh> {
 
   @override
   void dispose() {
+    _escape.dispose();
     _ui?.frameArrived.removeListener(_ask);
     _responses?.cancel();
     _trace?.dispose();
@@ -200,6 +203,7 @@ class _GradeWarperMeshState extends State<GradeWarperMesh> {
       _point = i;
       _held = _padded(widget.moves);
     });
+    _escape.begin(_drop);
   }
 
   void _move(Offset delta) {
@@ -213,6 +217,7 @@ class _GradeWarperMeshState extends State<GradeWarperMesh> {
   }
 
   void _end() {
+    if (!_escape.end()) return;
     final held = _held;
     if (_point == null || held == null) return;
     setState(() {
@@ -222,8 +227,7 @@ class _GradeWarperMeshState extends State<GradeWarperMesh> {
     widget.onCommit(held);
   }
 
-  void _cancel() {
-    if (_point == null) return;
+  void _drop() {
     setState(() {
       _point = null;
       _held = null;
@@ -280,25 +284,20 @@ class _GradeWarperMeshState extends State<GradeWarperMesh> {
       cursor: _hover == null
           ? SystemMouseCursors.basic
           : SystemMouseCursors.precise,
-      child: Listener(
-        onPointerDown: (e) {
-          if (e.buttons == kSecondaryButton) _reset(null);
+      child: GestureDetector(
+        supportedDevices: dragDevices,
+        behavior: HitTestBehavior.opaque,
+        // The point under the press, not where the drag was recognised.
+        dragStartBehavior: DragStartBehavior.down,
+        onPanStart: (d) => _start(d.localPosition),
+        onPanUpdate: (d) => _move(d.delta),
+        onPanEnd: (_) => _end(),
+        onPanCancel: _escape.revert,
+        onDoubleTapDown: (d) => tapped = _nearest(d.localPosition),
+        onDoubleTap: () {
+          if (tapped != null) _reset(tapped);
         },
-        child: GestureDetector(
-          supportedDevices: dragDevices,
-          behavior: HitTestBehavior.opaque,
-          // The point under the press, not where the drag was recognised.
-          dragStartBehavior: DragStartBehavior.down,
-          onPanStart: (d) => _start(d.localPosition),
-          onPanUpdate: (d) => _move(d.delta),
-          onPanEnd: (_) => _end(),
-          onPanCancel: _cancel,
-          onDoubleTapDown: (d) => tapped = _nearest(d.localPosition),
-          onDoubleTap: () {
-            if (tapped != null) _reset(tapped);
-          },
-          child: paint,
-        ),
+        child: paint,
       ),
     );
   }

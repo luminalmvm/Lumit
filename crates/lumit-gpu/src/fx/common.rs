@@ -4,6 +4,13 @@ use crate::{GpuContext, GpuError};
 
 use super::new_work_texture;
 
+pub(super) fn own_depth(ctx: &GpuContext, tex: &wgpu::Texture) -> wgpu::TextureFormat {
+    match tex.format() {
+        own @ (wgpu::TextureFormat::Rgba16Float | wgpu::TextureFormat::Rgba32Float) => own,
+        _ => ctx.working(),
+    }
+}
+
 pub fn upload_linear_f32(ctx: &GpuContext, rgba: &[f32], w: u32, h: u32) -> wgpu::Texture {
     // The whole plane in one call. `half` narrows eight values an instruction
     // where the card's host has F16C, and rounds to nearest even either way, so
@@ -405,10 +412,17 @@ pub fn readback_linear_f32(
 ) -> Result<Vec<f32>, GpuError> {
     let bytes = crate::device::read::texture(ctx, ("linear", w, h), tex)
         .ok_or_else(|| GpuError::Readback("nothing has landed yet".into()))?;
-    Ok(bytes
-        .chunks_exact(2)
-        .map(|b| f16_to_f32(u16::from_le_bytes([b[0], b[1]])))
-        .collect())
+    Ok(match tex.format() {
+        wgpu::TextureFormat::Rgba8Unorm => bytes.iter().map(|b| f32::from(*b) / 255.0).collect(),
+        wgpu::TextureFormat::Rgba32Float => bytes
+            .chunks_exact(4)
+            .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            .collect(),
+        _ => bytes
+            .chunks_exact(2)
+            .map(|b| f16_to_f32(u16::from_le_bytes([b[0], b[1]])))
+            .collect(),
+    })
 }
 
 pub fn readback_shrunk(
@@ -479,6 +493,33 @@ mod tests {
                 "channel {i}: {want}"
             );
         }
+    }
+
+    #[test]
+    fn a_picture_goes_up_and_comes_back_at_every_depth() {
+        let Some(ctx) = crate::test_support::lease() else {
+            crate::no_adapter();
+            return;
+        };
+        let (w, h) = (33u32, 5u32);
+        let src: Vec<f32> = (0..(w * h * 4) as usize)
+            .map(|i| (i % 256) as f32 / 255.0)
+            .collect();
+        let halfs: Vec<u16> = src.iter().map(|v| f16_bits(*v)).collect();
+        for bits in [8, 16, 32] {
+            ctx.set_working_bits(bits);
+            for tex in [
+                upload_linear_f32(&ctx, &src, w, h),
+                upload_linear_f16(&ctx, &halfs, w, h),
+            ] {
+                let out = readback_linear_f32(&ctx, &tex, w, h).unwrap();
+                assert_eq!(out.len(), src.len());
+                for (got, want) in out.iter().zip(&src) {
+                    assert!((got - want).abs() < 6e-4, "{bits} bits: {got} for {want}");
+                }
+            }
+        }
+        ctx.set_working_bits(16);
     }
 }
 

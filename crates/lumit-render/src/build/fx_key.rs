@@ -94,6 +94,7 @@ pub(crate) fn still_input_key(
         true => lumit_core::time::layer_time(t_comp, layer.start_offset.0),
         false => 0.0,
     };
+    let own = lumit_core::time::layer_time(t_comp, layer.start_offset.0);
     // No text or shape is named here: their names live in the walk.
     let names = HashMap::new();
     fx_input_key(doc, layer, pixels_by_layer, &names, lt, tex_w, tex_h)

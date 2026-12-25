@@ -136,7 +136,8 @@ pub(super) fn feed_source(
             }
 
             // A font from the library names the files it was drawn from.
-            if let Some(font) = stamper.font_identity(&document.style.family) {
+            let style = &document.style;
+            if let Some(font) = stamper.font_identity(&style.family, &style.face) {
                 h.update(b"libfont/");
                 h.update(&font);
             }
@@ -303,6 +304,14 @@ pub(super) fn feed_source(
                     visited,
                     true,
                 );
+                let fed = fed.and_then(|()| {
+                    let on = ((owner, Some(layer)), inputs);
+                    let times = (comp_time, st);
+                    let own = (doc, nested);
+                    crate::graph_time_key::feed_placed(
+                        h, own.0, own.1, on, times, quality, stamper, visited,
+                    )
+                });
                 visited.pop();
                 fed?;
             }

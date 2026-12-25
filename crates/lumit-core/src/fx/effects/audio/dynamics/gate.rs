@@ -125,6 +125,13 @@ struct State {
     hold: u32,
 }
 
+fn in_silence(values: &[(ParamId, f64)]) -> f64 {
+    let threshold = row(values, AudioGate::THRESHOLD, THRESHOLD_DB);
+    let ratio = row(values, AudioGate::RATIO, RATIO_TO_ONE).max(1.0);
+    let range = row(values, AudioGate::RANGE, RANGE_DB).min(0.0);
+    ((db_of_gain(0.0) - threshold) * (ratio - 1.0)).max(range)
+}
+
 impl Gate {
     fn new(values: &[(ParamId, f64)], rate: f64) -> Self {
         Self {
@@ -137,7 +144,8 @@ impl Gate {
                     row(values, AudioGate::RELEASE, RELEASE_MS),
                     row(values, AudioGate::ATTACK, ATTACK_MS),
                     rate,
-                ),
+                )
+                .from_db(in_silence(values)),
                 // Shut, so a bake that opens in silence stays silent rather
                 // than passing a block of hiss before it notices.
                 open: false,
@@ -309,6 +317,21 @@ mod tests {
         let mut halves = run(&*carried, &input[..split], &values, 0);
         halves.extend(run(&*carried, &input[split..], &values, 2));
         assert_eq!(bits(&whole), bits(&halves));
+    }
+
+    #[test]
+    fn a_sound_starts_the_same_with_or_without_silence_before_it() {
+        let values = knobs(10.0);
+        let quiet = vec![0.0f32; AUDIO_BLOCK_SAMPLES * 2];
+        let sound = tone(AUDIO_BLOCK_FRAMES * 2, 0.5);
+        let late = run(
+            &*open(&values),
+            &[quiet, sound.clone()].concat(),
+            &values,
+            0,
+        );
+        let first = run(&*open(&values), &sound, &values, 0);
+        assert_eq!(bits(&late[AUDIO_BLOCK_SAMPLES * 2..]), bits(&first));
     }
 
     #[test]

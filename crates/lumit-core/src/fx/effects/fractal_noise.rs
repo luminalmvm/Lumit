@@ -267,6 +267,7 @@ pub struct FractalNoise {
         max = 100.0,
         default = 60.0,
         hard_min = 0.0,
+        hard_max = 100.0,
         unit = Percent
     )]
     pub sub_influence: f32,

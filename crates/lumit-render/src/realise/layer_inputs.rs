@@ -194,7 +194,7 @@ impl Realiser<'_> {
             self.linear_resident(&input.texture, &d.colour_space, input.coverage.as_deref())
         } else {
             let upload =
-                |rgba: &[u8], w, h| self.upload_source(rgba, w, h, d.format, &d.colour_space);
+                |rgba: &[u8], w, h| self.upload_source(rgba, w, h, d.format, &d.colour_space,false);
             self.kept_source(
                 &d.rgba,
                 d.tex_w,
@@ -244,7 +244,7 @@ impl Realiser<'_> {
                             .map(|p| self.plane_texture(p, d.tex_w, d.tex_h))
                     })
                     .collect();
-                let side = crate::fxops::Side {
+                let side = crate::fxops::Side {names:&[],
                     auxiliary,
                     roto: &roto,
                     planes: &planes,
@@ -334,7 +334,7 @@ impl Realiser<'_> {
             self.linear_resident(&input.texture, &m.colour_space, input.coverage.as_deref())
         } else {
             let upload =
-                |rgba: &[u8], w, h| self.upload_source(rgba, w, h, m.format, &m.colour_space);
+                |rgba: &[u8], w, h| self.upload_source(rgba, w, h, m.format, &m.colour_space,false);
             self.kept_source(
                 &m.rgba,
                 m.tex_w,
@@ -382,7 +382,7 @@ impl Realiser<'_> {
                             .map(|p| self.plane_texture(p, lw, lh))
                     })
                     .collect();
-                let side = crate::fxops::Side {
+                let side = crate::fxops::Side {names:&[],
                     auxiliary,
                     roto: &roto,
                     planes: &planes,

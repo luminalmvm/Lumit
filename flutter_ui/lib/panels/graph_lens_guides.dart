@@ -9,6 +9,7 @@
 // * in the acceleration graph, each curve's number at the playhead, in the
 //   pane's corner.
 
+
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 
@@ -192,14 +193,13 @@ class GraphLensReadout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final seconds = fps <= 0 ? 0.0 : frame / fps;
     final rows = <Widget>[];
     for (var c = 0; c < channels.length && rows.length < most; c++) {
       final channel = channels[c];
       final keys = shownKeys[c];
       if (!guidesRead(channel, keys, envelope: envelope[c])) continue;
       final unit = graphChannelUnit(channel) ?? '';
-      final v = channel.curve(keys, GraphLens.acceleration)(seconds);
+      final v = channel.curve(keys, GraphLens.acceleration)(channel.secondsAt(frame.toDouble(),fps));
       final text = '${graphNumberText(v)} ${l10n.unitPerSecondSquared(unit)}';
       rows.add(Text('${channel.label}  ${text.trim()}',
           style: style.copyWith(

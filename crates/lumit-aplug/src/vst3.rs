@@ -372,14 +372,6 @@ impl Vst3Instance {
         &self.module
     }
 
-    /// Whether the plugin has asked to be brought up again — VST3's way of
-    /// saying "my latency changed", the same signal CLAP sends with
-    /// `request_restart` (docs/impl/audio-plugins.md §4).
-    #[must_use]
-    pub fn wants_restart(&self) -> bool {
-        self.handler.restart.load(Ordering::Relaxed)
-    }
-
     #[must_use]
     pub fn ports(&self) -> Ports {
         Ports {

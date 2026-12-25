@@ -585,7 +585,8 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
             child: Stack(
               children: [
                 Positioned.fill(
-                  child: CustomPaint(
+                  child: RepaintBoundary(
+                      child: CustomPaint(
                     painter: RotoOverlayPainter(
                       map: map,
                       strokes: _strokes,
@@ -598,7 +599,7 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
                       edge: t.marker,
                       outline: t.surface0,
                     ),
-                  ),
+                  )),
                 ),
                 // The scribble in flight on its own layer above the edge: a
                 // drag adds a point per pointer move, and the boundary below is
@@ -608,7 +609,7 @@ class _ViewerRotoLayerState extends State<ViewerRotoLayer> {
                 Positioned.fill(
                   child: CustomPaint(
                     painter: _ScribblePainter(
-                      points: _stroke,
+                      points: List.of(_stroke),
                       colour: rotoStrokeColour(
                           rotoKindFor(widget.tool, alt: _downAlt), t),
                       width: widget.uiState.tools.rotoSize * scale,

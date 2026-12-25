@@ -244,18 +244,18 @@ pub fn de_esser(values: &[(ParamId, f64)], window: &[f32], rate: u32) -> Spectru
 }
 
 /// Reverb reduction's display: the input, the late reverb estimated over the
-/// window at the reverb time in use, and the output. With Find reverb time on
-/// the time is measured from the window where it can be, the row's otherwise.
+/// window at the reverb time in use, which is `found` where there is one and
+/// the row's otherwise, and the output.
 #[must_use]
-pub fn reverb_reduction(values: &[(ParamId, f64)], window: &[f32], rate: u32) -> SpectrumView {
+pub fn reverb_reduction(
+    values: &[(ParamId, f64)],
+    found: Option<f64>,
+    window: &[f32],
+    rate: u32,
+) -> SpectrumView {
     let framing = Framing::at(rate);
     let frames = powers(window, &framing);
     let input = mean(&frames, framing.bins);
-    let found = if on(values, AudioDereverb::AUTO, true) {
-        find_reverb_time(window, 1, rate)
-    } else {
-        None
-    };
     let t60 = found
         .unwrap_or_else(|| row(values, AudioDereverb::REVERB_TIME, 0.8))
         .clamp(0.1, 3.0);
@@ -296,6 +296,6 @@ pub fn reverb_reduction(values: &[(ParamId, f64)], window: &[f32], rate: u32) ->
 /// holds too few decays to say. It wants several seconds with pauses in them;
 /// four ending at the playhead is a good window.
 #[must_use]
-pub fn reverb_time(window: &[f32], rate: u32) -> Option<f32> {
-    find_reverb_time(window, 1, rate).map(|t| t as f32)
+pub fn reverb_time(window: &[f32], rate: u32) -> Option<f64> {
+    find_reverb_time(window, 1, rate)
 }

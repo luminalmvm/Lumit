@@ -147,6 +147,34 @@ class LumitState extends ChangeNotifier {
     };
   }
 
+  final _relinks = <Future<void>>{};
+
+  bool get relinking => _relinks.isNotEmpty;
+
+  Future<void> relink(FootageReference footage, String path) async {
+    final release = holdHistory();
+    final done = footage.relink(path: path);
+    _relinks.add(done);
+    try {
+      await done;
+    } finally {
+      _relinks.remove(done);
+      release();
+    }
+  }
+
+  Future<void> settleRelinks() async {
+    for (final done in _relinks.toList()) {
+      try {
+        await done;
+      } catch (_) {}
+    }
+  }
+
+
+
+  /// The invite link Lumit was started with, until the Shared project window
+  /// has opened on it.
   String? launchInvite;
 
   /// The extension packages, styles and graphics templates Lumit was started
@@ -264,7 +292,9 @@ class LumitState extends ChangeNotifier {
     final earlier =
         slot == null ? -1 : recentNotices.indexWhere((n) => n.slot == slot);
     if (earlier >= 0) {
-      recentNotices[earlier] = posted;
+      recentNotices
+        ..removeAt(earlier)
+        ..insert(0, posted);
       final held = notice.value;
       if (held != null && held.slot == slot) {
         _noticeWas = posted;
@@ -341,10 +371,8 @@ class LumitState extends ChangeNotifier {
   /// Synchronous, so a clean project is swapped without waiting a turn.
   bool get unsavedNeedsAsking {
     if (askUnsaved == null) return false;
-    if (finishCutRecording != null) return true;
-    for (final send in heldTyping.toList()) {
-      send();
-    }
+    sendHeldTyping();
+    if (relinking) return true;
     try {
       return project?.isDirty() ?? false;
     } catch (_) {
@@ -370,6 +398,18 @@ class LumitState extends ChangeNotifier {
       _askingUnsaved = false;
     }
   }
+
+  Future<bool> askBeforeQuitting() async {
+    if (_askingQuit) return false;
+    _askingQuit = true;
+    try {
+      return await askQuitExporting?.call() ?? true;
+    } finally {
+      _askingQuit = false;
+    }
+  }
+
+  bool _askingQuit = false;
 
   /// Where the user's project template is, or null when they have none. Set
   /// by the shell, which holds the setting. Null until there is one.
@@ -903,6 +943,13 @@ class LumitState extends ChangeNotifier {
         // Said then, in the words it was told on joining, so the two read
         // as one fact. The engine says it once for a run of edits.
         _sayShare(l10n.shareLookJoined);
+      case BridgeShareEvent_Dropped(:final what):
+        share.readReturnCopies();
+        share.setDropped(what.length, what);
+        _sayShare(l10n.shareDropped(what.length),
+            error: true,
+            sticky: true,
+            onTap: () => share.showActivity?.call());
       case BridgeShareEvent_LookInvite():
         share.onlineSaid();
       case BridgeShareEvent_TooLarge(:final tooLarge):
@@ -1215,7 +1262,7 @@ class LumitState extends ChangeNotifier {
     _openProgressWatch = progress.stream.listen(_reportOpenProgress);
     // Anything but opened leaves the previous project loaded, rather than the
     // app being left with none.
-    final outcome = await pending;
+    final outcome = await _orNull(pending);
     offer.cancel();
     openCancel.value = null;
     if (outcome is! BridgeOpened_Opened) {
@@ -1340,7 +1387,7 @@ class LumitState extends ChangeNotifier {
         onProgressStream: progress);
     _openProgressWatch?.cancel();
     _openProgressWatch = progress.stream.listen(_reportOpenProgress);
-    final imported = await pending;
+    final imported = await _orNull(pending);
     offer.cancel();
     openCancel.value = null;
     if (imported == null && _openCancelled) {
@@ -1377,6 +1424,14 @@ class LumitState extends ChangeNotifier {
     // Deliberately still `opening`: the document is in, the picture is not.
     _adopt(imported.project);
     return imported.report;
+  }
+
+  Future<T?> _orNull<T>(Future<T> call) async {
+    try {
+      return await call;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// The sink Rust pushes scoped document changes down. Held for the call so
@@ -1418,8 +1473,19 @@ class LumitState extends ChangeNotifier {
     _compsCache = null;
 
     workerStream?.cancel();
-    workerStream =
-        opened.startWorker().listen((msg) => _onWorkerResponse.add(msg));
+    var noGraphics = false;
+    workerStream = opened.startWorker().listen((msg) {
+      noGraphics |= msg is WorkerResponse_NoGraphics;
+      _onWorkerResponse.add(msg);
+    }, onDone: () {
+      try {
+        opened.revision();
+      } catch (_) {
+        return;
+      }
+      previewReady();
+      if (!noGraphics) postNotice(l10n.previewStopped);
+    });
 
     final sink = _pendingSink;
     if (sink != null) {

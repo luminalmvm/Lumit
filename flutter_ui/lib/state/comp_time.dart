@@ -8,8 +8,8 @@
 // rebuild. A single click on the timeline ruler moved twenty of them, which is
 // twenty crossings of the boundary for twenty copies of the same answer.
 //
-// So the answers are remembered here. The engine still computes each one; it
-// just computes each one once. The memory is thrown away whenever the engine
+// So the answers are remembered here. The engine still works out all but plain
+// curves, each of them once. The memory is thrown away whenever the engine
 // reports a committed change, because a comp-settings edit — or an undo of one
 // — is the only thing that can change a frame rate, and therefore the only
 // thing that can make a remembered answer wrong.
@@ -20,6 +20,12 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart' show LayerReference;
 import 'package:uuid/uuid.dart';
+
+import '../panels/graph_maths.dart'
+    show dynamicAt, evaluateScalar, rationalSeconds;
+import 'group_clock.dart';
+
+export 'group_clock.dart' show onClock, onGroupClock, clockOf;
 
 /// Frame → comp time, per composition. Keyed by the reference itself, which
 /// compares by project and comp id, so two panels holding their own handle to
@@ -50,6 +56,7 @@ const _page = 1 << _pageBits;
 /// seconds of 60 fps scrubbing instead of one per frame, and it is the same
 /// arithmetic the engine was doing either way (§4.5).
 BridgeRational timeOfFrame(CompositionReference comp, int frame) {
+  if (comp is ClockedComp) return comp.timeOfFrame(frame: frame);
   final times = _times[comp] ??= {};
   final held = times[frame];
   if (held != null) return held;
@@ -68,9 +75,8 @@ BridgeRational timeOfFrame(CompositionReference comp, int frame) {
   return times[frame] ??= comp.timeOfFrame(frame: frame);
 }
 
-/// Comp time → frame, per composition: the same trip the other way, and the
-/// more chatty of the two. Every row that draws a keyframe diamond walks its
-/// whole key list asking which frame each key sits on, on every rebuild.
+/// Comp time → frame, per composition: the same trip the other way. The ruler
+/// asks which frame each marker sits on, on every rebuild.
 final _frames = <CompositionReference, Map<BridgeRational, int>>{};
 
 /// The frame `time` falls on, from memory when it is there.
@@ -111,7 +117,7 @@ void rememberRuler(CompositionReference comp,
 /// paint. Anything that *writes* markers must go through [writeMarkers], which
 /// is what keeps this honest.
 List<BridgeMarker> markersOf(CompositionReference comp) =>
-    _markers[comp] ??= comp.getMarkers();
+    _markers[flatComp(comp)] ??= comp.getMarkers();
 
 /// The one way markers are written. A caller that reached for `setMarkers`
 /// directly would leave [markersOf] answering the old list until something
@@ -135,6 +141,7 @@ final _beatGrids = <CompositionReference, BridgeBeatGrid?>{};
 /// The comp's beat grid, from memory when it is there. Prefer this to
 /// `comp.getBeatGrid()` anywhere that runs during a build or a paint.
 BridgeBeatGrid? beatGridOf(CompositionReference comp) {
+  comp = flatComp(comp);
   if (_beatGrids.containsKey(comp)) return _beatGrids[comp];
   BridgeBeatGrid? grid;
   try {
@@ -154,13 +161,13 @@ void writeBeatGrid(CompositionReference comp, BridgeBeatGrid? grid) {
 
 /// The engine's answers to "what does this curve read at this time",
 /// remembered per (scalar, time): the engine still computes each answer, once,
-/// rather than once per rebuild of every animated row. A freezed
+/// rather than once per rebuild of every row it reads. A freezed
 /// scalar compares by value, so an edited curve is a new question here, never
 /// a stale answer; the ceiling only stops a long session growing forever.
 final Map<(BridgeScalar, BridgeRational), double> _scalarSamples = {};
 
-/// The scalars asked for at [_hotTime] — which is to say the animated rows on
-/// screen, as of the last frame anything drew.
+/// The scalars the engine was asked for at [_hotTime] — which is to say the
+/// expressions and dynamic eases on screen, as of the last frame anything drew.
 ///
 /// **What makes the sampling one call a frame rather than one call a row.**
 /// Remembering an answer helps a rebuild that asks the same question twice; it
@@ -178,13 +185,27 @@ final Map<(BridgeScalar, BridgeRational), double> _scalarSamples = {};
 Set<BridgeScalar> _hot = {};
 BridgeRational? _hotTime;
 
-/// What [scalar] reads at [time], from memory when it is there and from one
-/// batched call across the whole screen when it is not.
+double _secondsOf(BridgeRational time) =>
+    time.den == 0 ? 0 : rationalSeconds(time);
+
+bool _engineReads(BridgeScalar scalar, BridgeRational time) =>
+    scalar is BridgeScalar_Expression || dynamicAt(scalar, _secondsOf(time));
+
+/// What [scalar] reads at [time]: worked out here for a still value or a plain
+/// curve, and otherwise from memory when it is there and from one batched call
+/// across the whole screen when it is not.
 ///
 /// Prefer this to `sampleScalar` anywhere a row shows the value under the
 /// playhead. `sampleScalarWithContext` is a different question — an expression
 /// needs the layer it runs on — and stays as it is.
-double sampledScalar(BridgeScalar scalar, BridgeRational time) {
+double sampledScalar(BridgeScalar scalar, BridgeRational time,
+    {LayerReference? on}) {
+  if (on != null && scalar is BridgeScalar_Expression) {
+    return sampledExpression(scalar, time, on, _expressionRevision);
+  }
+  if (!_engineReads(scalar, time)) {
+    return evaluateScalar(scalar, _secondsOf(time));
+  }
   if (_scalarSamples.length >= 8192) _scalarSamples.clear();
   final held = _scalarSamples[(scalar, time)];
   if (held == null) _sampleHot(time, scalar: scalar);
@@ -193,6 +214,7 @@ double sampledScalar(BridgeScalar scalar, BridgeRational time) {
 }
 
 void holdSample(BridgeScalar scalar, BridgeRational time, double value) {
+  if (!_engineReads(scalar, time)) return;
   if (_scalarSamples.length >= 8192) _scalarSamples.clear();
   _scalarSamples[(scalar, time)] = value;
 }
@@ -200,7 +222,7 @@ void holdSample(BridgeScalar scalar, BridgeRational time, double value) {
 /// What the keyed Orientation [x], [y], [z] reads at [time], null when none
 /// of the three is keyed and each reads as it is. Between keys the three turn
 /// round together, as the render turns them, so it is asked of the engine in
-/// the same one call a frame as the rows.
+/// the same one call a frame as the rows it reads.
 (double, double, double)? sampledOrientation(
     BridgeScalar x, BridgeScalar y, BridgeScalar z, BridgeRational time) {
   if (![x, y, z].any((s) => s is BridgeScalar_Keyframed)) return null;
@@ -305,6 +327,7 @@ void clearCompTimeCache({bool rate = true, CompositionReference? keepRuler}) {
   _markerFrames.removeWhere((comp, _) => comp != keepRuler);
   _beatGrids.removeWhere((comp, _) => comp != keepRuler);
   _scalarSamples.clear();
+  _expressionSamples.clear();
   _orientationSamples.clear();
   // [_hot] deliberately survives: it is not an answer that can go stale, only
   // the list of curves something drew last. Emptying it would cost the next
@@ -315,8 +338,7 @@ void clearCompTimeCache({bool rate = true, CompositionReference? keepRuler}) {
 List<double> sampledColour(
     BridgeColour colour, BridgeRational time, LayerReference layer) {
   final channels = [colour.r, colour.g, colour.b, colour.a];
-  if (!channels.any((s) => s is BridgeScalar_Keyframed) ||
-      channels.any((s) => s is BridgeScalar_Expression)) {
+  if (channels.every((s) => s is BridgeScalar_Static)) {
     return [for (final s in channels) sampledScalar(s, time)];
   }
   return sampleColourWithContext(

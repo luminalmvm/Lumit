@@ -246,6 +246,71 @@ fn an_exr_keeps_its_values_above_white() {
 }
 
 #[test]
+fn a_half_float_exr_keeps_its_values_exactly() {
+    use exr::prelude::*;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("half.exr");
+    let values = [0.5, 1.0, 1.22, 10.0, -0.75].map(f16::from_f32);
+    let channel = |name: &str| AnyChannel::new(name, FlatSamples::F16(values.to_vec()));
+    let channels = [channel("B"), channel("G"), channel("R")]
+        .into_iter()
+        .collect();
+    let layer = Layer::new(
+        (5, 1),
+        LayerAttributes::default(),
+        Encoding::FAST_LOSSLESS,
+        AnyChannels::sort(channels),
+    );
+    Image::from_layer(layer).write().to_file(&file).unwrap();
+    let src = MediaSource::file(&file);
+    let mut dec = VideoDecoder::open(&src, build_frame_index(&src).unwrap()).unwrap();
+    let frame = dec.frame_rgba(0, None).unwrap();
+    for (i, v) in values.map(f16::to_f32).into_iter().enumerate() {
+        assert_eq!(float_px(&frame, i), [v, v, v, 1.0]);
+    }
+}
+
+#[test]
+fn a_float_picture_is_tracked_on_the_brightness_it_shows() {
+    use exr::prelude::*;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("dark.exr");
+    let values = vec![0.0f32, 0.002, 0.0035, 0.01, 0.2, 4.0];
+    let channel = |name: &str| AnyChannel::new(name, FlatSamples::F32(values.clone()));
+    let channels = [channel("B"), channel("G"), channel("R")]
+        .into_iter()
+        .collect();
+    let layer = Layer::new(
+        (6, 1),
+        LayerAttributes::default(),
+        Encoding::FAST_LOSSLESS,
+        AnyChannels::sort(channels),
+    );
+    Image::from_layer(layer).write().to_file(&file).unwrap();
+    let src = MediaSource::file(&file);
+    let mut dec = VideoDecoder::open(&src, build_frame_index(&src).unwrap()).unwrap();
+    let luma = dec.frame_luma(0).unwrap().luma;
+    let shown = [0.0, 0.02584, 0.04499, 0.09985, 0.48453, 1.0];
+    for (got, want) in luma.iter().zip(shown) {
+        assert!((got - want).abs() < 5e-4, "{luma:?} against {shown:?}");
+    }
+    assert_eq!(luma.len(), shown.len());
+}
+
+/// The luma tap is the same picture, at the same size, seeking the same
+/// way — it just skips the colour.
+///
+/// **Compared by correlation, not by value.** The two paths are not the
+/// same arithmetic — one is swscale's YUV→gray, the other YUV→RGB followed
+/// by a weighted sum here — and on a saturated colour bar the two
+/// conventions disagree by tens of per cent *legitimately*, because a
+/// different weighting of R, G and B is a different number. So the test
+/// asks the question the tracker asks: is this the same picture? It is
+/// gradient-based and NCC-verified, both blind to a gain and a lift, so
+/// correlation is exactly the right measure — and it is not blind to a wrong
+/// plane, a wrong frame, a wrong raster or upside-down rows, which is the
+/// whole list of ways this can break.
+#[test]
 fn the_luma_tap_is_the_same_frame_as_the_rgba_decode() {
     fn correlation(a: &[f64], b: &[f64]) -> Option<f64> {
         let n = a.len() as f64;
@@ -516,29 +581,4 @@ fn video_decoder_open_on_truncated_file_errors_not_panics() {
         interpret: Default::default(),
     };
     assert!(VideoDecoder::open(&truncated, index).is_err());
-}
-
-#[test]
-fn a_half_float_exr_keeps_its_values_exactly() {
-    use exr::prelude::*;
-    let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("half.exr");
-    let values = [0.5, 1.0, 1.22, 10.0, -0.75].map(f16::from_f32);
-    let channel = |name: &str| AnyChannel::new(name, FlatSamples::F16(values.to_vec()));
-    let channels = [channel("B"), channel("G"), channel("R")]
-        .into_iter()
-        .collect();
-    let layer = Layer::new(
-        (5, 1),
-        LayerAttributes::default(),
-        Encoding::FAST_LOSSLESS,
-        AnyChannels::sort(channels),
-    );
-    Image::from_layer(layer).write().to_file(&file).unwrap();
-    let src = MediaSource::file(&file);
-    let mut dec = VideoDecoder::open(&src, build_frame_index(&src).unwrap()).unwrap();
-    let frame = dec.frame_rgba(0, None).unwrap();
-    for (i, v) in values.map(f16::to_f32).into_iter().enumerate() {
-        assert_eq!(float_px(&frame, i), [v, v, v, 1.0]);
-    }
 }

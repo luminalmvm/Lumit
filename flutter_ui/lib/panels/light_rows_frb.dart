@@ -295,7 +295,7 @@ class LayerSettingRowFrb extends StatelessWidget {
                 key: ValueKey<String>('$keyPrefix-${setting.name}-menu-$i'),
                 onPressed: () {
                   close();
-                  if (o != now) pick(o);
+                  if (o != now || o is bool) pick(o);
                 },
                 child: MenuLabel(label(o), ticked: o == now),
               ),

@@ -771,3 +771,8 @@ fn leave_for_the_page(view: u32, bitmap: wasm_bindgen::JsValue) {
     }
     let _ = js_sys::Reflect::set(&shelf, &slot, &bitmap);
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn hardware_adapter_ready() -> bool {
+    engine_adapter().is_ok_and(|adapter| !matches!(adapter.get_info().device_type, wgpu::DeviceType::Cpu | wgpu::DeviceType::Other))
+}

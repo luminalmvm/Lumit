@@ -200,7 +200,7 @@ pub(super) fn convert_luma(frame: &AVFrame) -> Result<LumaFrame, MediaError> {
     })
 }
 
-fn is_float(format: i32) -> bool {
+pub(super) fn is_float(format: i32) -> bool {
     crate::probe::pix_fmt_flag(format, ffi::AV_PIX_FMT_FLAG_FLOAT)
 }
 

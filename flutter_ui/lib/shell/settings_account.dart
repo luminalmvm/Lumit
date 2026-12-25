@@ -29,7 +29,7 @@ import 'library_parts.dart' show libraryStatusWords;
 import 'library_window.dart' show showLibrary;
 import 'pro_window.dart';
 import 'profile_chip.dart';
-import 'project_history_window.dart' show backupSize, backupTime;
+import 'project_history_window.dart' show backupSize, backupTime, isYesterday;
 import 'question_window.dart';
 import 'settings_rows.dart';
 import 'share_dialog_frb.dart' show askStopKeeping;
@@ -486,19 +486,8 @@ class _BackupRow extends StatelessWidget {
                   value: backup.on,
                   onChanged: backup.setOn,
                 )
-              : LumitTooltip(
-                  message: l10n.backupNeedsPro,
-                  child: IgnorePointer(
-                    child: Opacity(
-                      opacity: 0.4,
-                      child: HouseToggle(
-                        key: const ValueKey('settings-backup-on'),
-                        value: false,
-                        onChanged: backup.setOn,
-                      ),
-                    ),
-                  ),
-                ),
+              : const ProGate(ProFeature.backup,
+                  key: ValueKey('settings-backup-pro')),
         );
       },
     );
@@ -563,7 +552,7 @@ class _KeptOnlineState extends State<_KeptOnline> {
     bool same(DateTime day) =>
         at.year == day.year && at.month == day.month && at.day == day.day;
     if (same(now)) return l10n.settingsOnlineToday(backupTime(at));
-    if (same(now.subtract(const Duration(days: 1)))) {
+    if (isYesterday(at)) {
       return l10n.settingsOnlineYesterday(backupTime(at));
     }
     return writtenDay(at);

@@ -21,13 +21,13 @@ struct Params {
     ramp_y: f32,
     /// @slider(1, 4000) @default(500) @unit(px) @enabled_if(map = 2) Ramp scale
     ramp_scale: f32,
-    /// @dial @default(0) @enabled_if(map = 2, ramp_shape = 1) Ramp angle
+    /// @dial @default(0) @enabled_if(map = 2) @enabled_if(ramp_shape = 1) Ramp angle
     ramp_angle: f32,
     /// @choice("Standard", "Legacy") @default("Standard") Map interpretation
     mode: u32,
     /// @toggle @default(0) Invert map
     invert: u32,
-    /// @bounded(0, 100) @default(0) @enabled_if(map != 0) Map mix input
+    /// @bounded(0, 100) @default(0) @enabled_if(map = 1) Map mix input
     mix_input: f32,
     /// @slider(0, 200) @default(0) @unit(px) Map softness
     softness: f32,
@@ -140,8 +140,16 @@ fn dx_origin() -> vec2<f32> {
     return vec2<f32>(p.ramp_x, p.ramp_y) * 0.01 * dx_frame();
 }
 
+// `quick` is for the softening, which averages the card's coarse blend away.
+fn dx_see(t: texture_2d<f32>, uv: vec2<f32>, quick: bool) -> vec4<f32> {
+    if (quick) {
+        return lumit_bilinear(t, uv);
+    }
+    return lumit_read(t, uv);
+}
+
 // The map's raw value at uv, before softness and the adjustments.
-fn dx_raw(uv: vec2<f32>) -> f32 {
+fn dx_raw(uv: vec2<f32>, quick: bool) -> f32 {
     var v = 0.0;
     if (p.map == 2u) {
         let d = uv * dx_frame() - dx_origin();
@@ -154,13 +162,13 @@ fn dx_raw(uv: vec2<f32>) -> f32 {
         }
         v = clamp(v, 0.0, 1.0);
     } else {
-        var m = lumit_sample(uv);
+        var m = dx_see(src, uv, quick);
         if (p.map == 1u && lumit.input2_on > 0.5) {
-            m = lumit_sample2(uv);
+            m = dx_see(input2, uv, quick);
         }
         v = dx_channel(m);
         if (p.map != 0u) {
-            v = mix(v, dx_channel(lumit_sample(uv)), clamp(p.mix_input * 0.01, 0.0, 1.0));
+            v = mix(v, dx_channel(dx_see(src, uv, quick)), clamp(p.mix_input * 0.01, 0.0, 1.0));
         }
     }
     if (p.invert != 0u) {
@@ -169,8 +177,7 @@ fn dx_raw(uv: vec2<f32>) -> f32 {
     return clamp(v, 0.0, 1.0);
 }
 
-// Map softness as a Gaussian, half of it across and half down, in pass
-// pixels: the passes are drawn at half size.
+// Map softness as a Gaussian, half across and half down, in half-size pixels.
 const DX_TAPS: f32 = 48.0;
 
 fn dx_sigma() -> f32 {
@@ -190,7 +197,7 @@ fn map_h(uv: vec2<f32>) -> vec4<f32> {
     for (var i = -reach; i <= reach; i += 1) {
         let off = f32(i) * step;
         let w = exp(-0.5 * off * off / (sigma * sigma));
-        sum += w * dx_raw(uv + vec2<f32>(off / size.x, 0.0));
+        sum += w * dx_raw(uv + vec2<f32>(off / size.x, 0.0), true);
         weight += w;
     }
     return vec4<f32>(sum / max(weight, 1e-6), 0.0, 0.0, 1.0);
@@ -239,7 +246,7 @@ fn dx_map(uv: vec2<f32>) -> f32 {
     if (p.softness > 0.0) {
         v = lumit_read(pass_map_v, uv).r;
     } else {
-        v = dx_raw(uv);
+        v = dx_raw(uv, false);
     }
     v = pow(clamp(v, 0.0, 1.0), max(p.gamma, 0.01));
     return dx_ease(v);

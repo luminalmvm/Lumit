@@ -117,7 +117,7 @@ pub(crate) fn value_at(doc: &Document, comp: Uuid, target: BridgeMixTarget, t: f
         return Some(master_at(c, t));
     }
     let l = layer_of(c, layer_in(target)?)?;
-    let lt = t - l.start_offset.0.to_f64();
+    let lt = lumit_core::group::retime::GroupClocks::new(c).local_time(l, t);
     match target {
         BridgeMixTarget::Volume { .. } => Some(l.volume_db.value_at(lt)),
         BridgeMixTarget::Pan { .. } => Some(l.pan.value_at(lt)),

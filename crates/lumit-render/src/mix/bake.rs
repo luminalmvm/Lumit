@@ -90,9 +90,13 @@ pub(super) fn routed_until(
     // The tail belongs in the block count too: `run_chain` runs the extra
     // frames, and a row automated past the input's end still wants a value for
     // every one of them.
+    let heard = (frames + latency).div_ceil(AUDIO_BLOCK_FRAMES);
     let tail = opened
         .iter()
-        .map(|(_, _, processor)| processor.tail() as usize)
+        .map(|(instance, def, processor)| {
+            let values = bake_values(chain, instance, def, start_frame, heard, rate);
+            lumit_core::fx::audio_chain::longest_tail(processor.as_ref(), &values) as usize
+        })
         .sum::<usize>();
     let blocks = (frames + latency + tail).div_ceil(AUDIO_BLOCK_FRAMES);
     let ids: Vec<Uuid> = opened.iter().map(|(instance, _, _)| instance.id).collect();
@@ -125,6 +129,8 @@ pub(super) fn routed_until(
     }
     Some((out.samples, out.latency))
 }
+
+const NOT_OPENED: &str = "The plugin would not open.";
 
 pub(super) type Opened<'a> = (
     &'a lumit_core::model::EffectInstance,
@@ -170,7 +176,13 @@ pub(super) fn open_links(
         };
         if let Some(processor) = processor {
             place(chain, processor.as_ref(), start_frame, rate);
+            wind(chain, processor.as_ref(), start_frame, rate);
+            if crate::gpufx::ofx::error_of(instance.id).as_deref() == Some(NOT_OPENED) {
+                crate::gpufx::ofx::note(instance.id, None);
+            }
             opened.push((instance, def, processor));
+        } else if lumit_core::fx::builtins::audio_plugin_id(&instance.effect.match_name).is_some() {
+            crate::gpufx::ofx::note(instance.id, Some(NOT_OPENED.to_owned()));
         }
     }
     opened
@@ -186,16 +198,22 @@ pub(super) fn place(
     processor.place(origin.saturating_sub(base), chain.beat_grid());
 }
 
+pub(super) fn wind(
+    chain: &AudioChain,
+    processor: &dyn lumit_core::fx::audio_chain::AudioProcessor,
+    at: i64,
+    rate: u32,
+) {
+    let clock = (chain.clock_s * f64::from(rate)).round() as i64;
+    processor.wind(at.saturating_sub(clock));
+}
+
 pub(super) fn file_badge(
     id: Uuid,
     processor: &dyn lumit_core::fx::audio_chain::AudioProcessor,
     refused: bool,
 ) {
-    let sentence = refused.then(|| {
-        processor
-            .last_error()
-            .unwrap_or_else(|| "the plugin did not process this sound".to_owned())
-    });
+    let sentence = refused.then(|| processor.last_error().unwrap_or_default());
     crate::gpufx::ofx::note(id, sentence);
 }
 
@@ -347,14 +365,7 @@ impl Rows<'_> {
     /// A row reads its own keyframes unless a wire feeds it, in which case it
     /// reads the wire — the same substitution the picture's resolve makes,
     /// held to the same declared hard range, so a plugin parameter is driven
-    /// like everything else.
-    ///
-    /// ponytail: the driver walk is given no
-    /// [`lumit_core::fx::registry::AudioTap`], so an *Audio level* driver
-    /// wired into a plugin parameter reads nothing here. Handing it the real
-    /// tap would mix a window of the comp per block — tens of thousands of
-    /// mixes for a song. Bake the tap's levels once at control rate and index
-    /// them, when a duck-driven plugin is a thing somebody asks for.
+    /// like everything else. A driver hears the mix before any rack.
     pub(super) fn at(
         &self,
         chain: &AudioChain,
@@ -380,7 +391,11 @@ impl Rows<'_> {
             .filter(|_| wired(chain, id))
             .map(|context| {
                 let context = Arc::clone(context);
-                lumit_core::fx::drivers::resolve_drivers(&chain.graph, lt, context, None)
+                let tap = chain.tap(t - chain.base_s);
+                let tap = tap
+                    .as_ref()
+                    .map(|t| t as &dyn lumit_core::fx::registry::AudioTap);
+                lumit_core::fx::drivers::resolve_drivers(&chain.graph, lt, context, tap)
             })
             .unwrap_or_default();
         self.0
@@ -493,7 +508,11 @@ pub(super) fn gain_bake(
             }
         }
         for (k, c) in carriers.iter().enumerate() {
-            let volume = read(&c.volume, t - c.offset_s, t, c.scope.as_deref());
+            let volume = c
+                .driven
+                .as_ref()
+                .and_then(|d| d.db_at(t))
+                .unwrap_or_else(|| read(&c.volume, t - c.offset_s, t, c.scope.as_deref()));
             let pan = read(&c.pan, t - c.offset_s, t, c.scope.as_deref());
             let (cg, cp) = level(k + 1, volume, pan);
             g *= cg;
@@ -514,7 +533,10 @@ pub(super) fn gain_bake(
             // keyframe does — always an envelope, never a constant.
             || job.driven.is_some()
     }) || carriers.iter().any(|c| {
-        moves(&c.volume) || moves(&c.pan) || c.fade.as_ref().is_some_and(ClipFade::is_active)
+        moves(&c.volume)
+            || moves(&c.pan)
+            || c.fade.as_ref().is_some_and(ClipFade::is_active)
+            || c.driven.is_some()
     });
     if !animated {
         return (gain_at(0.0), None);

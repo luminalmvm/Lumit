@@ -126,6 +126,7 @@ Future<(LumitState, LumitUiState)> bootLumit() async {
   // tour after it would sit over every shot in the sweep.
   ui.workspace.skipFirstRun();
   ui.workspace.finishTour();
+  ui.workspace.setShareUsage(false);
   ui.workspace.setShape(shotShape);
   if (shotScheme case final scheme?) ui.workspace.setScheme(scheme);
   return (state, ui);

@@ -352,7 +352,7 @@ abstract final class LumitIcons {
   static const String exposureOff =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="5.5"/><path d="M8.00 2.50L6.10 7.11M3.24 5.25L6.28 9.20M3.24 10.75L8.18 10.09M8.00 13.50L9.90 8.89M12.76 10.75L9.72 6.80M12.76 5.25L7.82 5.91" opacity=".45"/></svg>';
   static const String snapshot =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="11" height="8"/><path d="M5.5 5l1-1.5h3l1 1.5"/><circle cx="8" cy="9" r="2.25"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 5l1-1.5h3l1 1.5"/><circle cx="8" cy="9" r="2.25"/><rect x="2.5" y="5" width="11" height="8"/></svg>';
   static const String colourSpace =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2a6 6 0 1 0 0 12 2 2 0 0 1 0-4h2a4 4 0 0 0 0-8z"/><circle cx="5.5" cy="7" r="1" fill="currentColor"/><circle cx="8" cy="4.5" r="1" fill="currentColor"/><circle cx="11" cy="6" r="1" fill="currentColor"/></svg>';
   static const String quality =
@@ -403,7 +403,7 @@ abstract final class LumitIcons {
   static const String sequence =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="11" height="8"/><path d="M5.5 4v8M10.5 4v8M2.5 8h3M10.5 8h3"/></svg>';
   static const String audioFile =
-      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5H5l3.5-3v9L5 9.5H2.5z"/><path d="M11 5.8a3.2 3.2 0 0 1 0 4.4"/></svg>';
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5.8a3.2 3.2 0 0 1 0 4.4"/><path d="M2.5 6.5H5l3.5-3v9L5 9.5H2.5z"/></svg>';
   static const String search =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="4"/><path d="M10 10l4 4"/></svg>';
   static const String import =

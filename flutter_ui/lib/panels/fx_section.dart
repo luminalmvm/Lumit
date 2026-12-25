@@ -1237,7 +1237,7 @@ Widget fxTextAction(
   required String label,
   required String tip,
   required String keyName,
-  required VoidCallback onPressed,
+  required VoidCallback? onPressed,
 }) {
   final t = ThemeScope.of(context).theme;
   return LumitTooltip(

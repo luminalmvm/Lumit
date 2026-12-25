@@ -63,8 +63,9 @@ impl Edit<'_> {
         if hold_frames < 1 {
             return Err(BridgeCutResult::Nothing.into());
         }
-        let (at, hold) = (self.time(at_frame)?, self.time(hold_frames)?);
         let (r, c) = self.find(clip)?;
+        let at = self.time_on(Some(self.rows[r].id), at_frame)?;
+        let hold = self.time(hold_frames)?;
         let tied = self.with_linked(&[clip], linked)?;
         let mut razored = vec![r];
         for i in 0..self.rows.len() {

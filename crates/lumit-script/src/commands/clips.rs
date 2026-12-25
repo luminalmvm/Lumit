@@ -240,22 +240,20 @@ pub(super) fn edit(host: &dyn Host, a: Args, add: bool) -> Result<Value, ScriptE
         }
         let id = a.clip.ok_or_else(|| bad("Give the clip's id."))?;
         let mut c = clips.remove(index_of(&clips, id)?);
-        if let Some(t) = a.trim_end {
-            let end = local(t, comp, layer)?;
-            if end != c.place_end() {
-                c = c
-                    .trim_end(end)
-                    .or_else(|| c.extend_end(end))
-                    .ok_or_else(range)?;
-            }
-        }
-        if let Some(t) = a.trim_start {
-            let start = local(t, comp, layer)?;
-            if start != c.place_start {
-                c = c
-                    .trim_start(start)
-                    .or_else(|| c.extend_start(start))
-                    .ok_or_else(range)?;
+        let edge = |t: Option<Time>| t.map(|t| local(t, comp, layer)).transpose();
+        let (start, end) = (edge(a.trim_start)?, edge(a.trim_end)?);
+        let start_first = end.is_some_and(|end| end <= c.place_start);
+        for at_start in [start_first, !start_first] {
+            let moved = if at_start {
+                start
+                    .filter(|t| *t != c.place_start)
+                    .map(|t| c.trim_start(t).or_else(|| c.extend_start(t)))
+            } else {
+                end.filter(|t| *t != c.place_end())
+                    .map(|t| c.trim_end(t).or_else(|| c.extend_end(t)))
+            };
+            if let Some(moved) = moved {
+                c = moved.ok_or_else(range)?;
             }
         }
         if let Some(t) = a.at {

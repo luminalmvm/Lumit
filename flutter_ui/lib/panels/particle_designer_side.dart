@@ -351,7 +351,8 @@ extension _Side on _ParticleDesignerState {
         final row = i == 1 ? 'second_colour_at' : 'third_colour_at';
         final was = values[row];
         if (was is! BridgeEffectValue_Float) return;
-        final v = (stops[i] + dx / width * 100).clamp(0.0, 100.0);
+        final v =
+            stops[i] = (stops[i] + dx / width * 100).clamp(0.0, 100.0);
         _set(
             id,
             row,
@@ -398,6 +399,7 @@ extension _Side on _ParticleDesignerState {
                               _lifeColours[i],
                               values[_lifeColours[i]],
                               params[_lifeColours[i]]!),
+                          dragStartBehavior: DragStartBehavior.down,
                           onHorizontalDragUpdate: i == 0 || i == 3
                               ? null
                               : (d) => slide(i, d.delta.dx),

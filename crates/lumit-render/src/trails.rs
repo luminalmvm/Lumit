@@ -124,6 +124,7 @@ fn sprite_name(d: &DofInputDraw) -> Option<u128> {
         || !d.colour_tables.is_empty()
         || d.roto_mattes.iter().any(Option::is_some)
         || d.planes.iter().any(Option::is_some)
+        || !d.points_schedules.is_empty()
     {
         return None;
     }
@@ -280,7 +281,7 @@ fn frame_at(
         inputs: None,
     });
     let audio = crate::audio_tap::DocumentAudio::new(doc, comp, tc);
-    let row = |id: &str, or: f64| -> f32 {
+    let driven = |id: &str| {
         lumit_core::fx::drivers::driven_param(
             &layer.graph,
             effect,
@@ -289,8 +290,11 @@ fn frame_at(
             Arc::clone(&context),
             Some(&audio),
         )
-        .or_else(|| inst.float_at_with_context(id, lt, Arc::clone(&context)))
-        .unwrap_or(or) as f32
+    };
+    let row = |id: &str, or: f64| -> f32 {
+        driven(id)
+            .or_else(|| inst.float_at_with_context(id, lt, Arc::clone(&context)))
+            .unwrap_or(or) as f32
     };
     let stream = lumit_core::fx::drivers::effect_stream_in(
         &layer.graph,
@@ -310,12 +314,7 @@ fn frame_at(
     let projection = if trails.inset == [0.0; 2] {
         projection
     } else {
-        let [mut x, mut y, w] = projection.unwrap_or_default().m;
-        for ((x, y), w) in x.iter_mut().zip(y.iter_mut()).zip(w) {
-            *x += trails.inset[0] * w;
-            *y += trails.inset[1] * w;
-        }
-        Some(Projection { m: [x, y, w] })
+        Some(projection.unwrap_or_default().moved_by(trails.inset))
     }
     .map(|p| p.rescaled(px_scale));
     let back = if streak {
@@ -346,7 +345,10 @@ fn frame_at(
         feather: (row("feather", 100.0) / 100.0).clamp(0.0, 1.0),
         projection: projection.map(|p| p.m),
         carry,
-        seed: inst.seed_at("seed", lt).unwrap_or(0),
+        seed: driven("seed")
+            .map(lumit_core::model::EffectParam::whole_seed)
+            .or_else(|| inst.seed_at("seed", lt))
+            .unwrap_or(0),
     })
 }
 
@@ -510,7 +512,7 @@ pub(crate) fn draw(
                     .chain(lumit_core::model::layer_parent_chain(comp, cam.id))
                 {
                     if let Some(one) = comp.layers.iter().find(|l| l.id == id) {
-                        let _ = serde_json::to_writer(&mut h_, one);
+                        lumit_core::feed_json::feed_json(&mut h_, one);
                     }
                 }
             }
@@ -624,4 +626,68 @@ pub(crate) fn draw(
         ctx.recycle(atlas);
     }
     out
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+    use crate::draw::NestedInputDraw;
+
+    #[test]
+    fn a_precomp_sprite_is_named_by_its_mask_and_paint() {
+        let sprite = |mask: Option<u8>, end: Option<f64>| {
+            let stroke = end.map(|end| {
+                serde_json::from_value(serde_json::json!({
+                    "id": uuid::Uuid::nil(), "name": "Brush", "points": [[0.0, 0.0], [9.0, 0.0]],
+                    "colour": lumit_core::model::LinearColour::BLACK, "width": 4.0,
+                    "hardness": 1.0, "opacity": 100.0, "mode": "Paint", "end": end,
+                }))
+                .unwrap()
+            });
+            let nested = NestedInputDraw {
+                width: 4,
+                height: 4,
+                background: [0.0; 4],
+                draws: Default::default(),
+                camera: None,
+                key: Some(1),
+                px_per_metre: 1.0,
+                read: None,
+                trace_layers: false,
+                paint: stroke.into_iter().collect(),
+                paint_time: 0.0,
+                mask_cov: mask.map(|v| (Arc::new(vec![v; 16]).into(), 4, 4)),
+            };
+            sprite_name(&DofInputDraw {resident:None,
+                rgba: Default::default(),
+                tex_w: 4,
+                tex_h: 4,
+                format: lumit_media::decode::PixelFormat::Srgb8,
+                fx: Default::default(),
+                colour_tables: Vec::new(),
+                flare_lens_files: Vec::new(),
+                roto_mattes: Vec::new(),
+                planes: Vec::new(),
+                nested: Some(Box::new(nested)),
+                colour_space: None,
+                natural: [4.0, 4.0],
+                place: None,
+                graph_fx: Vec::new(),
+                points_schedules: Vec::new(),
+                mask_paths: Vec::new(),
+            })
+            .unwrap()
+        };
+        let names = [
+            sprite(None, None),
+            sprite(Some(255), None),
+            sprite(Some(90), None),
+            sprite(None, Some(100.0)),
+            sprite(None, Some(50.0)),
+        ];
+        for (n, name) in names.iter().enumerate() {
+            assert!(!names[..n].contains(name), "{n}: {names:?}");
+        }
+    }
 }

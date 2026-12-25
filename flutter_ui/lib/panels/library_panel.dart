@@ -312,6 +312,7 @@ class _LibraryContentsState extends State<_LibraryContents> {
     return result;
   }
 
+  (Set<String>,String?,String?) _beforeBox = (const {},null,null);
   Set<String> _boxedOnto = const {};
 
   void _boxSelect(Rect box, Set<Object> _) {
@@ -778,7 +779,15 @@ class _LibraryContentsState extends State<_LibraryContents> {
                             scroll: scroll,
                             onStart: (additive) {
                               focus.unfocus();
+                              _beforeBox = ({...selected},anchor,cursor);
                               _boxedOnto = additive ? {...selected} : const {};
+                            },
+                            onCancel: () {
+                              final (ids,from,to) = _beforeBox;
+                              selected..clear()..addAll(ids);
+                              anchor=from;
+                              cursor=to;
+                              _redraw();
                             },
                             onSelect: _boxSelect,
                             child: layout.content(scroll, current.length,

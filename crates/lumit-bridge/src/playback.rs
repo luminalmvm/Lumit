@@ -158,6 +158,40 @@ pub(crate) fn next_present_due(
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct CatchUp {
+    least_late: std::time::Duration,
+    misses: u8,
+}
+
+impl CatchUp {
+    pub(crate) const START: Self = Self {
+        least_late: std::time::Duration::MAX,
+        misses: 0,
+    };
+    const MISSES: u8 = 3;
+}
+
+pub(crate) fn catch_up_due(
+    was: Option<CatchUp>,
+    scheduled: Option<web_time::Instant>,
+    now: web_time::Instant,
+    period: std::time::Duration,
+) -> (Option<CatchUp>, web_time::Instant) {
+    if let (Some(mut run), Some(due)) = (was, scheduled) {
+        let late = now.saturating_duration_since(due);
+        if late + period / 4 <= run.least_late {
+            run.least_late = late;
+        } else {
+            run.misses += 1;
+        }
+        if late >= period / 4 && run.misses <= CatchUp::MISSES {
+            return (Some(run), due + period);
+        }
+    }
+    (None, next_present_due(scheduled, now, period))
+}
+
 /// Whether the every-frame render turn should hold off compositing its next
 /// frame because a copy of it is on its way up from disk.
 ///

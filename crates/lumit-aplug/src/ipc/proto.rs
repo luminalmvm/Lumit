@@ -201,6 +201,7 @@ pub enum BrokerMessage {
     },
     Processed {
         slot: Slot,
+        restart: bool,
     },
     /// The blob, byte for byte. Never parsed, always round-tripped.
     Saved {

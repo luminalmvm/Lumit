@@ -461,6 +461,7 @@ class BridgeExportQueueItem {
   /// the template's name. The queue folds a run under one heading.
   final int? group;
   final String groupName;
+  final bool byScript;
 
   /// The composition it was made from. It may have been deleted since.
   final UuidValue comp;
@@ -498,6 +499,7 @@ class BridgeExportQueueItem {
     required this.id,
     this.group,
     required this.groupName,
+    required this.byScript,
     required this.comp,
     required this.compName,
     required this.path,
@@ -520,6 +522,7 @@ class BridgeExportQueueItem {
       id.hashCode ^
       group.hashCode ^
       groupName.hashCode ^
+      byScript.hashCode ^
       comp.hashCode ^
       compName.hashCode ^
       path.hashCode ^
@@ -544,6 +547,7 @@ class BridgeExportQueueItem {
           id == other.id &&
           group == other.group &&
           groupName == other.groupName &&
+          byScript == other.byScript &&
           comp == other.comp &&
           compName == other.compName &&
           path == other.path &&
@@ -701,9 +705,6 @@ class BridgeExportSpec {
   /// Half, 3 = Third, 4 = Quarter (docs/01 §5).
   final int qualityDivisor;
 
-  /// Read frames already banked in the disk cache (nothing is ever written).
-  final bool diskCacheReadOnly;
-
   /// Run each layer's effect stack.
   final bool effects;
 
@@ -792,7 +793,6 @@ class BridgeExportSpec {
     required this.region,
     required this.metadata,
     required this.qualityDivisor,
-    required this.diskCacheReadOnly,
     required this.effects,
     required this.honourSolo,
     this.renderGuides = false,
@@ -846,7 +846,6 @@ class BridgeExportSpec {
       region.hashCode ^
       metadata.hashCode ^
       qualityDivisor.hashCode ^
-      diskCacheReadOnly.hashCode ^
       effects.hashCode ^
       honourSolo.hashCode ^
       renderGuides.hashCode ^
@@ -897,7 +896,6 @@ class BridgeExportSpec {
           region == other.region &&
           metadata == other.metadata &&
           qualityDivisor == other.qualityDivisor &&
-          diskCacheReadOnly == other.diskCacheReadOnly &&
           effects == other.effects &&
           honourSolo == other.honourSolo &&
           renderGuides == other.renderGuides &&
@@ -979,6 +977,7 @@ class BridgeFormatCaps {
   /// beside a picture, 32 too for a WAV, only 16 for AAC, and empty for
   /// every format with no sound at all.
   final Uint32List audioDepths;
+  final Uint32List audioRates;
 
   /// The container holds metadata.
   final bool metadata;
@@ -1011,6 +1010,7 @@ class BridgeFormatCaps {
     required this.bitRate,
     required this.audioBitRate,
     required this.audioDepths,
+    required this.audioRates,
     required this.metadata,
     this.colourSpaces = const [],
     this.maxFps = 0,
@@ -1031,6 +1031,7 @@ class BridgeFormatCaps {
       bitRate.hashCode ^
       audioBitRate.hashCode ^
       audioDepths.hashCode ^
+      audioRates.hashCode ^
       metadata.hashCode ^
       colourSpaces.hashCode ^
       maxFps.hashCode ^
@@ -1050,6 +1051,7 @@ class BridgeFormatCaps {
           bitRate == other.bitRate &&
           audioBitRate == other.audioBitRate &&
           audioDepths == other.audioDepths &&
+          audioRates == other.audioRates &&
           metadata == other.metadata &&
           colourSpaces == other.colourSpaces &&
           maxFps == other.maxFps &&

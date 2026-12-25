@@ -223,6 +223,7 @@ class OnlineFootage extends ChangeNotifier {
     final id = '$key/${original ? 'original' : 'standin'}';
     _asked.add(id);
     _left.remove(id);
+    moves.where((move) => move._id == id).toList().forEach(retry);
     look();
   }
 
@@ -322,25 +323,26 @@ class OnlineFootage extends ChangeNotifier {
     final project = _project;
     final online = _online;
     if (project == null || online == null || app.share.away) return;
-    final Map<String, int> held;
     final List<BridgeOnlineFootage> items;
     try {
       final answer = await account.ask(
           'GET', '/v1/online/${online.id}/footage',
           headers: {'X-Lumit-Online': online.access});
-      held = {
+      final found = <String, int>{
         if (answer['files'] case final List<dynamic> files)
           for (final file in files)
             if (file is Map && file['size'] is int)
               '${file['key']}/${file['kind']}': file['size'] as int,
       };
       if (project != _project) return;
-      items = project.onlineFootage();
+      _held = found;
+      items = await project.onlineFootage();
+      if (project != _project) return;
     } catch (_) {
       // Out of reach, or closed. Asked again on the next beat.
       return;
     }
-    _held = held;
+    final held = _held;
     _keys
       ..clear()
       ..addAll({for (final item in items) '${item.item.internalid}': item.key});

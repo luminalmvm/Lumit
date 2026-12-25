@@ -689,14 +689,7 @@ pub fn evaluate_property_at(
     let context = context.or_else(|| on_layer(t));
     let (context, t, _restore) = ahead::taken(context, t);
     if Language::of(extra) == Language::JavaScript {
-        let mut slot = Slot::read(extra);
-        let own = crate::anim::keys_kept_in(extra).map(|keys| {
-            if let Some(v) = crate::anim::evaluate(&keys, t) {
-                slot = slot.with_own(v);
-            }
-            let offset = context.as_deref().map_or(0.0, |c| c.comp_time - t);
-            script::OwnKeys { keys, offset }
-        });
+        let (slot, own) = script::linked::own_at(extra, context.as_deref(), t);
         return script::with_own_keys(own, || {
             javascript_number(expression, context.as_deref(), slot)
         });
@@ -1033,4 +1026,16 @@ fn with_javascript<T>(
         );
     }
     run(&program.code, context)
+}
+
+fn number_of(answer: &Result<script::Answer, String>, slot: Slot) -> f64 {
+    let number = match answer {
+        Ok(script::Answer::Number(n)) => Some(*n),
+        Ok(script::Answer::List(list)) => list.get(usize::from(slot.axis)).copied(),
+        _ => None,
+    };
+    number
+        .filter(|n| n.is_finite())
+        .or(slot.own())
+        .unwrap_or(-1.0)
 }

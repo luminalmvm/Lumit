@@ -1,8 +1,10 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use lumit_core::group::retime::{GroupClocks, Moment, On};
 use lumit_core::model::{Composition, Document, EffectInstance, Layer};
+use lumit_core::time::Rational;
 use uuid::Uuid;
 
 use super::{below_draws_cloned, comp_walk, Probe, Walk};
@@ -156,11 +158,9 @@ pub(super) fn sprite_pictures(
     use lumit_core::fx::effects::particulate::{sprite_time, Particulate};
     use lumit_core::fx::registry::EffectMetadata;
     let clocks = GroupClocks::new(comp);
-    let lt = comp
-        .layers
-        .iter()
-        .find(|l| l.id == owner)
-        .map_or(t, |l| clocks.local_time(l, t));
+    let host = comp.layers.iter().find(|l| l.id == owner);
+    let lt = host.map_or(t, |l| clocks.local_time(l, t));
+    let _on = host.and_then(|l| lumit_core::expression::OnLayer::of(l, lt));
     let whole = doc.comp(comp.id).unwrap_or(comp);
     let frame = by.on.map_or(frame_t, |on| on.frame);
     let Some(plan) = sprite_time::planned(e, whole, &clocks, (t, frame), lt) else {
@@ -236,7 +236,7 @@ pub(super) fn model_pass(
     bare.effects.clear();
     // A matte layer is often hidden, and the row reads it all the same.
     bare.switches.visible = true;
-    bare.switches.solo = false;
+    bare.switches.solo = lumit_core::model::any_picture_solo(comp);
     let (draws, camera) = below_draws_cloned(
         doc,
         comp,
@@ -257,11 +257,69 @@ pub(super) fn model_pass(
     LayerInputDraw::Layer(input)
 }
 
+pub(super) fn reaching<'c>(
+    comp: Cow<'c, Composition>,
+    layer: Uuid,
+    t: f64,
+) -> Cow<'c, Composition> {
+    let clocks = GroupClocks::new(&comp);
+    let at = clocks.comp_time(layer, t);
+    let cut_off = |l: &&Layer| l.id == layer && !clocks.in_span(l, t);
+    if !comp.layers.iter().any(|l| cut_off(&l)) {
+        return comp;
+    }
+    let grid = |s: f64| Rational::from_f64_on_grid(s, Rational::FLICK_DEN).ok();
+    let mut comp = comp.into_owned();
+    if let (Some(from), Some(to)) = (grid(at - 1.0), grid(at + 1.0)) {
+        for l in comp.layers.iter_mut().filter(|l| l.id == layer) {
+            l.in_point.0 = l.in_point.0.min(from);
+            l.out_point.0 = l.out_point.0.max(to);
+        }
+    }
+    Cow::Owned(comp)
+}
+
 pub(super) fn index_of(id: Uuid, seen: &Layer, stored: &Layer) -> usize {
     let first = |of: &dyn Fn(Uuid) -> bool| seen.effects.iter().position(|e| of(e.id));
     first(&|e| e == id)
         .or_else(|| first(&|e| stored.effects.iter().any(|s| s.id == e)))
         .unwrap_or(seen.effects.len())
+}
+
+pub(super) fn own_picture_at(
+    doc: &Arc<Document>,
+    comp: &Composition,
+    (at, frame_t): (Moment, f64),
+    frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
+    (visited, keys): (&[Uuid], Option<&dyn crate::cache::NestedKeyer>),
+    by: For,
+    (owner, upto, reach): (Uuid, Uuid, bool),
+) -> Option<DofInputDraw> {
+    let mut probe = Probe::Own {
+        owner,
+        upto,
+        found: None,
+    };
+    let mut within = GroupClocks::new(comp).on_clock(comp, at.on);
+    if reach {
+        within = reaching(within, owner, at.time);
+    }
+    comp_walk(
+        doc,
+        &within,
+        at.time,
+        frame_t,
+        frame_pixels,
+        &mut visited.to_vec(),
+        keys,
+        true,
+        by.walk(&at, frame_t),
+        Some(&mut probe),
+    );
+    match probe {
+        Probe::Own { found, .. } => found,
+        _ => None,
+    }
 }
 
 /// Effect `e` on layer `owner`'s pictures at the moments its stack names at
@@ -282,6 +340,7 @@ pub(super) fn own_moments_pictures(
     let clocks = GroupClocks::new(comp);
     let lt = clocks.local_time(layer, t);
     let layer = &*lumit_core::grade::groups::seen_at(doc, layer, lt);
+    let _on = lumit_core::expression::OnLayer::of(layer, lt);
     let Some((_, moments)) = lumit_core::fx::moments::stack_own_moments(
         owner,
         &layer.effects,
@@ -294,33 +353,18 @@ pub(super) fn own_moments_pictures(
     };
     let start = layer.start_offset.0.to_f64();
     let on = clocks.on(owner, by.on.map_or(frame_t, |on| on.frame));
-    let within = clocks.on_clock(comp, on);
     let picture = |at: f64| -> LayerInputDraw {
         let at = Moment {
             time: at + start,
             on,
         };
-        let mut probe = Probe::Own {
-            owner,
-            upto: e.id,
-            found: None,
+        let by = For {
+            rebuild: true,
+            ..by
         };
-        comp_walk(
-            doc,
-            &within,
-            at.time,
-            frame_t,
-            frame_pixels,
-            &mut visited.to_vec(),
-            keys,
-            true,
-            Walk { own_moment: true, ..For { rebuild: true, ..by }.walk(&at, frame_t) },
-            Some(&mut probe),
-        );
-        match probe {
-            Probe::Own { found: Some(d), .. } => LayerInputDraw::Layer(d),
-            _ => LayerInputDraw::Absent,
-        }
+        let from = (visited, keys);
+        own_picture_at(doc,comp,(at,frame_t),frame_pixels,from,by,(owner,e.id,true))
+            .map_or(LayerInputDraw::Absent,LayerInputDraw::Layer)
     };
     LayerInputDraw::Several(moments.times().into_iter().map(picture).collect())
 }

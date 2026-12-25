@@ -183,16 +183,20 @@ pub(super) fn feed_layer_clocked(
     // it, where it was at each moment it reads, so that layer at each of
     // those moments is part of this frame's name: a key moved a frame back
     // changes the trail.
-    if let Some((at, how)) = lumit_core::fx::follow::split(layer) {
+    if let Some((at, how)) = lumit_core::fx::follow::split(doc, layer) {
         let above = lumit_core::fx::follow::inner(layer, at, how);
         h.update(b"follow/");
-        for (i, m) in lumit_core::fx::follow::times(comp, clocks, layer, t, t)
+        for (i, m) in lumit_core::fx::follow::times(doc, comp, clocks, layer, t, t)
             .into_iter()
             .enumerate()
         {
             let llt = clocks.local_time_at(layer, &m);
             h.update(&(i as u32).to_le_bytes());
+            h.update(&[u8::from(clocks.in_span_at(layer, &m))]);
+            let whole = comp;
             let comp = &*clocks.on_clock(comp, m.on);
+            let seen = (whole, m.beside(t));
+            crate::lights::feed_view_then(h, doc, seen, (comp, m.time), stamper);
             feed_layer(h, doc, comp, &above, m.time, llt, quality, stamper, visited)?;
         }
     }
@@ -266,6 +270,7 @@ pub(super) fn feed_layer_clocked(
             for o in window().chain(turned(&crosses)) {
                 let tau = lumit_core::time::frames_on(t, o, comp_dt);
                 h.update(&o.to_le_bytes());
+                crate::lights::feed_view_then(h, doc, (comp, tau), (comp, tau), stamper);
                 // The gates `feed_comp` puts in front of a layer, at `tau`.
                 for l in below.clone().filter(|l| {
                     !l.audio_only
@@ -293,7 +298,7 @@ pub(super) fn feed_layer_clocked(
                     lumit_core::model::nested_source_time(
                         layer,
                         nested,
-                        clocks.local_time(layer, t + f64::from(o) * comp_dt),
+                        clocks.local_step(layer, t, o, comp_dt),
                     )
                 };
                 let crosses = |o| {
@@ -312,7 +317,7 @@ pub(super) fn feed_layer_clocked(
                         doc,
                         comp,
                         layer,
-                        clocks.local_time(layer, at),
+                        clocks.local_step(layer, t, o, comp_dt),
                         at,
                         None,
                     );

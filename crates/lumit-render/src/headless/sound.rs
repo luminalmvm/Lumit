@@ -2,7 +2,7 @@ use super::*;
 use crate::mix::jobs::{Carrier, ChildMix};
 use lumit_core::anim::Property;
 
-fn driven_volume_of(
+pub(crate) fn driven_volume_of(
     doc: &Arc<Document>,
     comp: &Composition,
     layer: &lumit_core::model::Layer,
@@ -29,14 +29,14 @@ fn driven_volume_of(
     })
 }
 
-fn audio_chain_of(
+pub(crate) fn audio_chain_of(
     doc: &Arc<Document>,
     comp: &Composition,
     layer: &lumit_core::model::Layer,
     offset_s: f64,
     base_s: f64,
 ) -> Option<std::sync::Arc<crate::mix::jobs::AudioChain>> {
-    if layer.effects.is_empty() || !layer.switches.fx {
+    if !layer.switches.fx || !crate::mix::rack_stream::sounds(&layer.effects) {
         return None;
     }
     Some(std::sync::Arc::new(crate::mix::jobs::AudioChain {
@@ -47,6 +47,8 @@ fn audio_chain_of(
         graph: layer.graph.clone(),
         offset_s,
         base_s,
+        clock_s: base_s,
+        jobs: Default::default(),
     }))
 }
 
@@ -71,6 +73,7 @@ fn master_carrier(nested: &Composition, offset_s: f64) -> Option<crate::mix::job
         pan: lumit_core::anim::Property::zero(),
         offset_s,
         fade: None,
+        driven: None,
         chain: None,
         retime: None,
         scope: None,
@@ -85,7 +88,7 @@ fn clip_chain_of(
     start_s: f64,
     base_s: f64,
 ) -> Option<std::sync::Arc<crate::mix::jobs::AudioChain>> {
-    if clip.effects.is_empty() || !clip.fx {
+    if !clip.fx || !crate::mix::rack_stream::sounds(&clip.effects) {
         return None;
     }
     Some(std::sync::Arc::new(crate::mix::jobs::AudioChain {
@@ -96,6 +99,8 @@ fn clip_chain_of(
         graph: layer.graph.clone(),
         offset_s: start_s,
         base_s,
+        clock_s: start_s,
+        jobs: Default::default(),
     }))
 }
 
@@ -310,7 +315,7 @@ impl AudioJobsBuilder {
                     pan: layer.pan.clone(),
                     offset_s,
                     fade: None,
-
+                    driven: driven_volume_of(doc,comp,layer,offset_s,base_s),
                     chain: bus_chain_of(doc, comp, layer, offset_s, base_s),
                     retime,
                     scope: crate::mix::jobs::ExpressionScope::of(doc, comp.id, layer.id, base_s),
@@ -524,7 +529,7 @@ impl AudioJobsBuilder {
                     pan: layer.pan.clone(),
                     offset_s,
                     fade,
-
+                    driven: driven_volume_of(doc,comp,layer,offset_s,base_s),
                     chain: bus_chain_of(doc, comp, layer, offset_s, base_s),
 
                     retime: if rack.is_none() { retime.clone() } else { None },
@@ -537,6 +542,7 @@ impl AudioJobsBuilder {
                         pan: lumit_core::anim::Property::zero(),
                         offset_s: start_s,
                         fade: None,
+                        driven: None,
                         chain: Some(rack),
                         retime,
                         scope: None,
@@ -665,7 +671,7 @@ impl AudioJobsBuilder {
         item: Uuid,
         path: PathBuf,
         chosen: &lumit_core::model::AudioStreams,
-    ) -> Option<lumit_media::audio::SoundSource> {
+    ) -> Option<SoundSource> {
         let count = self.item_audio_streams(item, &path);
         let there: Vec<u32> = chosen
             .places()
@@ -673,7 +679,7 @@ impl AudioJobsBuilder {
             .copied()
             .filter(|place| *place < count)
             .collect();
-        (!there.is_empty()).then(|| lumit_media::audio::SoundSource::streams_of(path, &there))
+        (!there.is_empty()).then(|| SoundSource::streams_of(path, &there))
     }
 }
 

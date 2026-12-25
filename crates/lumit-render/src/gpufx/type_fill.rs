@@ -31,7 +31,7 @@ impl GpuEffect for TypeFill {
         }
         let down = inst.direction == 1;
         let (lw, lh) = if down { (h, w) } else { (w, h) };
-        let bands = inst.row_bands(lh as f32, px_scale);
+        let bands = inst.row_bands(lh as f32);
         let region = aux
             .layer_inputs()
             .get(1)
@@ -108,9 +108,9 @@ impl GpuEffect for TypeFill {
             natural.clone()
         };
         let mut pieces = if inst.fit_piece {
-            inst.fit_pieces(&reach, &along, w as f32, px_scale)
+            inst.fit_pieces(&reach, &along, lw as f32)
         } else {
-            inst.pieces(&bands, &free, &along, w as f32, px_scale)
+            inst.pieces(&bands, &free, &along, lw as f32)
         };
         if down {
             for piece in &mut pieces {

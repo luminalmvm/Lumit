@@ -2072,7 +2072,7 @@
   "@easingNameYours": {
     "description": "Easing editor: the placeholder in the field that appears when a drawn shape is being saved, or one of the user's own is being renamed. The field is narrow — keep it to three or four words."
   },
-  "easingNeedsTheValueLens": "Value lens only",
+  "easingNeedsTheValueLens": "Value graph only",
   "@easingNeedsTheValueLens": {
     "description": "Easing panel: the tooltip on a greyed Apply button, saying why it cannot be pressed. The graph editor is showing its speed lens, and a shape is drawn against value travel. Keep it to one short sentence — it sits in a narrow panel."
   },
@@ -2359,13 +2359,17 @@
   "@svgImportTitle": {
     "description": "Title of the question asked when an SVG file is imported."
   },
+  "epsImportTitle": "Import EPS",
+  "@epsImportTitle": {
+    "description": "Title of the question asked when an EPS file is imported. The answers are the same two as for an SVG."
+  },
   "svgImportParts": "Layer per group",
   "@svgImportParts": {
-    "description": "Button: one shape layer for each top-level part (group or layer) of the SVG drawing."
+    "description": "Button: one shape layer for each top-level part (group or layer) of the SVG or EPS drawing."
   },
   "svgImportPaths": "Layer per path",
   "@svgImportPaths": {
-    "description": "Button: one shape layer for each path of the SVG drawing."
+    "description": "Button: one shape layer for each path of the SVG or EPS drawing."
   },
   "fileTypeFootage": "Footage",
   "@fileTypeFootage": {
@@ -5502,6 +5506,10 @@
   "@fxBoxOutline": {
     "description": "Effect controls: a Particulate control on the physical engine: a switch: a Box emitter gives birth only along its outline."
   },
+  "fxBurstOnEveryPoint": "Burst on every point",
+  "@fxBurstOnEveryPoint": {
+    "description": "Effect controls: a Particulate control on the physical engine: a switch: each burst from a Grid emitter puts one particle on every point of the grid."
+  },
   "fxBurningTime": "Burning time",
   "@fxBurningTime": {
     "description": "Effect controls: a Particulate control on the physical engine: how long a particle burns before it starts to cool, in seconds."
@@ -6731,8 +6739,8 @@
   "@fxHorizontal": {
     "description": "Effect controls — a Displacement option on Turbulent displace, and an Orientation option on Lens distort."
   },
-  "fxHorizontalPhaseShift": "Horizontal phase shift",
-  "@fxHorizontalPhaseShift": {
+  "fxVerticalPhaseShift": "Vertical phase shift",
+  "@fxVerticalPhaseShift": {
     "description": "Effect controls — a control on Tile."
   },
   "fxHighlights": "Highlights",
@@ -8968,6 +8976,31 @@
   "@graphFlattenHandle": {
     "description": "Graph editor, right-click on a tangent handle: lays the handle flat, so the curve comes to rest as it passes through the key."
   },
+  "graphFlipValues": "Flip values",
+  "@graphFlipValues": {
+    "description": "Graph editor, right-click on a selected keyframe or on the box round several: turns them upside down, so the highest value becomes the lowest."
+  },
+  "graphCentrePivot": "Centre pivot",
+  "@graphCentrePivot": {
+    "description": "Graph editor, right-click on the box round several selected keyframes: puts the box's pivot back in its middle."
+  },
+  "graphPivotTip": "Pivot",
+  "@graphPivotTip": {
+    "description": "Graph editor: tooltip on the small mark in the middle of the box round several selected keyframes. Dragging it sets the point the keyframes scale, skew, flip and reverse about."
+  },
+  "graphBoxCornerTip": "Scale time and value",
+  "@graphBoxCornerTip": {
+    "description": "Graph editor: tooltip on a corner of the box round several selected keyframes. Dragging it scales them in time and in value together."
+  },
+  "graphBoxSideTip": "Scale time, or skew with {key}",
+  "@graphBoxSideTip": {
+    "description": "Graph editor: tooltip on the left or right edge of the box round several selected keyframes. Dragging it scales them in time, and dragging it with the key held tilts them. {key} is a modifier key's name, Alt or Ctrl.",
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
   "graphHideCurve": "Hide",
   "@graphHideCurve": {
     "description": "Graph editor, right-click on a curve: takes the curve off the plot without changing it. Ticked while it is hidden."
@@ -9121,6 +9154,10 @@
   "keyReverseTheSelectedKeyframes": "Reverse the selected keyframes",
   "@keyReverseTheSelectedKeyframes": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column. Plays the selected keyframes backwards in time over the same stretch."
+  },
+  "keyFlipTheSelectedKeyframesValues": "Flip the selected keyframes' values",
+  "@keyFlipTheSelectedKeyframesValues": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. Turns the selected keyframes upside down in the graph editor, so the highest value becomes the lowest."
   },
   "keyEffectControls": "Effect controls",
   "@keyEffectControls": {
@@ -10105,6 +10142,10 @@
   "keyInterpLinear": "Linear",
   "@keyInterpLinear": {
     "description": "Choice in the Keyframe interpolation dialogue: a straight line to the next keyframe."
+  },
+  "keyInterpMixed": "Mixed",
+  "@keyInterpMixed": {
+    "description": "Shown in place of a choice in the Keyframe interpolation dialogue when the keyframes picked do not agree on it."
   },
   "keyInterpOut": "Out",
   "@keyInterpOut": {
@@ -12283,19 +12324,19 @@
   },
   "projectTypeComposition": "Composition",
   "@projectTypeComposition": {
-    "description": "The word beside a selected item's name in the Project panel saying what kind of item it is. Lower case on purpose."
+    "description": "The word beside a selected item's name in the Project panel saying what kind of item it is. Capitalised, as in the English."
   },
   "projectTypeFolder": "Folder",
   "@projectTypeFolder": {
-    "description": "The word beside a selected item's name in the Project panel saying what kind of item it is. Lower case on purpose."
+    "description": "The word beside a selected item's name in the Project panel saying what kind of item it is. Capitalised, as in the English."
   },
   "projectTypeFootage": "Footage",
   "@projectTypeFootage": {
-    "description": "The word beside a selected item's name in the Project panel saying what kind of item it is. Lower case on purpose."
+    "description": "The word beside a selected item's name in the Project panel saying what kind of item it is. Capitalised, as in the English."
   },
   "projectTypeSolid": "Solid",
   "@projectTypeSolid": {
-    "description": "The word beside a selected item's name in the Project panel saying what kind of item it is: a plain block of one colour. Lower case on purpose."
+    "description": "The word beside a selected item's name in the Project panel saying what kind of item it is: a plain block of one colour. Capitalised, as in the English."
   },
   "ramTier": "RAM",
   "@ramTier": {
@@ -13026,9 +13067,9 @@
   "@settingsRetimeValuesInSeconds": {
     "description": "Settings window: the name of one setting."
   },
-  "settingsShowTheToneMapButton": "Show the tone map button",
+  "settingsShowTheToneMapButton": "Show Tone mapping",
   "@settingsShowTheToneMapButton": {
-    "description": "Settings window: the name of one setting."
+    "description": "Settings window: the name of the setting that adds a Tone mapping row to the Viewer's colour pipeline menu."
   },
   "settingsSmoothThePictureWhenZoomed": "Smooth the picture when zoomed in",
   "@settingsSmoothThePictureWhenZoomed": {
@@ -14017,7 +14058,7 @@
   "@tipLabelNoColour": {
     "description": "Tooltip on the neutral colour chip in the Project panel's row menu, when no folder above the item has a colour: picking it leaves the item untagged. One or two words."
   },
-  "tipLaneView": "Lane view",
+  "tipLaneView": "Layer view",
   "@tipLaneView": {
     "description": "Tooltip: show layers as bars against time. One or two words."
   },
@@ -18281,7 +18322,7 @@
   "@bakeFailed": {
     "description": "Bake points status line when the bake failed."
   },
-  "bakeBaked": "Baked {frames} frames",
+  "bakeBaked": "{frames, plural, =1{Baked 1 frame} other{Baked {frames} frames}}",
   "@bakeBaked": {
     "description": "Bake points status line when a bake is in hand. {frames} is a frame count.",
     "placeholders": { "frames": { "type": "int" } }
@@ -18363,7 +18404,7 @@
   "@planarSolvingSurface": {
     "description": "Planar track status line in Effect controls: the frames are in and the movement is being computed."
   },
-  "planarTracked": "Tracked over {frames} frames",
+  "planarTracked": "{frames, plural, =1{Tracked over 1 frame} other{Tracked over {frames} frames}}",
   "@planarTracked": {
     "description": "Planar track status line when a whole track is in hand. {frames} is a frame count.",
     "placeholders": { "frames": { "type": "int" } }
@@ -18654,6 +18695,14 @@
   "settingsGroupSelection": "Selection",
   "@settingsGroupSelection": {
     "description": "Settings window, Viewer: the heading over the setting for how a selection box drawn on the picture picks layers."
+  },
+  "settingsTimeInFrames": "Show the playhead in frames",
+  "@settingsTimeInFrames": {
+    "description": "Settings window, Panels: a switch that makes the playhead clock of the Viewer and of every timeline show a frame number, such as 500, in place of a time, such as 00:00:20:00."
+  },
+  "settingsHideControlsWhilePlaying": "Hide layer controls while playing",
+  "@settingsHideControlsWhilePlaying": {
+    "description": "Settings window, Viewer, under the Picture heading: a switch that takes the selected layers' boxes and handles off the picture during playback and brings them back when it stops. Layer controls is the Viewer's own name for them."
   },
   "settingsBoxSelect": "Selection box",
   "@settingsBoxSelect": {
@@ -19354,7 +19403,7 @@
       }
     }
   },
-  "exportResolutionFraction": "One {divisor} · {width} × {height}",
+  "exportResolutionFraction": "1/{divisor} · {width} × {height}",
   "@exportResolutionFraction": {
     "description": "Export dialog: resolution: one half, third or quarter of the composition size. {divisor} is 2, 3 or 4.",
     "placeholders": {
@@ -19685,6 +19734,39 @@
   "compSamples": "Samples",
   "@compSamples": {
     "description": "New composition / Composition settings dialog: label beside the shutter angle: the fewest sub-frame samples a moving blurred layer is drawn at."
+  },
+  "setComps": "Set compositions",
+  "@setComps": {
+    "description": "Title of the window that changes chosen settings on several compositions at once, and the undo step's name."
+  },
+  "setCompsEllipsis": "Set compositions…",
+  "@setCompsEllipsis": {
+    "description": "Composition menu and Project panel right-click menu: opens the Set compositions window."
+  },
+  "setCompsWidth": "Width",
+  "@setCompsWidth": {
+    "description": "Set compositions window: tick box for changing the width of every composition."
+  },
+  "setCompsHeight": "Height",
+  "@setCompsHeight": {
+    "description": "Set compositions window: tick box for changing the height of every composition."
+  },
+  "setCompsBefore": "Before",
+  "@setCompsBefore": {
+    "description": "Set compositions window: heading over the column that shows what each setting is now, before Apply."
+  },
+  "setCompsNested": "Include nested compositions",
+  "@setCompsNested": {
+    "description": "Set compositions window: tick box that also changes the compositions used inside the chosen ones, all the way down."
+  },
+  "setCompsCount": "{count, plural, =1{1 composition} other{{count} compositions}}",
+  "@setCompsCount": {
+    "description": "Set compositions window, bottom line: how many compositions Apply will change.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "compSamplesTo": "to",
   "@compSamplesTo": {
@@ -20071,18 +20153,6 @@
   "@exportCaptionsEmbed": {
     "description": "Export dialog, Captions row: the captions are left out of the picture and carried inside the video file as subtitles that can be switched on and off."
   },
-  "exportDiskCache": "Disk cache",
-  "@exportDiskCache": {
-    "description": "Export dialog, Composition group: whether the export reads frames already banked on disk."
-  },
-  "exportDiskCacheOff": "Off",
-  "@exportDiskCacheOff": {
-    "description": "Export dialog, Disk cache list: neither read nor written, which is what an export wants — a single pass would evict the frames you are working with."
-  },
-  "exportDiskCacheReadOnly": "Read only",
-  "@exportDiskCacheReadOnly": {
-    "description": "Export dialog, Disk cache list: read frames already banked, but bank nothing new."
-  },
   "exportColourDepth": "Colour depth",
   "@exportColourDepth": {
     "description": "Export dialog, Composition group: how many bits each colour channel of the written file carries. The same setting as the Picture group's Depth row."
@@ -20205,7 +20275,7 @@
   "@exportColourSpace": {
     "description": "Export dialog, Colour section: the space the file is written in — the export's final transform."
   },
-  "exportColourSpaceSrgb": "sRGB / Rec.709",
+  "exportColourSpaceSrgb": "sRGB / Rec. 709",
   "@exportColourSpaceSrgb": {
     "description": "Export dialog, Colour space list: the built-in transform, which is the same display encode the Viewer shows. Both standard names stay as they are."
   },
@@ -20465,6 +20535,10 @@
   "mixerLimiter": "Limiter",
   "@mixerLimiter": {
     "description": "Tooltip on the Master strip's LIM lamp while it is unlit: the safety limiter that stops the mix exceeding full scale."
+  },
+  "mixerLimiterLamp": "LIM",
+  "@mixerLimiterLamp": {
+    "description": "Mixer: the lamp on the Master strip that lights while the limiter holds the sound down. Short for limiter; there is room for about four letters."
   },
   "mixerLimiterClipped": "Limiter held",
   "@mixerLimiterClipped": {
@@ -20842,7 +20916,7 @@
       }
     }
   },
-  "graphKeyHint": "f{frame} · {value} · {inPct} / {outPct} %",
+  "graphKeyHint": "F{frame} · {value} · {inPct} / {outPct} %",
   "@graphKeyHint": {
     "description": "Graph editor: the small readout pill beside the one selected keyframe, saying which frame it sits on, the value it holds, and the influence of its incoming and outgoing eases in per cent. Very small mono type; the middle dots separate the parts.",
     "placeholders": {
@@ -21428,6 +21502,10 @@
   "@settingsQuantiseSound": {
     "description": "Settings window, Timeline page: the name of one setting. On, a sound clip dragged in the Cut or Audio timeline lands on a whole frame. Off, it goes where the pointer puts it, between frames. On by default."
   },
+  "settingsWheelLoopsTabs": "Scroll wheel loops through tabs",
+  "@settingsWheelLoopsTabs": {
+    "description": "A setting: the scroll wheel over a row of panel or composition tabs goes from the last tab to the first and back, rather than stopping at the ends."
+  },
   "settingsMarkerLines": "Marker lines",
   "@settingsMarkerLines": {
     "description": "Settings window, Appearance page, Panels group: the name of one setting - whether each composition marker draws a thin line down through the rows of the Timeline, the Cut timeline and the Audio timeline. On by default."
@@ -21921,6 +21999,10 @@
   "@badgePluginFailed": {
     "description": "Calm badge at the top of an effect's card in the Effect controls panel, when an OFX plugin crashed, hung or refused. The layer still composites, showing the picture unchanged. The plugin's own words about what went wrong appear beneath it."
   },
+  "badgeAudioPluginFailed": "This plugin did not process this sound",
+  "@badgeAudioPluginFailed": {
+    "description": "Calm badge at the top of an effect's card in the Effect controls panel, when an audio plugin crashed, hung or refused. The sound goes through unchanged. The plugin's own words about what went wrong appear beneath it."
+  },
   "badgePluginDisabled": "This plugin is switched off",
   "@badgePluginDisabled": {
     "description": "Calm badge at the top of an effect's card in the Effect controls panel, when the user has switched the OFX plugin off in the Effects & presets panel. The effect renders as if it were not there."
@@ -21965,6 +22047,10 @@
   "badgeLfxStruckOff": "This effect is switched off until Lumit restarts",
   "@badgeLfxStruckOff": {
     "description": "Calm badge at the top of an effect's card in the Effect controls panel, for an extension's shader effect that was running when the graphics card stopped responding twice. Lumit switched it off for the rest of this run; the layer still composites, showing the picture unchanged."
+  },
+  "badgeFileUnusable": "This file is missing or can’t be used",
+  "@badgeFileUnusable": {
+    "description": "Calm badge at the top of a LUT or OCIO file transform effect's card in the Effect controls panel, when its file is missing, cannot be read or is not a kind the effect can use, such as a 1D LUT. The layer still composites, showing the picture unchanged. The file's path appears beneath it."
   },
   "badgeShaderFailed": "This shader did not compile",
   "@badgeShaderFailed": {
@@ -23426,6 +23512,22 @@
   "groupDuplicateRefused": "The group could not be duplicated.",
   "@groupDuplicateRefused": {
     "description": "Notice after a group copy fails"
+  },
+  "actionNeedsPinLayer": "Pick a Pin layer and analyse the shot first.",
+  "@actionNeedsPinLayer": {
+    "description": "Notice when Create corner pin or Create transform keys on Planar track is pressed and nothing can be made, because the Pin layer row is empty or the shot has not been analysed."
+  },
+  "actionNotStarted": "Couldn’t start. Another analysis may be running, or the file can’t be read.",
+  "@actionNotStarted": {
+    "description": "Notice when Analyse, Propagate, Bake or Learn on an effect is pressed and the engine refuses, because one analysis is already running or the layer's media cannot be read."
+  },
+  "rotationOrderNeedsNumbers": "An expression drives a rotation, so the order can’t change.",
+  "@rotationOrderNeedsNumbers": {
+    "description": "Notice when 'Rotate X, then Y, then Z' is chosen while an expression works out one of the layer's rotations."
+  },
+  "controlsFull": "A template can hold 256 controls.",
+  "@controlsFull": {
+    "description": "Notice when Add to controls is chosen on a graphics template that already has as many controls as one can hold."
   },
   "layerIsLocked": "The layer is locked. Unlock it first.",
   "@layerIsLocked": {
@@ -25351,7 +25453,7 @@
   "@tourNext": {
     "description": "Guided tour: button on a step's card that moves to the step after. One word."
   },
-  "tourProjectBody": "Everything in the project is listed here. Import footage with the button at the bottom, double-clicking, or drop files onto the panel.",
+  "tourProjectBody": "Everything in the project is listed here. Import footage with the button at the bottom, by double-clicking, or by dropping files onto the panel.",
   "@tourProjectBody": {
     "description": "Guided tour: the card beside the Project panel. Two sentences at most."
   },
@@ -25363,7 +25465,7 @@
   "@tourToolsTitle": {
     "description": "Guided tour: title of the card beside the tool bar."
   },
-  "tourToolsBody": "Click a tool to pick it. A tool with a mark in its corner has more behind it. Accessed by right-clicking or holding the button.",
+  "tourToolsBody": "Click a tool to pick it. A tool with a mark in its corner has more behind it. Right-click or hold the button to see them.",
   "@tourToolsBody": {
     "description": "Guided tour: the card beside the tool bar. The mark is the small triangle in a tool button's corner. Two sentences at most."
   },
@@ -26601,7 +26703,7 @@
       }
     }
   },
-  "extensionCanPanel": "Show its own panel, and a line at the bottom of the window",
+  "extensionCanPanel": "Show its own panel, and a line at the top of the window",
   "@extensionCanPanel": {
     "description": "Last line of the It can list in the extension install question, shown for every extension."
   },
@@ -26751,6 +26853,10 @@
   "settingsExtensionsMachineFolder": "Machine-wide folder",
   "@settingsExtensionsMachineFolder": {
     "description": "Row title in the Extension folders section of Settings: the folder shared by every account on this computer, where an extension's own installer may put it. Its path is shown underneath."
+  },
+  "settingsExtensionsFolderNotAdded": "Couldn't add that folder. It may be in the list already.",
+  "@settingsExtensionsFolderNotAdded": {
+    "description": "Error notice in Settings when a folder chosen under Add a folder could not be added to the extension folders."
   },
   "settingsExtensionsAddFolder": "Add a folder",
   "@settingsExtensionsAddFolder": {
@@ -27291,6 +27397,15 @@
     "placeholders": {
       "name": {
         "type": "String"
+      }
+    }
+  },
+  "libraryNotAdded": "{n, plural, =1{1 file couldn't be added} other{{n} files couldn't be added}}",
+  "@libraryNotAdded": {
+    "description": "Error notice after files are added to the library, when some could not be read or are not a kind the library holds: how many.",
+    "placeholders": {
+      "n": {
+        "type": "int"
       }
     }
   },
@@ -30909,7 +31024,7 @@
   },
   "liveDrivenBy": "{name} is driving Lumit",
   "@liveDrivenBy": {
-    "description": "Bottom strip, while another program is connected and can edit the open project. {name} is the name the program gives itself.",
+    "description": "Status line at the top, while another program is connected and can edit the open project. {name} is the name the program gives itself.",
     "placeholders": {
       "name": {
         "type": "String"
@@ -30918,15 +31033,15 @@
   },
   "liveDrivenByProgram": "A program is driving Lumit",
   "@liveDrivenByProgram": {
-    "description": "Bottom strip, while another program is connected and can edit the open project, and it has not given its name."
+    "description": "Status line at the top, while another program is connected and can edit the open project, and it has not given its name."
   },
   "liveDisconnect": "Disconnect",
   "@liveDisconnect": {
-    "description": "Button on the bottom strip beside liveDrivenBy. Cuts the connected program off."
+    "description": "Button on the status line beside liveDrivenBy. Cuts the connected program off."
   },
   "liveCouldNotStart": "Other programs could not be let in",
   "@liveCouldNotStart": {
-    "description": "Bottom-strip notice when turning on settingsLiveEndpoint failed."
+    "description": "Status line notice when turning on settingsLiveEndpoint failed."
   },
   "liveScript": "a script",
   "@liveScript": {
@@ -35585,6 +35700,10 @@
   "@gradeLutExported": {
     "description": "Notice when the shot's grade has been written as a LUT."
   },
+  "gradeNothingToRead": "There was no picture to read",
+  "@gradeNothingToRead": {
+    "description": "Notice when Auto balance, Match to or Match chart could not work out a grade, because the shot has no picture at that frame. Nothing was changed."
+  },
   "gradeLutFailed": "The LUT could not be written",
   "@gradeLutFailed": {
     "description": "Notice when writing the LUT failed, for instance a folder that will not take the file."
@@ -36430,7 +36549,7 @@
   },
   "textAnimatorAdvanced": "Advanced",
   "@textAnimatorAdvanced": {
-    "description": "Twirl over a selector's less used rows: Based on, Mode, Shape, the eases, Units and Randomize order."
+    "description": "Twirl over a selector's less used rows: Based on, Mode, Shape, the eases, Units and Randomise order."
   },
   "textAnimatorModeIntersect": "Intersect",
   "@textAnimatorModeIntersect": {
@@ -36468,7 +36587,7 @@
   "@textAnimatorUnitsIndex": {
     "description": "Option in a Range selector's Units: letters (or words, or lines) counted from 0."
   },
-  "textAnimatorRandomize": "Randomize order",
+  "textAnimatorRandomize": "Randomise order",
   "@textAnimatorRandomize": {
     "description": "Row label of a checkbox: a Range selector reaches the letters in an order of their own for each Seed."
   },
@@ -39328,6 +39447,26 @@
   "@fxNatural": {
     "description": "Effect controls — a slider on Vignette's Lens model: how much of a lens's natural falloff towards the edges to apply."
   },
+  "flareGroupCinema": "Cinema",
+  "@flareGroupCinema": {
+    "description": "Flare window: a group of built-in flares, those of anamorphic and cinema lenses."
+  },
+  "flareGroupSciFi": "Sci-fi",
+  "@flareGroupSciFi": {
+    "description": "Flare window: a group of built-in flares, those of science fiction films."
+  },
+  "flareGroupStage": "Stage",
+  "@flareGroupStage": {
+    "description": "Flare window: a group of built-in flares, those of stage lights."
+  },
+  "flareGroupSun": "Sun",
+  "@flareGroupSun": {
+    "description": "Flare window: a group of built-in flares, those of the sun."
+  },
+  "flareGroupSubtle": "Subtle",
+  "@flareGroupSubtle": {
+    "description": "Flare window: a group of built-in flares, the faint ones."
+  },
   "fxClipRadius": "Clip radius",
   "@fxClipRadius": {
     "description": "Effect controls — a slider on Vignette's Lens model: how far out the lens barrel starts to cut off light; about 0.9 reaches the corners."
@@ -42026,5 +42165,41 @@
   "fxUpperBound": "Upper bound",
   "@fxUpperBound": {
     "description": "Effect controls — a slider on TV signal's pixel sort, in percent: cells above it stay out of the runs"
+  },
+  "fxKaleidoscope": "Kaleidoscope",
+  "@fxKaleidoscope": {
+    "description": "Effect name in the Add effect menu: a slice of the picture turned and mirrored round a centre."
+  },
+  "fxSliceAngle": "Slice angle",
+  "@fxSliceAngle": {
+    "description": "Effect controls: a dial on Kaleidoscope, which way round the centre the slice of the picture is taken from."
+  },
+  "fxGlowFrom": "Glow from",
+  "@fxGlowFrom": {
+    "description": "Effect controls: a menu on Glow, what in the picture gives off light."
+  },
+  "fxBrightAreas": "Bright areas",
+  "@fxBrightAreas": {
+    "description": "Effect controls: a Glow from choice on Glow, anything brighter than the Threshold glows."
+  },
+  "fxEdgeGlow": "Edge glow",
+  "@fxEdgeGlow": {
+    "description": "Effect presets: a Glow look where the outlines in the picture glow."
+  },
+  "fxColourTrails": "Colour trails",
+  "@fxColourTrails": {
+    "description": "Effect presets: an Echo look where red, green and blue come from different moments, so movement leaves coloured trails."
+  },
+  "fxFloorReflection": "Floor reflection",
+  "@fxFloorReflection": {
+    "description": "Effect presets: a Mirror look, the picture reflected below itself and fading away."
+  },
+  "fxPullIntoFocus": "Pull into focus",
+  "@fxPullIntoFocus": {
+    "description": "Effect presets: a Depth of field pro move from out of focus to sharp."
+  },
+  "fxPullOutOfFocus": "Pull out of focus",
+  "@fxPullOutOfFocus": {
+    "description": "Effect presets: a Depth of field pro move from sharp to out of focus."
   }
 }

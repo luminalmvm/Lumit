@@ -41,9 +41,11 @@ pub mod generate;
 pub mod grade_fx;
 pub mod grid_lines;
 pub mod ground;
+mod headroom;
 pub mod hologram;
 pub mod holographic_foil;
 pub mod jolt;
+pub mod kaleidoscope;
 pub mod kept;
 pub mod lens_aberrations;
 pub mod lens_blur;
@@ -87,6 +89,7 @@ pub mod phys_trace;
 mod pixel_sort;
 pub mod points_draw;
 pub mod points_field;
+mod premultiplied;
 mod sampled;
 pub mod shatter_burst;
 pub mod slices;
@@ -106,6 +109,10 @@ pub mod utility;
 pub mod vignette;
 pub mod volumetric;
 mod warm;
+pub mod words;
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod words_tests;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -119,6 +126,9 @@ mod denoise_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod held_tests;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod kaleidoscope_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod lens_aberrations_tests;
@@ -386,14 +396,16 @@ pub struct FxEngine {
     glow_combine: EffectPipeline,
     block_glitch: EffectPipeline,
     scanlines: EffectPipeline,
-    echo_accumulate: EffectPipeline,
+    echo: EffectPipeline,
+    echo_layout: wgpu::BindGroupLayout,
     /// Accumulation motion blur's per-pixel shutter (docs/08 §3.26):
     /// one dispatch per sub-frame render, folding it into the
     /// average at a weight the Matte decides. On the shared fx layout,
     /// because it is the ordinary shape — two pictures in, one out, and
     /// a matte.
     accum_shutter: EffectPipeline,
-    echo_mix: EffectPipeline,
+    time_loop: EffectPipeline,
+    kaleidoscope: EffectPipeline,
     motion_blur: EffectPipeline,
     /// The dominant-motion tile reduction Motion blur runs first
     /// (docs/impl/optical-flow.md §4.5 item 3): one thread per tile, reducing
@@ -455,12 +467,11 @@ pub struct FxEngine {
     lens_dirt: lens_dirt::LazyLensDirt,
     lens_scatter: lens_scatter::LazyLensScatter,
     lens_warp: lens_warp::LazyLensWarp,
-    /// Holographic foil, built the first time one is drawn.
     holographic_foil: holographic_foil::LazyHolographicFoil,
     shatter_burst: EffectPipeline,
     tv_signal: tv_signal::LazyTvSignal,
     minimax: minimax::LazyMinimax,
-    /// Hologram, built the first time one is drawn.
+    headroom: Option<std::sync::Arc<FxEngine>>,
     hologram: hologram::LazyHologram,
     film: film::LazyFilm,
     grade: grade_fx::LazyGrade,
@@ -477,14 +488,12 @@ pub struct FxEngine {
     /// flooding. Its three passes share one layout of their own.
     points_field: OnFirstUse<points_field::PointsFieldPipelines>,
     layout: wgpu::BindGroupLayout,
+    between_texels: wgpu::Sampler,
     /// The adjustment blend's own layout: three sampled inputs (below,
     /// processed, coverage) where every effect kernel takes two.
     adjust_layout: wgpu::BindGroupLayout,
-    /// Flow motion blur's own layout: three sampled inputs — the source (which
-    /// doubles as the unprocessed original for Mix, this being a single pass),
-    /// the dominant-motion tiles and the flow field. Also Datamosh's layout
-    /// (see [`Self::datamosh`]): its three sampled inputs (current, previous,
-    /// flow) fit the same shape.
+    /// Depth of field's layout: three sampled inputs (source, unprocessed
+    /// original, depth field), a storage output, a uniform and the matte.
     mb_layout: wgpu::BindGroupLayout,
     /// The tile reduction's layout (see [`Self::mb_tilemax`]): the flow field
     /// in (0), the rgba32float tile texture out (1), the uniform (2).
@@ -719,6 +728,10 @@ impl FxEngine {
                     resource: wgpu::BindingResource::TextureView(
                         &ctx.image_view(matte.unwrap_or(src)),
                     ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::Sampler(&self.between_texels),
                 },
             ],
         });

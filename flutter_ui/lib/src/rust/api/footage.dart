@@ -23,7 +23,7 @@ import 'streams.dart';
 import 'transcript.dart';
 part 'footage.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `attach_proxy`, `media_details`, `media_ref_at`, `project`, `resolve_in`, `resolve_path`, `resolve_source`, `source_at`, `source_path`, `stored_path`
+// These functions are ignored because they are not marked as `pub`: `attach_proxy`, `media_details`, `media_ref_at`, `project`, `resolve_in`, `resolve_path`, `resolve_source`, `snapshot`, `source_at`, `source_file`, `stored_path`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `id`, `new`, `project_id`
 
@@ -431,8 +431,7 @@ class FootageReference {
       );
 
   /// When the file was last changed, in seconds since 1970, for the Project
-  /// panel's Date column. `None` for a file that is not there, and for a
-  /// numbered run of stills, which is no one file.
+  /// panel's Date column. `None` for a file that is not there.
   Future<int?> modified() =>
       BridgeLib.instance.api.crateApiFootageFootageReferenceModified(
         that: this,
@@ -489,7 +488,26 @@ class FootageReference {
         that: this,
       );
 
-  void relink({required String path}) => BridgeLib.instance.api
+  /// Point this footage item at `path`, and fix every *other* missing item
+  /// that moved the same way — one undo step for the lot.
+  ///
+  /// The sibling sweep is the behaviour that makes relinking a moved project
+  /// bearable: footage almost always moves as a folder, so relinking one clip
+  /// by hand should not mean relinking forty. A sibling is only touched when it
+  /// currently fails to resolve *and* a file of its name exists beside the
+  /// picked one, so a healthy item is never repointed.
+  ///
+  /// It sweeps **two** ways, because footage is not usually one flat folder.
+  /// A clip that moved from `old/a/b/clip.mov` to `new/a/b/clip.mov` says
+  /// where the whole tree went — that is
+  /// [`lumit_project::path_mapping`], docs/10 §2's "relinking one file
+  /// automatically relinks siblings that resolve under the same path
+  /// mapping" — so every sibling under the old root is looked for at the same
+  /// place under the new one, subfolders and all. A sibling the mapping does
+  /// not cover (or a rename, which cannot generalise) falls back to the flat
+  /// look beside the picked file. Either way the file has to actually be
+  /// there.
+  Future<void> relink({required String path}) => BridgeLib.instance.api
       .crateApiFootageFootageReferenceRelink(that: this, path: path);
 
   /// Read the file again, for a run of stills that has grown since it was

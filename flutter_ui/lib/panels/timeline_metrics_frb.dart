@@ -452,7 +452,9 @@ class LayerRow {
   /// draws while it is shut (§12A.1). Empty while the layer is open: each
   /// property then draws its own on its own lane, and saying it twice would
   /// put a small diamond behind every large one.
-  final List<BridgeKeyframe> summaryKeys;
+  late final List<BridgeKeyframe> summaryKeys =
+      _summaryKeys?.call() ?? const [];
+  final List<BridgeKeyframe> Function()? _summaryKeys;
 
   final GroupHeader? groupHeader;
 
@@ -461,7 +463,7 @@ class LayerRow {
   List<LayerFoldRow> get drawnGroupRows =>
       (groupHeader?.folded ?? true) ? const [] : groupFoldRows;
 
-  const LayerRow({
+  LayerRow({
     required BridgeLayerEntry entry,
     required this.id,
     required this.open,
@@ -474,7 +476,7 @@ class LayerRow {
     this.placements = const {},
     this.shared = const {},
     required this.rowHeight,
-    this.summaryKeys = const [],
+    List<BridgeKeyframe> Function()? summaryKeys,
     required this.sequenceExtra,
     this.captions = false,
     this.hasAudio = false,
@@ -482,7 +484,8 @@ class LayerRow {
     this.groupHeader,
     this.groupFoldRows = const [],
     this.depth = 0,
-  }) : layerEntry = entry;
+  })  : layerEntry = entry,
+        _summaryKeys = summaryKeys;
 
   LayerRow.group({
     required GroupHeader header,
@@ -501,7 +504,7 @@ class LayerRow {
         shared = const {},
         open = false,
         foldRows = const [],
-        summaryKeys = const [],
+        _summaryKeys = null,
         sequenceExtra = null,
         captions = false,
         hasAudio = false,
@@ -735,9 +738,8 @@ List<LayerRow> layerRows({
       openClips: list.openClips,
       shared: list.shared,
       // Only for a shut layer: an open one shows the real thing.
-      summaryKeys: isOpen
-          ? const []
-          : layerKeys(
+      summaryKeys: isOpen ? null
+          : () => layerKeys(
               entry: entry,
               hasAudio: sounds,
             ),

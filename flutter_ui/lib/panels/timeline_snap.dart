@@ -33,6 +33,7 @@ import '../state/caption_tracks.dart';
 import 'timeline_clip_window.dart';
 import 'graph_maths.dart' show rationalSeconds;
 import 'timeline_beat_grid.dart';
+import 'timeline_extras_frb.dart' show ClockedAxis, TimelineAxis;
 
 /// What a snap landed on. The kind is for the *indicator* — a snap to a marker
 /// and a snap to the playhead are the same arithmetic and different news.
@@ -555,7 +556,15 @@ class _SnapTargets extends ListBase<SnapTarget> implements NearTargets {
 }
 
 class HeldSnapTargets extends ListBase<SnapTarget> implements NearTargets {
-  List<SnapTarget> held = const [];
+  List<SnapTarget> Function() _gather = () => const [];
+  List<SnapTarget>? _gathered;
+
+  set gather(List<SnapTarget> Function() gather) {
+    _gather = gather;
+    _gathered = null;
+  }
+
+  List<SnapTarget> get held => _gathered ??= _gather();
 
   @override
   Iterable<SnapTarget> where(bool Function(SnapTarget) test) =>
@@ -575,6 +584,37 @@ class HeldSnapTargets extends ListBase<SnapTarget> implements NearTargets {
 
   @override
   SnapTarget operator [](int index) => held[index];
+
+  @override
+  void operator []=(int index, SnapTarget value) =>
+      throw UnsupportedError('snap targets are read-only');
+}
+
+List<SnapTarget> onOwnClock(List<SnapTarget> targets, TimelineAxis axis) =>
+    axis is ClockedAxis ? _OwnTargets(targets, axis) : targets;
+
+class _OwnTargets extends ListBase<SnapTarget> {
+  _OwnTargets(this._targets, this._axis);
+
+  final List<SnapTarget> _targets;
+  final ClockedAxis _axis;
+
+  @override
+  int get length => _targets.length;
+
+  @override
+  set length(int _) => throw UnsupportedError('snap targets are read-only');
+
+  @override
+  SnapTarget operator [](int index) {
+    final target = _targets[index];
+    final run = _axis.run;
+    final shown = target.frame >= run.from && target.frame <= run.to;
+    return SnapTarget(
+        shown ? _axis.clock.ownAt(target.frame) : double.negativeInfinity,
+        target.kind,
+        minPerFrame: target.minPerFrame);
+  }
 
   @override
   void operator []=(int index, SnapTarget value) =>

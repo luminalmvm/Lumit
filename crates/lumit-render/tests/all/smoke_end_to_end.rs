@@ -183,13 +183,19 @@ fn a_stop_leaves_a_particle_fed_walk_right() {
     assert!(r.render_rgba(&doc, id, 50, 1.0).unwrap().0 == whole);
 }
 
+pub static BAKES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn a_baked_frame_is_the_walked_frame() {
+    let _alone = BAKES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (doc, id, layer, effect) = project(ColourDepth::Sixteen, 2);
     let Some(walked) = walked_alone(&doc, id, 44) else {
         lumit_gpu::no_adapter();
         return;
     };
+    let _alone = crate::BAKE_FOLDER.lock().unwrap_or_else(|e| e.into_inner());
     let folder = tempfile::tempdir().unwrap();
     lumit_render::sim::bake::set_root(Some(folder.path().to_path_buf()));
     let asked = lumit_render::sim::bake::press(Arc::clone(&doc), id, layer, effect);
@@ -249,4 +255,32 @@ fn a_grid_too_big_for_the_card_is_refused() {
     };
     assert!(draw(1024).is_err(), "never written without its smoke");
     assert!(draw(8 << 30).is_ok());
+}
+
+#[test]
+fn gas_hides_while_another_layer_is_soloed() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let (doc, id, fire, _) = project(ColourDepth::Sixteen, 1);
+    let mut lit = |solo_fire: Option<bool>| {
+        let mut doc = Document::clone(&doc);
+        let comp = doc.comp_mut(id).unwrap();
+        let mut other = base_layer(
+            "Other".into(),
+            LayerKind::Null,
+            comp.duration.0,
+            TransformGroup::default(),
+        );
+        other.switches.solo = solo_fire.is_some();
+        comp.layers.push(other);
+        let fire = comp.layers.iter_mut().find(|l| l.id == fire).unwrap();
+        fire.switches.solo = solo_fire == Some(true);
+        let shown = r.render_rgba(&Arc::new(doc), id, 12, 1.0).unwrap().0;
+        shown.chunks_exact(4).any(|p| p[0] > 60)
+    };
+    assert!(lit(None), "nothing soloed");
+    assert!(lit(Some(true)), "the fire soloed too");
+    assert!(!lit(Some(false)), "only the other layer soloed");
 }

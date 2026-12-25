@@ -19,13 +19,30 @@ impl EffectParam {
 
     #[must_use]
     pub fn seed_at(&self, lt: f64) -> Option<u32> {
-        let EffectValue::Seed(seed) = self.value else {
-            return None;
-        };
-        Some(
-            self.keyed_seed()
-                .map_or(seed, |keys| whole(keys.value_at(lt))),
-        )
+        match &self.value {
+            EffectValue::Seed(seed) => Some(
+                self.keyed_seed()
+                    .map_or(*seed, |keys| Self::whole_seed(keys.value_at(lt))),
+            ),
+            EffectValue::Float(number) => Some(Self::whole_seed(number.value_at(lt))),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub fn whole_seed(number: f64) -> u32 {
+        number.round() as u32
+    }
+
+    pub(crate) fn hold(&mut self, number: f64) {
+        match &mut self.value {
+            EffectValue::Float(property) => *property = Property::fixed(number),
+            EffectValue::Seed(seed) => {
+                *seed = Self::whole_seed(number);
+                self.seed_keys = None;
+            }
+            _ => {}
+        }
     }
 
     pub fn set_seed(&mut self, animation: Animation) -> bool {
@@ -38,7 +55,7 @@ impl EffectParam {
                 return true;
             }
             Animation::Static(v) => {
-                *seed = whole(v);
+                *seed = Self::whole_seed(v);
                 Vec::new()
             }
             Animation::Keyframed(keys) => keys,
@@ -47,12 +64,12 @@ impl EffectParam {
         let keys: Vec<_> = keys
             .into_iter()
             .map(|k| crate::anim::Keyframe {
-                value: f64::from(whole(k.value)),
+                value: f64::from(Self::whole_seed(k.value)),
                 ..k.to_hold()
             })
             .collect();
         if let Some(first) = keys.first() {
-            *seed = whole(first.value);
+            *seed = Self::whole_seed(first.value);
         }
         self.seed_keys = (!keys.is_empty()).then(|| Property {
             animation: Animation::Keyframed(keys),
@@ -67,8 +84,4 @@ impl EffectInstance {
     pub fn seed_at(&self, id: &str, lt: f64) -> Option<u32> {
         self.params.iter().find(|p| p.id == id)?.seed_at(lt)
     }
-}
-
-fn whole(v: f64) -> u32 {
-    v.round() as u32
 }

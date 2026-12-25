@@ -114,6 +114,10 @@ pub trait AudioHost: Send + Sync {
     /// The latency the plugin reports, in samples.
     fn latency(&self) -> u32;
 
+    fn wants_restart(&self) -> bool {
+        false
+    }
+
     /// The blob to write into the `.lum`. Never parsed, always round-tripped.
     ///
     /// # Errors
@@ -365,15 +369,6 @@ impl LocalHost {
         self.warning.as_deref()
     }
 
-    /// The three flags the plugin has raised since it was created.
-    ///
-    /// `restart` is how CLAP says "my latency changed"; AP3's chain worker acts
-    /// on it by re-activating and re-placing.
-    #[must_use]
-    pub fn wants_restart(&self) -> bool {
-        self.with(|running| running.instance.wants_restart())
-    }
-
     fn with<T>(&self, body: impl FnOnce(&mut Running) -> T) -> T {
         self.running.with(body)
     }
@@ -413,6 +408,10 @@ impl AudioHost for LocalHost {
 
     fn latency(&self) -> u32 {
         self.latency
+    }
+
+    fn wants_restart(&self) -> bool {
+        self.with(|running| running.instance.wants_restart(self.latency))
     }
 
     fn save(&self) -> Result<Vec<u8>, HostError> {
@@ -592,6 +591,10 @@ impl AudioHost for BrokerHost {
 
     fn latency(&self) -> u32 {
         self.latency
+    }
+
+    fn wants_restart(&self) -> bool {
+        self.broker.with(|broker|broker.wants_restart(self.instance))
     }
 
     fn save(&self) -> Result<Vec<u8>, HostError> {
@@ -840,6 +843,10 @@ impl AudioProcessor for HostedAudio {
 
     fn latency(&self) -> u32 {
         self.host.latency()
+    }
+
+    fn wants_reopen(&self) -> bool {
+        self.host.wants_restart()
     }
 
     fn place(&self, origin: i64, grid: Option<BeatGrid>) {

@@ -24,62 +24,66 @@ impl DocumentStore {
         &self,
         op: Op,
         was: Option<&Op>,
-        journal: parking_lot::MutexGuard<'_, Journal>,
+        mut journal: parking_lot::MutexGuard<'_, Journal>,
     ) -> Result<Arc<Document>, OpError> {
         let op=crate::finite::finite(op)?;
         if self.staging.take(&op) {
             return Ok(self.snapshot());
         }
-        let mut doc = Document::clone(&self.snapshot());
+        let mut arc = journal.spares.take(self.snapshot());
+        let doc = Arc::make_mut(&mut arc);
         let (op, inverse) = match was {
-            Some(_) => land(&mut doc, &op, was)?,
+            Some(_) => land(doc, &op, was)?,
             None => {
-                let inverse = apply(&mut doc, &op)?;
+                let inverse = apply(doc, &op)?;
                 (op, inverse)
             }
         };
-
-        Ok(self.publish(Arc::new(doc), op, inverse, journal))
+        if was.is_none() && journal.group.is_some() {
+            journal.spares.keep(&arc, &op);
+        }
+        Ok(self.publish(arc, op, inverse, journal))
     }
 
     fn publish(
         &self,
         arc: Arc<Document>,
-        op: Op,
+        mut op: Op,
         inverse: Op,
         mut journal: parking_lot::MutexGuard<'_, Journal>,
     ) -> Arc<Document> {
-        let observed = op.clone();
         let name = op.name().into();
         journal.moved_locally(&op, &inverse);
         let at = self.revision() + 1;
-        let entry = JournalEntry {
-            playhead: None,
-            op,
-            inverse,
-            name,
-            at,
-        };
-
-        let merge = follows_passage(journal.undo.last(), &entry);
-        match journal.group {
-            Some(ref mut held) => held.push(entry),
-            None if merge => {
-                if let Some(last) = journal.undo.last_mut() {
-                    last.op = entry.op;
-                    last.at = at;
+        if changes_nothing(&op, &inverse) {
+            journal.unrecorded = at;
+        } else {
+            let inverse = Packed::new(inverse, journal.latest());
+            let entry = JournalEntry {
+                playhead: None,
+                op: Packed::copy(&mut op, [&inverse]),
+                inverse, name, at,
+            };
+            let merge = follows_passage(journal.undo.last(), &entry);
+            match journal.group {
+                Some(ref mut held) => held.push(entry),
+                None if merge => {
+                    if let Some(last) = journal.undo.last_mut() {
+                        last.op = entry.op;
+                        last.at = at;
+                    }
                 }
+                None => journal.push_step(entry),
             }
-            None => Self::push_step(&mut journal, entry),
+            if journal.group.is_some() && journal.group_redo.is_none() {
+                journal.group_redo = Some(std::mem::take(&mut journal.redo));
+            }
+            journal.redo.clear();
         }
-        if journal.group.is_some() && journal.group_redo.is_none() {
-            journal.group_redo = Some(std::mem::take(&mut journal.redo));
-        }
-        journal.redo.clear();
         self.current.store(arc.clone());
         self.bump_revision();
         drop(journal);
-        self.notify(observed, true);
+        self.notify(op, true);
 
         arc
     }
@@ -159,7 +163,7 @@ fn follows_passage(previous: Option<&JournalEntry>, next: &JournalEntry) -> bool
     if last.at.checked_add(1) != Some(next.at) {
         return false;
     }
-    let Op::EditTranscript { item, edit } = &last.op else {
+    let Op::EditTranscript { item, edit } = last.op.bare() else {
         return false;
     };
     let TranscriptEdit::Set(Some(earlier)) = edit.as_ref() else {
@@ -168,7 +172,7 @@ fn follows_passage(previous: Option<&JournalEntry>, next: &JournalEntry) -> bool
     if !earlier.extra.contains_key("resume_sample") {
         return false;
     }
-    let Op::EditTranscript { item: id, edit } = &next.op else {
+    let Op::EditTranscript { item: id, edit } = next.op.bare() else {
         return false;
     };
     let TranscriptEdit::Set(Some(later)) = edit.as_ref() else {
@@ -177,5 +181,5 @@ fn follows_passage(previous: Option<&JournalEntry>, next: &JournalEntry) -> bool
     item == id
         && earlier.stream == later.stream
         && earlier.model == later.model
-        && matches!(&next.inverse,Op::EditTranscript{edit,..} if matches!(edit.as_ref(),TranscriptEdit::Set(Some(base)) if Arc::ptr_eq(earlier,base)))
+        && matches!(next.inverse.bare(),Op::EditTranscript{edit,..} if matches!(edit.as_ref(),TranscriptEdit::Set(Some(base)) if Arc::ptr_eq(earlier,base)))
 }

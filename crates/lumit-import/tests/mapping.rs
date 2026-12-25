@@ -811,6 +811,10 @@ fn a_motion_tile_is_measured_against_its_own_layer_not_the_composition() {
     assert_eq!((at("tile_width"), at("tile_height")), (2560.0, 1088.0));
     assert_eq!(at("output_width"), 3200.0);
     assert_eq!(at("output_height"), 1088.0);
+    assert!(matches!(
+        tile.param("horizontal_phase_shift"),
+        Some(EffectValue::Bool(true))
+    ));
 }
 
 #[test]
@@ -1042,6 +1046,54 @@ fn a_rectangle_comes_in_as_a_rectangle_with_its_keys() {
 }
 
 #[test]
+fn a_morphing_path_arrives_with_its_own_keys() {
+    let square =
+        |s: f64| serde_json::json!({ "vertices": [[0.0, 0.0], [s, 0.0], [s, s]], "closed": true });
+    let key = |t: f64, size: f64, out: &str| {
+        serde_json::json!({
+            "t": t, "v": square(size), "in_interp": "LINEAR", "out_interp": out,
+            "out_ease": [{ "speed": 0.0, "influence": 80.0 }]
+        })
+    };
+    let capture = serde_json::from_value(serde_json::json!({
+        "items": [{ "id": 1, "kind": "comp", "name": "Main" }],
+        "comps": [{
+            "id": 1, "name": "Main", "width": 640, "height": 360, "fps": 25.0, "duration": 8.0,
+            "layers": [{
+                "index": 1, "name": "Morph", "kind": "shape", "in_point": 0.0, "out_point": 8.0,
+                "properties": [{ "match_name": "ADBE Root Vectors Group", "group": [{
+                    "match_name": "ADBE Vector Group", "group": [
+                        { "match_name": "ADBE Vectors Group", "group": [
+                            { "match_name": "ADBE Vector Shape - Group", "group": [{
+                                "match_name": "ADBE Vector Shape",
+                                "keyframes": [key(0.0, 100.0, "BEZIER"), key(2.0, 200.0, "LINEAR"), key(3.0, 50.0, "LINEAR")]
+                            }] },
+                            { "match_name": "ADBE Vector Graphic - Fill", "group": [] }
+                        ] },
+                        { "match_name": "ADBE Vector Transform Group", "group": [
+                            { "match_name": "ADBE Vector Position", "value_type": "point", "value": [100.0, 50.0] },
+                            { "match_name": "ADBE Vector Scale", "value_type": "point", "value": [200.0, 200.0] }
+                        ] }
+                    ]
+                }] }]
+            }]
+        }]
+    }))
+    .expect("the capture parses");
+    let (doc, _) = map_capture(&capture);
+    let LayerKind::Shape { contents } = &layer(comp(&doc, "Main"), "Morph").kind else {
+        panic!("a shape layer");
+    };
+    let art = lumit_core::shape::modifier::items(contents)[0];
+    let times: Vec<f64> = art.path_keys.iter().map(|k| k.time.to_f64()).collect();
+    assert_eq!(times, [0.0, 2.0, 3.0]);
+    let corner = |t: f64| art.path_at(t).vertices[1].pos.0;
+    assert!((corner(0.0) - 300.0).abs() < 1e-9 && (corner(2.0) - 500.0).abs() < 1e-9);
+    assert!((corner(2.5) - 350.0).abs() < 1e-9, "{}", corner(2.5));
+    assert!(corner(0.4) < 330.0, "the ease is kept: {}", corner(0.4));
+}
+
+#[test]
 fn an_eased_position_keeps_to_its_path_and_feather_keeps_its_keys() {
     let capture: lumit_import::capture::Capture = serde_json::from_value(serde_json::json!({
         "items": [{ "id": 1, "kind": "comp", "name": "Main" }],
@@ -1093,6 +1145,139 @@ fn an_eased_position_keeps_to_its_path_and_feather_keeps_its_keys() {
 }
 
 #[test]
+fn a_run_of_roving_keys_is_eased_once() {
+    let key = |t: f64, x: f64, side: (&str, &str), roving: bool| {
+        serde_json::json!({
+            "t": t, "v": [x, 0.0, 0.0], "in_interp": side.0, "out_interp": side.1, "roving": roving,
+            "in_ease": [{ "speed": 0.0, "influence": 80.0 }], "out_ease": [{ "speed": 0.0, "influence": 80.0 }]
+        })
+    };
+    let one = |index: u32, name: &str, keys: serde_json::Value| {
+        serde_json::json!({
+            "index": index, "name": name, "kind": "null", "in_point": 0.0, "out_point": 2.0,
+            "properties": [{ "match_name": "ADBE Transform Group", "group": [
+                { "match_name": "ADBE Position", "dimensions": 3, "keyframes": keys }
+            ] }]
+        })
+    };
+    let ends = |roving: Option<serde_json::Value>| {
+        let mut keys = vec![key(0.0, 0.0, ("LINEAR", "BEZIER"), false)];
+        keys.extend(roving);
+        keys.push(key(2.0, 400.0, ("LINEAR", "LINEAR"), false));
+        serde_json::Value::Array(keys)
+    };
+    let main = |layers: serde_json::Value| {
+        let capture = serde_json::from_value(serde_json::json!({
+            "items": [{ "id": 1, "kind": "comp", "name": "Main" }],
+            "comps": [{ "id": 1, "name": "Main", "width": 640, "height": 360, "fps": 25.0, "duration": 2.0, "layers": layers }]
+        }));
+        map_capture(&capture.expect("the capture parses")).0
+    };
+    let x = |doc: &Document, name: &str, t: f64| {
+        layer(comp(doc, "Main"), name)
+            .transform
+            .position_x
+            .value_at(t)
+    };
+    let doc = main(serde_json::json!([one(1, "Whole", ends(None))]));
+    let middle = x(&doc, "Whole", 1.2);
+    assert!(
+        x(&doc, "Whole", 0.4) < 20.0,
+        "a straight end reaches a sixth of the way"
+    );
+    let doc = main(serde_json::json!([
+        one(1, "Whole", ends(None)),
+        one(
+            2,
+            "Roving",
+            ends(Some(key(1.2, middle, ("BEZIER", "BEZIER"), true)))
+        )
+    ]));
+    for t in [0.2, 0.7, 1.0, 1.2, 1.5, 1.9] {
+        assert!(
+            (x(&doc, "Whole", t) - x(&doc, "Roving", t)).abs() < 0.01,
+            "at {t}"
+        );
+    }
+}
+
+#[test]
+fn stretched_and_reversed_layers_play_the_same_animation() {
+    let one = |index: u32, name: &str, stretch: f64, start: f64| {
+        let ease = |speed: f64| serde_json::json!([{ "speed": speed, "influence": 60.0 }]);
+        let key = |t: f64, v: serde_json::Value, side: (&str, &str), speed: (f64, f64)| {
+            serde_json::json!({
+                "t": start + t * stretch / 100.0, "v": v,
+                "in_interp": side.0, "out_interp": side.1,
+                "in_ease": ease(speed.0), "out_ease": ease(speed.1)
+            })
+        };
+        let square = |s: f64| serde_json::json!({ "vertices": [[0.0, 0.0], [s, 0.0], [s, s]], "closed": true });
+        let keys = |values: [serde_json::Value; 3], speeds: [f64; 3]| {
+            let [a, b, c] = values;
+            serde_json::json!([
+                key(0.0, a, ("LINEAR", "BEZIER"), (0.0, speeds[0])),
+                key(1.0, b, ("BEZIER", "HOLD"), (speeds[1], 0.0)),
+                key(2.0, c, ("LINEAR", "LINEAR"), (0.0, speeds[2]))
+            ])
+        };
+        serde_json::json!({
+            "index": index, "name": name, "kind": "null", "stretch": stretch,
+            "in_point": start, "out_point": start + 3.0 * stretch / 100.0, "start_time": start,
+            "properties": [
+                { "match_name": "ADBE Transform Group", "group": [
+                    { "match_name": "ADBE Rotate Z", "keyframes": keys([0.0.into(), 90.0.into(), 40.0.into()], [200.0, 30.0, 0.0]) },
+                    { "match_name": "ADBE Position", "dimensions": 3, "keyframes": keys(
+                        [serde_json::json!([0.0, 0.0, 0.0]), serde_json::json!([300.0, 400.0, 0.0]), serde_json::json!([9.0, 9.0, 0.0])], [900.0, 100.0, 0.0]) },
+                    { "match_name": "ADBE Orientation", "keyframes": keys(
+                        [serde_json::json!([0.0, 0.0, 10.0]), serde_json::json!([0.0, 0.0, 50.0]), serde_json::json!([0.0, 0.0, 70.0])], [2.0, 0.5, 0.0]) }
+                ] },
+                { "match_name": "ADBE Mask Parade", "group": [{ "match_name": "ADBE Mask Atom", "mask": { "mode": "ADD" }, "group": [
+                    { "match_name": "ADBE Mask Shape", "keyframes": keys([square(100.0), square(200.0), square(50.0)], [2.0, 0.5, 0.0]) }
+                ] }] }
+            ]
+        })
+    };
+    let capture = serde_json::from_value(serde_json::json!({
+        "items": [{ "id": 1, "kind": "comp", "name": "Main" }],
+        "comps": [{
+            "id": 1, "name": "Main", "width": 640, "height": 360, "fps": 25.0, "duration": 8.0,
+            "layers": [one(1, "Plain", 100.0, 0.0), one(2, "Slow", 200.0, 1.0), one(3, "Back", -100.0, 5.0)]
+        }]
+    }))
+    .expect("the capture parses");
+    let (doc, _) = map_capture(&capture);
+    let at = |name: &str, t: f64| {
+        let layer = layer(comp(&doc, "Main"), name);
+        let turned = &layer.transform;
+        let path = layer.masks[0].path_at(t);
+        [
+            turned.rotation.value_at(t),
+            turned.position_x.value_at(t),
+            turned.position_y.value_at(t),
+            turned.orientation[2].value_at(t),
+            path.vertices[1].pos.0 - path.vertices[0].pos.0,
+        ]
+    };
+    for t in [0.1, 0.3, 0.5, 0.8, 1.2, 1.7] {
+        let plain = at("Plain", t);
+        for (name, other) in [("Slow", at("Slow", t * 2.0)), ("Back", at("Back", -t))] {
+            for (a, b) in plain.iter().zip(other) {
+                assert!(
+                    (a - b).abs() < 1e-3,
+                    "{name} at {t}: {plain:?} and {other:?}"
+                );
+            }
+        }
+    }
+    let [turn, .., tilt, size] = at("Plain", 0.1);
+    assert!(
+        turn > 12.0 && tilt > 15.0 && size > 112.0,
+        "{turn} {tilt} {size}"
+    );
+}
+
+#[test]
 fn shapes_keep_their_holes_dashes_roundness_and_last_key() {
     let node = |name: &str, value: serde_json::Value| serde_json::json!({ "match_name": name, "value": value });
     let group = |name: &str, group: serde_json::Value| serde_json::json!({ "match_name": name, "group": group });
@@ -1107,6 +1292,18 @@ fn shapes_keep_their_holes_dashes_roundness_and_last_key() {
         )
     };
     let fill = group("ADBE Vector Graphic - Fill", serde_json::json!([]));
+    let trim = |end: f64| {
+        group(
+            "ADBE Vector Filter - Trim",
+            serde_json::json!([node("ADBE Vector Trim End", end.into())]),
+        )
+    };
+    let merge = |mode: f64| {
+        group(
+            "ADBE Vector Filter - Merge",
+            serde_json::json!([node("ADBE Vector Merge Type", mode.into())]),
+        )
+    };
     let roots = [
         serde_json::json!([ellipse(50.0, 3.0), ellipse(100.0, 1.0), fill]),
         serde_json::json!([
@@ -1147,6 +1344,29 @@ fn shapes_keep_their_holes_dashes_roundness_and_last_key() {
                 ])
             )
         ]),
+        serde_json::json!([
+            ellipse(50.0, 1.0),
+            ellipse(100.0, 1.0),
+            group(
+                "ADBE Vector Graphic - Fill",
+                serde_json::json!([node("ADBE Vector Fill Opacity", 50.0.into())])
+            )
+        ]),
+        serde_json::json!([ellipse(100.0, 1.0), fill, trim(40.0), trim(50.0)]),
+        serde_json::json!([
+            ellipse(50.0, 3.0),
+            ellipse(100.0, 1.0),
+            merge(1.0),
+            merge(4.0),
+            fill
+        ]),
+        serde_json::json!([
+            ellipse(100.0, 1.0),
+            ellipse(50.0, 1.0),
+            merge(3.0),
+            merge(4.0),
+            fill
+        ]),
     ];
     let layers: Vec<serde_json::Value> = roots
         .iter()
@@ -1179,12 +1399,32 @@ fn shapes_keep_their_holes_dashes_roundness_and_last_key() {
         [0, 2],
         "the small one is cut from the large one"
     );
+    for merged in ["6", "7"] {
+        let modes = art(merged).iter().map(|i| i.combine).collect::<Vec<_>>();
+        assert_eq!(modes, [0, 2], "merged {merged} keeps its hole");
+    }
+    let faded = art("4");
+    assert_eq!(faded.iter().map(|i| i.combine).collect::<Vec<_>>(), [0, 1]);
+    let LayerKind::Shape { contents } = &layer(comp(&doc, "Main"), "5").kind else {
+        panic!("a shape layer");
+    };
+    let ends: Vec<f64> = contents
+        .iter()
+        .filter_map(|entry| match entry {
+            ShapeEntry::Modifier(m) => match &m.kind {
+                ModifierKind::Trim(trim) => Some(trim.end.value_at(0.0)),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ends, [40.0, 50.0]);
     let star = &art("1")[0];
     assert_eq!(star.dashes.len(), 2);
     assert!(star.dashes.iter().all(|d| d.value_at(0.0) == 20.0));
     let reach = star.path.vertices[0].tan_out.0;
     assert!(
-        (reach - std::f64::consts::TAU * 100.0 / 20.0).abs() < 1e-9,
+        (reach - 55.228_474_98 * (std::f64::consts::PI / 5.0).sin()).abs() < 1e-9,
         "{reach}"
     );
     let grown = &art("2")[0];

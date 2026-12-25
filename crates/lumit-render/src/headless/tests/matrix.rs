@@ -466,6 +466,93 @@ fn an_adjustment_layer_reads_the_depth_of_the_3d_layers_below() {
     );
 }
 
+#[test]
+fn depth_of_field_on_the_part_that_is_seen_is_the_same_picture() {
+    use crate::realise::dof::CUTS;
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let mut doc = Document::new();
+    let tile = push_comp(&mut doc, "Tile", 900, 600);
+    for i in 0..24u32 {
+        let id = Uuid::now_v7();
+        let shade = |n: u32| f32::from(((i * 7 + n * 5) % 11) as u8) / 10.0;
+        doc.items.push(ProjectItem::Solid(SolidDef {
+            id,
+            name: "Square".into(),
+            colour: LinearColour([shade(1), shade(2), shade(3), 1.0]),
+            width: 90,
+            height: 110,
+            extra: serde_json::Map::new(),
+        }));
+        let mut square = matrix_layer("Square", LayerKind::Solid { def: id }, 90, 110);
+        square.transform.position_x = Property::fixed(f64::from(i % 6) * 150.0 + 70.0);
+        square.transform.position_y = Property::fixed(f64::from(i / 6) * 150.0 + 70.0);
+        doc.comp_mut(tile).unwrap().layers.push(square);
+    }
+    let comp_id = push_comp(&mut doc, "Scene", 256, 144);
+    let mut options = lumit_core::camera_options::CameraOptions::fresh(200.0, (128.0, 72.0, 0.0));
+    (options.depth_of_field, options.aperture) = (true, Property::fixed(300.0));
+    let kind = LayerKind::Camera {
+        zoom: Property::fixed(200.0),
+        solve_link: None,
+        correction_base: None,
+        options: Box::new(options),
+    };
+    let mut camera = matrix_layer("Camera", kind, 256, 144);
+    camera.transform.position_z = Property::fixed(-200.0);
+    doc.comp_mut(comp_id).unwrap().layers.push(camera);
+    let at = |z: f64, tilt: (f64, f64)| {
+        let mut l = matrix_layer("Tile", LayerKind::Precomp { comp: tile }, 900, 600);
+        l.switches.three_d = true;
+        l.transform.position_x = Property::fixed(150.0);
+        l.transform.position_y = Property::fixed(60.0);
+        l.transform.position_z = Property::fixed(z);
+        l.transform.rotation_x = Property::fixed(tilt.0);
+        l.transform.rotation_y = Property::fixed(tilt.1);
+        l
+    };
+    let mut masked = at(60.0, (10.0, 10.0));
+    let hole = lumit_core::mask::Mask::ellipse(450.0, 300.0, 120.0, 90.0);
+    masked.masks.push(hole);
+    let turned = |by: f64| {
+        let mut wall = at(120.0, (0.0, by));
+        wall.transform.position_x = Property::fixed(0.0);
+        wall.transform.scale_y = Property::fixed(300.0);
+        vec![wall]
+    };
+    let cases = [
+        ("turned", turned(30.0), 1.0, true),
+        ("turned the other way", turned(-30.0), 1.0, true),
+        ("large", vec![at(60.0, (0.0, 0.0))], 1.0, true),
+        ("past the eye", vec![at(0.0, (-80.0, 0.0))], 1.0, false),
+        ("masked", vec![masked], 1.0, true),
+        (
+            "crossing",
+            vec![at(60.0, (0.0, 9.0)), at(60.0, (0.0, -9.0))],
+            1.0,
+            true,
+        ),
+        ("half", vec![at(60.0, (12.0, 0.0))], 0.5, true),
+    ];
+    for (name, layers, scale, cuts) in cases {
+        let mut doc = doc.clone();
+        doc.comp_mut(comp_id).unwrap().layers.extend(layers);
+        let doc = Arc::new(doc);
+        let mut frame = |cut| {
+            CUTS.set((cut, 0));
+            let (rgba, ..) = r.render_rgba(&doc, comp_id, 0, scale).expect("a frame");
+            assert_eq!(CUTS.get().1 > 0, cuts, "{name}, cut {cut}");
+            rgba
+        };
+        let (whole, cut) = (frame(false), frame(true));
+        CUTS.set((true, 0));
+        assert!(whole.iter().any(|v| (40..220).contains(v)), "{name}");
+        assert!(whole == cut, "{name}");
+    }
+}
+
 /// **Depth of field reaches the picture** (docs/impl/camera.md §5).
 ///
 /// One comp, one camera focused on its own zoom, and the same nested tile
@@ -647,6 +734,18 @@ fn depth_of_field_softens_the_layer_off_the_focus_plane() {
     collapsed.switches.three_d = true;
     collapsed.switches.collapse = true;
     nested_doc.comp_mut(comp_id).unwrap().layers.push(collapsed);
+    let mut beside = bare_doc.clone();
+    let mut off_frame = bare.clone();
+    off_frame.transform.position_x = Property::fixed(232.0);
+    beside.comp_mut(comp_id).unwrap().layers.push(off_frame);
+    let (lin, w, _) = r
+        .render_preview_linear(&Arc::new(beside), comp_id, 0, Quality::default())
+        .expect("a frame");
+    let spill = f64::from(lin[((ch / 2 * w + w - 1) * 4 + 3) as usize]);
+    assert!(
+        (0.1..0.6).contains(&spill),
+        "a soft layer just off the frame covers {spill} of the pixel at its edge"
+    );
     bare_doc.comp_mut(comp_id).unwrap().layers.push(bare);
     for (how, d) in [("straight", bare_doc), ("collapsed", nested_doc)] {
         let (lin, w, _) = r

@@ -52,7 +52,7 @@ const FOLDER = { textures: "generate" };
 const folder = (e) => FOLDER[e.category_slug] ?? e.category_slug;
 
 /** A number as the manual writes it. */
-const n = (v) => String(v);
+const n = (v) => String(Math.round(v * 1000) / 1000);
 
 const CONTROL = {
   float: "Slider",
@@ -72,6 +72,7 @@ const CONTROL = {
   colour_name: "Dropdown",
   text: "Text",
   layer: "Layer",
+  clip: "Clip",
   mask_path: "Masks",
   curve: "Curve",
   shape: "Points",
@@ -134,13 +135,15 @@ function rangeCell(p) {
     case "seed":
       return "Any whole number";
     case "file":
-      return p.file_filter.map((e) => `\`.${e}\``).join(", ");
+      return p.file_filter.map((e) => `\`.${e}\``).join(", ") || "Any folder";
     case "colour_name":
       return COLOUR_ROLE[p.colour_role] ?? "-";
     case "text":
       return "A short line of text";
     case "layer":
       return p.label === "Camera" ? "Any Camera layer in the composition" : "Any layer in the composition";
+    case "clip":
+      return "Any clip of the Audio layer";
     case "mask_path":
       return "This layer's masks";
     case "curve":
@@ -190,6 +193,7 @@ function defaultCell(p) {
       return p.default?.every(([, y]) => y === 0.5)
         ? "A flat line across the middle"
         : "The identity diagonal";
+    case "clip":
     case "shape":
     case "gradient":
       return "None";
@@ -207,10 +211,18 @@ function defaultCell(p) {
  * appears once is left exactly as it was, which is why no existing page moves.
  */
 function rowName(effect, p) {
-  const twice = effect.params.filter((q) => q.label === p.label).length > 1;
-  if (!twice) return p.label;
-  const group = effect.groups.find((g) => g.label && g.params.includes(p.id));
-  return group ? `${group.label} › ${p.label}` : p.label;
+  const twice = effect.params.filter((q) => q.label === p.label);
+  if (twice.length === 1) return p.label;
+  const groupOf = (q) => effect.groups.find((g) => g.label && g.params.includes(q.id))?.label;
+  const group = groupOf(p);
+  const name = group ? `${group} › ${p.label}` : p.label;
+  const still = twice.filter((q) => groupOf(q) === group);
+  if (still.length === 1) return name;
+  if (new Set(still.map((q) => q.unit)).size === still.length) {
+    return `${name} (${UNIT[p.unit] ?? p.unit})`;
+  }
+  const before = effect.params[effect.params.indexOf(p) - 1];
+  return before ? `${before.label} › ${p.label}` : name;
 }
 
 /** The prefix of a label that ends in a whole number, or null. */
@@ -245,6 +257,7 @@ function collapse(rows) {
 }
 
 function paramTable(effect) {
+  if (!effect.params.length) return "No parameters.";
   const rows = collapse(
     effect.params.map((p) => ({
       name: cell(rowName(effect, p)),
@@ -264,6 +277,10 @@ function paramTable(effect) {
 function panelNotes(effect) {
   const label = (id) => effect.params.find((p) => p.id === id)?.label ?? id;
   const list = (ids) => ids.map((i) => `**${label(i)}**`).join(", ");
+  const named = (id) => {
+    const p = effect.params.find((q) => q.id === id);
+    return p ? rowName(effect, p) : id;
+  };
   const out = [];
 
   for (const g of effect.groups) {
@@ -280,15 +297,17 @@ function panelNotes(effect) {
 
   const rules = effect.enabled_when ?? [];
   const told = new Set();
+  const whens = new Map();
+  const when = (e, says) => whens.set(e.param, [...(whens.get(e.param) ?? []), says]);
   for (const e of rules) {
     const on = effect.params.find((p) => p.id === e.on);
-    const onLabel = `**${on?.label ?? e.on}**`;
+    const onLabel = `**${named(e.on)}**`;
     const not = rules.filter((r) => r.param === e.param && r.on === e.on && r.cond === "choice_is_not");
     if (e.cond === "choice_is_not" && not.length > 1) {
       if (!told.has(`${e.param} ${e.on}`)) {
         told.add(`${e.param} ${e.on}`);
         const left = (on?.options ?? []).filter((_, i) => !not.some((r) => r.value === i));
-        out.push(`- **${label(e.param)}** is editable while ${onLabel} is set to ${left.slice(0, -1).join(", ")}${left.length > 1 ? " or " : ""}${left.at(-1)}.`);
+        when(e, `${onLabel} is set to ${left.slice(0, -1).join(", ")}${left.length > 1 ? " or " : ""}${left.at(-1)}`);
       }
       continue;
     }
@@ -299,10 +318,13 @@ function panelNotes(effect) {
       if (c.cond === "layer_unset") return `${onLabel} names no layer`;
       if (c.cond === "nought") return `${onLabel} is 0`;
       if (c.cond === "not_nought") return `${onLabel} is not 0`;
-      if (c.cond === "or") return `**${label(c.value.or)}** is on, or ${says(c.value)}`;
+      if (c.cond === "or") return `**${named(c.value.or)}** is on, or ${says(c.value)}`;
       return `${onLabel} names a layer`;
     };
-    out.push(`- **${label(e.param)}** is editable while ${says(e)}.`);
+    when(e, says(e));
+  }
+  for (const [param, all] of whens) {
+    out.push(`- **${named(param)}** is editable while ${all.join(" and ")}.`);
   }
 
   // What this effect's Matte row means. Every effect has the row, so

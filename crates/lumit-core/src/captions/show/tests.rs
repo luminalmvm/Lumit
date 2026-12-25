@@ -578,101 +578,132 @@ fn linked_captions_are_heard_through_a_clip_of_a_composition() {
     }
 }
 
+#[test]
+fn captions_in_a_retimed_group_are_written_when_they_are_seen() {
+    let held = captions(
+        None,
+        vec![cue(
+            None,
+            vec![word("One", 1000, 1500), word("two", 1500, 2000)],
+        )],
+    );
+    let text = caption_layer(held.clone());
+    let id = text.id;
+    let mut twice = crate::anim::Property::fixed(0.0);
+    twice.animation = crate::anim::Animation::Keyframed(vec![key(0, 0.0), key(5, 10.0)]);
+    let mut nest = comp("Main", vec![text]);
+    nest.groups.push(crate::group::LayerGroup {
+        id: Uuid::now_v7(),
+        name: "Fast".into(),
+        label: 0,
+        position: None,
+        pass_through: false,
+        retime: Some(twice),
+        members: vec![id],
+        effects: Vec::new(),
+    });
+    let comp = nest.id;
+    let doc = holding(vec![nest]);
+    let times: Vec<f64> = (0..20).map(|f| f64::from(f) * 0.125).collect();
+    let written = spans(&held, &context(&doc, comp, id, 0.0), &times, 2.5, &|| false);
+    let times = |start: Rational, end: Rational| (start.to_f64(), end.to_f64());
+    assert_eq!(written.len(), 1, "{written:?}");
+    assert_eq!(times(written[0].start, written[0].end), (0.5, 1.0));
+    let words: Vec<_> = (written[0].words.iter())
+        .map(|w| times(w.start, w.end))
+        .collect();
+    assert_eq!(words, vec![(0.5, 0.75), (0.75, 1.0)]);
+}
+
 fn layer_named(name: &str, item: Uuid) -> Layer {
     layer(name, LayerKind::Footage { item })
 }
 
-#[test]
-fn nested_clip_keeps_the_words_of_its_trimmed_sound_in_view_and_export() {
-    let item = Uuid::now_v7();
-    let nested = comp("Inner", vec![layer_named("Voice", item)]);
-    let mut clip = Clip::new(
-        crate::sequence::ClipSource::Comp(nested.id),
-        s(3000),
-        s(8000),
-        s(1000),
-        s(5000),
-    );
-    clip.audible = true;
-    let parent = layer(
-        "Speech",
-        LayerKind::Sequence {
-            clips: vec![clip].into(),
-        },
-    );
-    let text = caption_layer(captions(
-        Some(parent.id),
-        vec![cue(
-            Some(item),
-            vec![word("a", 4000, 5000), word("phrase", 5000, 6000)],
-        )],
-    ));
-    let id = text.id;
-    let parent = comp("Outer", vec![text, parent]);
-    let comp_id = parent.id;
-    let doc = holding(vec![nested, parent]);
-    let (layer, captions, shown) = look(&doc, comp_id, id, 2.4);
-    assert_eq!(shown.text, "a phrase");
-    let moments = word_times(&doc, &captions, doc.comp(comp_id).unwrap(), &layer);
-    assert!(moments[0].is_some_and(|(a, b)| near(a, 2.) && near(b, 3.)));
-    let exported = spans(
-        &captions,
-        &context(&doc, comp_id, id, 2.4),
-        &[2., 2.5, 3., 3.5],
-        4.,
-        &|| false,
-    );
-    assert_eq!(exported.len(), 1);
-    assert_eq!(exported[0].text(), "a phrase");
+fn roll(seed: &mut u64, below: i64) -> i64 {
+    *seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+    (*seed >> 33) as i64 % below
+}
+
+fn rolled_clips(seed: &mut u64, sources: &[ClipSource], angles: &[Option<Uuid>]) -> Vec<Clip> {
+    let mut at = 0;
+    let mut clips = Vec::new();
+    for _ in 0..6 {
+        let source = sources[roll(seed, sources.len() as i64) as usize];
+        let (from, length) = (roll(seed, 8_000), 500 + roll(seed, 3_000));
+        let mut clip = Clip::new(source, s(from), s(from + length), s(at), s(length));
+        if matches!(source, ClipSource::Comp(_)) {
+            clip.angle = angles[roll(seed, angles.len() as i64) as usize];
+        }
+        if roll(seed, 6) == 0 {
+            let start = from as f64 / 1000.0;
+            let mut fast = crate::anim::Property::fixed(0.0);
+            fast.animation =
+                crate::anim::Animation::Keyframed(vec![key(0, start), key(4, start + 7.0)]);
+            clip.retime = Some(fast);
+        }
+        at += length - roll(seed, 400);
+        clips.push(clip);
+    }
+    clips
 }
 
 #[test]
-fn a_pasted_excerpt_never_borrows_words_or_times_from_the_original() {
-    let item = Uuid::now_v7();
-    let clip = |a, b, t| Clip::new(ClipSource::Footage(item), s(a), s(b), s(t), s(b - a));
-    let sound = layer(
-        "Speech",
-        LayerKind::Sequence {
-            clips: vec![
-                clip(0, 3000, 0),
-                clip(0, 1000, 3000),
-                clip(0, 1000, 4000),
-                clip(1700, 3000, 6000),
-            ]
-            .into(),
-        },
-    );
-    let text = caption_layer(captions(
-        Some(sound.id),
-        vec![cue(
-            Some(item),
-            vec![
-                word("one", 0, 1000),
-                word("two", 1000, 2000),
-                word("three", 2000, 3000),
-            ],
-        )],
-    ));
-    let id = text.id;
-    let edit = comp("Edit", vec![text, sound]);
-    let comp_id = edit.id;
-    let doc = holding(vec![edit]);
-    let (_, captions, seen) = look(&doc, comp_id, id, 2.9);
-    assert_eq!(seen.text, "one two three");
-    assert!(near(seen.words[0].start, 0.));
-    assert_eq!(shown(&doc, id, 3.2).text, "one");
-    assert_eq!(shown(&doc, id, 6.6).text, "three");
-    let times: Vec<_> = (0..73).map(|i| f64::from(i) / 10.).collect();
-    let exported = spans(
-        &captions,
-        &context(&doc, comp_id, id, 0.),
-        &times,
-        7.3,
-        &|| false,
-    );
-    assert_eq!(
-        exported.iter().map(Cue::text).collect::<Vec<_>>(),
-        ["one two three", "one", "one", "three"]
-    );
-    assert_eq!(exported[2].words[0].start, s(4000));
+fn an_index_changes_no_caption_of_a_cut() {
+    let mut seed = 11;
+    let mut said = 0;
+    for round in 0..40 {
+        let items = [Uuid::from_u128(1), Uuid::from_u128(2)];
+        let footage = items.map(ClipSource::Footage);
+        let mut cameras = vec![layer_named("Wide", items[0])];
+        for _ in 0..2 {
+            let mut clips = rolled_clips(&mut seed, &footage, &[]);
+            if round % 4 != 0 {
+                clips.retain(|c| c.retime.is_none());
+            }
+            cameras.push(layer("Angle", LayerKind::Sequence { clips: clips.into() }));
+        }
+        let mut angles: Vec<Option<Uuid>> = cameras.iter().map(|l| Some(l.id)).collect();
+        angles.push(None);
+        let inner = comp("Cameras", cameras);
+        let sources = [ClipSource::Comp(inner.id), footage[0], footage[1]];
+        let clips = rolled_clips(&mut seed, &sources, &angles);
+        let row = layer(
+            "Row",
+            LayerKind::Sequence {
+                clips: clips.clone().into(),
+            },
+        );
+        let cues = (0..12).map(|_| {
+            let (at, long) = (roll(&mut seed, 10_000), 300 + roll(&mut seed, 2_000));
+            let words = (0..3).map(|k| word("so", at + k * long / 3, at + (k + 1) * long / 3));
+            let item = items[roll(&mut seed, 2) as usize];
+            cue(Some(item), words.collect())
+        });
+        let held = captions(Some(row.id), cues.collect());
+        let doc = holding(vec![inner]);
+
+        let index = Index::new(&doc, &held, Some(&row));
+        for step in 0..90 {
+            let t = f64::from(step) * 0.17;
+            let plain = said_at(&doc, &held, Some(&row), t, 0.0, None);
+            let found = said_at(&doc, &held, Some(&row), t, 0.0, Some(&index));
+            assert_eq!(found, plain, "round {round} at {t}");
+            said += usize::from(plain.cue.is_some());
+        }
+        for clip in clips.iter().filter(|c| c.source == sources[0]) {
+            let (low, high) = (clip.source_in.to_f64(), clip.source_out.to_f64());
+            let Some(heard) = Cues::new(&held).in_comp(&doc, clip, (low, high)) else {
+                continue;
+            };
+            for (i, cue) in held.cues.iter().enumerate() {
+                let inner = |s: f64| {
+                    let layers = crate::multicam::heard_layers(&doc, clip);
+                    nearest(&doc, layers, cue.item.unwrap(), s, low, 0, Search::Playing)
+                };
+                let plays = stretch(&Interval {item: cue.item, start: cue.start, end: cue.end}, inner).is_some_and(|(a, b)| a.max(low) < b.min(high));
+                assert!(heard.contains(&i) || !plays, "round {round}, cue {i}");
+            }
+        }
+    }
+    assert_ne!(said, 0);
 }

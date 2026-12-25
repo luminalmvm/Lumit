@@ -45,6 +45,7 @@ pub(crate) fn jobs_signature(jobs: &[AudioJob], duration_s: f64, master_db: f64)
             // it, so editing that rack changes the mix without touching a
             // keyframe anywhere below.
             c.chain.is_some().hash(&mut h);
+            hash_driven(&mut h, c.driven.as_deref());
             if let Some(chain) = &c.chain {
                 hash_chain(&mut h, chain);
             }
@@ -61,12 +62,7 @@ pub(crate) fn jobs_signature(jobs: &[AudioJob], duration_s: f64, master_db: f64)
         // touching a keyframe, so the chain — wires and its drivers' values —
         // folds in. Debug text rather than a field-by-field walk: session-only,
         // like the rest of this hash, and a graph is a handful of nodes.
-        if let Some(d) = &j.driven {
-            format!("{:?}", d.graph).hash(&mut h);
-            if lumit_render::mix::jobs::expressed(&d.graph.nodes) {
-                hash_unseen(&mut h);
-            }
-        }
+        hash_driven(&mut h, j.driven.as_deref());
         // A clip's fade: its two lengths and its two shapes. A shape edit
         // moves no clip, so without this a fade the user has just drawn would
         // meet the no-op gate and never be heard. Debug text, like the graph
@@ -111,6 +107,9 @@ pub(crate) fn desk_signature(comp: &lumit_core::model::Composition, jobs: &[Audi
         l.audio_gain_db.to_bits().hash(&mut h);
         hash_animation(&mut h, &l.volume_db.animation);
         hash_animation(&mut h, &l.pan.animation);
+        if l.is_bus() {
+            hash_graph(&mut h, &l.graph);
+        }
         if l.is_bus() && !l.effects.is_empty() {
             hash_effects(&mut h, &l.effects);
             format!("{:?}", comp.beat_grid).hash(&mut h);
@@ -137,7 +136,7 @@ fn hash_chain(
     use std::hash::Hash;
     hash_effects(h, &chain.effects);
     format!("{:?}", chain.beat_grid()).hash(h);
-    format!("{:?}", chain.graph).hash(h);
+    hash_graph(h, &chain.graph);
     // Whether each of THIS chain's plugins is switched off folds in too (AP5):
     // flicking the switch changes what the chain opens without touching the
     // document, and the rebake this provokes is what actually silences the
@@ -180,6 +179,26 @@ fn hash_animation(
             expr.hash(h);
             hash_unseen(h);
         }
+    }
+}
+
+fn hash_driven(
+    h: &mut std::collections::hash_map::DefaultHasher,
+    driven: Option<&lumit_render::mix::jobs::DrivenVolume>,
+) {
+    if let Some(d) = driven {
+        hash_graph(h, &d.graph);
+    }
+}
+
+fn hash_graph(
+    h: &mut std::collections::hash_map::DefaultHasher,
+    graph: &lumit_core::graph::LayerGraph,
+) {
+    use std::hash::Hash;
+    format!("{graph:?}").hash(h);
+    if lumit_render::mix::jobs::expressed(&graph.nodes) {
+        hash_unseen(h);
     }
 }
 

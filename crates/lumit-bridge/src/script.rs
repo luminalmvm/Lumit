@@ -680,7 +680,7 @@ impl Host for AppHost<'_> {
             .groups
             .borrow_mut()
             .entry(name.clone())
-            .or_insert_with(|| crate::export::queue_group(name.clone()));
+            .or_insert_with(|| crate::export::queue_group(name.clone(), true));
         let id = crate::export::queue_add_version(doc, comp, name, &spec, &path, ops, group)
             .map_err(ScriptError::Failed)?;
         crate::export::queue_start();
@@ -835,6 +835,10 @@ impl Host for AppHost<'_> {
 
     fn source_length(&self, comp: Uuid, layer: &Layer) -> Option<lumit_core::time::Duration> {
         crate::api::layer::LayerReference::new(self.project.id, comp, layer.id).source_length(layer)
+    }
+
+    fn follow_copies(&self, doc: &Document, comp: &Composition, ops: &mut [Op]) {
+        lumit_render::passes::follow_link_copies(doc, comp, ops);
     }
 
     fn source_size(&self, comp: Uuid, layer: &Layer) -> Option<(u32, u32)> {

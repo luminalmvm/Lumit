@@ -14,4 +14,6 @@ abstract class BridgeError implements RustOpaqueInterface {
   bool changesSoundRouting();
 
   BridgeEditFailure editFailure();
+
+  String toString();
 }

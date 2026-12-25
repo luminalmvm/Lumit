@@ -43,7 +43,7 @@ pub fn plane_rows(width: u32) -> (usize, usize) {
 }
 
 impl YuvPacker {
-    fn new(ctx: &GpuContext) -> Self {
+    pub(crate) fn new(ctx: &GpuContext) -> Self {
         let module = ctx.device.own_shader(wgpu::include_wgsl!("yuv_pack.wgsl"));
         let pipeline = ctx
             .device

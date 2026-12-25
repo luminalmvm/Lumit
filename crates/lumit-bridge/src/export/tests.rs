@@ -143,7 +143,6 @@ fn a_spec_survives_the_round_trip_through_the_engine_s_own() {
             },
         ],
         quality_divisor: 2,
-        disk_cache_read_only: true,
         effects: false,
         honour_solo: false,
         // The sound settings come back *resolved*, never as the zero that
@@ -159,6 +158,10 @@ fn a_spec_survives_the_round_trip_through_the_engine_s_own() {
     let resolved = to_export_spec(&spec, 1920, 1080).unwrap();
     let back = from_export_spec(&resolved).unwrap();
     assert_eq!(back, spec);
+    let mut older = serde_json::to_value(&resolved).unwrap();
+    older["render"]["disk_cache"] = "ReadOnly".into();
+    let older = serde_json::from_value(older).unwrap();
+    assert_eq!(from_export_spec(&older).unwrap(), spec);
     assert_eq!(
         resolved.metadata.iter().map(|(k, _)| k).collect::<Vec<_>>(),
         ["title", "artist"],
@@ -259,6 +262,11 @@ fn keep_both_finds_a_name_that_writes_over_nothing() {
         at("frames_2.png")
     );
     assert!(!taken::path_taken(&at("other.png"), "png", burn, &[]));
+    assert_eq!(
+        to_reveal(&at("frames.png")),
+        Some(at("frames.00001.png").into())
+    );
+    assert_eq!(to_reveal(&at("other.png")), None);
 
     std::fs::write(at("talk.en.srt"), b"").unwrap();
     assert!(!taken::path_taken(&at("talk.mp4"), "h264", burn, &[]));

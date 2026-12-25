@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import '../widgets/marquee.dart';
 import '../widgets/controls.dart' show dragDevices;
@@ -97,6 +98,7 @@ class _ViewerRegionLayerState extends State<ViewerRegionLayer> {
       child: MouseRegion(
         cursor: SystemMouseCursors.precise,
         child: GestureDetector(
+          dragStartBehavior: DragStartBehavior.down,
           supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
           onPanStart: (d) {

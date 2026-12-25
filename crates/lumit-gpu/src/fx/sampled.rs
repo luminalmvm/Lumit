@@ -42,6 +42,9 @@ pub(super) struct Sampled {
     pub(super) rays_light: Kernel,
     pub(super) rays_gather: Kernel,
     pub(super) rays_combine: Kernel,
+    flow_in_half_floats: Kernel,
+    pub(super) motion_blur: Kernel,
+    pub(super) datamosh: Kernel,
 }
 
 fn entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
@@ -91,6 +94,9 @@ pub(super) fn build(fx: &Sampled) {
         &fx.rays_light,
         &fx.rays_gather,
         &fx.rays_combine,
+        &fx.flow_in_half_floats,
+        &fx.motion_blur,
+        &fx.datamosh,
     ] {
         std::sync::LazyLock::force(&kernel.pipeline);
     }
@@ -171,6 +177,9 @@ impl Sampled {
         let radial = include_str!("../fx_radialblur.wgsl");
         let vector = include_str!("../fx_vecblur.wgsl");
         let mosaic = include_str!("../fx_mosaic.wgsl");
+        let half_flow = include_str!("../fx_half_flow.wgsl");
+        let motion_blur = include_str!("../fx_motionblur.wgsl");
+        let datamosh = include_str!("../fx_datamosh.wgsl");
         let rays = concat!(
             include_str!("../fx_blend_core.wgsl"),
             include_str!("../fx_light_rays.wgsl")
@@ -201,13 +210,11 @@ impl Sampled {
             rays_light: kernel(rays, "lr_light", false),
             rays_gather: kernel(rays, "lr_gather", false),
             rays_combine: kernel(rays, "lr_combine", false),
+            flow_in_half_floats: kernel(half_flow, "flow_in_half_floats", true),
+            motion_blur: kernel(motion_blur, "motion_blur", false),
+            datamosh: kernel(datamosh, "datamosh", false),
             layouts,
-            sampler: ctx.device.create_sampler(&wgpu::SamplerDescriptor {
-                label: Some("fx-sampled"),
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Linear,
-                ..Default::default()
-            }),
+            sampler: super::engine::between_texels(ctx),
             aside,
         }
     }
@@ -234,6 +241,19 @@ impl Sampled {
         let (w, h) = (dst.width(), dst.height());
         let groups = [w.div_ceil(8), h.div_ceil(8)];
         self.run_over(ctx, kernel, from, dst, params, groups);
+    }
+
+    pub(super) fn half_flow(
+        &self,
+        ctx: &GpuContext,
+        flow: &wgpu::Texture,
+        any_picture: &wgpu::Texture,
+    ) -> wgpu::Texture {
+        let (w, h) = (flow.width(), flow.height());
+        let out = super::work_texture_as(ctx, w, h, self.aside, "fx-half-flow");
+        let from = [any_picture, flow, any_picture];
+        self.run(ctx, &self.flow_in_half_floats, from, &out, &[0; 16]);
+        out
     }
 
     pub(super) fn run_over(
@@ -291,5 +311,27 @@ impl Sampled {
 impl FxEngine {
     pub(super) fn sampled(&self, ctx: &GpuContext) -> &Sampled {
         self.sampled.get_or_init(|| Sampled::new(ctx))
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_kernel_is_made_at_every_colour_depth() {
+        let Some(ctx) = crate::test_support::lease() else {
+            crate::no_adapter();
+            return;
+        };
+        for bits in [8, 16, 32] {
+            ctx.set_working_bits(bits);
+            ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+            build(&Sampled::new(&ctx));
+            let refused = pollster::block_on(ctx.device.pop_error_scope());
+            ctx.set_working_bits(16);
+            assert!(refused.is_none(), "{bits}: {}", refused.unwrap());
+        }
     }
 }

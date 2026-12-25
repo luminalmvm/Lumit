@@ -8,6 +8,8 @@
 // that the frb API deliberately does not have (a whole `BridgeScalar` goes
 // across instead), so there is nothing here to translate.
 
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
@@ -18,6 +20,9 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/state/dock.dart';
+
+import 'package:lumit_flutter/state/group_clock.dart';
+import 'package:lumit_flutter/widgets/controls/motion.dart' show ToggleGlyph;
 
 import 'frb_test_support.dart';
 
@@ -132,6 +137,93 @@ void main() {
           reason: 'the key landed on the playhead');
     });
 
+    testWidgets('a key on a layer in a slowed group is under the playhead',
+        (tester) async {
+      final p = withLayer();
+      final group = p.comp.groupLayers(
+          layerIds: [p.layer.internallayerId], name: 'Slow');
+      BridgeKeyframe source(int at, double seconds) => BridgeKeyframe(
+            time: BridgeRational(num: at, den: 1),
+            value: seconds,
+            interpIn: const BridgeSideInterp.linear(),
+            interpOut: const BridgeSideInterp.linear(),
+          );
+      p.comp.setGroupRetime(
+          group: group,
+          enabled: true,
+          value: BridgeScalar.keyframed([source(0, 0), source(4, 2)]));
+      p.uiState.model.refresh();
+      p.uiState.playheadFrame.value = 48;
+      await mount(tester, p);
+
+      await tester.tap(find.byKey(const ValueKey('kf-stopwatch-tf-opacity')));
+      await tester.pump();
+      p.uiState.playheadFrame.value = 72;
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('kf-toggle-tf-opacity')));
+      await tester.pump();
+
+      final on = onClock(p.comp, p.layer) as ClockedComp;
+      final keys = (opacityOf(p.layer) as BridgeScalar_Keyframed).field0;
+      expect([for (final k in keys) on.framesShowing(k.time).single], [48, 72]);
+
+      await tester.tap(find.byKey(const ValueKey('kf-prev-tf-opacity')));
+      await tester.pump();
+      expect(p.uiState.playheadFrame.value, 48);
+    });
+
+    testWidgets('a key on a held moment is lit and stepped past all through it',
+        (tester) async {
+      final p = withLayer();
+      final group = p.comp
+          .groupLayers(layerIds: [p.layer.internallayerId], name: 'Held');
+      BridgeKeyframe key(int at, double value) => BridgeKeyframe(
+            time: BridgeRational(num: at, den: 1),
+            value: value,
+            interpIn: const BridgeSideInterp.linear(),
+            interpOut: const BridgeSideInterp.linear(),
+          );
+      p.comp.setGroupRetime(
+          group: group,
+          enabled: true,
+          value: BridgeScalar.keyframed(
+              [key(0, 0), key(2, 2), key(4, 2), key(6, 4)]));
+      p.layer.setTransform(
+          prop: BridgeTransformProp.opacity,
+          value: BridgeScalar.keyframed([key(1, 10), key(2, 20), key(3, 30)]));
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      final second = p.uiState.model.fps.round();
+      final button = find.byKey(const ValueKey('kf-toggle-tf-opacity'));
+      Future<void> at(int frame) async {
+        p.uiState.playheadFrame.value = frame;
+        await tester.pump();
+      }
+
+      for (final (frame, lit) in [
+        (2 * second - 1, false),
+        (2 * second, true),
+        (3 * second, true),
+        (4 * second, true),
+        (4 * second + 1, false),
+      ]) {
+        await at(frame);
+        expect(
+            tester
+                .widget<ToggleGlyph>(find.descendant(
+                    of: button, matching: find.byType(ToggleGlyph)))
+                .on,
+            lit,
+            reason: '$frame');
+      }
+      for (final (step, to) in [('prev', 1), ('next', 5)]) {
+        await at(3 * second);
+        await tester.tap(find.byKey(ValueKey('kf-$step-tf-opacity')));
+        await tester.pump();
+        expect(p.uiState.playheadFrame.value, to * second);
+      }
+    });
+
     testWidgets('a key picked on one layer is not picked on the next',
         (tester) async {
       final p = withLayer();
@@ -204,6 +296,37 @@ void main() {
       expect(after, isA<BridgeScalar_Static>());
       expect((after as BridgeScalar_Static).field0, closeTo(50, 0.001),
           reason: 'the value at the playhead, not the first key');
+    });
+
+    testWidgets('Escape on a value drag leaves no key behind', (tester) async {
+      final p = withLayer();
+      p.uiState.playheadFrame.value = 0;
+      await mount(tester, p);
+      await tester.tap(find.byKey(const ValueKey('kf-stopwatch-tf-opacity')));
+      await tester.pump();
+      p.uiState.playheadFrame.value = 60;
+      await tester.pump();
+
+      final value = find.ancestor(
+          of: find.byKey(const ValueKey('kf-stopwatch-tf-opacity')),
+          matching: find.byWidgetPredicate((w) => w is Row));
+      final field = find
+          .descendant(of: value.last, matching: find.byType(KeyedValueField))
+          .first;
+      final drag = await tester.startGesture(tester.getCenter(field),
+          kind: PointerDeviceKind.mouse);
+      await drag.moveBy(const Offset(-30, 0));
+      await tester.pump();
+      await drag.moveBy(const Offset(-30, 0));
+      await tester.pump();
+      expect((opacityOf(p.layer) as BridgeScalar_Keyframed).field0,
+          hasLength(2));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await drag.up();
+      await tester.pumpAndSettle();
+
+      expect((opacityOf(p.layer) as BridgeScalar_Keyframed).field0,
+          hasLength(1));
     });
 
     testWidgets('the diamond adds a key, then removes it', (tester) async {

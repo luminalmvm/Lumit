@@ -16,6 +16,7 @@ pub(crate) mod attachments;
 mod cut;
 mod display;
 mod gas;
+mod gas_soft;
 mod join;
 mod kept;
 mod motion_blur;
@@ -507,18 +508,18 @@ struct PipelineSet {
     depth_clear: Option<crate::DeferredRenderPipeline>,
 }
 
-/// A running weighted sum of textures, in fp32, fed one at a time.
+/// A running weighted sum of textures, in fp32, fed one at a time and added
+/// [`AT_ONCE`] to a pass.
 ///
 /// Made by [`Compositor::accumulator`], fed by [`Compositor::add_into`], read
 /// once by [`Compositor::resolve`]. Two targets rather than one because each
 /// pass reads the sum so far and writes the next: a render pass cannot read the
 /// attachment it is writing.
 ///
-/// It holds two full-frame `Rgba32Float` textures and nothing else, so its cost
-/// is fixed — which is the whole reason it exists. A caller that used to hold N
-/// finished composites to hand them all to [`Compositor::accumulate`] now holds
-/// this and one sample, for any N.
+/// It holds two full-frame `Rgba32Float` textures and at most three waiting
+/// samples, for any N, where the caller used to hold all N.
 pub struct Accumulator {
+    waiting: Vec<(wgpu::Texture, f32)>,
     a: wgpu::Texture,
     b: wgpu::Texture,
     /// Which of the two holds the sum so far. Flips on every add.
@@ -526,6 +527,9 @@ pub struct Accumulator {
     width: u32,
     height: u32,
 }
+
+/// How many textures one adding pass takes.
+pub(crate) const AT_ONCE: usize = 4;
 
 type PipelineKey = (u32, wgpu::TextureFormat, Option<wgpu::CompareFunction>);
 
@@ -543,9 +547,10 @@ pub struct Compositor {
     /// averages back to itself bit-for-bit — an fp16 target rounds the `0.75·v`
     /// partial sum and drifts a LSB on fractional coverage. `accum_layout` binds
     /// the running sum at binding 6 as an UNFILTERABLE float (read by
-    /// `textureLoad`, never sampled); `pipeline_accum_f32` adds one weighted
-    /// sub-frame, and `pipeline_accum_copy` resolves the fp32 sum back to the
+    /// `textureLoad`, never sampled); `adding` adds weighted sub-frames,
+    /// and `pipeline_accum_copy` resolves the fp32 sum back to the
     /// working format in a single final round. See [`Self::accumulate`].
+    adding: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
     accum_layout: wgpu::BindGroupLayout,
     pipeline_accum_f32: crate::DeferredRenderPipeline,
     pipeline_accum_copy: std::sync::Mutex<std::collections::HashMap<wgpu::TextureFormat, std::sync::Arc<crate::DeferredRenderPipeline>>>,
@@ -646,49 +651,83 @@ impl Compositor {
         // + sampler + uniform, plus the running sum at binding 6 as an
         // UNFILTERABLE float — an Rgba32Float view lives here and is read by
         // textureLoad, so it must not be declared filterable.
-        let accum_layout = ctx
+        let picture = |binding, filterable| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let entries = [
+            picture(0, true),
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            picture(6, false),
+            picture(7, true),
+            picture(8, true),
+            picture(9, true),
+        ];
+        let layout_of = |entries: &[wgpu::BindGroupLayoutEntry]| {
+            ctx.device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("composite-accum"),
+                    entries,
+                })
+        };
+        let accum_layout = layout_of(&entries[..4]);
+        let adding_layout = layout_of(&entries);
+        let adding_pipeline_layout =
+            ctx.device
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("composite-adding"),
+                    bind_group_layouts: &[&adding_layout],
+                    push_constant_ranges: &[],
+                });
+        let adding_pipeline = ctx
             .device
-            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("composite-accum"),
-                entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            multisampled: false,
-                        },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 2,
-                        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Uniform,
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 6,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            multisampled: false,
-                        },
-                        count: None,
-                    },
-                ],
+            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("composite-accum-f32"),
+                layout: Some(&adding_pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_layer"),
+                    buffers: &[],
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_accumulate_f32"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Rgba32Float,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                multiview: None,
+                cache: None,
             });
+        let adding = (adding_layout, adding_pipeline);
         let accum_pipeline_layout =
             ctx.device
                 .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -788,6 +827,7 @@ impl Compositor {
             pipelines: std::sync::Mutex::new(pipelines),
             shader,
             pipeline_layout,
+            adding,
             accum_layout,
             pipeline_accum_f32,
             pipeline_accum_copy: std::sync::Mutex::new(std::collections::HashMap::from([(ctx.working(), std::sync::Arc::new(pipeline_accum_copy))])),

@@ -130,9 +130,6 @@ impl FxEngine {
                         },
                         count: None,
                     },
-                    // The Matte, on this layout rather than the shared
-                    // one because Motion blur has three sampled inputs of its
-                    // own before it gets to a matte.
                     texture_entry(5),
                 ],
             });
@@ -358,7 +355,6 @@ impl FxEngine {
         let lightning_mod = module(include_str!("../fx_lightning.wgsl"), "fx-lightning");
         let radio_waves_mod = module(include_str!("../fx_radiowaves.wgsl"), "fx-radio-waves");
         let grid_lines_mod = module(include_str!("../fx_gridlines.wgsl"), "fx-grid-lines");
-        let vegas_mod = module(include_str!("../fx_vegas.wgsl"), "fx-vegas");
         // Scribble's waver is the shared lattice read as a displacement, so
         // the noise core is prepended exactly as Fractal noise's is.
         let path_draw_mod = module(
@@ -492,8 +488,26 @@ impl FxEngine {
         let shatter_burst_mod =
             module(include_str!("../fx_shatter_burst.wgsl"), "fx-shatter-burst");
         let scanlines_mod = module(include_str!("../fx_scanlines.wgsl"), "fx-scanlines");
+        use super::lens_blur::{bind_layout, Slot};
+        let echo_layout = bind_layout(
+            &ctx.device,
+            "fx-echo-layout",
+            &[
+                (0, Slot::Tex),
+                (1, Slot::Tex),
+                (2, Slot::Tex),
+                (3, Slot::Tex),
+                (4, Slot::Tex),
+                (5, Slot::Tex),
+                (6, Slot::Tex),
+                (7, Slot::Store(ctx.working())),
+                (8, Slot::Uniform),
+            ],
+            wgpu::ShaderStages::COMPUTE,
+        );
+        let echo_pl = ctx.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {label: Some("fx-echo-pl"), bind_group_layouts: &[&echo_layout], push_constant_ranges:&[]});
         let echo_mod = module(include_str!("../fx_echo.wgsl"), "fx-echo");
-        let motion_blur_mod = module(include_str!("../fx_motionblur.wgsl"), "fx-motion-blur");
+        let vegas_mod = module(include_str!("../fx_vegas.wgsl"), "fx-vegas");
         let mb_tilemax_mod = module(include_str!("../fx_mb_tilemax.wgsl"), "fx-mb-tilemax");
         let accum_shutter_mod =
             module(include_str!("../fx_accum_shutter.wgsl"), "fx-accum-shutter");
@@ -643,9 +657,11 @@ impl FxEngine {
         let block_glitch = pipeline(&block_glitch_mod, "fx-block-glitch", "block_glitch");
         let shatter_burst = pipeline(&shatter_burst_mod, "fx-shatter-burst", "shatter_burst");
         let scanlines = pipeline(&scanlines_mod, "fx-scanlines", "scanlines");
-        let echo_accumulate = pipeline(&echo_mod, "fx-echo-accumulate", "echo_accumulate");
+        let echo = pipeline_on(&echo_pl, &echo_mod, "fx-echo", "echo");
         let accum_shutter = pipeline(&accum_shutter_mod, "fx-accum-shutter", "accum_shutter");
-        let echo_mix = pipeline(&echo_mod, "fx-echo-mix", "echo_mix");
+        let time_loop = pipeline_on(&echo_pl, &echo_mod, "fx-time-loop", "time_loop");
+        let kaleidoscope_mod = module(include_str!("../fx_kaleidoscope.wgsl"), "fx-kaleidoscope");
+        let motion_blur_mod = module(include_str!("../fx_motionblur.wgsl"), "fx-motion-blur");
         let motion_blur = pipeline_on(&mb_pl, &motion_blur_mod, "fx-motion-blur", "motion_blur");
         let mb_tilemax = pipeline_on(&mb_tile_pl, &mb_tilemax_mod, "fx-mb-tilemax", "mb_tilemax");
         // The supplied Motion vectors layer read as a flow field: the
@@ -787,9 +803,11 @@ impl FxEngine {
             glow_combine,
             block_glitch,
             scanlines,
-            echo_accumulate,
+            echo,
+            echo_layout,
             accum_shutter,
-            echo_mix,
+            time_loop,
+            headroom: None,
             motion_blur,
             mb_tilemax,
             mb_vectors,
@@ -830,9 +848,11 @@ impl FxEngine {
             mesh: Default::default(),
             environment: Default::default(),
             layout,
+            between_texels: between_texels(ctx),
             adjust_layout,
             mb_layout,
             mb_tile_layout,
+            kaleidoscope: pipeline(&kaleidoscope_mod,"fx-kaleidoscope","kaleidoscope"),
             lut_layout,
             ocio_layout,
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
@@ -859,7 +879,14 @@ pub(super) fn shared_layout(ctx: &GpuContext) -> wgpu::BindGroupLayout {
         .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fx-layout"),
             entries: &[
-                texture_entry(0),
+                wgpu::BindGroupLayoutEntry {
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    ..texture_entry(0)
+                },
                 texture_entry(1),
                 // The generic Matte at binding 4, below. It is on
                 // the SHARED layout rather than a layout of its own because
@@ -888,6 +915,46 @@ pub(super) fn shared_layout(ctx: &GpuContext) -> wgpu::BindGroupLayout {
                     count: None,
                 },
                 texture_entry(4),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
             ],
         })
+}
+
+pub(super) fn between_texels(ctx: &GpuContext) -> wgpu::Sampler {
+    ctx.device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("fx-between-texels"),
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        ..Default::default()
+    })
+}
+
+impl GpuContext {
+    /// For a kernel that fills the shared memory it reads. Clearing it first
+    /// slows every tile.
+    pub(super) fn compute_pipeline_uncleared(
+        &self,
+        label: &str,
+        layout: Option<&wgpu::PipelineLayout>,
+        module: &wgpu::ShaderModule,
+        entry: &str,
+    ) -> wgpu::ComputePipeline {
+        self.device
+            .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(label),
+                layout,
+                module,
+                entry_point: Some(entry),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    zero_initialize_workgroup_memory: false,
+                    ..Default::default()
+                },
+                cache: None,
+            })
+    }
 }

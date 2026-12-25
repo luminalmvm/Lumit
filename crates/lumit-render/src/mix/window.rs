@@ -141,6 +141,12 @@ fn pieces_at(
     out
 }
 
+fn plays_in(job: &AudioJob, first: i64, last: i64, rate: u32) -> bool {
+    let r = f64::from(rate);
+    let clear = job.out_s * r + 1.0 < first as f64 || job.in_s * r - 1.0 > last as f64;
+    !clear
+}
+
 fn own(
     job: &AudioJob,
     depth: usize,

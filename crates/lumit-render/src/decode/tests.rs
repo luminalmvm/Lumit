@@ -151,6 +151,14 @@ fn an_export_refuses_the_frame_a_model_would_not_paint() {
         panic!("an export never writes the substitution");
     };
     assert!(!why.is_empty(), "and it says what stopped it: {why}");
+    let fading = CompJob {
+        blend: None,
+        flow: None,
+        cuts: vec![Cut::Under(0.5, Some(job()))],
+        ..job()
+    };
+    let faded = pool.decode_comp(Uuid::now_v7(), 0, &[fading], 0, &|_| {});
+    assert!(faded.is_err(), "nor loses the clip fading out");
     assert_eq!(
         synthesis_refusal(layer),
         None,

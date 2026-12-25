@@ -3,6 +3,9 @@
 // picture. Built from the menu bar's own rows, so a row here runs the same
 // code as the Layer and Edit menus and wears the same chord.
 
+import 'retime_commands.dart' show canFreezeAt;
+import 'dart:math' as math;
+
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -42,6 +45,7 @@ import 'timeline_group_row_frb.dart'
         moveToGroupEntries;
 import 'timeline_razor.dart' show splitSelectionAtPlayhead;
 import 'transform_rows_frb.dart' show hasThreeDSwitch;
+import 'package:lumit_flutter/state/group_clock.dart';
 
 /// Front the Project panel with [item] picked in it. Picking a layer fronts
 /// Effect controls, so the pick alone would land behind that tab.
@@ -90,7 +94,8 @@ Future<void> showLayerMenuFrb(
   return showMenuEntriesAt(
     context,
     position,
-    layerMenuEntries(context, app, ui, entry, onRename: onRename, view: view),
+    layerMenuEntries(context, app, ui, entry,
+        onRename: onRename, view: view, at: position),
   );
 }
 
@@ -152,6 +157,7 @@ List<MenuEntry> layerMenuEntries(
   BridgeLayerEntry entry, {
   VoidCallback? onRename,
   List<MenuEntry> view = const [],
+  Offset? at,
 }) {
   final comp = ui.selectedComp!;
   final layer = entry.layer;
@@ -217,7 +223,9 @@ List<MenuEntry> layerMenuEntries(
             editing(() => _stretch(context, app, ui, entry, unlocked))),
         if (canRetime(entry)) MenuEntry(
             l10n.retimeFreeze,
-            editing(() {
+            !unlocked.any((e) => canFreezeAt(e, ui.frameOn(e.layer)))
+                ? null
+                : editing(() {
               final frame = ui.playheadFrame.value;
               final held = ui.workspace.interface.retimeHoldSeconds;
               final hold = (held * ui.model.fps).round();
@@ -294,9 +302,9 @@ List<MenuEntry> layerMenuEntries(
     MenuEntry.submenu(l10n.menuBlendingMode, blendRows(app, ui)),
     MenuEntry.submenu(l10n.menuTrackMatte, matteRows(app, ui)),
     MenuEntry(l10n.menuLabelColour, () async {
-      final at = _menuOrigin(context);
-      final picked =
-          await showLabelPicker(context, at, keyPrefix: 'tl-label');
+      final picked = await showLabelPicker(
+          context, at ?? _menuOrigin(context),
+          keyPrefix: 'tl-label');
       if (picked == null) return;
       // A label is one of the writes a locked layer still takes.
       asOneUndoStep(app.project, () {
@@ -599,9 +607,9 @@ List<MenuEntry> audioRows(
     if (several) ...[
       MenuEntry.divider(),
       MenuEntry(l10n.menuSplitAudioStreams,
-          locked ? null : () => _streams(app, entries, split: true)),
+          locked ? null : () => layerAudioStreams(app, entries, split: true)),
       MenuEntry(l10n.menuMergeAudioStreams,
-          locked ? null : () => _streams(app, entries, split: false)),
+          locked ? null : () => layerAudioStreams(app, entries, split: false)),
     ],
     if (createCaptions != null) ...[
       MenuEntry.divider(),
@@ -612,7 +620,7 @@ List<MenuEntry> audioRows(
 
 /// Split or merge the selection's audio streams, one line in the status line
 /// for the whole batch where nothing changed.
-void _streams(LumitState app, List<BridgeLayerEntry> entries,
+void layerAudioStreams(LumitState app, List<BridgeLayerEntry> entries,
     {required bool split}) {
   var changed = false;
   asOneUndoStep(app.project, () {
@@ -764,6 +772,23 @@ void _trimToWorkArea(LumitState app, LumitUiState ui,
   asOneUndoStep(app.project, () {
     for (final e in unlocked) {
       final span = e.info.span;
+      if (clockOf(e.layer) case final clock?) {
+        final (from, to) = ownSpan(e, ui.model.fps);
+        final (low, high) = clock.ownWindow(start.toDouble(), end.toDouble());
+        final on = ClockedComp(comp, clock, e.layer);
+        if (math.min(high, to) <= math.max(low, from)) continue;
+        if (low <= from && high >= to) continue;
+        try {
+          e.layer.setSpan(
+            span: BridgeSpan(
+              inPoint: low > from ? on.timeOfOwn(low) : span.inPoint,
+              outPoint: high < to ? on.timeOfOwn(high) : span.outPoint,
+              startOffset: span.startOffset,
+            ),
+          );
+        } catch (_) {}
+        continue;
+      }
       final newIn = e.info.inFrame < start ? start : e.info.inFrame;
       final newOut = e.info.outFrame > end ? end : e.info.outFrame;
       if (newOut <= newIn) continue;

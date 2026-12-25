@@ -160,6 +160,7 @@ pub struct OfxEffectDef {
     host: Arc<dyn PluginHost>,
     plugin: (String, (u32, u32)),
     shared_unavailable: Arc<std::sync::atomic::AtomicBool>,
+    pub(crate) build: u64,
 }
 
 impl OfxEffectDef {
@@ -196,6 +197,7 @@ impl OfxEffectDef {
             host,
             plugin: (descriptor.identifier.clone(), descriptor.version),
             shared_unavailable: Default::default(),
+            build: 0,
         }
     }
 
@@ -844,7 +846,7 @@ pub struct BrokerHost {
     broker: Arc<SharedBroker>,
     plugin: u32,
     context: Context,
-    instances: Mutex<BTreeMap<Uuid, InstanceId>>,
+    instances: Mutex<crate::kept::Kept>,
 }
 
 impl BrokerHost {
@@ -854,7 +856,7 @@ impl BrokerHost {
             broker,
             plugin,
             context,
-            instances: Mutex::new(BTreeMap::new()),
+            instances: Mutex::default(),
         }
     }
 
@@ -864,15 +866,8 @@ impl BrokerHost {
         instance: Uuid,
         params: &ParamSnapshot,
     ) -> Option<InstanceId> {
-        let mut known = self.instances.lock();
-        if let Some(id) = known.get(&instance) {
-            return Some(*id);
-        }
-        let id = broker
-            .create_instance(self.plugin, self.context, params.clone())
-            .ok()?;
-        known.insert(instance, id);
-        Some(id)
+        let made = (self.plugin, self.context);
+        self.instances.lock().of(broker, made, instance, params)
     }
 }
 

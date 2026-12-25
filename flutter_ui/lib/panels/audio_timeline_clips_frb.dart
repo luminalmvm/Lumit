@@ -1,3 +1,4 @@
+import '../widgets/controls.dart' show fixedText;
 import 'dart:math' as math;
 import 'package:lumit_flutter/src/rust/api/effect.dart'
     show BridgeScalar_Keyframed, BridgeScalar_Static;
@@ -10,7 +11,7 @@ const double audioClipHeader = 16;
 /// A clip's level as its chip says it, signed and in dB: the same words in
 /// the Audio timeline and on a Cut sound clip.
 String clipGainWords(double gainDb) =>
-    '${gainDb > 0 ? '+' : ''}${gainDb.toStringAsFixed(1)} ${l10n.unitSymbolDb}';
+    '${gainDb > 0 ? '+' : ''}${fixedText(gainDb, 1)} ${l10n.unitSymbolDb}';
 
 /// Where a clip's gain line lies, in the strip's own pixels: [clipGainTopDb] at
 /// the top of the box, silence at its foot, on the Volume band's own floor and its linear

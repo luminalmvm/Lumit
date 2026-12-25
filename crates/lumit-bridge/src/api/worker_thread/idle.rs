@@ -266,7 +266,8 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
         state.fill_exhausted = true;
         return;
     }
-    let Some((_, comp_ref, anchor, scale)) = state.last_shown.clone() else {
+    let shown = || state.last_shown.clone().map(|(_, c, f, s)| (c, f, s));
+    let Some((comp_ref, anchor, scale)) = state.fill_at.clone().or_else(shown) else {
         state.fill_exhausted = true;
         return;
     };

@@ -643,6 +643,17 @@ pub struct BridgeMask {
 /// a string until it runs — so it is passed through and the renderer's own
 /// reads keep their clamps.
 #[frb(ignore)]
+fn path_key_order(keys: &[BridgeKeyframe]) -> Vec<usize> {
+    let order: Vec<usize> = keys.iter().map(|k| k.value as usize).collect();
+    let mut seen = order.clone();
+    seen.sort_unstable();
+    if seen.into_iter().eq(0..keys.len()) {
+        order
+    } else {
+        (0..keys.len()).collect()
+    }
+}
+
 pub(crate) fn clamped_property(
     scalar: &BridgeScalar,
     offset: Rational,
@@ -2016,6 +2027,15 @@ fn comp_time(r: BridgeRational) -> Result<lumit_core::time::Rational, BridgeErro
     lumit_core::time::Rational::new(r.num, r.den).map_err(|_| BridgeError::InvalidTime)
 }
 
+pub(crate) fn shown_moment(
+    comp: &lumit_core::model::Composition,
+    layer: Uuid,
+    frame: i64,
+) -> Result<lumit_core::time::CompTime, BridgeError> {
+    use lumit_core::group::retime::{moment_shown, GroupClocks};
+    moment_shown(comp, &GroupClocks::new(comp), layer, frame).ok_or(BridgeError::InvalidTime)
+}
+
 impl BridgeTransformProp {
     #[frb(ignore)]
     pub(crate) fn core(self) -> lumit_core::model::TransformProp {
@@ -2905,11 +2925,12 @@ impl LayerReference {
             if j == i {
                 continue;
             }
-            if (j < i && key.time >= to) || (j > i && key.time <= to) {
+            if key.time == to {
                 return Ok(false);
             }
         }
         item.path_keys[i].time = to;
+        item.path_keys.sort_by_key(|k| k.time);
         self.commit_shape_items(&layer, before, items)?;
         Ok(true)
     }
@@ -2942,6 +2963,7 @@ impl LayerReference {
         if keys.len() > count {
             return Ok(false);
         }
+        let order = path_key_order(&keys);
         let mut written = Vec::with_capacity(keys.len());
         for (i, key) in keys.iter().enumerate() {
             let time = Rational::new(key.time.num, key.time.den)
@@ -2949,7 +2971,7 @@ impl LayerReference {
                 .checked_sub(offset)
                 .map_err(|_| BridgeError::InvalidKeyframes)?;
             let existing = if keys.len() == count {
-                &item.path_keys[i]
+                &item.path_keys[order[i]]
             } else {
                 match item.path_keys.iter().find(|k| k.time == time) {
                     Some(k) => k,
@@ -3110,9 +3132,6 @@ impl LayerReference {
     /// keeps what it lands on, so the overlap becomes a crossfade
     /// (docs/impl/audio-timeline.md §2); without it the drop overwrites, which
     /// is what a picture row does, since it can show only one clip at a time.
-    ///
-    /// A drop before the row's own zero lands at the zero: a clip's place is
-    /// layer time and cannot go negative.
     #[frb(sync)]
     pub fn add_clip(
         &self,
@@ -3142,12 +3161,12 @@ impl LayerReference {
         }
         .unwrap_or(comp.duration.0);
 
-        let at = self.layer_time_of_frame(&comp, &layer, at_frame)?;
         let mut clips = clips.to_vec();
+        let (at, zero) = zero_before(&comp, &layer, &mut clips, at_frame)?;
         let clip = lumit_core::sequence::Clip::new(source, Rational::ZERO, duration, at, duration);
         let dropped = clip.id;
         clips.push(clip);
-        self.commit_clips(placed(clips, dropped, overlap))
+        self.commit_clips_with_offset(placed(clips, dropped, overlap), zero)
     }
 
     /// Move a clip to `to_frame`, on this layer, on `target`, or onto a row
@@ -3200,20 +3219,17 @@ impl LayerReference {
                 };
                 let mut theirs = theirs.to_vec();
                 let mut moved = moved;
-                moved.place_start = self.layer_time_of_frame(&comp, &onto, to_frame)?;
+                let (at, zero) = zero_before(&comp, &onto, &mut theirs, to_frame)?;
+                moved.place_start = at;
                 let dropped = moved.id;
                 theirs.push(moved);
-                ops.extend(target.clip_ops(placed(theirs, dropped, overlap), onto.start_offset)?);
+                ops.extend(target.clip_ops(placed(theirs, dropped, overlap), zero)?);
             }
             None => {
                 let mut moved = moved;
                 // A fresh row's own zero is the comp's, so the clip's place is
                 // simply the comp time it was dropped at, never before zero.
-                let at = comp
-                    .frame_rate
-                    .time_of_frame(to_frame.max(0))
-                    .map_err(|_| BridgeError::InvalidTime)?
-                    .0;
+                let at = shown_moment(&comp, self.layer_id, to_frame.max(0))?.0;
                 moved.place_start = at;
                 let (start, end) = (moved.place_start, moved.place_end());
                 let mut row = crate::edits::base_layer(
@@ -3245,27 +3261,6 @@ impl LayerReference {
             }
         }
         self.commit(lumit_core::ops::Op::Batch { ops })
-    }
-
-    /// A comp frame as a time on `layer`'s own clock, never before its zero.
-    ///
-    /// A clip's place is layer time and cannot go negative, so a drop before
-    /// the start of the row lands at the start of the row.
-    #[frb(ignore)]
-    fn layer_time_of_frame(
-        &self,
-        comp: &lumit_core::model::Composition,
-        layer: &Layer,
-        frame: i64,
-    ) -> Result<Rational, BridgeError> {
-        let at = comp
-            .frame_rate
-            .time_of_frame(frame)
-            .map_err(|_| BridgeError::InvalidTime)?
-            .0
-            .checked_sub(layer.start_offset.0)
-            .map_err(|_| BridgeError::InvalidTime)?;
-        Ok(if at.is_negative() { Rational::ZERO } else { at })
     }
 
     /// Slide a clip along the row so it starts at `to_frame` (docs/04 §8.2).
@@ -3685,10 +3680,7 @@ impl LayerReference {
             return Err(BridgeError::NotSequence);
         };
         let comp = self.composition()?;
-        let at = comp
-            .frame_rate
-            .time_of_frame(frame)
-            .map_err(|_| BridgeError::InvalidTime)?;
+        let at = shown_moment(&comp, self.layer_id, frame)?;
         // Layer-local: the playhead less where this layer's own time 0 sits.
         let tau =
             at.0.checked_sub(layer.start_offset.0)
@@ -3949,6 +3941,7 @@ impl LayerReference {
     pub fn set_matte(&self, matte: Option<BridgeMatte>) -> Result<(), BridgeError> {
         use lumit_core::model::{LayerInputSource, MatteChannel, MatteRef};
         let (comp, layer) = (self.comp_id, self.layer_id);
+        let was = self.item()?.matte;
         self.commit(lumit_core::ops::Op::SetLayerMatte {
             comp,
             layer,
@@ -3960,7 +3953,9 @@ impl LayerReference {
                     MatteChannel::Alpha
                 },
                 inverted: m.inverted,
-                source: LayerInputSource::default(),
+                source: was
+                    .filter(|w| w.layer == m.layer)
+                    .map_or(LayerInputSource::default(), |w| w.source),
             }),
         })
     }
@@ -4542,8 +4537,8 @@ impl LayerReference {
     /// [`Self::has_audio`], and what tells a matte or a layer-valued effect
     /// parameter which layers are worth offering.
     ///
-    /// Every synthetic kind draws except the two that carry no pixels at all: a
-    /// Camera (it *is* a viewpoint) and a Null (a transform and nothing else).
+    /// Every synthetic kind draws except the three that carry no pixels at all: a
+    /// Camera (it *is* a viewpoint), a Light and a Null (a transform).
     /// Footage draws only when its container carries a video stream, so an
     /// audio-only clip answers false. An Audio layer answers false
     /// whatever its file holds — that is what the flag means. Probing costs an
@@ -4556,7 +4551,7 @@ impl LayerReference {
             return Ok(false);
         }
         let item = match layer.kind {
-            K::Camera { .. } | K::Null => return Ok(false),
+            K::Camera { .. } | K::Light { .. } | K::Null => return Ok(false),
             K::Footage { item, .. } => item,
             // Solids, text, precomps, sequences and adjustments all draw.
             _ => return Ok(true),
@@ -5627,4 +5622,22 @@ pub(crate) fn trimmed(
 #[frb(sync)]
 pub fn disarm_puppet_preview() {
     lumit_render::puppet::arm(None);
+}
+
+fn zero_before(
+    comp: &lumit_core::model::Composition,
+    layer: &Layer,
+    clips: &mut [lumit_core::sequence::Clip],
+    frame: i64,
+) -> Result<(Rational, lumit_core::time::CompTime), BridgeError> {
+    let at = shown_moment(comp, layer.id, frame)?.0;
+    let was = layer.start_offset.0;
+    let zero = was.min(at);
+    let bad = |_| BridgeError::InvalidTime;
+    let shift = was.checked_sub(zero).map_err(bad)?;
+    for clip in clips {
+        clip.place_start = clip.place_start.checked_add(shift).map_err(bad)?;
+    }
+    let at = at.checked_sub(zero).map_err(bad)?;
+    Ok((at, lumit_core::time::CompTime(zero)))
 }

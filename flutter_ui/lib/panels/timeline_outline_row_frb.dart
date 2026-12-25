@@ -1226,10 +1226,12 @@ class _OutlineRowState extends State<OutlineRow> {
         value: value,
         options: [for (var i = 0; i < modes.length; i++) i],
         label: (i) => engineLabel(modes[i]),
-        onChanged: (i) {
-          layer.setBlend(index: i);
-          widget.onChanged();
-        },
+        onChanged: widget.entry.info.switches.locked
+            ? null
+            : (i) {
+                layer.setBlend(index: i);
+                widget.onChanged();
+              },
       ),
     );
   }

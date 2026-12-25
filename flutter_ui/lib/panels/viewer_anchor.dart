@@ -108,17 +108,39 @@ Offset wantedAnchorAt(LayerBox box, Offset screen, {Offset? lockFrom}) {
 ///
 /// A 3D layer can be turned in depth, so its new Position is wherever the new
 /// anchor already sits in the parent's space, z and all. [z] is null where
-/// Position z stays as it is: a 2D layer, or a 3D one with no X or Y turn.
-({Offset position, double? z}) panBehindFor(LayerBox box, Offset anchor) {
-  final (x, y, z) = box.map.inParent(anchor.dx, anchor.dy);
-  return (position: Offset(x, y), z: box.map.tilted ? z : null);
+/// Position z stays: a 2D layer, or a 3D one with no X or Y turn or [depth].
+({Offset position, double? z}) panBehindFor(LayerBox box, Offset anchor,
+    {double? depth}) {
+  final (x, y, z) = box.map
+      .inParent(anchor.dx, anchor.dy, depth ?? box.map.depth?.anchorZ ?? 0);
+  return (
+    position: Offset(x, y),
+    z: box.map.tilted || depth != null ? z : null,
+  );
+}
+
+(Offset, double?) anchorIn(LayerBox box, Offset at) {
+  final c = box.cube;
+  if (c == null || !box.map.projected) {
+    return (Offset(at.dx * box.bounds.width, at.dy * box.bounds.height), null);
+  }
+  double along(int axis, double part) {
+    var (low, high) = (c[axis], c[axis]);
+    for (var i = axis; i < c.length; i += 3) {
+      low = math.min(low, c[i]);
+      high = math.max(high, c[i]);
+    }
+    return low + (high - low) * part;
+  }
+
+  return (Offset(along(0, at.dx), along(1, at.dy)), along(2, 0.5));
 }
 
 /// Whether a pan-behind on [box] would write over keys or an expression: on
 /// the anchor, on Position, or on Position z where it moves too. A 3D layer
 /// keys at the playhead as its handles do, so only an expression stops it.
 /// Asks the engine, so it is for a press and never for a build.
-bool panBehindHitsKeys(LayerBox box) {
+bool panBehindHitsKeys(LayerBox box, {bool deep = false}) {
   try {
     final tf = box.currentTransform;
     bool keyed(BridgeScalar s) => box.map.projected
@@ -128,7 +150,8 @@ bool panBehindHitsKeys(LayerBox box) {
         keyed(tf.anchorY) ||
         keyed(tf.positionX) ||
         keyed(tf.positionY) ||
-        (box.map.tilted && keyed(tf.positionZ));
+        ((box.map.tilted || deep) && keyed(tf.positionZ)) ||
+        (deep && tf.depth != null && keyed(tf.depth!.anchorZ));
   } catch (_) {
     // The layer has gone, so there is nothing to pan behind.
     return true;
@@ -139,8 +162,8 @@ bool panBehindHitsKeys(LayerBox box) {
 /// on a 3D layer that is turned in depth. A keyed value takes a key at
 /// [frame].
 BridgeTransform setPannedBehind(LumitUiState ui, LayerBox box, Offset anchor,
-    {required CompositionReference comp, required int frame}) {
-  final (:position, :z) = panBehindFor(box, anchor);
+    {required CompositionReference comp, required int frame, double? depth}) {
+  final (:position, :z) = panBehindFor(box, anchor,depth: depth);
   final stored = anchor + box.anchorShift;
   var tf = box.currentTransform;
   BridgeScalar at(BridgeScalar was, double v) =>
@@ -151,6 +174,7 @@ BridgeTransform setPannedBehind(LumitUiState ui, LayerBox box, Offset anchor,
     BridgeTransformProp.positionX,
     BridgeTransformProp.positionY,
     if (z != null) BridgeTransformProp.positionZ,
+    if (depth != null) BridgeTransformProp.anchorZ,
   ];
   final values = [
     at(tf.anchorX, stored.dx),
@@ -158,6 +182,8 @@ BridgeTransform setPannedBehind(LumitUiState ui, LayerBox box, Offset anchor,
     at(tf.positionX, position.dx),
     at(tf.positionY, position.dy),
     if (z != null) at(tf.positionZ, z),
+    if (depth != null)
+      at(tf.depth?.anchorZ ?? const BridgeScalar.static_(0), depth),
   ];
   box.writeTransform(box.layer, props: props, values: values);
   for (var i = 0; i < props.length; i++) {

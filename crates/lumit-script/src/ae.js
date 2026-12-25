@@ -10,6 +10,10 @@
     var command = lumit.command;
     var D = Math.PI / 180;
 
+    function read(what, args) {
+        return JSON.parse(N.read(what, JSON.stringify(args)));
+    }
+
     function unsupported(what) {
         throw new Error(what + ' is not supported in Lumit.');
     }
@@ -242,8 +246,8 @@
 
     var items = {};
 
-    function itemInfo(id) {
-        var found = command('item.list').items.filter(function (i) { return i.id === id; })[0];
+    function itemInfo(id, media) {
+        var found = read('item', { item: id, media: media });
         if (!found) throw new Error('That item is no longer in the project.');
         return found;
     }
@@ -290,19 +294,16 @@
 
     function ItemCollection(folder) {
         this._folder = folder;
-        this._at = function (n) { return this._list()[n - 1]; };
+        this._at = function (n) {
+            var found = read('item_at', { folder: this._folder, at: n - 1 });
+            return found ? itemFor(found) : undefined;
+        };
         return guard(this, 'ItemCollection');
     }
     // The whole project's items when `folder` is undefined, the top of the
     // panel's when it is null.
-    ItemCollection.prototype._list = function () {
-        var folder = this._folder;
-        return command('item.list').items.filter(function (i) {
-            return folder === undefined || i.folder === folder;
-        }).map(itemFor);
-    };
     Object.defineProperty(ItemCollection.prototype, 'length', {
-        get: function () { return this._list().length; },
+        get: function () { return read('items', { folder: this._folder }); },
     });
     ItemCollection.prototype.addFolder = function (name) {
         var made = command('folder.new', { name: String(name), parent: this._folder || undefined });
@@ -374,7 +375,7 @@
         file: { get: function () { return this._item.file; } },
         isStill: {
             get: function () {
-                var info = itemInfo(this._item._id);
+                var info = itemInfo(this._item._id, true);
                 return !info.sequence && !!info.media && info.media.width > 0 && !info.media.duration;
             },
         },
@@ -388,7 +389,7 @@
     FootageItem.prototype.constructor = FootageItem;
     // The file as Lumit reads it, at the rate it was given.
     FootageItem.prototype._media = function () {
-        var media = itemInfo(this._id).media;
+        var media = itemInfo(this._id, true).media;
         if (!media) throw new Error(this.name + ' could not be read, so its size, rate and length are not known.');
         return media;
     };
@@ -417,6 +418,7 @@
     }
     CompItem.prototype = Object.create(Item.prototype);
     CompItem.prototype.constructor = CompItem;
+    CompItem.prototype._info = function () { return read('comp', { comp: this._id }); };
     CompItem.prototype._get = function () { return command('comp.get', { comp: this._id }); };
     CompItem.prototype._set = function (args) {
         args.comp = this._id;
@@ -425,7 +427,7 @@
         return answer;
     };
     CompItem.prototype._fps = function () {
-        if (!this._rate) this._rate = this._get().frame_rate;
+        if (!this._rate) this._rate = this._info().frame_rate;
         return this._rate;
     };
     // The nearest frame of this comp to `t` seconds.
@@ -436,11 +438,11 @@
     Object.defineProperties(CompItem.prototype, {
         typeName: { value: 'Composition' },
         width: {
-            get: function () { return this._get().width; },
+            get: function () { return this._info().width; },
             set: function (v) { this._set({ width: Math.round(v) }); },
         },
         height: {
-            get: function () { return this._get().height; },
+            get: function () { return this._info().height; },
             set: function (v) { this._set({ height: Math.round(v) }); },
         },
         pixelAspect: {
@@ -455,11 +457,11 @@
         },
         frameDuration: { get: function () { var r = this._fps(); return r.den / r.num; } },
         duration: {
-            get: function () { return seconds(this._get().duration); },
+            get: function () { return seconds(this._info().duration); },
             set: function (v) { this._set({ duration: this._frame(v) }); },
         },
         layers: { get: function () { return new LayerCollection(this); } },
-        numLayers: { get: function () { return this._get().layers.length; } },
+        numLayers: { get: function () { return this._info().layers; } },
         markerProperty: { get: function () { return new MarkerProperty(this, null); } },
     });
     CompItem.prototype.layer = function (which) {
@@ -490,18 +492,18 @@
         this._at = function (n) { return this.byIndex(n); };
         return guard(this, 'LayerCollection');
     }
-    LayerCollection.prototype._list = function () { return this._comp._get().layers; };
     LayerCollection.prototype.byIndex = function (n) {
-        var l = this._list()[n - 1];
-        if (!l) throw new Error('There is no layer ' + n + ' in ' + this._comp.name + '.');
-        return layerFor(this._comp, l.id);
+        var id = read('layer_at', { comp: this._comp._id, at: n - 1 });
+        if (!id) throw new Error('There is no layer ' + n + ' in ' + this._comp.name + '.');
+        return layerFor(this._comp, id);
     };
     LayerCollection.prototype.byName = function (name) {
-        var l = this._list().filter(function (x) { return x.name === name; })[0];
-        return l ? layerFor(this._comp, l.id) : null;
+        var text = typeof name === 'string' && name.isWellFormed() ? name : null;
+        var id = read('layer_named', { comp: this._comp._id, name: text });
+        return id ? layerFor(this._comp, id) : null;
     };
     Object.defineProperty(LayerCollection.prototype, 'length', {
-        get: function () { return this._list().length; },
+        get: function () { return this._comp.numLayers; },
     });
     LayerCollection.prototype._add = function (kind, name, item) {
         var made = command('layer.add', { comp: this._comp._id, kind: kind, name: name, item: item });
@@ -515,7 +517,7 @@
         command('layer.set', { comp: this._comp._id, layer: layer._id, two_node: true, after_effects_order: true });
         if (centerPoint) {
             var at = [Number(centerPoint[0]), Number(centerPoint[1])];
-            var z = layer._info().properties.position[2];
+            var z = layer._get().properties.position[2];
             command('layer.keys', { comp: this._comp._id, layer: layer._id, property: 'position', value: [at[0], at[1], z] });
             command('layer.keys', { comp: this._comp._id, layer: layer._id, property: 'point_of_interest', value: [at[0], at[1], 0] });
         }
@@ -544,7 +546,7 @@
     // Layers by After Effects' numbers, from 1. Every attribute moves with
     // them unless told otherwise, which only a single layer may be.
     LayerCollection.prototype.precompose = function (indices, name, moveAllAttributes) {
-        var list = this._list(), comp = this._comp;
+        var comp = this._comp, list = comp._get().layers;
         var ids = Array.prototype.map.call(indices, function (n) {
             var l = list[n - 1];
             if (!l) throw new Error('There is no layer ' + n + ' in ' + comp.name + '.');
@@ -593,7 +595,8 @@
         this._kind = undefined;
         return guard(this, 'Layer');
     }
-    Layer.prototype._info = function () { return command('layer.get', { comp: this._comp._id, layer: this._id }); };
+    Layer.prototype._info = function () { return read('layer', { comp: this._comp._id, layer: this._id }); };
+    Layer.prototype._get = function () { return command('layer.get', { comp: this._comp._id, layer: this._id }); };
     Layer.prototype._set = function (args) {
         args.comp = this._comp._id;
         args.layer = this._id;
@@ -812,6 +815,15 @@
 
     var T = KeyframeInterpolationType;
 
+    var newKey = null;
+    function typeOr(type) {
+        if (type !== undefined) return type;
+        if (newKey === null) {
+            newKey = { hold: T.HOLD, bezier: T.BEZIER, linear: T.LINEAR }[JSON.parse(N.newKey(''))];
+        }
+        return newKey;
+    }
+
     function Key(t, v, frame) {
         this.t = t;
         this.v = v;
@@ -826,10 +838,10 @@
     }
     // Held means held leaving the key, and Lumit then holds both sides.
     Object.defineProperty(Key.prototype, 'hold', {
-        get: function () { return this.outType === T.HOLD; },
+        get: function () { return typeOr(this.outType) === T.HOLD; },
         set: function (on) {
             if (on) this.inType = this.outType = T.HOLD;
-            else if (this.outType === T.HOLD) this.inType = this.outType = T.LINEAR;
+            else if (this.hold) this.inType = this.outType = T.LINEAR;
         },
     });
     // How `from` meets the curve, given to this key.
@@ -842,12 +854,10 @@
         this.cont = from.cont;
     };
 
-    // A key's sides as the document holds them: the first axis with a key at
-    // `t` gives the interpolation, and each axis its own ease.
-    function sidesFrom(k, channels, t) {
-        var at = channels.map(function (c) {
-            return c instanceof Array ? c.filter(function (x) { return seconds(x.time) === t; })[0] : undefined;
-        });
+    // A key's sides as the document holds them: the first axis with a key
+    // there gives the interpolation, and each axis its own ease.
+    function sidesFrom(k, axes) {
+        var at = axes.map(function (a) { return a.on; });
         var first = at.filter(Boolean)[0];
         if (!first) return;
         function type(side) {
@@ -885,7 +895,7 @@
         if (this._keys !== null) return;
         var name = this._name;
         this._keys = [];
-        var info = this._layer._info(), held = info.properties[name];
+        var info = this._layer._get(), held = info.properties[name];
         if (name === 'orientation' && held === undefined) {
             this._value = [0, 0, 0];
             return;
@@ -912,12 +922,13 @@
             }
         });
         prop._value = make(channels.map(function (c) { return typeof c === 'number' ? c : 0; }));
-        var times = channelTimes(channels);
+        var times = channelTimes(channels), axes = channels.map(axisOf);
         for (var i = 0; i < times.length; i++) {
             var t = times[i];
-            var k = new Key(t, make(channels.map(function (c) { return channelAt(c, t); })), prop._layer._comp._frame(t));
-            sidesFrom(k, channels, t);
-            k.hold = channels.every(function (c) { return heldAt(c, t); });
+            moveTo(axes, t);
+            var k = new Key(t, make(axes.map(function (a) { return channelAt(a, t); })), prop._layer._comp._frame(t));
+            sidesFrom(k, axes);
+            k.hold = axes.every(heldAt);
             prop._keys.push(k);
         }
     }
@@ -933,28 +944,34 @@
         return times.filter(function (t, n) { return n === 0 || t !== times[n - 1]; });
     }
 
-    // One axis at `t` seconds, between its keys in a straight line or held.
-    function channelAt(c, t) {
-        if (typeof c === 'number') return c;
-        if (!(c instanceof Array) || !c.length) return 0;
-        if (t <= seconds(c[0].time)) return c[0].value;
-        for (var i = 1; i < c.length; i++) {
-            var b = seconds(c[i].time);
-            if (t < b) {
-                var a = c[i - 1], from = seconds(a.time);
-                if (a.hold) return a.value;
-                return a.value + (c[i].value - a.value) * (t - from) / (b - from);
+    function axisOf(c) {
+        var times = c instanceof Array ? c.map(function (k) { return seconds(k.time); }) : [];
+        return { c: c, times: times, next: 0, on: undefined };
+    }
+    function moveTo(axes, t) {
+        axes.forEach(function (a) {
+            a.on = undefined;
+            for (; a.times[a.next] <= t; a.next++) {
+                if (!a.on && a.times[a.next] === t) a.on = a.c[a.next];
             }
-        }
-        return c[c.length - 1].value;
+        });
     }
 
-    // Whether an axis holds after `t`. One with no keys never moves.
-    function heldAt(c, t) {
-        if (!(c instanceof Array)) return true;
-        var held = false;
-        c.forEach(function (k) { if (seconds(k.time) <= t) held = !!k.hold; });
-        return held;
+    // One axis at `t` seconds, between its keys in a straight line or held.
+    function channelAt(axis, t) {
+        var c = axis.c, times = axis.times, i = axis.next;
+        if (typeof c === 'number') return c;
+        if (!(c instanceof Array) || !c.length) return 0;
+        if (t <= times[0]) return c[0].value;
+        var a = c[i - 1], from = times[i - 1];
+        if (i === c.length || a.hold) return a.value;
+        return a.value + (c[i].value - a.value) * (t - from) / (times[i] - from);
+    }
+
+    // Whether an axis holds from where it is. One with no keys never moves.
+    function heldAt(axis) {
+        if (!(axis.c instanceof Array)) return true;
+        return axis.next > 0 && !!axis.c[axis.next - 1].hold;
     }
     Property.prototype._dirty = function () {
         if (dirty.indexOf(this._layer) < 0) dirty.push(this._layer);
@@ -1088,8 +1105,8 @@
         if (!key.inEase && !key.outEase) key.auto = true;
         this._dirty();
     };
-    Property.prototype.keyInInterpolationType = function (k) { return this._key(k).inType || T.LINEAR; };
-    Property.prototype.keyOutInterpolationType = function (k) { return this._key(k).outType || T.LINEAR; };
+    Property.prototype.keyInInterpolationType = function (k) { return typeOr(this._key(k).inType); };
+    Property.prototype.keyOutInterpolationType = function (k) { return typeOr(this._key(k).outType); };
 
     // How many eases a key's side has: one for a point that moves along a
     // path, otherwise one for each value.
@@ -1298,14 +1315,15 @@
         var channels = TURNS.map(function (n) { return info.properties[n]; });
         var still = channels.map(function (c) { return typeof c === 'number' ? c : 0; });
         still = aeAngles(still, still);
-        var lists = [[], [], []], near = null;
+        var lists = [[], [], []], near = null, axes = channels.map(axisOf);
         channelTimes(channels).forEach(function (t) {
-            var turned = aeAngles(channels.map(function (c) { return channelAt(c, t); }), near);
+            moveTo(axes, t);
+            var turned = aeAngles(axes.map(function (a) { return channelAt(a, t); }), near);
             near = turned;
-            var hold = channels.every(function (c) { return heldAt(c, t); });
+            var hold = axes.every(heldAt);
             turned.forEach(function (v, n) {
                 var k = new Key(t, v, layer._comp._frame(t));
-                sidesFrom(k, channels, t);
+                sidesFrom(k, axes);
                 k.hold = hold;
                 lists[n].push(k);
             });
@@ -1604,7 +1622,7 @@
         return guard(this, 'Marker');
     }
     MarkerProperty.prototype._list = function () {
-        return (this._layer ? this._layer._info() : this._comp._get()).markers;
+        return (this._layer || this._comp)._get().markers;
     };
     MarkerProperty.prototype._write = function (list) {
         var comp = this._comp;

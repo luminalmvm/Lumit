@@ -17,15 +17,17 @@
 // holds the whole mesh, as After Effects' stopwatch on Distortion Mesh does.
 // With it off, a row already keyed takes a key and the others stay still.
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/state/comp_time.dart';
 import 'package:lumit_flutter/state/tools.dart';
 
 import '../widgets/drag_escape.dart';
-import 'effect_param_row_frb.dart' show EffectStackEditor, scalarValueAt;
+import 'effect_param_row_frb.dart' show EffectStackEditor;
 import 'graph_maths.dart' show keyframeAmong;
 import 'viewer_animation.dart';
 import 'viewer_anchor.dart' show constrainToAxis;
@@ -228,6 +230,7 @@ class _ViewerMeshWarpState extends State<ViewerMeshWarp> {
       child: MouseRegion(
         cursor: SystemMouseCursors.move,
         child: GestureDetector(
+          dragStartBehavior: DragStartBehavior.down,
           supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
           onPanDown: (_) => _start(m, i, grip),
@@ -333,7 +336,7 @@ class _ViewerMeshWarpState extends State<ViewerMeshWarp> {
     }
     if (!key) return BridgeScalar.static_(v);
     return BridgeScalar.keyframed([
-      keyframeAmong(const [], widget.comp.timeOfFrame(frame: frame), v),
+      keyframeAmong(const [], m.box.compositionIn(widget.comp).timeOfFrame(frame: m.box.frameIn(frame)), v),
     ]);
   }
 
@@ -353,13 +356,14 @@ class _ViewerMeshWarpState extends State<ViewerMeshWarp> {
     final owner = _ui.selectedEffectsLayer?.internallayerId;
     if (owner == null) return const [];
     final staged = EffectStackEditor.staging.value;
-    final frame = _ui.playheadFrame.value;
     final out = <_Mesh>[];
     for (final box in widget.boxes()) {
       if (box.layer.internallayerId != owner) continue;
       if (box.bounds.isEmpty) continue;
       final entry = _ui.model.byId(owner);
       if (entry == null) continue;
+      final comp = onClock(widget.comp, entry.layer);
+      final frame = _ui.playheadFrame.value;
       for (final fx in entry.info.effects) {
         if (fx.name != 'mesh_warp' || !picked.contains(fx.id)) continue;
         // Read into a map once: a big grid holds thousands of rows.
@@ -373,7 +377,9 @@ class _ViewerMeshWarpState extends State<ViewerMeshWarp> {
             BridgeEffectValue_Float(:final field0) => field0,
             _ => held(id),
           };
-          return scalarValueAt(s, widget.comp, frame) ?? fallback;
+          return s == null
+              ? fallback
+              : sampledScalar(s, timeOfFrame(comp, frame), on: entry.layer);
         }
 
         final rows = number('rows', 7).round().clamp(1, 31);

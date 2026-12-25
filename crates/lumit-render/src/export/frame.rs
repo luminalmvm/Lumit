@@ -55,7 +55,8 @@ impl Span {
     /// The comp frame under output frame `n`: exact when the rates match
     /// (the rounding is then of an integer), nearest otherwise.
     pub(super) fn source(&self, n: usize) -> usize {
-        let src = self.first + ((n as f64) * self.fps / self.out_fps).round() as usize;
+        let src = self.first
+            + lumit_core::pixels::nearest_frame(n as f64 / self.out_fps, self.fps) as usize;
         src.min(self.end.saturating_sub(1))
     }
 }

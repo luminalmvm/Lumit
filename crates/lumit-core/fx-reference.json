@@ -2004,6 +2004,32 @@
         }
       ],
       "groups": [],
+      "enabled_when": [
+        {
+          "param": "samples",
+          "on": "wavelength",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "red_amount",
+          "on": "wavelength",
+          "cond": "bool_is",
+          "value": false
+        },
+        {
+          "param": "green_amount",
+          "on": "wavelength",
+          "cond": "bool_is",
+          "value": false
+        },
+        {
+          "param": "blue_amount",
+          "on": "wavelength",
+          "cond": "bool_is",
+          "value": false
+        }
+      ],
       "matte": {
         "param": "matte",
         "meaning": "scales Amount per pixel: white splits the channels the full distance, grey less, black not at all"
@@ -2213,6 +2239,14 @@
         }
       ],
       "groups": [],
+      "enabled_when": [
+        {
+          "param": "samples",
+          "on": "wavelength",
+          "cond": "bool_is",
+          "value": true
+        }
+      ],
       "matte": {
         "param": "matte",
         "meaning": "scales Amount per pixel: white fringes at the full Amount, grey less, black not at all"
@@ -3651,7 +3685,7 @@
       "groups": [],
       "matte": {
         "param": "matte",
-        "meaning": "scales Temperature toward 0 per pixel: white applies the full shift, grey a milder one, black none"
+        "meaning": "scales Temperature and Tint toward 0 per pixel: white applies the full shift, grey a milder one, black none"
       },
       "matte_role": "own"
     },
@@ -4601,7 +4635,7 @@
       ],
       "matte": {
         "param": "depth",
-        "meaning": "a depth pass, not a strength: its luma is how far away each pixel is, and the blur widens with the distance from the focus depth — so a mid-grey matte can be perfectly sharp"
+        "meaning": "is a depth pass, not a strength: its luma is how far away each pixel is, and the blur widens with the distance from the focus depth — so a mid-grey matte can be perfectly sharp"
       },
       "matte_role": "own"
     },
@@ -6558,6 +6592,29 @@
       "category_slug": "stylise",
       "params": [
         {
+          "id": "glow_from",
+          "label": "Glow from",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Bright areas",
+            "Edges"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "edge_width",
+          "label": "Edge width",
+          "kind": "float",
+          "unit": "px",
+          "default": 2.0,
+          "slider_min": 0.0,
+          "slider_max": 20.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
           "id": "threshold",
           "label": "Threshold",
           "kind": "float",
@@ -6842,6 +6899,20 @@
             "chromatic_colour_3"
           ],
           "collapsed": true
+        }
+      ],
+      "enabled_when": [
+        {
+          "param": "chromatic_samples",
+          "on": "chromatic_wavelength",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "edge_width",
+          "on": "glow_from",
+          "cond": "choice_is",
+          "value": 1
         }
       ],
       "matte": {
@@ -9043,6 +9114,20 @@
           "collapsed": true
         }
       ],
+      "enabled_when": [
+        {
+          "param": "mb_amount",
+          "on": "motion_blur",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "mb_samples",
+          "on": "motion_blur",
+          "cond": "bool_is",
+          "value": true
+        }
+      ],
       "matte": {
         "param": "matte",
         "meaning": "scales the shake's displacement per pixel, read where the pixel lands: white moves it the full Amplitude and Rotation amount, grey less, black leaves it still, so a soft matte turns the shove into a warp"
@@ -9523,6 +9608,110 @@
             "time_direction"
           ],
           "collapsed": true
+        }
+      ],
+      "enabled_when": [
+        {
+          "param": "blur_amount",
+          "on": "blur_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "blur_aspect",
+          "on": "blur_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "colour_amount",
+          "on": "colour_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "colour",
+          "on": "colour_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "random_hue",
+          "on": "colour_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "light_amount",
+          "on": "light_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "light_direction",
+          "on": "light_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "scale_amount",
+          "on": "scale_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "origin_x",
+          "on": "scale_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "origin_y",
+          "on": "scale_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "random_origin",
+          "on": "scale_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "slide_amount",
+          "on": "slide_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "slide_direction",
+          "on": "slide_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "spread",
+          "on": "slide_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "rgb_split",
+          "on": "slide_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "time_amount",
+          "on": "time_on",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "time_direction",
+          "on": "time_on",
+          "cond": "bool_is",
+          "value": true
         }
       ],
       "matte_role": "strength"
@@ -10248,7 +10437,7 @@
         },
         {
           "id": "horizontal_phase_shift",
-          "label": "Horizontal phase shift",
+          "label": "Vertical phase shift",
           "kind": "bool",
           "unit": "raw",
           "default": false
@@ -10476,6 +10665,172 @@
           "unit": "degrees",
           "default": 0.0,
           "dial_step": 15.0
+        },
+        {
+          "id": "fade",
+          "label": "Fade",
+          "kind": "float",
+          "unit": "px",
+          "default": 0.0,
+          "slider_min": 0.0,
+          "slider_max": 2160.0,
+          "hard_min": 0.0
+        },
+        {
+          "id": "mix",
+          "label": "Mix",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 0.0,
+          "slider_max": 100.0,
+          "hard_min": 0.0,
+          "hard_max": 100.0
+        },
+        {
+          "id": "blend",
+          "label": "Blend",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Normal",
+            "Darken",
+            "Multiply",
+            "Colour burn",
+            "Linear burn",
+            "Darker colour",
+            "Add",
+            "Lighten",
+            "Screen",
+            "Colour dodge",
+            "Lighter colour",
+            "Overlay",
+            "Soft light",
+            "Hard light",
+            "Linear light",
+            "Vivid light",
+            "Pin light",
+            "Hard mix",
+            "Difference",
+            "Exclusion",
+            "Subtract",
+            "Divide",
+            "Hue",
+            "Saturation",
+            "Colour",
+            "Luminosity"
+          ],
+          "dividers_after": []
+        },
+        {
+          "id": "matte",
+          "label": "Matte",
+          "kind": "layer",
+          "unit": "raw",
+          "self_default": false
+        },
+        {
+          "id": "matte_invert",
+          "label": "Invert",
+          "kind": "bool",
+          "unit": "raw",
+          "default": false
+        },
+        {
+          "id": "matte_channel",
+          "label": "Channel",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 0,
+          "options": [
+            "Luminance",
+            "Alpha",
+            "Red",
+            "Green",
+            "Blue"
+          ],
+          "dividers_after": []
+        }
+      ],
+      "groups": [],
+      "matte_role": "strength"
+    },
+    {
+      "slug": "kaleidoscope",
+      "match_name": "kaleidoscope",
+      "label": "Kaleidoscope",
+      "version": 1,
+      "category": "Distortion",
+      "category_slug": "distortion",
+      "params": [
+        {
+          "id": "segments",
+          "label": "Segments",
+          "kind": "int",
+          "unit": "raw",
+          "default": 6,
+          "slider_min": 1.0,
+          "slider_max": 24.0,
+          "hard_min": 1.0,
+          "hard_max": 128.0
+        },
+        {
+          "id": "centre_x",
+          "label": "Centre X",
+          "kind": "float",
+          "unit": "px",
+          "default": 960.0,
+          "slider_min": 0.0,
+          "slider_max": 3840.0
+        },
+        {
+          "id": "centre_y",
+          "label": "Centre Y",
+          "kind": "float",
+          "unit": "px",
+          "default": 540.0,
+          "slider_min": 0.0,
+          "slider_max": 2160.0
+        },
+        {
+          "id": "rotation",
+          "label": "Rotation",
+          "kind": "angle",
+          "unit": "degrees",
+          "default": 0.0,
+          "dial_step": 15.0
+        },
+        {
+          "id": "slice_angle",
+          "label": "Slice angle",
+          "kind": "angle",
+          "unit": "degrees",
+          "default": 0.0,
+          "dial_step": 15.0
+        },
+        {
+          "id": "scale",
+          "label": "Scale",
+          "kind": "float",
+          "unit": "percent",
+          "default": 100.0,
+          "slider_min": 10.0,
+          "slider_max": 400.0,
+          "hard_min": 1.0
+        },
+        {
+          "id": "edge",
+          "label": "Edges",
+          "kind": "choice",
+          "unit": "raw",
+          "default": 2,
+          "options": [
+            "None",
+            "Edge repeat",
+            "Mirror repeat"
+          ],
+          "dividers_after": []
         },
         {
           "id": "mix",
@@ -13991,7 +14346,8 @@
           "default": 60.0,
           "slider_min": 0.0,
           "slider_max": 100.0,
-          "hard_min": 0.0
+          "hard_min": 0.0,
+          "hard_max": 100.0
         },
         {
           "id": "sub_scaling",
@@ -14635,7 +14991,7 @@
       "groups": [],
       "matte": {
         "param": "matte",
-        "meaning": "scales the bolt's opacity per pixel: white draws the core and glow in          full, grey faintly, black nothing at all"
+        "meaning": "scales the bolt's opacity per pixel: white draws the core and glow in full, grey faintly, black nothing at all"
       },
       "matte_role": "own"
     },
@@ -14902,7 +15258,7 @@
       ],
       "matte": {
         "param": "matte",
-        "meaning": "scales Opacity per pixel: white draws the waves in full, grey faintly,          black nothing at all"
+        "meaning": "scales Opacity per pixel: white draws the waves in full, grey faintly, black nothing at all"
       },
       "matte_role": "own"
     },
@@ -15121,7 +15477,7 @@
       ],
       "matte": {
         "param": "matte",
-        "meaning": "scales Opacity per pixel: white draws the stroke in full, grey faintly,          black nothing at all"
+        "meaning": "scales Opacity per pixel: white draws the stroke in full, grey faintly, black nothing at all"
       },
       "matte_role": "own"
     },
@@ -19691,7 +20047,8 @@
             "Layer",
             "Shot",
             "Mask path",
-            "Whole view"
+            "Whole view",
+            "Grid"
           ],
           "dividers_after": []
         },
@@ -19947,6 +20304,79 @@
           "default": 0.0,
           "slider_min": -2000.0,
           "slider_max": 2000.0
+        },
+        {
+          "id": "grid_columns",
+          "label": "Columns",
+          "kind": "int",
+          "unit": "raw",
+          "default": 10,
+          "slider_min": 1.0,
+          "slider_max": 100.0,
+          "hard_min": 1.0,
+          "hard_max": 1000.0
+        },
+        {
+          "id": "grid_rows",
+          "label": "Rows",
+          "kind": "int",
+          "unit": "raw",
+          "default": 6,
+          "slider_min": 1.0,
+          "slider_max": 100.0,
+          "hard_min": 1.0,
+          "hard_max": 1000.0
+        },
+        {
+          "id": "grid_planes",
+          "label": "Planes",
+          "kind": "int",
+          "unit": "raw",
+          "default": 1,
+          "slider_min": 1.0,
+          "slider_max": 100.0,
+          "hard_min": 1.0,
+          "hard_max": 1000.0
+        },
+        {
+          "id": "grid_spacing_x",
+          "label": "Spacing x",
+          "kind": "float",
+          "unit": "px",
+          "default": 120.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 1000000.0
+        },
+        {
+          "id": "grid_spacing_y",
+          "label": "Spacing y",
+          "kind": "float",
+          "unit": "px",
+          "default": 120.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 1000000.0
+        },
+        {
+          "id": "grid_spacing_z",
+          "label": "Spacing z",
+          "kind": "float",
+          "unit": "px",
+          "default": 120.0,
+          "slider_min": 0.0,
+          "slider_max": 1000.0,
+          "hard_min": 0.0,
+          "hard_max": 1000000.0
+        },
+        {
+          "id": "grid_full",
+          "label": "Burst on every point",
+          "kind": "bool",
+          "unit": "raw",
+          "default": true
         },
         {
           "id": "begin_at",
@@ -24021,6 +24451,25 @@
           "collapsed": false
         },
         {
+          "label": "Grid",
+          "params": [
+            "grid_columns",
+            "grid_rows",
+            "grid_planes",
+            "grid_spacing_x",
+            "grid_spacing_y",
+            "grid_spacing_z",
+            "grid_full"
+          ],
+          "collapsed": false,
+          "visible_when": {
+            "param": "emitter_shape",
+            "values": [
+              9
+            ]
+          }
+        },
+        {
           "label": "Timing",
           "params": [
             "begin_at",
@@ -26611,6 +27060,12 @@
           "value": 8
         },
         {
+          "param": "target_x",
+          "on": "emitter_shape",
+          "cond": "choice_is_not",
+          "value": 9
+        },
+        {
           "param": "target_y",
           "on": "emitter_shape",
           "cond": "choice_is_not",
@@ -26653,6 +27108,12 @@
           "value": 8
         },
         {
+          "param": "target_y",
+          "on": "emitter_shape",
+          "cond": "choice_is_not",
+          "value": 9
+        },
+        {
           "param": "target_z",
           "on": "emitter_shape",
           "cond": "choice_is_not",
@@ -26693,6 +27154,12 @@
           "on": "emitter_shape",
           "cond": "choice_is_not",
           "value": 8
+        },
+        {
+          "param": "target_z",
+          "on": "emitter_shape",
+          "cond": "choice_is_not",
+          "value": 9
         },
         {
           "param": "sheen",
@@ -27702,6 +28169,12 @@
           "value": 8
         },
         {
+          "param": "emitter_depth",
+          "on": "emitter_shape",
+          "cond": "choice_is_not",
+          "value": 9
+        },
+        {
           "param": "emitter_turn",
           "on": "emitter_shape",
           "cond": "choice_is_not",
@@ -27784,6 +28257,30 @@
           "on": "emitter_shape",
           "cond": "choice_is_not",
           "value": 8
+        },
+        {
+          "param": "emitter_filled",
+          "on": "emitter_shape",
+          "cond": "choice_is_not",
+          "value": 9
+        },
+        {
+          "param": "grid_full",
+          "on": "burst_mode",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "emit_burst_count",
+          "on": "grid_full",
+          "cond": "bool_is",
+          "value": false
+        },
+        {
+          "param": "emitter_size",
+          "on": "emitter_shape",
+          "cond": "choice_is_not",
+          "value": 9
         },
         {
           "param": "ellipse_width",
@@ -30465,6 +30962,32 @@
         }
       ],
       "groups": [],
+      "enabled_when": [
+        {
+          "param": "x_frequency",
+          "on": "x_wave",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "x_phase",
+          "on": "x_wave",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "y_frequency",
+          "on": "y_wave",
+          "cond": "choice_is_not",
+          "value": 0
+        },
+        {
+          "param": "y_phase",
+          "on": "y_wave",
+          "cond": "choice_is_not",
+          "value": 0
+        }
+      ],
       "matte_role": "strength"
     },
     {
@@ -37008,7 +37531,8 @@
             "Exclusion",
             "Subtract",
             "Divide",
-            "Blend"
+            "Blend",
+            "Split colours"
           ],
           "dividers_after": [
             1
@@ -37092,9 +37616,23 @@
         }
       ],
       "groups": [],
+      "enabled_when": [
+        {
+          "param": "starting_intensity",
+          "on": "mode",
+          "cond": "choice_is_not",
+          "value": 15
+        },
+        {
+          "param": "decay",
+          "on": "mode",
+          "cond": "choice_is_not",
+          "value": 15
+        }
+      ],
       "matte": {
         "param": "matte",
-        "meaning": "scales Decay per pixel: the trail dies away sooner where the matte is dark and reaches its full length where it is white, so the ghosts are genuinely shorter rather than faded back"
+        "meaning": "scales Decay per pixel: the trail dies away sooner where the matte is dark and reaches its full length where it is white, so the ghosts are genuinely shorter rather than faded back, while under Split colours it fades the split itself"
       },
       "matte_role": "own"
     },
@@ -37300,39 +37838,10 @@
           "default": 0.0,
           "slider_min": -1.0,
           "slider_max": 1.0
-        },
-        {
-          "id": "matte",
-          "label": "Matte",
-          "kind": "layer",
-          "unit": "raw",
-          "self_default": false
-        },
-        {
-          "id": "matte_invert",
-          "label": "Invert",
-          "kind": "bool",
-          "unit": "raw",
-          "default": false
-        },
-        {
-          "id": "matte_channel",
-          "label": "Channel",
-          "kind": "choice",
-          "unit": "raw",
-          "default": 0,
-          "options": [
-            "Luminance",
-            "Alpha",
-            "Red",
-            "Green",
-            "Blue"
-          ],
-          "dividers_after": []
         }
       ],
       "groups": [],
-      "matte_role": "strength"
+      "matte_role": "none"
     },
     {
       "slug": "accumulation-motion-blur",
@@ -37875,6 +38384,20 @@
             "input_rate"
           ],
           "collapsed": true
+        }
+      ],
+      "enabled_when": [
+        {
+          "param": "shutter_angle",
+          "on": "motion_blur",
+          "cond": "bool_is",
+          "value": true
+        },
+        {
+          "param": "samples",
+          "on": "motion_blur",
+          "cond": "bool_is",
+          "value": true
         }
       ],
       "matte_role": "strength"
@@ -46690,7 +47213,7 @@
       ],
       "matte": {
         "param": "matte",
-        "meaning": "where the flare looks for its light sources, in Matte source mode: the parts of the matte brighter than Detect threshold are the lights, and everything else contributes nothing"
+        "meaning": "is where the flare looks for its light sources, in Matte source mode: the parts of the matte brighter than Threshold are the lights, and everything else contributes nothing"
       },
       "matte_role": "own"
     },
@@ -47777,8 +48300,16 @@
         {
           "param": "seed",
           "on": "grain",
-          "cond": "bool_is",
-          "value": true
+          "cond": "or",
+          "value": {
+            "cond": "or",
+            "or": "weave",
+            "value": {
+              "cond": "bool_is",
+              "or": "flicker",
+              "value": true
+            }
+          }
         },
         {
           "param": "weave_amount",
@@ -57406,10 +57937,26 @@
           "cond": "layer_set"
         },
         {
+          "param": "pattern",
+          "on": "matte",
+          "cond": "layer_unset"
+        },
+        {
+          "param": "pattern_scale",
+          "on": "matte",
+          "cond": "layer_unset"
+        },
+        {
           "param": "pattern_scale",
           "on": "pattern",
           "cond": "choice_is_not",
           "value": 0
+        },
+        {
+          "param": "pattern_scale",
+          "on": "pattern",
+          "cond": "choice_is_not",
+          "value": 5
         }
       ],
       "matte": {
@@ -57730,9 +58277,9 @@
           "unit": "percent",
           "default": 40.0,
           "slider_min": 0.0,
-          "slider_max": 100.0,
+          "slider_max": 95.0,
           "hard_min": 0.0,
-          "hard_max": 100.0
+          "hard_max": 95.0
         },
         {
           "id": "random",
@@ -57978,39 +58525,10 @@
           "kind": "bool",
           "unit": "raw",
           "default": false
-        },
-        {
-          "id": "matte",
-          "label": "Matte",
-          "kind": "layer",
-          "unit": "raw",
-          "self_default": false
-        },
-        {
-          "id": "matte_invert",
-          "label": "Invert",
-          "kind": "bool",
-          "unit": "raw",
-          "default": false
-        },
-        {
-          "id": "matte_channel",
-          "label": "Channel",
-          "kind": "choice",
-          "unit": "raw",
-          "default": 0,
-          "options": [
-            "Luminance",
-            "Alpha",
-            "Red",
-            "Green",
-            "Blue"
-          ],
-          "dividers_after": []
         }
       ],
       "groups": [],
-      "matte_role": "strength"
+      "matte_role": "none"
     },
     {
       "slug": "gain",

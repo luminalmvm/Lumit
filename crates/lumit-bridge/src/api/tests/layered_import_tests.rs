@@ -21,7 +21,11 @@ fn a_photoshop_document_imports_as_a_comp_of_its_layers_in_one_undo_step() {
     // half that the file has not drawn into the layer.
     let half = [128, 0, 0, 0];
     let left = [(0.0, 0.0), (0.5, 0.0), (0.5, 1.0), (0.0, 1.0)];
-    hat.blocks = vec![(*b"iOpa", half.to_vec()), vector_mask(&left)];
+    let mut outline = vector_mask(&left);
+    let mut hole = vector_mask(&[(0.1, 0.1), (0.2, 0.1), (0.2, 0.2)]).1;
+    hole[12..14].copy_from_slice(&(-1i16).to_be_bytes());
+    outline.1.extend_from_slice(&hole[8..]);
+    hat.blocks = vec![(*b"iOpa", half.to_vec()), outline];
     let mut props = Layer::group("Props", true);
     props.visible = false;
     // A drop shadow lit from 120 degrees, which is Photoshop's own default.
@@ -148,7 +152,7 @@ fn a_photoshop_document_imports_as_a_comp_of_its_layers_in_one_undo_step() {
     let opacity = hat.transform.opacity.value_at(0.0);
     assert!((opacity - 25.2).abs() < 0.1, "a quarter is {opacity}");
     // Its vector mask is a mask on the layer, in the document's pixels.
-    let [mask] = hat.masks.as_slice() else {
+    let [mask, hole] = hat.masks.as_slice() else {
         panic!("the vector mask comes across");
     };
     let corners: Vec<(f64, f64)> = mask.path.vertices.iter().map(|v| v.pos).collect();
@@ -157,6 +161,7 @@ fn a_photoshop_document_imports_as_a_comp_of_its_layers_in_one_undo_step() {
         [(0.0, 0.0), (16.0, 0.0), (16.0, 32.0), (0.0, 32.0)]
     );
     assert!(mask.path.closed && !mask.inverted);
+    assert_eq!(hole.mode, lumit_core::mask::MaskMode::Difference);
     assert!(!hat.switches.visible, "a hidden group hides its members");
     assert!(comp.layers[0].switches.visible);
 
@@ -349,18 +354,32 @@ fn a_photoshop_document_imports_as_a_comp_of_its_layers_in_one_undo_step() {
 #[cfg(feature = "media")]
 #[test]
 fn a_layer_clipped_to_a_group_takes_the_group_as_its_matte() {
-    use lumit_core::model::LayerKind;
-    use lumit_media::psd::fixture::{document, Layer};
+    use lumit_core::model::{BlendMode, EffectValue, LayerKind};
+    use lumit_media::psd::fixture::{described, document, Layer, Value};
 
     let dir = tempfile::tempdir().expect("temp dir");
     let path = dir.path().join("card.psd");
     let mut text = Layer::solid("Text", [0, 0, 8, 8], [255, 255, 255, 255]);
     text.clipped = true;
+    let overlay = |on: bool| {
+        let red = [("Rd  ", 255.0), ("Grn ", 0.0), ("Bl  ", 0.0)];
+        Value::Object(vec![
+            ("enab", Value::Switch(on)),
+            ("Md  ", Value::Code("multiply")),
+            (
+                "Clr ",
+                Value::Object(red.map(|(k, v)| (k, Value::Number(v))).to_vec()),
+            ),
+        ])
+    };
+    let listed = Value::Object(vec![("0", overlay(false)), ("1", overlay(true))]);
+    let mut card = Layer::group("Card", true);
+    card.blocks = vec![described(*b"lfxs", &[("solidFillMulti", listed)])];
     let layers = [
         Layer::solid("Background", [0, 0, 16, 16], [255, 0, 0, 255]),
         Layer::group("</Layer group>", false),
         Layer::solid("Shape", [4, 4, 12, 12], [0, 0, 255, 255]),
-        Layer::group("Card", true),
+        card,
         text,
     ];
     std::fs::write(&path, document(16, 16, 8, &layers)).expect("the fixture writes");
@@ -385,6 +404,20 @@ fn a_layer_clipped_to_a_group_takes_the_group_as_its_matte() {
     assert!(matches!(card.kind, LayerKind::Precomp { .. }));
     assert!(comp.groups.is_empty());
     assert_eq!(text.matte.map(|m| m.layer), Some(card.id));
+    let [style] = card.styles.as_slice() else {
+        panic!("the group keeps its style");
+    };
+    assert_eq!(style.effect.match_name, "style_colour_overlay");
+    let blend = lumit_core::fx::schema::BLEND_PARAM;
+    let Some(EffectValue::Choice(blend)) = style
+        .params
+        .iter()
+        .find(|p| p.id == blend)
+        .map(|p| &p.value)
+    else {
+        panic!("the overlay blends");
+    };
+    assert_eq!(BlendMode::ALL[*blend as usize], BlendMode::Multiply);
 }
 
 #[cfg(feature = "media")]
@@ -433,6 +466,12 @@ fn a_clipped_layer_takes_its_base_as_its_matte_and_reads_whole() {
     let frame = lumit_media::psd::read_layer(&path, (layer.place, layer.id, layer.matted), None)
         .expect("the layer reads");
     assert_eq!(frame.rgba[3], 255, "the matte clips it, not its picture");
+    let layer = crate::api::layer::LayerReference::new(project.id, comp.id, text.id);
+    let mut matte = layer.get_info().expect("info").matte.expect("a matte");
+    matte.inverted = true;
+    layer.set_matte(Some(matte)).expect("inverted");
+    let now = layer.item().expect("the layer").matte.expect("a matte");
+    assert_eq!(now.source, text.matte.expect("a matte").source);
 }
 
 // An Illustrator document comes in the same way: a comp the artboard's size

@@ -490,7 +490,11 @@ pub(crate) fn press_plugin_now(
     // The layer's own clock at the playhead, which is what its keys are on.
     let at = comp
         .frame_rate
-        .time_of_frame(i64::try_from(frame).map_err(|_| BridgeError::InvalidTime)?)
+        .time_of_frame(lumit_core::group::retime::shown_frame(
+            &comp,
+            item.id,
+            i64::try_from(frame).map_err(|_| BridgeError::InvalidTime)?,
+        ))
         .map_err(|_| BridgeError::InvalidTime)?
         .0
         .checked_sub(item.start_offset.0)

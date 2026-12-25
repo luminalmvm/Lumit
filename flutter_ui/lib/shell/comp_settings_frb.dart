@@ -94,7 +94,7 @@ const List<(String, int, int)> compRatePresets = [
 /// The whole frames the drawing's Preset list offers: a name, a size and a
 /// rate. The names are proper nouns of the trade and are not translated; the
 /// row reads "HD 1080p · 25" through one arb pattern.
-const List<(String, int, int, int, int)> _compPresets = [
+const List<(String, int, int, int, int)> compPresets = [
   ('HD 1080p', 1920, 1080, 25, 1),
   ('HD 1080p', 1920, 1080, 30, 1),
   ('HD 1080p', 1920, 1080, 60, 1),
@@ -135,8 +135,9 @@ Future<bool> showCompSettingsFrb({
   required CompositionReference comp,
 }) async {
   final project = Provider.of<LumitState>(context, listen: false).project;
-  final was = comp.lightingLikeAfterEffects();
-  final wasDisplay = comp.blendsInDisplay();
+  final graph = comp.isNodeGraph();
+  final was = graph ? null : comp.lightingLikeAfterEffects();
+  final wasDisplay = graph ? null : comp.blendsInDisplay();
   BridgeRational? start;
   void write(
       BridgeCompSettings settings, bool? likeAfterEffects, bool? display, bool scaleContents) {
@@ -508,6 +509,11 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
         : parseRate(_fps.text) ?? was;
   }
 
+  bool _keeps(String text, String shown) =>
+      widget.onLive != null &&
+      text == shown &&
+      _rate == (widget.initial.fpsNum, widget.initial.fpsDen);
+
   void _rateEdited() {
     final now = _timesAt(_rate);
     if (_duration.text == _shown.duration) _duration.text = now.duration;
@@ -550,7 +556,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
   (String, int, int, int, int)? get _compPreset {
     final rate = parseRate(_fps.text);
     if (rate == null) return null;
-    for (final preset in _compPresets) {
+    for (final preset in compPresets) {
       if (preset.$2 == _width &&
           preset.$3 == _height &&
           preset.$4 == rate.$1 &&
@@ -579,9 +585,11 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
       height: _height,
       fpsNum: rate.$1,
       fpsDen: rate.$2,
-      duration: frames != null
-          ? secondsOfFrames(frames, rate.$1, rate.$2)
-          : parseDurationHms(_duration.text) ?? widget.initial.duration,
+      duration: _keeps(_duration.text, _shown.duration)
+          ? widget.initial.duration
+          : frames != null
+              ? secondsOfFrames(frames, rate.$1, rate.$2)
+              : parseDurationHms(_duration.text) ?? widget.initial.duration,
       background: F32Array4(Float32List.fromList(_background)),
       shutterAngle: _shutterAngle,
       motionBlurSamples: _samples,
@@ -593,7 +601,8 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
     _staged.cancel();
     final settings = _settings();
     final rate = (settings.fpsNum, settings.fpsDen);
-    if (widget.onStart case final onStart?) {
+    if (widget.onStart case final onStart?
+        when !_keeps(_start.text, _shown.start)) {
       final at = framesOfTimecode(_start.text, rate.$1, rate.$2);
       onStart(at != null
           ? secondsOfFrames(at, rate.$1, rate.$2)
@@ -751,7 +760,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
       t,
       id: 'comp-preset',
       value: current,
-      options: [null, ..._compPresets],
+      options: [null, ...compPresets],
       label: (preset) => preset == null
           ? l10n.custom
           : l10n.compPresetLabel(preset.$1, formatRate(preset.$4, preset.$5)),

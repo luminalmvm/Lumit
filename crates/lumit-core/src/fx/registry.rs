@@ -779,6 +779,10 @@ pub trait EffectDef: Sync + Send + 'static {
         false
     }
 
+    fn build(&self) -> u64 {
+        0
+    }
+
     /// Open one **live audio instance** of this effect — the mixer's way of
     /// asking "are you a plugin I can play sound through?"
     /// (docs/impl/audio-plugins.md §2).

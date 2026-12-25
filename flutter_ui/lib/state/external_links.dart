@@ -90,7 +90,7 @@ Future<bool> Function(String url) openExternalLink = launchInDefaultBrowser;
 /// could not be followed would be absurd. The caller says so in the status
 /// line instead.
 Future<bool> launchInDefaultBrowser(String url) async {
-  if (!_isWebAddress(url)) return false;
+  if (!_isWebAddress(url) && url != lumitSupportMail) return false;
   if (kIsWeb) return openInTab(url);
   return _openWithSystem(url);
 }

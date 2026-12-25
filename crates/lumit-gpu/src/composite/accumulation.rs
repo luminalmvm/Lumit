@@ -36,7 +36,7 @@ impl Compositor {
         for (texture, weight) in layers {
             self.add_into(ctx, &mut running, texture, *weight);
         }
-        self.resolve(ctx, &running)
+        self.resolve(ctx, running)
     }
 
     /// A running weighted sum, fed one texture at a time.
@@ -52,7 +52,7 @@ impl Compositor {
     ///
     /// This is the same sum with the samples arriving one at a time. The caller
     /// renders a sample, adds it, and lets it go; peak memory becomes the two
-    /// fp32 targets plus whichever sample is in hand, whatever N is.
+    /// fp32 targets plus a few samples, whatever N is.
     ///
     /// **The arithmetic is identical**, which is the part that matters. The sum
     /// still runs entirely in fp32 across the same two ping-ponged targets, in
@@ -99,6 +99,7 @@ impl Compositor {
         drop(encoder);
 
         Accumulator {
+            waiting: Vec::with_capacity(AT_ONCE),
             a,
             b,
             sum_is_a: true,
@@ -107,11 +108,8 @@ impl Compositor {
         }
     }
 
-    /// Add `weight · premul(texture)` into a running sum.
-    ///
-    /// One pass: it reads the target holding the sum and writes the other,
-    /// which is why there are two. The destination is cleared and fully
-    /// rewritten, so nothing depends on what was in it.
+    /// Add `weight · premul(texture)` into a running sum, [`AT_ONCE`] of them to
+    /// a pass, or each on its own on a card short of memory.
     pub fn add_into(
         &self,
         ctx: &GpuContext,
@@ -119,23 +117,45 @@ impl Compositor {
         texture: &wgpu::Texture,
         weight: f32,
     ) {
-        let (width, height) = (running.width, running.height);
-        let buffer = self.accum_uniform(ctx, width, height, weight.clamp(0.0, 1.0));
+        let weight = weight.clamp(0.0, 1.0);
+        running.waiting.push((texture.clone(), weight));
+        let vram = lumit_budget::Tier::Vram;
+        let short = ctx.ledger().pressure(vram) != lumit_budget::Pressure::Easy;
+        if short || running.waiting.len() >= AT_ONCE {
+            self.add_waiting(ctx, running);
+        }
+    }
+
+    /// One pass: it reads the target holding the sum and writes the other,
+    /// which is why there are two.
+    fn add_waiting(&self, ctx: &GpuContext, running: &mut Accumulator) {
+        if running.waiting.is_empty() {
+            return;
+        }
+        let waiting = std::mem::take(&mut running.waiting);
+        let weight = |i: usize| waiting.get(i).map_or(0.0, |(_, weight)| *weight);
+        let weights = [weight(0), weight(1), weight(2), weight(3)];
+        let buffer = self.accum_uniform(ctx, running.width, running.height, weights);
         let (sum, dst) = if running.sum_is_a {
             (&running.a, &running.b)
         } else {
             (&running.b, &running.a)
         };
+        let view = |i: usize| {
+            let texture = waiting.get(i).map_or(&self.white, |(texture, _)| texture);
+            texture.create_view(&Default::default())
+        };
+        let views = [view(0), view(1), view(2), view(3)];
+        let sum = sum.create_view(&Default::default());
+        let picture = |binding, view| wgpu::BindGroupEntry {
+            binding,
+            resource: wgpu::BindingResource::TextureView(view),
+        };
         let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("accumulate"),
-            layout: &self.accum_layout,
+            layout: &self.adding.0,
             entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(
-                        &texture.create_view(&Default::default()),
-                    ),
-                },
+                picture(0, &views[0]),
                 wgpu::BindGroupEntry {
                     binding: 1,
                     resource: wgpu::BindingResource::Sampler(&self.sampler),
@@ -144,12 +164,10 @@ impl Compositor {
                     binding: 2,
                     resource: buffer.as_entire_binding(),
                 },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: wgpu::BindingResource::TextureView(
-                        &sum.create_view(&Default::default()),
-                    ),
-                },
+                picture(6, &sum),
+                picture(7, &views[1]),
+                picture(8, &views[2]),
+                picture(9, &views[3]),
             ],
         });
         let mut encoder = ctx.encoder("accumulate-f32");
@@ -166,7 +184,7 @@ impl Compositor {
                 })],
                 ..Default::default()
             });
-            rpass.set_pipeline(&self.pipeline_accum_f32);
+            rpass.set_pipeline(&self.adding.1);
             rpass.set_bind_group(0, &bind, &[]);
             rpass.draw(0..6, 0..1);
         }
@@ -180,7 +198,8 @@ impl Compositor {
     /// The only rounding in the whole accumulation, which is what lets a still
     /// scene average back to itself exactly.
     #[must_use]
-    pub fn resolve(&self, ctx: &GpuContext, running: &Accumulator) -> wgpu::Texture {
+    pub fn resolve(&self, ctx: &GpuContext, mut running: Accumulator) -> wgpu::Texture {
+        self.add_waiting(ctx, &mut running);
         let (width, height) = (running.width, running.height);
         let target = ctx.make_texture(&wgpu::TextureDescriptor {
             label: Some("accumulate"),
@@ -203,7 +222,7 @@ impl Compositor {
         } else {
             &running.b
         };
-        let buffer = self.accum_uniform(ctx, width, height, 1.0);
+        let buffer = self.accum_uniform(ctx, width, height, [1.0, 0.0, 0.0, 0.0]);
         let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("accumulate-copy"),
             layout: &self.accum_layout,
@@ -254,18 +273,18 @@ impl Compositor {
     }
 
     /// The identity full-frame uniform every accumulation pass uses: the matrix
-    /// maps the unit quad across the whole target and the weight rides in
-    /// `params.x`.
+    /// maps the unit quad across the whole target and the weights ride in
+    /// `params`.
     pub(super) fn accum_uniform(
         &self,
         ctx: &GpuContext,
         width: u32,
         height: u32,
-        weight: f32,
+        params: [f32; AT_ONCE],
     ) -> wgpu::Buffer {
         let uniform = LayerUniform {
             matrix: self.full_frame_matrix(width, height, None),
-            params: [weight, 0.0, 0.0, 0.0],
+            params,
             target: [width as f32, height as f32, -1.0, 0.0],
             cut: [0.0; 4],
             piece: [[0.0; 4]; PIECE_CORNERS / 2],
@@ -428,7 +447,7 @@ impl Compositor {
                     })],
                     ..Default::default()
                 });
-                rpass.set_pipeline(&self.pipeline_accum_f32);
+                rpass.set_pipeline(&self.pipeline_add_f32);
                 rpass.set_bind_group(0, bind, &[]);
                 rpass.draw(0..6, 0..1);
             }

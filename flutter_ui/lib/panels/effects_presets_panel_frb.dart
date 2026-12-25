@@ -41,7 +41,8 @@ import '../state/file_dialogs.dart';
 import '../state/template_library.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
-import 'effect_param_row_frb.dart' show byEffectLabel, effectMatches;
+import 'effect_param_row_frb.dart'
+    show byEffectLabel, effectHeading, effectMatches, effectSchema;
 import 'expressions_panel_frb.dart' show panelBar;
 import 'graph_groups.dart' show savedGroupsChanged;
 import 'preset_save.dart';
@@ -285,15 +286,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
       // that knows the word for that — audio plugins deliberately declare none
       // (neither standard has OFX's menu path), so the one Audio plugins group
       // sits beside the OFX ones (AP5).
-      final heading = effect.categoryLabel.isEmpty
-          ? (effect.namespace == _audioNamespace
-              ? l10n.effectsAudioPlugins
-              : l10n.effectsPlugins)
-          : engineLabel(effect.categoryLabel);
-      if (needle.isNotEmpty && !effectMatches(effect, heading, needle)) {
-        continue;
-      }
-      grouped.putIfAbsent(effect.category, () => []).add(effect);
+      final heading = effectHeading(effect);
       // A named heading always wins, as it does in the Add-effect menu: the
       // Audio group holds Lumit's own effects and the installed plugins
       // together, the built-ins bring the engine's Audio heading and the
@@ -304,6 +297,10 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
       } else {
         headings.putIfAbsent(effect.category, () => heading);
       }
+      if (needle.isNotEmpty && !effectMatches(effect, heading, needle)) {
+        continue;
+      }
+      grouped.putIfAbsent(effect.category, () => []).add(effect);
     }
     for (final effects in grouped.values) {
       effects.sort(byEffectLabel);
@@ -722,7 +719,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
             enabled: canApply,
             onPressed: () => run(() => _applyPreset(ui, preset)),
             child: MenuLabel(l10n.effectAddToSelected,
-                enabled: canApply, ticked: false),
+                enabled: canApply),
           ),
           MenuRow(
             key: const ValueKey('preset-favourite'),
@@ -737,12 +734,12 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb> {
             MenuRow(
               key: const ValueKey('preset-rename'),
               onPressed: () => run(() => renamePreset(context, ui, preset)),
-              child: MenuLabel(l10n.renameEllipsis, ticked: false),
+              child: MenuLabel(l10n.renameEllipsis),
             ),
           MenuRow(
             key: const ValueKey('preset-reveal'),
             onPressed: () => run(() => revealInFolder(path: preset.path)),
-            child: MenuLabel(l10n.projectShowInFolder, ticked: false),
+            child: MenuLabel(l10n.projectShowInFolder),
           ),
           if (own)
             _moveRow(ui,[LibraryPreset.effect(preset)],()=>close(null)),
@@ -1070,7 +1067,7 @@ class _EffectRow extends StatelessWidget {
                   onApply();
                 },
                 child: MenuLabel(l10n.effectAddToSelected,
-                    enabled: applies, ticked: false),
+                    enabled: applies),
               ),
               MenuRow(
                 key: ValueKey<String>('fx-favourite-${effect.name}'),
@@ -1087,12 +1084,12 @@ class _EffectRow extends StatelessWidget {
                     close(null);
                     openExternalLink(page);
                   },
-                  child: MenuLabel(l10n.effectManualPage, ticked: false),
+                  child: MenuLabel(l10n.effectManualPage),
                 ),
               if (effect.namespace != 'builtin') ...[
                 const MenuDivider(),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(26, 4, 10, 4),
+                  padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
                   child: Text(
                     audio
                         ? l10n.effectFromAudioPlugin
@@ -1127,9 +1124,10 @@ class _EffectRow extends StatelessWidget {
                           .selectedComp
                           ?.audioPrepare();
                     }
+                    effectSchema.forget();
                     onCatalogueChanged();
                   },
-                  child: MenuLabel(l10n.switchPluginOff, ticked: false),
+                  child: MenuLabel(l10n.switchPluginOff),
                 ),
             ],
           ),
@@ -1146,7 +1144,7 @@ class _EffectRow extends StatelessWidget {
       onSecondaryTapDown: (d) => _menu(context, d.globalPosition),
       child: _libraryRow(
         context,
-        label: effect.label,
+        label: engineLabel(effect.label),
         favourite: favourite,
         onToggleFavourite: onToggleFavourite,
         onApply: onApply,
@@ -1161,7 +1159,7 @@ class _EffectRow extends StatelessWidget {
       feedback: FloatSurface(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          child: Text(effect.label, style: t.small),
+          child: Text(engineLabel(effect.label), style: t.small),
         ),
       ),
       child: row,

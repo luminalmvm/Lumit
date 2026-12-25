@@ -24,7 +24,7 @@ impl Realiser<'_> {
         let DrawSource::Pixels { format, colour_space, .. } = &l.source else { return None; };
         let picture = |rgba: &Arc<Vec<u8>>| {
             self.kept_source(&Arc::clone(rgba).into(), *w, *h, *format, colour_space, false,
-                |pixels, w, h| self.upload_source(pixels, w, h, *format, colour_space))
+                |pixels, w, h| self.upload_source(pixels, w, h, *format, colour_space,false))
         };
         let (from, to) = (picture(now), picture(then));
         let store = || self.flow?.try_borrow_mut().ok();

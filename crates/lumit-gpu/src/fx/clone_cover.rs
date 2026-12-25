@@ -146,7 +146,18 @@ impl FxEngine {
         let mut runs: Vec<[f32; 2]> = Vec::new();
         for cover in op.copies.iter().chain(&op.cut_by) {
             let (line, run) = (starts.len() as u32, runs.len() as u32);
-            covers.push([cover.top, cover.rows, line, cover.opacity.to_bits()]);
+            let across = cover
+                .runs
+                .iter()
+                .fold([f32::MAX, 0.0], |[left, right], run| {
+                    [run[0].min(left), run[1].max(right)]
+                });
+            covers.push([
+                cover.top | cover.rows << 16,
+                line,
+                across[0] as u32 & 0xffff | (across[1].ceil() as u32) << 16,
+                cover.opacity.to_bits(),
+            ]);
             starts.extend(cover.starts.iter().map(|start| run + start));
             runs.extend_from_slice(cover.runs);
         }
@@ -158,6 +169,7 @@ impl FxEngine {
         let starts = list("fx-clone-cover-starts", bytemuck::cast_slice(&starts));
         let runs = list("fx-clone-cover-runs", bytemuck::cast_slice(&runs));
         let out = work_texture(ctx, w, h, "fx-clone-cover");
+
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
         let (from, by, to) = (view(src), view(other), view(&out));
         let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };

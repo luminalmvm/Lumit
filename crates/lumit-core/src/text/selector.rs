@@ -890,7 +890,7 @@ pub fn near_of(
     layer: &crate::model::Layer,
     document: &crate::model::TextDocument,
     line: &str,
-    (lt, t_comp): (f64, f64),
+    (own, t_comp): (f64, f64),
 ) -> Near {
     let mut ids: Vec<uuid::Uuid> = document
         .animators
@@ -917,6 +917,16 @@ pub fn near_of(
     {
         return Near::default();
     }
+    let lt = crate::time::layer_time(own, layer.start_offset.0);
+    let context = crate::expression::ExpressionContext {
+        document: doc.clone(),
+        comp: Some(comp.id),
+        layer: Some(layer.id),
+        comp_time: own,
+        current_depth: 0,
+        inputs: None,
+    };
+    let (dx, dy) = crate::captions::show::moved(layer, &context);
     #[allow(clippy::cast_possible_truncation)]
     let targets = ids
         .into_iter()
@@ -924,7 +934,7 @@ pub fn near_of(
         .filter_map(|id| {
             let target = comp.layers.iter().find(|l| l.id == id)?;
             let (x, y) = crate::expression::space::anchor_in(doc, comp, target, layer, t_comp)?;
-            Some((id, [x as f32, y as f32]))
+            Some((id, [(x - dx) as f32, (y - dy) as f32]))
         })
         .collect();
     Near {

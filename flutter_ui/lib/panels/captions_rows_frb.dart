@@ -26,6 +26,7 @@ typedef CaptionCursor = ({int? cue, int? spoken, int? word});
 
 class CaptionRow {
   final BridgeCue cue;
+  final CaptionSpan shown;
   final int start;
   final int end;
   final List<List<(int, BridgeCueWord)>> lines;
@@ -35,9 +36,9 @@ class CaptionRow {
 
 
   CaptionRow._(
-      this.cue, this.start, this.end, this.lines, this.text);
+      this.cue, this.shown, this.start, this.end, this.lines, this.text);
 
-  factory CaptionRow.of(BridgeCue cue, (int, int) fps) {
+  factory CaptionRow.of(BridgeCue cue, (int, int) fps, [CaptionSpan? shown]) {
     final lines = <List<(int, BridgeCueWord)>>[];
     if (cue.words.isEmpty) {
       for (final line in cue.text.split('\n')) {
@@ -64,7 +65,7 @@ class CaptionRow {
         typed.write(word.text);
       }
     }
-    return CaptionRow._(cue, captionFrame(cue.start!, fps),
+    return CaptionRow._(cue, shown ?? captionSpans(cue,fps,null).first, captionFrame(cue.start!, fps),
         captionFrame(cue.end!, fps), lines, typed.toString());
   }
 
@@ -420,7 +421,7 @@ class _CaptionRowViewState extends State<CaptionRowView> {
         child: SizedBox(
           width: w.timeWidth + 8,
           height: captionLineHeight,
-          child: Text(_time(end ? row.end : row.start),
+          child: Text(_time(end ? row.shown.to : row.shown.from),
               key: ValueKey<String>(
                   'caption-${end ? 'out' : 'in'}-${row.index}'),
               maxLines: 1,

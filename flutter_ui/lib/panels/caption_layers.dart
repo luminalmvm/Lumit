@@ -1,10 +1,12 @@
 
+import 'package:lumit_flutter/src/rust/api/captions.dart' show BridgeCue;
 import 'package:uuid/uuid.dart' show UuidValue;
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 
 import '../state/dock.dart';
+import '../state/group_clock.dart';
 
 bool isCaptionLayer(BridgeLayerEntry entry) => entry.info.captionRow;
 
@@ -37,6 +39,34 @@ int captionFrame(BridgeRational t, (int, int) fps) {
   final b = t.den * fps.$2;
   if (b <= 0) return 0;
   return a ~/ b + (a > 0 && a % b != 0 ? 1 : 0);
+}
+
+typedef CaptionSpan = ({int from, int to, bool backwards});
+
+List<CaptionSpan> captionSpans(
+    BridgeCue cue, (int, int) fps, GroupClock? clock) {
+  final (start, end) = (cue.start, cue.end);
+  if (start == null || end == null) return const [];
+  if (clock == null) {
+    return [
+      (
+        from: captionFrame(start, fps),
+        to: captionFrame(end, fps),
+        backwards: false
+      ),
+    ];
+  }
+  double own(BridgeRational t) => t.num / t.den * fps.$1 / fps.$2;
+  int first(double frame) => (frame - 1e-3).ceil();
+  int past(double frame) => (frame + 1e-3).floor() + 1;
+  return [
+    for (final s in clock.spansOrEdge(own(start), own(end)))
+      (
+        from: s.backwards && s.atOut ? past(s.from) : first(s.from),
+        to: s.backwards && s.atIn ? past(s.to) : first(s.to),
+        backwards: s.backwards
+      ),
+  ];
 }
 
 void frontCaptionsPanel(LumitUiState ui) {

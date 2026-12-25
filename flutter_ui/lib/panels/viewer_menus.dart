@@ -72,15 +72,15 @@ class ViewerMenuHost {
 
 typedef PathEnd = ({UuidValue layer, UuidValue path, int index, bool shape});
 
-/// One row of a Viewer menu. Null [pick] draws it disabled. [ticked] is the tick
-/// column, which every row in a Viewer menu keeps so the names share one edge.
+/// One row of a Viewer menu. Null [pick] draws it disabled. [ticked] is for a
+/// row that can be ticked.
 Widget viewerRow(
   String text,
   VoidCallback? pick,
   VoidCallback close, {
   String? id,
   String? action,
-  bool ticked = false,
+  bool? ticked,
 }) =>
     MenuRow(
       key: id == null ? null : ValueKey<String>(id),
@@ -111,7 +111,7 @@ Widget viewerSub(
           ),
         ),
       ),
-      child: MenuLabel(text, ticked: false),
+      child: MenuLabel(text),
     );
 
 class ViewerRightClick extends StatelessWidget {
@@ -796,7 +796,7 @@ void showViewerPictureMenu({
           closeParent: close,
           submenu: (dismiss) =>
               menuEntriesFlyout(_newLayerRows(context, app), dismiss),
-          child: MenuLabel(l10n.menuNew, ticked: false),
+          child: MenuLabel(l10n.menuNew),
         ),
         viewerRow(
             l10n.menuPaste,
@@ -872,7 +872,7 @@ List<MenuEntry> _newLayerRows(BuildContext context, LumitState app) => [
 /// What a layer's row in a picture menu opens: the layer menu a row in the
 /// Timeline has, for the layer [id], acting on the selection as it does there.
 Widget viewerLayerFlyout(
-    BuildContext context, VoidCallback dismiss, UuidValue id) {
+    BuildContext context, VoidCallback dismiss, UuidValue id, Offset at) {
   final app = Provider.of<LumitState>(context, listen: false);
   final ui = Provider.of<LumitUiState>(context, listen: false);
   final entry =
@@ -881,7 +881,7 @@ Widget viewerLayerFlyout(
     entry == null
         ? const []
         : layerMenuEntries(context, app, ui, entry,
-            onRename: layerRowRename(id)),
+            onRename: layerRowRename(id), at: at),
     dismiss,
   );
 }

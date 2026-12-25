@@ -40,7 +40,7 @@ import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
 import '../state/comp_time.dart'
-    show sampledOrientation, sampledScalar, timeOfFrame;
+    show sampledOrientation, sampledScalar;
 import '../state/staged_edit.dart';
 import '../state/tools.dart' show GizmoAxes, RotateSets;
 import '../theme/materials.dart' show Materials;
@@ -391,7 +391,9 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
       return;
     }
     for (final box in _selected) {
-      if (box.scalable && !riders.contains(box.id)) {
+      if (box.scalable &&
+          !riders.contains(box.id) &&
+          !(box.map.projected && _turnDriven(box))) {
         _startRotations[box.id.uuid] = box.rotationDegrees;
       }
     }
@@ -435,7 +437,6 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
   }
 
   void _write(List<(LayerBox, double)> turned) {
-    final frame = widget.uiState.playheadFrame.value;
     asOneUndoStep(
       turned.length > 1
           ? Provider.of<LumitState>(context, listen: false).project
@@ -445,7 +446,7 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
           try {
             final value = viewerValue(widget.uiState, box.animationOwner,
                 box.transform?.rotation ?? BridgeScalar.static_(degrees),
-                degrees, box.compositionIn(widget.comp), box.frameIn(frame));
+                degrees, box.compositionIn(widget.comp), box.frameIn(widget.uiState.playheadFrame.value));
             box.edit(widget.uiState,
                 (layer) => box.writeTransform(layer,
               props: const [BridgeTransformProp.rotation],
@@ -644,7 +645,6 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
   }
 
   bool _write3d(Map<UuidValue, _Turn> turned) {
-    final frame = widget.uiState.playheadFrame.value;
     var landed = false;
     asOneUndoStep(
       turned.length > 1
@@ -669,7 +669,7 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
             final scalar = scalarOf(tf, prop);
             if (scalar == null) continue;
             props.add(prop);
-            values.add(viewerValue(widget.uiState, box.animationOwner, scalar, now, widget.comp, frame));
+            values.add(viewerValue(widget.uiState, box.animationOwner, scalar, now, box.compositionIn(widget.comp), box.frameIn(widget.uiState.playheadFrame.value)));
           }
           if (props.isEmpty) continue;
           try {
@@ -712,10 +712,10 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
   Vec3 _orientationOf(LayerBox box) {
     final d = box.transform?.depth;
     if (d == null) return (0, 0, 0);
-    final time = timeOfFrame(widget.comp, widget.uiState.playheadFrame.value);
+    final time = widget.uiState.timeOn(box.layer, widget.comp);
     double read(BridgeScalar s) => switch (s) {
           BridgeScalar_Static(:final field0) => field0,
-          _ => sampledScalar(s, time),
+          _ => sampledScalar(s, time, on: box.layer),
         };
     return sampledOrientation(
             d.orientationX, d.orientationY, d.orientationZ, time) ??

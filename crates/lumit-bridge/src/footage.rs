@@ -22,6 +22,7 @@
 //! share threads call in to have a file made, which is an encode and runs on
 //! theirs, and to say what happened, which is handed straight to that one.
 
+use std::cell::LazyCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -39,9 +40,12 @@ use web_time::{Duration, Instant};
 use crate::api::export::BridgeExportSpec;
 
 mod analyses;
+mod arrived;
+mod making;
 pub(crate) mod names;
 
-use names::{file_name, sent_whole};
+use making::made;
+use names::{file_name, quickest_first, sent_whole};
 
 pub(crate) static LIMITS: LazyLock<Arc<Limits>> = LazyLock::new(|| Arc::new(Limits::default()));
 
@@ -173,17 +177,22 @@ fn original_path(root: Option<&Path>, footage: &FootageItem) -> Option<PathBuf> 
 const SENT: &str = "shared-footage";
 
 pub(crate) fn here(footage: &FootageItem) -> Here {
+    sized_here(footage).0
+}
+
+pub(crate) fn sized_here(footage: &FootageItem) -> (Here, u64) {
     let path = PathBuf::from(&footage.media.absolute_path);
-    if path.as_os_str().is_empty() || !path.is_file() {
-        return Here::Missing;
-    }
+    let file = std::fs::metadata(&path).ok().filter(|file| file.is_file());
+    let Some(file) = file else {
+        return (Here::Missing, 0);
+    };
     // A stand-in sits in its file's own folder under the sent folder, and
     // an original that was fetched one folder further down.
     let above = |levels: usize| path.ancestors().nth(levels).and_then(Path::file_name);
     if above(2) == Some(SENT.as_ref()) {
-        Here::StandIn(path)
+        (Here::StandIn(path), file.len())
     } else {
-        Here::Original(path)
+        (Here::Original(path), file.len())
     }
 }
 
@@ -252,31 +261,6 @@ fn has_fields(path: &Path) -> bool {
         .is_ok_and(|f| f.fields != lumit_media::interpret::Fields::Off)
 }
 
-/// Encode a stand-in of `source` at `dest`, to one side first so a file at
-/// `dest` is always a whole one.
-#[cfg(feature = "media")]
-fn encode(
-    source: &Path,
-    dest: &Path,
-    parts: Option<&[(usize, usize)]>,
-    smaller: Smaller,
-    stop: &AtomicBool,
-) -> bool {
-    let Some(folder) = dest.parent() else {
-        return false;
-    };
-    let name = dest.file_name().unwrap_or_default().to_string_lossy();
-    let making = folder.join(format!("making-{name}"));
-    let made = std::fs::create_dir_all(folder).is_ok()
-        && standin::transcode(source, &making, parts, smaller, stop, &mut |_, _| {}).is_ok()
-        && !stop.load(Ordering::Relaxed)
-        && lumit_ingress::files::rename(&making, dest).is_ok();
-    if !made {
-        let _ = std::fs::remove_file(&making);
-    }
-    made
-}
-
 #[cfg(not(feature = "media"))]
 fn moves(_: &FootageItem, _: &Path) -> bool {
     false
@@ -296,11 +280,6 @@ fn frames_of(_: &Path) -> Option<u64> {
 
 #[cfg(not(feature = "media"))]
 fn has_fields(_: &Path) -> bool {
-    false
-}
-
-#[cfg(not(feature = "media"))]
-fn encode(_: &Path, _: &Path, _: Option<&[(usize, usize)]>, _: Smaller, _: &AtomicBool) -> bool {
     false
 }
 
@@ -370,6 +349,8 @@ pub(crate) struct Carrier {
 
 const ASKS: usize = 4;
 
+const QUEUED: usize = 256;
+
 const MOST_MADE: u64 = 64 << 30;
 
 impl Footage for Carrier {
@@ -404,7 +385,7 @@ impl Footage for Carrier {
                 let smaller = smaller_for(item, &path);
                 let dest = made_path(self.root.as_deref(), item, smaller)?
                     .with_extension(standin::extension(&path));
-                (dest.is_file() || encode(&path, &dest, None, smaller, stop)).then_some(dest)
+                made(&path, &dest, None, smaller, stop).then_some(dest)
             }
             (Wanted::Part { first, count, .. }, state) => {
                 let mut dest = parts_path(self.root.as_deref(), item, &[(*first, *count)])?;
@@ -426,10 +407,14 @@ impl Footage for Carrier {
                     && own(&path)
                     && within
                     && moves(item, &path)
-                    && encode(&path, &dest, Some(&runs), Smaller::NOT, stop))
+                    && made(&path, &dest, Some(&runs), Smaller::NOT, stop))
                 .then_some(dest)
             }
-            (Wanted::Original { .. }, Here::Original(path)) if give && own(&path) => Some(path),
+            (Wanted::Original { .. }, Here::Original(path))
+                if give && own(&path) && item.sequence.is_none() =>
+            {
+                Some(path)
+            }
             _ => None,
         }
     }
@@ -499,7 +484,7 @@ impl Carrier {
         tell: Tell,
         root: Option<PathBuf>,
     ) -> Arc<Carrier> {
-        let (jobs, queue) = sync_channel(256);
+        let (jobs, queue) = sync_channel(QUEUED);
         let carrier = Arc::new(Carrier {
             project,
             store,
@@ -569,12 +554,26 @@ impl Carrier {
         // analysis finishing changes nothing in the document.
         let (mut changed, mut settled) = (!self.settle(tell), Instant::now());
         while !self.stop.load(Ordering::Relaxed) {
-            match queue.recv_timeout(Duration::from_millis(250)) {
-                Ok(Job::News(news)) => self.news(news, tell),
-                Ok(Job::Changed) => changed = true,
-                Ok(Job::Note { from, body }) => self.heard(from, &body, tell),
-                Err(RecvTimeoutError::Timeout) => {}
+            let first = match queue.recv_timeout(Duration::from_millis(250)) {
+                Ok(job) => Some(job),
+                Err(RecvTimeoutError::Timeout) => None,
                 Err(RecvTimeoutError::Disconnected) => break,
+            };
+            let mut placed = false;
+            for job in first.into_iter().chain(queue.try_iter()).take(QUEUED) {
+                match job {
+                    Job::News(news) => placed |= self.news(news, tell),
+                    Job::Changed => changed = true,
+                    Job::Note { from, body } => self.heard(from, &body, tell),
+                }
+                if self.stop.load(Ordering::Relaxed) {
+                    break;
+                }
+            }
+            if placed {
+                settled = Instant::now();
+                changed = !self.settle(tell);
+                tell(Told::Placed);
             }
             let due = changed || settled.elapsed() >= Duration::from_secs(5);
             if due && settled.elapsed() >= Duration::from_millis(500) {
@@ -590,23 +589,24 @@ impl Carrier {
     /// when nobody heard what it has, so it is to be said again.
     fn settle(&self, tell: &Tell) -> bool {
         let doc = self.store.snapshot();
-        let used = std::cell::LazyCell::new(|| doc.used_items());
-        let (mut held, mut wants) = (Vec::new(), Vec::new());
+        let used = LazyCell::new(|| doc.used_items());
+        let (mut held, mut lacks) = (Vec::new(), Vec::new());
         for item in &doc.items {
             let ProjectItem::Footage(item) = item else {
                 continue;
             };
-            match here(item) {
-                Here::Original(path) => held.push(Held {
+            match sized_here(item) {
+                (Here::Original(_), bytes) if item.sequence.is_none() => held.push(Held {
                     item: item.id,
-                    bytes: std::fs::metadata(path).map_or(0, |m| m.len()),
+                    bytes,
                 }),
-                Here::Missing if used.contains(&item.id) => {
-                    wants.push(Wanted::StandIn { item: item.id });
-                }
+                (Here::Missing, _) if used.contains(&item.id) => lacks.push(item),
                 _ => {}
             }
         }
+        quickest_first(&mut lacks);
+        let stand_ins = lacks.iter().map(|f| Wanted::StandIn { item: f.id });
+        let mut wants: Vec<Wanted> = stand_ins.collect();
         wants.extend(self.settle_analyses(&doc, &mut held));
         // Kept as said only once it is heard. A carrier starts before its
         // sharing is filed or carries footage, and what it says then is lost.
@@ -633,7 +633,7 @@ impl Carrier {
         true
     }
 
-    fn news(&self, news: News, tell: &Tell) {
+    fn news(&self, news: News, tell: &Tell) -> bool {
         match news {
             News::Moving {
                 wanted,
@@ -702,69 +702,10 @@ impl Carrier {
                 if let Ok(mut moving) = self.moving.lock() {
                     moving.remove(&wanted);
                 }
-                self.arrived(&wanted, &path, tell);
+                return self.arrived(&wanted, &path, tell);
             }
         }
-    }
-
-    fn arrived(&self, wanted: &Wanted, path: &Path, tell: &Tell) {
-        let place = |item: Uuid| {
-            let path = path.to_string_lossy().into_owned();
-            self.store.place_media(&[(item, path)]);
-            self.settle(tell);
-            tell(Told::Placed);
-        };
-        let doc = self.store.snapshot();
-        match wanted {
-            Wanted::StandIn { item } => {
-                // Only where there was nothing: the original turning up
-                // meanwhile is not swapped for a stand-in of itself.
-                if footage(&doc, *item).is_some_and(|f| here(f) == Here::Missing) {
-                    place(*item);
-                }
-            }
-            Wanted::Original { item } => {
-                // The file it says it is, or it is not kept.
-                let print = footage(&doc, *item).and_then(|f| f.media.fingerprint.clone());
-                let same = match (print, lumit_project::fingerprint_path(path)) {
-                    (Some(wanted), Ok(got)) => wanted.likely_same_content(&got),
-                    (None, Ok(_)) => true,
-                    _ => false,
-                };
-                if same {
-                    place(*item);
-                } else {
-                    let _ = std::fs::remove_file(path);
-                    if let Ok(mut refused) = self.refused.lock() {
-                        refused.insert(wanted.clone());
-                    }
-                }
-            }
-            Wanted::Part { .. } => {}
-            Wanted::Analysis { id } => {
-                if self.take_in(&doc, *id, path) {
-                    tell(Told::Placed);
-                }
-            }
-            Wanted::Export { job } => {
-                if let Ok(mut asked) = self.asked.lock() {
-                    if asked.0 == *job {
-                        let dest = asked.1.clone();
-                        let moved = lumit_ingress::files::rename(path, &dest).is_ok()
-                            || (std::fs::copy(path, &dest).is_ok()
-                                && std::fs::remove_file(path).is_ok());
-                        asked.2 = if moved {
-                            Asking::Done {
-                                path: dest.to_string_lossy().into_owned(),
-                            }
-                        } else {
-                            Asking::Failed { why: String::new() }
-                        };
-                    }
-                }
-            }
-        }
-        tell(Told::Changed);
+        false
     }
 
     pub(crate) fn moving(&self) -> Vec<(Wanted, u64, u64, bool)> {

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use lumit_core::mask::MaskPolyline;
 use lumit_core::model::LinearColour;
-use lumit_core::shape::ink::Ink;
+use lumit_core::shape::ink::{shade, Ink};
 use lumit_core::shape::letters::Contours;
 use lumit_core::text::GlyphXform;
 use skrifa::instance::LocationRef;
@@ -121,6 +121,47 @@ impl Pen<'_> {
     }
 }
 
+fn lay_whole<I: Ink<N>, const N: usize>(
+    onto: &mut [u8],
+    size: (u32, u32),
+    whole: &mut Vec<u8>,
+    outlines: &[Vec<Command>],
+    colour: LinearColour,
+    opacity: f32,
+) {
+    if whole.len() != onto.len() {
+        *whole = vec![0u8; onto.len()];
+    }
+    let [r, g, b, a] = colour.0;
+    let rects: Vec<[u32; 4]> = outlines
+        .iter()
+        .filter_map(|outline| {
+            let mut alone = Contours::new(size);
+            collect(&mut alone, outline);
+            alone.lay::<I, N>(whole, LinearColour([r, g, b, 1.0]), 1.0)
+        })
+        .collect();
+    let ink = shade(colour);
+    let ink = I::colour([ink[0], ink[1], ink[2]]);
+    let alpha = a.clamp(0.0, 1.0) * opacity.clamp(0.0, 1.0);
+    let wide = size.0 as usize;
+    for [x0, y0, x1, y1] in rects {
+        for y in y0 as usize..y1 as usize {
+            let row = (y * wide + x0 as usize) * N..(y * wide + x1 as usize) * N;
+            let (Some(to), Some(from)) = (onto.get_mut(row.clone()), whole.get_mut(row)) else {
+                continue;
+            };
+            for (px, held) in to.chunks_exact_mut(N).zip(from.chunks_exact_mut(N)) {
+                let cover = I::read(held)[3];
+                if cover > 0.0 {
+                    I::over(px, ink, cover * alpha);
+                    held.fill(0);
+                }
+            }
+        }
+    }
+}
+
 fn to_window(window: &Window) -> impl Fn(Transform) -> Transform + '_ {
     move |matrix| {
         let k = window.scale;
@@ -190,6 +231,7 @@ fn draw<I: Ink<N>, const N: usize>(
     };
     let place = to_window(window);
     let mut shaped: Vec<Command> = Vec::new();
+    let mut whole: Vec<u8> = Vec::new();
     for &(lower, upper) in passes {
         let (fill_now, stroke_now) = if style.stroke_over {
             (lower, upper)
@@ -216,6 +258,9 @@ fn draw<I: Ink<N>, const N: usize>(
             if stroked && stroke_now && !style.stroke_over {
                 ink.push((outline.into(), style.stroke));
             }
+            let see_through = x.opacity < 1.0 || fill.0[3] < 1.0;
+            let thick = style.fill_on && fill_now && style.faux_bold && see_through;
+            let thick = thick.then_some(ink.len());
             if style.fill_on && fill_now {
                 if style.faux_bold {
                     ink.push((bold.into(), fill));
@@ -225,13 +270,30 @@ fn draw<I: Ink<N>, const N: usize>(
             if stroked && stroke_now && style.stroke_over {
                 ink.push((outline.into(), style.stroke));
             }
+            let drawn = |how: Style<'static>, matrix: Transform| {
+                let mut out = Vec::new();
+                zeno::apply(&path[..], how, Some(matrix), &mut out);
+                out
+            };
             let mirrored = matrix.xx * matrix.yy - matrix.xy * matrix.yx > 0.0;
             let Some(soft) = soft else {
-                for (how, colour) in ink {
+                for (n, (how, colour)) in ink.into_iter().enumerate() {
+                    if thick == Some(n) {
+                        pen.settle::<I, N>();
+                        let both = [drawn(how, matrix), drawn(Fill::NonZero.into(), matrix)];
+                        lay_whole::<I, N>(pen.rgba, size, &mut whole, &both, colour, x.opacity);
+                    }
+                    if thick.is_some_and(|t| n == t || n == t + 1) {
+                        continue;
+                    }
                     shaped.clear();
                     zeno::apply(&path[..], how, Some(matrix), &mut shaped);
+                    let line = !matches!(how, Style::Fill(_));
+                    if line {
+                        pen.settle::<I, N>();
+                    }
                     pen.fill::<I, N>(&shaped, colour, x.opacity, mirrored);
-                    if !matches!(how, Style::Fill(_)) {
+                    if line {
                         pen.settle::<I, N>();
                     }
                 }
@@ -258,9 +320,17 @@ fn draw<I: Ink<N>, const N: usize>(
                 .then_translate(-from.0 as f32, -from.1 as f32)
                 .then_scale(k, k);
             let mut ink_only = vec![0u8; (small.0 as usize) * (small.1 as usize) * N];
-            for (how, colour) in ink {
+            for (n, (how, colour)) in ink.into_iter().enumerate() {
                 shaped.clear();
                 let how = narrowed(how, k);
+                if thick == Some(n) {
+                    let both = [drawn(how, matrix), drawn(Fill::NonZero.into(), matrix)];
+                    let mut whole = Vec::new();
+                    lay_whole::<I, N>(&mut ink_only, small, &mut whole, &both, colour, x.opacity);
+                }
+                if thick.is_some_and(|t| n == t || n == t + 1) {
+                    continue;
+                }
                 zeno::apply(&path[..], how, Some(matrix), &mut shaped);
                 let mut alone = Contours::new(small);
                 collect(&mut alone, &shaped);

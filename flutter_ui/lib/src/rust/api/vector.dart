@@ -12,7 +12,7 @@ import 'layer/property_edit.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
-// These functions are ignored because they are not marked as `pub`: `add_imported`, `failed`, `file_name`, `from_saved`, `issue`, `read_vector`, `to_engine`, `to_saved`
+// These functions are ignored because they are not marked as `pub`: `add_imported`, `failed`, `file_name`, `from_saved`, `issue`, `layers_of`, `read_vector`, `to_engine`, `to_saved`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`
 
 /// The settings a fresh window opens on.

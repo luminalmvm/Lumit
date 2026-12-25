@@ -221,7 +221,7 @@ impl Realiser<'_> {
         let key = key.map(|k| {
             let mut hash = blake3::Hasher::new();
             hash.update(b"environment/");
-            hash.update(&k.to_le_bytes());
+            hash.update(&self.fx_store_key(k, &source.source).to_le_bytes());
             hash.update(&tw.to_le_bytes());
             hash.update(&th.to_le_bytes());
             let mut name = [0u8; 16];

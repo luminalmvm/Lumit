@@ -88,12 +88,15 @@ pub fn parse_preset(bytes: &[u8]) -> Result<Preset, AepError> {
         params: None,
         effects: None,
         timebase: f64::from(u32_at(header, beso::TIMEBASE).unwrap_or_default()),
+        stretch: 1.0,
         comp,
         layer,
         has_source: true,
         start: 0.0,
+        adjustment: false,
         in_effect: false,
         layers: None,
+        masks: None,
     };
 
     // The paths come first and the properties after, in the same order.

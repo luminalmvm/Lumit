@@ -40,10 +40,15 @@ impl EffectSchema {
                 .any(|row| row.id == id && row.unit == Unit::Px)
         };
         self.pairs()
-            .filter(move |pair| px(pair.x) && px(pair.y) && !DISTANCES.contains(&pair.stem))
+            .filter(move |pair| px(pair.x) && px(pair.y) && !is_distance(self.match_name,pair.stem))
     }
 
     #[must_use]
+    pub fn drags_as_a_point(&self, pair: &ParamPair) -> bool {
+        let moves_the_picture = matches!(pair.stem, "shift" | "offset" | "position");
+        moves_the_picture || !is_distance(self.match_name, pair.stem)
+    }
+
     pub fn mask_path(&self) -> Option<(&'static str, bool)> {
         self.mask_paths().next()
     }

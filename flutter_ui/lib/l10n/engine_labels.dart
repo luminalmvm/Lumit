@@ -763,6 +763,11 @@ Map<String, String> get _built => {
       "Focal length (mm)": l10n.fxFocalLengthMm,
       "Classic": l10n.fxClassic,
       "Natural": l10n.fxNatural,
+      "Cinema": l10n.flareGroupCinema,
+      "Sci-fi": l10n.flareGroupSciFi,
+      "Stage": l10n.flareGroupStage,
+      "Sun": l10n.flareGroupSun,
+      "Subtle": l10n.flareGroupSubtle,
       "Clip radius": l10n.fxClipRadius,
       "Clip centre": l10n.fxClipCentre,
       "Red bias": l10n.fxRedBias,
@@ -1242,6 +1247,7 @@ Map<String, String> get _built => {
       "Blur swirl": l10n.fxBlurSwirl,
       "Bounce scatter": l10n.fxBounceScatter,
       "Box outline": l10n.fxBoxOutline,
+      "Burst on every point": l10n.fxBurstOnEveryPoint,
       "Burning time": l10n.fxBurningTime,
       "Burning time jitter": l10n.fxBurningTimeJitter,
       "Calm centre": l10n.fxCalmCentre,
@@ -1335,6 +1341,8 @@ Map<String, String> get _built => {
       "Patchy birth": l10n.fxPatchyBirth,
       "Patchy fade": l10n.fxPatchyFade,
       "Patchy fade start": l10n.fxPatchyFadeStart,
+      "Pull into focus": l10n.fxPullIntoFocus,
+      "Pull out of focus": l10n.fxPullOutOfFocus,
       "Pulse rate": l10n.fxPulseRate,
       "Reflection reach": l10n.fxReflectionReach,
       "Repeat splits": l10n.fxRepeatSplits,
@@ -1938,7 +1946,6 @@ Map<String, String> get _built => {
       "Horizontal blocks": l10n.fxHorizontalBlocks,
       "Horizontal channel": l10n.fxHorizontalChannel,
       "Horizontal distortion": l10n.fxHorizontalDistortion,
-      "Horizontal phase shift": l10n.fxHorizontalPhaseShift,
       "How to treat": l10n.fxHowToTreat,
       "Hue and saturation": l10n.fxHueAndSaturation,
       "Hue shift": l10n.fxHueShift,
@@ -2523,6 +2530,7 @@ Map<String, String> get _built => {
       "Map position": l10n.fxMapPosition,
       "Halftone": l10n.fxHalftone,
       "Squares": l10n.fxSquares,
+      "Kaleidoscope": l10n.fxKaleidoscope,
       "Keep colours": l10n.fxKeepColours,
       "Ink": l10n.fxInk,
       "Paper": l10n.fxPaper,
@@ -2808,6 +2816,7 @@ Map<String, String> get _built => {
       "Vertical blocks": l10n.fxVerticalBlocks,
       "Vertical channel": l10n.fxVerticalChannel,
       "Vertical distortion": l10n.fxVerticalDistortion,
+      "Vertical phase shift": l10n.fxVerticalPhaseShift,
       "Vibrancy": l10n.fxVibrancy,
       "View": l10n.fxView,
       "Vignette": l10n.fxVignette,
@@ -2943,6 +2952,7 @@ Map<String, String> get _built => {
       "Direction map": l10n.fxDirectionMap,
       "Distance (m)": l10n.fxDistanceM,
       "Edge (nm)": l10n.fxEdgeNm,
+      "Edge glow": l10n.fxEdgeGlow,
       "Edge width (nm)": l10n.fxEdgeWidthNm,
       "Environment": l10n.fxEnvironment,
       "Equal": l10n.fxEqual,
@@ -2999,6 +3009,7 @@ Map<String, String> get _built => {
       "Crinkled": l10n.fxCrinkled,
       "Crosshatch": l10n.fxCrosshatch,
       "Fingerprint": l10n.fxFingerprint,
+      "Floor reflection": l10n.fxFloorReflection,
       "Foil": l10n.fxFoil,
       "From map": l10n.fxFromMap,
       "Hammered": l10n.fxHammered,
@@ -3190,6 +3201,7 @@ Map<String, String> get _built => {
       "Circles": l10n.fxCircles,
       "Clean moments": l10n.fxCleanMoments,
       "Between bursts": l10n.fxBetweenBursts,
+      "Bright areas": l10n.fxBrightAreas,
       "Broken signal": l10n.fxBrokenSignal,
       "Burst chance": l10n.fxBurstChance,
       "Burst length": l10n.fxBurstLength,
@@ -3215,6 +3227,7 @@ Map<String, String> get _built => {
       "Bad sector": l10n.fxBadSector,
       "Black frame": l10n.fxBlackFrame,
       "Cold start": l10n.fxColdStart,
+      "Colour trails": l10n.fxColourTrails,
       "Crushed bits": l10n.fxCrushedBits,
       "Data rot": l10n.fxDataRot,
       "Echo split": l10n.fxEchoSplit,
@@ -3247,6 +3260,7 @@ Map<String, String> get _built => {
       "Enabled": l10n.fxEnabled,
       "Extra dashes": l10n.fxExtraDashes,
       "Gap variation": l10n.fxGapVariation,
+      "Glow from": l10n.fxGlowFrom,
       "Green across": l10n.fxGreenAcross,
       "Green down": l10n.fxGreenDown,
       "Height variation": l10n.fxHeightVariation,
@@ -3280,6 +3294,7 @@ Map<String, String> get _built => {
       "Shift across": l10n.fxShiftAcross,
       "Shift down": l10n.fxShiftDown,
       "Shortest run": l10n.fxShortestRun,
+      "Slice angle": l10n.fxSliceAngle,
       "Sort centre": l10n.fxSortCentre,
       "Sort centre X": l10n.fxSortCentreX,
       "Sort centre Y": l10n.fxSortCentreY,
@@ -3669,6 +3684,7 @@ Map<String, String> get _built => {
       "Easy ease": l10n.keyEasyEase,
       "Easy ease in": l10n.keyEasyEaseIn,
       "Reverse the selected keyframes": l10n.keyReverseTheSelectedKeyframes,
+      "Flip the selected keyframes' values": l10n.keyFlipTheSelectedKeyframesValues,
       "Easy ease out": l10n.keyEasyEaseOut,
       "Fit the curves to the pane": l10n.keyFitTheCurvesToThePane,
       "Fit every curve to the pane": l10n.keyFitEveryCurveToThePane,
@@ -4405,6 +4421,8 @@ String? effectBadge(String key, [String? detail]) {
   switch (key) {
     case 'plugin_failed':
       return l10n.badgePluginFailed;
+    case 'audio_plugin_failed':
+      return l10n.badgeAudioPluginFailed;
     // Voice isolation given more sound than it will take. The sound plays
     // unchanged, and the headline says what to do.
     case 'too_long':
@@ -4419,6 +4437,8 @@ String? effectBadge(String key, [String? detail]) {
       return l10n.badgeUnknownEffect;
     case 'classic_lost':
       return l10n.badgeClassicLost;
+    case 'file_unusable':
+      return l10n.badgeFileUnusable;
     // The one built-in that can wear a badge: a Custom shader whose text does
     // not compile (docs/impl/custom-shader.md §2.2). The compiler's own
     // sentence goes in the detail slot beneath, untranslated.

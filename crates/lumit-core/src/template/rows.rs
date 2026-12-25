@@ -422,7 +422,24 @@ pub fn of_layer(doc: &Document, comp: &Composition, layer: &Layer) -> Vec<(Targe
         if seen.contains(prop) || layer.prop(*prop).is_none() {
             continue;
         }
-        let (rows, _) = layer.point_rows(*prop);
+        let rows = match prop {
+            TransformProp::LightColourR => vec![
+                TransformProp::LightColourR,
+                TransformProp::LightColourG,
+                TransformProp::LightColourB,
+            ],
+            TransformProp::HazeColourR => vec![
+                TransformProp::HazeColourR,
+                TransformProp::HazeColourG,
+                TransformProp::HazeColourB,
+            ],
+            TransformProp::GrazingColourR => vec![
+                TransformProp::GrazingColourR,
+                TransformProp::GrazingColourG,
+                TransformProp::GrazingColourB,
+            ],
+            _ => layer.point_rows(*prop).0,
+        };
         let rows: Vec<TransformProp> = rows
             .into_iter()
             .filter(|p| layer.prop(*p).is_some())
@@ -533,6 +550,31 @@ const TRANSFORM_ROWS: &[TransformProp] = &[
     TransformProp::LightIntensity,
     TransformProp::ConeAngle,
     TransformProp::ConeFeather,
+    TransformProp::LightColourR,
+    TransformProp::LightRadius,
+    TransformProp::FalloffDistance,
+    TransformProp::LightWidth,
+    TransformProp::LightHeight,
+    TransformProp::ShadowDarkness,
+    TransformProp::ShadowDiffusion,
+    TransformProp::HazeAmount,
+    TransformProp::HazeDensity,
+    TransformProp::HazeColourR,
+    TransformProp::HazeFalloff,
+    TransformProp::HazeScatter,
+    TransformProp::HazeNoise,
+    TransformProp::HazeNoiseSize,
+    TransformProp::HazeNoiseSpeed,
+    TransformProp::BackgroundBlur,
+    TransformProp::Ambient,
+    TransformProp::Diffuse,
+    TransformProp::Specular,
+    TransformProp::Shininess,
+    TransformProp::Metal,
+    TransformProp::LightTransmission,
+    TransformProp::Reflection,
+    TransformProp::Grazing,
+    TransformProp::GrazingColourR,
 ];
 
 /// What changed between a composition as it `was` and as it is `now`: every

@@ -114,6 +114,7 @@ Future<T?> showLumitModal<T>({
   bool modeless = false,
   bool still = false,
 }) {
+  if (!modeless && !inLumitPopup(context)) closeLumitPopups();
   final overlay = _overlayFor(context);
   final completer = Completer<T?>();
   late OverlayEntry entry;

@@ -184,6 +184,7 @@ impl Routes {
 fn through(doc: &Arc<Document>, comp: &Composition, bus: &Layer, base_s: f64, ways: &mut [Way]) {
     let offset_s = bus.start_offset.0.to_f64() + base_s;
     let carrier = Carrier {
+        driven: super::sound::driven_volume_of(doc,comp,bus,offset_s,base_s),
         volume: bus.volume_db.clone(),
         pan: bus.pan.clone(),
         offset_s,
@@ -200,6 +201,7 @@ fn through(doc: &Arc<Document>, comp: &Composition, bus: &Layer, base_s: f64, wa
         if std::mem::take(&mut way.before_fader) {
             carrier.volume = Property::zero();
             carrier.pan = Property::zero();
+            carrier.driven = None;
         }
         way.row = way.row.or(carrier.chain.is_some().then_some(bus.id));
         way.carriers.push(carrier);
@@ -219,6 +221,7 @@ fn level_of(
         // Keyed in layer time, as the layer's own Volume is.
         offset_s: layer.start_offset.0.to_f64() + base_s,
         fade: None,
+        driven: None,
         chain: None,
         retime: None,
         // The send's level is the sending layer's row, so an expression on it
@@ -255,6 +258,8 @@ impl Renewed {
                 graph: chain.graph.clone(),
                 offset_s: chain.offset_s,
                 base_s: chain.base_s,
+                clock_s: chain.clock_s,
+                jobs: Default::default(),
             });
         }
         if let Some(retime) = &mut c.retime {
@@ -275,7 +280,6 @@ fn copy_of<T>(made: &mut Vec<(Arc<T>, Arc<T>)>, of: &Arc<T>, copy: impl Fn(&T) -
 /// Give the jobs `layer` has just added inside a nested comp the strip the
 /// desk builds for a layer of the comp being mixed: its Gain first, then its
 /// rack over the whole row, then its Volume and Pan on the layer's own clock.
-/// A driven Volume stays on the job, with its rack.
 pub(super) fn strip(
     doc: &Arc<Document>,
     comp: &Composition,
@@ -291,38 +295,50 @@ pub(super) fn strip(
         pan,
         offset_s,
         fade: None,
+        driven: None,
         chain,
         retime: None,
         scope: ExpressionScope::of(doc, comp.id, layer.id, base_s),
     };
-    let mut rack: Option<Option<Arc<AudioChain>>> = None;
+    let stacked = layer.switches.fx && !layer.effects.is_empty();
+    let mut made: Option<Option<Arc<AudioChain>>> = None;
+    let mut rack = || {
+        made.get_or_insert_with(|| {
+            super::sound::audio_chain_of(doc, comp, layer, offset_s, base_s)
+        })
+        .clone()
+    };
+    let row = matches!(layer.kind, lumit_core::model::LayerKind::Sequence { .. });
     for job in jobs {
-        if job.carriers.len() > own {
-            if gain != 0.0 {
+        if let Some(clip) = job.carriers.get_mut(own) {
+            if row && clip.chain.take().is_some() {
+                let whole = Carrier {
+                    driven: clip.driven.take(),
+                    ..carrier(
+                        std::mem::replace(&mut clip.volume, Property::fixed(gain)),
+                        std::mem::replace(&mut clip.pan, Property::zero()),
+                        rack(),
+                    )
+                };
+                job.carriers.insert(own, whole);
+            } else if gain != 0.0 {
                 let level = carrier(Property::fixed(gain), Property::zero(), None);
                 job.carriers.insert(own + 1, level);
             }
             continue;
         }
-        let keyed = job.chain.is_some() || moves(&job.volume) || moves(&job.pan);
-        if job.driven.is_some() || !(gain != 0.0 || job.clip.is_some() && keyed) {
-            if gain != 0.0 {
-                let level = carrier(Property::fixed(gain), Property::zero(), None);
-                job.carriers.push(level);
-            }
+        let keyed = stacked || moves(&job.volume) || moves(&job.pan);
+        if job.driven.is_none() && gain == 0.0 && !(job.clip.is_some() && keyed) {
             continue;
         }
-        let rack = rack.get_or_insert_with(|| {
-            job.chain
-                .as_ref()
-                .and_then(|_| super::sound::bus_chain_of(doc, comp, layer, offset_s, base_s))
+        job.carriers.push(Carrier {
+            driven: job.driven.take(),
+            ..carrier(
+                std::mem::replace(&mut job.volume, Property::fixed(gain)),
+                std::mem::replace(&mut job.pan, Property::zero()),
+                job.chain.take().and_then(|_| rack()),
+            )
         });
-        job.carriers.push(carrier(
-            std::mem::replace(&mut job.volume, Property::fixed(gain)),
-            std::mem::replace(&mut job.pan, Property::zero()),
-            rack.clone(),
-        ));
-        job.chain = None;
     }
 }
 
@@ -330,16 +346,15 @@ pub(super) fn strip(
 /// itself, or on the layer's own carrier where the sound comes through a
 /// nested comp. A clip's fades and level stay: they are the clip's.
 fn before_fader(job: &mut AudioJob, own: usize) {
-    let driven = job.driven.is_some();
-    match job.carriers.get_mut(own).filter(|_| !driven) {
+    match job.carriers.get_mut(own) {
         Some(own) => {
             own.volume = Property::zero();
             own.pan = Property::zero();
+            own.driven = None;
         }
         None => {
             job.volume = Property::zero();
             job.pan = Property::zero();
-            job.driven = None;
         }
     }
 }
@@ -381,6 +396,10 @@ mod tests {
     }
 
     fn heard(doc: &Document, comp: Uuid) -> f32 {
+        heard_at(doc, comp, 24_000)
+    }
+
+    fn heard_at(doc: &Document, comp: Uuid, frame: usize) -> f32 {
         let doc = Arc::new(doc.clone());
         let c = doc.comp(comp).unwrap().clone();
         let jobs = AudioJobsBuilder::new().audio_jobs(&doc, &c);
@@ -394,7 +413,7 @@ mod tests {
             jobs,
             &|_| Some(Arc::clone(&level)),
             48_000,
-            1.0,
+            5.0,
             &mut RackBakes::default(),
             None,
             true,
@@ -402,7 +421,7 @@ mod tests {
             None,
         )
         .unwrap();
-        plan.frame_at(24_000).0
+        plan.frame_at(frame).0
     }
 
     fn db(db: f64) -> f32 {
@@ -424,6 +443,166 @@ mod tests {
 
     fn near(a: f32, b: f32) -> bool {
         (a - b).abs() < 1e-5
+    }
+
+    fn wired(db: f64) -> lumit_core::graph::LayerGraph {
+        use lumit_core::graph::{Edge, InputRef, LayerGraph, NodeRef, OutputRef, OUT_VOLUME_PORT};
+        let mut remap = lumit_core::fx::builtins::instantiate("remap").unwrap();
+        for p in &mut remap.params {
+            if p.id == "out_low" || p.id == "out_high" {
+                p.value = lumit_core::model::EffectValue::Float(Property::fixed(db));
+            }
+        }
+        LayerGraph {
+            edges: vec![Edge {
+                from: OutputRef::Driver {
+                    node: remap.id,
+                    port: "value".into(),
+                },
+                to: InputRef::Param {
+                    node: NodeRef::Out,
+                    port: OUT_VOLUME_PORT.id.to_owned(),
+                },
+            }],
+            nodes: vec![remap],
+            ..LayerGraph::default()
+        }
+    }
+
+    #[test]
+    fn a_wired_volume_drives_a_bus_and_a_layer_that_plays_a_comp() {
+        let (mut doc, comp, ids) = desk(1, 1);
+        doc.comp_mut(comp).unwrap().layers[0].audio_routes.output = Some(ids[1]);
+        let outer = push_comp(&mut doc, "outer", 32, 32);
+        push_layer(&mut doc, outer, LayerKind::Precomp { comp });
+        let clips = vec![lumit_core::sequence::Clip::new(
+            lumit_core::sequence::ClipSource::Comp(comp),
+            Rational::new(0, 1).unwrap(),
+            Rational::new(3, 1).unwrap(),
+            Rational::new(0, 1).unwrap(),
+            Rational::new(3, 1).unwrap(),
+        )];
+        let cut = push_comp(&mut doc, "cut", 32, 32);
+        push_layer(&mut doc, cut, LayerKind::Sequence { clips: clips.into() });
+        let last = push_comp(&mut doc, "last", 32, 32);
+        push_layer(&mut doc, last, LayerKind::Precomp { comp: outer });
+
+        let mut want = 0.1;
+        for (what, on, at) in [("the bus", comp, 1), ("the Precomp layer", outer, 0)] {
+            doc.comp_mut(on).unwrap().layers[at].graph = wired(-6.0);
+            want *= db(-6.0);
+            for (place, seen) in [("alone", on), ("nested", last)] {
+                let got = heard(&doc, seen);
+                assert!(near(got, want), "{what}, {place}: {got} for {want}");
+            }
+        }
+        doc.comp_mut(cut).unwrap().layers[0].graph = wired(-6.0);
+        let got = heard(&doc, cut);
+        assert!(near(got, want), "a composition clip: {got} for {want}");
+    }
+
+    #[test]
+    fn effects_over_a_row_of_compositions_hear_the_clips_summed_and_faded() {
+        use lumit_core::sequence::{Clip, ClipSource};
+        let (mut doc, comp, _) = desk(1, 0);
+        let LayerKind::Footage { item } = doc.comp(comp).unwrap().layers[0].kind else {
+            unreachable!()
+        };
+        let mut clipped = lumit_core::fx::builtins::instantiate("audio_distortion").unwrap();
+        for p in &mut clipped.params {
+            if p.id == "drive" {
+                p.value = lumit_core::model::EffectValue::Float(Property::fixed(24.0));
+            }
+        }
+        let mut nested = |source: ClipSource| {
+            let clip = |from: i64, to: i64, gain: f64| {
+                let at = |n: i64| Rational::new(n, 4).unwrap();
+                let mut clip = Clip::new(source, at(0), at(to - from), at(from), at(to - from));
+                clip.gain_db = Property::fixed(gain);
+                clip
+            };
+            let clips = vec![clip(0, 3, 12.0), clip(1, 6, 0.0)];
+            let row = push_comp(&mut doc, "row", 32, 32);
+            push_layer(&mut doc, row, LayerKind::Sequence { clips: clips.into() });
+            doc.comp_mut(row).unwrap().layers[0].effects = vec![clipped.clone()];
+            let outer = push_comp(&mut doc, "outer", 32, 32);
+            push_layer(&mut doc, outer, LayerKind::Precomp { comp: row });
+            [6_000, 24_000, 60_000].map(|frame| heard_at(&doc, outer, frame))
+        };
+        let (file, comps) = (
+            nested(ClipSource::Footage(item)),
+            nested(ClipSource::Comp(comp)),
+        );
+        assert!(
+            file.iter().zip(&comps).all(|(a, b)| near(*a, *b)),
+            "{file:?} from the file, {comps:?} from compositions"
+        );
+    }
+
+    #[test]
+    fn a_late_echo_reaches_a_bus_that_hears_its_whole_input() {
+        let (mut doc, comp, ids) = desk(1, 1);
+        let effect = |name: &str, over: &[(&str, f64)]| {
+            let mut made = lumit_core::fx::builtins::instantiate(name).unwrap();
+            for p in &mut made.params {
+                if let Some((_, v)) = over.iter().find(|(id, _)| *id == p.id) {
+                    p.value = lumit_core::model::EffectValue::Float(Property::fixed(*v));
+                }
+            }
+            made
+        };
+        let layers = &mut doc.comp_mut(comp).unwrap().layers;
+        layers[0].out_point.0 = Rational::new(1, 2).unwrap();
+        layers[0].audio_routes.output = Some(ids[1]);
+        layers[0].effects = vec![effect("audio_delay", &[("time", 1_800.0), ("wet", 50.0)])];
+        layers[1].effects = vec![effect("audio_dehum", &[("reduction", 0.0)])];
+        let first = heard_at(&doc, comp, 12_000).abs();
+        let echo = heard_at(&doc, comp, 98_400).abs();
+        assert!(first > 0.02, "the sound: {first}");
+        assert!(echo > 0.02, "its echo at 2.05 s: {echo}");
+    }
+
+    #[test]
+    fn a_layer_in_a_retimed_group_is_heard_at_its_volume_once() {
+        let (mut doc, comp, ids) = desk(1, 0);
+        let c = doc.comp_mut(comp).unwrap();
+        c.groups.push(lumit_core::group::LayerGroup {
+            id: Uuid::now_v7(),
+            name: "Slow".into(),
+            label: 0,
+            position: None,
+            pass_through: false,
+            retime: Some(keyed(&[(0, 0.0), (8, 1.0)])),
+            members: vec![ids[0]],
+            effects: Vec::new(),
+        });
+        let outer = push_comp(&mut doc, "outer", 32, 32);
+        push_layer(&mut doc, outer, LayerKind::Precomp { comp });
+        let mut check = |what: &str, change: &dyn Fn(&mut lumit_core::model::Layer), want: f32| {
+            change(&mut doc.comp_mut(comp).unwrap().layers[0]);
+            for (place, seen) in [("alone", comp), ("nested", outer)] {
+                let got = heard(&doc, seen);
+                assert!(
+                    (got - want).abs() < 1e-3,
+                    "{what}, {place}: {got} for {want}"
+                );
+            }
+        };
+        check(
+            "a Volume",
+            &|l| l.volume_db = Property::fixed(-6.0),
+            0.1 * db(-6.0),
+        );
+        check("a Gain", &|l| l.audio_gain_db = -6.0, 0.1 * db(-12.0));
+        check(
+            "a keyed Volume",
+            &|l| {
+                l.audio_gain_db = 0.0;
+                l.volume_db = keyed(&[(0, -12.0), (4, 0.0)]);
+            },
+            0.1 * db(-9.0),
+        );
+        check("a wired Volume", &|l| l.graph = wired(-6.0), 0.1 * db(-6.0));
     }
 
     #[test]

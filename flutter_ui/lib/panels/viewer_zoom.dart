@@ -14,12 +14,14 @@
 // the gestures and draws the box while it is being dragged — it changes nothing
 // itself, it says what was asked for and the panel applies it.
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../widgets/marquee.dart';
 import 'viewer_tool_cursor.dart';
 import '../widgets/controls.dart' show dragDevices;
+import '../widgets/drag_escape.dart';
 
 /// The magnification a Viewer can be taken to. Below the floor the picture is
 /// a speck; above the ceiling a comp pixel is a tile and every further step
@@ -120,6 +122,12 @@ class ViewerZoomLayer extends StatefulWidget {
 class _ViewerZoomLayerState extends State<ViewerZoomLayer> {
   Offset? _from;
   Offset? _to;
+  final DragEscape _escape = DragEscape();
+
+  void _drop() => setState(() {
+        _from = null;
+        _to = null;
+      });
 
   Offset? _pointer;
 
@@ -154,6 +162,7 @@ class _ViewerZoomLayerState extends State<ViewerZoomLayer> {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
+    _escape.dispose();
     super.dispose();
   }
 
@@ -185,6 +194,7 @@ class _ViewerZoomLayerState extends State<ViewerZoomLayer> {
       child: DrawnPointerRegion(
         onPointer: (at) => setState(() => _pointer = at),
         child: GestureDetector(
+          dragStartBehavior: DragStartBehavior.down,
           supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
           // `_alt`, not the platform's answer: what the pointer showed is
@@ -192,30 +202,31 @@ class _ViewerZoomLayerState extends State<ViewerZoomLayer> {
           // has just promised.
           onTapUp: (details) =>
               widget.onZoomAt(details.localPosition, out: _alt),
-          onPanStart: (details) => setState(() {
-            _from = details.localPosition;
-            _to = details.localPosition;
-            _pointer = details.localPosition;
-          }),
+          onPanStart: (details) {
+            _escape.begin(_drop);
+            setState(() {
+              _from = details.localPosition;
+              _to = details.localPosition;
+              _pointer = details.localPosition;
+            });
+          },
           onPanUpdate: (details) => setState(() {
             _to = details.localPosition;
             _pointer = details.localPosition;
           }),
           onPanEnd: (_) {
             final box = _box;
-            setState(() {
-              _from = null;
-              _to = null;
-            });
+            _escape.end();
+            _drop();
             // A drag of a few pixels is a click that wobbled: zooming to a
             // 3-pixel box would throw the picture into the far distance.
             if (box == null || (box.width < 8 && box.height < 8)) return;
             widget.onZoomBox(box, out: _alt);
           },
-          onPanCancel: () => setState(() {
-            _from = null;
-            _to = null;
-          }),
+          onPanCancel: () {
+            _escape.end();
+            _drop();
+          },
           child: Stack(children: [
             Positioned.fill(child: MarqueeFace(_box)),
             MagnifierPointer(

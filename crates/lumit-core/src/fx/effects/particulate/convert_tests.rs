@@ -293,3 +293,96 @@ fn an_expression_converts_with_its_row_or_is_listed() {
     assert_eq!(listed(&e, "expressions"), ["drag"]);
     assert!(super::converted::badge(&e).0.is_some());
 }
+
+#[test]
+fn a_grid_saved_by_the_older_particulate_opens_as_the_same_grid() {
+    use crate::fx::registry::EffectMetadata;
+    use crate::model::Document;
+
+    let old = [
+        &ClassicEmitter::ROWS[..],
+        &ClassicParticle::ROWS[..],
+        &ClassicMotion::ROWS[..],
+        &ClassicRender::ROWS[..],
+    ]
+    .iter()
+    .flat_map(|rows| rows.iter())
+    .map(|row| row.id)
+    .collect::<Vec<_>>();
+    let mut e = classic();
+    e.params
+        .retain(|p| old.contains(&p.id.as_str()) || p.id.starts_with("grid_"));
+    e.params.retain(|p| p.id != "grid_full");
+    let still = |v: f64| EffectValue::Float(Property::fixed(v));
+    set(&mut e, "shape", EffectValue::Choice(10));
+    set(&mut e, "grid_columns", still(7.0));
+    set(&mut e, "grid_rows", still(5.0));
+    set(&mut e, "grid_planes", still(3.0));
+    set(&mut e, "grid_spacing_x", still(90.0));
+    set(
+        &mut e,
+        "grid_spacing_y",
+        EffectValue::Float(keys(20.0, 80.0)),
+    );
+    set(&mut e, "grid_spacing_z", still(40.0));
+    set(&mut e, "position_x", still(700.0));
+    set(&mut e, "emitter_angle", still(30.0));
+    set(&mut e, "burst", EffectValue::Choice(1));
+    set(&mut e, "burst_count", still(50.0));
+
+    let mut doc = Document::new();
+    let (comp, ops) = crate::edits::new_comp_ops(&doc, crate::edits::CompSettings::default(), None);
+    for op in &ops {
+        crate::ops::apply(&mut doc, op).unwrap();
+    }
+    let mut layer = crate::edits::null_layer(doc.comp(comp).unwrap());
+    layer.effects = vec![e];
+    let add = crate::ops::Op::AddLayer {
+        comp,
+        index: 0,
+        layer: Box::new(layer),
+    };
+    crate::ops::apply(&mut doc, &add).unwrap();
+    let saved = serde_json::to_string(&doc).unwrap();
+    let mut doc: Document = serde_json::from_str(&saved).unwrap();
+    crate::fx::builtins::migrate_document(&mut doc);
+
+    let e = &doc.comp(comp).unwrap().layers[0].effects[0];
+    assert_eq!(e.param("emitter_shape"), Some(&EffectValue::Choice(9)));
+    assert_eq!(float(e, "grid_spacing_y"), keys(20.0, 80.0));
+    assert_eq!(float(e, "emit_burst_count"), Property::fixed(50.0));
+    let mut native = instantiate("particulate").unwrap();
+    for (id, v) in [
+        ("grid_columns", 7.0),
+        ("grid_rows", 5.0),
+        ("grid_planes", 3.0),
+        ("grid_spacing_x", 90.0),
+        ("grid_spacing_y", 20.0),
+        ("grid_spacing_z", 40.0),
+        ("emitter_position_x", 700.0),
+        ("emitter_turn", 30.0),
+    ] {
+        set(&mut native, id, still(v));
+    }
+    let grid = crate::fx::phys::emit_plan::GRID;
+    set(&mut native, "emitter_shape", EffectValue::Choice(grid));
+    let read = |e: &EffectInstance| {
+        let bag = crate::fx::tests::resolve_bag(
+            std::slice::from_ref(e),
+            0.0,
+            1080.0,
+            1.0,
+            &crate::fx::markers::MarkerContext::NONE,
+        );
+        super::Particulate::read(crate::fx::params::Params::new(&bag))
+    };
+    assert_eq!(read(e).physical_emitter.burst_size(), 50.0);
+    let (got, want) = (
+        read(e).physical_settings(1.0),
+        read(&native).physical_settings(1.0),
+    );
+    assert_eq!((got.shape, got.grid_points), (grid, [7, 5, 3]));
+    assert_eq!(got.box_extent, want.box_extent);
+    assert_eq!(got.shape_turn, want.shape_turn);
+    assert_eq!(got.origin, want.origin);
+}

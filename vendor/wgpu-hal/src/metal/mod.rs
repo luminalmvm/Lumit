@@ -31,13 +31,14 @@ use std::{
     collections::HashMap,
     fmt, iter, ops,
     ptr::NonNull,
-    sync::{atomic, Arc},
+    sync::{atomic, Arc, OnceLock},
     thread,
 };
 
 use arrayvec::ArrayVec;
 use bitflags::bitflags;
 use metal::foreign_types::ForeignTypeRef as _;
+use objc::{msg_send, sel, sel_impl};
 use parking_lot::{Condvar, Mutex, RwLock};
 
 #[derive(Clone, Debug)]
@@ -365,6 +366,7 @@ pub struct Device {
     shared: Arc<AdapterShared>,
     features: wgt::Features,
     counters: Arc<wgt::HalCounters>,
+    refused: Arc<OnceLock<String>>,
 }
 
 pub struct Surface {
@@ -413,10 +415,21 @@ impl crate::Queue for Queue {
         _surface_textures: &[&SurfaceTexture],
         (signal_fence, signal_value): (&mut Fence, crate::FenceValue),
     ) -> Result<(), crate::DeviceError> {
+        // Metal ignores work that follows a failure, so nothing more would run.
+        if signal_fence.completion.refused.get().is_some() {
+            return Err(crate::DeviceError::Lost);
+        }
         objc::rc::autoreleasepool(|| {
             let extra_command_buffer = {
                 let completion = Arc::clone(&signal_fence.completion);
-                let block = block::ConcreteBlock::new(move |_cmd_buf| {
+                let earlier: Vec<metal::CommandBuffer> = (command_buffers.iter().rev().skip(1))
+                    .map(|c| c.raw.to_owned())
+                    .collect();
+                let block = block::ConcreteBlock::new(move |last: &metal::CommandBufferRef| {
+                    let failed = earlier.iter().rev().find_map(|c| refusal(c));
+                    if let Some(why) = failed.or_else(|| refusal(last)) {
+                        let _ = completion.refused.set(why);
+                    }
                     let waiting = completion.lock.lock();
                     completion
                         .value
@@ -881,6 +894,22 @@ struct Completion {
     value: atomic::AtomicU64,
     lock: Mutex<()>,
     done: Condvar,
+    refused: Arc<OnceLock<String>>,
+}
+
+fn refusal(work: &metal::CommandBufferRef) -> Option<String> {
+    if work.status() != metal::MTLCommandBufferStatus::Error {
+        return None;
+    }
+    // SAFETY: both getters return an autoreleased object or nil, and a
+    // message to nil answers nil.
+    let said = unsafe {
+        let error: *mut objc::runtime::Object = msg_send![work, error];
+        let text: *mut objc::runtime::Object = msg_send![error, localizedDescription];
+        let text: *const std::ffi::c_char = msg_send![text, UTF8String];
+        (!text.is_null()).then(|| std::ffi::CStr::from_ptr(text).to_string_lossy().into_owned())
+    };
+    Some(said.unwrap_or_else(|| "no reason given".to_owned()))
 }
 
 #[derive(Debug)]

@@ -6,6 +6,7 @@ use uuid::Uuid;
 use super::{order::GroupOrder, LayerGroup};
 use crate::anim::{Animation, Property};
 use crate::model::{Composition, Layer};
+use crate::time::{CompTime, Rational};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Moment {
@@ -70,14 +71,25 @@ impl<'a> GroupClocks<'a> {
     }
 
     pub fn comp_time(&self, layer: Uuid, time: f64) -> f64 {
-        self.groups(layer)
-            .iter()
-            .filter_map(|group| group.retime.as_ref())
-            .fold(time, |time, curve| curve.value_at(time))
+        through(self.groups(layer), time)
+    }
+
+    pub fn comp_time_from(&self, reader: Option<Uuid>, layer: Uuid, time: f64) -> f64 {
+        let on = reader.and_then(|reader| self.on(reader, time));
+        self.comp_time_at(layer, &Moment { time, on })
     }
 
     pub fn local_time(&self, layer: &Layer, time: f64) -> f64 {
         crate::time::layer_time(self.comp_time(layer.id, time), layer.start_offset.0)
+    }
+
+    pub fn local_step(&self, layer: &Layer, time: f64, frames: i32, dt: f64) -> f64 {
+        let own = self.comp_time(layer.id, time) + f64::from(frames) * dt;
+        crate::time::layer_time(own, layer.start_offset.0)
+    }
+
+    pub fn filed_at(&self, layer: Uuid, frame: f64, offset: i32) -> f64 {
+        self.on(layer, frame).map_or(0.0, |on| on.tag) + f64::from(offset)
     }
 
     pub fn in_span(&self, layer: &Layer, time: f64) -> bool {
@@ -123,10 +135,7 @@ impl<'a> GroupClocks<'a> {
         Some(On {
             layer,
             depth,
-            frame: groups
-                .iter()
-                .filter_map(|group| group.retime.as_ref())
-                .fold(frame, |time, curve| curve.value_at(time)),
+            frame: through(groups, frame),
             tag: (1.0 + (id.as_u128() & 0xffff) as f64) * f64::from(1 << 20),
         })
     }
@@ -143,8 +152,89 @@ impl<'a> GroupClocks<'a> {
                 group.retime = None;
             }
         }
+        for marker in &mut comp.markers {
+            let own = through(off, marker.time.0.to_f64());
+            if let Ok(own) = Rational::from_f64_on_grid(own, Rational::FLICK_DEN) {
+                marker.time.0 = own;
+            }
+        }
+        comp.markers.sort_by_key(|marker| marker.time.0);
         Cow::Owned(comp)
     }
+}
+
+#[must_use]
+pub fn on_own_clock(comp: &Composition, layer: Uuid) -> Cow<'_, Composition> {
+    let clocks = GroupClocks::new(comp);
+    clocks.on_clock(comp, clocks.on(layer, 0.0))
+}
+
+#[must_use]
+pub fn stilled(comp: &Composition, t: f64) -> Cow<'_, Composition> {
+    let clocks = GroupClocks::new(comp);
+    if clocks.is_empty() {
+        return Cow::Borrowed(comp);
+    }
+    let grid = |s: f64| Rational::from_f64_on_grid(s, Rational::FLICK_DEN).ok();
+    let mut still = comp.clone();
+    for (layer, own) in still.layers.iter_mut().zip(&comp.layers) {
+        let shown = clocks.in_span(own, t);
+        let by = t - clocks.comp_time(own.id, t);
+        let moved = |at: Rational| grid(by).and_then(|by| at.checked_add(by).ok());
+        let (Some(start), Some(from), Some(to)) = (
+            moved(own.start_offset.0),
+            moved(own.in_point.0),
+            moved(own.out_point.0),
+        ) else {
+            continue;
+        };
+        (layer.start_offset.0, layer.in_point.0, layer.out_point.0) = (start, from, to);
+        if (from.to_f64() <= t && t < to.to_f64()) != shown {
+            let (from, to) = if shown { (-1.0, 1.0) } else { (1.0, 2.0) };
+            if let (Some(from), Some(to)) = (grid(t + from), grid(t + to)) {
+                (layer.in_point.0, layer.out_point.0) = (from, to);
+            }
+        }
+    }
+    still.groups.iter_mut().for_each(|g| g.retime = None);
+    Cow::Owned(still)
+}
+
+#[must_use]
+pub fn moment_shown(
+    comp: &Composition,
+    clocks: &GroupClocks,
+    layer: Uuid,
+    frame: i64,
+) -> Option<CompTime> {
+    let rate = comp.frame_rate;
+    let t = rate.time_of_frame(frame).ok()?;
+    if clocks.groups(layer).is_empty() {
+        return Some(t);
+    }
+    let shown = clocks.comp_time(layer, t.0.to_f64());
+    let shown = CompTime(Rational::from_f64_on_grid(shown, Rational::FLICK_DEN).ok()?);
+    let whole = rate.time_of_frame(rate.nearest_frame_at(shown)).ok()?;
+    let off = (whole.0.to_f64() - shown.0.to_f64()).abs();
+    Some(if off < 1e-6 { whole } else { shown })
+}
+
+#[must_use]
+pub fn shown_frame(comp: &Composition, layer: Uuid, frame: i64) -> i64 {
+    moment_shown(comp, &GroupClocks::new(comp), layer, frame)
+        .map_or(frame, |t| comp.frame_rate.frame_at(t))
+}
+
+#[must_use]
+pub fn shown_at(comp: &Composition, layer: &Layer, t: f64) -> f64 {
+    GroupClocks::new(comp).local_time(layer, t)
+}
+
+fn through(groups: &[&LayerGroup], time: f64) -> f64 {
+    groups
+        .iter()
+        .filter_map(|group| group.retime.as_ref())
+        .fold(time, |time, curve| curve.value_at(time))
 }
 
 pub fn active(group: &LayerGroup) -> bool {

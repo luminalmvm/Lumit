@@ -1,3 +1,4 @@
+import '../state/group_clock.dart';
 import 'animation_lanes.dart';
 // What a layer shows when it is twirled open in the Timeline: the section
 // headings, and the property rows under whichever of them are open.
@@ -51,6 +52,7 @@ import 'retime_commands.dart' show canRetimeClip, writeRetimeCurve;
 import 'particulate_systems.dart' show effectShownName;
 import 'shape_entries.dart';
 import 'text_animator_rows_frb.dart';
+import 'timeline_metrics_frb.dart' show keyShapeOfSide;
 import 'transform_rows_frb.dart';
 import 'keyframe_controls_frb.dart' show asKeyed, keysOfScalar, withKeys;
 
@@ -1844,15 +1846,28 @@ List<BridgeKeyframe> effectValueKeys(BridgeEffectValue? value) => switch (value)
 
 /// Every key on [rows], one for each instant, for a summary of them.
 List<BridgeKeyframe> keysOfRows(Iterable<LayerFoldRow> rows) {
-  final seen = <double>{};
-  return [
-    for (final row in rows)
-      for (final key in laneKeysOf(row))
-        // By seconds rather than by the rational itself: one instant can arrive
-        // as 1/25 from one property and 2/50 from another, and both land on the
-        // same diamond when the row is drawn.
-        if (seen.add(rationalSeconds(key.time))) key,
-  ];
+  final seen = <double, BridgeKeyframe>{};
+  for (final row in rows) {
+    for (final key in laneKeysOf(row)) {
+      // By seconds rather than by the rational itself: one instant can arrive
+      // as 1/25 from one property and 2/50 from another, and both land on the
+      // same diamond when the row is drawn.
+      seen.update(rationalSeconds(key.time), (was) => _shared(was, key),
+          ifAbsent: () => key);
+    }
+  }
+  return seen.values.toList();
+}
+
+BridgeKeyframe _shared(BridgeKeyframe a, BridgeKeyframe b) {
+  final into = keyShapeOfSide(a.interpIn) == keyShapeOfSide(b.interpIn);
+  final out = keyShapeOfSide(a.interpOut) == keyShapeOfSide(b.interpOut);
+  if (into && out) return a;
+  return BridgeKeyframe(
+      time: a.time,
+      value: a.value,
+      interpIn: into ? a.interpIn : const BridgeSideInterp.linear(),
+      interpOut: out ? a.interpOut : const BridgeSideInterp.linear());
 }
 
 String strokeValueLabel(StrokeValue value) => switch (value) {
@@ -2495,8 +2510,20 @@ List<BridgeShapeEntry> shapeEntriesWithScalar(
 ///
 /// Fractional on purpose: with the magnet off a key may sit *between* frames
 /// (docs/07 §4.5), and it has to draw where it actually is.
-double laneKeyFrame(BridgeKeyframe key, double fps) =>
-    onKeyGrid(rationalSeconds(key.time) * fps);
+double laneKeyFrame(BridgeKeyframe key, double fps,
+        [CompositionReference? on, double? near]) =>
+    onKeyGrid(clockIn(on)?.compAt(rationalSeconds(key.time) * fps, near: near) ??
+        rationalSeconds(key.time) * fps);
+
+Iterable<double> laneKeyFrames(Iterable<BridgeKeyframe> keys, double fps,
+    [CompositionReference? on]) {
+  final clock = clockIn(on);
+  return clock == null
+      ? keys.map((k) => laneKeyFrame(k, fps))
+      : keys
+          .expand((k) => clock.showings(rationalSeconds(k.time) * fps))
+          .map((s) => onKeyGrid(s.from));
+}
 
 double onKeyGrid(double frame) => (frame * 1000).round() / 1000;
 
@@ -2506,7 +2533,9 @@ double onKeyGrid(double frame) => (frame * 1000).round() / 1000;
 /// Quantised to a thousandth of a frame and built from the comp's exact rate,
 /// so the time stays rational (docs/14 §2): at 29.97 a whole frame is exactly
 /// 1001/30000 s and half of one is exactly 1001/60000, never a rounded double.
-BridgeRational timeOfSubframe(double frame, int fpsNum, int fpsDen) {
+BridgeRational timeOfSubframe(double frame, int fpsNum, int fpsDen,
+    [CompositionReference? on]) {
+  if (on is ClockedComp) return on.timeOfSubframe(frame);
   final milliframes = (frame * 1000).round();
   return BridgeRational(
     num: milliframes * fpsDen,
@@ -2577,9 +2606,9 @@ bool writeRowScalar(LayerReference layer, LayerFoldRow row, BridgeScalar next,
 ///
 /// The same rule a single key's drag follows, applied to the whole set at once:
 /// every key keeps its value and its eases, only its time moves, and the write
-/// is refused outright — returning false, changing nothing — when the result
-/// would not strictly ascend. All or nothing per row, because a half-applied
-/// stretch is a block that has come apart.
+/// is refused outright — returning false, changing nothing — when two keys
+/// would share a time. A key may pass another. All or nothing per row, because
+/// a half-applied stretch is a block that has come apart.
 ///
 /// A gesture that touches several rows is several calls, one op each. The
 /// caller wraps them in an undo group ([asOneUndoStep]) so the whole of it is
@@ -2588,7 +2617,7 @@ bool moveLaneKeys({
   required ClipCurveWriter writeClips,
   required BridgeLayerEntry entry,
   required LayerFoldRow row,
-  required Map<int, BridgeRational> times,
+  required Map<int, BridgeRational?> times,
   // Only a **group header's** row reads it: its list lives on the
   // comp, not the layer. Optional so the layer arms stay callable from tests
   // that hold no composition.
@@ -2601,11 +2630,11 @@ bool moveLaneKeys({
   if (times.isEmpty) return false;
 
   List<BridgeKeyframe>? movedBy(
-    Map<int, BridgeRational> times,
+    Map<int, BridgeRational?> times,
     List<BridgeKeyframe> keys,
   ) {
     if (times.keys.any((i) => i < 0 || i >= keys.length)) return null;
-    final next = [
+    return keysApartInOrder([
       for (var i = 0; i < keys.length; i++)
         if (times[i] case final time?)
           BridgeKeyframe(
@@ -2614,18 +2643,9 @@ bool moveLaneKeys({
             interpIn: keys[i].interpIn,
             interpOut: keys[i].interpOut,
           )
-        else
+        else if (!times.containsKey(i))
           keys[i],
-    ];
-    // Strictly ascending, or nothing: the engine refuses a curve whose times
-    // do not, and refusing here means the gesture leaves the document exactly
-    // as it found it rather than writing some rows and failing on others.
-    for (var i = 1; i < next.length; i++) {
-      if (rationalSeconds(next[i].time) <= rationalSeconds(next[i - 1].time)) {
-        return null;
-      }
-    }
-    return next;
+    ]);
   }
 
   List<BridgeKeyframe>? moved(List<BridgeKeyframe> keys) => movedBy(times, keys);
@@ -2701,7 +2721,7 @@ bool moveLaneKeys({
         };
         if (own.isEmpty) return s;
         final next = movedBy(own, keys);
-        return next == null ? null : withKeys(s, next, 0);
+        return next == null ? null : withKeys(s, next, keys.last.value);
       }
 
       for (final instance in stack) {
@@ -2758,7 +2778,7 @@ bool moveLaneKeys({
         }
         instance.setValue(
           id: param.id,
-          value: wrap(withKeys(scalar, next, 0)),
+          value: wrap(withKeys(scalar, next, keys.last.value)),
         );
         entry.layer.setEffects(effects: stack);
         return true;
@@ -2801,7 +2821,7 @@ bool moveLaneKeys({
           return entry.layer.moveMaskPathKey(
             id: mask.id,
             from: mask.pathKeys[index].time,
-            to: times.values.first,
+            to: times.values.first!,
           );
         }
         final next = moved(mask.pathKeys);
@@ -2833,7 +2853,7 @@ bool moveLaneKeys({
           return entry.layer.moveShapePathKey(
             id: item.id,
             from: item.pathKeys[index].time,
-            to: times.values.first,
+            to: times.values.first!,
           );
         }
         final next = moved(item.pathKeys);
@@ -3733,7 +3753,7 @@ List<LayerFoldRow> layerFoldRows({
   // Contents first of the three: a shape layer's art *is* its picture, so it
   // comes before the masks that gate that picture and the effects that process
   // it (docs/06 render order).
-  if (info.shapeContents.isNotEmpty) {
+  if (info.kind == BridgeLayerKind.shape || info.shapeContents.isNotEmpty) {
     final contentsOpen = open.contains(contentsPath(id));
     rows.add(FoldGroupRow(
       path: contentsPath(id),
@@ -3784,12 +3804,19 @@ List<LayerFoldRow> layerFoldRows({
               rows.add(FoldShapePaintRow(item, ShapePaint.combine,
                   depth: depth + 1));
             }
-            // An item combined into the run in front of it lends its **path**
-            // and nothing else: the run is drawn once, with the paint of the
-            // item that starts it. Showing the rest of its rows would be a
-            // page of settings that change nothing, the same refusal a dash
-            // on a fill-only shape already gets.
-            if (item.combine != 0) continue;
+            // An item combined into the run in front of it lends its **path**,
+            // or the size of its drawn shape, and nothing else: the run is
+            // drawn once, with the paint of the item that starts it. Showing
+            // the rest of its rows would be a page of settings that change
+            // nothing, the same refusal a dash on a fill-only shape gets.
+            if (item.combine != 0) {
+              for (final value in item.primitive == null
+                  ? const [ShapeValue.path]
+                  : primitiveValues(item.primitive!.kind)) {
+                rows.add(FoldShapeValueRow(item, value, depth: depth + 1));
+              }
+              continue;
+            }
             // What the inside of the path is painted with comes first,
             // because it is what the rest of the rows modify. A shape with no
             // fill has no colour to show and nothing to ramp.

@@ -71,9 +71,12 @@ void main() {
       boxSelect: BoxSelect.crossing,
       invertOrbitAcross: true,
       invertOrbitUpDown: true,
+      hideControlsWhilePlaying: true,
       easingInPopup: true,
       layerNamesOnBars: true,
       markerLines: false,
+      wheelLoopsTabs: true,
+      timeInFrames: true,
       cutAutoRipple: true,
       cutVegasDrags: true,
       cutAutoCrossfade: true,
@@ -142,9 +145,12 @@ void main() {
     expect(back.boxSelect, BoxSelect.crossing);
     expect(back.invertOrbitAcross, isTrue);
     expect(back.invertOrbitUpDown, isTrue);
+    expect(back.hideControlsWhilePlaying, isTrue);
     expect(back.easingInPopup, isTrue);
     expect(back.layerNamesOnBars, isTrue);
     expect(back.markerLines, isFalse);
+    expect(back.wheelLoopsTabs, isTrue);
+    expect(back.timeInFrames, isTrue);
     expect(back.cutAutoRipple, isTrue);
     expect(back.cutVegasDrags, isTrue);
     expect(back.cutAutoCrossfade, isTrue);

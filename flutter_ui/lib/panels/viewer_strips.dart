@@ -701,7 +701,7 @@ class _ColourDropdown extends StatelessWidget {
             ui.setColourView(null);
           },
           child: Row(children: [
-            menuTick(view == null),
+            MenuTick(view == null),
             Text(l10n.viewerDisplayTransform),
           ]),
         ),
@@ -734,7 +734,7 @@ class _ColourDropdown extends StatelessWidget {
                   onPressed: () {},
                   enabled: false,
                   child: Row(children: [
-                    menuTick(false),
+                    MenuTick(false),
                     Text(name),
                   ]),
                 ),
@@ -748,14 +748,15 @@ class _ColourDropdown extends StatelessWidget {
                   ui.setColourView([display.name, name]);
                 },
                 child: Row(children: [
-                  menuTick(view != null &&
+                  MenuTick(view != null &&
                       view.first == display.name &&
                       view.last == name),
                   Text(name),
                 ]),
               ),
         ],
-        if (showToneMap)
+        if (showToneMap) ...[
+          const MenuDivider(),
           MenuRow(
             key: const ValueKey('viewer-tone-map'),
             onPressed: () {
@@ -763,10 +764,11 @@ class _ColourDropdown extends StatelessWidget {
               onToneMap();
             },
             child: Row(children: [
-              menuTick(look.toneMap),
+              MenuTick(look.toneMap),
               Text(l10n.viewerColourToneMap),
             ]),
           ),
+        ],
         if (project != null) ...[
           const MenuDivider(),
           MenuRow(
@@ -776,7 +778,7 @@ class _ColourDropdown extends StatelessWidget {
               showProjectSettingsFrb(context, project);
             },
             child: Row(children: [
-              menuTick(false),
+              MenuTick(false),
               Text(l10n.menuProjectSettings),
             ]),
           ),

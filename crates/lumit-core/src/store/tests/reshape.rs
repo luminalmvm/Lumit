@@ -258,6 +258,10 @@ fn cropping_a_node_graph_moves_its_effect_points() {
     let mut graph = CompGraph::new_with_output();
     let twirl = crate::fx::builtins::instantiate("twirl").unwrap();
     graph.nodes.push(GraphNode::Fx(twirl));
+    for name in ["grid", "vary_points", "transform_points", "particulate"] {
+        let effect = crate::fx::builtins::instantiate(name).unwrap();
+        graph.nodes.push(GraphNode::Fx(effect));
+    }
     comp.graph = Some(graph);
     let id = comp.id;
     let item = Box::new(ProjectItem::Composition(comp.into()));
@@ -278,4 +282,39 @@ fn cropping_a_node_graph_moves_its_effect_points() {
     };
     assert_eq!(twirl.float_at("centre_x", 0.0), Some(760.0));
     assert_eq!(twirl.float_at("centre_y", 0.0), Some(440.0));
+    let mut moved = Vec::new();
+    for node in &graph.nodes[2..] {
+        let GraphNode::Fx(effect) = node else {
+            continue;
+        };
+        let name = &effect.effect.match_name;
+        let before = crate::fx::builtins::instantiate(name).unwrap();
+        for row in &effect.params {
+            let id = row.id.as_str();
+            if effect.float_at(id, 0.0) != before.float_at(id, 0.0) && id != "seed" {
+                moved.push(format!("{name} {id}"));
+            }
+        }
+    }
+    assert_eq!(
+        moved,
+        [
+            "grid position_x",
+            "grid position_y",
+            "grid corner_x",
+            "grid corner_y",
+            "vary_points centre_x",
+            "vary_points centre_y",
+            "transform_points anchor_x",
+            "transform_points anchor_y",
+            "particulate position_x",
+            "particulate position_y",
+            "particulate field_x",
+            "particulate field_y",
+            "particulate emitter_position_x",
+            "particulate emitter_position_y",
+            "particulate target_x",
+            "particulate target_y",
+        ]
+    );
 }

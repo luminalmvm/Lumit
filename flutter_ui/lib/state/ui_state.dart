@@ -96,7 +96,7 @@ import 'package:lumit_flutter/src/rust/api/shell.dart' as shell
     show setDecodeAtShownSize, setLiveUpdate;
 import 'package:lumit_flutter/src/rust/api/state.dart';
 import 'package:lumit_flutter/src/rust/api/state/prefix.dart';
-import 'package:lumit_flutter/state/drag_payloads.dart' show EffectDragData;
+import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/multicam.dart';
 import 'package:lumit_flutter/src/rust/lib.dart' show F64Array2, F64Array4;
 import 'package:lumit_flutter/src/rust/api/streams.dart'
@@ -520,7 +520,9 @@ class LumitUiState extends ChangeNotifier {
   late final ReviewsState reviews = ReviewsState(account, profiles);
   late final PortfolioState portfolio = PortfolioState(account);
   late final PhoneLine phones = PhoneLine(account, _app, workspace, reviews)
-    ..onLibrary = (() => unawaited(library.syncNow()));
+    ..onLibrary = (() => unawaited(library.syncNow()))
+    ..onInvite = (() => unawaited(friendInvites.check()))
+    ..onLine = ((up) => friendInvites.line = up);
 
   late final FriendInvites friendInvites = FriendInvites(account);
 
@@ -734,7 +736,7 @@ class LumitUiState extends ChangeNotifier {
     // Nothing focused yet: the first pane is where a cycle begins, whichever
     // way it was asked to go.
     final next = at < 0 ? panes.first : panes[(at + by) % panes.length];
-    activatePanelTab(split, next.panel);
+    activatePanelTab(split, next.panel, pane: next);
     activePane.value = next;
     // Which tab a group fronts is part of the arrangement, and the arrangement
     // persists — `touch` both redraws the dock and writes it down.
@@ -1406,14 +1408,58 @@ class LumitUiState extends ChangeNotifier {
       ? _loop!.start
       : null;
 
+  int? _lead;
+  int get playbackViewId => _lead ?? activeViewId;
+
+  void _keepLead() {
+    final comp = selectedComp;
+    if (!playing.value || comp == null || _surfaceOf(_lead) != null) return;
+    if (views.leading(comp.internalid.toString()) == null) return;
+    _clockAnchor = null;
+    _playFrom(comp, playheadFrame.value);
+  }
+
+  bool _onScreen(ViewerSurface view) {
+    final open = panesIn(split);
+    for (final MapEntry(key: pane, value: ids) in views.paneViews.entries) {
+      if (!ids.contains(view.id)) continue;
+      if (!open.contains(pane)) return false;
+      final group = groupOf(split, pane);
+      if (group != null &&
+          !(group.stacked ? group.isOpen(pane) : group.activePane.id == pane)) {
+        return false;
+      }
+      final full = maximisedPane.value;
+      return full == null ||
+          full == pane ||
+          !open.contains(full) ||
+          (group != null && identical(groupOf(split, full), group)) ||
+          windowOf(split, full) != windowOf(split, pane);
+    }
+    return false;
+  }
+
+  double _scaleOf(ViewerSurface view) => views.isViewport(view)
+      ? view.resolution.scaleFor(_panelScale) * view.canvasShare
+      : _compResolution.scaleFor(_panelScale);
+
   void _playFrom(CompositionReference comp, int frame) {
+    final lead = (playing.value ? _surfaceOf(_lead) : null) ??
+        views.leading(comp.internalid.toString(), shown: _onScreen);
+    if (!playing.value) {
+      _besideAsked.clear();
+      _besideAt = null;
+    }
+    _lead = lead?.engineId ?? activeViewId;
+    _askedFor.remove(_lead);
+    _viewportWaiting.remove(_lead);
     comp.play(
-        from: frame,
-        scale: viewerScale,
-        mode: workspace.performance.playback == PlaybackMode.adaptive
+      from: frame,
+      scale: lead == null ? viewerScale : _scaleOf(lead),
+      mode: workspace.performance.playback == PlaybackMode.adaptive
             ? BridgePlaybackMode.adaptive
             : BridgePlaybackMode.everyFrame,
-        view: views.previewing?.engineId ?? activeViewId,
+        view: playbackViewId,
         reverse: _reverse,
         speed: _speed,
         shuttleAudio: _shuttlePercent == 0 ? null : workspace.shuttleAudio,
@@ -1435,15 +1481,15 @@ class LumitUiState extends ChangeNotifier {
   /// `restorePlayhead: false` is for the one case where returning would fight
   /// the user: scrubbing the ruler stops playback *in order to* move the
   /// playhead, so putting it back would undo the very gesture that stopped it.
-  void stopPlayback({bool restorePlayhead = true}) {
+  void stopPlayback({bool restorePlayhead = true, bool settle = true}) {
     selectedComp?.stopPlayback();
-    _finishPlayback(restore: restorePlayhead);
+    _finishPlayback(restore: restorePlayhead, settle:settle);
   }
 
   /// The half of stopping that moves the playhead — shared by the user's stop
   /// and by playback running off the end on its own, because "where am I when
   /// it stops" should not depend on *why* it stopped.
-  void _finishPlayback({bool restore = true}) {
+  void _finishPlayback({bool restore = true, bool settle = true}) {
     playing.value = false;
     playbackRate.value = (0, 1);
     _loop = null;
@@ -1454,12 +1500,31 @@ class LumitUiState extends ChangeNotifier {
     _clockWatch.stop();
     final from = _playedFrom;
     _playedFrom = null;
-    if (!restore || from == null) return;
-    if (workspace.interface.playheadStaysOnStop) return;
-    // Setting the notifier is the whole of it: the Viewer listens and asks the
-    // engine for the frame there, exactly as it does for any other move.
-    playheadFrame.value = from;
+    _besideAsked.keys.forEach(_askedFor.remove);
+    if (restore &&
+        from != null &&
+        !workspace.interface.playheadStaysOnStop) {
+      // Setting the notifier is the whole of it: the Viewer listens and asks
+      // the engine for the frame there, as it does for any other move.
+      playheadFrame.value = from;
+    }
+    if (settle) _settleBeside();
   }
+
+  /// The views still showing the run's pictures are asked for again.
+  void _settleBeside() {
+    if (viewerSuspended.value) return;
+    for (final view in views.views) {
+      final id = view.engineId;
+      final played = id == _lead || _besideAsked.containsKey(id);
+      if (played && _playsBeside(view)) _askForView(view);
+    }
+  }
+
+  bool _playsBeside(ViewerSurface view) =>
+      view.mode == ViewMode.composition &&
+      view.compId != null &&
+      view.compId == _selectedComp?.internalid.toString();
 
   /// Ask for the frame under the playhead as the document now stands.
   ///
@@ -1605,7 +1670,8 @@ class LumitUiState extends ChangeNotifier {
   /// made of: the composition, the frame, the scale, the document revision,
   /// the way the view is looking and where it is cutting the stack short.
   /// Anything outside it that changes a picture must be said with [force].
-  void _askForView(ViewerSurface view, {bool force = false}) {
+  void _askForView(ViewerSurface view,
+      {bool force = false, ({int frame, int tier})? along}) {
     if (view.mode == ViewMode.footage) {
       _askForItem(view, force: force);
       return;
@@ -1627,7 +1693,10 @@ class LumitUiState extends ChangeNotifier {
     // One picture in flight at a time beside the view being worked in, and in
     // a view being moved: a newer picture stops the one being made, so moves
     // that come faster than a picture is drawn would land almost none.
-    final beside = (view.id != views.activeId && _followsPlayhead(view)) ||
+    final leads = playing.value
+        ? view.engineId == _lead
+        : view.id == views.activeId;
+    final beside = (!leads && _followsPlayhead(view)) ||
         cameraDragging ||
         cameraFlying;
     if (beside) {
@@ -1638,16 +1707,15 @@ class LumitUiState extends ChangeNotifier {
         return;
       }
     }
-    final frame = frameFor(view);
+    final frame = along?.frame ?? frameFor(view);
     // A viewport draws at its own tier, every other view at the comp's, and
     // half that while a slow one is being moved.
-    final scale = (viewport
-            ? view.resolution.scaleFor(_panelScale) * view.canvasShare
-            : _compResolution.scaleFor(_panelScale)) *
-        (_drafting(view) ? 0.5 : 1);
+    final scale = _scaleOf(view) *
+        (_drafting(view) ? 0.5 : 1) /
+        (viewport ? 1 : along?.tier ?? 1);
     final stamp = '${comp.internalid}/$frame/$scale/${model.heldRevision}/'
         '${view.look.stops}/${view.look.toneMap}/${view.region}/'
-        '${view.colourView}/$viewerPrefixStamp';
+        '${view.colourView}/${view.id == views.activeId ? viewerPrefixStamp : ''}';
     if (!force && _askedFor[view.engineId] == stamp) return;
     _askedFor[view.engineId] = stamp;
     // Its 3D view first, should it have moved to a comp it looks at another
@@ -1667,7 +1735,7 @@ class LumitUiState extends ChangeNotifier {
         // and the selection is in one view.
         prefix: view.id == views.activeId ? viewerPrefix : null,
         view: view.engineId,
-        active: view.id == views.activeId,
+        active: leads && view.id == views.activeId,
       );
       if (beside) _viewportAsked[view.engineId] = DateTime.now();
       if (cameraDragging || cameraFlying) {
@@ -2001,7 +2069,9 @@ class LumitUiState extends ChangeNotifier {
   /// back. **Not part of the arrangement**: it is a way of looking at one for
   /// a moment, so it is not written down and a restart opens as it was.
   void toggleMaximisedPane([PaneId? pane]) {
-    final want = pane ?? activePane.value;
+    final want = pane != null && panesIn(workspace.dock).contains(pane)
+        ? pane
+        : activePane.value;
     if (want == null) return;
     maximisedPane.value =
         shownMaximised(workspace.dock, maximisedPane.value, want) ? null : want;
@@ -2037,13 +2107,14 @@ class LumitUiState extends ChangeNotifier {
   }
 
   /// Whether a view shows the live playhead: the active view, and the view the
-  /// transport plays into when the active one is a footage view. With a source
+  /// transport would play into when the active one is a footage view. A source
   /// side beside the composition, loading or marking a clip makes the source
   /// the active view, and the composition beside it must go on following the
   /// playhead.
   bool _followsPlayhead(ViewerSurface view) =>
       view.id == views.activeId ||
-      view.id == views.previewing?.id ||
+      view.id ==
+          views.leading(_selectedComp?.internalid.toString())?.id ||
       (view.compId != null &&
           view.compId == _selectedComp?.internalid.toString());
 
@@ -2135,8 +2206,10 @@ class LumitUiState extends ChangeNotifier {
   /// started here: the point of the gesture is to end up somewhere else.
   void scrubTo(int frame) {
     if (frame != playheadFrame.value) _app.sendHeldTyping();
-    if (playing.value) stopPlayback(restorePlayhead: false);
+    final played = playing.value;
+    if (played) stopPlayback(restorePlayhead: false, settle: false);
     playheadFrame.value = frame;
+    if (played) _settleBeside();
   }
 
   /// Move the playhead by `delta` frames, clamped to the fronted composition.
@@ -2381,6 +2454,8 @@ class LumitUiState extends ChangeNotifier {
       _pushedLooks.remove(engineId);
       _viewportAsked.remove(engineId);
       _viewportWaiting.remove(engineId);
+      _besideAsked.remove(engineId);
+      _besideTook.remove(engineId);
       _askedAt.remove(engineId);
       _pictureTook.remove(engineId);
       _slowMove.remove(engineId);
@@ -2996,8 +3071,6 @@ class LumitUiState extends ChangeNotifier {
     } catch (_) {
       return false;
     }
-    EffectDragData.last = name;
-    usage.effect(name);
     model.refresh();
     final added = ids().where((id) => !before.contains(id) && id != owner).lastOrNull;
     if (added != null) setEffectSelection(layer, [added], clip: owner);
@@ -3198,6 +3271,27 @@ class LumitUiState extends ChangeNotifier {
   /// preview landing on a different frame from the one on screen would show the
   /// wrong picture. A notifier so a scrub redraws only what watches it.
   ValueNotifier<int> playheadFrame = ValueNotifier(0);
+
+  int frameOn(LayerReference layer, [int? at]) {
+    final frame = at ?? playheadFrame.value;
+    return clockOf(layer)?.ownAt(frame.toDouble()).floorNear ?? frame;
+  }
+
+  BridgeRational timeOn(LayerReference layer, CompositionReference comp,
+          [int? at]) =>
+      timeOfFrame(onClock(comp, layer), at ?? playheadFrame.value);
+
+  bool covers(BridgeLayerEntry entry, [int? at]) {
+    final frame = at ?? playheadFrame.value;
+    final clock = clockOf(entry.layer);
+    if (clock == null) {
+      return frame >= entry.info.inFrame && frame < entry.info.outFrame;
+    }
+    final own = clock.ownAt(frame.toDouble()) + 1e-4;
+    double on(BridgeRational at) => at.num / at.den * model.heldFps;
+    return own >= on(entry.info.span.inPoint) &&
+        own < on(entry.info.span.outPoint);
+  }
 
   /// What fraction of comp resolution the Viewer is actually showing, which is
   /// the `scale` every render request carries. 1.0 until the Viewer has been laid
@@ -3411,10 +3505,10 @@ class LumitUiState extends ChangeNotifier {
   ///
   /// Called only when the window in hand cannot answer — the caller checks
   /// first — so this is a handful of calls per pick, not one per mouse move.
-  void requestDropperSample(double u, double v) {
-    final comp = selectedComp;
+  void requestDropperSample(double u, double v,
+      {required CompositionReference comp, required int view}) {
     final arm = dropper.value;
-    if (comp == null || arm == null) return;
+    if (arm == null || comp != selectedComp) return;
     dropperRevision = model.heldRevision;
     try {
       comp.samplePixels(
@@ -3425,7 +3519,7 @@ class LumitUiState extends ChangeNotifier {
         scale: viewerScale,
         layer: arm.sampleLayer,
         partIds: arm.reads == DropperReads.part,
-        view: activeViewId,
+        view: view,
       );
     } catch (_) {
     }
@@ -3500,6 +3594,7 @@ class LumitUiState extends ChangeNotifier {
           NewKeyframes.hold => const BridgeSideInterp.hold(),
         };
     this.workspace.addListener(_applyNewKeys);
+    views.addListener(_keepLead);
     _applyNewKeys();
     try {
       chooseBlender(path: this.workspace.blenderPath);
@@ -3509,7 +3604,8 @@ class LumitUiState extends ChangeNotifier {
     // the controls file has no other way to reach the store.
     modalPlacementStore = this.workspace;
     templateControls.follow(model, () => _selectedComp,
-        edited: _app.notifyDocumentChanged);
+        edited: _app.notifyDocumentChanged,
+        full: () => _app.postNotice(l10n.controlsFull));
     selectedLayer.addListener(_syncSelection);
     cutClip.addListener(() {
       final focused = cutClip.value?.clip;
@@ -3548,7 +3644,7 @@ class LumitUiState extends ChangeNotifier {
     // clear the fronted comp and the selection.
     _sessionProject = _app.project;
     _app.addListener(_adoptProjectSession);
-    _app.leavingProject = rememberSession;
+    _app.leavingProject = _writeSession;
     // The colour config is a document property, so it can only change when the
     // document does — which is exactly when this fires. Held from here on, so
     // no rebuild path ever asks (docs/impl/ocio.md §6.1).
@@ -3559,6 +3655,7 @@ class LumitUiState extends ChangeNotifier {
     selectedProperties.addListener(_lookAfterPick);
     selectedEffects.addListener(_lookAfterPick);
     playheadFrame.addListener(_look);
+    clockPlayhead = playheadFrame;
     // Sharing starting is the one time what is selected has to be sent
     // without having changed.
     _app.share.roster.addListener(_look);
@@ -3586,7 +3683,7 @@ class LumitUiState extends ChangeNotifier {
         }
       },
       onInactive: () {
-        rememberSession();
+        _writeSession();
         _keepWatched();
       },
       // Pro may have come back while the window was away: bought on the
@@ -3611,7 +3708,7 @@ class LumitUiState extends ChangeNotifier {
           unawaited(showWindow());
           return AppExitResponse.cancel;
         }
-        if (!(await _app.askQuitExporting?.call() ?? true)) {
+        if (!await _app.askBeforeQuitting()) {
           return AppExitResponse.cancel;
         }
         // The window stays open while the question is up. The platform waits
@@ -3728,7 +3825,6 @@ class LumitUiState extends ChangeNotifier {
       _primeFirstAudio();
       _restoreHistoryPlayhead();
     });
-    var noGraphics = false;
     sub = state.onWorkerResponse.listen((msg) {
       // The opening card waits for the first frame and its bar follows that
       // frame. Every frame asked for ends with a finished report, so a first
@@ -3752,7 +3848,8 @@ class LumitUiState extends ChangeNotifier {
       }
       switch (msg) {
         case WorkerResponse_RenderedDMABuf frame:
-          if (!isViewport(frame.field0.view)) {
+          if (!isViewport(frame.field0.view) &&
+              (!playing.value || frame.field0.view == _lead)) {
             previewTier.value = frame.field0.tier;
           }
           _showReach(frame.field0.view, frame.field0.reach,
@@ -3763,7 +3860,8 @@ class LumitUiState extends ChangeNotifier {
           );
           _showDmabuf(frame.field0);
         case WorkerResponse_RenderedSharedTexture frame:
-          if (!isViewport(frame.field0.view)) {
+          if (!isViewport(frame.field0.view) &&
+              (!playing.value || frame.field0.view == _lead)) {
             previewTier.value = frame.field0.tier;
           }
           _showReach(frame.field0.view, frame.field0.reach,
@@ -3803,7 +3901,9 @@ class LumitUiState extends ChangeNotifier {
         case WorkerResponse_RenderProgress(:final field0):
           // The bar belongs to the view that is waiting; a background view
           // filling in must not draw one over the picture being worked in.
-          if (field0.view == activeViewId) previewProgress.report(field0);
+          if (field0.view == activeViewId && !playing.value) {
+            previewProgress.report(field0);
+          }
         // What the frame just made cost. Only sent while something is showing
         // the numbers (`RenderTimings.setMeasuring`).
         case WorkerResponse_FrameProfile(:final field0):
@@ -3815,7 +3915,6 @@ class LumitUiState extends ChangeNotifier {
         case WorkerResponse_DeviceReset():
           state.postNotice(l10n.graphicsDeviceReset);
         case WorkerResponse_NoGraphics():
-          noGraphics = true;
           state.postNotice(l10n.graphicsUnavailable,
               error: true, sticky: true);
         case WorkerResponse_PlainStart(:final untilDriverChanges):
@@ -3826,15 +3925,6 @@ class LumitUiState extends ChangeNotifier {
         case WorkerResponse_FrameOverBudget(:final field0):
           onFrameOverBudget?.call(field0);
       }
-    }, onDone: () {
-      // The engine's render worker has finished for good — it could not build
-      // a renderer at all, or it faulted on every attempt at one. There will
-      // never be another frame on this stream, and *that* is what has to be
-      // said out loud: an editor whose preview has quietly stopped looks
-      // identical to one that is merely busy, and the opening card waits on the
-      // first reply for ever rather than admitting it is not coming.
-      state.previewReady();
-      if (!noGraphics) state.postNotice(l10n.previewStopped);
     });
   }
 
@@ -3918,18 +4008,14 @@ class LumitUiState extends ChangeNotifier {
   /// turn and everything listening for a frame waited behind it.
   ///
   /// **Only one view moves the playhead**: the active view, or while playing
-  /// the view the transport plays into, which is another one when the source
-  /// side is active. A frame arriving for any other view says nothing about
-  /// where the user is standing, and letting one drive the transport would
-  /// make a locked view's first frame drag the playhead somewhere nobody
-  /// asked for.
+  /// the view the engine was told to play into, whichever is active since.
+  /// A frame arriving for any other view says nothing about where the user is
+  /// standing, and letting one drive the transport would make a locked view's
+  /// first frame drag the playhead somewhere nobody asked for.
   void _followFrame(int frame, int engineId, int tier) {
-    final leads = playing.value
-        ? views.previewing?.engineId ?? activeViewId
-        : activeViewId;
-    if (engineId != leads) return;
+    if (engineId != (playing.value ? _lead : activeViewId)) return;
     _arrived(frame);
-    _playAlong(tier);
+    _playAlong(frame, tier);
   }
 
   /// When each view beside the one being worked in last asked for a picture
@@ -3940,12 +4026,20 @@ class LumitUiState extends ChangeNotifier {
   final Set<int> _viewportWaiting = {};
   int _playedAlong = 0;
 
+  /// When each view last played along, and how long its picture took.
+  final Map<int, DateTime> _besideAsked = {};
+  final Map<int, Duration> _besideTook = {};
+  int? _besideLast;
+  DateTime? _besideAt;
+
   /// A view's render beside the one being worked in has ended, with a picture
   /// or without one, as a failed or dropped one ends too: the picture asked
   /// for meanwhile goes.
   void _viewportLanded(int engineId) {
-    if (_viewportAsked.remove(engineId) != null &&
-        _viewportWaiting.remove(engineId)) {
+    final asked = _viewportAsked.remove(engineId);
+    if (asked == null) return;
+    if (playing.value) _besideTook[engineId] = DateTime.now().difference(asked);
+    if (_viewportWaiting.remove(engineId)) {
       final view = _surfaceOf(engineId);
       if (view != null) _askForView(view);
     }
@@ -3957,36 +4051,74 @@ class LumitUiState extends ChangeNotifier {
   int _playTier = 0;
   int _onTime = 0;
 
-  /// While playing, a 3D viewport of the playing comp plays along at its own
-  /// tier, but only while the Viewer has time to spare: its last ten frames
-  /// came on time and at the best tier it has played at. Then a picture every
-  /// third frame at most and one at a time, so the Viewer never drops a frame
-  /// or a tier for it.
-  void _playAlong(int tier) {
+  /// While playing, the other views of the playing comp on screen play along,
+  /// one picture at a time. With time to spare (the last ten frames came on
+  /// time at the best tier so far) one that fits between two frames goes with
+  /// every third, or every one. Else each gets two a second at most, and a
+  /// fifth of the time together. A view made active since gets half of it.
+  void _playAlong(int frame, int tier) {
     if (!playing.value) {
       _lastPlayed = null;
       _playTier = 0;
       _onTime = 0;
       return;
     }
+    if (viewerSuspended.value || _turned) return;
     final now = DateTime.now();
     final last = _lastPlayed;
     _lastPlayed = now;
     if (_playTier == 0 || tier < _playTier) _playTier = tier;
-    final period = Duration.microsecondsPerSecond / model.fps;
+    final period = Duration.microsecondsPerSecond * _slow / model.fps;
     final onTime = last != null &&
         now.difference(last).inMicroseconds <= period * 1.15 &&
         tier <= _playTier;
     _onTime = onTime ? _onTime + 1 : 0;
-    if (_onTime < 10 || ++_playedAlong % 3 != 0) return;
-    final comp = _selectedComp?.internalid.toString();
+    if (_viewportAsked.values
+        .any((at) => now.difference(at) < const Duration(seconds: 1))) {
+      return;
+    }
+    final spare = _onTime >= 10;
+    final third = spare && ++_playedAlong % 3 == 0;
+    int since(DateTime at) => now.difference(at).inMicroseconds;
+    int took(int? id) => _besideTook[id]?.inMicroseconds ?? 0;
+    bool worked(ViewerSurface view) =>
+        view.id == views.activeId && views.alwaysPreviewId == null;
+    bool due(ViewerSurface view) {
+      final id = view.engineId;
+      final was = _besideAsked[id];
+      final fits = took(id) < period / 2 || third && took(id) < period;
+      if (was != null && spare && fits) return true;
+      if (worked(view)) return was == null || since(was) >= took(id) * 2;
+      final shared = _besideAt;
+      return (was == null || since(was) >= 500000) &&
+          (shared == null || since(shared) >= took(_besideLast) * 5);
+    }
+
+    ViewerSurface? next;
+    DateTime? asked;
     for (final view in views.views) {
-      if (view.id != views.previewing?.id &&
-          view.compId == comp &&
-          views.isViewport(view)) {
-        _askForView(view);
+      final id = view.engineId;
+      if (id == _lead ||
+          !_playsBeside(view) ||
+          linesOnly(id) ||
+          !_onScreen(view) ||
+          !due(view)) {
+        continue;
+      }
+      final was = _besideAsked[id];
+      if (next == null ||
+          (asked != null && (was == null || was.isBefore(asked)))) {
+        next = view;
+        asked = was;
       }
     }
+    if (next == null) return;
+    _besideAsked[next.engineId] = now;
+    if (!worked(next)) {
+      _besideLast = next.engineId;
+      _besideAt = now;
+    }
+    _askForView(next, along: (frame: frame, tier: tier));
   }
 
   void _adoptTexture(int? id, int engineId) {
@@ -4080,7 +4212,8 @@ class LumitUiState extends ChangeNotifier {
     microphone.dispose();
     _addonsDone = true;
     _app.removeListener(_adoptProjectSession);
-    if (_app.leavingProject == rememberSession) _app.leavingProject = null;
+    if (_app.leavingProject == _writeSession) _app.leavingProject = null;
+    workspace.flushSession();
     _app.removeListener(refreshColourSummary);
     _app.removeListener(model.refreshIfMoved);
     _forgetSources();
@@ -4286,6 +4419,9 @@ class LumitUiState extends ChangeNotifier {
       captionSelection.timelineLayer = null;
     }
     _selectedComp = reference;
+    if (moved && playing.value) {
+      _lead = views.leading(arriving?.toString())?.engineId ?? activeViewId;
+    }
     if (moved) compGraphNode.value = null;
     if (moved) shaderGraphEntry.value = null;
     if (moved) disarmDropper();
@@ -6231,7 +6367,7 @@ class LumitUiState extends ChangeNotifier {
     return true;
   }
 
-  ViewerSurface? _surfaceOf(int viewId) {
+  ViewerSurface? _surfaceOf(int? viewId) {
     for (final view in views.views) {
       if (view.engineId == viewId) return view;
     }
@@ -6714,6 +6850,7 @@ class LumitUiState extends ChangeNotifier {
     _pushCameraView(view, comp);
     _askedFor.remove(view.engineId);
     notifyListeners();
+    if (playing.value && view.engineId != _lead) _askForView(view);
     requestFrame();
   }
 
@@ -6803,6 +6940,11 @@ class LumitUiState extends ChangeNotifier {
     final path = _app.project?.path();
     if (path == null) return;
     workspace.rememberSession(path, session());
+  }
+
+  void _writeSession() {
+    rememberSession();
+    workspace.flushSession();
   }
 
   SavedSession session() {
@@ -6949,8 +7091,20 @@ class LumitUiState extends ChangeNotifier {
     try {
       // Nothing from the previous document may outlive it: its comp ids, its
       // playhead and its selection all belong to a project no longer loaded.
+      playing.value = false;
+      _loop = null;
+      _playedFrom = null;
+      _lead = null;
+      _clock.stop();
+      _clockWatch.stop();
+      _besideAsked.clear();
+      _besideTook.clear();
+      _viewportAsked.clear();
+      _viewportWaiting.clear();
       openComps.clear();
       clearSelection();
+      selectedProjectItem.value = null;
+      selectedProjectItems.value = const [];
       playheadFrame.value = 0;
       viewerLooks.clear();
       grade.compareWith(null);
@@ -6969,6 +7123,8 @@ class LumitUiState extends ChangeNotifier {
         _viewTextures.clear();
       }
       _askedFor.clear();
+      _viewportAsked.clear();
+      _viewportWaiting.clear();
       _pushedCamera.clear();
       // Another project's colour config names another project's views.
       _colourView = null;

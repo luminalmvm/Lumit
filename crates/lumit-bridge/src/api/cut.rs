@@ -14,6 +14,7 @@ use std::sync::Mutex;
 
 use crate::editorial_placement::sources::Source;
 use flutter_rust_bridge::frb;
+use lumit_core::group::retime::GroupClocks;
 use lumit_core::model::{AudioStreams, Composition, FootageItem, Layer, LayerKind, ProjectItem};
 use lumit_core::ops::Op;
 use lumit_core::sequence::{self, Clip, ClipSource, FadeShape};
@@ -34,8 +35,10 @@ use crate::api::{
 mod attributes;
 mod commit;
 mod editing;
+mod clocks;
 pub(crate) mod fold;
 pub(crate) mod freeze;
+mod grown;
 pub(crate) mod join;
 mod link;
 pub(crate) mod multicam;
@@ -810,10 +813,12 @@ impl CompositionReference {
             .store
             .snapshot();
         let comp = self.composition()?;
-        let at = comp.frame_rate.time_of_frame(frame);
-        let at = at.map_err(|_| BridgeError::InvalidTime)?.0;
+        let clocks = lumit_core::group::retime::GroupClocks::new(&comp);
         // Through a dissolve, the incoming clip is the one on top.
-        let under = |l: &Layer| crate::editorial_placement::footage_at(&doc, l, at);
+        let under = |l: &Layer| {
+            let at = lumit_core::group::retime::moment_shown(&comp, &clocks, l.id, frame)?;
+            crate::editorial_placement::footage_at(&doc, l, at.0)
+        };
         let found = match layer {
             Some(layer) => comp
                 .layers

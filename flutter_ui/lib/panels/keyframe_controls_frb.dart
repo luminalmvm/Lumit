@@ -13,7 +13,7 @@ import 'animation_lanes.dart';
 // - **Stopwatch** turns animation on and off. Turning it on plants one key at
 //   the playhead holding the value that is already there, so nothing moves.
 //   Turning it off keeps the value the curve reads *at the playhead* rather than
-//   snapping to the first key — which is why the sampling is done engine-side.
+//   snapping to the first key.
 //   It is `animated` amber while the property is keyed and muted otherwise
 //   (docs/15 §3.1), and square under Sharp (§12A.3).
 // - **Previous key / next key** jump to the neighbouring keys, moving the
@@ -45,10 +45,11 @@ import '../icons/lumit_icon.dart';
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../state/comp_time.dart';
+import '../state/group_clock.dart' show ClockedComp;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'fx_section.dart' show FxLabelAction, FxQuiet, FxRowHover, fxStopwatchColumn;
-import 'graph_maths.dart' show keyframeAmong, keysWithKeyOnCurve, rowKeysOf;
+import 'graph_maths.dart' show rationalSeconds, keyframeAmong, keysWithKeyOnCurve;
 
 /// The zone value [editPickedKeys] sets: the picked keys' indices, and
 /// whether the number was typed.
@@ -75,6 +76,35 @@ ValueNotifier<int> rowPlayhead(BuildContext context) =>
     context.getInheritedWidgetOfExactType<RowPlayhead>()?.frame ??
     Provider.of<LumitUiState>(context, listen: false).playheadFrame;
 
+int _firstFrom(
+    CompositionReference comp, List<BridgeKeyframe> keys, int frame) {
+  if (keys.isEmpty) return 0;
+  final at = rationalSeconds(timeOfFrame(comp, frame));
+  var low = 0;
+  var high = keys.length;
+  while (low < high) {
+    final mid = (low + high) >> 1;
+    if (rationalSeconds(keys[mid].time) < at) {
+      low = mid + 1;
+    } else {
+      high = mid;
+    }
+  }
+  return low;
+}
+
+List<int> keysOnFrame(
+    CompositionReference comp, List<BridgeKeyframe> keys, int frame) {
+  if (comp is ClockedComp) {
+    return [
+      for (final (i, k) in keys.indexed)
+        if (comp.frameAtTime(time: k.time) == frame) i,
+    ];
+  }
+  final end = _firstFrom(comp, keys, frame + 1);
+  return [for (var i = _firstFrom(comp, keys, frame); i < end; i++) i];
+}
+
 /// The scalar with `value` written at `frame`: the key already there is
 /// updated, or a new linear key is inserted in order. This is what typing or
 /// dragging an *animated* value in the outline means (docs/07 §4.3) — on a
@@ -99,11 +129,11 @@ BridgeScalar scalarWithValueAt(
   }
   if (scalar is BridgeScalar_Expression) return scalar;
   if (scalar is! BridgeScalar_Keyframed) return BridgeScalar.static_(value);
+  final keys = scalar.field0;
+  final on = keysOnFrame(comp, keys, frame);
   if (Zone.current[_picked] case (keys: Set<int> picked, typed: bool typed)) {
-    final keys = scalar.field0;
-    final here =
-        keys.indexWhere((k) => comp.frameAtTime(time: k.time) == frame);
-    if (picked.contains(here)) {
+    final here = on.firstOrNull;
+    if (here != null && picked.contains(here)) {
       final by = value - keys[here].value;
       return BridgeScalar.keyframed([
         for (var i = 0; i < keys.length; i++)
@@ -119,28 +149,20 @@ BridgeScalar scalarWithValueAt(
       ]);
     }
   }
-  final next = <BridgeKeyframe>[];
-  var replaced = false;
-  for (final key in scalar.field0) {
-    if (comp.frameAtTime(time: key.time) == frame) {
-      next.add(BridgeKeyframe(
-        time: key.time,
-        value: value,
-        interpIn: key.interpIn,
-        interpOut: key.interpOut,
-      ));
-      replaced = true;
-    } else {
-      next.add(key);
-    }
+  final next = [...keys];
+  for (final i in on) {
+    next[i] = BridgeKeyframe(
+      time: keys[i].time,
+      value: value,
+      interpIn: keys[i].interpIn,
+      interpOut: keys[i].interpOut,
+    );
   }
-  if (!replaced) {
+  if (on.isEmpty) {
     next
-      ..add(keyframeAmong(
-          scalar.field0, comp.timeOfFrame(frame: frame), value))
-      ..sort((a, b) => comp
-          .frameAtTime(time: a.time)
-          .compareTo(comp.frameAtTime(time: b.time)));
+      ..add(keyframeAmong(keys, comp.timeOfFrame(frame: frame), value))
+      ..sort((a, b) =>
+          rationalSeconds(a.time).compareTo(rationalSeconds(b.time)));
   }
   return BridgeScalar.keyframed(next);
 }
@@ -332,7 +354,13 @@ class _KeyedValueFieldState extends State<KeyedValueField> {
             _ordinary(() => (widget.onStage ?? widget.onCommit)(v.toDouble())),
         onDragCancel: () {
           setState(() => _staged = null);
-          widget.onEnd?.call();
+          (widget.onCancel ?? widget.onEnd)?.call();
+          if (_planted) {
+            Provider.of<LumitState>(context, listen: false)
+                .project
+                ?.abandonUndoGroup();
+            Provider.of<LumitUiState>(context, listen: false).model.refresh();
+          }
           _planted = false;
           widget.onCancel?.call();
         },
@@ -500,8 +528,14 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
   @override
   bool get animated => _animated;
 
+  /// Whether a key sits exactly on `frame`.
+  ///
+  /// Compared by *frame*, not by rational equality: a key placed at frame 24
+  /// and the playhead at frame 24 are the same key to the user even if some
+  /// other route stored an unreduced time.
   @override
-  bool hasKeyAt(int frame) => _keyAt(frame) != null;
+  bool hasKeyAt(int frame) =>
+      scalars.any((s) => keysOnFrame(comp, _keysOf(s), frame).isNotEmpty);
 
   @override
   void toggleKeyAt(int frame) => _toggleKeyHere(frame);
@@ -524,15 +558,6 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
         BridgeScalar_Expression(:final field2) => field2 ?? const [],
       };
 
-  List<BridgeKeyframe> get _keys => rowKeysOf([
-        for (final s in scalars)
-          switch (s.baseCurve) {
-            BridgeScalar_Expression(:final field2?) when field2.isNotEmpty =>
-              BridgeScalar.keyframed(field2),
-            _ => s,
-          }
-      ]);
-
   /// True when *any* axis is animated. A row half-animated by the graph editor
   /// still shows its stopwatch lit, because turning it off is then the useful
   /// action.
@@ -553,18 +578,6 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
               _ => sampledScalar(s.baseCurve, time),
             }
         ];
-  }
-
-  /// The key sitting exactly on `frame`, if there is one.
-  ///
-  /// Compared by *frame*, not by rational equality: a key placed at frame 24
-  /// and the playhead at frame 24 are the same key to the user even if some
-  /// other route stored an unreduced time.
-  BridgeKeyframe? _keyAt(int frame) {
-    for (final key in _keys) {
-      if (frameAtTime(comp, key.time) == frame) return key;
-    }
-    return null;
   }
 
   @override
@@ -591,9 +604,9 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
   Widget _build(
       BuildContext context, int frame, ValueListenable<int> playhead) {
     final t = ThemeScope.of(context).theme;
-    final onKey = _keyAt(frame) != null;
-    final previous = _neighbour(frame, before: true);
-    final next = _neighbour(frame, before: false);
+    late final onKey = hasKeyAt(frame);
+    late final previous = _neighbour(frame, before: true);
+    late final next = _neighbour(frame, before: false);
 
     final stopwatch = LumitTooltip(
       message: _animated ? l10n.tipStopAnimating : l10n.tipAnimate,
@@ -610,7 +623,7 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
       ),
     );
 
-    final navigator = <Widget>[
+    late final navigator = <Widget>[
       LumitTooltip(
         message: l10n.keyPreviousKeyframe,
         child: _button(
@@ -719,16 +732,17 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
   /// keys is not a curve anything can evaluate — so it falls back to a static
   /// value holding what that key held.
   void _toggleKeyHere(int frame) {
-    final removing = _keyAt(frame) != null;
+    final removing = hasKeyAt(frame);
     final values = _valuesNow(frame);
     final next = <BridgeScalar>[];
 
     for (var axis = 0; axis < scalars.length; axis++) {
       final keys = _keysOf(scalars[axis]);
       if (removing) {
+        final here = keysOnFrame(comp, keys, frame);
         final rest = [
-          for (final k in keys)
-            if (comp.frameAtTime(time: k.time) != frame) k,
+          for (final (i, k) in keys.indexed)
+            if (!here.contains(i)) k,
         ];
         // A curve with no keys is not something the engine can evaluate, so the
         // last one removed leaves a static value holding what it held.
@@ -742,9 +756,10 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
           ? [_newKeyAt(keys, frame, values[axis])]
           : keysWithKeyOnCurve(keys, comp.timeOfFrame(frame: frame));
       if (blended && valuesAt != null) {
+        final here = keysOnFrame(comp, added, frame);
         added = [
-          for (final k in added)
-            comp.frameAtTime(time: k.time) == frame
+          for (final (i, k) in added.indexed)
+            here.contains(i)
                 ? BridgeKeyframe(
                     time: k.time,
                     value: values[axis],
@@ -763,24 +778,44 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
   BridgeKeyframe _newKeyAt(List<BridgeKeyframe> keys, int frame, double value) =>
       keyframeAmong(keys, comp.timeOfFrame(frame: frame), value);
 
-  BridgeKeyframe? _neighbour(int frame, {required bool before}) {
-    BridgeKeyframe? best;
-    int? bestFrame;
-    for (final key in _keys) {
-      final at = frameAtTime(comp, key.time);
-      if (before ? at >= frame : at <= frame) continue;
-      if (bestFrame == null || (before ? at > bestFrame : at < bestFrame)) {
-        best = key;
-        bestFrame = at;
+  int Function()? _neighbour(int frame, {required bool before}) =>
+      _nearestKey(comp, [for (final s in scalars) _keysOf(s)], frame,
+          before: before);
+
+  void _seekTo(int Function()? frame) {
+    if (frame != null) onSeek(frame());
+  }
+}
+
+int Function()? _nearestKey(
+    CompositionReference comp, List<List<BridgeKeyframe>> axes, int frame,
+    {required bool before}) {
+  if (comp is ClockedComp) {
+    int? best;
+    for (final key in axes.expand((keys) => keys)) {
+      for (final at in comp.framesShowing(key.time, besides: frame)) {
+        if (before ? at >= frame : at <= frame) continue;
+        if (best == null || (before ? at > best : at < best)) best = at;
       }
     }
-    return best;
+    final found = best;
+    return found == null ? null : () => found;
   }
-
-  void _seekTo(BridgeKeyframe? key) {
-    if (key == null) return;
-    onSeek(comp.frameAtTime(time: key.time));
+  BridgeRational? best;
+  for (final keys in axes) {
+    final i = before
+        ? _firstFrom(comp, keys, frame) - 1
+        : _firstFrom(comp, keys, frame + 1);
+    if (i < 0 || i >= keys.length) continue;
+    final time = keys[i].time;
+    final to = rationalSeconds(time);
+    if (best == null ||
+        (before ? to > rationalSeconds(best) : to < rationalSeconds(best))) {
+      best = time;
+    }
   }
+  final found = best;
+  return found == null ? null : () => frameAtTime(comp, found);
 }
 
 /// The stopwatch and ◄ ◆ ► for a mask's **shape**.
@@ -843,7 +878,7 @@ class PathKeyframesFrb extends StatelessWidget implements RowKeys {
   bool get animated => _animated;
 
   @override
-  bool hasKeyAt(int frame) => _frames.contains(frame);
+  bool hasKeyAt(int frame) => keysOnFrame(comp, keys, frame).isNotEmpty;
 
   @override
   void toggleKeyAt(int frame) => _toggleKeyHere(frame);
@@ -851,23 +886,8 @@ class PathKeyframesFrb extends StatelessWidget implements RowKeys {
   @override
   void toggleAnimatedAt(int frame) => _toggleAnimated(frame);
 
-  /// The frames the shape is keyed on.
-  ///
-  /// **Through the shared memory, not straight at the engine**. This
-  /// getter is read inside the build below, so what it cost was a bridge call
-  /// per key per rebuild — the traffic `bridge_call_budget_test` exists to
-  /// keep out of build paths, and the sibling control four methods up was
-  /// already going through the memo.
-  List<int> get _frames => [for (final k in keys) frameAtTime(comp, k.time)];
-
-  int? _neighbour(int frame, {required bool before}) {
-    int? best;
-    for (final f in _frames) {
-      if (before ? f >= frame : f <= frame) continue;
-      if (best == null || (before ? f > best : f < best)) best = f;
-    }
-    return best;
-  }
+  int Function()? _neighbour(int frame, {required bool before}) =>
+      _nearestKey(comp, [keys], frame, before: before);
 
   void _toggleKeyHere(int frame) {
     try {
@@ -908,7 +928,7 @@ class PathKeyframesFrb extends StatelessWidget implements RowKeys {
   Widget _build(
       BuildContext context, int frame, ValueListenable<int> playhead) {
     final t = ThemeScope.of(context).theme;
-    final onKey = _frames.contains(frame);
+    late final onKey = hasKeyAt(frame);
     Widget button({
       required String keyName,
       required Widget child,
@@ -924,8 +944,8 @@ class PathKeyframesFrb extends StatelessWidget implements RowKeys {
           child: child,
         );
 
-    final previous = _neighbour(frame, before: true);
-    final next = _neighbour(frame, before: false);
+    late final previous = _neighbour(frame, before: true);
+    late final next = _neighbour(frame, before: false);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -947,7 +967,7 @@ class PathKeyframesFrb extends StatelessWidget implements RowKeys {
               child: LumitIcon(LumitIcons.previousKey,
                   size: iconSize,
                   colour: previous == null ? t.textDisabled : t.textMuted),
-              onPressed: () => onSeek(previous!),
+              onPressed: () => onSeek(previous!()),
             ),
           ),
           LumitTooltip(
@@ -969,7 +989,7 @@ class PathKeyframesFrb extends StatelessWidget implements RowKeys {
               child: LumitIcon(LumitIcons.nextKey,
                   size: iconSize,
                   colour: next == null ? t.textDisabled : t.textMuted),
-              onPressed: () => onSeek(next!),
+              onPressed: () => onSeek(next!()),
             ),
           ),
         ],

@@ -10,6 +10,7 @@ use super::work_texture;
 use crate::{GpuContext};
 
 pub const LEVELS: u32 = 7;
+const LEVEL_RIM: u32 = 2;
 pub const LIGHT_SCALE: f32 = 4_294_967_296.0;
 pub const MAX_SAMPLES: u32 = 4096;
 pub const EXPOSURE_ISO: f32 = 800.0;
@@ -181,7 +182,7 @@ pub fn blur_step(quality: u32) -> (f32, f32) {
 
 #[must_use]
 pub fn level_dim(n: u32, level: u32) -> u32 {
-    (n + (1 << level) - 1) >> level
+    ((n + (1 << level) - 1) >> level) + if level > 0 { 2 * LEVEL_RIM } else { 0 }
 }
 
 #[must_use]

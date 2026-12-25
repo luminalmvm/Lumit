@@ -1,5 +1,7 @@
+use crate::pace::{sent, tiles, Pace};
 use crate::own_shader::OwnShaders as _;
 use crate::pipeline_cache::DevicePipelines as _;
+use super::gas_soft::{Front, Soft};
 use super::{CompositeLayer, Compositor, Cut, LayerUniform, PipelineSet, Region, PIECE_CORNERS};
 use crate::fx::cloud::{shader_source, Gas};
 use crate::mesh::ModelPicture;
@@ -8,24 +10,110 @@ use glam::Mat4;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
-type SetKey = (u32, wgpu::TextureFormat, Option<wgpu::CompareFunction>);
+const MOST_IN_ONE: u64 = 1 << 21;
 
-#[derive(Default)]
+type SetKey = (
+    u32,
+    wgpu::TextureFormat,
+    Option<wgpu::CompareFunction>,
+    bool,
+);
+type Modules = OnceLock<(wgpu::ShaderModule, wgpu::ShaderModule)>;
+
+pub(super) struct Paced<'a> {
+    pub(super) targets: &'a [(&'a wgpu::TextureView, wgpu::Color)],
+    pub(super) within: [u32; 4],
+    pub(super) marches: u64,
+}
+
 pub(super) struct Gases {
-    modules: OnceLock<(wgpu::ShaderModule, wgpu::ShaderModule)>,
+    pace: Pace,
+    modules: [Modules; 2],
+    soft: OnceLock<Soft>,
     sets: Mutex<HashMap<SetKey, Arc<PipelineSet>>>,
     #[allow(clippy::type_complexity)]
-    joins: Mutex<HashMap<(u32, wgpu::TextureFormat), Arc<[wgpu::RenderPipeline; 13]>>>,
-    base: Mutex<HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>>,
+    joins: Mutex<HashMap<(u32, wgpu::TextureFormat, bool), Arc<[wgpu::RenderPipeline; 13]>>>,
+    base: Mutex<HashMap<(wgpu::TextureFormat, bool), wgpu::RenderPipeline>>,
+}
+
+impl Default for Gases {
+    fn default() -> Self {
+        Self {
+            pace: Pace::patchy(1 << 12),
+            modules: Default::default(),
+            soft: OnceLock::default(),
+            sets: Mutex::default(),
+            joins: Mutex::default(),
+            base: Mutex::default(),
+        }
+    }
+}
+
+impl Paced<'_> {
+    fn pass<'e>(&self, encoder: &'e mut wgpu::CommandEncoder, first: bool) -> wgpu::RenderPass<'e> {
+        let into: Vec<_> = self
+            .targets
+            .iter()
+            .map(|(view, clear)| {
+                Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: if first {
+                            wgpu::LoadOp::Clear(*clear)
+                        } else {
+                            wgpu::LoadOp::Load
+                        },
+                        store: wgpu::StoreOp::Store,
+                    },
+                })
+            })
+            .collect();
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("composite-gas-base"),
+            color_attachments: &into,
+            ..Default::default()
+        })
+    }
 }
 
 impl Compositor {
-    fn gas_modules(&self, ctx: &GpuContext) -> &(wgpu::ShaderModule, wgpu::ShaderModule) {
-        self.gases.modules.get_or_init(|| {
-            let module = |label: &str, head: &str, tail: &str| {
+    pub(super) fn gas_tiles(
+        &self,
+        ctx: &GpuContext,
+        size: (u32, u32),
+        gas: Option<&Gas>,
+        marches: usize,
+    ) -> Vec<[u32; 4]> {
+        if gas.is_none_or(|g| g.ahead()) || marches == 0 {
+            return vec![[0, 0, size.0, size.1]];
+        }
+        tiles(
+            size,
+            self.gases.pace.each(ctx.unified_memory, marches as u64),
+        )
+    }
+
+    pub(super) fn gas_soft(&self, ctx: &GpuContext, gas: &Gas) -> &Soft {
+        self.gases.soft.get_or_init(|| Soft::new(ctx, gas))
+    }
+
+    fn gas_modules(
+        &self,
+        ctx: &GpuContext,
+        gas: &Gas,
+    ) -> &(wgpu::ShaderModule, wgpu::ShaderModule) {
+        let soft = gas.ahead();
+        self.gases.modules[usize::from(soft)].get_or_init(|| {
+            let module = |label: &str, head: &str, hard: &str, blurred: &str| {
+                let source = if soft {
+                    format!("{head}\n{blurred}")
+                } else {
+                    shader_source(head, hard)
+                };
                 ctx.device.own_shader(wgpu::ShaderModuleDescriptor {
                     label: Some(label),
-                    source: wgpu::ShaderSource::Wgsl(shader_source(head, tail).into()),
+                    source: wgpu::ShaderSource::Wgsl(source.into()),
                 })
             };
             (
@@ -33,11 +121,13 @@ impl Compositor {
                     "composite-gas",
                     include_str!("../composite.wgsl"),
                     include_str!("../composite_gas.wgsl"),
+                    include_str!("../composite_gas_soft.wgsl"),
                 ),
                 module(
                     "composite-join-gas",
                     include_str!("../model_join.wgsl"),
                     include_str!("../model_join_gas.wgsl"),
+                    include_str!("../model_join_gas_soft.wgsl"),
                 ),
             )
         })
@@ -49,10 +139,15 @@ impl Compositor {
         first: &wgpu::BindGroupLayout,
         gas: &Gas,
     ) -> wgpu::PipelineLayout {
+        let second = if gas.ahead() {
+            &self.gas_soft(ctx, gas).layout
+        } else {
+            &gas.layout
+        };
         ctx.device
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("composite-gas"),
-                bind_group_layouts: &[first, &gas.layout],
+                bind_group_layouts: &[first, second],
                 push_constant_ranges: &[],
             })
     }
@@ -78,7 +173,7 @@ impl Compositor {
         let build = || {
             Arc::new(Self::build_set(
                 &ctx.device,
-                &self.gas_modules(ctx).0,
+                &self.gas_modules(ctx, gas).0,
                 &self.gas_layout(ctx, &self.layout, gas),
                 samples,
                 format,
@@ -87,7 +182,10 @@ impl Compositor {
             ))
         };
         match self.gases.sets.lock() {
-            Ok(mut sets) => Arc::clone(sets.entry((samples, format, cut)).or_insert_with(build)),
+            Ok(mut sets) => Arc::clone(
+                sets.entry((samples, format, cut, gas.ahead()))
+                    .or_insert_with(build),
+            ),
             Err(_) => build(),
         }
     }
@@ -104,20 +202,23 @@ impl Compositor {
                 ctx,
                 samples,
                 ctx.working(),
-                &self.gas_modules(ctx).1,
+                &self.gas_modules(ctx, gas).1,
                 &layout,
                 "fs_join_gas",
             )
         };
         match self.gases.joins.lock() {
-            Ok(mut sets) => Arc::clone(sets.entry((samples, ctx.working())).or_insert_with(build)),
+            Ok(mut sets) => Arc::clone(
+                sets.entry((samples, ctx.working(), gas.ahead()))
+                    .or_insert_with(build),
+            ),
             Err(_) => build(),
         }
     }
 
     fn gas_base_pipeline(&self, ctx: &GpuContext, gas: &Gas) -> wgpu::RenderPipeline {
         let build = || {
-            let module = &self.gas_modules(ctx).0;
+            let module = &self.gas_modules(ctx, gas).0;
             ctx.device
                 .cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some("composite-gas-base"),
@@ -146,7 +247,10 @@ impl Compositor {
                 })
         };
         match self.gases.base.lock() {
-            Ok(mut map) => map.entry(ctx.working()).or_insert_with(build).clone(),
+            Ok(mut map) => map
+                .entry((ctx.working(), gas.ahead()))
+                .or_insert_with(build)
+                .clone(),
             Err(_) => build(),
         }
     }
@@ -223,27 +327,72 @@ impl Compositor {
             ],
         });
         let pipeline = self.gas_base_pipeline(ctx, gas);
-        let mut encoder = ctx.encoder("composite-gas-base");
-        {
-            let target_view = view(&target);
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("composite-gas-base"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &target_view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                ..Default::default()
-            });
+        let target_view = view(&target);
+        let (w, h) = (below.width(), below.height());
+        let soft = gas
+            .ahead()
+            .then(|| self.gas_front(ctx, gas, &gas.group, (w, h), Front::Base));
+        let paced = Paced {
+            targets: &[(&target_view, wgpu::Color::TRANSPARENT)],
+            within: [0, 0, w, h],
+            marches: 1,
+        };
+        let draw = |pass: &mut wgpu::RenderPass<'_>| {
             pass.set_pipeline(&pipeline);
             pass.set_bind_group(0, &group, &[0]);
-            pass.set_bind_group(1, &gas.group, &[]);
+            pass.set_bind_group(1, soft.as_ref().unwrap_or(&gas.group), &[]);
             pass.draw(0..6, 0..1);
+        };
+        if soft.is_some() {
+            let mut encoder = ctx.encoder("composite-gas-base");
+            draw(&mut paced.pass(&mut encoder, true));
+        } else {
+            self.gas_paced(ctx, &paced, draw);
         }
         target
+    }
+
+    pub(super) fn gas_paced(
+        &self,
+        ctx: &GpuContext,
+        paced: &Paced<'_>,
+        draw: impl Fn(&mut wgpu::RenderPass<'_>),
+    ) {
+        let ([left, top, w, h], marches) = (paced.within, paced.marches.max(1));
+        let mut run = self.gases.pace.run();
+        let mut fresh = true;
+        if w == 0 || h == 0 {
+            let mut encoder = ctx.encoder("composite-gas-base");
+            drop(paced.pass(&mut encoder, true));
+            return;
+        }
+        let (mut x, mut y, mut tall) = (0, 0, 0);
+        while y < h {
+            let room = run.next().min(MOST_IN_ONE) / marches;
+            if x == 0 {
+                let rest = u64::from(w) * u64::from(h - y);
+                let side = ((room as f64).sqrt() as u32).max(16);
+                tall = if room >= rest { h - y } else { side.min(h - y) };
+            }
+            let wide = (room / u64::from(tall)).max(16).min(u64::from(w - x)) as u32;
+            let first = std::mem::take(&mut fresh);
+            run.timed(ctx, u64::from(wide) * u64::from(tall) * marches, || {
+                let jobs = sent((wide, tall), ctx.unified_memory, marches);
+                for (k, [ax, ay, w, h]) in jobs.into_iter().enumerate() {
+                    let mut encoder = ctx.encoder("composite-gas-base");
+                    let mut pass = paced.pass(&mut encoder, first && k == 0);
+                    pass.set_scissor_rect(left + x + ax, top + y + ay, w, h);
+                    draw(&mut pass);
+                    drop(pass);
+                    drop(encoder);
+                    ctx.flush();
+                }
+            });
+            x += wide;
+            if x >= w {
+                (x, y) = (0, y + tall);
+            }
+        }
     }
 
     #[allow(clippy::too_many_arguments)]

@@ -12,7 +12,7 @@ use lumit_gpu::fx::FxEngine;
 use lumit_gpu::GpuContext;
 
 use crate::gpufx::{AuxData, AuxKind, AuxSlot};
-use framed::{frame_of, framed_in, places_moved, slides, spread_room};
+use framed::{frame_of, framed_in, lines_in, places_moved, slides, spread_room};
 
 mod combine;
 mod framed;
@@ -80,6 +80,15 @@ pub const TABLE_EFFECTS: [&str; 5] = [
 /// is dropped, which releases its GPU texture. Small on purpose: an unbounded
 /// cache turned every path a session ever touched into a permanent upload.
 const LUT_CACHE_MAX: usize = 8;
+
+#[must_use]
+pub fn cube_of(path: &str) -> Option<lumit_core::lut::Lut3d> {
+    let text = std::fs::read(path).ok()?;
+    match lumit_core::lut::parse_cube(&lumit_core::text_file::text_of(&text)).ok()? {
+        lumit_core::lut::Lut::Cube3d(cube) => Some(cube),
+        lumit_core::lut::Lut::Cube1d(_) => None,
+    }
+}
 
 /// The parsed-and-uploaded `.cube` files a render can bind, keyed by **path and
 /// last-modified time** and bounded to [`LUT_CACHE_MAX`] entries, most recently
@@ -198,11 +207,7 @@ impl LutCache {
         // A stale entry for this path (the file was edited) is replaced, not
         // kept alongside: the old grade is exactly what nobody wants back.
         self.entries.retain(|(p, _, _)| p != path);
-        let text = std::fs::read(path).ok()?;
-        let text = lumit_core::text_file::text_of(&text);
-        let lumit_core::lut::Lut::Cube3d(l) = lumit_core::lut::parse_cube(&text).ok()? else {
-            return None;
-        };
+        let l = cube_of(path)?;
         let loaded = LoadedLut {
             texture: lumit_gpu::fx::common::upload_lut_3d(ctx, l.size as u32, &l.data),
             size: l.size as u32,
@@ -585,7 +590,8 @@ pub struct Side<'a> {
     /// Makes a [`LayerInput::Late`] list from its layer-input slot and how many
     /// points the op's stream holds. `None` leaves such a slot absent.
     pub late: Option<&'a dyn Fn(usize, usize) -> LayerInput>,
-    pub neighbour: Option<&'a dyn Fn(i32) -> Option<Tex>>,
+    pub neighbour: Option<lumit_gpu::fx::temporal::Fetching<'a>>,
+    pub names: &'a [Option<u128>],
     pub most: Option<[u32;2]>,
 }
 
@@ -597,6 +603,7 @@ impl Side<'static> {
         late: None,
         neighbour: None,
         most: None,
+        names: &[],
     };
 }
 
@@ -1017,8 +1024,10 @@ pub fn run_ops(
         // may want a layer input *and* something else: Motion blur reads a
         // whole flow field and a Motion vectors layer, and a variant per pair
         // is the combinatorial seam the matte was kept out of.
+        let mut layer_name = None;
         let layer_input = if lumit_core::fx::moments::takes_layer_pictures(resolved.def) {
             let slot = layer_inputs.get(dof_i);
+            layer_name = side.names.get(dof_i).copied().flatten();
             dof_i += 1;
             slot
         } else {
@@ -1148,20 +1157,12 @@ pub fn run_ops(
             .max(1e-6);
         let inset = [moved[0] as f32 / px_scale, moved[1] as f32 / px_scale];
         let moved_schedule = schedule.filter(|_| moved != [0, 0]).map(|s| {
-            let slid = |p: lumit_core::fx::points::Projection| {
-                let [mut x, mut y, w] = p.m;
-                for ((x, y), w) in x.iter_mut().zip(y.iter_mut()).zip(w) {
-                    *x += inset[0] * w;
-                    *y += inset[1] * w;
-                }
-                lumit_core::fx::points::Projection { m: [x, y, w] }
-            };
             let mut s = s.clone();
             if !crate::realise::scene::placed_in_scene(&resolved) {
-                s.projection = Some(slid(s.projection.unwrap_or_default()));
+                s.projection = Some(s.projection.unwrap_or_default().moved_by(inset));
             }
             for stream in &mut s.input {
-                stream.projection = slid(stream.projection);
+                stream.projection = stream.projection.moved_by(inset);
             }
             s
         });
@@ -1186,9 +1187,10 @@ pub fn run_ops(
             &moved_paths[..]
         };
         // A points op's places are read through the camera, which has moved.
-        let moved_places = (moved != [0, 0] && slides(resolved.def, slot.is_none())).then(|| {
-            let mut entries = places_moved(resolved.def, resolved.params, moved);
-            let frame = frame_of(resolved.def.schema(), moved, tiled, w, h);
+        let (by, flat) = lines_in(&resolved, slot.is_none(), moved, unroomed, (w, h));
+        let moved_places = (by != [0, 0] && slides(resolved.def, flat)).then(|| {
+            let mut entries = places_moved(resolved.def, resolved.params, by);
+            let frame = frame_of(resolved.def.schema(), by, tiled, w, h);
             framed_in(&mut entries, frame);
             entries
         });
@@ -1328,7 +1330,13 @@ pub fn run_ops(
                 Some(LayerInput::Several(list)) => {
                     list.iter().map(|(l, size)| fitted(l, *size)).collect()
                 }
-                Some(l) => vec![fitted(l, None)],
+                Some(l) => {
+                    let named = |p| LayerPicture {
+                        name: layer_name,
+                        ..p
+                    };
+                    vec![fitted(l, None).map(named)]
+                }
                 None => Vec::new(),
             };
             if let Some(slot) = crate::sim::maps::own_slot(&resolved)
@@ -1342,6 +1350,15 @@ pub fn run_ops(
                 };
                 *slot = fitted(&picture, None).map(|p| LayerPicture { name, ..p });
             }
+            let flows = matches!(gpu.aux(), AuxKind::FlowField | AuxKind::FlowFields);
+            let grown = |list: &[(i32, Tex)]| -> Vec<(i32, Tex)> {
+                let fit = |t: &Tex| lumit_gpu::fx::fit_centred(ctx, t.clone(), w, h);
+                list.iter().map(|(o, t)| (*o, fit(t))).collect()
+            };
+            let room = (flows && (w, h) != stamps).then(|| (grown(neighbours), grown(flow_fields)));
+            let (neighbours, flow_fields) = room
+                .as_ref()
+                .map_or((neighbours, flow_fields), |(n, f)| (&n[..], &f[..]));
             let data = match gpu.aux() {
                 AuxKind::None => AuxData::None,
                 AuxKind::Lut => {
@@ -1392,7 +1409,7 @@ pub fn run_ops(
                     late_streams.push((slot, stream));
                 }
             }
-            tex = gpu.run_in_room(fx, ctx, &tex, [across, down], w, h, params, aux);
+            tex = crate::gpufx_headroom::run(gpu, fx, ctx, &tex, [across, down], w, h, params, aux);
             // A raster grown about its middle. The passes below and every op
             // after this one read texel by texel, so what they compare against
             // (the Blend row's input, the generic matte's input, the matte) is
@@ -1468,19 +1485,7 @@ pub fn run_ops(
                 .choice(lumit_core::fx::effects::roto_brush::MODE_ID, 0)
                 == 1;
             tex = if view == 1 {
-                fx.set_matte(
-                    ctx,
-                    &plane,
-                    w,
-                    h,
-                    None,
-                    &lumit_gpu::fx::utility::SetMatteOp {
-                        channel: 0,
-                        combine: false,
-                        invert,
-                        mix: 1.0,
-                    },
-                )
+                fx.matte_prepare(ctx, &plane, w, h, 0, invert)
             } else {
                 fx.set_matte(
                     ctx,

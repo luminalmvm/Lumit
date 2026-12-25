@@ -52,8 +52,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
-use lumit_core::model::{Document, EffectInstance, Fingerprint, LayerKind};
-use lumit_core::roto::{chain_hash, RotoBlock, RotoSettings, RotoStrokeKind};
+use lumit_core::model::{Document, EffectInstance, Fingerprint};
+use lumit_core::planes::sources;
+use lumit_core::roto::{brushes, chain_hash, RotoBlock, RotoSettings, RotoStrokeKind};
+use lumit_core::sequence::ClipSource;
 use lumit_roto::{
     solve::RotoSolver, stroke::base_seeds, stroke::RotoStroke, stroke::Seeds, stroke::StrokeKind,
     warp::FlowField, FrameRgb,
@@ -115,13 +117,17 @@ impl RotoKey {
     ) -> Self {
         let mut media = [0u8; 16];
         media.copy_from_slice(&media_hash.finalize().as_bytes()[..16]);
-        let mut run = [0u8; 16];
-        run.copy_from_slice(&lumit_core::roto::key_hash(block, settings)[..16]);
         RotoKey {
             media,
-            run,
+            run: Self::run_of(block, settings),
             rendered,
         }
+    }
+
+    fn run_of(block: &RotoBlock, settings: RotoSettings) -> [u8; 16] {
+        let mut run = [0u8; 16];
+        run.copy_from_slice(&lumit_core::roto::key_hash(block, settings)[..16]);
+        run
     }
 
     fn prefix(&self) -> String {
@@ -964,7 +970,7 @@ pub fn request(job: RotoJob) -> Requested {
         .spawn(move || run(job, &cancel));
     if spawned.is_err() {
         // The slot was claimed above and nothing would ever release it.
-        finish(instance, None);
+        finish(instance, None, true);
         return Requested::Refused(RotoFailure::Busy);
     }
     Requested::Started
@@ -1004,9 +1010,13 @@ fn report(instance: Uuid, step: Progress) {
 
 /// Take the job off the running slot and publish its outcome. `None` **forgets**
 /// the instance: a warm pass that found nothing has nothing to say about it.
-fn finish(instance: Uuid, outcome: Option<Progress>) {
+fn finish(instance: Uuid, outcome: Option<Progress>, owns_slot: bool) {
     if let Ok(mut held) = jobs().lock() {
-        if held.running.as_ref().is_some_and(|(i, _)| *i == instance) {
+        let running = held.running.as_ref().is_some_and(|(i, _)| *i == instance);
+        if running && !owns_slot {
+            return;
+        }
+        if running {
             held.running = None;
         }
         match outcome {
@@ -1020,14 +1030,12 @@ fn finish(instance: Uuid, outcome: Option<Progress>) {
 /// if there is nothing there, propagate.
 pub(crate) fn run(job: RotoJob, cancel: &AtomicBool) {
     let instance = job.instance;
+    let owns_slot = job.propagate;
     let key = job.key;
     let dir = cache_dir();
 
-    if let Some(hit) = key
-        .zip(dir.as_deref())
-        .filter(|_| !job.rereads())
-        .and_then(|(key, d)| read_sidecar(d, key))
-    {
+    let found = dir.as_deref().filter(|_| !job.rereads());
+    if let Some(hit) = found.and_then(|d| read_sidecar(d, filed::filed(d, &job)?)) {
         // A whole run answers anybody, and a partial one answers a warm pass
         // and a stop-after ask it already reaches. A **Propagate** over a
         // partial run falls through instead: the resume §6 promises, with the
@@ -1043,14 +1051,14 @@ pub(crate) fn run(job: RotoJob, cancel: &AtomicBool) {
         };
         if !job.propagate || satisfied {
             publish(instance, hit);
-            finish(instance, Some(Progress::Done));
+            finish(instance, Some(Progress::Done), owns_slot);
             return;
         }
     }
     if !job.propagate {
         // A warm pass found nothing. That is not a failure and must not look
         // like one: nobody asked for this shot to be cut.
-        finish(instance, None);
+        finish(instance, None, owns_slot);
         return;
     }
 
@@ -1072,9 +1080,10 @@ pub(crate) fn run(job: RotoJob, cancel: &AtomicBool) {
                 } else {
                     Progress::Done
                 }),
+                owns_slot,
             );
         }
-        Err(e) => finish(instance, Some(Progress::Failed(e))),
+        Err(e) => finish(instance, Some(Progress::Failed(e)), owns_slot),
     }
 }
 
@@ -1550,16 +1559,15 @@ pub fn warm_jobs(doc: &Document) -> Vec<RotoJob> {
         let lumit_core::model::ProjectItem::Composition(comp) = item else {
             continue;
         };
-        for layer in comp.layers.iter().flat_map(crate::planes::shown_by) {
-            if let LayerKind::Precomp { comp: nested } = layer.kind {
-                let found = lumit_core::roto::brushes(&layer.effects).filter(|fx| stroked(fx));
-                out.extend(found.map(|fx| warm_job_for_comp(fx, nested)));
-                continue;
+        for (source, effects) in comp.layers.iter().flat_map(lumit_core::planes::sources::shown_by) {
+            match source {
+                ClipSource::Comp(nested) => {
+                    let found = lumit_core::roto::brushes(effects).filter(|fx| stroked(fx));
+                    out.extend(found.map(|fx| warm_job_for_comp(fx, nested)));
+                }
+                ClipSource::Footage(media) => append(&mut out,media,effects),
+                _ => {}
             }
-            let LayerKind::Footage { item: media, .. } = layer.kind else {
-                continue;
-            };
-            append(&mut out,media,&layer.effects);
         }
         for (fx, _, media) in comp.graph.iter().flat_map(|g| g.analysis_boxes()) {
             if fx.effect.match_name != lumit_core::roto::ROTO_BRUSH || !stroked(fx) {
@@ -1593,6 +1601,8 @@ pub fn warm(jobs: Vec<RotoJob>) {
             }
         });
 }
+
+pub(crate) mod filed;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

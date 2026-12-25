@@ -1696,8 +1696,8 @@ class _ShareDialogState extends State<_ShareDialog> {
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: _ui.account.pro
-                  ? IgnorePointer(
-                      ignoring: off,
+                  ? Inert(
+                      inert: off,
                       child: Opacity(
                         opacity: off ? 0.4 : 1,
                         child: HouseCheckbox(

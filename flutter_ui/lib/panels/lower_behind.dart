@@ -31,7 +31,7 @@ bool writeDuck(LumitState app, LayerReference layer, BridgeDuck? duck) {
 Widget duckSourceLabel(LumitTheme t, BridgeLayerEntry source,
         {required bool ticked}) =>
     Row(children: [
-      menuTick(ticked),
+      MenuTick(ticked),
       SizedBox(
         width: iconSize,
         child: source.info.kind == BridgeLayerKind.bus

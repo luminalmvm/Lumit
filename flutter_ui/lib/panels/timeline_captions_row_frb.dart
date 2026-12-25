@@ -459,7 +459,7 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
       _selection.choose(_layerId, {cue.index});
       _anchor = at;
     }
-    final playhead = _ui.playheadFrame.value.toDouble();
+    final playhead = _ui.frameOn(widget.entry.layer).toDouble();
     final canSplit =
         track.starts[at] < playhead && playhead < track.ends[at] && !_locked;
     final next =
@@ -479,7 +479,7 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
                 close(review == null ? answer : 'timing');
               },
               child:
-                  MenuLabel(label, enabled: enabled && !_locked, ticked: false),
+                  MenuLabel(label, enabled: enabled && !_locked),
             );
         return [
           if (hit?.word case final word?)

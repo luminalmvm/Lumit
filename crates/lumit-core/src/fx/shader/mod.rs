@@ -62,6 +62,10 @@ const SHADE_CALL: &str = "var c = shade(uv);";
 /// even a sum that comes out equal compiles to a picture a step apart.
 const OWN_PIXELS: &[(&str, &str)] = &[
     (
+        "    let whole = vec2<f32>(textureDimensions(t));",
+        "    let whole = lumit_raster();",
+    ),
+    (
         "    let f = uv * vec2<f32>(lumit.roi_size) + vec2<f32>(lumit.roi_offset) - vec2<f32>(0.5, 0.5);",
         "    let f = (uv * vec2<f32>(lumit.roi_size) + vec2<f32>(lumit.roi_offset)) * (vec2<f32>(textureDimensions(t)) / lumit_raster()) - vec2<f32>(0.5, 0.5);",
     ),
@@ -361,7 +365,7 @@ impl std::fmt::Display for ShaderRefusal {
             ShaderRefusal::TooManyPrograms { limit } => write!(
                 f,
                 "this session has read {limit} different shaders, which is as many as Lumit \
-                 keeps; reopen the project to start again"
+                 keeps; restart Lumit to start again"
             ),
             ShaderRefusal::DuplicateId(id) => {
                 write!(f, "two parameters would both answer to `{id}`")
@@ -796,7 +800,7 @@ fn derive_rows(
                         label,
                         ParamKind::Slider {
                             default: d,
-                            range: (lo, hi),
+                            range: (lo.min(hi), lo.max(hi)),
                             log: false,
                         },
                         unit.unwrap_or(Unit::Raw),
@@ -804,7 +808,7 @@ fn derive_rows(
                     [d, 0.0, 0.0, 0.0],
                 ));
             }
-            let (lo, hi) = match find("slider") {
+            let (lo, hi) = match find("slider").or_else(|| find("counter")) {
                 Some(a) => (
                     num(&a.args, 0).ok_or("`@slider` needs two numbers")?,
                     num(&a.args, 1).ok_or("`@slider` needs two numbers")?,

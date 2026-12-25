@@ -6,6 +6,7 @@
 import '../state/os_keys.dart';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
@@ -306,6 +307,7 @@ class _MixFaderState extends State<MixFader> with TickerProviderStateMixin {
           child: GestureDetector(
             supportedDevices: dragDevices,
             behavior: HitTestBehavior.opaque,
+            dragStartBehavior: DragStartBehavior.down,
             onVerticalDragStart: (_) {
               _from = faderFraction(widget.db);
               _travel = 0;
@@ -477,6 +479,7 @@ class _PanPotState extends State<PanPot> {
         builder: (context, lit) => GestureDetector(
           supportedDevices: dragDevices,
           behavior: HitTestBehavior.opaque,
+          dragStartBehavior: DragStartBehavior.down,
           onVerticalDragStart: (_) {
             _live = widget.value;
             _escape.begin(widget.onCancel);
@@ -484,7 +487,8 @@ class _PanPotState extends State<PanPot> {
           onVerticalDragUpdate: (d) {
             if (!_escape.running) return;
             _live = (_live - d.delta.dy * range / 50 * dragScale())
-                .clamp(-range, range);
+                .clamp(math.min(-range, widget.value),
+                    math.max(range, widget.value));
             widget.onLive(_live);
           },
           onVerticalDragEnd: (_) {
@@ -499,7 +503,8 @@ class _PanPotState extends State<PanPot> {
             height: 14,
             child: CustomPaint(
               painter: _PotPainter(
-                fraction: (widget.value + range) / (2 * range),
+                fraction:
+                    ((widget.value + range) / (2 * range)).clamp(0.0, 1.0),
                 ring: Color.lerp(t.hairlineStrong, t.textSecondary, lit)!,
                 mark: Color.lerp(t.textSecondary, t.textPrimary,
                     widget.value == 0 ? lit * 0.3 : 1)!,
@@ -569,7 +574,7 @@ class _DbWellState extends State<DbWell> {
     final t = ThemeScope.of(context).theme;
     final shown = widget.db <= faderFloorDb
         ? l10n.volumeNegInf
-        : widget.db.toStringAsFixed(1);
+        : fixedText(widget.db, 1);
     return Container(
       width: 50,
       height: 16,

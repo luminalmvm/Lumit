@@ -766,3 +766,88 @@ fn a_time_loop_on_a_clip_shows_the_moment_it_loops_to() {
         "the loop shows it again: {back:?}"
     );
 }
+
+#[test]
+fn a_clips_effect_keeps_its_matte_through_a_transition() {
+    use lumit_core::fx::schema::MATTE_PARAM;
+    use lumit_core::model::EffectValue;
+    let Ok(mut r) = lumit_render::headless::HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let second = |n: i64| Rational::new(n, 1).unwrap();
+    let id = Uuid::now_v7();
+    let mut invert = lumit_core::fx::builtins::instantiate("invert").unwrap();
+    for p in &mut invert.params {
+        if p.id == MATTE_PARAM {
+            p.value = EffectValue::Layer(Some(id));
+        }
+    }
+    let (doc, comp) = two_clips(|c| {
+        c.effects.push(invert.clone());
+        (c.source_out, c.place_duration) = (second(2), second(2));
+    });
+    let wiped = |level: f32| {
+        let mut doc = Document::clone(&doc);
+        let def = Uuid::from_u128(1);
+        doc.items
+            .push(solid(def, "level", [level, level, level, 1.0], COMP, COMP));
+        let mut gate = layer("gate", LayerKind::Solid { def });
+        gate.id = id;
+        gate.switches.visible = false;
+        let comp = doc.comp_mut(comp).unwrap();
+        comp.layers.push(gate);
+        let LayerKind::Sequence { clips } = &mut comp.layers[0].kind else {
+            panic!("a row");
+        };
+        let size = f64::from(COMP);
+        clips[1].transition =
+            lumit_core::sequence::transition::fresh("linear_wipe", None, size, size);
+        assert!(clips[1].drawn_transition().is_some());
+        Arc::new(doc)
+    };
+    let (shut, open) = (wiped(0.0), wiped(1.0));
+    let mut inverted = |doc: &Arc<Document>| {
+        let (px, ..) = r.render_rgba(doc, comp, 75, 1.0).unwrap();
+        px.chunks_exact(4)
+            .filter(|p| p[0] < 30 && p[1] > 200)
+            .count()
+    };
+    assert!(inverted(&open) > 100, "the outgoing clip is inverted");
+    assert_eq!(inverted(&shut), 0, "and a black matte holds it back");
+    assert_ne!(key_of(&shut, comp, 1.25), key_of(&open, comp, 1.25));
+
+    let bypassed = |doc: &Arc<Document>| {
+        let mut doc = Document::clone(doc);
+        doc.comp_mut(comp).unwrap().layers[0].switches.fx = false;
+        Arc::new(doc)
+    };
+    let (shut, open) = (bypassed(&shut), bypassed(&open));
+    assert_eq!(inverted(&open), 0, "a bypassed row runs no clip effect");
+    assert_eq!(key_of(&shut, comp, 1.25), key_of(&open, comp, 1.25));
+
+    let faded = |doc: &Arc<Document>| {
+        let mut doc = Document::clone(doc);
+        let comp = doc.comp_mut(comp).unwrap();
+        let LayerKind::Sequence { clips } = &mut comp.layers[0].kind else {
+            panic!("a row");
+        };
+        clips[0].effects.clear();
+        let size = f64::from(COMP);
+        let mut fade =
+            lumit_core::sequence::transition::fresh("luma_fade", None, size, size).unwrap();
+        for p in fade.params.iter_mut().filter(|p| p.id == MATTE_PARAM) {
+            p.value = EffectValue::Layer(Some(id));
+        }
+        clips[1].transition = Some(fade);
+        Arc::new(doc)
+    };
+    for on in [true, false] {
+        let set = |doc: &Arc<Document>| {
+            let mut doc = Document::clone(&faded(doc));
+            doc.comp_mut(comp).unwrap().layers[0].switches.fx = on;
+            key_of(&Arc::new(doc), comp, 1.25)
+        };
+        assert_ne!(set(&shut), set(&open), "row effects {on}");
+    }
+}

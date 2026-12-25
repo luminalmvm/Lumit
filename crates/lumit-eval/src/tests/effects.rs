@@ -314,6 +314,35 @@ fn effects_and_masks_depth_input_keys_on_the_source_stack() {
 }
 
 #[test]
+fn a_borrowed_layer_keys_whether_it_is_there_to_draw() {
+    use lumit_core::model::EffectValue;
+    let doc = Document::new();
+    let mut depth = text_layer("d", 0.0, 10.0, 0.0);
+    depth.id = Uuid::from_u128(1);
+    let mut consumer = text_layer("c", 0.0, 10.0, 0.0);
+    consumer.id = Uuid::from_u128(2);
+    let mut dof = lumit_core::fx::builtins::instantiate("dof").unwrap();
+    let row = dof.params.iter().position(|p| p.id == "depth").unwrap();
+    dof.params[row].value = EffectValue::Layer(Some(depth.id));
+    consumer.effects.push(dof);
+    let mut whole = comp_with(vec![consumer, depth]);
+    whole.id = Uuid::from_u128(3);
+    let before_this_was_keyed = 117_218_123_261_458_211_550_684_233_850_424_561_040;
+    assert_ne!(key(&doc, &whole, 3.0).0, before_this_was_keyed);
+
+    let mut trimmed = whole.clone();
+    trimmed.layers[1].out_point = secs(2.0);
+    assert_eq!(key(&doc, &whole, 1.0), key(&doc, &trimmed, 1.0));
+    assert_ne!(key(&doc, &whole, 3.0), key(&doc, &trimmed, 3.0));
+
+    let mut gone = whole.clone();
+    gone.layers.pop();
+    let mut unset = gone.clone();
+    unset.layers[0].effects[0].params[row].value = EffectValue::Layer(None);
+    assert_ne!(key(&doc, &gone, 1.0), key(&doc, &unset, 1.0));
+}
+
+#[test]
 fn clone_to_points_keys_the_other_moments_it_shows() {
     use lumit_core::model::EffectValue;
     let doc = Document::new();
@@ -666,11 +695,12 @@ fn marker_driven_flash_keys_the_window_it_reads() {
 }
 
 #[test]
-fn switching_a_plugin_off_renames_the_frames_it_draws() {
+fn switching_a_plugin_off_or_updating_it_renames_the_frames_it_draws() {
     use lumit_core::fx::registry::EffectDef;
     use lumit_core::fx::schema::{EffectSchema, EffectTraits};
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     static OFF: AtomicBool = AtomicBool::new(false);
+    static BUILD: AtomicU64 = AtomicU64::new(1);
     struct Plugin(&'static EffectSchema);
     impl EffectDef for Plugin {
         fn schema(&self) -> &'static EffectSchema {
@@ -678,6 +708,9 @@ fn switching_a_plugin_off_renames_the_frames_it_draws() {
         }
         fn switched_off(&self) -> bool {
             OFF.load(Ordering::SeqCst)
+        }
+        fn build(&self) -> u64 {
+            BUILD.load(Ordering::SeqCst)
         }
     }
     let blur = lumit_core::fx::builtins::schema("blur").unwrap();
@@ -704,4 +737,30 @@ fn switching_a_plugin_off_renames_the_frames_it_draws() {
     OFF.store(false, Ordering::SeqCst);
     assert_ne!(on, off);
     assert_eq!(on, key(&doc, &comp, 1.0));
+    BUILD.store(2, Ordering::SeqCst);
+    assert_ne!(on, key(&doc, &comp, 1.0));
+}
+
+#[test]
+fn a_read_layer_is_named_with_its_hidden_parent() {
+    let doc = Document::new();
+    let mut parent = text_layer("p", 0.0, 10.0, 0.0);
+    let mut map = text_layer("m", 0.0, 10.0, 0.0);
+    (parent.switches.visible, map.switches.visible) = (false, false);
+    map.parent = Some(parent.id);
+    let mut reader = text_layer("r", 0.0, 10.0, 0.0);
+    let mut fx = lumit_core::fx::builtins::instantiate("displacement_map").unwrap();
+    let mut rows = 0;
+    for p in &mut fx.params {
+        if let lumit_core::model::EffectValue::Layer(id) = &mut p.value {
+            *id = Some(map.id);
+            rows += 1;
+        }
+    }
+    assert!(rows > 0);
+    reader.effects.push(fx);
+    let comp = comp_with(vec![reader, map, parent]);
+    let mut moved = comp.clone();
+    moved.layers[2].transform.position_x = lumit_core::anim::Property::fixed(40.0);
+    assert_ne!(key(&doc, &comp, 1.0), key(&doc, &moved, 1.0));
 }

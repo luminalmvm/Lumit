@@ -1,3 +1,6 @@
+import 'dart:math';
+
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -19,6 +22,8 @@ import 'text_animator_tools.dart' show DoubleClickListener;
 import 'timeline_extras_frb.dart';
 import 'timeline_metrics_frb.dart';
 import 'timeline_outline_frb.dart';
+import 'timeline_switch.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 
 const groupIndent = 12.0;
 
@@ -606,43 +611,15 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
       }
       return LumitTooltip(
         message: tip!,
-        child: HoverMark(
-          snaps: true,
-          builder: (context, lit) => GestureDetector(
-            key: ValueKey<String>('tl-group-${which.name}-${widget.header.id}'),
-            behavior: HitTestBehavior.opaque,
-            onTap: () => widget.actions.onSwitch(_group, sw, !on),
-            child: SizedBox(
-              width: switchCellWidth,
-              height: t.density.laneRow,
-              // The same whole-pixel inset a layer's switch cell uses (§6.20):
-              // a 16px glyph centred in a 23px row lands on a half pixel, and
-              // the icons carry a half-pixel nudge of their own.
-              child: Align(
-                alignment: Alignment.topLeft,
-                child: Padding(
-                  padding: EdgeInsets.only(
-                    left: wholePixelInset(switchCellWidth, iconSize),
-                    top: wholePixelInset(t.density.laneRow, iconSize),
-                  ),
-                  // A layer row's own rule: off is dim, and the eye and the
-                  // speaker never go dim.
-                  child: glyph.LumitIcon(
-                    glyphFor(icon!, on: on),
-                    size: iconSize,
-                    colour: on
-                        ? t.textPrimary
-                        : Color.lerp(
-                            which == SwitchCell.visible ||
-                                    which == SwitchCell.audible
-                                ? t.textMuted
-                                : t.textDisabled,
-                            t.textSecondary,
-                            lit),
-                  ),
-                ),
-              ),
-            ),
+        child: GestureDetector(
+          key: ValueKey<String>('tl-group-${which.name}-${widget.header.id}'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => widget.actions.onSwitch(_group, sw, !on),
+          child: SwitchFace(
+            on: on,
+            height: t.density.laneRow,
+            loud: which == SwitchCell.visible || which == SwitchCell.audible,
+            mark: icon!,
           ),
         ),
       );
@@ -700,12 +677,12 @@ Future<void> showGroupMenuFrb(
       MenuRow(
           key: const ValueKey('tl-group-menu-select'),
           onPressed: () => close('select'),
-          child: Text(l10n.menuSelectAll)),
+          child: MenuLabel(l10n.menuSelectAll)),
       const MenuDivider(),
       if (destinations.isNotEmpty)
-        MenuRow(onPressed: () => close('move'), child: Text(l10n.moveToGroup)),
+        MenuRow(onPressed: () => close('move'), child: MenuLabel(l10n.moveToGroup)),
       if (comp != null && group.parent != null)
-        MenuRow(onPressed: () => close('outside'), child: Text(l10n.moveOutOfGroup)),
+        MenuRow(onPressed: () => close('outside'), child: MenuLabel(l10n.moveOutOfGroup)),
       if (comp != null)
         MenuRow(onPressed: () => close('retime'),
             child: MenuLabel(l10n.retime, ticked: group.retime != null)),
@@ -731,7 +708,7 @@ Future<void> showGroupMenuFrb(
       MenuRow(
           key: const ValueKey('tl-group-menu-label'),
           onPressed: () => close('label'),
-          child: Text(l10n.menuLabelColour)),
+          child: MenuLabel(l10n.menuLabelColour)),
       const MenuDivider(),
       MenuRow(
           key: const ValueKey('tl-group-menu-delete'),
@@ -821,13 +798,30 @@ class _GroupBarState extends State<GroupBar> {
         _dx = 0;
       });
 
+  (num, num) _ends(BuildContext context, BridgeLayerGroup g) {
+    final model = Provider.of<LumitUiState>(context, listen: false).model;
+    final members = [
+      for (final e in model.heldLayers)
+        if (g.members.contains(e.layer.internallayerId)) e,
+    ];
+    if (members.every((e) => clockOf(e.layer) == null)) {
+      return (g.inFrame, g.outFrame);
+    }
+    final ends = [for (final e in members) shownEnds(e, model.heldFps)];
+    return (
+      ends.map((e) => e.$1).reduce(min),
+      ends.map((e) => e.$2).reduce(max)
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final g = widget.header.group;
     if (g.members.isEmpty) return SizedBox(height: t.density.laneRow);
-    final left = widget.xOfFrame(g.inFrame + _delta);
-    final right = widget.xOfFrame(g.outFrame + _delta);
+    final (from, to) = _ends(context, g);
+    final left = widget.xOfFrame(from + _delta);
+    final right = widget.xOfFrame(to + _delta);
     return SizedBox(
       height: t.density.laneRow,
       child: Stack(
@@ -848,6 +842,7 @@ class _GroupBarState extends State<GroupBar> {
                 showGroupMenuFrb(context, d.globalPosition,
                     header: widget.header, actions: widget.actions);
               },
+              dragStartBehavior: DragStartBehavior.down,
               onHorizontalDragStart: (_) => _escape.begin(_putBack),
               onHorizontalDragUpdate: (d) {
                 if (!_escape.running) return;

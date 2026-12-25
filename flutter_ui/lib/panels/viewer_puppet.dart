@@ -39,6 +39,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/layer/puppet.dart';
 import 'package:lumit_flutter/state/dock.dart' show Panel;
+import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:uuid/uuid.dart';
 
@@ -133,6 +134,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   /// Where the dragged pin is now, in layer pixels — what the overlay draws
   /// while the pointer is down. The document still holds where it was.
   Offset? _dragTo;
+  Offset _grip = Offset.zero;
 
   double? _dragRotation;
   double? _dragScale;
@@ -411,7 +413,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
                           seconds: _secondsAt(box),
                           dragging: _dragging,
                           dragTo: _dragTo,
-                          comp: widget.comp,
+                          comp: onClock(widget.comp, box?.layer),
                           frame: widget.uiState.playheadFrame.value,
                           mesh: t.hairline,
                           pin: t.accent,
@@ -555,7 +557,9 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     setState(() {
       _dragging = pin.id;
       _dragBox = box;
-      _dragTo = puppetPinAt(pin, seconds: seconds);
+      final at = puppetPinAt(pin, seconds: seconds);
+      _dragTo = at;
+      _grip = box.map.toScreen(at.dx, at.dy) - from;
       _dragRotation = evaluateScalar(pin.rotation, seconds);
       _dragScale = evaluateScalar(pin.scale, seconds);
     });
@@ -579,7 +583,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     if (widget.tool == ToolMode.puppetBend &&
         pin.kind == BridgePuppetPinKind.bend) {
       double now(BridgeScalar s, double none) =>
-          scalarValueAt(s, widget.comp, widget.uiState.playheadFrame.value) ??
+          scalarValueAt(s, onClock(widget.comp, box.layer), widget.uiState.playheadFrame.value) ??
           none;
       final held = pin;
       final at = box.map.layerOf(details.localPosition);
@@ -603,7 +607,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
           turn - 360 * (turn / 360).roundToDouble());
       return;
     }
-    setState(() => _dragTo = box.map.layerOf(details.localPosition));
+    setState(() => _dragTo = box.map.layerOf(details.localPosition + _grip));
   }
 
   void _onPanEnd() {

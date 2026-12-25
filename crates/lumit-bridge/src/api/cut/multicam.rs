@@ -66,10 +66,11 @@ impl Edit<'_> {
     fn multicam_under(
         &self,
         doc: &Document,
-        at: Rational,
+        at_frame: i64,
         row: Option<Uuid>,
     ) -> Cut<(usize, usize)> {
         let here = |r: usize| {
+            let at = self.time_on(Some(self.rows[r].id), at_frame).ok()?;
             let clips = &self.rows[r].clips;
             clips
                 .iter()
@@ -84,6 +85,31 @@ impl Edit<'_> {
         pictures
             .chain(sounds)
             .find_map(here)
+            .ok_or_else(|| BridgeCutResult::Nothing.into())
+    }
+
+    fn multicam_within(
+        &self,
+        doc: &Document,
+        frames: [i64; 2],
+        angle: Uuid,
+    ) -> Cut<(usize, usize, [Rational; 2])> {
+        let mut found = Vec::new();
+        for (r, row) in self.rows.iter().enumerate() {
+            let [a, b] = frames.map(|frame| self.time_on(Some(row.id), frame));
+            let (a, b) = (a?, b?);
+            let (from, to) = (a.min(b), a.max(b));
+            for (c, p) in row.clips.iter().enumerate() {
+                let shares = p.place_start < to && from < p.place_end();
+                if shares && plays_multicam(doc, p) && self.angle_of(doc, r, c, angle).is_ok() {
+                    let into = p.place_start.checked_sub(from)?.max(Rational::ZERO);
+                    found.push(((row.audio_only, into, r), (r, c, [from, to])));
+                }
+            }
+        }
+        let first = found.into_iter().min_by_key(|(order, _)| *order);
+        first
+            .map(|(_, found)| found)
             .ok_or_else(|| BridgeCutResult::Nothing.into())
     }
 
@@ -162,14 +188,14 @@ impl Edit<'_> {
             .filter(|h| linked || takes(h))
             .map(id)
             .collect();
-        let rows: Vec<usize> = halves.iter().map(|h| h.r).collect();
-        if rows.iter().any(|r| self.rows[*r].locked) {
-            return Err(BridgeCutResult::Locked.into());
-        }
         let at = at.filter(|at| {
             let clip = &self.rows[r].clips[c];
             clip.place_start < *at && *at < clip.place_end()
         });
+        let reached = |h: &&Half| takes(h) || (linked && at.is_some());
+        if halves.iter().filter(reached).any(|h| self.rows[h.r].locked) {
+            return Err(BridgeCutResult::Locked.into());
+        }
         let Some(at) = at else {
             for id in switching {
                 let (r, c) = self.find(id)?;
@@ -198,8 +224,8 @@ impl Edit<'_> {
         linked: bool,
     ) -> Cut {
         let doc = self.of.document()?;
-        let at = self.time(at_frame)?;
-        let (r, c) = self.multicam_under(&doc, at, row)?;
+        let (r, c) = self.multicam_under(&doc, at_frame, row)?;
+        let at = self.time_on(Some(self.rows[r].id), at_frame)?;
         self.switch_halves(&doc, r, c, angle, switch, cut.then_some(at), linked)?;
         self.commit()
     }
@@ -231,8 +257,7 @@ impl Edit<'_> {
     /// the angles. A picture skips the sound angles.
     fn step(mut self, at_frame: i64, forward: bool, switch: BridgeAngleSwitch) -> Cut {
         let doc = self.of.document()?;
-        let at = self.time(at_frame)?;
-        let (r, c) = self.multicam_under(&doc, at, None)?;
+        let (r, c) = self.multicam_under(&doc, at_frame, None)?;
         let clip = &self.rows[r].clips[c];
         let ClipSource::Comp(mc) = clip.source else {
             return Err(BridgeCutResult::Nothing.into());
@@ -244,7 +269,8 @@ impl Edit<'_> {
             .find(|h| switch.reaches(h))
             .and_then(|h| self.rows[h.r].clips[h.c].angle);
         let comp = doc.comp(mc).ok_or(BridgeError::InvalidComp)?;
-        let pictures = switch != BridgeAngleSwitch::Sound;
+        let pictures =
+            switch != BridgeAngleSwitch::Sound || !halves.iter().any(|h| switch.takes(h, true));
         let angles: Vec<Uuid> = lumit_core::multicam::offered(comp)
             .filter(|l| !pictures || !l.audio_only)
             .map(|l| l.id)
@@ -274,22 +300,21 @@ impl Edit<'_> {
         linked: bool,
     ) -> Cut {
         let doc = self.of.document()?;
-        let (from, to) = (self.time(from_frame)?, self.time(to_frame)?);
-        if to <= from {
+        if to_frame <= from_frame {
             return Err(BridgeCutResult::Nothing.into());
         }
-        let (r, c) = self.multicam_under(&doc, from, None)?;
+        let (r, c, [from, to]) = self.multicam_within(&doc, [from_frame, to_frame], angle)?;
         let source = self.rows[r].clips[c].source;
         let sound_angle = self.angle_of(&doc, r, c, angle)?;
         let halves = self.halves(r, c);
-        if halves.iter().any(|h| self.rows[h.r].locked) {
-            return Err(BridgeCutResult::Locked.into());
-        }
         let rows = |cut: bool| -> Vec<usize> {
             let takes = |h: &&Half| switch.takes(h, sound_angle) || cut;
             halves.iter().filter(takes).map(|h| h.r).collect()
         };
         let (taking, cutting) = (rows(false), rows(linked));
+        if cutting.iter().any(|r| self.rows[*r].locked) {
+            return Err(BridgeCutResult::Locked.into());
+        }
         for at in [from, to] {
             self.cut_picked(at, |r, clip| cutting.contains(&r) && clip.source == source)?;
         }
@@ -385,13 +410,15 @@ impl Edit<'_> {
     /// nearest picture row above with room, else a new one on top.
     fn overwrite_angle(mut self, at_frame: i64, to_frame: i64, angle: Uuid) -> Cut {
         let doc = self.of.document()?;
-        let from = self.time(at_frame)?;
-        let Some(under) = lumit_core::multicam::under(&doc, &self.comp, from).filter(|u| u.plain)
+        let shown = self.time(at_frame)?;
+        let Some(under) = lumit_core::multicam::under(&doc, &self.comp, shown).filter(|u| u.plain)
         else {
             return Err(BridgeCutResult::Nothing.into());
         };
+        let on = Some(under.layer);
+        let from = self.time_on(on, at_frame)?;
         let to = if to_frame > at_frame {
-            self.time(to_frame)?
+            self.time_on(on, to_frame)?
         } else {
             let (r, c) = self.find(under.clip)?;
             self.rows[r].clips[c].place_end()
@@ -405,8 +432,11 @@ impl Edit<'_> {
             return Err(BridgeCutResult::Nothing.into());
         }
         let r = self.row_of(under.layer).ok_or(BridgeError::InvalidLayer)?;
+        let clocks = GroupClocks::new(&self.comp);
         let free = |row: &Row| {
-            !row.audio_only && !row.locked && !row.clips.iter().any(|o| covers(o, from, to))
+            let there = clocks::share_clock(&clocks, on, row.id);
+            let open = there && !row.audio_only && !row.locked;
+            open && !row.clips.iter().any(|o| covers(o, from, to))
         };
         let row = match (0..r).rev().find(|i| free(&self.rows[*i])) {
             Some(i) => i,
@@ -421,7 +451,7 @@ impl Edit<'_> {
             ClipSource::Comp(under.comp),
             under.time,
             source_out,
-            from,
+            self.on_rows(on, &[row], from)?[0].1,
             length,
         );
         clip.angle = Some(angle);
@@ -518,8 +548,9 @@ impl Edit<'_> {
         };
         let picture = picture.or(start_picture);
         let sound = sound.or(start_sound).or(picture);
-        let at = self.time(at_frame.max(0))?;
+        let at = self.time_on(target, at_frame.max(0))?;
         let end = at.checked_add(length)?;
+        let on = target;
         let target = match target {
             Some(layer) => Some(self.row_of(layer).ok_or(BridgeError::NotSequence)?),
             None => None,
@@ -550,6 +581,7 @@ impl Edit<'_> {
         if rows.iter().any(|r| self.rows[*r].locked) {
             return Err(BridgeCutResult::Locked.into());
         }
+        let landing = self.on_rows(on, &rows, at)?;
         if insert {
             for r in &rows {
                 self.rows[*r].exclude_from_ripple = false;
@@ -558,7 +590,7 @@ impl Edit<'_> {
             self.ripple(at, length)?;
         }
         let link = (rows.len() > 1).then(Uuid::now_v7);
-        for r in rows {
+        for (r, at) in landing {
             let mut clip = Clip::new(ClipSource::Comp(comp), source_in, source_out, at, length);
             let is_picture = Some(r) == picture_row;
             clip.angle = if is_picture { picture } else { sound };

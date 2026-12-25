@@ -16,6 +16,7 @@
 // wiped: the first view's bars run whole under both, and the second view
 // lends its picture alone, at the first one's zoom and pan.
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:provider/provider.dart';
@@ -215,11 +216,11 @@ class _DividerState extends State<_Divider> {
     return MouseRegion(
       cursor: SystemMouseCursors.resizeLeftRight,
       child: GestureDetector(
+        dragStartBehavior: DragStartBehavior.down,
         supportedDevices: dragDevices,
         key: const ValueKey('viewer-compare-seam'),
         behavior: HitTestBehavior.opaque,
-        onHorizontalDragDown: (d) => _grabX = d.localPosition.dx,
-        onHorizontalDragStart: (d) => _move(d.globalPosition),
+        onHorizontalDragStart: (d) => _grabX = d.localPosition.dx,
         onHorizontalDragUpdate: (d) => _move(d.globalPosition),
         onDoubleTap: () => onDivider(0.5),
         onSecondaryTapUp: !widget.menu ? null : (d) {

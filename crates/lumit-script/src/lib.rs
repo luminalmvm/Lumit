@@ -170,7 +170,7 @@ pub trait Host {
     }
 
     /// Bring the Lottie at `path` (a `.json` or a `.lottie`) in as comps, or an
-    /// `.svg` as a comp of Shape layers, as one step: its precomps go in a
+    /// `.svg` or `.eps` as a comp of Shape layers, as one step: its precomps go in a
     /// folder named after the file, and its pictures are written beside it.
     /// Answers the main comp and what didn't come across, a line each.
     fn import_lottie(&self, path: &Path) -> Result<(Uuid, Vec<String>), ScriptError> {
@@ -188,11 +188,14 @@ pub trait Host {
                 e => lumit_lottie::LottieError::from(e).to_string(),
             })
             .map_err(ScriptError::Failed)?;
-        let svg = path
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("svg"));
-        let imported = if svg {
+        let named = |ext: &str| {
+            path.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case(ext))
+        };
+        let imported = if named("svg") {
             lumit_lottie::import::svg::import_as(&bytes, path, layers)
+        } else if named("eps") {
+            lumit_lottie::import::eps::import_as(&bytes, path, layers, &mut |_| true)
         } else {
             lumit_lottie::import::import(&bytes, path)
         }
@@ -261,6 +264,10 @@ pub trait Host {
         ))
     }
 
+    fn may_write_over(&self, _comp: Uuid, _out: &Path) -> Result<(), ScriptError> {
+        Ok(())
+    }
+
     fn export_frame(
         &self,
         _comp: Uuid,
@@ -310,6 +317,10 @@ pub trait Host {
     fn source_length(&self, comp: Uuid, layer: &Layer) -> Option<Duration> {
         let _ = (comp, layer);
         None
+    }
+
+    fn follow_copies(&self, doc: &Document, comp: &Composition, ops: &mut [Op]) {
+        let _ = (doc, comp, ops);
     }
 
     fn source_size(&self, comp: Uuid, layer: &Layer) -> Option<(u32, u32)> {
@@ -510,6 +521,14 @@ pub struct Action {
 /// what it did. Its paths go wherever they say, as the caller is the person.
 pub fn dispatch(host: &dyn Host, name: &str, args: Value) -> Result<Value, ScriptError> {
     commands::run(host, None, name, args)
+}
+
+pub fn dispatch_without_files(
+    host: &dyn Host,
+    name: &str,
+    args: Value,
+) -> Result<Value, ScriptError> {
+    commands::run(host, Some(&reach::Reach::default()), name, args)
 }
 
 /// Run `run` as one undo step: whatever it commits is undone together, and

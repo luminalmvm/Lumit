@@ -129,8 +129,10 @@ class _ViewerPartGizmoState extends State<ViewerPartGizmo> {
     final s = _scalar(id);
     if (s == null) return 0;
     if (s case BridgeScalar_Static(:final field0)) return field0;
-    return sampledScalar(
-        s, timeOfFrame(widget.comp, widget.uiState.playheadFrame.value));
+    final box = _box;
+    if (box == null) return 0;
+    return sampledScalar(s, widget.uiState.timeOn(box.layer, widget.comp),
+        on: box.layer);
   }
 
   Vec3 _three(List<String> ids) =>
@@ -224,8 +226,8 @@ class _ViewerPartGizmoState extends State<ViewerPartGizmo> {
 
   void _up(PointerUpEvent event) {
     if (!_escape.end()) return;
-    final changed = _moved != _startMove || _turned != _startTurn;
-    if (changed) _write(live: false);
+    final changed = _write(live: false);
+    if (!changed) _editor.clear();
     setState(() {
       _held = null;
       _heldGizmo = null;
@@ -247,14 +249,15 @@ class _ViewerPartGizmoState extends State<ViewerPartGizmo> {
 
   /// The rows the drag in hand has changed, staged while it runs and written
   /// as one op when it ends.
-  void _write({required bool live}) {
+  bool _write({required bool live}) {
     final box = _box;
     final picked = widget.uiState.pickedPart.value;
-    if (box == null || picked == null) return;
+    if (box == null || picked == null) return false;
     final frame = widget.uiState.playheadFrame.value;
     final ids = _ring != null ? _turns : _moves;
     final now = _ring != null ? _turned : _moved;
     final was = _ring != null ? _startTurn : _startMove;
+    final part = UuidValue.fromString(picked.part);
     final values = <String, BridgeEffectValue>{};
     for (final (i, id) in ids.indexed) {
       final (v, start) = switch (i) {
@@ -263,18 +266,20 @@ class _ViewerPartGizmoState extends State<ViewerPartGizmo> {
         _ => (now.$3, was.$3),
       };
       final scalar = _scalar(id);
-      if (scalar == null || v == start) continue;
+      final still = (v - start).abs() < 1e-6 &&
+          !(live && _editor.stagedValue(part, id) != null);
+      if (scalar == null || still) continue;
       values[id] = BridgeEffectValue.float(
           viewerValue(widget.uiState, box.animationOwner, scalar, v, widget.comp, frame));
     }
-    final part = UuidValue.fromString(picked.part);
     if (!live) {
-      _editor.writeAll(box.layer, part, values);
-      return;
+      if (values.isNotEmpty) _editor.writeAll(box.layer, part, values);
+      return values.isNotEmpty;
     }
     values.forEach((id, value) => _editor.live(
         widget.comp, box.layer, part, id, value,
         frame: frame, scale: widget.uiState.viewerScale));
+    return true;
   }
 
   List<String> get _readout {

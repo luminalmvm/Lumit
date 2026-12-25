@@ -50,7 +50,7 @@ const double projectFpsColumn = 37;
 /// the 10px mono, and twelve where the frames field takes three digits or a
 /// sound file counts milliseconds, so the column is sized for twelve. Fixed,
 /// like fps: a clock face is as wide as the digits it writes.
-const double projectDurationColumn = 72;
+const double projectDurationColumn = 80;
 
 /// The Date column: when the file was last changed, `2026-10-29 22:27`,
 /// sixteen characters of the 10px mono.
@@ -198,7 +198,7 @@ const double _widthForDuration =
 
 /// **Path now goes first, before Name gives anything up.** It is drawn only
 /// once the panel can carry every column at its starting width, Name's 220
-/// included, which comes to 527. The docked panel opens narrower than that,
+/// included, which comes to 535. The docked panel opens narrower than that,
 /// and there the 40 Path was holding showed five letters of a folder while a
 /// name beside an `in use` badge was cut to "White s…". So the room goes to
 /// Name, and a name is shortened only once the panel is too narrow for Path

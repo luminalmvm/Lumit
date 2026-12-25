@@ -55,14 +55,8 @@ fn phys_cubic_row(base: u32, lw: u32, xs: vec4<u32>, wx: vec4<f32>, y: u32) -> v
         + phys_light_at(base, lw, xs.w, y) * wx.w;
 }
 
-fn phys_taps(i: i32, n: u32) -> vec4<u32> {
-    let top = i32(n) - 1;
-    return vec4<u32>(
-        u32(clamp(i - 1, 0, top)),
-        u32(clamp(i, 0, top)),
-        u32(clamp(i + 1, 0, top)),
-        u32(clamp(i + 2, 0, top)),
-    );
+fn phys_taps(i: i32) -> vec4<u32> {
+    return vec4<u32>(vec4<i32>(i - 1, i, i + 1, i + 2) + i32(PHYS_LEVEL_RIM));
 }
 
 const PHYS_LIFT_DEPTH: vec4<f32> = vec4<f32>(1.0, 1.0, 1.0, 0.015625);
@@ -88,8 +82,8 @@ fn phys_gathered(gid: vec2<u32>) -> vec4<f32> {
         let iy = i32(floor(fy));
         let wx = phys_cubic4(fx - f32(ix));
         let wy = phys_cubic4(fy - f32(iy));
-        let xs = phys_taps(ix, lw);
-        let ys = phys_taps(iy, lh);
+        let xs = phys_taps(ix);
+        let ys = phys_taps(iy);
         let sum = phys_cubic_row(here, lw, xs, wx, ys.x) * wy.x
             + phys_cubic_row(here, lw, xs, wx, ys.y) * wy.y
             + phys_cubic_row(here, lw, xs, wx, ys.z) * wy.z
@@ -120,14 +114,14 @@ fn phys_before(gid: vec2<u32>, w: f32) -> f32 {
 }
 
 fn phys_finish(gid: vec2<u32>, rgb: vec4<f32>, own: vec4<f32>) {
-    if (phys_flag(1u)) {
+    if (phys_flag(9u)) {
         let drawn = phys_lum(own.xyz);
         let solid = drawn > 1e-9
             && (2.0 * drawn >= phys_lum(rgb.xyz) || max(own.x, max(own.y, own.z)) * phys_view.step.w >= 0.5);
         let laid = select(rgb, own, solid);
         let lum = phys_lum(laid.xyz);
         var v = phys_view.depth.w;
-        if (lum > 1e-9) {
+        if (lum > 1e-9 && !phys_flag(8u)) {
             v = select(-1.0, 1.0, solid) / max(phys_before(gid, phys_view.depth.x * laid.w / lum), 1e-9);
         }
         textureStore(phys_depth_out, vec2<i32>(gid), vec4<f32>(v, 0.0, 0.0, 1.0));

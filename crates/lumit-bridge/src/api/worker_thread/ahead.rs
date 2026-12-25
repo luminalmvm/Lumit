@@ -7,7 +7,11 @@ pub(super) fn read_sims_ahead(state: &mut WorkerState) {
         return;
     }
     let room = if state.seen_disk_location.1.is_some() {
-        let cap = state.applied_disk_budget.min(state.applied_disk_room);
+        let room = state.applied_disk_room;
+        if room == u64::MAX {
+            return;
+        };
+        let cap = state.applied_disk_budget.min(room);
         cap.saturating_sub(state.disk.stats().0)
     } else {
         0

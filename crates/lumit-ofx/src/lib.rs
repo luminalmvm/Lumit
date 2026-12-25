@@ -68,6 +68,8 @@ pub mod instance;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ipc;
 #[cfg(not(target_arch = "wasm32"))]
+mod kept;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod props;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod quirks;
@@ -155,6 +157,11 @@ pub mod discover {
     }
 
     pub fn set_enabled(_identifier: &str, _enabled: bool) {}
+
+    #[must_use]
+    pub fn is_disabled(_identifier: &str) -> bool {
+        false
+    }
 
     pub fn set_disabled(_list: &BTreeSet<String>) {}
 

@@ -76,8 +76,15 @@ const MAP: u32 = 256;
 const WEAKEST: u32 = 512;
 const MAX_RADIUS: f32 = 64.0;
 const LEVEL: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+const LINES: u32 = 10;
+const BETWEEN: u32 = 11;
 
-pub(super) type Pass = (wgpu::BindGroupLayout, wgpu::ComputePipeline, [u32; 2]);
+pub(super) type Pass = (
+    wgpu::BindGroupLayout,
+    wgpu::ComputePipeline,
+    [u32; 2],
+    Option<wgpu::Sampler>,
+);
 
 pub(super) struct LensScatterFx {
     bright: Pass,
@@ -120,9 +127,17 @@ impl LensScatterFx {
                 compilation_options: Default::default(),
                 cache: None,
             });
-            (bgl, pipe, group)
+            let between = slots.iter().any(|(b, _)| *b == BETWEEN).then(|| {
+                device.create_sampler(&wgpu::SamplerDescriptor {
+                    label: Some(entry),
+                    mag_filter: wgpu::FilterMode::Linear,
+                    min_filter: wgpu::FilterMode::Linear,
+                    ..Default::default()
+                })
+            });
+            (bgl, pipe, group, between)
         };
-        use Slot::{Store, Tex, Uniform};
+        use Slot::{Filtered, Smooth, Store, Tex, Uniform};
         Self {
             bright: compute(
                 "ls_bright",
@@ -160,7 +175,13 @@ impl LensScatterFx {
             ),
             streak: compute(
                 "ls_streak",
-                &[(0, Tex), (1, Tex), (5, Store(LEVEL)), (3, Uniform)],
+                &[
+                    (LINES, Filtered),
+                    (BETWEEN, Smooth),
+                    (1, Tex),
+                    (5, Store(LEVEL)),
+                    (3, Uniform),
+                ],
             ),
             map_seed: compute(
                 "ls_map_seed",
@@ -232,6 +253,10 @@ impl Uniforms {
                 size: wgpu::BufferSize::new(std::mem::size_of::<Params>() as u64),
             }),
         });
+        entries.extend(pass.3.as_ref().map(|between| wgpu::BindGroupEntry {
+            binding: BETWEEN,
+            resource: wgpu::BindingResource::Sampler(between),
+        }));
         let group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-lens-scatter"),
             layout: &pass.0,
@@ -586,7 +611,7 @@ fn lens_scatter_streaks(
             u.run(
                 ctx,
                 &fx.streak,
-                &[(0, &seed_t), (1, &seed_t), (5, &out)],
+                &[(LINES, &seed_t), (1, &seed_t), (5, &out)],
                 index,
                 w1,
                 h1,
@@ -603,7 +628,7 @@ fn lens_scatter_streaks(
                 u.run(
                     ctx,
                     &fx.streak,
-                    &[(0, input), (1, prior), (5, &out)],
+                    &[(LINES, input), (1, prior), (5, &out)],
                     index,
                     w1,
                     h1,
@@ -618,7 +643,7 @@ fn lens_scatter_streaks(
                 u.run(
                     ctx,
                     &fx.streak,
-                    &[(0, input), (1, &seed_t), (5, &out)],
+                    &[(LINES, input), (1, &seed_t), (5, &out)],
                     index,
                     2 * w1,
                     h1,

@@ -9,6 +9,7 @@ mod keys;
 mod layers;
 mod models;
 mod project;
+pub(crate) mod read;
 mod sample;
 mod templates;
 mod write;
@@ -57,9 +58,20 @@ macro_rules! ease {
 macro_rules! side {
     () => {
         concat!(
-            r#"{"description":"Linear, hold, auto or clamped, an ease, a list with an ease for each value, or a back, bounce or elastic out of this key","oneOf":[{"enum":["linear","hold","auto","clamped"]},"#,
+            r#"{"description":"Linear, hold, auto or clamped, an ease, a list with an ease for each value, or a back, bounce or elastic","oneOf":[{"enum":["linear","hold","auto","clamped"]},"#,
             ease!(),
             r#",{"type":"object","properties":{"type":{"enum":["back","bounce","elastic"]},"direction":{"enum":["in","out","in_out"]},"amplitude":{"type":"number","description":"A multiple of the usual strength, 1 when left out"},"period":{"type":"number","description":"Elastic's period as a fraction of the span, or a tenth of the number of bounces for a bounce, 0.3 when left out"}},"required":["type","direction"],"additionalProperties":false}"#,
+            r#",{"type":"array","minItems":1,"items":"#,
+            ease!(),
+            r#"}]}"#
+        )
+    };
+}
+macro_rules! side_in {
+    () => {
+        concat!(
+            r#"{"description":"Linear, hold, auto or clamped, an ease, or a list with an ease for each value","oneOf":[{"enum":["linear","hold","auto","clamped"]},"#,
+            ease!(),
             r#",{"type":"array","minItems":1,"items":"#,
             ease!(),
             r#"}]}"#
@@ -74,7 +86,7 @@ macro_rules! key {
             r#","value":"#,
             $value,
             r#","interp":{"enum":["linear","hold"]},"in":"#,
-            side!(),
+            side_in!(),
             r#","out":"#,
             side!(),
             r#"},"required":["time","value"],"additionalProperties":false}"#
@@ -350,6 +362,10 @@ fn kind_name(kind: &LayerKind) -> &'static str {
 }
 
 fn layer_json(comp: &Composition, layer: &Layer) -> Value {
+    layer_json_at(comp.layers.iter().position(|l| l.id == layer.id), layer)
+}
+
+fn layer_json_at(index: Option<usize>, layer: &Layer) -> Value {
     let s = &layer.switches;
     let two_node = match &layer.kind {
         LayerKind::Camera { options, .. } => Some(options.two_node),
@@ -359,7 +375,7 @@ fn layer_json(comp: &Composition, layer: &Layer) -> Value {
         "id": layer.id,
         "name": layer.name,
         "kind": kind_name(&layer.kind),
-        "index": comp.layers.iter().position(|l| l.id == layer.id),
+        "index": index,
         "parent": layer.parent,
         "in": exact(layer.in_point.0),
         "out": exact(layer.out_point.0),

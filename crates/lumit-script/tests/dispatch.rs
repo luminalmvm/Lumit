@@ -1100,3 +1100,35 @@ fn trimming_a_clip_keeps_its_volume_keys_on_the_sound() {
         clip["gain_keys"][1]["time"]
     );
 }
+
+#[test]
+fn a_clip_can_be_trimmed_to_before_or_after_where_it_was() {
+    let host = Bare(DocumentStore::new(Document::new()));
+    call(&host, "comp.new", json!({ "name": "Inner" }));
+    call(&host, "comp.new", json!({ "name": "Main" }));
+    let row = call(
+        &host,
+        "layer.add",
+        json!({ "comp": "Main", "kind": "sequence", "name": "Row" }),
+    );
+    let clip = call(
+        &host,
+        "clip.add",
+        json!({ "comp": "Main", "layer": row["id"], "item": "Inner", "at": 100, "duration": 50 }),
+    );
+    let trim = |start: i64, end: i64| {
+        call(
+            &host,
+            "clip.set",
+            json!({ "comp": "Main", "layer": row["id"], "clip": clip["id"],
+                "trim_start": start, "trim_end": end }),
+        )
+    };
+    trim(20, 60);
+    trim(200, 240);
+    let back = trim(100, 150);
+    assert_eq!(
+        (&back["at"], &back["duration"]),
+        (&clip["at"], &clip["duration"])
+    );
+}

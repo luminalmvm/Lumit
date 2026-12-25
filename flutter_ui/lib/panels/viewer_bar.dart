@@ -422,6 +422,8 @@ class _Exposure extends StatefulWidget {
 
 class _ExposureState extends State<_Exposure> {
   bool _hover = false;
+  bool _pressed = false;
+  bool _typing = false;
 
   @override
   Widget build(BuildContext context) {
@@ -446,15 +448,25 @@ class _ExposureState extends State<_Exposure> {
             tip: engaged ? l10n.tipViewerExposureReset : l10n.tipViewerExposure,
           ),
         ),
-        if (engaged || _hover || widget.always) ...[
+        if (engaged || _hover || _pressed || _typing || widget.always) ...[
           // One edge to allow for rather than two: the exposure is text.
           SizedBox(width: viewerBarGap - viewerMarkEdge),
           LumitTooltip(
             message: l10n.tipViewerExposure,
-            child: _ExposureField(
-                stops: widget.stops,
-                onStops: widget.onStops,
-                onLive: widget.onLive),
+            child: Listener(
+              onPointerDown: (_) => setState(() => _pressed = true),
+              onPointerUp: (_) => setState(() => _pressed = false),
+              onPointerCancel: (_) => setState(() => _pressed = false),
+              child: Focus(
+                canRequestFocus: false,
+                skipTraversal: true,
+                onFocusChange: (has) => setState(() => _typing = has),
+                child: _ExposureField(
+                    stops: widget.stops,
+                    onStops: widget.onStops,
+                    onLive: widget.onLive),
+              ),
+            ),
           ),
         ],
       ]),

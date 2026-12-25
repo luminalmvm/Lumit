@@ -56,6 +56,19 @@ extension CutMulticamMenu<W extends StatefulWidget> on CutClipMenu<W> {
       _afterWrite();
     }
 
+    void hearToo(UuidValue angle, bool on) {
+      var result = BridgeCutResult.nothing;
+      asOneUndoStep(Provider.of<LumitState>(context, listen: false).project,
+          () {
+        for (final each in pickedClipIds()) {
+          final done = _cut(
+              () => comp.cutHearAngle(clip: each, angle: angle, on_: on));
+          if (result != BridgeCutResult.done) result = done;
+        }
+      });
+      _afterCut(result);
+    }
+
     final t = ThemeScope.of(context).theme;
     // The number before the name, in the chord's own style. An angle
     // switched off in its comp has none.
@@ -67,7 +80,7 @@ extension CutMulticamMenu<W extends StatefulWidget> on CutClipMenu<W> {
             run();
           },
           child: Row(children: [
-            menuTick(on),
+            MenuTick(on),
             SizedBox(
                 width: 20,
                 child: Text(a.number > 0 ? '${a.number}' : '',
@@ -97,16 +110,13 @@ extension CutMulticamMenu<W extends StatefulWidget> on CutClipMenu<W> {
                 'ctl-menu-add-sound',
                 a,
                 alsoHeard.contains(a.id),
-                () => _afterCut(_cut(() => comp.cutHearAngle(
-                    clip: clip.id,
-                    angle: a.id,
-                    on_: !alsoHeard.contains(a.id))))),
+                () => hearToo(a.id, !alsoHeard.contains(a.id))),
       ]),
-      _cell(close, 'ctl-menu-show-angles', l10n.cutShowAngles,
+      _row(close, 'ctl-menu-show-angles', l10n.cutShowAngles,
           () => ui.showAngles(mc)),
-      _cell(close, 'ctl-menu-open-multicam', l10n.multicamOpen,
+      _row(close, 'ctl-menu-open-multicam', l10n.multicamOpen,
           () => _openAsComposition(ui, comp, layer, clip)),
-      _cell(close, 'ctl-menu-flatten', l10n.cutFlatten, () {
+      _row(close, 'ctl-menu-flatten', l10n.cutFlatten, () {
         ui.multicam.flatten(pickedClipIds());
         _afterWrite();
       }),
@@ -132,7 +142,7 @@ extension CutMulticamMenu<W extends StatefulWidget> on CutClipMenu<W> {
     return [
       _flyout(close, 'ctl-head-sync-angle', l10n.multicamSyncToAngle, [
         for (final a in others)
-          _cell(close, 'ctl-head-sync-angle-${a.id}', a.name,
+          _row(close, 'ctl-head-sync-angle-${a.id}', a.name,
               () => ui.multicam.syncAngle(comp, layer, a.id)),
       ]),
     ];

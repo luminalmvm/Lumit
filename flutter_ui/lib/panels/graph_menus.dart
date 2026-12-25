@@ -5,13 +5,12 @@
 part of 'graph_editor_frb.dart';
 
 /// One row: shuts the menu, then runs. [action] is the keymap's, for its chord.
-/// Every row keeps the tick column, so the names in a menu share one edge.
 Widget _tickRow(
   void Function(Object?) close,
   String label,
   VoidCallback? run, {
   String? action,
-  bool ticked = false,
+  bool? ticked,
   String? keyName,
 }) =>
     MenuRow(
@@ -79,6 +78,8 @@ extension _GraphMenus on GraphEditorFrbState {
         onSpeed: () => _openKeySpeed(channel, index, side: side),
         onCopy: widget.onCopyKeys,
         onPaste: widget.onPasteKeys,
+        onFlip: _canFlip ? flipValues : null,
+        reverseAbout: pivotFrame,
         onDelete: _deleteSelection,
       ),
     );
@@ -154,7 +155,7 @@ extension _GraphMenus on GraphEditorFrbState {
   /// Which span of [channel] [local] stands over: the key it starts at, or
   /// null off either end.
   int? _spanAt(GraphChannel channel, Offset local) {
-    final at = _secondsOfX(local.dx);
+    final at = _secondsOfX(channel, local.dx);
     final keys = channel.keys;
     final i = keys.lastIndexWhere((k) => rationalSeconds(k.time) <= at);
     return i < 0 || i + 1 >= keys.length ? null : i;
@@ -205,8 +206,7 @@ extension _GraphMenus on GraphEditorFrbState {
           ...dynamicEaseMenuRows(
               keyPrefix: 'graph-curve-menu',
               close: () => close(null),
-              onPick: (side) => shape(BridgeSideInterp.dynamic_(side)),
-              ticked: false),
+              onPick: (side) => shape(BridgeSideInterp.dynamic_(side))),
         const MenuDivider(),
         ..._curveListRows(close, channel),
       ],
@@ -443,7 +443,6 @@ extension _GraphMenus on GraphEditorFrbState {
       for (final c in _channels)
         for (var i = 0; i < c.keys.length; i++) '${c.id}#$i',
     };
-    final frame = ui.playheadFrame.value;
     final retimed = widget.lens == GraphLens.speed
         ? retimeTargets(ui)
         : const <BridgeLayerEntry>[];
@@ -456,7 +455,7 @@ extension _GraphMenus on GraphEditorFrbState {
           _tickRow(
               close,
               l10n.retimeFreeze,
-              retimed.any((e) => canFreezeAt(e, frame))
+              retimed.any((e) => canFreezeAt(e, ui.frameOn(e.layer)))
                   ? () => freezeAtPlayhead(context, retimed)
                   : null,
               action: 'layer.retime.hold',
@@ -464,8 +463,7 @@ extension _GraphMenus on GraphEditorFrbState {
           _tickRow(
               close,
               l10n.retimeRamp,
-              retimed.any(
-                      (e) => frame >= e.info.inFrame && frame < e.info.outFrame)
+              retimed.any((e) => ui.covers(e))
                   ? () => askToRamp(context, retimed, const [], global)
                   : null,
               action: 'layer.retime.ramp',

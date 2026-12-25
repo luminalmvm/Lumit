@@ -264,20 +264,61 @@ impl Scan {
             }
             if left < right {
                 let span = &mut bytes[left..right];
-                let mut inside = 0.0f32;
-                for ((out, c), r) in span
-                    .iter_mut()
-                    .zip(&mut row_cov[left..right])
-                    .zip(&mut run[left..right])
-                {
-                    inside += *r;
-                    *r = 0.0;
-                    *out = ((*c + inside).clamp(0.0, 1.0) * 255.0).round() as u8;
-                    *c = 0.0;
-                }
+                settle(span, &mut row_cov[left..right], &mut run[left..right]);
                 run[right] = 0.0;
                 paint(row as usize, left, span);
             }
+        }
+    }
+}
+
+fn settle(bytes: &mut [u8], cover: &mut [f32], run: &mut [f32]) {
+    const AT_ONCE: usize = 16;
+    let shown = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let mut inside = 0.0f32;
+    let parts = cover.chunks_mut(AT_ONCE).zip(run.chunks_mut(AT_ONCE));
+    for (bytes, (cover, run)) in bytes.chunks_mut(AT_ONCE).zip(parts) {
+        let bits = |all: &[f32]| all.iter().fold(0, |any, v| any | v.to_bits());
+        if bits(cover) | bits(run) == 0 {
+            bytes.fill(shown(inside));
+            continue;
+        }
+        for ((out, c), r) in bytes.iter_mut().zip(&mut *cover).zip(&mut *run) {
+            inside += *r;
+            *out = shown(*c + inside);
+        }
+        cover.fill(0.0);
+        run.fill(0.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_row_settles_as_it_does_a_pixel_at_a_time() {
+        for (from, to) in [(0, 1), (3, 90), (15, 17), (16, 48), (31, 100), (40, 99)] {
+            let (mut cover, mut run) = (vec![0.0f32; 100], vec![0.0f32; 100]);
+            for step in 0..16 {
+                let (a, b) = (from + step % 3, to - step % 2);
+                cover[a.min(99)] += 0.03;
+                if b > a + 1 {
+                    run[a + 1] += 1.0 / 16.0;
+                    run[b - 1] -= 1.0 / 16.0;
+                }
+            }
+            let mut inside = 0.0f32;
+            let each: Vec<u8> = cover
+                .iter()
+                .zip(&run)
+                .map(|(c, r)| {
+                    inside += r;
+                    ((c + inside).clamp(0.0, 1.0) * 255.0).round() as u8
+                })
+                .collect();
+            let mut bytes = vec![7; 100];
+            super::settle(&mut bytes, &mut cover, &mut run);
+            assert_eq!(bytes, each, "{from} to {to}");
+            assert!(cover.iter().chain(&run).all(|v| *v == 0.0), "left clean");
         }
     }
 }

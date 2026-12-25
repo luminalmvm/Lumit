@@ -46,6 +46,7 @@ import 'package:lumit_flutter/src/rust/api/cut/selection.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart' show FootageReference;
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
@@ -424,10 +425,12 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       }
       final span = entry.info.span;
       final startOffset = rationalSeconds(span.startOffset);
+      final (from, to) =
+          ownWindowOf(entry.layer, viewStart * fps, viewEnd * fps);
       // The layer's own source clock: comp time less where its source starts.
       final request = WaveformRequest.forView(
-        startSeconds: viewStart - startOffset,
-        endSeconds: viewEnd - startOffset,
+        startSeconds: from / fps - startOffset,
+        endSeconds: to / fps - startOffset,
         pixels: _laneViewport,
       );
       if (request == null) continue;
@@ -890,7 +893,22 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
           );
         },
         onShift: (g, delta) {
-          comp.shiftGroup(group: g.id, delta: delta);
+          try {
+            if (anyClocks(comp)) {
+              slideShown(
+                  comp,
+                  [
+                    for (final e in ui.model.layers)
+                      if (g.members.contains(e.layer.internallayerId)) e,
+                  ],
+                  ui.model.fps,
+                  delta);
+            } else {
+              comp.shiftGroup(group: g.id, delta: delta);
+            }
+          } catch (_) {
+            context.read<LumitState>().postNotice(l10n.layerIsLocked);
+          }
           ui.model.refresh();
         },
       );
@@ -1873,6 +1891,48 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     onChanged();
   }
 
+  bool _moveOrTrimShown(LumitUiState ui, CompositionReference comp,
+      BridgeLayerEntry entry, BarGrab grab, int frame,
+      {required bool atIn}) {
+    final clock = clockOf(entry.layer);
+    if (clock == null) return false;
+    final span = entry.info.span;
+    final fps = ui.model.fps;
+    final (ownIn, ownOut) = ownSpan(entry, fps);
+    final here = clock.ownAt(frame.toDouble());
+    final next = clock.ownAt(frame + 1);
+    final atEnd = next < here;
+    final on = ClockedComp(comp, clock, entry.layer);
+    final edge = atIn != atEnd ? frame : frame + 1;
+    var to = on.timeOfFrame(frame: edge);
+    if (grab != BarGrab.move) {
+      final bounds = _barBounds['${entry.layer.internallayerId}'];
+      final least = bounds?.minIn;
+      final most = bounds?.maxOut;
+      var own = clock.ownAt(edge.toDouble());
+      if (atIn && least != null && own < min(least, ownIn)) {
+        to = on.timeOfOwn(own = min(least.toDouble(), ownIn));
+      } else if (!atIn && most != null && own > max(most, ownOut)) {
+        to = on.timeOfOwn(own = max(most.toDouble(), ownOut));
+      }
+      if (atIn ? own >= ownOut : own <= ownIn) return false;
+    }
+    if (rationalSeconds(to) ==
+        rationalSeconds(atIn ? span.inPoint : span.outPoint)) {
+      return false;
+    }
+    entry.layer.setSpan(
+      span: grab == BarGrab.move
+          ? spanMoved(span, from: atIn ? span.inPoint : span.outPoint, to: to)
+          : BridgeSpan(
+              inPoint: atIn ? to : span.inPoint,
+              outPoint: atIn ? span.outPoint : to,
+              startOffset: span.startOffset,
+            ),
+    );
+    return true;
+  }
+
   /// `Ctrl+Shift+D`: cut every selected layer at the playhead (docs/07 §4.4).
   ///
   /// A command, not a tool — it does not care which tool is armed, and it cuts
@@ -1910,6 +1970,12 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         continue;
       }
       final span = entry.info.span;
+      if (clockOf(entry.layer) != null) {
+        if (_moveOrTrimShown(ui, comp, entry, grab, frame, atIn: atIn)) {
+          changed = true;
+        }
+        continue;
+      }
       final inFrame = entry.info.inFrame;
       final outFrame = entry.info.outFrame;
       final delta = clampBarDelta(
@@ -2170,19 +2236,20 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// build, so it reads the selection of the moment the hand closed.
   SelectionMove _selectionMove(LumitUiState ui) {
     final picked = ui.selectedLayerIds;
-    final ids = <UuidValue>[];
+    final moving = <BridgeLayerEntry>[];
     final ins = <int>[];
     int? minIn;
     for (final entry in ui.model.layers) {
       if (!picked.contains(entry.layer.internallayerId)) continue;
       if (entry.info.switches.locked) continue;
-      ids.add(entry.layer.internallayerId);
-      final inFrame = entry.info.inFrame.toInt();
+      moving.add(entry);
+      final inFrame = shownEnds(entry, ui.model.fps).$1.round();
       ins.add(inFrame);
       if (minIn == null || inFrame < minIn) minIn = inFrame;
     }
-    return SelectionMove(ids, ins, max(minIn ?? 0, 0),
-        staggerOrder: inStaggerOrder(ids, ui.workspace.staggerOrder,
+    return SelectionMove(moving, ins, max(minIn ?? 0, 0),
+        staggerOrder: inStaggerOrder(
+            [for (final e in moving) e.layer.internallayerId], ui.workspace.staggerOrder,
             clicked: ui.selectionInClickOrder, layerOf: (id) => id));
   }
 
@@ -3276,11 +3343,30 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       context: context,
       position: position,
       count: _selectedKeyCount,
-      onOpenGraph: () => _setMode(TimelineMode.graph),
+      onOpenGraph: _openKeysInGraph,
       onApply: _applyEaseRequest,
       onCopyEase: _copyEase,
       onPasteEase: _pasteEase,
     );
+  }
+
+  void _openKeysInGraph() {
+    if (_graph) return;
+    final paths = {
+      for (final id in _laneKeySelection)
+        if (id.lastIndexOf('#') case final hash when hash > 0)
+          id.substring(0, hash),
+    };
+    final picked = _actionKeySelection(
+        _channelsFor(context.read<LumitUiState>(), [...paths]));
+    _selectedProperties
+      ..clear()
+      ..addAll(paths);
+    _graphKeySelection
+      ..clear()
+      ..addAll(picked);
+    _publishPropertySelection();
+    _setMode(TimelineMode.graph);
   }
 
   void _copyEase() {
@@ -3483,7 +3569,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
           next = KeyEaseClaim(
             channelId: channelId,
             index: index,
-            frame: keyHeldFrame(channel.keys[index], ui.model.fps),
+            frame: channel.heldFrameOf(channel.keys[index], ui.model.fps),
             unit: graphChannelUnit(channel),
             ease: keyEaseOf(channel.keys, index),
             apply: _applyKeyEase,
@@ -3745,6 +3831,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
           fps: ui.model.fps,
           fpsNum: fpsNum,
           fpsDen: fpsDen,
+          about: _graphPane.currentState?.pivotFrame,
         );
       });
       ui.model.refresh();
@@ -3762,6 +3849,10 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
 
     if (!_graph) return false;
 
+    if (action == 'graph.flip') {
+      _graphPane.currentState?.flipValues();
+      return true;
+    }
     if (action == 'graph.fit') {
       _fitGraph();
       return true;
@@ -5612,6 +5703,10 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                                 onSelect: (box, _) =>
                                     _boxSelect(ui, rows, box.top, box.bottom),
                                 onEnd: () => _keepBoxed(ui),
+                                onCancel: () {
+                                  _boxing = null;
+                                  _publishRowSelection();
+                                },
                                 child: GestureDetector(
                                 key: const ValueKey('tl-outline-ground'),
                                 behavior: HitTestBehavior.translucent,

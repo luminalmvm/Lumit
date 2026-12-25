@@ -348,6 +348,9 @@ fn open(src: &MediaSource, sized: bool) -> Result<AVFormatContextInput, MediaErr
         Some(size) => open_sized(&cpath, std::ptr::null(), None, size),
         None => {
             let mut input = AVFormatContextInput::open(&cpath)?;
+            if input.nb_streams == 0 {
+                return Err(MediaError::NoStreams);
+            }
             crate::undated::fill_in(&mut input);
             Ok(input)
         }
@@ -391,9 +394,18 @@ pub(crate) fn open_sized(
                 .ok_or(rsmpeg::error::RsmpegError::FindStreamInfoError(found).into());
         }
         for n in 0..(*c).nb_streams as usize {
-            let par = (**(*c).streams.add(n)).codecpar;
+            let stream = *(*c).streams.add(n);
+            let par = (*stream).codecpar;
             if !par.is_null() && (*par).codec_type == ffi::AVMEDIA_TYPE_VIDEO {
                 ((*par).width, (*par).height) = (width, height);
+                if (*stream).duration > 0 {
+                    let whole = ffi::AVRational {
+                        num: 1,
+                        den: ffi::AV_TIME_BASE as i32,
+                    };
+                    (*c).duration =
+                        ffi::av_rescale_q((*stream).duration, (*stream).time_base, whole);
+                }
             }
         }
         Ok(input)

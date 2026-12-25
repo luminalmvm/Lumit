@@ -1,12 +1,10 @@
 
 import 'dart:async' show Timer, unawaited;
 import 'dart:math' show max, min;
-import 'dart:ui' show ViewFocusEvent, ViewFocusState;
+import 'dart:ui' show FlutterView, ViewFocusEvent, ViewFocusState;
 
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, kIsWeb, mergeSort;
-import 'package:flutter/gestures.dart'
-    show GestureBinding, PointerScrollEvent, PointerSignalEvent;
 import 'package:flutter/rendering.dart' show RenderOffstage;
 import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:flutter/widgets.dart';
@@ -24,6 +22,7 @@ import '../theme/style_sheet.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
+import '../widgets/tab_wheel.dart';
 import '../widgets/ui_scale.dart';
 import 'pop_out.dart';
 import 'window_frame.dart'
@@ -224,6 +223,8 @@ class DockWidget extends StatefulWidget {
   @override
   State<DockWidget> createState() => _DockWidgetState();
 }
+
+PaneId? pointedPane;
 
 /// What the keyboard asks of the dock, which is the one thing that knows
 /// how big each panel is and where each window stands. Each answers whether
@@ -447,7 +448,11 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
     for (final id in _hosts.keys.where((id) => !wanted.contains(id)).toList()) {
       final host = _hosts.remove(id)!..dispose();
       dismissModalsIn(host.overlay.currentState);
-      WidgetsBinding.instance.addPostFrameCallback((_) => host.window.close());
+      final popup = lumitPopupView == host.window.viewId;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (popup) closeLumitPopups();
+        host.window.close();
+      });
     }
     // A window's title names its panels, which move in and out of it. Set
     // after the frame: the window tells its listeners, which build.
@@ -671,6 +676,8 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
   @override
   void didChangeViewFocus(ViewFocusEvent event) {
     if (event.state != ViewFocusState.focused) return;
+    final popup = lumitPopupView;
+    if (popup != null && popup != event.viewId) closeLumitPopups();
     if (event.viewId == _mainView) {
       _focusWindow(0);
       return;
@@ -799,14 +806,18 @@ class _DockWidgetState extends State<DockWidget> with WidgetsBindingObserver {
   /// the arrangement more than once, comes as another pane of it.
   void _addPanel(Panel panel, {required PaneId beside}) {
     setState(() {
-      final PaneId made;
-      if (panel == Panel.viewer) {
-        made = addPane(widget.root, panel);
-      } else {
-        setPanelVisible(widget.root, panel, true);
-        made = panel.pane();
+      final root = widget.root;
+      var made = panel == Panel.viewer
+          ? (panel: panel, instance: nextInstance(root, panel))
+          : panel.pane();
+      movePanel(root, made, beside, DropPosition.stack, added: true);
+      if (!panesIn(root).contains(made)) {
+        if (panel == Panel.viewer) {
+          made = addPane(root, panel);
+        } else {
+          setPanelVisible(root, panel, true);
+        }
       }
-      movePanel(widget.root, made, beside, DropPosition.stack);
       widget.activePanel.value = made;
     });
     widget.onLayoutChanged();
@@ -1671,6 +1682,8 @@ class _Divider extends StatefulWidget {
   /// comfortable 7 px to grab where the gap is a hairline.
   static double extentFor(double gap) => gap < 7.0 ? 7.0 : gap;
 
+  static const double cornerReach = 8;
+
   @override
   State<_Divider> createState() => _DividerState();
 }
@@ -1679,7 +1692,82 @@ class _DividerState extends State<_Divider> {
   bool _hover = false;
   bool _dragging = false;
 
+  bool _lit = false;
+  bool _pulled = false;
+
+  static final Set<_DividerState> _mounted = {};
+  List<_DividerState> _corner = const [];
+
+  bool _held = false;
+
   DateTime? _lastTap;
+
+  @override
+  void initState() {
+    super.initState();
+    _mounted.add(this);
+  }
+
+  @override
+  void dispose() {
+    _mounted.remove(this);
+    for (final seam in _corner) {
+      seam._lit = false;
+      seam._pulled = false;
+    }
+    super.dispose();
+  }
+
+  FlutterView? get _view =>
+      context.findAncestorWidgetOfExactType<View>()?.view;
+
+  bool _reaches(Offset global) {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return false;
+    return MatrixUtils.transformRect(
+            box.getTransformTo(null), Offset.zero & box.size)
+        .inflate(_Divider.cornerReach)
+        .contains(global);
+  }
+
+  List<_DividerState> _meeting(Offset global) {
+    final view = _view;
+    final near = [
+      for (final seam in _mounted)
+        if (seam != this && seam._view == view && seam._reaches(global)) seam,
+    ];
+    return near.any((s) => s.widget.horizontal != widget.horizontal)
+        ? near
+        : const [];
+  }
+
+  void _setCorner(List<_DividerState> next) {
+    if (next.length == _corner.length && next.every(_corner.contains)) return;
+    for (final seam in _corner) {
+      if (!next.contains(seam)) seam._mark(lit: false, pulled: false);
+    }
+    for (final seam in next) {
+      seam._mark(lit: true, pulled: false);
+    }
+    setState(() => _corner = next);
+  }
+
+  void _mark({required bool lit, required bool pulled}) {
+    if (!mounted) return;
+    setState(() {
+      _lit = lit;
+      _pulled = pulled;
+    });
+  }
+
+  void _letGo() {
+    _held = false;
+    setState(() => _dragging = false);
+    for (final seam in _corner) {
+      seam._mark(lit: true, pulled: false);
+    }
+    if (!_hover) _setCorner(const []);
+  }
 
   double _extent() {
     final parent = context.findAncestorRenderObjectOfType<RenderBox>()?.size;
@@ -1691,16 +1779,18 @@ class _DividerState extends State<_Divider> {
   Widget build(BuildContext context) {
     final scope = ThemeScope.of(context);
     final t = scope.theme;
+    final hover = _hover || _lit;
+    final dragging = _dragging || _pulled;
     final step =
-        _hover || _dragging ? scope.motion.hoverIn : scope.motion.hoverOut;
+        hover || dragging ? scope.motion.hoverIn : scope.motion.hoverOut;
     // Flush panes (Studio): a seam of ground, brighter on hover and drag.
     // Cards: the room shows between them, a hairline on hover, accent
     // while dragging.
     final sharp = !t.tokens.roomed;
     final idle = t.m.ground;
-    final colour = _dragging
+    final colour = dragging
         ? t.m.drop
-        : _hover
+        : hover
             ? (sharp ? t.textPrimary : t.hairlineStrong)
             : idle;
     // The visible gap keeps the token width; the hit area is padded to a
@@ -1718,11 +1808,19 @@ class _DividerState extends State<_Divider> {
     // The ground goes edge to edge; the hairline stays [gap] wide inside it, so
     // hover and drag still light a hairline rather than the whole band.
     return MouseRegion(
-      cursor: widget.horizontal
-          ? SystemMouseCursors.resizeColumn
-          : SystemMouseCursors.resizeRow,
+      cursor: _corner.isNotEmpty
+          ? (defaultTargetPlatform == TargetPlatform.macOS
+              ? SystemMouseCursors.grab
+              : SystemMouseCursors.allScroll)
+          : widget.horizontal
+              ? SystemMouseCursors.resizeColumn
+              : SystemMouseCursors.resizeRow,
       onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
+      onHover: (e) => _setCorner(_meeting(e.position)),
+      onExit: (_) {
+        setState(() => _hover = false);
+        if (!_held) _setCorner(const []);
+      },
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         // Timed by hand, as a tab's double-click is: a double-tap recogniser
@@ -1750,13 +1848,34 @@ class _DividerState extends State<_Divider> {
             ),
           ),
         ),
-        onPanStart: (_) => setState(() => _dragging = true),
-        onPanEnd: (_) {
-          setState(() => _dragging = false);
-          widget.onDragEnd();
+        onPanDown: (d) {
+          _held = true;
+          _setCorner(_meeting(d.globalPosition));
         },
-        onPanCancel: () => setState(() => _dragging = false),
-        onPanUpdate: (d) => widget.onDrag(d.delta, _extent()),
+        onPanStart: (_) {
+          setState(() => _dragging = true);
+          for (final seam in _corner) {
+            seam._mark(lit: true, pulled: true);
+          }
+        },
+        onPanEnd: (_) {
+          final ends = {
+            widget.onDragEnd,
+            for (final seam in _corner)
+              if (seam.mounted) seam.widget.onDragEnd,
+          };
+          _letGo();
+          for (final end in ends) {
+            end();
+          }
+        },
+        onPanCancel: _letGo,
+        onPanUpdate: (d) {
+          widget.onDrag(d.delta, _extent());
+          for (final seam in _corner) {
+            if (seam.mounted) seam.widget.onDrag(d.delta, seam._extent());
+          }
+        },
         child: Container(
           width: widget.horizontal ? hit : null,
           height: widget.horizontal ? null : hit,
@@ -1893,13 +2012,22 @@ class _TabGroup extends StatelessWidget {
         children: [
           _onTop(
             edge,
-            _TabStrip(
-              tabs: tabs,
-              shown: shown,
-              front: front,
-              drag: drag,
-              onClose: onClose,
-              onChanged: onChanged,
+            TabWheel(
+              count: shown.length,
+              front: () => tabs.active,
+              onFront: (i) {
+                tabs.active = i;
+                activePanel.value = tabs.children[i].id;
+                onChanged();
+              },
+              child: _TabStrip(
+                tabs: tabs,
+                shown: shown,
+                front: front,
+                drag: drag,
+                onClose: onClose,
+                onChanged: onChanged,
+              ),
             ),
           ),
           // Two requirements meet here, each once lost to the other. Panel
@@ -1956,8 +2084,8 @@ double _tabChrome(LumitTheme t) {
 
 /// A tab group's strip. A group narrower than its tabs first takes width from
 /// the tabs behind the fronted one, each name fading where it is cut, down to
-/// its first word and two letters of the next. Past that the strip scrolls:
-/// the wheel moves it, and a mark at its end lists every tab of the group.
+/// its first word and two letters of the next. Past that the strip scrolls to
+/// the fronted tab, and a mark at its end lists every tab of the group.
 /// The whole line, its margins included, takes the group's right-click.
 class _TabStrip extends StatefulWidget {
   final DockTabs tabs;
@@ -1998,16 +2126,6 @@ class _TabStripState extends State<_TabStrip> {
   void dispose() {
     _scroll.dispose();
     super.dispose();
-  }
-
-  void _wheel(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent || !_scroll.hasClients) return;
-    final position = _scroll.position;
-    if (position.maxScrollExtent <= 0 || event.scrollDelta.dx != 0) return;
-    GestureBinding.instance.pointerSignalResolver.register(event, (_) {
-      _scroll.jumpTo((position.pixels + event.scrollDelta.dy)
-          .clamp(0.0, position.maxScrollExtent));
-    });
   }
 
   void _front(int i) {
@@ -2206,19 +2324,16 @@ class _TabStripState extends State<_TabStrip> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Flexible(
-                      child: Listener(
-                        onPointerSignal: _wheel,
-                        child: EdgeFade(
-                          // A strip of tabs never stretches at its ends, on
-                          // any system.
-                          child: ScrollConfiguration(
-                            behavior: ScrollConfiguration.of(context)
-                                .copyWith(overscroll: false),
-                            child: SingleChildScrollView(
-                              controller: _scroll,
-                              scrollDirection: Axis.horizontal,
-                              child: strip,
-                            ),
+                      child: EdgeFade(
+                        // A strip of tabs never stretches at its ends, on
+                        // any system.
+                        child: ScrollConfiguration(
+                          behavior: ScrollConfiguration.of(context)
+                              .copyWith(overscroll: false),
+                          child: SingleChildScrollView(
+                            controller: _scroll,
+                            scrollDirection: Axis.horizontal,
+                            child: strip,
                           ),
                         ),
                       ),
@@ -2621,7 +2736,7 @@ void _showPaneMenu(
                 close(null);
                 onClose(pane);
               },
-              child: MenuLabel(l10n.closePanel, ticked: false),
+              child: MenuLabel(l10n.closePanel),
             ),
             if (others.isNotEmpty)
               MenuRow(
@@ -2630,7 +2745,7 @@ void _showPaneMenu(
                   close(null);
                   dock!._closeOthers(pane, group!);
                 },
-                child: MenuLabel(l10n.closeOtherPanels, ticked: false),
+                child: MenuLabel(l10n.closeOtherPanels),
               ),
             if (maximised != null)
               MenuRow(
@@ -2658,7 +2773,7 @@ void _showPaneMenu(
                   dock!._float(pane);
                 },
                 child: MenuLabel(l10n.panelToNewWindow,
-                    action: 'panel.float', ticked: false),
+                    action: 'panel.float'),
               ),
               if (groupFloats)
                 MenuRow(
@@ -2667,7 +2782,7 @@ void _showPaneMenu(
                     close(null);
                     dock!._float(pane, group: true);
                   },
-                  child: MenuLabel(l10n.groupToNewWindow, ticked: false),
+                  child: MenuLabel(l10n.groupToNewWindow),
                 ),
               if (floating != null)
                 MenuRow(
@@ -2677,7 +2792,7 @@ void _showPaneMenu(
                     dock!._dockPane(pane);
                   },
                   child: MenuLabel(l10n.panelToMainWindow,
-                      action: 'panel.dock', ticked: false),
+                      action: 'panel.dock'),
                 ),
               if (floating != null)
                 MenuRow(
@@ -2696,7 +2811,7 @@ void _showPaneMenu(
                 key: const ValueKey('tab-menu-add'),
                 closeParent: () => close(null),
                 submenu: (dismiss) => _addPanelMenu(dock, pane, dismiss),
-                child: MenuLabel(l10n.addPanel, ticked: false),
+                child: MenuLabel(l10n.addPanel),
               ),
             ],
             if (group != null) ...[
@@ -2739,7 +2854,7 @@ void _showPaneMenu(
                   close(null);
                   ui.resetLayout();
                 },
-                child: MenuLabel(l10n.menuResetWorkspace, ticked: false),
+                child: MenuLabel(l10n.menuResetWorkspace),
               ),
             ],
           ],
@@ -3137,6 +3252,7 @@ class _PaneChrome extends StatelessWidget {
         // Any press claims focus for this panel, before the content handles
         // the event (the egui edge follows the last click the same way).
         onPointerDown: (_) => activePanel.value = pane,
+        onPointerHover: (_) => pointedPane = pane,
         child: GestureDetector(
           behavior: HitTestBehavior.translucent,
           child: frosted(

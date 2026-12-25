@@ -1,3 +1,4 @@
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 
@@ -30,10 +31,24 @@ bool get composingInField {
   return composing != null && composing.isValid && !composing.isCollapsed;
 }
 
-KeyEventResult leaveToInputMethod(KeyEvent event) =>
-    event is! KeyUpEvent && composingInField
-        ? KeyEventResult.skipRemainingHandlers
-        : KeyEventResult.ignored;
+KeyEventResult leaveToInputMethod(KeyEvent event) {
+  if (event is KeyUpEvent || !composingInField) return KeyEventResult.ignored;
+  _keepFromFocusTree(FocusManager.instance.primaryFocus!);
+  return KeyEventResult.skipRemainingHandlers;
+}
+
+FocusNode? _keptFromTree;
+
+void _keepFromFocusTree(FocusNode field) {
+  if (_keptFromTree == field) return;
+  final own = field.onKeyEvent;
+  _keptFromTree = field;
+  field.onKeyEvent = (_, __) => KeyEventResult.skipRemainingHandlers;
+  scheduleMicrotask(() {
+    field.onKeyEvent = own;
+    _keptFromTree = null;
+  });
+}
 
 /// Cut, Copy, Paste and Select all for [field], in Lumit's own menu at [at].
 ///
@@ -356,12 +371,12 @@ class _HouseTextFieldState extends State<HouseTextField>
     setState(() {
       suggestions = widget.autofill!.getSuggestions(
           widget.controller.text, widget.controller.selection.baseOffset);
+      if ((highlightedSuggestion ?? 0) >= suggestions.length) {
+        highlightedSuggestion = null;
+      }
     });
 
     if (suggestions.isEmpty) {
-      setState(() {
-        highlightedSuggestion = null;
-      });
       hideOverlay();
     } else {
       showOverlay();

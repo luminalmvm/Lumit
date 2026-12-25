@@ -41,6 +41,7 @@ pub(crate) fn format_caps(codec: &str) -> BridgeFormatCaps {
         audio_bit_rate: caps.audio
             && format.audio_codec(lumit_render::export::format::AudioDepth::Sixteen)
                 == lumit_media::encode::audio_codec::AudioCodec::Aac,
+        audio_rates: caps.audio_rates.to_vec(),
         audio_depths: caps.audio_depths.iter().map(|d| d.bits()).collect(),
         metadata: caps.metadata && !web,
         colour_spaces: caps

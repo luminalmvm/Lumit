@@ -1,4 +1,5 @@
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/theme/theme.dart';
@@ -8,11 +9,11 @@ import 'package:lumit_flutter/widgets/twirl_sweep.dart';
 
 void main() {
   late List<bool> open;
-  late int boxes;
+  late int boxes, picks, dropped, ended;
 
   Future<void> mount(WidgetTester tester, List<bool> from) async {
     open = [...from];
-    boxes = 0;
+    boxes = picks = dropped = ended = 0;
     final scroll = ScrollController();
     addTearDown(scroll.dispose);
     await tester.pumpWidget(Directionality(
@@ -31,7 +32,7 @@ void main() {
                       child: StatefulBuilder(
                         builder: (context, setState) => RowMarquee(
                           scroll: scroll,
-                          onStart: (_) => boxes++,
+                          onStart: (_) => boxes++, onCancel: () {},
                           onSelect: (_, __) {},
                           child: ListView(
                             controller: scroll,
@@ -105,5 +106,22 @@ void main() {
     await tester.tap(find.byKey(const ValueKey(1)));
     await tester.pumpAndSettle();
     expect(open, [false, true]);
+  });
+
+  testWidgets('Escape drops a selection box and the rest of its drag',
+      (tester) async {
+    await mount(tester, [false]);
+    final mouse = await tester.startGesture(const Offset(200, 200),
+        kind: PointerDeviceKind.mouse);
+    await mouse.moveBy(const Offset(0, -40));
+    await mouse.moveBy(const Offset(0, -140));
+    await tester.pump();
+    expect((boxes, picks > 0, dropped), (1, true, 0));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    picks = 0;
+    await mouse.moveBy(const Offset(20, 20));
+    await mouse.up();
+    await tester.pumpAndSettle();
+    expect((boxes, picks, dropped, ended), (1, 0, 1, 0));
   });
 }

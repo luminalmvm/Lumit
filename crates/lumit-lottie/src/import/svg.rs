@@ -1,10 +1,13 @@
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use lumit_core::anim::Property;
 use lumit_core::edits::base_layer;
 use lumit_core::mask::Mask;
+use lumit_core::model::blending::CompBlending;
 use lumit_core::model::{
     BlendMode, Composition, Folder, Layer, LayerKind, LinearColour, MotionBlur, ProjectItem,
     TransformGroup,
@@ -41,24 +44,63 @@ pub fn import(bytes: &[u8], source: &Path) -> Result<Imported, LottieError> {
 }
 
 pub fn import_as(bytes: &[u8], source: &Path, layers: SvgLayers) -> Result<Imported, LottieError> {
+    build(bytes, source, layers, None, &mut |_| true)
+}
+
+pub(super) struct Drawing {
+    pub text: String,
+    pub left_out: Vec<String>,
+    pub approximated: Vec<String>,
+}
+
+pub(super) fn import_drawing(
+    drawing: &Drawing,
+    source: &Path,
+    layers: SvgLayers,
+    carry_on: &mut dyn FnMut(f64) -> bool,
+) -> Result<Imported, LottieError> {
+    build(
+        drawing.text.as_bytes(),
+        source,
+        layers,
+        Some(drawing),
+        carry_on,
+    )
+}
+
+fn build(
+    bytes: &[u8],
+    source: &Path,
+    layers: SvgLayers,
+    drawing: Option<&Drawing>,
+    carry_on: &mut dyn FnMut(f64) -> bool,
+) -> Result<Imported, LottieError> {
     let mut budget = Budget::new(LIMITS);
     budget.take_bytes(u64::try_from(bytes.len()).map_err(|_| IngressError::Overflow)?)?;
 
     let beside = source.parent().map(Path::to_path_buf).unwrap_or_default();
+    let lost = Arc::new(AtomicBool::new(false));
     let options = usvg::Options {
         resources_dir: Some(beside.clone()),
         max_depth: LIMITS.depth,
-        image_href_resolver: pictures(beside.clone()),
+        image_href_resolver: pictures(beside.clone(), Arc::clone(&lost)),
         ..usvg::Options::default()
     };
     let text = std::str::from_utf8(bytes).map_err(|_| LottieError::NotSvg)?;
-    let xml = roxmltree::ParsingOptions {
-        allow_dtd: true,
-        nodes_limit: u32::try_from(LIMITS.items).unwrap_or(u32::MAX),
-        ..roxmltree::ParsingOptions::default()
+    let parse = |text| {
+        let xml = roxmltree::ParsingOptions {
+            allow_dtd: true,
+            nodes_limit: u32::try_from(LIMITS.items).unwrap_or(u32::MAX),
+            ..roxmltree::ParsingOptions::default()
+        };
+        roxmltree::Document::parse_with_options(text, xml).map_err(|_| LottieError::NotSvg)
     };
-    let doc =
-        roxmltree::Document::parse_with_options(text, xml).map_err(|_| LottieError::NotSvg)?;
+    let first = parse(text)?;
+    let (named, lengths) = path_lengths(&first);
+    let doc = match &named {
+        Some(named) => parse(named)?,
+        None => first,
+    };
     take_reuses(&doc, &mut budget)?;
     let tree = usvg::Tree::from_xmltree(&doc, &options).map_err(|_| LottieError::NotSvg)?;
     let labels = Labels::of(&doc);
@@ -81,6 +123,7 @@ pub fn import_as(bytes: &[u8], source: &Path, layers: SvgLayers) -> Result<Impor
         files: Vec::new(),
         folder: beside.join(format!("{stem} images")),
         labels,
+        lengths,
         comp: ItemPath::item(&stem),
         length: settings.duration.0,
         layers: 0,
@@ -88,7 +131,25 @@ pub fn import_as(bytes: &[u8], source: &Path, layers: SvgLayers) -> Result<Impor
         layers_per: layers,
         apart: None,
         part: String::new(),
+        done: 0.0,
+        carry_on,
     };
+    cx.go_on()?;
+
+    if lost.load(Ordering::Relaxed) {
+        let place = cx.comp.clone();
+        cx.left_out(&place, "Picture");
+    }
+
+    if let Some(drawing) = drawing {
+        let place = cx.comp.clone();
+        for name in &drawing.left_out {
+            cx.left_out(&place, name);
+        }
+        for name in &drawing.approximated {
+            cx.approximated(&place, name);
+        }
+    }
 
     for text in &cx.labels.texts.clone() {
         let place = cx.comp.layer(text);
@@ -103,7 +164,7 @@ pub fn import_as(bytes: &[u8], source: &Path, layers: SvgLayers) -> Result<Impor
 
     let mut parts: &[usvg::Node] = tree.root().children();
     while let [usvg::Node::Group(only)] = parts {
-        if !plain(only) {
+        if drawing.is_some() || !plain(only) {
             break;
         }
         parts = only.children();
@@ -111,6 +172,7 @@ pub fn import_as(bytes: &[u8], source: &Path, layers: SvgLayers) -> Result<Impor
 
     let mut bottom_first = Vec::new();
     for (n, node) in parts.iter().enumerate() {
+        cx.done = n as f64 / parts.len() as f64;
         part(&mut cx, node, n, &mut bottom_first)?;
     }
     let built: Vec<Layer> = bottom_first.into_iter().rev().collect();
@@ -123,7 +185,7 @@ pub fn import_as(bytes: &[u8], source: &Path, layers: SvgLayers) -> Result<Impor
         master_automation: Default::default(),
         loudness_target: None,
         lighting: Default::default(),
-        blending: Default::default(),
+        blending: CompBlending::Display,
         sound_mix: false,
         groups: Vec::new(),
         beat_grid: None,
@@ -175,6 +237,40 @@ fn take_reuses(doc: &roxmltree::Document<'_>, budget: &mut Budget) -> Result<(),
         }
     }
     Ok(())
+}
+
+const MEASURED: &str = "lumit-path-length-";
+
+fn path_lengths(doc: &roxmltree::Document<'_>) -> (Option<String>, HashMap<String, f64>) {
+    let text = doc.input_text();
+    let (mut out, mut done, mut lengths) = (String::new(), 0, HashMap::new());
+    for node in doc.descendants() {
+        let length = node
+            .attribute("pathLength")
+            .and_then(|v| v.trim().parse().ok());
+        let Some(length) = length.filter(|l: &f64| l.is_finite() && *l > 0.0) else {
+            continue;
+        };
+        if let Some(id) = node.attribute("id").filter(|id| !id.is_empty()) {
+            lengths.insert(id.to_owned(), length);
+            continue;
+        }
+        let start = node.range().start;
+        let tag = text.get(start..).unwrap_or_default();
+        let Some(end) = tag.find(|c: char| c.is_whitespace() || c == '/' || c == '>') else {
+            continue;
+        };
+        if node.attribute("id").is_some() || start < done {
+            continue;
+        }
+        let id = format!("{MEASURED}{}", lengths.len());
+        out.push_str(text.get(done..start + end).unwrap_or_default());
+        out.push_str(&format!(" id=\"{id}\""));
+        done = start + end;
+        lengths.insert(id, length);
+    }
+    out.push_str(text.get(done..).unwrap_or_default());
+    ((done > 0).then_some(out), lengths)
 }
 
 fn used<'a, 'i>(
@@ -276,7 +372,7 @@ fn in_defs(node: roxmltree::Node<'_, '_>) -> bool {
     })
 }
 
-struct Sx {
+struct Sx<'a> {
     budget: Budget,
     report: Vec<ReportRow>,
     once: BTreeSet<(String, String)>,
@@ -284,6 +380,7 @@ struct Sx {
     files: Vec<(PathBuf, Vec<u8>)>,
     folder: PathBuf,
     labels: Labels,
+    lengths: HashMap<String, f64>,
     comp: ItemPath,
     length: Rational,
     layers: u32,
@@ -291,9 +388,19 @@ struct Sx {
     layers_per: SvgLayers,
     apart: Option<Vec<(String, Vec<ShapeEntry>)>>,
     part: String,
+    done: f64,
+    carry_on: &'a mut dyn FnMut(f64) -> bool,
 }
 
-impl Sx {
+impl Sx<'_> {
+    fn go_on(&mut self) -> Result<(), LottieError> {
+        if (self.carry_on)(self.done) {
+            Ok(())
+        } else {
+            Err(LottieError::Cancelled)
+        }
+    }
+
     fn row(&mut self, path: ItemPath, outcome: Outcome, reason: Reason) {
         self.report.push(ReportRow {
             path,
@@ -330,7 +437,7 @@ impl Sx {
         if let Some(label) = self.labels.by_id.get(id) {
             return label.clone();
         }
-        if id.is_empty() {
+        if id.is_empty() || id.starts_with(MEASURED) {
             fallback
         } else {
             id.to_owned()
@@ -338,11 +445,19 @@ impl Sx {
     }
 }
 
+fn id_of(group: &usvg::Group) -> &str {
+    match (group.id(), group.children()) {
+        ("", [only]) => only.id(),
+        (id, _) => id,
+    }
+}
+
 fn part(cx: &mut Sx, node: &usvg::Node, n: usize, out: &mut Vec<Layer>) -> Result<(), LottieError> {
+    cx.go_on()?;
     cx.budget.take_items(1)?;
     match node {
         usvg::Node::Group(g) => {
-            let name = cx.name(g.id(), format!("Group {}", n + 1));
+            let name = cx.name(id_of(g), format!("Group {}", n + 1));
             let place = cx.comp.layer(&name);
             if !g.filters().is_empty() {
                 cx.left_out(&place, "Filter");
@@ -447,6 +562,7 @@ fn walk(
     pictures: &mut Vec<Picture>,
 ) -> Result<(), LottieError> {
     for (n, node) in g.children().iter().enumerate() {
+        cx.go_on()?;
         cx.budget.take_items(1)?;
         match node {
             usvg::Node::Group(sub) => {
@@ -476,7 +592,7 @@ fn walk(
                 if opacity < 1.0 && inner.len() > 1 {
                     cx.approximated(place, "Group opacity");
                 }
-                let name = cx.name(sub.id(), format!("Group {}", n + 1));
+                let name = cx.name(id_of(sub), format!("Group {}", n + 1));
                 out.push(ShapeEntry::Group(ShapeGroup::new(name, inner)));
             }
             usvg::Node::Path(p) if cx.apart.is_some() => {

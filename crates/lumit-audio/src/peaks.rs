@@ -365,8 +365,10 @@ pub struct PeakPyramid {
     /// in far enough to ask for them.
     samples: OnceLock<Vec<i16>>,
     keeps_samples: bool,
-    source: Option<SoundSource>,
+    pub(crate) source: Option<(SoundSource, ToMono)>,
 }
+
+pub(crate) type ToMono = fn(&[f32]) -> f32;
 
 /// A source being summarised a stretch at a time.
 ///
@@ -602,7 +604,7 @@ pub fn load_or_build(
             .ok()
             .and_then(|bytes| PeakPyramid::from_bytes(&bytes, fp, sample_rate));
         if let Some(mut pyramid) = held {
-            pyramid.source = Some(sound.clone());
+            pyramid.source = Some((sound.clone(), |f| 0.5 * (f[0] + f[1])));
             return Some(pyramid);
         }
     }
@@ -621,7 +623,7 @@ pub fn load_or_build(
     if pyramid.is_empty() {
         return None;
     }
-    pyramid.source = Some(sound.clone());
+    pyramid.source = Some((sound.clone(), |f| 0.5 * (f[0] + f[1])));
     if let (Some(dir), Some(fp)) = (cache_dir, &fingerprint) {
         // Best-effort: a cache that cannot be written costs the next run the
         // decode again, never this one its answer.
@@ -768,7 +770,7 @@ impl PeakPyramid {
     /// right in on, and never for the rest.
     fn samples(&self) -> &[i16] {
         self.samples.get_or_init(|| {
-            let (true, Some(sound)) = (self.keeps_samples, &self.source) else {
+            let (true, Some((sound, taken))) = (self.keeps_samples, &self.source) else {
                 return Vec::new();
             };
             let Ok(mut reader) = lumit_media::audio::SoundReader::open(sound, self.sample_rate)
@@ -780,7 +782,7 @@ impl PeakPyramid {
                 if chunk.is_empty() {
                     break;
                 }
-                samples.extend(chunk.chunks_exact(2).map(|f| to_i16(0.5 * (f[0] + f[1]))));
+                samples.extend(chunk.chunks_exact(2).map(|f| to_i16(taken(f))));
             }
             samples
         })

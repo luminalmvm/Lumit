@@ -576,7 +576,7 @@ pub fn roto_source_frame(layer: LayerReference, frame: i64) -> Result<i64, Bridg
         .frame_rate
         .time_of_frame(frame)
         .map_err(|_| BridgeError::InvalidParam)?;
-    let lt = lumit_core::time::layer_time(t_comp.0.to_f64(), item.start_offset.0);
+    let lt = lumit_core::group::retime::shown_at(&comp, &item, t_comp.0.to_f64());
     if let LayerKind::Sequence { clips } = &item.kind {
         let shown = lumit_core::sequence::resolve(clips, lt);
         let Some((_, lumit_core::sequence::ClipSource::Footage(media), at)) = shown else {

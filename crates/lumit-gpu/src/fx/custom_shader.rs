@@ -78,11 +78,13 @@ struct LfxPasses {
 /// seven bindings. Lumit's own limit on passes.
 pub const LFX_PASS_SLOTS: u32 = 8;
 
+/// After the last pass picture (`prologue.wgsl`).
+const SAMPLER_BINDING: u32 = 7 + LFX_PASS_SLOTS;
+
 /// The Custom shader's own bind group layout and its compiled pipelines.
 ///
-/// Seven entries rather than the shared fx five, so it is its own layout exactly
-/// as the LUT's is: the two extra pictures and the user's own uniform have
-/// nowhere to go on the shared one.
+/// Its own rather than the shared fx one, as the LUT's is: the two extra
+/// pictures, the user's own uniform and the sampler have nowhere to go there.
 pub struct CustomShaderPipelines {
     pub(super) layout: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,
@@ -148,7 +150,7 @@ impl CustomShaderPipelines {
             binding,
             visibility: wgpu::ShaderStages::COMPUTE,
             ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
                 view_dimension: wgpu::TextureViewDimension::D2,
                 multisampled: false,
             },
@@ -181,6 +183,12 @@ impl CustomShaderPipelines {
             texture(4),
             texture(5),
             uniform(6),
+            wgpu::BindGroupLayoutEntry {
+                binding: SAMPLER_BINDING,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
         ];
         let layout = ctx
             .device
@@ -583,6 +591,10 @@ impl FxEngine {
         entries.push(wgpu::BindGroupEntry {
             binding: 6,
             resource: user.as_entire_binding(),
+        });
+        entries.push(wgpu::BindGroupEntry {
+            binding: SAMPLER_BINDING,
+            resource: wgpu::BindingResource::Sampler(&self.between_texels),
         });
         let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-custom-shader-bind"),

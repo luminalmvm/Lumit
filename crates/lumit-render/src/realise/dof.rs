@@ -4,6 +4,15 @@ const DOF_REACH: f32 = 512.0;
 
 /// The layer seen from the eye, laid out as `fx_blur.wgsl` says.
 type DofField = [[f32; 4]; 3];
+type SeenPart = ([u32; 4], u32);
+type Lens = (f32, DofField, f32, (u32, u32), Option<SeenPart>);
+
+const SAMPLED: f64 = 8.0;
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static CUTS: std::cell::Cell<(bool, u32)> = const { std::cell::Cell::new((true, 0)) };
+}
 
 /// How much wider the gaussian's reach is than half the circle of confusion.
 /// After Effects blurs with a box that wide either side, and this gaussian is
@@ -128,8 +137,8 @@ pub(crate) fn model_lens(
 /// into the distance softens towards its far end. A parent's scale comes in
 /// through the placement.
 ///
-/// `None` for a sharp layer: no camera, no depth of field, a 2D layer, one
-/// wholly behind the eye or off the frame, or one blurred under half a pixel.
+/// `None` with no depth of field, for a 2D layer, or for one wholly behind the
+/// eye, blurred under half a pixel or off the frame with all of its blur.
 pub(super) fn dof_blur(
     camera: Option<lumit_core::model::CameraPose>,
     l: &crate::draw::CompLayerDraw,
@@ -137,7 +146,7 @@ pub(super) fn dof_blur(
     grow: (f32, f32),
     comp: (u32, u32),
     render_scale: f32,
-) -> Option<(f32, DofField, f32, (u32, u32))> {
+) -> Option<Lens> {
     let cam = camera?;
     let dof = cam.dof?;
     if !l.three_d || draws_own_lens(l) {
@@ -165,15 +174,6 @@ pub(super) fn dof_blur(
         return None;
     }
     if corners.iter().all(|c| c.z > 0.0) {
-        let seen = corners.map(|c| (c.x * zoom / c.z, c.y * zoom / c.z));
-        let off = |f: &dyn Fn((f32, f32)) -> bool| seen.iter().all(|&p| f(p));
-        if off(&|p| p.0 < -cw * 0.5)
-            || off(&|p| p.0 > cw * 0.5)
-            || off(&|p| p.1 < -ch * 0.5)
-            || off(&|p| p.1 > ch * 0.5)
-        {
-            return None;
-        }
         // The widest blur on screen is at the nearest or farthest corner. A
         // layer reaching past the eye is left to the shader, as its nearest
         // part is no corner.
@@ -181,6 +181,15 @@ pub(super) fn dof_blur(
             .iter()
             .map(|c| k * zoom * (c.z - focus).abs() / c.z)
             .fold(0.0, f32::max);
+        let seen = corners.map(|c| (c.x * zoom / c.z, c.y * zoom / c.z));
+        let off = |f: &dyn Fn((f32, f32)) -> bool| seen.iter().all(|&p| f(p));
+        if off(&|p| p.0 < -cw * 0.5 - widest)
+            || off(&|p| p.0 > cw * 0.5 + widest)
+            || off(&|p| p.1 < -ch * 0.5 - widest)
+            || off(&|p| p.1 > ch * 0.5 + widest)
+        {
+            return None;
+        }
         if widest * render_scale < 0.5 {
             return None;
         }
@@ -205,19 +214,59 @@ pub(super) fn dof_blur(
     // The widest blur along each side is at one of its corners in front of
     // the eye, as what is behind it never shows. Never past the widest picture
     // the card takes.
-    let room = |s: glam::Vec3, n: f32| {
-        let widest = corners
+    let widest = |s: glam::Vec3| {
+        corners
             .iter()
             .filter(|c| c.z > 0.0)
             .map(|&c| texels(c, s))
-            .fold(0.0, f32::max);
-        lumit_core::largest_picture::room(widest.min(DOF_REACH * step).ceil() as u32, n as u32)
+            .fold(0.0, f32::max)
+            .min(DOF_REACH * step)
+            .ceil() as u32
     };
+    let room = |s, n: f32| lumit_core::largest_picture::room(widest(s), n as u32);
     let room = (room(x, tw), room(y, th));
     let padded = (tw + 2.0 * room.0 as f32).max(th + 2.0 * room.1 as f32);
     let step = step.min(padded);
     let reach = DOF_REACH.min(padded / step);
     let corner = corner - x * room.0 as f32 - y * room.1 as f32;
+    let seen = if in_front && step <= 1.0 {
+        let half = [cw * 0.5 / zoom, ch * 0.5 / zoom];
+        let side = |f: &dyn Fn(glam::Vec3) -> f32| [corner, x, y].map(|v| f64::from(f(v)));
+        let sides = [
+            side(&|q| half[0] * q.z + q.x),
+            side(&|q| half[0] * q.z - q.x),
+            side(&|q| half[1] * q.z + q.y),
+            side(&|q| half[1] * q.z - q.y),
+        ];
+        let [w, h] = [(tw, room.0), (th, room.1)].map(|(n, r)| f64::from(n) + 2.0 * f64::from(r));
+        crate::build::raster_scale::part_of((w, h), &sides).map(|[x0, y0, x1, y1]| {
+            let low = |v: f64| (v - SAMPLED).max(0.0) as u32;
+            let high = |v: f64, n: f64| (v + SAMPLED).ceil().min(n) as u32;
+            let part @ [left, top, right, bottom] = [low(x0), low(y0), high(x1, w), high(y1, h)];
+            let radius = |(u, v): (u32, u32)| {
+                let c = corner + x * u as f32 + y * v as f32;
+                if c.z > 0.0 {
+                    texels(c, y)
+                } else {
+                    DOF_REACH
+                }
+            };
+            let furthest = [(left, top), (right, top), (left, bottom), (right, bottom)]
+                .map(radius)
+                .into_iter()
+                .fold(0.0, f32::max);
+            (part, furthest.min(DOF_REACH).ceil() as u32)
+        })
+    } else {
+        None
+    };
+    #[cfg(test)]
+    let seen = seen.filter(|([x0, y0, x1, y1], _)| {
+        let (cut, n) = CUTS.get();
+        let part = f64::from(x1 - x0) * f64::from(y1 - y0);
+        CUTS.set((cut, n + u32::from(part * 2.0 < f64::from(tw * th))));
+        cut
+    });
     Some((
         reach,
         [
@@ -227,5 +276,6 @@ pub(super) fn dof_blur(
         ],
         step,
         room,
+        seen,
     ))
 }

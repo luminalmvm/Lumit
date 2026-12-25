@@ -537,16 +537,21 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// keeps all of it.
   bool _pageNamed = false;
 
-  Widget? _wide(String title, Widget child, [SettingState? setting]) {
-    if (!_matches(title)) return null;
-    final row = _keyed(
-        title,
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: settingsRowPadding),
-          child: child,
-        ));
+  Widget _listed(String title, Widget child) {
+    final row = _keyed(title, child);
     if (_keepEveryRow && _saysQuery(title)) _matched.add(row);
     return row;
+  }
+
+  Widget? _wide(LumitTheme t, String title, Widget child,
+      [SettingState? setting]) {
+    if (!_matches(title)) return null;
+    return _listed(
+        title,
+        withSetting(t, _carry(setting, child), Padding(
+          padding: const EdgeInsets.symmetric(horizontal: settingsRowPadding),
+          child: child,
+        )));
   }
 
   Widget? _row(LumitTheme t, String title, Widget control,
@@ -1368,7 +1373,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             // under it is the part that says what was found, and a stale
             // sentence beside a live button would be worse than either alone.
             if (_matches(l10n.settingsThisVersion))
-              ListenableBuilder(
+              _listed(l10n.settingsThisVersion, ListenableBuilder(
                 listenable: ui.updates,
                 builder: (context, _) => settingsRow(
                   t,
@@ -1396,7 +1401,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                     child: Text(ui.updates.menuLabel, style: t.small),
                   )),
                 ),
-              ),
+              )),
           ],
         ),
         (
@@ -1749,7 +1754,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       (
         l10n.settingsGroupTheme,
         [
-          _row(
+          if (ui.workspace.activeCustomTheme == null)
+            _row(
               t,
               l10n.settingsAccent,
               _carry(
@@ -1758,6 +1764,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                       copy: _hex(t.accent)),
                   _accentSwatches(t, ui))),
           _wide(
+            t,
             l10n.settingsColourScheme,
             SchemeGrid(
               key: const ValueKey('settings-scheme'),
@@ -2022,6 +2029,16 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             settings.timelineMinimap = on;
             ui.workspace.settingsChanged();
           }),
+          _flag(t, 'settings-wheel-loops-tabs', l10n.settingsWheelLoopsTabs,
+              value: settings.wheelLoopsTabs, set: (on) {
+            settings.wheelLoopsTabs = on;
+            ui.workspace.settingsChanged();
+          }),
+          _flag(t, 'settings-time-in-frames', l10n.settingsTimeInFrames,
+              value: settings.timeInFrames, set: (on) {
+            settings.timeInFrames = on;
+            ui.workspace.settingsChanged();
+          }),
           _row(
             t,
             l10n.settingsWireStyle,
@@ -2193,6 +2210,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             max: 200,
             decimals: 0,
             resetTo: _shippedNumber('settings-ui-scale'),
+            stageLive: false,
             onChanged: (v) => set(v.toDouble()),
           ),
         ),
@@ -2300,7 +2318,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           ? workspace.colorScheme
           : workspace.activeCustomTheme?.base;
       await File(path).writeAsString(
-          encodeThemeFile(CustomTheme.from(name, ui.theme, base: base)));
+          encodeThemeFile(CustomTheme.from(name, workspace.solidTheme, base: base)));
       if (mounted) setState(() => _themeMessage = l10n.themeExported(name));
     } catch (e) {
       if (mounted) {
@@ -2525,6 +2543,12 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             // Viewer is now reading is not the one the engine was given.
             ui.pushViewerLook();
           }),
+          _flag(t, 'settings-hide-controls-while-playing',
+              l10n.settingsHideControlsWhilePlaying,
+              value: settings.hideControlsWhilePlaying, set: (on) {
+            settings.hideControlsWhilePlaying = on;
+            ui.workspace.settingsChanged();
+          }),
         ],
       ),
       (
@@ -2637,6 +2661,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 decimals: 0,
                 suffix: ' ms',
                 resetTo: _shippedNumber('settings-audio-offset'),
+                stageLive: false,
                 onChanged: (ms) => _setAudioOffset(ui.workspace, ms.round()),
               ),
             )),
@@ -2658,6 +2683,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 decimals: 1,
                 suffix: ' dB',
                 resetTo: _shippedNumber('settings-normalise-target'),
+                stageLive: false,
                 onChanged: (db) => setState(
                     () => ui.workspace.setNormaliseTargetDb(db.toDouble())),
               ),
@@ -2714,6 +2740,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 decimals: 0,
                 suffix: ' ms',
                 resetTo: _shippedNumber('settings-touch-return'),
+                stageLive: false,
                 onChanged: (ms) => _setTouchReturn(ui.workspace, ms.round()),
               ),
             )),
@@ -2885,7 +2912,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               if (mapping.control.kind == BridgeMidiKind.cc) ...[
                 const SizedBox(width: 6),
                 SizedBox(
-                  width: _ddNarrow,
+                  width: 190,
                   height: settingsControlHeight,
                   child: BareDropdown<BridgeMidiEncoding>(
                     value: mapping.encoding,
@@ -2948,6 +2975,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                     speed: 0.1,
                     decimals: 0,
                     resetTo: _shippedNumber('settings-autosave-minutes'),
+                    stageLive: false,
                     onChanged: (minutes) => _setAutosave(workspace,
                         minutes: minutes.round(), keep: workspace.autosaveKeep),
                   ),
@@ -2975,6 +3003,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 speed: 0.1,
                 decimals: 0,
                 resetTo: _shippedNumber('settings-autosave-keep'),
+                stageLive: false,
                 onChanged: (keep) => _setAutosave(workspace,
                     minutes: workspace.autosaveMinutes, keep: keep.round()),
               ),
@@ -3386,7 +3415,11 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           small: true,
           onPressed: () async {
             final folder = await pickFolder();
-            if (folder != null) await service.addFolder(folder);
+            if (folder == null || await service.addFolder(folder)) return;
+            if (!mounted) return;
+            context
+                .read<LumitState>()
+                .postNotice(l10n.settingsExtensionsFolderNotAdded, error: true);
           },
           child: Text(l10n.chooseEllipsis, style: t.small),
         ),
@@ -4839,6 +4872,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 // A megabyte a pixel is far too fine on a 32 GB ceiling.
                 speed: 16,
                 decimals: 0,
+                stageLive: false,
                 onChanged: (mib) => onSet(mib.round() << 20),
               ),
             ),
@@ -5047,7 +5081,11 @@ class _ChordCellState extends State<_ChordCell> {
         ? l10n.keymapPressAShortcut
         : chord.isEmpty
             ? l10n.keymapNotSet
-            : chordLabel(chord);
+            : {
+                chord,
+                ...widget.keymap
+                    .chordsOf(widget.binding.context, widget.binding.action),
+              }.map(chordLabel).join(' · ');
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [

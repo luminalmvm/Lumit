@@ -713,14 +713,19 @@ fn layer_record<R: Read + Seek>(
                     // A drawn copy of a mask that is switched off is off too.
                     let drawn = |m: &&mut Mask| (disabled || shape.is_soft()) && m.rendered;
                     if let Some(mask) = mask.as_mut().filter(drawn) {
-                        mask.disabled = true;
+                        mask.undraw(channels.iter().any(|c| c.id == -3));
                     }
                     outline = (!disabled).then_some(shape);
                 }
             }
-            b"SoCo" | b"lfx2" | b"CgEd" | b"blwh" | b"vibA" => {
+            b"SoCo" | b"lfx2" | b"lfxs" | b"lmfx" | b"CgEd" | b"blwh" | b"vibA" => {
                 // A block that will not read costs the layer its fill, its
                 // styles or its adjustment, never the document.
+                let key = if matches!(&key, b"lfxs" | b"lmfx") {
+                    *b"lfx2"
+                } else {
+                    key
+                };
                 adjustment |= !matches!(&key, b"SoCo" | b"lfx2");
                 if describe(r, key, end, &mut notes).is_err() {
                     notes.truncate(from);

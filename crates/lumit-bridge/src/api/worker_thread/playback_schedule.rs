@@ -556,6 +556,8 @@ pub(super) fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Resul
     }
 
     state.playback = Some(Playback {
+        catching_up: None,
+        held_up: false,
         session,
         comp: req.comp,
         view: req.view,

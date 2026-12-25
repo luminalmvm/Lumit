@@ -3,7 +3,6 @@
 /// Compiling shaders is nearly all of what building an engine costs and no
 /// pipeline waits on another, so an engine starts all of its own first and
 /// collects them as it is put together.
-use crate::pipeline_cache::DevicePipelines as _;
 pub(crate) struct Compiling<T> {
     done: std::sync::mpsc::Receiver<T>,
     compile: std::sync::Arc<dyn Fn() -> T + Send + Sync>,
@@ -55,7 +54,8 @@ impl<T: Send + 'static> Compiling<T> {
     }
 }
 
-pub(crate) fn kernels<const N: usize>(
+use crate::pipeline_cache::DevicePipelines as _;
+pub fn kernels<const N: usize>(
     ctx: &crate::GpuContext,
     options: &wgpu::PipelineCompilationOptions<'_>,
     of: [(&str, &wgpu::ShaderModule, &wgpu::PipelineLayout); N],

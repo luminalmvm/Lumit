@@ -6,8 +6,8 @@ thread_local! {
 
     static EXTERNAL: Cell<bool> = const { Cell::new(false) };
     static RUNNING: Cell<u32> = const { Cell::new(0) };
-    static SPENT: Cell<u32> = const { Cell::new(0) };
-    static LIMIT: Cell<u32> = const { Cell::new(MAX_STEPS) };
+    pub(super) static SPENT: Cell<u32> = const { Cell::new(0) };
+    pub(super) static LIMIT: Cell<u32> = const { Cell::new(MAX_STEPS) };
 }
 
 pub(super) struct Running;

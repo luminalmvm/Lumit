@@ -308,10 +308,10 @@ class _RotoDisplayFrbState extends State<RotoDisplayFrb>
           ),
           // The frame the propagation runs outward from, and the one gesture
           // that moves it. Offered only once there is something to move: before
-          // the first scribble the base is set *by* that scribble, and a button
+          // the first scribble or tap the base is set *by* that scribble, and a button
           // that assigned a base to a brush with no strokes would aim a
           // propagation at nothing.
-          if (status != null && status.strokes > 0)
+          if (status != null && (status.strokes > 0 || status.prompts > 0))
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Row(

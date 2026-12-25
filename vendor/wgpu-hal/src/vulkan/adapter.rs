@@ -1,3 +1,6 @@
+#[cfg(windows)]
+pub(super) mod video;
+
 use super::conv;
 
 use ash::{amd, ext, google, khr, vk};
@@ -1740,6 +1743,47 @@ impl super::Adapter {
             }
         });
 
+        let kept_memory_types = memory_types.iter().enumerate().fold(0, |u, (i, mem)| {
+            let on_card = mem
+                .property_flags
+                .contains(vk::MemoryPropertyFlags::DEVICE_LOCAL);
+            let mapped = mem
+                .property_flags
+                .contains(vk::MemoryPropertyFlags::HOST_VISIBLE);
+            if on_card != mapped {
+                u | (1 << i)
+            } else {
+                u
+            }
+        }) & valid_ash_memory_types
+            & if super::KEEP_MEMORY.load(std::sync::atomic::Ordering::Relaxed) {
+                !0
+            } else {
+                0
+            };
+
+        let card_memory = match self.phd_capabilities.properties.device_type {
+            vk::PhysicalDeviceType::DISCRETE_GPU => mem_properties
+                .memory_heaps_as_slice()
+                .iter()
+                .filter(|heap| heap.flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL))
+                .map(|heap| heap.size)
+                .max()
+                .unwrap_or(0),
+            _ => 0,
+        };
+
+        let kept_mapped_types = memory_types.iter().enumerate().fold(0, |u, (i, mem)| {
+            if mem
+                .property_flags
+                .contains(vk::MemoryPropertyFlags::HOST_VISIBLE)
+            {
+                u | (1 << i)
+            } else {
+                u
+            }
+        });
+
         let swapchain_fn = khr::swapchain::Device::new(&self.instance.raw, &raw_device);
 
         // Note that VK_EXT_debug_utils is an instance extension (enabled at the instance
@@ -1946,6 +1990,8 @@ impl super::Adapter {
         let drop_guard = crate::DropGuard::from_option(drop_callback);
 
         let shared = Arc::new(super::DeviceShared {
+            #[cfg(windows)]
+            video: Default::default(),
             raw: raw_device,
             family_index,
             queue_index,
@@ -1972,7 +2018,11 @@ impl super::Adapter {
                 self.private_caps.maximum_samplers,
             )),
             memory_allocations_counter: Default::default(),
-            kept_memory: Mutex::new(super::kept::KeptMemory::new(kept_memory_types)),
+            kept_memory: Mutex::new(super::kept::KeptMemory::new(
+                kept_memory_types,
+                kept_mapped_types,
+                card_memory,
+            )),
             pipeline_cache: parking_lot::RwLock::new(vk::PipelineCache::null()),
         });
 

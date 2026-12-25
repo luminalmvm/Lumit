@@ -65,6 +65,7 @@ import 'graph_instance_actions.dart';
 import 'effect_param_row_frb.dart'
     show
         EffectStackEditor,
+        effectHeading,
         compositingRowsOf,
         cachedListParameterGroups,
         instanceParameters,
@@ -292,6 +293,14 @@ void pressGraphBox(BuildContext context, CompositionReference comp,
 
 /// How far apart several boxes dropped at once are stacked, canvas units.
 const double _dropStep = 100;
+
+const _needsLayer = {
+  'scene_pass',
+  'part_matte',
+  'cloud',
+  'smoke',
+  'depth_points',
+};
 
 class _Flight extends GraphFlight {
   final BridgeCompEdge? detached;
@@ -761,7 +770,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
           kicker: _kickerOf(node),
           enabled: node.enabled && !node.missing,
           tick: fx,
-          twirl: fx,
+          twirl: fx && !value,
           rename: fx || node.kind == BridgeCompNodeKind.read,
           tinted: node.matchName == 'custom_shader' ||
               node.matchName == 'node_graph',
@@ -1002,6 +1011,14 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     final into = from.isInput ? from : to;
     if (out.node == into.node) return false;
     if (!compTypesFit(out.port.portType, into.port.portType)) return false;
+    if (into.port.portType == BridgePortType.depth &&
+        out.port.portType == BridgePortType.image &&
+        (_graph?.nodes.any((n) =>
+                compNodeKey(n.id) == into.node &&
+                n.matchName == 'lens_flare') ??
+            false)) {
+      return false;
+    }
     return !_wouldLoop(out.node, into.node);
   }
 
@@ -1361,12 +1378,12 @@ class _CompGraphPanelState extends State<CompGraphPanel>
         if (!nodeNames.contains(effect.name)) effect,
       ...nodes,
     ]) {
-      if (info.name == 'node_graph') continue;
+      if (info.name == 'node_graph' || _needsLayer.contains(info.name)) continue;
       if (wire != null && !_fitsEntry(info, wire)) continue;
       entries.add(FxConsoleEntry(
         label: engineLabel(info.label),
         kind: FxConsoleKind.effect,
-        group: engineLabel(info.categoryLabel),
+        group: effectHeading(info),
         run: () => _addFx(info, at, wire: wire, insertOn: insertOn),
       ));
     }
@@ -2645,6 +2662,15 @@ class _CompGraphPanelState extends State<CompGraphPanel>
         applyLibraryPreset(p.app,p.ui,p.item,point:at).then((_){if(mounted)_reload();});
       case FootageDragData(:final footage):
         _addRead([for (final clip in footage) ItemReference.footage(clip)], at);
+      case SolidDragData(:final solid):
+        _addRead([ItemReference.solid(solid)], at);
+      case ProjectItemsDragData(:final items):
+        _addRead([
+          for (final item in items)
+            if (item is! ItemReference_Folder &&
+                compItemId(item) != widget.comp.internalid)
+              item,
+        ], at);
       case CompDragData(comp: final dropped):
         _dropComposition(dropped, at, layout, _projectWire(layout, global));
       case EffectDragData(:final name):
@@ -2653,7 +2679,10 @@ class _CompGraphPanelState extends State<CompGraphPanel>
         final info = [
           ...(widget.effectsLister ?? listEffects)(),
           ...(widget.nodesLister ?? listGraphNodes)(),
-        ].where((e) => e.name == name && name != 'node_graph').firstOrNull;
+        ].where((e) =>
+            e.name == name &&
+            name != 'node_graph' &&
+            !_needsLayer.contains(name)).firstOrNull;
         if (info != null) _addFx(info, at);
     }
   }
@@ -2988,7 +3017,10 @@ class _CompGraphPanelState extends State<CompGraphPanel>
           )))),
         ),
       ),
-      handPanLayer(_ui!.tools, t, (d) => setState(() => _pan += d)),
+      handPanLayer(_ui!.tools, t, (d) {
+        _viewMoved = true;
+        setState(() => _pan += d);
+      }),
       graphEdgeCursor(_edgeHover || _edgeDrag != null),
         ],
       ),

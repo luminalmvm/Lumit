@@ -198,7 +198,8 @@ mixin _GradeWindows on _GradeModel, _GradePrimaries {
     // follow one shot's picture.
     final ready = enabled &&
         _GradeModel._engine.trackingReady &&
-        gradeScopeOf(ui) == null;
+        gradeScopeOf(ui) == null &&
+        _shared == null;
     final at = _trackAt;
     final running = _track != null;
     return Padding(
@@ -262,7 +263,10 @@ mixin _GradeWindows on _GradeModel, _GradePrimaries {
           if (!mounted) return;
           setState(() => _trackAt = p);
           if (p.lostAt case final frame?) {
-            app.postNotice(l10n.gradeTrackLost(frame));
+            app.postNotice(l10n.gradeTrackLost(compFrameOf(shot.layer, frame,
+                near: ui.playheadFrame.value)));
+          } else if (p.failed) {
+            app.postNotice(l10n.actionNotStarted, error: true);
           }
         },
         onDone: _trackDone,

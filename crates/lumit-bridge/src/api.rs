@@ -290,6 +290,13 @@ pub enum BridgeError {
 
 impl Error for BridgeError {}
 
+impl BridgeError {
+    #[flutter_rust_bridge::frb(sync, name = "toString")]
+    pub fn words(&self) -> String {
+        self.to_string()
+    }
+}
+
 impl fmt::Display for BridgeError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         let _ = match &self {

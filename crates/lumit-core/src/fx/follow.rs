@@ -12,7 +12,7 @@
 //! planner and the frame cache all ask the same thing.
 
 use crate::group::retime::{GroupClocks, Moment};
-use crate::model::{Composition, EffectInstance, EffectNamespace, Layer, LayerKind};
+use crate::model::{Composition, Document, EffectInstance, EffectNamespace, Layer, LayerKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Follow {
@@ -36,7 +36,7 @@ fn live(e: &EffectInstance, name: &str) -> bool {
 /// no picture of its own, on an adjustment layer (whose time effects read the
 /// composite below, motion and all), and on a stack with none of them.
 #[must_use]
-pub fn split(layer: &Layer) -> Option<(usize, Follow)> {
+pub fn split(doc: &Document, layer: &Layer) -> Option<(usize, Follow)> {
     if !layer.switches.fx
         || layer.is_adjustment()
         || matches!(
@@ -46,16 +46,16 @@ pub fn split(layer: &Layer) -> Option<(usize, Follow)> {
     {
         return None;
     }
-    stack_split(&layer.effects)
+    stack_split(doc, &layer.effects)
 }
 
 #[must_use]
-pub fn stack_split(effects: &[EffectInstance]) -> Option<(usize, Follow)> {
+pub fn stack_split(doc: &Document, effects: &[EffectInstance]) -> Option<(usize, Follow)> {
     if let Some(i) = effects.iter().position(|e| live(e, POSTERIZE)) {
         return Some((i, Follow::Hold));
     }
     effects.iter().enumerate().find_map(|(i, e)| {
-        if live(e, ECHO) || live(e, MOTION_BLUR) {
+        if live(e, ECHO) || live(e, MOTION_BLUR) || crate::comp_graph::time::follows(doc, e) {
             Some((i, Follow::Neighbours))
         } else if live(e, TIMEWARP) {
             Some((i, Follow::Moments))
@@ -105,11 +105,10 @@ pub fn tail(layer: &Layer, at: usize, follow: Follow) -> Layer {
 /// under. An Echo reads only as many as it shows.
 #[must_use]
 pub fn neighbour_offsets(
-    tail: &Layer,
+    fx: &[EffectInstance],
     lt: f64,
     dt: f64,
 ) -> Vec<(i32, Option<(i32, crate::fx::temporal::FlowWant)>)> {
-    let fx = &tail.effects;
     let flow = crate::fx::temporal::stack_flow_sides_wanted(fx, true, |_| false);
     let mut offsets: Vec<i32> = flow.iter().map(|&(_, side, _)| side).collect();
     if crate::fx::temporal::stack_is_temporal(fx, true) {
@@ -142,17 +141,16 @@ pub fn neighbour_offsets(
 #[must_use]
 #[allow(clippy::type_complexity)]
 pub fn neighbour_times(
-    tail: &Layer,
+    fx: &[EffectInstance],
     t: f64,
     lt: f64,
     dt: f64,
 ) -> Vec<(i32, f64, Option<(i32, crate::fx::temporal::FlowWant)>)> {
-    let spacing = tail
-        .effects
+    let spacing = fx
         .first()
         .filter(|e| live(e, ECHO))
         .and_then(|e| crate::fx::effects::echo::echo_time(e, lt));
-    neighbour_offsets(tail, lt, dt)
+    neighbour_offsets(fx, lt, dt)
         .into_iter()
         .map(|(o, measure)| {
             let tau = match spacing {
@@ -164,32 +162,54 @@ pub fn neighbour_times(
         .collect()
 }
 
+#[must_use]
+#[allow(clippy::type_complexity)]
+pub fn neighbour_moments(
+    clocks: &GroupClocks<'_>,
+    tail: &Layer,
+    (t, frame): (f64, f64),
+    lt: f64,
+    dt: f64,
+) -> Vec<(i32, Moment, Option<(i32, crate::fx::temporal::FlowWant)>)> {
+    let on = clocks.on(tail.id, frame);
+    let _on = crate::expression::OnLayer::of(tail, lt);
+    neighbour_times(&tail.effects, clocks.comp_time(tail.id, t), lt, dt)
+        .into_iter()
+        .map(|(o, time, measure)| (o, Moment { time, on }, measure))
+        .collect()
+}
+
 /// The moments the picture of `layer` is built at around comp time `t`,
 /// other than `t` itself: its neighbours, its moments, or the time it is held
 /// at. Empty for a layer that follows nothing. `frame` is the frame's time.
 #[must_use]
 pub fn times(
+    doc: &Document,
     comp: &Composition,
     clocks: &GroupClocks<'_>,
     layer: &Layer,
     t: f64,
     frame: f64,
 ) -> Vec<Moment> {
-    let Some((at, follow)) = split(layer) else {
+    let Some((at, follow)) = split(doc, layer) else {
         return Vec::new();
     };
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
     let lt = clocks.local_time(layer, t);
+    let _on = crate::expression::OnLayer::of(layer, lt);
     let start = layer.start_offset.0.to_f64();
     let on_clock = |lt: f64| Moment {
         time: lt + start,
         on: clocks.on(layer.id, frame),
     };
     match follow {
-        Follow::Neighbours => neighbour_times(&tail(layer, at, follow), t, lt, dt)
-            .into_iter()
-            .map(|(_, tau, _)| Moment::plain(tau))
-            .collect(),
+        Follow::Neighbours => {
+            let tail = tail(layer, at, follow);
+            neighbour_moments(clocks, &tail, (t, frame), lt, dt)
+                .into_iter()
+                .map(|(_, tau, _)| tau)
+                .collect()
+        }
         Follow::Moments => {
             let markers = crate::fx::markers::MarkerContext::for_layer(comp, layer);
             crate::fx::moments::stack_own_moments(

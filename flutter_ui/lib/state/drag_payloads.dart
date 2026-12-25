@@ -120,23 +120,36 @@ class EffectDragData {
   /// clip's own. With [group] a preset goes onto that group's. A preset's keys start at the comp frame [atFrame]. Quiet when
   /// the engine refuses or the file has gone: the drop then simply did nothing.
   Future<void> landOn(LayerReference layer,
+          {UuidValue? clip, UuidValue? group, required int atFrame}) =>
+      landOnEach([layer], clip: clip, group: group, atFrame: atFrame);
+
+  Future<void> landOnEach(List<LayerReference> layers,
       {UuidValue? clip, UuidValue? group, required int atFrame}) async {
-    try {
-      if (presetPath case final path?) {
-        final text = await readEffectPreset(path: path);
-        if (clip != null || group != null) {
-          layer.loadPreset(
-              text: text, clip: clip, group: group, atFrame: atFrame);
-        } else {
-          layer.pasteEffects(text: text, atFrame: atFrame);
-        }
-      } else if (clip != null) {
-        layer.addClipEffect(clip: clip, name: name);
-        last = name;
-      } else {
-        layer.addEffect(name: name);
-        last = name;
+    String? text;
+    if (presetPath case final path?) {
+      try {
+        text = await readEffectPreset(path: path);
+      } catch (_) {
+        return;
       }
-    } catch (_) {}
+    }
+    for (final layer in layers) {
+      try {
+        if (text != null) {
+          if (clip != null || group != null) {
+            layer.loadPreset(
+                text: text, clip: clip, group: group, atFrame: atFrame);
+          } else {
+            layer.pasteEffects(text: text, atFrame: atFrame);
+          }
+        } else if (clip != null) {
+          layer.addClipEffect(clip: clip, name: name);
+          last = name;
+        } else {
+          layer.addEffect(name: name);
+          last = name;
+        }
+      } catch (_) {}
+    }
   }
 }

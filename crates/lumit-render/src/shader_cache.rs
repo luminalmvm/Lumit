@@ -114,5 +114,6 @@ pub fn kernels(ctx: &GpuContext) -> Vec<Kernel> {
             .filter(|p| !p.is_power_of_two())
             .map(parts),
     );
+
     kernels
 }

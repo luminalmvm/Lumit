@@ -253,7 +253,8 @@ On Windows, when Lumit closes a plugin process it also closes any helpers that p
 | 2 minutes | Draw its first frame in a fresh process |
 | 10 seconds | Draw each frame after that |
 
-Three failures in a row switch every plugin in the bundle off until Lumit is next started.
+Three crashes or missed limits in a row switch every plugin in the bundle off until Lumit is
+next started.
 
 An export draws a frame the plugin missed again, up to twice more. If it is still missed the
 export fails, naming the plugin. A plugin you switched off is left out and fails nothing.

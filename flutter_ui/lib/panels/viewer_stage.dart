@@ -37,6 +37,7 @@ import '../state/view_projection.dart' show flatView;
 import '../state/tools.dart';
 import '../state/workspace.dart' show ViewerOverlays, ViewerReach;
 import '../theme/theme.dart';
+import 'graph_maths.dart' show rationalSeconds;
 import 'viewer_texture_controller.dart';
 import 'viewer_picture.dart'
     if (dart.library.js_interop) 'viewer_picture_web.dart';
@@ -231,7 +232,7 @@ class ViewerStage extends StatelessWidget {
         if (picked.contains(entry.layer.internallayerId)) {
           return (layer: entry.layer, selecting: true);
         }
-        if (frame < entry.info.inFrame || frame >= entry.info.outFrame) continue;
+        if (!uiState.covers(entry, frame)) continue;
         first ??= (layer: entry.layer, selecting: false);
       }
     }
@@ -394,6 +395,8 @@ class ViewerStage extends StatelessWidget {
         : {artwork.layer.internallayerId.toString()};
     final frame = artwork?.shownFrame() ?? uiState.playheadFrame.value;
     final comp = artwork?.source ?? this.comp;
+    BridgeRational timeOf(LayerReference layer) => artwork == null ? uiState.timeOn(layer, comp) : timeOfFrame(comp,frame);
+    double secondsOf(LayerReference layer) => rationalSeconds(timeOf(layer));
     final boundsSize = artwork?.sourceSize ?? compSize;
     final animatedMaskPaths = artwork?.animatedMaskPaths ?? uiState.animatedMaskPaths;
     final entries = artwork == null
@@ -414,7 +417,6 @@ class ViewerStage extends StatelessWidget {
     // Where the playhead is in seconds, which is the clock a shape item's keys
     // cross the bridge on: a keyed repeater's copies are part of the layer's
     // box, so the wireframe has to be measured at the frame on screen.
-    final playheadSeconds = frame / (artwork?.fps ?? model.heldFps);
     bool isStill(BridgeScalar s) => s is BridgeScalar_Static;
     // The exact comp time, asked for only once a keyed channel needs it: a
     // comp with nothing animated pays for no frame conversion at all.
@@ -458,9 +460,9 @@ class ViewerStage extends StatelessWidget {
               // An expression needs the layer and the row it runs on, or the
               // box stays behind while the picture moves.
               BridgeScalar_Expression() => sampledExpression(
-                  s, at, layer, revision,
+                  s, timeOf(layer), layer, revision,
                   row: BridgeExpressionRow.transform(prop)),
-              _ => sampledScalar(s, at),
+              _ => sampledScalar(s, timeOf(layer)),
             }) -
         uiState.animatedMaskPaths.shiftIn(layer.internallayerId, prop);
 
@@ -515,13 +517,14 @@ class ViewerStage extends StatelessWidget {
           origin: fitted.topLeft,
           viewScale: viewScale,
           view: rows,
-          time: () => at,
+          time: timeOf,
           orientTurn: turnOf,
           cameraPose: (camera) => uiState.cameraPoses.ownOf(camera.layer,
               id: camera.layer.internallayerId,
               frame: frame,
               revision: revision,
               generation: uiState.solveLanded.value));
+      final playheadSeconds = secondsOf(entry.layer);
       final live = uiState.liveText.value[entry.layer.internallayerId];
       final id = entry.layer.internallayerId;
       final timed = entry.info.kind == BridgeLayerKind.text &&
@@ -611,8 +614,7 @@ class ViewerStage extends StatelessWidget {
         litOwners: uiState.pickedEffects.value.layer == id.toString()
             ? {...uiState.pickedEffects.value.effects}
             : const {},
-        shown: frame >= entry.info.inFrame &&
-            frame < entry.info.outFrame &&
+        shown: uiState.covers(entry) &&
             (!solo || entry.info.switches.solo || light),
         transform: tf,
         // The path a keyed position follows, for the layers whose outline is
@@ -675,10 +677,9 @@ class ViewerStage extends StatelessWidget {
     }
     final model = uiState.model;
     final frame = uiState.playheadFrame.value;
-    late final at = timeOfFrame(comp, frame);
-    double read(BridgeScalar s) => switch (s) {
+    double readOn(BridgeScalar s, LayerReference layer) => switch (s) {
           BridgeScalar_Static(:final field0) => field0,
-          _ => sampledScalar(s, at),
+          _ => sampledScalar(s, uiState.timeOn(layer, comp), on: layer),
         };
     late final byId = {
       for (final entry in model.heldLayers) entry.layer.internallayerId: entry
@@ -701,6 +702,7 @@ class ViewerStage extends StatelessWidget {
       if (entry.info.kind != BridgeLayerKind.camera || !ids.contains(id)) {
         continue;
       }
+      double read(BridgeScalar s) => readOn(s, entry.layer);
       final tf = uiState.liveTransforms.value[id] ?? entry.info.transform;
       final pose = poseOf(entry);
       final aim = tf.camera;
@@ -715,9 +717,9 @@ class ViewerStage extends StatelessWidget {
               (a) =>
                   uiState.liveTransforms.value[a.layer.internallayerId] ??
                   a.info.transform,
-              (s, _, __) => read(s),
+              (s, layer, _) => readOn(s, layer),
               cameraPose: ownOf,
-              time: () => at,
+              time: (layer) => uiState.timeOn(layer, comp),
             );
       final own = parent == null ? pose : (ownOf(entry) ?? pose);
       final Vec3 turn = (own.rotationX, own.rotationY, own.rotationZ);
@@ -988,6 +990,7 @@ class ViewerStage extends StatelessWidget {
                     uiState.model,
                     uiState.playheadFrame,
                     uiState.solveLanded,
+                    uiState.layerBounds,
                   ]),
                   builder: (context, _) {
                     final view = _viewPose();
@@ -1341,7 +1344,9 @@ class ViewerStage extends StatelessWidget {
                         outline: t.surface0,
                         onChanged: onChanged,
                       ),
-                      if (uiState.pickedPart.value != null)
+                      if (uiState.pickedPart.value != null &&
+                          (wireframes ||
+                              uiState.tools.tool.group == ToolGroup.rotate))
                         ViewerPartGizmo(
                           comp: comp,
                           uiState: uiState,
@@ -1411,6 +1416,7 @@ class ViewerStage extends StatelessWidget {
                   uiState.model,
                   uiState.solveLanded,
                   uiState.playheadFrame,
+                  uiState.selectedLayers,
                 ]),
                 builder: (context, _) {
                   final cloud = _viewPose() == null ? _cloud() : null;
@@ -1448,7 +1454,11 @@ class ViewerStage extends StatelessWidget {
             Positioned.fill(
               child: ListenableBuilder(
                 listenable: Listenable.merge(
-                  [uiState.model, uiState.solveLanded],
+                  [
+                    uiState.model,
+                    uiState.solveLanded,
+                    uiState.selectedLayers,
+                  ],
                 ),
                 builder: (context, _) {
                   // Points are composition pixels on the comp's own picture:
@@ -1492,6 +1502,9 @@ class ViewerStage extends StatelessWidget {
                 boxes: () => _boxes(locked: true),
                 colour: t.accent,
                 tool: uiState.tools.tool,
+                picture: fitted,
+                compSize: Size(
+                    compSize.width.toDouble(), compSize.height.toDouble()),
                 onChanged: onChanged,
               ),
             if (wireframes)
@@ -1590,6 +1603,7 @@ class ViewerStage extends StatelessWidget {
             DropperLayer(
                 comp: comp,
                 uiState: uiState,
+                viewId: viewId,
                 fitted: fitted,
                 boxes: () => _boxes(locked: true)),
             // The rulers along the top and left edges, and the guides dragged
@@ -1780,13 +1794,16 @@ bool _seenInDepth(BridgeLayerEntry entry) =>
 /// asked for only when the map is first used. A 2D one is flat. [time] gives
 /// the comp time [read] reads at, which only a keyed Orientation asks for.
 double Function(BridgeScalar, LayerReference, BridgeTransformProp) readInComp(
-        AnimatedMaskPaths paths, BridgeRational at, int? revision) =>
+        AnimatedMaskPaths paths,
+        BridgeRational Function(LayerReference layer) at,
+        int? revision) =>
     (s, layer, prop) =>
         switch (s) {
           BridgeScalar_Static(:final field0) => field0,
-          BridgeScalar_Expression() => sampledExpression(s, at, layer, revision,
+          BridgeScalar_Expression() => sampledExpression(
+              s, at(layer), layer, revision,
               row: BridgeExpressionRow.transform(prop)),
-          _ => sampledScalar(s, at),
+          _ => sampledScalar(s, at(layer)),
         } -
         paths.shiftIn(layer.internallayerId, prop);
 
@@ -1815,7 +1832,7 @@ ViewerLayerMap layerMapOf(
   required double viewScale,
   required List<double> Function() view,
   BridgeCameraPose? Function(BridgeLayerEntry camera)? cameraPose,
-  BridgeRational Function()? time,
+  BridgeRational Function(LayerReference layer)? time,
   BridgeOrientTurn? Function(BridgeLayerEntry)? orientTurn,
 }) {
   final tf = transformOf(entry);
@@ -1848,7 +1865,11 @@ ViewerLayerMap layerMapOf(
             outside: _withTurn(
                 turn,
                 _outsideOf(
-                    entry, tf, at, outsideOf(orientationOf(tf, at, time)))),
+                    entry,
+                    tf,
+                    at,
+                    outsideOf(orientationOf(tf, at,
+                        time == null ? null : () => time(entry.layer))))),
             anchorZ: _depthAt(tf, at, BridgeTransformProp.anchorZ, 0),
             scaleZ: _depthAt(tf, at, BridgeTransformProp.scaleZ, 100),
             aeOrder: tf.depth?.afterEffectsOrder ?? false,
@@ -1944,7 +1965,7 @@ Matrix4? parentMatrix(
   BridgeTransform Function(BridgeLayerEntry) transformOf,
   double Function(BridgeScalar, LayerReference, BridgeTransformProp) read, {
   BridgeCameraPose? Function(BridgeLayerEntry camera)? cameraPose,
-  BridgeRational Function()? time,
+  BridgeRational Function(LayerReference layer)? time,
   BridgeOrientTurn? Function(BridgeLayerEntry)? orientTurn,
 }) {
   Matrix4? world;
@@ -1989,7 +2010,13 @@ Matrix4? parentMatrix(
     final outside = flat
         ? null
         : _withTurn(
-            turn, _outsideOf(up, tf, at, outsideOf(orientationOf(tf, at, time))));
+            turn,
+            _outsideOf(
+                up,
+                tf,
+                at,
+                outsideOf(orientationOf(
+                    tf, at, time == null ? null : () => time(up.layer)))));
     final r = rowsTurnOf(tf, rows);
     final m = outside == null ? r : mul3(outside, r);
     final own = Matrix4.translationValues(position.$1, position.$2, position.$3)
@@ -2082,7 +2109,7 @@ BridgeLayerEntry? layerAtCompPoint(
   for (final entry in layers) {
     final info = entry.info;
     if (pictureless.contains(info.kind) || !info.switches.visible) continue;
-    if (frame < info.inFrame || frame >= info.outFrame) continue;
+    if (!uiState.covers(entry, frame)) continue;
     final id = entry.layer.internallayerId;
     entries[id] = entry;
     final caption = uiState.captionTracks.owns(entry.layer.internalcompId.toString())
@@ -2097,7 +2124,7 @@ BridgeLayerEntry? layerAtCompPoint(
           origin: Offset.zero,
           viewScale: 1,
           view: () => rows,
-          time: () => time,
+          time: (layer) => uiState.timeOn(layer,comp),
           orientTurn: (e) => uiState.orientTurns.of(e,
               frame: frame,
               revision: revision,
@@ -2538,6 +2565,7 @@ class _ViewerWireframeLayerState extends State<ViewerWireframeLayer> {
         old.grid != widget.grid ||
         !listEquals(old.only, widget.only) ||
         old.frame != widget.frame ||
+        !listEquals(old.mediaSizes, widget.mediaSizes) ||
         old.revision != widget.revision) {
       _fetch();
     }

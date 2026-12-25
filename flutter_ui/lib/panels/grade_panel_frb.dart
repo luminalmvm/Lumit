@@ -41,11 +41,13 @@ import '../state/template_controls.dart' show ControlRow;
 import '../state/file_dialogs.dart';
 import '../state/grade_engine.dart';
 import '../state/grade_target.dart';
+import '../state/group_clock.dart' show compFrameOf;
 import '../state/staged_edit.dart';
 import '../theme/theme.dart';
 import '../widgets/colour_picker.dart' show hsvToRgb;
 import '../widgets/controls.dart';
 import '../widgets/curve_editor.dart';
+import '../widgets/drag_escape.dart';
 import '../widgets/edge_fade.dart';
 import '../widgets/time_readout.dart' show monoSlotWidth;
 import 'control_rows.dart' show paramControlRow;
@@ -75,6 +77,7 @@ import 'keyframe_controls_frb.dart'
 import 'layer_fold_frb.dart' show asOneUndoStep, effectPath;
 import 'param_row_menu.dart';
 import 'timeline_extras_frb.dart' show Segment, SegmentOption;
+import 'viewer_grade.dart' show onGradeClock;
 import 'viewer_grade_windows.dart' show gradeWindowStart;
 
 part 'grade_model.dart';
@@ -114,21 +117,39 @@ class _GradePanelFrbState extends State<GradePanelFrb>
   @override
   void initState() {
     super.initState();
+    (_followed = ui.grade.shot).addListener(_letGo);
     _changes = app.onChange.listen((_) {
       if (_restage != null) scheduleMicrotask(() => _restage?.call());
     });
   }
 
-  @override
-  void dispose() {
-    _changes?.cancel();
-    _trackStop(quiet: true);
-    _beforeTick.cancel();
+  ValueNotifier<GradeShot?>? _followed;
+  int _epoch = 0;
+
+  void _closeTouches() {
+    _zoneEscape.dispose();
+    _zoneHeld = null;
     _editor.clear();
+    _restage = null;
     while (_touches > 0) {
       _touches--;
       _touched?.endUndoGroup();
     }
+  }
+
+  void _letGo() {
+    if (_touches == 0) return;
+    _closeTouches();
+    _epoch++;
+  }
+
+  @override
+  void dispose() {
+    _followed?.removeListener(_letGo);
+    _changes?.cancel();
+    _trackStop(quiet: true);
+    _beforeTick.cancel();
+    _closeTouches();
     super.dispose();
   }
 
@@ -158,6 +179,7 @@ class _GradePanelFrbState extends State<GradePanelFrb>
         final enabled =
             shot != null && ui.selectedComp != null && _gradeable(shot);
         return Column(
+          key: ValueKey(_epoch),
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _header(t, enabled),

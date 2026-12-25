@@ -65,10 +65,10 @@ class GroupHeaderControls extends StatelessWidget {
           ? null
           : KeyframeControlsFrb(
               scalars: [curve],
-              comp: comp,
+              comp: onGroupClock(comp, group.id),
               rowKey: 'group-retime-${group.id}',
               fixedColumns: true,
-              onSeek: (frame) => ui.playheadFrame.value = frame,
+              onSeek: ui.scrubTo,
               onWrite: (next) => setGroupRetime(context, comp, group, true, next.single),
             ),
       control: curve == null
@@ -80,9 +80,11 @@ class GroupHeaderControls extends StatelessWidget {
                 valueListenable: ui.playheadFrame,
                 builder: (context, frame, _) {
                   void commit(num value) => setGroupRetime(context, comp, group, true,
-                      scalarWithValueAt(curve, value.toDouble(), comp, frame));
+                      scalarWithValueAt(curve, value.toDouble(),
+                          onGroupClock(comp, group.id), frame));
                   return DragValueField(
-                    value: sampledScalar(curve, timeOfFrame(comp, frame)),
+                    value: sampledScalar(
+                        curve, timeOfFrame(onGroupClock(comp, group.id), frame)),
                     min: -100000,
                     max: 100000,
                     decimals: 3,
@@ -129,7 +131,7 @@ class GroupSettingRowFrb extends StatelessWidget {
     final keys = setting == GroupSetting.retime && curve != null
         ? KeyframeControlsFrb(
             scalars: [curve],
-            comp: comp,
+            comp: onGroupClock(comp, group.id),
             rowKey: 'tl-group-retime-${group.id}',
             onSeek: onSeek,
             navigatorApart: true,
@@ -185,10 +187,12 @@ class GroupSettingRowFrb extends StatelessWidget {
           valueListenable: ui.playheadFrame,
           builder: (context, frame, _) {
             void commit(num value) => setGroupRetime(context, comp, group, true,
-                scalarWithValueAt(curve, value.toDouble(), comp, frame));
+                scalarWithValueAt(curve, value.toDouble(),
+                          onGroupClock(comp, group.id), frame));
             return DragValueField(
               key: ValueKey('tl-group-retime-value-${group.id}'),
-              value: sampledScalar(curve, timeOfFrame(comp, frame)),
+              value: sampledScalar(
+                        curve, timeOfFrame(onGroupClock(comp, group.id), frame)),
               min: -100000,
               max: 100000,
               decimals: 3,

@@ -660,7 +660,8 @@ class UpdateService extends ChangeNotifier {
       };
 
   bool dueForCheck(int lastCheckedMillis) =>
-      _now() - lastCheckedMillis >= updateCheckInterval.inMilliseconds;
+      (_now() - lastCheckedMillis).abs() >=
+      updateCheckInterval.inMilliseconds;
 
   /// Ask GitHub what the newest release is.
   ///
@@ -779,8 +780,8 @@ class UpdateService extends ChangeNotifier {
       file =
           File('${folder.path}${Platform.pathSeparator}${release.assetName}');
       // The file this installation was updated from has the same name with
-      // this build's version in it. It is what the new one is patched from,
-      // and everything else here is a leftover, the new file's included.
+      // this build's version in it, and the new one is patched from it. The
+      // rest are leftovers, but for a part of the new one to carry on from.
       final current = currentVersion();
       final baseName = current == null
           ? release.assetName
@@ -789,8 +790,9 @@ class UpdateService extends ChangeNotifier {
           ? null
           : File('${folder.path}${Platform.pathSeparator}$baseName');
       for (final old in folder.listSync().whereType<File>()) {
-        if (old.path.split(Platform.pathSeparator).last != baseName) {
-          _discard(old);
+        final name = old.path.split(Platform.pathSeparator).last;
+        if (name != baseName && !name.startsWith(release.assetName)) {
+          discardDownload(old);
         }
       }
 
@@ -809,9 +811,12 @@ class UpdateService extends ChangeNotifier {
         if (resized || (_progress * 100).round() != was) notifyListeners();
       }
 
-      final patched =
-          base != null && await _patch(release, base, file, onProgress);
-      if (!patched) {
+      if (!_checkable(release)) discardDownload(file);
+      var carryingOn = downloadStarted(file);
+      var sound = !carryingOn &&
+          base != null &&
+          await _patch(release, base, file, onProgress);
+      while (!sound) {
         if (!_cancelRequested) {
           await _download(
             release.assetUrl,
@@ -822,7 +827,7 @@ class UpdateService extends ChangeNotifier {
         }
 
         if (_cancelRequested) {
-          _discard(file);
+          discardDownload(file);
           _stage = UpdateStage.available;
           _progress = 0;
           notifyListeners();
@@ -831,18 +836,26 @@ class UpdateService extends ChangeNotifier {
 
         final problem = await _verify(file, release);
         if (problem != null) {
-          _discard(file);
+          discardDownload(file);
+          final maybeSpoiltByPowerCut = carryingOn;
+          if (maybeSpoiltByPowerCut && problem != l10n.updateNotSigned) {
+            carryingOn = false;
+            continue;
+          }
           _fail(problem);
           return;
         }
+        sound = true;
       }
 
       _downloaded = file;
       _progress = 1;
       _stage = UpdateStage.ready;
       UsageData.note('update', 'downloaded');
-    } catch (_) {
-      if (file != null) _discard(file);
+    } catch (e) {
+      if (file != null && (_cancelRequested || e is FileSystemException)) {
+        discardDownload(file);
+      }
       _fail(_cancelRequested
           ? l10n.updateDownloadCancelled
           : l10n.updateDownloadFailed);
@@ -850,6 +863,9 @@ class UpdateService extends ChangeNotifier {
     }
     notifyListeners();
   }
+
+  bool _checkable(UpdateRelease release) =>
+      release.sha256 != null || _signingKeys.isNotEmpty;
 
   /// Make [into] out of [base], the file this installation was updated from,
   /// fetching only the pieces it lacks (`blockmap.dart`).
@@ -862,7 +878,7 @@ class UpdateService extends ChangeNotifier {
       void Function(int received, int total) onProgress) async {
     final map = release.blockmapUrl;
     if (map == null || !base.existsSync()) return false;
-    if (release.sha256 == null && _signingKeys.isEmpty) return false;
+    if (!_checkable(release)) return false;
     try {
       final wanted =
           decodeBlockmap(utf8.decode(await _fetchBytes(map, blockmapMaxBytes)));
@@ -876,11 +892,13 @@ class UpdateService extends ChangeNotifier {
 
       var received = 0;
       final sink = into.openWrite();
+      final client = HttpClient()..connectionTimeout = downloadConnectTimeout;
       try {
         for (final run in plan) {
           if (_cancelRequested) break;
           if (run.fetch) {
-            await downloadRange(release.assetUrl, run.from, run.size, sink,
+            await downloadRange(
+                client, release.assetUrl, run.from, run.size, sink,
                 onBytes: (bytes) {
                   received += bytes;
                   onProgress(received, total);
@@ -891,6 +909,7 @@ class UpdateService extends ChangeNotifier {
           }
         }
       } finally {
+        client.close(force: true);
         await sink.close();
       }
       if (!_cancelRequested && await _verify(into, release) == null) {
@@ -898,7 +917,7 @@ class UpdateService extends ChangeNotifier {
       }
     } catch (_) {
     }
-    _discard(into);
+    discardDownload(into);
     return false;
   }
 
@@ -1106,7 +1125,7 @@ class UpdateService extends ChangeNotifier {
       }
       next.renameSync(site.launcher.path);
     } catch (_) {
-      _discard(next);
+      discardDownload(next);
       _fail(l10n.updateSwapFailed);
       return;
     }
@@ -1136,15 +1155,6 @@ class UpdateService extends ChangeNotifier {
       if (dir.existsSync()) dir.deleteSync(recursive: true);
     } catch (_) {
       // Litter beside the installation, not a reason to stop.
-    }
-  }
-
-  void _discard(File file) {
-    try {
-      if (file.existsSync()) file.deleteSync();
-    } catch (_) {
-      // A file we cannot delete is litter in a cache folder, not a fault
-      // worth showing anybody.
     }
   }
 

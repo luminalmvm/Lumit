@@ -97,16 +97,30 @@ pub fn linear_f32_of(rgba: &[u8]) -> Vec<u8> {
     })
 }
 
+pub(crate) fn finite(v: f32) -> f32 {
+    if v.is_finite() {
+        v
+    } else if v.is_nan() {
+        0.0
+    } else {
+        65504.0f32.copysign(v)
+    }
+}
+
+pub(crate) fn encoded(v: f32) -> f32 {
+    if v <= 0.0031308 {
+        v.max(0.0) * 12.92
+    } else {
+        1.055 * v.min(1.0).powf(1.0 / 2.4) - 0.055
+    }
+}
+
 #[must_use]
 pub fn srgb16_of_linear(bytes: &[u8]) -> Vec<u8> {
     each(bytes, (4, 2), |from, to| {
-        let values = floats(from).enumerate().map(|(n, v)| {
-            if n % 4 == 3 || v <= 0.0031308 {
-                code_of(if n % 4 == 3 { v } else { v * 12.92 })
-            } else {
-                code_of(1.055 * v.min(1.0).powf(1.0 / 2.4) - 0.055)
-            }
-        });
+        let values = floats(from)
+            .enumerate()
+            .map(|(n, v)| code_of(if n % 4 == 3 { v } else { encoded(v) }));
         put(to, values);
     })
 }
@@ -165,7 +179,12 @@ impl DecodedFrame {
                 format: PixelFormat::Srgb8,
                 ..self
             },
-            _ => self,
+            PixelFormat::LinearF32 => Self {
+                rgba: srgb8_of(&srgb16_of_linear(&self.rgba)),
+                format: PixelFormat::Srgb8,
+                ..self
+            },
+            PixelFormat::Srgb8 => self,
         }
     }
 }
@@ -175,6 +194,20 @@ mod tests {
     use super::*;
 
     type Case<'a> = (&'a [u8], usize, fn(&[u8]) -> Vec<u8>);
+
+    #[test]
+    fn a_float_picture_narrows_to_eight_bits() {
+        let floats = [0.215_861, 1.0, 4.0, 0.5].map(f32::to_le_bytes).concat();
+        let frame = DecodedFrame {
+            width: 1,
+            height: 1,
+            rgba: floats,
+            format: PixelFormat::LinearF32,
+        };
+        let narrow = frame.narrowed();
+        assert_eq!(narrow.rgba, [128, 255, 255, 128]);
+        assert_eq!(narrow.format, PixelFormat::Srgb8);
+    }
 
     #[test]
     fn a_big_picture_comes_out_as_its_parts_do() {

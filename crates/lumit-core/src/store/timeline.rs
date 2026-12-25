@@ -163,7 +163,7 @@ fn latest(journal: &Journal, revision: u64, id: Uuid, doc: &Document) -> Option<
     };
     let mut changes = Changes::new();
     let mut artwork = BTreeSet::new();
-    collect(op, inverse, id, doc, &mut changes, &mut artwork)?;
+    collect(op.bare(), inverse.bare(), id, doc, &mut changes, &mut artwork)?;
     if !artwork.is_empty() {
         for layer in &doc.comp(id)?.layers {
             if let crate::model::LayerKind::Sequence { clips } = &layer.kind {

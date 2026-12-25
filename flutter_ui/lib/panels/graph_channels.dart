@@ -1,3 +1,5 @@
+import '../widgets/controls.dart' show fixedText;
+import 'audio_master_track.dart' show masterLaneId;
 import 'animation_lanes.dart';
 
 import '../state/text_documents.dart';
@@ -25,6 +27,7 @@ import 'shape_entries.dart';
 import 'text_animator_rows_frb.dart';
 import 'transform_rows_frb.dart';
 import 'keyframe_controls_frb.dart' show asKeyed, keysOfScalar;
+import 'package:lumit_flutter/state/group_clock.dart';
 
 /// A value drag in flight **in the layer area**, published for the graph pane to
 /// draw.
@@ -217,6 +220,38 @@ class GraphChannel {
         (null, final effect?, final param?) =>
           BridgeExpressionRow.effect(effect: effect.id, param: param.id),
         _ => null,
+      };
+
+  CompositionReference get on => switch ((group, groupRetime)) {
+        ((final comp, _), _) => flatComp(comp),
+        (_, (final comp, final id)) => onGroupClock(comp, id),
+        _ when path == masterLaneId => compOfLayer(entry.layer),
+        _ => onClock(compOfLayer(entry.layer), entry.layer),
+      };
+
+  int heldFrameOf(BridgeKeyframe key, double fps) => switch (on) {
+        final ClockedComp on => on.frameAtTime(time: key.time),
+        _ => keyHeldFrame(key, fps),
+      };
+
+  double secondsAt(double frame, double fps) => switch (on) {
+        final ClockedComp on => rationalSeconds(on.timeOfSubframe(frame)),
+        _ => frame / (fps <= 0 ? 1 : fps),
+      };
+
+  bool keyedAt(double frame, double fps) {
+    final at = (frame + 1e-6).floor();
+    final clock = clockIn(on);
+    return keys.any((k) => clock == null
+        ? keyHeldFrame(k, fps) == at
+        : clock.showings(rationalSeconds(k.time) * fps).any(
+            (s) => s.from.floorNear <= at && at <= s.to.floorNear));
+  }
+
+  List<KeyPlace> placesOf(BridgeKeyframe key, double fps) => switch (clockIn(on)) {
+        final clock? =>
+          keyPlacesOf(0, clock, rationalSeconds(key.time) * fps),
+        null => [KeyPlace.at(0, keyFrame(key, fps))],
       };
 
   GraphChannel({
@@ -993,14 +1028,16 @@ List<BridgeKeyframe> withKeyAt(
   double value,
   double fps,
   int fpsNum,
-  int fpsDen,
-) {
-  frame = onKeyGrid(frame);
+  int fpsDen, [
+  CompositionReference? on,
+]) {
+  final time = timeOfSubframe(frame, fpsNum, fpsDen, on);
+  frame = onKeyGrid(clockIn(on)?.ownAt(frame) ?? frame);
   final merged = <double, BridgeKeyframe>{
     for (final k in keys) keyFrame(k, fps): k,
   };
   final old = merged[frame];
-  final made = keyframeAmong(keys, timeOfSubframe(frame, fpsNum, fpsDen), value);
+  final made = keyframeAmong(keys, time, value);
   merged[frame] = old != null && newKeySide() != null
       ? BridgeKeyframe(
           time: made.time,
@@ -1024,16 +1061,15 @@ int keyHeldFrame(BridgeKeyframe key, double fps) =>
 /// A number as this pane's readouts write it: whole numbers plain, everything
 /// else to two places — the same hand the dope sheet's own numbers are set in.
 String graphNumberText(double v) =>
-    v == v.roundToDouble() ? v.round().toString() : v.toStringAsFixed(2);
+    v == v.roundToDouble() ? v.round().toString() : fixedText(v, 2);
 
 /// What rides beside a graph channel's value, or null for a number with no
 /// unit - the readout row's answer to §12A.3's rule.
 ///
 /// An effect parameter's unit is its **declaration's**, never its id.
 /// A transform axis has no declaration to ask, so it is read off the property
-/// itself: the scales and opacity are per cent, the rotations and the
-/// Orientation are degrees, and everything else is a distance - pixels at
-/// composition size.
+/// itself: distances are pixels at composition size, angles are degrees,
+/// a colour has none and everything else is per cent.
 String? graphChannelUnit(GraphChannel channel) {
   if (channel.param case final param?) return unitRiderText(param.unit);
   if (channel.retime) return l10n.unitSymbolSeconds;
@@ -1050,18 +1086,44 @@ String? graphChannelUnit(GraphChannel channel) {
   }
   return switch (channel.prop) {
     null => null,
-    BridgeTransformProp.opacity ||
-    BridgeTransformProp.scaleX ||
-    BridgeTransformProp.scaleY ||
-    BridgeTransformProp.scaleZ =>
-      l10n.unitSymbolPercent,
+    BridgeTransformProp.anchorX ||
+    BridgeTransformProp.anchorY ||
+    BridgeTransformProp.anchorZ ||
+    BridgeTransformProp.positionX ||
+    BridgeTransformProp.positionY ||
+    BridgeTransformProp.positionZ ||
+    BridgeTransformProp.poiX ||
+    BridgeTransformProp.poiY ||
+    BridgeTransformProp.poiZ ||
+    BridgeTransformProp.zoom ||
+    BridgeTransformProp.focusDistance ||
+    BridgeTransformProp.aperture ||
+    BridgeTransformProp.lightRadius ||
+    BridgeTransformProp.falloffDistance ||
+    BridgeTransformProp.lightWidth ||
+    BridgeTransformProp.lightHeight ||
+    BridgeTransformProp.shadowDiffusion ||
+    BridgeTransformProp.hazeNoiseSize =>
+      l10n.unitSymbolPx,
+    BridgeTransformProp.hazeNoiseSpeed => l10n.unitPerSecond(l10n.unitSymbolPx),
+    BridgeTransformProp.lightColourR ||
+    BridgeTransformProp.lightColourG ||
+    BridgeTransformProp.lightColourB ||
+    BridgeTransformProp.hazeColourR ||
+    BridgeTransformProp.hazeColourG ||
+    BridgeTransformProp.hazeColourB ||
+    BridgeTransformProp.grazingColourR ||
+    BridgeTransformProp.grazingColourG ||
+    BridgeTransformProp.grazingColourB =>
+      null,
     BridgeTransformProp.rotation ||
     BridgeTransformProp.rotationX ||
     BridgeTransformProp.rotationY ||
     BridgeTransformProp.orientationX ||
     BridgeTransformProp.orientationY ||
-    BridgeTransformProp.orientationZ =>
+    BridgeTransformProp.orientationZ ||
+    BridgeTransformProp.coneAngle =>
       l10n.unitSymbolDegrees,
-    _ => l10n.unitSymbolPx,
+    _ => l10n.unitSymbolPercent,
   };
 }

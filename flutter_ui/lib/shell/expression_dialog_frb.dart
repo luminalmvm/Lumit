@@ -83,7 +83,9 @@ class _ExpressionBodyState extends State<_ExpressionBody> {
     return DialogFrame(
       children: [
         dialogTitleBar(t,
-            title: l10n.menuAddExpression,
+            title: widget.initial.trim().isEmpty
+                ? l10n.menuAddExpression
+                : l10n.expressionEdit,
             onClose: widget.onCancel,
             keyPrefix: 'expression'),
         Expanded(

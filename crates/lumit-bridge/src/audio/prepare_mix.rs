@@ -13,16 +13,23 @@ use uuid::Uuid;
 /// The prepare worker: build and install one comp's mix, then drain the
 /// mailbox. Never holds the audio lock across a probe, decode, or mix.
 pub(super) fn run(
+    comp: Uuid, doc: Arc<Document>, seq: u64, cancel: Arc<AtomicBool>,
+) {
+    prepare_with(comp,doc,seq,cancel,prepare_once)
+}
+
+pub(super) fn prepare_with(
     mut comp: Uuid,
     mut doc: Arc<Document>,
     mut seq: u64,
     mut cancel: Arc<AtomicBool>,
+    once: engine::Prepare,
 ) {
     let mut exact = false;
     loop {
         lumit_audio::hurry_this_thread(!exact);
         let rough =
-            prepare_once(comp, &doc, seq, exact, &cancel) | lumit_media::sequence::stamps_moved();
+            engine::kept_alive(|| once(comp, &doc, seq, exact, &cancel)) | lumit_media::sequence::stamps_moved();
         let next = {
             let mut st = lock();
             st.polishing = false;

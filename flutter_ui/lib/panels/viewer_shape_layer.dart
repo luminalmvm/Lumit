@@ -33,6 +33,7 @@ import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:uuid/uuid.dart';
 
@@ -424,7 +425,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
         : shapeTargets(widget.uiState, only: box.id).firstOrNull;
     return held == null
         ? paintOfTools(tools)
-        : paintOfShape(shownShape(held), tools, held.layer, widget.comp,
+        : paintOfShape(shownShape(held), tools, held.layer, onClock(widget.comp, held.layer),
             widget.uiState.playheadFrame.value);
   }
 

@@ -139,6 +139,16 @@ pub fn group(doc: &Document, id: Uuid) -> Option<&GradeGroup> {
     doc.grade_groups.iter().find(|g| g.id == id)
 }
 
+pub fn all_worn<'a>(
+    doc: &'a Document,
+    comp: &'a Composition,
+) -> impl Iterator<Item = &'a EffectInstance> {
+    let shared = comp
+        .effects()
+        .filter_map(|e| Some(group(doc, group_of(e)?)?.part(part_of(e))));
+    comp.effects().chain(shared.flatten())
+}
+
 #[must_use]
 pub fn group_in(stack: &[EffectInstance]) -> Option<Uuid> {
     stack.iter().filter(|e| !is_shared(e)).find_map(group_of)
@@ -253,7 +263,7 @@ pub fn set_group(
 
 pub fn create(doc: &Document, shots: &[Shot]) -> Result<(Uuid, Op), GradeError> {
     let id = Uuid::now_v7();
-    let mut n = doc.grade_groups.len() + 1;
+    let mut n = doc.grade_groups.iter().filter(|g| !g.shared).count() + 1;
     while doc
         .grade_groups
         .iter()

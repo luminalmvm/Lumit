@@ -78,6 +78,7 @@ pub(crate) fn map_layer(
     };
     let index = ae.index.unwrap_or(0);
     let path = comp.layer(&name);
+    let ae = &super::keys::on_comp_clock(ae);
 
     // Every key time in this layer's properties is measured against the same
     // origin, so the offset is set once, here.
@@ -134,6 +135,7 @@ pub(crate) fn map_layer(
     let comp_size = conv.size;
     conv.size = ae
         .source_id
+        .filter(|_| ae.switches.as_ref().and_then(|s| s.adjustment) != Some(true))
         .and_then(|id| items.size(id))
         .unwrap_or(comp_size);
     let effects = group(props, "ADBE Effect Parade")
@@ -162,6 +164,8 @@ pub(crate) fn map_layer(
         }
         _ => lumit_core::orient::Orient::Off,
     };
+    transform.z_along_path =
+        transform.after_effects_order && transform.orient == lumit_core::orient::Orient::AlongPath;
     // Nothing lights a camera, a light or a null, so it keeps the material a
     // file leaves out.
     transform.material = Box::new(match kind {
@@ -469,7 +473,7 @@ pub(super) fn cover(layer: &mut Layer, source: Option<(f64, f64)>, comp: (f64, f
 
 pub(crate) fn shift(property: &mut LumProperty, by: f64) {
     let moved = std::mem::replace(property, LumProperty::zero());
-    *property = super::fx_colour::map_values(moved, |v| v + by).0;
+    *property = super::fx_colour::map_values(moved, |v| v + by);
 }
 
 /// A Light layer's own properties, keyframes and all. AE's intensity and cone
@@ -498,7 +502,7 @@ fn light(conv: &mut Conv<'_>, path: &ItemPath, ae: &AeLayer, props: &[Property])
     let options = group(props, "ADBE Light Options Group");
     let mut colour_axis = |axis: usize| {
         let p = scalar(conv, path, options, "ADBE Light Color", axis, 1.0);
-        super::fx_colour::map_values(p, |v| f64::from(srgb_to_linear(v))).0
+        super::fx_colour::map_values(p, |v| f64::from(srgb_to_linear(v)))
     };
     let colour = [colour_axis(0), colour_axis(1), colour_axis(2)];
     let mut option = |name: &str, fallback: f64| scalar(conv, path, options, name, 0, fallback);
@@ -588,7 +592,7 @@ fn geometry(
     let style = still(options, "ADBE Bevel Styles", 0).map_or(1, |v| v.round() as i64);
     for (id, name, fallback) in [
         ("extrusion_depth", "ADBE Extrsn Depth", 0.0),
-        ("bevel_depth", "ADBE Bevel Depth", 0.0),
+        ("bevel_depth", "ADBE Bevel Depth", 2.0),
         ("hole_bevel_depth", "ADBE Hole Bevel Depth", 100.0),
     ] {
         let value = match (id, style) {
@@ -682,14 +686,14 @@ fn transform(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> Transf
         },
         material: Box::default(),
         after_effects_order: false,
+        z_along_path: false,
         extra: serde_json::Map::new(),
     }
 }
 
 /// After Effects' Orientation, angles, keys and all. Its keys ease the turn as
-/// a whole, at a speed in degrees a second along it, so each angle is given
-/// its share of that speed, and the three move round together as they do
-/// there.
+/// a whole, at a multiple of an even turn, so each angle is given that multiple
+/// of its own, and the three move round together as they do there.
 fn orientation(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> [LumProperty; 3] {
     use lumit_core::anim::{Animation, SideInterp};
 
@@ -708,7 +712,7 @@ fn orientation(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> [Lum
     for i in 1..x.len() {
         let at = |n: usize| (x[n].value, y[n].value, z[n].value);
         let (a, b) = (at(i - 1), at(i));
-        let turn = lumit_core::camera::turn_between_deg(a, b);
+        let seconds = (x[i].time.to_f64() - x[i - 1].time.to_f64()).max(f64::MIN_POSITIVE);
         for (lane, moved) in [
             (&mut *x, b.0 - a.0),
             (&mut *y, b.1 - a.1),
@@ -716,11 +720,7 @@ fn orientation(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> [Lum
         ] {
             let share = |side: &mut SideInterp| {
                 if let SideInterp::Bezier { speed, .. } = side {
-                    *speed = if turn > 1e-9 {
-                        *speed * moved / turn
-                    } else {
-                        0.0
-                    };
+                    *speed *= moved / seconds;
                 }
             };
             share(&mut lane[i - 1].interp_out);

@@ -242,3 +242,84 @@ fn a_flattened_multicam_clip_is_its_angles_footage() {
         "where the clip was, as far as the angle's file runs"
     );
 }
+
+#[test]
+fn switches_reach_only_the_rows_they_change() {
+    let (project, edit, picture, sound, mc, [a, b, _]) = placed();
+    let lock = |row: &LayerReference, locked| {
+        commit(
+            &project,
+            Op::SetLayerLocked {
+                comp: edit.id(),
+                layer: row.id(),
+                locked,
+            },
+        );
+    };
+    lock(&sound, true);
+    let whole = |angle, switch| {
+        edit.cut_switch_angle(Vec::new(), 10, angle, switch)
+            .expect("answered")
+    };
+    assert_eq!(whole(b, BridgeAngleSwitch::Picture), BridgeCutResult::Done);
+    assert_eq!(angles(&picture), [Some(b)]);
+    assert_eq!(whole(a, BridgeAngleSwitch::Both), BridgeCutResult::Locked);
+    lock(&sound, false);
+
+    let (zero, one) = (
+        BridgeRational { num: 0, den: 1 },
+        BridgeRational { num: 1, den: 1 },
+    );
+    edit.cut_place_multicam(None, mc, zero, one, 1900, false, None, None)
+        .expect("placed");
+    let heard = edit.get_layers().expect("layers").remove(0);
+    let before = angles(&heard)[0];
+    let step = edit
+        .cut_step_angle(1910, true, BridgeAngleSwitch::Sound)
+        .expect("answered");
+    assert_eq!(step, BridgeCutResult::Done);
+    let after = angles(&heard)[0];
+    assert!(after != before && [Some(a), Some(b)].contains(&after));
+
+    let other = if after == Some(a) { b } else { a };
+    let painted = edit
+        .cut_paint_angle(1890, 1910, other, BridgeAngleSwitch::Picture, true)
+        .expect("answered");
+    assert_eq!(painted, BridgeCutResult::Done);
+    assert_eq!(angles(&heard)[..2], [Some(other), after]);
+}
+
+#[test]
+fn a_multicam_clip_in_a_slowed_group_cuts_at_the_frame_on_screen() {
+    let (project, edit, picture, sound, _mc, [a, b, _]) = placed();
+    let rows = vec![picture.id(), sound.id()];
+    let group = edit.group_layers(rows, "Slow".into()).expect("grouped");
+    let key = |second: i64, value: f64| lumit_core::anim::Keyframe {
+        time: Rational::new(second, 1).expect("a time"),
+        value,
+        interp_in: lumit_core::anim::SideInterp::Linear,
+        interp_out: lumit_core::anim::SideInterp::Linear,
+    };
+    commit(
+        &project,
+        Op::SetGroupRetime {
+            comp: edit.id(),
+            group,
+            retime: Some(lumit_core::anim::Property {
+                animation: lumit_core::anim::Animation::Keyframed(
+                    [key(0, 0.0), key(10, 5.0)].into(),
+                ),
+                ..lumit_core::anim::Property::fixed(0.0)
+            }),
+        },
+    );
+    let there = edit.multicam_at(60, false).expect("read").expect("a clip");
+    assert_eq!(there.frame, 30);
+    let done = edit.cut_to_angle(60, b, BridgeAngleSwitch::Both, None, true);
+    assert_eq!(done.expect("answered"), BridgeCutResult::Done);
+    let half = Rational::new(1, 2).expect("a time");
+    for row in [&picture, &sound] {
+        assert_eq!(angles(row), [Some(a), Some(b)]);
+        assert_eq!(clips(row)[1].place_start, half);
+    }
+}

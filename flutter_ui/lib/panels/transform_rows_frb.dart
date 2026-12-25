@@ -885,6 +885,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
   }
 
   void _clearLive() {
+    rowValueDrag.value = null;
     if (_ui.liveTransforms.value.isNotEmpty) {
       _ui.liveTransforms.value = const {};
     }
@@ -1270,6 +1271,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
             _keyMates(group, axis)),
         onStart: () => _keyOnDragStart(
             axis.prop, scalar, sampled, frame, _keyMates(group, axis)),
+        onEnd: _clearLive,
       ),
     );
   }
@@ -1341,8 +1343,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     if (widget.artwork?.shared == true || scalar is! BridgeScalar_Keyframed) return false;
     final props = <BridgeTransformProp>[];
     final values = <BridgeScalar>[];
-    if (!scalar.field0
-        .any((k) => widget.comp.frameAtTime(time: k.time) == frame)) {
+    if (keysOnFrame(widget.comp, scalar.field0, frame).isEmpty) {
       props.add(prop);
       values.add(scalarWithValueAt(scalar, value, widget.comp, frame));
     }
@@ -1378,9 +1379,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     for (final mate in mates) {
       final s = read(widget.transform, mate);
       if (s is! BridgeScalar_Keyframed) continue;
-      if (s.field0.any((k) => widget.comp.frameAtTime(time: k.time) == frame)) {
-        continue;
-      }
+      if (keysOnFrame(widget.comp, s.field0, frame).isNotEmpty) continue;
       props.add(mate);
       final shown = _shownAt(mate, time);
       values.add(BridgeScalar.keyframed([
@@ -1464,7 +1463,6 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
     // The write is the last word: a held preview tick after it would put the
     // provisional picture back, and the graph reads the document again.
     _clearLive();
-    rowValueDrag.value = null;
     _writeKeyed(prop, scalar, value, frame, partners, mates);
     _throttle.cancel();
     _linkRatios.clear();
@@ -1842,6 +1840,8 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
             _setAfterEffectsOrder(on_: !on);
           } catch (_) {
             // An expression drives a rotation, so there is no pose to keep.
+            Provider.of<LumitState>(context, listen: false)
+                .postNotice(l10n.rotationOrderNeedsNumbers);
             return;
           }
           widget.onChanged();

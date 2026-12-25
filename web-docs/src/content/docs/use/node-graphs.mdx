@@ -305,8 +305,12 @@ When a box reads another time, what it reads is the picture its input makes ther
 [Datamosh](/effects/distortion/datamosh/) measure it against itself a frame away,
 [Posterize time](/effects/temporal/posterize-time/) holds it at the grid time,
 [accumulation motion blur](/effects/temporal/accumulation-motion-blur/) averages it over
-the shutter, and a **Time offset** box shows it at another time. On a layer those same
-effects read the source frames.
+the shutter, and a **Time offset** box shows it at another time. The picture is the one the
+same effects make in a layer's stack, except that a Posterize time box holds only what feeds
+it, where on a layer it holds the whole stack. Put it last to hold everything.
+
+Where a graph is applied to a layer, the layer's own picture is read at those times too, by
+the layer's own clock: a [retimed](/use/retime/) layer gives the frames its Retime shows.
 
 A shift always applies, so a Time offset ahead of an Echo moves every echo with it. A
 window never nests: an Echo inside another Echo's neighbour holds a still.
@@ -358,7 +362,9 @@ See the [expression reference](/reference/expressions/).
 
 :::note[What a node graph does not do]
 [Layer points](/effects/drivers/layer-points/) is not offered inside a graph; the wire is
-the tap. A Read box has no in and out points. The composition's motion blur smears a placed
+the tap. [Cloud](/effects/generate/cloud/), [Depth points](/effects/generate/depth-points/)
+and [Smoke and fire](/effects/generate/smoke-and-fire/) draw a 3D layer, so they are not offered
+either. A Read box has no in and out points. The composition's motion blur smears a placed
 graph's transform and not the picture inside it.
 :::
 

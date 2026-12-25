@@ -1,4 +1,5 @@
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import '../../state/os_keys.dart';
 import 'dart:async';
 import 'dart:math' as math;
@@ -15,6 +16,7 @@ import '../../state/app_state.dart' show LumitState;
 import '../../state/staged_edit.dart';
 import '../../theme/theme.dart';
 import '../../theme/style_sheet.dart';
+import '../pointer_hold.dart';
 import '../drag_escape.dart';
 import '../time_readout.dart' show monoSlotWidth;
 import 'base.dart';
@@ -336,6 +338,8 @@ class _DragValueFieldState extends State<DragValueField>
 
   bool _dragging = false;
   double _dragAccum = 0;
+  final PointerHold _hold = PointerHold();
+  PointerDeviceKind? _pressKind;
 
   /// The last value ticked this drag (shown, or sent to [onChangeLive]), or
   /// null before the first tick / after a commit or cancel. Distinguishes "a
@@ -358,6 +362,7 @@ class _DragValueFieldState extends State<DragValueField>
   num _dragFrom = 0;
 
   void _cancelDrag() {
+    _hold.end();
     final moved = _lastDragValue != null;
     _lastDragValue = null;
     _hideLadder();
@@ -542,6 +547,7 @@ class _DragValueFieldState extends State<DragValueField>
     // disposed mid-drag would leave it on screen over whatever came next.
     _held?.remove(_flushOpen);
     _hideLadder();
+    _hold.end();
     _escape.dispose();
     _staged.cancel();
     _closeGroup();
@@ -624,9 +630,11 @@ class _DragValueFieldState extends State<DragValueField>
       return;
     }
     final raw = _controller.text.replaceAll((widget.suffix ?? '').trim(), '').trim();
-    final parsed = parseNumberField(raw);
+    final parsed = _typed
+        ? parseNumberField(raw)?.clamp(widget.min, widget.max)
+        : widget.value;
     if (parsed != null) {
-      _edit(true, () => widget.onChanged(parsed.clamp(widget.min, widget.max)));
+      _edit(true, () => widget.onChanged(parsed));
       if (submitted) widget.onSubmitted?.call();
     } else if (raw.isNotEmpty) {
       // Neither a number nor a sum. The edge says so, and on Enter the
@@ -669,7 +677,7 @@ class _DragValueFieldState extends State<DragValueField>
   /// what Paste parses back, so a value round-trips between fields.
   String _plain(num v) => widget.decimals == 0
       ? v.round().toString()
-      : v.toDouble().toStringAsFixed(widget.decimals);
+      : fixedText(v, widget.decimals);
 
   String _short(num v) {
     if (v.abs() < 1) return _plain(v);
@@ -677,7 +685,7 @@ class _DragValueFieldState extends State<DragValueField>
     final places = math.min(widget.decimals, math.max(0, 3 - whole));
     return places == 0
         ? v.round().toString()
-        : v.toDouble().toStringAsFixed(places);
+        : fixedText(v, places);
   }
 
   bool get _atDefault {
@@ -917,7 +925,9 @@ class _DragValueFieldState extends State<DragValueField>
         behavior: HitTestBehavior.opaque,
         onTap: _beginEdit,
         onSecondaryTapDown: (d) => _contextMenu(context, d.globalPosition),
+        onHorizontalDragDown: (d) => _hold.begin(d.localPosition, _pressKind),
         onHorizontalDragStart: (_) {
+          _hold.start(rootOverlayOf(context));
           _dragAccum = 0;
           _lastDragValue = null;
           setState(() => _dragging = true);
@@ -933,7 +943,9 @@ class _DragValueFieldState extends State<DragValueField>
           if (!_escape.running) return;
           final factor = scrubFactor();
           _factor.value = factor;
-          _dragAccum += d.delta.dx * widget.speed * factor;
+          _dragAccum += _hold.moved(d.localPosition, d.delta).dx *
+              widget.speed *
+              factor;
           if (_dragAccum.abs() >= widget.speed * factor) {
             // The drag runs from its own last tick, not from `widget.value`:
             // pointer events arrive faster than rebuilds, and a base read
@@ -962,6 +974,7 @@ class _DragValueFieldState extends State<DragValueField>
           }
         },
         onHorizontalDragEnd: (_) {
+          _hold.end();
           if (!_escape.end()) return;
           final v = _lastDragValue;
           _lastDragValue = null;
@@ -991,7 +1004,10 @@ class _DragValueFieldState extends State<DragValueField>
           _escape.end();
           _cancelDrag();
         },
-        child: AnimatedContainer(
+        child: Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: (event) => _pressKind = event.kind,
+          child: AnimatedContainer(
           duration: _dragging
               ? Duration.zero
               : (_hover || _focused ? motion.hoverIn : motion.hoverOut)
@@ -1034,6 +1050,7 @@ class _DragValueFieldState extends State<DragValueField>
               ),
             ),
           ),
+        ),
         ),
       ),
     );

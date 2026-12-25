@@ -25,12 +25,14 @@ class PortfolioAddress extends StatefulWidget {
   final String? password;
   final VoidCallback close;
   final void Function(String words) say;
+  final VoidCallback published;
   const PortfolioAddress({
     super.key,
     required this.portfolio,
     required this.publish,
     required this.close,
     required this.say,
+    required this.published,
     this.password,
   });
 
@@ -60,6 +62,7 @@ class _PortfolioAddressState extends State<PortfolioAddress> {
   @override
   void initState() {
     super.initState();
+    _was = _name.text;
     _name.addListener(_typed);
     if (_name.text.isNotEmpty) _pending = _check();
   }
@@ -72,13 +75,21 @@ class _PortfolioAddressState extends State<PortfolioAddress> {
     super.dispose();
   }
 
+  late String _was;
+
   void _typed() {
-    final fixed = _name.text.toLowerCase().replaceAll(RegExp(r'[^a-z0-9-]'), '');
+    String clean(String text) =>
+        text.toLowerCase().replaceAll(RegExp(r'[^a-z0-9-]'), '');
+    final fixed = clean(_name.text);
     if (fixed != _name.text) {
       _name.value = TextEditingValue(
-          text: fixed, selection: TextSelection.collapsed(offset: fixed.length));
+          text: fixed,
+          selection: TextSelection.collapsed(
+              offset: clean(_name.selection.textBefore(_name.text)).length));
       return;
     }
+    if (fixed == _was) return;
+    _was = fixed;
     _wait?.cancel();
     setState(() {
       _answer = null;
@@ -134,6 +145,9 @@ class _PortfolioAddressState extends State<PortfolioAddress> {
     setState(() => _saving = false);
     if (why == null) {
       widget.close();
+      if (widget.publish) widget.published();
+    } else if (why == 'subdomain_taken') {
+      _pending = _check();
     } else {
       widget.say(portfolioErrorText(why));
     }
@@ -397,7 +411,7 @@ class _PortfolioAddressState extends State<PortfolioAddress> {
 }
 
 Future<void> showPortfolioAddress(BuildContext context, PortfolioState p,
-        Offset at, void Function(String) say,
+        Offset at, void Function(String) say, VoidCallback published,
         {bool publish = false, String? password}) =>
     showLumitPopup<void>(
       context: context,
@@ -411,7 +425,8 @@ Future<void> showPortfolioAddress(BuildContext context, PortfolioState p,
               publish: publish,
               password: password,
               close: () => close(null),
-              say: say),
+              say: say,
+              published: published),
         ),
       ),
     );

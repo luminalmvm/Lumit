@@ -121,7 +121,7 @@ class _MixerStripState extends State<MixerStrip> {
       Provider.of<LumitUiState>(context, listen: false);
 
   BridgeLayerEntry get _entry => widget.entry;
-  CompositionReference get _comp => widget.comp;
+  CompositionReference get _comp => onClock(widget.comp, _entry.layer);
   int get _frame => _ui.playheadFrame.value;
 
   @override
@@ -356,7 +356,9 @@ class _MixerStripState extends State<MixerStrip> {
       try {
         _entry.layer.setAudioRoutes(output: to, sends: _entry.info.sends);
       } catch (_) {
-        widget.scope.app.postNotice(l10n.audioRouteRefused);
+        if (!_entry.info.switches.locked) {
+          widget.scope.app.postNotice(l10n.audioRouteRefused);
+        }
         return;
       }
       _changed();
@@ -408,7 +410,7 @@ class _MixerStripState extends State<MixerStrip> {
             });
             _changed();
           },
-          child: MenuLabel(l10n.mixerNewBus, ticked: false),
+          child: MenuLabel(l10n.mixerNewBus),
         ),
       ],
     );
@@ -417,7 +419,7 @@ class _MixerStripState extends State<MixerStrip> {
   double _sampled(BridgeScalar scalar, int frame) =>
       scalar is BridgeScalar_Static
           ? scalar.field0
-          : sampledScalar(scalar, timeOfFrame(_comp, frame));
+          : sampledScalar(scalar, timeOfFrame(_comp, frame), on: _entry.layer);
 
   StripPosition? get _placed =>
       widget.feed.positions.value[_entry.layer.internallayerId.toString()];
@@ -704,7 +706,7 @@ class _MixerStripState extends State<MixerStrip> {
 
   /// A gain in dB as its caption reads while it turns: signed, to a tenth.
   static String _signedDb(double db) =>
-      '${db > 0 ? '+' : ''}${db.toStringAsFixed(1)}';
+      '${db > 0 ? '+' : ''}${fixedText(db, 1)}';
 
   Widget _pot(LumitTheme t, String? caption, String? turning, Widget? pot) =>
       SizedBox(

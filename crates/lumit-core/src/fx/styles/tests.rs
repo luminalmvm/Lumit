@@ -382,3 +382,15 @@ fn a_gradient_overlay_is_clipped_to_the_alpha_and_reverses_in_place() {
         "and Reverse turns it round"
     );
 }
+
+#[test]
+fn a_huge_stroke_asks_for_no_more_room_than_it_is_drawn_in() {
+    use crate::fx::params::{ParamId, Value};
+    use crate::fx::registry::EffectDef;
+    let room = |size: f32| {
+        let row = [(ParamId::new("size"), Value::Float(size))];
+        crate::fx::styles::defs::StrokeStyleDef.spread_px(Params::new(&row))
+    };
+    assert_eq!(room(40.0), [40.0, 40.0]);
+    assert_eq!(room(1.0e9), [cpu::MATTE_MORPH_MAX_PX; 2]);
+}

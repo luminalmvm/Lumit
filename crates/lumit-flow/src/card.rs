@@ -1,4 +1,3 @@
-use lumit_gpu::pipeline_cache::DevicePipelines as _;
 use lumit_gpu::GpuContext;
 use lumit_gpu::own_shader::OwnShaders;
 use wgpu::util::DeviceExt;
@@ -134,21 +133,31 @@ impl CardPipelines {
         let frames = device.own_shader(wgpu::include_wgsl!("luma_frames.wgsl"));
         let work = device.own_shader(wgpu::include_wgsl!("card.wgsl"));
         let out = device.own_shader(wgpu::include_wgsl!("card_out.wgsl"));
-        let make = |module: &wgpu::ShaderModule, layout: &wgpu::BindGroupLayout, name: &str| {
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let bound = |layout: &wgpu::BindGroupLayout| {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("flow-card"),
                 bind_group_layouts: &[layout],
                 push_constant_ranges: &[],
-            });
-            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(name),
-                layout: Some(&layout),
-                module,
-                entry_point: Some(name),
-                compilation_options: Default::default(),
-                cache: None,
             })
         };
+        let (inner, last, first) = (bound(&layout), bound(&out_layout), bound(&frame_layout));
+        let [agree, soften, push_first, push, pull_top, pull, pull_first, write, write_both, frame_luma] =
+            lumit_gpu::compiling::kernels(
+                ctx,
+                &Default::default(),
+                [
+                    ("agree", &work, &inner),
+                    ("soften", &work, &inner),
+                    ("push_first", &work, &inner),
+                    ("push", &work, &inner),
+                    ("pull_top", &work, &inner),
+                    ("pull", &work, &inner),
+                    ("pull_first", &work, &inner),
+                    ("write_field", &out, &last),
+                    ("write_both", &out, &last),
+                    ("frame_luma", &frames, &first),
+                ],
+            );
         let filler = || {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("flow-card-unused"),
@@ -158,16 +167,16 @@ impl CardPipelines {
             })
         };
         Self {
-            agree: make(&work, &layout, "agree"),
-            soften: make(&work, &layout, "soften"),
-            push_first: make(&work, &layout, "push_first"),
-            push: make(&work, &layout, "push"),
-            pull_top: make(&work, &layout, "pull_top"),
-            pull: make(&work, &layout, "pull"),
-            pull_first: make(&work, &layout, "pull_first"),
-            write: make(&out, &out_layout, "write_field"),
-            write_both: make(&out, &out_layout, "write_both"),
-            frame_luma: make(&frames, &frame_layout, "frame_luma"),
+            agree,
+            soften,
+            push_first,
+            push,
+            pull_top,
+            pull,
+            pull_first,
+            write,
+            write_both,
+            frame_luma,
             layout,
             out_layout,
             frame_layout,

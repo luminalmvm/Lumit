@@ -116,8 +116,6 @@ pub struct BridgeExportSpec {
     /// The preview-resolution divisor the export renders at: 1 = Full, 2 =
     /// Half, 3 = Third, 4 = Quarter (docs/01 §5).
     pub quality_divisor: u32,
-    /// Read frames already banked in the disk cache (nothing is ever written).
-    pub disk_cache_read_only: bool,
     /// Run each layer's effect stack.
     pub effects: bool,
     /// Honour solo switches.
@@ -251,7 +249,6 @@ impl Default for BridgeExportSpec {
             region: Vec::new(),
             metadata: Vec::new(),
             quality_divisor: 1,
-            disk_cache_read_only: false,
             effects: true,
             honour_solo: true,
             render_guides: false,
@@ -306,6 +303,7 @@ pub struct BridgeFormatCaps {
     /// beside a picture, 32 too for a WAV, only 16 for AAC, and empty for
     /// every format with no sound at all.
     pub audio_depths: Vec<u32>,
+    pub audio_rates: Vec<u32>,
     /// The container holds metadata.
     pub metadata: bool,
     /// The colour spaces this format's container can **state**, by the stable
@@ -659,6 +657,7 @@ pub struct BridgeExportQueueItem {
     /// the template's name. The queue folds a run under one heading.
     pub group: Option<u32>,
     pub group_name: String,
+    pub by_script: bool,
     /// The composition it was made from. It may have been deleted since.
     pub comp: uuid::Uuid,
     pub comp_name: String,
@@ -767,7 +766,7 @@ impl CompositionReference {
     /// is the one refusal the export pre-flight makes that a person can act on.
     ///
     /// The dialogue asks after a refusal, to tell that one from the encoder's:
-    /// a `BridgeError` reaches Dart as a handle with nothing readable on it.
+    /// a `BridgeError` reaches Dart as a handle whose kind cannot be read.
     /// Asked of the document, not of the machine, because the machine's answer
     /// is a different question: a machine with no addons at all is the usual
     /// one, and it refuses nothing until a layer asks for a model (§6.3).
@@ -816,6 +815,7 @@ pub fn export_queue_list() -> Vec<BridgeExportQueueItem> {
             id: row.id,
             group: row.group,
             group_name: row.group_name,
+            by_script: row.by_script,
             comp: row.comp,
             comp_name: row.comp_name,
             path: row.out_path,

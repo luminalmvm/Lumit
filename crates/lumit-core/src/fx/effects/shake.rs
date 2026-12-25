@@ -28,7 +28,7 @@ use crate::fx::{
     cpu, maths::shake_affine, maths::transform_op, maths::ShakeSample, maths::NO_SKEW,
     maths::SHAKE_MB_SAMPLES, params::ParamId, params::Params, params::Value, registry::EffectDef,
     registry::EffectMetadata, registry::ResolveCx, schema::EdgesMode, schema::EffectSchema,
-    schema::ParamGroup,
+    schema::EnabledWhen, schema::ParamGroup,
 };
 use crate::model::{EffectInstance, EffectValue};
 use lumit_fx_macros::Effect;
@@ -121,6 +121,11 @@ pub const SHAKE_GROUPS: &[ParamGroup] = &[
     },
 ];
 
+pub const SHAKE_ENABLED_WHEN: &[EnabledWhen] = &[
+    EnabledWhen::switched("mb_amount", "motion_blur"),
+    EnabledWhen::switched("mb_samples", "motion_blur"),
+];
+
 #[derive(Debug, Clone, Copy, PartialEq, Effect)]
 #[effect(
     match_name = "shake",
@@ -129,6 +134,7 @@ pub const SHAKE_GROUPS: &[ParamGroup] = &[
     // 3: Amplitude scales the twist and the zoom too. Both are carried over
     // on load ([`migrate`]).
     version = 3,
+    enabled_when = SHAKE_ENABLED_WHEN,
     category = Distortion,
     cost = Cheap,
     roi = FullFrame,

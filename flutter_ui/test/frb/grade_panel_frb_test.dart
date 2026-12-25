@@ -67,6 +67,42 @@ void main() {
         reason: 'the drag and the node it added are one undo step');
   });
 
+  testWidgets('deselecting mid-drag closes the step the drag had open',
+      (tester) async {
+    final p = freshProject();
+    final project = p.state.project!;
+    final comp = project.newComposition(name: 'Scene');
+    final layer = comp.addSolidLayer();
+    p.uiState
+      ..setSelectedComp(comp)
+      ..selectedLayer.value = layer;
+    const size = Size(480, 760);
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(hostPanel(
+        child: const GradePanelFrb(),
+        state: p.state,
+        uiState: p.uiState,
+        size: size));
+    await tester.pump();
+
+    final hand = await tester.startGesture(
+        tester.getCenter(find.byKey(const ValueKey('grade-wheel-lift'))));
+    await hand.moveBy(const Offset(30, 0));
+    await hand.moveBy(const Offset(30, 0));
+    p.uiState.selectedLayer.value = null;
+    await tester.pump();
+    await hand.moveBy(const Offset(10, 0));
+    await hand.up();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    comp.addSolidLayer();
+    project.undo();
+    expect(comp.getLayers().length, 1,
+        reason: 'the layer after the drag is a step of its own');
+  });
+
   testWidgets('a node reset is offered for a change on another picked shot',
       (tester) async {
     final p = freshProject();

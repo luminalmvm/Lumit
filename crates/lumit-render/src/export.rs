@@ -300,19 +300,6 @@ pub fn auto_bitrate(
     (target, peak)
 }
 
-/// Whether the export reads and writes the disk frame cache while it runs.
-///
-/// In plain terms: the cache of already-rendered frames on disk speeds up
-/// scrubbing, but an export is a single pass through the timeline — it would
-/// fill the cache with frames nobody is going to ask for again, evicting the
-/// ones the user *is* working with. Off is the honest default.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub enum DiskCachePolicy {
-    #[default]
-    Off,
-    ReadOnly,
-}
-
 /// The export's answer for motion blur (docs/15 §12A.4, the Time section's
 /// first row). Blur passes two gates — the composition's master switch and
 /// each layer's own switch (docs/06 §4) — so the three answers are the
@@ -363,7 +350,6 @@ pub struct RenderOptions {
     /// (docs/01-GLOSSARY.md §5: Full, Half, Third, Quarter). Full is what an
     /// export wants and what it gets unless something else is asked for.
     pub quality: crate::plan::Quality,
-    pub disk_cache: DiskCachePolicy,
     pub effects: bool,
     /// Honour solo switches. Off exports every visible layer even
     /// when one is soloed for working on — an export of a soloed comp is
@@ -393,7 +379,6 @@ impl Default for RenderOptions {
     fn default() -> Self {
         Self {
             quality: crate::plan::Quality::default(),
-            disk_cache: DiskCachePolicy::default(),
             effects: true,
             honour_solo: true,
             render_guides: false,
@@ -482,24 +467,26 @@ pub fn done_sound_path() -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// Play the completion sound, if there is one. Answers whether there was a
-/// sound to play, and is silent — never an error — when the file is absent,
-/// cannot be decoded, or there is no audio device to play it on: a missing
-/// ding must never make a finished export look failed.
+/// Play the completion sound: the file where there is one, else [`chime`].
+/// Silent, never an error, when it cannot be decoded or there is no audio
+/// device to play it on: a missing ding must never make a finished export look
+/// failed.
 ///
 /// Returns at once. Everything happens on a thread of its own, engine
 /// included: the audio device's stream handle cannot cross threads, so it is
 /// born and dies on the one that keeps it alive for the sound's length.
-pub fn play_done_sound() -> bool {
-    let Some(path) = done_sound_path() else {
-        return false;
-    };
-    std::thread::spawn(move || {
+pub fn play_done_sound() {
+    std::thread::spawn(|| {
         let Ok(engine) = lumit_audio::AudioEngine::new() else {
             return;
         };
-        let Ok(buffer) = lumit_media::audio::decode_all(&path, engine.device_rate()) else {
-            return;
+        let rate = engine.device_rate();
+        let buffer = match done_sound_path() {
+            Some(path) => match lumit_media::audio::decode_all(&path, rate) {
+                Ok(buffer) => buffer,
+                Err(_) => return,
+            },
+            None => chime(rate),
         };
         // A ding, not a track: ten seconds is generous and stops a wrongly
         // supplied file from holding a thread open all afternoon.
@@ -508,7 +495,23 @@ pub fn play_done_sound() -> bool {
         engine.play();
         std::thread::sleep(std::time::Duration::from_secs_f64(seconds + 0.25));
     });
-    true
+}
+
+fn chime(rate: u32) -> lumit_media::audio::AudioBuffer {
+    let note = |t: f64, hz: f64| {
+        if t < 0.0 {
+            return 0.0;
+        }
+        (t * hz * std::f64::consts::TAU).sin() * (t / 0.005).min(1.0) * (-t * 6.0).exp()
+    };
+    let samples = (0..u64::from(rate))
+        .flat_map(|n| {
+            let t = n as f64 / f64::from(rate);
+            let v = (0.2 * (note(t, 880.0) + note(t - 0.14, 1318.5))) as f32;
+            [v, v]
+        })
+        .collect();
+    lumit_media::audio::AudioBuffer { rate, samples }
 }
 
 /// The pack stage: the finished display frame turned into the exact bytes the

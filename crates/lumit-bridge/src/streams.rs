@@ -339,4 +339,43 @@ mod tests {
             assert_eq!(doc.comp(id).unwrap().layers[1], before);
         }
     }
+
+    #[test]
+    fn each_half_of_a_cut_recording_keeps_its_own_sounds() {
+        let streams = [stream(None), stream(None)];
+        let (mut doc, comp_id, first) = recording();
+        let at = |n, d| lumit_core::time::CompTime(Rational::new(n, d).unwrap());
+        let second = Uuid::now_v7();
+        {
+            let comp = doc.comp_mut(comp_id).unwrap();
+            let mut half = comp.layers[0].clone();
+            half.id = second;
+            half.in_point = at(2, 1);
+            comp.layers[0].out_point = at(2, 1);
+            comp.layers.push(half);
+        }
+        let split = |doc: &mut Document, id: Uuid| {
+            let layers = &doc.comp(comp_id).unwrap().layers;
+            let row = layers.iter().position(|l| l.id == id).unwrap();
+            let old = layers.iter().map(|l| l.id).collect::<Vec<_>>();
+            assert!(change(doc,comp_id,row,&streams,Change::Split).unwrap());
+            doc.comp(comp_id).unwrap().layers.iter().find(|l| !old.contains(&l.id)).unwrap().id
+        };
+        let one = split(&mut doc, first);
+        let two = split(&mut doc, second);
+        let comp = doc.comp_mut(comp_id).unwrap();
+        let late = comp.layers.iter_mut().find(|l| l.id == one).unwrap();
+        late.out_point = at(5, 2);
+
+        let row = comp.layers.iter().position(|l| l.id==second).unwrap();
+        assert!(change(&mut doc,comp_id,row,&streams,Change::Merge).unwrap());
+        let ids: Vec<Uuid> = doc
+            .comp(comp_id)
+            .unwrap()
+            .layers
+            .iter()
+            .map(|l| l.id)
+            .collect();
+        assert!(ids.contains(&one) && !ids.contains(&two));
+    }
 }

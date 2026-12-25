@@ -9,7 +9,7 @@ use std::sync::{mpsc, Arc, OnceLock};
 #[derive(Serialize, Deserialize)]
 struct Saved {
     documents: Vec<Arc<Document>>,
-    groups: Vec<(u32, String)>,
+    groups: Vec<(u32, String, bool)>,
     jobs: Vec<Job>,
 }
 
@@ -56,7 +56,7 @@ impl Saved {
         let groups = run
             .groups
             .iter()
-            .filter(|(id, _)| jobs.iter().any(|j| j.group == Some(*id)))
+            .filter(|(id, _, _)| jobs.iter().any(|j| j.group == Some(*id)))
             .cloned()
             .collect();
         Self {
@@ -76,9 +76,9 @@ impl Saved {
             return false;
         }
         let mut groups = std::collections::BTreeMap::new();
-        for (old, name) in self.groups {
+        for (old, name, enabled) in self.groups {
             groups.insert(old, run.next_id);
-            run.groups.push((run.next_id, name));
+            run.groups.push((run.next_id, name, enabled));
             run.next_id += 1;
         }
         for job in self.jobs {

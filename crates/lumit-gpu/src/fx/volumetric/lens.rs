@@ -8,7 +8,7 @@ pub struct HazeLens {
     pub focus: f32,
 }
 
-const MOST_TEXELS: f32 = 48.0;
+pub(crate) const MOST_TEXELS: f32 = 48.0;
 const NEAREST: f32 = 0.02;
 
 pub(super) fn widest(op: &HazeOp) -> Option<(HazeLens, f32)> {
@@ -34,12 +34,12 @@ pub(super) fn widest(op: &HazeOp) -> Option<(HazeLens, f32)> {
     (blurred >= 0.5).then_some((lens, blurred))
 }
 
-pub(super) struct LensFx {
+pub(crate) struct LensFx {
     layout: wgpu::BindGroupLayout,
     pipe: wgpu::ComputePipeline,
 }
 
-pub(super) fn wide_texture(ctx: &GpuContext, label: &str, w: u32, h: u32) -> wgpu::Texture {
+pub(crate) fn wide_texture(ctx: &GpuContext, label: &str, w: u32, h: u32) -> wgpu::Texture {
     use wgpu::TextureUsages as U;
     ctx.device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
@@ -58,7 +58,7 @@ pub(super) fn wide_texture(ctx: &GpuContext, label: &str, w: u32, h: u32) -> wgp
 }
 
 impl LensFx {
-    pub(super) fn new(ctx: &GpuContext) -> Self {
+    pub(crate) fn new(ctx: &GpuContext) -> Self {
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::COMPUTE,
@@ -120,12 +120,9 @@ impl LensFx {
         (lens, widest): (HazeLens, f32),
         to_sparks: bool,
     ) -> wgpu::Texture {
-        use wgpu::util::DeviceExt;
         let step = march_step(op);
-        let (w, h) = (light.width(), light.height());
-        let out = wide_texture(ctx, "fx-haze-soft-focus", w, h);
         let grid = step as f32;
-        let numbers: [f32; 8] = [
+        let numbers = [
             lens.reach * op.scale / grid,
             lens.focus,
             (widest / grid).min(MOST_TEXELS),
@@ -135,6 +132,18 @@ impl LensFx {
             f32::from(to_sparks),
             0.0,
         ];
+        self.soft(ctx, (light, middle, depth), numbers)
+    }
+
+    pub(crate) fn soft(
+        &self,
+        ctx: &GpuContext,
+        (light, middle, depth): (&wgpu::Texture, &wgpu::Texture, &wgpu::Texture),
+        numbers: [f32; 8],
+    ) -> wgpu::Texture {
+        use wgpu::util::DeviceExt;
+        let (w, h) = (light.width(), light.height());
+        let out = wide_texture(ctx, "fx-haze-soft-focus", w, h);
         let uniform = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {

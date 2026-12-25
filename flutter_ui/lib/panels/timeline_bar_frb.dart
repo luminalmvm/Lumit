@@ -15,6 +15,7 @@ import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
 import '../state/staged_edit.dart';
+
 import '../widgets/controls.dart';
 import 'project_graph_drop.dart';
 import 'media_placement.dart';
@@ -25,12 +26,14 @@ import 'copy_ends.dart';
 import 'timeline_captions_frb.dart' show CaptionMarksPainter;
 import 'timeline_clip.dart' show BarMarksPainter, clipKeyHeader;
 import 'timeline_extras_frb.dart';
+import 'graph_maths.dart' show rationalSeconds;
 import 'layer_fold_frb.dart';
 import 'timeline_snap.dart';
 import 'timeline_metrics_frb.dart' show KeyShape, keyMarkPath;
 import 'timeline_layer_drag.dart' show LayerLift;
 import 'timeline_outline_row_frb.dart' show showLayerRowMenu;
 import 'stagger.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 
 /// The same on a **shut layer's** row: smaller than the keys you take hold
 /// of, because these are a summary of everything keyed inside the layer.
@@ -78,9 +81,12 @@ class BarDragPreview {
   /// Each layer's own travel on a Ctrl+Alt move, which fans the bars out
   /// rather than moving them together. Null on every other drag.
   final Map<String, int>? fan;
+
+  final (double, double)? own;
+  final double ownShift;
   const BarDragPreview(
       this.layerId, this.layers, this.deltaIn, this.deltaOut, this.offsetShift,
-      {this.fan});
+      {this.fan, this.own, this.ownShift = 0});
 
   int shiftOf(String id) => fan?[id] ?? offsetShift;
 }
@@ -107,6 +113,14 @@ BarDragPreview barDragPreview(String layerId, BarGrab grab, int delta,
 /// move slides every key with the bar and a trim slides none. Answered for
 /// **every** layer the drag carries, so a selection-mate's keys travel
 /// with its bar; zero for a layer outside the drag, and zero between gestures.
+double ownKeyShift(BarDragPreview? preview, BridgeLayerEntry entry, double fps) {
+  final id = '${entry.layer.internallayerId}';
+  if (preview == null || !preview.layers.contains(id)) return 0;
+  return id == preview.layerId && preview.own != null
+      ? preview.ownShift
+      : ownShiftOf(entry, fps, preview.shiftOf(id));
+}
+
 int keyShiftOf(BarDragPreview? preview, String layerId) =>
     preview != null && preview.layers.contains(layerId)
         ? preview.shiftOf(layerId)
@@ -116,7 +130,10 @@ int keyShiftOf(BarDragPreview? preview, String layerId) =>
 /// layer — a locked layer sits still, exactly as it refuses its share of a
 /// switch batch — and the wall the set stops at.
 class SelectionMove {
-  final List<UuidValue> layerIds;
+  final List<BridgeLayerEntry> entries;
+
+  List<UuidValue> get layerIds =>
+      [for (final e in entries) e.layer.internallayerId];
 
   final List<int> inFrames;
 
@@ -126,7 +143,7 @@ class SelectionMove {
   final int minIn;
   final List<UuidValue> staggerOrder;
 
-  const SelectionMove(this.layerIds, this.inFrames, this.minIn,
+  const SelectionMove(this.entries, this.inFrames, this.minIn,
       {this.staggerOrder = const []});
 }
 
@@ -511,6 +528,46 @@ class _BarState extends State<Bar> {
   /// bars it carries and nothing else — the panel never hears a pointer move.
   int _followShift = 0;
 
+  CompositionReference get _on => onClock(widget.comp, widget.entry.layer);
+
+  GroupClock? get _clock => clockOf(widget.entry.layer);
+
+  ShownSpan? _held;
+  int _heldNth = 0;
+  int _heldPieces = 0;
+
+  double _edge(BarGrab grab, ShownSpan held) =>
+      (grab == BarGrab.trimIn) != held.backwards ? held.from : held.to;
+
+  (double, double) _ownNow(GroupClock clock) {
+    final (from, to) = ownSpan(widget.entry, widget.fps);
+    final grab = _grab;
+    final held = _held;
+    if (grab == null || held == null) {
+      final by = ownShiftOf(widget.entry, widget.fps, _followShift);
+      return (from + by, to + by);
+    }
+    if (_delta == 0) return (from, to);
+    if (grab == BarGrab.move) {
+      final by =
+          ownShiftOf(widget.entry, widget.fps, _moveShift, from: held.from);
+      return (from + by, to + by);
+    }
+    final want = clock.ownAt(_edge(grab, held) + _delta);
+    final bounds = _stretch ? BarBounds.free : widget.bounds;
+    if (grab == BarGrab.trimIn) {
+      final least = bounds.minIn?.toDouble() ?? double.negativeInfinity;
+      return (min(max(want, min(least, from)), to - 1), to);
+    }
+    final most = bounds.maxOut?.toDouble() ?? double.infinity;
+    return (from, max(min(want, max(most, to)), from + 1));
+  }
+
+  double _ownShiftNow((double, double) own) =>
+      _grab == BarGrab.trimOut || _grab == BarGrab.trimIn && !_stretch
+          ? 0
+          : own.$1 - ownSpan(widget.entry, widget.fps).$1;
+
   void _followSelectionDrag() {
     final p = widget.dragPreview.value;
     final id = widget.entry.layer.internallayerId.toString();
@@ -560,6 +617,7 @@ class _BarState extends State<Bar> {
       _delta = 0;
       _deltaPx = 0;
       _grab = null;
+      _held = null;
       _stretch = false;
       _moving = null;
       _movingIds = null;
@@ -601,6 +659,12 @@ class _BarState extends State<Bar> {
   final _timelineDragSnap = TimelineDragSnap();
 
   int _snappedDelta(int inFrame, int outFrame) {
+    if (_held case final held?) {
+      (inFrame, outFrame) = (held.from.round(), held.to.round());
+      if (_grab case final grab? when grab != BarGrab.move) {
+        inFrame = outFrame = _edge(grab, held).round();
+      }
+    }
     final result = snappedDelta(
       // A *travel*, not a place: the axis's end padding must not be taken off
       // it.
@@ -646,10 +710,6 @@ class _BarState extends State<Bar> {
     final barStyle =
         t.m.barPart(context, selected: widget.selected, muted: muted);
 
-    // A locked layer's bar is a fact, not a handle: no move, no trim, no cut
-    // — clicking it still selects, so the lock switch stays reachable.
-    final held = info.switches.locked;
-
     final (drawIn, drawOut) = switch (_grab) {
       BarGrab.move => (inFrame + _moveShift, outFrame + _moveShift),
       BarGrab.trimIn => (inFrame + _delta, outFrame),
@@ -665,8 +725,25 @@ class _BarState extends State<Bar> {
         ? (info.span.inPoint.num / info.span.inPoint.den * widget.fps - inFrame)
             .clamp(-1.0, 1.0)
         : 0.0;
-    final left = widget.axis.xOf(drawIn + past);
-    final width = (widget.axis.xOf(drawOut + past) - left).clamp(2.0, 1e6);
+    final clock = _clock;
+    final own = clock == null ? null : _ownNow(clock);
+    final ownShift = own == null ? 0.0 : _ownShiftNow(own);
+    final pieces = own == null
+        ? [
+            (
+              from: drawIn + past,
+              to: drawOut + past,
+              backwards: false,
+              atIn: true,
+              atOut: true
+            ),
+          ]
+        : clock!.spansOrEdge(own.$1, own.$2).toList();
+    while (_grab != null && pieces.length < _heldPieces) {
+      final end = pieces.last.to;
+      pieces.add(
+          (from: end, to: end, backwards: false, atIn: false, atOut: false));
+    }
 
     // The source's reach travels with a move: sliding a layer along the
     // timeline carries its start offset, so the media it can show moves with
@@ -674,18 +751,28 @@ class _BarState extends State<Bar> {
     // went, and a bar at its limit looked as though it had left the limit.
     // A bar riding a selection-mate's drag is being moved too.
     final shift = _grab == BarGrab.move ? _moveShift : _followShift;
+    final reach = own == null ? shift : ownShift;
     final minIn =
-        widget.bounds.minIn == null ? null : widget.bounds.minIn! + shift;
+        widget.bounds.minIn == null ? null : widget.bounds.minIn! + reach;
     final maxOut =
-        widget.bounds.maxOut == null ? null : widget.bounds.maxOut! + shift;
+        widget.bounds.maxOut == null ? null : widget.bounds.maxOut! + reach;
+    final (nowIn, nowOut) = own ?? (drawIn, drawOut);
+    final atMin = minIn != null && nowIn <= minIn + 1e-6;
+    final atMax = maxOut != null && nowOut >= maxOut - 1e-6;
     // Where the untrimmed source would reach: drawn behind the bar, so
     // what shows past each end is exactly the material trimmed away. Only when
     // there is something to show — a bar filling its source draws no ghost.
     final ghost = !_stretch &&
             (minIn != null && maxOut != null) &&
-            (drawIn > minIn || drawOut < maxOut)
-        ? (widget.axis.xOf(minIn), widget.axis.xOf(maxOut))
-        : null;
+            (nowIn > minIn || nowOut < maxOut)
+        ? [
+            if (clock == null)
+              (widget.axis.xOf(minIn), widget.axis.xOf(maxOut))
+            else
+              for (final s in clock.spans(minIn.toDouble(), maxOut.toDouble()))
+                (widget.axis.xOf(s.from), widget.axis.xOf(s.to)),
+          ]
+        : const <(double, double)>[];
 
     // **16 inside the row, whatever the row measures** (§12A.6's table): the
     // bar is one of the few heights the table gives the same under both
@@ -695,83 +782,20 @@ class _BarState extends State<Bar> {
     // as one continuous slab, and the row seams the lane overlay draws fall on
     // it instead of through a bar's edge. The bar used to fill the row's whole
     // height.
-    return SizedBox(
-      height: t.density.laneRow,
-      // **Both children are keyed.** The ghost comes and goes as the bar is
-      // trimmed, and without keys the children were matched by position: the
-      // ghost appearing took the bar's slot, so the bar's element — and with it
-      // the gesture recogniser holding the drag — was rebuilt from scratch
-      // mid-gesture. The bar moved by the first update's frames and then went
-      // dead, which is what "dragging a footage edge only moves one frame"
-      // was. Keys keep each child matched to its own element however many
-      // there are.
-      child: Stack(
-        children: [
-          // Lantern's selected row: accent_soft behind the bar, rounded as
-          // the outline's row is. Not while the layer is in hand, when the
-          // lifted card is that fill.
-          if (!LayerLift.of(context))
-            Positioned(
-              key: ValueKey<String>(
-                  'tl-bar-rowfill-${widget.entry.layer.internallayerId}'),
-              left: 0,
-              right: 0,
-              top: 0,
-              bottom: 0,
-              child: IgnorePointer(
-                child: AnimatedContainer(
-                  duration: mark.duration,
-                  curve: mark.curve,
-                  color: t.m.fill.withValues(alpha: widget.selected ? t.m.fill.a : 0),
-                ),
-              ),
-            ),
-          // What the drag landed on, marked while it holds it (docs/07 §4.5) —
-          // the same hairline the lane keys draw, because it is the same
-          // service. Behind the bar, so the bar it caught is still legible.
-          if (_caught != null)
-            Positioned(
-              key: ValueKey<String>(
-                  'tl-bar-snap-caught-${widget.entry.layer.internallayerId}'),
-              left: widget.axis.xOf(_caught!.frame) - 0.5,
-              top: 0,
-              bottom: 0,
-              width: 1,
-              child: IgnorePointer(child: ColoredBox(color: t.m.accentLine)),
-            ),
-          if (hasBar && ghost != null)
-            Positioned(
-              key: ValueKey<String>(
-                  'tl-bar-ghost-${widget.entry.layer.internallayerId}'),
-              left: ghost.$1,
-              width: (ghost.$2 - ghost.$1).clamp(1.0, 1e6),
-              top: t.m.timeline.barInset,
-              height: t.m.timeline.barHeight,
-              child: IgnorePointer(
-                child: Container(
-                  decoration: BoxDecoration(
-                    // A hairline and nothing inside it (§12A.1): the outline
-                    // says how far this same clip *could* still be pulled, and
-                    // a fill would read as a second, dimmer object sitting
-                    // behind the bar rather than as the bar's own reach.
-                    border: Border.all(
-                      color: label.withValues(alpha: 0.25),
-                      width: 1,
-                    ),
-                    // Follows the bar's own ends: this *is* the bar, drawn as
-                    // far as its source goes, and a rectangle round a capsule
-                    // would read as a second object rather than the same one.
-                    borderRadius: BorderRadius.circular(t.m.timeline.barRadius),
-                  ),
-                ),
-              ),
-            ),
-          if (hasBar) AnimatedPositioned(
+    Widget body(ShownSpan piece, int nth) {
+      final left = widget.axis.xOf(piece.from);
+      final width = (widget.axis.xOf(piece.to) - left).clamp(2.0, 1e6);
+      final axis = switch (_clock) {
+        final clock? => ClockedAxis(widget.axis, clock, piece),
+        null => widget.axis,
+      };
+      final held = info.switches.locked;
+      return AnimatedPositioned(
             duration: _animateSpan && _grab == null && widget.dragPreview.value == null
                 ? ThemeScope.of(context).motion.makeWay.duration : Duration.zero,
             curve: ThemeScope.of(context).motion.makeWay.curve,
             key: ValueKey<String>(
-                'tl-bar-body-${widget.entry.layer.internallayerId}'),
+                'tl-bar-body-${_pieceName(nth)}'),
             left: left,
             width: width,
             top: t.m.timeline.barInset,
@@ -783,7 +807,7 @@ class _BarState extends State<Bar> {
               target: (layer: widget.entry.layer, clip: null),
               child: MouseRegion(
               key: ValueKey<String>(
-                  'tl-bar-cursor-${widget.entry.layer.internallayerId}'),
+                  'tl-bar-cursor-${_pieceName(nth)}'),
               // The bar's body is a handle, and the cursor says so before the
               // button goes down (P2, §4.1). The two end strips lie over this
               // one and keep their resize arrows; a **locked** bar, and an
@@ -877,6 +901,7 @@ class _BarState extends State<Bar> {
                       ? null
                       : (d) => _downDx = d.localPosition.dx,
                   supportedDevices: dragDevices,
+                  dragStartBehavior: DragStartBehavior.down,
                   onHorizontalDragStart: widget.razor || held
                       ? null
                       // No select here: every drag begins with the down, and the
@@ -899,7 +924,10 @@ class _BarState extends State<Bar> {
                             _delta = 0;
                             _deltaPx = 0;
                             _timelineDragSnap.reset();
-                            _grab = barGrabAt(_downDx, width);
+                            _grab = _grabOn(piece, barGrabAt(_downDx, width));
+                      _held = _clock == null ? null : piece;
+                      _heldNth = nth;
+                      _heldPieces = pieces.length;
                             _stretch = _grab != BarGrab.move &&
                                 HardwareKeyboard.instance.isShiftPressed &&
                                 info.kind != BridgeLayerKind.sequence;
@@ -936,7 +964,7 @@ class _BarState extends State<Bar> {
                             // nor turn the bar inside out — and dragging back
                             // picks the edge up again from where it stuck.
                             final snapped = _snappedDelta(inFrame, outFrame);
-                            _delta = clampBarDelta(
+                            _delta = _held != null ? snapped : clampBarDelta(
                               grab: _grab ?? BarGrab.move,
                               delta: snapped,
                               inFrame: inFrame,
@@ -960,12 +988,12 @@ class _BarState extends State<Bar> {
                             _publishPreview();
                           });
                           final write = _writeFor(inFrame, outFrame);
-                          if (write != null) {
+                          if (write != null || _tick.active) {
                             _tick.tick(
                                 ProjectReference(
                                     internalid:
                                         widget.entry.layer.internalprojectId),
-                                write);
+                                write ?? () {});
                           }
                         },
                   onHorizontalDragEnd: widget.razor || held
@@ -993,7 +1021,7 @@ class _BarState extends State<Bar> {
                     duration: mark.duration,
                     curve: mark.curve,
                     key: ValueKey<String>(
-                        'tl-bar-fill-${widget.entry.layer.internallayerId}'),
+                        'tl-bar-fill-${_pieceName(nth)}'),
                     decoration: t.m.barBox(
                         context,
                         Color.lerp(label, t.textPrimary, _hover ? 0.12 : 0)!,
@@ -1014,7 +1042,7 @@ class _BarState extends State<Bar> {
                                 child: Text(
                                   info.name,
                                   key: ValueKey<String>(
-                                      'tl-bar-name-${widget.entry.layer.internallayerId}'),
+                                      'tl-bar-name-${_pieceName(nth)}'),
                                   style: t.small.copyWith(
                                       fontSize: 10,
                                       color: muted
@@ -1052,7 +1080,7 @@ class _BarState extends State<Bar> {
                               child: CustomPaint(
                                 painter: CaptionMarksPainter(
                                   track: track,
-                                  axis: widget.axis,
+                                  axis: axis,
                                   left: left,
                                   ink: t.surface0,
                                 ),
@@ -1086,10 +1114,14 @@ class _BarState extends State<Bar> {
                           child: IgnorePointer(
                             child: CustomPaint(
                               key: ValueKey<String>(
-                                  'tl-bar-ends-${widget.entry.layer.internallayerId}'),
+                                  'tl-bar-ends-${_pieceName(nth)}'),
                               painter: BarEndMarksPainter(
-                                atIn: minIn != null && drawIn <= minIn,
-                                atOut: maxOut != null && drawOut >= maxOut,
+                                atIn: piece.backwards
+                                    ? atMax && piece.atOut
+                                    : atMin && piece.atIn,
+                                atOut: piece.backwards
+                                    ? atMin && piece.atIn
+                                    : atMax && piece.atOut,
                                 colour: t.surface0,
                               ),
                             ),
@@ -1103,7 +1135,7 @@ class _BarState extends State<Bar> {
                               curve: mark.curve,
                               builder: (_, amount, __) => CustomPaint(
                               key: ValueKey<String>(
-                                  'tl-bar-edge-${widget.entry.layer.internallayerId}'),
+                                  'tl-bar-edge-${_pieceName(nth)}'),
                               painter: BarMarksPainter(
                                 t.m,
                                 _hover && !muted && !widget.selected
@@ -1124,11 +1156,79 @@ class _BarState extends State<Bar> {
                 ),
               ),
             )),
-          ),
-          // What is keyed inside a shut layer, at half scale (§12A.1) — so
-          // the stack says where the animation is without every layer having
-          // to be twirled open. They travel with a move, because they belong
-          // to the layer.
+          );
+    }
+    return SizedBox(
+      height: t.density.laneRow,
+      // **Both children are keyed.** The ghost comes and goes as the bar is
+      // trimmed, and without keys the children were matched by position: the
+      // ghost appearing took the bar's slot, so the bar's element — and with it
+      // the gesture recogniser holding the drag — was rebuilt from scratch
+      // mid-gesture. The bar moved by the first update's frames and then went
+      // dead, which is what "dragging a footage edge only moves one frame"
+      // was. Keys keep each child matched to its own element however many
+      // there are.
+      child: Stack(
+        children: [
+          // Lantern's selected row: accent_soft behind the bar, rounded as
+          // the outline's row is. Not while the layer is in hand, when the
+          // lifted card is that fill.
+          if (!LayerLift.of(context))
+            Positioned(
+              key: ValueKey<String>(
+                  'tl-bar-rowfill-${widget.entry.layer.internallayerId}'),
+              left: 0,
+              right: 0,
+              top: 0,
+              bottom: 0,
+              child: IgnorePointer(
+                child: AnimatedContainer(
+                  duration: mark.duration,
+                  curve: mark.curve,
+                  color: t.m.fill.withValues(alpha: widget.selected ? t.m.fill.a : 0),
+                ),
+              ),
+            ),
+          // What the drag landed on, marked while it holds it (docs/07 §4.5) —
+          // the same hairline the lane keys draw, because it is the same
+          // service. Behind the bar, so the bar it caught is still legible.
+          if (_caught != null)
+            Positioned(
+              key: ValueKey<String>(
+                  'tl-bar-snap-caught-${widget.entry.layer.internallayerId}'),
+              left: widget.axis.xOf(_caught!.frame) - 0.5,
+              top: 0,
+              bottom: 0,
+              width: 1,
+              child: IgnorePointer(child: ColoredBox(color: t.m.accentLine)),
+            ),
+          if (hasBar) for (final (nth,ghost) in ghost.indexed)
+            Positioned(
+              key: ValueKey<String>('tl-bar-ghost-${_pieceName(nth)}'),
+              left: ghost.$1,
+              width: (ghost.$2 - ghost.$1).clamp(1.0, 1e6),
+              top: t.m.timeline.barInset,
+              height: t.m.timeline.barHeight,
+              child: IgnorePointer(
+                child: Container(
+                  decoration: BoxDecoration(
+                    // A hairline and nothing inside it (§12A.1): the outline
+                    // says how far this same clip *could* still be pulled, and
+                    // a fill would read as a second, dimmer object sitting
+                    // behind the bar rather than as the bar's own reach.
+                    border: Border.all(
+                      color: label.withValues(alpha: 0.25),
+                      width: 1,
+                    ),
+                    // Follows the bar's own ends: this *is* the bar, drawn as
+                    // far as its source goes, and a rectangle round a capsule
+                    // would read as a second object rather than the same one.
+                    borderRadius: BorderRadius.circular(t.m.timeline.barRadius),
+                  ),
+                ),
+              ),
+            ),
+          if (hasBar) for (final (nth,piece) in pieces.indexed) body(piece,nth),
           if (widget.summaryKeys.isNotEmpty)
             Positioned.fill(
               top: keyHeader > 0 ? look.barInset + keyHeader : 0,
@@ -1139,14 +1239,16 @@ class _BarState extends State<Bar> {
                 keys: widget.summaryKeys,
                 fps: widget.fps,
                 shift: shift,
+                on: _on, ownShift:ownShift,
                 axis: widget.axis,
               ),
             ),
           // Someone else in a shared project is changing this layer: its
           // bar is theirs, dimmed under their name, and takes no press.
-          if (hasBar) Positioned(
-            left: left,
-            width: width,
+          if (hasBar) for (final piece in pieces)
+          Positioned(
+            left: widget.axis.xOf(piece.from),
+            width: (widget.axis.xOf(piece.to)-widget.axis.xOf(piece.from)).clamp(2.0,1e6),
             top: t.m.timeline.barInset,
             height: t.m.timeline.barHeight,
             child: HeldVeil(names: ['${widget.entry.layer.internallayerId}']),
@@ -1154,7 +1256,7 @@ class _BarState extends State<Bar> {
           // The layer's own markers, over the bar so they take the
           // pointer ahead of it — a flag is a much smaller target than a bar,
           // and a right-click meant for one must not open the bar's menu.
-          // They travel with a move, because they are part of the layer.
+          // They travel with a move, because they are part of the layer.,
           ..._flags.exits(context, widget.entry.layer.internallayerId, widget.axis,
               info.markers.map((m) => (m.marker, m.frame.toInt())), shift: shift),
           for (final m in info.markers)
@@ -1189,7 +1291,9 @@ class _BarState extends State<Bar> {
               width: 5,
               child: TimelineTrimSnapMark(theme: t),
             ),
-          if (_grab != null) _dragHint(inFrame, drawIn, drawOut),
+          if (_grab != null)
+            if (_held == null) _dragHint(inFrame, drawIn, drawOut)
+            else _dragHint(_held!.from, pieces[_heldNth].from.round(), pieces[_heldNth].to.round()),
         ],
       ),
     );
@@ -1197,7 +1301,19 @@ class _BarState extends State<Bar> {
 
   /// The `f<in>–f<out> · <frames> f` pill beside the pointer while the bar is
   /// moved or trimmed.
-  Widget _dragHint(int restIn, int drawIn, int drawOut) {
+  String _pieceName(int nth) {
+    final id = '${widget.entry.layer.internallayerId}';
+    return nth == 0 ? id : '$id@$nth';
+  }
+
+  BarGrab _grabOn(ShownSpan piece, BarGrab side) {
+    if (side == BarGrab.move) return side;
+    final atIn = (side == BarGrab.trimIn) != piece.backwards;
+    if (atIn) return piece.atIn ? BarGrab.trimIn : BarGrab.move;
+    return piece.atOut ? BarGrab.trimOut : BarGrab.move;
+  }
+
+    Widget _dragHint(num restIn, int drawIn, int drawOut) {
     final moving = _moving;
     final text = _fanned && moving != null
         ? l10n.timelineBarFanHint(staggerGap(
@@ -1260,6 +1376,19 @@ class _BarState extends State<Bar> {
     final id = widget.entry.layer.internallayerId.toString();
     // A stretch from the in end slides the layer, so its keys travel too.
     final fan = _fan;
+    if (_clock case final clock?) {
+      final own = _ownNow(clock);
+      widget.dragPreview.value = BarDragPreview(
+          id,
+          fan?.keys.toSet() ?? _movingIds ?? {id},
+          _delta,
+          _delta,
+          grab == BarGrab.move ? _delta : 0,
+          fan: fan,
+          own: own,
+          ownShift: _ownShiftNow(own));
+      return;
+    }
     widget.dragPreview.value = _stretch && grab == BarGrab.trimIn
         ? BarDragPreview(id, {id}, _delta, 0, _delta)
         : _fanned && fan != null
@@ -1279,6 +1408,7 @@ class _BarState extends State<Bar> {
       _delta = 0;
       _deltaPx = 0;
       _grab = null;
+      _held = null;
       _moving = null;
       _movingIds = null;
       _fanned = false;
@@ -1293,7 +1423,56 @@ class _BarState extends State<Bar> {
     _tick.cancel();
   }
 
+  void Function()? _writeShown(GroupClock clock, ShownSpan held) {
+    final grab = _grab;
+    final moving = _moving;
+    final fan = _fan;
+    final delta = _delta;
+    if (grab == null || delta == 0) return null;
+    final entry = widget.entry;
+    final (on, fps) = (_on, widget.fps);
+    if (grab == BarGrab.move) {
+      final mine = entry.layer.internallayerId;
+      if (moving == null) {
+        return () =>
+            slideShown(widget.comp, [entry], fps, delta, held: {mine: held});
+      }
+      return () => widget.comp.fanLayers(layerIds: moving.layerIds, travels: [
+            for (final e in moving.entries)
+              travelOf(widget.comp, e, fps,
+                  fan == null ? delta : fan['${e.layer.internallayerId}'] ?? 0,
+                  held: e.layer.internallayerId == mine ? held : null),
+          ]);
+    }
+    final own = _ownNow(clock);
+    final now = grab == BarGrab.trimIn ? own.$1 : own.$2;
+    final dropped = _edge(grab, held) + delta;
+    final time = (clock.ownAt(dropped) - now).abs() < 1e-9 || on is! ClockedComp
+        ? timeOfFrameOn(on, dropped)
+        : on.timeOfOwn(now);
+    final span = entry.info.span;
+    final (inPoint, outPoint) = grab == BarGrab.trimIn
+        ? (time, span.outPoint)
+        : (span.inPoint, time);
+    if (_stretch) {
+      return () {
+        try {
+          entry.layer.stretchTo(inPoint: inPoint, outPoint: outPoint);
+        } catch (_) {}
+      };
+    }
+    return () => entry.layer.setSpan(
+          span: BridgeSpan(
+              inPoint: inPoint,
+              outPoint: outPoint,
+              startOffset: span.startOffset),
+        );
+  }
+
   void Function()? _writeFor(int inFrame, int outFrame) {
+    if ((_clock, _held) case (final clock?, final held?)) {
+      return _writeShown(clock, held);
+    }
     final grab = _grab;
     final moving = _moving;
     // Read before the gesture is cleared below: how far the pointer went, to
@@ -1319,10 +1498,11 @@ class _BarState extends State<Bar> {
     if (grab == null) return null;
 
     if (fan != null && moving != null) {
-      return () => widget.comp.fanLayers(
-            layerIds: moving.layerIds,
-            deltas: [for (final id in moving.layerIds) fan['$id'] ?? 0],
-          );
+      return () => widget.comp.fanLayers(layerIds: moving.layerIds, travels: [
+            for (final e in moving.entries)
+              travelOf(widget.comp, e, widget.fps,
+                  fan['${e.layer.internallayerId}'] ?? 0),
+          ]);
     }
 
     // Sound may sit between two frames. With the setting off an Audio layer
@@ -1360,11 +1540,9 @@ class _BarState extends State<Bar> {
     }
 
     if (grab == BarGrab.move && (moving != null || ticks != 0)) {
-      return () => widget.comp.slideLayers(
-            layerIds: moving?.layerIds ?? [widget.entry.layer.internallayerId],
-            delta: delta,
-            nudgeTicks: ticks,
-          );
+      return () => slideShown(widget.comp, moving?.entries ?? [widget.entry],
+          widget.fps, delta,
+          nudgeTicks: ticks);
     }
 
     final span = widget.entry.info.span;
@@ -1420,6 +1598,8 @@ class KeySummary extends StatelessWidget {
 
   /// How far the keys are drawn along, in frames: a bar being moved.
   final int shift;
+  final CompositionReference? on;
+  final double ownShift;
   final TimelineAxis axis;
 
   const KeySummary({
@@ -1427,19 +1607,26 @@ class KeySummary extends StatelessWidget {
     required this.keys,
     required this.fps,
     required this.shift,
+    this.on,
+    this.ownShift = 0,
     required this.axis,
   });
 
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
+    final clock = clockIn(on);
+    final frames = clock == null ? summaryFrames(keys, fps) : [
+      for(final (i,k) in keys.indexed)
+        for(final place in keyPlacesOf(i,clock,rationalSeconds(k.time)*fps + ownShift)) place.frame,
+    ]..sort();
     return IgnorePointer(
       child: CustomPaint(
         painter: KeySummaryPainter(
-          frames: summaryFrames(keys, fps),
+          frames: frames,
           axis: axis,
           ink: summaryInk(t),
-          shift: shift,
+          shift: clock == null ? shift : 0,
         ),
       ),
     );

@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::collections::HashSet;
 
 use uuid::Uuid;
 
@@ -20,26 +21,45 @@ pub fn of_layer(layer: &Layer) -> Vec<Cow<'_, Layer>> {
     if !matches!(layer.kind, LayerKind::Sequence { .. }) {
         return vec![Cow::Borrowed(layer)];
     }
-    let mut files: Vec<Uuid> = Vec::new();
-    for item in clips(layer).iter().filter_map(footage) {
-        if !files.contains(&item) {
-            files.push(item);
-        }
-    }
+    let bare = Layer {
+        kind: LayerKind::Null,
+        ..layer.clone()
+    };
     let shown = |item| {
         Cow::Owned(Layer {
             kind: LayerKind::Footage { item },
-            ..layer.clone()
+            ..bare.clone()
         })
     };
-    files.into_iter().map(shown).collect()
+    files(layer).into_iter().map(shown).collect()
 }
 
 #[must_use]
-pub fn of_clips(layer: &Layer) -> Vec<Cow<'_, Layer>> {
-    let worn = clips(layer).iter().filter(|c| !c.effects.is_empty());
-    worn.filter_map(|clip| Some(Cow::Owned(alone(layer, clip, footage(clip)?))))
-        .collect()
+pub fn files(layer: &Layer) -> Vec<Uuid> {
+    let mut seen = HashSet::new();
+    let played = clips(layer).iter().filter_map(footage);
+    played.filter(|item| seen.insert(*item)).collect()
+}
+
+#[must_use]
+pub fn shown_by(layer: &Layer) -> Vec<(ClipSource, &[EffectInstance])> {
+    let own = layer.effects.as_slice();
+    match layer.kind {
+        LayerKind::Footage { item } => vec![(ClipSource::Footage(item), own)],
+        LayerKind::Precomp { comp } => vec![(ClipSource::Comp(comp), own)],
+        _ => {
+            let mut out = Vec::new();
+            if !own.is_empty() {
+                let row = files(layer).into_iter();
+                out.extend(row.map(|item| (ClipSource::Footage(item), own)));
+            }
+            let worn = clips(layer).iter().filter(|c| !c.effects.is_empty());
+            out.extend(worn.filter_map(|clip| {
+                Some((ClipSource::Footage(footage(clip)?), clip.effects.as_slice()))
+            }));
+            out
+        }
+    }
 }
 
 #[must_use]

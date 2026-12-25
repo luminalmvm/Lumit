@@ -1647,7 +1647,7 @@ class ShapePaintRow extends StatelessWidget {
     final comp = ui.selectedComp;
     final v = comp == null
         ? [_now(c.r, ui), _now(c.g, ui), _now(c.b, ui), _now(c.a, ui)]
-        : sampledColour(c, timeOfFrame(comp, ui.playheadFrame.value), layer);
+        : sampledColour(c, ui.timeOn(layer, comp), layer);
     return BridgeColourRgba(r: v[0], g: v[1], b: v[2], a: v[3]);
   }
 

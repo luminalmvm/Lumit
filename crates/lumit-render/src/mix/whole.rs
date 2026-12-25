@@ -21,6 +21,7 @@ use super::jobs::AudioChain;
 use super::live::{Baked, RackBakes, WholeKey};
 
 const STEP_FRAMES: usize = 64 * SCRATCH_FRAMES;
+const QUIET: f32 = 1e-6;
 
 /// Bake every node rack in `whole` (node index and its chain, in node order)
 /// over the node's whole input, and play the result on the node in place of
@@ -80,11 +81,13 @@ fn bake_one(
         };
         return Ok((key, None));
     };
-    // From the first frame of sound, to a second past the last, so a tail
-    // upstream is heard too.
     let lo = lo.max(0);
-    let hi = hi.saturating_add(i64::from(rate)).max(lo);
-    let frames = (hi - lo) as usize;
+    let sounds = hi.max(lo) - lo;
+    let second = i64::from(rate);
+    let mut upstream = plan.nodes.iter().zip(&feeds).take(node);
+    let rings = upstream.any(|(n, feeds)| *feeds && n.rack.is_some());
+    let end = if rings { plan.total_frames as i64 } else { 0 };
+    let frames = (sounds + second).max(end - lo) as usize;
     let mut input = vec![0.0f32; frames * 2];
     let mut sidechains = plan
         .nodes

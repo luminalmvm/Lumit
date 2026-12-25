@@ -263,6 +263,7 @@ class _ActivityHostState extends State<ActivityHost> {
           error: failed is BridgeExportQueueState_Failed ? failed.error : null);
       if (script &&
           item.state is BridgeExportQueueState_Done &&
+          !item.byScript &&
           !isReviewExport(item.path)) {
         _app.runEventScript?.call(ScriptEvent.export, item.path);
       }

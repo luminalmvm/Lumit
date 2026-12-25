@@ -63,9 +63,8 @@ fn deleting_a_folder_takes_its_footage_and_layers_and_one_undo_restores_them() {
     assert!(filed.name().is_ok());
 }
 
-/// The other direction: filing a loose item into a folder, which is what the
-/// panel's drag onto a folder row and its **Move to folder** menu do. One undo
-/// step, and an unknown folder is a calm error rather than a panic.
+/// The other direction: filing a loose item into a folder. One undo step, and
+/// an unknown folder is a calm error rather than a panic.
 #[test]
 fn move_to_folder_files_the_item_and_refuses_an_unknown_folder() {
     let (project, folder, _filed, loose) = project_with_folder();
@@ -224,6 +223,29 @@ fn relinking_to_another_file_drops_the_proxy() {
     assert!(item.get_proxy().expect("read").is_none(), "another file");
 }
 
+#[test]
+fn cancelling_an_open_edit_keeps_a_relink_made_meanwhile() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let file = |name: &str| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, b"one").expect("a file");
+        path.to_string_lossy().into_owned()
+    };
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let item = project.import_footage(file("shot.mov")).expect("imported");
+    project.begin_undo_group().expect("begun");
+    let relinking = std::thread::spawn({
+        let (item, moved) = (item.clone(), file("moved.mov"));
+        move || item.relink(moved)
+    });
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    project.abandon_undo_group().expect("cancelled");
+    relinking.join().expect("ended").expect("relinked");
+    assert!(item.file_path().expect("a path").ends_with("moved.mov"));
+    project.undo().expect("undone");
+    assert!(item.file_path().expect("a path").ends_with("shot.mov"));
+}
+
 #[cfg(feature = "media")]
 #[test]
 fn replacing_a_file_with_a_run_and_back_changes_what_it_is() {
@@ -264,7 +286,13 @@ fn replacing_a_file_with_a_run_and_back_changes_what_it_is() {
     assert!(!runs());
     std::fs::create_dir(dir.path().join("moved")).expect("a folder");
     let later = [1, 2].map(|n| file(&format!("moved/pic_000{n}.png")));
-    std::fs::remove_file(dir.path().join("pic_0001.png")).expect("gone");
+    let old = dir.path().join("pic_0001.png");
+    let mut tries = 0;
+    while std::fs::remove_file(&old).is_err() {
+        tries += 1;
+        assert!(tries < 100, "the probe never let go of the file");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     still.relink(later[0].clone()).expect("relinked");
     assert!(!runs(), "the same file, moved, is still a still");
     still.relink(later[1].clone()).expect("relinked");
@@ -590,4 +618,34 @@ fn a_run_picked_with_its_neighbours_is_one_item() {
         names,
         ["shot_[0003-0008].png", "shot_0020.png", "poster.png"]
     );
+}
+
+#[test]
+fn a_template_copied_with_its_folder_leaves_the_library() {
+    let (project, folder, _, _) = project_with_folder();
+    let comp = project.new_composition("Title".into(), None).expect("comp");
+    let state = project.state().expect("state");
+    let template = lumit_core::template::Template {
+        library: Some(Uuid::now_v7()),
+        version: 3,
+        ..Default::default()
+    };
+    let op = Op::SetCompTemplate {
+        comp: comp.id,
+        template: Some(Box::new(template)),
+    };
+    let committed = state.write().expect("write").store.commit(op);
+    committed.expect("a template");
+    ItemReference::Composition(comp)
+        .move_to_folder(folder.item_id())
+        .expect("filed");
+
+    let ItemReference::Folder(copy) = folder.duplicate().expect("copied") else {
+        panic!("a folder")
+    };
+    let doc = state.read().expect("read").store.snapshot();
+    let children = copy.get_children().expect("children");
+    let copied = children.iter().find_map(|c| doc.comp(c.item_id()));
+    let template = copied.and_then(|c| c.template()).expect("a template");
+    assert_eq!((template.library, template.version), (None, 0));
 }

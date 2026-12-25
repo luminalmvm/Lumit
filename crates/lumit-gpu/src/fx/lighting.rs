@@ -19,6 +19,10 @@ use crate::mesh::shadow::ShadowMaps;
 use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 
+use maps::map_layout;
+
+pub(crate) mod maps;
+
 /// How many lights shade one layer in a single pass — the same budget the
 /// oracle keeps (`lumit_core::lighting::MAX_LIT_LIGHTS`).
 pub const MAX_LIT_LIGHTS: usize = 8;
@@ -398,7 +402,10 @@ pub(crate) fn gpu_light(l: &LightingLight, mask: u32, maps: Option<&ShadowMaps>)
     GpuLight {
         c0: v4(l.corners[0], f32::from(u8::from(l.legacy))),
         c1: v4(l.corners[1], maps.map_or(0, |m| m.slot(l)) as f32),
-        c2: v4(l.corners[2], 0.0),
+        c2: v4(
+            l.corners[2],
+            f32::from(u8::from(maps.is_some_and(|m| m.clouded(l)))),
+        ),
         c3: v4(l.corners[3], 0.0),
         colour: v4(l.colour, l.falloff_px),
         axis: v4(l.axis, l.cone_cos),
@@ -492,75 +499,8 @@ pub(crate) struct LightingFx {
     /// frame has no maps: one empty map and a uniform saying so.
     map_sampler: wgpu::Sampler,
     no_maps: (wgpu::Texture, wgpu::Buffer),
+    no_shades: wgpu::Buffer,
     no_environment: environment::Fallback,
-}
-
-pub(crate) fn map_layout(
-    first: u32,
-    stages: wgpu::ShaderStages,
-) -> [wgpu::BindGroupLayoutEntry; 3] {
-    let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
-        binding: first + binding,
-        visibility: stages,
-        ty,
-        count: None,
-    };
-    [
-        entry(
-            0,
-            wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Depth,
-                view_dimension: wgpu::TextureViewDimension::D2Array,
-                multisampled: false,
-            },
-        ),
-        entry(
-            1,
-            wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
-        ),
-        entry(
-            2,
-            wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-        ),
-    ]
-}
-
-impl LightingFx {
-    pub(crate) fn map_view(&self, maps: Option<&ShadowMaps>) -> wgpu::TextureView {
-        maps.map_or(&self.no_maps.0, |m| &m.texture)
-            .create_view(&wgpu::TextureViewDescriptor {
-                dimension: Some(wgpu::TextureViewDimension::D2Array),
-                ..Default::default()
-            })
-    }
-
-    pub(crate) fn map_entries<'a>(
-        &'a self,
-        first: u32,
-        view: &'a wgpu::TextureView,
-        maps: Option<&'a ShadowMaps>,
-    ) -> [wgpu::BindGroupEntry<'a>; 3] {
-        [
-            wgpu::BindGroupEntry {
-                binding: first,
-                resource: wgpu::BindingResource::TextureView(view),
-            },
-            wgpu::BindGroupEntry {
-                binding: first + 1,
-                resource: wgpu::BindingResource::Sampler(&self.map_sampler),
-            },
-            wgpu::BindGroupEntry {
-                binding: first + 2,
-                resource: maps
-                    .map_or(&self.no_maps.1, |m| &m.uniform)
-                    .as_entire_binding(),
-            },
-        ]
-    }
 }
 
 /// The format a caster's square is kept in. Eight bits is plenty for how much
@@ -622,7 +562,7 @@ impl LightingFx {
             tex(6, false, D::D2),
             tex(7, false, D::D2),
         ];
-        entries.extend(map_layout(8, wgpu::ShaderStages::COMPUTE));
+        entries.extend(map_layout((8, 15), wgpu::ShaderStages::COMPUTE));
         entries.extend(environment::layout(11, wgpu::ShaderStages::COMPUTE));
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fx-lighting-layout"),
@@ -695,6 +635,7 @@ impl LightingFx {
                 ..Default::default()
             }),
             no_maps: crate::mesh::shadow::no_maps(device),
+            no_shades: crate::fx::cloud::shade::none(device),
             no_environment: environment::Fallback::new(device),
             layout,
             square_layout,
@@ -933,7 +874,7 @@ impl FxEngine {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         });
-        let v_maps = fx.map_view(maps);
+        let v_maps = fx.map_views(maps);
         let v_depth = depth.unwrap_or(&fx.empty).create_view(&Default::default());
         let v_share = share.unwrap_or(&fx.empty).create_view(&Default::default());
         let mut entries = vec![
@@ -966,7 +907,7 @@ impl FxEngine {
                 resource: wgpu::BindingResource::TextureView(&v_share),
             },
         ];
-        entries.extend(fx.map_entries(8, &v_maps, maps));
+        entries.extend(fx.map_entries((8, 15), &v_maps, maps));
         let own = environment.map(|e| environment::Views::of(ctx, e));
         let surround = own.as_ref().unwrap_or(&fx.no_environment.views);
         entries.extend(surround.entries(11, &fx.no_environment));

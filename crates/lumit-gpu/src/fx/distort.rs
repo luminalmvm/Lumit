@@ -120,7 +120,7 @@ struct OffsetParams {
 struct MirrorParams {
     centre_normal: [f32; 4],
     mix_amt: f32,
-    _pad0: f32,
+    fade: f32,
     _pad1: f32,
     _pad2: f32,
 }
@@ -882,6 +882,7 @@ impl FxEngine {
         h: u32,
         centre: [f32; 2],
         normal: [f32; 2],
+        fade: f32,
         mix: f32,
     ) -> wgpu::Texture {
         let out = work_texture(ctx, w, h, "fx-mirror-out");
@@ -896,7 +897,7 @@ impl FxEngine {
             bytemuck::bytes_of(&MirrorParams {
                 centre_normal: [centre[0], centre[1], normal[0], normal[1]],
                 mix_amt: mix,
-                _pad0: 0.0,
+                fade,
                 _pad1: 0.0,
                 _pad2: 0.0,
             }),

@@ -92,6 +92,7 @@ struct Spec<'a> {
     has_jobs: bool,
     rack: Option<Arc<AudioChain>>,
     driven: Option<Arc<DrivenVolume>>,
+    below: bool,
     /// The stretch its jobs cover, in mixed seconds.
     span: (f64, f64),
 }
@@ -217,7 +218,7 @@ pub fn build_graph(
         let scope = spec
             .of
             .and_then(|l| ExpressionScope::of(doc, comp.id, l.id, 0.0));
-        let mut fader = match spec.of {
+        let mut fader = match spec.of.filter(|_| !spec.below) {
             Some(l) => fader_of(
                 bakes,
                 &l.volume_db,
@@ -430,14 +431,32 @@ fn specs<'a>(doc: &Arc<Document>, comp: &'a Composition, jobs: &[AudioJob]) -> V
         } else {
             None
         };
+        let driven = l
+            .is_bus()
+            .then(|| {
+                crate::headless::sound::driven_volume_of(
+                    doc,
+                    comp,
+                    l,
+                    l.start_offset.0.to_f64(),
+                    0.0,
+                )
+            })
+            .flatten();
+        let span = if l.is_bus() {
+            (f64::NEG_INFINITY, f64::INFINITY)
+        } else {
+            (f64::INFINITY, f64::NEG_INFINITY)
+        };
         specs.push(Spec {
             layer: l.id,
             of: Some(l),
             bus: l.is_bus(),
             has_jobs,
             rack,
-            driven: None,
-            span: (f64::INFINITY, f64::NEG_INFINITY),
+            driven,
+            below: false,
+            span,
         });
     }
     let mut seen: std::collections::HashSet<_> = specs.iter().map(|s| s.layer).collect();
@@ -449,6 +468,7 @@ fn specs<'a>(doc: &Arc<Document>, comp: &'a Composition, jobs: &[AudioJob]) -> V
         has_jobs: true,
         rack: None,
         driven: None,
+        below: false,
         span: (f64::INFINITY, f64::NEG_INFINITY),
     }));
     specs
@@ -465,8 +485,32 @@ fn take_strip(spec: &mut Spec<'_>, job: &mut AudioJob) {
         return;
     };
     let gain = Property::fixed(layer.audio_gain_db);
+    let grouped = |c: &crate::mix::jobs::Carrier| c.retime.as_ref().is_some_and(|r| r.separate_strips);
+    let own = job.carriers.iter().take_while(|c| grouped(c)).count();
+    if let Some(group) = job.carriers.first_mut().filter(|_| own > 0) {
+        group.volume = gain;
+        let wired = match job.carriers.get(own) {
+            Some(strip) => strip.driven.is_some(),
+            None => job.driven.is_some(),
+        };
+        spec.below = wired || moves(&layer.volume_db) || moves(&layer.pan);
+        if spec.below {
+            return;
+        }
+        let (volume, pan) = match job.carriers.get_mut(own) {
+            Some(strip) => (&mut strip.volume, &mut strip.pan),
+            None => (&mut job.volume, &mut job.pan),
+        };
+        *volume = Property::zero();
+        *pan = Property::zero();
+        return;
+    }
     match job.carriers.first_mut() {
         Some(strip) => {
+            if spec.driven.is_none() {
+                spec.driven = strip.driven.clone();
+            }
+            strip.driven = None;
             if spec.rack.is_none() {
                 spec.rack = strip.chain.take().filter(|c| sounds(&c.effects));
             }
@@ -481,8 +525,6 @@ fn take_strip(spec: &mut Spec<'_>, job: &mut AudioJob) {
             if spec.driven.is_none() {
                 spec.driven = job.driven.clone();
             }
-            // A stack of picture effects is no rack, and leaving it on the
-            // job costs nothing: it opens nothing as audio.
             job.chain = None;
             job.driven = None;
             job.volume = gain;

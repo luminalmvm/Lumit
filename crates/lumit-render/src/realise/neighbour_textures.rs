@@ -22,6 +22,7 @@
 use std::sync::{Arc, Weak};
 
 use lumit_core::fx::temporal::FlowWant;
+use lumit_gpu::fx::temporal::{Fetching, ECHOES_A_PASS};
 
 type TextureSamples = Vec<(i32, wgpu::Texture)>;
 use crate::draw::{CompLayerDraw, DrawSource, PicturePixels};
@@ -32,7 +33,7 @@ const KEPT_SHARE: u64 = 4;
 impl AuxSlot<'_> {
     pub fn neighbour(self, offset: i32) -> Option<wgpu::Texture> {
         match self.data {
-            AuxData::Fetch(fetch) => fetch(offset),
+            AuxData::Fetch(fetch) => (fetch.frame)(offset),
             _ => self
                 .neighbours()
                 .iter()
@@ -40,6 +41,22 @@ impl AuxSlot<'_> {
                 .map(|(_, t)| t.clone()),
         }
     }
+
+    pub fn neighbours_at_once(self) -> usize {
+        match self.data {
+            AuxData::Fetch(fetch) => fetch.at_once,
+            _ => ECHOES_A_PASS,
+        }
+    }
+}
+
+pub(super) fn fetching<'a>(
+    l: &CompLayerDraw,
+    frame: &'a dyn Fn(i32) -> Option<wgpu::Texture>,
+) -> Fetching<'a> {
+    let rebuilt = !l.flow_below.is_empty();
+    let at_once = if rebuilt { 1 } else { ECHOES_A_PASS };
+    Fetching { frame, at_once }
 }
 
 pub(super) fn one_at_a_time(l: &CompLayerDraw) -> bool {
@@ -289,7 +306,7 @@ impl super::Realiser<'_> {
             } => (*format, colour_space.clone()),
             _ => (lumit_media::decode::PixelFormat::Srgb8, None),
         };
-        let upload = |rgba: &[u8], nw, nh| self.upload_source(rgba, nw, nh, format, &colour_space);
+        let upload = |rgba: &[u8], nw, nh| self.upload_source(rgba, nw, nh, format, &colour_space,false);
         let picture = match self.flow.map(|f| f.try_borrow_mut()) {
             Some(Ok(mut kept)) => kept
                 .neighbours

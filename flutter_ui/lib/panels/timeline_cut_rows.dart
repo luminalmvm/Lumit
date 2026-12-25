@@ -785,7 +785,7 @@ class TimelineProperties {
                         )),
                         if (places.length > 1)
                           Positioned.fill(
-                              child: block((places) => KeyBlockMoveGrab(
+                              child: block((places) => KeyBlockMoveGrab(snapTargets:targets,
                                   places: places,
                                   axis: axis,
                                   stretch: _panel._keyStretch,
@@ -817,7 +817,8 @@ class TimelineProperties {
                                   fpsDen: d,
                                   comp: _ui.selectedComp,
                                   onEase: _panel._openEasePopover,
-                                  onChanged: _ui.model.refresh,
+                                  onMove: (move)=>_moveKeys(move, magnet),
+                                  onStage: (move)=>_moveKeys(move,magnet),
                                   onSelectKey: _pickKey,
                                   onKeyMenu: _panel._laneKeyMenu))),
                       ]);

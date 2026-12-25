@@ -166,7 +166,7 @@ pub fn shaped_emit_source(words: &str) -> String {
         "    let shaped = pos;
 ",
         "    if (burst == 0u) {
-        phys_reshape(emitter, c, axis, f, &pos, &dir, &dead, &st);
+        phys_reshape(emitter, id, c, axis, f, &pos, &dir, &dead, &st);
     }
     let shaped = pos;
 ",

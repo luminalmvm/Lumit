@@ -27,7 +27,7 @@ pub(super) fn feed_overlap(
         h.update(b"seq-transition/3/");
         // Written straight into the hasher. Serialising plain data cannot fail.
         let rows = (&effect.effect.match_name, &effect.params);
-        let _ = serde_json::to_writer(&mut *h, &rows);
+        lumit_core::feed_json::feed_json(h, &rows);
         super::feed_f64(h, lt - incoming.place_start.to_f64());
     } else {
         if !drawn_apart(doc, layer, outgoing, incoming) {

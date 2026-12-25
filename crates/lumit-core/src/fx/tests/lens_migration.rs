@@ -53,5 +53,56 @@ fn a_lens_file_as_small_as_a_phones_bakes_a_flare() {
     let phone = "name: phone\nfocal_length: 4.1\n\nsurfaces:\n\
         2.1 0.6 1.54 56 0.8 0\nstop 0.2 1.0 0 0.7 0\n-2.1 3.0 1.0 0 0.8 0\n";
     let baked = bake_glass(&default_flare_params(), Some(phone));
-    assert_eq!((baked.focal_mm, baked.pupil_mm), (4.1, 0.8));
+    assert_eq!((baked.focal_mm, baked.pupil_mm), (4.1, 0.4));
+}
+
+#[test]
+fn a_flare_from_lights_takes_the_tint_and_the_white_switch() {
+    use effects::lens_flare::LensFlare;
+    use lens_flare::params::{manual_light, FlareLight, LensFlareParams};
+    let light = FlareLight {
+        pos: [10.0, 10.0],
+        rgb: [2.0, 1.0, 0.5],
+        extent: [0.0; 2],
+    };
+    let mut lights = LensFlare::lights_of(Params::EMPTY).0;
+    lights[0] = light;
+    let mut p = LensFlare::read(Params::EMPTY).packed(lights, 1);
+    p.source = 2;
+    p.extras.hood = 0.0;
+    let rgb = |p: &LensFlareParams| manual_light(p, 100, 100)[0].rgb;
+    assert_eq!(rgb(&p), light.rgb);
+    p.light_tint = [0.5, 1.0, 0.0];
+    assert_eq!(rgb(&p), [1.0, 1.0, 0.0]);
+    p.use_source_colour = false;
+    assert_eq!(rgb(&p), [1.0, 2.0, 0.0], "white, as bright as it was");
+}
+
+#[test]
+fn films_seed_is_open_while_anything_reads_it() {
+    let mut film = instantiate("film").unwrap();
+    for (grain, weave, flicker) in [
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+        (false, false, false),
+    ] {
+        for (id, on) in [("grain", grain), ("weave", weave), ("flicker", flicker)] {
+            let row = film.params.iter_mut().find(|p| p.id == id).unwrap();
+            row.value = EffectValue::Bool(on);
+        }
+        assert_eq!(
+            enabled::param_enabled(&film, "seed"),
+            grain || weave || flicker
+        );
+    }
+}
+
+#[test]
+fn a_black_tint_is_no_tint() {
+    use effects::black_and_white::BlackAndWhite;
+    let mut fx = BlackAndWhite::read(Params::EMPTY);
+    fx.tint = true;
+    fx.tint_colour = [0.0, 0.0, 0.0, 1.0];
+    assert_eq!(fx.packed().tint, [1.0; 3]);
 }

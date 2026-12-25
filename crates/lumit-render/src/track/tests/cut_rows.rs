@@ -59,3 +59,12 @@ fn a_row_of_clips_reads_its_analyses_back() {
     let cameras: Vec<_> = warm_jobs(&doc).iter().map(|job| job.media).collect();
     assert_eq!(cameras, [media]);
 }
+
+#[test]
+fn a_small_comp_is_analysed_at_its_own_size() {
+    let (_, mut comp) = linked_document(Uuid::now_v7());
+    (comp.width, comp.height) = (320, 180);
+    assert_eq!(analysis_scale(&comp), 1.0);
+    (comp.width, comp.height) = (1920, 1080);
+    assert_eq!(analysis_scale(&comp), 0.5);
+}

@@ -535,7 +535,8 @@ mod tests {
         let (width, height, _) = frame(&mut state, "Scene", 0.0).expect("half preview");
         assert_eq!((width, height), (32, 16));
         frame(&mut state, "Scene", 0.5 / 30.0).expect("between frame boundaries");
-        assert_eq!(state.last_shown.as_ref().expect("anchor").2, 0);
+        assert_eq!(state.fill_at.as_ref().expect("anchor").1, 0);
+        assert!(state.last_shown.is_none(), "the Viewer never moved");
         assert_eq!(
             frame(&mut state, "Scene", -1.0).expect("outside comp").2,
             vec![0; 4]

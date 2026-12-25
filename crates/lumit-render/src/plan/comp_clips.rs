@@ -1,3 +1,4 @@
+use lumit_core::fx::temporal::shutter::Open;
 use lumit_core::model::{Composition, Layer};
 use lumit_core::sequence::{Clip, ClipSource};
 use uuid::Uuid;
@@ -11,7 +12,7 @@ pub(super) fn plan(
     comp: &Composition,
     layer: &Layer,
     clip: &Clip,
-    (t, sample_t, lt): (f64, f64, f64),
+    ((t, sample_t, lt), shutter): ((f64, f64, f64), &[Open]),
     moments: &[f64],
     jobs: &mut Vec<CompJob>,
     visited: &mut Vec<Uuid>,
@@ -48,10 +49,13 @@ pub(super) fn plan(
             .map(|at| clip.nested_time(nested, at))
             .collect()
     };
-    let nested_moments = nested_times(&mut moments.iter().copied());
     let clocks = lumit_core::group::retime::GroupClocks::new(comp);
-    let mut mixed = ctx.between.iter().map(|&tau| clocks.local_time(layer, tau));
+    let passed = ctx.between.iter().map(|&at| clocks.local_time(layer, at));
+    let open = shutter.iter().filter(|open| !open.held);
+    let mut mixed = open.map(|open| open.local).chain(passed);
     let between = nested_times(&mut mixed);
+    let mut nested_moments = nested_times(&mut moments.iter().copied());
+    nested_moments.extend(&between);
     if sample_t == t
         && nested_moments.is_empty()
         && ctx
@@ -62,8 +66,11 @@ pub(super) fn plan(
         return;
     }
     visited.push(nested_id);
+    let frame_st = |filed| clip.nested_time(nested, clocks.local_time(layer, filed));
     let ctx = &PlanContext {
         between: &between,
+        filed: ctx.filed.map(frame_st),
+        inputs: None,
         ..*ctx
     };
     collect_comp_jobs(ctx, nested, st, &nested_moments, jobs, visited, false);

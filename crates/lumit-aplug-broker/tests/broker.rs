@@ -20,6 +20,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use lumit_aplug::process::ParamEvent;
 use std::time::Duration;
 
 use lumit_aplug::def::{BlockJob, BrokerHost};
@@ -571,4 +572,37 @@ fn a_handle_the_broker_never_minted_is_answered_rather_than_followed() {
         .expect("an instance");
     assert_eq!(broker.strikes(), 0, "a good action clears the count");
     broker.destroy(created.instance);
+}
+
+#[test]
+fn a_plugin_whose_delay_changes_asks_to_be_opened_again() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let Some(broker) = a_broker(folder.path(), &[], &nothing_disabled()) else {
+        return skipped("a_plugin_whose_delay_changes_asks_to_be_opened_again");
+    };
+    let broker = Arc::new(Exclusive::new(broker));
+    let open = |gain: f64| {
+        let setup = InstanceSetup {
+            plugin_id: plugin_id(Kind::Latency),
+            params: vec![(PARAM_GAIN, gain)],
+            ..InstanceSetup::default()
+        };
+        BrokerHost::open(Arc::clone(&broker), &setup).expect("an instance")
+    };
+    let host = open(1.0);
+    let mut out = a_flat_block(0.0);
+    let mut play = |value: f64| {
+        let events = [ParamEvent {
+            time: 0,
+            id: PARAM_GAIN,
+            value,
+        }];
+        let at = Transport::new(0, 0, 48_000, None);
+        host.process(&a_flat_block(0.5), &mut out, &events, at)
+            .expect("one block");
+        host.wants_restart()
+    };
+    assert!(!play(1.0));
+    assert!(play(3.0));
+    assert_eq!(open(3.0).latency(), 3 * host.latency());
 }

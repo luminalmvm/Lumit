@@ -5,6 +5,7 @@ type Place = [[f32; 4]; 4];
 
 const NEAR: f64 = 1e-4;
 const OFF_GRID: f64 = 1.0 / 64.0;
+const LENS_EDGE: f64 = 2.0;
 
 pub(crate) type Part = [f64; 4];
 
@@ -72,6 +73,10 @@ impl Seen {
         three_d || self.on_plane
     }
 
+    pub(super) fn blurs(&self, three_d: bool) -> bool {
+        self.camera_sees(three_d) && self.camera.dof.is_some()
+    }
+
     /// How many frame pixels one of a layer's own pixels covers at most:
     /// `world` places it in its own comp and `size` is its own size. A layer
     /// the camera sees counts the camera's magnification too, read only over
@@ -111,7 +116,7 @@ impl Seen {
             let (x, y) = (row(0), row(1));
             let (fw, fh) = self.frame;
             let sides = [x, [fw - x[0], -x[1], -x[2]], y, [fh - y[0], -y[1], -y[2]]];
-            return (flat * self.gain, part_of(size, sides));
+            return (flat * self.gain, part_of(size, &sides));
         }
         match self.through_camera(placed, size) {
             Some((k, part)) => {
@@ -120,10 +125,52 @@ impl Seen {
                 } else {
                     flat
                 };
-                (shown * self.gain, bounds_of(&part))
+                (shown * self.gain, self.with_lens(placed, &part))
             }
             None => (flat * self.gain, None),
         }
+    }
+
+    fn rows(&self, world: Place) -> [[f64; 3]; 3] {
+        let (fw, fh) = self.frame;
+        // Each projected coordinate is affine in the layer's own (u, v): its
+        // value at the origin, then its change along u and along v.
+        lumit_core::camera::projection(&self.camera, fw, fh).map(|r| {
+            let at = |c: [f32; 4]| (0..4).map(|i| r[i] * f64::from(c[i])).sum::<f64>();
+            [at(world[3]), at(world[0]), at(world[1])]
+        })
+    }
+
+    fn magnified_at(&self, world: Place, (u, v): (f64, f64)) -> (f64, [f64; 2]) {
+        let [x, y, z] = self.rows(world);
+        let at = |a: [f64; 3]| a[0] + a[1] * u + a[2] * v;
+        let (px, py, pw) = (at(x), at(y), at(z));
+        let along = |k: usize| {
+            let dx = (x[k] * pw - px * z[k]) / (pw * pw);
+            let dy = (y[k] * pw - py * z[k]) / (pw * pw);
+            dx.hypot(dy)
+        };
+        (pw, [along(1), along(2)])
+    }
+
+    fn with_lens(&self, world: Place, part: &[(f64, f64)]) -> Option<Part> {
+        let [x0, y0, x1, y1] = bounds_of(part)?;
+        let Some(dof) = self.camera.dof else {
+            return Some([x0, y0, x1, y1]);
+        };
+        let zoom = self.camera.zoom.max(1.0);
+        let k =
+            lumit_core::camera::coc_per_zoom(&dof, zoom) / 2.0 * crate::realise::dof::DOF_SOFTNESS;
+        let blurred = |axis: usize| {
+            let wide = part.iter().map(|&(u, v)| {
+                let (z, across) = self.magnified_at(world, (u, v));
+                let depth = z * zoom;
+                k * zoom * (depth - dof.focus_distance).abs() / depth / across[axis]
+            });
+            wide.fold(0.0, f64::max)
+        };
+        let (x, y) = (blurred(0) + LENS_EDGE, blurred(1) + LENS_EDGE);
+        (x.is_finite() && y.is_finite()).then_some([x0 - x, y0 - y, x1 + x, y1 + y])
     }
 
     pub(super) fn still(
@@ -192,14 +239,7 @@ impl Seen {
     /// frame. `None` when no part of it is.
     fn through_camera(&self, world: Place, (w, h): (f64, f64)) -> Option<(f64, Vec<(f64, f64)>)> {
         let (fw, fh) = self.frame;
-        let p = lumit_core::camera::projection(&self.camera, fw, fh);
-        // Each projected coordinate is affine in the layer's own (u, v): its
-        // value at the origin, then its change along u and along v.
-        let row = |r: [f64; 4]| {
-            let at = |c: [f32; 4]| (0..4).map(|i| r[i] * f64::from(c[i])).sum::<f64>();
-            [at(world[3]), at(world[0]), at(world[1])]
-        };
-        let (x, y, z) = (row(p[0]), row(p[1]), row(p[2]));
+        let [x, y, z] = self.rows(world);
         let less = |a: [f64; 3], k: f64, b: [f64; 3]| -> [f64; 3] {
             std::array::from_fn(|i| k * a[i] - b[i])
         };
@@ -217,25 +257,19 @@ impl Seen {
         for side in sides {
             part = clip(&part, side);
         }
-        let magnified = |&(u, v): &(f64, f64)| {
-            let at = |a: [f64; 3]| a[0] + a[1] * u + a[2] * v;
-            let (px, py, pw) = (at(x), at(y), at(z));
-            let along = |k: usize| {
-                let dx = (x[k] * pw - px * z[k]) / (pw * pw);
-                let dy = (y[k] * pw - py * z[k]) / (pw * pw);
-                dx.hypot(dy)
-            };
-            along(1).max(along(2))
+        let magnified = |&at: &(f64, f64)| {
+            let (_, [across, down]) = self.magnified_at(world, at);
+            across.max(down)
         };
         let k = part.iter().map(magnified).reduce(f64::max)?;
         Some((k, part))
     }
 }
 
-fn part_of((w, h): (f64, f64), sides: [[f64; 3]; 4]) -> Option<Part> {
+pub(crate) fn part_of((w, h): (f64, f64), sides: &[[f64; 3]]) -> Option<Part> {
     let mut part = vec![(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)];
     for side in sides {
-        part = clip(&part, side);
+        part = clip(&part, *side);
     }
     bounds_of(&part)
 }

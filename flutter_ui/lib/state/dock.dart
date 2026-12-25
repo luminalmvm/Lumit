@@ -1147,12 +1147,13 @@ PaneId addPane(DockSplit root, Panel panel, {PaneId? beside}) {
 /// item 6.28), and the tab is nearly always fronted already — a front that
 /// changes no tab must not repaint the shell or write the workspace to disk
 /// (docs/impl/ui-performance.md §4.4).
-bool activatePanelTab(DockNode node, Panel panel) {
+bool activatePanelTab(DockNode node, Panel panel, {PaneId? pane}) {
   switch (node) {
     case DockPane():
       return false;
     case DockTabs(:final children):
-      final i = children.indexWhere((c) => c.panel == panel);
+      final i = children.indexWhere(
+          (c) => c.panel == panel && (pane == null || c.id == pane));
       if (i < 0) return false;
       final shut = node.stacked && !node.isOpen(children[i].id);
       if (node.active == i && !shut) return false;
@@ -1161,7 +1162,7 @@ bool activatePanelTab(DockNode node, Panel panel) {
     case DockSplit(:final children, :final windows):
       var moved = false;
       for (final c in [...children, for (final w in windows) w.root]) {
-        if (activatePanelTab(c, panel)) moved = true;
+        if (activatePanelTab(c, panel, pane: pane)) moved = true;
       }
       return moved;
   }
@@ -1180,7 +1181,7 @@ void movePanel(
   DockSplit root,
   PaneId dragged,
   PaneId target,
-  DropPosition pos, {bool? afterTab}
+  DropPosition pos, {bool? afterTab, bool added=false}
 ) {
   if (dragged == target) {
     final beside = pos == DropPosition.stack
@@ -1190,10 +1191,16 @@ void movePanel(
     target = beside.first.id;
   }
   final present = panesIn(root).toSet();
-  if (!present.contains(dragged) || !present.contains(target)) return;
+  if (!present.contains(target)) return;
+  if (!added && !present.contains(dragged)) return;
   final from = windowOf(root, dragged);
   final to = windowOf(root, target);
-  if (from == null && to != null && mainPanesIn(root).length <= 1) return;
+  if (!added &&
+      from == null &&
+      to != null &&
+      mainPanesIn(root).length <= 1) {
+    return;
+  }
   if (to != null && mainWindowOnly(dragged.panel)) return;
   final home = to == null
       ? null

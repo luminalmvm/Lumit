@@ -146,7 +146,7 @@ pub(super) const ALL: &[Command] = &[
     },
     Command {
         name: "item.list",
-        summary: "Every item in the project panel: comps, footage, folders and solids, with the folder each is in, and the size, rate and length of footage and solids",
+        summary: "Every item in the Project panel: comps, footage, folders and solids, with the folder each is in, and the size, rate and length of footage and solids",
         schema: none!(),
     },
     Command {
@@ -160,7 +160,7 @@ pub(super) const ALL: &[Command] = &[
     },
     Command {
         name: "folder.new",
-        summary: "Make a folder in the project panel",
+        summary: "Make a folder in the Project panel",
         schema: r#"{"type":"object","properties":{"name":{"type":"string"},"parent":{"type":"string","description":"The folder to make it in, by id or name"}},"additionalProperties":false}"#,
     },
     Command {
@@ -246,7 +246,7 @@ pub(super) const ALL: &[Command] = &[
     },
     Command {
         name: "layer.composite",
-        summary: "Set how a layer meets the layers below: its blend mode, and a track matte from another layer of its comp",
+        summary: "Set how a layer meets the layers below: its blend mode, and a matte from another layer of its comp",
         schema: concat!(
             r#"{"type":"object","properties":{"comp":"#,
             comp!(),
@@ -410,7 +410,7 @@ pub(super) const ALL: &[Command] = &[
             layer!(),
             r#","markers":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string","description":"An existing marker's id, to keep what it was"},"time":"#,
             time!(),
-            r#","label":{"type":"string"},"colour":{"type":"integer","minimum":0,"maximum":255},"duration":{"type":"integer","description":"Frames it spans"},"chapter":{"type":"boolean","description":"Whether it starts a chapter"},"beat":{"type":"number","minimum":0,"maximum":1,"description":"Makes it a beat marker with this confidence, as Detect beats does. Beat trigger fires on beat markers"}},"required":["time"],"additionalProperties":false}}},"required":["comp","markers"],"additionalProperties":false}"#
+            r#","label":{"type":"string"},"colour":{"type":"integer","minimum":0,"maximum":255,"description":"Its place in the label palette, from 0"},"duration":{"type":"integer","description":"Frames it spans"},"chapter":{"type":"boolean","description":"Whether it starts a chapter"},"beat":{"type":"number","minimum":0,"maximum":1,"description":"Makes it a beat marker with this confidence, as Detect beats does. Beat trigger fires on beat markers"}},"required":["time"],"additionalProperties":false}}},"required":["comp","markers"],"additionalProperties":false}"#
         ),
     },
     Command {
@@ -466,7 +466,7 @@ pub(super) const ALL: &[Command] = &[
             owner!(),
             r#","effect":{"description":"The effect's id or name, or its place in the stack, 0 the top","oneOf":[{"type":"string"},{"type":"integer","minimum":0}]},"index":{"type":"integer","minimum":0,"description":"Move the effect to this position, 0 at the top"},"preset":{"type":"string","description":"A preset name from effect.catalogue"},"time":{"description":"Where the preset starts in comp time, frame 0 by default","allOf":["#,
             time!(),
-            r#"]},"enabled":{"type":"boolean"},"name":{"type":["string","null"],"description":"The name it shows, or null for the effect's own"},"param":{"type":"string","description":"A control's id or name. After Effects' match name for one, such as ADBE Gaussian Blur 2-0001, takes After Effects' values and converts them as importing does"},"value":{"description":"A number, a list for a point or a colour, true or false for a switch, or a menu option's label or number from 0. A text row takes a string, a file its path, a mask or layer its name or id. Null clears a file, mask or layer. A gradient takes a list of stops with position in per cent, colour and optional opacity"},"keys":{"type":"array","minItems":1,"items":"#,
+            r#"]},"enabled":{"type":"boolean"},"name":{"type":["string","null"],"description":"The name it shows, or null for the effect's own"},"param":{"type":"string","description":"A control's id or name. After Effects' match name for one, such as ADBE Gaussian Blur 2-0001, takes After Effects' values and converts them as importing does"},"value":{"description":"A number, a list for a point or a colour, true or false for a switch, or a menu option's label or number from 0. A text row takes a string, a file its path, a mask or layer its name or id. Null clears a file, mask or layer. A gradient takes a list of stops with position in per cent, colour and optional opacity. A curve takes a list of [x, y] points from 0 to 1, an outline one from -1 to 1 across its box"},"keys":{"type":"array","minItems":1,"items":"#,
             key!(r#"{"oneOf":[{"type":"number"},{"type":"array","items":{"type":"number"},"minItems":1,"maxItems":4}]}"#),
             r#"},"expression":"#,
             expression!(),
@@ -521,7 +521,7 @@ pub(super) const ALL: &[Command] = &[
             comp!(),
             r#","layer":"#,
             layer!(),
-            r#","clip":{"type":"string","description":"For one clip on a sequence layer, its id"}},"required":["comp","layer"],"additionalProperties":false}"#
+            r#","clip":{"type":"string","description":"For one clip on a Sequence layer, its id"}},"required":["comp","layer"],"additionalProperties":false}"#
         ),
     },
     Command {
@@ -532,7 +532,7 @@ pub(super) const ALL: &[Command] = &[
             comp!(),
             r#","layer":"#,
             layer!(),
-            r#","clip":{"type":"string","description":"For one clip on a sequence layer, its id"},"version":{"type":"string","description":"The version's id or name"},"group":{"type":["string","null"],"description":"The grade group's id or name, or null for none"}},"required":["comp","layer"],"additionalProperties":false}"#
+            r#","clip":{"type":"string","description":"For one clip on a Sequence layer, its id"},"version":{"type":"string","description":"The version's id or name"},"group":{"type":["string","null"],"description":"The grade group's id or name, or null for none"}},"required":["comp","layer"],"additionalProperties":false}"#
         ),
     },
     Command {
@@ -557,8 +557,8 @@ pub(super) const ALL: &[Command] = &[
     },
     Command {
         name: "svg.import",
-        summary: "Import an SVG as a comp of Shape layers, one for each part of the drawing, and say what didn't come across",
-        schema: r#"{"type":"object","properties":{"path":{"type":"string","description":"The .svg file"},"layers":{"enum":["parts","paths"],"description":"A layer for each top-level part (the default) or for each path"}},"required":["path"],"additionalProperties":false}"#,
+        summary: "Import an SVG or EPS as a comp of Shape layers, one for each part of the drawing, and say what didn't come across",
+        schema: r#"{"type":"object","properties":{"path":{"type":"string","description":"The .svg or .eps file"},"layers":{"enum":["parts","paths"],"description":"A layer for each top-level part (the default) or for each path"}},"required":["path"],"additionalProperties":false}"#,
     },
     Command {
         name: "export.start",

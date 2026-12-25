@@ -14,7 +14,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/gestures.dart' show kSecondaryButton;
+import 'package:flutter/gestures.dart' show DragStartBehavior, kSecondaryButton;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -36,6 +36,7 @@ import 'grade_controls.dart' show GradeIconButton;
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'viewer_menus.dart' show viewerRow;
 import 'viewer_view_cube.dart' show ViewLookTag;
+import 'package:lumit_flutter/state/group_clock.dart';
 
 const GradeEngine _engine = GradeEngine();
 
@@ -69,6 +70,11 @@ List<BridgeEffectInstanceInfo> gradeStackOf(LumitUiState ui, GradeShot shot) {
 ({UuidValue group, BridgeGradePart part})? gradeListOn(
         LumitUiState ui, GradeShot shot) =>
     shot.same(ui.gradeShot.value) ? gradeListOf(ui) : null;
+
+CompositionReference onGradeClock(
+        LumitUiState ui, CompositionReference comp, GradeShot? shot) =>
+    onClock(comp,
+        shot != null && gradeListOn(ui, shot) == null ? shot.layer : null);
 
 /// A group's list or a shared node's, read once per document revision.
 (int?, String, List<BridgeEffectInstanceInfo>)? _listRead;
@@ -357,7 +363,8 @@ class ViewerReferenceLayer extends StatelessWidget {
     final g = uiState.grade;
     void move(double by) {
       if (length <= 0) return;
-      g.compareAt.value = ((at + by) / length).clamp(0.0, 1.0);
+      at += by;
+      g.compareAt.value = (at / length).clamp(0.0, 1.0);
     }
 
     return MouseRegion(
@@ -365,6 +372,7 @@ class ViewerReferenceLayer extends StatelessWidget {
           ? SystemMouseCursors.resizeLeftRight
           : SystemMouseCursors.resizeUpDown,
       child: GestureDetector(
+        dragStartBehavior: DragStartBehavior.down,
         supportedDevices: dragDevices,
         key: const ValueKey('viewer-reference-seam'),
         behavior: HitTestBehavior.opaque,
@@ -643,7 +651,7 @@ class _ViewerGradeToolsState extends State<ViewerGradeTools> {
   LumitUiState get _ui => widget.uiState;
   GradeTarget get _g => _ui.grade;
   late final Listenable _matteInputs = Listenable.merge(
-      [_g.matte, _g.matteBackdrop, _g.shot, _g.node, _g.scope, _ui.model]);
+      [_g.matte, _g.matteBackdrop, _g.shot, _g.node, _g.scope, _ui.model, _ui.views]);
 
   @override
   void initState() {
@@ -674,7 +682,16 @@ class _ViewerGradeToolsState extends State<ViewerGradeTools> {
   /// The engine's matte view for this view, as `ui.grade.matte` and the
   /// current node say. A node with no key, or none, turns it off.
   void _syncMatte() {
-    if (!mounted || !_active) return;
+    if (!mounted) return;
+    if (!_active) {
+      if (_sent case (final mode, _, _, _)? when mode != GradeMatte.off) {
+        _engine.setMatteView(widget.comp, _sentShot!, null, GradeMatte.off,
+            view: widget.viewId);
+        _sent = null;
+        _ui.requestFrame();
+      }
+      return;
+    }
     final shot = _g.shot.value;
     final node = shot == null ? null : gradeNodeOf(_ui, shot);
     var mode = _g.matte.value;
@@ -868,7 +885,7 @@ class _ViewerGradeToolsState extends State<ViewerGradeTools> {
       };
       _writer.write(context.read<LumitState>(), _ui, shot, node, {
         for (final r in rows.entries)
-          r.key: valueAtFrame(_ui, held[r.key], r.value),
+          r.key: valueAtFrame(_ui, shot, held[r.key], r.value),
       });
       project?.endUndoGroup();
       if (_stroke case final stroke?) {
@@ -939,6 +956,7 @@ class _ViewerGradeToolsState extends State<ViewerGradeTools> {
             if (e.buttons == kSecondaryButton) _g.pick.value = null;
           },
           child: GestureDetector(
+            dragStartBehavior: DragStartBehavior.down,
             supportedDevices: dragDevices,
             key: const ValueKey('viewer-grade-pick'),
             behavior: HitTestBehavior.opaque,
@@ -1012,6 +1030,7 @@ class _ViewerGradeToolsState extends State<ViewerGradeTools> {
           child: MouseRegion(
             cursor: SystemMouseCursors.move,
             child: GestureDetector(
+              dragStartBehavior: DragStartBehavior.down,
               supportedDevices: dragDevices,
               behavior: HitTestBehavior.opaque,
               onPanUpdate: (d) => drag(4, d.delta),
@@ -1028,6 +1047,7 @@ class _ViewerGradeToolsState extends State<ViewerGradeTools> {
             child: MouseRegion(
               cursor: SystemMouseCursors.precise,
               child: GestureDetector(
+                dragStartBehavior: DragStartBehavior.down,
                 supportedDevices: dragDevices,
                 behavior: HitTestBehavior.opaque,
                 onPanStart: (_) => setState(() => _corner = i),

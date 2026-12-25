@@ -93,6 +93,7 @@ fn every_wgsl_kernel_parses_and_validates() {
             || name == "fx_lens_flare_light.wgsl"
             || name == "cloud_core.wgsl"
             || name == "cloud_bindings.wgsl"
+            || name == "in_between.wgsl"
         {
             continue;
         }
@@ -108,11 +109,19 @@ fn every_wgsl_kernel_parses_and_validates() {
             )
         };
         let source = match name.as_str() {
-            "cloud_bake.wgsl" | "cloud_cache_bake.wgsl" => {
+            "cloud_bake.wgsl" | "cloud_cache_bake.wgsl" | "cloud_shade.wgsl" => {
                 gas("", &source).replace("@group(1)", "@group(0)")
+            }
+            "cloud_front.wgsl" => gas("", &source),
+            "composite_gas_soft.wgsl" => {
+                format!("{}{source}", include_str!("../../src/composite.wgsl"))
+            }
+            "model_join_gas_soft.wgsl" => {
+                format!("{}{source}", include_str!("../../src/model_join.wgsl"))
             }
             "composite_gas.wgsl" => gas(include_str!("../../src/composite.wgsl"), &source),
             "model_join_gas.wgsl" => gas(include_str!("../../src/model_join.wgsl"), &source),
+            "fx_timewarp.wgsl" => format!("{}{source}", lumit_gpu::fx::timewarp::IN_BETWEEN),
             "fx_gradient.wgsl" | "fx_turbiniu.wgsl" => {
                 format!("{}{source}", include_str!("../../src/fx_colour_mix.wgsl"))
             }

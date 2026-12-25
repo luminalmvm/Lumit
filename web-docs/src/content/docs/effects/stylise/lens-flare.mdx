@@ -107,7 +107,7 @@ In the Effect Controls panel:
 - **Sensor ghosts** is editable while **Body** is anything but Lens only.
 - **Barrel type** is editable while **Barrel** is not 0.
 - **Invert** is editable while **Matte hides lights** is on, or **Source** is set to Matte.
-- **Matte** where the flare looks for its light sources, in Matte source mode: the parts of the matte brighter than Detect threshold are the lights, and everything else contributes nothing. **Invert** reads that matte inverted.
+- **Matte** is where the flare looks for its light sources, in Matte source mode: the parts of the matte brighter than Threshold are the lights, and everything else contributes nothing. **Invert** reads that matte inverted.
 
 {/* END GENERATED */}
 
@@ -217,9 +217,10 @@ The **Source** group:
   farther out it is.
 - **Threshold**: how bright a pixel must be to count as a light.
 - **Threshold softness**: how gradually sources fade in as they cross the
+  threshold. At 0.25 with a threshold of 1 or more, a source flares in full at twice the
   threshold.
-- **Matte**, **Invert**, **Threshold** and **Threshold softness** appear while **Source** is
-  Matte.
+- **Threshold** and **Threshold softness** appear while **Source** is Matte. **Matte** and
+  **Invert** also work with **Matte hides lights**.
 - **Depth**: distance in metres, from a Precomp of a 3D composition or Depth of field pro.
   On an adjustment layer, pointed at itself, it reads the 3D layers below. A
   light with something nearer in front of it makes no flare, and each light's starburst

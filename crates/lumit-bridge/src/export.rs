@@ -360,8 +360,8 @@ pub(crate) fn to_export_spec(
     use lumit_media::encode::{BitDepth, Metadata};
     use lumit_render::export::format::AudioDepth;
     use lumit_render::export::{
-        AlphaMode, AudioLayout, Bitrate, Channels, ColourSpace, DiskCachePolicy, ExportSpec,
-        MotionBlurOverride, RenderOptions, RetimeBlendOverride, WhenDone,
+        AlphaMode, AudioLayout, Bitrate, Channels, ColourSpace, ExportSpec, MotionBlurOverride,
+        RenderOptions, RetimeBlendOverride, WhenDone,
     };
     let default_spec = ExportSpec::default();
     let mut metadata = Metadata::new();
@@ -461,11 +461,6 @@ pub(crate) fn to_export_spec(
                 divisor: spec.quality_divisor.clamp(1, 4),
                 ..lumit_render::plan::Quality::default()
             },
-            disk_cache: if spec.disk_cache_read_only {
-                DiskCachePolicy::ReadOnly
-            } else {
-                DiskCachePolicy::Off
-            },
             effects: spec.effects,
             honour_solo: spec.honour_solo,
             render_guides: spec.render_guides,
@@ -523,7 +518,7 @@ pub(crate) fn from_export_spec(
 ) -> Option<BridgeExportSpec> {
     use lumit_media::encode::BitDepth;
     use lumit_render::export::{
-        AlphaMode, Bitrate, Channels, DiskCachePolicy, MotionBlurOverride, RetimeBlendOverride,
+        AlphaMode, Bitrate, Channels, MotionBlurOverride, RetimeBlendOverride,
     };
     let (bitrate_auto, bitrate_mbps, peak_mbps) = match spec.bitrate {
         Bitrate::Auto => (true, 0, 0),
@@ -586,7 +581,6 @@ pub(crate) fn from_export_spec(
             })
             .collect(),
         quality_divisor: spec.render.quality.divisor.clamp(1, 4),
-        disk_cache_read_only: spec.render.disk_cache == DiskCachePolicy::ReadOnly,
         effects: spec.render.effects,
         honour_solo: spec.render.honour_solo,
         render_guides: spec.render.render_guides,
@@ -701,6 +695,7 @@ pub(crate) struct QueueRow {
     pub id: u32,
     pub group: Option<u32>,
     pub group_name: String,
+    pub by_script: bool,
     pub comp: uuid::Uuid,
     pub comp_name: String,
     pub out_path: String,
@@ -750,8 +745,8 @@ pub(crate) fn queue_add(
     driving::queue_add(doc, comp, comp_name, spec, out_path, start)
 }
 
-pub(crate) fn queue_group(name: String) -> u32 {
-    driving::queue_group(name)
+pub(crate) fn queue_group(name: String, by_script: bool) -> u32 {
+    driving::queue_group(name, by_script)
 }
 
 pub(crate) fn to_target(
@@ -812,22 +807,31 @@ pub(crate) fn today() -> String {
 /// Here rather than in the api layer because the queue calls it as an item
 /// lands, which happens whether or not any window is still up to notice.
 pub(crate) fn reveal_in_folder(path: &str) -> bool {
-    let path = std::path::Path::new(path);
-    if !path.exists() {
+    let Some(path) = to_reveal(path) else {
         return false;
-    }
+    };
+    let path = path.as_path();
+    #[cfg(not(target_os = "windows"))]
+    let folder = path.is_dir() && path.extension().is_none();
+    // Quoted by hand. Explorer splits its switch on commas, and an argument is
+    // only quoted for it when it holds a space, so a comma in a name with no
+    // space in it opened the wrong folder. A Windows path cannot hold a quote.
     #[cfg(target_os = "windows")]
     let launched = reveal_windows(path);
     #[cfg(target_os = "macos")]
     let launched = std::process::Command::new("open")
-        .arg("-R")
+        .args((!folder).then_some("-R"))
         .arg(path)
         .spawn();
     // Everything else opens the containing folder: `xdg-open` has no way to
     // ask for one file inside it, and an open folder is the point.
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let launched = std::process::Command::new("xdg-open")
-        .arg(path.parent().unwrap_or(path))
+        .arg(if folder {
+            path
+        } else {
+            path.parent().unwrap_or(path)
+        })
         .spawn();
     launched.is_ok()
 }
@@ -976,3 +980,13 @@ pub(crate) mod driving;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;
+
+fn to_reveal(path: &str) -> Option<std::path::PathBuf> {
+    let file = std::path::PathBuf::from(path);
+    let ending = file
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let first = first_file(path, &ending);
+    [file, first].into_iter().find(|p| p.exists())
+}

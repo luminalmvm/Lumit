@@ -76,7 +76,8 @@ A lane holds its first and last values beyond its keys. Expand it to edit **Weig
 
 ## Move and delete
 
-- Drag a keyframe along the layer's row to move it in time.
+- Drag a keyframe along the layer's row to move it in time. It can go past other keyframes,
+  but not land on one: let go on another keyframe's time and it returns to where it was.
 - Select several and drag them together.
 - Hold `Ctrl+Alt` (`Cmd+Option` on macOS, `Ctrl+Shift` on Linux) to stagger them instead.
   Each layer's keyframes move by their share, in the order the
@@ -136,6 +137,10 @@ with several selected the last row reads **Delete keyframes**.
 **Reverse**, or `Alt+R`, needs several keyframes selected. It plays them backwards over the
 same stretch of time. A bounce, elastic or back shape swaps in for out.
 
+In the graph editor **Flip values**, or `Alt+F`, turns several selected keyframes upside
+down: the highest value becomes the lowest, and the easing turns with it. See
+[the selection box](/panels/graph-editor/#the-selection-box).
+
 ## Interpolation
 
 Each side of a keyframe has its own interpolation:
@@ -151,9 +156,9 @@ Each side of a keyframe has its own interpolation:
 A bezier keyframe carries **speed** and **influence**. Speed is the rate of change in
 units per second. Influence is how far the handle reaches, as a percentage.
 
-On a lane a keyframe's mark is drawn in two halves, one for each side: a diamond half for
-linear, an hourglass half for bezier, automatic, bounce, elastic or back, a square half for
-hold.
+On a lane and in the graph a keyframe's mark is drawn in two halves, one for each side: a
+diamond half for linear, an hourglass half for bezier, automatic, bounce, elastic or back,
+a square half for hold.
 
 A colour blends between two keyframes as the project's
 [Colour mixing](/use/projects/#project-settings) says: an effect's colours and gradient
@@ -265,9 +270,9 @@ Set keyframe skips a row driven by an expression and a row on a locked layer. A
 
 **In** and **Out** each take **Linear**, **Bezier**, **Hold** or **Automatic**. **Out**
 also takes the nine [bounce, elastic and back shapes](#bounce-and-elastic), under
-**Bounce…**, **Elastic…** and **Back…**. The dialogue
-opens on the first selected row's keyframe, and **Apply** or `Enter` writes both sides to
-every keyframe under the playhead.
+**Bounce…**, **Elastic…** and **Back…**. A side reads **Mixed** where the keyframes
+under the playhead differ. **Apply** or `Enter` writes the sides you picked to every one
+of those keyframes, and leaves the other side of each as it was.
 
 <Shot file="keyframes-interpolation-dialog.webp" caption="Keyframe interpolation, with Bezier on both sides." />
 

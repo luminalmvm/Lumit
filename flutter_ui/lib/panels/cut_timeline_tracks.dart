@@ -10,8 +10,11 @@
 // This panel calls its rows tracks, in its own strings and files only. Every
 // one of them is a layer, and the ones that hold clips are Sequence layers.
 
+import '../state/group_clock.dart';
 import 'dart:math';
 import 'dart:ui' show Rect;
+
+import 'package:flutter/foundation.dart' show listEquals;
 
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -23,7 +26,7 @@ import 'audio_timeline_clips_frb.dart' show audioClipHeader;
 import 'timeline_bar_frb.dart' show BarGrab, barGrabAt;
 import 'timeline_clip.dart' show clipChevronMinWidth, clipStripHeight;
 import 'timeline_disclosure.dart' show timelineDisclosureSize;
-import 'timeline_extras_frb.dart' show TimelineAxis, clipEdgeWidth;
+import 'timeline_extras_frb.dart' show ClockedAxis, TimelineAxis, clipEdgeWidth;
 import 'timeline_snap.dart' show SnapTarget;
 
 /// The tools the strip offers, in the strip's order. Select moves and trims
@@ -300,14 +303,24 @@ double cutOpacityY(double opacity, double height) =>
 
 /// Whether the join of [a] and [b] on one row is a through edit: a cut with
 /// nothing changed across it. [b] starts where [a] ends, both play the same
-/// source, [b] carries straight on in it from where [a] stops, and neither
-/// is retimed. A cut between two angles of one multicam clip is one.
+/// source, [b] carries straight on in it from where [a] stops, neither is
+/// retimed, and the two are set alike. A cut between two angles of one multicam clip is one.
 bool cutThroughEdit(BridgeClip a, BridgeClip b) =>
     a.source == b.source &&
     a.endFrame == b.startFrame &&
     a.sourceOut == b.sourceIn &&
     !a.retimed &&
-    !b.retimed;
+    !b.retimed &&
+    a.fadeOut.seconds == 0 &&
+    b.fadeIn.seconds == 0 &&
+    b.transition == null &&
+    a.fx == b.fx &&
+    a.audible == b.audible &&
+    a.gainDb == b.gainDb &&
+    a.opacity == b.opacity &&
+    listEquals(a.takes, b.takes) &&
+    listEquals([for (final fx in a.effects) fx.name],
+        [for (final fx in b.effects) fx.name]);
 
 /// Where each track's top stands, measured down from the top of the first,
 /// with the foot of the last on the end: one more entry than [heights].
@@ -368,6 +381,41 @@ int? cutTrackAt(List<CutTrack> tracks, double y, List<double> tops) {
 /// How short and how tall a track may be dragged, against the usual height.
 const double cutTrackMinScale = 0.5;
 const double cutTrackMaxScale = 4;
+
+GroupClock? cutClock(CutTrack track) =>
+    track.bus ? null : clockOf(track.entry.layer);
+
+List<TimelineAxis> cutAxesOf(CutTrack track, TimelineAxis axis) =>
+    switch (cutClock(track)) {
+      null => [axis],
+      final clock => [
+          for (final run in clock.runs)
+            ClockedAxis(axis, clock, run, mirrored: run.backwards),
+        ],
+    };
+
+(TimelineAxis, double) cutAxisAt(
+    CutTrack? track, TimelineAxis axis, double x) {
+  if (track == null || cutClock(track) == null) return (axis, x);
+  final frame = axis.frameAtExact(x);
+  final all = cutAxesOf(track, axis).cast<ClockedAxis>();
+  final on = all.lastWhere((on) => on.run.from <= frame,
+      orElse: () => all.first);
+  return (on, on.mirrored ? axis.width - x : x);
+}
+
+(double, double) cutOwnWindow(CutTrack track, double from, double to) =>
+    cutClock(track)?.ownWindow(from, to) ?? (from, to);
+
+double cutShownAt(CutTrack track, num own, {num? near}) =>
+    cutClock(track)?.compAt(own.toDouble(), near: near?.toDouble()) ??
+    own.toDouble();
+
+(double, double) cutShownSpan(CutTrack track, BridgeClip clip) {
+  final (a, b) = (clip.startFrame.toDouble(), clip.endFrame.toDouble());
+  final shown = cutClock(track)?.spansOrEdge(a, b);
+  return shown == null ? (a, b) : (shown.first.from, shown.last.to);
+}
 
 /// Where a clip's box begins and how wide it is drawn: never under two pixels,
 /// so a clip of one frame is still something the pointer can find.
@@ -633,6 +681,7 @@ int cutSourceShift(BridgeClip clip, CutDrag? drag) {
 /// The clip standing on frame [at] of [track], or null on empty room. Where
 /// two sound clips overlap in a crossfade, the later one, as a press finds.
 BridgeClip? cutClipUnder(CutTrack track, int at) {
+  at = cutClock(track)?.ownAt(at.toDouble()).floorNear ?? at;
   final (lo, hi) = track.window(at, at);
   for (var i = hi - 1; i >= lo; i--) {
     final clip = track.clips[i];
@@ -649,6 +698,14 @@ BridgeClip? cutClipUnder(CutTrack track, int at) {
 int? cutEditPointNear(CutTrack track, int at, {required bool before}) {
   final clips = track.clips;
   if (clips.isEmpty) return null;
+  if (cutClock(track) case final clock?) {
+    final all = [
+      for (final clip in clips)
+        for (final edge in [clip.startFrame, clip.endFrame])
+          for (final s in clock.showings(edge.toDouble())) s.from.floorNear,
+    ].where((frame) => before ? frame < at : frame > at);
+    return all.isEmpty ? null : all.reduce(before ? max : min);
+  }
   var lo = 0;
   var hi = clips.length;
   while (lo < hi) {
@@ -685,6 +742,7 @@ BridgeClip? cutClipAcross(CutTrack track, BridgeClip clip,
   final end = clip.endFrame.toInt();
   final edge = endEdge ? end : start;
   final (lo, hi) = track.window(edge, edge);
+  BridgeClip? into;
   for (var i = lo; i < hi; i++) {
     final other = track.clips[i];
     if (other.id == clip.id) continue;
@@ -693,9 +751,11 @@ BridgeClip? cutClipAcross(CutTrack track, BridgeClip clip,
     final across = endEdge
         ? start <= a && a <= end && end <= b
         : a <= start && start <= b && b <= end;
-    if (across) return other;
+    if (!across) continue;
+    if (endEdge) return other;
+    if (into == null || into.endFrame.toInt() < b) into = other;
   }
-  return null;
+  return into;
 }
 
 bool cutEdgeOverlaps(CutTrack track, BridgeClip clip, {required bool endEdge}) {

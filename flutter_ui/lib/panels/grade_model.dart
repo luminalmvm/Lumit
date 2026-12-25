@@ -258,10 +258,17 @@ mixin _GradeModel on State<GradePanelFrb> {
         _ => (0, 1),
       };
 
+  GradeShot? _writing;
+
+  CompositionReference? get _clocked => switch (ui.selectedComp) {
+        final comp? => onGradeClock(ui, comp, _writing ?? _shot),
+        null => null,
+      };
+
   /// A number as it reads at the playhead. An expression reads as its
   /// default and its control stands down: there is no number to drag.
   double _float(String id, [BridgeEffectInstanceInfo? on]) {
-    final comp = ui.selectedComp;
+    final comp = _clocked;
     final v = _value(id, on);
     if (comp == null || v is! BridgeEffectValue_Float) return _defaultFloat(id);
     return scalarValueAt(v.field0, comp, ui.playheadFrame.value) ??
@@ -298,7 +305,7 @@ mixin _GradeModel on State<GradePanelFrb> {
       };
 
   List<double> _colour(String id, [BridgeEffectInstanceInfo? on]) {
-    final comp = ui.selectedComp;
+    final comp = _clocked;
     final v = _value(id, on);
     if (comp == null || v is! BridgeEffectValue_Colour) {
       return _defaultColour(id);
@@ -610,9 +617,10 @@ mixin _GradeModel on State<GradePanelFrb> {
           .where((e) => e.id == id)
           .firstOrNull;
       _aim(s, list);
-      _editor.writeAll(s.layer, id, {
-        for (final e in values.entries) e.key: e.value(on),
-      });
+      _writing = s;
+      final next = {for (final e in values.entries) e.key: e.value(on)};
+      _writing = null;
+      _editor.writeAll(s.layer, id, next);
     }
     _touchEnd();
     _tell();
@@ -630,7 +638,7 @@ mixin _GradeModel on State<GradePanelFrb> {
   }
 
   BridgeScalar _scalarFor(String id, double v, [BridgeEffectInstanceInfo? on]) {
-    final comp = ui.selectedComp;
+    final comp = _clocked;
     final was = _value(id, on);
     final (lo, hi) = switch (_kind(id)) {
       BridgeParamKind_Float(:final hardMin, :final hardMax) => (
@@ -659,7 +667,7 @@ mixin _GradeModel on State<GradePanelFrb> {
 
   BridgeEffectValue _colourFor(String id, List<double> rgb,
       [BridgeEffectInstanceInfo? on]) {
-    final comp = ui.selectedComp;
+    final comp = _clocked;
     final (lo, hi) = _colourRange(id);
     final was = _value(id, on);
     BridgeScalar at(BridgeScalar? s, double v) {
@@ -690,7 +698,8 @@ mixin _GradeModel on State<GradePanelFrb> {
       for (final id in rows)
         if (_kind(id) case final kind?)
           if (defaultEffectValue(kind) case final d?)
-            id: (on) => valueAtFrame(ui, _value(id, on), d),
+            id: (on) => valueAtFrame(
+                ui, _writing ?? _shot!, _value(id, on), d),
     });
   }
 
@@ -709,7 +718,7 @@ mixin _GradeModel on State<GradePanelFrb> {
             for (final p in schema.values)
               if (!_structure.contains(p.id))
                 if (defaultEffectValue(p.kind) case final d?)
-                  p.id: valueAtFrame(ui, _value(p.id, info), d),
+                  p.id: valueAtFrame(ui, s, _value(p.id, info), d),
           };
           for (final h in handles) {
             if (h.id() != info.id) continue;
@@ -802,7 +811,9 @@ mixin _GradeModel on State<GradePanelFrb> {
     if (shot == null) return false;
     return _scopeOn(shot) != null
         ? kind == GradeNodeKind.serial
-        : _engine.canAdd(kind, shot);
+        : _engine.canAdd(kind, shot) &&
+            (kind != GradeNodeKind.outside ||
+                (_shared == null && _node?.name == correctionName));
   }
 
   void _reveal({bool whole = false}) {
@@ -846,7 +857,7 @@ mixin _GradeModel on State<GradePanelFrb> {
   }
 
   MenuRow _row(String key, String label, VoidCallback close, VoidCallback run,
-          {bool ticked = false, bool enabled = true, String? action}) =>
+          {bool? ticked, bool enabled = true, String? action}) =>
       MenuRow(
         key: ValueKey<String>(key),
         enabled: enabled,
@@ -872,11 +883,11 @@ mixin _GradeModel on State<GradePanelFrb> {
           _row('grade-row-reset', l10n.reset, close,
               () => _within(aside, () => _reset(rows))),
       ],
-      if (menu != null) paramCopyRows(context, menu, close, tickColumn: true),
-      if (menu != null) paramKeyRows(context, menu, close, tickColumn: true),
-      if (menu != null) paramLastRows(context, menu, close, tickColumn: true),
+      if (menu != null) paramCopyRows(context, menu, close),
+      if (menu != null) paramKeyRows(context, menu, close),
+      if (menu != null) paramLastRows(context, menu, close),
       if (menu != null)
-        paramControlRows(context, menu, close, tickColumn: true),
+        paramControlRows(context, menu, close),
       // The node's and the grade's rows are the current node's, whatever
       // the row was aimed at.
       ..._within(null, () => _groundGroups(close)),
@@ -987,7 +998,10 @@ mixin _GradeModel on State<GradePanelFrb> {
       // A row of the shot's own node, once there is one: a layer's rows can be
       // a template's controls, a clip's can't.
       control: switch ((at, _schema[id])) {
-        (final at?, final param?) when shot.clip == null && _shared == null =>
+        (final at?, final param?)
+            when shot.clip == null &&
+                _shared == null &&
+                _scopeOn(shot) == null =>
           switch (
               paramControlRow(shot.layer.internallayerId, at.id, param)) {
             final row? => ControlRow(comp, row),
@@ -1014,7 +1028,7 @@ mixin _GradeModel on State<GradePanelFrb> {
           : KeyframeControlsFrb(
               scalars: scalars,
               comp: comp,
-              onSeek: (frame) => ui.playheadFrame.value = frame,
+              onSeek: ui.scrubTo,
               rowKey: 'grade-$_nodeName-$id',
               onWrite: (next) => write((_) => rebuilt(next), all: false),
             ),

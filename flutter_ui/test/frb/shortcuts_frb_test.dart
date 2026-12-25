@@ -129,18 +129,19 @@ void main() {
       await tester.pumpAndSettle();
 
       const word = TextEditingValue(
-          text: 'solid',
-          selection: TextSelection.collapsed(offset: 5),
-          composing: TextRange(start: 0, end: 5));
+          text: 'glow',
+          selection: TextSelection.collapsed(offset: 4),
+          composing: TextRange(start: 0, end: 4));
       tester.testTextInput.updateEditingValue(word);
       await tester.pumpAndSettle();
+      expect(find.text('Glow'), findsOneWidget, reason: 'a result to run');
       for (final key in [
         LogicalKeyboardKey.enter,
         LogicalKeyboardKey.escape,
       ]) {
         await tester.sendKeyEvent(key);
         await tester.pumpAndSettle();
-        expect(find.text('solid'), findsOneWidget, reason: key.keyLabel);
+        expect(find.text('glow'), findsOneWidget, reason: key.keyLabel);
       }
       expect(comp.getLayers(), isEmpty);
 
@@ -149,7 +150,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-      expect(find.text('solid'), findsNothing);
+      expect(find.text('glow'), findsNothing);
     });
 
     /// **The recurring space-bar funeral.** Menus, popups and the palette all

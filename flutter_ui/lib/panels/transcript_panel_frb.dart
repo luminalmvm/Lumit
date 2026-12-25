@@ -168,6 +168,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
   }
 
   TranscriptLayout? _layout;
+  TranscriptLayout? _layoutBefore;
   LumitTheme? _layoutTheme;
   double _layoutSize = 0;
   bool _layoutPauseLabels = false;
@@ -312,6 +313,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     _correct?.dispose();
     _correctFocus.dispose();
     _layout?.dispose();
+    _layoutBefore?.dispose();
     _repaint.dispose();
     super.dispose();
   }
@@ -1800,7 +1802,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
                 ],
               ),
             ),
-            child: MenuLabel(l10n.transcriptSpeaker, enabled: some),
+            child: MenuLabel(l10n.transcriptSpeaker),
           ),
           if (!_source)
             row('transcript-menu-mark', l10n.transcriptMarkWorkArea,
@@ -2365,7 +2367,8 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
         _layoutPauseLabels == pauseLabels) {
       return have;
     }
-    have?.dispose();
+    final before = have ?? _layoutBefore;
+    _layoutBefore = null;
     final word = t.bodyPrimary
         .copyWith(fontSize: size, height: TranscriptStyles.lineHeight);
     final styles = TranscriptStyles(
@@ -2395,6 +2398,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
       width: width,
       pauseLabels: pauseLabels,
       headingHeight: _headingHeight,
+      replacing: before,
     );
   }
 

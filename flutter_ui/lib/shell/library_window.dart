@@ -343,17 +343,15 @@ class _LibraryWindowState extends State<LibraryWindow> {
       {bool extend = false, bool toggle = false}) {
     setState(() {
       _inSidebar = false;
-      if (extend && _anchor != null) {
-        final from = items.indexWhere((x) => x.key == _anchor);
-        final to = items.indexWhere((x) => x.key == e.key);
-        if (from >= 0 && to >= 0) {
-          _selected
-            ..clear()
-            ..addAll([
-              for (var i = math.min(from, to); i <= math.max(from, to); i++)
-                items[i].key
-            ]);
-        }
+      final from = items.indexWhere((x) => x.key == _anchor);
+      final to = items.indexWhere((x) => x.key == e.key);
+      if (extend && from >= 0 && to >= 0) {
+        _selected
+          ..clear()
+          ..addAll([
+            for (var i = math.min(from, to); i <= math.max(from, to); i++)
+              items[i].key
+          ]);
       } else if (toggle) {
         _selected.contains(e.key)
             ? _selected.remove(e.key)
@@ -400,8 +398,11 @@ class _LibraryWindowState extends State<LibraryWindow> {
               k, _library.entries.where((e) => e.kind == k).length))
             _Page.kind(k),
         if (_library.conflicts.isNotEmpty) const _Page.needsYou(),
-        const _Page.deleted(),
+        if (_listsDeleted) const _Page.deleted(),
       ];
+
+  bool get _listsDeleted =>
+      _library.syncing || _library.recentlyDeleted.isNotEmpty;
 
   KeyEventResult _key(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
@@ -643,6 +644,11 @@ class _LibraryWindowState extends State<LibraryWindow> {
 
   Future<void> _add(List<String> paths) async {
     final added = await _library.add(paths);
+    if (added.length < paths.length) {
+      widget.app?.postNotice(
+          l10n.libraryNotAdded(paths.length - added.length),
+          error: true);
+    }
     if (added.isEmpty) return;
     _say(l10n.libraryAdded(added.length), undo: false);
     if (added.length == 1 && mounted) {
@@ -668,6 +674,12 @@ class _LibraryWindowState extends State<LibraryWindow> {
       return;
     }
     _say(l10n.libraryAdded(n), undo: false);
+  }
+
+  bool get _canExport {
+    final chosen = _chosen;
+    return (chosen.isEmpty ? _library.entries : chosen)
+        .any((e) => e.pathHere != null);
   }
 
   Future<void> _export() async {
@@ -1013,8 +1025,12 @@ class _LibraryWindowState extends State<LibraryWindow> {
                   _navRow(t, const _Page.needsYou(), l10n.libraryNeedsYou,
                       conflicts,
                       warn: true),
-                _navRow(t, const _Page.deleted(), l10n.libraryRecentlyDeleted,
-                    _library.recentlyDeleted.length),
+                if (_listsDeleted)
+                  _navRow(
+                      t,
+                      const _Page.deleted(),
+                      l10n.libraryRecentlyDeleted,
+                      _library.recentlyDeleted.length),
               ],
             ),
           ),
@@ -1044,8 +1060,8 @@ class _LibraryWindowState extends State<LibraryWindow> {
           decoration: BoxDecoration(
             color: on ? t.m.fill : null,
             border: on
-                ? Border(
-                    left: BorderSide(color: t.m.inkAt(0), width: _navTick))
+                ? BorderDirectional(
+                    start: BorderSide(color: t.m.inkAt(0), width: _navTick))
                 : null,
           ),
           child: Row(
@@ -1158,8 +1174,8 @@ class _LibraryWindowState extends State<LibraryWindow> {
                               selected: _selected.contains(e.key),
                               onTap: () => _pick(e, items),
                               onMenu: (at) => _menu(e, at),
-                              onRestore: () => _undelete(e),
-                              onForever: () => _deleteForever(e),
+                              onRestore: () => unawaited(_safe(_undelete(e))),
+                              onForever: () => unawaited(_safe(_deleteForever(e))),
                             )
                           : _ItemRow(
                               key: ValueKey<String>('library-row-${e.key}'),
@@ -1172,12 +1188,13 @@ class _LibraryWindowState extends State<LibraryWindow> {
                               renaming: _renaming == e.key,
                               renameText: _renameText,
                               renameFocus: _renameFocus,
-                              onRenamed: (name) => _finishRename(e, name),
+                              onRenamed: (name) =>
+                                  unawaited(_safe(_finishRename(e, name))),
                               onRenameCancelled: () =>
                                   setState(() => _renaming = null),
                               onTap: (extend, toggle) =>
                                   _pick(e, items, extend: extend, toggle: toggle),
-                              onOpen: () => _main(e),
+                              onOpen: () => unawaited(_safe(_main(e))),
                               onMenu: (at) {
                                 if (!_selected.contains(e.key)) _pick(e, items);
                                 _menu(e, at);
@@ -1330,7 +1347,7 @@ class _LibraryWindowState extends State<LibraryWindow> {
               HouseButton(
                 key: const ValueKey('library-many-export'),
                 small: true,
-                onPressed: () => unawaited(_safe(_export())),
+                onPressed: _canExport ? () => unawaited(_safe(_export())) : null,
                 child: Text(l10n.libraryExport, style: t.small),
               ),
               if (!_page.deleted)
@@ -1385,7 +1402,7 @@ class _LibraryWindowState extends State<LibraryWindow> {
       actions: [
         action('import', l10n.libraryImport, () => unawaited(_safe(_import()))),
         action('export', l10n.libraryExport,
-            _library.entries.isEmpty ? null : () => unawaited(_safe(_export()))),
+            _canExport ? () => unawaited(_safe(_export())) : null),
         action('add', l10n.libraryAdd, () => unawaited(_addFiles())),
         action('close', l10n.close, widget.close),
       ],
@@ -1550,6 +1567,7 @@ class _DeletedRow extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTapDown: (_) => onTap(),
+      onDoubleTap: onRestore,
       onSecondaryTapDown: (d) => onMenu(d.globalPosition),
       child: HoverFill(
         child: AnimatedContainer(

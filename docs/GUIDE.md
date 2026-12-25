@@ -275,7 +275,7 @@ One Cargo workspace. Every `crates/lumit-*` folder is a member, one job each.
 | `lumit-roto` | The roto brush's maths |
 | `lumit-ml` | Installed addons: model packs and the model runtime |
 | `lumit-import` | After Effects import |
-| `lumit-lottie` | Vector export: Lottie, dotLottie and animated SVG, the check of what won't come across, and Lottie import |
+| `lumit-lottie` | Vector export: Lottie, dotLottie and animated SVG, the check of what won't come across, and Lottie, SVG and EPS import |
 | `lumit-keymap` | Shortcuts |
 | `lumit-surface` | Control surfaces: Tangent panels through Tangent's Hub, and MIDI controllers through MIDI learn |
 | `lumit-script` | Commands: the named edits scripts, the command line and MCP make, all through one `dispatch`, the JavaScript script runner with After Effects' scripting objects (`ae.js`), and the live endpoint other programs drive the open Lumit through (`live.rs`) |

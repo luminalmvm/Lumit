@@ -19,16 +19,50 @@ pub struct EchoOp {
     pub start: f32,
 }
 
+pub const ECHOES_A_PASS: usize = 4;
+
+/// Neighbours handed over as they are asked for, `at_once` of them held.
+#[derive(Clone, Copy)]
+pub struct Fetching<'a> {
+    pub frame: &'a dyn Fn(i32) -> Option<wgpu::Texture>,
+    pub at_once: usize,
+}
+
 #[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
 struct EchoParams {
-    weight: f32,
+    weights: [f32; ECHOES_A_PASS],
+    frames_back: [i32; ECHOES_A_PASS],
+    count: u32,
     mode: u32,
+    start: f32,
+    mix_amt: f32,
     /// 1 = the matte scales Decay per pixel.
-    matte_on: f32,
-    /// Which tap this dispatch folds in (0 = one frame back): the exponent
-    /// the per-pixel decay is raised to.
-    tap: i32,
+    matte_on: u32,
+    going_on: u32,
+    more_to_come: u32,
+    replace: u32,
+    shares: [[f32; 4]; ECHOES_A_PASS],
+}
+
+const SPLIT_COLOURS: u32 = 15;
+
+fn split_weights(k: usize, count: usize) -> [f32; 3] {
+    let u = 2.0 * k as f32 / count.max(1) as f32;
+    [
+        (1.0 - u).max(0.0),
+        1.0 - (u - 1.0).abs(),
+        (u - 1.0).max(0.0),
+    ]
+}
+
+/// What a pass reads: the current frame, the neighbours, the trail so far and
+/// the matte.
+struct EchoReads<'a> {
+    current: &'a wgpu::Texture,
+    frames: &'a [wgpu::Texture],
+    so_far: Option<&'a wgpu::Texture>,
+    matte: Option<&'a wgpu::Texture>,
 }
 
 /// Side of the square tiles the dominant-motion reduction works in, in pixels
@@ -124,11 +158,10 @@ struct DatamoshParams {
 
 impl FxEngine {
     /// Apply one echo/trails (docs/08 §3.13) to a linear working texture,
-    /// returning a new texture of the same size. Starts the accumulator as
-    /// the current frame (an `echo_accumulate` with weight 0 copies it), folds
-    /// in each live tap's neighbour (looked up by offset `-(i+1)`), then mixes
-    /// the trail back toward the current frame. A missing neighbour or a zero
-    /// weight is skipped, so the pass cost tracks the live tap count.
+    /// returning a new texture of the same size. The trail starts as the current
+    /// frame, takes in each live tap's neighbour (looked up by offset `-(i+1)`),
+    /// four to a pass, and is mixed back toward the current frame. A missing
+    /// neighbour or a zero weight is skipped, so the cost tracks the live taps.
     #[allow(clippy::too_many_arguments)]
     pub fn echo(
         &self,
@@ -146,7 +179,11 @@ impl FxEngine {
                 .find(|(o, _)| *o == offset)
                 .map(|(_, t)| (*t).clone())
         };
-        self.echo_fetching(ctx, current, &find, w, h, matte, op)
+        let fetching = Fetching {
+            frame: &find,
+            at_once: ECHOES_A_PASS,
+        };
+        self.echo_fetching(ctx, current, fetching, w, h, matte, op)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -154,88 +191,132 @@ impl FxEngine {
         &self,
         ctx: &GpuContext,
         current: &wgpu::Texture,
-        neighbour: &dyn Fn(i32) -> Option<wgpu::Texture>,
+        neighbour: Fetching<'_>,
         w: u32,
         h: u32,
         matte: Option<&wgpu::Texture>,
         op: &EchoOp,
     ) -> wgpu::Texture {
-        // The Matte scales Decay per pixel: it rides on the tap
-        // dispatches alone. The accumulator's first copy and the final Mix are
-        // not the decay, so they take none.
-        let params = |weight: f32, mode: u32, tap: i32, matted: bool| EchoParams {
-            weight,
-            mode,
-            matte_on: f32::from(matted),
-            tap,
-        };
-        // acc := current (weight 0 add = a + n*0 = a), or current scaled by
-        // the starting intensity, added onto a clear picture.
-        let mut acc = work_texture(ctx, w, h, "fx-echo-acc");
-        if (op.start - 1.0).abs() < 1e-6 {
-            self.dispatch(
-                ctx,
-                &self.echo_accumulate,
-                current,
-                current,
-                &acc,
-                w,
-                h,
-                bytemuck::bytes_of(&params(0.0, 0, 0, false)),
-            );
-        } else {
-            let clear = work_texture(ctx, w, h, "fx-echo-clear");
-            self.dispatch(
-                ctx,
-                &self.echo_accumulate,
-                &clear,
-                current,
-                &acc,
-                w,
-                h,
-                bytemuck::bytes_of(&params(op.start.max(0.0), 2, 0, false)),
-            );
-        }
-        for (i, &weight) in op.weights.iter().enumerate() {
-            if weight <= 0.0 {
-                continue;
-            }
-            let offset = -(i as i32 + 1);
-            let Some(tex) = neighbour(offset) else {
-                continue;
+        let at_once = neighbour.at_once.clamp(1, ECHOES_A_PASS);
+        let mut taps = (1..)
+            .zip(op.weights)
+            .filter(|(_, weight)| *weight > 0.0)
+            .peekable();
+        let split = op.mode == SPLIT_COLOURS;
+        let count = op.weights.iter().filter(|w| **w > 0.0).count();
+        let mut total = split_weights(0, count);
+        let mut trail: Option<wgpu::Texture> = None;
+        loop {
+            let mut params = EchoParams {
+                mode: op.mode,
+                start: op.start.max(0.0),
+                mix_amt: op.mix,
+                matte_on: u32::from(matte.is_some()),
+                going_on: u32::from(trail.is_some()),
+                ..Default::default()
             };
-            let next = work_texture(ctx, w, h, "fx-echo-acc");
-            self.dispatch_matted(
-                ctx,
-                &self.echo_accumulate,
-                &acc,
-                &tex,
+            let mut frames = Vec::with_capacity(at_once);
+            while frames.len() < at_once {
+                let Some((back, weight)) = taps.next() else {
+                    break;
+                };
+                if let Some(frame) = (neighbour.frame)(-back) {
+                    if split {
+                        let share = &mut params.shares[frames.len()];
+                        let taken = split_weights(back as usize, count);
+                        for ((share, total), taken) in share.iter_mut().zip(&mut total).zip(taken) {
+                            *total += taken;
+                            *share = if taken > 0.0 { taken / *total } else { 0.0 };
+                        }
+                    }
+                    params.weights[frames.len()] = weight;
+                    params.frames_back[frames.len()] = back;
+                    frames.push(frame);
+                }
+            }
+            params.count = frames.len() as u32;
+            let more = taps.peek().is_some();
+            params.more_to_come = u32::from(more);
+            let reads = EchoReads {
+                current,
+                frames: &frames,
+                so_far: trail.as_ref(),
                 matte,
-                &next,
-                w,
-                h,
-                bytemuck::bytes_of(&params(weight, op.mode, i as i32, matte.is_some())),
-            );
-            acc = next;
+            };
+            let next = self.echo_pass(ctx, &self.echo, &reads, w, h, &params);
+            if !more {
+                return next;
+            }
+            if let Some(done) = trail.replace(next) {
+                ctx.recycle(done);
+            }
         }
+    }
+
+    fn echo_pass(
+        &self,
+        ctx: &GpuContext,
+        pipeline: &wgpu::ComputePipeline,
+        reads: &EchoReads<'_>,
+        w: u32,
+        h: u32,
+        params: &EchoParams,
+    ) -> wgpu::Texture {
+        use wgpu::util::DeviceExt;
         let out = work_texture(ctx, w, h, "fx-echo-out");
-        self.dispatch(
-            ctx,
-            &self.echo_mix,
-            &acc,
-            current,
+
+        let uniform = ctx
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("fx-echo-params"),
+                contents: bytemuck::bytes_of(params),
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
+        let frame = |i: usize| reads.frames.get(i).unwrap_or(reads.current);
+        let views = [
+            reads.current,
+            frame(0),
+            frame(1),
+            frame(2),
+            frame(3),
+            reads.so_far.unwrap_or(reads.current),
+            reads.matte.unwrap_or(reads.current),
             &out,
-            w,
-            h,
-            bytemuck::bytes_of(&params(op.mix, 0, 0, false)),
-        );
+        ]
+        .map(|t| t.create_view(&Default::default()));
+        let mut entries: Vec<wgpu::BindGroupEntry<'_>> = (0..)
+            .zip(&views)
+            .map(|(binding, view)| wgpu::BindGroupEntry {
+                binding,
+                resource: wgpu::BindingResource::TextureView(view),
+            })
+            .collect();
+        entries.push(wgpu::BindGroupEntry {
+            binding: 8,
+            resource: uniform.as_entire_binding(),
+        });
+        let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("fx-echo"),
+            layout: &self.echo_layout,
+            entries: &entries,
+        });
+        let mut enc = ctx.encoder("fx-echo");
+        {
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("fx-echo"),
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, &bind, &[]);
+            pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
+        }
+        drop(enc);
         out
     }
 
     /// Lay a looped picture over `current` (Time loop): `now`, faded with
     /// `next` by `next_share` while a crossfade runs, laid in front (or with
-    /// `replace` put in its place), then mixed back toward `current` by `mix`. Echo's own two kernels, so the
-    /// blend is the one its In front mode draws.
+    /// `replace` put in its place), then mixed back toward `current` by `mix`.
     #[allow(clippy::too_many_arguments)]
     pub fn time_loop(
         &self,
@@ -249,58 +330,21 @@ impl FxEngine {
         h: u32,
         mix: f32,
     ) -> wgpu::Texture {
-        let params = |weight: f32, mode: u32| EchoParams {
-            weight,
-            mode,
-            matte_on: 0.0,
-            tap: 0,
-        };
-        // mix(now, next, share): echo_mix lerps `other` toward `src`.
-        let looped = match next {
-            Some(next) if next_share > 0.0 => {
-                let faded = work_texture(ctx, w, h, "fx-time-loop-fade");
-                self.dispatch(
-                    ctx,
-                    &self.echo_mix,
-                    next,
-                    now,
-                    &faded,
-                    w,
-                    h,
-                    bytemuck::bytes_of(&params(next_share, 0)),
-                );
-                faded
-            }
-            _ => now.clone(),
-        };
-        let over = if replace {
-            looped
-        } else {
-            let over = work_texture(ctx, w, h, "fx-time-loop-over");
-            self.dispatch(
-                ctx,
-                &self.echo_accumulate,
-                current,
-                &looped,
-                &over,
-                w,
-                h,
-                bytemuck::bytes_of(&params(1.0, 1)),
-            );
-            over
-        };
-        let out = work_texture(ctx, w, h, "fx-time-loop-out");
-        self.dispatch(
-            ctx,
-            &self.echo_mix,
-            &over,
+        let next = next.filter(|_| next_share > 0.0);
+        let frames: Vec<wgpu::Texture> = [Some(now), next].into_iter().flatten().cloned().collect();
+        let reads = EchoReads {
             current,
-            &out,
-            w,
-            h,
-            bytemuck::bytes_of(&params(mix, 0)),
-        );
-        out
+            frames: &frames,
+            so_far: None,
+            matte: None,
+        };
+        let params = EchoParams {
+            weights: [next.map_or(0.0, |_| next_share), 0.0, 0.0, 0.0],
+            mix_amt: mix,
+            replace: u32::from(replace),
+            ..Default::default()
+        };
+        self.echo_pass(ctx, &self.time_loop, &reads, w, h, &params)
     }
 
     /// Apply one flow motion blur (docs/08 §3.2) to a linear working texture,
@@ -450,21 +494,201 @@ impl FxEngine {
         h: u32,
         scale: f32,
     ) -> wgpu::Texture {
-        let params = MbTileParams {
-            tile: MB_TILE as i32,
-            vector_scale: scale,
-            _pad: [0; 2],
-        };
-        self.dispatch_field(
-            ctx,
-            vectors,
-            [w, h],
-            &self.mb_vectors,
-            bytemuck::bytes_of(&params),
-            "fx-mb-vectors-field",
-        )
+        use wgpu::util::DeviceExt;
+        let field = ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("fx-mb-vectors-field"),
+            size: wgpu::Extent3d {
+                width: w.max(1),
+                height: h.max(1),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            // f32, as the measured field is: these vectors are compared
+            // bit-for-bit against an f32 oracle.
+            format: wgpu::TextureFormat::Rgba32Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
+            view_formats: &[],
+        });
+        let ubuf = ctx
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("fx-mb-vectors-params"),
+                contents: bytemuck::bytes_of(&MbTileParams {
+                    tile: MB_TILE as i32,
+                    vector_scale: scale,
+                    _pad: [0; 2],
+                }),
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
+        let view = |t: &wgpu::Texture| t.create_view(&Default::default());
+        let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("fx-mb-vectors-bind"),
+            layout: &self.mb_tile_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view(vectors)),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&view(&field)),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: ubuf.as_entire_binding(),
+                },
+            ],
+        });
+        let mut enc = ctx.encoder("fx-mb-vectors-enc");
+        {
+            let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("fx-mb-vectors-pass"),
+                timestamp_writes: None,
+            });
+            cpass.set_pipeline(&self.mb_vectors);
+            cpass.set_bind_group(0, &bind, &[]);
+            cpass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
+        }
+        drop(enc);
+        field
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub fn motion_blur(
+        &self,
+        ctx: &GpuContext,
+        src: &wgpu::Texture,
+        flow: &wgpu::Texture,
+        w: u32,
+        h: u32,
+        matte: Option<&wgpu::Texture>,
+        op: &MotionBlurOp,
+    ) -> wgpu::Texture {
+        use wgpu::util::DeviceExt;
+        let tile = MB_TILE;
+        let (tw, th) = (w.div_ceil(tile).max(1), h.div_ceil(tile).max(1));
+        let tiles = ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("fx-mb-tiles"),
+            size: wgpu::Extent3d {
+                width: tw,
+                height: th,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            // f32, not the working fp16: these vectors are compared bit-for-bit
+            // against an f32 oracle.
+            format: wgpu::TextureFormat::Rgba32Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
+            view_formats: &[],
+        });
+        let out = work_texture(ctx, w, h, "fx-mb-out");
+        let tbuf = ctx
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("fx-mb-tile-params"),
+                contents: bytemuck::bytes_of(&MbTileParams {
+                    tile: tile as i32,
+                    vector_scale: op.vector_scale,
+                    _pad: [0; 2],
+                }),
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
+        let params = MotionBlurParams {
+            shutter_frac: op.shutter_frac,
+            samples: op.samples.max(1),
+            mix_amt: op.mix,
+            view: op.view,
+            tile: tile as i32,
+            quality: op.quality,
+            matte_on: f32::from(matte.is_some()),
+            _pad: 0,
+        };
+        let view = |t: &wgpu::Texture| t.create_view(&Default::default());
+        let tile_bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("fx-mb-tile-bind"),
+            layout: &self.mb_tile_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view(flow)),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&view(&tiles)),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: tbuf.as_entire_binding(),
+                },
+            ],
+        });
+        let mut enc = ctx.encoder("fx-mb-enc");
+        {
+            let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("fx-mb-tile-pass"),
+                timestamp_writes: None,
+            });
+            cpass.set_pipeline(&self.mb_tilemax);
+            cpass.set_bind_group(0, &tile_bind, &[]);
+            cpass.dispatch_workgroups(tw, th, 1);
+        }
+        drop(enc);
+        let fx = self.sampled(ctx);
+        let flow = fx.half_flow(ctx, flow, src);
+        let from = [src, &tiles, &flow, matte.unwrap_or(src)];
+        fx.run_with(
+            ctx,
+            &fx.motion_blur,
+            from,
+            &out,
+            bytemuck::bytes_of(&params),
+        );
+        out
+    }
+
+    /// Apply Datamosh (docs/08 §3.12; its own effect, reworked to a
+    /// flow-driven melt by T19) to a linear working texture, returning a new
+    /// texture of the same size. One pass: per output pixel, a streamline walk
+    /// of `op.steps` taps follows the `flow` field out of `prev` (re-sampling
+    /// the flow each step, advancing ~one frame of motion), accumulating the
+    /// samples with a `op.bloom` geometric weight, then blends the weighted
+    /// mean over `cur` by Intensity.
+    #[allow(clippy::too_many_arguments)]
+    pub fn datamosh(
+        &self,
+        ctx: &GpuContext,
+        cur: &wgpu::Texture,
+        prev: &wgpu::Texture,
+        flow: &wgpu::Texture,
+        w: u32,
+        h: u32,
+        op: &DatamoshOp,
+    ) -> wgpu::Texture {
+        let out = work_texture(ctx, w, h, "fx-dm-out");
+        let fx = self.sampled(ctx);
+        let flow = fx.half_flow(ctx, flow, cur);
+        let params = DatamoshParams {
+            intensity: op.intensity,
+            displacement: op.displacement,
+            bloom: op.bloom,
+            steps: op.steps,
+        };
+        fx.run(
+            ctx,
+            &fx.datamosh,
+            [prev, cur, &flow],
+            &out,
+            bytemuck::bytes_of(&params),
+        );
+        out
+    }
+}
+
+impl FxEngine {
     pub(super) fn dispatch_field(
         &self,
         ctx: &GpuContext,
@@ -529,220 +753,5 @@ impl FxEngine {
         }
         drop(enc);
         field
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn motion_blur(
-        &self,
-        ctx: &GpuContext,
-        src: &wgpu::Texture,
-        flow: &wgpu::Texture,
-        w: u32,
-        h: u32,
-        matte: Option<&wgpu::Texture>,
-        op: &MotionBlurOp,
-    ) -> wgpu::Texture {
-        use wgpu::util::DeviceExt;
-        let tile = MB_TILE;
-        let (tw, th) = (w.div_ceil(tile).max(1), h.div_ceil(tile).max(1));
-        let tiles = ctx.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("fx-mb-tiles"),
-            size: wgpu::Extent3d {
-                width: tw,
-                height: th,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            // f32, not the working fp16: these vectors are compared bit-for-bit
-            // against an f32 oracle.
-            format: wgpu::TextureFormat::Rgba32Float,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
-            view_formats: &[],
-        });
-        let out = work_texture(ctx, w, h, "fx-mb-out");
-        let tbuf = ctx
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("fx-mb-tile-params"),
-                contents: bytemuck::bytes_of(&MbTileParams {
-                    tile: tile as i32,
-                    vector_scale: op.vector_scale,
-                    _pad: [0; 2],
-                }),
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
-        let ubuf = ctx
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("fx-mb-params"),
-                contents: bytemuck::bytes_of(&MotionBlurParams {
-                    shutter_frac: op.shutter_frac,
-                    samples: op.samples.max(1),
-                    mix_amt: op.mix,
-                    view: op.view,
-                    tile: tile as i32,
-                    quality: op.quality,
-                    matte_on: f32::from(matte.is_some()),
-                    _pad: 0,
-                }),
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
-        let view = |t: &wgpu::Texture| t.create_view(&Default::default());
-        let tile_bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("fx-mb-tile-bind"),
-            layout: &self.mb_tile_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view(flow)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&view(&tiles)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: tbuf.as_entire_binding(),
-                },
-            ],
-        });
-        let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("fx-mb-bind"),
-            layout: &self.mb_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view(src)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&view(&tiles)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&view(flow)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&view(&out)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: ubuf.as_entire_binding(),
-                },
-                // The Matte. `None` binds `src` in its place, the same
-                // "bound but not read" convention `dispatch_matted` uses.
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::TextureView(&view(matte.unwrap_or(src))),
-                },
-            ],
-        });
-        let mut enc = ctx.encoder("fx-mb-enc");
-        {
-            let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("fx-mb-tile-pass"),
-                timestamp_writes: None,
-            });
-            cpass.set_pipeline(&self.mb_tilemax);
-            cpass.set_bind_group(0, &tile_bind, &[]);
-            cpass.dispatch_workgroups(tw, th, 1);
-        }
-        {
-            let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("fx-mb-pass"),
-                timestamp_writes: None,
-            });
-            cpass.set_pipeline(&self.motion_blur);
-            cpass.set_bind_group(0, &bind, &[]);
-            cpass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
-        }
-        drop(enc);
-        out
-    }
-
-    /// Apply Datamosh (docs/08 §3.12; its own effect, reworked to a
-    /// flow-driven melt by T19) to a linear working texture, returning a new
-    /// texture of the same size. One pass: per output pixel, a streamline walk
-    /// of `op.steps` taps follows the `flow` field out of `prev` (re-sampling
-    /// the flow each step, advancing ~one frame of motion), accumulating the
-    /// samples with a `op.bloom` geometric weight, then blends the weighted
-    /// mean over `cur` by Intensity. Shares [`Self::mb_layout`]/its pipeline
-    /// layout with Motion blur (same three-sampled-input shape); its own
-    /// pipeline and shader.
-    #[allow(clippy::too_many_arguments)]
-    pub fn datamosh(
-        &self,
-        ctx: &GpuContext,
-        cur: &wgpu::Texture,
-        prev: &wgpu::Texture,
-        flow: &wgpu::Texture,
-        w: u32,
-        h: u32,
-        op: &DatamoshOp,
-    ) -> wgpu::Texture {
-        use wgpu::util::DeviceExt;
-        let out = work_texture(ctx, w, h, "fx-dm-out");
-        let ubuf = ctx
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("fx-dm-params"),
-                contents: bytemuck::bytes_of(&DatamoshParams {
-                    intensity: op.intensity,
-                    displacement: op.displacement,
-                    bloom: op.bloom,
-                    steps: op.steps,
-                }),
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
-        let view = |t: &wgpu::Texture| t.create_view(&Default::default());
-        let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("fx-dm-bind"),
-            layout: &self.mb_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view(cur)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&view(prev)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&view(flow)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&view(&out)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: ubuf.as_entire_binding(),
-                },
-                // The Matte slot Motion blur added to this shared layout.
-                // This kernel never reads it, so `cur` stands in it:
-                // a binding cannot be left empty, and it is the same
-                // "bound but not read" convention `dispatch_matted` uses.
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::TextureView(&view(cur)),
-                },
-            ],
-        });
-        let mut enc = ctx.encoder("fx-dm-enc");
-        {
-            let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("fx-dm-pass"),
-                timestamp_writes: None,
-            });
-            cpass.set_pipeline(&self.datamosh);
-            cpass.set_bind_group(0, &bind, &[]);
-            cpass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
-        }
-        drop(enc);
-        out
     }
 }

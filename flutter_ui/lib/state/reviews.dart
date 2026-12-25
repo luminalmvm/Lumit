@@ -1445,7 +1445,6 @@ class ReviewsState extends ChangeNotifier {
         region: Float64List(0),
         metadata: const [],
         qualityDivisor: 1,
-        diskCacheReadOnly: false,
         effects: true,
         honourSolo: true,
         makeANoise: false,

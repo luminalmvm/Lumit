@@ -31,10 +31,12 @@ impl LumitBridgeState {
         crate::audio::revised(&document_change.doc);
 
         let (comp, layer, items) = document_change.op.scope();
+        let touched = (items && document_change.local).then(|| touched_items(&document_change.op)).flatten();
         // What this machine has and wants of a shared project's footage is
         // looked at again, on that project's own thread: a clip placed in
         // a composition is one it now wants a stand-in of.
         crate::footage::Carrier::changed(project_id);
+        crate::brought_back::changed(project_id, &document_change);
 
         // **Nothing is invalidated here, and that is the point.** This
         // used to drop every held frame of every composition on every committed
@@ -80,6 +82,7 @@ impl LumitBridgeState {
                 .zip(layer)
                 .map(|(c, l)| LayerReference::new(project_id, c, l)),
             items,
+            touched,
             local: document_change.local,
             converted: taken(),
             autosave_failed: crate::autosave::unwritten(project_id),
@@ -123,4 +126,46 @@ pub(crate) fn count_converted(
 
 pub(crate) fn note_converted(doc: &mut Document) {
     add(&converted::take_note(doc));
+}
+
+fn touched_items(op: &lumit_core::ops::Op) -> Option<Vec<uuid::Uuid>> {
+    use lumit_core::ops::Op;
+    match op {
+        Op::AddItem { item, .. } => Some(vec![item.id()]),
+        Op::RemoveItem { id }
+        | Op::RenameItem { id, .. }
+        | Op::SetItemLabel { id, .. }
+        | Op::SetItemComment { id, .. }
+        | Op::SetFootageTrim { id, .. }
+        | Op::SetFootageMarkers { id, .. }
+        | Op::SetMediaRef { id, .. }
+        | Op::SetSequenceRate { id, .. }
+        | Op::SetItemProxy { id, .. }
+        | Op::SetItemUseProxy { id, .. }
+        | Op::SetFootageColourSpace { id, .. }
+        | Op::SetFootageInterpretation { id, .. } => Some(vec![*id]),
+        Op::SetSolidDef { def, .. } => Some(vec![*def]),
+        Op::SetCompSettings { comp, .. }
+        | Op::SetCompStart { comp, .. }
+        | Op::SetCompMulticam { comp, .. }
+        | Op::SetCompTemplate { comp, .. }
+        | Op::SetCompTemplateData { comp, .. }
+        | Op::TrimCompToWorkArea { comp }
+        | Op::CropCompToRegion { comp, .. } => Some(vec![*comp]),
+        Op::SetAutoPack { .. }
+        | Op::SetFolderChildren { .. }
+        | Op::SetAutoFolder { .. }
+        | Op::SetCacheLocation { .. }
+        | Op::SetAntiAliasing { .. }
+        | Op::SetGraphRoom { .. }
+        | Op::SetProjectSwatches { .. } => Some(Vec::new()),
+        Op::Batch { ops } => {
+            let mut touched = Vec::new();
+            for op in ops.iter().filter(|op| op.scope().2) {
+                touched.extend(touched_items(op)?);
+            }
+            Some(touched)
+        }
+        _ => None,
+    }
 }

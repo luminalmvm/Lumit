@@ -34,7 +34,7 @@ void main() {
     final path = '${dir.path}/done.lum';
 
     final state = LumitState()..newProject();
-    LumitUiState(state, workspace: Workspace());
+    settleProgressOf(LumitUiState(state, workspace: Workspace()));
     state.project!.newComposition(name: 'Scene').addSolidLayer();
     state.project!.save(path: path);
     await settleFrb(tester, until: () => File(path).existsSync());

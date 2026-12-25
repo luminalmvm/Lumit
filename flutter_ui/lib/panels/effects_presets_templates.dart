@@ -167,7 +167,7 @@ extension _TemplateShelf on _EffectsPresetsPanelFrbState {
           MenuRow(
             key: const ValueKey('template-place'),
             onPressed: () => run(() => _placeTile(ui, template)),
-            child: MenuLabel(l10n.templatePlace, ticked: false),
+            child: MenuLabel(l10n.templatePlace),
           ),
           if (template.pictureInput)
             MenuRow(
@@ -200,14 +200,14 @@ extension _TemplateShelf on _EffectsPresetsPanelFrbState {
           MenuRow(
             key: const ValueKey('template-open'),
             onPressed: () => run(() => openTemplate(app, ui, template.path)),
-            child: MenuLabel(l10n.templateOpen, ticked: false),
+            child: MenuLabel(l10n.templateOpen),
           ),
           const MenuDivider(),
           MenuRow(
             key: const ValueKey('template-rename'),
             onPressed: () => run(() => _renameTemplate(ui, template)),
             child: MenuLabel(l10n.renameEllipsis,
-                action: 'item.rename', ticked: false),
+                action: 'item.rename'),
           ),
           _moveRow(ui, [item], () => close(null)),
           MenuRow(
@@ -218,14 +218,14 @@ extension _TemplateShelf on _EffectsPresetsPanelFrbState {
           MenuRow(
             key: const ValueKey('template-reveal'),
             onPressed: () => run(() => revealInFolder(path: template.path)),
-            child: MenuLabel(l10n.projectShowInFolder, ticked: false),
+            child: MenuLabel(l10n.projectShowInFolder),
           ),
           const MenuDivider(),
           MenuRow(
             key: const ValueKey('template-delete'),
             onPressed: () => run(() => _deleteItems(ui, [item])),
             child: MenuLabel(l10n.delete,
-                action: 'edit.delete.selection', ticked: false),
+                action: 'edit.delete.selection'),
           ),
         ];
       },

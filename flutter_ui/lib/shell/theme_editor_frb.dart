@@ -72,7 +72,7 @@ class _ThemeEditorState extends State<_ThemeEditor> {
     final workspace = widget.ui.workspace;
     _wasCustom = workspace.customThemeName;
     _wasScheme = workspace.colorScheme;
-    _colours = Map.of(tokensOf(widget.ui.theme));
+    _colours = Map.of(tokensOf(workspace.solidTheme));
     _releaseEscape = EscapeLadder.register(EscapeRung.dialog, () {
       unawaited(_close());
       return true;
@@ -89,9 +89,7 @@ class _ThemeEditorState extends State<_ThemeEditor> {
 
   LumitTheme _baseTheme() {
     final workspace = widget.ui.workspace;
-    final scheme =
-        workspace.activeCustomTheme?.baseScheme ?? workspace.colorScheme;
-    return LumitTheme.forScheme(scheme, workspace.themeShape);
+    return LumitTheme.forScheme(workspace.baseScheme, workspace.themeShape);
   }
 
   void _preview() {
@@ -268,6 +266,7 @@ class _ThemeEditorState extends State<_ThemeEditor> {
       name: name,
       mode: _edited.mode,
       colours: Map.of(_colours),
+      base: workspace.baseScheme,
     ));
     _wasCustom = workspace.customThemeName;
     _wasScheme = workspace.colorScheme;

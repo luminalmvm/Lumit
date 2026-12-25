@@ -54,7 +54,6 @@ impl LinkCopies {
                 copy.switches.visible = false;
                 copy.switches.audible = false;
                 copy.switches.solo = false;
-                copy.matte = None;
                 copy.audio_routes = Default::default();
                 copy.duck = None;
             }

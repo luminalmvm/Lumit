@@ -13,6 +13,8 @@ use lumit_core::expression::ExpressionContext;
 use lumit_core::fx::markers::MarkerContext;
 use lumit_core::fx::temporal::FlowWant;
 use lumit_core::model::{Composition, Document, EffectInstance, Layer, LayerKind};
+use lumit_core::group::retime::GroupClocks;
+use lumit_core::model::CameraPose;
 use lumit_core::sequence::transition::{self, Side, Sweep};
 use lumit_core::sequence::{Clip, ClipSource, Shown};
 use lumit_gpu::composite::Blend;
@@ -85,16 +87,26 @@ pub(crate) fn drawn(doc: &Document, layer: &Layer, shown: Shown<'_>) -> bool {
     }
 }
 
+pub(crate) fn decoded(shown: Shown<'_>) -> Shown<'_> {
+    match shown {
+        Shown::Nothing => Shown::Nothing,
+        Shown::One { clip, .. } | Shown::Two { incoming: clip, .. } => {
+            Shown::One { clip, gain: 1.0 }
+        }
+    }
+}
+
 pub(crate) fn neighbours(
     doc: &Document,
     layer: &Layer,
+    clocks: &GroupClocks<'_>,
     t: f64,
     dt: f64,
 ) -> Vec<(i32, Vec<(i32, FlowWant)>)> {
     let LayerKind::Sequence { clips } = &layer.kind else {
         return Vec::new();
     };
-    let lt = |o: i32| lumit_core::time::layer_time(t + f64::from(o) * dt, layer.start_offset.0);
+    let lt = |o: i32| clocks.local_step(layer, t, o, dt);
     let ids = |lt: f64| match lumit_core::sequence::shown_at(clips, lt) {
         Shown::Nothing => [None, None],
         Shown::One { clip, .. } => [Some(clip.id), None],
@@ -122,6 +134,7 @@ pub(crate) fn own_neighbours(
     doc: &Document,
     layer: &Layer,
     clip: &Clip,
+    clocks: &GroupClocks<'_>,
     t: f64,
     dt: f64,
 ) -> Vec<(i32, Vec<(i32, FlowWant)>)> {
@@ -269,7 +282,7 @@ pub(crate) fn mix(draws: Vec<CompLayerDraw>, natural: (f32, f32), lt: f64) -> Pi
 
 /// A footage or solid picture drawn once into one of its own size, so its
 /// colour has its alpha in it before a stack runs on it, as a comp clip's has.
-fn whole(layer: &Layer, picture: Picture, lt: f64) -> Picture {
+pub(crate) fn whole(layer: &Layer, picture: Picture, lt: f64) -> Picture {
     match picture.0 {
         DrawSource::Pixels { .. } => {
             let size = picture.1;
@@ -311,6 +324,45 @@ pub(crate) fn mixed(
             )
         }
     }
+}
+
+pub(crate) fn seen(
+    (doc,comp,layer): (&Document,&Composition,&Layer),
+    clips: &lumit_core::sequence::list::Clips,
+    (lt, frame_lt, context): (f64,f64,Arc<ExpressionContext>),
+    natural: (f32, f32),
+    mut then: impl FnMut(&Clip) -> Option<Picture>,
+) -> Option<(Vec<CompLayerDraw>, Option<CameraPose>)> {
+    let picture = match lumit_core::sequence::shown_at(clips, lt) {
+        Shown::Nothing => None,
+        Shown::One { clip, gain } if plays(clip) => then(clip).map(|p| faded(layer, p, gain, lt)),
+        Shown::One { clip, .. } => then(clip),
+        Shown::Two {
+            outgoing, incoming, ..
+        } if !plays(outgoing) && !plays(incoming) => then(incoming),
+        Shown::Two {
+            outgoing,
+            incoming,
+            gain,
+            ..
+        } => match (then(outgoing), then(incoming)) {
+            (Some(going), Some(coming)) => Some(mixed(
+                (doc,comp,layer),
+                (going, 1.0 - gain),
+                (coming, gain),
+                None,
+                (lt,frame_lt,context),
+                |_, _, _| {},
+            )),
+            (Some(p), None) => Some(faded(layer, p, 1.0 - gain, lt)),
+            (None, Some(p)) => Some(faded(layer, p, gain, lt)),
+            (None, None) => None,
+        },
+    }?;
+    Some(match picture {
+        (DrawSource::Nested { draws, camera, .. }, size) if size == natural => (draws, camera),
+        other => (vec![part(layer, other, natural)], None),
+    })
 }
 
 pub(crate) fn faded(layer: &Layer, picture: Picture, share: f64, lt: f64) -> Picture {

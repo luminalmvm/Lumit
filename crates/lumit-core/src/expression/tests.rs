@@ -525,6 +525,34 @@ fn javascript_samples_follow_the_document_property_and_time_budget() -> Result<(
 }
 
 #[test]
+fn an_imported_point_reads_as_a_pair() {
+    use crate::fx::effects::custom_controls::{set_controls, Control, ControlKind};
+    let mut rig = rigged();
+    let doc = Arc::make_mut(&mut rig.0);
+    let crate::model::ProjectItem::Composition(comp) = &mut doc.items[0] else {
+        panic!("a composition");
+    };
+    let layer = &mut Arc::make_mut(comp).layers[0];
+    let mut place = layer.effects[0].clone();
+    place.id = Uuid::now_v7();
+    place.custom_name = Some("Place".into());
+    let half = |way: &str, at: f64| Control {
+        id: format!("p_{way}"),
+        label: format!("Where {way}"),
+        kind: ControlKind::Number,
+        default: [at, 0.0, 0.0, 0.0],
+        min: 0.0,
+        max: 100.0,
+        options: Vec::new(),
+    };
+    set_controls(&mut place, &[half("x", 3.0), half("y", 4.0)]);
+    layer.effects.push(place);
+    let read = |source: &str| evaluate_in(Language::JavaScript, source, Some(on_rig(&rig, 0.0)));
+    assert_eq!(read("effect(\"Place\")(\"Where\")[1]"), 4.0);
+    assert_eq!(read("effect(\"Place\")(\"Where x\")"), 3.0);
+}
+
+#[test]
 fn an_after_effects_expression_reads_its_layer() {
     let rig = rigged();
     let number = |source: &str, time: f64| {
@@ -1040,4 +1068,5 @@ fn a_point_crosses_a_layers_spaces_and_back_in_both_languages() {
 /// Keys under an expression: a keyed property keeps its keys when an
 /// expression goes on, `value` reads them at the expression's time,
 /// `loopOut` repeats them, and Remove expression writes them back as keys.
+mod group_clocks;
 mod keys_under_expression;

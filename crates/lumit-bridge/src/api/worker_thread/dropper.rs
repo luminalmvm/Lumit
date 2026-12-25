@@ -96,6 +96,7 @@ pub(super) fn soloed(
             .retain(|l| !matches!(l.kind, lumit_core::model::LayerKind::Light { .. }));
         let alone = comp.layers.iter_mut().find(|l| l.id == layer)?;
         alone.effects = vec![part_ids_of(layer)?];
+        alone.styles.clear();
         alone.masks.clear();
         alone.matte = None;
         alone.blend = Default::default();

@@ -75,3 +75,28 @@ pub(super) fn paint<'s>(
     }
     Some(rect)
 }
+
+pub(super) fn lay_whole(
+    onto: &mut [u8],
+    whole: &mut [u8],
+    w: u32,
+    [x0, y0, x1, y1]: [u32; 4],
+    alpha: f32,
+) {
+    for y in y0 as usize..y1 as usize {
+        let row = (y * w as usize + x0 as usize) * 4..(y * w as usize + x1 as usize) * 4;
+        let (Some(to), Some(from)) = (onto.get_mut(row.clone()), whole.get_mut(row)) else {
+            continue;
+        };
+        for (px, ink) in to.chunks_exact_mut(4).zip(from.chunks_exact_mut(4)) {
+            if ink[3] > 0 {
+                over(
+                    px,
+                    [ink[0], ink[1], ink[2]],
+                    f32::from(ink[3]) / 255.0 * alpha,
+                );
+                ink.fill(0);
+            }
+        }
+    }
+}

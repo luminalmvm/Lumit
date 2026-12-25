@@ -108,7 +108,7 @@ Widget fadeShapeLabel(
   required bool ticked,
 }) =>
     Row(children: [
-      menuTick(ticked),
+      MenuTick(ticked),
       FadeCurveGlyph(
           gain: (u) => clipFadeGain(preset.shape, u), falling: falling),
       const SizedBox(width: 6),
@@ -167,6 +167,7 @@ class _ClipFadePopoverState extends State<_ClipFadePopover> {
   bool _keep = true;
 
   ({bool outgoing, int handle})? _dragging;
+  Offset _grip = Offset.zero;
 
   bool get _pair => _out != null && _in != null;
 
@@ -212,14 +213,14 @@ class _ClipFadePopoverState extends State<_ClipFadePopover> {
       }
     }
     if (best == null) return;
+    _grip = _pointOf(best.outgoing, best.handle) - local;
     setState(() => _dragging = best);
-    _drag(local);
   }
 
   void _drag(Offset local) {
     final held = _dragging;
     if (held == null) return;
-    final point = _curveSpace(held.outgoing, local);
+    final point = _curveSpace(held.outgoing, local + _grip);
     final shape = customFadeShape(fadeCurveOf((held.outgoing ? _out : _in)!)
         .withHandle(
             first: held.handle == 1,

@@ -46,8 +46,10 @@ import '../l10n/strings.dart';
 import '../state/app_state.dart' show LumitState;
 import '../state/staged_edit.dart';
 import '../widgets/controls.dart';
+import '../widgets/drag_escape.dart';
 import 'graph_maths.dart';
 import 'layer_fold_frb.dart';
+import 'timeline_metrics_frb.dart' show KeyShape, keyShapeOf;
 import 'mixer_panel_frb.dart' show panLabel;
 import 'timeline_extras_frb.dart';
 
@@ -344,7 +346,7 @@ class VolumeBand extends StatefulWidget {
 
   /// The comp-frame shift of a bar move in flight (§6.26), so the band's
   /// diamonds travel with the bar exactly as the lane's other keys do.
-  final int barShift;
+  final num barShift;
 
   /// The lane's row height — the band maps its dB scale over this row, the
   /// one the pointer can actually reach (the wave's borrowed upper row
@@ -437,6 +439,7 @@ class VolumeBandState extends State<VolumeBand> {
     // The value changed under a held drag (an undo, say): let go, write
     // nothing.
     if (_drag != null && _targetOf(oldWidget).scalar != _scalar) {
+      _escape.end();
       _dropLive();
       _tick.cancel();
       _drag = null;
@@ -444,6 +447,13 @@ class VolumeBandState extends State<VolumeBand> {
   }
 
   final StagedEdit _tick = StagedEdit();
+  final DragEscape _escape = DragEscape();
+
+  void _abandon() {
+    _dropLive();
+    _tick.cancel();
+    setState(() => _drag = null);
+  }
 
   BridgeScalar? _nextOf(int? index, double value) {
     final keys = _keys;
@@ -463,6 +473,7 @@ class VolumeBandState extends State<VolumeBand> {
 
   @override
   void dispose() {
+    _escape.dispose();
     _dropLive();
     _tick.cancel();
     _hover.dispose();
@@ -532,11 +543,11 @@ class VolumeBandState extends State<VolumeBand> {
     final raw = _dx / perFrame;
     final desired = _snappedTime ?? original + (widget.magnet ? raw.round() : raw);
     if (desired == original) return null;
-    final lo = i > 0
-        ? laneKeyFrame(keys[i - 1], fps) + 1
+    final gap = widget.axis is ClockedAxis ? 0.01 : 1;
+    final lo = i > 0 ? laneKeyFrame(keys[i - 1], fps) + gap
         : double.negativeInfinity;
     final hi = i + 1 < keys.length
-        ? laneKeyFrame(keys[i + 1], fps) - 1
+        ? laneKeyFrame(keys[i + 1], fps) - gap
         : double.infinity;
     if (lo > hi) return null;
     final at = desired.clamp(lo, hi).toDouble();
@@ -620,6 +631,7 @@ class VolumeBandState extends State<VolumeBand> {
   }
 
   void _startDrag(Offset local) {
+    _escape.begin(_abandon);
     final keys = _keys;
     final key = keys.isEmpty ? null : _keyNear(local);
     // Off every key, the line between two takes the span, as Vegas does;
@@ -696,6 +708,7 @@ class VolumeBandState extends State<VolumeBand> {
   }
 
   void _commitDrag() {
+    _escape.end();
     _commitHeld();
     _tick.cancel();
   }
@@ -893,31 +906,28 @@ class VolumeBandState extends State<VolumeBand> {
           MenuRow(
               key: const ValueKey('band-set-point'),
               onPressed: () => close('set'),
-              child: MenuLabel(l10n.envelopePointSet, ticked: false)),
+              child: MenuLabel(l10n.envelopePointSet)),
           MenuRow(
               key: const ValueKey('band-reset-point'),
               onPressed: () => close('reset'),
-              child: MenuLabel(l10n.envelopePointReset, ticked: false)),
+              child: MenuLabel(l10n.envelopePointReset)),
           const MenuDivider(),
           MenuRow(
               key: const ValueKey('band-delete-point'),
               onPressed: () => close('delete'),
-              child: MenuLabel(l10n.delete, ticked: false)),
+              child: MenuLabel(l10n.delete)),
         ] else ...[
           MenuRow(
               key: const ValueKey('band-add-point'),
               onPressed: () => close('add'),
-              child: MenuLabel(l10n.speedPointAdd, ticked: false)),
+              child: MenuLabel(l10n.speedPointAdd)),
           if (span != null) ...[
             const MenuDivider(),
             for (final MapEntry(key: curve, value: name) in names.entries)
               MenuRow.option(
                 key: ValueKey<String>('band-curve-${curve.name}'),
                 onPressed: () => close(curve),
-                child: Row(children: [
-                  menuTick(curve == current),
-                  Expanded(child: Text(name)),
-                ]),
+                child: MenuLabel(name, ticked: curve == current),
               ),
           ],
           const MenuDivider(),
@@ -925,29 +935,27 @@ class VolumeBandState extends State<VolumeBand> {
             MenuRow(
                 key: const ValueKey('band-thin'),
                 onPressed: () => close('thin'),
-                child: MenuLabel(l10n.envelopeThin, ticked: false)),
+                child: MenuLabel(l10n.envelopeThin)),
           if (_pan)
             MenuRow(
                 key: const ValueKey('band-flip'),
                 enabled: changed,
                 onPressed: () => close('flip'),
                 child: MenuLabel(l10n.envelopeFlipAll,
-                    enabled: changed, ticked: false)),
+                    enabled: changed)),
           if (!_target.clip) ...[
             MenuRow(
                 key: const ValueKey('band-copy'),
                 onPressed: () => close('copy'),
                 child: MenuLabel(
-                    _pan ? l10n.envelopeCopyPan : l10n.envelopeCopyVolume,
-                    ticked: false)),
+                    _pan ? l10n.envelopeCopyPan : l10n.envelopeCopyVolume)),
             MenuRow(
                 key: const ValueKey('band-paste'),
                 enabled: _bandClipboard[_target.kind] != null,
                 onPressed: () => close('paste'),
                 child: MenuLabel(
                     _pan ? l10n.envelopePastePan : l10n.envelopePasteVolume,
-                    enabled: _bandClipboard[_target.kind] != null,
-                    ticked: false)),
+                    enabled: _bandClipboard[_target.kind] != null)),
           ],
           MenuRow(
               key: const ValueKey('band-reset-all'),
@@ -959,8 +967,7 @@ class VolumeBandState extends State<VolumeBand> {
                       : _pan
                           ? l10n.audioResetPan
                           : l10n.audioResetVolume,
-                  enabled: changed,
-                  ticked: false)),
+                  enabled: changed)),
           if (widget.onHide != null) ...[
             const MenuDivider(),
             MenuRow(
@@ -1048,18 +1055,14 @@ class VolumeBandState extends State<VolumeBand> {
         onPanStart: (d) => _startDrag(d.localPosition),
         onPanUpdate: (d) => _moveDrag(d.delta),
         onPanEnd: (_) => _commitDrag(),
-        onPanCancel: () {
-          _dropLive();
-          _tick.cancel();
-          setState(() => _drag = null);
-        },
+        onPanCancel: _escape.revert,
         child: Listener(
           onPointerDown: (e) => claimed = e.pointer,
           child: SelectionPaint<int>(
             selected: {...widget.selected},
             builder: (motion) => CustomPaint(
               size: Size(widget.axis.width, widget.rowHeight),
-              painter: VolumeBandPainter(
+              painter: VolumeBandPainter(axis:widget.axis, shapes:[for(final k in shown) keyShapeOf(k)],
                 motion: motion,
                 points: points,
                 curve: _line(shown, points),
@@ -1209,6 +1212,7 @@ List<BridgeKeyframe> _reshaped(List<BridgeKeyframe> keys) {
 /// keeps the pointer's claim to the lane honest: only within reach of the
 /// line or a diamond does the band answer at all.
 class VolumeBandPainter extends CustomPainter {
+  final TimelineAxis axis;
   final List<Offset> points;
 
   final List<Offset> curve;
@@ -1218,6 +1222,7 @@ class VolumeBandPainter extends CustomPainter {
   final Color line;
   final Color diamond;
 
+  final List<(KeyShape, KeyShape)> shapes;
   final Set<int> selected;
   final Color? chosen;
   final String? readout;
@@ -1240,7 +1245,7 @@ class VolumeBandPainter extends CustomPainter {
 
   final SelectionMotion<int> motion;
 
-  VolumeBandPainter({
+  VolumeBandPainter({required this.axis,
     required this.motion,
     required this.points,
     required this.curve,
@@ -1251,6 +1256,7 @@ class VolumeBandPainter extends CustomPainter {
     required this.readout,
     required this.readoutStyle,
     required this.keyed,
+    required this.shapes,
     this.selected = const {},
     this.chosen,
     this.halo,
@@ -1320,7 +1326,8 @@ class VolumeBandPainter extends CustomPainter {
       var x = at.dx + 8;
       if (x + painter.width > size.width) x = at.dx - 8 - painter.width;
       final above = at.dy - painter.height - 2;
-      painter.paint(canvas, Offset(x, above >= 0 ? above : at.dy + 2));
+      paintUpright(
+          canvas, axis, painter, Offset(x, above >= 0 ? above : at.dy + 2));
     }
   }
 
@@ -1357,6 +1364,7 @@ class VolumeBandPainter extends CustomPainter {
       old.halo != halo ||
       old.diamond != diamond ||
       old.chosen != chosen ||
+      !listEquals(old.shapes, shapes) ||
       !setEquals(old.selected, selected) ||
       old.readout != readout ||
       old.readoutAt != readoutAt ||

@@ -397,7 +397,7 @@ Widget projectScrollStrip(LumitTheme t, ScrollController hScroll) => SizedBox(
                   // -1 is hard left, 1 is hard right: the thumb travels the
                   // track's leftover room exactly as the view travels the
                   // content's.
-                  alignment: Alignment(at * 2 - 1, 0),
+                  alignment: AlignmentDirectional(at * 2 - 1, 0),
                   child: FractionallySizedBox(
                     widthFactor: extent,
                     child: DecoratedBox(

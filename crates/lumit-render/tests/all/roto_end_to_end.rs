@@ -29,8 +29,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use lumit_core::model::{
-    Composition, Document, Layer, LayerKind, LinearColour, ProjectItem, SolidDef, Switches,
-    TransformGroup,
+    Composition, Document, EffectValue, Layer, LayerKind, LinearColour, ProjectItem, SolidDef,
+    Switches, TransformGroup,
 };
 use lumit_core::roto::{RotoBlock, RotoStroke, RotoStrokeKind};
 use lumit_core::time::{CompTime, Duration, FrameRate, Rational};
@@ -462,5 +462,35 @@ fn a_brush_box_in_a_node_graph_cuts_by_the_matte_filed_under_it() {
         [0, 0, 0, 255],
         "where the matte is empty the picture is cut away"
     );
+    lumit_render::roto::clear();
+}
+
+#[test]
+fn an_inverted_matte_is_viewed_inverted() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    lumit_render::roto::clear();
+    let (doc, comp, instance) = project();
+    for (mode, kept, cut) in [(0, 255, 0), (1, 0, 255)] {
+        let mut doc = (*doc).clone();
+        let layer = &mut doc.comp_mut(comp).expect("the comp").layers[0];
+        for p in &mut layer.effects[0].params {
+            match p.id.as_str() {
+                "view" => p.value = EffectValue::Choice(1),
+                "mode" => p.value = EffectValue::Choice(mode),
+                _ => {}
+            }
+        }
+        let planes = [(0, [1u8; 32], half_matte())];
+        let run = lumit_render::roto::run_from_planes(COMP, COMP, 60.0, 1, &planes);
+        lumit_render::roto::publish(instance, run.expect("a run"));
+        let (seen, w, _) = r
+            .render_rgba(&Arc::new(doc), comp, 0, 1.0)
+            .expect("the matte view");
+        assert_eq!(px(&seen, w, KEPT), [kept, kept, kept, 255], "{mode}");
+        assert_eq!(px(&seen, w, CUT), [cut, cut, cut, 255], "{mode}");
+    }
     lumit_render::roto::clear();
 }

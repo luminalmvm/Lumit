@@ -16,6 +16,7 @@ pub(super) struct Walk<'a> {
     /// that graph (docs/impl/node-graph-comp.md §5.3). Empty on every other
     /// walk, which is a graph on its own defaults.
     pub(super) values: &'a [(String, lumit_core::model::EffectValue)],
+    pub(super) quiet: &'a [(String, lumit_core::model::EffectValue)],
     /// This walk is a comp built again at another moment, for a temporal
     /// effect further up to read as its neighbour. A neighbour carries no
     /// neighbours of its own, so nothing in it builds any: otherwise an Echo
@@ -39,6 +40,7 @@ impl Walk<'static> {
     pub(super) const PLAIN: Walk<'static> = Walk {
         clone: lumit_core::fx::drivers::NO_CLONE,
         values: &[],
+        quiet: &[],
         rebuild: false,
         own_moment: false,
         sampled: false,
@@ -48,6 +50,34 @@ impl Walk<'static> {
         through: None,
         on: None,
     };
+}
+
+type Values = Vec<(String, lumit_core::model::EffectValue)>;
+
+#[derive(Default)]
+pub(super) struct Handed {
+    pub(super) values: Values,
+    pub(super) quiet: Values,
+}
+
+impl Handed {
+    pub(super) fn of(
+        doc: &std::sync::Arc<lumit_core::model::Document>,
+        (comp, layer): (&lumit_core::model::Composition, &lumit_core::model::Layer),
+        inst: &lumit_core::model::EffectInstance,
+        graph: &lumit_core::comp_graph::CompGraph,
+        times: (f64, f64),
+        drivers: Option<&lumit_core::fx::drivers::ResolvedDrivers>,
+    ) -> Self {
+        use lumit_core::comp_graph::{demands, time};
+        let values = lumit_core::fx::effects::node_graph::overrides_of(inst, graph, drivers);
+        let quiet = if time::reads_other_times(doc, graph) {
+            demands::host_values(doc.into(), (comp, Some(layer)), inst, graph, times)
+        } else {
+            Vec::new()
+        };
+        Self { values, quiet }
+    }
 }
 
 impl super::motion_blur::Through<'_> {
@@ -84,8 +114,8 @@ impl super::motion_blur::Through<'_> {
             d.temporal_below = None;
             if matches!(d.source, crate::draw::DrawSource::Adjust) {
                 d.accumulation_below = None;
+                d.flow_below = Vec::new();
             }
-            d.flow_below = Vec::new();
         }
     }
 }

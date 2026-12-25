@@ -1,5 +1,38 @@
 use super::*;
 
+pub(super) fn adjusts_everything(l: &CompLayerDraw, (width, height): (u32, u32)) -> bool {
+    let spans = |at: f32, anchor: f32, percent: f32, size: f32, comp: u32| {
+        let scale = percent / 100.0;
+        let start = at - anchor * scale;
+        scale > 0.0 && start <= 0.0 && start + size * scale >= comp as f32
+    };
+    l.opacity >= 100.0
+        && l.mask_cov.is_none()
+        && l.matte.is_none()
+        && l.pre.is_none()
+        && !l.three_d
+        && [l.rotation_deg, l.rotation_x_deg, l.rotation_y_deg, l.z] == [0.0; 4]
+        && spans(l.position.0, l.anchor.0, l.scale.0, l.natural_size.0, width)
+        && spans(
+            l.position.1,
+            l.anchor.1,
+            l.scale.1,
+            l.natural_size.1,
+            height,
+        )
+}
+
+pub(super) fn stays_solid(l: &CompLayerDraw, below: &[CompLayerDraw], ground: [f64; 4]) -> bool {
+    use lumit_gpu::composite::Blend;
+    let cuts = |b: &CompLayerDraw| {
+        b.blend == Blend::Erase || matches!(b.source, DrawSource::Model(_) | DrawSource::Haze(_))
+    };
+    ground[3] >= 1.0
+        && l.blend == Blend::Normal
+        && !below.iter().any(cuts)
+        && (l.fx.iter()).all(|op| lumit_core::fx::crop_reach::keeps_solid(&op))
+}
+
 impl Realiser<'_> {
 
     /// Accumulation motion blur (docs/08 §3.26, docs/impl/temporal-rerender.md
@@ -63,59 +96,90 @@ impl Realiser<'_> {
         // that byte for byte against the previous implementation.
         let n = ab.samples.len();
         let sample_at = |k: usize| -> Option<wgpu::Texture> {
-            let (draws, camera) = ab.samples.get(k)?;
-            let frame = self.realise(*camera, width, height, background, draws);
-            // Hand this sample's work to the card and wait for it before
-            // starting the next. A frame is one batch, and nothing a batch
-            // allocates comes back until it has run: with the N samples inside
-            // it, every sample's intermediates stayed alive together. Eight
-            // samples over one 1080p layer held 2.1 GB against 200 MB for the
-            // frame alone, which is enough to take a card down. Waiting per
-            // sample keeps one sample's scratch alive at a time. The wait costs
-            // the overlap between encoding a sample and drawing the last, small
-            // beside N full renders.
-            self.ctx.flush();
-            self.ctx.settle();
+            let sample = ab.samples.get(k)?;
+            let (draws, camera) = (&sample.draws, sample.camera);
+            if let Some(name) = sample.name.get() {
+                return Some(self.realise_nested(
+                    Some(*name),
+                    camera,
+                    width,
+                    height,
+                    background,
+                    draws,
+                ));
+            }
+            let frame = self.realise(camera, width, height, background, draws);
+            // Hand this sample's work to the card, no more than a batch behind.
+            // A frame is one batch, and nothing a batch allocates comes back
+            // until it has run: with the N samples inside it, every sample's
+            // intermediates stayed alive together. Eight samples over one
+            // 1080p layer held 2.1 GB against 200 MB for the frame alone,
+            // which is enough to take a card down. A card short of memory is
+            // waited for after every sample.
+            self.ctx.flush_paced();
             Some(frame)
         };
 
+        let shutter = crate::graph_draw::Shutter {
+            mix: ab.mix,
+            matte_channel: ab.matte_channel,
+            matte_invert: ab.matte_invert,
+            anchor: ab.anchor,
+        };
+        self.averaged((tw, th), n, sample_at, matte, &shutter, below)
+    }
+
+    pub(super) fn averaged(
+        &self,
+        (tw, th): (u32, u32),
+        n: usize,
+        mut sample_at: impl FnMut(usize) -> Option<wgpu::Texture>,
+        matte: Option<wgpu::Texture>,
+        shutter: &crate::graph_draw::Shutter,
+        below: &wgpu::Texture,
+    ) -> wgpu::Texture {
         let average = if let Some(matte) = matte {
             // Channel and Invert, once, before anything reads it. The
             // dispatch seam does this for every other effect; this one has no
             // dispatch, so it does it here.
-            let matte =
-                if lumit_core::fx::cpu::matte_needs_prepare(ab.matte_channel, ab.matte_invert) {
-                    self.fx.matte_prepare(
-                        &self.ctx,
-                        &matte,
-                        tw,
-                        th,
-                        ab.matte_channel,
-                        ab.matte_invert,
-                    )
-                } else {
-                    matte
-                };
-            let mut acc: Option<wgpu::Texture> = None;
-            for k in 0..n {
-                let Some(frame) = sample_at(k) else { continue };
-                acc = Some(self.fx.accumulate_shutter_step(
+            let matte = if lumit_core::fx::cpu::matte_needs_prepare(
+                shutter.matte_channel,
+                shutter.matte_invert,
+            ) {
+                self.fx.matte_prepare(
                     &self.ctx,
-                    acc.as_ref(),
-                    &frame,
                     &matte,
                     tw,
                     th,
-                    ab.anchor,
-                    n as f32,
-                    k,
-                ));
+                    shutter.matte_channel,
+                    shutter.matte_invert,
+                )
+            } else {
+                matte
+            };
+            let mut acc: Option<wgpu::Texture> = None;
+            for k in 0..n {
+                let Some(frame) = sample_at(k) else { continue };
+                acc = Some(self.fx.with_headroom(&self.ctx, |fx| {
+                    let (ctx, acc, n) = (&self.ctx, acc.as_ref(), n as f32);
+                    fx.accumulate_shutter_step(
+                        ctx,
+                        acc,
+                        &frame,
+                        &matte,
+                        tw,
+                        th,
+                        shutter.anchor,
+                        n,
+                        k,
+                    )
+                }));
             }
             // `n` is not zero — the empty case returned above — so the loop ran
             // at least once unless every sample failed to render, which is the
             // plain below rather than a panic.
             match acc {
-                Some(acc) => acc,
+                Some(acc) => self.fx.at_working_depth(&self.ctx, acc),
                 None => return below.clone(),
             }
         } else {
@@ -126,17 +190,17 @@ impl Realiser<'_> {
                 self.compositor
                     .add_into(&self.ctx, &mut running, &frame, weight);
             }
-            self.compositor.resolve(&self.ctx, &running)
+            self.compositor.resolve(&self.ctx, running)
         };
-        if ab.mix >= 1.0 {
+        let (mode, mix) = shutter.mix;
+        if mode != 0 {
+            self.fx
+                .blend_mix(&self.ctx, below, &average, tw, th, mode, mix)
+        } else if mix >= 1.0 {
             average
         } else {
-            self.compositor.accumulate(
-                &self.ctx,
-                tw,
-                th,
-                &[(below, 1.0 - ab.mix), (&average, ab.mix)],
-            )
+            self.compositor
+                .accumulate(&self.ctx, tw, th, &[(below, 1.0 - mix), (&average, mix)])
         }
     }
 }

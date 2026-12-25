@@ -18,8 +18,9 @@ globalThis.lumitScript = {
       frameOn: (seconds, num, den) =>
         Number(asked('frameOn', Number(seconds), JSON.stringify([num, den]))),
     };
-    for (const kind of ['call', 'chooseFile', 'readText', 'exists', 'list', 'mayWrite',
-      'writeText', 'appendText', 'makeFolder', 'removeFile', 'alert', 'dialog', 'nameStep']) {
+    for (const kind of ['call', 'read', 'chooseFile', 'readText', 'exists', 'list', 'mayWrite',
+      'writeText', 'appendText', 'makeFolder', 'removeFile', 'alert', 'dialog', 'nameStep',
+      'newKey']) {
       N[kind] = (a, b) => asked(kind, a, b);
     }
     try {

@@ -21,24 +21,40 @@ impl Realiser<'_> {
         h: u32,
         format: lumit_media::decode::PixelFormat,
         colour_space: &Option<String>,
+        premultiply: bool,
     ) -> wgpu::Texture {
         use lumit_media::decode::PixelFormat;
         let ocio = self.input_transform(colour_space);
         match format {
             PixelFormat::LinearF32 => {
                 let src = self.engine.upload_float_frame(&self.ctx, rgba, w, h);
-                if ocio.is_none() {
-                    return src;
+                match ocio {
+                    None if premultiply => self.fx.premultiply(&self.ctx, &src),
+                    None => src,
+                    _ if premultiply => self
+                        .engine
+                        .linearise_premultiplied(&self.ctx, &src, ocio, false),
+                    _ => self
+                        .engine
+                        .linearise_into(&self.ctx, &src, ocio, src.format()),
                 }
-                self.engine
-                    .linearise_into(&self.ctx, &src, ocio, src.format())
             }
             PixelFormat::Srgb8 => {
                 let src = self.engine.upload_srgb8(&self.ctx, rgba, w, h);
+                if premultiply {
+                    return self
+                        .engine
+                        .linearise_premultiplied(&self.ctx, &src, ocio, false);
+                }
                 self.engine.linearise_through(&self.ctx, &src, ocio)
             }
             PixelFormat::Srgb16 => {
                 let src = self.engine.upload_srgb16(&self.ctx, rgba, w, h);
+                if premultiply {
+                    return self
+                        .engine
+                        .linearise_premultiplied(&self.ctx, &src, ocio, true);
+                }
                 self.engine.linearise_codes(&self.ctx, &src, ocio)
             }
         }

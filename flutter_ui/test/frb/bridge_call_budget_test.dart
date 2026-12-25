@@ -575,9 +575,8 @@ void main() {
     /// item across the seam, layers and all for a composition. The name is
     /// cached with every other row fact now.
     ///
-    /// The gate is not zero: a click still rebuilds the panel, and a rebuild
-    /// still asks a folder what it holds. It is that the cost does not scale
-    /// with the document - which is what "really noticeable on folders" was.
+    /// The gate is that the cost does not scale with the document - which is
+    /// what "really noticeable on folders" was.
     testWidgets('clicking a project row re-reads no names', (tester) async {
       final p = freshProject();
       p.state.project!.newComposition(name: 'Scene');
@@ -1846,6 +1845,65 @@ void main() {
         reason: 'a point drag asked the engine too often:\n'
             '${counter.ranking()}',
       );
+    });
+
+    testWidgets('a bar drag previews the picture whatever the layer count',
+        (tester) async {
+      Future<int> costOfDrag(int others) async {
+        final p = freshProject();
+        final comp = p.state.project!.newComposition(name: 'Scene');
+        for (var i = 0; i < others; i++) {
+          comp.addSolidLayer();
+        }
+        final layer = comp.addSolidLayer();
+        p.uiState.setSelectedComp(comp);
+        p.uiState.model.refresh();
+        await tester.pumpWidget(hostPanel(
+          state: p.state,
+          uiState: p.uiState,
+          size: const Size(1100, 600),
+          child: const TimelinePanelFrb(),
+        ));
+        await settleFrb(tester, minRounds: 8);
+
+        final bar = find.byKey(
+            ValueKey<String>('tl-bar-fill-${layer.internallayerId}'));
+        final was = layer.getInfo().inFrame;
+        final gesture = await tester.startGesture(tester.getCenter(bar),
+            kind: PointerDeviceKind.mouse);
+        counter
+          ..reset()
+          ..counting = true;
+        for (final (step, moves) in [(3.0, 20), (-3.0, 20)]) {
+          for (var i = 0; i < moves; i++) {
+            await gesture.moveBy(Offset(step, 0));
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+        }
+        await tester.pump(const Duration(milliseconds: 40));
+        counter.counting = false;
+        final cost = counter.total;
+        final shown = counter.calls['project_reference_stage_disarm'] ?? 0;
+        final written = counter.calls['staged:layer_reference_set_span'] ?? 0;
+        // ignore: avoid_print
+        print('BAR DRAG COST, $others others: $cost calls\n'
+            '${counter.ranking()}');
+        expect(written, greaterThan(0), reason: counter.ranking());
+        expect(shown, greaterThan(written),
+            reason: 'back where it started, the bar still shows the last move');
+        expect(counter.calls['layer_reference_set_span'] ?? 0, 0,
+            reason: 'the document learns once, on release');
+        await gesture.up();
+        await tester.pump();
+        expect(layer.getInfo().inFrame, was);
+        return cost;
+      }
+
+      final few = await costOfDrag(1);
+      final many = await costOfDrag(30);
+      expect(many, lessThanOrEqualTo(few + 8),
+          reason: 'a bar drag asked more with more layers');
+      expect(few, lessThan(260));
     });
 
     /// **An edit's follow-on is one wave** (WP-5, ui-performance §4.5).

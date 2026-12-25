@@ -50,6 +50,7 @@ pub mod exec;
 mod file_stamp;
 pub mod graph;
 mod graph_host_key;
+mod graph_time_key;
 pub mod key_memo;
 mod lights;
 mod material;
@@ -217,7 +218,7 @@ pub trait SourceStamper {
 
     /// What a library font family is drawn from, so a Text layer drawn before
     /// the font arrived is never served after it. `None` folds nothing.
-    fn font_identity(&self, _family: &str) -> Option<[u8; 32]> {
+    fn font_identity(&self, _family: &str, _face: &str) -> Option<[u8; 32]> {
         None
     }
 
@@ -281,6 +282,9 @@ pub fn instance_key(
         &mut vec![comp.id],
         true,
     )?;
+    let on = ((comp, None), inst);
+    let visited = &mut vec![comp.id];
+    graph_time_key::feed_placed(&mut h, doc, comp, on, (lt, lt), quality, stamper, visited)?;
     let mut k = [0u8; 16];
     k.copy_from_slice(&h.finalize().as_bytes()[..16]);
     Some(u128::from_le_bytes(k))
@@ -302,15 +306,17 @@ fn comp_key_visited(
     visited: &mut Vec<Uuid>,
 ) -> Option<FrameKey> {
     key_memo::memoised(doc, comp, t, moments::memo_tag(quality, visited), || {
-        comp_key_viewed(
-            doc,
-            comp,
-            t,
-            lumit_core::comp_graph::GraphView::DEFAULTS,
-            quality,
-            stamper,
-            visited,
-        )
+        graph_time_key::under(graph_time_key::Seen::Own, || {
+            comp_key_viewed(
+                doc,
+                comp,
+                t,
+                lumit_core::comp_graph::GraphView::DEFAULTS,
+                quality,
+                stamper,
+                visited,
+            )
+        })
     })
 }
 
@@ -386,40 +392,7 @@ fn feed_comp(
     for c in comp.background.0 {
         h.update(&c.to_le_bytes());
     }
-    match stamper.camera(doc, comp, t) {
-        Some(pose) => {
-            h.update(b"cam");
-            for v in [
-                pose.zoom,
-                pose.position.0,
-                pose.position.1,
-                pose.position.2,
-                pose.rotation_deg.0,
-                pose.rotation_deg.1,
-                pose.rotation_deg.2,
-                // Scene depth's scale: a lens effect reading this comp's
-                // distance draws differently when it moves.
-                comp.px_per_metre(t),
-            ] {
-                feed_f64(h, v);
-            }
-            // Depth of field is drawn into the picture (docs/impl/camera.md
-            // §5), so it belongs in the frame's name. Fed only when the camera
-            // carries one, so a comp without it names its frames as it always
-            // did and nothing already banked is retired.
-            if let Some(dof) = pose.dof {
-                h.update(b"dof");
-                for v in [dof.focus_distance, dof.aperture, dof.blur_level] {
-                    feed_f64(h, v);
-                }
-            }
-        }
-        // No camera layer: the default camera, which the comp's size above
-        // already pins down.
-        None => {
-            h.update(b"flat");
-        }
-    }
+    feed_camera(h, doc, comp, t, stamper);
     // Comp-wide motion blur (docs/06 §4): the shutter shape is content
     // for every layer that blurs. Hashed only when the master is on AND at least
     // one layer actually has its motion-blur switch set — so toggling the master
@@ -510,6 +483,49 @@ fn feed_comp(
     Some(())
 }
 
+pub(crate) fn feed_camera(
+    h: &mut blake3::Hasher,
+    doc: &Arc<Document>,
+    comp: &Composition,
+    t: f64,
+    stamper: &dyn SourceStamper,
+) {
+    match stamper.camera(doc, comp, t) {
+        Some(pose) => {
+            h.update(b"cam");
+            for v in [
+                pose.zoom,
+                pose.position.0,
+                pose.position.1,
+                pose.position.2,
+                pose.rotation_deg.0,
+                pose.rotation_deg.1,
+                pose.rotation_deg.2,
+                // Scene depth's scale: a lens effect reading this comp's
+                // distance draws differently when it moves.
+                comp.px_per_metre(t),
+            ] {
+                feed_f64(h, v);
+            }
+            // Depth of field is drawn into the picture (docs/impl/camera.md
+            // §5), so it belongs in the frame's name. Fed only when the camera
+            // carries one, so a comp without it names its frames as it always
+            // did and nothing already banked is retired.
+            if let Some(dof) = pose.dof {
+                h.update(b"dof");
+                for v in [dof.focus_distance, dof.aperture, dof.blur_level] {
+                    feed_f64(h, v);
+                }
+            }
+        }
+        // No camera layer: the default camera, which the comp's size above
+        // already pins down.
+        None => {
+            h.update(b"flat");
+        }
+    }
+}
+
 /// Fold a **node graph composition** into the frame key (docs/impl/
 /// node-graph-comp.md §2.5).
 ///
@@ -533,12 +549,69 @@ fn feed_comp_graph(
     stamper: &dyn SourceStamper,
     visited: &mut Vec<Uuid>,
 ) -> Option<()> {
-    use lumit_core::comp_graph::GraphNode;
     let name = |h: &mut blake3::Hasher, s: &str| {
         h.update(&(s.len() as u64).to_le_bytes());
         h.update(s.as_bytes());
     };
     h.update(b"graph-comp/");
+    graph_time_key::under_boxes(|| {
+        feed_boxes(h, doc, comp, graph, t, view, quality, stamper, visited)
+    })?;
+    for edge in &graph.edges {
+        h.update(b"wire/");
+        h.update(edge.from.as_bytes());
+        name(h, &edge.from_port);
+        h.update(edge.to.as_bytes());
+        name(h, &edge.to_port);
+    }
+    feed_drivers(h, doc, comp, graph, t, stamper);
+    graph_time_key::feed(h, doc, comp, graph, t, view, quality, stamper, visited)?;
+    Some(())
+}
+
+fn feed_drivers(
+    h: &mut blake3::Hasher,
+    doc: &Arc<Document>,
+    comp: &Composition,
+    graph: &lumit_core::comp_graph::CompGraph,
+    t: f64,
+    stamper: &dyn SourceStamper,
+) {
+    // **The graph's own clock, where a driver turns it.** A driver's output
+    // moves with time even when every stored number holds still - a Wiggle
+    // into a Switch's Index cuts between two pictures on a graph whose
+    // parameters are all static - so without this two such frames would share
+    // a name and the second would be served the first. The layer graph's own
+    // fold says the same thing for the same reason.
+    //
+    // The time and nothing else: it already gives every frame of a driven
+    // graph its own name, which is the safe direction, and each driver's own
+    // parameters are hashed by the box loop above.
+    let driven = graph.edges.iter().any(|e| {
+        matches!(graph.node(e.from), Some(lumit_core::comp_graph::GraphNode::Fx(inst))
+            if lumit_core::fx::builtins::def(&inst.effect.match_name)
+                .is_some_and(|d| d.schema().category.is_driver()))
+    });
+    if driven {
+        h.update(b"graph-drivers/");
+        feed_f64(h, t);
+    }
+    feed_graph_analyses(h, doc, comp, graph, t, stamper);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn feed_boxes(
+    h: &mut blake3::Hasher,
+    doc: &Arc<Document>,
+    comp: &Composition,
+    graph: &lumit_core::comp_graph::CompGraph,
+    t: f64,
+    view: lumit_core::comp_graph::GraphView<'_>,
+    quality: Quality,
+    stamper: &dyn SourceStamper,
+    visited: &mut Vec<Uuid>,
+) -> Option<()> {
+    use lumit_core::comp_graph::GraphNode;
     for node in &graph.nodes {
         match node {
             // A Read box is the layer it behaves like (§2.1), so its picture
@@ -617,33 +690,6 @@ fn feed_comp_graph(
             }
         }
     }
-    for edge in &graph.edges {
-        h.update(b"wire/");
-        h.update(edge.from.as_bytes());
-        name(h, &edge.from_port);
-        h.update(edge.to.as_bytes());
-        name(h, &edge.to_port);
-    }
-    // **The graph's own clock, where a driver turns it.** A driver's output
-    // moves with time even when every stored number holds still - a Wiggle
-    // into a Switch's Index cuts between two pictures on a graph whose
-    // parameters are all static - so without this two such frames would share
-    // a name and the second would be served the first. The layer graph's own
-    // fold says the same thing for the same reason.
-    //
-    // The time and nothing else: it already gives every frame of a driven
-    // graph its own name, which is the safe direction, and each driver's own
-    // parameters are hashed by the box loop above.
-    let driven = graph.edges.iter().any(|e| {
-        matches!(graph.node(e.from), Some(lumit_core::comp_graph::GraphNode::Fx(inst))
-            if lumit_core::fx::builtins::def(&inst.effect.match_name)
-                .is_some_and(|d| d.schema().category.is_driver()))
-    });
-    if driven {
-        h.update(b"graph-drivers/");
-        feed_f64(h, t);
-    }
-    feed_graph_analyses(h, doc, comp, graph, t, stamper);
     Some(())
 }
 

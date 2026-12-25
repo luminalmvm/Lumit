@@ -25,7 +25,8 @@ import 'layer_fold_frb.dart';
 import 'mixer_panel_frb.dart' show panLabel;
 import 'param_row_menu.dart';
 import 'timeline_metrics_frb.dart' show dimmedRowOpacity;
-import 'timeline_extras_frb.dart' show TimelineAxis;
+import 'timeline_extras_frb.dart'
+    show TimelineAxis;
 import 'volume_band_frb.dart';
 import 'timeline_snap.dart' show SnapTarget;
 
@@ -322,6 +323,10 @@ class _AutomationLaneOutlineState extends State<AutomationLaneOutline> {
                           reading: reading,
                           speed: speed,
                           onLive: _move,
+                          onCancel: () {
+                            _dropLive();
+                            setState(() => _staged = null);
+                          },
                           onCommit: (v) => _commitAt(scalar, v, frame),
                         )
                       : DragValueField(

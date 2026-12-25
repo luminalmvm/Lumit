@@ -110,13 +110,13 @@ pub fn ranges(frames: &BTreeSet<usize>, total: usize) -> Vec<(usize, usize)> {
     runs
 }
 
-pub(crate) fn is_see_through(source: &Path) -> bool {
-    lumit_media::probe::facts(&MediaSource::file(source)).is_ok_and(|file| file.has_alpha)
+pub(crate) fn is_see_through(source: &MediaSource) -> bool {
+    lumit_media::probe::facts(source).is_ok_and(|file| file.has_alpha)
 }
 
 #[must_use]
 pub fn extension(source: &Path) -> &'static str {
-    if is_see_through(source) {
+    if is_see_through(&MediaSource::file(source)) {
         VideoCodec::Vp9.extension()
     } else {
         VideoCodec::H264.extension()
@@ -158,7 +158,7 @@ pub fn transcode(
     } else {
         smaller
     };
-    let see_through = is_see_through(source);
+    let see_through = is_see_through(&MediaSource::file(source));
     let odd = !see_through && (video.width | video.height) & 1 == 1;
     // The size a smaller one is made at, even each way as H.264 wants.
     let across = (smaller.size > 1)

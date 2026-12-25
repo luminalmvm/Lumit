@@ -372,6 +372,11 @@ when the Precomp layer is scaled up. An ordinary Precomp layer shown larger than
 composition, by its own scale, a parent's or the camera, has the composition drawn at that
 size, up to about 4096 × 4096 pixels. Past that it is drawn at that size and scaled.
 
+Inside a collapsed precomp, [Echo](/effects/temporal/echo/),
+[Motion blur](/effects/temporal/motion-blur/), [Timewarp](/effects/temporal/timewarp/) and
+[Posterize time](/effects/temporal/posterize-time/) see what moves in a layer's picture, but not
+the layer's own Position, Scale and Rotation keys.
+
 The switch does nothing, and the layer draws as an ordinary Precomp layer, while any of
 these holds:
 
@@ -384,7 +389,7 @@ these holds:
   style.
 - A visible layer in the nested composition uses a matte, is an adjustment layer with an
   enabled effect or a blend mode other than Normal, or carries
-  [Smoke and fire](/effects/generate/smoke-and-fire/).
+  [Smoke and fire](/effects/generate/smoke-and-fire/) or [Cloud](/effects/generate/cloud/).
 - The nested composition is a [node graph](/use/node-graphs/).
 
 ## Adjustment
@@ -434,8 +439,8 @@ left alone. The first 3D model dropped into a composition with no lights brings 
 <Shot file="layers-light-settings.webp" caption="Light settings for a spot light, with Point of interest ticked." />
 
 A light is placed by its ordinary transform, so it animates and parents like anything
-else. A layer takes light on its front, so a floor lies flat at X rotation -90. Which layers
-it shades is per layer: **Accepts lights**, on by default, in a 3D
+else. It shades the side of a layer that faces the camera, so a light behind the layer
+does nothing to it. Which layers it shades is per layer: **Accepts lights**, on by default, in a 3D
 layer's **Material options** and on the layer's right-click menu in the Timeline.
 
 A light adds to the picture, so a layer no light reaches is left as it is. **Lights start
@@ -495,7 +500,8 @@ model brings stay on beside it. The fixed 3D views leave the background out. A v
 other than **Final** ignore the light. A layer it reads is never drawn, its row says **source**
 and its eye does nothing.
 
-The 3D layers and models in a collapsed precomp take the lights of the composition it sits in.
+The 3D layers and models in a collapsed precomp take the lights of the composition it sits in. Its
+own lights still light them, but for an environment light, and its lights' beams don't show.
 
 **Material options**, beside Transform on a 3D layer, sets how it takes the lights:
 

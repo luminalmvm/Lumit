@@ -102,8 +102,8 @@ pub const LENS_FLARE_ENABLED_WHEN: &[EnabledWhen] = &[
     // injected over the top of it.
     matte = (
         "matte",
-        "where the flare looks for its light sources, in Matte source mode: the \
-         parts of the matte brighter than Detect threshold are the lights, and \
+        "is where the flare looks for its light sources, in Matte source mode: the \
+         parts of the matte brighter than Threshold are the lights, and \
          everything else contributes nothing",
     ),
     // The flare detects its sources from the matte as it is; no Channel choice.
@@ -772,7 +772,7 @@ impl LensFlare {
             // than faulting.
             source: self.source_type.min(2),
             threshold: self.threshold.max(0.0),
-            threshold_softness: self.threshold_softness.max(0.0),
+            threshold_softness: lf::detect::threshold_fade(self.threshold, self.threshold_softness),
             // Scene-linear RGB, clamped at zero below and open above (an HDR tint
             // pushes the flare hotter). Alpha unused.
             light_tint: [

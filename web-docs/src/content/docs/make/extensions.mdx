@@ -166,7 +166,8 @@ await lumit.call("edit.layer.add", { comp: comps[0].id, kind: "null", name: "Con
 ```
 
 `project.save`, `undo`, `redo`, `comp.open` and the `export.` commands are refused.
-`data.export` exports nothing and fails. `footage.import` also needs `import`. A path in an answer is the file's name only, and
+`data.export` exports nothing and fails. The `.import` commands also need `import`, and so does naming a file
+in any other command, such as `data.rows`. A path in an answer is the file's name only, and
 `project.info` answers no `path`. `comp.frame` renders nothing and fails, and `comp.active`
 answers no comp. A call made while a script runs fails.
 

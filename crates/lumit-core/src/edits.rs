@@ -423,6 +423,7 @@ fn picture_rows(layer: &mut Layer) -> impl Iterator<Item = &mut Uuid> {
         })
         .chain(own)
         .flatten()
+        .chain(layer.matte.as_mut().map(|m| &mut m.layer))
 }
 
 fn repoint_effects(layer: &mut Layer, ids: &std::collections::HashMap<Uuid, Uuid>) {

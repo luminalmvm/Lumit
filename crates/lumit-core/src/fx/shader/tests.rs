@@ -424,3 +424,23 @@ fn a_length_reaches_the_shader_in_composition_pixels() {
     moved.rescale_spatial(0.25);
     assert_eq!(packed(&moved), full);
 }
+
+#[test]
+fn a_counter_on_a_float_keeps_its_ends() {
+    let p = program(
+        r#"
+struct Params {
+    /// @counter(1, 32) @default(1) Iterations
+    iterations: f32,
+}
+
+fn shade(uv: vec2<f32>) -> vec4<f32> {
+    return lumit_sample(uv) * p.iterations;
+}
+"#,
+    );
+    let ParamKind::Float { slider, .. } = row(p, "iterations").kind else {
+        panic!("a number");
+    };
+    assert_eq!(slider, (1.0, 32.0));
+}

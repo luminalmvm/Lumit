@@ -18,6 +18,7 @@ import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../shell/dialog_frame.dart';
+import '../shell/settings_account.dart' show askBefore;
 import '../shell/theme_name_dialog.dart' show askThemeName;
 import '../state/file_dialogs.dart';
 import '../theme/theme.dart';
@@ -118,6 +119,12 @@ Future<bool> showLensWindow({
       instance.setValue(
           id: 'lens_model', value: BridgeEffectValue.choice(index));
       instance.setKeptLens(lens: null);
+      if (instance.name() == 'lens_flare') {
+        instance.setValue(
+            id: 'lens_file',
+            value: const BridgeEffectValue.file(
+                BridgeFileParam(paths: [], index: BridgeScalar.static_(0))));
+      }
     } else {
       instance.setKeptLens(lens: chosen.lens);
     }
@@ -324,11 +331,15 @@ class _LensWindowState extends State<_LensWindow> {
 
   /// One of your lenses gone. If it was open, the first built-in takes its
   /// place.
-  Future<void> _deleteFile(String path) async {
+  Future<void> _deleteFile(String path, String name) async {
+    if (!await askBefore(
+        context, l10n.presetDeleteQuestion(name), l10n.delete)) {
+      return;
+    }
     try {
       await File(path).delete();
     } catch (_) {
-      if (mounted) setState(() => _said = l10n.lensNotSaved);
+      if (mounted) setState(() => _said = l10n.libraryNotDeleted(name));
       return;
     }
     if (!mounted) return;
@@ -445,7 +456,7 @@ class _LensWindowState extends State<_LensWindow> {
                   () => revealInFolder(path: path!), close,
                   id: 'lens-menu-show'),
               const MenuDivider(),
-              viewerRow(l10n.delete, () => _deleteFile(path!), close,
+              viewerRow(l10n.delete, () => _deleteFile(path!, label), close,
                   id: 'lens-menu-delete'),
             ],
           ];
@@ -557,7 +568,7 @@ class _LensWindowState extends State<_LensWindow> {
             label: l10n.fxFStop,
             value: _fstop,
             min: _rays?.nativeFstop ?? 0.7,
-            max: 22,
+            max: math.max(22, _rays?.nativeFstop ?? 0.7),
             onChanged: (v) => setState(() {
               _fstop = v;
               _fstopMoved = true;

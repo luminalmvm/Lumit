@@ -1063,8 +1063,14 @@ class LibraryState extends ChangeNotifier {
         _watches.add(Directory(dir)
             .watch(recursive: kind != LibraryKind.exports)
             .listen((event) {
-          if (_ignored(_base(event.path))) return;
-          if (kind == LibraryKind.exports && _base(event.path) != _base(folder)) {
+          final names = [
+            event.path,
+            if (event case FileSystemMoveEvent(:final destination?))
+              destination,
+          ].map(_base);
+          if (!names.any((n) => kind == LibraryKind.exports
+              ? n == _base(folder)
+              : !_ignored(n))) {
             return;
           }
           _settle?.cancel();

@@ -140,7 +140,8 @@ class _ContentExpressionState extends State<ContentExpression> {
           expression: expression,
           language: _language,
           layer: widget.layer,
-          time: timeOfFrame(widget.comp, _frame.value));
+          time: timeOfFrame(
+              onClock(widget.comp, widget.layer), _frame.value));
     }, (fault) {
       if (mounted && fault != _fault) setState(() => _fault = fault);
     });

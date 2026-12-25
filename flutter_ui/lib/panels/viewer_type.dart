@@ -969,8 +969,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     final textIds = {
       for (final entry in widget.uiState.model.heldLayers)
         if (entry.info.kind == BridgeLayerKind.text &&
-            frame >= entry.info.inFrame &&
-            frame < entry.info.outFrame)
+            widget.uiState.covers(entry))
           entry.layer.internallayerId,
     };
     final artwork = widget.artwork;

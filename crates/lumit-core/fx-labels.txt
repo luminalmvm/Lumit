@@ -347,6 +347,7 @@ Break apart
 Breakup
 Breakup size
 Breathing
+Bright areas
 Bright point width
 Bright points
 Bright spots
@@ -380,6 +381,7 @@ Burst chance
 Burst count
 Burst interval
 Burst length
+Burst on every point
 Bursts
 Buya
 By speed
@@ -534,6 +536,7 @@ Colour noise
 Colour over life
 Colour overlay
 Colour ramp
+Colour trails
 Colour variation
 Colour warper
 Colourise
@@ -821,6 +824,7 @@ Edge bloom
 Edge colour
 Edge fade
 Edge fix
+Edge glow
 Edge margin
 Edge mode
 Edge repeat
@@ -1067,6 +1071,7 @@ Floor glow smoothing
 Floor glow softness
 Floor height
 Floor only
+Floor reflection
 Flow alone
 Flow length
 Flow lines
@@ -1195,6 +1200,7 @@ Glow
 Glow colour
 Glow distortion
 Glow falloff
+Glow from
 Glow intensity
 Glow on layers
 Glow opacity
@@ -1334,7 +1340,6 @@ Horizontal blocks
 Horizontal channel
 Horizontal distortion
 Horizontal flare
-Horizontal phase shift
 Horizontal shift
 Horizontal step per stroke
 Horizontal stretch
@@ -1430,6 +1435,7 @@ Jitter z
 Jolt
 Jolts only
 Jumpy
+Kaleidoscope
 Keep apart
 Keep blur length
 Keep edges
@@ -2039,6 +2045,8 @@ Provia 100F
 Puddles
 Pull
 Pull in
+Pull into focus
+Pull out of focus
 Pulse
 Pulse rate
 Purity
@@ -2449,6 +2457,7 @@ Skip core
 Sky colour
 Sky light
 Sky sparkle
+Slice angle
 Slice end
 Slice glitch
 Slice repeat
@@ -2945,6 +2954,7 @@ Vertical axis
 Vertical blocks
 Vertical channel
 Vertical distortion
+Vertical phase shift
 Vertical shift
 Vertical stretch
 Very high

@@ -60,7 +60,31 @@ impl Edit<'_> {
     }
 
     pub(super) fn carry_layers(&mut self, at: Rational, delta: Rational) -> Cut {
-        for layer in &mut self.comp.layers {
+        self.carry_on_clocks(std::iter::repeat((at,delta)))
+    }
+
+    pub(super) fn ripple_by(
+        &mut self,
+        on: impl Fn(&Self, &lumit_core::group::retime::GroupClocks, Uuid) -> Cut<(Rational, Rational)>,
+    ) -> Cut {
+        let clocks = lumit_core::group::retime::GroupClocks::new(&self.comp);
+        let ids = self.rows.iter().map(|row| row.id);
+        let ids: Vec<Uuid> = ids.chain(self.comp.layers.iter().map(|l| l.id)).collect();
+        let mut moves = Vec::with_capacity(ids.len());
+        for id in ids {
+            moves.push(on(self, &clocks, id)?);
+        }
+        let mut moves = moves.into_iter();
+        for (row, (at, delta)) in self.rows.iter_mut().zip(moves.by_ref()) {
+            if !row.ripples() {continue;}
+            self.ripple_keys.record(row.id, at, delta);
+            row.clips = sequence::shift_from(&row.clips, at, delta).ok_or(BridgeCutResult::Overlap)?.into();
+        }
+        self.carry_on_clocks(moves)
+    }
+
+    fn carry_on_clocks(&mut self, moves: impl Iterator<Item=(Rational,Rational)>) -> Cut {
+        for (layer, (at,delta)) in self.comp.layers.iter_mut().zip(moves) {
             let sequence = matches!(layer.kind, LayerKind::Sequence { .. });
             if sequence
                 || layer.switches.locked

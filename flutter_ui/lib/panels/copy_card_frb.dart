@@ -414,7 +414,9 @@ class _CopyCardFrbState extends State<CopyCardFrb> {
       _first.layer.setCopyAsDefault(
           control: control.id,
           clip: _first.clip,
-          atFrame: widget.playheadFrame);
+          atFrame: Provider.of<LumitUiState>(context, listen: false)
+              .playheadFrame
+              .value);
     } catch (_) {
       // The control went from the template under the menu.
     }
@@ -705,6 +707,10 @@ class _CopyCardFrbState extends State<CopyCardFrb> {
               if (channel case BridgeScalar_Keyframed(:final field0)) ...field0,
       ],
       actions: [
+        Flexible(
+            child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(children: [
         if (copy.dataRows > 0)
           _RowStepper(
             key: ValueKey<String>('copy-row-$id'),
@@ -720,6 +726,7 @@ class _CopyCardFrbState extends State<CopyCardFrb> {
         _headingWord(t, 'copy-open', l10n.templateCopyOpen, _openTemplate),
         if (own)
           _headingWord(t, 'copy-reset', l10n.reset, () => _clear(const [])),
+        ]))),
       ],
       onContextMenu: (at) => showMenuAt<void>(
         context: context,
@@ -896,6 +903,7 @@ class _CopyCardFrbState extends State<CopyCardFrb> {
             EffectPointRowFrb(
               key: ValueKey<String>('copy-row-${draw.id}-${x.id}-pair'),
               controlRow: _controlRow(x.id),
+              isPoint: true,
               ownerLayerId: _first.layer.internallayerId,
               effectId: draw.id,
               xParam: x,

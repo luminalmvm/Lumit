@@ -256,8 +256,8 @@ pub fn placed(doc: &Arc<Document>, comp: &Composition, owner: &Layer, t: f64) ->
         current_depth: 0,
         inputs: None,
     };
-    let read = crate::expression::space::reader(&context, comp.id, t);
-    let world = |l: &Layer| crate::expression::space::space(doc, comp, l, t, &read).world;
+    let read = crate::expression::space::reader(&context, comp.id, |_| t);
+    let world = |l: &Layer| crate::expression::space::space(doc, comp, l, &|_| t, &read).world;
     let Some(back) = world(owner).invert() else {
         return Vec::new();
     };
@@ -311,8 +311,8 @@ pub fn feed(comp: &Composition, inst: &EffectInstance, h: &mut blake3::Hasher) {
         if forces.is_empty() {
             continue;
         }
-        let _ = serde_json::to_writer(&mut *h, &forces);
-        let _ = serde_json::to_writer(&mut *h, &(&l.in_point, &l.out_point));
+        crate::feed_json::feed_json(h, &forces);
+        crate::feed_json::feed_json(h, &(&l.in_point, &l.out_point));
         crate::fx::points::stepped::sim::feed_place(comp, l, h);
     }
 }

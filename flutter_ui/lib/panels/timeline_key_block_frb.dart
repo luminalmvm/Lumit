@@ -17,7 +17,6 @@ import '../widgets/drag_escape.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'key_block.dart';
 import 'timeline_extras_frb.dart';
-import 'layer_fold_frb.dart';
 import 'timeline_snap.dart';
 import 'timeline_metrics_frb.dart';
 import 'timeline_lane_area_frb.dart';
@@ -74,7 +73,8 @@ class KeyBlockOverlay extends StatefulWidget {
   final CompositionReference? comp;
   final PropertyScope scope;
   final ValueChanged<Offset> onEase;
-  final VoidCallback onChanged;
+  final ValueChanged<KeyStretch> onMove;
+  final void Function(KeyStretch moved) onStage;
 
   /// A click on a handle falls through to the key beneath it: a handle stands
   /// exactly over the block's first and last key, and a control that took the
@@ -94,7 +94,8 @@ class KeyBlockOverlay extends StatefulWidget {
     this.comp,
     required this.scope,
     required this.onEase,
-    required this.onChanged,
+    required this.onMove,
+    required this.onStage,
     required this.onSelectKey,
     required this.onKeyMenu,
   });
@@ -161,20 +162,6 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
   /// Grouped by row before anything is written, so a row's keys move together
   /// and the strictly-ascending check inside [moveLaneKeys] sees the finished
   /// list rather than one key at a time.
-  void commit(KeyStretch moved) {
-    if (commitKeyGesture(
-      scope: widget.scope,
-      places: widget.places,
-      moved: moved,
-      whole: _whole,
-      fpsNum: widget.fpsNum,
-      fpsDen: widget.fpsDen,
-      comp: widget.comp,
-    )) {
-      widget.onChanged();
-    }
-  }
-
   bool _write(KeyStretch moved) => commitKeyGesture(
         places: widget.places,
         moved: moved,
@@ -421,7 +408,10 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
               // Nothing to commit when `Escape` already took the gesture: it
               // put the block back, and put back is put back whatever the
               // pointer did afterwards.
-              if (_escape.end() && held != null) commit(held);
+              if (_escape.end() && held != null) {
+                widget.onMove(held);
+                _tick.cancel();
+              }
             },
             onHorizontalDragCancel: () {
               _escape.end();
@@ -516,6 +506,7 @@ class KeyBlockMoveGrab extends StatefulWidget {
   final TimelineAxis axis;
   final ValueNotifier<KeyStretch?> stretch;
   final bool magnet;
+  final List<SnapTarget> snapTargets;
 
   final ValueChanged<KeyStretch> onMove;
 
@@ -531,6 +522,7 @@ class KeyBlockMoveGrab extends StatefulWidget {
     required this.axis,
     required this.stretch,
     required this.magnet,
+    required this.snapTargets,
     required this.onMove,
     this.onStage,
     this.project,
@@ -561,15 +553,22 @@ class _KeyBlockMoveGrabState extends State<KeyBlockMoveGrab> {
 
   final StagedEdit _tick = StagedEdit();
 
+  final _dragSnap = TimelineDragSnap();
   void _moveBy(double dx, KeyBlock block) {
     final perFrame = widget.axis.perFrame;
     if (!_escape.running || perFrame <= 0) return;
     _deltaPx += dx;
     var by = _deltaPx / perFrame;
-    if (widget.magnet &&
-        !snapSuspended(
-            controlPressed: ctrlHeld())) {
-      by = by.roundToDouble();
+    if (widget.magnet && !snapSuspended(controlPressed: ctrlHeld())) {
+      final moving = {for (final p in widget.places) p.frame};
+      by = snappedDelta(drag:_dragSnap,
+        rawFrames: by,
+        perFrame: perFrame,
+        sources: _units == null ? [block.first, block.last] : const [],
+        targets: widget.snapTargets.where((s) =>
+            s.kind != SnapKind.keyframe || !moving.contains(s.frame)),
+        magnet: true,
+      ).delta.toDouble();
     }
     final back = block.first < 0 ? 0.0 : -block.first;
     final room = widget.axis.frames - block.last;
@@ -623,6 +622,7 @@ class _KeyBlockMoveGrabState extends State<KeyBlockMoveGrab> {
               // the hand.
               dragStartBehavior: DragStartBehavior.down,
               onHorizontalDragStart: (d) {
+                _dragSnap.reset();
                 _deltaPx = 0;
                 final units =
                     staggerKeysHeld() ? widget.staggerUnits?.call() : null;
@@ -682,6 +682,7 @@ class LaneKeysPainter extends CustomPainter {
   /// (§4.2): far enough to answer the hand, short of the mark a selected key
   /// carries, so a hovered key is never mistaken for a caught one. Null on a
   /// summary row, whose marks are a statement rather than a target.
+  final Set<int> unseen;
   final int? hovered;
 
   /// The hovered index as a listenable, for a dense lane whose hover must not
@@ -702,6 +703,7 @@ class LaneKeysPainter extends CustomPainter {
   final Set<int> beforeSelection;
 
   LaneKeysPainter({
+    this.unseen = const {},
     this.motion,
     this.before = const [],
     this.beforeSelection = const {},
@@ -768,6 +770,7 @@ class LaneKeysPainter extends CustomPainter {
     }
     double position(int i) => axis.xOf(moving
         ? before[i] + (frames[i] - before[i]) * phase : frames[i]);
+    final faint = Paint()..color = colour.withValues(alpha: colour.a * 0.35);
     var lastX = double.negativeInfinity;
     var lastShape = (KeyShape.diamond, KeyShape.diamond);
     for (var i = 0; i < frames.length; i++) {
@@ -777,7 +780,9 @@ class LaneKeysPainter extends CustomPainter {
           ? caught
           : i == hovered
               ? under
-              : plain;
+              : unseen.contains(i)
+                  ? faint
+                  : plain;
       final (into, out) = shapes == null || i >= shapes!.length
           ? (KeyShape.diamond, KeyShape.diamond)
           : shapes![i];
@@ -840,6 +845,7 @@ class LaneKeysPainter extends CustomPainter {
       old.hoverOf != hoverOf ||
       !listEquals(old.rings, rings) ||
       !listEquals(old.shapes, shapes) ||
+      !setEquals(old.unseen, unseen) ||
       old.axis.frames != axis.frames ||
       old.axis.width != axis.width;
 

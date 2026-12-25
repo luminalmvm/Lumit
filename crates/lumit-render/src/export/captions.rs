@@ -135,7 +135,7 @@ fn streams(
             .unwrap_or(Rational::ZERO)
             .max(Rational::ZERO)
     };
-    let solo = comp.layers.iter().any(|l| l.switches.solo);
+    let solo = lumit_core::model::any_picture_solo(comp);
     comp.layers
         .iter()
         .filter(|l| l.switches.visible && (!solo || l.switches.solo))
@@ -449,6 +449,29 @@ mod tests {
             assert!(std::fs::read(file).unwrap() == EARLIER, "{file:?}");
         }
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), there.len());
+    }
+
+    #[test]
+    fn a_soloed_sound_leaves_the_captions_in_their_file() {
+        let (doc, comp, caption) = caption_doc();
+        let spec = ExportSpec {
+            captions: CaptionsOut::File(SubtitleFormat::Srt),
+            ..ExportSpec::default()
+        };
+        let texts = |doc: &Arc<Document>| -> Vec<String> {
+            let files = files(doc, comp, Path::new("shot.mp4"), &spec, &|| false);
+            files.into_iter().map(|(_, text)| text).collect()
+        };
+        let said = texts(&doc);
+        assert!(said.len() == 1 && said[0].contains("Hello"), "{said:?}");
+        let mut soloed = Document::clone(&doc);
+        let layers = &mut soloed.comp_mut(comp).unwrap().layers;
+        let mut music = layers.iter().find(|l| l.id != caption).unwrap().clone();
+        music.id = Uuid::now_v7();
+        music.audio_only = true;
+        music.switches.solo = true;
+        layers.push(music);
+        assert_eq!(texts(&Arc::new(soloed)), said);
     }
 
     /// Captions as a file: the `.srt` holds the caption on the file's clock,

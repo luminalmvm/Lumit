@@ -47,9 +47,12 @@ impl Interp<'_> {
             return fail("a layer that is no longer there");
         };
 
-        let read = |l: &Layer, property: &Property| ae.sample(comp, l, property, t);
+        let clocks = crate::group::retime::GroupClocks::new(found_comp);
+        let at = |l: &Layer| clocks.comp_time_from(ae.context.layer, l.id, t);
+        let last = super::LastRun::default();
+        let read = |l: &Layer, property: &Property| ae.sample(&last, comp, l, property, at(l));
         budget::external();
-        let space = space::space(&ae.context.document, found_comp, found, t, &read);
+        let space = space::space(&ae.context.document, found_comp, found, &at, &read);
 
         self.spend(space.cost as usize * 9)?;
         let way = match name {

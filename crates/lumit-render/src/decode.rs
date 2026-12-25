@@ -514,6 +514,7 @@ impl DecodePool {
             &mut self.flow_engine,
             &mut self.synthesis,
             self.refuse_substitution,
+            &mut None,
             &mut self.flow_cache,
             self.gpu.as_ref(),
             comp,

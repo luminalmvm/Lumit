@@ -34,6 +34,7 @@ import 'timeline_extras_frb.dart' show showMenuAt;
 import 'timeline_layer_rows_frb.dart';
 import 'timeline_mask_rows_frb.dart' show RowButton;
 import 'timeline_shape_rows_frb.dart' show globalAddRows;
+import 'package:lumit_flutter/state/group_clock.dart';
 
 const int _shapesShownOpen = 4;
 const double _foldRowNudge = 6;
@@ -122,6 +123,7 @@ class _PropertiesPanelFrbState extends State<PropertiesPanelFrb> {
     final layer = ui.selectedLayer.value;
     final entry = layer == null ? null : ui.model.byId(layer.internallayerId);
     if (entry == null) return _empty;
+    comp = onClock(comp, layer);
     final info = entry.info;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

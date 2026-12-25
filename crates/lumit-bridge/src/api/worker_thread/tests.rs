@@ -483,6 +483,7 @@ pub(super) fn worker_state(
         prioritised: false,
         prefetcher: lumit_render::prefetch::Prefetcher::default(),
         last_shown: None,
+        fill_at: None,
         #[cfg(any(windows, target_os = "macos"))]
         resolve_scales: Default::default(),
         beside_shown: Vec::new(),

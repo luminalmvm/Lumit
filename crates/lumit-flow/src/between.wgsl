@@ -20,69 +20,75 @@ struct SP {
 
 const OCC_ABS: f32 = 1.5;
 const OCC_REL: f32 = 0.05;
-const SYNTH_EPS: f32 = 1e-4;
 const HUD_STATIC_LO: f32 = 0.25;
 const HUD_STATIC_HI: f32 = 1.0;
 const HUD_TEX_LO: f32 = 0.02;
 const HUD_TEX_HI: f32 = 0.08;
 
-fn sample_frame(which: u32, xf: f32, yf: f32) -> vec4f {
-    let x = clamp(xf, 0.0, f32(P.w - 1u));
-    let y = clamp(yf, 0.0, f32(P.h - 1u));
-    let x0 = u32(floor(x));
-    let y0 = u32(floor(y));
-    let x1 = min(x0 + 1u, P.w - 1u);
-    let y1 = min(y0 + 1u, P.h - 1u);
-    let fx = x - f32(x0);
-    let fy = y - f32(y0);
-    let a = texel(which, x0, y0) * (1.0 - fx) + texel(which, x1, y0) * fx;
-    let b = texel(which, x0, y1) * (1.0 - fx) + texel(which, x1, y1) * fx;
-    return a * (1.0 - fy) + b * fy;
+fn brightness(c: vec4f) -> f32 {
+    let luma = dot(c.rgb, vec3f(0.2126, 0.7152, 0.0722));
+    return select(luma, sqrt(max(luma, 0.0)), P.words == 0u || P.words == 4u);
 }
 
-fn motion(which: u32, x: u32, y: u32) -> vec2f {
-    let m = textureLoad(both, vec2u(x, y), 0);
+fn motion_size() -> vec2f {
+    return vec2f(f32(P.fw), f32(P.fh));
+}
+
+fn picture_size() -> vec2f {
+    return vec2f(f32(P.w), f32(P.h));
+}
+
+fn picture_at(which: u32, at: vec2i) -> vec4f {
+    let q = vec2u(clamp(at, vec2i(0), vec2i(i32(P.w), i32(P.h)) - 1));
+    return texel(which, q.x, q.y);
+}
+
+fn motion(which: u32, at: vec2i) -> vec2f {
+    let m = textureLoad(both, clamp(at, vec2i(0), vec2i(i32(P.fw), i32(P.fh)) - 1), 0);
     return select(m.zw, m.xy, which == 0u);
 }
 
-fn sample_field(which: u32, xf: f32, yf: f32) -> vec2f {
-    let x = clamp(xf, 0.0, f32(P.fw - 1u));
-    let y = clamp(yf, 0.0, f32(P.fh - 1u));
-    let x0 = u32(floor(x));
-    let y0 = u32(floor(y));
-    let x1 = min(x0 + 1u, P.fw - 1u);
-    let y1 = min(y0 + 1u, P.fh - 1u);
-    let fx = x - f32(x0);
-    let fy = y - f32(y0);
-    let a = motion(which, x0, y0) * (1.0 - fx) + motion(which, x1, y0) * fx;
-    let b = motion(which, x0, y1) * (1.0 - fx) + motion(which, x1, y1) * fx;
-    return a * (1.0 - fy) + b * fy;
+fn motion_at(which: u32, at: vec2f) -> vec2f {
+    let held = clamp(at, vec2f(0.0), motion_size() - 1.0);
+    let q = vec2i(floor(held));
+    let t = held - floor(held);
+    let a = mix(motion(which, q), motion(which, q + vec2i(1, 0)), t.x);
+    let b = mix(motion(which, q + vec2i(0, 1)), motion(which, q + vec2i(1, 1)), t.x);
+    return mix(a, b, t.y);
 }
 
 fn field_scale() -> f32 {
     return f32(P.w) / f32(max(P.fw, 1u));
 }
 
+fn agreed(which: u32, at: vec2i) -> f32 {
+    let own = motion(which, at);
+    let other = motion_at(1u - which, vec2f(at) + own);
+    let slack = max(OCC_REL * (length(own) + length(other)), OCC_ABS);
+    return clamp(1.0 - length(own + other) / slack, 0.0, 1.0);
+}
+
+fn encoded(c: vec3f) -> vec3f {
+    if (P.words == 1u || P.words == 2u) {
+        return c;
+    }
+    let v = clamp(c, vec3f(0.0), vec3f(65504.0));
+    return select(1.055 * pow(v, vec3f(1.0 / 2.4)) - 0.055, v * 12.92, v <= vec3f(0.0031308));
+}
+
 @compute @workgroup_size(8, 8)
 fn syn_prep(@builtin(global_invocation_id) gid: vec3u) {
-    let x = gid.x;
-    let y = gid.y;
-    if (x >= P.fw || y >= P.fh) {
+    if (gid.x >= P.fw || gid.y >= P.fh) {
         return;
     }
-    let i = y * P.fw + x;
-    let f = motion(0u, x, y);
-    let g = motion(1u, x, y);
-    let gv = sample_field(1u, f32(x) + f.x, f32(y) + f.y);
-    let thr_a = max(OCC_REL * (length(f) + length(gv)), OCC_ABS);
-    let occ_a = select(0.0, 1.0, length(f + gv) > thr_a);
-    let fv = sample_field(0u, f32(x) + g.x, f32(y) + g.y);
-    let thr_b = max(OCC_REL * (length(g) + length(fv)), OCC_ABS);
-    let occ_b = select(0.0, 1.0, length(g + fv) > thr_b);
-    let s = field_scale();
-    let c = sample_frame(0u, f32(x) * s, f32(y) * s);
-    let luma = 0.2126 * c.x + 0.7152 * c.y + 0.0722 * c.z;
-    rough[i] = vec4f(occ_a, occ_b, 0.0, luma);
+    let at = clamp((vec2f(gid.xy) + 0.5) * field_scale() - 0.5, vec2f(0.0), picture_size() - 1.0);
+    let q = vec2i(floor(at));
+    let t = at - floor(at);
+    let a = mix(picture_at(0u, q), picture_at(0u, q + vec2i(1, 0)), t.x);
+    let b = mix(picture_at(0u, q + vec2i(0, 1)), picture_at(0u, q + vec2i(1, 1)), t.x);
+    let luma = dot(encoded(mix(a, b, t.y).rgb), vec3f(0.2126, 0.7152, 0.0722));
+    let own = vec2i(gid.xy);
+    rough[gid.y * P.fw + gid.x] = vec4f(agreed(0u, own), agreed(1u, own), 0.0, luma);
 }
 
 fn luma_at(x: i32, y: i32) -> f32 {
@@ -105,120 +111,77 @@ fn grad_mag(x: i32, y: i32) -> f32 {
     return sqrt(gx * gx + gy * gy);
 }
 
-fn smoothstep_lh(lo: f32, hi: f32, v: f32) -> f32 {
-    let t = clamp((v - lo) / (hi - lo), 0.0, 1.0);
-    return t * t * (3.0 - 2.0 * t);
-}
-
 @compute @workgroup_size(8, 8)
 fn syn_hud(@builtin(global_invocation_id) gid: vec3u) {
-    let x = gid.x;
-    let y = gid.y;
-    if (x >= P.fw || y >= P.fh) {
+    if (gid.x >= P.fw || gid.y >= P.fh) {
         return;
     }
-    let i = y * P.fw + x;
-    let speed = length(motion(0u, x, y));
-    let stillness = 1.0 - smoothstep_lh(HUD_STATIC_LO, HUD_STATIC_HI, speed);
+    let at = vec2i(gid.xy);
+    let stillness = 1.0 - smoothstep(HUD_STATIC_LO, HUD_STATIC_HI, length(motion(0u, at)));
     var w = 0.0;
     if (stillness > 0.0 && P.hud_on != 0u) {
         var m = 0.0;
         for (var oy = -1; oy <= 1; oy++) {
             for (var ox = -1; ox <= 1; ox++) {
-                m = max(m, grad_mag(i32(x) + ox, i32(y) + oy));
+                m = max(m, grad_mag(at.x + ox, at.y + oy));
             }
         }
-        w = stillness * smoothstep_lh(HUD_TEX_LO, HUD_TEX_HI, m);
+        w = stillness * smoothstep(HUD_TEX_LO, HUD_TEX_HI, m);
     }
-    rough[i].z = w;
+    rough[gid.y * P.fw + gid.x].z = w;
 }
 
 @compute @workgroup_size(8, 8)
 fn syn_post(@builtin(global_invocation_id) gid: vec3u) {
-    let x = gid.x;
-    let y = gid.y;
-    if (x >= P.fw || y >= P.fh) {
+    if (gid.x >= P.fw || gid.y >= P.fh) {
         return;
     }
-    var ma = 0.0;
-    var mb = 0.0;
-    var hsum = 0.0;
+    var sum = 0.0;
     for (var oy = -1; oy <= 1; oy++) {
         for (var ox = -1; ox <= 1; ox++) {
-            let qx = u32(clamp(i32(x) + ox, 0, i32(P.fw) - 1));
-            let qy = u32(clamp(i32(y) + oy, 0, i32(P.fh) - 1));
-            let v = rough[qy * P.fw + qx];
-            ma = max(ma, v.x);
-            mb = max(mb, v.y);
-            hsum += v.z;
+            let qx = u32(clamp(i32(gid.x) + ox, 0, i32(P.fw) - 1));
+            let qy = u32(clamp(i32(gid.y) + oy, 0, i32(P.fh) - 1));
+            sum += rough[qy * P.fw + qx].z;
         }
     }
-    masks[y * P.fw + x] = pack4x8unorm(vec4f(ma, mb, hsum / 9.0, 0.0));
+    let i = gid.y * P.fw + gid.x;
+    masks[i] = pack4x8unorm(vec4f(rough[i].xy, sum / 9.0, 0.0));
 }
 
 fn mask(x: u32, y: u32) -> vec3f {
     return unpack4x8unorm(masks[y * P.fw + x]).xyz;
 }
 
-fn sample_masks(xf: f32, yf: f32) -> vec3f {
-    let x = clamp(xf, 0.0, f32(P.fw - 1u));
-    let y = clamp(yf, 0.0, f32(P.fh - 1u));
-    let x0 = u32(floor(x));
-    let y0 = u32(floor(y));
-    let x1 = min(x0 + 1u, P.fw - 1u);
-    let y1 = min(y0 + 1u, P.fh - 1u);
-    let fx = x - f32(x0);
-    let fy = y - f32(y0);
-    let a = mask(x0, y0) * (1.0 - fx) + mask(x1, y0) * fx;
-    let b = mask(x0, y1) * (1.0 - fx) + mask(x1, y1) * fx;
-    return a * (1.0 - fy) + b * fy;
+fn masks_at(at: vec2f) -> vec3f {
+    let held = clamp(at, vec2f(0.0), motion_size() - 1.0);
+    let q = vec2u(floor(held));
+    let t = held - floor(held);
+    let r = min(q + 1u, vec2u(P.fw, P.fh) - 1u);
+    let a = mix(mask(q.x, q.y), mask(r.x, q.y), t.x);
+    let b = mix(mask(q.x, r.y), mask(r.x, r.y), t.x);
+    return mix(a, b, t.y);
+}
+
+fn trust_at(which: u32, at: vec2f) -> f32 {
+    return masks_at(at)[which];
 }
 
 @compute @workgroup_size(8, 8)
 fn syn_blend(@builtin(global_invocation_id) gid: vec3u) {
-    let x = gid.x;
-    let y = gid.y;
-    if (x >= P.w || y >= P.h) {
+    if (gid.x >= P.w || gid.y >= P.h) {
         return;
     }
     let phi = P.phi;
     let s = field_scale();
-    let fx = f32(x) / s;
-    let fy = f32(y) / s;
-
-    let f0 = sample_field(0u, fx, fy) * s;
-    let f1 = sample_field(0u, fx - phi * f0.x / s, fy - phi * f0.y / s) * s;
-    let b0 = sample_field(1u, fx, fy) * s;
-    let b1 = sample_field(1u, fx - (1.0 - phi) * b0.x / s, fy - (1.0 - phi) * b0.y / s) * s;
-
-    let sa = sample_frame(0u, f32(x) - phi * f1.x, f32(y) - phi * f1.y);
-    let sb = sample_frame(1u, f32(x) - (1.0 - phi) * b1.x, f32(y) - (1.0 - phi) * b1.y);
-
-    let m = sample_masks(fx, fy);
-    let oa = step(0.5, m.x);
-    let ob = step(0.5, m.y);
-    let la = texel(0u, x, y);
-    let lb = texel(1u, x, y);
+    let here = vec2f(gid.xy);
+    let at = (here + 0.5) / s - 0.5;
+    let made = in_between(at, here, s, picture_size(), phi, P.occ_mode == 1u);
+    let la = texel(0u, gid.x, gid.y);
+    let lb = texel(1u, gid.x, gid.y);
     let plain = la * (1.0 - phi) + lb * phi;
-
-    var synth: vec4f;
-    if (oa > 0.5 && ob > 0.5) {
-        if (P.fallback == 1u) {
-            synth = select(lb, la, phi < 0.5);
-        } else {
-            synth = plain;
-        }
-    } else {
-        var ga = 1.0 - ob;
-        var gb = 1.0 - oa;
-        if (P.occ_mode == 1u) {
-            ga = 1.0;
-            gb = 1.0;
-        }
-        let wa = (1.0 - phi) * ga + SYNTH_EPS;
-        let wb = phi * gb + SYNTH_EPS;
-        synth = (wa * sa + wb * sb) / (wa + wb);
+    var rest = plain;
+    if (P.fallback == 1u) {
+        rest = select(lb, la, phi < 0.5);
     }
-    let guard = clamp(m.z, 0.0, 1.0);
-    put(x, y, synth * (1.0 - guard) + plain * guard);
+    put(gid.x, gid.y, mix(mix(rest, made.picture, made.sure), plain, masks_at(at).z));
 }

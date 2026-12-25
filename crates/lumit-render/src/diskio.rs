@@ -46,7 +46,7 @@ enum Cmd {
     /// applies to the cache opened on the next `SetRoot`.
     SetCap(u64),
     /// The most this project may hold for the drive's sake, so parking never
-    /// fills it. Remembered across `SetRoot` like the cap.
+    /// fills it. Worked out for the folder open now, so `SetRoot` forgets it.
     SetRoom(u64),
     Clear,
 }
@@ -75,6 +75,8 @@ pub struct DiskIo {
     /// [`Self::park`]. The IO thread removes each one when it has finished with
     /// it, written or dropped.
     pending: Arc<Mutex<ParkQueue>>,
+    roots_sent: u64,
+    roots_opened: Arc<AtomicU64>,
 }
 
 /// The bookkeeping behind [`DiskIo::park`]: which frames are on their way to
@@ -121,6 +123,7 @@ impl DiskIo {
         if self.tx.try_send(Cmd::SetRoot(root.clone())).is_err() {
             return false;
         }
+        self.roots_sent += 1;
         self.root = root.map(Arc::new);
         self.epoch = self.epoch.wrapping_add(1);
         self.readers.take();
@@ -254,6 +257,12 @@ impl DiskIo {
         let entries = self.known.try_lock().map(|k| k.len() as u64).unwrap_or(0);
         (self.used_bytes.load(Ordering::Relaxed), entries)
     }
+
+    #[must_use]
+    pub fn used_once_open(&self) -> Option<u64> {
+        (self.roots_opened.load(Ordering::Acquire) >= self.roots_sent)
+            .then(|| self.used_bytes.load(Ordering::Relaxed))
+    }
 }
 
 fn update_mirror(known: &Mutex<HashSet<u128>>, cache: Option<&lumit_cache::disk::DiskCache>) {
@@ -273,7 +282,9 @@ pub(crate) fn spawn(ledger: Arc<lumit_budget::Ledger>, preview_buffer_limit: u64
     let known: Arc<Mutex<HashSet<u128>>> = Arc::default();
     let used_bytes: Arc<AtomicU64> = Arc::default();
     let pending: Arc<Mutex<ParkQueue>> = Arc::default();
+    let roots_opened: Arc<AtomicU64> = Arc::default();
     let known_worker = known.clone();
+    let opened_worker = roots_opened.clone();
     let used_worker = used_bytes.clone();
     let pending_worker = pending.clone();
     std::thread::Builder::new()
@@ -289,6 +300,7 @@ pub(crate) fn spawn(ledger: Arc<lumit_budget::Ledger>, preview_buffer_limit: u64
             let mut others = 0u64;
             let mut open_root: Option<PathBuf> = None;
             while let Ok(cmd) = rx.recv() {
+                let opens = matches!(cmd, Cmd::SetRoot(_));
                 match cmd {
                     Cmd::SetRoot(root) => {
                         // Snapshot the index of the cache being closed: its log
@@ -298,6 +310,7 @@ pub(crate) fn spawn(ledger: Arc<lumit_budget::Ledger>, preview_buffer_limit: u64
                             c.flush_index();
                         }
                         open_root.clone_from(&root);
+                        room = u64::MAX;
                         cache = root.map(|r| {
                             let mut c = lumit_cache::disk::DiskCache::with_ledger(
                                 r.clone(),
@@ -386,6 +399,9 @@ pub(crate) fn spawn(ledger: Arc<lumit_budget::Ledger>, preview_buffer_limit: u64
                     cache.as_ref().map(|c| c.used_bytes()).unwrap_or(0),
                     Ordering::Relaxed,
                 );
+                if opens {
+                    opened_worker.fetch_add(1, Ordering::Release);
+                }
             }
         })
         .ok();
@@ -400,6 +416,8 @@ pub(crate) fn spawn(ledger: Arc<lumit_budget::Ledger>, preview_buffer_limit: u64
         known,
         used_bytes,
         pending,
+        roots_sent: 0,
+        roots_opened,
     }
 }
 

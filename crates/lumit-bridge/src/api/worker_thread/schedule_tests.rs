@@ -37,6 +37,8 @@ fn playback(mode: BridgePlaybackMode, last: u64) -> Playback {
         turn_lined_to: None,
         audio_held_for_picture: false,
         on_time_run: 0,
+        catching_up: None,
+        held_up: false,
         audio_settles: None,
         pending_audio: None,
         skipped: 0,

@@ -216,6 +216,52 @@ fn an_export_names_the_source_frames_it_reads() {
 }
 
 #[test]
+fn frames_asked_for_early_follow_an_expression_that_reads_the_comp() {
+    let Some((_fixture_dir, clip)) = footage_fixture() else {
+        eprintln!("skipping: no ffmpeg CLI to write the footage fixture");
+        return;
+    };
+    let mut doc = Document::new();
+    let comp_id = push_comp(&mut doc, "comp", 32, 32);
+    let item = push_footage_item(&mut doc, "clip.mp4");
+    if let Some(ProjectItem::Footage(f)) = doc.item_mut(item) {
+        f.media.absolute_path = clip.to_string_lossy().into_owned();
+    }
+    push_layer(&mut doc, comp_id, LayerKind::Footage { item });
+    let mut warp = lumit_core::fx::builtins::instantiate("timewarp").expect("built in");
+    for p in &mut warp.params {
+        match (p.id.as_str(), &mut p.value) {
+            ("adjust", v) => *v = lumit_core::model::EffectValue::Choice(1),
+            ("source_frame", lumit_core::model::EffectValue::Float(f)) => {
+                f.animation =
+                    lumit_core::anim::Animation::Expression("num_layers * 20.0 + 1.0".into());
+            }
+            _ => {}
+        }
+    }
+    let comp = doc.comp_mut(comp_id).expect("comp");
+    comp.layers.last_mut().expect("the clip").effects.push(warp);
+    let doc = Arc::new(doc);
+
+    let spec = crate::export::ExportSpec {
+        range: Some((3, 4)),
+        ..Default::default()
+    };
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let used = source_frames_used(&doc, comp_id, &spec, &stop);
+    let frames = used.get(&item).expect("the clip is read");
+    assert!(frames.contains(&42), "an export asks for {frames:?}");
+
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let wants = r.prefetch_wants(&doc, comp_id, 3, crate::plan::Quality::default());
+    let frames: Vec<_> = wants.iter().map(|w| w.frame).collect();
+    assert!(frames.contains(&42), "read ahead asks for {frames:?}");
+}
+
+#[test]
 fn a_relinked_clip_loses_its_slate() {
     let r = match HeadlessRenderer::shared() {
         Ok(r) => r,
@@ -446,4 +492,37 @@ fn cut_renders_resident_video_after_a_seek() {
             "Echo pixels after a seek"
         );
     });
+}
+
+#[test]
+fn the_progress_bar_says_media_is_being_read_before_the_first_file_is() {
+    use crate::profile::{FrameProgress, RenderStage};
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let Some((_dir, clip)) = super::footage_fixture() else {
+        eprintln!("skipping: no ffmpeg CLI");
+        return;
+    };
+    let mut doc = Document::new();
+    let item = push_footage_item(&mut doc, clip.to_str().unwrap());
+    let comp = push_comp(&mut doc, "Slow clip", 64, 48);
+    let layer = super::fixtures::matrix_layer("Clip", LayerKind::Footage { item }, 64, 48);
+    doc.comp_mut(comp).unwrap().layers.push(layer);
+    let doc = DocumentStore::new(doc).snapshot();
+    let said = std::sync::Arc::new(std::sync::Mutex::new(Vec::<FrameProgress>::new()));
+    let heard = said.clone();
+    r.set_progress_sink(Some(std::sync::Arc::new(move |p| {
+        heard.lock().unwrap().push(p);
+    })));
+    r.watch_frames(true);
+    r.clear_decoded();
+    r.render_preview(&doc, comp, 3, Quality::default(), 1.0)
+        .unwrap();
+    r.watch_frames(false);
+    r.set_progress_sink(None);
+    let said = said.lock().unwrap();
+    let reading = said.iter().find(|p| p.stage == RenderStage::Decoding);
+    assert_eq!(reading.map(|p| p.fraction), Some(0.05));
 }

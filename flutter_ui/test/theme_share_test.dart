@@ -4,6 +4,7 @@ import 'dart:io' hide Platform;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/state/workspace.dart';
 import 'package:lumit_flutter/theme/custom_theme.dart';
+import 'package:lumit_flutter/theme/style_sheet.dart';
 import 'package:lumit_flutter/theme/theme.dart';
 import 'package:lumit_flutter/theme/theme_file.dart';
 import 'package:lumit_flutter/theme/theme_tokens.dart';
@@ -25,6 +26,12 @@ Workspace _workspace(String name) {
 }
 
 void main() {
+  test('a problem names the line it is on', () {
+    final style = StyleSheet.parse(
+        'button {\n  radius: 4;\n  colr: red;\n}\n', name: 'Mine');
+    expect(style.problems.single, startsWith('Line 3:'));
+  });
+
   group('the theme file', () {
     test('a theme survives being written and read', () {
       final made = CustomTheme.from('Mine', LumitTheme.catppuccinMocha());
@@ -38,6 +45,16 @@ void main() {
       final got = read.theme!.build(ThemeShape.studio);
       for (final token in themeTokens) {
         expect(token.read(got), token.read(want), reason: token.key);
+      }
+    });
+
+    test('a theme kept in the settings keeps its see-through colours', () {
+      final made = CustomTheme.from('Mine', LumitTheme.dark());
+      final got = CustomTheme.fromJson(made.toJson())!.build(ThemeShape.studio);
+      final want = made.build(ThemeShape.studio);
+      for (final token in themeTokens) {
+        expect(token.read(got).a, closeTo(token.read(want).a, 0.005),
+            reason: token.key);
       }
     });
 

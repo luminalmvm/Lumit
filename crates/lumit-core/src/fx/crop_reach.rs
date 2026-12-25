@@ -1,5 +1,6 @@
+use super::effects::curves::Curves;
 use super::effects::glow::Glow;
-use super::params::{ParamId, ResolvedStack, Unit, Value};
+use super::params::{ParamId, ResolvedFx, ResolvedStack, Unit, Value};
 use super::registry::EffectMetadata;
 
 const SPARE: f32 = 1.5;
@@ -53,7 +54,54 @@ pub const LOCAL: [&str; 46] = [
     "vibrancy",
 ];
 
-pub const FILL_EMPTY: [&str; 1] = ["matte_key"];
+#[must_use]
+pub fn fills_empty(op: &ResolvedFx<'_>) -> bool {
+    match op.def.schema().match_name {
+        "matte_key" => true,
+        "curves" => Curves::read(op.params).packed().t[4][0] > 0.0,
+        _ => false,
+    }
+}
+
+pub const KEEP_SOLID: [&str; 31] = [
+    "add_grain",
+    "black_and_white",
+    "brightness",
+    "cdl",
+    "chromatic_aberration",
+    "colour_balance",
+    "contrast",
+    "exposure",
+    "flash",
+    "gamma",
+    "glow",
+    "hue_saturation",
+    "hue_shift",
+    "invert",
+    "levels",
+    "lut",
+    "noise",
+    "photo_filter",
+    "posterize",
+    "saturation",
+    "scanlines",
+    "shadow_highlight",
+    "sharpen",
+    "sharpen_simple",
+    "srgb_curve",
+    "temperature",
+    "threshold",
+    "tint",
+    "tritone",
+    "vibrancy",
+    "vignette",
+];
+
+#[must_use]
+pub fn keeps_solid(op: &ResolvedFx<'_>) -> bool {
+    let halo_only = || op.params.bool(ParamId::new("halo_only"), false);
+    KEEP_SOLID.contains(&op.def.schema().match_name) && !halo_only()
+}
 
 #[must_use]
 pub fn crop_reach(ops: &ResolvedStack) -> Option<[f32; 2]> {

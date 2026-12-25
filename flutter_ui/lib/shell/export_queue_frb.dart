@@ -885,7 +885,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
                 _refresh();
               },
               child: MenuLabel(label,
-                  enabled: press != null, ticked: running ? false : null),
+                  enabled: press != null),
             );
         return [
           if (running) _stopAfterRow(() => close(null)),
@@ -1163,7 +1163,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
             if (press != null) run(press);
           },
           child: MenuLabel(label,
-              enabled: press != null, ticked: running ? false : null),
+              enabled: press != null),
         );
     unawaited(showMenuAt<void>(
       context: context,
@@ -1288,7 +1288,7 @@ class _ExportQueueState extends State<ExportQueueBody> {
                 press?.call();
               },
               child: MenuLabel(label,
-                  enabled: press != null, ticked: running ? false : null),
+                  enabled: press != null),
             );
         return [
           if (!kIsWeb && !_goesOn && (waiting || _scheduled != null))

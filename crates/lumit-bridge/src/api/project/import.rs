@@ -1,13 +1,7 @@
 use super::*;
+use crate::gathered::Gathered;
 
 impl ProjectReference {
-    /// [`Self::import_files`], which stops when `carry_on` says no. It is
-    /// asked before each file is read, with how many have been and how many
-    /// there are, and once more before the project is touched.
-    ///
-    /// Everything that reads the disk happens in that first pass, so the bar
-    /// moves and Cancel works however slow the drive is. Filing what was read
-    /// afterwards is quick.
     #[frb(ignore)]
     pub(crate) fn import_while(
         &self,
@@ -22,6 +16,7 @@ impl ProjectReference {
         let mut read = Vec::new();
         let mut footage = Vec::new();
         let mut in_runs = std::collections::HashSet::new();
+        let mut listing = crate::listing::Listing::default();
         let mut stopped = false;
         for (at, path) in paths.iter().enumerate() {
             stopped = !carry_on(at as u64, total);
@@ -36,11 +31,13 @@ impl ProjectReference {
             }
             #[cfg(feature = "media")]
             let layered = crate::layered::Layered::open(std::path::Path::new(path), ai_import);
+            #[cfg(not(feature = "media"))]
+            let _ = ai_import;
             #[cfg(feature = "media")]
             let flat = layered.is_none();
             #[cfg(not(feature = "media"))]
             let flat = true;
-            let item = flat.then(|| Self::footage_from_disk(path));
+            let item = flat.then(|| Self::footage_listed(path, &mut listing));
             if let Some(Ok(first)) = &item {
                 if first.sequence.is_some() {
                     let first = (&first.media.absolute_path).into();
@@ -58,49 +55,57 @@ impl ProjectReference {
             });
         }
 
-        let group = parent.is_some() || paths.len() > 1 || bins.iter().any(|b| !b.is_empty());
+        let left_out = self.place(parent, |gathered| {
+            for (at, (path, item)) in paths.iter().zip(footage).enumerate() {
+                let bin = bins.get(at).filter(|b| !b.is_empty()).map(String::as_str);
+                #[cfg(feature = "media")]
+                if let Some(Some(layered)) = read.get(at) {
+                    gathered.layered(std::path::Path::new(path), layered, bin)?;
+                    continue;
+                }
+                #[cfg(not(feature = "media"))]
+                let _ = path;
+                if let Some(item) = item {
+                    gathered.footage(item?, bin)?;
+                }
+            }
+            Ok(())
+        })?;
+        Ok(BridgeImported {
+            cancelled: false,
+            left_out,
+        })
+    }
+
+    #[frb(ignore)]
+    pub(super) fn place(
+        &self,
+        parent: Option<Uuid>,
+        gather: impl FnOnce(&mut Gathered) -> Result<(), BridgeError>,
+    ) -> Result<u32, BridgeError> {
+        let state = self.state()?;
+        let doc = {
+            let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
+            state.store.snapshot()
+        };
+        let mut gathered = Gathered::new(lumit_core::model::Document::clone(&doc));
+        gathered.in_folder(parent)?;
+        let done = gather(&mut gathered);
+        let edits = gathered.finish()?;
+        let group = edits.len() > 1;
         if group {
             self.begin_undo_group()?;
         }
-        let mut made = std::collections::HashMap::new();
-        let mut placed = paths.into_iter().zip(footage).enumerate();
-        let left_out = placed.try_fold(0_u32, |left_out, (at, (path, item))| {
-            #[cfg(feature = "media")]
-            if let Some(Some(layered)) = read.get(at) {
-                let (missed, folders) = self.place_layers(path.into(), layered)?;
-                let into=match bins.get(at).filter(|b|!b.is_empty()){
-                    Some(bin)=>Some(self.bin_folder(parent,bin,&mut made)?),None=>parent,
-                };
-                if let Some(bin)=into {
-                    for folder in folders {
-                        self.file_into(folder, bin)?;
-                    }
-                }
-                return Ok(left_out + missed);
-            }
-            #[cfg(not(feature = "media"))]
-            let _ = (at, path);
-            let Some(item) = item else {
-                return Ok(left_out);
-            };
-            let item = item?;
-            let made_now = item.id;
-            let footage = self.file_footage(item)?;
-            if footage.id==made_now {
-                let into=match bins.get(at).filter(|b|!b.is_empty()){
-                    Some(bin)=>Some(self.bin_folder(parent,bin,&mut made)?),None=>parent,
-                };
-                if let Some(folder)=into {self.file_into(footage.id,folder)?;}
-            }
-            Ok(left_out)
+        let kept = edits.into_iter().try_for_each(|(edit, was)| {
+            let state = state.write().map_err(|_| BridgeError::WriteFailed)?;
+            let landed = state.store.commit_over(edit, &was);
+            landed.map(|_| ()).map_err(BridgeError::OpError)
         });
-        // A group left open records nothing, so it closes whatever happened.
         if group {
             self.end_undo_group()?;
         }
-        Ok(BridgeImported {
-            cancelled: false,
-            left_out: left_out?,
-        })
+        let left_out = gathered.left_out;
+        gathered.read_ahead();
+        done.and(kept).map(|()| left_out)
     }
 }

@@ -251,3 +251,30 @@ fn a_user_preset_moves_its_keys_to_where_it_is_put() {
     assert_eq!((keys[0].time.num, keys[0].time.den), (6, 1));
     assert_eq!((keys[1].time.num, keys[1].time.den), (7, 1));
 }
+
+#[test]
+fn an_animated_title_becomes_shapes_where_it_is() {
+    let (project, layer) = project_with_layer();
+    let comp = CompositionReference::new(project.id, layer.comp_id());
+    let title = comp.add_text_layer(None).expect("a text layer");
+    let mut words = title.get_text().expect("read").expect("a text layer");
+    words.text = "Lumit".into();
+    title.set_text(words.clone()).expect("typed");
+    let corner = || {
+        let made = title.create_shapes(0, false).expect("shapes");
+        let place = made.item().expect("the shapes").transform;
+        [
+            place.position_x.value_at(0.0) - place.anchor_x.value_at(0.0),
+            place.position_y.value_at(0.0) - place.anchor_y.value_at(0.0),
+        ]
+    };
+    let still = corner();
+    let fresh = lumit_core::text::TextAnimator::new("Rise");
+    let zero = lumit_core::time::Rational::new(0, 1).expect("time");
+    words.animators = vec![crate::api::assets::animators::read_animator(&fresh, zero)];
+    title.set_text(words).expect("animated");
+    let animated = corner();
+    for (a, b) in still.into_iter().zip(animated) {
+        assert!((a - b).abs() < 0.01, "{still:?} then {animated:?}");
+    }
+}

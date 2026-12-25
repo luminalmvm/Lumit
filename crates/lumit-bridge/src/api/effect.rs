@@ -530,6 +530,7 @@ pub struct BridgeParamPair {
     pub stem: String,
     pub x: String,
     pub y: String,
+    pub is_point: bool,
 }
 
 #[frb(sync)]
@@ -542,6 +543,7 @@ pub fn list_pairs(effect: String) -> Vec<BridgeParamPair> {
     schema
         .pairs()
         .map(|p| BridgeParamPair {
+            is_point: schema.drags_as_a_point(&p),
             stem: p.stem.to_owned(),
             x: p.x.to_owned(),
             y: p.y.to_owned(),
@@ -792,6 +794,7 @@ pub struct BridgeEffectInstanceInfo {
 /// the import report's reasons and the colour config's refusals.
 pub const BADGE_REASONS: &[&str] = &[
     "plugin_failed",
+    "audio_plugin_failed",
     "plugin_disabled",
     "plugin_missing",
     "unknown_effect",
@@ -801,6 +804,7 @@ pub const BADGE_REASONS: &[&str] = &[
     "lfx_struck_off",
     "too_long",
     "classic_lost",
+    "file_unusable",
 ];
 
 #[frb(non_opaque)]

@@ -1,3 +1,4 @@
+import '../state/layer_bounds.dart' show meshKindOf;
 import 'animation_lane_controls.dart';
 
 import '../state/text_documents.dart';
@@ -864,6 +865,12 @@ class FoldRow extends StatelessWidget {
     );
   }
 
+  bool _solid(BuildContext context) =>
+      switch (context.read<LumitUiState>().model.byId(layer.internallayerId)) {
+        final entry? => meshKindOf(entry.info) == BridgeLayerKind.model,
+        null => false,
+      };
+
   /// An animator heading's More menu, from its button or a right-click.
   void _animatorMenu(BuildContext context, Offset at, int index) {
     final animators = layer.getText()?.animators;
@@ -1155,9 +1162,10 @@ class FoldRow extends StatelessWidget {
                         position: at,
                         width: 190,
                         rows: (close) => animateMenuRows(
+                          context: context,
                           close: () => close(null),
                           layer: layer,
-                          solid: false,
+                          solid: _solid(context),
                           onChanged: onChanged,
                           comp: comp,
                           frame: artwork?.playhead.value ?? playheadFrame,
@@ -2011,6 +2019,16 @@ class _FlowRow extends StatelessWidget {
   /// keyframes, so a cut that changes cadence partway can be followed.
   Widget _inputRate(int playheadFrame) {
     final rate = row.rate!;
+    if (rate is BridgeScalar_Expression) {
+      return SizedBox(
+        width: valueColumn.width,
+        child: contentExpressionField(rate,
+            layer: layer, comp: comp, frame: playheadFrame, onWrite: (next) {
+          layer.setFlowInputRate(value: next);
+          onChanged();
+        }),
+      );
+    }
     final shown = switch (rate) {
       BridgeScalar_Static(:final field0) => field0,
       // An expression is sampled engine-side too, so it needs no case of its

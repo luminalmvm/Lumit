@@ -63,7 +63,7 @@ import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../panels/control_rows.dart' show addToControlsRow;
 import '../panels/cut_kinds.dart' show transitionMenu;
-import '../panels/effect_param_row_frb.dart' show byEffectLabel;
+import '../panels/effect_param_row_frb.dart' show byEffectLabel, effectHeading, effectSchema;
 import 'create_captions_dialog_frb.dart'
     show createCaptionsFrb, importCaptionsFrb;
 import '../panels/grade_clipboard.dart'
@@ -84,6 +84,7 @@ import '../panels/timeline_beat_grid.dart' show BeatGridLines;
 import '../panels/timeline_extras_frb.dart';
 import '../panels/viewer_shape3d.dart' show addShape3d, shape3dTools;
 import '../panels/timeline_group_row_frb.dart';
+import '../panels/timeline_layer_menu_frb.dart' show layerAudioStreams;
 import '../panels/timeline_razor.dart' show splitSelectionAtPlayhead;
 import '../panels/timeline_mask_rows_frb.dart'
     show copyPickedMasks, deletePickedMasks, duplicatePickedMasks,
@@ -114,6 +115,7 @@ import '../panels/retime_commands.dart'
         canFreezeAt,
         canRetime,
         holdHere,
+        frameUnder,
         retimeClips,
         retimeTargets,
         reverseRow,
@@ -128,6 +130,7 @@ import 'backups_window.dart';
 import 'bring_composition_frb.dart';
 import 'command_palette_frb.dart';
 import 'comp_settings_frb.dart';
+import 'set_comps_frb.dart';
 import 'dock_widget.dart' show panelGroups;
 import 'fx_console_context.dart';
 import 'flowchart_frb.dart';
@@ -1166,12 +1169,20 @@ class LumitMenuBarFrb extends StatelessWidget {
         run: () {
           if (!ui.extensionShown(extension.id)) {
             ui.toggleExtension(extension.id);
+            return;
           }
+          final pane = ui.extensions.pane(extension.id);
+          activatePanelTab(ui.split, pane.panel, pane: pane);
+          ui.activePane.value = pane;
+          ui.panelsChanged();
         },
       ));
     }
     for (final panel in Panel.values) {
-      if (panel == Panel.extension) continue;
+      if (panel == Panel.extension ||
+          (panel == Panel.debug && !panelVisible(ui.split, panel))) {
+        continue;
+      }
       commands.add(PaletteCommand(
         label: panel.title,
         category: l10n.palettePanels,
@@ -1302,7 +1313,7 @@ class LumitMenuBarFrb extends StatelessWidget {
             FxConsoleEntry(
               label: engineLabel(effect.label),
               kind: FxConsoleKind.effect,
-              group: engineLabel(effect.categoryLabel),
+              group: effectHeading(effect),
               run: () => applyEffect(effect.name),
               favourite: ui.workspace.isFavouriteEffect(effect.name),
               onFavourite: () =>
@@ -1745,6 +1756,16 @@ List<MenuSection> lumitMenus(
                 comp == null ? null : () => compSettingsFrb(context, app),
                 action: 'comp.settings'),
             MenuEntry(
+                l10n.setCompsEllipsis,
+                comp == null
+                    ? null
+                    : () async {
+                        if (await showSetCompsFrb(
+                            context: context, comps: [comp])) {
+                          app.notifyDocumentChanged();
+                        }
+                      }),
+            MenuEntry(
                 l10n.menuDuplicateComposition,
                 comp == null
                     ? null
@@ -1836,7 +1857,9 @@ List<MenuSection> lumitMenus(
                   MenuEntry(
                       l10n.mixerLoudnessTargetCustom,
                       onComp((c) => customLoudnessTarget(
-                          context, c, app.notifyDocumentChanged))),
+                          context, c, app.notifyDocumentChanged)),
+                      checked: target != null &&
+                          !loudnessPresets.any((l) => isPreset(target, l))),
                 ];
               }()),
               MenuEntry(
@@ -1930,31 +1953,13 @@ List<MenuSection> lumitMenus(
               // menu, which can read the file's streams when it is opened.
               MenuEntry(
                 l10n.menuSplitAudioStreams,
-                onLayer((l) {
-                  var split = false;
-                  try {
-                    split = l.splitAudioStreams();
-                  } catch (_) {}
-                  if (split) {
-                    app.notifyDocumentChanged();
-                  } else {
-                    app.postNotice(l10n.audioStreamsNothingToSplit);
-                  }
-                }),
+                onLayer((_) =>
+                    layerAudioStreams(app, selectedEntries(ui), split: true)),
               ),
               MenuEntry(
                 l10n.menuMergeAudioStreams,
-                onLayer((l) {
-                  var merged = false;
-                  try {
-                    merged = l.mergeAudioStreams();
-                  } catch (_) {}
-                  if (merged) {
-                    app.notifyDocumentChanged();
-                  } else {
-                    app.postNotice(l10n.audioStreamsNothingToMerge);
-                  }
-                }),
+                onLayer((_) =>
+                    layerAudioStreams(app, selectedEntries(ui), split: false)),
               ),
               MenuEntry.divider(),
               // Every selected layer to the level Settings asks for, as the
@@ -1967,7 +1972,6 @@ List<MenuSection> lumitMenus(
                     : () => normaliseLayers(
                           app,
                           comp,
-                          ui.playheadFrame.value,
                           ui.workspace.normaliseTargetDb,
                           [
                             for (final e in selectedEntries(ui))
@@ -2606,9 +2610,11 @@ List<MenuEntry> _effectMenu(
 /// Freeze frame on the selection, greyed when nothing picked has a frame at
 /// the playhead to hold.
 VoidCallback? freezeRow(BuildContext context, LumitUiState ui) {
-  final frame = ui.playheadFrame.value;
-  final can = retimeClips(ui).isNotEmpty ||
-      retimeTargets(ui).any((entry) => canFreezeAt(entry, frame));
+  final clips = retimeClips(ui);
+  final can = clips.isNotEmpty
+      ? clips.any((c) => frameUnder(ui, c) != null)
+      : retimeTargets(ui)
+          .any((entry) => canFreezeAt(entry, ui.frameOn(entry.layer)));
   return can ? () => holdHere(context, ui) : null;
 }
 
@@ -2616,12 +2622,11 @@ VoidCallback? freezeRow(BuildContext context, LumitUiState ui) {
 /// greyed where its button is: with nothing picked under the playhead. With
 /// no button to hang from, it opens a third of the way down the window.
 VoidCallback? rampRow(BuildContext context, LumitUiState ui) {
-  final frame = ui.playheadFrame.value;
   final clips = retimeClips(ui);
   final targets = retimeTargets(ui);
   final can = clips.isNotEmpty
-      ? clips.any((c) => frame >= c.clip.startFrame && frame < c.clip.endFrame)
-      : targets.any((e) => frame >= e.info.inFrame && frame < e.info.outFrame);
+      ? clips.any((c) => frameUnder(ui, c) != null)
+      : targets.any((e) => ui.covers(e));
   if (!can) return null;
   return () {
     final size = MediaQuery.sizeOf(context);
@@ -2734,18 +2739,24 @@ Widget menuEntryList(List<MenuEntry> items, VoidCallback close,
 
 /// Every built-in effect, grouped by its heading, each group sorted by name.
 ///
-/// Read once: the catalogue is fixed for the run, and the menu bar rebuilds on
-/// every document change — a bridge call per rebuild is exactly the cost the
-/// hover-hot paths are budgeted against.
-Map<String, List<BridgeEffectInfo>> _effectGroups() =>
-    _effectGroupsCache ??= () {
-      final groups = <String, List<BridgeEffectInfo>>{};
-      for (final effect in listEffects()) {
-        groups.putIfAbsent(effect.categoryLabel, () => []).add(effect);
-      }
-      return groups..forEach((_, effects) => effects.sort(byEffectLabel));
-    }();
+/// Read once for each state of the catalogue, not on every rebuild of the menu
+/// bar, which follows every document change.
+Map<String, List<BridgeEffectInfo>> _effectGroups() {
+  if (_groupsRead != effectSchema.generation) {
+    _groupsRead = effectSchema.generation;
+    _effectGroupsCache = null;
+    _driverGroupsCache = null;
+  }
+  return _effectGroupsCache ??= () {
+    final groups = <String, List<BridgeEffectInfo>>{};
+    for (final effect in listEffects()) {
+      groups.putIfAbsent(effectHeading(effect), () => []).add(effect);
+    }
+    return groups..forEach((_, effects) => effects.sort(byEffectLabel));
+  }();
+}
 
+int? _groupsRead;
 Map<String, List<BridgeEffectInfo>>? _effectGroupsCache;
 
 /// Every driver, the ones under one heading together and sorted by name. Read
@@ -3604,6 +3615,10 @@ Future<void> saveProjectFrb(
 }) async {
   final project = app.project;
   if (project == null) return;
+  if (app.relinking) {
+    await app.settleRelinks();
+    if (app.project != project) return;
+  }
   app.sendHeldTyping();
 
   var target = '';
@@ -3707,7 +3722,8 @@ MenuEntry updateMenuEntry(
               updates: updates,
               notice: app.postNotice,
               projectIsDirty: () => app.project?.isDirty() ?? false,
-              saveProject: () => saveProjectFrb(app, ui, picker: savePicker),
+              saveProject: () => saveProjectFrb(app, ui,
+                  picker: savePicker, leaving: true),
             ),
   );
 }
@@ -4238,13 +4254,18 @@ class _MenuListState extends State<_MenuList> {
     final close = widget.close;
     final t = ThemeScope.of(context).theme;
     final keymap = context.read<LumitUiState>().keymap;
-    // A tick column only where something in this menu is a toggle, so an
-    // ordinary menu is not indented for a mark it never shows.
-    final ticks = items.any((i) => i.checked != null);
+    // Counted off the entries, as a live row is built out of the box's sight.
+    var inGroup = 0;
+    var ticks = false;
+    for (final item in items) {
+      if (item.isDivider) inGroup = 0;
+      if (item.checked != null && ++inGroup > 1) ticks = true;
+    }
     // No cap of its own: a list taller than the window scrolls and fades in
     // the popup that holds it (popups.dart), menu and flyout alike.
     return FloatSurface(
       width: widget.width,
+      tickColumn: ticks,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -4346,7 +4367,8 @@ class _MenuListState extends State<_MenuList> {
         style: style, maxLines: 1, overflow: TextOverflow.ellipsis);
     return Row(
       children: [
-        if (ticks) menuTick(item.checked == true, colour: style?.color),
+        if (ticks || item.checked != null)
+          MenuTick(item.checked == true, colour: style?.color),
         if (item.icon case final icon?) ...[
           lumitIcon(icon,
               size: iconSize,

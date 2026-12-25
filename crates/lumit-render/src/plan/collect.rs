@@ -1,3 +1,5 @@
+use lumit_core::fx::temporal::{shutter::Open, Hold};
+use super::outside::outside_frame;
 use super::*;
 use lumit_core::group::retime::Moment;
 use lumit_core::model::{BlendMode, Layer};
@@ -22,6 +24,13 @@ pub(super) fn walk(
         held,
         ..
     } = *ctx;
+    let _on = lumit_core::expression::OnLayer::at(
+        shared.map_or_else(
+            || lumit_core::model::timed_context(comp, t),
+            |doc| lumit_core::model::comp_context(doc, comp, t),
+        ),
+        t,
+    );
     let shown_size = lumit_core::shown_size::ShownSize::new(doc);
     // **A node graph composition** (docs/impl/node-graph-comp.md §2.1). It has
     // no layers, so the walk below would find nothing: what it has is Read
@@ -64,13 +73,19 @@ pub(super) fn walk(
     // at, as the layer and the comp time. It is the list the builder renders,
     // asked of the same code, so its footage is fetched at every one of them.
     // Gathered before the walk, which plans the graphs a layer applies too.
-    let clone_moments: Vec<(Uuid, Moment)> = comp
+    let mut between = ctx.between.to_vec();
+    let mut clone_moments: Vec<(Uuid, Moment)> = comp
         .layers
         .iter()
         .enumerate()
         .filter(|(idx, l)| drawn(*idx, l))
         .flat_map(|(_, l)| moments::shown_by(l, doc, comp, &clocks, t))
         .collect();
+    for (_, l) in comp.layers.iter().enumerate().filter(|(i, l)| drawn(*i, l)) {
+        let times = (t, moments);
+        let read = graph_time::read_elsewhen(ctx, comp, &clocks, l, times, &mut between);
+        clone_moments.extend(read);
+    }
     let comp_dt = 1.0 / comp.frame_rate.fps().max(1.0);
     // The times each layer is built again at: the ones this comp was handed,
     // and for a layer under an adjustment with a temporal stack, that
@@ -83,7 +98,9 @@ pub(super) fn walk(
         && comp.blending == lumit_core::model::blending::CompBlending::Linear
         && !comp.groups.iter().any(lumit_core::group::header_live);
     let mut layer_moments = Vec::with_capacity(comp.layers.len());
+    let mut under = Vec::with_capacity(comp.layers.len());
     for (idx, l) in comp.layers.iter().enumerate() {
+        under.push(rebuilt.len());
         let worn = lumit_core::grade::groups::worn_at(doc, l, clocks.local_time(l, t));
         let dressed = worn.as_ref().unwrap_or(l);
         flat &= !(l.is_3d() || l.switches.collapse || l.is_adjustment());
@@ -94,12 +111,11 @@ pub(super) fn walk(
         // At the frame and at each moment an adjustment above builds this
         // layer again at, as that rebuild draws the layer's own moments too.
         let own: Vec<Moment> = if l.switches.visible && !l.audio_only {
-            std::iter::once(Moment::plain(t))
-                .chain(rebuilt.iter().copied())
-                .flat_map(|at| {
-                    lumit_core::fx::moments::own_moments_at(doc, comp, &clocks, l, &at, t)
-                })
-                .collect()
+            let at = std::iter::once(Moment::plain(t)).chain(rebuilt.iter().copied());
+            let hosted = graph_time::hosted(ctx, comp, &clocks, l, (at.clone(), t));
+            between.extend(hosted.between);
+            let own = |at| lumit_core::fx::moments::own_moments_at(doc, comp, &clocks, l, &at, t);
+            at.flat_map(own).chain(hosted.own).collect()
         } else {
             Vec::new()
         };
@@ -112,7 +128,7 @@ pub(super) fn walk(
                 // And the earlier frames an Echo that follows this layer's
                 // motion builds it again at.
                 .chain(if l.switches.visible && !l.audio_only {
-                    lumit_core::fx::follow::times(comp, &clocks, dressed, t, t)
+                    lumit_core::fx::follow::times(doc, comp, &clocks, dressed, t, t)
                 } else {
                     Vec::new()
                 })
@@ -143,6 +159,37 @@ pub(super) fn walk(
             );
         }
     }
+    // Posterize Time (docs/08 §3.25, FX-1): a layer covered by a live
+    // Posterize decodes its source at the held grid time, the decode twin of
+    // the held re-render the draw builder performs, and one only a held
+    // projection reads at the frame it holds. `sample_times[idx]` is the comp
+    // time for `comp.layers[idx]`, `t` for every layer in an ordinary comp.
+    let sampled = lumit_core::fx::temporal::posterize_sample_times(comp, &clocks, t);
+    let sample_times = sampled.iter().map(|s| s.time).collect();
+    let sample_times = lumit_core::model_material::with_held_frames(comp, sample_times, t);
+    // Accumulation motion blur (docs/08 §3.26): the sub-frame moments each
+    // layer's footage is wanted at by the adjustments above it, in comp
+    // frames. Empty everywhere in an ordinary comp.
+    let mut opened = lumit_core::fx::temporal::shutter::opened(doc, comp, &clocks, t);
+    for (idx, &at) in sample_times.iter().enumerate() {
+        if at != sampled[idx].time {
+            for open in &mut opened[idx] {
+                *open = Open::plain(comp, &clocks, &comp.layers[idx], at, open.offset);
+            }
+        }
+    }
+    let under: Vec<_> = under.iter().map(|&count| &rebuilt[..count]).collect();
+    let shown = (&sample_times[..], &opened[..], &under[..]);
+    let mut across = moments::read_across(doc, comp, &clocks, t, shown);
+    let held = (&sample_times[..], &opened[..]);
+    graph_time::under_adjustments(ctx, comp, &clocks, t, held, (&mut across, &mut between));
+    for (into, across) in layer_moments.iter_mut().zip(&across) {
+        into.extend(across);
+    }
+    let ctx = &PlanContext {
+        between: &between,
+        ..*ctx
+    };
     // A layer out of its span now may be in it at one of those moments: a
     // clone at a moment a stamp shows, or the next shot on the frame before a
     // cut, which is the neighbour a temporal effect above the two reads. It
@@ -154,19 +201,7 @@ pub(super) fn walk(
     };
     // Those moments on a layer's own clock, which is the clock a graph it
     // applies runs on.
-    let graph_moments = |idx: usize, l: &lumit_core::model::Layer| -> Vec<f64> {
-        layer_moments[idx]
-            .iter()
-            .map(|at| clocks.local_time_at(l, at))
-            .collect()
-    };
-    // Posterize Time (docs/08 §3.25, FX-1): a layer covered by a live
-    // Posterize decodes its source at the held grid time, the decode twin of
-    // the held re-render the draw builder performs, and one only a held
-    // projection reads at the frame it holds. `sample_times[idx]` is the comp
-    // time for `comp.layers[idx]`, `t` for every layer in an ordinary comp.
-    let sample_times = lumit_core::fx::temporal::posterize_sample_times(&comp.layers, t);
-    let sample_times = lumit_core::model_material::with_held_frames(comp, sample_times, t);
+    let hosts = graph_time::Hosts {comp,clocks:&clocks,t,stepped:&sample_times,opened:&opened,moments:&layer_moments};
     let inputs = inputs::collect(
         doc,
         comp,
@@ -178,7 +213,7 @@ pub(super) fn walk(
                 && !(any_solo && !l.switches.solo)
         },
         |idx, l| in_span(l) || moment_in_span(idx, l),
-        |idx, l, e, lt| nested_graph_jobs(ctx, e, lt, &graph_moments(idx, l), jobs, visited),
+        |idx, l, e, lt| hosts.on_layer(ctx,(idx,l),e,lt,jobs,visited),
     );
     // **And the same effect on a live group's header** (docs/impl/
     // group-effects.md §2): the header's stack runs on the members' composite,
@@ -189,14 +224,12 @@ pub(super) fn walk(
         .iter()
         .filter(|g| lumit_core::group::header_live(g))
     {
-        for e in &group.effects {
-            nested_graph_jobs(ctx, e, t, &[], jobs, visited);
-        }
+        hosts.on_group(ctx, group, jobs, visited);
     }
     // Accumulation motion blur (docs/08 §3.26): the sub-frame moments each
     // layer's footage is wanted at by the adjustments above it, in comp
     // frames. Empty everywhere in an ordinary comp.
-    let shutter_offsets = lumit_core::fx::temporal::accumulation_shutter_offsets(&comp.layers, t);
+    let filed = ctx.filed.unwrap_or(t);
     for (idx, layer) in comp.layers.iter().enumerate() {
         let input = &inputs[idx];
         if !input.decode {
@@ -205,6 +238,22 @@ pub(super) fn walk(
         let lt = clocks.local_time(layer, sample_times[idx]);
         let placement = input.picture;
         let layer = input.effective.as_deref().unwrap_or(layer);
+        let at = sample_times[idx];
+        let mut others = match at == t {
+            true => layer_moments[idx].clone(),
+            false => across[idx].clone(),
+        };
+        let above = (at != t && sampled[idx].hold == Some(Hold::Above)).then_some(at);
+        moments::under_adjustments(
+            &mut others,
+            (doc, comp, &clocks),
+            layer,
+            (above, &opened[idx]),
+            t,
+        );
+        if sampled[idx].hold == Some(Hold::Own) {
+            others.extend(moments::under_hold(doc, comp, &clocks, layer, t));
+        }
         let needs_host = crate::build::needs_host_pixels(layer);
         match lumit_core::sequence::placement::drawn_kind(layer, lt).as_ref() {
             // No footage source to decode (an adjustment layer processes
@@ -221,6 +270,7 @@ pub(super) fn walk(
             LayerKind::Sequence { clips } => {
                 let flow_neighbours =
                     lumit_core::fx::temporal::stack_flow_wants(&layer.effects, layer.switches.fx);
+                let measured = lumit_core::comp_graph::time::layer_measures_motion(doc, layer);
                 use lumit_core::retime::Interpolation;
                 use lumit_core::sequence::{Clip, ClipSource, Shown};
                 // The job for one clip at layer time `lt`, alone (a clip
@@ -254,7 +304,8 @@ pub(super) fn walk(
                     let sample_fps = flow.as_ref().and_then(|p| p.input_fps_at(lt));
                     // Flow decodes natively, and so does a layer whose stack
                     // measures motion, as a Footage layer's does.
-                    let target_width = if flow.is_some() || !flow_neighbours.is_empty() {
+                    let target_width = if flow.is_some() || !flow_neighbours.is_empty() || measured
+                    {
                         None
                     } else {
                         // Decode footage at shown size: the cache key asks the same in
@@ -342,31 +393,28 @@ pub(super) fn walk(
                 let lt_of = |tau: f64| clocks.local_time(layer, tau);
                 // The other moments it is drawn at: the shutter's, picked as Blend picks,
                 // and those a temporal effect above rebuilds it at, unless Posterize-held.
-                let shutter = shutter_offsets[idx].iter().map(|&off| {
-                    let at = lt_of(sample_times[idx] + off * comp_dt);
-                    (off, at, mixed)
-                });
-                let filed = |m: &Moment| {
+                let pick = |o: &Open| if o.held { whole } else { mixed };
+                let shutter = opened[idx].iter().map(|o| (o.offset, o.local, pick(o)));
+                let at_moment = |m: &Moment| {
                     let at = clocks.local_time_at(layer, m);
                     let pick = if moments::mixes(ctx.between, m) {
                         mixed
                     } else {
                         whole
                     };
-                    (moment_filed(m, t, comp_dt), at, pick)
+                    (moment_filed(m, filed, comp_dt), at, pick)
                 };
-                let rebuilt = layer_moments[idx].iter().filter(|_| sample_times[idx] == t);
-                let mut moments: Vec<_> = shutter.chain(rebuilt.map(filed)).collect();
+                let mut moments: Vec<_> = shutter.chain(others.iter().map(at_moment)).collect();
                 let shown = lumit_core::sequence::shown_at(clips, lt);
                 let seen = lumit_core::grade::groups::worn_at(doc, &comp.layers[idx], lt);
                 let seen = seen.as_ref().unwrap_or(&comp.layers[idx]);
                 let drawn = !seen.is_adjustment() && crate::overlap::drawn(doc, seen, shown);
                 let drawn_now = drawn && sample_times[idx] == t;
-                let own = crate::overlap::neighbours(doc, seen, t, comp_dt);
+                let own = crate::overlap::neighbours(doc, seen, &clocks, t, comp_dt);
                 let own = own.into_iter().filter(|_| drawn_now);
                 moments.extend(own.map(|(o, _)| {
-                    let at = lt_of(t + f64::from(o) * comp_dt);
-                    (f64::from(o), at, whole)
+                    let at = lt_of(f64::from(o));
+                    (clocks.filed_at(layer.id, t, o), at, whole)
                 }));
                 let apart = match shown {
                     Shown::Two {
@@ -374,13 +422,12 @@ pub(super) fn walk(
                     } if drawn_now => [Some(outgoing), Some(incoming)],
                     _ => [None, None],
                 };
-                let own_of =
-                    |clip: &Clip| crate::overlap::own_neighbours(doc, seen, clip, t, comp_dt);
+                let own_of = |clip: &Clip| {
+                    crate::overlap::own_neighbours(doc, seen, clip, &clocks, t, comp_dt)
+                };
                 let own_at = |clip: &Clip| {
                     let own = apart.into_iter().flatten().filter(|c| c.id == clip.id);
-                    let own = own
-                        .flat_map(own_of)
-                        .map(|(o, _)| lt_of(t + f64::from(o) * comp_dt));
+                    let own = own.flat_map(own_of).map(|(o, _)| lt_of(f64::from(o)));
                     own.collect::<Vec<f64>>()
                 };
                 let placements = |shown| match shown {
@@ -396,8 +443,10 @@ pub(super) fn walk(
                 for clip in placements(shown).into_iter().chain(at_moments).flatten() {
                     if !planned.contains(&clip.id) {
                         planned.push(clip.id);
-                        let times = (t, sample_times[idx], lt);
                         let at = [&times_at[..], &own_at(clip)].concat();
+                        let times = ((t, sample_times[idx], lt), &opened[idx][..]);
+                        let filed = ctx.filed.or((sample_times[idx] != t).then_some(t));
+                        let ctx = &PlanContext { filed, ..*ctx };
                         comp_clips::plan(ctx, comp, layer, clip, times, &at, jobs, visited);
                     }
                 }
@@ -405,7 +454,7 @@ pub(super) fn walk(
                 if let (Some(job), [Some(outgoing), Some(incoming)]) = (live.as_mut(), apart) {
                     let own = |job: &mut CompJob, clip: &Clip| {
                         for (o, _) in own_of(clip) {
-                            let at = lt_of(t + f64::from(o) * comp_dt);
+                            let at = lt_of(f64::from(o));
                             if let Some(n) = footage_job(clip, at, whole) {
                                 job.temporal.push((o, n.source_frame));
                             }
@@ -529,11 +578,9 @@ pub(super) fn walk(
                     let live = sample_times[idx] == t;
                     // On Flow between two frames, the frame before is built
                     // and the frame after is one more moment of it.
-                    let pair = live
-                        .then(|| {
-                            lumit_core::precomp_flow::pair(layer, nested, lt, comp.frame_rate.fps())
-                        })
-                        .flatten();
+                    let fps = comp.frame_rate.fps();
+                    let pair_at = |lt| lumit_core::precomp_flow::pair(layer, nested, lt, fps);
+                    let pair = (live && ctx.filed.is_none()).then(|| pair_at(lt)).flatten();
                     if let Some((a, _, _)) = pair {
                         st = a;
                     }
@@ -544,14 +591,15 @@ pub(super) fn walk(
                     // The other moments of the nested comp the builder asks
                     // for: the ones this layer is itself rebuilt at, and its
                     // own stack's neighbours. Each goes through the Retime
-                    // map the way `st` did. A Posterize-held layer keeps its
-                    // held footage.
+                    // map the way `st` did.
+                    let within = (comp, layer, nested);
+                    let others = (&others[..], &opened[idx][..]);
                     let (mut nested_moments, between) = if live {
-                        let others = (&layer_moments[idx][..], &shutter_offsets[idx][..]);
-                        let (within, now) = ((comp, layer, nested), (t, lt, st));
-                        moments::of_nested(ctx, within, &clocks, now, others, collapsed)
+                        moments::of_nested(ctx, within, &clocks, (t, lt, st), others, collapsed)
+                    } else if sampled[idx].hold == Some(Hold::Own) {
+                        moments::of_held_nested(ctx, within, &clocks, (t, lt, st), others)
                     } else {
-                        Default::default()
+                        moments::of_nested(ctx, within, &clocks, (at, lt, st), others, true)
                     };
                     nested_moments.extend(pair.map(|(_, b, _)| b));
                     let mut inner = PlanContext { ..*ctx };
@@ -579,9 +627,18 @@ pub(super) fn walk(
                         }
                     }
                     let chain: Vec<f32> = ctx.chain.iter().copied().chain(relative).collect();
+                    let frame_st = || {
+                        let lt = clocks.local_time(layer, filed);
+                        let at = lumit_core::model::nested_source_time(layer, nested, lt);
+                        pair_at(lt).map_or(at, |(a, _, _)| a)
+                    };
+                    let handed = graph_time::handed((comp, layer, nested), t);
+                    let handed = |at| handed(ctx, at);
                     let inner = PlanContext {
                         chain: &chain,
                         between: &between,
+                        inputs: Some(&handed),
+                        filed: (!live || ctx.filed.is_some()).then(frame_st),
                         ..inner
                     };
                     let start = jobs.len();
@@ -661,7 +718,7 @@ pub(super) fn walk(
                 if flat
                     && !input.referenced && placement.is_none()
                     && layer_moments[idx].is_empty()
-                    && shutter_offsets[idx].is_empty()
+                    && opened[idx].is_empty()
                     && sample_times[idx] == t
                     && outside_frame(comp, layer, lt, nat_w, nat_h)
                 {
@@ -695,7 +752,9 @@ pub(super) fn walk(
                 // a different measurement, not the same one smaller. Must match
                 // `Stamper::stamp`'s `native` exactly, or the frame's name lies
                 // about the width of the pixels in it.
-                let native = flow.is_some() || !flow_neighbours.is_empty();
+                let native = flow.is_some()
+                    || !flow_neighbours.is_empty()
+                    || lumit_core::comp_graph::time::layer_measures_motion(doc, layer);
                 let target_width = if native {
                     None
                 } else {
@@ -737,8 +796,7 @@ pub(super) fn walk(
                     .into_iter()
                     .filter(|&o| o != 0)
                     .map(|o| {
-                        let nlt = lt + f64::from(o) * comp_dt;
-                        let nst = layer.source_time_at(nlt);
+                        let nst = layer.source_time_at(lt + f64::from(o) * comp_dt);
                         let (nf, _) =
                             lumit_core::pixels::frame_pick(nst, fps, src_frames, false, None);
                         (o, nf)
@@ -757,37 +815,32 @@ pub(super) fn walk(
                 // its own settings: flow can tear on footage it cannot
                 // measure, and it runs only where the user switched it on.
                 // Empty for every layer no such adjustment covers.
-                let mut shutter: Vec<crate::decode::ShutterSample> = shutter_offsets[idx]
+                let mut shutter: Vec<crate::decode::ShutterSample> = opened[idx]
                     .iter()
-                    .map(|&off| {
-                        let slt = clocks.local_time(layer, sample_times[idx] + off * comp_dt);
-                        let sst = layer.source_time_at(slt);
+                    .map(|open| {
+                        let sst = layer.source_time_at(open.local);
+                        let mixed = !open.held;
                         let (source_frame, blend) =
-                            lumit_core::pixels::frame_pick(sst, fps, src_frames, true, sample_fps);
+                            lumit_core::pixels::frame_pick(sst, fps, src_frames, mixed, sample_fps);
                         crate::decode::ShutterSample {
-                            offset: off,
+                            offset: open.offset,
                             source_frame,
                             blend,
                         }
                     })
                     .collect();
-                // And the clip at each moment a temporal effect above builds
-                // it again at. A Posterize-held clip stays held.
-                let above = (sample_times[idx] == t)
-                    .then_some(&layer_moments[idx])
-                    .into_iter()
-                    .flatten()
-                    .map(|m| {
-                        let at = clocks.local_time_at(layer, m);
-                        let mixed = moments::mixes(ctx.between, m);
-                        (moment_filed(m, t, comp_dt), at, mixed)
-                    });
+                // And the clip at each moment it is built again at.
+                let above = others.iter().map(|m| {
+                    let at = clocks.local_time_at(layer, m);
+                    let mixed = moments::mixes(ctx.between, m);
+                    (moment_filed(m, filed, comp_dt), at, mixed)
+                });
                 puppet_reference::push_layer_moments(
                     &mut shutter,
                     layer,
                     above,
                     blend.is_none().then_some(source_frame),
-                    t,
+                    filed,
                     comp_dt,
                     (fps, sample_fps),
                     src_frames,
@@ -826,53 +879,4 @@ pub(super) fn walk(
             }
         }
     }
-}
-
-fn outside_frame(comp: &Composition, layer: &Layer, lt: f64, width: u32, height: u32) -> bool {
-    let tr = &layer.transform;
-    if layer.parent.is_some()
-        || layer.switches.motion_blur
-        || layer.blend != BlendMode::Normal
-        || !layer.effects.is_empty()
-        || !layer.styles.is_empty()
-        || !layer.graph.is_empty()
-        || layer.matte.is_some()
-        || !layer.masks.is_empty()
-        || !layer.paint.is_empty()
-        || layer.puppet.is_some()
-        || !tr.orient.is_off()
-        || [
-            &tr.position_x,
-            &tr.position_y,
-            &tr.anchor_x,
-            &tr.anchor_y,
-            &tr.scale_x,
-            &tr.scale_y,
-            &tr.rotation,
-            &tr.opacity,
-        ]
-        .iter()
-        .any(|p| matches!(p.animation, lumit_core::anim::Animation::Expression(_)))
-    {
-        return false;
-    }
-    let p = tr.placement_at(lt, true, &|v| v.value_at(lt));
-    let m = lumit_gpu::composite::place_matrix(
-        (p.position.0 as f32, p.position.1 as f32),
-        (p.anchor.0 as f32, p.anchor.1 as f32),
-        (p.scale.0 as f32, p.scale.1 as f32),
-        p.rotation_deg.2 as f32,
-        0.0,
-        0.0,
-        0.0,
-    );
-    let outside = |i: usize, side: u32| {
-        let x = m[0][i] * width as f32;
-        let y = m[1][i] * height as f32;
-        let origin = m[3][i];
-        let slack = 1.0 + 32.0 * f32::EPSILON * (origin.abs() + x.abs() + y.abs());
-        origin + x.max(0.0) + y.max(0.0) < -slack
-            || origin + x.min(0.0) + y.min(0.0) > side as f32 + slack
-    };
-    outside(0, comp.width) || outside(1, comp.height)
 }

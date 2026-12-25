@@ -220,6 +220,7 @@ class _RetimeRowState extends State<RetimeRow> {
                           onLive: (v) => _live(scalar, v, frame),
                           onStage: (v) => _stage(scalar, v, frame),
                           onStart: () => _plant(scalar, frame),
+                          onEnd: _dropDrag,
                           value: value,
                           // The same open range a transform axis gets: a
                           // source time before zero or past the end simply
@@ -245,7 +246,7 @@ class _RetimeRowState extends State<RetimeRow> {
                               _live(scalar, v.toDouble(), frame),
                           onChangeEnd: (v) => _commitAt(scalar, v, frame),
                           onStage: (v) => _stage(scalar, v, frame),
-                          onDragCancel: () => setState(() => _staged = null),
+                          onDragCancel: _dropDrag,
                         ))
                   // The clock face: which moment of the source is showing,
                   // written the way every other time in the editor is written.
@@ -278,7 +279,7 @@ class _RetimeRowState extends State<RetimeRow> {
                           scalar, _secondsOfFrame(f, fpsNum, fpsDen), frame),
                       onCommit: (f) => _commitAt(
                           scalar, _secondsOfFrame(f, fpsNum, fpsDen), frame),
-                      onDragCancel: () => setState(() => _staged = null),
+                      onDragCancel: _dropDrag,
                     ),
             ),
             SizedBox(width: widget.valueColumn.rightInset),
@@ -306,7 +307,13 @@ class _RetimeRowState extends State<RetimeRow> {
     if (scalar is! BridgeScalar_Keyframed) return null;
     final fps = Provider.of<LumitUiState>(context, listen: false).model.fps;
     if (fps <= 0) return null;
-    final speed = evaluateKeysSpeed(scalar.field0, frame / fps) * 100;
+    final keys = scalar.field0;
+    if (keys.isEmpty) return null;
+    final first = rationalSeconds(keys.first.time);
+    final at = frame / fps;
+    final speed =
+        evaluateKeysSpeed(keys, (at - first).abs() < 1e-6 ? first + 1e-6 : at) *
+            100;
     return (speed - 100).abs() < 0.05 ? null : speed;
   }
 
@@ -322,6 +329,11 @@ class _RetimeRowState extends State<RetimeRow> {
 
   static double _secondsOfFrame(int frame, int fpsNum, int fpsDen) =>
       fpsNum <= 0 ? 0 : frame * (fpsDen <= 0 ? 1 : fpsDen) / fpsNum;
+
+  void _dropDrag() {
+    rowValueDrag.value = null;
+    setState(() => _staged = null);
+  }
 
   void _commitAt(BridgeScalar scalar, num value, int frame) {
     rowValueDrag.value = null;

@@ -291,32 +291,8 @@ fn scan(
     entries.sort_by_key(|e| e.pts);
     entries.dedup_by_key(|e| e.pts);
 
-    // VFR detection: > 1% of deltas deviating > 1% from the median, or one hole.
-    let mut deltas: Vec<i64> = entries.windows(2).map(|w| w[1].pts - w[0].pts).collect();
-    deltas.sort_unstable();
-    let median_delta = deltas.get(deltas.len() / 2).copied().unwrap_or(0);
-    let vfr = if median_delta > 0 && !deltas.is_empty() {
-        let tolerance = (median_delta / 100).max(i64::from(median_delta > COARSE_TICKS));
-        let outliers = deltas
-            .iter()
-            .filter(|&&d| (d - median_delta).abs() > tolerance)
-            .count();
-        let longest = deltas.last().map_or(0, |d| i128::from(d - median_delta));
-        let hole = longest * i128::from(timebase.num) * 10 > i128::from(timebase.den);
-        hole || outliers * 100 > deltas.len()
-    } else {
-        false
-    };
-    // Everything above this table treats footage as one frame every 1/fps
-    // seconds, at the average rate the probe reports. A recording whose frames
-    // are not evenly spaced is made to be that here, once: frame n is the
-    // picture that was on screen n/fps seconds in. Read by count alone it
-    // drifts against its own sound wherever the recording ran fast or slow.
-    let entries = if vfr {
-        conformed(&entries, timebase, rate, median_delta).unwrap_or(entries)
-    } else {
-        entries
-    };
+    let (entries, vfr, median_delta) =
+        evenly(entries, (timebase.num, timebase.den), (rate.num, rate.den));
 
     Ok(FrameIndex {
         timebase_num: timebase.num,
@@ -374,19 +350,18 @@ fn packet_entries(
 /// ponytail: the rate is the file's average, so a stretch recorded faster than
 /// that loses frames. The upgrade is to conform to the recording's nominal
 /// rate, which the probe would have to report as the item's rate as well.
-#[cfg(not(target_arch = "wasm32"))]
 fn conformed(
     entries: &[IndexEntry],
-    timebase: ffi::AVRational,
-    rate: ffi::AVRational,
+    timebase: (i32, i32),
+    rate: (i32, i32),
     median_delta: i64,
 ) -> Option<Vec<IndexEntry>> {
     let (first, last) = (entries.first()?.pts, entries.last()?.pts);
-    if rate.num <= 0 || rate.den <= 0 || timebase.num <= 0 || timebase.den <= 0 {
+    if rate.0 <= 0 || rate.1 <= 0 || timebase.0 <= 0 || timebase.1 <= 0 {
         return None;
     }
-    let num = i128::from(rate.den) * i128::from(timebase.den);
-    let den = i128::from(rate.num) * i128::from(timebase.num);
+    let num = i128::from(rate.1) * i128::from(timebase.1);
+    let den = i128::from(rate.0) * i128::from(timebase.0);
     // The last frame is on screen for a frame's length of its own.
     let span = i128::from(last) - i128::from(first) + i128::from(median_delta.max(1));
     let count = usize::try_from(((span * den + num / 2) / num).max(1)).ok()?;
@@ -735,17 +710,14 @@ mod tests {
             keyframe: pts == 0,
         };
         let read: Vec<IndexEntry> = [0, 1, 2, 6, 7].into_iter().map(entry).collect();
-        let timebase = ffi::AVRational { num: 1, den: 30 };
-        let rate = ffi::AVRational { num: 30, den: 1 };
-        let laid = conformed(&read, timebase, rate, 1).expect("a usable rate");
-        let pts: Vec<i64> = laid.iter().map(|e| e.pts).collect();
-        assert_eq!(pts, [0, 1, 2, 2, 2, 2, 6, 7]);
-        let half = ffi::AVRational { num: 15, den: 1 };
-        let laid = conformed(&read, timebase, half, 1).expect("a usable rate");
-        let pts: Vec<i64> = laid.iter().map(|e| e.pts).collect();
-        assert_eq!(pts, [0, 2, 2, 6]);
-        let none = ffi::AVRational { num: 0, den: 1 };
-        assert!(conformed(&read, timebase, none, 1).is_none());
+        let laid = |rate| {
+            let (laid, vfr, median) = evenly(read.clone(), (1, 30), rate);
+            assert_eq!((vfr, median), (true, 1));
+            laid.iter().map(|e| e.pts).collect::<Vec<i64>>()
+        };
+        assert_eq!(laid((30, 1)), [0, 1, 2, 2, 2, 2, 6, 7]);
+        assert_eq!(laid((15, 1)), [0, 2, 2, 6]);
+        assert_eq!(laid((0, 1)), [0, 1, 2, 6, 7], "left as it was read");
     }
 
     #[test]
@@ -938,4 +910,34 @@ mod tests {
         let truncated = tests_support::truncated_copy(&file, dir.path(), 200);
         assert!(build_frame_index(&truncated).is_err());
     }
+}
+
+pub(crate) fn evenly(
+    entries: Vec<IndexEntry>,
+    timebase: (i32, i32),
+    rate: (i32, i32),
+) -> (Vec<IndexEntry>, bool, i64) {
+    // VFR detection: > 1% of deltas deviating > 1% from the median, or one hole.
+    let mut deltas: Vec<i64> = entries.windows(2).map(|w| w[1].pts - w[0].pts).collect();
+    deltas.sort_unstable();
+    let median_delta = deltas.get(deltas.len() / 2).copied().unwrap_or(0);
+    let vfr = if median_delta > 0 && !deltas.is_empty() {
+        let tolerance = (median_delta / 100).max(i64::from(median_delta > COARSE_TICKS));
+        let outliers = deltas
+            .iter()
+            .filter(|&&d| (d - median_delta).abs() > tolerance)
+            .count();
+        let longest = deltas.last().map_or(0, |d| i128::from(d - median_delta));
+        let hole = longest * i128::from(timebase.0) * 10 > i128::from(timebase.1);
+        hole || outliers * 100 > deltas.len()
+    } else {
+        false
+    };
+    // Everything above this table treats footage as one frame every 1/fps
+    // seconds, at the average rate the probe reports. A recording whose frames
+    // are not evenly spaced is made to be that here, once: frame n is the
+    // picture that was on screen n/fps seconds in. Read by count alone it
+    // drifts against its own sound wherever the recording ran fast or slow.
+    let laid = vfr.then(|| conformed(&entries, timebase, rate, median_delta));
+    (laid.flatten().unwrap_or(entries), vfr, median_delta)
 }

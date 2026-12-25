@@ -30,22 +30,11 @@ impl BridgeEffectInstance {
 /// else, in the library's order: what that effect's own menu can apply.
 #[frb(sync)]
 pub fn list_presets_for(name: String) -> Vec<BridgePresetInfo> {
-    let only = |path: &str| {
-        let text = std::fs::read_to_string(path).ok()?;
-        if !text.contains(name.as_str()) {
-            return Some(false);
-        }
-        let preset = lumit_core::preset::from_json(&text).ok()?;
-        let kind =
-            preset.wiring.is_none() && preset.effects.iter().all(|e| e.effect.match_name == name);
-        Some(
-            kind && (preset.effects.len() == 1
-                || lumit_core::fx::effects::particulate::systems::one_effect(&preset.effects)),
-        )
-    };
     crate::api::effect::list_presets()
         .into_iter()
-        .filter(|p| !p.keyed && only(&p.path) == Some(true))
+        .filter(|p| {
+            !p.keyed && crate::preset_facts::holds_one(std::path::Path::new(&p.path), &name)
+        })
         .collect()
 }
 
@@ -137,8 +126,13 @@ impl LayerReference {
             InstanceHome::Group(_) => lumit_core::time::Rational::ZERO,
             _ => self.item()?.start_offset.0,
         };
-        let at = self.composition()?.frame_rate;
-        at.time_of_frame(at_frame.max(0))
+        let comp = self.composition()?;
+        let at_frame = match home {
+            InstanceHome::Group(_) => at_frame,
+            _ => lumit_core::group::retime::shown_frame(&comp, self.layer_id, at_frame),
+        };
+        comp.frame_rate
+            .time_of_frame(at_frame.max(0))
             .and_then(|at| at.0.checked_sub(zero)?.checked_sub(start))
             .map_err(|_| BridgeError::InvalidTime)
     }
@@ -346,7 +340,7 @@ impl LayerReference {
         }
         let at_comp = comp
             .frame_rate
-            .time_of_frame(at_frame.unwrap_or_default().max(0))
+            .time_of_frame(lumit_core::group::retime::shown_frame(&comp, layer.id, at_frame.unwrap_or_default()).max(0))
             .map_err(|_| BridgeError::InvalidTime)?;
         let at_local = at_comp
             .delta(layer.start_offset)

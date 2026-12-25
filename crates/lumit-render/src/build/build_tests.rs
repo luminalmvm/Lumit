@@ -14,6 +14,7 @@ mod light_expressions;
 mod patch_prop;
 mod proximity;
 mod puppet_reference;
+mod text_points;
 
 // Regression: under auto res a footage layer decodes at a reduced size that
 // changes with viewport zoom. Its comp-space geometry must use the *native*

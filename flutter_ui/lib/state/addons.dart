@@ -438,14 +438,14 @@ class AddonService extends ChangeNotifier {
   /// this side's and nothing else ever looks in it, so a crash or a power cut
   /// in the middle of a fetch would otherwise leave a few hundred megabytes in
   /// the user's data folder for good. Never while something is in flight here,
-  /// nor for an hour after a write, as another Lumit may be fetching.
+  /// nor for a day after a write, as it is carried on from until then.
   void _sweepDownloads() {
     final root = _folder;
     if (root == null || busy) return;
     try {
       final folder = Directory('$root${Platform.pathSeparator}.downloads');
       if (!folder.existsSync()) return;
-      final recent = DateTime.now().subtract(const Duration(hours: 1));
+      final recent = DateTime.now().subtract(const Duration(days: 1));
       for (final left in folder.listSync().whereType<Directory>()) {
         final files = left.listSync();
         if (files.any((f) => f.statSync().modified.isAfter(recent))) continue;
@@ -643,41 +643,48 @@ class AddonService extends ChangeNotifier {
           return;
         }
         final file = File('${folder.path}$sep$i');
-        // A leftover from an abandoned attempt would otherwise be appended to.
-        if (file.existsSync()) file.deleteSync();
         files.add(file);
 
-        _stage = AddonStage.downloading;
-        notifyListeners();
-        await _download(
-          Uri.parse(url),
-          file,
-          onProgress: (received, total) {
-            final expected = whole > 0 ? whole : (total > 0 ? total : 0);
-            final fraction =
-                expected > 0 ? (behind + received) / expected : 0.0;
-            final was = (_fraction * 100).round();
-            _fraction = fraction.clamp(0.0, 1.0).toDouble();
-            // Once per whole per cent, not once per chunk: every listener
-            // rebuild costs far more than a chunk does, and no bar reads finer.
-            if ((_fraction * 100).round() != was) notifyListeners();
-          },
-          cancelled: () => _cancelRequested,
-        );
-        if (_cancelRequested) {
-          _discard(files);
-          _idle();
-          return;
-        }
+        final digest = download['sha256'] is String
+            ? download['sha256'] as String
+            : null;
+        if (digest == null) discardDownload(file);
+        var carryingOn = downloadStarted(file);
+        while (true) {
+          _stage = AddonStage.downloading;
+          notifyListeners();
+          await _download(
+            Uri.parse(url),
+            file,
+            onProgress: (received, total) {
+              final expected = whole > 0 ? whole : (total > 0 ? total : 0);
+              final fraction =
+                  expected > 0 ? (behind + received) / expected : 0.0;
+              final was = (_fraction * 100).round();
+              _fraction = fraction.clamp(0.0, 1.0).toDouble();
+              // Once per whole per cent, not once per chunk: every listener
+              // rebuild costs far more than a chunk does, and no bar reads finer.
+              if ((_fraction * 100).round() != was) notifyListeners();
+            },
+            cancelled: () => _cancelRequested,
+          );
+          if (_cancelRequested) {
+            _discard(files);
+            _idle();
+            return;
+          }
 
-        _stage = AddonStage.verifying;
-        notifyListeners();
-        final problem = await verifySha256(file,
-            sha256: download['sha256'] is String
-                ? download['sha256'] as String
-                : null,
-            size: _size(download));
-        if (problem != null) {
+          _stage = AddonStage.verifying;
+          notifyListeners();
+          final problem =
+              await verifySha256(file, sha256: digest, size: _size(download));
+          if (problem == null) break;
+          // What a power cut left may be spoilt, so it is fetched whole once.
+          if (carryingOn) {
+            carryingOn = false;
+            discardDownload(file);
+            continue;
+          }
           _discard(files);
           _fail(problem == verifyChecksum
               ? AddonFailure.checksum
@@ -686,8 +693,8 @@ class AddonService extends ChangeNotifier {
         }
         behind += _size(download);
       }
-    } catch (_) {
-      _discard(files);
+    } catch (e) {
+      if (_cancelRequested || e is FileSystemException) _discard(files);
       _fail(AddonFailure.network);
       return;
     }
@@ -745,16 +752,7 @@ class AddonService extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _discard(List<File> files) {
-    for (final file in files) {
-      try {
-        if (file.existsSync()) file.deleteSync();
-      } catch (_) {
-        // A file the system will not let go of is not worth failing an install
-        // that has already succeeded; it is in a scratch folder.
-      }
-    }
-  }
+  void _discard(List<File> files) => files.forEach(discardDownload);
 
   static int _size(Map<String, dynamic> download) =>
       download['size'] is num ? (download['size'] as num).toInt() : 0;

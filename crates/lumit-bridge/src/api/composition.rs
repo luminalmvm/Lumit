@@ -25,7 +25,7 @@ pub(crate) mod duplicate;
 mod graph;
 mod graph_edit;
 mod graph_preview;
-mod groups;
+pub mod groups;
 pub mod layer_edit;
 mod preview;
 mod ranges;

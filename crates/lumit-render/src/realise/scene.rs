@@ -281,13 +281,25 @@ pub(crate) fn placement(
     size: &dyn Fn(&Layer) -> Option<(f32, f32)>,
 ) -> Option<lumit_core::fx::points::Projection> {
     let owner = owner.filter(|o| o.switches.three_d && is_scene(e))?;
-    if stays::stays(owner, e) {
-        let still = crate::sim::colliders::place_mat(&stays::space(doc, comp, owner));
-        let r = still.transpose().to_cols_array_2d();
-        return Some(lumit_core::fx::points::Projection {
-            m: [r[0], r[1], r[2]],
-        });
-    }
+    let place = if stays::stays(owner, e) {
+        crate::sim::colliders::place_mat(&stays::space(doc, comp, owner))
+    } else {
+        place_now(doc, comp, owner, e, t_comp, size)
+    };
+    let r = place.transpose().to_cols_array_2d();
+    Some(lumit_core::fx::points::Projection {
+        m: [r[0], r[1], r[2]],
+    })
+}
+
+pub(crate) fn place_now(
+    doc: &Arc<Document>,
+    comp: &Composition,
+    owner: &Layer,
+    e: &EffectInstance,
+    t_comp: f64,
+    size: &dyn Fn(&Layer) -> Option<(f32, f32)>,
+) -> glam::Mat4 {
     let world = |l: &Layer| {
         let context = Arc::new(lumit_core::expression::ExpressionContext {
             document: doc.clone(),
@@ -302,7 +314,7 @@ pub(crate) fn placement(
     let emitter = emitter_layer(comp, e);
     // A model's surface is already in its own layer's pixels.
     let model = emitter.filter(|l| matches!(l.kind, lumit_core::model::LayerKind::Model { .. }));
-    let place = match emitter.zip(size(owner)).zip(emitter.and_then(size)) {
+    match emitter.zip(size(owner)).zip(emitter.and_then(size)) {
         Some(((src, (ow, oh)), (sw, sh))) if ow > 0.0 && oh > 0.0 => {
             world(src) * glam::Mat4::from_scale(glam::vec3(sw / ow, sh / oh, 1.0))
         }
@@ -314,11 +326,7 @@ pub(crate) fn placement(
             }
             None => world(owner),
         },
-    };
-    let r = place.transpose().to_cols_array_2d();
-    Some(lumit_core::fx::points::Projection {
-        m: [r[0], r[1], r[2]],
-    })
+    }
 }
 
 /// A Particulate in the scene, drawn through the frame's camera onto the whole

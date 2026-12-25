@@ -16,6 +16,13 @@ use std::{
 };
 
 impl super::DeviceShared {
+    fn free_device_memory(&self, gone: Vec<vk::DeviceMemory>) {
+        for memory in gone {
+            self.memory_allocations_counter.sub(1);
+            unsafe { self.raw.free_memory(memory, None) };
+        }
+    }
+
     /// Set the name of `object` to `name`.
     ///
     /// If `name` contains an interior null byte, then the name set will be truncated to that byte.
@@ -311,9 +318,31 @@ impl gpu_alloc::MemoryDevice<vk::DeviceMemory> for super::DeviceShared {
             info = info.push_next(&mut info_flags);
         }
 
-        match unsafe { self.raw.allocate_memory(&info, None) } {
+        let mut gone = Vec::new();
+        let kept = flags
+            .is_empty()
+            .then(|| self.kept_memory.lock().take(size, memory_type, &mut gone))
+            .flatten();
+        self.free_device_memory(gone);
+        if let Some(memory) = kept {
+            return Ok(memory);
+        }
+
+        let mut made = unsafe { self.raw.allocate_memory(&info, None) };
+        if made == Err(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY) {
+            let spare = self.kept_memory.lock().drain();
+            if !spare.is_empty() {
+                self.free_device_memory(spare);
+                made = unsafe { self.raw.allocate_memory(&info, None) };
+            }
+        }
+
+        match made {
             Ok(memory) => {
                 self.memory_allocations_counter.add(1);
+                if flags.is_empty() {
+                    self.kept_memory.lock().made(memory, size, memory_type);
+                }
                 Ok(memory)
             }
             Err(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY) => {
@@ -331,9 +360,14 @@ impl gpu_alloc::MemoryDevice<vk::DeviceMemory> for super::DeviceShared {
     }
 
     unsafe fn deallocate_memory(&self, memory: vk::DeviceMemory) {
-        self.memory_allocations_counter.sub(1);
-
-        unsafe { self.raw.free_memory(memory, None) };
+        let mut gone = Vec::new();
+        let mut kept_memory = self.kept_memory.lock();
+        if kept_memory.is_mapped(memory) {
+            unsafe { self.raw.unmap_memory(memory) };
+        }
+        kept_memory.give_back(memory, &mut gone);
+        drop(kept_memory);
+        self.free_device_memory(gone);
     }
 
     unsafe fn map_memory(
@@ -346,8 +380,11 @@ impl gpu_alloc::MemoryDevice<vk::DeviceMemory> for super::DeviceShared {
             self.raw
                 .map_memory(*memory, offset, size, vk::MemoryMapFlags::empty())
         } {
-            Ok(ptr) => Ok(ptr::NonNull::new(ptr.cast::<u8>())
-                .expect("Pointer to memory mapping must not be null")),
+            Ok(ptr) => {
+                self.kept_memory.lock().set_mapped(*memory, true);
+                Ok(ptr::NonNull::new(ptr.cast::<u8>())
+                    .expect("Pointer to memory mapping must not be null"))
+            }
             Err(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY) => {
                 Err(gpu_alloc::DeviceMapError::OutOfDeviceMemory)
             }
@@ -360,6 +397,7 @@ impl gpu_alloc::MemoryDevice<vk::DeviceMemory> for super::DeviceShared {
     }
 
     unsafe fn unmap_memory(&self, memory: &mut vk::DeviceMemory) {
+        self.kept_memory.lock().set_mapped(*memory, false);
         unsafe { self.raw.unmap_memory(*memory) };
     }
 
@@ -527,7 +565,48 @@ struct CompiledStage {
     temp_raw_module: Option<vk::ShaderModule>,
 }
 
+fn signed_remainders_divided(spv: &[u32]) -> Option<Vec<u32>> {
+    const SREM: u32 = (5 << 16) | 138;
+    const SDIV: u32 = (5 << 16) | 135;
+    const IMUL: u32 = (5 << 16) | 132;
+    const ISUB: u32 = (5 << 16) | 130;
+    if !spv.iter().skip(5).any(|&w| w == SREM) {
+        return None;
+    }
+    let mut out = spv.get(..5)?.to_vec();
+    let mut bound = out[3];
+    let mut at = 5;
+    while at < spv.len() {
+        let len = (spv[at] >> 16) as usize;
+        let words = spv.get(at..at + len.max(1))?;
+        if let [SREM, ty, id, a, b] = *words {
+            let (q, m) = (bound, bound + 1);
+            bound += 2;
+            out.extend([SDIV, ty, q, a, b, IMUL, ty, m, q, b, ISUB, ty, id, a, m]);
+        } else {
+            out.extend_from_slice(words);
+        }
+        at += len.max(1);
+    }
+    out[3] = bound;
+    Some(out)
+}
+
 impl super::Device {
+    #[cfg(windows)]
+    pub fn trim_unused_memory(&self) {
+        let mut gone = Vec::new();
+        self.shared
+            .kept_memory
+            .lock()
+            .expire(std::time::Instant::now(), &mut gone);
+        self.shared.free_device_memory(gone);
+        if self.shared.vendor_id == crate::auxil::db::nvidia::VENDOR {
+            // SAFETY: This allocator belongs to the same device. Cleanup releases only fully free regions.
+            unsafe { self.mem_allocator.lock().cleanup(&*self.shared) };
+        }
+    }
+
     pub(super) unsafe fn create_swapchain(
         &self,
         surface: &super::Surface,
@@ -792,11 +871,12 @@ impl super::Device {
     ///
     /// - Vulkan (with VK_KHR_external_memory_win32)
     /// - The `d3d11_shared_handle` must be valid and respecting `desc`
-    /// - `VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D11_TEXTURE_BIT` flag is used because we need to hold a reference to the handle
+    /// - `kind` must be `D3D11_TEXTURE` for an NT handle and `D3D11_TEXTURE_KMT` for a legacy one
     #[cfg(windows)]
     pub unsafe fn texture_from_d3d11_shared_handle(
         &self,
         d3d11_shared_handle: windows::Win32::Foundation::HANDLE,
+        kind: vk::ExternalMemoryHandleTypeFlags,
         desc: &crate::TextureDescriptor,
     ) -> Result<super::Texture, crate::DeviceError> {
         if !self
@@ -809,31 +889,46 @@ impl super::Device {
         }
 
         let mut external_memory_image_info = vk::ExternalMemoryImageCreateInfo::default()
-            .handle_types(vk::ExternalMemoryHandleTypeFlags::D3D11_TEXTURE);
+            .handle_types(kind);
 
         let image =
             self.create_image_without_memory(desc, Some(&mut external_memory_image_info))?;
 
         let mut import_memory_info = vk::ImportMemoryWin32HandleInfoKHR::default()
-            .handle_type(vk::ExternalMemoryHandleTypeFlags::D3D11_TEXTURE)
+            .handle_type(kind)
             .handle(d3d11_shared_handle.0 as _);
+        let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image.raw);
 
-        let mem_type_index = self
+        let imported = self
             .find_memory_type_index(
                 image.requirements.memory_type_bits,
                 vk::MemoryPropertyFlags::DEVICE_LOCAL,
             )
-            .ok_or(crate::DeviceError::ResourceCreationFailed)?;
-
-        let memory_allocate_info = vk::MemoryAllocateInfo::default()
-            .allocation_size(image.requirements.size)
-            .memory_type_index(mem_type_index as _)
-            .push_next(&mut import_memory_info);
-        let memory = unsafe { self.shared.raw.allocate_memory(&memory_allocate_info, None) }
-            .map_err(super::map_host_device_oom_err)?;
-
-        unsafe { self.shared.raw.bind_image_memory(image.raw, memory, 0) }
-            .map_err(super::map_host_device_oom_err)?;
+            .ok_or(crate::DeviceError::ResourceCreationFailed)
+            .and_then(|mem_type_index| {
+                let memory_allocate_info = vk::MemoryAllocateInfo::default()
+                    .allocation_size(image.requirements.size)
+                    .memory_type_index(mem_type_index as _)
+                    .push_next(&mut import_memory_info)
+                    .push_next(&mut dedicated);
+                unsafe { self.shared.raw.allocate_memory(&memory_allocate_info, None) }
+                    .map_err(super::map_host_device_oom_err)
+            })
+            .and_then(|memory| {
+                unsafe { self.shared.raw.bind_image_memory(image.raw, memory, 0) }
+                    .map_err(|err| {
+                        unsafe { self.shared.raw.free_memory(memory, None) };
+                        super::map_host_device_oom_err(err)
+                    })
+                    .map(|()| memory)
+            });
+        let memory = match imported {
+            Ok(memory) => memory,
+            Err(err) => {
+                unsafe { self.shared.raw.destroy_image(image.raw, None) };
+                return Err(err);
+            }
+        };
 
         if let Some(label) = desc.label {
             unsafe { self.shared.set_object_name(image.raw, label) };
@@ -860,6 +955,8 @@ impl super::Device {
     /// - Externally imported buffers can't be mapped by `wgpu`
     pub unsafe fn buffer_from_raw(vk_buffer: vk::Buffer) -> super::Buffer {
         super::Buffer {
+            #[cfg(windows)]
+            lifetime: None,
             raw: vk_buffer,
             block: None,
         }
@@ -869,9 +966,10 @@ impl super::Device {
         &self,
         spv: &[u32],
     ) -> Result<vk::ShaderModule, crate::DeviceError> {
+        let divided = signed_remainders_divided(spv);
         let vk_info = vk::ShaderModuleCreateInfo::default()
             .flags(vk::ShaderModuleCreateFlags::empty())
-            .code(spv);
+            .code(divided.as_deref().unwrap_or(spv));
 
         let raw = unsafe {
             profiling::scope!("vkCreateShaderModule");
@@ -1089,6 +1187,8 @@ impl crate::Device for super::Device {
         self.counters.buffers.add(1);
 
         Ok(super::Buffer {
+            #[cfg(windows)]
+            lifetime: None,
             raw,
             block: Some(Mutex::new(block)),
         })
@@ -1104,8 +1204,10 @@ impl crate::Device for super::Device {
         self.counters.buffers.sub(1);
     }
 
-    unsafe fn add_raw_buffer(&self, _buffer: &super::Buffer) {
-        self.counters.buffers.add(1);
+    unsafe fn add_raw_buffer(&self, buffer: &super::Buffer) {
+        if buffer.block.is_none() {
+            self.counters.buffers.add(1);
+        }
     }
 
     unsafe fn map_buffer(
@@ -1169,6 +1271,13 @@ impl crate::Device for super::Device {
         desc: &crate::TextureDescriptor,
     ) -> Result<super::Texture, crate::DeviceError> {
         let image = self.create_image_without_memory(desc, None)?;
+        let mut usage = gpu_alloc::UsageFlags::FAST_DEVICE_ACCESS;
+        if cfg!(windows)
+            && self.shared.vendor_id == crate::auxil::db::nvidia::VENDOR
+            && image.requirements.size >= 1 << 20
+        {
+            usage |= gpu_alloc::UsageFlags::TRANSIENT;
+        }
 
         let block = unsafe {
             self.mem_allocator.lock().alloc(
@@ -1176,7 +1285,7 @@ impl crate::Device for super::Device {
                 gpu_alloc::Request {
                     size: image.requirements.size,
                     align_mask: image.requirements.alignment - 1,
-                    usage: gpu_alloc::UsageFlags::FAST_DEVICE_ACCESS,
+                    usage,
                     memory_types: image.requirements.memory_type_bits & self.valid_ash_memory_types,
                 },
             )?
@@ -1378,12 +1487,15 @@ impl crate::Device for super::Device {
         self.counters.command_encoders.add(1);
 
         Ok(super::CommandEncoder {
+            #[cfg(windows)]
+            video_wait: 0,
             raw,
             device: Arc::clone(&self.shared),
             active: vk::CommandBuffer::null(),
             bind_point: vk::PipelineBindPoint::default(),
             temp: super::Temp::default(),
             free: Vec::new(),
+            stale: false,
             discarded: Vec::new(),
             rpass_debug_marker_active: false,
             end_of_pass_timer_query: None,
@@ -2237,13 +2349,7 @@ impl crate::Device for super::Device {
         self.counters.fences.add(1);
 
         Ok(if self.shared.private_caps.timeline_semaphores {
-            let mut sem_type_info =
-                vk::SemaphoreTypeCreateInfo::default().semaphore_type(vk::SemaphoreType::TIMELINE);
-            let vk_info = vk::SemaphoreCreateInfo::default().push_next(&mut sem_type_info);
-            let raw = unsafe { self.shared.raw.create_semaphore(&vk_info, None) }
-                .map_err(super::map_host_device_oom_err)?;
-
-            super::Fence::TimelineSemaphore(raw)
+            super::Fence::TimelineSemaphore(self.shared.new_timeline_semaphore()?)
         } else {
             super::Fence::FencePool {
                 last_completed: 0,
@@ -2585,6 +2691,13 @@ impl crate::Device for super::Device {
 }
 
 impl super::DeviceShared {
+    pub(super) fn new_timeline_semaphore(&self) -> Result<vk::Semaphore, crate::DeviceError> {
+        let mut kind =
+            vk::SemaphoreTypeCreateInfo::default().semaphore_type(vk::SemaphoreType::TIMELINE);
+        let info = vk::SemaphoreCreateInfo::default().push_next(&mut kind);
+        unsafe { self.raw.create_semaphore(&info, None) }.map_err(super::map_host_device_oom_err)
+    }
+
     pub(super) fn new_binary_semaphore(&self) -> Result<vk::Semaphore, crate::DeviceError> {
         unsafe {
             self.raw

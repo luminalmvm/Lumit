@@ -117,6 +117,15 @@ pub fn modified(path: &Path) -> io::Result<SystemTime> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+#[must_use]
+pub fn stamp(path: &Path) -> Option<(u64, Option<SystemTime>)> {
+    let file = std::fs::metadata(path)
+        .ok()
+        .filter(std::fs::Metadata::is_file)?;
+    Some((file.len(), file.modified().ok()))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub fn list(path: &Path) -> io::Result<Vec<(String, bool)>> {
     std::fs::read_dir(path)?
         .map(|entry| {
@@ -431,6 +440,14 @@ pub fn len(path: &Path) -> io::Result<u64> {
 pub fn modified(path: &Path) -> io::Result<SystemTime> {
     let when = store().files.get(&key(path)).map(|(_, when)| *when);
     when.ok_or_else(not_found)
+}
+
+#[cfg(target_arch = "wasm32")]
+#[must_use]
+pub fn stamp(path: &Path) -> Option<(u64, Option<SystemTime>)> {
+    let store = store();
+    let (bytes, when) = store.files.get(&key(path))?;
+    Some((bytes.len() as u64, Some(*when)))
 }
 
 #[cfg(target_arch = "wasm32")]

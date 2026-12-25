@@ -10,8 +10,12 @@ use crate::expression::ExpressionContext;
 use crate::model::{Composition, EffectInstance, EffectNamespace, EffectValue, Layer};
 use crate::time::Rational;
 
+mod alpha_range;
+mod flash;
+mod limits;
 mod point_generators;
 mod round_corners;
+mod slow_motion_blur;
 
 // These tests are about *parameter resolution*, not about expressions, so they
 // call the resolvers without an expression context and get the detached one.
@@ -211,7 +215,7 @@ fn scanlines_packed(
     );
     let p = Params::new(&bag);
     let (i, r) = effects::scanlines::Scanlines::derived_of(p);
-    effects::scanlines::Scanlines::read(p).packed(i, r)
+    effects::scanlines::Scanlines::read(p).packed(i, r, [1.0, 0.0])
 }
 
 /// What a Depth of field instance hands its kernel: the [`cpu::DofParams`] the
@@ -325,7 +329,13 @@ fn posterize_sample_times_snap_covered_layers_to_the_grid() {
         footage(vec![]),
         footage(vec![]),
     ];
-    let st = posterize_sample_times(&layers, 0.37);
+    let sampled = |layers: &[Layer]| -> Vec<f64> {
+        let mut comp = marker_rig((30, 1), Vec::new(), (0, 1)).0;
+        comp.layers = layers.to_vec();
+        let all = posterize_sample_times(&comp, &Default::default(), 0.37);
+        all.iter().map(|s| s.time).collect()
+    };
+    let st = sampled(&layers);
     // Every layer below the adjustment snaps to the 10 fps grid. The adjustment's
     // own sample time snaps too, but that is unused (it has no source to decode).
     assert!((st[0] - 0.3).abs() < 1e-9);
@@ -336,21 +346,57 @@ fn posterize_sample_times_snap_covered_layers_to_the_grid() {
     assert!((st[2] - 0.3).abs() < 1e-9);
 
     let on_footage = vec![footage(vec![post.clone()]), footage(vec![])];
-    let stf = posterize_sample_times(&on_footage, 0.37);
+    let stf = sampled(&on_footage);
     assert!((stf[0] - 0.3).abs() < 1e-9, "the posterised footage snaps");
     assert!(
         (stf[1] - 0.37).abs() < 1e-9,
         "a layer below a plain-layer Posterize stays live"
     );
 
-    let st = posterize_sample_times(&[footage(vec![]), footage(vec![])], 0.37);
+    let st = sampled(&[footage(vec![]), footage(vec![])]);
     assert!(st.iter().all(|&s| (s - 0.37).abs() < 1e-9));
+
+    let mut hidden = layer(LayerKind::Adjustment, vec![post.clone()]);
+    hidden.switches.visible = false;
+    let mut over = layer(LayerKind::Adjustment, vec![post.clone()]);
+    over.out_point = secs(1, 4);
+    let mut unwired = layer(LayerKind::Adjustment, vec![post.clone()]);
+    unwired.graph.out_unwired = true;
+    let both = vec![post.clone(), instantiate("accumulation_mb").unwrap()];
+    for off in [hidden, over, unwired, layer(LayerKind::Adjustment, both)] {
+        let st = sampled(&[off, footage(vec![])]);
+        assert!((st[1] - 0.37).abs() < 1e-9);
+    }
+    let mut alone = footage(vec![]);
+    alone.switches.solo = true;
+    let st = sampled(&[layer(LayerKind::Adjustment, vec![post.clone()]), alone]);
+    assert!((st[1] - 0.37).abs() < 1e-9);
+
+    let mut coarse = post.clone();
+    for p in coarse.params.iter_mut().filter(|p| p.id == "rate") {
+        p.value = EffectValue::Float(Property::fixed(5.0));
+    }
+    let mut ending = layer(LayerKind::Adjustment, vec![coarse]);
+    ending.out_point = secs(7, 20);
+    let grid = layer(LayerKind::Adjustment, vec![post]);
+    let st = sampled(&[grid, ending, footage(vec![])]);
+    assert!((st[2] - 0.2).abs() < 1e-9);
 }
 
 #[test]
 fn accumulation_shutter_offsets_cover_the_layers_beneath() {
     use crate::model::{LayerKind, Switches, TransformGroup};
     use crate::time::{CompTime, Rational};
+    let doc = crate::model::Document::new();
+    let opened = |l: &[Layer], t: f64| {
+        let mut comp = marker_rig((30, 1), Vec::new(), (0, 1)).0;
+        comp.layers = l.to_vec();
+        crate::fx::temporal::shutter::opened(&doc, &comp, &Default::default(), t)
+    };
+    let shutters = |l: &[Layer], t: f64| -> Vec<Vec<f64>> {
+        let offsets = |o: &Vec<_>| o.iter().map(|o: &shutter::Open| o.offset).collect();
+        opened(l, t).iter().map(offsets).collect()
+    };
     let secs = |n: i64, d: i64| CompTime(Rational::new(n, d).unwrap());
     let layer = |kind: LayerKind, effects: Vec<EffectInstance>| Layer {
         graph: Default::default(),
@@ -418,7 +464,7 @@ fn accumulation_shutter_offsets_cover_the_layers_beneath() {
         footage(),
         footage(),
     ];
-    let got = accumulation_shutter_offsets(&layers, 0.5);
+    let got = shutters(&layers, 0.5);
     assert!(got[0].is_empty(), "a layer above is not covered");
     assert!(got[1].is_empty(), "the adjustment does not cover itself");
     assert_eq!(got[2], offsets_of(4.0));
@@ -430,7 +476,7 @@ fn accumulation_shutter_offsets_cover_the_layers_beneath() {
         layer(LayerKind::Adjustment, vec![mb(2.0)]),
         footage(),
     ];
-    let got = accumulation_shutter_offsets(&layers, 0.5);
+    let got = shutters(&layers, 0.5);
     assert_eq!(got[1], offsets_of(4.0));
     let mut union = offsets_of(4.0);
     union.extend(offsets_of(2.0));
@@ -449,10 +495,10 @@ fn accumulation_shutter_offsets_cover_the_layers_beneath() {
     let mut bypassed = layer(LayerKind::Adjustment, vec![mb(4.0)]);
     bypassed.switches.fx = false;
     for off in [hidden, early, bypassed] {
-        let got = accumulation_shutter_offsets(&[off, footage()], 0.5);
+        let got = shutters(&[off, footage()], 0.5);
         assert!(got[1].is_empty());
     }
-    let got = accumulation_shutter_offsets(
+    let got = shutters(
         &[
             layer(
                 LayerKind::Solid {
@@ -610,51 +656,8 @@ fn dof_near_far_override_and_fall_back_to_the_aperture_master() {
     );
 }
 
-/// The times **one box** asks its input at (node-graph-comp.md §5.2), one
-/// family at a time. `dt` is half a second here, so a frame offset and a
-/// second are never the same number by accident.
 #[test]
-fn input_times_are_the_boxs_own_time_and_the_frames_it_reads() {
-    let dt = 0.5;
-    let times = |match_name: &str| input_times(&instantiate(match_name).unwrap(), 4.0, dt);
-
-    assert_eq!(times("blur"), vec![4.0]);
-
-    let echo = times("echo");
-    assert_eq!(echo[0], 4.0);
-    assert_eq!(echo.len(), 17, "the frame itself and sixteen behind it");
-    assert_eq!(echo[1], 3.5);
-    assert_eq!(echo[16], 4.0 - 16.0 * dt);
-
-    assert_eq!(times("motion_blur"), vec![4.0, 4.5]);
-    assert_eq!(times("datamosh"), vec![4.0, 3.5]);
-
-    // Posterize time holds: the grid time alone, and no second entry, because
-    // what it shows is that frame and not a blend of two.
-    let mut post = instantiate("posterize_time").unwrap();
-    set_float(&mut post, "rate", 2.0);
-    assert_eq!(input_times(&post, 4.3, dt), vec![4.0]);
-
-    let acc = instantiate("accumulation_mb").unwrap();
-    let want = crate::fx::temporal::stack_accumulation_mb(std::slice::from_ref(&acc), true, 4.0)
-        .expect("the effect resolves")
-        .sample_offsets();
-    let got = input_times(&acc, 4.0, dt);
-    assert_eq!(got.len(), want.len() + 1);
-    assert_eq!(got[0], 4.0);
-    assert_eq!(got[1], 4.0 + want[0] * dt);
-
-    let mut shift = instantiate("time_offset").unwrap();
-    set_float(&mut shift, "offset", -1.25);
-    assert_eq!(input_times(&shift, 4.0, dt), vec![2.75]);
-
-    let mut off = instantiate("echo").unwrap();
-    off.enabled = false;
-    assert_eq!(input_times(&off, 4.0, dt), vec![4.0]);
-}
-
-#[test]
-fn a_node_graph_effects_demands_join_the_layers_window() {
+fn a_node_graph_effect_asks_for_its_layer_at_other_times() {
     use crate::comp_graph::{CompGraph, GraphEdge, GraphInput, GraphNode, InputKind};
     use crate::graph::{INPUT_PORT, OUTPUT_PORT};
     use crate::model::{Document, ProjectItem};
@@ -709,16 +712,27 @@ fn a_node_graph_effects_demands_join_the_layers_window() {
     crate::fx::effects::node_graph::bind(&mut inst, graph_comp_id, &graph);
     layer.effects = vec![inst];
 
-    let dt = 0.04;
-    let window = layer_temporal_window(&doc, &layer, 1.0, dt);
-    assert_eq!(
-        window,
-        (-16..=0).collect::<Vec<i32>>(),
-        "the graph's Echo reads the layer's own sixteen frames back"
-    );
+    let clocks = crate::group::retime::GroupClocks::new(&comp);
+    let docs = crate::comp_graph::demands::Docs {
+        doc: &doc,
+        shared: None,
+    };
+    let asked = |layer: &Layer| {
+        let now = crate::group::retime::Moment::plain(1.0);
+        crate::comp_graph::demands::host_moments(docs, &comp, &clocks, layer, &now, 1.0)
+    };
+    let mut times: Vec<f64> = asked(&layer).iter().map(|m| m.moment.time).collect();
+    times.sort_by(f64::total_cmp);
+    let dt = 1.0 / comp.frame_rate.fps();
+    let one = [instantiate("echo").unwrap()];
+    let stack = crate::fx::follow::neighbour_times(&one, 1.0, 1.0, dt);
+    let mut want: Vec<f64> = stack.iter().map(|n| n.1).collect();
+    want.sort_by(f64::total_cmp);
+    assert_eq!(times, want, "one for each echo the Echo in the graph shows");
+    assert!(crate::fx::follow::stack_split(&doc, &layer.effects).is_some());
 
     layer.effects = vec![instantiate("blur").unwrap()];
-    assert_eq!(layer_temporal_window(&doc, &layer, 1.0, dt), vec![0]);
+    assert!(asked(&layer).is_empty());
 }
 
 #[test]
@@ -913,7 +927,7 @@ fn cpu_echo_blend_modes_combine_a_single_tap() {
 
     assert_eq!(run(0), vec![0.5, 0.5, 0.5, 1.0]);
     assert_eq!(run(1), vec![0.25, 0.25, 0.25, 1.0]);
-    assert_eq!(run(2), vec![0.75, 0.75, 0.75, 2.0]);
+    assert_eq!(run(2), vec![0.75, 0.75, 0.75, 1.0]);
     assert_eq!(run(3), vec![0.625, 0.625, 0.625, 1.0]);
     assert_eq!(run(4), vec![0.125, 0.125, 0.125, 1.0]);
     assert_eq!(run(5), vec![0.25, 0.25, 0.25, 1.0]);
@@ -924,6 +938,9 @@ fn cpu_echo_blend_modes_combine_a_single_tap() {
     assert_eq!(run(11), vec![0.5, 0.5, 0.5, 0.0]);
     assert_eq!(run(12), vec![0.25, 0.25, 0.25, 0.0]);
     assert_eq!(run(13), vec![2.0, 2.0, 2.0, 1.0]);
+    weights[0] = 0.5;
+    let faded = cpu::echo(&current, &[(-1, &neighbour)], weights, 13, 1.0);
+    assert_eq!(faded, vec![4.0, 4.0, 4.0, 1.0]);
 }
 
 #[test]
@@ -3107,6 +3124,54 @@ fn a_lens_file_is_coated_like_the_library_lens_it_names() {
     }
 }
 
+#[test]
+fn a_copy_of_a_library_lens_opens_as_wide_as_the_lens() {
+    use crate::fx::lens_flare::{bake::*, coating::*, params::*};
+    for lens in [6, 8] {
+        let picked = LensFlareParams {
+            lens,
+            ..default_flare_params()
+        };
+        let own = bake_glass(&picked, None);
+        let copy = bake_glass(&default_flare_params(), Some(lens_entry(lens).text));
+        let name = lens_entry(lens).name;
+        let ratio = copy.native_fstop / own.native_fstop;
+        assert!((0.9..1.12).contains(&ratio), "{name} reads {ratio} as slow");
+        let open = own.focal_mm / (2.0 * own.native_fstop);
+        assert!(own.front_semi_ap > 0.9 * open, "{name}'s front is small");
+        assert!(!own.pairs.is_empty(), "{name} has no ghosts");
+        assert_eq!(own.pairs.len(), copy.pairs.len(), "{name}");
+    }
+}
+
+#[test]
+fn a_starburst_keeps_its_shape_where_the_lens_stops_covering_the_frame() {
+    use crate::fx::lens_flare::{bake::*, params::*};
+    let texels = (APERTURE_RES * APERTURE_RES) as usize;
+    for (lens, holds) in [(16, true), (8, false)] {
+        let baked = bake_glass(
+            &LensFlareParams {
+                lens,
+                ..default_flare_params()
+            },
+            None,
+        );
+        let slices: Vec<&[f32]> = baked.vignette.chunks(texels).collect();
+        let open: Vec<f32> = slices.iter().map(|s| s.iter().sum()).collect();
+        assert_eq!(open.len(), STARBURST_FIELDS);
+        assert!(
+            open.iter().all(|&o| o >= 0.35 * open[0]),
+            "lens {lens} narrows to a sliver: {open:?}"
+        );
+        assert!(
+            open.windows(2).all(|w| w[1] <= w[0] * 1.001),
+            "lens {lens} opens again towards the corner: {open:?}"
+        );
+        let last = STARBURST_FIELDS - 1;
+        assert_eq!(slices[last] == slices[last - 1], holds, "lens {lens}");
+    }
+}
+
 /// **The auto-exposure gain belongs to the lens, not to the iris**:
 /// the probe is shot at the prescription's native stop, so two working
 /// f-stops on one lens close the loop to bit-identically the same gain — and
@@ -4634,6 +4699,43 @@ fn lens_flare_a_ghost_in_focus_is_a_picture_of_its_light() {
     }
 }
 
+#[test]
+fn lens_flare_fades_in_as_two_dim_things_cross() {
+    use crate::fx::lens_flare::detect::*;
+    let (w, h) = (320u32, 192u32);
+    let strength = |gap: f32, level: f32, fade: f32| {
+        let mut m = vec![0.0f32; (w * h * 4) as usize];
+        for (i, px) in m.chunks_exact_mut(4).enumerate() {
+            let (x, y) = ((i as u32 % w) as f32 + 0.5, (i as u32 / w) as f32 + 0.5);
+            for side in [-0.5, 0.5] {
+                let edge = 40.5 - (x - 160.0 - side * gap).hypot(y - 96.0);
+                px.iter_mut()
+                    .take(3)
+                    .for_each(|v| *v += level * edge.clamp(0.0, 1.0));
+            }
+        }
+        let found = detect_lights(&m, w, h, 1.0, fade, true, [1.0; 3], false, 1.0);
+        found.iter().map(|l| l.rgb[1]).sum::<f32>()
+    };
+    let fade = threshold_fade(1.0, 0.25);
+    let clear = strength(0.0, 2.0, fade);
+    assert!((clear / strength(0.0, 2.0, 0.25) - 1.0).abs() < 0.02);
+    for step in 0..=10 {
+        let crossing = strength(80.0 - 8.0 * step as f32, 0.6, fade);
+        assert!(
+            crossing < 0.04 * clear,
+            "{crossing} against {clear} at {step}"
+        );
+    }
+
+    assert_eq!(threshold_fade(1.0, 0.0), 0.0);
+    assert_eq!(threshold_fade(3.0, 0.25), 3.0);
+    for threshold in [0.0, 0.3, 0.5, 0.7] {
+        assert!((threshold_fade(threshold, 0.25) - 0.25).abs() < 0.003);
+    }
+    assert!(threshold_gate(1.0, 0.8, threshold_fade(0.8, 0.25)) > 0.8);
+}
+
 /// A light found in a picture is as bright wherever it sits on the detection
 /// tiles, and a half-size preview finds it as bright as full size does.
 #[test]
@@ -5105,141 +5207,69 @@ fn a_legacy_dof_resolves_to_the_neutral_aperture() {
     );
 }
 
-// **The fold's load-bearing promise**: at the shipped defaults the
-// gather computes exactly the box-weighted disc average this effect computed
-// before it grew an aperture, a tonal mean or a weighting — to the bit, not to a
-// tolerance.
-//
-// That is the whole licence for folding the Bokeh control surface *into* Depth
-// of field rather than shipping it beside it as a second effect, so it is pinned
-// on the arithmetic rather than asserted in a comment. The reference below is
-// the historical kernel written out longhand; both sides are f32, so the
-// comparison is exact equality and not a ULP bound. Any drift in the branches
-// that skip the weighting, the split or the polygon test fails here.
+// Each tap counts by how much of its pixel the aperture covers, so discs have
+// smooth edges and the blur grows from nothing. One lit pixel draws the
+// aperture, which is held against the same shape cut into 16 by 16 parts.
 #[test]
-fn the_default_aperture_is_the_historical_disc_bit_for_bit() {
-    let (w, h) = (24u32, 18u32);
-    let (wi, hi) = (w as i32, h as i32);
-    let n = (w * h) as usize;
-
-    let mut img = vec![0.0f32; n * 4];
-    let mut depth = vec![0.0f32; n * 4];
-    for y in 0..hi {
-        for x in 0..wi {
-            let i = (y * wi + x) as usize;
-            let t = (x as f32 * 0.37 + y as f32 * 0.11).sin() * 0.5 + 0.5;
-            img[i * 4] = t * 3.0;
-            img[i * 4 + 1] = 1.0 - t;
-            img[i * 4 + 2] = t * t;
-            img[i * 4 + 3] = 1.0;
-            depth[i * 4] = x as f32 / (wi - 1) as f32;
-            depth[i * 4 + 3] = 1.0;
-        }
-    }
-
-    let (focus, range, near, far, mix) = (0.5f32, 0.1f32, 6.0f32, 6.0f32, 1.0f32);
-    let (blade_normals, apothem2) = crate::fx::maths::aperture_blades(6, 0.0);
-    let p = cpu::DofParams {
-        focus,
-        range,
-        near_aperture: near,
-        far_aperture: far,
-        blade_normals,
-        blade_count: 6,
-        apothem2,
-        roundness: 1.0,
-        rim: 0.0,
-        aspect_scale: [1.0, 1.0],
-        threshold: 1.0,
-        bokeh_power: 1.0,
-        repeat_edge: true,
-        // Red explicitly: this test pins the GATHER, and the depth below is
-        // written to red alone. Which channel is read by default is a different
-        // question, asked in `dof_declares_the_folded_aperture_surface`.
-        depth_channel: 2,
-        depth_invert: false,
-        use_focus_point: false,
-        focus_point: [0.0, 0.0],
-        gamma: 1.0,
-        remove_edge_leak: 0.0,
-        detect_edge_threshold: 0.1,
-        display: 0,
-        mix,
+fn depth_of_field_draws_the_true_shape_of_the_aperture() {
+    const PARTS: i32 = 16;
+    let (w, h) = (21u32, 21u32);
+    let mut img = vec![0.0f32; (w * h * 4) as usize];
+    let mid = ((10 * w + 10) * 4) as usize;
+    img[mid..mid + 4].fill(1.0);
+    let draw = |p: &cpu::DofParams| {
+        let mut out = img.clone();
+        cpu::dof(&mut out, None, w, h, p);
+        out
     };
-    let mut got = img.clone();
-    cpu::dof(&mut got, Some(&depth), w, h, &p);
-
-    let mut want = img.clone();
-    for y in 0..hi {
-        for x in 0..wi {
-            let pi = (y * wi + x) as usize;
-            let d = depth[pi * 4];
-            let dist = (d - focus).abs();
-            let denom = (1.0f32 - range).max(1e-4);
-            let e = ((dist - range) / denom).clamp(0.0, 1.0);
-            let s = e * e * (3.0 - 2.0 * e);
-            let ap = if d < focus { near } else { far };
-            let coc = ap * s;
-            let coc2 = coc * coc;
-            let ri = coc.ceil() as i32;
-            let mut acc = [0.0f32; 4];
-            let mut wsum = 0.0f32;
-            for dy in -ri..=ri {
-                for dx in -ri..=ri {
-                    let r2 = (dx * dx + dy * dy) as f32;
-                    if r2 <= coc2 {
-                        let sx = (x + dx).clamp(0, wi - 1);
-                        let sy = (y + dy).clamp(0, hi - 1);
-                        let si = ((sy * wi + sx) * 4) as usize;
-                        for c in 0..4 {
-                            acc[c] += img[si + c];
-                        }
-                        wsum += 1.0;
-                    }
-                }
-            }
-            for c in 0..4 {
-                let v = acc[c] / wsum;
-                want[pi * 4 + c] = img[pi * 4 + c] * (1.0 - mix) + v * mix;
+    let (blade_normals, apothem2) = aperture_blades(6, 10.0);
+    let shaped = |coc: f32, roundness: f32, aspect_scale: [f32; 2]| cpu::DofParams {
+        blade_normals,
+        apothem2,
+        roundness,
+        aspect_scale,
+        repeat_edge: false,
+        ..neutral_dof(coc, coc, [0.0; 2])
+    };
+    let shapes = [
+        ("circle", 1.0, [1.0, 1.0], 0.15),
+        ("hexagon", 0.0, [1.0, 1.0], 0.15),
+        ("rounded hexagon", 0.5, [1.0, 1.0], 0.15),
+        ("squeezed circle", 1.0, [1.0, 1.7], 0.15),
+        ("star", -1.0, [1.0, 1.0], 0.7),
+    ];
+    for (name, roundness, squeeze, close) in shapes {
+        for coc in [0.7f32, 1.0, 2.4, 5.5, 9.0] {
+            let p = shaped(coc, roundness, squeeze);
+            let got = draw(&p);
+            let cover = |x: i32, y: i32| {
+                let at = |i: i32| (i as f32 + 0.5) / PARTS as f32 - 0.5;
+                let inside = (0..PARTS * PARTS).filter(|&i| {
+                    let (dx, dy) = (x as f32 + at(i % PARTS), y as f32 + at(i / PARTS));
+                    cpu::dof_tap_inside(-dx, -dy, coc * coc, &p)
+                });
+                inside.count() as f32 / (PARTS * PARTS) as f32
+            };
+            let inside: Vec<f32> = (0..441).map(|i| cover(i % 21 - 10, i / 21 - 10)).collect();
+            let area: f32 = inside.iter().sum();
+            for (i, want) in inside.iter().enumerate() {
+                let got = got[i * 4] * area;
+                assert!(
+                    (got - want).abs() < close,
+                    "{name} {coc} px, pixel {i}: {got} of it counted, {want} of it inside"
+                );
             }
         }
-    }
-
-    assert_eq!(
-        got, want,
-        "the shipped defaults must reproduce the historical disc bit for bit"
-    );
-
-    // And each control on its own really does change the picture, so the
-    // equality above is a property of the neutrals rather than of a gather that
-    // ignores them.
-    for changed in [
-        cpu::DofParams {
-            roundness: 0.0,
-            ..p
-        },
-        cpu::DofParams { rim: 0.7, ..p },
-        cpu::DofParams {
-            threshold: 0.5,
-            bokeh_power: 4.0,
-            ..p
-        },
-        cpu::DofParams {
-            aspect_scale: [1.0, 2.0],
-            roundness: 0.0,
-            ..p
-        },
-    ] {
-        let mut other = img.clone();
-        cpu::dof(&mut other, Some(&depth), w, h, &changed);
-        assert_ne!(other, want, "a shaped aperture must change the picture");
-    }
-}
-
-fn set_float(e: &mut EffectInstance, id: &str, v: f64) {
-    for p in &mut e.params {
-        if p.id == id {
-            p.value = EffectValue::Float(Property::fixed(v));
+        let steps: Vec<f32> = (0..=30)
+            .map(|i| draw(&shaped(i as f32 * 0.05, roundness, squeeze))[mid])
+            .collect();
+        assert_eq!(steps[0], 1.0, "{name}: no blur at all");
+        for (i, pair) in steps.windows(2).enumerate() {
+            assert!(
+                (pair[0] - pair[1]).abs() < 0.2,
+                "{name}: the blur jumps from {pair:?} by {} px",
+                (i + 1) as f32 * 0.05
+            );
         }
     }
 }
@@ -5735,7 +5765,7 @@ fn a_derived_roll_moves_with_the_raster() {
     let packed = |ops: &ResolvedStack| {
         let p = ops.get(0).expect("the scanlines op").params;
         let (i, r) = effects::scanlines::Scanlines::derived_of(p);
-        effects::scanlines::Scanlines::read(p).packed(i, r)
+        effects::scanlines::Scanlines::read(p).packed(i, r, [1.0, 0.0])
     };
 
     let mut ops = resolve(1.0);
@@ -6121,6 +6151,7 @@ fn every_parameter_declares_a_unit() {
             ("crop", "feather"),
             ("crop", "radius"),
             ("cinematic_bars", "feather"),
+            ("glow", "edge_width"),
             ("glow", "radius"),
             ("lens_scatter", "glow_size"),
             ("lens_scatter", "filter_size"),
@@ -6152,6 +6183,9 @@ fn every_parameter_declares_a_unit() {
             ("offset", "shift_y"),
             ("mirror", "centre_x"),
             ("mirror", "centre_y"),
+            ("mirror", "fade"),
+            ("kaleidoscope", "centre_x"),
+            ("kaleidoscope", "centre_y"),
             ("lens_distort", "centre_x"),
             ("lens_distort", "centre_y"),
             ("corner_pin", "upper_left_x"),
@@ -7101,6 +7135,7 @@ fn every_effect_carries_a_matte_row() {
         // **Remove background**: the Roto brush's answer.
         //
         // **Scene pass** is a reading, as Depth is, and **Part matte** a coverage.
+        // **Posterize time** and **Extract channels** have no amount.
         //
         // **Stabilise** moves the whole frame by the shot's measured motion. A
         // strength per pixel would tear the picture between where it was and
@@ -7121,7 +7156,12 @@ fn every_effect_carries_a_matte_row() {
         if takes_layer
             || matches!(
                 s.match_name,
-                "matte_key" | "roto_brush" | "depth" | "remove_background"
+                "matte_key"
+                    | "roto_brush"
+                    | "depth"
+                    | "remove_background"
+                    | "posterize_time"
+                    | "extract_channels"
             )
         {
             assert_eq!(
@@ -7173,8 +7213,7 @@ fn every_effect_carries_a_matte_row() {
         // Echo's Decay, both motion blurs' Shutter angle, and every
         // wipe's Completion — the Iris wipe scaling its radius instead, having
         // no Completion to scale (§3.71: the radius IS the transition).
-        // Posterize time keeps the dissolve, holding a time rather than drawing
-        // an amount, and so do Transform and Broadcast safe, because scaling
+        // Transform and Broadcast safe keep the dissolve, because scaling
         // their amount IS that dissolve.
         let claims = matches!(
             s.match_name,
@@ -10822,5 +10861,5 @@ fn a_lens_file_as_small_as_a_phones_bakes_a_flare() {
     let phone = "name: phone\nfocal_length: 4.1\n\nsurfaces:\n\
         2.1 0.6 1.54 56 0.8 0\nstop 0.2 1.0 0 0.7 0\n-2.1 3.0 1.0 0 0.8 0\n";
     let baked = crate::fx::lens_flare::bake::bake_with(&default_flare_params(), Some(phone), None);
-    assert_eq!((baked.focal_mm, baked.pupil_mm), (4.1, 0.8));
+    assert_eq!((baked.focal_mm, baked.pupil_mm), (4.1, 0.4));
 }

@@ -466,7 +466,10 @@ class EffectCommands {
     final copies = !style && !inputs && !material;
     final effectInfo = inputs
         ? null
-        : listEffects().where((e) => e.name == info.name).firstOrNull;
+        : effectSchema
+            .effectsFor(info.name)
+            .where((e) => e.name == info.name)
+            .firstOrNull;
     final manual = effectInfo == null
         ? null
         : effectManualUrl(
@@ -524,12 +527,10 @@ class EffectCommands {
                 if (onStartRename case final start?)
                   row('rename', l10n.rename, start,
                       action: 'effect.rename',
-                      ticked: inputs ? null : false,
                       enabled: !locked),
                 if (!material)
                   row('reset', l10n.reset, () => reset(context),
-                      enabled: !resting && !locked,
-                      ticked: inputs ? null : false),
+                      enabled: !resting && !locked),
                 if (onOff != null)
                   row(
                       'control',
@@ -544,9 +545,9 @@ class EffectCommands {
                 if (copies) ...[
                   row('cut', l10n.menuCut, () {
                     if (_copy(context)) remove(context, here: true);
-                  }, action: 'edit.cut', ticked: false, enabled: !locked),
+                  }, action: 'edit.cut', enabled: !locked),
                   row('copy', l10n.menuCopy, () => _copy(context),
-                      action: 'edit.copy', ticked: false),
+                      action: 'edit.copy'),
                 ],
                 if (onStack || clip != null) ...[
                   row(
@@ -556,12 +557,10 @@ class EffectCommands {
                         ui.playheadFrame.value),
                     action: 'edit.paste',
                     enabled: pastable && !locked,
-                    ticked: false,
                   ),
                   row('duplicate', l10n.menuDuplicate,
                       () => duplicate(context),
                       action: 'effect.duplicate',
-                      ticked: false,
                       enabled: !locked),
                 ],
               ],
@@ -599,10 +598,7 @@ class EffectCommands {
                         ),
                       );
                     },
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.only(start: 16),
-                      child: Text(l10n.fxMenuMove),
-                    ),
+                    child: MenuLabel(l10n.fxMenuMove),
                   ),
                 ...?extra?.arrange,
               ],
@@ -648,18 +644,14 @@ class EffectCommands {
                         ],
                       ),
                     ),
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.only(start: 16),
-                      child: Text(l10n.effectPresets),
-                    ),
+                    child: MenuLabel(l10n.effectPresets),
                   ),
                 if ((!style || material) &&
                     !inputs &&
                     group == null &&
                     !geometryOptionsNames.contains(info.name))
                   row('save-preset', l10n.savePresetEllipsis,
-                      () => _savePreset(context),
-                      ticked: false),
+                      () => _savePreset(context)),
                 if (manual case final url?)
                   row('manual', l10n.fxMenuManual, () async {
                     if (await openExternalLink(url)) return;
@@ -667,7 +659,7 @@ class EffectCommands {
                       Provider.of<LumitState>(context, listen: false)
                           .postNotice(l10n.couldNotOpenLink(url), error: true);
                     }
-                  }, ticked: false),
+                  }),
               ],
               [
                 ...?extra?.view,
@@ -684,8 +676,7 @@ class EffectCommands {
                               layer.forGraph(clip), BridgeNodeRef.effect(info.id)),
                           ticked: false)
                       : row('reveal-controls', l10n.graphRevealEffect,
-                          () => ui.revealEffectCard(layer, info.id),
-                          ticked: false),
+                          () => ui.revealEffectCard(layer, info.id)),
               ],
               [
                 if (compositing case final fold?)
@@ -696,10 +687,8 @@ class EffectCommands {
                     ticked: fold.open,
                   ),
                 if (onFoldAll case final fold?) ...[
-                  row('expand', l10n.fxMenuExpandAll, () => fold(true),
-                      ticked: inputs ? null : false),
-                  row('collapse', l10n.fxMenuCollapseAll, () => fold(false),
-                      ticked: inputs ? null : false),
+                  row('expand', l10n.fxMenuExpandAll, () => fold(true)),
+                  row('collapse', l10n.fxMenuCollapseAll, () => fold(false)),
                 ],
                 ...?extra?.look,
               ],
@@ -712,7 +701,6 @@ class EffectCommands {
                     action: onStack || style && !material
                         ? 'edit.delete.selection'
                         : null,
-                    ticked: false,
                     enabled: !locked,
                   ),
               ],

@@ -312,6 +312,7 @@ pub struct Broker {
     link: Option<Link>,
     report: ScanReport,
     instances: BTreeMap<InstanceId, Bring>,
+    restart_requested: std::collections::BTreeSet<InstanceId>,
     next_index: u32,
     next_slot: Slot,
     strikes: u32,
@@ -333,6 +334,7 @@ impl Broker {
             link: None,
             report: ScanReport::default(),
             instances: BTreeMap::new(),
+            restart_requested: Default::default(),
             next_index: 0,
             next_slot: 0,
             strikes: 0,
@@ -659,13 +661,19 @@ impl Broker {
             return Err(Fault::Timeout.sentence());
         }
         match self.complete(reply) {
-            Ok(BrokerMessage::Processed { slot }) => match self.ring.read_block(slot, output) {
-                Ok(_) => Ok(()),
-                Err(error) => Err(error.to_string()),
+            Ok(BrokerMessage::Processed { slot, restart }) => {
+                if restart { self.restart_requested.insert(instance); }
+                else { self.restart_requested.remove(&instance); }
+                self.ring.read_block(slot,output).map(|_|()).map_err(|error| error.to_string())
             },
             Ok(_) => Err("the broker answered out of turn".to_owned()),
             Err(fault) => Err(fault.sentence()),
         }
+    }
+
+    #[must_use]
+    pub fn wants_restart(&self, instance: InstanceId) -> bool {
+        self.restart_requested.contains(&instance)
     }
 
     pub fn save(&mut self, instance: InstanceId) -> Result<Vec<u8>, BrokerError> {
@@ -686,6 +694,7 @@ impl Broker {
     }
 
     pub fn destroy(&mut self, instance: InstanceId) {
+        self.restart_requested.remove(&instance);
         if self.instances.remove(&instance).is_none() {
             return;
         }

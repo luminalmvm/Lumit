@@ -34,6 +34,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import 'package:lumit_flutter/src/rust/api/shape.dart' show BridgeGradientStop;
 import 'package:lumit_flutter/src/rust/api/template.dart' show BridgeRowRef;
+import 'package:lumit_flutter/src/rust/api/track.dart' show fireEffectAction;
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/effect_colour_pairs.dart';
 import 'package:lumit_flutter/src/rust/api/colour_expression.dart';
@@ -79,6 +80,7 @@ import 'param_row_menu.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'property_link.dart';
 import 'package:syntax_highlight/syntax_highlight.dart';
+import 'package:lumit_flutter/state/group_clock.dart';
 
 /// Where a **logarithmic** slider's thumb sits, and what it is worth there.
 ///
@@ -802,7 +804,7 @@ class EffectParamRowFrb extends StatelessWidget {
       for (var frame = info.inFrame;
           frame <= math.max(info.inFrame, info.outFrame - 1);
           frame++) {
-        final time = timeOfFrame(comp, frame);
+        final time = timeOfFrame(flatComp(comp), frame);
         final worked = _colourWorked(owner, value.field0, time);
         for (var i = 0; i < 4; i++) {
           keys[i].add(BridgeKeyframe(
@@ -969,7 +971,7 @@ class EffectParamRowFrb extends StatelessWidget {
               '${effectPath('$ownerLayerId', '$effectId')}/${param.id}',
       // The row as a socket, for Drive with. The range decides how far a
       // drive moves it, and the number showing is where it starts from.
-      drive: scalars == null || _seed || currentLayer == null
+      drive: scalars == null || currentLayer == null
           ? null
           : () {
               final (low, high) = driveRange(param.kind);
@@ -978,7 +980,11 @@ class EffectParamRowFrb extends StatelessWidget {
                 instance: effectId,
                 port: param.id,
                 colour: !float,
-                current: () => float && driven == null ? read(scalars.first) : 0,
+                current: () => _seed
+                    ? (low + high) / 2
+                    : float && driven == null
+                        ? read(scalars.first)
+                        : 0,
                 low: low,
                 high: high,
               );
@@ -1236,14 +1242,21 @@ class EffectParamRowFrb extends StatelessWidget {
     // Driven: the field shows what the wire carries at this frame (the
     // engine samples it in the row's place), not what the row holds.
     if (driven case (noStream: false, driver: _, type: _)
-        when currentLayer != null && value is BridgeEffectValue_Float) {
-      value = BridgeEffectValue.float(BridgeScalar.static_(
-          sampleScalarWithContext(
-              scalar: value.field0,
+        when currentLayer != null) {
+      BridgeScalar carried(BridgeScalar held) =>
+          BridgeScalar.static_(sampleScalarWithContext(
+              scalar: held,
               time: timeOfFrame(comp, frame),
               layer: currentLayer!,
               row: BridgeExpressionRow.effect(
-                  effect: effectId, param: param.id))));
+                  effect: effectId, param: param.id)));
+      value = switch (value) {
+        BridgeEffectValue_Float(:final field0) =>
+          BridgeEffectValue.float(carried(field0)),
+        BridgeEffectValue_Seed(:final field0) =>
+          BridgeEffectValue.seed(carried(field0)),
+        _ => value,
+      };
     }
 
     // A driven parameter is a line of code, not a number to drag, so it gets
@@ -1428,19 +1441,6 @@ class EffectParamRowFrb extends StatelessWidget {
         if (value case BridgeEffectValue_Shape(:final field0)) {
           return Row(mainAxisSize: MainAxisSize.min, children: [
             Text(l10n.fxShapePointCount(field0.length), style: t.small),
-            if (field0.isNotEmpty)
-              LumitTooltip(
-                message: l10n.tipResetParameter,
-                child: HouseButton(
-                  key: ValueKey<String>('fx-shape-reset-$id-${param.id}'),
-                  frameless: true,
-                  small: true,
-                  padding: const EdgeInsets.all(1),
-                  onPressed: () => _set(const BridgeEffectValue.shape([])),
-                  child: LumitIcon(LumitIcons.reset,
-                      size: 12, colour: t.textMuted),
-                ),
-              ),
           ]);
         }
         return Text('—', style: t.small);
@@ -2065,7 +2065,7 @@ class EffectParamRowFrb extends StatelessWidget {
         .rangeSliders;
     if (!rangeSliders || !sliderTrack) return field;
 
-    final both = Row(
+    Widget both(double width) => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         field,
@@ -2081,7 +2081,7 @@ class EffectParamRowFrb extends StatelessWidget {
           min: log ? 0.0 : min,
           max: log ? 1.0 : max,
           showValue: false,
-          width: 78,
+          width: width,
           commitOnRelease: true,
           onChangeLive: animated && onCancelLive == null
               ? null
@@ -2091,9 +2091,10 @@ class EffectParamRowFrb extends StatelessWidget {
         ),
       ],
     );
-    return LayoutBuilder(
-        builder: (context, box) =>
-            box.maxWidth < effectCellWidth + 6 + 78 ? field : both);
+    return LayoutBuilder(builder: (context, box) {
+      final room = box.maxWidth - effectCellWidth - 6;
+      return room < 60 ? field : both(math.min(room, 78));
+    });
   }
 
   /// A number in degrees with the dial under it (docs/07 §6).
@@ -2238,8 +2239,8 @@ class EffectParamRowFrb extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          IgnorePointer(
-            ignoring: held,
+          Inert(
+            inert: held,
             child: ColourPickerTap(
               key: ValueKey<String>('fx-colour-$id-${param.id}'),
               initial: now,
@@ -2270,8 +2271,8 @@ class EffectParamRowFrb extends StatelessWidget {
           // it (docs/07 §6.1). **Dragging sweeps it**: the parameter
           // takes the colour under the pointer as it travels, previewed the
           // whole way, and the release is the one edit.
-          IgnorePointer(
-            ignoring: held,
+          Inert(
+            inert: held,
             child: DropperButton(
               id: 'fx-$id-${param.id}',
               tip: l10n.tipSampleFromViewer,
@@ -2668,6 +2669,7 @@ class EffectParamRowFrb extends StatelessWidget {
 /// Position-row shape — two value fields, and for %-of-frame pairs a
 /// position dropper that picks the point off the Viewer.
 class EffectPointRowFrb extends StatelessWidget {
+  final bool isPoint;
   final UuidValue effectId;
   final BridgeParamInfo xParam;
   final BridgeParamInfo yParam;
@@ -2720,6 +2722,7 @@ class EffectPointRowFrb extends StatelessWidget {
     this.rowPath,
     this.ownerLayerId,
     this.controlRow,
+    required this.isPoint,
     required this.effectId,
     required this.xParam,
     required this.yParam,
@@ -2752,6 +2755,7 @@ class EffectPointRowFrb extends StatelessWidget {
   /// could not tell Radial blur's per-cent `centre_x` from the dozen effects
   /// whose `centre_x` is px@comp — so all of them wrote per cent.
   bool? get _pickPixels => switch (xParam.unit) {
+        _ when !isPoint => null,
         BridgeUnit.px => true,
         BridgeUnit.percent => false,
         _ => null,
@@ -3227,6 +3231,11 @@ class EffectPointRowFrb extends StatelessWidget {
         child: fxTwoColumnRow(
           context: context,
           name: label,
+          controlNeeds: 2 * effectCellWidth +
+              (onToggleLink == null ? 0 : 18 + effectRiderGap) +
+              effectRiderGap +
+              unitRiderWidth(t, xParam.unit) +
+              (pickPixels == null ? 0 : dropperWidth + effectRiderGap),
           keyframeControls: keyframes == null ? null : greyed(keyframes),
           control: greyed(control),
           lane: sx == null || sy == null
@@ -3383,6 +3392,8 @@ class EffectSchemaMemo {
   static List<BridgeParamGroup> _listParameterGroups(String effect) =>
       listParameterGroups(effect: effect);
 
+  int generation = 0;
+
   List<BridgeEffectInfo>? _effects;
   final Map<String, List<BridgeParamInfo>> _parameters = {};
   final Map<String, List<BridgeParamGroup>> _groups = {};
@@ -3403,6 +3414,7 @@ class EffectSchemaMemo {
   /// Drop everything read, so the next question asks the engine again. An
   /// extension installed or removed changes which effects there are.
   void forget() {
+    generation++;
     _effects = null;
     _parameters.clear();
     _groups.clear();
@@ -3415,6 +3427,9 @@ class EffectSchemaMemo {
   /// The host mints a plugin's name with a prefix (`ofx:`, `clap:`, `vst3:`),
   /// and no built-in has a colon in its own.
   bool _arriving(String effect) => _scanning && effect.contains(':');
+
+  List<BridgeEffectInfo> get effects =>
+      _scanning ? readEffects() : _effects ??= readEffects();
 
   List<BridgeEffectInfo> effectsFor(String effect) =>
       _arriving(effect) ? readEffects() : _effects ??= readEffects();
@@ -3429,6 +3444,37 @@ class EffectSchemaMemo {
 }
 
 final EffectSchemaMemo effectSchema = EffectSchemaMemo();
+
+Map<String, BridgeEffectValue> restingMesh(BridgeEffectInstanceInfo warp) => {
+      for (final p in warp.derivedParams)
+        if (p.kind case BridgeParamKind_Float(:final default_))
+          p.id: BridgeEffectValue.float(BridgeScalar.static_(default_)),
+    };
+
+void pressEffectAction(BuildContext context, LayerReference layer,
+    UuidValue effect, String param, int frame) {
+  try {
+    fireEffectAction(
+        layer: layer, effect: effect, param: param, frame: frame);
+  } catch (_) {
+    final said = switch (param) {
+      'pin' || 'transform_keys' => l10n.actionNeedsPinLayer,
+      'analyse' || 'propagate' || 'bake' || 'learn' => l10n.actionNotStarted,
+      _ => null,
+    };
+    if (said != null) {
+      Provider.of<LumitState>(context, listen: false).postNotice(said);
+    }
+  }
+}
+
+final Map<String, String> _labelsRead = {};
+
+String effectHeading(BridgeEffectInfo effect) => effect.categoryLabel.isNotEmpty
+    ? engineLabel(effect.categoryLabel)
+    : effect.namespace == 'audio'
+        ? l10n.effectsAudioPlugins
+        : l10n.effectsPlugins;
 
 /// The order a category's effects are listed in wherever one is chosen from:
 /// alphabetical by the label on the row. The engine's own order is the order
@@ -3660,6 +3706,9 @@ String? pairStemOf(String effect, String xId) {
   return null;
 }
 
+bool pairIsPoint(String effect, String xId) =>
+    cachedListPairs(effect).any((pair) => pair.x == xId && pair.isPoint);
+
 /// [rows] with a plugin's own lists in place of the ones its choices
 /// described. A plugin refills one choice from another, a film stock from its
 /// category, and the row draws the list the instance holds now.
@@ -3800,6 +3849,8 @@ Map<String, String> disabledReasons(
   final out = <String, String>{};
   for (final rule in cachedListEnabledWhen(effect)) {
     if (!greyed.contains(rule.param) || out.containsKey(rule.param)) continue;
+    final value = values[rule.on_];
+    if (value == null || _ruleHolds(rule.cond, value, values)) continue;
     final on = params[rule.on_];
     if (on == null) continue;
     final control = engineLabel(on.label);
@@ -3887,9 +3938,13 @@ String? optionNoteOf(String effect, String param, int option) =>
 /// The engine makes the same join in `fx::def`, and for the same reason.
 String effectLabelOf(String name) {
   if (name == 'model_material') return l10n.fxMaterial;
+  if (name == 'custom_controls') return engineLabel('Custom controls');
   for (final info in effectSchema.effectsFor(name)) {
-    if (info.name == name) return engineLabel(info.label);
+    if (info.name == name) {
+      return engineLabel(_labelsRead[name] = info.label);
+    }
   }
+  if (_labelsRead[name] case final label?) return engineLabel(label);
   for (final style in styleCatalogue()) {
     if (style.name == name) return engineLabel(style.label);
   }
@@ -4586,7 +4641,7 @@ class _PartsFieldState extends State<_PartsField> {
                       },
                       child: Row(
                         children: [
-                          menuTick(_kept(kept).contains(part.key)),
+                          MenuTick(_kept(kept).contains(part.key)),
                           const SizedBox(width: 4),
                           Expanded(
                             child: Text(part.value,
@@ -4927,7 +4982,7 @@ class _EffectParamRowExpressionState extends State<EffectParamRowExpression> {
     final t = ThemeScope.of(context).theme;
     final fault = _fault;
     final Widget readout = Text(
-      _value.toStringAsFixed(widget.decimals),
+      fixedText(_value, widget.decimals),
       style: t.mono.copyWith(color: fault == null ? t.textMuted : t.error),
       softWrap: false,
       overflow: TextOverflow.ellipsis,
@@ -4941,8 +4996,7 @@ class _EffectParamRowExpressionState extends State<EffectParamRowExpression> {
               close();
               _edit();
             },
-            child: MenuLabel(l10n.expressionEdit,
-                ticked: false),
+            child: MenuLabel(l10n.expressionEdit),
           ),
           MenuRow(
             onPressed: () {
@@ -4958,7 +5012,7 @@ class _EffectParamRowExpressionState extends State<EffectParamRowExpression> {
                   row: widget.row);
               if (keys != null) widget.set(BridgeEffectValue.float(keys));
             },
-            child: MenuLabel(l10n.expressionConvertToKeyframes, ticked: false),
+            child: MenuLabel(l10n.expressionConvertToKeyframes),
           ),
           MenuRow(
             onPressed: () {
@@ -4970,7 +5024,7 @@ class _EffectParamRowExpressionState extends State<EffectParamRowExpression> {
               }
               close();
             },
-            child: MenuLabel(l10n.removeExpression, ticked: false),
+            child: MenuLabel(l10n.removeExpression),
           ),
           const MenuDivider(),
           // A row has no room for a dropdown, so the language is two

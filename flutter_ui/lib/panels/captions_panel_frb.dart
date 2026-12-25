@@ -28,6 +28,7 @@ import '../l10n/strings.dart';
 import '../state/caption_tracks.dart';
 import '../state/comp_time.dart';
 import '../state/dock.dart' show Panel;
+import '../state/group_clock.dart';
 import '../state/timecode.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -60,6 +61,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
   UuidValue? _picked;
 
   BridgeCaptions? _captions;
+  int get _frame => _entry == null ? _ui.playheadFrame.value : _ui.frameOn(_entry!.layer);
   List<CaptionRow> _rows = const [];
   UuidValue? _readLayer;
   CaptionTrack? _track;
@@ -400,7 +402,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
       _choose({_rows[next].index});
       _anchor = next;
     }
-    _ui.scrubTo(_rows[next].start);
+    _ui.scrubTo(_rows[next].shown.from);
     _reveal(next);
     return true;
   }
@@ -465,7 +467,8 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     _commitTyping();
     final row = _rowOf(cue);
     if (row < 0) return;
-    final frame = end ? _rows[row].end : _rows[row].start;
+    final shown = _rows[row].shown;
+    final frame = end ? shown.to : shown.from;
     final (n, d) = _fps;
     final text = timecodeOfRate(frame + _ui.model.startFrame, n, d);
     setState(() {
@@ -491,22 +494,23 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     if (typed == null) return;
     final frame = typed - _ui.model.startFrame;
     final was = _rows[row];
-    if (frame == (end ? was.end : was.start)) return;
-    final at = timeOfFrame(comp, frame);
+    final (:from, :to, :backwards) = was.shown;
+    if (frame == (end ? to : from)) return;
+    final at = _ui.timeOn(layer, comp, backwards ? frame - 1 : frame);
+    final last = end != backwards;
     _try(() => layer.setCueSpan(
         cue: cue,
-        start: end ? was.cue.start! : at,
-        end: end ? at : was.cue.end!));
+        start: last ? was.cue.start! : at,
+        end: last ? at : was.cue.end!));
   }
 
   void _split() {
     final comp = _ui.selectedComp;
     final layer = _entry?.layer;
     if (comp == null || layer == null) return;
-    final frame = _ui.playheadFrame.value;
-    if (_try(() => layer.splitCueAt(at: timeOfFrame(comp, frame)),
+    if (_try(() => layer.splitCueAt(at: _ui.timeOn(layer, comp)),
         refused: l10n.captionsNothingToSplit)) {
-      final at = _rowAt(frame);
+      final at = _rowAt(_frame);
       if (at >= 0) _choose({_rows[at].index});
     }
   }
@@ -544,7 +548,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     int? made;
     if (_try(
         () => made = layer.addCue(
-            at: timeOfFrame(comp, _ui.playheadFrame.value), text: ''),
+            at: _ui.timeOn(layer, comp), text: ''),
         refused: l10n.captionsCannotAddHere)) {
       final cue = made;
       if (cue != null) {
@@ -595,7 +599,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
   void _stepFound(int by) {
     if (_found.isEmpty) return;
     if (_foundAt < 0) {
-      final now = _ui.playheadFrame.value;
+      final now = _frame;
       _foundAt = by > 0
           ? _found.indexWhere((r) => _rows[r.$1].start >= now)
           : _found.lastIndexWhere((r) => _rows[r.$1].start < now);
@@ -607,7 +611,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
     setState(() {});
     _choose({_rows[row].index});
     _anchor = row;
-    _ui.scrubTo(_rows[row].start);
+    _ui.scrubTo(_rows[row].shown.from);
     _reveal(row);
   }
 
@@ -1098,7 +1102,7 @@ class _CaptionsPanelFrbState extends State<CaptionsPanelFrb> {
       _choose({row.index});
       _anchor = _rowOf(row.index);
     }
-    final frame = _ui.playheadFrame.value;
+    final frame = _frame;
     final inside = frame > row.start && frame < row.end;
     final raised = row.cue.offsetX != 0 || row.cue.offsetY != 0;
     final emphasised = word != null && row.cue.words[word].emphasis;
@@ -1166,7 +1170,7 @@ class _CaptionSource {
   int order;
   final CaptionTrack track;
   final (int, int) fps;
-  late final rows = [for (final cue in track.cues) CaptionRow.of(cue, fps)];
+  late final rows = [for (final cue in track.cues) for(final span in captionSpans(cue, fps, clockOf(entry.layer))) CaptionRow.of(cue, fps, span)];
   final cursor =
       ValueNotifier<CaptionCursor>((cue: null, spoken: null, word: null));
   UuidValue get id => entry.layer.internallayerId;

@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use lumit_core::anim::{evaluate, Animation, Keyframe, SideInterp};
-use lumit_core::model::{Composition, LayerKind, MatteChannel, ProjectItem};
+use lumit_core::model::{Composition, EffectValue, LayerKind, MatteChannel, ProjectItem};
 use lumit_core::shape::modifier::ShapeEntry;
 use lumit_core::time::Rational;
 use serde_json::{json, Value};
@@ -161,7 +161,7 @@ fn a_small_lottie_lands_where_it_should() {
         {"id": "pre", "nm": "Inner", "layers": [inner]}
     ]);
     let file = json!({
-        "v": "5.7.4", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 100, "nm": "Main",
+        "v": "5.7.4", "fr": 30, "ip": 0, "op": 60.0003, "w": 200, "h": 100, "nm": "Main",
         "assets": assets, "layers": [matte, pre, picture]
     });
     let source = Path::new("C:/somewhere/logo.json");
@@ -169,6 +169,7 @@ fn a_small_lottie_lands_where_it_should() {
     let comp = main_comp(&imported.items);
     assert_eq!(imported.main, comp.id);
     assert_eq!(imported.layers, 4);
+    assert_eq!(comp.duration.0.to_f64(), 2.0);
     let [matte, pre, picture] = &comp.layers[..] else {
         panic!("three layers, got {}", comp.layers.len());
     };
@@ -327,12 +328,14 @@ fn a_hidden_layers_moving_group_stays_hidden_and_its_repeater_and_way_round_hold
     let rect = json!({"ty": "rc", "d": 3, "p": still(json!([0, 0])), "s": still(json!([20, 10])),
         "r": still(json!(0))});
     let fill = json!({"ty": "fl", "c": still(json!([1, 0, 0, 1])), "o": still(json!(100)), "r": 1});
+    let line = json!({"ty": "st", "c": still(json!([0, 1, 0, 1])), "o": still(json!(100)),
+        "w": still(json!(2))});
     let copies = json!({"ty": "rp", "c": still(json!(3)), "o": still(json!(0)),
         "tr": {"p": {"a": 1, "k": [{"t": 0, "s": [10, 0]}, {"t": 30, "s": [30, 5]}]},
             "a": still(json!([0, 0])), "s": still(json!([100, 100])), "r": still(json!(0))}});
     let layer = |ind: u32, hidden: bool, r: Value| {
         json!({"ty": 4, "ind": ind, "hd": hidden, "ip": 0, "op": 60, "st": 0, "ks": {}, "shapes": [
-            {"ty": "gr", "it": [rect, fill, copies, turn(r, json!([7, 9]))]}]})
+            {"ty": "gr", "it": [rect, line, fill, copies, turn(r, json!([7, 9]))]}]})
     };
     let file = json!({"v": "5.7.4", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200,
         "layers": [layer(1, true, turning), layer(2, false, still(json!(90)))]});
@@ -364,12 +367,162 @@ fn a_hidden_layers_moving_group_stays_hidden_and_its_repeater_and_way_round_hold
             "{got:?}"
         );
     }
-    let points = &lumit_core::shape::modifier::items(contents)[0]
-        .path
-        .vertices;
+    let [drawn] = lumit_core::shape::modifier::items(contents)[..] else {
+        panic!("one shape, filled and outlined");
+    };
+    assert!(drawn.fill.is_some() && drawn.stroke.is_some());
+    let points = &drawn.path.vertices;
     let area: f64 = (0..points.len())
         .map(|i| (points[i].pos, points[(i + 1) % points.len()].pos))
         .map(|(a, b)| a.0 * b.1 - b.0 * a.1)
         .sum();
     assert!(area < 0.0, "{area}");
+}
+
+#[test]
+fn a_moving_groups_art_keeps_its_place_and_its_layers_fade_and_matte() {
+    let still = |k: Value| json!({"a": 0, "k": k});
+    let keyed = |a: f64, b: f64| json!({"a": 1, "k": [{"t": 0, "s": [a]}, {"t": 30, "s": [b]}]});
+    let group = |name: &str, turn: Value, fade: f64, inside: Value| {
+        let mut it = inside.as_array().cloned().unwrap_or_default();
+        it.push(json!({"ty": "rc", "nm": name, "p": still(json!([50, 50])),
+            "s": still(json!([20, 10])), "r": still(json!(0))}));
+        it.push(json!({"ty": "fl", "c": still(json!([1, 0, 0])), "o": still(json!(100))}));
+        it.push(json!({"ty": "tr", "r": turn, "o": still(json!(fade))}));
+        json!({"ty": "gr", "nm": name, "it": it})
+    };
+    let rest = || still(json!(0));
+    let turning = || keyed(0.0, 90.0);
+    let shapes = json!([
+        group("Face", rest(), 100.0, json!([])),
+        group(
+            "Arm",
+            turning(),
+            50.0,
+            json!([group("Hand", turning(), 50.0, json!([]))])
+        ),
+        group("Body", rest(), 100.0, json!([])),
+        group("Shadow", turning(), 100.0, json!([])),
+    ]);
+    let file = json!({"v": "5.7.4", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200, "layers": [
+        {"ty": 4, "ind": 1, "nm": "Matte", "td": 1, "ip": 0, "op": 60, "st": 0, "ks": {},
+            "shapes": shapes},
+        {"ty": 4, "ind": 2, "nm": "Man", "tt": 1, "ip": 0, "op": 60, "st": 0,
+            "ks": {"o": keyed(0.0, 100.0)}, "bm": 1, "shapes": shapes}]});
+    let imported = import(file.to_string().as_bytes(), Path::new("man.json")).unwrap();
+    let layers = &main_comp(&imported.items).layers;
+    let drawn: Vec<_> = layers
+        .iter()
+        .filter(|l| matches!(l.kind, LayerKind::Shape { .. }))
+        .collect();
+    let names: Vec<_> = drawn.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["Hand", "Arm", "Matte", "Shadow", "Face", "Hand", "Arm", "Man", "Shadow"]
+    );
+    let half = Rational::new(1, 2).unwrap().to_f64();
+    let fade: Vec<_> = drawn[4..]
+        .iter()
+        .map(|l| l.transform.opacity.value_at(half))
+        .collect();
+    assert_eq!(fade, [50.0, 12.5, 25.0, 50.0, 50.0]);
+    for layer in &drawn[4..] {
+        assert_eq!(layer.matte.unwrap().layer, drawn[2].id, "{}", layer.name);
+        assert_eq!(layer.blend, lumit_core::model::BlendMode::Multiply);
+    }
+}
+
+#[test]
+fn a_resized_picture_a_cut_rectangle_and_effects_land_as_a_player_draws_them() {
+    let still = |k: f64| json!({"a": 0, "k": k});
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    let effects = json!([
+        {"ty": 29, "nm": "Blur", "ef": [{"ty": 0, "v": still(10.0)}]},
+        {"ty": 25, "nm": "Shadow", "ef": [{"ty": 2, "v": {"a": 0, "k": [0, 0, 0, 1]}}, {"ty": 0, "v": still(255.0)},
+            {"ty": 0, "v": still(0.0)}, {"ty": 0, "v": still(5.0)}, {"ty": 0, "v": still(8.0)}]}
+    ]);
+    let picture = json!({"ty": 2, "ind": 1, "refId": "img", "ip": 0, "op": 60, "st": 0, "ks": {}, "ef": effects});
+    let cut = json!({"ty": 4, "ind": 2, "ip": 0, "op": 60, "st": 0, "ks": {}, "shapes": [
+        {"ty": "rc", "p": {"a": 0, "k": [0, 0]}, "s": {"a": 0, "k": [20, 10]}, "r": still(0.0)},
+        {"ty": "st", "c": {"a": 0, "k": [1, 0, 0, 1]}, "o": still(100.0), "w": still(2.0)},
+        {"ty": "tm", "s": still(0.0), "e": still(50.0), "o": still(0.0)}
+    ]});
+    let file = json!({"v": "5.7.4", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 100,
+        "assets": [{"id": "img", "w": 40, "h": 20, "p": format!("data:image/png;base64,{png}"), "e": 1}],
+        "layers": [picture, cut]});
+    let imported = import(file.to_string().as_bytes(), Path::new("logo.json")).unwrap();
+    let main = main_comp(&imported.items);
+    let LayerKind::Precomp { comp } = main.layers[0].kind else {
+        panic!("a precomp of the stated size");
+    };
+    let fitted = imported.items.iter().find_map(|i| match i {
+        ProjectItem::Composition(c) if c.id == comp => Some(c),
+        _ => None,
+    });
+    let fitted = fitted.unwrap();
+    assert_eq!((fitted.width, fitted.height), (40, 20));
+    let scale = &fitted.layers[0].transform.scale_x;
+    assert!((scale.value_at(0.0) - 4000.0).abs() < 1e-9);
+
+    let number = |fx: usize, id: &str| {
+        let params = &main.layers[0].effects[fx].params;
+        let value = &params.iter().find(|p| p.id == id).unwrap().value;
+        let EffectValue::Float(p) = value else {
+            panic!("a number");
+        };
+        p.value_at(0.0)
+    };
+    assert!((number(0, "radius") - 6.0).abs() < 1e-9);
+    assert!((number(1, "softness") - 4.0).abs() < 1e-9);
+
+    let LayerKind::Shape { contents } = &main.layers[1].kind else {
+        panic!("a shape layer");
+    };
+    let items = lumit_core::shape::modifier::items(contents);
+    assert_eq!(items[0].path.vertices[0].pos, (10.0, -5.0));
+}
+
+#[test]
+fn merged_paths_backwards_trims_and_difference_masks_still_draw() {
+    let still = |k: Value| json!({"a": 0, "k": k});
+    let rect = |size: f64| {
+        json!({"ty": "rc", "p": still(json!([0, 0])), "s": still(json!([size, size])),
+            "r": still(json!(0))})
+    };
+    let fill = json!({"ty": "fl", "c": still(json!([1, 0, 0, 1])), "o": still(json!(100)), "r": 1});
+    let trim = json!({"ty": "tm", "s": still(json!(100)), "e": still(json!(0)), "o": still(json!(0)),
+        "m": 1});
+    let file = json!({"v": "5.7.4", "fr": 30, "ip": 0, "op": 60, "w": 200, "h": 200, "layers": [
+        {"ty": 4, "ind": 1, "ip": 0, "op": 60, "st": 0, "ks": {},
+         "hasMask": true, "masksProperties": [{"mode": "f"}, {"mode": "f"}], "shapes": [
+            rect(100.0), rect(20.0), {"ty": "mm", "mm": 3}, {"ty": "mm", "mm": 4}, fill, trim]},
+        {"ty": 1, "ind": 2, "tt": 1, "sw": 9, "sh": 9, "sc": "#fff", "ip": 0, "op": 60, "ks": {}},
+        {"ty": 0, "ind": 3, "refId": "big", "w": 20000, "h": 20000, "ip": 0, "op": 60, "ks": {}}],
+        "assets": [{"id": "big", "layers": []}]});
+    let imported = import(file.to_string().as_bytes(), Path::new("mm.json")).unwrap();
+    let layers = &main_comp(&imported.items).layers;
+    assert!(layers[2].switches.collapse, "too large to draw whole");
+    let layer = &layers[0];
+    use lumit_core::mask::MaskMode::{Add, Difference};
+    let masks: Vec<_> = layer.masks.iter().map(|m| m.mode).collect();
+    assert_eq!(masks, [Add, Difference]);
+    assert!(!layer.switches.visible, "a matte is not drawn");
+    let LayerKind::Shape { contents } = &layer.kind else {
+        panic!("a shape layer");
+    };
+    let modes: Vec<_> = lumit_core::shape::modifier::items(contents)
+        .iter()
+        .map(|i| i.combine)
+        .collect();
+    assert_eq!(modes, [0, 2]);
+    let ends = contents.iter().find_map(|entry| match entry {
+        ShapeEntry::Modifier(m) => match &m.kind {
+            lumit_core::shape::modifier::ModifierKind::Trim(t) => {
+                Some((t.start.value_at(0.0), t.end.value_at(0.0)))
+            }
+            _ => None,
+        },
+        _ => None,
+    });
+    assert_eq!(ends, Some((0.0, 100.0)));
 }

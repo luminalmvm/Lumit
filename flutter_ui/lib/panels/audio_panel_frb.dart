@@ -243,7 +243,11 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
                     _selectedLayer(context, t, ui, comp, sounding),
               ),
               _beatsHeading(context, t, ui, comp),
-              if (_beatsOpen) _beats(context, t, ui, comp, sounding),
+              if (_beatsOpen)
+                _beats(context, t, ui, comp, [
+                  for (final entry in sounding)
+                    if (entry.info.kind != BridgeLayerKind.bus) entry,
+                ]),
             ],
           ),
         );
@@ -872,7 +876,7 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
                 child: _SelectedLayerBlock(
                   key: ValueKey(
                       'audio-selected-${entry.layer.internallayerId}'),
-                  comp: comp,
+                  comp: onClock(comp, entry.layer),
                   entry: entry,
                   // A silent layer keeps the template buttons: *Drive with
                   // audio…* exists to move a visual layer's parameters with

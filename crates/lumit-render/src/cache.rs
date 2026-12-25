@@ -202,8 +202,8 @@ impl lumit_eval::SourceStamper for Stamper<'_> {
 
     /// What a library font's files hold, for a Text layer drawn with one, so
     /// the frames drawn before it arrived or after it left are not served.
-    fn font_identity(&self, family: &str) -> Option<[u8; 32]> {
-        lumit_text::fonts::library_identity(family)
+    fn font_identity(&self, family: &str, face: &str) -> Option<[u8; 32]> {
+        lumit_text::fonts::library_identity(family, face)
     }
 
     fn stamp(&self, item: Uuid, lt: f64, native: bool) -> Option<(String, u64)> {
@@ -239,9 +239,7 @@ impl Stamper<'_> {
         if let Some(lumit_core::model::ProjectItem::Footage(f)) = self.doc.item(item) {
             let path = f.media.on_disk();
             if lumit_scene::is_model(path) {
-                let stamp = lumit_media::sequence::MediaSource::file(path)
-                    .stamped()
-                    .stamp;
+                let stamp = crate::model::run_stamp(path.as_ref());
                 let chosen = lumit_scene::blender::choices();
                 // The moment names the frame only if the file has takes to show.
                 let frame = match crate::model::known_still(self.doc, item) {
@@ -297,7 +295,8 @@ impl Stamper<'_> {
             return Some((format!("audio#{}", media.relative_path), 0));
         }
         let (fps, width, _height, frames) = probe.video()?;
-        let source_frame = ((lt * fps).round().max(0.0) as usize).min(frames.saturating_sub(1));
+        let source_frame = (lumit_core::pixels::nearest_frame(lt, fps).max(0.0) as usize)
+            .min(frames.saturating_sub(1));
         // Key at the SPECIFIED resolution: draft frames are never cached, so
         // the content-hash key always represents the settled resolution.
         let settled = Quality {

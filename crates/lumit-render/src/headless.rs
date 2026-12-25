@@ -35,7 +35,7 @@ mod replay;
 
 use crate::decode::{CompFrame, CompJob, DecodePool};
 use crate::mix::jobs::AudioJob;
-use crate::plan::{plan_comp_frame, Quality};
+use crate::plan::{plan_comp_frame_held, Quality};
 use crate::source::{SourceProbe, SourceProbes};
 use lumit_core::model::{Composition, Document, FootageItem, LayerKind, ProjectItem};
 // The one preview-size rounding, shared with the compositor's scaled render
@@ -43,6 +43,7 @@ use lumit_core::model::{Composition, Document, FootageItem, LayerKind, ProjectIt
 // "half size" is (it moved into lumit-gpu when the composite itself started
 // running at the preview scale; the rounding is unchanged).
 use lumit_gpu::composite::scaled_size;
+use lumit_media::audio::SoundSource;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -751,6 +752,7 @@ pub struct AudioJobsBuilder {
     /// which is the comp as it actually sounds.
     heard: Option<Uuid>,
     fold: bool,
+    asked: Option<std::collections::HashSet<SoundSource>>,
 }
 
 mod audio_sources;
@@ -887,12 +889,13 @@ pub fn source_frames_used(
         if stop.load(std::sync::atomic::Ordering::Relaxed) {
             break;
         }
-        let jobs = plan_comp_frame(
+        let jobs = plan_comp_frame_held(
             doc,
             comp,
             frame as f64 / fps,
             spec.render.quality,
             &Originals(&probes),
+            None,
         );
         for job in &jobs {
             note(job, &mut used);

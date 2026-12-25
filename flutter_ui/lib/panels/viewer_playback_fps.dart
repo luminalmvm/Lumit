@@ -31,7 +31,7 @@ class ViewerPlaybackFps extends StatelessWidget {
       builder: (context, _) {
         final rate = ui.playbackRate.value;
         if (rate.$1 == 0 ||
-            (ui.views.previewing?.engineId ?? ui.activeViewId) != viewId) {
+            ui.playbackViewId != viewId) {
           return child;
         }
         final reading = _Reading(

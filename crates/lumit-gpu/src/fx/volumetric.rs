@@ -6,7 +6,9 @@
 //! against.
 
 use crate::own_shader::OwnShaders as _;
-use super::lighting::{air_params, map_layout, LightingLight, ShadowCasters};
+
+use super::lighting::maps::map_layout;
+use super::lighting::{air_params, LightingLight, ShadowCasters};
 use super::{work_texture, FxEngine};
 use crate::mesh::shadow::ShadowMaps;
 use crate::{GpuContext};
@@ -228,7 +230,7 @@ impl HazeFx {
             ),
             uniform(6),
         ];
-        entries.extend(map_layout(8, wgpu::ShaderStages::COMPUTE));
+        entries.extend(map_layout((8, 15), wgpu::ShaderStages::COMPUTE));
         let march_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("fx-haze-march-layout"),
             entries: &entries,
@@ -324,7 +326,7 @@ fn haze_pipeline(
     entry: &str,
 ) -> wgpu::ComputePipeline {
     let layout = ctx.effect_layout(entry, layouts);
-    ctx.compute_pipeline(entry, Some(&layout), module, entry)
+    ctx.compute_pipeline_uncleared(entry, Some(&layout), module, entry)
 }
 
 impl HazeTextures {
@@ -493,7 +495,7 @@ impl FxEngine {
             ..Default::default()
         });
         let v_depth = depth.create_view(&Default::default());
-        let v_maps = self.lighting.map_view(maps);
+        let v_maps = self.lighting.map_views(maps);
         let walk = |&to_sparks: &bool| {
             let out = if volumes.is_empty() {
                 work_texture(ctx, w, h, "fx-haze-scatter")
@@ -533,7 +535,7 @@ impl FxEngine {
                     resource: hbuf.as_entire_binding(),
                 },
             ];
-            entries.extend(self.lighting.map_entries(8, &v_maps, maps));
+            entries.extend(self.lighting.map_entries((8, 15), &v_maps, maps));
             if !volumes.is_empty() {
                 entries.push(view_entry(23, &v_middle));
             }

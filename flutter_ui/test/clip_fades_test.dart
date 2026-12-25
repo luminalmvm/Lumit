@@ -1,3 +1,4 @@
+import 'dart:math' show Random;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/clip_fades.dart';
@@ -72,6 +73,23 @@ void main() {
       expect(clipFadeSideAt(clips, outgoing, 41, 25), isFalse);
       expect(clipFadeSideAt(clips, incoming, 59, 25), isTrue);
       expect(clipFadeSideAt(clips, incoming, 61, 25), isNull);
+    });
+
+    test('the partners held for a list are the ones a walk of it finds', () {
+      final random = Random(7);
+      for (var round = 0; round < 50; round++) {
+        final clips = [
+          for (final start in List.generate(12, (_) => random.nextInt(60)))
+            clip(start: start, end: start + random.nextInt(20)),
+        ];
+        final partners = ClipFadePartners(clips);
+        for (final each in clips) {
+          for (final into in [true, false]) {
+            expect(partners.of(each, into: into)?.id,
+                clipFadePartner(clips, each, into: into)?.id);
+          }
+        }
+      }
     });
 
     test('a right click knows which fade it landed on', () {

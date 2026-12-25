@@ -123,6 +123,7 @@ class _DrawnPointerRegionState extends State<DrawnPointerRegion> {
   }
 
   void _at(PointerEvent event) {
+    if (!mounted) return;
     _device = event.device;
     widget.onPointer(event.localPosition);
   }

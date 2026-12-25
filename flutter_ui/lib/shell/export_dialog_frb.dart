@@ -44,6 +44,7 @@
 
 import 'dart:async';
 import 'dart:io' show Directory, File;
+import 'dart:math' show max;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb, listEquals;
@@ -453,7 +454,6 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   int _quality = 1;
   bool _effects = true;
   bool _honourSolo = true;
-  bool _diskCache = false;
   int _depth = 8;
   bool _alphaChannel = false;
   bool _straightAlpha = false;
@@ -516,6 +516,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
     audioBitRate: true,
     metadata: true,
     audioDepths: Uint32List(0),
+    audioRates: Uint32List(0),
     colourSpaces: const [''],
   );
   String _check = '';
@@ -608,7 +609,10 @@ class _ExportDialogState extends State<ExportSettingsBody> {
     // first means an unset codec changes nothing.
     if (defaults.codec.isNotEmpty) {
       final format = _formats.where((f) => f.key == defaults.codec).firstOrNull;
-      if (format != null) _format = format;
+      if (format != null) {
+        _format = format;
+        _fit();
+      }
     }
     // A comp with a loudness target is exported to it unless the preset says
     // otherwise.
@@ -896,6 +900,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   /// rows saying the section did nothing, and a dead control says it better
   /// and in less room.
   bool get _picture => _caps.video || _images;
+  bool get _sounds => _caps.audio && (_audio || !_picture);
 
   /// The span in comp frames, end exclusive.
   (int, int) get _range => switch (_span) {
@@ -910,15 +915,18 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   /// crop takes off) divided by the resolution chosen, unless Resize says
   /// otherwise.
   (int, int) get _outputSize {
-    if (_resize) return (_resizeWidth, _resizeHeight);
+    if (_resize) return (_written(_resizeWidth), _written(_resizeHeight));
     final crop = _crop;
     final width = crop?.width ?? _compWidth;
     final height = crop?.height ?? _compHeight;
     return (
-      (width / _divisor).round().clamp(1, 16384),
-      (height / _divisor).round().clamp(1, 16384),
+      _written((width / _divisor).round().clamp(1, 16384)),
+      _written((height / _divisor).round().clamp(1, 16384)),
     );
   }
+
+  int _written(int side) =>
+      _caps.video && !_images && _caps.maxFps == 0 ? max(2, side & ~1) : side;
 
   /// The rate the file is written at: the one chosen, held to the fastest the
   /// format plays.
@@ -948,8 +956,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
     // multiply out, so the estimate simply is not offered — a file with a
     // picture whose rate nobody set has no size anyone can state.
     if (_caps.video && _bitrateBps <= 0) return line;
-    final bits = (_caps.video ? _bitrateBps : 0) +
-        (_audio && _caps.audio ? _audioRate : 0);
+    final bits = (_caps.video ? _bitrateBps : 0) + (_sounds ? _audioRate : 0);
     if (bits <= 0) return line;
     // Megabytes under a gigabyte, and nothing at all under a megabyte: an
     // estimate of nought is no estimate.
@@ -1025,7 +1032,6 @@ class _ExportDialogState extends State<ExportSettingsBody> {
             BridgeMetadataField(key: field.key, value: field.value.text.trim()),
       ],
       qualityDivisor: _quality,
-      diskCacheReadOnly: _diskCache,
       effects: _effects,
       honourSolo: _honourSolo,
       makeANoise: sample == null && _makeANoise,
@@ -1244,12 +1250,12 @@ class _ExportDialogState extends State<ExportSettingsBody> {
         ],
       ExportSection.picture => [
           _alphaChannel ? l10n.exportChannelsRgbAlpha : l10n.exportChannelsRgb,
-          _depth >= 16 ? l10n.exportDepth16 : l10n.exportDepth8,
+          _depthLabel(_depth),
           if (_caps.video && _bitrateBps > 0)
             l10n.exportReadingVideoRate('${(_bitrateBps / 1e6).round()}'),
         ],
       ExportSection.colour => [_colourSpaceLabel(_colourSpace)],
-      ExportSection.audio => _audio && _caps.audio
+      ExportSection.audio => _sounds
           ? [
               _sampleRateLabel(_audioSampleRate),
               _audioChannels == 1 ? l10n.exportAudioMono : l10n.exportAudioStereo,
@@ -1466,7 +1472,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
             close();
             _nameAPreset('');
           },
-          child: MenuLabel(l10n.exportPresetSaveAs, ticked: false),
+          child: MenuLabel(l10n.exportPresetSaveAs),
         ),
       MenuRow(
         key: const ValueKey('export-preset-edit'),
@@ -1475,7 +1481,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
           close();
           _nameAPreset(_preset);
         },
-        child: MenuLabel(l10n.exportPresetEdit, ticked: false, enabled: own),
+        child: MenuLabel(l10n.exportPresetEdit, enabled: own),
       ),
       MenuRow(
         key: const ValueKey('export-preset-set-default'),
@@ -1494,7 +1500,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
           close();
           _deletePreset();
         },
-        child: MenuLabel(l10n.delete, ticked: false, enabled: own),
+        child: MenuLabel(l10n.delete, enabled: own),
       ),
     ];
   }
@@ -1621,7 +1627,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
                     ),
               onChanged: (d) => _edit(() => _divisor = d),
             ),
-            dimmed: dim,
+            dimmed: dim || _resize,
           ),
           _row(
             t,
@@ -1676,25 +1682,11 @@ class _ExportDialogState extends State<ExportSettingsBody> {
         _columns(
           _row(
             t,
-            l10n.exportDiskCache,
-            dialogDropdown<bool>(
-              t,
-              id: 'export-disk-cache',
-              value: _diskCache,
-              options: const [false, true],
-              label: (on) =>
-                  on ? l10n.exportDiskCacheReadOnly : l10n.exportDiskCacheOff,
-              onChanged: (on) => _edit(() => _diskCache = on),
-            ),
-            dimmed: dim,
-          ),
-          _row(
-            t,
             l10n.exportColourDepth,
             _depthDropdown(t, 'export-colour-depth'),
-            labelColumn: exportLabelColumnPaired,
             dimmed: dim,
           ),
+          null,
         ),
         if (_hasCaptions) _captionsRow(t, dim),
       ],
@@ -2282,8 +2274,8 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   /// goes dead entire rather than offering four rows that write nothing.
   Widget _audioGroup(LumitTheme t) {
     final dim = !_caps.audio;
-    final off = _audio ? null : l10n.tipExportAudioOff;
-    final live = _caps.audio && _audio;
+    final off = _audio || !_picture ? null : l10n.tipExportAudioOff;
+    final live = _sounds;
     return _group(
       t,
       ExportSection.audio,
@@ -2298,11 +2290,13 @@ class _ExportDialogState extends State<ExportSettingsBody> {
               height: dialogControlHeight,
               child: BareDropdown<bool>(
                 key: const ValueKey('export-audio'),
-                value: _audio,
+                value: _audio || !_picture,
                 options: const [true, false],
                 label: (on) => on ? l10n.exportAudioAuto : l10n.exportAudioOff,
                 onChanged:
-                    _caps.audio ? (on) => _edit(() => _audio = on) : null,
+                    _caps.audio && _picture
+                        ? (on) => _edit(() => _audio = on)
+                        : null,
               ),
             ),
             // The three sound settings. The rate resamples at the source
@@ -2318,9 +2312,11 @@ class _ExportDialogState extends State<ExportSettingsBody> {
                 BareDropdown<int>(
                   key: const ValueKey('export-audio-sample-rate'),
                   value: _audioSampleRate,
-                  options: _sampleRates,
+                  options: _caps.audioRates.isEmpty
+                      ? _sampleRates
+                      : _caps.audioRates,
                   label: _sampleRateLabel,
-                  onChanged: _caps.audio && _audio
+                  onChanged: _sounds
                       ? (r) => _edit(() => _audioSampleRate = r)
                       : null,
                 ),
@@ -2345,10 +2341,9 @@ class _ExportDialogState extends State<ExportSettingsBody> {
                       : d >= 24
                           ? l10n.exportAudio24Bit
                           : l10n.exportAudio16Bit,
-                  onChanged:
-                      _caps.audio && _caps.audioDepths.length > 1 && _audio
-                          ? (d) => _edit(() => _audioDepth = d)
-                          : null,
+                  onChanged: _sounds && _caps.audioDepths.length > 1
+                      ? (d) => _edit(() => _audioDepth = d)
+                      : null,
                 ),
               ),
             ),
@@ -2363,7 +2358,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
                   options: const [2, 1],
                   label: (c) =>
                       c == 1 ? l10n.exportAudioMono : l10n.exportAudioStereo,
-                  onChanged: _caps.audio && _audio
+                  onChanged: _sounds
                       ? (c) => _edit(() => _audioChannels = c)
                       : null,
                 ),
@@ -2380,7 +2375,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
                   value: _audioRate,
                   options: _audioRates,
                   label: (r) => l10n.exportReadingAudioRate('${r ~/ 1000}'),
-                  onChanged: _caps.audioBitRate && _audio
+                  onChanged: _caps.audioBitRate && _sounds
                       ? (r) => _edit(() => _audioRate = r)
                       : null,
                 ),
@@ -2713,18 +2708,20 @@ class _ExportDialogState extends State<ExportSettingsBody> {
           options: _caps.depths.isEmpty
               ? [_depth]
               : _caps.depths.map((d) => d.toInt()).toList(),
-          // OpenEXR carries floats and nothing else, so its 16 is half floats
-          // rather than sixteen-bit codes and it offers a 32 the others do
-          // not. Naming those by their depth alone keeps the row honest
-          // without a second word for what is already an established
-          // abbreviation.
-          label: (d) => _format.key == 'exr'
-              ? l10n.bitsPerChannel('$d')
-              : (d >= 16 ? l10n.exportDepth16 : l10n.exportDepth8),
+          label: _depthLabel,
           onChanged:
               _caps.depths.length > 1 ? (d) => _edit(() => _depth = d) : null,
         ),
       );
+
+  // OpenEXR carries floats and nothing else, so its 16 is half floats
+  // rather than sixteen-bit codes and it offers a 32 the others do
+  // not. Naming those by their depth alone keeps the row honest
+  // without a second word for what is already an established
+  // abbreviation.
+  String _depthLabel(int d) => _format.key == 'exr'
+      ? l10n.bitsPerChannel('$d')
+      : (d >= 16 ? l10n.exportDepth16 : l10n.exportDepth8);
 
   /// One crop inset: its mark and its well, in pixels at composition size.
   Widget _cropWell(LumitTheme t, String id, String mark, int value,
@@ -2938,7 +2935,9 @@ class _ExportDialogState extends State<ExportSettingsBody> {
       builder: (context, lit) => GestureDetector(
         key: ValueKey<String>('export-type-${type.name}'),
         behavior: HitTestBehavior.opaque,
-        onTap: () => _setFormat(_formats.firstWhere((f) => f.type == type)),
+        onTap: on
+            ? null
+            : () => _setFormat(_formats.firstWhere((f) => f.type == type)),
         child: Container(
           margin: const EdgeInsetsDirectional.only(end: dialogTabGap),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -2976,9 +2975,28 @@ class _ExportDialogState extends State<ExportSettingsBody> {
 
   void _setFormat(_Format format) => _edit(() {
         _format = format;
-        if (format.key == 'exr' && _colourFromConfig) _colourSpace = '';
+        _fit();
         _retypePath();
       });
+
+  void _fit() {
+    final caps = exportFormatCaps(codec: _format.key);
+    if (!caps.alpha) _alphaChannel = false;
+    int held(List<int> offered, int now) => offered.isEmpty
+        ? now
+        : offered.lastWhere((v) => v <= now, orElse: () => offered.first);
+    _depth = held(caps.depths, _depth);
+    _audioDepth = held(caps.audioDepths, _audioDepth);
+    if (caps.audioRates.isNotEmpty &&
+        !caps.audioRates.contains(_audioSampleRate)) {
+      _audioSampleRate = 48000;
+    }
+    if (caps.colourSpaces.isNotEmpty &&
+        !caps.colourSpaces.contains(_colourSpace) &&
+        (_format.key == 'exr' || !_colourFromConfig)) {
+      _colourSpace = '';
+    }
+  }
 
   void _retypePath() {
     // A chosen path keeps its stem but not its extension — `shot.mp4` as a
@@ -3078,7 +3096,6 @@ class _ExportDialogState extends State<ExportSettingsBody> {
       _cropBottom = stored.cropBottom;
       _cropRight = stored.cropRight;
       _quality = stored.qualityDivisor;
-      _diskCache = stored.diskCacheReadOnly;
       _effects = stored.effects;
       _honourSolo = stored.honourSolo;
     });
@@ -3219,8 +3236,8 @@ class _ExportDialogState extends State<ExportSettingsBody> {
       widget.comp.queueExport(spec: _spec, path: path, start: start);
     } catch (error) {
       // Which refusal this is, is read off the engine rather than off the
-      // error: a `BridgeError` reaches Dart as an opaque handle with nothing
-      // readable on it. The pre-flight turns an export away for one reason a
+      // error: a `BridgeError` reaches Dart as an opaque handle whose kind
+      // cannot be read. The pre-flight turns an export away for one reason a
       // person can act on, a layer whose Flow engine names a model this machine
       // cannot run (docs/impl/addons.md §6.3), so the question put back to the
       // engine is the one the pre-flight asked, over this composition. Asking
@@ -3287,8 +3304,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
           path: path,
           lands: _stays ? BridgeRemoteLands.worker : BridgeRemoteLands.sender);
     } catch (_) {
-      // A `BridgeError` has nothing readable on it, and the one refusal a
-      // send has of its own is that no computer can take it.
+      // The one refusal a send has of its own is that no computer can take it.
       setState(() => _refused = l10n.remoteNoComputer);
       return;
     }

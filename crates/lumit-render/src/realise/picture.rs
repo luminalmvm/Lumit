@@ -371,6 +371,10 @@ impl Realiser<'_> {
         fx_ms: &mut Option<crate::profile::clock::LayerClock<'_>>,
         seen:Option<[f32;4]>,
     ) -> (wgpu::Texture, (f32, f32), Option<wgpu::Texture>) {
+        let model = matches!(l.source, DrawSource::Model(_));
+        if l.opacity <= 0.0 && !model && !super::scene::draws_in_scene(l) {
+            return (self.transparent(1, 1), (1.0, 1.0), None);
+        }
         let mut model_depth = None;
         let mut prepared = None;
         let stood_in = self.stood_in();
@@ -427,7 +431,7 @@ impl Realiser<'_> {
                 colour_space,
             } => {
                 let upload =
-                    |rgba: &[u8], w, h| self.upload_source(rgba, w, h, *format, colour_space);
+                    |rgba: &[u8], w, h| self.upload_source(rgba, w, h, *format, colour_space,false);
                 self.kept_source(rgba, *tex_w, *tex_h, *format, colour_space, false, upload)
             }
             DrawSource::Nested {
@@ -603,7 +607,7 @@ impl Realiser<'_> {
                             _ => (lumit_media::decode::PixelFormat::Srgb8, None),
                         };
                         let upload = |rgba: &[u8], nw, nh| {
-                            self.upload_source(rgba, nw, nh, format, &colour_space)
+                            self.upload_source(rgba, nw, nh, format, &colour_space,false)
                         };
                         let neighbours: Vec<(i32, wgpu::Texture)> = match self.flow {
                             Some(kept) if !l.neighbours.is_empty() => {
@@ -692,11 +696,11 @@ impl Realiser<'_> {
                 let late = |slot: usize, points: usize| {
                     self.late_clones(l.dof_inputs.get(slot), points, w, h, l.natural_size)
                 };
-                let side = crate::fxops::Side {
+                let side = crate::fxops::Side {names:&[],
                     auxiliary: None,
                     most: seen.and_then(|seen| super::grow::shown_room(l, (w, h), seen)),
                     neighbour: one_by_one
-                        .then_some(&fetch as &dyn Fn(i32) -> Option<wgpu::Texture>),
+                        .then_some(super::neighbour_textures::fetching(l,&fetch)),
                     roto: &roto_mattes,
                     planes: &planes,
                     late: Some(&late),
@@ -736,7 +740,7 @@ impl Realiser<'_> {
         (tex, grow, model_depth)
     }
 
-    fn fx_store_key(&self, key: u128, source: &DrawSource) -> u128 {
+    pub(crate) fn fx_store_key(&self, key: u128, source: &DrawSource) -> u128 {
         let working = self.ctx.working();
         let key = if working == lumit_gpu::WORKING_FORMAT {
             key

@@ -263,7 +263,11 @@ pub fn repair_view(
     let fx = find(&item, effect).ok_or(BridgeError::InvalidEffect)?;
     let t = comp
         .frame_rate
-        .time_of_frame(i64::try_from(frame).map_err(|_| BridgeError::InvalidTime)?)
+        .time_of_frame(lumit_core::group::retime::shown_frame(
+            &comp,
+            item.id,
+            i64::try_from(frame).map_err(|_| BridgeError::InvalidTime)?,
+        ))
         .map_err(|_| BridgeError::InvalidTime)?
         .0
         .to_f64();
@@ -274,7 +278,7 @@ pub fn repair_view(
         "audio_dehum" => HUM_HALF,
         _ => SPECTRUM_HALF,
     };
-    let (window, rate) = crate::sound_span::sound_window(&doc, &comp, &item, t, lt, half);
+    let (window, rate) = crate::sound_span::heard_window(&doc, &comp, &item, &fx, t, half);
     let mut out = BridgeRepairView {
         kind: 0,
         input: Vec::new(),
@@ -342,12 +346,18 @@ pub fn repair_view(
         "audio_deess" => spectrum(&mut out, view::de_esser(&values, &window, rate)),
         "audio_dereverb" => {
             out.kind = 3;
-            spectrum(&mut out, view::reverb_reduction(&values, &window, rate));
-            let (long, long_rate) =
-                crate::sound_span::sound_window(&doc, &comp, &item, t, lt, DECAY_HALF);
-            if !long.is_empty() {
-                out.value = view::reverb_time(&long, long_rate).map_or(0.0, f64::from);
-            }
+            let found = if row(&values, "auto").is_none_or(|on| on > 0.5) {
+                let (long, long_rate) =
+                    crate::sound_span::heard_window(&doc, &comp, &item, &fx, t, DECAY_HALF);
+                view::reverb_time(&long, long_rate)
+            } else {
+                None
+            };
+            out.value = found.unwrap_or(0.0);
+            spectrum(
+                &mut out,
+                view::reverb_reduction(&values, found, &window, rate),
+            );
         }
         _ => return Err(BridgeError::InvalidEffect),
     }
@@ -466,27 +476,12 @@ fn learn_sound(layer: &LayerReference, effect: Uuid, frame: u64) -> Result<(), B
     let comp = layer.composition()?;
     let item = layer.item()?;
     let fx = find(&item, effect).ok_or(BridgeError::InvalidEffect)?;
-    let playhead = comp
-        .frame_rate
-        .time_of_frame(i64::try_from(frame).map_err(|_| BridgeError::InvalidTime)?)
-        .map_err(|_| BridgeError::InvalidTime)?
-        .0
-        .to_f64();
-    // The layer's sounding span, in comp seconds.
-    let (from, to) = (item.in_point.0.to_f64(), item.out_point.0.to_f64());
-    let narrowed = comp.work_area.and_then(|(a, b)| {
-        let (a, b) = (a.0.to_f64().max(from), b.0.to_f64().min(to));
-        (b - a > 0.05 && (b - a) < (to - from) - 1e-6).then_some((a, b.min(a + LEARN_MOST)))
-    });
-    let (a, b) = narrowed.unwrap_or_else(|| {
-        let a = (playhead - LEARN_MOST / 2.0).max(from);
-        (a, (a + LEARN_MOST).min(to))
-    });
+    let (a, b, narrowed) = learn_stretch(&comp, &item, frame)?;
     let (mono, rate) = crate::sound_span::read_span(&doc, &comp, &item, a, b);
     if mono.is_empty() || rate == 0 {
         return Err(BridgeError::ReadFailed);
     }
-    let mono = if narrowed.is_some() {
+    let mono = if narrowed {
         mono
     } else {
         crate::sound_span::quietest(&mono, rate, LEARN_QUIET).ok_or(BridgeError::ReadFailed)?
@@ -506,6 +501,29 @@ fn learn_sound(layer: &LayerReference, effect: Uuid, frame: u64) -> Result<(), B
         }
         Ok(())
     })
+}
+
+pub(crate) fn learn_stretch(
+    comp: &lumit_core::model::Composition,
+    item: &lumit_core::model::Layer,
+    frame: u64,
+) -> Result<(f64, f64, bool), BridgeError> {
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
+    let frame = i64::try_from(frame).map_err(|_| BridgeError::InvalidTime)?;
+    let playhead = lumit_core::group::retime::moment_shown(comp, &clocks, item.id, frame)
+        .ok_or(BridgeError::InvalidTime)?
+        .0
+        .to_f64();
+    let (from, to) = (item.in_point.0.to_f64(), item.out_point.0.to_f64());
+    let narrowed = comp.work_area.and_then(|(a, b)| {
+        let [a, b] = [a, b].map(|t| clocks.comp_time(item.id, t.0.to_f64()));
+        let (a, b) = (a.min(b).max(from), a.max(b).min(to));
+        (b - a > 0.05 && (b - a) < (to - from) - 1e-6).then_some((a, b.min(a + LEARN_MOST), true))
+    });
+    Ok(narrowed.unwrap_or_else(|| {
+        let a = (playhead - LEARN_MOST / 2.0).max(from);
+        (a, (a + LEARN_MOST).min(to), false)
+    }))
 }
 
 fn press(
@@ -639,7 +657,11 @@ pub fn denoise_peek(layer: LayerReference, effect: Uuid, frame: u64) -> Result<(
     }
     let lt = comp
         .frame_rate
-        .time_of_frame(i64::try_from(frame).map_err(|_| BridgeError::InvalidTime)?)
+        .time_of_frame(lumit_core::group::retime::shown_frame(
+            &comp,
+            item.id,
+            i64::try_from(frame).map_err(|_| BridgeError::InvalidTime)?,
+        ))
         .map_err(|_| BridgeError::InvalidTime)?
         .0
         .to_f64()
@@ -706,7 +728,11 @@ fn write(
     let item = layer.item()?;
     let at = comp
         .frame_rate
-        .time_of_frame(i64::try_from(frame).map_err(|_| BridgeError::InvalidTime)?)
+        .time_of_frame(lumit_core::group::retime::shown_frame(
+            &comp,
+            item.id,
+            i64::try_from(frame).map_err(|_| BridgeError::InvalidTime)?,
+        ))
         .map_err(|_| BridgeError::InvalidTime)?
         .0
         .checked_sub(item.start_offset.0)
@@ -773,7 +799,11 @@ fn effect_input(layer: &LayerReference, effect: Uuid, frame: u64) -> Option<(Vec
         if let lumit_core::model::LayerKind::Sequence { clips } = &mut solo.kind {
             let lt = comp
                 .frame_rate
-                .time_of_frame(i64::try_from(frame).ok()?)
+                .time_of_frame(lumit_core::group::retime::shown_frame(
+                    &comp,
+                    item.id,
+                    i64::try_from(frame).ok()?,
+                ))
                 .ok()?
                 .0
                 .to_f64()

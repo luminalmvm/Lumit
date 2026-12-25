@@ -31,8 +31,10 @@ use lumit_core::ops::Op;
 use uuid::Uuid;
 
 mod animator_tests;
+mod beat_tests;
 mod caption_tests;
 mod effect_duplicate_tests;
+mod group_clock_tests;
 mod held_keys_tests;
 mod item_tests;
 mod journal_tests;
@@ -2578,6 +2580,29 @@ pub(crate) fn export_queue_test() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(|poison| poison.into_inner())
 }
 
+#[test]
+fn a_queue_that_has_run_out_waits_for_export_again() {
+    use crate::export::{queue_add, queue_goes_on, queue_list, queue_remove, QueueRowState};
+    let _queue = export_queue_test();
+    let doc = std::sync::Arc::new(lumit_core::model::Document::new());
+    let add = |start| {
+        let spec = crate::api::export::BridgeExportSpec::default();
+        let out = "/tmp/lumit-never.mp4";
+        queue_add(doc.clone(), Uuid::nil(), "Gone".into(), &spec, out, start).unwrap()
+    };
+    let ran = add(true);
+    assert!(!queue_goes_on());
+    let waits = add(false);
+    let state = |id| {
+        let rows = queue_list();
+        rows.into_iter().find(|r| r.id == id).map(|r| r.state)
+    };
+    assert!(matches!(state(ran), Some(QueueRowState::Failed(_))));
+    assert!(matches!(state(waits), Some(QueueRowState::Waiting)));
+    queue_remove(ran);
+    queue_remove(waits);
+}
+
 /// The queue holds what it was given and starts nothing on its own.
 ///
 /// Added items wait: *Add to queue* is a list of work, not a start button, and
@@ -3086,11 +3111,38 @@ fn a_shapes_path_keys_hold_what_is_showing_and_take_the_edit_under_the_playhead(
         "the drag reused the key there rather than planting a third"
     );
 
-    // Re-timing refuses to step a key over its neighbour, and allows the rest.
     assert!(matches!(
-        shape.move_shape_path_key(id, at(2), at(-1)),
+        shape.move_shape_path_key(id, at(2), at(0)),
         Ok(false)
     ));
+    let bent_first = || {
+        let at = first().path_keys[0].time;
+        shape.clear_shape_path_keys(id, at).expect("clear");
+        let x = first().vertices[0].x;
+        project.undo().expect("undo");
+        x == -4.0
+    };
+    assert!(!bent_first());
+    assert!(matches!(
+        shape.move_shape_path_key(id, at(2), at(-1)),
+        Ok(true)
+    ));
+    assert!(bent_first(), "the shape goes with its key past the other");
+    let turned = {
+        let keys = first().path_keys;
+        vec![
+            BridgeKeyframe {
+                time: at(0),
+                ..keys[1]
+            },
+            BridgeKeyframe {
+                time: at(2),
+                ..keys[0]
+            },
+        ]
+    };
+    assert!(matches!(shape.set_shape_path_keys(id, turned), Ok(true)));
+    assert!(!bent_first(), "and comes back past it");
     assert!(matches!(
         shape.move_shape_path_key(id, at(2), at(3)),
         Ok(true)
@@ -3266,6 +3318,23 @@ fn expanding_a_repeater_makes_its_copies_real() {
     assert_eq!(box_of(&shape), before, "the same box");
     project.undo().expect("undone");
     assert_eq!(shape.get_shape_contents().expect("contents").len(), 2);
+
+    let path = "createPath([[0, 0], [10, 0], [10, 10], [0, 10]])";
+    shape
+        .set_shape_path_expression(items[2].id, Some(path.into()), at)
+        .expect("written");
+    shape
+        .expand_shape_copies(Some(repeater), at, false)
+        .expect("expanded");
+    let contents = shape.get_shape_contents().expect("contents");
+    assert_eq!(shape_items(&contents)[0].vertices[0].x, 40.0);
+    assert_eq!(
+        box_of(&shape),
+        before,
+        "copies of a written path spread out"
+    );
+    project.undo().expect("undone");
+    project.undo().expect("undone");
 
     let layers_before = comp.get_layers().expect("layers").len();
     shape
@@ -4568,6 +4637,11 @@ fn row_frames(row: &LayerReference) -> Vec<(i64, i64)> {
     frames
 }
 
+fn clipboard() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(|p| p.into_inner())
+}
+
 /// A composition with one picture Sequence layer holding clips of seconds
 /// one to three of a file, end to end: the layer, and a clip's length in
 /// frames.
@@ -4649,6 +4723,7 @@ fn a_transition_overlaps_two_clips_and_its_edge_drags() {
 /// leaves its place and its trim in.
 #[test]
 fn paste_attributes_gives_the_look_and_keeps_the_place() {
+    let _clipboard = clipboard();
     use crate::api::cut::BridgeCutResult;
     let (_project, comp, top, join) = cut_row(2);
     let ids: Vec<Uuid> = row_clips(&top).iter().map(|c| c.id).collect();
@@ -4869,6 +4944,7 @@ fn a_cut_through_a_group_leaves_two_groups() {
 /// no layer to land on it makes one for the picture and one for the sound.
 #[test]
 fn a_paste_links_the_copies_to_each_other_and_answers_where_they_end() {
+    let _clipboard = clipboard();
     use crate::api::cut::BridgeCutResult;
     let (project, comp, top, length) = cut_row(1);
     // A sound row holding a clip of the same length, linked to the picture.

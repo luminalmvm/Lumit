@@ -32,6 +32,77 @@ fn place_key(moves: &[([u8; 4], f32)]) -> Vec<([u8; 4], i32)> {
 /// of a wrapped paragraph are the layer's, and only the letters' own widths
 /// change here.
 pub(super) fn respace(laid: &mut Laid, face: &Face, xforms: &[GlyphXform], block: &TextBlock<'_>) {
+    widen(laid, face, xforms, block);
+    track(laid, xforms, block);
+}
+
+fn track(laid: &mut Laid, xforms: &[GlyphXform], block: &TextBlock<'_>) {
+    let em = laid.size / 1000.0;
+    let gain_of = |ch: usize| xforms.get(ch).map_or(0.0, |x| x.tracking * em);
+    if xforms.iter().all(|x| x.tracking == 0.0) {
+        return;
+    }
+    let mut middles: Vec<Vec<(f32, f32)>> = vec![Vec::new(); laid.lines.len()];
+    let mut pushed = vec![0.0f32; laid.lines.len().max(1)];
+    let mut before: Option<(usize, usize, f32)> = None;
+    for glyph in &mut laid.glyphs {
+        let Some(push) = pushed.get_mut(glyph.line) else {
+            continue;
+        };
+        if let Some((_, _, own)) = before.filter(|b| (b.0, b.1) == (glyph.line, glyph.ch)) {
+            glyph.x += own;
+            continue;
+        }
+        before = Some((glyph.line, glyph.ch, *push));
+        let gain = gain_of(glyph.ch);
+        let gain = if gain.is_finite() { gain } else { 0.0 };
+        if let Some(line) = middles.get_mut(glyph.line) {
+            line.push((glyph.x + glyph.advance * 0.5, gain));
+        }
+        glyph.x += *push;
+        *push += gain;
+    }
+    for (line, total) in middles.iter_mut().zip(&mut pushed) {
+        if let Some(last) = line.last_mut() {
+            *total -= last.1;
+            last.1 = 0.0;
+        }
+    }
+    let share = match block.paragraph.align {
+        TextAlign::Left => 0.0,
+        TextAlign::Centre => 0.5,
+        TextAlign::Right => 1.0,
+    };
+    line_up(laid, middles, &pushed, share);
+}
+
+fn line_up(laid: &mut Laid, middles: Vec<Vec<(f32, f32)>>, gained: &[f32], share: f32) {
+    for glyph in &mut laid.glyphs {
+        if let Some(gain) = gained.get(glyph.line) {
+            glyph.x -= gain * share;
+        }
+    }
+    // A caret moves by what the letters left of it gained, so the
+    // plates drawn from the carets fit the letters.
+    for ((line, mut letters), total) in laid.lines.iter_mut().zip(middles).zip(gained) {
+        letters.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut sum = 0.0;
+        for letter in &mut letters {
+            sum += letter.1;
+            letter.1 = sum;
+        }
+        for caret in &mut line.carets {
+            let n = letters.partition_point(|l| l.0 < *caret);
+            let gained = n
+                .checked_sub(1)
+                .and_then(|i| letters.get(i))
+                .map_or(0.0, |l| l.1);
+            *caret += gained - total * share;
+        }
+    }
+}
+
+fn widen(laid: &mut Laid, face: &Face, xforms: &[GlyphXform], block: &TextBlock<'_>) {
     if xforms.iter().all(|x| x.axes.is_empty()) {
         return;
     }
@@ -106,29 +177,7 @@ pub(super) fn respace(laid: &mut Laid, face: &Face, xforms: &[GlyphXform], block
                 (AxisSpacing::Adaptive, TextAlign::Right) => 1.0,
                 _ => 0.0,
             };
-            for glyph in &mut laid.glyphs {
-                if let Some(gain) = pushed.get(glyph.line) {
-                    glyph.x -= gain * share;
-                }
-            }
-            // A caret moves by what the letters left of it gained, so the
-            // plates drawn from the carets fit the letters.
-            for ((line, mut letters), total) in laid.lines.iter_mut().zip(middles).zip(&pushed) {
-                letters.sort_by(|a, b| a.0.total_cmp(&b.0));
-                let mut sum = 0.0;
-                for letter in &mut letters {
-                    sum += letter.1;
-                    letter.1 = sum;
-                }
-                for caret in &mut line.carets {
-                    let n = letters.partition_point(|l| l.0 < *caret);
-                    let gained = n
-                        .checked_sub(1)
-                        .and_then(|i| letters.get(i))
-                        .map_or(0.0, |l| l.1);
-                    *caret += gained - total * share;
-                }
-            }
+            line_up(laid, middles, &pushed, share);
         }
     }
 }

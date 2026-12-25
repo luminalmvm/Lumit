@@ -10,7 +10,7 @@
 //! `tm` is
 //! Lumit's Retime, the same map from the layer's time to the precomp's. A
 //! matte names its layer by `tp`, or is the layer directly above, and the
-//! matte layer itself (`td`) is not drawn, so its eye is turned off.
+//! matte layer itself is not drawn, `td` or no `td`, so its eye is turned off.
 //!
 //! Two kinds measure from a different place. A Lottie shape layer's art is
 //! measured from the layer's own zero, where Lumit measures it from the
@@ -26,6 +26,7 @@ use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
 use lumit_core::edits::base_layer;
 use lumit_core::markers::Marker;
 use lumit_core::mask::{Mask, MaskMode};
+use lumit_core::model::blending::CompBlending;
 use lumit_core::model::{
     BlendMode, Composition, Layer, LayerInputSource, LayerKind, LinearColour, MatteChannel,
     MatteRef, MotionBlur, ProjectItem, SolidDef, TransformGroup,
@@ -41,10 +42,11 @@ use super::{assets, extras, keys, shapes, Cx, MAX_DEPTH};
 use crate::LottieError;
 
 /// One Lottie layer as it lands: the layer, and the layers a moving group of
-/// its art became, which go directly above it.
+/// its art became, which go directly above or below it.
 struct Built {
     layer: Layer,
     above: Vec<Layer>,
+    below: Vec<Layer>,
     /// The layer's own zero within Lumit's, for a shape or a text layer.
     origin: Option<(f64, f64)>,
 }
@@ -69,7 +71,11 @@ pub(super) fn comp(
 
     let mut built = Vec::with_capacity(layers.len());
     for (n, (v, id)) in layers.iter().zip(&ids).enumerate() {
-        built.push(layer(cx, &place, v, n, *id, &by_ind)?);
+        let masks_below = layers.get(n + 1).is_some_and(|below| {
+            (1.0..=4.0).contains(&num(below.get("tt")).unwrap_or(0.0)) && below.get("tp").is_none()
+        });
+        let matte = v.get("td").map_or(masks_below, |td| on(Some(td)));
+        built.push(layer(cx, &place, v, n, *id, &by_ind, matte)?);
     }
 
     for n in 0..built.len() {
@@ -85,7 +91,7 @@ pub(super) fn comp(
         let Some(b) = built.get_mut(n) else { continue };
         match source.filter(|s| *s != b.layer.id) {
             Some(layer) => {
-                b.layer.matte = Some(MatteRef {
+                let matte = Some(MatteRef {
                     layer,
                     channel: if mode >= 3 {
                         MatteChannel::Luma
@@ -95,6 +101,12 @@ pub(super) fn comp(
                     inverted: mode == 2 || mode == 4,
                     source: LayerInputSource::default(),
                 });
+                b.layer.matte = matte;
+                for art in b.above.iter_mut().chain(&mut b.below) {
+                    if matches!(art.kind, LayerKind::Shape { .. }) {
+                        art.matte = matte;
+                    }
+                }
             }
             None => {
                 let index = num(v.get("tp")).unwrap_or(0.0).max(0.0) as u32;
@@ -115,7 +127,8 @@ pub(super) fn comp(
         .collect();
     let mut out = Vec::with_capacity(built.len());
     for b in built {
-        for mut layer in b.above.into_iter().chain(std::iter::once(b.layer)) {
+        let own = std::iter::once(b.layer);
+        for mut layer in b.above.into_iter().chain(own).chain(b.below) {
             if let Some(&(x, y)) = layer.parent.and_then(|p| origins.get(&p)) {
                 shift(&mut layer.transform.position_x, x);
                 shift(&mut layer.transform.position_y, y);
@@ -145,7 +158,7 @@ pub(super) fn comp(
         master_automation: Default::default(),
         loudness_target: None,
         lighting: Default::default(),
-        blending: Default::default(),
+        blending: CompBlending::Display,
         sound_mix: false,
         groups: Vec::new(),
         beat_grid: None,
@@ -171,6 +184,7 @@ fn layer(
     n: usize,
     id: Uuid,
     by_ind: &BTreeMap<i64, Uuid>,
+    matte: bool,
 ) -> Result<Built, LottieError> {
     let name = text(v, "nm")
         .filter(|n| !n.trim().is_empty())
@@ -193,7 +207,10 @@ fn layer(
     cx.offset = st;
 
     let mut origin = None;
-    let mut splits = Vec::new();
+    let (mut above, mut below) = (Vec::new(), Vec::new());
+    let mut masks = masks(cx, &path, v)?;
+    let effects = extras::effects(cx, &path, v)?;
+    let together = !masks.is_empty() || !effects.is_empty() || matte;
     let ref_id = v.get("refId").and_then(super::id_text).unwrap_or_default();
     let kind = match num(v.get("ty")).map(|t| t as i64) {
         Some(0) => {
@@ -219,8 +236,8 @@ fn layer(
             }));
             LayerKind::Solid { def }
         }
-        Some(2) => match assets::image(cx, &path, &ref_id)? {
-            Some(item) => LayerKind::Footage { item },
+        Some(2) => match picture(cx, &path, &ref_id)? {
+            Some(kind) => kind,
             None => {
                 cx.row(path.clone(), Outcome::Adjusted, Reason::MediaNotFound);
                 LayerKind::Null
@@ -228,8 +245,10 @@ fn layer(
         },
         Some(3) => LayerKind::Null,
         Some(4) => {
-            let (contents, split) = shapes::contents(cx, &path, read::list(v, "shapes"))?;
-            splits = split;
+            let pieces = shapes::contents(cx, &path, read::list(v, "shapes"))?;
+            let sorted = shapes::sort(pieces, together);
+            (above, below) = (sorted.above, sorted.below);
+            let contents = sorted.contents;
             origin = lumit_core::shape::contents_bounds(&contents, 0.0).map(|(x, y, ..)| (-x, -y));
             LayerKind::Shape { contents }
         }
@@ -259,7 +278,6 @@ fn layer(
     if on(v.get("ao")) {
         transform.orient = lumit_core::orient::Orient::AlongPath;
     }
-    let mut masks = masks(cx, &path, v)?;
     if let Some((x, y)) = origin {
         shift(&mut transform.anchor_x, x);
         shift(&mut transform.anchor_y, y);
@@ -274,7 +292,6 @@ fn layer(
             }
         }
     }
-    let effects = extras::effects(cx, &path, v)?;
     if !read::list(v, "sy").is_empty() {
         cx.left_out(path.property("Layer styles"), "Layer styles");
     }
@@ -289,7 +306,7 @@ fn layer(
     layer.masks = masks;
     layer.effects = effects;
     layer.blend = blend(num(v.get("bm")).unwrap_or(0.0) as i64);
-    layer.switches.visible = !on(v.get("hd")) && !on(v.get("td"));
+    layer.switches.visible = !on(v.get("hd")) && !matte;
     if let Some(parent) = num(v.get("parent")) {
         match by_ind.get(&(parent as i64)).filter(|p| **p != id) {
             Some(p) => layer.parent = Some(*p),
@@ -308,25 +325,32 @@ fn layer(
             out_point.checked_sub(start).unwrap_or(out_point),
         );
         layer.retime = retime(cx, &path, v, local)?;
+        layer.switches.collapse = ["w", "h"]
+            .iter()
+            .any(|side| num(v.get(*side)).is_some_and(|n| n > super::LARGEST));
     }
 
     // A group that moves of its own became layers of its own; anything the
-    // layer does to its whole picture no longer reaches them.
+    // layer does to its whole picture reaches each of them apart, or not at all.
     let whole = !matches!(layer.transform.opacity.animation, Animation::Static(o) if o >= 100.0)
-        || !layer.masks.is_empty()
-        || num(v.get("tt")).unwrap_or(0.0) > 0.0
         || layer.blend != BlendMode::Normal
-        || !layer.effects.is_empty();
-    let mut above = Vec::new();
-    for split in splits {
-        if whole {
-            cx.approximated(path.property(&split.name), &split.name);
+        || together;
+    let mut place = |splits: Vec<Split>| {
+        let mut out = Vec::new();
+        for mut split in splits {
+            if whole {
+                cx.approximated(path.property(&split.name), &split.name);
+            }
+            split.dim(&layer.transform.opacity);
+            place_split(split, &layer, layer.id, &mut out);
         }
-        place_split(split, &layer, layer.id, &mut above);
-    }
+        out
+    };
+    let (above, below) = (place(above), place(below));
     Ok(Built {
         layer,
         above,
+        below,
         origin,
     })
 }
@@ -356,7 +380,7 @@ fn place_split(split: Split, owner: &Layer, parent: Uuid, out: &mut Vec<Layer>) 
         nulls.push(null);
     }
     let origin =
-        lumit_core::shape::contents_bounds(&split.contents, 0.0).map(|(x, y, ..)| (-x, -y));
+        lumit_core::shape::contents_bounds(&split.art.contents, 0.0).map(|(x, y, ..)| (-x, -y));
     let mut transform = TransformGroup {
         opacity: split.opacity,
         ..TransformGroup::default()
@@ -368,7 +392,7 @@ fn place_split(split: Split, owner: &Layer, parent: Uuid, out: &mut Vec<Layer>) 
     let mut art = base_layer(
         split.name.clone(),
         LayerKind::Shape {
-            contents: split.contents,
+            contents: split.art.contents,
         },
         owner.out_point.0,
         transform,
@@ -376,10 +400,15 @@ fn place_split(split: Split, owner: &Layer, parent: Uuid, out: &mut Vec<Layer>) 
     art.in_point = owner.in_point;
     art.start_offset = owner.start_offset;
     art.switches.visible = owner.switches.visible;
+    art.blend = owner.blend;
     art.parent = Some(parent);
     let art_id = art.id;
     let mut inner = Vec::new();
-    for child in split.inner {
+    for child in split.art.above {
+        place_split(child, &art, art_id, &mut inner);
+    }
+    let over = inner.len();
+    for child in split.art.below {
         place_split(child, &art, art_id, &mut inner);
     }
     // The children sit in the Shape layer's space, whose zero moved.
@@ -389,9 +418,59 @@ fn place_split(split: Split, owner: &Layer, parent: Uuid, out: &mut Vec<Layer>) 
             shift(&mut layer.transform.position_y, y);
         }
     }
+    inner.insert(over, art);
     out.extend(inner);
-    out.push(art);
     out.extend(nulls);
+}
+
+fn picture(cx: &mut Cx<'_>, path: &ItemPath, id: &str) -> Result<Option<LayerKind>, LottieError> {
+    if let Some(comp) = cx.fitted.get(id) {
+        return Ok(Some(LayerKind::Precomp { comp: *comp }));
+    }
+    let Some(item) = assets::image(cx, path, id)? else {
+        return Ok(None);
+    };
+    let kind = LayerKind::Footage { item };
+    let stated = cx
+        .assets
+        .get(id)
+        .map(|a| [num(a.get("w")), num(a.get("h"))]);
+    let (Some([Some(w), Some(h)]), Some(&(real_w, real_h))) = (stated, cx.sizes.get(&item)) else {
+        return Ok(Some(kind));
+    };
+    let grow = (w / real_w).max(h / real_h);
+    let whole = |v: f64| v.is_finite() && v >= 1.0;
+    if !whole(w) || !whole(h) || ((w - real_w).abs() < 1.0 && (h - real_h).abs() < 1.0) {
+        return Ok(Some(kind));
+    }
+    let size = (
+        super::dimension(Some(&w.into())),
+        super::dimension(Some(&h.into())),
+    );
+    let name = cx
+        .made
+        .iter()
+        .find_map(|i| match i {
+            ProjectItem::Footage(f) if f.id == item => Some(f.name.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| id.to_owned());
+    let mut inner = comp(cx, &name, size, &[], (0.0, cx.end))?;
+    let t = TransformGroup {
+        anchor_x: Property::fixed(real_w / 2.0),
+        anchor_y: Property::fixed(real_h / 2.0),
+        position_x: Property::fixed(w / 2.0),
+        position_y: Property::fixed(h / 2.0),
+        scale_x: Property::fixed(grow * 100.0),
+        scale_y: Property::fixed(grow * 100.0),
+        ..TransformGroup::default()
+    };
+    let out = inner.duration.0;
+    inner.layers.push(base_layer(name, kind, out, t));
+    let made = inner.id;
+    cx.made.push(ProjectItem::Composition(inner.into()));
+    cx.fitted.insert(id.to_owned(), made);
+    Ok(Some(LayerKind::Precomp { comp: made }))
 }
 
 /// The comp for precomp asset `id`, made the first time a layer places it.
@@ -540,6 +619,7 @@ fn masks(cx: &mut Cx<'_>, path: &ItemPath, v: &Value) -> Result<Vec<Mask>, Lotti
             extra: serde_json::Map::new(),
         });
     }
+    MaskMode::difference_from_nothing(&mut out);
     Ok(out)
 }
 

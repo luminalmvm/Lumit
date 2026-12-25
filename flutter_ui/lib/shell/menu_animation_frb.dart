@@ -45,7 +45,6 @@ import '../panels/layer_fold_frb.dart'
 import '../panels/text_animation_presets.dart' show textPresetRows;
 import '../panels/transform_rows_frb.dart'
     show TransformSection, transformGroups;
-import '../state/comp_time.dart';
 import '../state/file_dialogs.dart';
 import 'keyframe_dialogs_frb.dart';
 import 'menu_bar_frb.dart' show MenuEntry;
@@ -63,18 +62,21 @@ List<GraphChannel> selectedChannels(LumitUiState ui) =>
 /// What the dialogues open showing: a set of keys asked about together has to
 /// be seeded from one of them, and the first is the one whose row is highest.
 ({GraphChannel channel, List<BridgeKeyframe> keys, int index})? keyAtPlayhead(
-    LumitUiState ui) {
+        LumitUiState ui) =>
+    _heldAtPlayhead(ui).firstOrNull;
+
+Iterable<({GraphChannel channel, List<BridgeKeyframe> keys, int index})>
+    _heldAtPlayhead(LumitUiState ui) sync* {
   final channels = selectedChannels(ui);
   final here = _keysAtPlayhead(ui, channels);
   for (final channel in channels) {
     final keys = channel.keys;
     for (var i = 0; i < keys.length; i++) {
       if (here.contains('${channel.id}#$i')) {
-        return (channel: channel, keys: keys, index: i);
+        yield (channel: channel, keys: keys, index: i);
       }
     }
   }
-  return null;
 }
 
 Set<String> _keysAtPlayhead(LumitUiState ui, List<GraphChannel> channels) {
@@ -84,7 +86,7 @@ Set<String> _keysAtPlayhead(LumitUiState ui, List<GraphChannel> channels) {
     for (final channel in channels)
       if (!channel.isPath)
         for (var i = 0; i < channel.keys.length; i++)
-          if (keyHeldFrame(channel.keys[i], fps) == frame)
+          if (channel.heldFrameOf(channel.keys[i], fps) == frame)
             '${channel.id}#$i',
   });
 }
@@ -195,7 +197,7 @@ bool _allKeyedAtPlayhead(LumitUiState ui, List<GraphChannel> channels) {
   final frame = ui.playheadFrame.value;
   return channels.isNotEmpty &&
       channels.every((channel) =>
-          channel.keys.any((key) => keyHeldFrame(key, fps) == frame));
+          channel.keys.any((key) => channel.heldFrameOf(key, fps) == frame));
 }
 
 /// Add a key at the playhead on every one of [channels], each holding what its
@@ -213,13 +215,12 @@ bool toggleKeysAtPlayhead(
   final fps = ui.model.fps;
   final (fpsNum, fpsDen) = ui.model.fpsExact;
   final frame = ui.playheadFrame.value;
-  final seconds = frame / (fps <= 0 ? 1 : fps);
-  bool here(BridgeKeyframe key) => keyHeldFrame(key, fps) == frame;
 
   final removing = _allKeyedAtPlayhead(ui, keyable);
   final edits = <GraphChannel, BridgeScalar>{};
   for (final channel in keyable) {
     final keys = channel.keys;
+    bool here(BridgeKeyframe key) => channel.heldFrameOf(key, fps) == frame;
     if (removing) {
       final rest = scalarWithoutKeys(channel, {
         for (final key in keys)
@@ -242,10 +243,12 @@ bool toggleKeysAtPlayhead(
       edits[channel] = BridgeScalar.keyframed(withKeyAt(
         keys,
         frame.toDouble(),
-        evaluateScalar(channel.scalar, seconds),
+        evaluateScalar(
+            channel.scalar, channel.secondsAt(frame.toDouble(), fps)),
         fps,
         fpsNum,
         fpsDen,
+        channel.on,
       ));
     }
   }
@@ -432,19 +435,31 @@ MenuEntry keyframeInterpolationRow(
     at == null
         ? null
         : () async {
-            final key = at.keys[at.index];
+            final held = [
+              for (final at in _heldAtPlayhead(ui)) at.keys[at.index]
+            ];
+            final ins = {for (final key in held) interpOf(key.interpIn)};
+            final outs = {
+              for (final key in held) interpOf(key.interpOut, isOut: true)
+            };
             final asked = await showKeyframeInterpolationFrb(
               context: context,
-              inSide: interpOf(key.interpIn),
-              outSide: interpOf(key.interpOut, isOut: true),
+              inSide: ins.length == 1 ? ins.single : null,
+              outSide: outs.length == 1 ? outs.single : null,
             );
             if (asked == null) return;
+            final (:inSide, :outSide) = asked;
+            if (inSide == null && outSide == null) return;
             if (editKeysAtPlayhead(
               ui,
               (keys, i) => _keyWith(
                 keys[i],
-                inSide: sideFor(asked.inSide, keys, i, isOut: false),
-                outSide: sideFor(asked.outSide, keys, i, isOut: true),
+                inSide: inSide == null
+                    ? null
+                    : sideFor(inSide, keys, i, isOut: false),
+                outSide: outSide == null
+                    ? null
+                    : sideFor(outSide, keys, i, isOut: true),
               ),
             )) {
               app.notifyDocumentChanged();
@@ -540,7 +555,7 @@ MenuEntry addExpressionRow(
                   : BridgeScalar_Expression(
                       sampleScalarWithContext(
                               scalar: was,
-                              time: timeOfFrame(comp, ui.playheadFrame.value),
+                              time: ui.timeOn(layer, comp),
                               layer: layer,
                               row: first.expressionRow)
                           .toString(),
@@ -582,8 +597,12 @@ MenuEntry trackCameraRow(LumitState app, LumitUiState ui) => MenuEntry(
           }
           for (final fx in entry.layer.getInfo().effects) {
             if (fx.name != _cameraTrack) continue;
-            fireEffectAction(
-                layer: entry.layer, effect: fx.id, param: 'analyse');
+            try {
+              fireEffectAction(
+                  layer: entry.layer, effect: fx.id, param: 'analyse');
+            } catch (_) {
+              app.postNotice(l10n.actionNotStarted);
+            }
             return;
           }
         },

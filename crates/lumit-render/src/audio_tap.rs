@@ -45,6 +45,7 @@ use lumit_core::model::{Composition, Document, LayerKind, ProjectItem};
 use lumit_media::audio::SoundSource;
 use uuid::Uuid;
 
+mod held;
 mod stretch;
 
 /// The rate the tap decodes at, in hertz.
@@ -154,6 +155,9 @@ impl<'a> DocumentAudio<'a> {
             if self.pre_duck {
                 for job in &mut jobs {
                     job.driven = None;
+                    for c in &mut job.carriers {
+                        c.driven = None;
+                    }
                 }
             }
             Arc::new(jobs)
@@ -459,6 +463,9 @@ fn fingerprint(doc:&Arc<Document>,comp: &Composition, jobs: &[AudioJob]) -> u64 
         // there is one, so every other mix keeps the fingerprint it had.
         for fade in job.carriers.iter().filter_map(|c| c.fade.as_ref()) {
             h.update(format!("{fade:?}").as_bytes());
+        }
+        for wired in job.carriers.iter().filter_map(|c| c.driven.as_ref()) {
+            h.update(format!("{:?}", wired.graph).as_bytes());
         }
         let buses = job.carriers.iter().filter_map(|c| c.retime.as_ref());
         for bus in buses.clone() {
@@ -871,5 +878,34 @@ mod tests {
             .transform
             .opacity = lumit_core::anim::Property::fixed(40.0);
         assert_ne!(sig(&doc), expressed, "and so does what an expression reads");
+    }
+
+    #[test]
+    fn the_mix_fingerprint_of_a_document_moves_when_its_file_gains_a_sound() {
+        let data = [0u8; 9600];
+        let mut wav = b"RIFF".to_vec();
+        wav.extend((36 + data.len() as u32).to_le_bytes());
+        wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+        wav.extend([48_000u32, 96_000].into_iter().flat_map(u32::to_le_bytes));
+        wav.extend(b"\x02\0\x10\0data");
+        wav.extend((data.len() as u32).to_le_bytes());
+        wav.extend(data);
+        for there in [false, true] {
+            let dir = tempfile::tempdir().expect("temp dir");
+            let path = dir.path().join("late.wav");
+            if there {
+                std::fs::write(&path, b"a file still being written").expect("no sound yet");
+            }
+            let (doc, comp_id, _) = doc_with_audio_layer(&path);
+            let comp = doc.comp(comp_id).expect("comp");
+            let silent = mix_fingerprint(&doc, comp);
+            assert_eq!(mix_fingerprint(&doc, comp), silent);
+
+            std::fs::write(&path, &wav).expect("saved");
+            if there {
+                std::thread::sleep(std::time::Duration::from_millis(600));
+            }
+            assert_ne!(mix_fingerprint(&doc, comp), silent, "was there: {there}");
+        }
     }
 }

@@ -2,7 +2,7 @@ use super::geometry::{
     densified, dist, flatten_path, flatten_within, polyline_path, transform_path, Affine,
 };
 use super::gradient::{Field, ALONG, ANGLE, RADIAL};
-use super::ink::{encoded, shade, Ink, Shade};
+use super::ink::{encoded, shade, Ink, Shade, Steps};
 use super::modifier::{self, Lowered, ShapeModifier};
 use super::{colour, GradientStop, ShapeItem, Taper, MAX_GRADIENT_STOPS};
 use crate::anim::Property;
@@ -371,7 +371,9 @@ impl<'a> Art<'a> {
             (Some(taper), true) => taper.applied(lines, t),
             _ => lines.into_iter().map(|l| (l, Vec::new())).collect(),
         };
-        let seamed = item.stroke_ends.as_deref().is_some_and(|e| !e.is_round());
+        let ends = item.stroke_ends.as_deref();
+        let seamed = ends.is_some_and(|e| !e.is_round());
+        let dots = ends.is_none_or(|e| e.cap != super::ends::BUTT);
         lines
             .into_iter()
             .flat_map(|(points, pressures)| {
@@ -379,7 +381,7 @@ impl<'a> Art<'a> {
                     vec![(points, pressures)]
                 } else {
                     let offset = item.dash_offset.value_at(t) * scale;
-                    let dashes = dashed(&points, &pressures, &pattern, offset);
+                    let dashes = dashed(&points, &pressures, &pattern, offset, dots);
                     if seamed {
                         joined_at_start(&points, dashes)
                     } else {
@@ -571,7 +573,7 @@ impl RampSource<'_> {
     }
 }
 
-type Table = std::sync::Arc<Vec<Shade>>;
+type Table = std::sync::Arc<Steps>;
 type TableName = (Vec<[u32; 5]>, bool, u32);
 
 fn kept_table(points: &[(f32, Shade)], (display, blend): (bool, u32)) -> Table {
@@ -585,7 +587,7 @@ fn kept_table(points: &[(f32, Shade)], (display, blend): (bool, u32)) -> Table {
             return std::sync::Arc::clone(&kept[0].1);
         }
     }
-    let made = Table::new(table(points, display, blend));
+    let made = Table::new(Steps::new(table(points, display, blend)));
     if let Ok(mut kept) = KEPT.lock() {
         kept.truncate(MOST - 1);
         kept.insert(0, (name, Table::clone(&made)));
@@ -672,13 +674,18 @@ impl Ramp {
 
     /// The colour at a pixel centre, `[r, g, b]` encoded and the alpha 0..1.
     pub(super) fn at(&self, x: f64, y: f64) -> ([f32; 3], f32) {
+        self.at_place(self.place(x, y))
+    }
+
+    #[inline(always)]
+    fn place(&self, x: f64, y: f64) -> f64 {
         let (dx, dy) = (x - self.start.0, y - self.start.1);
         // The Gradient effect's two readings (docs/08 §3.35): linear projects
         // onto the axis, radial measures how far out you are with the end
         // point on the outer edge. Both reciprocals were floored against one
         // epsilon when the ramp was built, so a zero-length axis is one flat
         // colour rather than a division by zero (docs/14 §4).
-        let along = match self.shape {
+        match self.shape {
             RampShape::Radial => match self.focal {
                 None => (dx * dx + dy * dy).sqrt() * self.inv_len,
                 // How far the pixel is from the centre, as a share of the way
@@ -699,19 +706,24 @@ impl Ramp {
                 ((dy.atan2(dx) - self.turn) / std::f64::consts::TAU).rem_euclid(1.0)
             }
             _ => (dx * self.axis.0 + dy * self.axis.1) * self.inv_len2,
-        };
-        self.at_place(along)
+        }
     }
 
     /// The colour `u` of the way along the ramp, 0..1.
     pub(super) fn at_place(&self, u: f64) -> ([f32; 3], f32) {
-        let u = u.clamp(0.0, 1.0) * (RAMP_STEPS - 1) as f64;
-        let whole = u as usize;
-        let i = whole + usize::from(u - whole as f64 >= 0.5);
-        let c = self.lut[i.min(RAMP_STEPS - 1)];
+        let c = self.lut.shades[step(u)];
         ([c[0], c[1], c[2]], c[3])
     }
 }
+
+#[inline(always)]
+fn step(u: f64) -> usize {
+    let u = u.clamp(0.0, 1.0) * (RAMP_STEPS - 1) as f64;
+    let whole = u as usize;
+    (whole + usize::from(u - whole as f64 >= 0.5)).min(RAMP_STEPS - 1)
+}
+
+const AT_ONCE: usize = 16;
 
 pub(super) fn painter<'a, I: Ink<N> + 'a, const N: usize>(
     colour: LinearColour,
@@ -724,7 +736,8 @@ pub(super) fn painter<'a, I: Ink<N> + 'a, const N: usize>(
     let alpha = alpha * opacity;
     let mut whole = [0u8; N];
     I::over(&mut whole, flat, 1.0);
-    move |dst: &mut [u8], y: usize, x: usize, row: &[u8]| {
+    let plain = ramp.filter(|r| r.lut.opaque && field.is_none() && opacity >= 1.0);
+    let some = move |dst: &mut [u8], y: usize, x: usize, row: &[u8]| {
         let pixels = dst.chunks_exact_mut(N).zip(row);
         if let Some(ramp) = ramp {
             for (i, (px, &c)) in pixels.enumerate() {
@@ -747,6 +760,33 @@ pub(super) fn painter<'a, I: Ink<N> + 'a, const N: usize>(
                 } else if c != 0 {
                     I::over(px, flat, f32::from(c) / 255.0 * alpha);
                 }
+            }
+        }
+    };
+    move |dst: &mut [u8], y: usize, x: usize, row: &[u8]| {
+        let parts = dst.chunks_mut(AT_ONCE * N).zip(row.chunks(AT_ONCE));
+        for (i, (dst, row)) in parts.enumerate() {
+            let x = x + i * AT_ONCE;
+            let covered = row
+                .first_chunk::<AT_ONCE>()
+                .map(|r| u128::from_ne_bytes(*r));
+            match (covered, plain) {
+                (Some(0), _) => {}
+                (Some(u128::MAX), Some(ramp)) => {
+                    let solid = I::solid(&ramp.lut);
+                    let y = y as f64 + 0.5;
+                    let steps: [usize; AT_ONCE] =
+                        std::array::from_fn(|i| step(ramp.place((x + i) as f64 + 0.5, y)));
+                    for (px, step) in dst.chunks_exact_mut(N).zip(steps) {
+                        px.copy_from_slice(&solid[step]);
+                    }
+                }
+                (Some(u128::MAX), None) if ramp.is_none() && alpha >= 1.0 => {
+                    for px in dst.chunks_exact_mut(N) {
+                        px.copy_from_slice(&whole);
+                    }
+                }
+                _ => some(dst, y, x, row),
             }
         }
     }
@@ -781,17 +821,20 @@ fn joined_at_start(points: &[(f64, f64)], mut dashes: Vec<Pressed>) -> Vec<Press
 /// where a solid one is an invisible one.
 const MAX_DASHES: usize = 4096;
 
+const DOT: f64 = 1e-3;
+
 /// `points` cut into its dashes: the "on" pieces of `pattern` (dash, gap, dash,
 /// gap, in the polyline's own units), started `offset` along the path.
 ///
-/// The cutting is the same length-measured cut a trim makes, so a dash and a
-/// trim agree about where "ten units along" is. `pressures` is cut with the
-/// points, so a dash keeps the width the line had where it falls.
+/// The cutting is the length-measured cut a trim makes. `pressures` is cut with
+/// the points, so a dash keeps the width the line had where it falls. With
+/// `dots` a dash of no length still draws its caps.
 pub(super) fn dashed(
     points: &[(f64, f64)],
     pressures: &[f64],
     pattern: &[f64],
     offset: f64,
+    dots: bool,
 ) -> Vec<Pressed> {
     let whole = || vec![(points.to_vec(), pressures.to_vec())];
     let cycle: f64 = pattern.iter().sum();
@@ -814,12 +857,13 @@ pub(super) fn dashed(
     while at < total {
         let length = pattern[i % pattern.len()];
         let end = at + length;
-        if i.is_multiple_of(2) && length > 0.0 && end > 0.0 && at < total {
+        let to = if dots { end.max(at + DOT) } else { end };
+        if i.is_multiple_of(2) && to > at && to > 0.0 {
             let piece = crate::paint::trimmed_with(
                 points,
                 pressures,
                 at.max(0.0) / total * 100.0,
-                end.min(total) / total * 100.0,
+                to.min(total) / total * 100.0,
             );
             if piece.0.len() >= 2 {
                 out.push(piece);

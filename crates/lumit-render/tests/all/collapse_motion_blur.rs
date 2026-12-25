@@ -452,3 +452,55 @@ fn particles_in_a_collapsed_precomp_smear_as_they_do_loose() {
         assert!(moved.count() > 8, "{movement}: the loose particles smear");
     }
 }
+
+#[test]
+fn a_time_effect_works_inside_a_collapsed_precomp() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let mut doc = Document::new();
+    let [art, inner, outer] = [(); 3].map(|()| comp(&mut doc));
+    solid(&mut doc, art, |l| {
+        l.transform.position_x = keyed(4.0, 200.0);
+    });
+    let mut place = |comp: Uuid, into: Uuid, edit: &dyn Fn(&mut Layer)| {
+        let (duration, size) = (doc.comp(into).unwrap().duration.0, f64::from(SIZE));
+        let centred = centred_transform(size, size, SIZE, SIZE);
+        let mut layer = base_layer(
+            "Placed".into(),
+            LayerKind::Precomp { comp },
+            duration,
+            centred,
+        );
+        edit(&mut layer);
+        push(&mut doc, into, layer);
+    };
+    place(art, inner, &|_| {});
+    place(inner, outer, &|l| l.switches.collapse = true);
+    let mut shown = |doc: &Document, comp: Uuid| {
+        let doc = Arc::new(doc.clone());
+        r.render_rgba(&doc, comp, 7, 1.0).unwrap().0
+    };
+    let plain = shown(&doc, outer);
+    for name in [
+        "echo",
+        "posterize_time",
+        "timewarp",
+        "datamosh",
+        "motion_blur",
+    ] {
+        let mut effect = lumit_core::fx::builtins::instantiate(name).unwrap();
+        if name == "motion_blur" {
+            let shutter = effect.params.iter_mut().find(|p| p.id == "shutter_angle");
+            shutter.unwrap().value = EffectValue::Float(Property::fixed(720.0));
+        }
+        let mut doc = doc.clone();
+        doc.comp_mut(inner).unwrap().layers[0].effects = vec![effect];
+        let direct = shown(&doc, inner);
+        assert_ne!(direct, plain, "{name} does nothing here");
+        let collapsed = shown(&doc, outer);
+        let worst = direct.iter().zip(&collapsed).map(|(a, b)| a.abs_diff(*b));
+        assert!(worst.max().unwrap() <= 1, "{name}");
+    }
+}

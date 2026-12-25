@@ -12,6 +12,7 @@
 // Zero bridge calls to draw: every clip and its map ride in on the comp read
 // model. The bridge is crossed only when a gesture commits.
 
+import '../state/group_clock.dart';
 import '../state/timeline_selection.dart' show ClipSelectionScope;
 import 'media_placement.dart';
 import 'timeline_snap.dart' show SnapTarget;
@@ -364,9 +365,12 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     // Clip-local placed seconds start at the clip's own place_start, which is
     // the clock `clipAudioPeaks` buckets in.
     final localStart = rationalSeconds(clip.placeStart);
+    double at(double x) => axis is ClockedAxis
+        ? localStart + (axis.frameAtExact(x) - clip.startExact) / widget.fps
+        : localStart + (x - left) * secondsPerPixel;
     final request = WaveformRequest.forView(
-      startSeconds: localStart + (from - left) * secondsPerPixel,
-      endSeconds: localStart + (to - left) * secondsPerPixel,
+      startSeconds: at(from),
+      endSeconds: at(to),
       pixels: to - from,
     );
     if (request == null) return;
@@ -614,6 +618,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
         child: MouseRegion(
           cursor: SystemMouseCursors.resizeLeftRight,
           child: GestureDetector(
+            dragStartBehavior: DragStartBehavior.down,
             behavior: HitTestBehavior.opaque,
             supportedDevices: dragDevices,
             onHorizontalDragStart: (_) => _beginDrag(clip, grab),
@@ -795,6 +800,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
               child: child,
             ),
             child: Stack(
+              fit: StackFit.expand,
               children: [
                 if (sound)
                   Positioned.fill(
@@ -891,7 +897,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
         enabled: enabled,
         onPressed: () => close(answer),
         child:
-            MenuLabel(label, action: action, enabled: enabled, ticked: false),
+            MenuLabel(label, action: action, enabled: enabled),
       );
 
   bool get _clipsHeld => cutClipsHeld(
@@ -990,9 +996,8 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     }
     final now = track?.clip(clip.id.toString());
     if (track == null || now == null) return;
-    final perFrame = widget.axis.perFrame;
     final frame =
-        now.startFrame.toDouble() + (perFrame <= 0 ? 0 : x / perFrame);
+        widget.axis.frameAtExact(_xOf(now.startFrame.toInt()) + x);
     await openCutClipMenu(ui, comp, track, now, frame, global,
         speedEnvelopeRow: widget.onGraphHeight == null ? null : _speedEnvelopeMenuRow,
         extra: (close) => [
@@ -1003,7 +1008,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                   sequenceShapeClipboard =
                       widget.entry.layer.copySequenceShape();
                 },
-                child: MenuLabel(l10n.clipCopyLayerCuts, ticked: false),
+                child: MenuLabel(l10n.clipCopyLayerCuts),
               ),
               MenuRow(
                 key: const ValueKey('seq-menu-paste-shape'),
@@ -1013,7 +1018,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                   _pasteShape();
                 },
                 child: MenuLabel(l10n.clipPasteLayerCuts,
-                    enabled: sequenceShapeClipboard != null, ticked: false),
+                    enabled: sequenceShapeClipboard != null),
               ),
             ]);
   }
@@ -1033,7 +1038,9 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     final comp = widget.comp;
     if (comp == null) return;
     _edit(() {
-      final paste = comp.cutPaste(atFrame: frame, target: widget.entry.layer);
+      final paste = comp.cutPaste(
+          atFrame: compFrameOf(widget.entry.layer, frame),
+          target: widget.entry.layer);
       return paste.result;
     });
   }

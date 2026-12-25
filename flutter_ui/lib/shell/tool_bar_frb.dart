@@ -64,6 +64,7 @@ import '../widgets/controls.dart';
 import 'menu_bar_frb.dart'
     show MenuEntry, showMenuEntries, workspaceEntryRows, workspaceRows;
 import 'settings_window_frb.dart' show SettingsPage, showSettingsWindowFrb;
+import 'package:lumit_flutter/state/group_clock.dart';
 
 /// How tall the strip is, and how wide and tall one tool button is.
 ///
@@ -909,7 +910,7 @@ class _ShapeOptionsState extends State<_ShapeOptions> {
         }
         final shape = shownShape(targets.first);
         Widget live() => _row(ui, targets,
-            paintOfShape(shape, widget.tools.paintOf(widget.group), targets.first.layer, comp,
+            paintOfShape(shape, widget.tools.paintOf(widget.group), targets.first.layer, onClock(comp, targets.first.layer),
                 ui.playheadFrame.value));
         final moves = [
           for (final colour in [shape.fill, shape.stroke])
@@ -1052,7 +1053,7 @@ class _Number extends StatelessWidget {
                 max: max,
                 suffix: suffix,
                 onChanged: (v) => onChanged(v.toDouble()),
-                stageLive: live == null,
+                stageLive: false,
                 onChangeLive: live == null ? null : (v) => live(v.toDouble()),
                 onDragCancel: onDragCancel,
               ),
@@ -1495,11 +1496,18 @@ class _Inked extends StatelessWidget {
   final _Slide slide;
   final Color ink;
   final Widget child;
+  final bool keeps;
 
-  const _Inked({required this.slide, required this.ink, required this.child});
+  const _Inked(
+      {required this.slide,
+      required this.ink,
+      required this.child,
+      this.keeps = false});
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
+  Widget build(BuildContext context) => keeps
+      ? child
+      : AnimatedBuilder(
         animation: slide,
         child: child,
         builder: (context, face) => ShaderMask(
@@ -1735,6 +1743,7 @@ class _ToolButtonState extends State<_ToolButton> {
                 _Inked(
                   slide: _StripScope.of(context).slide,
                   ink: t.textPrimary,
+                  keeps: iconKeepsColours(member.icon, t),
                   child: Stack(
                     children: [
                       Center(

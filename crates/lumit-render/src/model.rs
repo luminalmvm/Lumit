@@ -1,6 +1,6 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
@@ -9,6 +9,7 @@ use lumit_core::expression::ExpressionContext;
 use lumit_core::model::{Composition, Document, Layer, LayerKind, ProjectItem, ShadowMode};
 use lumit_core::model_layer::{ModelSettings, UpAxis, CARD};
 use lumit_gpu::mesh::display::ModelDisplay;
+use lumit_media::sequence::MediaSource;
 use lumit_scene::{Bounds, ModelScene};
 use uuid::Uuid;
 
@@ -336,14 +337,23 @@ pub(crate) fn read_so_far(doc: &Document, item: Uuid) -> Option<Option<Arc<Model
     }
 }
 
+pub(crate) type Stamp = Option<(u64, SystemTime)>;
+
+pub(crate) fn run_stamp(path: &Path) -> Stamp {
+    MediaSource {
+        path: path.into(),
+        sequence_fps: lumit_scene::is_volume(path).then_some((1, 1)),
+        ..MediaSource::default()
+    }
+    .stamp_now()
+}
+
 fn key_of(doc: &Document, item: Uuid) -> Option<Key> {
     let Some(ProjectItem::Footage(f)) = doc.item(item) else {
         return None;
     };
     let path = PathBuf::from(f.media.on_disk());
-    let (len, at) = lumit_media::sequence::MediaSource::file(&path)
-        .stamped()
-        .stamp?;
+    let (len, at) = MediaSource::file(&path).stamp_now()?;
     Some((path, len, Some(at), lumit_scene::blender::choices()))
 }
 

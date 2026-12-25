@@ -42,7 +42,7 @@ class GradeMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) => GestureDetector(
         behavior: HitTestBehavior.translucent,
-        onSecondaryTapDown: (d) => show(context, d.globalPosition, rows),
+        onSecondaryTapUp: (d) => show(context, d.globalPosition, rows),
         child: child,
       );
 
@@ -345,8 +345,8 @@ class _GradeSliderState extends State<GradeSlider> {
           const SizedBox(width: 8),
           SizedBox(
             width: 60,
-            child: IgnorePointer(
-              ignoring: !widget.enabled,
+            child: Inert(
+              inert: !widget.enabled,
               child: Opacity(
                 opacity: widget.enabled ? 1 : 0.5,
                 child: DragValueField(

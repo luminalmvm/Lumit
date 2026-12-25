@@ -4,6 +4,7 @@
 //! answers, so two effects on one layer must never share one.
 
 use crate::model::{EffectInstance, Layer};
+use std::collections::HashSet;
 
 #[must_use]
 pub fn name_of(inst: &EffectInstance) -> std::borrow::Cow<'_, str> {
@@ -54,7 +55,14 @@ pub fn free_name(name: &str, taken: &[String]) -> Option<String> {
         },
         _ => (name, 2),
     };
+    let before = format!("{stem} ").to_lowercase();
+    let used: HashSet<u32> = taken
+        .iter()
+        .filter_map(|t| t.strip_prefix(&before))
+        .filter(|n| *n == "0" || !n.starts_with(['0', '+']))
+        .filter_map(|n| n.parse().ok())
+        .collect();
     (from..)
+        .find(|n| !used.contains(n))
         .map(|n| format!("{stem} {n}"))
-        .find(|n| !taken.contains(&n.to_lowercase()))
 }

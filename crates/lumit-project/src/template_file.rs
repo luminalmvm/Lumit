@@ -364,7 +364,7 @@ pub fn write_from(
 fn is_font(name: &str) -> bool {
     let extension = Path::new(name).extension().and_then(|e| e.to_str());
     extension.is_some_and(|e| {
-        ["ttf", "otf", "ttc"]
+        ["ttf", "otf", "ttc", "otc"]
             .iter()
             .any(|font| e.eq_ignore_ascii_case(font))
     })

@@ -19,6 +19,7 @@ import 'graph_maths.dart';
 import 'layer_fold_frb.dart';
 import 'retime_popovers.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
+import 'package:lumit_flutter/state/group_clock.dart';
 
 bool writeRetimeCurve(LayerReference layer, BridgeScalar value,
     {CurvePlacement? placement, required ClipCurveWriter writeClips}) {
@@ -228,6 +229,12 @@ void toggleClipRetime(BuildContext context, List<RetimeClip> clips, bool on) {
   }
 }
 
+double? frameUnder(LumitUiState ui, RetimeClip c, [int? at]) {
+  final own = ownFrameOf(c.layer, at ?? ui.playheadFrame.value);
+  final frame = own.floorNear;
+  return frame >= c.clip.startFrame && frame < c.clip.endFrame ? own : null;
+}
+
 /// The speed [clip] plays at across its whole length, in per cent.
 double clipAverageSpeed(BridgeClip clip, double fps) {
   if (!clip.retimed) return 100;
@@ -337,8 +344,9 @@ void freezeClips(BuildContext context, List<RetimeClip> clips) {
   final comp = ui.selectedComp;
   final at = ui.playheadFrame.value;
   if (comp == null) return;
-  for (final (layer: _, :clip) in clips) {
-    if (at < clip.startFrame || at >= clip.endFrame) continue;
+  for (final target in clips) {
+    if (frameUnder(ui, target) == null) continue;
+    final clip = target.clip;
     final settings = ui.workspace.interface;
     var result = BridgeCutResult.nothing;
     try {
@@ -404,10 +412,9 @@ void holdHere(BuildContext context, LumitUiState ui) {
     freezeClips(context, clips);
     return;
   }
-  final frame = ui.playheadFrame.value;
   final targets = [
     for (final entry in retimeTargets(ui))
-      if (canFreezeAt(entry, frame)) entry,
+      if (canFreezeAt(entry, ui.frameOn(entry.layer))) entry,
   ];
   if (targets.isNotEmpty) freezeAtPlayhead(context, targets);
 }
@@ -464,7 +471,6 @@ void showRetimeMenu(BuildContext context, LumitUiState ui,
         },
         child: MenuLabel(label, action: action, enabled: run != null),
       );
-  final frame = ui.playheadFrame.value;
   showMenuAt<Object>(
     context: context,
     position: position,
@@ -475,7 +481,7 @@ void showRetimeMenu(BuildContext context, LumitUiState ui,
       row(
           close,
           l10n.retimeFreeze,
-          targets.any((e) => canFreezeAt(e, frame))
+          targets.any((e) => canFreezeAt(e, ui.frameOn(e.layer)))
               ? () => freezeAtPlayhead(context, targets)
               : null,
           action: 'layer.retime.hold',
@@ -483,8 +489,7 @@ void showRetimeMenu(BuildContext context, LumitUiState ui,
       row(
           close,
           l10n.retimeRamp,
-          targets.any((e) =>
-                  frame >= e.info.inFrame && frame < e.info.outFrame)
+          targets.any((e) => ui.covers(e))
               ? () => askToRamp(context, targets, const [], position)
               : null,
           action: 'layer.retime.ramp',

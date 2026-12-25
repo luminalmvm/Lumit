@@ -44,7 +44,7 @@ impl WaveformSource {
 
 pub mod analysis;
 mod preview;
-mod relink;
+
 
 pub enum LumitMediaStatus {
     Missing,
@@ -144,6 +144,15 @@ impl FootageReference {
         crate::api::state::lookup::project(self.project)
     }
 
+    #[frb(ignore)]
+    pub(crate) fn snapshot(
+        &self,
+    ) -> Result<(Arc<lumit_core::model::Document>, Option<PathBuf>), BridgeError> {
+        let proj = self.project()?;
+        let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
+        Ok((proj.store.snapshot(), proj.path.clone()))
+    }
+
     /// [`Self::resolve_in`] for the open project.
     pub(crate) fn resolve_path(p: &LumitBridgeState, f: &FootageItem) -> Option<PathBuf> {
         Self::resolve_in(p.path.as_deref(), f)
@@ -174,15 +183,14 @@ impl FootageReference {
     /// the whole subject of a relink. The relative path is resolved against the
     /// project's folder without touching the disk (a missing file cannot be
     /// canonicalised).
-    fn stored_path(p: &LumitBridgeState, f: &FootageItem) -> Option<PathBuf> {
+    pub(crate) fn stored_path(p: Option<&std::path::Path>, f: &FootageItem) -> Option<PathBuf> {
         if !f.media.absolute_path.is_empty() {
             return Some(PathBuf::from(&f.media.absolute_path));
         }
         if f.media.relative_path.is_empty() {
             return None;
         }
-        let dir = p.path.as_deref()?.parent()?;
-        Some(dir.join(&f.media.relative_path))
+        Some(p?.parent()?.join(&f.media.relative_path))
     }
 
     /// [`Self::resolve_path`] together with what kind of media the item says it
@@ -192,10 +200,6 @@ impl FootageReference {
     /// than the bare path, because for an image sequence the two are different
     /// questions — the path is the file that gets stat-ed and relinked, the run
     /// is what actually plays.
-    ///
-    /// A build with no decoder has nothing that opens media and so no caller
-    /// for this; the questions that survive there are about the *file*, and
-    /// [`Self::resolve_path`] is the one that answers them.
     #[cfg(feature = "media")]
     pub(crate) fn resolve_source(
         p: &LumitBridgeState,
@@ -210,8 +214,14 @@ impl FootageReference {
         project: Option<&std::path::Path>,
         f: &FootageItem,
     ) -> Option<lumit_media::sequence::MediaSource> {
-        Some(lumit_media::sequence::MediaSource {
-            path: Self::resolve_in(project, f)?,
+        Some(Self::source_file(Self::resolve_in(project, f)?, f))
+    }
+
+    #[frb(ignore)]
+    #[cfg(feature = "media")]
+    pub(crate) fn source_file(path: PathBuf, f: &FootageItem) -> lumit_media::sequence::MediaSource {
+        lumit_media::sequence::MediaSource {
+            path,
             sequence_fps: f
                 .sequence
                 .as_ref()
@@ -220,7 +230,30 @@ impl FootageReference {
             render_pass: f.interpretation.render_pass.clone(),
             interpret: lumit_render::source::interpretation(f),
             stamp: None,
-        })
+        }
+    }
+
+    /// Point this footage item at `path`, and fix every *other* missing item
+    /// that moved the same way — one undo step for the lot.
+    ///
+    /// The sibling sweep is the behaviour that makes relinking a moved project
+    /// bearable: footage almost always moves as a folder, so relinking one clip
+    /// by hand should not mean relinking forty. A sibling is only touched when it
+    /// currently fails to resolve *and* a file of its name exists beside the
+    /// picked one, so a healthy item is never repointed.
+    ///
+    /// It sweeps **two** ways, because footage is not usually one flat folder.
+    /// A clip that moved from `old/a/b/clip.mov` to `new/a/b/clip.mov` says
+    /// where the whole tree went — that is
+    /// [`lumit_project::path_mapping`], docs/10 §2's "relinking one file
+    /// automatically relinks siblings that resolve under the same path
+    /// mapping" — so every sibling under the old root is looked for at the same
+    /// place under the new one, subfolders and all. A sibling the mapping does
+    /// not cover (or a rename, which cannot generalise) falls back to the flat
+    /// look beside the picked file. Either way the file has to actually be
+    /// there.
+    pub fn relink(&self, path: String) -> Result<(), BridgeError> {
+        crate::relink::relink(self, path, true)
     }
 
     /// The rate this item's numbered run of stills plays at, or `None` when it
@@ -483,71 +516,56 @@ impl FootageReference {
         };
         // Collected back from its parts, so a stored `clips/a.mov` reads with
         // this system's separators.
-        Ok(Self::stored_path(&proj, footage).map_or_else(
-            || footage.media.display_path().to_owned(),
-            |path| {
-                path.components()
-                    .collect::<PathBuf>()
-                    .to_string_lossy()
-                    .into_owned()
-            },
-        ))
+        Ok(
+            Self::stored_path(proj.path.as_deref(), footage).map_or_else(
+                || footage.media.display_path().to_owned(),
+                |path| {
+                    path.components()
+                        .collect::<PathBuf>()
+                        .to_string_lossy()
+                        .into_owned()
+                },
+            ),
+        )
     }
 
     pub fn get_status(&self) -> Result<LumitMediaStatus, BridgeError> {
-        let proj = self.project()?;
-        let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
+        // An unresolvable path is missing media.
+        let Some(source) = self.source()? else {
+            return Ok(LumitMediaStatus::Missing);
+        };
+        let path = source.path.clone();
+        // Whether a file is *there* is not a question for the decoder,
+        // and a media-less build used to answer "ready" for a path that
+        // plainly was not on disk. Asking the filesystem costs
+        // one stat and gives both builds the same answer.
+        if !lumit_media::is_file(&path) && !lumit_ingress::files::exists(&path) {
+            return Ok(LumitMediaStatus::Missing);
+        }
 
-        let snapshot = proj.store.snapshot();
-        let item = snapshot.item(self.id).ok_or(BridgeError::InvalidItem)?;
-
-        match item {
-            lumit_core::model::ProjectItem::Footage(footage_item) => {
-                // An unresolvable path is missing media.
-                let Some(path) = Self::resolve_path(&proj, footage_item) else {
-                    return Ok(LumitMediaStatus::Missing);
-                };
-                // Whether a file is *there* is not a question for the decoder,
-                // and a media-less build used to answer "ready" for a path that
-                // plainly was not on disk. Asking the filesystem costs
-                // one stat and gives both builds the same answer.
-                if !lumit_media::is_file(&path) && !lumit_ingress::files::exists(&path) {
-                    return Ok(LumitMediaStatus::Missing);
-                }
-
-                // It is there; whether it *decodes* takes a prober. A build
-                // without one answers that it resolved, because reporting
-                // "missing" for a file plainly on disk would send the user to
-                // relink something that is not lost.
-                //
-                // Through the probe worker's cache, which is keyed by the
-                // file's own size and modification time — so this still asks
-                // *this* file, and a file that has been replaced or has gone
-                // away since the last question is read again rather than
-                // answered from memory.
-                #[cfg(not(feature = "media"))]
-                let probed = true;
-                #[cfg(feature = "media")]
-                let probed = {
-                    let source = Self::resolve_source(&proj, footage_item);
-                    drop(proj);
-                    lumit_scene::is_model(&path) || source.is_some_and(crate::probe::reads)
-                };
-
-                // A run with a file that would not read wears the badge too,
-                // though a neighbour is drawn in that file's place.
-                #[cfg(feature = "media")]
-                let probed = probed
-                    && !lumit_media::sequence::unreadable_frames()
-                        .iter()
-                        .any(|(source, _)| source.canonicalize().ok() == path.canonicalize().ok());
-                if probed {
-                    Ok(LumitMediaStatus::Ready)
-                } else {
-                    Ok(LumitMediaStatus::Undecodable)
-                }
-            }
-            _ => Err(BridgeError::InvalidItem),
+        // It is there; whether it *decodes* takes a prober. A build
+        // without one answers that it resolved, because reporting
+        // "missing" for a file plainly on disk would send the user to
+        // relink something that is not lost.
+        //
+        // Through the probe worker's cache, which is keyed by the
+        // file's own size and modification time — so this still asks
+        // *this* file, and a file that has been replaced or has gone
+        // away since the last question is read again rather than
+        // answered from memory.
+        #[cfg(not(feature = "media"))]
+        let probed = true;
+        // A run with a file that would not read wears the badge too,
+        // though a neighbour is drawn in that file's place.
+        #[cfg(feature = "media")]
+        let probed = crate::probe::reads(source)
+            && !lumit_media::sequence::unreadable_frames()
+                .iter()
+                .any(|(source, _)| source.canonicalize().ok() == path.canonicalize().ok());
+        if probed {
+            Ok(LumitMediaStatus::Ready)
+        } else {
+            Ok(LumitMediaStatus::Undecodable)
         }
     }
 }
@@ -677,8 +695,8 @@ impl FootageReference {
     /// rather than silently overwritten.
     #[frb(sync)]
     pub fn proxy_path(&self) -> Result<String, BridgeError> {
-        let source = self.source_path()?;
-        Ok(lumit_render::proxy::proxy_path_for(&source)
+        let source = self.source()?.ok_or(BridgeError::MediaPathUnresolved)?;
+        Ok(lumit_render::proxy::proxy_path_for(&source.path)
             .to_string_lossy()
             .into_owned())
     }
@@ -691,22 +709,9 @@ impl FootageReference {
     /// transcodes share one disk, and starts when the one before it lands.
     #[frb(sync)]
     pub fn make_proxy(&self) -> Result<(), BridgeError> {
-        let source = self.source_path()?;
-        let dest = lumit_render::proxy::proxy_path_for(&source);
+        let source = self.source()?.ok_or(BridgeError::MediaPathUnresolved)?;
+        let dest = lumit_render::proxy::proxy_path_for(&source.path);
         crate::proxy::start(self.project, self.id, source, dest).map_err(BridgeError::ExportFailed)
-    }
-
-    /// The original's own file, which is what a proxy is made from and what the
-    /// proxy's name is derived from.
-    #[frb(ignore)]
-    fn source_path(&self) -> Result<PathBuf, BridgeError> {
-        let proj = self.project()?;
-        let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        let doc = proj.store.snapshot();
-        let Some(lumit_core::model::ProjectItem::Footage(footage)) = doc.item(self.id) else {
-            return Err(BridgeError::InvalidItem);
-        };
-        Self::resolve_path(&proj, footage).ok_or(BridgeError::MediaPathUnresolved)
     }
 }
 

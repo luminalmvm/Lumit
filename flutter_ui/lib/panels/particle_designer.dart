@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show setEquals;
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -55,6 +56,7 @@ import 'viewer_particle_wires.dart'
     show ParticleWiresHost, ViewerParticleWires, stagedParticleWires;
 import 'viewer_stage.dart' show compLayerBoxes;
 import 'timeline_extras_frb.dart' show Segment, SegmentOption, showMenuAt;
+import 'package:lumit_flutter/state/group_clock.dart';
 
 part 'particle_designer_library.dart';
 part 'particle_designer_preview.dart';
@@ -102,7 +104,7 @@ Future<bool> showParticleDesigner({
           value: ui,
           child: ParticleDesigner(
             layer: layer,
-            comp: comp,
+            comp: onClock(comp, layer),
             head: head,
             system: system,
             frame: frame,

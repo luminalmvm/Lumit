@@ -45,7 +45,7 @@ the last first. **Zoom** stays.
 
 | Right-click on | Holds |
 | --- | --- |
-| A keyframe | **Linear**, **Easy ease**, **Easy ease in**, **Easy ease out**, **Hold**, **Bounce…**, **Elastic…**, **Back…**, **Tangents**, **Ease…**, **Keyframe speed…**, **Join handles**, **Reverse** with several selected, **Copy**, **Paste**, **Copy ease**, **Paste ease**, **Delete keyframe**. |
+| A keyframe | **Linear**, **Easy ease**, **Easy ease in**, **Easy ease out**, **Hold**, **Bounce…**, **Elastic…**, **Back…**, **Tangents**, **Ease…**, **Keyframe speed…**, **Join handles**, **Reverse** and **Flip values** with several selected, **Copy**, **Paste**, **Copy ease**, **Paste ease**, **Delete keyframe**. |
 | A curve | **Add keyframe here**, **Linear**, **Easy ease**, **Hold**, **Bounce…**, **Elastic…** and **Back…** for the stretch between two keyframes, **Solo** and **Hide** with more than one curve, **Select keyframes**, **Copy**, **Paste**, **Reset**. |
 | A handle | **Flatten**, **Join handles**, **Linear**, **Keyframe speed…**, **Break handles**. |
 | The empty plot | **Add keyframe at playhead**, **Paste**, **Select all keyframes**, **Frame selected** (`F`), **Frame all** (`Shift+F`), **Auto fit**, the three graphs, the three scopes, **Show all curves** with any hidden, **Snap**. |
@@ -185,9 +185,20 @@ reading how many it holds and how many frames it spans.
 - Drag the left or right edge to scale the keyframes in time about the opposite edge.
 - Drag the top or bottom edge to scale their values about the opposite edge.
 - Hold `Shift` to land the scale on whole frames and whole numbers.
+- Drag a corner to scale time and value together. `Shift` scales both by the same amount.
+- Hold `Alt` as a drag on the left or right edge begins to skew the values: the further a
+  keyframe is from the opposite edge, the further it moves. **Break or join graph
+  handles** under **Settings ▸ Shortcuts ▸ Dragging** changes the key.
+- Drag the mark in the middle to move the pivot. Scaling, skewing, **Flip values** and
+  **Reverse** then go about it. It snaps to the box's edges and middle, and `Ctrl` suspends
+  that. Another selection puts it back.
 
-While an edge is dragged, a readout gives the frames the box spans and the values at its
-bottom and top.
+The easing handles follow the curve through all of these. While an edge or a corner is
+dragged, a readout gives the frames the box spans and the values at its bottom and top.
+`Esc` drops the drag.
+
+Right-click an edge, a corner or the pivot for **Flip values** (`Alt+F`), which turns the
+values upside down, **Reverse** (`Alt+R`), and **Centre pivot**.
 
 ## Moving about
 

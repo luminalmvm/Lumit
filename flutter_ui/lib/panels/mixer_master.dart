@@ -167,7 +167,6 @@ class _MasterStripState extends State<MasterStrip> {
           current: _target,
           close: () => close(null),
           onChanged: widget.onChanged,
-          tickColumn: false,
         ),
         const MenuDivider(),
         ...meterRows(_ui, () => close(null)),
@@ -477,7 +476,7 @@ class _LimiterLamp extends StatelessWidget {
                 borderRadius: BorderRadius.circular(t.tokens.rAction),
               ),
               child: Text(
-                'LIM',
+                l10n.mixerLimiterLamp,
                 style: t.mono.copyWith(
                   fontSize: 9,
                   color: Color.lerp(

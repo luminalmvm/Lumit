@@ -54,7 +54,7 @@ Usage:
   lumit-cli export <project.lum|template.lumt> [--comp <name>]... [--all-comps]
                    [--preset <name> | --spec <file>] [--range <in>-<out>] [--captions <how>]
                    [--out <file> [--overwrite]] [--format lottie|dotlottie|svg] [--text shapes|text]
-                   [--minify] [--data <file>] [--rows <first>-<last>]
+                   [--minify] [--data <file>] [--rows <first>[-<last>]]
   lumit-cli run <script.js> [--project <project.lum>] [--save | --save-as <file> [--overwrite]]
                 [--arg <key>=<value>]...
   lumit-cli pack <project.lum> --out <copy.lum>
@@ -89,7 +89,7 @@ export     Export comps of a project, by default as an H.264 mp4 with sound.
                export for each row, its controls set from the columns of their
                names. --comp names the template. --out is then the files' name,
                which may hold {Column}, {row}, {comp} and {date}.
-  --rows       With --data, the rows to export, first and last, counting from 1.
+  --rows       With --data, the rows to export, one or first and last, counting from 1.
 
 pack       Write a new .lum with its footage inside it.
   --collect  Write project.lum with media and fonts beside it in a new folder.
@@ -384,7 +384,7 @@ fn parse(args: Vec<OsString>) -> Result<Command, String> {
                     .or_else(|| range.trim().parse().ok().map(|one| (one, one)))
                     .filter(|(a, b)| *a >= 1 && a <= b)
                     .ok_or_else(|| {
-                        format!("--rows takes a first and last row, such as 1-20, not {range}.")
+                        format!("--rows takes a row or a first and last one, such as 5 or 1-20, not {range}.")
                     })?;
                 how.rows = Some(rows);
             }

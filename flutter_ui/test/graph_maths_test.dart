@@ -536,6 +536,9 @@ void envelopeTests() {
       out = setEnvelopeSpeed(out, 1, 300);
       out = moveEnvelopePoint(out, 1, rat(1, 1));
       expect(envelopeCurves(out), [SpeedCurve.fast, SpeedCurve.hold]);
+      final fast = setEnvelopeCurve(keys, 0, SpeedCurve.fast);
+      final back = reversedKeys(fast, (s) => rat((s * 1000).round(), 1000));
+      expect(envelopeCurves(back), [SpeedCurve.linear, SpeedCurve.slow]);
       expect(envelopeSpeeds(out), [
         closeTo(100, 1e-6),
         closeTo(300, 1e-6),

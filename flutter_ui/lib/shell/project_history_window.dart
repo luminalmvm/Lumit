@@ -102,12 +102,17 @@ String backupTime(DateTime at) {
 bool _sameDay(DateTime a, DateTime b) =>
     a.year == b.year && a.month == b.month && a.day == b.day;
 
+bool isYesterday(DateTime at) {
+  final now = DateTime.now();
+  return _sameDay(at, DateTime(now.year, now.month, now.day - 1));
+}
+
 /// Today, Yesterday, or the date written out, with its year only when it
 /// is not this one.
 String backupDay(DateTime at) {
   final now = DateTime.now();
   if (_sameDay(at, now)) return l10n.backupDayToday;
-  if (_sameDay(at, now.subtract(const Duration(days: 1)))) {
+  if (isYesterday(at)) {
     return l10n.backupDayYesterday;
   }
   return writtenDay(at);
@@ -124,7 +129,7 @@ String backupWhenWithin(DateTime at) {
   final now = DateTime.now();
   final day = _sameDay(at, now)
       ? l10n.backupDayTodayWithin
-      : _sameDay(at, now.subtract(const Duration(days: 1)))
+      : isYesterday(at)
           ? l10n.backupDayYesterdayWithin
           : writtenDate(at);
   return l10n.backupDayTime(day, backupTime(at));
@@ -605,7 +610,6 @@ Future<bool> putBackVersion(
         !identical(app.project, project) ||
         project.isDirty() ||
         file.statSync().modified != was) {
-      fetched.deleteSync();
       return false;
     }
     fetched.renameSync(path);
@@ -615,6 +619,12 @@ Future<bool> putBackVersion(
   } on FileSystemException {
     app.postNotice(l10n.keymapFileUnwritable, error: true);
     return false;
+  } finally {
+    try {
+      if (fetched.existsSync()) fetched.deleteSync();
+    } on FileSystemException {
+      // Left behind, and written over by the next one.
+    }
   }
   // The file is the old version's bytes now. Saying so is what records that
   // version as the newest, and the server has the bytes already.
@@ -663,7 +673,7 @@ Future<void> noticeMissingFootage(LumitState app, LumitUiState ui) async {
         if (!identical(app.project, project)) return;
         ui.projectPickRequest.value = ItemReference.footage(missing.first);
         // The panel hears of the edit as it does of any made outside it.
-        unawaited(relinkFootage(missing.first));
+        unawaited(relinkFootage(app, missing.first));
       });
 }
 
@@ -788,6 +798,7 @@ class _HistoryState extends State<_History> {
   /// The first rows come in one after another, until the list is scrolled.
   bool _fresh = true;
   bool _asking = false;
+  bool _askAgain = false;
 
   int _sent = 0;
 
@@ -866,14 +877,21 @@ class _HistoryState extends State<_History> {
     // in from the Lumit Pro window is the first chance to ask at all.
     final sent = _backup.versionsSent != _sent;
     _sent = _backup.versionsSent;
-    if (sent || (_versions == null && _error == null)) unawaited(_load());
+    if (sent || (!_asking && _versions == null && _error == null)) {
+      unawaited(_load());
+    }
     setState(() {});
   }
 
   Future<void> _load() async {
     final id = _id;
-    if (id == null || !_account.signedIn || _asking) return;
+    if (id == null || !_account.signedIn) return;
+    if (_asking) {
+      _askAgain = true;
+      return;
+    }
     _asking = true;
+    _askAgain = false;
     try {
       final onDisk = _open ? _backup.onDisk() : Future<String?>.value();
       final (project, versions) = await _backup.history(id);
@@ -901,6 +919,7 @@ class _HistoryState extends State<_History> {
       });
     } finally {
       _asking = false;
+      if (_askAgain && mounted) unawaited(_load());
     }
   }
 
@@ -1541,8 +1560,8 @@ class _HistoryState extends State<_History> {
           // With backup off for every project this switch decides nothing,
           // so it is dimmed and takes no presses, as the one in Settings is
           // without Pro.
-          IgnorePointer(
-            ignoring: off,
+          Inert(
+            inert: off,
             child: Opacity(
               opacity: off ? 0.4 : 1,
               child: HouseToggle(

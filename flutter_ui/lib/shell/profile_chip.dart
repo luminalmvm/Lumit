@@ -285,7 +285,7 @@ class _ProfileCard extends StatelessWidget {
                           child: Text(profileName(profile),
                               maxLines: 1, overflow: TextOverflow.ellipsis),
                         ),
-                        menuTick(profile == profiles.current),
+                        MenuTick(profile == profiles.current),
                       ],
                     ),
                   ),

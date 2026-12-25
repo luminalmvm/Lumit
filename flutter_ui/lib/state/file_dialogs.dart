@@ -94,7 +94,7 @@ const List<String> footageExtensions = [
   'ply', 'stl', 'dae',
 ];
 
-/// What the footage picker offers: the footage, and Lottie and SVG files,
+/// What the footage picker offers: the footage, and Lottie, SVG and EPS files,
 /// which import as a composition. A folder walk leaves these out, so a
 /// `.json` beside the footage stays where it is.
 const List<String> _pickerExtensions = [
@@ -102,6 +102,7 @@ const List<String> _pickerExtensions = [
   'json',
   'lottie',
   'svg',
+  'eps',
 ];
 
 XTypeGroup _footageGroup() =>
@@ -137,7 +138,7 @@ Future<void> _allowFootage(LumitState app) async {
   for (final footage in footageIn(app.project?.getItems() ?? const [])) {
     try {
       final path = footage.filePath();
-      if (back.contains(path)) footage.relink(path: path);
+      if (back.contains(path)) await app.relink(footage, path);
     } catch (_) {
     }
   }

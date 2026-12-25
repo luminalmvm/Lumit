@@ -20,6 +20,7 @@ import 'api/colour.dart';
 import 'api/colour_expression.dart';
 import 'api/comp_graph.dart';
 import 'api/composition.dart';
+import 'api/composition/groups.dart';
 import 'api/composition/layer_edit.dart';
 import 'api/composition/timeline_model.dart';
 import 'api/cut.dart';
@@ -812,6 +813,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeLightSettings dco_decode_box_autoadd_bridge_light_settings(dynamic raw);
+
+  @protected
+  BridgeLottieImport dco_decode_box_autoadd_bridge_lottie_import(dynamic raw);
 
   @protected
   BridgeLoudnessTarget dco_decode_box_autoadd_bridge_loudness_target(
@@ -1844,6 +1848,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeGraphicPlacement dco_decode_bridge_graphic_placement(dynamic raw);
 
   @protected
+  BridgeGroupClock dco_decode_bridge_group_clock(dynamic raw);
+
+  @protected
   BridgeGroupDelete dco_decode_bridge_group_delete(dynamic raw);
 
   @protected
@@ -2626,6 +2633,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeShotId dco_decode_bridge_shot_id(dynamic raw);
 
   @protected
+  BridgeShownFrames dco_decode_bridge_shown_frames(dynamic raw);
+
+  @protected
   BridgeShownText dco_decode_bridge_shown_text(dynamic raw);
 
   @protected
@@ -2988,9 +2998,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           dynamic raw);
 
   @protected
-  List<int> dco_decode_list_CastedPrimitive_i_64(dynamic raw);
-
-  @protected
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
@@ -3215,6 +3222,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeGraphNote> dco_decode_list_bridge_graph_note(dynamic raw);
+
+  @protected
+  List<BridgeGroupClock> dco_decode_list_bridge_group_clock(dynamic raw);
 
   @protected
   List<BridgeHistoryEntry> dco_decode_list_bridge_history_entry(dynamic raw);
@@ -3447,6 +3457,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeShotId> dco_decode_list_bridge_shot_id(dynamic raw);
+
+  @protected
+  List<BridgeShownFrames> dco_decode_list_bridge_shown_frames(dynamic raw);
 
   @protected
   List<BridgeSidechainAssignment> dco_decode_list_bridge_sidechain_assignment(
@@ -3868,6 +3881,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeLightSettings? dco_decode_opt_box_autoadd_bridge_light_settings(
+      dynamic raw);
+
+  @protected
+  BridgeLottieImport? dco_decode_opt_box_autoadd_bridge_lottie_import(
       dynamic raw);
 
   @protected
@@ -5018,6 +5035,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeLightSettings sse_decode_box_autoadd_bridge_light_settings(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeLottieImport sse_decode_box_autoadd_bridge_lottie_import(
       SseDeserializer deserializer);
 
   @protected
@@ -6241,6 +6262,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeGroupClock sse_decode_bridge_group_clock(SseDeserializer deserializer);
+
+  @protected
   BridgeGroupDelete sse_decode_bridge_group_delete(
       SseDeserializer deserializer);
 
@@ -7152,6 +7176,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeShotId sse_decode_bridge_shot_id(SseDeserializer deserializer);
 
   @protected
+  BridgeShownFrames sse_decode_bridge_shown_frames(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeShownText sse_decode_bridge_shown_text(SseDeserializer deserializer);
 
   @protected
@@ -7579,9 +7607,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           SseDeserializer deserializer);
 
   @protected
-  List<int> sse_decode_list_CastedPrimitive_i_64(SseDeserializer deserializer);
-
-  @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
@@ -7857,6 +7882,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeGraphNote> sse_decode_list_bridge_graph_note(
+      SseDeserializer deserializer);
+
+  @protected
+  List<BridgeGroupClock> sse_decode_list_bridge_group_clock(
       SseDeserializer deserializer);
 
   @protected
@@ -8153,6 +8182,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeShotId> sse_decode_list_bridge_shot_id(
+      SseDeserializer deserializer);
+
+  @protected
+  List<BridgeShownFrames> sse_decode_list_bridge_shown_frames(
       SseDeserializer deserializer);
 
   @protected
@@ -8651,6 +8684,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeLightSettings? sse_decode_opt_box_autoadd_bridge_light_settings(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeLottieImport? sse_decode_opt_box_autoadd_bridge_lottie_import(
       SseDeserializer deserializer);
 
   @protected
@@ -9855,6 +9892,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_light_settings(
       BridgeLightSettings self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_lottie_import(
+      BridgeLottieImport self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_loudness_target(
@@ -11154,6 +11195,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeGraphicPlacement self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_group_clock(
+      BridgeGroupClock self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_group_delete(
       BridgeGroupDelete self, SseSerializer serializer);
 
@@ -12172,6 +12217,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   void sse_encode_bridge_shot_id(BridgeShotId self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_shown_frames(
+      BridgeShownFrames self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_shown_text(
       BridgeShownText self, SseSerializer serializer);
 
@@ -12633,10 +12682,6 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           List<BridgeEffectInstance> self, SseSerializer serializer);
 
   @protected
-  void sse_encode_list_CastedPrimitive_i_64(
-      List<int> self, SseSerializer serializer);
-
-  @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
@@ -12917,6 +12962,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_list_bridge_graph_note(
       List<BridgeGraphNote> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bridge_group_clock(
+      List<BridgeGroupClock> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_bridge_history_entry(
@@ -13217,6 +13266,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_list_bridge_shot_id(
       List<BridgeShotId> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bridge_shown_frames(
+      List<BridgeShownFrames> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_bridge_sidechain_assignment(
@@ -13715,6 +13768,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_light_settings(
       BridgeLightSettings? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_lottie_import(
+      BridgeLottieImport? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_loudness_target(

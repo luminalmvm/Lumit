@@ -37,7 +37,7 @@ impl Edit<'_> {
         target: Option<LayerReference>,
         end_frame: &mut i64,
     ) -> Cut {
-        let at = self.time(at_frame.max(0))?;
+        let at = self.time_on(target.as_ref().map(LayerReference::id), at_frame.max(0))?;
         let held = self.copied()?;
         self.paste_held(held, at, target, None, end_frame)
     }

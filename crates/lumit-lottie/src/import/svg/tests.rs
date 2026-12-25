@@ -256,3 +256,88 @@ fn a_picture_is_cut_by_every_clip_path_round_it() {
     let corner = |n: usize| picture.masks[2].path.vertices[n].pos;
     assert_eq!((corner(0), corner(2)), ((0.25, 0.25), (0.5, 0.5)));
 }
+
+#[test]
+fn a_clips_separate_shapes_all_show_whichever_way_they_are_drawn() {
+    use lumit_core::mask::MaskMode;
+    let got = read(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+            <clipPath id="c"><rect width="40" height="40"/>
+            <path d="M60 60 V100 H100 V60 Z M70 70 H90 V90 H70 Z"/></clipPath>
+            <g id="clipped" clip-path="url(#c)"><rect width="100" height="100"/></g>
+            <rect width="5" height="5"/></svg>"##,
+    );
+    let clipped = comp(&got).layers.iter().find(|l| l.name == "clipped");
+    let modes: Vec<_> = clipped.unwrap().masks.iter().map(|m| m.mode).collect();
+    assert_eq!(modes, [MaskMode::Add, MaskMode::Subtract, MaskMode::Add]);
+    assert!(got.report.is_empty(), "{:?}", got.report);
+}
+
+#[test]
+fn a_dash_is_measured_against_the_length_a_path_says_it_has() {
+    let imported = read(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none" stroke="red">
+        <path d="M10 10h40v40h-40z" pathLength="1" stroke-dasharray=".25 1" stroke-dashoffset="-.5"/>
+        <path id="line" d="M0 0h50" pathLength="100" transform="scale(2)" stroke-dasharray="100"/>
+        </svg>"#,
+    );
+    let layers = &comp(&imported).layers;
+    let dashes = |n: usize| {
+        let item = items(contents(&layers[n]))[0];
+        let mut all: Vec<f64> = item
+            .dashes
+            .iter()
+            .map(|d| d.value_at(0.0).round())
+            .collect();
+        all.push(item.dash_offset.value_at(0.0).round());
+        (layers[n].name.clone(), all)
+    };
+    assert_eq!(dashes(1), ("Path 1".into(), vec![40.0, 160.0, -80.0]));
+    assert_eq!(dashes(0).0, "line");
+    assert_eq!(dashes(0).1.first(), Some(&100.0));
+}
+
+#[test]
+fn what_an_svg_loses_is_in_the_report() {
+    let said = |art: &str| {
+        let svg = format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
+            <radialGradient id="r"><stop stop-color="red"/><stop offset="1"/></radialGradient>
+            {art}</svg>"##
+        );
+        let rows = read(&svg).report;
+        rows.iter()
+            .map(|r| r.reason.to_string())
+            .collect::<String>()
+    };
+    let missing = said(r#"<image href="not here.png" width="5" height="5"/>"#);
+    assert!(missing.contains("Picture"), "{missing}");
+    let line = r#"<path d="M0 0h5v5" stroke="red" transform="scale(3 1)"/>"#;
+    assert!(said(line).contains("Stroke width"));
+    let mirrored =
+        r##"<rect width="5" height="5" y="-5" fill="url(#r)" transform="scale(1 -1)"/>"##;
+    assert_eq!(said(mirrored), "");
+}
+
+#[test]
+fn a_linked_picture_with_a_space_in_its_name_is_found() {
+    let dir = std::env::temp_dir().join(format!("lumit-svg-{}", uuid::Uuid::now_v7()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("my logo.gif"), b"GIF89a\x01\0\x01\0\0\0\0").unwrap();
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
+        <image href="my%20logo.gif" width="5" height="5"/></svg>"#;
+    let got = import(svg.as_bytes(), &dir.join("art.svg")).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!((comp(&got).layers.len(), got.report.len()), (1, 0));
+}
+
+#[test]
+fn a_loop_of_one_curve_is_drawn() {
+    let got = read(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
+            <path d="M5 9C-5 0 15 0 5 9Z"/></svg>"#,
+    );
+    let entries = contents(&comp(&got).layers[0]);
+    let path = &items(entries)[0].path;
+    assert_eq!((path.vertices.len(), path.closed), (2, true));
+}

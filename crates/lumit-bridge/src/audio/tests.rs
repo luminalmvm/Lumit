@@ -221,6 +221,7 @@ fn build_plan_sums_a_precomp_layers_rack_onto_one_strip() {
         pan: Property::zero(),
         offset_s: 0.0,
         fade: None,
+        driven: None,
         chain: Some(Arc::new(lumit_render::mix::jobs::AudioChain {
             doc: Arc::new(lumit_core::model::Document::new()),
             comp: Uuid::nil(),
@@ -229,6 +230,8 @@ fn build_plan_sums_a_precomp_layers_rack_onto_one_strip() {
             graph: lumit_core::graph::LayerGraph::default(),
             offset_s: 0.0,
             base_s: 0.0,
+            clock_s: 0.0,
+            jobs: Default::default(),
         })),
         retime: None,
         scope: None,
@@ -408,10 +411,12 @@ impl lumit_core::fx::registry::EffectDef for TestInsertDef {
         _rate: u32,
         _offline: bool,
     ) -> Option<Arc<dyn lumit_core::fx::audio_chain::AudioProcessor>> {
-        Some(Arc::new(TestInsert {
-            refuse: self.refuse,
-            latency: self.latency,
-        }))
+        (self.refuse != Some(usize::MAX)).then(|| {
+            Arc::new(TestInsert {
+                refuse: self.refuse,
+                latency: self.latency,
+            }) as Arc<dyn lumit_core::fx::audio_chain::AudioProcessor>
+        })
     }
 }
 
@@ -488,6 +493,8 @@ fn chain_of(
         graph: Default::default(),
         offset_s: 0.0,
         base_s: 0.0,
+        clock_s: 0.0,
+        jobs: Default::default(),
     })
 }
 
@@ -584,6 +591,20 @@ fn an_animated_plugin_parameter_bakes_per_block_and_repeats_exactly() {
 /// input unchanged, everything either side is processed, and the splice is
 /// ramped rather than cut — a hole in the music would be worse than a block
 /// of it slightly wrong, and a click worse than either.
+#[test]
+fn a_plugin_that_will_not_open_wears_a_badge() {
+    let name = "clap:lumit.test.shut";
+    register_insert(name, Some(usize::MAX), 0);
+    let insert = insert_instance(name, Property::fixed(1.0));
+    let id = insert.id;
+    let mut one = job("a.mp4", 0.0, 1.0, 0.0);
+    one.chain = Some(chain_of(vec![insert]));
+    let source = tone(48_000, 1.0, 0.8);
+    let dry = baked(&[(source, one)], 48_000, 1.0);
+    assert!((dry[0] - 0.8).abs() < 1e-6, "the sound plays dry");
+    assert!(lumit_render::gpufx::ofx::error_of(id).is_some());
+}
+
 #[test]
 fn a_refused_block_ships_dry_and_the_rest_still_plays() {
     let rate = 48_000u32;
@@ -812,4 +833,54 @@ fn a_stopped_build_is_told_and_its_thread_raised() {
     let cancel = AtomicBool::new(false);
     engine::stop(&cancel);
     assert!(cancel.load(std::sync::atomic::Ordering::Relaxed));
+}
+
+#[test]
+fn a_volume_wired_to_what_another_layer_does_is_mixed_again() {
+    use lumit_core::fx::builtins::instantiate;
+    let mixed_again = |node: &str, racked: bool| {
+        let mut chain = lumit_render::mix::jobs::AudioChain {
+            doc: Arc::new(lumit_core::model::Document::new()),
+            comp: Uuid::nil(),
+            layer: Uuid::nil(),
+            effects: Vec::new(),
+            graph: Default::default(),
+            offset_s: 0.0,
+            base_s: 0.0,
+            clock_s: 0.0,
+            jobs: Default::default(),
+        };
+        chain.graph.nodes.push(instantiate(node).unwrap());
+        let mut j = job("a.mp4", 0.0, 5.0, 0.0);
+        j.layer = Uuid::nil();
+        if racked {
+            j.chain = Some(Arc::new(chain));
+        } else {
+            j.driven = Some(Arc::new(lumit_render::mix::jobs::DrivenVolume {
+                doc: chain.doc,
+                comp: chain.comp,
+                layer: chain.layer,
+                graph: chain.graph,
+                offset_s: 0.0,
+                base_s: 0.0,
+                jobs: Default::default(),
+            }));
+        }
+        let jobs = [j];
+        jobs_signature(&jobs, 10.0, 0.0) != jobs_signature(&jobs, 10.0, 0.0)
+    };
+    for racked in [false, true] {
+        assert!(mixed_again("measure", racked) && mixed_again("expression", racked));
+        assert!(!mixed_again("audio_level", racked) && !mixed_again("oscillator", racked));
+    }
+}
+
+#[test]
+fn sound_can_be_built_again_after_a_build_that_crashed() {
+    let _one = state_tests();
+    let (doc, comp) = bare();
+    lock().worker_busy = true;
+    prepare_mix::prepare_with(comp.id, doc, 0, Arc::new(std::sync::atomic::AtomicBool::new(false)), |_, _, _, _, _| panic!("a crash in a build"));
+    let st = lock();
+    assert!(!st.worker_busy && !st.polishing && st.build.is_none());
 }

@@ -722,6 +722,36 @@ pub fn contents_at<'a>(
     contents_with_origin(contents, t, context).0
 }
 
+pub fn settle_path_expressions(
+    entries: &mut [ShapeEntry],
+    t: f64,
+    context: &std::sync::Arc<crate::expression::ExpressionContext>,
+) -> Option<(f64, f64)> {
+    let mut written = false;
+    modifier::items_mut(entries, &mut |item| {
+        written |= item.path_expression.is_some()
+    });
+    if !written {
+        return None;
+    }
+    let corner = contents_bounds(entries, t).map_or((0.0, 0.0), |(x, y, ..)| (x, y));
+    let mut origin = None;
+    modifier::items_mut(entries, &mut |item| {
+        if let (None, Some(e)) = (&item.primitive, item.path_expression.take()) {
+            if let Ok(mut path) = crate::expression::path::evaluate(&e, context) {
+                origin = Some(corner);
+                for vertex in &mut path.vertices {
+                    vertex.pos.0 += corner.0;
+                    vertex.pos.1 += corner.1;
+                }
+                item.path = path;
+                item.path_keys.clear();
+            }
+        }
+    });
+    origin
+}
+
 pub fn contents_with_origin<'a>(
     contents: &'a [ShapeEntry],
     t: f64,
@@ -740,20 +770,8 @@ pub fn contents_with_origin<'a>(
     let mut origin = None;
     let settled: std::borrow::Cow<'a, [ShapeEntry]> = if paths_move || colours_move {
         let mut entries = contents.to_vec();
+        origin = settle_path_expressions(&mut entries, t, context);
         modifier::items_mut(&mut entries, &mut |item| {
-            if let (None, Some(e)) = (&item.primitive, item.path_expression.take()) {
-                if let Ok(mut path) = crate::expression::path::evaluate(&e, context) {
-                    let (x, y) = *origin.get_or_insert_with(|| {
-                        contents_bounds(contents, t).map_or((0.0, 0.0), |(x, y, ..)| (x, y))
-                    });
-                    for vertex in &mut path.vertices {
-                        vertex.pos.0 += x;
-                        vertex.pos.1 += y;
-                    }
-                    item.path = path;
-                    item.path_keys.clear();
-                }
-            }
             if item.path_is_animated() {
                 item.path = item.path_at(t).into_owned();
                 item.path_keys.clear();

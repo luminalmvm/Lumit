@@ -28,6 +28,13 @@ use crate::script::AppHost;
 /// person's own steps, and opening a comp is the Viewer's business.
 const REFUSED: &[&str] = &["project.save", "undo", "redo", "comp.open"];
 
+const IMPORTS: &[&str] = &[
+    "footage.import",
+    "blender.import",
+    "lottie.import",
+    "svg.import",
+];
+
 fn refused(command: &str) -> bool {
     REFUSED.contains(&command) || command.starts_with("export.")
 }
@@ -35,7 +42,7 @@ fn refused(command: &str) -> bool {
 pub(crate) fn commands(import: bool) -> Vec<BridgeExtensionCommand> {
     COMMANDS
         .iter()
-        .filter(|c| !refused(c.name) && (import || c.name != "footage.import"))
+        .filter(|c| !refused(c.name) && (import || !IMPORTS.contains(&c.name)))
         .map(|c| BridgeExtensionCommand {
             name: c.name.into(),
             summary: c.summary.into(),
@@ -64,7 +71,7 @@ pub(crate) fn run(
     if refused(command) {
         return refusal("not-allowed", format!("an extension cannot use {command}"));
     }
-    if command == "footage.import" && !import {
+    if IMPORTS.contains(&command) && !import {
         return refusal(
             "not-allowed",
             "this extension did not ask for the import permission",
@@ -95,7 +102,11 @@ pub(crate) fn run(
     }
     let store = host.store();
     let done = lumit_script::one_step(store, || {
-        let answer = lumit_script::dispatch(&host, command, args)?;
+        let answer = if import {
+            lumit_script::dispatch(&host, command, args)?
+        } else {
+            lumit_script::dispatch_without_files(&host, command, args)?
+        };
         if let Some(step) = store.undo_group_name() {
             store.name_undo_group(format!("{extension}: {step}"));
         }
@@ -259,6 +270,39 @@ mod tests {
         assert!(host.save(Some(&to)).is_err());
         assert!(host.export_start(Uuid::nil(), Some(&to)).is_err());
         assert!(!to.exists());
+
+        for command in IMPORTS {
+            let done = run(&project, "Test", false, command, &args);
+            assert!(
+                matches!(&done, BridgeExtensionEdit::Refused { code, .. } if code == "not-allowed"),
+                "{command}: {done:?}"
+            );
+        }
+
+        let rows = dir.path().join("rows.csv");
+        std::fs::write(&rows, "Name\nSomebody\n").expect("rows");
+        let made = lumit_script::dispatch(&host, "comp.new", serde_json::json!({ "name": "Card" }))
+            .expect("a comp");
+        let comp = made["id"]
+            .as_str()
+            .and_then(|id| id.parse().ok())
+            .expect("id");
+        host.store()
+            .commit(Op::SetCompTemplate {
+                comp,
+                template: Some(Box::default()),
+            })
+            .expect("a template");
+        let args = serde_json::json!({ "comp": "Card", "file": rows }).to_string();
+        let done = run(&project, "Test", false, "data.rows", &args);
+        assert!(
+            matches!(&done, BridgeExtensionEdit::Refused { message, .. } if message.contains("out of reach")),
+            "{done:?}"
+        );
+        assert!(matches!(
+            run(&project, "Test", true, "data.rows", &args),
+            BridgeExtensionEdit::Done { .. }
+        ));
 
         project
             .import_footage("C:/Users/Someone/Footage/clip.mp4".into())

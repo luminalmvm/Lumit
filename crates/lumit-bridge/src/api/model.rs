@@ -221,7 +221,10 @@ pub(crate) fn pose_at_frame(
     layer: &lumit_core::model::Layer,
     frame: i64,
 ) -> Option<lumit_scene::pose::Pose> {
-    let t = comp.frame_rate.time_of_frame(frame.max(0)).ok()?.0.to_f64();
+    let t = crate::api::layer::shown_moment(comp, layer.id, frame.max(0))
+        .ok()?
+        .0
+        .to_f64();
     lumit_render::model_motion::layer_pose(doc, comp, layer, t)
 }
 
@@ -258,7 +261,7 @@ impl LayerReference {
                     &doc,
                     self.comp_id,
                     self.layer_id,
-                    at_frame,
+                    self.own_frame(&doc, at_frame),
                 );
                 if !particles.is_empty() {
                     return Ok(particles);
@@ -430,6 +433,7 @@ impl LayerReference {
             })
             .ok_or(BridgeError::InvalidPreset)?;
         let (comp, layer) = (self.composition()?, self.item()?);
+        let at_frame = lumit_core::group::retime::shown_frame(&comp, layer.id, at_frame);
         let at = (comp.frame_rate.time_of_frame(at_frame.max(0)))
             .and_then(|t| t.delta(layer.start_offset))
             .map_err(|_| BridgeError::InvalidTime)?;

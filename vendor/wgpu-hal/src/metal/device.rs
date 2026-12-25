@@ -118,6 +118,12 @@ const fn convert_vertex_format_to_naga(format: wgt::VertexFormat) -> naga::back:
 }
 
 impl super::Device {
+    /// The device without its lock, for what takes long: Metal compiles a
+    /// shader for up to seconds, and every new texture and buffer needs the lock.
+    fn unlocked(&self) -> metal::Device {
+        self.shared.device.lock().clone()
+    }
+
     fn load_shader(
         &self,
         stage: &crate::ProgrammableStage<super::ShaderModule>,
@@ -202,9 +208,7 @@ impl super::Device {
         }
 
         let library = self
-            .shared
-            .device
-            .lock()
+            .unlocked()
             .new_library_with_source(source.as_ref(), &options)
             .map_err(|err| {
                 log::warn!("Naga generated shader:\n{}", source);
@@ -328,6 +332,7 @@ impl super::Device {
             shared: Arc::new(super::AdapterShared::new(raw)),
             features,
             counters: Default::default(),
+            refused: Default::default(),
         }
     }
 
@@ -341,6 +346,11 @@ impl super::Device {
 
     pub fn raw_device(&self) -> &Mutex<metal::Device> {
         &self.shared.device
+    }
+
+    /// What Metal said when it gave up on a piece of this device's work.
+    pub fn refused(&self) -> &std::sync::OnceLock<String> {
+        &self.refused
     }
 }
 
@@ -1265,9 +1275,7 @@ impl crate::Device for super::Device {
             }
 
             let raw = self
-                .shared
-                .device
-                .lock()
+                .unlocked()
                 .new_render_pipeline_state(&descriptor)
                 .map_err(|e| {
                     crate::PipelineError::Linkage(
@@ -1345,9 +1353,7 @@ impl crate::Device for super::Device {
             }
 
             let raw = self
-                .shared
-                .device
-                .lock()
+                .unlocked()
                 .new_compute_pipeline_state(&descriptor)
                 .map_err(|e| {
                     crate::PipelineError::Linkage(
@@ -1460,7 +1466,10 @@ impl crate::Device for super::Device {
             None
         };
         Ok(super::Fence {
-            completion: Arc::default(),
+            completion: Arc::new(super::Completion {
+                refused: Arc::clone(&self.refused),
+                ..Default::default()
+            }),
             pending_command_buffers: Vec::new(),
             shared_event,
         })

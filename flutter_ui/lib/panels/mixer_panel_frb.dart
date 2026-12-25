@@ -142,9 +142,7 @@ List<Widget> mixValueRows({
   double reset = 0,
   String? suffix,
   List<(String, double)> sides = const [],
-  bool tickColumn = false,
 }) {
-  final tick = tickColumn ? false : null;
   final value = scalar is BridgeScalar_Static
       ? scalar.field0
       : sampledScalar(scalar, timeOfFrame(comp, frame));
@@ -171,7 +169,7 @@ List<Widget> mixValueRows({
         put(reset, resets: true);
       },
       child: MenuLabel(resetLabel,
-          enabled: driven || value != reset, ticked: tick),
+          enabled: driven || value != reset),
     ),
     MenuRow(
       key: const ValueKey<String>('mixer-value-ask'),
@@ -188,7 +186,7 @@ List<Widget> mixValueRows({
             suffix: suffix);
         if (typed != null && context.mounted) put(typed);
       },
-      child: MenuLabel(askLabel, enabled: !driven, ticked: tick),
+      child: MenuLabel(askLabel, enabled: !driven),
     ),
     for (final (label, side) in sides)
       MenuRow(
@@ -198,7 +196,7 @@ List<Widget> mixValueRows({
           close();
           put(side);
         },
-        child: MenuLabel(label, enabled: !driven, ticked: tick),
+        child: MenuLabel(label, enabled: !driven),
       ),
     if (!driven) ...[
       const MenuDivider(),
@@ -213,8 +211,7 @@ List<Widget> mixValueRows({
           }
           onChanged();
         },
-        child: MenuLabel(keyed ? l10n.tipRemoveKeyframe : l10n.tipAddKeyframe,
-            ticked: tick),
+        child: MenuLabel(keyed ? l10n.tipRemoveKeyframe : l10n.tipAddKeyframe),
       ),
     ],
   ];
@@ -250,6 +247,7 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
   /// one added since comes up into its place; the desk the panel opened on is
   /// simply there.
   Set<String>? _opening;
+  UuidValue? _openingIn;
   final Set<String> _added = {};
 
   List<BridgeLayerEntry> _desk = const [];
@@ -404,7 +402,7 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
     ];
     final raised = [
       for (final e in desk)
-        if (levelMoved(e.info.volumeDb, comp, ui.playheadFrame.value)) e,
+        if (levelMoved(e.info.volumeDb, onClock(comp, e.layer), ui.playheadFrame.value)) e,
     ];
     final modes = {for (final e in desk) e.info.automationMode};
 
@@ -451,8 +449,8 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
                   app,
                   raised,
                   (e) => e.layer.setVolumeDb(
-                      value: scalarWithValueAt(
-                          e.info.volumeDb, 0, comp, ui.playheadFrame.value)));
+                      value: levelReset(
+                          e.info.volumeDb, onClock(comp, e.layer), ui.playheadFrame.value)));
               _changed();
             },
             child: MenuLabel(l10n.mixerResetFaders, enabled: raised.isNotEmpty),
@@ -520,6 +518,11 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
         final ids = {
           for (final entry in layers) entry.layer.internallayerId.toString(),
         };
+        if (_openingIn != comp.internalid) {
+          _openingIn = comp.internalid;
+          _opening = null;
+          _added.clear();
+        }
         final opening = _opening ??= ids;
         _added.addAll(ids.difference(opening));
         final sounding = [
