@@ -146,6 +146,9 @@ impl FootageReference {
     /// it is; it is not an error worth surfacing separately.
     pub(crate) fn resolve_in(p: Option<&std::path::Path>, f: &FootageItem) -> Option<PathBuf> {
         if f.media.absolute_path.is_empty() {
+            if f.media.by_name_only() {
+                return None;
+            }
             let dir = p?.parent()?;
             dir.join(&f.media.relative_path).canonicalize().ok()
         } else {

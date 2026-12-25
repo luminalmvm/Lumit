@@ -60,6 +60,10 @@ fn a_file_picked_for_a_plugin_reaches_it() {
         "lutPath",
         EffectValue::File(FileParam::single("C:/looks/warm.cube")),
     )];
+    let mut kept = ParamSnapshot::new();
+    let saved = PropValue::string("C:/looks/cold.cube").unwrap();
+    kept.set("lutPath", saved);
+    inst.set_plugin_state(&bincode::serialize(&kept).unwrap());
     let cx = lumit_core::fx::registry::ResolveCx {
         inst: &inst,
         lt: 0.0,

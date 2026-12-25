@@ -189,6 +189,9 @@ pub(crate) fn sources(doc: &Document, project_dir: &Path, all: bool) -> Vec<Pack
             return None;
         }
         let path = if media.absolute_path.is_empty() {
+            if media.by_name_only() {
+                return None;
+            }
             project_dir.join(&media.relative_path)
         } else {
             PathBuf::from(&media.absolute_path)

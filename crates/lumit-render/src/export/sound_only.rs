@@ -186,16 +186,7 @@ fn stem_path(out_path: &Path, bus: &str, ext: &str) -> PathBuf {
     let stem = out_path
         .file_stem()
         .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
-    let bus: String = bus
-        .chars()
-        .map(|c| {
-            if c.is_control() || "<>:\"/\\|?*".contains(c) {
-                '_'
-            } else {
-                c
-            }
-        })
-        .collect();
+    let bus = super::outputs::part_of_a_name(bus);
     out_path.with_file_name(format!("{stem} - {}.{ext}", bus.trim()))
 }
 

@@ -177,10 +177,7 @@ fn value_out(control: &Control, value: &ControlValue) -> Value {
 /// The footage item of `doc` that reads `file`, with its size, when the
 /// project holds that file and the host can measure it.
 fn held_picture(host: &dyn Host, doc: &Document, file: &Path) -> Option<(Uuid, (u32, u32))> {
-    let item = doc.items.iter().find_map(|item| match item {
-        ProjectItem::Footage(f) if Path::new(&f.media.absolute_path) == file => Some(f.id),
-        _ => None,
-    })?;
+    let item = version::footage_at(doc, file)?;
     let info = host.footage_info(item)?;
     Some((item, (info.width, info.height)))
 }
@@ -476,6 +473,7 @@ fn link(
     comp: Uuid,
     template: &Template,
     data: Data,
+    just_read: bool,
 ) -> Result<(), ScriptError> {
     let store = host.store();
     let doc = store.snapshot();
@@ -483,10 +481,11 @@ fn link(
     for row in 0..data.table.rows.len() {
         let files = feed::row_values(template, &data, row).map(|read| read.files);
         for (_, cell) in files.unwrap_or_default() {
+            if !just_read && !version::stays_beside(&cell) {
+                continue;
+            }
             let file = version::cell_file(&data.file, &cell);
-            let held = doc.items.iter().any(|item| {
-                matches!(item, ProjectItem::Footage(f) if Path::new(&f.media.absolute_path) == file)
-            });
+            let held = !file.has_root() || version::footage_at(&doc, &file).is_some();
             // Asked of the reach before the file system, as any path is.
             let allowed =
                 reach.is_none_or(|r| reach::plain(&file).is_ok() && r.footage(host, &file).is_ok());
@@ -561,7 +560,7 @@ pub(super) fn data_rows(
         }
         // The footage brought in and the link are one undo step.
         store.begin_undo_group();
-        let linked = link(host, reach, id, &template, data);
+        let linked = link(host, reach, id, &template, data, a.file.is_some());
         store.end_undo_group();
         linked?;
     }

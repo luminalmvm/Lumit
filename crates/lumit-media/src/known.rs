@@ -85,11 +85,14 @@ fn again(path: &Path, at: Stamp) -> Option<AVFormatContextInput> {
     };
     let url = CString::new(path.to_str()?).ok()?;
     let mut raw = std::ptr::null_mut();
+    let mut options = crate::probe::one_file().into_raw().as_ptr();
     // SAFETY: libav allocates the context and frees it itself when the open fails; once open it is wrapped, so it closes on every way out.
     #[allow(unsafe_code)]
     let mut input = unsafe {
-        let null = (std::ptr::null(), std::ptr::null_mut());
-        if ffi::avformat_open_input(&mut raw, url.as_ptr(), null.0, null.1) < 0 {
+        let null = std::ptr::null();
+        let opened = ffi::avformat_open_input(&mut raw, url.as_ptr(), null, &mut options);
+        ffi::av_dict_free(&mut options);
+        if opened < 0 {
             return None;
         }
         AVFormatContextInput::from_raw(std::ptr::NonNull::new(raw)?)
