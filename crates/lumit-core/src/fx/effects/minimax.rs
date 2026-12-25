@@ -313,11 +313,10 @@ impl EffectDef for MinimaxDef {
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
         let ([below, above], part) = Minimax::read(p).either_side();
-        let mut far = if part > 0.0 {
-            rgba.to_vec()
-        } else {
-            Vec::new()
-        };
+        if part <= 0.0 {
+            return minimax(rgba, w, h, &below);
+        }
+        let mut far = rgba.to_vec();
         minimax(rgba, w, h, &below);
         minimax(&mut far, w, h, &above);
         for (near, far) in rgba.iter_mut().zip(far) {
