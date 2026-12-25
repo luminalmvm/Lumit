@@ -7,12 +7,14 @@
 //!
 //! Both take a position table: where in the source (in frames, from the start
 //! of the slice handed in) each output frame reads, one entry every [`STEP`]
-//! output frames and straight lines between. A speed ramp, a freeze or a run
-//! backwards are all just a table.
+//! output frames and straight lines between. A speed ramp or a run backwards
+//! is just a table. Where the table stands still both are silent.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const STEP: usize = 64;
+
+const STILL: f64 = 1e-3;
 
 fn position(table: &[f64], i: usize) -> f64 {
     let c = i / STEP;
@@ -42,6 +44,11 @@ fn frame_at(src: &[f32], at: i64) -> (f32, f32) {
 pub fn tape(src: &[f32], table: &[f64], frames: usize, stop: &AtomicBool) -> Option<Vec<f32>> {
     let mut out = vec![0.0f32; frames * 2];
     let reach = (src.len() / 2) as f64 + 1.0;
+    let moves = |c: usize| match (table.get(c), table.get(c + 1)) {
+        (Some(a), Some(b)) => (b - a).abs() > STILL * STEP as f64,
+        _ => false,
+    };
+    let gain = |c: usize| f32::from(u8::from(moves(c) || (c > 0 && moves(c - 1))));
     for (i, pair) in out.chunks_exact_mut(2).enumerate() {
         if i % 65_536 == 0 && stop.load(Ordering::Relaxed) {
             return None;
@@ -52,11 +59,13 @@ pub fn tape(src: &[f32], table: &[f64], frames: usize, stop: &AtomicBool) -> Opt
         }
         let at = p.floor();
         let f = (p - at) as f32;
+        let (from, to) = (gain(i / STEP), gain(i / STEP + 1));
+        let g = from + (to - from) * (i % STEP) as f32 / STEP as f32;
         let at = at as i64;
         let (l0, r0) = frame_at(src, at);
         let (l1, r1) = frame_at(src, at + 1);
-        pair[0] = l0 + (l1 - l0) * f;
-        pair[1] = r0 + (r1 - r0) * f;
+        pair[0] = (l0 + (l1 - l0) * f) * g;
+        pair[1] = (r0 + (r1 - r0) * f) * g;
     }
     Some(out)
 }
@@ -105,13 +114,20 @@ pub fn keep_pitch(
     let way = |k: usize| {
         let ahead = position(table, (k + hop / 2).min(frames));
         let back = position(table, k.saturating_sub(hop / 2));
-        if ahead < back {
+        let here = position(table, k.min(frames));
+        let still = |other: f64| (other - here).abs() <= STILL * hop as f64;
+        if still(ahead) && still(back) {
+            0
+        } else if ahead < back {
             -1
         } else {
             1
         }
     };
-    let end = position(table, frames);
+    let end = match way(frames) {
+        0 => f64::NAN,
+        _ => position(table, frames),
+    };
     let steady = if end.is_finite() {
         frames.saturating_sub(hop / 2) / hop
     } else {
@@ -123,9 +139,9 @@ pub fn keep_pitch(
         if stop.load(Ordering::Relaxed) {
             return None;
         }
-        let want = position(table, g * hop);
-        if want.is_finite() {
-            let (want, way) = (want.round() as i64, way(g * hop));
+        let (want, way) = (position(table, g * hop), way(g * hop));
+        if want.is_finite() && way != 0 {
+            let want = want.round() as i64;
             let middle = match last {
                 None => want,
                 Some((prev, was)) => {
@@ -231,6 +247,43 @@ mod tests {
             .map(|(a, b)| (a - b).abs())
             .fold(0.0f32, f32::max);
         assert!(worst < 1e-3, "{worst}");
+    }
+
+    #[test]
+    fn a_frozen_stretch_is_silent() {
+        let rate = 48_000;
+        let src = sine(440.0, rate as usize * 2, rate);
+        let frames = 30_000;
+        let at = |c: usize| (c * STEP) as f64;
+        let table: Vec<f64> = (0..=frames / STEP + 1)
+            .map(|c| at(c).min(9_600.0) + (at(c) - 24_000.0).max(0.0))
+            .collect();
+        let never = AtomicBool::new(false);
+        for out in [
+            tape(&src, &table, frames, &never).unwrap(),
+            keep_pitch(&src, &table, frames, rate, &never).unwrap(),
+        ] {
+            let loudest = |part: std::ops::Range<usize>| {
+                let part = &out[part.start * 2..part.end * 2];
+                part.iter().fold(0.0f32, |top, s| top.max(s.abs()))
+            };
+            assert!(loudest(2_000..8_000) > 0.9 && loudest(25_500..29_000) > 0.9);
+            assert_eq!(loudest(11_100..22_500), 0.0);
+        }
+    }
+
+    #[test]
+    fn a_clip_that_turns_round_plays_through_the_turn() {
+        let rate = 48_000;
+        let src = sine(440.0, rate as usize, rate);
+        let frames = 19_200;
+        let table: Vec<f64> = (0..=frames / STEP + 1)
+            .map(|c| 9_600.0 - ((c * STEP) as f64 - 9_600.0).abs())
+            .collect();
+        let kept = keep_pitch(&src, &table, frames, rate, &AtomicBool::new(false)).unwrap();
+        for part in kept[8_000 * 2..11_200 * 2].chunks(400) {
+            assert!(part.iter().fold(0.0f32, |top, s| top.max(s.abs())) > 0.5);
+        }
     }
 
     #[test]
