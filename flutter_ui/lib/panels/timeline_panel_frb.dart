@@ -1380,7 +1380,6 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// Shift+click range runs along. Rebuilt by every build.
   List<String> _visiblePropertyPaths = const [];
 
-  Map<String, int> _visibleKeyCounts = const {};
   final _sharedPaths = <String, List<String>>{};
 
   void _indexSharedLanes(List<LayerRow> rows) {
@@ -1392,16 +1391,6 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         for (final row in layer.drawnRows)
           if (row is! FoldWaveformRow) layer.pathOf(row),
     ];
-    // How many diamonds each of those rows draws, so a click on a property's
-    // *name* can take its keys with it without walking the model again from a
-    // callback that has no rows to hand. Read off the same rows the lanes draw
-    // from, so the two cannot disagree about how many keys a row has.
-    _visibleKeyCounts = {
-      for (final layer in rows)
-        for (final row in layer.laneRows)
-          if (row is! FoldWaveformRow)
-            layer.pathOf(row): layer.keysOf(row).length,
-    };
     _sharedPaths.clear();
     for (final layer in rows) {
       for (final parts in layer.shared.values) {
@@ -1420,7 +1409,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// a selection made from a name and one made from a box are the same thing.
   Set<String> _keysOfProperty(String path) => {
         for (final part in _sharedPaths[path] ?? [path])
-          for (var i = 0; i < (_visibleKeyCounts[part] ?? 0); i++) '$part#$i',
+          for (var i = 0; i < (_visibleKeys[part]?.length ?? 0); i++) '$part#$i',
       };
 
   /// Select [path] by click: plain replaces, Ctrl toggles, Shift extends from
@@ -2229,10 +2218,15 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
 
   Map<String, List<BridgeKeyframe>> _graphKeys = const {};
 
-  void _carryKeyPicks(Map<String, List<BridgeKeyframe>> lanes,
-      Map<String, List<BridgeKeyframe>> graph) {
+  void _carryKeyPicks(List<LayerRow> rows, List<GraphChannel> channels) {
     final ahead = _picksAhead;
     _picksAhead = false;
+    final lanes = {
+      for (final layer in rows)
+        for (final row in layer.laneRows)
+          if (row is! FoldWaveformRow) layer.pathOf(row): layer.keysOf(row),
+    };
+    final graph = {for (final c in channels) c.id: c.keys};
     if (!ahead) {
       carryPicks(_laneKeySelection, _visibleKeys, lanes);
       carryPicks(_graphKeySelection, _graphKeys, graph);
@@ -5115,11 +5109,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     _properties._shownClips = {for (final layer in rows) ...layer.openClips};
     _indexSharedLanes(rows);
     final channels = _channelsFor(ui, _selectedProperties);
-    _carryKeyPicks({
-      for (final layer in rows)
-        for (final row in layer.laneRows)
-          if (row is! FoldWaveformRow) layer.pathOf(row): layer.keysOf(row),
-    }, {for (final c in channels) c.id: c.keys});
+    _carryKeyPicks(rows, channels);
     _publishKeyEase(ui, channels);
     final work = _workPreview.value ?? ui.model.heldWorkArea;
     // The block heights, as a plain list. Still needed even though the rows

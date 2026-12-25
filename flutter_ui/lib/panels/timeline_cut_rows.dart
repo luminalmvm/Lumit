@@ -551,8 +551,9 @@ class TimelineProperties {
     };
     if (!setEquals(shown, _shownClips)) _shownClips = shown;
     _panel._indexSharedLanes(rows);
-    _panel
-        ._publishRowSelection(_panel._colourOfChannels(_panel._channelsNow()));
+    final channels = _panel._channelsNow();
+    _panel._carryKeyPicks(rows, channels);
+    _panel._publishRowSelection(_panel._colourOfChannels(channels));
     _panel._publishLaneKeys();
   }
 

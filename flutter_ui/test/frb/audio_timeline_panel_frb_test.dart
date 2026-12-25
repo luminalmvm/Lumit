@@ -37,7 +37,6 @@ import 'package:lumit_flutter/widgets/controls.dart'
 
 import 'package:lumit_flutter/theme/theme.dart' show AnimationLevel;
 
-import 'package:lumit_flutter/widgets/marquee.dart';
 
 import 'frb_test_support.dart';
 import 'package:lumit_flutter/panels/graph_channels.dart' show graphChannels;
@@ -1292,15 +1291,16 @@ void main() {
     layer.setVolumeDb(value: at([0, 2]));
     layer.setVolumeDb(value: at([0, 1, 2]));
     p.ui.model.refresh();
-    await tester.tap(find.byKey(ValueKey<String>('atl-twirl-${p.music}')));
+    await tester.tap(find.byKey(ValueKey('tl-twirl-${p.music}')));
     await settleFrb(tester, minRounds: 2);
-    final ground = tester
-        .getSize(find.byKey(const ValueKey<String>('atl-lane-ground')));
-    double x(double seconds) =>
-        ground.width * seconds * p.ui.model.fps / p.ui.model.durationFrames;
-    final marquee = tester
-        .widget<MarqueeSelect>(find.byKey(const ValueKey('atl-lane-marquee')));
-    marquee.onSelect(marquee.hits(Rect.fromLTRB(x(1.5), 0, x(2.5), ground.height)).toSet());
+    final audio = find.byKey(ValueKey('tl-twirl-${p.music}/audio'));
+    if (audio.evaluate().isNotEmpty) {
+      await tester.tap(audio);
+      await settleFrb(tester, minRounds: 2);
+    }
+    final key = find.byKey(ValueKey('tl-key-${p.music}/audio/volume#2'));
+    await tester.ensureVisible(key);
+    await tester.tap(key);
     await tester.pump();
     p.state.project!.undo();
     p.ui.model.refresh();
