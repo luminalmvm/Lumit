@@ -329,16 +329,10 @@ const links = [
     to { transform: translateX(100%); }
   }
 
-  /* The bar always carries its own ground, on every page and at every scroll
-     position. It used to grow one only once the page had scrolled, which meant
-     a visible darkening the moment you began to move - the ground arriving is
-     more distracting than the ground simply being there.
-
-     The ground is not flat. It is four blurred bands, each one starting lower
-     than the last, so blur and ink both deepen towards the top edge and reach
-     nothing at the bottom of the bar. One blurred layer under a fading mask
-     would fade only the ink - the blur would stay even. Stacking is what makes
-     the blur itself graduate. */
+  /* The bar always carries its own ground, as the ground arriving is more
+     distracting than the ground simply being there. It is four blurred bands,
+     each one starting lower than the last: one blurred layer under a fading
+     mask would fade only the ink - the blur would stay even. */
   .blur-stack {
     position: absolute;
     inset: 0;

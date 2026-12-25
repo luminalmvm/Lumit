@@ -29,6 +29,8 @@ use crate::process::{Block, ParamEvent};
 use crate::transport::Transport;
 use crate::vst3::{Vst3Instance, Vst3Module, BUNDLE_EXTENSION};
 
+const SCAN_RATE: f64 = 48_000.0;
+
 /// Which standard a plugin speaks.
 ///
 /// Carried on the descriptor and across the pipe, because exactly one thing
@@ -147,11 +149,12 @@ impl AnyInstance {
         }
     }
 
-    pub(crate) fn starting_params(&self) -> Vec<ParamDescription> {
+    pub(crate) fn starting_params(&mut self) -> Vec<ParamDescription> {
+        let mut params = self.params();
+        let _ = self.activate(SCAN_RATE);
         if let Self::Vst3(instance) = self {
             instance.settle();
         }
-        let mut params = self.params();
         for param in &mut params {
             let held = match self {
                 Self::Clap(instance) => instance.param_value(param.id),
@@ -161,6 +164,7 @@ impl AnyInstance {
                 param.default = held.max(param.min).min(param.max);
             }
         }
+        self.deactivate();
         params
     }
 

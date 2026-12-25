@@ -1,30 +1,13 @@
 //! Two-view models and the residuals that judge them (docs/impl/tracking.md §3).
 //!
-//! # In plain terms
-//!
-//! Two pictures of the same still scene, taken from two places, are not
-//! independent. A speck seen at one spot in the first picture can only appear
-//! somewhere along one *line* in the second, and which line it is depends
-//! entirely on how the camera moved between the two. The whole of that
-//! relationship packs into a single 3×3 table of numbers — the **fundamental
-//! matrix**. This file works that table out from a list of "this speck here went
-//! to there" pairs, and measures how far a pair sits from the line the table
-//! predicts. That distance is what later decides which specks belong to the
-//! still world and which belong to something walking through the shot.
-//!
-//! A second table — the **homography** — describes the special case where the
-//! second picture is something a flat sheet of paper could have done to the
-//! first: the camera only turned on the spot or zoomed, or everything visible
-//! lies on one plane. Comparing how well the two tables explain the same pairs
-//! is how the next file up tells a pan from a move.
-//!
-//! Both are worked out the same way: write one linear equation per pair, stack
-//! them, and find the direction that comes closest to satisfying all of them at
-//! once — the eigenvector of the stack's normal matrix with the smallest
-//! eigenvalue. Before any of that the points are shifted and scaled so they sit
-//! around the origin at a typical distance of √2 (Hartley's normalisation),
-//! because the raw pixel numbers differ in size by four orders of magnitude
-//! across the equation and the answer would otherwise be arithmetic noise.
+//! The fundamental matrix and the homography are worked out the same way: write
+//! one linear equation per pair, stack them, and find the direction that comes
+//! closest to satisfying all of them at once — the eigenvector of the stack's
+//! normal matrix with the smallest eigenvalue. Before any of that the points are
+//! shifted and scaled so they sit around the origin at a typical distance of √2
+//! (Hartley's normalisation), because the raw pixel numbers differ in size by
+//! four orders of magnitude across the equation and the answer would otherwise
+//! be arithmetic noise.
 //!
 //! Everything here is `f64`, has no state, and has no iteration whose order
 //! depends on anything but its input: two runs give the same bits.

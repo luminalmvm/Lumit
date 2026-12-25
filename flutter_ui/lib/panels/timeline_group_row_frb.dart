@@ -1,6 +1,7 @@
 import 'dart:math';
 
-import 'package:flutter/gestures.dart' show DragStartBehavior;
+import 'package:flutter/gestures.dart'
+    show DragStartBehavior, GestureBinding;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -95,13 +96,45 @@ class TimelineEntryDrag extends StatelessWidget {
   final GroupEntryDrag entry;
   final bool nested;
   final String label;
+  final ValueNotifier<int?> raised;
+  final int index;
   final Widget child;
 
   const TimelineEntryDrag({super.key, required this.entry,
-    required this.nested, required this.label, required this.child});
+    required this.nested, required this.label, required this.raised,
+    required this.index, required this.child});
 
   static final DragEscape _escape = DragEscape();
   static final ValueNotifier<bool> _live = ValueNotifier(false);
+
+  static PointerMoveEvent? _at;
+  static ScrollPosition? _rows;
+  static EdgeDraggingAutoScroller? _edge;
+
+  static void _nearEdge() {
+    if (_at case final at?) {
+      _edge?.startAutoScrollIfNecessary(
+          Rect.fromCenter(center: at.position, width: 1, height: 20));
+    }
+  }
+
+  static void _scrolled() =>
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final at = _at;
+        if (_rows == null || at == null) return;
+        GestureBinding.instance
+            .handlePointerEvent(at.copyWith(delta: Offset.zero));
+      });
+
+  static void _follow(ScrollableState? rows) {
+    _edge?.stopAutoScroll();
+    _rows?.removeListener(_scrolled);
+    _rows = rows?.position?..addListener(_scrolled);
+    _edge = rows == null
+        ? null
+        : EdgeDraggingAutoScroller(rows,
+            velocityScalar: 50, onScrollViewScrolled: _nearEdge);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -112,10 +145,17 @@ class TimelineEntryDrag extends StatelessWidget {
       onDragStarted: () {
         dragOut.start();
         _live.value = true;
-        _escape.begin(() => _live.value = false);
+        raised.value = index;
+        _follow(Scrollable.maybeOf(context, axis: Axis.vertical));
+        _escape.begin(() {
+          _live.value = false;
+          _follow(null);
+        });
       },
       onDragUpdate: nested ? dragOut.move : null,
       onDragEnd: (_) {
+        _follow(null);
+        raised.value = null;
         final ui = context.read<LumitUiState>();
         final comp = ui.selectedComp;
         final kept = _escape.end();
@@ -135,7 +175,12 @@ class TimelineEntryDrag extends StatelessWidget {
         ),
       ),
       child: Listener(
-          onPointerCancel: (_) => dragOut.start(), child: child),
+          onPointerMove: (e) {
+            _at = e.original as PointerMoveEvent? ?? e;
+            _nearEdge();
+          },
+          onPointerCancel: (_) => dragOut.start(),
+          child: child),
     );
   }
 }
@@ -323,6 +368,8 @@ class GroupOutlineRow extends StatefulWidget {
   /// the layer rows: a group's id and a layer's are both [UuidValue]s, and
   /// only the row the value names has anything to do.
   final ValueNotifier<UuidValue?> renameRequest;
+  final ValueNotifier<int?> raised;
+  final int index;
   const GroupOutlineRow({
     super.key,
     required this.header,
@@ -330,6 +377,8 @@ class GroupOutlineRow extends StatefulWidget {
     required this.widths,
     required this.actions,
     required this.renameRequest,
+    required this.raised,
+    required this.index,
   });
 
   @override
@@ -519,6 +568,8 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
       nested: _group.parent != null,
       entry: (id: _group.id, group: true),
       label: _group.name,
+      raised: widget.raised,
+      index: widget.index,
       child: DoubleClickListener(
       key: ValueKey<String>('tl-group-name-${widget.header.id}'),
       onDoubleClick: () =>

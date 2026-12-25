@@ -1,35 +1,9 @@
 //! Cutting the shot up: which tracks belong to something moving by itself, and
 //! where the lens changed (docs/impl/tracking.md §3).
 //!
-//! # In plain terms
-//!
-//! Two jobs live here, and they are the same shape: look at a number over the
-//! length of the shot, and say where it changes character.
-//!
-//! The first number is, for one followed speck, how far it sits from where the
-//! camera's own geometry says it should be. A speck on a parked car agrees with
-//! that geometry on every pair of keyframes it survives. A speck on a moving car
-//! disagrees on every one, and is marked [`crate::TrackState::Moving`] so the
-//! solve never sees it — the point is kept, because that is exactly the track an
-//! object solve wants later. The interesting middle case is a speck on a car
-//! that was parked and then drove off: it agrees for a while and then stops
-//! agreeing, and the honest reading is not "this track is bad" but "this is two
-//! tracks". It is **split** at the change, the front half stays in the solve
-//! under its own id, and the back half becomes a new track that remembers which
-//! one it came from.
-//!
-//! The second number is how much everything in the frame grew between two
-//! adjacent frames — the median of the scale the tracker already measured for
-//! every patch it followed ([`crate::TrackSet::median_log_scale`]). Still
-//! camera, still lens: zero. A smooth zoom: a small steady value for as long as
-//! the operator holds the ring — a **ramp**. The owner's scope-in, where the
-//! focal length leaps between two frames: one enormous value and nothing on
-//! either side — a **cut**. The two are told apart by how long the run is and by
-//! one cross-check: in a genuine zoom cut the whole frame is explained by a
-//! scale about a single centre and nothing else, so a scale-only fit to the
-//! displacements has to leave almost no residual. A camera lunging forward moves
-//! near things more than far ones and fails that check, which is the point of
-//! making it.
+//! A moving track is marked [`crate::TrackState::Moving`] so the solve never
+//! sees it — the point is kept, because that is exactly the track an object
+//! solve wants later.
 
 use crate::geom::{self, sampson_distance};
 use crate::pairs::PairGeometry;
@@ -231,18 +205,6 @@ pub struct ZoomBoundary {
 }
 
 /// Find the focal-change boundaries in a track set (docs/impl/tracking.md §3).
-///
-/// A pair is never judged against zero: each hot pair is first classified by
-/// the radial-flow-versus-parallax signature — a zoom is a scale about one
-/// centre and leaves only noise behind its scale-only fit, while travel moves
-/// near things more than far ones and leaves a residual that is a roughly
-/// constant fraction of the flow. Pairs too slow to carry the signature on
-/// their own are judged over a widening window of their neighbours, because
-/// parallax accumulates coherently with travel and tracker noise does not.
-/// The pairs the signature reads as travel form a per-pair **baseline** (a
-/// windowed median), and a boundary is an *excess* of lens-like growth above
-/// it — which is what lets a scope-in survive inside a forward-moving shot
-/// instead of disappearing into the shot's own growth.
 ///
 /// Returned in frame order.
 #[must_use]

@@ -164,11 +164,7 @@ const double fxKeyframeGutter = 18;
 /// How tall one property row's content is — **every** row in the Effect
 /// controls panel, whatever control it carries.
 ///
-/// The panel used to let each row be as tall as its own tallest control, so a
-/// tick-box row (14 px checkbox) came out four to eight pixels shorter than a
-/// number row (22 px stopwatch strip) or a choice row (a dropdown's button
-/// face), and a stack of parameters visibly stepped in and out. One fixed
-/// height for the content box settles it.
+/// One fixed height, so a stack of parameters never steps in and out.
 ///
 /// It is the *content* box, which is why it is a function of the density
 /// rather than one of its values: what §12A.6's table states is the height a
@@ -177,10 +173,7 @@ const double fxKeyframeGutter = 18;
 /// is whatever is left — 22 of 27 under Regular, 21 of 26 under Compact.
 ///
 /// Controls taller than this than sit inside it rather than pushing it out —
-/// their padding is squeezed by the constraint, never their text. The one
-/// control that had to give ground is the stopwatch button, whose 16 px icon
-/// plus 2 px of padding would have spilled: it carries none now (see
-/// `keyframe_controls_frb.dart`).
+/// their padding is squeezed by the constraint, never their text.
 ///
 /// Not shared with the Timeline: its lanes have their own heights, and its
 /// fold-out rows take the other branch of these row widgets entirely.
@@ -374,10 +367,7 @@ class _FxDropZoneState<T extends Object> extends State<FxDropZone<T>> {
 ///
 /// Published as one value, the way the Timeline publishes its row selection,
 /// because the layer is half the answer — an instance id on its own says
-/// nothing about whose stack it sits in. The gate used to be each panel's own:
-/// the Effect controls panel showed one layer and asked only about ids, and the
-/// Timeline pasted the layer into every path itself. It is asked here instead,
-/// once, for both of them.
+/// nothing about whose stack it sits in.
 @immutable
 class FxSelection {
   const FxSelection({this.layer, this.effects = const []});
@@ -787,13 +777,6 @@ class _FxRestOnly extends StatelessWidget {
 }
 
 /// The heading's fill, and the only thing a pick redraws.
-///
-/// It follows the selection itself and asks the shared gate its one question,
-/// so the answer for one heading cannot drag the others along: the selection is
-/// a single list for the whole stack, and a section that read it in its own
-/// build redrew every card in the panel whenever any card was picked. The
-/// heading's contents are built above this and handed through unchanged, so
-/// what a pick rebuilds is the box around them.
 class _FxPickedFill extends StatefulWidget {
   const _FxPickedFill({required this.pick, required this.box});
 

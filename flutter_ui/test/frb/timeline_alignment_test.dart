@@ -622,8 +622,7 @@ void main() {
       expect(laneBar(tester, layer).height, closeTo(d.laneRow, 0.5),
           reason: 'and so is its bar');
 
-      expect(cache.height, closeTo(TimelineCacheBar.height, 0.5));
-      expect(TimelineCacheBar.height, 3,
+      expect(cache.height, closeTo(3, 0.5),
           reason: 'the cache bar is the mockup\'s 3px stripe');
 
       expect(tester.getRect(find.byType(CompTabsFrb)).height, closeTo(22, 0.5),
@@ -1486,12 +1485,12 @@ void main() {
             tester.getRect(find.byKey(const ValueKey('tl-navigator')));
         final toolbar =
             tester.getRect(find.byKey(const ValueKey('tl-toolbar')));
-        expect(strip.height, closeTo(d.navigatorBand - 1, 0.5),
+        expect(strip.height, closeTo(DensityTokens.navigatorBand - 1, 0.5),
             reason: 'the navigator stands in its band, over its hairline');
         expect(toolbar.height,
-            closeTo(d.timelineChromeRow + d.navigatorBand, 0.5),
+            closeTo(d.timelineChromeRow + DensityTokens.navigatorBand, 0.5),
             reason: 'the toolbar row fills the band beside it');
-        expect(ruler.top - strip.top, closeTo(d.navigatorBand, 0.5));
+        expect(ruler.top - strip.top, closeTo(DensityTokens.navigatorBand, 0.5));
         expect(outlineRow(tester, layer).top - ruler.top,
             closeTo(d.ruler, 0.5),
             reason: 'the first row starts under the ruler');

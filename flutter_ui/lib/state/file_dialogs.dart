@@ -1,7 +1,5 @@
-// The real file dialogues (the file_selector plugin), isolated behind plain
-// functions so AppStateStub can hold them as injectable seams. A dialogue
-// cannot open in a widget test, so tests supply their own stubs and never touch
-// a plugin channel; this file is only ever exercised in the running app.
+// The real file dialogues (the file_selector plugin). A dialogue cannot open in
+// a widget test, so this file is only ever exercised in the running app.
 
 import 'dart:io' hide Platform;
 
