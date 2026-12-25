@@ -150,6 +150,7 @@ section below, and when the release note is written the lines move into it.
 - The first frame of a clip on **Flow** is the footage's own frame at 100% speed or faster, where Flow could make one up. The same goes for the frame where a speed ramp turns.
 - An expression on a shape's size, position or stroke width no longer moves the shape out of place when it is typed in, or when it comes in from After Effects reading another layer.
 - A freeze frame is silent, where a clip that keeps its pitch buzzed for as long as it was frozen.
+- Letters that slide off the end of a path in an SVG export move until they go, where they stood still at the start.
 - Text animators are kept in an SVG export whatever the font, kerning, alignment or number of lines. The letters stood still in almost all text.
 - An expression on the Amount of a Stagger selector moves the letters one after another, where they all moved at once.
 - A reversed clip that keeps its pitch sounds reversed, where it played short forward pieces in reverse order.
