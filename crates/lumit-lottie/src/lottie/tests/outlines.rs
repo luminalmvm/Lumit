@@ -193,3 +193,27 @@ fn a_dashed_polygon_is_one_the_web_player_reads() {
     let names: std::collections::HashSet<_> = dashes.iter().map(|d| d["nm"].as_str()).collect();
     assert_eq!(names.len(), 5);
 }
+
+#[test]
+fn a_see_through_solid_keeps_its_opacity() {
+    let def = lumit_core::model::SolidDef {
+        id: Uuid::now_v7(),
+        name: "Tint".into(),
+        colour: LinearColour([1.0, 0.0, 0.0, 0.25]),
+        width: 640,
+        height: 360,
+        extra: serde_json::Map::new(),
+    };
+    let kind = LayerKind::Solid { def: def.id };
+    let layer = base_layer("Tint".into(), kind, r(1.0), at(0.0, 0.0));
+    let main = comp("Main", 640, 360, 1, vec![layer]);
+    let id = main.id;
+    let mut doc = Document::new();
+    doc.items.push(ProjectItem::Solid(def));
+    doc.items.push(ProjectItem::Composition(main.into()));
+    let out = crate::export(&Arc::new(doc), id, &Settings::default(), &Stills).unwrap();
+    let made: Value = serde_json::from_slice(&out.bytes).unwrap();
+    let drawn = made["layers"][0]["shapes"][0]["it"].as_array().unwrap();
+    let fill = drawn.iter().find(|item| item["ty"] == "fl").unwrap();
+    assert_eq!(fill["o"]["k"].as_f64(), Some(25.0));
+}

@@ -34,7 +34,7 @@ import 'template/library.dart';
 import 'transcript.dart';
 import 'vector.dart';
 
-// These functions are ignored because they are not marked as `pub`: `file_footage`, `footage_from_disk`, `new_comp_ops`, `new_comp_with`, `next_comp_name_in`, `place_layers`, `save_with`
+// These functions are ignored because they are not marked as `pub`: `file_footage`, `footage_from_disk`, `footage_listed`, `new_comp_ops`, `new_comp_with`, `next_comp_name_in`, `save_with`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `new`, `state`
 
@@ -902,7 +902,7 @@ class ProjectReference {
   /// holds this against what the server has (`GET
   /// /v1/online/<id>/footage`) to see what to give and what to fetch.
   /// Empty when the project is not kept online.
-  List<BridgeOnlineFootage> onlineFootage() =>
+  Future<List<BridgeOnlineFootage>> onlineFootage() =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceOnlineFootage(
         that: this,
       );

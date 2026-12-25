@@ -635,10 +635,12 @@ impl LayerReference {
         let mut parts = parts.into_iter();
         let kept = parts.next().unwrap_or_default();
         let mut ops = self.shape_ops(&layer, before, kept);
+        let mut blank = layer.clone();
+        blank.kind = lumit_core::model::LayerKind::Shape { contents: vec![] };
         let mut copies = Vec::new();
         for (n, part) in parts.enumerate() {
             let mut copy =
-                lumit_core::edits::layer_copy(&layer).ok_or(BridgeError::InvalidLayer)?;
+                lumit_core::edits::layer_copy(&blank).ok_or(BridgeError::InvalidLayer)?;
             copy.name = format!("{} {}", layer.name, n + 2);
             // The new layer's picture is its own art's box, so its anchor
             // follows that box's corner from the one the art was drawn in,

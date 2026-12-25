@@ -5,6 +5,7 @@ pub mod fixtures;
 mod journal_queue;
 pub mod library_home;
 mod manifest;
+pub mod moved;
 mod on_disk;
 mod open_claim;
 pub mod pack;
@@ -17,8 +18,8 @@ pub mod videos;
 use lumit_core::model::Document;
 use lumit_core::model::{Fingerprint, MediaRef, ProjectItem};
 use lumit_core::ops::Op;
+use moved::{resolve_among, MovedFiles};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -1080,98 +1081,6 @@ pub fn resolve_media(media: &MediaRef, project_dir: &Path, search_roots: &[PathB
         search_roots,
         &mut MovedFiles::of([media]),
     )
-}
-
-fn resolve_among(
-    media: &MediaRef,
-    project_dir: &Path,
-    search_roots: &[PathBuf],
-    moved: &mut MovedFiles,
-) -> Resolved {
-    let rel = project_dir.join(&media.relative_path);
-    if lumit_ingress::files::is_file(&rel) {
-        return Resolved::Found {
-            path: rel,
-            how: ResolveStep::RelativePath,
-        };
-    }
-    let abs = Path::new(&media.absolute_path);
-    if lumit_ingress::files::is_file(abs) {
-        return Resolved::Found {
-            path: abs.to_path_buf(),
-            how: ResolveStep::AbsolutePath,
-        };
-    }
-    if let Some(fp) = &media.fingerprint {
-        for root in search_roots
-            .iter()
-            .map(PathBuf::as_path)
-            .chain([project_dir])
-        {
-            if let Some(hit) = moved.find(root, fp) {
-                return Resolved::Found {
-                    path: hit,
-                    how: ResolveStep::FingerprintSearch,
-                };
-            }
-        }
-    }
-    Resolved::Missing
-}
-
-/// Files that could be missing media, by size, from one walk of each folder.
-struct MovedFiles {
-    sizes: HashSet<u64>,
-    under: HashMap<PathBuf, HashMap<u64, Vec<PathBuf>>>,
-}
-
-impl MovedFiles {
-    fn of<'a>(media: impl IntoIterator<Item = &'a MediaRef>) -> Self {
-        let sizes = media.into_iter().filter_map(|m| m.fingerprint.as_ref());
-        Self {
-            sizes: sizes.map(|f| f.size).collect(),
-            under: HashMap::new(),
-        }
-    }
-
-    fn find(&mut self, root: &Path, fp: &Fingerprint) -> Option<PathBuf> {
-        if !self.under.contains_key(root) {
-            let found = files_of_sizes(root, &self.sizes);
-            self.under.insert(root.to_path_buf(), found);
-        }
-        let same_size = self.under.get(root)?.get(&fp.size)?;
-        let same = |path: &&PathBuf| {
-            fingerprint_path(path).is_ok_and(|content| content.likely_same_content(fp))
-        };
-        same_size.iter().find(same).cloned()
-    }
-}
-
-/// Walk `root` (files only, symlinks not followed, so no cycles) for files of
-/// any of `sizes`, read from cheap metadata before any file is hashed.
-fn files_of_sizes(root: &Path, sizes: &HashSet<u64>) -> HashMap<u64, Vec<PathBuf>> {
-    let mut found: HashMap<u64, Vec<PathBuf>> = HashMap::new();
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let Ok(file_type) = entry.file_type() else {
-                continue;
-            };
-            if file_type.is_dir() {
-                stack.push(entry.path());
-            } else if file_type.is_file() {
-                if let Ok(size) = entry.metadata().map(|m| m.len()) {
-                    if sizes.contains(&size) {
-                        found.entry(size).or_default().push(entry.path());
-                    }
-                }
-            }
-        }
-    }
-    found
 }
 
 /// The path of `target` relative to `base` (both taken as-is, no filesystem

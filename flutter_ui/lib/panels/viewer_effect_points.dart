@@ -464,10 +464,13 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
         final whole = (layerId == owner && picked.contains(fx.id)) ||
             rows.contains(path);
         final params = cachedListParameters(fx.name);
-        final greyed =
-            disabledParams(fx.name, {for (final v in fx.values) v.id: v.value});
+        final resting = {
+          ...fx.hiddenRows,
+          ...disabledParams(
+              fx.name, {for (final v in fx.values) v.id: v.value}),
+        };
         for (final pair in cachedListPairs(fx.name)) {
-          if (greyed.contains(pair.x)) continue;
+          if (!pair.isPoint || resting.contains(pair.x)) continue;
           // Denoise's sample is a square, drawn by its own layer.
           if (fx.name == denoiseMatchName && pair.x == sampleX) continue;
           // A Correction's windows have handles of their own.

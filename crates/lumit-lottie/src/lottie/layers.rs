@@ -4,9 +4,11 @@
 //! Runs on the export's thread.
 
 use lumit_core::anim::{Animation, Property};
+use lumit_core::mask::Mask;
 use lumit_core::model::{art_shift, placement, BlendMode, Composition, Layer, LayerKind};
 use lumit_core::motion_path::{self, MotionPath};
 use lumit_core::orient::{flat_turn, Orient};
+use lumit_core::shape::{modifier::ShapeEntry, ShapeItem};
 use serde_json::{json, Map, Value};
 
 use super::value::{moved, Class, Clock};
@@ -68,6 +70,14 @@ pub fn layer(
                 }
             },
             LayerKind::Solid { def } => match cx.doc.solid(*def) {
+                Some(s) if s.colour.0[3] < 1.0 => {
+                    ty = SHAPE;
+                    let (w, h) = (f64::from(s.width), f64::from(s.height));
+                    let path = Mask::rectangle(0.0, 0.0, w, h).path;
+                    let art = ShapeEntry::Item(ShapeItem::filled(&s.name, path, s.colour));
+                    let shapes = shapes::contents(&clock, &[art], &mut cx.report, place);
+                    m.insert("shapes".into(), Value::Array(shapes));
+                }
                 Some(s) => {
                     ty = SOLID;
                     let c = s.colour.0.map(f64::from);
