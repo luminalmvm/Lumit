@@ -2573,7 +2573,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       if (revision == null || (drag.shift == 0 && drag.destination == null && drag.sub == 0)) {
         clipPreview.finish();
       } else {
-        clipPreview.update(_ui!, revision, held.clip!, _dragEdit(drag, held));
+        clipPreview.update(_ui!, revision, _tracks[held.track!].entry.layer, held.clip!,
+            _dragEdit(drag, held), near: _laneAxis.frameAtExact(held.at.dx));
       }
     }
     final row = cutTrackAt(_tracks, held.at.dy, _tops) ?? held.track ?? 0;
@@ -2857,7 +2858,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   Object? _carriedKey;
   Set<String> _carriedClips = const {};
 
-  /// The picked clips a move carries, with their links when [linked].
   Set<String> _carried(bool linked) {
     final key = (_tracks, _selected, linked);
     if (_carriedKey != key) {

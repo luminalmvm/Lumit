@@ -1142,7 +1142,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
       clipPreview.finish();
       return;
     }
-    clipPreview.update(ui, held.revision, held.clip, held.motion(shift));
+    clipPreview.update(ui, held.revision, widget.entry.layer, held.clip, held.motion(shift));
   }
 
   void _finishDrag({bool commit = false}) {
