@@ -747,7 +747,7 @@ fn letters_on_a_path_near_a_corner_are_drawn_past_it() {
     assert_eq!(roomy, [0; 4], "nothing leaves this box");
     let whole = draw(&along(100.0), [0; 4]);
     let grown = draw(&along(0.0), [100, 100, 0, 0]);
-    assert!(whole.iter().any(|&v| v == 255));
+    assert!(whole.contains(&255));
     assert!(whole.iter().zip(&grown).all(|(a, b)| a.abs_diff(*b) <= 1));
 }
 
