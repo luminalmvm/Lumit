@@ -24,6 +24,11 @@ void main() {
   });
 
   group('and everything else is unchanged', () {
+    test('a hair under nought reads as nought', () {
+      expect(fixedText(-0.04, 1), '0.0');
+      expect(fixedText(-0.06, 1), '-0.1');
+    });
+
     test('anything that is not a sum is refused too', () {
       expect(parseNumberField(''), isNull);
       expect(parseNumberField('  '), isNull);

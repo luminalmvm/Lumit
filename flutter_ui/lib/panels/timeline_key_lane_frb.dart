@@ -1,5 +1,6 @@
 
 import '../state/os_keys.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -537,9 +538,11 @@ class _KeyLaneState extends State<KeyLane> {
             painter: LaneKeysPainter(
               frames: frames,
               selected: {
-                for (final (at, p) in places.indexed)
-                  if (widget.selectedKeys.contains('${widget.rowId}#${p.index}'))
-                    at,
+                if (widget.selectedKeys.isNotEmpty)
+                  for (final (at, p) in places.indexed)
+                    if (widget.selectedKeys
+                        .contains('${widget.rowId}#${p.index}'))
+                      at,
               },
               unseen: {
                 for (final (at, p) in places.indexed)
@@ -592,6 +595,7 @@ class _KeyLaneState extends State<KeyLane> {
               onHover: (d) => _hoverIx.value = _nearestKey(d.localPosition.dx),
               onExit: (_) => _hoverIx.value = null,
               child: GestureDetector(
+                dragStartBehavior: DragStartBehavior.down,
                 behavior: HitTestBehavior.deferToChild,
                 supportedDevices: dragDevices,
                 onSecondaryTapUp: (d) {
@@ -774,8 +778,8 @@ class _RenderKeyStripHit extends RenderBox {
 /// by the half-pixel a 1px stroke needs to sit inside one row of pixels rather
 /// than straddle two, gives both halves the identical crisp line.
 ///
-/// [blanks] are stretches to leave unruled, as (top, bottom) pairs: an open
-/// sequence view is one table cell, not six rows of one.
+/// [blanks] are stretches to leave unruled, as (top, bottom) pairs from the
+/// top down: an open sequence view is one table cell, not six rows of one.
 ///
 /// [moves] are the stretches a layer drag has slid, as (top, bottom, shift)
 /// ([LayerDragState.seamMoves]). A seam is the foot of the row above it, so
@@ -798,13 +802,17 @@ List<double> rowSeamOffsets({
   }
   final ys = <double>[];
   final first = phase + step;
+  var blank = 0;
   for (var base = first - (reach / step).ceil() * step;
       base <= height + reach;
       base += step) {
     // Strictly inside a blank, so the seams that *bound* an open view stay:
     // the row still has a top and a bottom, it simply has no rules through
     // its middle.
-    if (blanks.any((b) => base > b.$1 + 0.5 && base < b.$2 - 0.5)) continue;
+    while (blank < blanks.length && base >= blanks[blank].$2 - 0.5) {
+      blank++;
+    }
+    if (blank < blanks.length && base > blanks[blank].$1 + 0.5) continue;
     var y = base;
     for (final m in moves) {
       if (base > m.$1 + 0.5 && base < m.$2 + 0.5) {
@@ -893,7 +901,7 @@ class RowDividerPainter extends CustomPainter {
   /// The blanks are compared **by value**, not by identity: they are rebuilt
   /// fresh on every build, so an identity test said "changed" every time and
   /// both overlays repainted whatever had actually moved. The list is
-  /// one entry per open sequence view, so comparing it is nothing.
+  /// two entries a row at most, so comparing it is nothing.
   @override
   bool shouldRepaint(RowDividerPainter old) =>
       old.step != step ||

@@ -1161,9 +1161,7 @@ pub fn warm_jobs(doc: &Document) -> Vec<Job> {
                 analyse: false,
                 range: None,
             }));
-            for shown in lumit_core::planes::sources::of_layer(layer) {
-                shot::warm(doc, comp, layer, &shown, &mut seen, &mut out);
-            }
+            shot::warm(doc, comp, layer, &mut seen, &mut out);
         }
     }
     out

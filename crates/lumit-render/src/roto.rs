@@ -52,8 +52,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
-use lumit_core::model::{Document, EffectInstance, Fingerprint, LayerKind};
-use lumit_core::roto::{chain_hash, RotoBlock, RotoSettings, RotoStrokeKind};
+use lumit_core::model::{Document, EffectInstance, Fingerprint};
+use lumit_core::planes::sources;
+use lumit_core::roto::{brushes, chain_hash, RotoBlock, RotoSettings, RotoStrokeKind};
+use lumit_core::sequence::ClipSource;
 use lumit_roto::{
     solve::RotoSolver, stroke::base_seeds, stroke::RotoStroke, stroke::Seeds, stroke::StrokeKind,
     warp::FlowField, FrameRgb,
@@ -1564,22 +1566,20 @@ pub fn warm_jobs(doc: &Document) -> Vec<RotoJob> {
         let lumit_core::model::ProjectItem::Composition(comp) = item else {
             continue;
         };
-        for layer in comp.layers.iter().flat_map(crate::planes::shown_by) {
-            if let LayerKind::Precomp { comp: nested } = layer.kind {
-                let found = lumit_core::roto::brushes(&layer.effects).filter(|fx| stroked(fx));
-                out.extend(found.map(|fx| warm_job_for_comp(fx, nested)));
-                continue;
-            }
-            let LayerKind::Footage { item: media, .. } = layer.kind else {
-                continue;
-            };
-            let Some((path, fingerprint)) = source_of(media) else {
-                continue;
-            };
-            for fx in lumit_core::roto::brushes(&layer.effects).filter(|fx| stroked(fx)) {
-                if let Some(job) = job_for(fx, path.clone(), &fingerprint, false) {
-                    out.push(job);
+        for (source, effects) in comp.layers.iter().flat_map(sources::shown_by) {
+            let mut found = brushes(effects).filter(|fx| stroked(fx)).peekable();
+            let media = match source {
+                _ if found.peek().is_none() => continue,
+                ClipSource::Footage(media) => media,
+                ClipSource::Comp(nested) => {
+                    out.extend(found.map(|fx| warm_job_for_comp(fx, nested)));
+                    continue;
                 }
+                ClipSource::Solid(_) => continue,
+            };
+            if let Some((path, fingerprint)) = source_of(media) {
+                let job = |fx| job_for(fx, path.clone(), &fingerprint, false);
+                out.extend(found.filter_map(job));
             }
         }
         for (fx, _, media) in comp.graph.iter().flat_map(|g| g.analysis_boxes()) {

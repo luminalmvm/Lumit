@@ -2252,7 +2252,6 @@ impl ProjectReference {
     /// holds this against what the server has (`GET
     /// /v1/online/<id>/footage`) to see what to give and what to fetch.
     /// Empty when the project is not kept online.
-    #[frb(sync)]
     pub fn online_footage(&self) -> Result<Vec<BridgeOnlineFootage>, BridgeError> {
         use crate::footage::Here;
         let online = |sharing: &Sharing| matches!(sharing, Sharing::Online(_));
@@ -2268,26 +2267,23 @@ impl ProjectReference {
             lumit_core::model::ProjectItem::Footage(f) if f.sequence.is_none() => Some(f),
             _ => None,
         });
-        Ok(footage
-            .map(|footage| {
-                let (here, bytes) = match crate::footage::here(footage) {
-                    Here::Original(path) => {
-                        let bytes = std::fs::metadata(path).map_or(0, |file| file.len());
-                        (BridgeFootageHere::Original, bytes)
-                    }
-                    Here::StandIn(_) => (BridgeFootageHere::StandIn, 0),
-                    Here::Missing => (BridgeFootageHere::Missing, 0),
-                };
-                BridgeOnlineFootage {
-                    item: FootageReference::new(self.id, footage.id),
-                    name: footage.name.clone(),
-                    key: crate::footage::key(footage),
-                    here,
-                    used: doc.item_is_used(footage.id),
-                    bytes,
-                }
-            })
-            .collect())
+        let used = doc.used_items();
+        let listed = footage.map(|footage| {
+            let (here, bytes) = match crate::footage::sized_here(footage) {
+                (Here::Original(_), bytes) => (BridgeFootageHere::Original, bytes),
+                (Here::StandIn(_), _) => (BridgeFootageHere::StandIn, 0),
+                (Here::Missing, _) => (BridgeFootageHere::Missing, 0),
+            };
+            BridgeOnlineFootage {
+                item: FootageReference::new(self.id, footage.id),
+                name: footage.name.clone(),
+                key: crate::footage::key(footage),
+                here,
+                used: used.contains(&footage.id),
+                bytes,
+            }
+        });
+        Ok(listed.collect())
     }
 
     /// Seal the file at `source` into a new file at `sealed`, for Lumit's
