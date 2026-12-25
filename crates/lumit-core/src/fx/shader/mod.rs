@@ -734,8 +734,6 @@ impl ShaderProgram {
         out
     }
 
-    /// The id of a field's n-th row, falling back to the field's own name for a
-    /// field whose annotation was skipped.
     #[must_use]
     pub fn reads_input(&self, p: Params<'_>) -> bool {
         self.fields.iter().all(|f| {
@@ -749,6 +747,8 @@ impl ShaderProgram {
         })
     }
 
+    /// The id of a field's n-th row, falling back to the field's own name for a
+    /// field whose annotation was skipped.
     fn field_id(&self, f: &ShaderField, n: usize) -> &str {
         f.params.get(n).map_or(f.name, |r| r.id)
     }
