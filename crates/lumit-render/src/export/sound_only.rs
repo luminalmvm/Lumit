@@ -135,6 +135,7 @@ pub(super) fn write_stems(
             .iter()
             .find(|l| l.id == node.layer)
             .map_or("Bus", |l| l.name.as_str());
+        let name = shortened(name, out_path);
         let mut path = stem_path(out_path, name, format.extension());
         let mut n = 1;
         while written.iter().any(|w| same_name(w, &path)) {
@@ -198,6 +199,31 @@ fn stem_path(out_path: &Path, bus: &str, ext: &str) -> PathBuf {
     out_path.with_file_name(format!("{stem} - {}.{ext}", bus.trim()))
 }
 
+fn shortened<'a>(bus: &'a str, out_path: &Path) -> &'a str {
+    let beside = out_path.file_stem().map_or(0, |s| s.len());
+    let room = 235usize.saturating_sub(beside).max(16);
+    let end = bus.char_indices().map(|(i, c)| i + c.len_utf8());
+    let end = end.take_while(|end| *end <= room).last().unwrap_or(0);
+    bus.get(..end).unwrap_or(bus)
+}
+
 fn same_name(a: &Path, b: &Path) -> bool {
     a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_bus_name_leaves_a_stem_a_name_that_can_be_written() {
+        for (bus, file) in [("b".repeat(400), "x"), ("音".repeat(200), "a long export")] {
+            let out = PathBuf::from(format!("{file}.wav"));
+            let name = shortened(&bus, &out);
+            assert!(bus.starts_with(name) && name.len() > 200);
+            let path = stem_path(&out, &format!("{name} 12"), "wav");
+            assert!(path.as_os_str().len() <= 255, "{}", path.as_os_str().len());
+        }
+        assert_eq!(shortened("Music", Path::new("x.wav")), "Music");
+    }
 }
