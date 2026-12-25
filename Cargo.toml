@@ -21,8 +21,11 @@ unimplemented = "deny"
 [workspace.lints.rust]
 unsafe_code = "deny"
 
+# Line numbers, for backtraces, and nothing else a debugger would want. lumit-core
+# is 14 MB of code, and full debug information added about 290 MB to it.
 [profile.dev]
 opt-level = 1
+debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 2
