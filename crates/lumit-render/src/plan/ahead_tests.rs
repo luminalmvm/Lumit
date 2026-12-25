@@ -206,15 +206,24 @@ fn the_frame_before_a_cut_is_measured_a_frame_back() {
     let mut row = on_a_sequence(&footage);
     if let LayerKind::Sequence { clips } = &mut row.kind {
         let source = clips[0].source.clone();
-        let cut = |from, to| Clip::new(source.clone(), at(from), at(to), at(from), at(to - from));
-        *clips = vec![cut(0, 2), cut(2, 4)];
+        let cut = |from, on| Clip::new(source.clone(), at(from), at(from + 2), at(on), at(2));
+        *clips = vec![cut(0, 0), cut(1, 2)];
+    }
+    let mut played_on = row.clone();
+    if let LayerKind::Sequence { clips } = &mut played_on.kind {
+        clips[1].source_in = at(2);
+        clips[1].source_out = at(4);
     }
     let [ahead, back] = effect_flow_field_keys("motion_blur").unwrap();
-    for (which, layer) in [trimmed(footage), placed, row].into_iter().enumerate() {
+    for (which, layer) in [trimmed(footage), placed, row, played_on]
+        .into_iter()
+        .enumerate()
+    {
         let layer = blurred(layer, "motion_blur");
         let comp = comp_with(10, vec![layer.clone()]);
         let clocks = lumit_core::group::retime::GroupClocks::new(&comp);
-        for (t, side, key) in [(1.8, 1, ahead), (1.9, -1, back)] {
+        let last = if which == 3 { (1, ahead) } else { (-1, back) };
+        for (t, side, key) in [(1.8, 1, ahead), (1.9, last.0, last.1)] {
             let read = follow::neighbour_moments(&doc, &clocks, &layer, (t, t), t, 0.1);
             let measured = read.iter().find(|(_, _, m)| !m.is_empty()).unwrap();
             assert_eq!(

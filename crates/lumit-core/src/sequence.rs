@@ -27,6 +27,7 @@ use uuid::Uuid;
 
 pub mod clip_gain;
 mod clip_opacity;
+pub mod run;
 mod speed;
 pub mod spoken;
 pub mod takes;

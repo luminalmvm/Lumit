@@ -613,5 +613,21 @@ fn a_time_effect_on_a_clip_reads_that_clip_alone_from_its_own_start() {
             assert!(first != before, "{name} at {speed:?} moves on at {frame}");
             before = first;
         }
+        for ramp in [false, true] {
+            let mut whole = clip(moving, 0);
+            (whole.source_out, whole.place_duration) = (second(2), second(2));
+            whole.effects = vec![effect.clone()];
+            if ramp {
+                whole = whole.with_ramp(second(1), Rational::new(1, 2).unwrap());
+            }
+            let (left, right) = whole.cut(second(1)).unwrap();
+            for frame in [30, 58, 59, 60, 61, 75, 118] {
+                let uncut = shown(vec![whole.clone()], frame);
+                let cut = shown(vec![left.clone(), right.clone()], frame);
+                let apart = uncut.iter().zip(&cut).map(|(a, b)| a.abs_diff(*b)).max();
+                let at = format!("frame {frame}, ramp {ramp}");
+                assert!(apart <= Some(1), "{name} at {speed:?}, {at}: {apart:?}");
+            }
+        }
     }
 }

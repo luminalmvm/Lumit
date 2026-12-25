@@ -720,22 +720,21 @@ pub fn cut_between(layers: &[Layer], a: f64, b: f64) -> bool {
         .filter(|l| l.switches.visible && !l.audio_only)
         .any(|l| {
             let live = |t: f64| t >= l.in_point.0.to_f64() && t < l.out_point.0.to_f64();
-            let clip = |t: f64| match &l.kind {
-                crate::model::LayerKind::Sequence { clips } => crate::sequence::active_clip(
-                    clips,
-                    crate::time::layer_time(t, l.start_offset.0),
-                )
-                .map(|c| c.id),
-                _ => None,
+            let own = |t: f64| crate::time::layer_time(t, l.start_offset.0);
+            let moves_on = match &l.kind {
+                crate::model::LayerKind::Sequence { clips } => {
+                    !crate::sequence::run::same_shot(clips, own(a), own(b))
+                }
+                _ => false,
             };
-            live(a) != live(b) || clip(a) != clip(b)
+            live(a) != live(b) || moves_on
         })
 }
 
 /// Whether a Sequence layer of `clips` shows another clip at layer time `b`
 /// than at `a`, for a stack whose flow `wants` include Denoise's. Denoise
-/// averages only the clip's own frames: another clip, even of the same
-/// footage, is another shot, as [`cut_between`] has it. Motion blur and
+/// averages only the shot's own frames: another clip, unless it plays straight
+/// on from this one, is another shot, as [`cut_between`] has it. Motion blur and
 /// Datamosh read across as they always have.
 #[must_use]
 pub fn denoise_cut(
@@ -744,8 +743,7 @@ pub fn denoise_cut(
     a: f64,
     b: f64,
 ) -> bool {
-    let clip = |t| crate::sequence::active_clip(clips, t).map(|c| c.id);
-    wants.iter().any(|(_, w)| *w != FlowWant::Full) && clip(a) != clip(b)
+    wants.iter().any(|(_, w)| *w != FlowWant::Full) && !crate::sequence::run::same_shot(clips, a, b)
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 use crate::anim::{Animation, Property};
 use crate::group::retime::GroupClocks;
 use crate::model::{Composition, EffectInstance, EffectNamespace, EffectValue, Layer, LayerKind};
+use crate::sequence::{run, worn::shows_other_moments, Clip};
 
 /// The Flash trigger envelope (docs/08 §3.7, manual form). A static Trigger
 /// is a constant flash. A keyframed Trigger reads each keyframe as a hit:
@@ -221,7 +222,7 @@ pub struct MarkerContext {
 pub struct ClipSpan {
     pub from: f64,
     pub to: f64,
-    effects: Vec<uuid::Uuid>,
+    effect: uuid::Uuid,
 }
 
 impl ClipSpan {
@@ -229,13 +230,24 @@ impl ClipSpan {
         let LayerKind::Sequence { clips } = &layer.kind else {
             return Vec::new();
         };
-        let worn = clips.iter().filter(|c| c.fx && !c.effects.is_empty());
-        worn.map(|clip| Self {
-            from: clip.place_start.to_f64(),
-            to: clip.place_end().to_f64(),
-            effects: clip.effects.iter().map(|e| e.id).collect(),
-        })
-        .collect()
+        let worn = clips.iter().filter(|c| c.fx);
+        let timed = worn.flat_map(|clip| clip.effects.iter().map(move |e| (clip, e)));
+        let mut timed = timed
+            .filter(|(_, e)| shows_other_moments(layer.id, e))
+            .peekable();
+        if timed.peek().is_none() {
+            return Vec::new();
+        }
+        let ordered = run::ordered(clips);
+        let span = |(clip, e): (&Clip, &EffectInstance)| {
+            let whole = run::through(&ordered, clip, &e.effect.match_name);
+            Some(Self {
+                from: whole.first()?.place_start.to_f64(),
+                to: whole.last()?.place_end().to_f64(),
+                effect: e.id,
+            })
+        };
+        timed.filter_map(span).collect()
     }
 }
 
@@ -308,7 +320,7 @@ impl MarkerContext {
 
     #[must_use]
     pub fn clip_of(&self, effect: uuid::Uuid, lt: f64) -> Option<&ClipSpan> {
-        let on = |c: &&ClipSpan| c.from <= lt && lt < c.to && c.effects.contains(&effect);
+        let on = |c: &&ClipSpan| c.from <= lt && lt < c.to && c.effect == effect;
         self.clips.iter().find(on)
     }
 

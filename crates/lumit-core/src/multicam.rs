@@ -181,15 +181,24 @@ pub fn shot_changes(doc: &Document, clips: &[Clip], a: f64, b: f64) -> bool {
             outgoing, incoming, ..
         } => [Some(outgoing.id), Some(incoming.id)],
     };
-    ids(a) != ids(b)
-        || crate::sequence::active_clip(clips, a).is_some_and(|clip| cut_inside(doc, clip, a, b))
+    let lone = |ids: [Option<Uuid>; 2]| ids[1].is_none();
+    let (was, now) = (ids(a), ids(b));
+    (was != now && !(lone(was) && lone(now) && crate::sequence::run::same_shot(clips, a, b)))
+        || crate::sequence::active_clip(clips, a).is_some_and(|clip| {
+            let then = crate::sequence::active_clip(clips, b).unwrap_or(clip);
+            cut_from(doc, (clip, a), (then, b))
+        })
 }
 
 #[must_use]
 pub fn cut_inside(doc: &Document, clip: &Clip, a: f64, b: f64) -> bool {
+    cut_from(doc, (clip, a), (clip, b))
+}
+
+fn cut_from(doc: &Document, (clip, a): (&Clip, f64), (then, b): (&Clip, f64)) -> bool {
     nested_for(doc, clip).is_some_and(|nested| {
-        let at = |lt| clip.nested_time(&nested, lt);
-        crate::fx::temporal::cut_between(&nested.layers, at(a), at(b))
+        let (a, b) = (clip.nested_time(&nested, a), then.nested_time(&nested, b));
+        crate::fx::temporal::cut_between(&nested.layers, a, b)
     })
 }
 
