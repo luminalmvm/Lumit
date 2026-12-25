@@ -389,7 +389,9 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
       return;
     }
     for (final box in _selected) {
-      if (box.scalable && !riders.contains(box.id)) {
+      if (box.scalable &&
+          !riders.contains(box.id) &&
+          !(box.map.projected && _turnDriven(box))) {
         _startRotations[box.id.uuid] = box.rotationDegrees;
       }
     }

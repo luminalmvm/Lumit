@@ -33,7 +33,7 @@
     with the full list rather than guessed at.
 
 .PARAMETER Shape
-    The style to photograph in: studio (the default), desk or lantern. The manual
+    The style to photograph in: studio (the default) or lantern. The manual
     is shot in the look it documents, so this is set once for a whole pass.
 
 .PARAMETER Out
@@ -48,7 +48,7 @@
     .\scripts\shots.ps1 -Sweep 2
 
 .EXAMPLE
-    .\scripts\shots.ps1 -Sweep retakes -Shape round -Out C:\tmp\shots-review
+    .\scripts\shots.ps1 -Sweep retakes -Shape lantern -Out C:\tmp\shots-review
 #>
 [CmdletBinding()]
 param(
@@ -57,7 +57,7 @@ param(
     [Parameter(Mandatory = $true)]
     [ValidatePattern('^[A-Za-z0-9_]+$')]
     [string]$Sweep,
-    [ValidateSet('studio', 'desk', 'lantern')]
+    [ValidateSet('studio', 'lantern')]
     [string]$Shape = 'studio',
     # A colour scheme by its name in LumitColorScheme, such as vellumLight.
     # Left out, the style's own scheme stands.
@@ -96,6 +96,9 @@ try {
 }
 
 $env:LUMIT_SHOTS = '1'
+if (-not $env:LUMIT_USER_DIRS) {
+    $env:LUMIT_USER_DIRS = Join-Path ([IO.Path]::GetTempPath()) "lumit-shots-$PID"
+}
 $env:LUMIT_SHOTS_SHAPE = $Shape
 if ($Scheme) { $env:LUMIT_SHOTS_SCHEME = $Scheme }
 if ($Out) {

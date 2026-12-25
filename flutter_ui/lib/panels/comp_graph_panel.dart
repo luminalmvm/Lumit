@@ -827,7 +827,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
       ownerLayerId: node.id,
       ownerLayers: const [],
       playheadFrame: ui.playheadFrame.value,
-      onSeek: (frame) => ui.playheadFrame.value = frame,
+      onSeek: ui.scrubTo,
       onWrite: (node, param, value) =>
           _writeParams(node, _withChained(info, param, value)),
       onLive: (node, param, value) =>
@@ -2879,7 +2879,10 @@ class _CompGraphPanelState extends State<CompGraphPanel>
           )))),
         ),
       ),
-      handPanLayer(_ui!.tools, t, (d) => setState(() => _pan += d)),
+      handPanLayer(_ui!.tools, t, (d) {
+        _viewMoved = true;
+        setState(() => _pan += d);
+      }),
       graphEdgeCursor(_edgeHover || _edgeDrag != null),
         ],
       ),

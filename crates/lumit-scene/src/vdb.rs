@@ -5,15 +5,20 @@
 //! draws goes through the smoke marcher. A numbered file reads its neighbours as
 //! the frames after it.
 
-use std::io::Cursor;
 use std::path::{Path as FilePath, PathBuf};
 
-use vdb_rs::{Map, VdbLevel, VdbReader};
+use glam::{DAffine3, DVec3};
+
+mod read;
+
+use read::Grid;
 
 use crate::{Bounds, ModelScene, SceneError};
 
 /// The most cells along any side, past which a volume is read every so many.
 const MOST_CELLS: i64 = 256;
+
+const FAR: f64 = 1e9;
 
 const DENSITY: [&str; 2] = ["density", "smoke"];
 const HEAT: [&str; 4] = ["flame", "fire", "temperature", "heat"];
@@ -44,33 +49,9 @@ fn fail(path: &FilePath, reason: impl Into<String>) -> SceneError {
     }
 }
 
-fn placed(map: &Map) -> Place {
-    match map {
-        Map::UniformScaleMap { voxel_size, .. } => {
-            ([voxel_size.x, voxel_size.y, voxel_size.z], [0.0; 3])
-        }
-        Map::ScaleTranslateMap {
-            voxel_size,
-            translation,
-            ..
-        } => (
-            [voxel_size.x, voxel_size.y, voxel_size.z],
-            [translation.x, translation.y, translation.z],
-        ),
-    }
-}
-
-fn read_file(path: &FilePath) -> Result<VdbReader<Cursor<Vec<u8>>>, SceneError> {
+fn read_file(path: &FilePath) -> Result<read::File, SceneError> {
     let bytes = lumit_ingress::files::read(path).map_err(|e| fail(path, e.to_string()))?;
-    VdbReader::new(Cursor::new(bytes)).map_err(|e| fail(path, e.to_string()))
-}
-
-fn grid_named(reader: &VdbReader<Cursor<Vec<u8>>>, names: &[&str]) -> Option<String> {
-    let have = reader.available_grids();
-    names
-        .iter()
-        .find(|n| have.iter().any(|h| h == *n))
-        .map(|n| (*n).to_owned())
+    read::File::open(bytes).map_err(|e| fail(path, e))
 }
 
 /// What to multiply heat by across the frames `files`, so flames hold one
@@ -80,16 +61,12 @@ fn grid_named(reader: &VdbReader<Cursor<Vec<u8>>>, names: &[&str]) -> Option<Str
 pub fn heat_gain(files: &[PathBuf]) -> f32 {
     let top = |file: &PathBuf| -> Option<f32> {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let mut reader = read_file(file).ok()?;
-            let heat = grid_named(&reader, &HEAT)?;
-            if matches!(heat.as_str(), "flame" | "fire") {
+            let read = read_file(file).ok()?;
+            let heat = read.named(&HEAT)?;
+            if matches!(heat, "flame" | "fire") {
                 return Some(1.0);
             }
-            let g = reader
-                .read_grid::<half::f16>(&heat)
-                .map(Grid::Half)
-                .or_else(|_| reader.read_grid::<f32>(&heat).map(Grid::Full))
-                .ok()?;
+            let g = read.grid(heat).ok()?;
             let mut most = 0.0f32;
             g.each(&mut |_, v, _| most = most.max(v));
             Some(most)
@@ -113,49 +90,32 @@ pub fn read_dense(path: &FilePath, gain: f32) -> Result<DenseVolume, SceneError>
         .unwrap_or_else(|_| Err(fail(path, "the file is damaged")))
 }
 
-fn first_grid(reader: &VdbReader<Cursor<Vec<u8>>>) -> Option<String> {
-    let grids = reader.grid_descriptors.iter();
-    grids
-        .filter(|(_, g)| g.grid_type.contains("float"))
-        .map(|(name, _)| name.clone())
-        .min()
-}
-
-type Place = ([f64; 3], [f64; 3]);
-
 type Box3 = ([i64; 3], [i64; 3]);
 
-fn grown(grid: &Grid, on: Place, (mut lo, mut hi): Box3) -> Box3 {
-    grid.each_on(on, &mut |at, _, tile| {
+fn grown(grid: &Grid, on: DAffine3, (mut lo, mut hi): Box3) -> Box3 {
+    each_on(grid, on, &mut |at, _, tile| {
         for k in 0..3 {
             lo[k] = lo[k].min(at[k]);
-            hi[k] = hi[k].max(at[k] + tile);
+            hi[k] = hi[k].max(at[k] + tile[k]);
         }
     });
     (lo, hi)
 }
 
 fn dense(path: &FilePath, gain: f32) -> Result<DenseVolume, SceneError> {
-    let mut reader = read_file(path)?;
-    let density = grid_named(&reader, &DENSITY)
-        .or_else(|| first_grid(&reader))
+    let read = read_file(path)?;
+    let density = read
+        .named(&DENSITY)
+        .or_else(|| read.first())
         .ok_or_else(|| fail(path, "the file holds no grids"))?;
-    let grid = reader
-        .read_grid::<half::f16>(&density)
-        .map(Grid::Half)
-        .or_else(|_| reader.read_grid::<f32>(&density).map(Grid::Full))
-        .map_err(|e| fail(path, e.to_string()))?;
-    let on = grid.place();
-    let (scale, shift) = on;
+    let grid = read.grid(density).map_err(|e| fail(path, e))?;
+    let on = grid.place;
     // The box from the cells in use, not from the file's own note of it, which
     // writers leave out or leave stale.
-    let heat = grid_named(&reader, &HEAT)
+    let heat = read
+        .named(&HEAT)
         .filter(|h| *h != density)
-        .and_then(|h| {
-            let half = reader.read_grid::<half::f16>(&h).map(Grid::Half);
-            half.or_else(|_| reader.read_grid::<f32>(&h).map(Grid::Full))
-                .ok()
-        });
+        .and_then(|h| read.grid(h).ok());
     let smoke = grown(&grid, on, ([i64::MAX; 3], [i64::MIN; 3]));
     let (lo, hi) = heat.as_ref().map_or(smoke, |h| grown(h, on, smoke));
     if lo[0] > hi[0] {
@@ -182,7 +142,7 @@ fn dense(path: &FilePath, gain: f32) -> Result<DenseVolume, SceneError> {
         (x + y * pitch as usize + z * pitch as usize * cells[1] as usize) * 2 + k
     };
     let mut lay = |g: &Grid, k: usize, gain: f32| {
-        g.each_on(on, &mut |c, v, tile| {
+        each_on(g, on, &mut |c, v, tile| {
             let bits = half::f16::from_f32(v * gain).to_bits();
             let mut step = |d: [i64; 3]| {
                 let i = at([c[0] + d[0], c[1] + d[1], c[2] + d[2]], k);
@@ -191,9 +151,9 @@ fn dense(path: &FilePath, gain: f32) -> Result<DenseVolume, SceneError> {
                 }
             };
             let by = every.max(1) as usize;
-            for dz in (0..tile).step_by(by) {
-                for dy in (0..tile).step_by(by) {
-                    for dx in (0..tile).step_by(by) {
+            for dz in (0..tile[2]).step_by(by) {
+                for dy in (0..tile[1]).step_by(by) {
+                    for dx in (0..tile[0]).step_by(by) {
                         step([dx, dy, dz]);
                     }
                 }
@@ -204,12 +164,20 @@ fn dense(path: &FilePath, gain: f32) -> Result<DenseVolume, SceneError> {
     if let Some(heat) = &heat {
         lay(heat, 1, gain);
     }
-    let side = |k: usize, v: i64| (v as f64 * scale[k] + shift[k]) as f32;
-    let placed = |(lo, hi): Box3| Bounds {
-        min: [0, 1, 2].map(|k| side(k, lo[k])),
-        max: [0, 1, 2].map(|k| side(k, hi[k])),
+    let placed = |(lo, hi): Box3| {
+        let corner = |k: usize| {
+            let side = |a: usize| if k >> a & 1 == 0 { lo[a] } else { hi[a] };
+            on.transform_point3(DVec3::from_array([0, 1, 2].map(|a| side(a) as f64)))
+        };
+        let (min, max) = (1..8)
+            .map(corner)
+            .fold((corner(0), corner(0)), |(a, b), c| (a.min(c), b.max(c)));
+        Bounds {
+            min: min.as_vec3().to_array(),
+            max: max.as_vec3().to_array(),
+        }
     };
-    Ok(DenseVolume {
+    let read = DenseVolume {
         cells,
         values,
         pitch,
@@ -218,50 +186,74 @@ fn dense(path: &FilePath, gain: f32) -> Result<DenseVolume, SceneError> {
             true => Bounds::default(),
             false => placed(smoke),
         },
-    })
+    };
+    let along = |k: usize| on.matrix3.col(k)[k] >= on.matrix3.col(k).length() * 0.999_999;
+    if (0..3).all(along) {
+        return Ok(read);
+    }
+    let from = DVec3::from_array(lo.map(|v| v as f64));
+    let to_cells = DAffine3::from_scale(DVec3::splat(1.0 / every as f64))
+        * DAffine3::from_translation(-from)
+        * on.inverse();
+    Ok(straightened(&read, to_cells))
 }
 
-enum Grid {
-    Half(vdb_rs::Grid<half::f16>),
-    Full(vdb_rs::Grid<f32>),
+fn straightened(turned: &DenseVolume, to_cells: DAffine3) -> DenseVolume {
+    let (min, max) = (turned.bounds.min, turned.bounds.max);
+    let min = DVec3::from_array(min.map(f64::from));
+    let size = DVec3::from_array(max.map(f64::from)) - min;
+    let from_cells = to_cells.inverse().matrix3;
+    let finest = (0..3)
+        .map(|k| from_cells.col(k).length())
+        .fold(f64::MAX, f64::min);
+    let step = finest.max(size.max_element() / MOST_CELLS as f64);
+    let cells = (size / step - 1e-3)
+        .ceil()
+        .max(DVec3::ONE)
+        .as_uvec3()
+        .to_array();
+    let pitch = (cells[0] * 4).next_multiple_of(256) / 4;
+    let mut values = vec![0u16; pitch as usize * cells[1] as usize * cells[2] as usize * 2];
+    for (i, pair) in values.chunks_exact_mut(2).enumerate() {
+        let (x, i) = (i % pitch as usize, i / pitch as usize);
+        let (y, z) = (i % cells[1] as usize, i / cells[1] as usize);
+        let at = DVec3::new(x as f64, y as f64, z as f64) + 0.5;
+        let c = to_cells.transform_point3(min + at * step).floor();
+        let room = DVec3::from_array(turned.cells.map(f64::from));
+        if x < cells[0] as usize && c.cmpge(DVec3::ZERO).all() && c.cmplt(room).all() {
+            let [x, y, z] = c.to_array().map(|v| v as usize);
+            let k = (x + (y + z * turned.cells[1] as usize) * turned.pitch as usize) * 2;
+            pair.copy_from_slice(&turned.values[k..k + 2]);
+        }
+    }
+    let size = DVec3::from_array(cells.map(f64::from)) * step;
+    DenseVolume {
+        cells,
+        values,
+        pitch,
+        bounds: Bounds {
+            min: turned.bounds.min,
+            max: (min + size).as_vec3().to_array(),
+        },
+        smoke: turned.smoke,
+    }
 }
 
-impl Grid {
-    fn place(&self) -> Place {
-        match self {
-            Self::Half(g) => placed(&g.transform),
-            Self::Full(g) => placed(&g.transform),
-        }
+fn each_on(grid: &Grid, on: DAffine3, f: &mut dyn FnMut([i64; 3], f32, [i64; 3])) {
+    if grid.place == on {
+        return grid.each(&mut |at, v, tile| f(at, v, [tile; 3]));
     }
-
-    fn each_on(&self, on: Place, f: &mut dyn FnMut([i64; 3], f32, i64)) {
-        let own = self.place();
-        if own == on {
-            return self.each(f);
+    let to = on.inverse() * grid.place;
+    let across = [0, 1, 2].map(|k| to.matrix3.row(k).abs().element_sum());
+    grid.each(&mut |at, v, tile| {
+        let at = to
+            .transform_point3(DVec3::from_array(at.map(|v| v as f64)))
+            .round();
+        if at.abs().max_element() < FAR {
+            let tile = across.map(|a| (tile as f64 * a).round().clamp(1.0, FAR) as i64);
+            f(at.to_array().map(|v| v as i64), v, tile);
         }
-        let across = own.0[0] / on.0[0];
-        self.each(&mut |at, v, tile| {
-            let at = [0, 1, 2]
-                .map(|k| ((at[k] as f64 * own.0[k] + own.1[k] - on.1[k]) / on.0[k]).round() as i64);
-            f(at, v, ((tile as f64 * across).round() as i64).max(1));
-        });
-    }
-
-    fn each(&self, f: &mut dyn FnMut([i64; 3], f32, i64)) {
-        let tile = |l: VdbLevel| l.scale() as i64;
-        match self {
-            Self::Half(g) => {
-                for (p, v, l) in g.iter() {
-                    f([p.x as i64, p.y as i64, p.z as i64], v.to_f32(), tile(l));
-                }
-            }
-            Self::Full(g) => {
-                for (p, v, l) in g.iter() {
-                    f([p.x as i64, p.y as i64, p.z as i64], v, tile(l));
-                }
-            }
-        }
-    }
+    });
 }
 
 /// A model with no faces whose box is the volume's, for the rest of the app. A
@@ -339,6 +331,39 @@ mod tests {
         std::fs::write(&path, b"this is no volume").unwrap();
         assert!(read_dense(&path, 1.0).is_err());
         assert!(scene(&path).is_err());
+    }
+
+    #[test]
+    fn a_half_float_file_on_its_side_opens_the_right_way_up() {
+        let packed = &include_bytes!("../tests/turned.vdb.gz")[..];
+        let mut whole = Vec::new();
+        let mut read = flate2::read::GzDecoder::new(packed);
+        std::io::Read::read_to_end(&mut read, &mut whole).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("turned.vdb");
+        std::fs::write(&path, &whole).unwrap();
+        let v = read_dense(&path, 1.0).unwrap();
+        assert_eq!(v.cells, [8, 12, 4]);
+        assert_eq!(v.bounds.min, [-8.0, 0.0, 0.0]);
+        for (i, pair) in v.values.chunks_exact(2).enumerate() {
+            let (x, y, z) = (i % 64, i / 64 % 12, i / 64 / 12);
+            let there = x < 8 && (x + y + z) % 5 != 0;
+            let want = if there {
+                (y * 8 + 7 - x) as f32 / 8.0
+            } else {
+                0.0
+            };
+            let want = half::f16::from_f32(want).to_bits();
+            assert_eq!(pair, [want; 2], "{x} {y} {z}");
+        }
+        for at in (0..whole.len()).step_by(whole.len() / 400) {
+            for v in [0, 255, whole[at] ^ 64] {
+                let was = std::mem::replace(&mut whole[at], v);
+                std::fs::write(&path, &whole).unwrap();
+                let _ = read_dense(&path, 1.0);
+                whole[at] = was;
+            }
+        }
     }
 
     #[test]

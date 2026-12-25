@@ -1155,8 +1155,9 @@ void movePanel(
   DockSplit root,
   PaneId dragged,
   PaneId target,
-  DropPosition pos,
-) {
+  DropPosition pos, {
+  bool added = false,
+}) {
   if (dragged == target) {
     final beside = pos == DropPosition.stack
         ? null
@@ -1165,10 +1166,16 @@ void movePanel(
     target = beside.first.id;
   }
   final present = panesIn(root).toSet();
-  if (!present.contains(dragged) || !present.contains(target)) return;
+  if (!present.contains(target)) return;
+  if (!added && !present.contains(dragged)) return;
   final from = windowOf(root, dragged);
   final to = windowOf(root, target);
-  if (from == null && to != null && mainPanesIn(root).length <= 1) return;
+  if (!added &&
+      from == null &&
+      to != null &&
+      mainPanesIn(root).length <= 1) {
+    return;
+  }
   if (to != null && mainWindowOnly(dragged.panel)) return;
   final home = to == null
       ? null

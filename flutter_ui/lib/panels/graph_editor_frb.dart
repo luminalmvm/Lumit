@@ -917,7 +917,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       !(widget.picked?.contains(channel.path) ?? true);
 
   (double, double) _fitRange([(double, double)? window]) {
-    final keys = _channelKeysWithin(window ?? _visibleSeconds);
+    final shown = window ?? _visibleSeconds;
+    final keys = _channelKeysWithin(shown);
     // Only shapes on screen means only speeds on screen.
     final allPaths = _channels.isNotEmpty &&
         _channels.every((c) => c.isPath);
@@ -927,6 +928,14 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
         [
           for (final c in _channels)
             if (c.isStatic) c.staticValue,
+          if (shown case (final from, final to))
+            for (final c in _channels)
+              if (c.keys case final own when own.length > 1)
+                for (var i = 0; i <= 64; i++)
+                  c.drawnValueAt(
+                      own,
+                      c.secondsAt((from + (to - from) * i / 64) * widget.fps,
+                          widget.fps)),
         ],
       );
     }
@@ -3862,7 +3871,7 @@ class _GraphPainter extends CustomPainter {
         ..style = PaintingStyle.stroke;
 
       if (channel.scalar is! BridgeScalar_Expression) {
-        if (channel.isStatic || keys.isEmpty) {
+        if (keys.isEmpty) {
           // A static property is a flat line of its value (a flat 0 as speed).
           final y = _yOf(
               chLens == GraphLens.value ? channel.staticValue : 0, range, size);

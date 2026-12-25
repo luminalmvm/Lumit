@@ -629,8 +629,8 @@ class _PanCropState extends State<_PanCrop> {
             padding: const EdgeInsets.only(bottom: 10),
             child: Text(l10n.cutPanCropTitle, style: t.bodyPrimary),
           ),
-          IgnorePointer(
-            ignoring: !_live,
+          Inert(
+            inert: !_live,
             child: Opacity(
               opacity: _live ? 1 : 0.5,
               child: Column(

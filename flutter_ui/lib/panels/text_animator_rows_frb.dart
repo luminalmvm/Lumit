@@ -221,6 +221,7 @@ class _AnimatorSection extends StatelessWidget {
               position: at,
               width: 190,
               rows: (close) => animateMenuRows(
+                context: context,
                 close: () => close(null),
                 layer: layer,
                 solid: solid,
@@ -540,7 +541,12 @@ class _AnimatorSection extends StatelessWidget {
                       10,
                       0,
                       (s) => put(animatorWith(a,
-                          boxR: s[0], boxG: s[1], boxB: s[2]))),
+                          boxR: s[0], boxG: s[1], boxB: s[2])),
+                      defaults: [
+                        textAnimatorDefault(TextAnimatorValue.boxR),
+                        textAnimatorDefault(TextAnimatorValue.boxG),
+                        textAnimatorDefault(TextAnimatorValue.boxB),
+                      ]),
                   _numberRow(
                       context,
                       l10n.textAnimatorBoxOpacity,
@@ -651,6 +657,7 @@ class _AnimatorSection extends StatelessWidget {
     Widget? trailing,
     double indent = animatorRowIndent,
     ValueChanged<List<BridgeScalar>>? live,
+    List<double>? defaults,
   }) {
     // The playhead is listened to here, per row, rather than by the panel above
     // — and only where a channel can actually move under it. A card that
@@ -659,13 +666,13 @@ class _AnimatorSection extends StatelessWidget {
         Provider.of<LumitUiState>(context, listen: false).playheadFrame;
     if (scalars.every((s) => s is BridgeScalar_Static)) {
       return _numberRowAt(context, label, keyName, scalars, min, max, resetTo,
-          write, playhead.value, decimals, scale, trailing, indent, live);
+          write, playhead.value, decimals, scale, trailing, indent, live, defaults);
     }
     return ValueListenableBuilder<int>(
       valueListenable: playhead,
       builder: (context, at, _) => _numberRowAt(context, label, keyName,
           scalars, min, max, resetTo, write, at, decimals, scale, trailing,
-          indent, live),
+          indent, live, defaults),
     );
   }
 
@@ -684,6 +691,7 @@ class _AnimatorSection extends StatelessWidget {
     Widget? trailing,
     double indent = animatorRowIndent,
     ValueChanged<List<BridgeScalar>>? live,
+    List<double>? defaults,
   ]) {
     final t = ThemeScope.of(context).theme;
     // An animated channel shows what its curve reads at the playhead, sampled
@@ -717,7 +725,8 @@ class _AnimatorSection extends StatelessWidget {
     );
     return ParamRowMenu(
       menu: scalarRowMenu(context, keys,
-          defaults: List.filled(scalars.length, resetTo), scale: scale),
+          defaults: defaults ?? List.filled(scalars.length, resetTo),
+          scale: scale),
       child: fxTwoColumnRow(
         context: context,
         keyframeControls: keys,
@@ -751,7 +760,7 @@ class _AnimatorSection extends StatelessWidget {
                     value: shown(scalars[i]) * scale,
                     min: min * scale,
                     max: max * scale,
-                    resetTo: resetTo * scale,
+                    resetTo: (defaults?[i] ?? resetTo) * scale,
                     decimals: decimals,
                     onChanged: (v) => commit(i, v),
                     onStage: live == null
@@ -1752,6 +1761,7 @@ List<Widget> animatorAddMenuRows({
 }
 
 List<Widget> animateMenuRows({
+  required BuildContext context,
   required VoidCallback close,
   required LayerReference layer,
   required bool solid,
@@ -1850,7 +1860,13 @@ List<Widget> animateMenuRows({
                     onPressed: () async {
                       dismiss();
                       final loaded = await loadAnimatorPreset(file, comp, frame);
-                      if (loaded.isNotEmpty) add(loaded);
+                      if (loaded.isNotEmpty) {
+                        add(loaded);
+                      } else if (context.mounted) {
+                        context.read<LumitState>().postNotice(
+                            l10n.keymapFileUnreadable,
+                            error: true);
+                      }
                     },
                     child: Text(name),
                   ),

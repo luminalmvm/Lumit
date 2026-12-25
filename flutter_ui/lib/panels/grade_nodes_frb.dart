@@ -28,7 +28,6 @@ import 'package:uuid/uuid.dart';
 
 import '../icons/lumit_icon.dart';
 import '../icons/lumit_icons.dart';
-import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../state/clipboard.dart';
 import '../state/dock.dart';
@@ -39,6 +38,7 @@ import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'grade_actions.dart';
 import 'grade_clipboard.dart';
+import 'effect_param_row_frb.dart' show effectLabelOf;
 import 'grade_controls.dart' show GradeIconButton, GradeMenu, gradeInset;
 import 'graph_panel.dart'
     show GraphGroundPainter, GraphNameField, portColour;
@@ -1436,7 +1436,7 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
     final off = !e.enabled;
     final shared = isSharedReference(e) ? sharedNodeOf(ui, e.id) : null;
     final label =
-        shared?.name ?? e.customName ?? engineLabel(effectLabelOf(e.name));
+        shared?.name ?? e.customName ?? effectLabelOf(e.name);
     final renaming = _renaming == e.id;
     return CustomPaint(
       foregroundPainter: off ? _SlashPainter(t.textDisabled) : null,
@@ -1515,11 +1515,6 @@ class _GradeNodesPanelFrbState extends State<GradeNodesPanelFrb> {
       ),
     );
   }
-
-  static final Map<String, String> _labels = {
-    for (final e in listEffects()) e.name: e.label,
-  };
-  static String effectLabelOf(String name) => _labels[name] ?? name;
 }
 
 class _WirePainter extends CustomPainter {
