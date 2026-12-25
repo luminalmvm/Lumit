@@ -131,8 +131,7 @@ fn address(xy: vec2<i32>) -> vec2<f32> {
     let py = f32(xy.y) + 0.5;
     let t = vec2<f32>((px - ox) / fw, (py - oy) / fh);
     if (past_the_grid(t)) {
-        textureStore(dst, xy, o * (1.0 - p.mix_amt));
-        return;
+        return vec2<f32>(-2.0);
     }
     var uv = solve(t, t);
     var found = lands(uv, t, fw, fh);

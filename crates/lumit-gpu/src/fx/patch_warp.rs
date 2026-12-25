@@ -234,7 +234,7 @@ impl FxEngine {
             size,
             mesh: [params.rows, params.cols, params.steps, params.count],
             frame: params.frame.map(f32::to_bits),
-            points: params.pts[..(params.count as usize * 6).div_ceil(4)].into(),
+            points: params.pts[..params.count as usize * 2].into(),
         };
         {
             let mut fields = self.mesh_fields.lock().ok()?;
