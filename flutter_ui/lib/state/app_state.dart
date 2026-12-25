@@ -113,8 +113,20 @@ class LumitState extends ChangeNotifier {
   void jumpHistory(int applied) =>
       _moveHistory((project) => project.jumpHistory(applied: applied));
 
+  ProjectReference? _stepWaits;
+
   void _moveHistory(void Function(ProjectReference) action) {
-    if (historyHeld) return;
+    if (_historyHolds > 0) return;
+    if (relinking) {
+      final of = project;
+      if (_stepWaits == of) return;
+      _stepWaits = of;
+      unawaited(settleRelinks().then((here) {
+        if (_stepWaits == of) _stepWaits = null;
+        if (here) _moveHistory(action);
+      }));
+      return;
+    }
     settleHistory();
     final current = project;
     if (current == null) return;
@@ -373,7 +385,7 @@ class LumitState extends ChangeNotifier {
   bool get unsavedNeedsAsking {
     if (askUnsaved == null) return false;
     sendHeldTyping();
-    return holdsUnsaved;
+    return finishCutRecording != null || holdsUnsaved;
   }
 
   bool get holdsUnsaved {
@@ -1302,6 +1314,7 @@ class LumitState extends ChangeNotifier {
     final crashed = recover && !guest && opened.endedBadly();
     _recoveringProject = crashed ? opened : null;
     _adopt(opened);
+    _sayConverted(outcome.converted);
     if (guest) {
       _shareEvents = shareEvents.stream.listen(handleShareEvent);
       share.begin(ShareRole.guest, opened);
@@ -1318,6 +1331,7 @@ class LumitState extends ChangeNotifier {
         if (launch && _offerRecovery == null) {
           await (_waitingForRecoveryDialog ??= Completer<void>()).future;
         }
+        await WidgetsBinding.instance.endOfFrame;
         if (identical(project, opened)) await _offerRecovery?.call(path);
       } finally {
         if (identical(_recoveringProject, opened)) _recoveringProject = null;

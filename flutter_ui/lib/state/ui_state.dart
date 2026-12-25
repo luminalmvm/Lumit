@@ -45,6 +45,7 @@ import 'package:lumit_flutter/shell/about_window_frb.dart';
 import 'usage_data.dart';
 import 'timeline_selection.dart';
 import 'animation_targets.dart';
+import 'drag_payloads.dart' show EffectDragData;
 import 'playhead_drag.dart' show PlayheadScrub;
 import 'ripple_playhead.dart';
 import 'audio_plugin_editors.dart';
@@ -579,7 +580,9 @@ class LumitUiState extends ChangeNotifier {
     // A quit is a clean way out, so the next open doesn't read what is
     // left in the journal as a crash.
     try {
-      if (!_app.recoveryPending) _app.project?.noteCleanExit();
+      if (!_app.recoveryPending && !_app.awaitingRecovery) {
+        _app.project?.noteCleanExit();
+      }
     } catch (_) {
     }
     // The endpoint's file goes with it, so nothing names a Lumit that
@@ -587,6 +590,7 @@ class LumitUiState extends ChangeNotifier {
     if (workspace.liveEndpoint) await stopLiveEndpointFrb();
     stopBlenders();
     stopPlugins();
+    if (!kIsWeb) await exportQueueFlush();
     // The floating windows go with Lumit and stay in the arrangement,
     // so they open where they were next time rather than being put back.
     windowsQuitting = true;
@@ -1333,7 +1337,7 @@ class LumitUiState extends ChangeNotifier {
     if (!playing.value || _shuttlePercent != 0) return;
     final from = _playedFrom;
     final loopMode = _loopModeOverride;
-    stopPlayback(restorePlayhead: false);
+    stopPlayback(restorePlayhead: false, settle: false);
     play(loopMode: loopMode);
     _playedFrom = from;
   }
@@ -1347,7 +1351,9 @@ class LumitUiState extends ChangeNotifier {
     final next = workspace.nextShuttlePercent(now, direction, fine: fine);
     if (next == now) return;
     // Stopped in place: the next rung starts from the frame on screen.
-    if (playing.value) stopPlayback(restorePlayhead: false);
+    if (playing.value) {
+      stopPlayback(restorePlayhead: false, settle: next == 0);
+    }
     if (next != 0) play(shuttlePercent: next);
   }
 
@@ -1473,7 +1479,9 @@ class LumitUiState extends ChangeNotifier {
   /// the user: scrubbing the ruler stops playback *in order to* move the
   /// playhead, so putting it back would undo the very gesture that stopped it.
   void stopPlayback({bool restorePlayhead = true, bool settle = true}) {
-    selectedComp?.stopPlayback();
+    try {
+      selectedComp?.stopPlayback();
+    } catch (_) {}
     _finishPlayback(restore: restorePlayhead, settle:settle);
   }
 
@@ -1620,7 +1628,8 @@ class LumitUiState extends ChangeNotifier {
     }
   }
 
-  void requestFrame() {
+  void requestFrame({int? changed}) {
+    _askedFor.remove(changed);
     if (_followingExport || playing.value) return;
     if (viewerSuspended.value) return;
     _releaseClosedViews();
@@ -1751,6 +1760,7 @@ class LumitUiState extends ChangeNotifier {
     final frame = view.sourceFrame.clamp(0, frames - 1);
     final scale = viewerScale;
     final stamp = '${view.sourceKey}/$frame/$scale/${model.heldRevision}/'
+        '${facts.width}/${facts.height}/'
         '${view.look.stops}/${view.look.toneMap}/${view.colourView}';
     if (!force && _askedFor[view.engineId] == stamp) return;
     _askedFor[view.engineId] = stamp;
@@ -2201,7 +2211,7 @@ class LumitUiState extends ChangeNotifier {
     final comp = selectedComp;
     if (comp == null) return;
     final before = playheadFrame.value;
-    playheadFrame.value = (before + delta).clamp(0, 0x7fffffff);
+    scrubTo((before + delta).clamp(0, 0x7fffffff));
     if (delta.abs() == 1 && playheadFrame.value != before) {
       PlayheadScrub.step(this, comp, playheadFrame.value);
     }
@@ -3031,30 +3041,47 @@ class LumitUiState extends ChangeNotifier {
   /// points are on the picture to drag straight away. The one road every
   /// add from a menu takes. False when the engine refused it. [clip]
   /// identifies a placement on [layer].
-  bool addEffect(LayerReference layer, String name,
-      {UuidValue? clip}) {
-    clip ??= layer.graphClip;
-    final owner = clip;
-    Iterable<UuidValue> ids() {
-      final effects = owner == null
+  bool addEffect(LayerReference layer, String name, {UuidValue? clip}) =>
+      addEffects([(layer: layer, clip: clip)], name);
+
+  bool addEffects(List<EffectTarget> targets, String name) {
+    Iterable<UuidValue> idsOf(LayerReference layer, UuidValue? clip) {
+      final effects = clip == null
           ? model.byId(layer.internallayerId)?.info.effects
-          : model.placement(owner.toString())?.clip.effects;
+          : model.placement(clip.toString())?.clip.effects;
       return effects?.map((e) => e.id) ?? const [];
     }
-    final before = ids().toSet();
-    try {
-      asOneUndoStep(
-          _app.project,
-          () => clip != null
-              ? layer.addClipEffect(clip: clip, name: name)
-              : layer.addEffect(name: name),
-          name: l10n.histAddNamed(effectLabelOf(name)));
-    } catch (_) {
-      return false;
+
+    final owners = [
+      for (final (:layer, :clip) in targets)
+        (layer: layer, clip: clip, owner: clip ?? layer.graphClip),
+    ];
+    final before = {for (final t in owners) ...idsOf(t.layer, t.owner)};
+    final landed = <({LayerReference layer, UuidValue? clip, UuidValue? owner})>[];
+    for (final target in owners) {
+      final (:layer, clip: _, :owner) = target;
+      try {
+        asOneUndoStep(
+            _app.project,
+            () => owner != null
+                ? layer.addClipEffect(clip: owner, name: name)
+                : layer.addEffect(name: name),
+            name: l10n.histAddNamed(effectLabelOf(name)));
+      } catch (_) {
+        continue;
+      }
+      EffectDragData.last = name;
+      usage.effect(name);
+      landed.add(target);
     }
+    if (landed.isEmpty) return false;
     model.refresh();
-    final added = ids().where((id) => !before.contains(id) && id != owner).lastOrNull;
-    if (added != null) setEffectSelection(layer, [added], clip: owner);
+    for (final (:layer, clip: _, :owner) in landed) {
+      final added = idsOf(layer, owner)
+          .where((id) => !before.contains(id) && id != owner)
+          .lastOrNull;
+      if (added != null) setEffectSelection(layer, [added], clip: owner);
+    }
     return true;
   }
 
@@ -3671,7 +3698,6 @@ class LumitUiState extends ChangeNotifier {
         unawaited(account.refreshAccount());
       },
       onExitRequested: () async {
-        if (_app.awaitingRecovery) return AppExitResponse.cancel;
         rememberSession();
         if (_app.busyCancel.value != null) {
           unawaited(showWindow());
@@ -3687,23 +3713,8 @@ class LumitUiState extends ChangeNotifier {
           unawaited(showWindow());
           if (!await _app.askBeforeLeaving()) return AppExitResponse.cancel;
         }
-        // A quit is a clean way out, so the next open doesn't read what is
-        // left in the journal as a crash.
-        try {
-          if (!_app.recoveryPending) _app.project?.noteCleanExit();
-        } catch (_) {
-        }
-        // The endpoint's file goes with it, so nothing names a Lumit that
-        // has gone.
-        if (this.workspace.liveEndpoint) await stopLiveEndpointFrb();
-        stopBlenders();
-        stopPlugins();
-        // The floating windows go with Lumit and stay in the arrangement,
-        // so they open where they were next time rather than being put back.
-        if (!kIsWeb) await exportQueueFlush();
-        windowsQuitting = true;
-        rememberSession();
-        this.workspace.save();
+        await _app.stopExporting?.call();
+        await _leave();
         return AppExitResponse.exit;
       },
     );
@@ -3785,7 +3796,10 @@ class LumitUiState extends ChangeNotifier {
     _changes = state.onChange.listen((event) {
       clearCompTimeCache(rate: event.items, keepRuler: selectedComp);
       model.refreshIfMoved(sourcesChanged: event.items);
-      if (event.items) _askFactsAgain();
+      if (event.items) {
+        layerBounds.askAgain();
+        _askFactsAgain();
+      }
       final changed = event.item;
       if (_timelinePath.isNotEmpty && (event.items ||
           changed is! ItemReference_Composition || changed.field0 != selectedComp)) {
@@ -4327,6 +4341,9 @@ class LumitUiState extends ChangeNotifier {
   /// Project panel, the palette — is a return, and a return goes back to where
   /// you were.
   void setSelectedComp(CompositionReference? reference, {int? atFrame, bool nested = false}) {
+    if (playing.value && reference?.internalid != _selectedComp?.internalid) {
+      stopPlayback();
+    }
     if (reference != null && !openComps.contains(reference.internalid)) {
       openComps.add(reference.internalid);
     }
@@ -4384,9 +4401,6 @@ class LumitUiState extends ChangeNotifier {
       captionSelection.timelineLayer = null;
     }
     _selectedComp = reference;
-    if (moved && playing.value) {
-      _lead = views.leading(arriving?.toString())?.engineId ?? activeViewId;
-    }
     if (moved) compGraphNode.value = null;
     if (moved) shaderGraphEntry.value = null;
     if (moved) disarmDropper();
@@ -7083,6 +7097,9 @@ class LumitUiState extends ChangeNotifier {
       views.restore(null, null);
       // Replay retains the running worker and its Flutter texture registrations.
       if (!recovered) {
+        for (final controller in _controllers.values) {
+          unawaited(controller.dispose());
+        }
         _controllers.clear();
         _viewTextures.clear();
       }

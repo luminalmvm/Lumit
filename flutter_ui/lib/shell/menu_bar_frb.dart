@@ -2646,9 +2646,7 @@ void addEffectsToTargets(LumitState app, LumitUiState ui,
     Iterable<EffectTarget> targets, String name) {
   var changed = false;
   asOneUndoStep(app.project, () {
-    for (final target in targets) {
-      if (ui.addEffect(target.layer, name, clip: target.clip)) changed = true;
-    }
+    changed = ui.addEffects([...targets], name);
   });
   if (changed) app.notifyDocumentChanged();
 }
