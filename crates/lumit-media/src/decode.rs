@@ -622,8 +622,9 @@ impl VideoDecoder {
                 .pts_of_frame(key)
                 .ok_or_else(|| MediaError::Ffmpeg("index inconsistent".into()))?;
             let target = (key_pts - self.seek_lead).max(key_pts.min(0));
-            self.input
-                .seek(self.stream_index, target, ffi::AVSEEK_FLAG_BACKWARD as i32)?;
+            if !self.seek_to(key, target)? {
+                return Ok(None);
+            }
             self.decoder.flush_buffers();
             self.next_sequential = Some(key);
             self.seeks += 1;
@@ -670,7 +671,7 @@ impl VideoDecoder {
             }
             if pts > want_pts {
                 if leftover {
-                    walk.dropped = true;
+                    walk.dropped = Some((pts, frame));
                     continue;
                 }
                 if self.stop_passing_over() {

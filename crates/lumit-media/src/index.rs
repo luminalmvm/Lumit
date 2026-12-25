@@ -57,6 +57,10 @@ impl FrameIndex {
             .unwrap_or(0)
     }
 
+    pub(crate) fn first_keyframe(&self) -> Option<usize> {
+        self.entries.iter().position(|e| e.keyframe)
+    }
+
     pub fn fps_estimate(&self) -> f64 {
         if self.median_delta <= 0 || self.timebase_num <= 0 {
             return 0.0;
