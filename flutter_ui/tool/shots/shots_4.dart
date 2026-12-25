@@ -216,6 +216,7 @@ Future<void> main() async {
       hidden: false,
       fillHidden: false,
       strokeHidden: false,
+      keepWidth: false,
       id: _id(),
       name: 'Star',
       vertices: shapePath(
@@ -257,6 +258,7 @@ Future<void> main() async {
       hidden: false,
       fillHidden: false,
       strokeHidden: false,
+      keepWidth: false,
       id: _id(),
       name: 'Underline',
       vertices: shapePath(

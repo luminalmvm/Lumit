@@ -3043,6 +3043,7 @@ fn shape_item(name: &str, x: f64, y: f64, side: f64) -> crate::api::layer::Bridg
         path_expression: None,
         taper: None,
         stroke_ends: None,
+        keep_width: false,
         primitive: None,
     }
 }

@@ -165,7 +165,13 @@ impl Page {
             };
             if width > 0.0 {
                 let width = width * copy.scale();
-                let pieces = art.stroked(&placed, copy.scale(), t);
+                let mut lines = art.lines(&placed);
+                if let Some(pen) = item.pen {
+                    for p in lines.iter_mut().flatten() {
+                        *p = pen.stretch(*p);
+                    }
+                }
+                let pieces = art.stroked_from(lines, copy.scale(), t);
                 let (contours, reach) = self.outline(item, pieces, width);
                 let Some(scan) = Scan::new(&contours, size, true, ROWS) else {
                     continue;
@@ -187,6 +193,28 @@ impl Page {
     }
 
     fn outline(&self, item: &ShapeItem, pieces: Vec<Pressed>, width: f64) -> (Contours, f64) {
+        let Some(pen) = item.pen else {
+            return self.brushed(item, pieces, width);
+        };
+        let (sx, sy) = self.scale;
+        let fine = sx.max(sy) * pen.reach();
+        let [x0, y0, x1, y1] = self.clip;
+        let page = Page {
+            scale: (fine, fine),
+            clip: pen
+                .around([x0 / sx, y0 / sy, x1 / sx, y1 / sy])
+                .map(|v| v * fine),
+            ..*self
+        };
+        let (mut contours, reach) = page.brushed(item, pieces, width);
+        for p in contours.iter_mut().flatten() {
+            let (x, y) = pen.back((p.0 / fine, p.1 / fine));
+            *p = (x * sx, y * sy);
+        }
+        (contours, reach * pen.reach())
+    }
+
+    fn brushed(&self, item: &ShapeItem, pieces: Vec<Pressed>, width: f64) -> (Contours, f64) {
         let chosen = item.stroke_ends.as_deref().filter(|e| !e.is_round());
         let tapered = pieces.iter().any(|(_, pressures)| !pressures.is_empty());
         if chosen.is_some() || tapered {

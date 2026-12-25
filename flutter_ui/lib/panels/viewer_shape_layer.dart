@@ -768,6 +768,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
       hidden: false,
       fillHidden: false,
       strokeHidden: false,
+      keepWidth: false,
       pathKeys: const [],
       primitive: primitive,
     );

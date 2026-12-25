@@ -152,6 +152,7 @@ void main() {
         hidden: false,
         fillHidden: false,
         strokeHidden: false,
+        keepWidth: false,
         pathKeys: const [],
         taper: null,
       );

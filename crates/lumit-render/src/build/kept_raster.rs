@@ -346,7 +346,7 @@ pub(crate) fn shape_art<'c>(
     let json = lumit_core::shape::static_json(contents, context);
     let (contents, stored) = match &json {
         Some(_) => (Cow::Borrowed(contents), None),
-        None => lumit_core::shape::contents_with_origin(contents, lt, context),
+        None => lumit_core::shape::pen::contents_drawn(contents, (lt, t_comp), context),
     };
     let (x0, y0, x1, y1) = lumit_core::shape::contents_bounds(&contents, lt)?;
     let (left, top) = (x0, y0);
