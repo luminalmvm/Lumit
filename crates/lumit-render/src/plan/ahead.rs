@@ -95,25 +95,33 @@ fn stepped(frame: usize, shown: usize) -> Option<(usize, f32)> {
     (frame != shown).then_some((frame, 0.0))
 }
 
+pub(super) fn between(
+    now: f64,
+    then: f64,
+    (fps, frames): (f64, usize),
+) -> (usize, Option<(usize, f32)>) {
+    let pick = |source| frame_pick(source, fps, frames, false, None).0;
+    let (frame, _) = measured_frame(pick(now), (then - now) * fps, frames);
+    (frame, stepped(frame, pick(then)))
+}
+
 pub(super) fn push_moments(
     shutter: &mut Vec<ShutterSample>,
     (layer, lt): (&Layer, f64),
     moments: impl Iterator<Item = (f64, f64)>,
     (fps, frames): (f64, usize),
 ) {
-    let pick = |source| frame_pick(source, fps, frames, false, None).0;
     let now = layer.source_time_at(lt);
     for (offset, then) in moments {
         let filed = |s: &ShutterSample| s.offset.to_bits() == offset.to_bits();
         if offset == 0.0 || shutter.iter().any(filed) {
             continue;
         }
-        let then = layer.source_time_at(then);
-        let (source_frame, _) = measured_frame(pick(now), (then - now) * fps, frames);
+        let (source_frame, blend) = between(now, layer.source_time_at(then), (fps, frames));
         shutter.push(ShutterSample {
             offset,
             source_frame,
-            blend: stepped(source_frame, pick(then)),
+            blend,
         });
     }
 }

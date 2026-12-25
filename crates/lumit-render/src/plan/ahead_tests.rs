@@ -137,3 +137,49 @@ fn flow_is_measured_to_its_own_next_picture() {
         }
     }
 }
+
+#[test]
+fn a_box_in_a_node_graph_is_measured_to_the_next_frame_too() {
+    use lumit_core::comp_graph::{CompGraph, GraphEdge, GraphNode};
+    let mut doc = Document::new();
+    let (footage, probes) = clip(&mut doc);
+    let LayerKind::Footage { item } = footage.kind else {
+        panic!("a footage layer");
+    };
+    let nested = comp_with(20, vec![footage]);
+    let within = nested.id;
+    doc.items.push(ProjectItem::Composition(nested.into()));
+    for read in [item, within] {
+        let mut graph = CompGraph::new_with_output();
+        let blur = instantiate("motion_blur").unwrap();
+        let from = uuid::Uuid::now_v7();
+        for (from, to) in [(from, blur.id), (blur.id, graph.output_id().unwrap())] {
+            graph.edges.push(GraphEdge {
+                from,
+                from_port: "output".into(),
+                to,
+                to_port: "input".into(),
+            });
+        }
+        graph.nodes.push(GraphNode::Read {
+            id: from,
+            item: read,
+            custom_name: None,
+        });
+        graph.nodes.push(GraphNode::Fx(blur));
+        let mut own = comp_with(20, Vec::new());
+        own.graph = Some(graph.clone());
+        let mut inst = instantiate("node_graph").unwrap();
+        lumit_core::fx::effects::node_graph::bind(&mut inst, own.id, &graph);
+        doc.items.push(ProjectItem::Composition(own.clone().into()));
+        let mut host = text_layer(0.0);
+        host.effects = vec![inst];
+        for comp in [own, comp_with(20, vec![host])] {
+            for frame in 20..24 {
+                let t = f64::from(frame) / 20.0;
+                let jobs = plan_comp_frame(&doc, &comp, t, Quality::default(), &probes);
+                assert_eq!(moment(&jobs[0], 1.0).0, jobs[0].source_frame + 1, "{frame}");
+            }
+        }
+    }
+}

@@ -21,6 +21,7 @@ pub(super) struct Host<'a> {
     pub(super) layer: Option<&'a Layer>,
     pub(super) t: f64,
     pub(super) between: &'a [f64],
+    pub(super) ahead: &'a [Moment],
 }
 
 impl Host<'_> {
@@ -67,6 +68,7 @@ pub(super) fn handed<'a>(
                 layer: Some(layer),
                 t,
                 between: &[],
+                ahead: &[],
             };
             host.values(ctx, inst, graph, at)
         })
@@ -111,7 +113,8 @@ pub(super) fn collect(
 ) {
     let mut roots = vec![At::new(t, t).sampled(has(ctx.between, t))];
     for &m in moments {
-        let at = At::new(m, t).sampled(has(ctx.between, m));
+        let ahead = ctx.ahead.contains(&Moment::plain(m));
+        let at = At::new(m, t).sampled(has(ctx.between, m)).measured(ahead);
         if !roots.contains(&at) {
             roots.push(at);
         }
@@ -202,9 +205,11 @@ fn comp_jobs(ctx: &PlanContext<'_>, want: &Wanted, jobs: &mut Vec<CompJob>) {
     let times: Vec<f64> = want.stills.iter().map(|(at, _)| at.t).collect();
     let mixed = want.stills.iter().filter(|(at, _)| at.sample);
     let between: Vec<f64> = mixed.map(|(at, _)| at.t).collect();
+    let measured = want.stills.iter().filter(|(at, _)| at.measured);
+    let ahead: Vec<Moment> = measured.map(|(at, _)| Moment::plain(at.t)).collect();
     let ctx = &PlanContext {
         between: &between,
-        ahead: &[],
+        ahead: &ahead,
         inputs: None,
         ..*ctx
     };
@@ -259,7 +264,10 @@ fn file_job(ctx: &PlanContext<'_>, want: &Wanted, native: bool) -> Option<CompJo
             job.cuts.push(Cut::Moment(offset, None));
             continue;
         };
-        let (source_frame, blend) = pick(shown, at.sample);
+        let (source_frame, blend) = match at.measured && !at.sample {
+            true => super::ahead::between(want.base, shown, (fps, frames)),
+            false => pick(shown, at.sample),
+        };
         job.shutter.push(ShutterSample {
             offset,
             source_frame,
@@ -272,7 +280,28 @@ fn file_job(ctx: &PlanContext<'_>, want: &Wanted, native: bool) -> Option<CompJo
 #[derive(Default)]
 pub(super) struct Hosted {
     pub(super) own: Vec<Moment>,
+    pub(super) tagged: Tagged,
+}
+
+#[derive(Clone, Default)]
+pub(super) struct Tagged {
     pub(super) between: Vec<f64>,
+    pub(super) ahead: Vec<Moment>,
+}
+
+impl Tagged {
+    fn add(&mut self, host: &HostMoment) {
+        if host.at.sample {
+            self.between.push(host.moment.time);
+        } else if host.at.measured {
+            self.ahead.push(host.moment);
+        }
+    }
+
+    pub(super) fn extend(&mut self, more: Self) {
+        self.between.extend(more.between);
+        self.ahead.extend(more.ahead);
+    }
 }
 
 fn asked(
@@ -296,10 +325,8 @@ pub(super) fn hosted(
     for at in at {
         for host in asked(ctx, comp, clocks, layer, (&at, t)) {
             if host.nth == 0 {
+                out.tagged.add(&host);
                 out.own.push(host.moment);
-            }
-            if host.at.sample && host.nth == 0 {
-                out.between.push(host.moment.time);
             }
         }
     }
@@ -312,7 +339,7 @@ pub(super) fn read_elsewhen(
     clocks: &GroupClocks<'_>,
     layer: &Layer,
     (t, moments): (f64, &[f64]),
-    between: &mut Vec<f64>,
+    tagged: &mut Tagged,
 ) -> Vec<(Uuid, Moment)> {
     let mut out = Vec::new();
     for at in std::iter::once(t).chain(moments.iter().copied()) {
@@ -327,9 +354,7 @@ pub(super) fn read_elsewhen(
             let Some(read) = on.filter(|_| host.nth > 0).and_then(row) else {
                 continue;
             };
-            if host.at.sample {
-                between.push(host.moment.time);
-            }
+            tagged.add(&host);
             out.push((read, host.moment));
         }
     }
@@ -342,7 +367,7 @@ pub(super) fn under_adjustments(
     clocks: &GroupClocks<'_>,
     t: f64,
     (stepped, opened): (&[f64], &[Vec<Open>]),
-    (into, between): (&mut [Vec<Moment>], &mut Vec<f64>),
+    (into, tagged): (&mut [Vec<Moment>], &mut Tagged),
 ) {
     let mut add = |at: usize, moment: Moment| {
         if !into[at].contains(&moment) {
@@ -358,7 +383,7 @@ pub(super) fn under_adjustments(
         }
         let at = times.iter().copied().map(Moment::plain);
         let hosted = hosted(ctx, comp, clocks, layer, (at, t));
-        between.extend(hosted.between);
+        tagged.extend(hosted.tagged);
         let shows = match layer.is_adjustment() {
             true => idx + 1..comp.layers.len(),
             false => idx..idx + 1,
@@ -366,7 +391,7 @@ pub(super) fn under_adjustments(
         for moment in hosted.own {
             shows.clone().for_each(|at| add(at, moment));
         }
-        for (id, moment) in read_elsewhen(ctx, comp, clocks, layer, (t, &times), between) {
+        for (id, moment) in read_elsewhen(ctx, comp, clocks, layer, (t, &times), tagged) {
             if let Some(at) = comp.layers.iter().position(|l| l.id == id) {
                 add(at, moment);
             }
@@ -400,6 +425,8 @@ impl Hosts<'_> {
         let smooth = self.opened[idx].iter().filter(|open| !open.held);
         let smooth = smooth.map(|open| open.local);
         let between: Vec<f64> = mixed.map(on).chain(smooth).collect();
+        let measured = self.moments[idx].iter().filter(|m| ctx.ahead.contains(m));
+        let ahead: Vec<Moment> = measured.map(on).map(Moment::plain).collect();
         let held = |at: f64| effect_time_on(layer, at);
         let from = held(clocks.local_time(layer, ctx.filed.unwrap_or(self.t)));
         let stepped = clocks.local_time(layer, self.stepped[idx]);
@@ -413,6 +440,7 @@ impl Hosts<'_> {
             layer: Some(layer),
             t: self.t,
             between: &between,
+            ahead: &ahead,
         };
         nested_graph_jobs(ctx, &host, e, from, &times, jobs, visited);
     }
@@ -445,6 +473,7 @@ impl Hosts<'_> {
             layer: None,
             t: self.t,
             between: &between,
+            ahead: ctx.ahead,
         };
         for e in &group.effects {
             nested_graph_jobs(ctx, &host, e, from, &times, jobs, visited);

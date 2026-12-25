@@ -517,6 +517,7 @@ fn collect_graph_jobs(
                 layer: None,
                 t,
                 between: ctx.between,
+                ahead: ctx.ahead,
             };
             nested_graph_jobs(ctx, &host, inst, t, moments, jobs, visited);
             continue;
@@ -605,6 +606,17 @@ fn collect_graph_jobs(
                 // A Read plays its file at comp time, at every moment too.
                 let mut shutter = Vec::new();
                 let comp_dt = 1.0 / comp.frame_rate.fps().max(1.0);
+                let measured = moments
+                    .iter()
+                    .filter(|&&m| ctx.ahead.contains(&Moment::plain(m)));
+                for &tau in measured.filter(|&&m| !moments::has(ctx.between, m)) {
+                    let (source_frame, blend) = ahead::between(t, tau, (fps, src_frames));
+                    shutter.push(crate::decode::ShutterSample {
+                        offset: moment_offset(tau, t, comp_dt),
+                        source_frame,
+                        blend,
+                    });
+                }
                 let read = moments.iter().map(|&tau| {
                     (
                         moment_offset(tau, t, comp_dt),
@@ -676,7 +688,7 @@ fn nested_graph_jobs(
     };
     let ctx = &PlanContext {
         between: host.between,
-        ahead: &[],
+        ahead: host.ahead,
         filed: None,
         inputs: None,
         ..*ctx

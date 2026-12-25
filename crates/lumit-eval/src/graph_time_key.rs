@@ -111,6 +111,10 @@ fn feed_edge(
         _ => None,
     };
     let at = &visit.at;
+    if at.measured {
+        let read = item.into_iter();
+        crate::moved_key::feed_reads(h, doc, read, (at.base, at.t), visited);
+    }
     match item.and_then(|id| doc.item(id)) {
         Some(ProjectItem::Footage(f)) => {
             let shown = stamper
@@ -222,6 +226,10 @@ pub(super) fn feed_host(
                 continue;
             }
             let lt = clocks.local_time(l, tau);
+            if host.at.measured {
+                let now = clocks.local_time(l, t);
+                crate::moved_key::feed_layer(h, doc, l, (now, lt), visited);
+            }
             feed_layer(h, doc, comp, l, tau, lt, quality, stamper, visited)?;
             if through {
                 feed_own_moments(h, doc, comp, l, tau, quality, stamper, visited)?;

@@ -1,3 +1,5 @@
+use lumit_core::comp_graph::GraphNode;
+use lumit_core::fx::effects::node_graph;
 use lumit_core::fx::temporal::{stack_flow_wants, FlowWant};
 use lumit_core::group::retime::GroupClocks;
 use lumit_core::model::{Composition, Document, Layer, LayerKind};
@@ -17,6 +19,47 @@ pub(super) fn sides(layer: &Layer) -> Vec<i32> {
         .collect()
 }
 
+fn reads(comp: &Composition) -> impl Iterator<Item = Uuid> + '_ {
+    let nodes = comp.graph.iter().flat_map(|graph| &graph.nodes);
+    nodes.filter_map(|node| match node {
+        GraphNode::Read { item, .. } => Some(*item),
+        GraphNode::Input { input, .. } => input.preview,
+        _ => None,
+    })
+}
+
+pub(super) fn feed_reads(
+    h: &mut blake3::Hasher,
+    doc: &Document,
+    read: impl Iterator<Item = Uuid>,
+    times: (f64, f64),
+    visited: &mut Vec<Uuid>,
+) {
+    feed(h, times);
+    let read: Vec<Uuid> = read.collect();
+    for id in read {
+        feed_comp(h, doc, &id, |_| times, visited);
+    }
+}
+
+fn feed_comp(
+    h: &mut blake3::Hasher,
+    doc: &Document,
+    id: &Uuid,
+    times: impl Fn(&Composition) -> (f64, f64),
+    visited: &mut Vec<Uuid>,
+) {
+    let Some(nested) = doc.comp(*id) else {
+        return;
+    };
+    if crate::key_memo::seen(visited, id) {
+        return;
+    }
+    visited.push(*id);
+    feed_layers(h, doc, nested, &nested.layers, times(nested), visited);
+    visited.pop();
+}
+
 pub(super) fn feed_layers(
     h: &mut blake3::Hasher,
     doc: &Document,
@@ -26,7 +69,7 @@ pub(super) fn feed_layers(
     visited: &mut Vec<Uuid>,
 ) {
     let clocks = GroupClocks::new(comp);
-    feed(h, (now, then));
+    feed_reads(h, doc, reads(comp), (now, then), visited);
     for l in layers.iter().filter(|l| !l.audio_only) {
         let at = |t| clocks.local_time(l, t);
         feed_layer(h, doc, l, (at(now), at(then)), visited);
@@ -40,17 +83,13 @@ pub(super) fn feed_layer(
     (now, then): (f64, f64),
     visited: &mut Vec<Uuid>,
 ) {
+    feed(h, (now, then));
+    for graph in layer.effects.iter().filter_map(node_graph::comp_of) {
+        feed_comp(h, doc, &graph, |_| (now, then), visited);
+    }
     let mut within = |id: &Uuid, at: &dyn Fn(&Composition, f64) -> f64| {
-        let Some(nested) = doc
-            .comp(*id)
-            .filter(|_| !crate::key_memo::seen(visited, id))
-        else {
-            return;
-        };
-        visited.push(*id);
-        let times = (at(nested, now), at(nested, then));
-        feed_layers(h, doc, nested, &nested.layers, times, visited);
-        visited.pop();
+        let times = |nested: &Composition| (at(nested, now), at(nested, then));
+        feed_comp(h, doc, id, times, visited);
     };
     match &layer.kind {
         LayerKind::Footage { .. } => {

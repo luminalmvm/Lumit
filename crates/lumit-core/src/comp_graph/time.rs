@@ -29,6 +29,7 @@ pub struct At {
     pub sample: bool,
     pub forced: Option<MotionBlur>,
     pub bounded: bool,
+    pub measured: bool,
     depth: u8,
 }
 
@@ -51,6 +52,7 @@ impl At {
             sample: false,
             forced: None,
             bounded: false,
+            measured: false,
             depth: 0,
         }
     }
@@ -58,6 +60,11 @@ impl At {
     #[must_use]
     pub const fn sampled(self, sample: bool) -> Self {
         Self { sample, ..self }
+    }
+
+    #[must_use]
+    pub const fn measured(self, measured: bool) -> Self {
+        Self { measured, ..self }
     }
 
     #[must_use]
@@ -257,6 +264,7 @@ pub fn box_times(
             .map(|(o, t, measure)| {
                 let at = At {
                     bounded,
+                    measured: matches!(measure, Some((_, FlowWant::Full))),
                     ..at.to(t)
                 };
                 (o, at, measure)
