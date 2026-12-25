@@ -278,7 +278,7 @@ fn paged(cells: &mut [Cell], few: bool) -> (u32, u32) {
 type Rect = [[f32; 2]; 2];
 
 fn seen_from(quad: &[[f32; 3]; 4], from: [f32; 3], face: usize) -> Option<Rect> {
-    let (k, sign) = (face / 2, if face % 2 == 0 { 1.0 } else { -1.0 });
+    let (k, sign) = (face / 2, if face.is_multiple_of(2) { 1.0 } else { -1.0 });
     let (i, j) = [(1, 2), (0, 2), (0, 1)][k];
     let mut poly: Vec<[f32; 3]> = quad
         .iter()
