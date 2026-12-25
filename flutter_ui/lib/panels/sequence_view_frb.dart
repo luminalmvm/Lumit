@@ -22,6 +22,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -538,6 +539,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
         child: MouseRegion(
           cursor: SystemMouseCursors.resizeLeftRight,
           child: GestureDetector(
+            dragStartBehavior: DragStartBehavior.down,
             behavior: HitTestBehavior.opaque,
             supportedDevices: dragDevices,
             onHorizontalDragStart: (_) =>
@@ -660,6 +662,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
       child: MouseRegion(
         cursor: SystemMouseCursors.resizeLeftRight,
         child: GestureDetector(
+          dragStartBehavior: DragStartBehavior.down,
           behavior: HitTestBehavior.opaque,
           onSecondaryTapDown: (d) =>
               _clipMenu(clip, d.globalPosition, d.localPosition.dx),

@@ -1595,9 +1595,10 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       // and it is each curve's own scale the hand was working against.
       final own = range;
       final span = (own.$2 - own.$1).abs() < 1e-12 ? 1.0 : own.$2 - own.$1;
-      final dValue = widget.lens == GraphLens.value && height > 0
-          ? -drag.dyPx / height * span
-          : 0.0;
+      final dValue =
+          widget.lens == GraphLens.value && height > 0 && !channel.isPath
+              ? -drag.dyPx / height * span
+              : 0.0;
       var moved = (frame + dFrames).clamp(0.0, widget.frames.toDouble());
       if (widget.magnet) moved = moved.roundToDouble();
       return (moved, value + dValue);
@@ -3140,8 +3141,16 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
               // that drops the selection also takes the handles away.
               // Speed lens: the dot is on top — it is the keyframe itself, and
               // its influence bar runs out sideways from underneath it.
-              if (widget.otherKeys.isNotEmpty)
-                ..._otherKeyRings(t, range, height),
+              Positioned.fill(
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    if (widget.otherKeys.isNotEmpty)
+                      ..._otherKeyRings(t, range, height),
+                    ..._valueHint(range, height, constraints.maxWidth),
+                  ],
+                ),
+              ),
               if (widget.lens == GraphLens.value) ...[
                 _keyHandleLayer(t, range, height),
                 ..._tangentHandles(range, height),
@@ -3150,7 +3159,6 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                 _keyHandleLayer(t, range, height),
               ],
               ..._snapCapture(t),
-              ..._valueHint(range, height, constraints.maxWidth),
               ..._speedHint(range, height),
             ],
           ),

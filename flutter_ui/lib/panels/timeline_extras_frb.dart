@@ -3010,6 +3010,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
                   child: Listener(
                   onPointerDown: (event) => _claimPress(event, marker.id),
                   child: GestureDetector(
+                    dragStartBehavior: DragStartBehavior.down,
                     key: ValueKey<String>('tl-marker-${marker.id}'),
                     behavior: HitTestBehavior.opaque,
                     onSecondaryTapUp: (d) =>
