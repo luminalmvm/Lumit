@@ -818,6 +818,7 @@ fn composition(
         ) {
             layers::moved_origin(&mut conv, &path.layer(&layer.name), position, by);
         }
+        lumit_core::held_masks::hold_to_a_fixed_point(layer, tb.rate());
         if !parents.contains(&layer.id) {
             let size = conv.size;
             layers::cover(layer, from.source_id.and_then(|id| items.size(id)), size);

@@ -667,6 +667,7 @@ fn outlined(fill: &mut Art, line: &Art) -> bool {
         && fill.mods == line.mods;
     if one {
         f.stroke.clone_from(&l.stroke);
+        f.stroke_gradient.clone_from(&l.stroke_gradient);
         f.stroke_width.clone_from(&l.stroke_width);
         f.stroke_ends.clone_from(&l.stroke_ends);
         f.dashes.clone_from(&l.dashes);
