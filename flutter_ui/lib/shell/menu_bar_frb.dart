@@ -1328,7 +1328,7 @@ class LumitMenuBarFrb extends StatelessWidget {
                       )
                   : null,
             ),
-          for (final effect in listEffects())
+          for (final effect in effectSchema.effects)
             FxConsoleEntry(
               label: engineLabel(effect.label),
               kind: FxConsoleKind.effect,

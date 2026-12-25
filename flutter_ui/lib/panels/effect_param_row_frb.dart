@@ -3382,6 +3382,9 @@ class EffectSchemaMemo {
   /// and no built-in has a colon in its own.
   bool _arriving(String effect) => _scanning && effect.contains(':');
 
+  List<BridgeEffectInfo> get effects =>
+      _scanning ? readEffects() : _effects ??= readEffects();
+
   List<BridgeEffectInfo> effectsFor(String effect) =>
       _arriving(effect) ? readEffects() : _effects ??= readEffects();
 

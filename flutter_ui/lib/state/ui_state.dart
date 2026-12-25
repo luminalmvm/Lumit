@@ -3421,7 +3421,7 @@ class LumitUiState extends ChangeNotifier {
     // clear the fronted comp and the selection.
     _sessionProject = _app.project;
     _app.addListener(_adoptProjectSession);
-    _app.leavingProject = rememberSession;
+    _app.leavingProject = _writeSession;
     // The colour config is a document property, so it can only change when the
     // document does — which is exactly when this fires. Held from here on, so
     // no rebuild path ever asks (docs/impl/ocio.md §6.1).
@@ -3460,7 +3460,7 @@ class LumitUiState extends ChangeNotifier {
         }
       },
       onInactive: () {
-        rememberSession();
+        _writeSession();
         _keepWatched();
       },
       // Pro may have come back while the window was away: bought on the
@@ -3479,7 +3479,7 @@ class LumitUiState extends ChangeNotifier {
         unawaited(account.refreshAccount());
       },
       onExitRequested: () async {
-        rememberSession();
+        _writeSession();
         if (_app.busyCancel.value != null) {
           unawaited(showWindow());
           return AppExitResponse.cancel;
@@ -3960,7 +3960,8 @@ class LumitUiState extends ChangeNotifier {
   void dispose() {
     _addonsDone = true;
     _app.removeListener(_adoptProjectSession);
-    if (_app.leavingProject == rememberSession) _app.leavingProject = null;
+    if (_app.leavingProject == _writeSession) _app.leavingProject = null;
+    workspace.flushSession();
     _app.removeListener(refreshColourSummary);
     _app.removeListener(model.refreshIfMoved);
     _app.removeListener(_sourceNames.clear);
@@ -5979,6 +5980,11 @@ class LumitUiState extends ChangeNotifier {
     final path = _app.project?.path();
     if (path == null) return;
     workspace.rememberSession(path, session());
+  }
+
+  void _writeSession() {
+    rememberSession();
+    workspace.flushSession();
   }
 
   SavedSession session() {
