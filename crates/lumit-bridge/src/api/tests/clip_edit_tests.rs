@@ -411,6 +411,37 @@ fn a_cut_takes_the_rest_of_its_group_along() {
 }
 
 #[test]
+fn a_linked_edge_is_not_pulled_over_the_neighbour_on_its_own_row() {
+    let (_project, comp, top, length) = cut_row(2);
+    let below = comp.add_sequence_layer(None).expect("a row");
+    let mut clips = row_clips(&top);
+    let above = [clips[0].id, clips[1].id];
+    clips.iter_mut().for_each(|c| c.id = Uuid::now_v7());
+    let under = [clips[0].id, clips[1].id];
+    put(&below, clips);
+    let done = comp.cut_trim(under[0], 0, length - 4, false, false, false, None);
+    assert_eq!(done.expect("trimmed"), BridgeCutResult::Done);
+    let grouped = |i: usize| {
+        for (row, clips) in [(&top, above), (&below, under)] {
+            row.set_clip_group(clips[1 - i], None).expect("alone");
+            row.set_clip_group(clips[i], Some(Uuid::from_u128(1)))
+                .expect("grouped");
+        }
+    };
+
+    grouped(1);
+    let rolled = |linked| comp.cut_roll(above[1], false, length - 8, linked);
+    assert_eq!(rolled(true).expect("answered"), BridgeCutResult::Overlap);
+    assert_eq!(rolled(false).expect("answered"), BridgeCutResult::Done);
+
+    grouped(0);
+    let done = comp.cut_trim(under[1], length - 2, 2 * length, false, false, false, None);
+    assert_eq!(done.expect("trimmed"), BridgeCutResult::Done);
+    let pulled = comp.cut_trim(above[0], 0, length, true, true, false, None);
+    assert_eq!(pulled.expect("answered"), BridgeCutResult::Overlap);
+}
+
+#[test]
 fn pasted_attributes_of_a_picture_leave_the_sound_alone() {
     let _clipboard = clipboard();
     let (_project, comp, top, length) = cut_row(2);

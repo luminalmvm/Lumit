@@ -1094,6 +1094,30 @@ impl<'a> Edit<'a> {
         self.commit()
     }
 
+    fn picture_overlaps(&self, clips: &[Uuid]) -> Vec<(Uuid, Uuid)> {
+        let rows = self.rows.iter().filter(|row| !row.audio_only);
+        rows.flat_map(|row| {
+            let ours = row.clips.iter().filter(|c| clips.contains(&c.id));
+            ours.flat_map(|c| {
+                let met = row.clips.iter().filter(|o| o.id != c.id);
+                met.filter(|o| covers(o, c.place_start, c.place_end()))
+                    .map(|o| (c.id, o.id))
+            })
+        })
+        .collect()
+    }
+
+    fn commit_beside(self, clips: &[Uuid], was: &[(Uuid, Uuid)]) -> Cut {
+        if self
+            .picture_overlaps(clips)
+            .iter()
+            .any(|o| !was.contains(o))
+        {
+            return Err(BridgeCutResult::Overlap.into());
+        }
+        self.commit()
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn trim(
         mut self,
@@ -1110,7 +1134,9 @@ impl<'a> Edit<'a> {
         let was = self.rows[r].clips[c].clone();
         let by_start = self.carried_to(was.place_start, start_frame)?;
         let by_end = self.carried_to(was.place_end(), end_frame)?;
-        for id in self.chosen(&[clip], linked)? {
+        let chosen = self.chosen(&[clip], linked)?;
+        let met = self.picture_overlaps(&chosen);
+        for id in chosen.iter().copied() {
             let (r, c) = self.find(id)?;
             let row = &self.rows[r];
             let old = &row.clips[c];
@@ -1143,6 +1169,7 @@ impl<'a> Edit<'a> {
             // length, whichever edge made it.
             let row = Some(self.rows[r].id);
             self.ripple_from(row, was.place_end(), by_end.checked_sub(by_start)?)?;
+            return self.commit_beside(&chosen, &met);
         }
         self.commit()
     }
@@ -1187,7 +1214,9 @@ impl<'a> Edit<'a> {
         let was = self.rows[r].clips[c].clone();
         let by_start = self.carried_to(was.place_start, start_frame)?;
         let by_end = self.carried_to(was.place_end(), end_frame)?;
-        for id in self.chosen(&[clip], linked)? {
+        let chosen = self.chosen(&[clip], linked)?;
+        let met = self.picture_overlaps(&chosen);
+        for id in chosen.iter().copied() {
             let (r, c) = self.find(id)?;
             let row = &self.rows[r];
             let old = &row.clips[c];
@@ -1213,6 +1242,7 @@ impl<'a> Edit<'a> {
         if ripple {
             let row = Some(self.rows[r].id);
             self.ripple_from(row, was.place_end(), by_end.checked_sub(by_start)?)?;
+            return self.commit_beside(&chosen, &met);
         }
         self.commit()
     }
@@ -1245,13 +1275,15 @@ impl<'a> Edit<'a> {
         let (left, left_link, right, right_link) = (left.id, left.link, right.id, right.link);
 
         let partners = self.chosen(&[left, right], linked)?;
+        let met = self.picture_overlaps(&partners);
         self.rows[r].clips =
             sequence::roll(&self.rows[r].clips, left, right, to).ok_or(BridgeCutResult::Limit)?;
         // A linked clip whose own edge sits on the same edit point goes with
         // it: the left clip's by its end, the right clip's by its start. One
         // that was cut somewhere else keeps its own edit point.
         for id in partners
-            .into_iter()
+            .iter()
+            .copied()
             .filter(|id| *id != left && *id != right)
         {
             let (r, c) = self.find(id)?;
@@ -1265,7 +1297,7 @@ impl<'a> Edit<'a> {
             };
             self.rows[r].clips[c] = next.ok_or(BridgeCutResult::Limit)?;
         }
-        self.commit()
+        self.commit_beside(&partners, &met)
     }
 
     fn slip(mut self, clip: Uuid, by_frames: i64, linked: bool) -> Cut {
