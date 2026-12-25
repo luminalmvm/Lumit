@@ -41043,27 +41043,6 @@
   "@emojiAndroid": {
     "description": "Bundled Noto Color Emoji style."
   },
-  "emojiGetFont": "Get font…",
-  "@emojiGetFont": {
-    "description": "Action beside a missing emoji style in the font picker."
-  },
-  "emojiInstallTitle": "Install Apple Color Emoji",
-  "@emojiInstallTitle": {
-    "description": "Title of the missing emoji font dialog."
-  },
-  "emojiInstallInstructions": "Download {file} from the samuelngs/apple-emoji-ttf releases on GitHub. Open the file, choose Install, then restart Lumit. Keep your system emoji font in place.",
-  "@emojiInstallInstructions": {
-    "description": "How to install the optional third-party emoji font for the current desktop platform.",
-    "placeholders": {
-      "file": {
-        "type": "String"
-      }
-    }
-  },
-  "emojiOpenReleases": "Open GitHub releases",
-  "@emojiOpenReleases": {
-    "description": "Open the third-party font release page in a browser."
-  },
   "emojiApple": "iOS",
   "@emojiApple": {
     "description": "Apple Color Emoji when available."
