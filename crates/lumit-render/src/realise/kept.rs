@@ -307,7 +307,7 @@ impl Realiser<'_> {
         let Some(name) = named.flatten() else {
             return make();
         };
-        if let Some(held) = self.fx_cache.borrow_mut().moment(name) {
+        if let Some(held) = self.fx_cache.borrow_mut().nested(name) {
             return LayerInput::Named(held, name);
         }
         let marks = self.nested_marks();
