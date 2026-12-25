@@ -46923,10 +46923,12 @@ impl SseDecode for crate::api::effect::BridgeParamPair {
         let mut var_stem = <String>::sse_decode(deserializer);
         let mut var_x = <String>::sse_decode(deserializer);
         let mut var_y = <String>::sse_decode(deserializer);
+        let mut var_isPoint = <bool>::sse_decode(deserializer);
         return crate::api::effect::BridgeParamPair {
             stem: var_stem,
             x: var_x,
             y: var_y,
+            is_point: var_isPoint,
         };
     }
 }
@@ -65387,6 +65389,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::effect::BridgeParamPair {
             self.stem.into_into_dart().into_dart(),
             self.x.into_into_dart().into_dart(),
             self.y.into_into_dart().into_dart(),
+            self.is_point.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -76133,6 +76136,7 @@ impl SseEncode for crate::api::effect::BridgeParamPair {
         <String>::sse_encode(self.stem, serializer);
         <String>::sse_encode(self.x, serializer);
         <String>::sse_encode(self.y, serializer);
+        <bool>::sse_encode(self.is_point, serializer);
     }
 }
 

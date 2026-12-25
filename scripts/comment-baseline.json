@@ -697,7 +697,7 @@
   "crates/lumit-core/src/fx/follow.rs": 33,
   "crates/lumit-core/src/fx/labels.rs": 48,
   "crates/lumit-core/src/fx/lens.rs": 26,
-  "crates/lumit-core/src/fx/lens_blur.rs": 90,
+  "crates/lumit-core/src/fx/lens_blur.rs": 88,
   "crates/lumit-core/src/fx/lens_fan.rs": 12,
   "crates/lumit-core/src/fx/lens_flare.rs": 22,
   "crates/lumit-core/src/fx/lens_flare/bake.rs": 258,
