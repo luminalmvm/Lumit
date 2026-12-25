@@ -13,11 +13,12 @@
 //! 2. **Vendored reference bakes** — high-resolution artefacts generated offline
 //!    with the reference library and checked in like any golden data, with the
 //!    library version and generation script recorded in the file's header. They
-//!    are not compiled into the binary — at 47 MiB that would ride in every
+//!    are not compiled into the binary — at 25 MiB that would ride in every
 //!    build — but read at runtime from a `colour/` data directory shipped
 //!    beside the executable, falling back to the crate's own `vendored/`
 //!    directory in a development checkout. A style whose file is absent
-//!    refuses by name, exactly as if it had never been vendored.
+//!    refuses by name, exactly as if it had never been vendored, and a damaged
+//!    one refuses with what is wrong with it.
 //!
 //! A style in neither tier refuses **by name**, and only the space or view that
 //! names it; the rest of the config stays in force. Note the happy
@@ -303,10 +304,9 @@ fn adx(scale: f64) -> Result<Chain> {
 /// `None` when no directory exists — every vendored style then refuses by
 /// name. Same search shape as the export done-sound's, the one other data
 /// file shipped beside the binary.
-/// The most a vendored artefact may weigh. A shaper and a 65-point cube in
-/// text is under ten megabytes; sixty-four is room for the largest tier-two
-/// bake anyone would vendor and nothing like enough to matter.
-const ARTEFACT_FILE_BYTES: u64 = 64 << 20;
+/// The most a vendored artefact may weigh. One is 3.1 MiB: a 65-point cube and
+/// a few lines of text.
+const ARTEFACT_FILE_BYTES: u64 = 4 << 20;
 
 fn vendored_dir() -> Option<PathBuf> {
     let exe_dir = std::env::current_exe()
@@ -334,18 +334,20 @@ fn vendored_dir() -> Option<PathBuf> {
 /// but only for the styles [`VENDORED`] lists: a name from a config never
 /// reaches the filesystem unless this registry says so. Each file carries its
 /// own provenance header — which library version, which config, which day —
-/// and [`VendoredArtefact::from_text`] refuses a file that does not; a file
-/// that is absent, unreadable or refused leaves the style refusing by name.
-fn vendored(style: &str) -> Option<VendoredArtefact> {
-    if !VENDORED.contains(&style) {
-        return None;
-    }
-    let path = vendored_dir()?.join(format!("{style}.artefact"));
-    // Lumit's own file, shipped beside the executable — but the ceiling costs a
-    // line and means a corrupted or substituted artefact is a style that
-    // refuses by name rather than a machine that runs out of memory.
-    let text = lumit_ingress::read_to_string_capped(&path, ARTEFACT_FILE_BYTES).ok()?;
-    VendoredArtefact::from_text(style, &text).ok()
+/// and [`VendoredArtefact::from_bytes`] refuses a file that is damaged. A file
+/// that is absent leaves the style refusing by name.
+fn vendored(style: &str) -> Result<VendoredArtefact> {
+    let path = VENDORED
+        .contains(&style)
+        .then(vendored_dir)
+        .flatten()
+        .map(|dir| dir.join(format!("{style}.artefact")))
+        .filter(|path| path.is_file())
+        .ok_or_else(|| ColourError::UnsupportedBuiltin {
+            style: style.to_string(),
+        })?;
+    let file = lumit_ingress::read_capped(&path, ARTEFACT_FILE_BYTES)?;
+    VendoredArtefact::from_bytes(style, &file)
 }
 
 /// A vendored artefact as chain steps.
@@ -356,20 +358,23 @@ fn vendored(style: &str) -> Option<VendoredArtefact> {
 /// transform *then* a display encoding — instead of needing its own execution
 /// path. The chain is re-baked downstream onto the same 65-point grid with the
 /// same shaper, so the samples land back on the points they came from.
-fn vendored_chain(style: &str) -> Option<Chain> {
-    let crate::bake::Artefact::ShaperCube { shaper, cube } = vendored(style)?.artefact else {
-        return None;
-    };
-    let crate::bake::Shaper::Lg2 {
-        min_log2,
-        max_log2,
-        offset,
-    } = shaper
+fn vendored_chain(style: &str) -> Result<Chain> {
+    let crate::bake::Artefact::ShaperCube {
+        shaper:
+            crate::bake::Shaper::Lg2 {
+                min_log2,
+                max_log2,
+                offset,
+            },
+        cube,
+    } = vendored(style)?.artefact
     else {
-        return None;
+        return Err(ColourError::UnsupportedBuiltin {
+            style: style.to_string(),
+        });
     };
     let span = max_log2 - min_log2;
-    Some(Chain::new(vec![
+    Ok(Chain::new(vec![
         Op::Log {
             params: LogParams {
                 base: 2.0,
@@ -554,27 +559,12 @@ pub fn resolve(style: &str, dir: Direction) -> Result<Chain> {
         "UTILITY - ACES-AP1_to_CIE-XYZ-D65_BFD" => {
             Chain::new(vec![Op::Matrix(matrix::rgb_to_xyz_d65(&matrix::AP1)?)])
         }
-        other => match vendored_chain(other) {
-            Some(chain) => chain,
-            None => {
-                return Err(ColourError::UnsupportedBuiltin {
-                    style: other.to_string(),
-                })
-            }
-        },
+        other => vendored_chain(other)?,
     };
     match dir {
         Direction::Forward => Ok(forward),
         Direction::Inverse => forward.inverted(style),
     }
-}
-
-/// The vendored reference bake for a style, if one is checked in. Callers that
-/// can execute an artefact directly (the display path) ask here first; callers
-/// that need a chain use [`resolve`].
-#[must_use]
-pub fn vendored_artefact(style: &str) -> Option<VendoredArtefact> {
-    vendored(style)
 }
 
 #[cfg(test)]
@@ -626,7 +616,7 @@ mod tests {
     #[test]
     fn every_vendored_style_has_an_artefact_with_its_provenance() {
         for style in VENDORED {
-            let artefact = vendored(style).unwrap_or_else(|| panic!("{style} is not vendored"));
+            let artefact = vendored(style).unwrap_or_else(|e| panic!("{style}: {e}"));
             for required in [
                 "style:",
                 "generated by:",
@@ -638,6 +628,38 @@ mod tests {
                     "{style} has no {required:?} line"
                 );
             }
+        }
+    }
+
+    /// Each table's numbers as they were in the reference library's own text,
+    /// before the files became binary: a checksum of every sample's bits, in
+    /// the order of [`VENDORED`].
+    #[test]
+    fn every_vendored_number_is_the_one_the_reference_library_gave() {
+        let expected: [u64; 8] = [
+            0x67f4_a872_569b_6086,
+            0x374b_0416_7b51_58d0,
+            0xc18d_f8df_b2c6_4455,
+            0x561a_47f4_b16e_c41c,
+            0x4a16_ff5c_53a3_16a9,
+            0x372e_b14e_26bf_7a91,
+            0x8373_acb6_1066_59e3,
+            0xdbc2_ccd2_7c28_fb40,
+        ];
+        for (style, expected) in VENDORED.iter().zip(expected) {
+            let crate::bake::Artefact::ShaperCube { shaper, cube } =
+                vendored(style).expect("reads").artefact
+            else {
+                panic!("{style} is not a cube");
+            };
+            assert_eq!(shaper, crate::bake::Shaper::DEFAULT, "{style}");
+            let bits: Vec<u8> = cube
+                .data
+                .iter()
+                .flatten()
+                .flat_map(|v| v.to_bits().to_le_bytes())
+                .collect();
+            assert_eq!(crate::bake::checksum(&bits), expected, "{style}");
         }
     }
 }
