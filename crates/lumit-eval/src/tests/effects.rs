@@ -314,6 +314,35 @@ fn effects_and_masks_depth_input_keys_on_the_source_stack() {
 }
 
 #[test]
+fn a_borrowed_layer_keys_whether_it_is_there_to_draw() {
+    use lumit_core::model::EffectValue;
+    let doc = Document::new();
+    let mut depth = text_layer("d", 0.0, 10.0, 0.0);
+    depth.id = Uuid::from_u128(1);
+    let mut consumer = text_layer("c", 0.0, 10.0, 0.0);
+    consumer.id = Uuid::from_u128(2);
+    let mut dof = lumit_core::fx::builtins::instantiate("dof").unwrap();
+    let row = dof.params.iter().position(|p| p.id == "depth").unwrap();
+    dof.params[row].value = EffectValue::Layer(Some(depth.id));
+    consumer.effects.push(dof);
+    let mut whole = comp_with(vec![consumer, depth]);
+    whole.id = Uuid::from_u128(3);
+    let before_this_was_keyed = 117_218_123_261_458_211_550_684_233_850_424_561_040;
+    assert_ne!(key(&doc, &whole, 3.0).0, before_this_was_keyed);
+
+    let mut trimmed = whole.clone();
+    trimmed.layers[1].out_point = secs(2.0);
+    assert_eq!(key(&doc, &whole, 1.0), key(&doc, &trimmed, 1.0));
+    assert_ne!(key(&doc, &whole, 3.0), key(&doc, &trimmed, 3.0));
+
+    let mut gone = whole.clone();
+    gone.layers.pop();
+    let mut unset = gone.clone();
+    unset.layers[0].effects[0].params[row].value = EffectValue::Layer(None);
+    assert_ne!(key(&doc, &gone, 1.0), key(&doc, &unset, 1.0));
+}
+
+#[test]
 fn clone_to_points_keys_the_other_moments_it_shows() {
     use lumit_core::model::EffectValue;
     let doc = Document::new();

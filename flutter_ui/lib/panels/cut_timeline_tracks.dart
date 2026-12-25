@@ -651,6 +651,7 @@ BridgeClip? cutClipAcross(CutTrack track, BridgeClip clip,
   final end = clip.endFrame.toInt();
   final edge = endEdge ? end : start;
   final (lo, hi) = track.window(edge, edge);
+  BridgeClip? into;
   for (var i = lo; i < hi; i++) {
     final other = track.clips[i];
     if (other.id == clip.id) continue;
@@ -659,9 +660,11 @@ BridgeClip? cutClipAcross(CutTrack track, BridgeClip clip,
     final across = endEdge
         ? start <= a && a <= end && end <= b
         : a <= start && start <= b && b <= end;
-    if (across) return other;
+    if (!across) continue;
+    if (endEdge) return other;
+    if (into == null || into.endFrame.toInt() < b) into = other;
   }
-  return null;
+  return into;
 }
 
 bool cutEdgeOverlaps(CutTrack track, BridgeClip clip, {required bool endEdge}) {

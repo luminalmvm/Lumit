@@ -2862,6 +2862,9 @@ class _TimelineRulerState extends State<TimelineRuler> {
                         });
                         widget.onWorkPreview?.call(null);
                         if (frame == null || !commit) return;
+                        if (frame == (isStart ? _work.start : _work.end)) {
+                          return;
+                        }
                         // A refusal is not an exception for a drag to carry:
                         // a degenerate comp (no frames to work on) has no
                         // valid span, and the document keeps the one it has.
@@ -3010,6 +3013,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
                   child: Listener(
                   onPointerDown: (event) => _claimPress(event, marker.id),
                   child: GestureDetector(
+                    dragStartBehavior: DragStartBehavior.down,
                     key: ValueKey<String>('tl-marker-${marker.id}'),
                     behavior: HitTestBehavior.opaque,
                     onSecondaryTapUp: (d) =>

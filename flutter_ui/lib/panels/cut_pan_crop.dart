@@ -17,6 +17,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -555,6 +556,7 @@ class _PanCropState extends State<_PanCrop> {
       cursor: _cursor,
       onHover: (e) => _hover(e.localPosition),
       child: GestureDetector(
+        dragStartBehavior: DragStartBehavior.down,
         supportedDevices: dragDevices,
         behavior: HitTestBehavior.opaque,
         onSecondaryTapDown: _live ? (d) => _menu(d.globalPosition) : null,

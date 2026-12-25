@@ -27,6 +27,20 @@ fn running_into<'c>(clips: &'c [Clip], clip: &Clip) -> Option<&'c Clip> {
         .find(|o| o.id != clip.id && follows(o, clip) && clip.place_start < o.place_end())
 }
 
+#[frb(ignore)]
+fn across<'c>(clips: &'c [Clip], this: &Clip, end_edge: bool) -> Option<&'c Clip> {
+    let others = clips.iter().filter(|o| o.id != this.id);
+    if end_edge {
+        others
+            .filter(|o| follows(this, o))
+            .min_by_key(|o| o.place_start)
+    } else {
+        others
+            .filter(|o| follows(o, this))
+            .max_by_key(|o| o.place_end())
+    }
+}
+
 /// An overlap an edit has made or kept: its two clips, outgoing first, their
 /// links, and the span it covered before the edit and covers now.
 #[frb(ignore)]
@@ -146,15 +160,7 @@ impl Edit<'_> {
         if linked {
             let (r, c) = self.find(clip)?;
             let this = &self.rows[r].clips[c];
-            let meets = |o: &&Clip| {
-                o.id != clip
-                    && if end_edge {
-                        follows(this, o)
-                    } else {
-                        follows(o, this)
-                    }
-            };
-            if let Some(other) = self.rows[r].clips.iter().find(meets).map(|o| o.id) {
+            if let Some(other) = across(&self.rows[r].clips, this, end_edge).map(|o| o.id) {
                 for id in self.chosen(&[other], true)? {
                     if id != other && !edges.iter().any(|(e, _)| *e == id) {
                         edges.push((id, !end_edge));
@@ -192,17 +198,7 @@ impl Edit<'_> {
             let (r, c) = self.find(id)?;
             let row = &self.rows[r];
             let this = &row.clips[c];
-            // The clip across the edit point: one this edge meets, or
-            // already runs into.
-            let across = |o: &&Clip| {
-                o.id != id
-                    && if end_edge {
-                        follows(this, o)
-                    } else {
-                        follows(o, this)
-                    }
-            };
-            let Some(other) = row.clips.iter().find(across) else {
+            let Some(other) = across(&row.clips, this, end_edge) else {
                 alone.push((id, end_edge));
                 continue;
             };
@@ -279,18 +275,7 @@ impl Edit<'_> {
         for (id, end_edge) in self.edges(clip, end_edge, linked)? {
             let (r, c) = self.find(id)?;
             let this = self.rows[r].clips[c].clone();
-            let found = if end_edge {
-                self.rows[r]
-                    .clips
-                    .iter()
-                    .find(|o| o.id != id && follows(&this, o))
-            } else {
-                self.rows[r]
-                    .clips
-                    .iter()
-                    .find(|o| o.id != id && follows(o, &this))
-            };
-            let Some(other) = found.cloned() else {
+            let Some(other) = across(&self.rows[r].clips, &this, end_edge).cloned() else {
                 if self.rows[r].audio_only && id != clip {
                     alone.push((id, end_edge));
                 }
