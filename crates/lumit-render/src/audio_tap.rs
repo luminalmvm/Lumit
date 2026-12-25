@@ -166,7 +166,7 @@ impl<'a> DocumentAudio<'a> {
         // The lock is let go for the mixdown, as it is for a decode.
         let frames = (self.comp.duration.0.to_f64() * f64::from(TAP_RATE)).round() as i64;
         let jobs = self.filtered(layer, clip);
-        let analysed = self.analyse(&jobs, frames).map(Arc::new);
+        let analysed = self.analyse(&jobs,layer.is_none() && clip.is_none(),frames).map(Arc::new);
         if let Ok(mut cache) = ANALYSED.lock() {
             let touched = TOUCH.fetch_add(1, Ordering::Relaxed);
             cache.insert(key, (touched, analysed.clone()));
@@ -206,7 +206,7 @@ impl DocumentAudio<'_> {
             .collect()
     }
 
-    fn analyse(&self, jobs: &[&AudioJob], frames: i64) -> Option<BandAnalysis> {
+    fn analyse(&self, jobs: &[&AudioJob], master:bool, frames: i64) -> Option<BandAnalysis> {
         if jobs.is_empty() || frames <= 0 {
             return None;
         }
@@ -214,7 +214,7 @@ impl DocumentAudio<'_> {
         let mut heard = false;
         let mono = (0..frames).step_by(block).flat_map(|first| {
             let last = first.saturating_add(block as i64).min(frames);
-            match self.sum(jobs, first, last) {
+            match self.sum(jobs, master, first, last) {
                 Some(samples) => {
                     heard = true;
                     lumit_audio::mix::downmix_to_mono(&samples)
@@ -234,7 +234,7 @@ impl DocumentAudio<'_> {
     /// Each clip is clipped to the window **before** its Volume is baked, so a
     /// five-minute track costs a window's arithmetic per frame rather than a
     /// track's.
-    fn sum(&self, jobs: &[&AudioJob], first: i64, last: i64) -> Option<Vec<f32>> {
+    fn sum(&self, jobs: &[&AudioJob], master:bool, first: i64, last: i64) -> Option<Vec<f32>> {
         let window = usize::try_from(last.checked_sub(first)?).ok()?;
         if window == 0 {
             return None;
@@ -246,9 +246,12 @@ impl DocumentAudio<'_> {
         if placed.is_empty() {
             return None;
         }
-        // Through the comp's master fader, because a driver reads what a
-        // listener hears: pulling the master down must dim a glow that
-        // follows the music, not only the sound.
+        // The whole mix goes through the comp's master fader, as a listener
+        // hears it. One layer or one clip is heard as its own strip, ahead of
+        // the master, so a trim on the sum never moves a driver told to hear it.
+        if !master {
+            return Some(lumit_audio::mix::sum_stereo(&placed, window));
+        }
         Some(lumit_audio::mix::mix_stereo_at(
             &placed,
             window,
@@ -300,7 +303,7 @@ impl lumit_core::fx::registry::AudioTap for DocumentAudio<'_> {
             ((self.t_comp + half) * rate).ceil() as i64,
         );
         if CACHE_ONLY.get() { return None; }
-        let mixed = self.sum(&self.filtered(layer, clip), first, last)?;
+        let mixed = self.sum(&self.filtered(layer, clip),layer.is_none() && clip.is_none(), first, last)?;
         out.extend(lumit_audio::mix::downmix_to_mono(&mixed));
         Some(rate)
     }
@@ -604,6 +607,8 @@ mod tests {
         let half = 20.0 * 0.5f64.log10();
         doc.comp_mut(comp_id).expect("comp").layers[1].volume_db =
             lumit_core::anim::Property::fixed(half);
+        doc.comp_mut(comp_id).expect("comp").master_volume_db = half;
+        let master = lumit_audio::mix::db_to_gain(half);
         let doc = Arc::new(doc);
         let comp = doc.comp(comp_id).expect("comp");
         let tap = DocumentAudio::new(&doc, comp, 0.5);
@@ -634,8 +639,8 @@ mod tests {
         );
         for (n, ((a, b), m)) in loud.iter().zip(&quiet).zip(&whole).enumerate() {
             assert!(
-                (a + b - m).abs() < 1e-5,
-                "sample {n}: the rows must sum to the mix, {a} + {b} against {m}"
+                ((a + b) * master - m).abs() < 1e-5,
+                "sample {n}: the rows are heard ahead of the master, {a} + {b} against {m}"
             );
         }
 
@@ -713,10 +718,10 @@ mod tests {
         let comp = doc.comp(inner).expect("comp");
         let tap = DocumentAudio::new(&doc, comp, 2.0);
         let jobs = tap.filtered(None, None);
-        let full = tap.sum(&jobs, 0, i64::from(TAP_RATE) * 5).unwrap();
+        let full = tap.sum(&jobs,true, 0, i64::from(TAP_RATE) * 5).unwrap();
         let from = 2 * TAP_RATE as usize - 731;
         let to = from + 6000;
-        let window = tap.sum(&jobs, from as i64, to as i64).unwrap();
+        let window = tap.sum(&jobs,true, from as i64, to as i64).unwrap();
         assert!(window == full[from * 2..to * 2]);
         let mono = lumit_audio::mix::downmix_to_mono(&full);
         let bands = lumit_audio::beat::analyse_bands(&mono, TAP_RATE);

@@ -13,6 +13,7 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::MediaError;
+use audio_codec::AudioCodec;
 #[cfg(not(target_arch = "wasm32"))]
 use rsmpeg::avcodec::{AVCodec, AVCodecContext};
 #[cfg(not(target_arch = "wasm32"))]
@@ -31,6 +32,7 @@ use std::path::Path;
 mod audio;
 #[cfg(not(target_arch = "wasm32"))]
 use audio::{open_audio, pump_audio};
+pub mod audio_codec;
 pub mod gif;
 #[cfg(not(target_arch = "wasm32"))]
 mod planes;
@@ -306,57 +308,6 @@ impl BitDepth {
     #[must_use]
     pub fn is_float(self) -> bool {
         matches!(self, BitDepth::Half | BitDepth::Float)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub enum AudioCodec {
-    /// AAC — what every delivery preset uses (docs/09 §8), and the only thing
-    /// an `.mp4`/`.m4a` wants.
-    #[default]
-    Aac,
-    /// Uncompressed signed 16-bit PCM — a `.wav` master, where "lossy" would
-    /// be the wrong answer and a bitrate means nothing.
-    PcmS16,
-    /// Uncompressed signed 24-bit PCM — the deeper `.wav` master. Fed as
-    /// 32-bit samples: `pcm_s24le` is the one FFmpeg encoder that takes
-    /// `AV_SAMPLE_FMT_S32` and writes the top three bytes of each.
-    PcmS24,
-    /// Opus, the sound a `.webm` carries, at 48 kHz.
-    Opus,
-}
-
-impl AudioCodec {
-    #[cfg(not(target_arch = "wasm32"))]
-    fn codec_id(self) -> ffi::AVCodecID {
-        match self {
-            AudioCodec::Aac => ffi::AV_CODEC_ID_AAC,
-            AudioCodec::PcmS16 => ffi::AV_CODEC_ID_PCM_S16LE,
-            AudioCodec::PcmS24 => ffi::AV_CODEC_ID_PCM_S24LE,
-            AudioCodec::Opus => ffi::AV_CODEC_ID_OPUS,
-        }
-    }
-
-    /// The sample format the encoder is fed: AAC takes planar float, 16-bit
-    /// PCM takes packed 16-bit, and 24-bit PCM takes packed 32-bit (FFmpeg's
-    /// `pcm_s24le` keeps the top three bytes of each sample).
-    #[cfg(not(target_arch = "wasm32"))]
-    fn sample_fmt(self) -> i32 {
-        match self {
-            AudioCodec::Aac => ffi::AV_SAMPLE_FMT_FLTP,
-            AudioCodec::PcmS16 => ffi::AV_SAMPLE_FMT_S16,
-            AudioCodec::PcmS24 => ffi::AV_SAMPLE_FMT_S32,
-            AudioCodec::Opus => ffi::AV_SAMPLE_FMT_FLT,
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            AudioCodec::Aac => "AAC",
-            AudioCodec::PcmS16 => "PCM 16-bit",
-            AudioCodec::PcmS24 => "PCM 24-bit",
-            AudioCodec::Opus => "Opus",
-        }
     }
 }
 

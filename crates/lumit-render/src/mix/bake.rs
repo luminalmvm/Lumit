@@ -4,7 +4,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use uuid::Uuid;
 
-use super::jobs::{AudioChain, AudioJob, Carrier, ExpressionScope};
+use super::jobs::{AudioChain, AudioJob, Carrier, ClipFade, ExpressionScope};
 
 /// Open the chain and play `samples` (interleaved stereo, the job's placed
 /// span) through it — the **one** function the live plan and the export both
@@ -460,7 +460,7 @@ pub(super) fn gain_bake(
         };
         (g, lr)
     };
-    let gain_at = |t: f64| {
+    let gain_with = |t: f64, ramped: bool| {
         let mut g = 1.0;
         let mut lr = [1.0f32, 1.0];
         if let Some(job) = own {
@@ -478,7 +478,7 @@ pub(super) fn gain_bake(
             // join's, not the layer's, and they ride on whatever the Volume is
             // doing.
             if let Some(fade) = &job.fade {
-                g *= fade.gain_at(t);
+                g *= fade.gain_or_level(t, ramped);
             }
         }
         for (k, c) in carriers.iter().enumerate() {
@@ -487,46 +487,100 @@ pub(super) fn gain_bake(
             let (cg, cp) = level(k + 1, volume, pan);
             g *= cg;
             if let Some(fade) = &c.fade {
-                g *= fade.gain_at(t);
+                g *= fade.gain_or_level(t, ramped);
             }
             lr[0] *= cp[0];
             lr[1] *= cp[1];
         }
         [lr[0] * g, lr[1] * g]
     };
+    let gain_at = |t: f64| gain_with(t, true);
     let animated = own.is_some_and(|job| {
         moves(&job.volume)
             || moves(&job.pan)
-            || job.fade.is_some_and(|f| f.is_active())
+            || job.fade.as_ref().is_some_and(ClipFade::is_active)
             // A driven Volume follows the sound, which moves whether or not any
             // keyframe does — always an envelope, never a constant.
             || job.driven.is_some()
-    }) || carriers
-        .iter()
-        .any(|c| moves(&c.volume) || moves(&c.pan) || c.fade.is_some_and(|f| f.is_active()));
+    }) || carriers.iter().any(|c| {
+        moves(&c.volume) || moves(&c.pan) || c.fade.as_ref().is_some_and(ClipFade::is_active)
+    });
     if !animated {
         return (gain_at(0.0), None);
     }
     let stride = gain_stride(rate);
     let n = len / stride as usize + 2;
-    let points = (0..n)
-        .map(|p| {
-            let t = (start_frame + p as i64 * i64::from(stride)) as f64 / f64::from(rate);
-            gain_at(t)
-        })
+    let time = |idx: i64| (start_frame + idx) as f64 / f64::from(rate);
+    let points: Vec<[f32; 2]> = (0..n)
+        .map(|p| gain_at(time(p as i64 * i64::from(stride))))
         .collect();
+    let fades: Vec<&ClipFade> = own
+        .and_then(|job| job.fade.as_ref())
+        .into_iter()
+        .chain(carriers.iter().filter_map(|c| c.fade.as_ref()))
+        .collect();
+    let mut exact = Vec::new();
+    for (from, to) in ramp_spans(&fades, start_frame, len, stride, rate) {
+        let flat: Vec<[f32; 2]> = (from / stride as usize..=to / stride as usize)
+            .map(|p| gain_with(time(p as i64 * i64::from(stride)), false))
+            .collect();
+        let gains = (from..to)
+            .map(|idx| {
+                let t = time(idx as i64);
+                let ramp: f64 = fades.iter().map(|f| f.ramp_at(t)).product();
+                let p = (idx - from) / stride as usize;
+                let a = flat.get(p).copied().unwrap_or([1.0, 1.0]);
+                let b = flat.get(p + 1).copied().unwrap_or(a);
+                let frac = (idx % stride as usize) as f32 / stride as f32;
+                [0, 1].map(|c| ((a[c] + (b[c] - a[c]) * frac) as f64 * ramp) as f32)
+            })
+            .collect();
+        exact.push(lumit_audio::mix::ExactRun { from, gains });
+    }
     (
         [1.0, 1.0],
         Some(lumit_audio::mix::GainEnvelope {
             stride,
             phase: 0,
             points,
+            exact,
         }),
     )
 }
 
 pub(super) fn gain_stride(rate: u32) -> u32 {
     (rate / 100).max(1)
+}
+
+fn ramp_spans(
+    fades: &[&ClipFade],
+    start_frame: i64,
+    len: usize,
+    stride: u32,
+    rate: u32,
+) -> Vec<(usize, usize)> {
+    let stride = i64::from(stride);
+    let end = (len as i64 + stride - 1) / stride * stride;
+    let mut spans: Vec<(usize, usize)> = fades
+        .iter()
+        .flat_map(|f| f.ramps())
+        .filter(|(a, b)| b > a)
+        .filter_map(|(a, b)| {
+            let at = |s: f64| (s * f64::from(rate)).floor() as i64 - start_frame;
+            let from = (at(a).div_euclid(stride) * stride).clamp(0, end);
+            let to = ((at(b) + 1).div_euclid(stride) * stride + stride).clamp(0, end);
+            (to > from).then_some((from as usize, to as usize))
+        })
+        .collect();
+    spans.sort_unstable();
+    let mut merged: Vec<(usize, usize)> = Vec::with_capacity(spans.len());
+    for (from, to) in spans {
+        match merged.last_mut() {
+            Some(last) if from <= last.1 => last.1 = last.1.max(to),
+            _ => merged.push((from, to)),
+        }
+    }
+    merged
 }
 
 pub(super) fn moves(property: &Property) -> bool {

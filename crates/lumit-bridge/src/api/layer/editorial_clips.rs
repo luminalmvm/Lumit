@@ -197,7 +197,8 @@ pub(super) fn bridge_clip<'a>(
             })
             .collect(),
         fx: clip.fx,
-        gain_db: clip.gain_db,
+        gain_db: clip.gain_level(),
+        gain: BridgeScalar::read_at(&clip.gain_db,crate::api::clip_gain::clip_zero(layer,clip)),
         source_name: doc.comp(clip.source.id()).and_then(lumit_core::captions::titles::source)
             .map_or_else(||source.name.to_owned(),|(_,text)|text.text.replace('\n'," ")) ,
         every_frame_speed: source.every_frame_speed(comp.frame_rate),

@@ -511,6 +511,7 @@ fn the_audio_options_reach_the_written_file() {
                         let want = match depth {
                             AudioDepth::Sixteen => "pcm_s16le",
                             AudioDepth::TwentyFour => "pcm_s24le",
+                            AudioDepth::Float => "pcm_f32le",
                         };
                         assert_eq!(audio.codec, want);
                     }

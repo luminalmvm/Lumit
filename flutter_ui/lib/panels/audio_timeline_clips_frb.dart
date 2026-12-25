@@ -12,8 +12,6 @@ const double audioClipHeader = 16;
 String clipGainWords(double gainDb) =>
     '${gainDb > 0 ? '+' : ''}${gainDb.toStringAsFixed(1)} ${l10n.unitSymbolDb}';
 
-const double clipGainTopDb = 24;
-
 /// Where a clip's gain line lies, in the strip's own pixels: [clipGainTopDb] at
 /// the top of the box, silence at its foot, on the Volume band's own floor and its linear
 /// shape (docs/impl/audio-timeline.md §5). A box is inset two pixels top and

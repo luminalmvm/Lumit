@@ -669,7 +669,7 @@ fn clip_fade(
         end_s,
         tail_s,
         tail_shape,
-        gain_db: 0.0,
+        gain: lumit_core::anim::Property::fixed(0.0),
     }
 }
 
@@ -748,7 +748,7 @@ fn the_signature_tracks_the_fades_and_both_racks() {
         0.0,
         FadeShape::Fast,
     ));
-    let sig = jobs_signature(&one(fast, None, None), 10.0, 0.0);
+    let sig = jobs_signature(&one(fast.clone(), None, None), 10.0, 0.0);
 
     let slow = Some(clip_fade(
         0.0,
@@ -781,11 +781,15 @@ fn the_signature_tracks_the_fades_and_both_racks() {
         "clap:lumit.test.signature",
         Property::fixed(1.0),
     )]);
-    let with_clip_fx = jobs_signature(&one(fast, Some(Arc::clone(&racked)), None), 10.0, 0.0);
+    let with_clip_fx = jobs_signature(
+        &one(fast.clone(), Some(Arc::clone(&racked)), None),
+        10.0,
+        0.0,
+    );
     assert_ne!(sig, with_clip_fx, "an effect added to a clip re-plans");
     assert_ne!(
         with_clip_fx,
-        jobs_signature(&one(fast, None, None), 10.0, 0.0),
+        jobs_signature(&one(fast.clone(), None, None), 10.0, 0.0),
         "and the clip's bypass, which takes the chain away, re-plans back"
     );
 

@@ -167,6 +167,10 @@ In `layer.get`, `properties` holds `anchor`, `position`, `scale`, `rotation`, `r
 row's `value`, is a number, a list of keys as `{time, value, hold, in, out}`, or
 `{expression}`. One with several values is a list with one of these for each.
 
+In `fields` for `layer.add` or `layer.write`, each clip in `kind.Sequence.clips` takes
+`gain_db` as a number or `{animation: {Keyframed: [{time, value, interp_in, interp_out}]}}`.
+Each `time` is `[num, den]` in seconds from the clip's start.
+
 For a [text layer](/use/text/), `layer.add` and `layer.write` take the text settings in
 `fields.kind.Text.document`. Set `style.features` to a list of OpenType tags such as
 `["zero", "tnum"]` for slashed zeros and tabular figures. An empty `style.face` selects

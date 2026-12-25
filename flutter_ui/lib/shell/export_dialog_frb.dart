@@ -178,7 +178,7 @@ const double exportLoudnessWell = 76;
 
 const double exportAudioSourceWidth = 110;
 const double exportAudioRateWidth = 90;
-const double exportAudioDepthWidth = 70;
+const double exportAudioDepthWidth = 100;
 const double exportAudioLayoutWidth = 80;
 const double exportAudioBitRateWidth = 90;
 
@@ -514,7 +514,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
     bitRate: true,
     audioBitRate: true,
     metadata: true,
-    audio24Bit: false,
+    audioDepths: Uint32List(0),
     colourSpaces: const [''],
   );
   String _check = '';
@@ -2312,16 +2312,25 @@ class _ExportDialogState extends State<ExportSettingsBody> {
               width: exportAudioDepthWidth,
               height: dialogControlHeight,
               child: _why(
-                off ?? (_caps.audio24Bit ? null : l10n.tipExportFormatLimit),
+                off ??
+                    (_caps.audioDepths.length > 1
+                        ? null
+                        : l10n.tipExportFormatLimit),
                 BareDropdown<int>(
                   key: const ValueKey('export-audio-depth'),
                   value: _audioDepth,
-                  options: _caps.audio24Bit ? const [16, 24] : const [16],
-                  label: (d) =>
-                      d >= 24 ? l10n.exportAudio24Bit : l10n.exportAudio16Bit,
-                  onChanged: _caps.audio && _caps.audio24Bit && _audio
-                      ? (d) => _edit(() => _audioDepth = d)
-                      : null,
+                  options: _caps.audioDepths.length > 1
+                      ? _caps.audioDepths
+                      : const [16],
+                  label: (d) => d >= 32
+                      ? l10n.exportAudio32BitFloat
+                      : d >= 24
+                          ? l10n.exportAudio24Bit
+                          : l10n.exportAudio16Bit,
+                  onChanged:
+                      _caps.audio && _caps.audioDepths.length > 1 && _audio
+                          ? (d) => _edit(() => _audioDepth = d)
+                          : null,
                 ),
               ),
             ),
@@ -2995,7 +3004,11 @@ class _ExportDialogState extends State<ExportSettingsBody> {
       // A preset written before these fields existed carries the defaults the
       // engine fills in, so applying one is never a way to lose a setting.
       _audioSampleRate = stored.audioRate == 0 ? 48000 : stored.audioRate;
-      _audioDepth = stored.audioDepth >= 24 ? 24 : 16;
+      _audioDepth = stored.audioDepth >= 32
+          ? 32
+          : stored.audioDepth >= 24
+              ? 24
+              : 16;
       _audioChannels = stored.audioChannels == 1 ? 1 : 2;
       final loudness = stored.loudness;
       _ownLoudness = exact ||

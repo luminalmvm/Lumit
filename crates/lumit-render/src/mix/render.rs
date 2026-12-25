@@ -378,7 +378,11 @@ fn scale(fader: &mut Fader, gain: f32) {
     fader.gain = fader.gain.map(|g| g * gain);
     if let Some(envelope) = &mut fader.envelope {
         let mut scaled = (**envelope).clone();
-        for point in &mut scaled.points {
+        for point in scaled
+            .points
+            .iter_mut()
+            .chain(scaled.exact.iter_mut().flat_map(|run| run.gains.iter_mut()))
+        {
             *point = point.map(|g| g * gain);
         }
         *envelope = Arc::new(scaled);

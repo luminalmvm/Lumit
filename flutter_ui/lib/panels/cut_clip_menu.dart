@@ -662,7 +662,8 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                     loudness: lufs != null)
                 : null,
             resetGainShown: heard && clip.audible,
-            onResetGain: heardPicks.any((p) => p.$2.gainDb != 0)
+            onResetGain: heardPicks.any((p) =>
+                    p.$2.gainDb != 0 || p.$2.gain is BridgeScalar_Keyframed)
                 ? () => resetClipGain(
                     Provider.of<LumitState>(context, listen: false),
                     heardPicks,

@@ -623,7 +623,16 @@ fn a_cut_divides_the_fades_and_freshens_the_effects() -> Result<(), Box<dyn std:
         shape: FadeShape::Sharp,
     };
     c.fx = false;
-    c.gain_db = -6.0;
+    let key = |s: i64, db: f64| crate::anim::Keyframe {
+        time: rat(s, 1),
+        value: db,
+        interp_in: crate::anim::EASY_EASE,
+        interp_out: crate::anim::EASY_EASE,
+    };
+    c.gain_db = Property {
+        animation: Animation::Keyframed(vec![key(1, 0.0), key(3, -6.0)]),
+        extra: serde_json::Map::new(),
+    };
     c.effects = vec![crate::fx::builtins::instantiate("particulate").ok_or("Particulate")?];
     let mut inputs = instance();
     let key = |at| Keyframe {
@@ -693,11 +702,14 @@ fn a_cut_divides_the_fades_and_freshens_the_effects() -> Result<(), Box<dyn std:
     assert_eq!(right.fade_in, Fade::default());
     assert_eq!(right.fade_out, c.fade_out, "the right keeps the fade out");
     assert!(!left.fx && !right.fx, "both halves keep the bypass");
-    assert_eq!(
-        (left.gain_db, right.gain_db),
-        (-6.0, -6.0),
-        "and the gain, which is one level for the whole sound"
-    );
+    for t in [1.25, 1.5, 1.75] {
+        assert_eq!(left.gain_db.value_at(t), c.gain_db.value_at(t));
+        assert_eq!(
+            right.gain_db.value_at(t - 1.0),
+            c.gain_db.value_at(t + 1.0),
+            "the gain keys go on through the cut as one move"
+        );
+    }
     assert_eq!(left.effects.len(), 1);
     assert_eq!(right.effects.len(), 1);
     assert_ne!(
@@ -744,7 +756,19 @@ fn the_new_fields_are_absent_until_set_and_round_trip_when_they_are() {
     };
     set.effects = vec![instance()];
     set.fx = false;
-    set.gain_db = -6.0;
+    set.gain_db = Property::fixed(-6.0);
+    assert!(serde_json::to_string(&set)
+        .unwrap()
+        .contains("\"gain_db\":-6.0"));
+    set.gain_db = Property {
+        animation: Animation::Keyframed(vec![crate::anim::Keyframe {
+            time: rat(1, 2),
+            value: -6.0,
+            interp_in: crate::anim::SideInterp::Linear,
+            interp_out: crate::anim::SideInterp::Linear,
+        }]),
+        extra: serde_json::Map::new(),
+    };
     set.link = Some(Uuid::now_v7());
     set.opacity = 0.5;
     set = set

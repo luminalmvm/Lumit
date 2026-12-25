@@ -305,7 +305,7 @@ impl AudioChain {
 /// because a clip's span can be trimmed by the layer's in and out points
 /// while its ramps stay where the join put them. Anchored to the clip, the
 /// arithmetic survives every trim without re-basing.
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct ClipFade {
     /// Comp time the clip starts, and how long it takes to come up.
     pub start_s: f64,
@@ -315,9 +315,23 @@ pub struct ClipFade {
     pub end_s: f64,
     pub tail_s: f64,
     pub tail_shape: lumit_core::sequence::FadeShape,
-    /// The clip's own level in dB (docs/impl/audio-timeline.md §2), carried
-    /// here because it is applied exactly where the ramps are.
-    pub gain_db: f64,
+    /// The clip's own level in dB (docs/impl/audio-timeline.md §2), keyed
+    /// from `start_s`, carried here because it is applied where the ramps are.
+    pub gain: lumit_core::anim::Property,
+}
+
+impl Default for ClipFade {
+    fn default() -> Self {
+        Self {
+            start_s: 0.0,
+            head_s: 0.0,
+            head_shape: lumit_core::sequence::FadeShape::default(),
+            end_s: 0.0,
+            tail_s: 0.0,
+            tail_shape: lumit_core::sequence::FadeShape::default(),
+            gain: lumit_core::anim::Property::fixed(0.0),
+        }
+    }
 }
 
 impl ClipFade {
@@ -344,6 +358,24 @@ impl ClipFade {
     /// the box is exactly silent.
     #[must_use]
     pub fn gain_at(&self, t: f64) -> f32 {
+        let g = self.ramp_at(t)
+            * f64::from(lumit_audio::mix::db_to_gain(
+                self.gain.value_at(t - self.start_s),
+            ));
+        g as f32
+    }
+
+    #[must_use]
+    pub fn gain_or_level(&self, t: f64, ramped: bool) -> f32 {
+        if ramped {
+            self.gain_at(t)
+        } else {
+            lumit_audio::mix::db_to_gain(self.gain.value_at(t - self.start_s))
+        }
+    }
+
+    #[must_use]
+    pub fn ramp_at(&self, t: f64) -> f64 {
         let mut g = 1.0f64;
         if self.head_s > 0.0 {
             g *= self.head_shape.gain((t - self.start_s) / self.head_s);
@@ -351,18 +383,25 @@ impl ClipFade {
         if self.tail_s > 0.0 {
             g *= self.tail_shape.gain((self.end_s - t) / self.tail_s);
         }
-        g *= f64::from(lumit_audio::mix::db_to_gain(self.gain_db));
-        g as f32
+        g
     }
 
-    /// Whether either ramp actually does anything.
+    #[must_use]
+    pub fn ramps(&self) -> [(f64, f64); 2] {
+        [
+            (self.start_s, self.start_s + self.head_s),
+            (self.end_s - self.tail_s, self.end_s),
+        ]
+    }
+
+    /// Whether either ramp or the gain's keys actually do anything.
     ///
-    /// The gain is deliberately not in here: it is a constant, and
+    /// A gain with no keys is deliberately not in here: it is a constant, and
     /// [`super::bake::volume_bake`] reads a constant off `gain_at(0.0)` without needing an
     /// envelope for it.
     #[must_use]
     pub fn is_active(&self) -> bool {
-        self.head_s > 0.0 || self.tail_s > 0.0
+        self.head_s > 0.0 || self.tail_s > 0.0 || super::bake::moves(&self.gain)
     }
 }
 

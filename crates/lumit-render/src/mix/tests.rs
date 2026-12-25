@@ -237,6 +237,7 @@ fn a_panned_and_faded_clip_mixes_the_same_in_both_paths() {
         fade: Some(ClipFade {
             start_s: 0.0,
             head_s: 0.25,
+            head_shape: lumit_core::sequence::FadeShape::custom(0.001, 1.0, 0.5, 1.0),
             end_s: 1.0,
             tail_s: 0.0,
             ..Default::default()
@@ -249,6 +250,25 @@ fn a_panned_and_faded_clip_mixes_the_same_in_both_paths() {
     };
 
     let (gain, envelope) = volume_bake(&job, 0, frames, rate);
+    let steep = job.fade.as_ref().expect("a fade");
+    let flat = |t: f64| {
+        let lr = lumit_audio::mix::pan_gains(job.pan.value_at(t));
+        lr.map(|g| f64::from(g * lumit_audio::mix::db_to_gain(-3.0)))
+    };
+    let env = envelope.as_ref().expect("an envelope");
+    for i in [1usize, 7, 24, 120, 479] {
+        let (t, frac) = (i as f64 / f64::from(rate), i as f64 / 480.0);
+        let (a, b) = (flat(0.0), flat(0.01));
+        let ramp = steep.ramp_at(t);
+        for c in 0..2 {
+            let want = (a[c] + (b[c] - a[c]) * frac) * ramp;
+            assert!(
+                (f64::from(env.gain_at(i)[c]) - want).abs() < 1e-5,
+                "sample {i}: a fade is read at every sample, {} for {want}",
+                env.gain_at(i)[c]
+            );
+        }
+    }
     let envelope = envelope.expect("a sweep and a ramp both force the envelope");
     let baked = lumit_audio::mix::mix_stereo_at(
         &[lumit_audio::mix::PlacedAudio {

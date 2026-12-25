@@ -65,7 +65,7 @@ pub(super) fn pump_audio(
     let chunk = track.frame_size * track.channels;
     if at_eof && !track.short_last_frame {
         let partial = track.pending.len() % chunk;
-        if partial != 0 {
+        if partial != 0 && !track.codec.is_pcm() {
             track
                 .pending
                 .resize(track.pending.len() + (chunk - partial), 0.0);
@@ -131,7 +131,7 @@ fn encode_audio_frame(
                 *dst = f32_to_i32(*src);
             }
         }
-        AudioCodec::Opus => {
+        AudioCodec::Opus | AudioCodec::PcmF32 => {
             let out = plane_f32_mut(frame.data[0], n * chans)?;
             out.copy_from_slice(&interleaved[..n * chans]);
         }

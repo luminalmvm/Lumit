@@ -267,6 +267,7 @@ fn every_offered_rate_depth_and_layout_round_trips() {
         ("m4a", AudioCodec::Aac, "aac"),
         ("wav", AudioCodec::PcmS16, "pcm_s16le"),
         ("wav", AudioCodec::PcmS24, "pcm_s24le"),
+        ("wav", AudioCodec::PcmF32, "pcm_f32le"),
     ] {
         for rate in [44_100u32, 48_000, 96_000] {
             for channels in [1u16, 2] {

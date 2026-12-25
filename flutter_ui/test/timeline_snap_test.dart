@@ -63,6 +63,7 @@ void main() {
               placeStart: const BridgeRational(num: 1, den: 1),
               placeDuration: const BridgeRational(num: 1, den: 1),
               gainDb: 0,
+              gain: const BridgeScalar.static_(0),
               startFrame: 90,
               endFrame: 150,
               startExact: 90,

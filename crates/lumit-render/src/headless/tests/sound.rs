@@ -180,10 +180,10 @@ fn a_sequence_layers_clips_sound_and_a_join_crossfades() {
     assert!((offsets[2] - -2.5).abs() < 1e-9);
 
     assert_eq!(jobs[0].fade, None, "no neighbour overlap, no ramp");
-    let out = jobs[1].fade.expect("the outgoing clip fades out");
+    let out = jobs[1].fade.clone().expect("the outgoing clip fades out");
     assert!((out.tail_s - 0.5).abs() < 1e-9);
     assert_eq!(out.head_s, 0.0, "its own head butts the first clip");
-    let into = jobs[2].fade.expect("the incoming clip fades in");
+    let into = jobs[2].fade.clone().expect("the incoming clip fades in");
     assert!((into.head_s - 0.5).abs() < 1e-9);
     assert_eq!(into.tail_s, 0.0);
     for n in 0..=5 {
@@ -218,7 +218,7 @@ fn a_composition_clip_sounds_over_its_span_through_its_fade_and_gain() {
     push_layer(&mut doc, inner, LayerKind::Footage { item: song });
     let outer = push_comp(&mut doc, "cut", 32, 32);
     let mut clip = Clip::new(ClipSource::Comp(inner), r(1, 1), r(3, 1), r(3, 1), r(2, 1));
-    clip.gain_db = -6.0;
+    clip.gain_db = lumit_core::anim::Property::fixed(-6.0);
     clip.fade_in = Fade {
         seconds: r(1, 2),
         shape: FadeShape::Linear,

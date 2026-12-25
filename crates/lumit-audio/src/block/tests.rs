@@ -59,6 +59,7 @@ fn the_buffer_mix_is_the_frame_mix_over_gaps_overlaps_and_a_seek() {
             stride: 16,
             phase: 0,
             points,
+            exact: Vec::new(),
         }))
     };
     let (a, b) = (wave(300, 0.05), wave(300, 0.11));

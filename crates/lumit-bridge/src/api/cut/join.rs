@@ -21,7 +21,7 @@ fn joined(a: &Clip, b: &Clip) -> Option<Clip> {
         a.fade_out == Fade::default() && b.fade_in == Fade::default() && b.transition.is_none();
     let alike = a.interpolation == b.interpolation
         && a.fx == b.fx
-        && near(a.gain_db, b.gain_db)
+        && same_gain(a, b)
         && near(a.opacity, b.opacity)
         && a.audio_streams == b.audio_streams
         && a.audible == b.audible
@@ -58,6 +58,14 @@ fn joined(a: &Clip, b: &Clip) -> Option<Clip> {
     joined.fade_out = b.fade_out;
     joined.edges[1] = b.edges[1].clone();
     Some(joined)
+}
+
+#[frb(ignore)]
+fn same_gain(a: &Clip, b: &Clip) -> bool {
+    if !a.gain_keyed() && !b.gain_keyed() {
+        return (a.gain_level() - b.gain_level()).abs() < 1e-9;
+    }
+    a.gain_db == lumit_core::sequence::clip_gain::shifted(&b.gain_db, a.place_duration)
 }
 
 impl Edit<'_> {

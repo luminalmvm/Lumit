@@ -45,6 +45,7 @@ impl Encoder {
                 AudioCodec::Aac => "aac",
                 AudioCodec::PcmS16 => "pcm_s16le",
                 AudioCodec::PcmS24 => "pcm_s24le",
+                AudioCodec::PcmF32 => "pcm_f32le",
                 AudioCodec::Opus => "libopus",
             },
             (None, None) => "",

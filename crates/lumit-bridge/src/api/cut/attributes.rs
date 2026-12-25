@@ -28,7 +28,7 @@ fn given(from: &Clip, to: &Clip) -> Option<Clip> {
         applied.placement = Some(p);
     }
     applied.fx = from.fx;
-    applied.gain_db = from.gain_db;
+    applied.gain_db = from.gain_db.clone();
     applied.opacity = from.opacity;
     applied.blend = from.blend;
     applied.fade_in = fade(from.fade_in);

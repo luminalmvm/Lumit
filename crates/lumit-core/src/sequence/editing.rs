@@ -385,6 +385,7 @@ impl Clip {
     }
 
     pub fn shift_keys(&mut self, delta: Rational) {
+        self.gain_db = super::clip_gain::shifted(&self.gain_db, delta);
         self.shift_geometry(delta);
         crate::preset::shift_keys(&mut self.effects, delta);
         if let Some(graph) = &mut self.graph {

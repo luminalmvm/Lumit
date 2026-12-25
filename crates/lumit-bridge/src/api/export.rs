@@ -66,11 +66,11 @@ pub struct BridgeExportSpec {
     /// it writes the file Lumit has always written.
     #[frb(default = 0)]
     pub audio_rate: u32,
-    /// Bits a sound sample: 16 or 24. Anything below 24 reads as
+    /// Bits a sound sample: 16, 24, or 32 for float. Anything below 24 reads as
     /// sixteen, which is what an unset field has always meant. A format whose
     /// sound cannot carry the choice (AAC stores coefficients, not samples) is
     /// refused rather than handed the identical file either way —
-    /// [`BridgeFormatCaps::audio_24_bit`] is the row that says which.
+    /// [`BridgeFormatCaps::audio_depths`] is the row that says which.
     #[frb(default = 0)]
     pub audio_depth: u32,
     /// Channels in the written sound: `1` folds the composition's stereo mix
@@ -301,17 +301,11 @@ pub struct BridgeFormatCaps {
     /// An audio bitrate applies — AAC has one, uncompressed PCM is exactly
     /// what it is.
     pub audio_bit_rate: bool,
-    /// This format's sound can be written twenty-four bits a sample as well as
-    /// sixteen — true for uncompressed PCM, false for AAC and for
+    /// The sample widths this format's sound can be written at, as the
+    /// numbers `BridgeExportSpec::audio_depth` carries: 16 and 24 for PCM
+    /// beside a picture, 32 too for a WAV, only 16 for AAC, and empty for
     /// every format with no sound at all.
-    ///
-    /// A flag rather than a list, because the engine's list is
-    /// `AudioDepth::ALL` and has exactly two members. ponytail: if a third
-    /// sample width ever exists this becomes a `Vec<u32>` mirroring `depths`;
-    /// `the_caps_row_says_what_the_engine_says` fails the moment it would need
-    /// to.
-    #[frb(default = false)]
-    pub audio_24_bit: bool,
+    pub audio_depths: Vec<u32>,
     /// The container holds metadata.
     pub metadata: bool,
     /// The colour spaces this format's container can **state**, by the stable

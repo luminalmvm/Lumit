@@ -59,7 +59,7 @@ composites over it.
 | **Layer group** | A Timeline header that holds layers and other groups. **Mode** sets how effects and styles apply, and **Retime** sets the time its layers read |
 | **Audio layer** | An audio item, or footage's audio |
 | **Bus layer** | Sound routed to it from other layers, through its own effects and Volume. A layer's **output** goes to the master or a bus, and a **send** copies its sound to a bus, before or after its Volume. A bus can feed another bus, and passes sound for the whole composition |
-| **Gain** | A layer's or clip's level before its effects and Volume, set by hand or by Normalise. Volume is the fader |
+| **Gain** | A layer's level before its effects and Volume, set by hand or by Normalise. A clip's gain comes after the clip's own effects, with its fades, and can be keyed. Volume is the fader |
 | **Lower behind** | A layer's level drops while another layer or a bus is sounding |
 | **Solo safe** | A layer that keeps sounding while another is soloed |
 | **Automation mode** | How a fader writes its keys while the comp plays: Read, Touch, Latch, Write or Trim |

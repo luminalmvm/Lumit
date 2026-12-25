@@ -234,7 +234,7 @@ impl<'a> Edit<'a> {
             let beside = |other: &&Clip| picture.same_stretch(other);
             let mut places: Vec<u32> = Vec::new();
             let mut effects = Vec::new();
-            let mut gain: Option<f64> = None;
+            let mut gain: Option<lumit_core::anim::Property> = None;
             let mut gone: Vec<Uuid> = Vec::new();
             for row in self.rows.iter().filter(|row| row.audio_only && !row.locked) {
                 for other in row.clips.iter().filter(beside) {
@@ -243,7 +243,7 @@ impl<'a> Edit<'a> {
                     }
                     places.extend_from_slice(other.audio_streams.places());
                     effects.extend(other.effects.iter().cloned());
-                    gain.get_or_insert(other.gain_db);
+                    gain.get_or_insert_with(|| other.gain_db.clone());
                     gone.push(other.id);
                 }
             }
@@ -258,7 +258,7 @@ impl<'a> Edit<'a> {
             kept.audible = true;
             kept.audio_streams = AudioStreams::of(&places);
             kept.effects.extend(effects);
-            kept.gain_db = gain.unwrap_or_default();
+            kept.gain_db = gain.unwrap_or_else(lumit_core::anim::Property::zero);
             for row in &mut self.rows {
                 let before = row.clips.len();
                 row.clips.retain(|c| !gone.contains(&c.id));

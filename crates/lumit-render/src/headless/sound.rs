@@ -476,10 +476,13 @@ impl AudioJobsBuilder {
                     stored(clip.fade_out.seconds)
                 },
                 tail_shape: clip.fade_out.shape,
-                gain_db: clip.gain_db,
+                gain: clip.gain_db.clone(),
             };
-
-            let fade = (fade.is_active() || clip.gain_db != 0.0).then_some(fade);
+            // Kept for a gain with no ramp on it too. `volume_bake` reads
+            // a fade that does nothing as the constant it is, and
+            // `jobs_signature` hashes the whole of it, so neither needed a
+            // line changing for the gain.
+            let fade = (fade.is_active() || clip.gain_level() != 0.0).then_some(fade);
 
             let Some((item, sound)) = file else {
                 let lumit_core::sequence::ClipSource::Comp(nested_id) = clip.source else {

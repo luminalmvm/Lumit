@@ -634,11 +634,11 @@ class BridgeExportSpec {
   /// it writes the file Lumit has always written.
   final int audioRate;
 
-  /// Bits a sound sample: 16 or 24. Anything below 24 reads as
+  /// Bits a sound sample: 16, 24, or 32 for float. Anything below 24 reads as
   /// sixteen, which is what an unset field has always meant. A format whose
   /// sound cannot carry the choice (AAC stores coefficients, not samples) is
   /// refused rather than handed the identical file either way —
-  /// [`BridgeFormatCaps::audio_24_bit`] is the row that says which.
+  /// [`BridgeFormatCaps::audio_depths`] is the row that says which.
   final int audioDepth;
 
   /// Channels in the written sound: `1` folds the composition's stereo mix
@@ -966,16 +966,11 @@ class BridgeFormatCaps {
   /// what it is.
   final bool audioBitRate;
 
-  /// This format's sound can be written twenty-four bits a sample as well as
-  /// sixteen — true for uncompressed PCM, false for AAC and for
+  /// The sample widths this format's sound can be written at, as the
+  /// numbers `BridgeExportSpec::audio_depth` carries: 16 and 24 for PCM
+  /// beside a picture, 32 too for a WAV, only 16 for AAC, and empty for
   /// every format with no sound at all.
-  ///
-  /// A flag rather than a list, because the engine's list is
-  /// `AudioDepth::ALL` and has exactly two members. ponytail: if a third
-  /// sample width ever exists this becomes a `Vec<u32>` mirroring `depths`;
-  /// `the_caps_row_says_what_the_engine_says` fails the moment it would need
-  /// to.
-  final bool audio24Bit;
+  final Uint32List audioDepths;
 
   /// The container holds metadata.
   final bool metadata;
@@ -1007,7 +1002,7 @@ class BridgeFormatCaps {
     required this.depths,
     required this.bitRate,
     required this.audioBitRate,
-    this.audio24Bit = false,
+    required this.audioDepths,
     required this.metadata,
     this.colourSpaces = const [],
     this.maxFps = 0,
@@ -1027,7 +1022,7 @@ class BridgeFormatCaps {
       depths.hashCode ^
       bitRate.hashCode ^
       audioBitRate.hashCode ^
-      audio24Bit.hashCode ^
+      audioDepths.hashCode ^
       metadata.hashCode ^
       colourSpaces.hashCode ^
       maxFps.hashCode ^
@@ -1046,7 +1041,7 @@ class BridgeFormatCaps {
           depths == other.depths &&
           bitRate == other.bitRate &&
           audioBitRate == other.audioBitRate &&
-          audio24Bit == other.audio24Bit &&
+          audioDepths == other.audioDepths &&
           metadata == other.metadata &&
           colourSpaces == other.colourSpaces &&
           maxFps == other.maxFps &&

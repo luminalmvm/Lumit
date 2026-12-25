@@ -18,6 +18,7 @@ pub mod blender;
 pub mod cache;
 pub mod captions;
 pub mod clip_edits;
+pub mod clip_gain;
 pub mod clip_group;
 pub mod colour;
 pub mod colour_expression;

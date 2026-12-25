@@ -631,6 +631,7 @@ fn fader_of(
             stride,
             phase: 0,
             points,
+            exact: Vec::new(),
         })),
         live: None,
     };

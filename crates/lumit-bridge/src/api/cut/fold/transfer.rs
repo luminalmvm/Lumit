@@ -14,7 +14,7 @@ fn transparent_placement(wrapper: &Clip) -> bool {
         && wrapper.inputs.is_none()
         && wrapper.transition.is_none()
         && wrapper.opacity == 1.0
-        && wrapper.gain_db == 0.0
+        && !wrapper.gain_keyed() && wrapper.gain_level() == 0.0
         && wrapper.blend.is_none()
         && !wrapper.linked_by_user
         && wrapper.group.is_none()

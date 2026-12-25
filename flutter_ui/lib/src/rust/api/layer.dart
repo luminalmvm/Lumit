@@ -490,6 +490,7 @@ class BridgeClip {
 
   /// and drags (docs/impl/audio-timeline.md §2). Zero is unity.
   final double gainDb;
+  final BridgeScalar gain;
 
   /// What the clip plays, by name - the footage item's or the nested comp's.
   /// Carried so the clip's header strip draws with no bridge call; empty
@@ -583,6 +584,7 @@ class BridgeClip {
     required this.effects,
     required this.fx,
     required this.gainDb,
+    required this.gain,
     required this.sourceName,
     required this.opacity,
     required this.takes,
@@ -632,6 +634,7 @@ class BridgeClip {
       effects.hashCode ^
       fx.hashCode ^
       gainDb.hashCode ^
+      gain.hashCode ^
       sourceName.hashCode ^
       opacity.hashCode ^
       takes.hashCode ^
@@ -683,6 +686,7 @@ class BridgeClip {
           effects == other.effects &&
           fx == other.fx &&
           gainDb == other.gainDb &&
+          gain == other.gain &&
           sourceName == other.sourceName &&
           opacity == other.opacity &&
           takes == other.takes &&
@@ -5039,15 +5043,14 @@ class LayerReference {
       .instance.api
       .crateApiLayerLayerReferenceSetClipFx(that: this, clip: clip, on_: on_);
 
-  /// Set one clip's own level in dB - what the gain line across the box
-  /// writes when it is let go (docs/impl/audio-timeline.md §2).
-  ///
-  /// It is heard where the fades are, so the ramps rise to it. At or under
-  /// the fader's own knee the clip is silent, and it is not clamped above:
-  /// a clip may be pushed past unity exactly as a row may.
   void setClipGain({required UuidValue clip, required double db}) => BridgeLib
       .instance.api
       .crateApiLayerLayerReferenceSetClipGain(that: this, clip: clip, db: db);
+
+  void setClipGainKeys(
+          {required UuidValue clip, required BridgeScalar value}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceSetClipGainKeys(
+          that: this, clip: clip, value: value);
 
   /// Put one clip in `group`, or take it out of any with `None`.
   void setClipGroup({required UuidValue clip, UuidValue? group}) =>

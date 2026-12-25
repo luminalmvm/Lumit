@@ -157,7 +157,7 @@ limit*, *Needs alpha*, *Audio off*, *No picture*, *No sound* or *No metadata*.
 | **TIFF image sequence** | Yes | No | Yes | 8 or 16 bit | No | None stated | No |
 | **OpenEXR image sequence** | Yes | No | Yes | 16 or 32 bit float | No | None stated | No |
 | **M4A (AAC)** | No | Yes | No | 16 bit | Yes | None | Yes |
-| **WAV (uncompressed)** | No | Yes | No | 16 or 24 bit | No | None | Yes |
+| **WAV (uncompressed)** | No | Yes | No | 16 bit, 24 bit or 32 bit float | No | None | Yes |
 
 HEVC is tagged `hvc1`, so Apple's players open it.
 
@@ -285,8 +285,8 @@ timecode, counted from the composition's [**Start timecode**](/use/compositions/
 ### Audio
 
 **Sound** is *Auto*, which writes the composition's sound, or *Off*. Beside it on the row
-are the sample rate (44.1, 48 or 96 kHz), the sample width (16 bit, or 24 bit where the
-sound is uncompressed), **Stereo** or **Mono**, which folds the mix down, and the bit rate
+are the sample rate (44.1, 48 or 96 kHz), the sample width (16 bit, 24 bit for PCM or
+**32 bit float** for WAV alone), **Stereo** or **Mono** (folded down), and the bit rate
 of AAC sound (128, 192, 256 or 320 kb/s). They start at 48 kHz, 16 bit, stereo and
 320 kb/s.
 
@@ -297,7 +297,8 @@ The sound written is the composition's mix after the
 −0.3 dBFS, or at the true peak of the composition's
 [loudness target](/use/mixing/#loudness) or of the export's
 [**Loudness**](#loudness-and-stems). A video of a composition with no sound in it is
-written with no sound stream.
+written with no sound stream. PCM sound in a WAV or beside a picture lasts exactly the
+length of the export range.
 
 ### Metadata
 
@@ -309,7 +310,7 @@ off. A field with no name or no value is not written.
 
 **Audio only** on the **Format** row writes sound and no picture: the composition's finished
 mix as an M4A or a WAV. The Audio section sets the sample rate (44.1, 48 or 96 kHz), the
-width (16 bit, or 24 for the uncompressed forms) and the layout (stereo, or folded down
+width (16 bit, 24 bit or **32 bit float** for WAV) and the layout (stereo, or folded down
 to mono). An AAC bit rate is 128, 192, 256 or 320 kb/s. A composition with no sound in it
 is written as silence, for the length of the span.
 

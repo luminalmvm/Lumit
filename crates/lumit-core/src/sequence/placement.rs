@@ -116,7 +116,7 @@ impl Clip {
             inputs: None,
             grade_versions: None,
             fx: true,
-            gain_db: 0.0,
+            gain_db: super::clip_gain::unity(),
             link: None,
             linked_by_user: false,
             audio_streams: crate::model::AudioStreams::default(),

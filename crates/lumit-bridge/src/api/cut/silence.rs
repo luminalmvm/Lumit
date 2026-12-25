@@ -120,7 +120,7 @@ impl SilenceScan {
         {
             return Err(BridgeError::MediaPathUnresolved);
         }
-        let gain = 10f32.powf(source.clip.gain_db as f32 / 20.);
+        let origin = source.clip.place_start.to_f64();
         let window = &mut self.windows;
         if window
             .last()
@@ -135,7 +135,9 @@ impl SilenceScan {
         let offset = (start - w.start) as usize;
         w.levels.resize(w.levels.len().max(offset + n), 0.);
         for channel in peaks.values.chunks_exact(3 * n) {
-            for (dest, triple) in w.levels[offset..].iter_mut().zip(channel.chunks_exact(3)) {
+            for (i, (dest, triple)) in w.levels[offset..].iter_mut().zip(channel.chunks_exact(3)).enumerate() {
+                let local = seconds(start + i as i64)? - origin;
+                let gain = 10f32.powf(source.clip.gain_db.value_at(local) as f32 / 20.);
                 *dest = dest.max(triple[0].abs().max(triple[1].abs()) * gain);
             }
         }

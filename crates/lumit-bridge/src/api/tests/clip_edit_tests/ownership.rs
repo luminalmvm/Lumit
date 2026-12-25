@@ -823,7 +823,7 @@ fn replacing_a_ramped_voice_keeps_the_automation_and_uses_the_full_source_range(
     let span = added[0].source_bounds().ok_or("no take bounds")?;
     assert_eq!(span.0, lumit_core::time::Rational::ZERO);
     assert_eq!(added[0].id, clip);
-    assert_eq!(added[0].gain_db, -9.0);
+    assert_eq!(added[0].gain_level(), -9.0);
     assert_eq!(host.cut_delete_take(clip, 0)?, BridgeCutResult::Done);
     assert_eq!(row_clips(&sound), expected);
     project.close()?;

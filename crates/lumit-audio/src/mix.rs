@@ -92,6 +92,13 @@ pub struct GainEnvelope {
     /// `[left, right]` gains at control points 0, stride, 2×stride, …;
     /// never empty.
     pub points: Vec<[f32; 2]>,
+    pub exact: Vec<ExactRun>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExactRun {
+    pub from: usize,
+    pub gains: Vec<[f32; 2]>,
 }
 
 impl GainEnvelope {
@@ -99,8 +106,13 @@ impl GainEnvelope {
     /// at the ends).
     #[must_use]
     pub fn gain_at(&self, idx: usize) -> [f32; 2] {
-        let stride = self.stride.max(1) as usize;
         let idx = idx.saturating_add(self.phase as usize);
+        for run in &self.exact {
+            if let Some(g) = idx.checked_sub(run.from).and_then(|at| run.gains.get(at)) {
+                return *g;
+            }
+        }
+        let stride = self.stride.max(1) as usize;
         let p = idx / stride;
         let Some(&a) = self.points.get(p) else {
             return self.points.last().copied().unwrap_or([1.0, 1.0]);
