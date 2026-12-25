@@ -90,6 +90,7 @@ section below, and when the release note is written the lines move into it.
 - An audio Gate starts shut, so a clip that opens loud takes the **Attack** to come in. Tremolo, Chorus and other wobbling effects count from the start of the composition, so they can sound different in a nested one.
 - A layer or effect with a blend mode such as Multiply, Overlay or Soft light shows as itself where there is nothing below it, where it came out black or darker. This can change nested compositions with a see-through background. For the old look, put a black Solid layer at the bottom of the nested composition, which fills its see-through parts too.
 - Time offset, Posterize time and Accumulation motion blur now work in a node graph, and Echo, Motion blur and Datamosh see the frames before and after there. They did nothing or saw only the current frame, so graphs that hold them will look different.
+- The dashes, a Trim or a taper on a combined outline start by the first path's own start, where they could start at another corner as the preview size or the layer's size changed. Existing dashes can move along the outline.
 - An outline whose **Dash** is 0 with a **Gap** set draws a row of dots, or squares when its ends are square, where it drew nothing. Dotted outlines in imported SVG and Lottie files show too.
 - Normal maps are lit the right way up on 3D text, solid shapes and 3D models whose files carry no tangents, where bumps looked like dents. If you flipped a map to make up for that, flip it back.
 - Colorama keeps red and blue the right way round when it changes only the hue, lightness or saturation, where it swapped them.
@@ -149,3 +150,6 @@ section below, and when the release note is written the lines move into it.
 - Motion blur and Datamosh hold steady on slowed video, and on video with fewer frames a second than the composition, where they came and went from frame to frame. Such clips can look more blurred than before.
 - Motion blur covers the last frame before a cut, which came out sharp or smeared towards the next shot.
 - Timewarp, Time loop, Posterize time and Echo on a clip in Cut read that clip alone, where a later clip on a track could show the one before it. Timewarp and Time loop count from the start of their clip, and cutting it in two changes neither half.
+- A puppet bent past its own layer shows the whole bend, where it was cut off in a straight line. A bent Solid has clean edges, where they were blurred steps.
+- Tile with its centre or output size between whole pixels keeps the picture sharp and where it was, where it moved by half a pixel.
+- Film with a slide stock and Colour off shows its grain over the picture, where the picture was lost in coloured noise.

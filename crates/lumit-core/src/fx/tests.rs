@@ -9689,6 +9689,9 @@ fn tile_grows_the_raster_only_above_a_hundred_per_cent() {
         (8192, 8192),
         "the growth stops at the largest picture"
     );
+    let mut off = of(1.0, 1.0, 100.0);
+    off.centre = [16.5, 12.25];
+    assert_eq!(cpu::tile_raster(w, h, &off), (w + 2, h));
 
     let img: Vec<f32> = (0..(w * h * 4))
         .map(|i| {
