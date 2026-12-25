@@ -180,6 +180,16 @@ impl CardWipe {
             randomness: (self.randomness / 100.0).clamp(0.0, 1.0),
             seed: self.seed,
             mix: (self.mix / 100.0).clamp(0.0, 1.0),
+            region: [0; 4],
+        }
+    }
+
+    #[must_use]
+    pub fn packed_in(p: Params<'_>, w: u32, h: u32) -> cpu::CardWipeParams {
+        let region = super::vignette::frame_in(p, w, h);
+        cpu::CardWipeParams {
+            region: region.map(|v| v.round() as i32),
+            ..Self::read(p).packed(region[2], region[3])
         }
     }
 }
@@ -192,6 +202,6 @@ impl EffectDef for CardWipeDef {
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
-        cpu::card_wipe(rgba, w, h, &CardWipe::read(p).packed(w as f32, h as f32));
+        cpu::card_wipe(rgba, w, h, &CardWipe::packed_in(p, w, h));
     }
 }

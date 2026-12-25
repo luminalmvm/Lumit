@@ -2919,7 +2919,7 @@ impl GpuEffect for LinearWipe {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex {
-        let l = effects::linear_wipe::LinearWipe::read(p).packed();
+        let l = effects::linear_wipe::LinearWipe::packed_in(p);
         fx.linear_wipe(
             ctx,
             tex,
@@ -2931,6 +2931,7 @@ impl GpuEffect for LinearWipe {
                 completion: l.completion,
                 band: l.band,
                 mix: l.mix,
+                region: l.region,
             },
         )
     }
@@ -3054,7 +3055,7 @@ impl GpuEffect for CardWipe {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex {
-        let c = effects::card_wipe::CardWipe::read(p).packed(w as f32, h as f32);
+        let c = effects::card_wipe::CardWipe::packed_in(p, w, h);
         fx.card_wipe(
             ctx,
             tex,
@@ -3074,6 +3075,7 @@ impl GpuEffect for CardWipe {
                 randomness: c.randomness,
                 seed: c.seed,
                 mix: c.mix,
+                region: c.region,
             },
         )
     }

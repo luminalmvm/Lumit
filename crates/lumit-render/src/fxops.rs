@@ -726,7 +726,8 @@ pub fn run_ops(
     // How many texels the ops so far have spread or grown the picture by on
     // the left and top, and its size counting that. A later op's places are
     // moved this far in to stay on the picture where they were.
-    let (inset, lean) = (ops.laid().inset, ops.laid().lean());
+    let laid = ops.laid();
+    let (inset, lean) = (laid.inset, laid.lean());
     let (mut moved, mut tiled) = ([0, 1].map(|k| moved_by[k] + inset[k]), [0, 0]);
     let (mut spread_w, mut spread_h) = (w, h);
     // The name of each op's output: the input's name, the raster, the flare
@@ -1075,7 +1076,7 @@ pub fn run_ops(
                 spread_h,
                 moved,
                 tiled,
-                lean,
+                laid,
             );
             let slid = places_moved(resolved.def, resolved.params, moved);
             let [gw, gh] = resolved.def.grows(
@@ -1123,10 +1124,10 @@ pub fn run_ops(
         let [across, down] = match most.filter(|_| i + 1 == ops.len()) {
             Some([0, 0]) => [0, 0],
             Some(most) => {
-                let room = spread_room(resolved.def, resolved.params, w, h, moved, tiled, lean);
+                let room = spread_room(resolved.def, resolved.params, w, h, moved, tiled, laid);
                 [0, 1].map(|k| room[k].min((most[k] + inset[k]).saturating_sub(moved[k])))
             }
-            None => spread_room(resolved.def, resolved.params, w, h, moved, tiled, lean),
+            None => spread_room(resolved.def, resolved.params, w, h, moved, tiled, laid),
         };
         if [across, down] != [0, 0] {
             w += across * 2;
@@ -1183,7 +1184,7 @@ pub fn run_ops(
         let placed_in = by != [0, 0] || lean != [0, 0];
         let moved_places = (placed_in && slides(resolved.def, flat)).then(|| {
             let mut entries = places_moved(resolved.def, resolved.params, by);
-            let frame = frame_of(resolved.def.schema(), by, tiled, (w, h), lean);
+            let frame = frame_of(resolved.def.schema(), by, tiled, (w, h), laid);
             framed_in(&mut entries, frame);
             entries
         });

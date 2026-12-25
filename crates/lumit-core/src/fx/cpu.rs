@@ -7015,6 +7015,7 @@ pub struct LinearWipeParams {
     pub band: f32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
+    pub region: [f32; 4],
 }
 
 /// The kept fraction of one pixel under a Linear wipe — the expression both
@@ -7038,10 +7039,15 @@ pub fn linear_wipe_keep(
     completion: f32,
     p: &LinearWipeParams,
 ) -> f32 {
-    let d = (px - w * 0.5) * p.normal[0] + (py - h * 0.5) * p.normal[1];
+    let [x, y, w, h] = if p.region[2] > 0.0 {
+        p.region
+    } else {
+        [0.0, 0.0, w, h]
+    };
+    let d = (px - (x + w * 0.5)) * p.normal[0] + (py - (y + h * 0.5)) * p.normal[1];
     let extent = 0.5 * ((w * p.normal[0]).abs() + (h * p.normal[1]).abs());
     let edge = -(extent + p.band * 0.5) + completion * (2.0 * extent + p.band);
-    ((d - edge) / p.band + 0.5).clamp(0.0, 1.0)
+    ((d.clamp(-extent, extent) - edge) / p.band + 0.5).clamp(0.0, 1.0)
 }
 
 /// Linear wipe (docs/08 §3.46) — the CPU reference and §1.6 oracle. The picture
@@ -7338,6 +7344,7 @@ pub struct CardWipeParams {
     pub seed: u32,
     /// 0..1, blended against the unprocessed input.
     pub mix: f32,
+    pub region: [i32; 4],
 }
 
 /// The pixel range of the card `x` falls in, out of `n` across a `len`-pixel
@@ -7351,8 +7358,9 @@ pub struct CardWipeParams {
 /// of a card would fall outside the card it was assigned to.
 #[must_use]
 pub fn card_span(x: i32, len: i32, n: i32) -> (i32, i32) {
-    let i = (x * n) / len;
-    ((i * len + n - 1) / n, ((i + 1) * len + n - 1) / n)
+    let i = (x * n).div_euclid(len);
+    let lo = |i: i32| (i * len + n - 1).div_euclid(n);
+    (lo(i), lo(i + 1))
 }
 
 /// How far the card at `(i, j)` has turned, 0 (not started) to 1 (gone) —
@@ -7370,7 +7378,7 @@ pub fn card_wipe_progress(i: i32, j: i32, completion: f32, p: &CardWipeParams) -
     } else {
         (j as f32 + 0.5) / p.grid[1] as f32
     };
-    let base = p.order_bias + p.order_scale * along;
+    let base = p.order_bias + p.order_scale * along.clamp(0.0, 1.0);
     let shuffled = base + (super::noise::hash01(p.seed, 0, i, j, 0) - base) * p.randomness;
     ((completion - shuffled * p.one_minus_width) * p.inv_width).clamp(0.0, 1.0)
 }
@@ -7406,12 +7414,19 @@ pub fn card_wipe_matted(rgba: &mut [f32], w: u32, h: u32, p: &CardWipeParams, ma
     let rows = p.grid[1].clamp(1, 256);
     let d_view = CARD_VIEW_DISTANCE;
     let src = rgba.to_vec();
+    let [left, top, across, down] = if p.region[2] > 0 {
+        p.region
+    } else {
+        [0, 0, wi, hi]
+    };
     for y in 0..hi {
-        let (y0, y1) = card_span(y, hi, rows);
-        let j = (y * rows) / hi;
+        let (y0, y1) = card_span(y - top, down, rows);
+        let (y0, y1) = (y0 + top, y1 + top);
+        let j = ((y - top) * rows).div_euclid(down);
         for x in 0..wi {
-            let (x0, x1) = card_span(x, wi, cols);
-            let i = (x * cols) / wi;
+            let (x0, x1) = card_span(x - left, across, cols);
+            let (x0, x1) = (x0 + left, x1 + left);
+            let i = ((x - left) * cols).div_euclid(across);
             let o = ((y as i64 * i64::from(wi) + i64::from(x)) * 4) as usize;
             let completion = matte_toward(p.completion, 0.0, matte_strength(matte, o));
             let t = card_wipe_progress(i, j, completion, p);

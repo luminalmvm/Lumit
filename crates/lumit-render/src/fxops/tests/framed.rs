@@ -147,6 +147,17 @@ fn an_effect_after_a_blur_measures_the_layer() {
             "clone_deformer",
             [("position_x", 40.0), ("position_y", 60.0)],
         ),
+        ("noise", [("amount", 40.0), ("mix", 100.0)]),
+        ("add_grain", [("size", 3.0), ("mix", 100.0)]),
+        ("block_glitch", [("block_size", 6.0), ("amount", 20.0)]),
+        ("camera_sensor", [("noise", 200.0), ("mix", 100.0)]),
+        ("pixel_sort", [("max_span", 7.0), ("mix", 100.0)]),
+        ("film", [("dust", 100.0), ("mix", 100.0)]),
+        ("tv_signal", [("amount", 100.0), ("mix", 100.0)]),
+        ("gradient", [("scatter", 100.0), ("mix", 100.0)]),
+        ("shake", [("crop_left", 25.0), ("mix", 100.0)]),
+        ("linear_wipe", [("completion", 40.0), ("angle", 60.0)]),
+        ("card_wipe", [("completion", 50.0), ("randomness", 40.0)]),
     ] {
         let more: &[(&str, f64)] = match name {
             "jolt" => &[("edge", 0.0), ("blur_amount", 0.0)],
@@ -162,7 +173,9 @@ fn an_effect_after_a_blur_measures_the_layer() {
             true => [40, 16, 40, 16],
             false => [24, 10, 40, 16],
         };
-        let after = [draw(&inst, ROOM, None), on(&inst, 0, None, sides)];
+        let sweeps = matches!(name, "linear_wipe" | "card_wipe");
+        let spread = (!sweeps).then(|| draw(&inst, ROOM, None));
+        let after = spread.into_iter().chain([on(&inst, 0, None, sides)]);
         let border = match name {
             "lens_dirt" => 4,
             "dof_pro" | "lens_scatter" => 16,

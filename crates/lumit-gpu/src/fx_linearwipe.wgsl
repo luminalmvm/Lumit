@@ -16,6 +16,7 @@ struct Params {
     band: f32,                 // the feather's width in raster px, floored above zero
     mix_amt: f32,              // 0..1, blended against the unprocessed input
     matte_on: f32,       // 1 = the matte scales Completion per pixel
+    region: vec4<f32>,
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -54,11 +55,15 @@ fn linear_wipe(@builtin(global_invocation_id) gid: vec3<u32>) {
     let py = f32(xy.y) + 0.5;
     // Measured from the raster's own middle, so the sweep covers a layer of
     // any size.
-    let d = (px - f32(size.x) * 0.5) * p.normal.x
-          + (py - f32(size.y) * 0.5) * p.normal.y;
+    var region = vec4<f32>(0.0, 0.0, vec2<f32>(size));
+    if (p.region.z > 0.0) {
+        region = p.region;
+    }
+    let d = (px - (region.x + region.z * 0.5)) * p.normal.x
+          + (py - (region.y + region.w * 0.5)) * p.normal.y;
     // Half the frame's reach along the sweep direction.
-    let extent = 0.5 * (abs(f32(size.x) * p.normal.x)
-                      + abs(f32(size.y) * p.normal.y));
+    let extent = 0.5 * (abs(region.z * p.normal.x)
+                      + abs(region.w * p.normal.y));
     // The matte pulls Completion toward 0 per pixel, before the edge is
     // placed: a gradient wipe, which a strength dissolve cannot make.
     var completion = p.completion;
@@ -68,7 +73,7 @@ fn linear_wipe(@builtin(global_invocation_id) gid: vec3<u32>) {
     // The edge travels half a feather PAST each end, so Completion 0 keeps the
     // whole frame exactly and 100 removes it exactly.
     let edge = -(extent + p.band * 0.5) + completion * (2.0 * extent + p.band);
-    let keep = clamp((d - edge) / p.band + 0.5, 0.0, 1.0);
+    let keep = clamp((clamp(d, -extent, extent) - edge) / p.band + 0.5, 0.0, 1.0);
     // `1 − mix·(1 − keep)`, not `(1−mix) + keep·mix`: the second form rounds
     // twice and a fully kept pixel would stop scaling by exactly 1 below full
     // Mix.

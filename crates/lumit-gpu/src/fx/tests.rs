@@ -9105,6 +9105,7 @@ fn wgsl_linear_wipe_matches_the_cpu_oracle() {
             completion: p.completion,
             band: p.band,
             mix: p.mix,
+            region: p.region,
         }
     };
 
@@ -9573,6 +9574,7 @@ fn wgsl_card_wipe_matches_the_cpu_oracle() {
             randomness: p.randomness,
             seed: p.seed,
             mix: p.mix,
+            region: p.region,
         }
     };
     let read = |c: CardWipe| {
@@ -15522,6 +15524,7 @@ fn the_matte_scales_the_linear_wipe_completion() {
         completion: p.completion,
         band: p.band,
         mix: p.mix,
+        region: p.region,
     };
     check_matte_claim(
         &ctx,
@@ -15732,6 +15735,7 @@ fn the_matte_scales_the_card_wipe_completion() {
         randomness: p.randomness,
         seed: p.seed,
         mix: p.mix,
+        region: p.region,
     };
     check_matte_claim(
         &ctx,

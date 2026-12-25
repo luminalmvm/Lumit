@@ -1,3 +1,5 @@
+use lumit_core::fx::laid::Laid;
+
 pub(super) fn spread_room(
     def: &dyn lumit_core::fx::registry::EffectDef,
     p: lumit_core::fx::params::Params<'_>,
@@ -5,11 +7,11 @@ pub(super) fn spread_room(
     h: u32,
     moved: [u32; 2],
     tiled: [u32; 2],
-    lean: [i32; 2],
+    laid: Laid,
 ) -> [u32; 2] {
     let mut entries: Vec<_> = p.iter().collect();
-    if moved != [0, 0] || lean != [0, 0] {
-        let [x, y, fw, fh] = frame_of(def.schema(), moved, tiled, (w, h), lean);
+    if moved != [0, 0] || laid.lean() != [0, 0] {
+        let [x, y, fw, fh] = frame_of(def.schema(), moved, tiled, (w, h), laid);
         let frame = [x - moved[0] as f32, y - moved[1] as f32, fw, fh];
         framed_in(&mut entries, frame);
     }
@@ -93,9 +95,11 @@ pub(super) fn frame_of(
     moved: [u32; 2],
     tiled: [u32; 2],
     (w, h): (u32, u32),
-    lean: [i32; 2],
+    laid: Laid,
 ) -> [f32; 4] {
-    let by = if matches!(
+    let by = if matches!(schema.match_name, "linear_wipe" | "card_wipe") {
+        laid.inset
+    } else if matches!(
         schema.match_name,
         "mesh_warp"
             | "cinematic_bars"
@@ -113,7 +117,7 @@ pub(super) fn frame_of(
             moved[1].saturating_sub(tiled[1]),
         ]
     };
-    within(by, (w, h), lean).map(|v| v as f32)
+    within(by, (w, h), laid.lean()).map(|v| v as f32)
 }
 
 pub(super) fn within(by: [u32; 2], (w, h): (u32, u32), lean: [i32; 2]) -> [u32; 4] {
