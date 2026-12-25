@@ -64,6 +64,14 @@ static LATER: Index<std::sync::Weak<crate::draw::Later>> = std::sync::Mutex::new
 
 const HELD_NAMES: usize = 4096;
 
+static LARGE: std::sync::Mutex<Option<Arc<Vec<u8>>>> = std::sync::Mutex::new(None);
+
+pub(crate) fn let_go_of_large() {
+    if let Ok(mut large) = LARGE.lock() {
+        *large = None;
+    }
+}
+
 fn find<T, R>(index: &Index<T>, name: u128, read: impl FnOnce(&T) -> Option<R>) -> Option<R> {
     index.lock().ok()?.as_ref()?.get(&name).and_then(read)
 }
@@ -96,6 +104,11 @@ pub(super) fn lent(name: u128, make: impl FnOnce() -> Arc<Vec<u8>>) -> Arc<Vec<u
 fn made(name: u128, make: impl FnOnce() -> Arc<Vec<u8>>) -> Arc<Vec<u8>> {
     let made = make();
     remember(name, &made);
+    if made.len() > RASTER_BYTES && made.len() as u64 <= PLANNED_BYTES {
+        if let Ok(mut large) = LARGE.lock() {
+            *large = Some(Arc::clone(&made));
+        }
+    }
     made
 }
 
@@ -625,6 +638,32 @@ mod tests {
             }
         }
         assert!(alone > 0, "some pixel is covered by one word only");
+    }
+
+    #[test]
+    fn a_picture_too_large_for_the_shelf_is_drawn_once_a_frame() {
+        let makes = std::cell::Cell::new(0);
+        let ask = |name| {
+            kept(name, || {
+                makes.set(makes.get() + 1);
+                Arc::new(vec![0; RASTER_BYTES + 1])
+            });
+        };
+        let once = (0..20).any(|turn| {
+            makes.set(0);
+            ask(u128::MAX - turn);
+            ask(u128::MAX - turn);
+            makes.get() == 1
+        });
+        assert!(
+            once,
+            "another test's frame may end between two asks, not every time"
+        );
+        let_go_of_large();
+        makes.set(0);
+        ask(u128::MAX);
+        assert_eq!(makes.get(), 1, "let go of when the frame ends");
+        let_go_of_large();
     }
 
     #[test]
