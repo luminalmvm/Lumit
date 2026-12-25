@@ -251,8 +251,48 @@ class _OutlineRowState extends State<OutlineRow> {
   double _dragTravel = 0;
   final DragEscape _dragEscape = DragEscape();
 
-  void _dropLift() =>
-      widget.layerDrag.release(widget.blockHeights, cancelled: true);
+  ScrollPosition? _rowScroll;
+  EdgeDraggingAutoScroller? _edgeScroll;
+  double _scrolledFrom = 0;
+  Offset _pointer = Offset.zero;
+
+  void _liftRow(DragStartDetails d) {
+    _dragTravel = 0;
+    _pointer = d.globalPosition;
+    // Carried at Full; at Minimal and None the rows stay put
+    // and a line marks the drop's place (docs/15 §8.1).
+    widget.layerDrag
+        .lift(index, carries: ThemeScope.of(context).motion.carries);
+    _dragEscape.begin(_dropLift);
+    final rows = Scrollable.maybeOf(context, axis: Axis.vertical);
+    if (rows == null) return;
+    _rowScroll = rows.position..addListener(_carryRow);
+    _scrolledFrom = rows.position.pixels;
+    _edgeScroll = EdgeDraggingAutoScroller(rows,
+        velocityScalar: 50, onScrollViewScrolled: _scrollToPointer);
+  }
+
+  void _carryRow() => widget.layerDrag.carry(widget.blockHeights,
+      _dragTravel + (_rowScroll?.pixels ?? 0) - _scrolledFrom);
+
+  void _scrollToPointer() =>
+      _edgeScroll?.startAutoScrollIfNecessary(Rect.fromCenter(
+          center: _pointer,
+          width: 1,
+          height: ThemeScope.of(context).theme.density.laneRow));
+
+  void _stopScroll() {
+    _edgeScroll?.stopAutoScroll();
+    _edgeScroll = null;
+    _rowScroll?.removeListener(_carryRow);
+    _rowScroll = null;
+    _scrolledFrom = 0;
+  }
+
+  void _dropLift() {
+    _stopScroll();
+    widget.layerDrag.release(widget.blockHeights, cancelled: true);
+  }
 
   /// Put the layer where the drag says, and let the rows go.
   ///
@@ -261,6 +301,7 @@ class _OutlineRowState extends State<OutlineRow> {
   /// wrote an undo step for a stack that had not moved.
   void _commitDrag() {
     if (!_dragEscape.end()) return;
+    _stopScroll();
     // Letting go first: the blocks take their landing from the drag state,
     // and the reorder below rebuilds the rows in the same frame, so the row
     // in hand settles into a stack that is already in its new order.
@@ -332,6 +373,12 @@ class _OutlineRowState extends State<OutlineRow> {
     }
     widget.renameRequest.removeListener(_maybeRename);
     _rename?.dispose();
+    _stopScroll();
+    if (_dragEscape.running) {
+      final drag = widget.layerDrag, heights = widget.blockHeights;
+      WidgetsBinding.instance.addPostFrameCallback(
+          (_) => drag.release(heights, cancelled: true));
+    }
     _dragEscape.dispose();
     super.dispose();
   }
@@ -709,18 +756,13 @@ class _OutlineRowState extends State<OutlineRow> {
               : GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   supportedDevices: dragDevices,
-                  onVerticalDragStart: (_) {
-                    _dragTravel = 0;
-                    // Carried at Full; at Minimal and None the rows stay put
-                    // and a line marks the drop's place (docs/15 §8.1).
-                    widget.layerDrag.lift(index,
-                        carries: ThemeScope.of(context).motion.carries);
-                    _dragEscape.begin(_dropLift);
-                  },
+                  onVerticalDragStart: _liftRow,
                   onVerticalDragUpdate: (d) {
                     if (!_dragEscape.running) return;
                     _dragTravel += d.delta.dy;
-                    widget.layerDrag.carry(widget.blockHeights, _dragTravel);
+                    _pointer = d.globalPosition;
+                    _carryRow();
+                    _scrollToPointer();
                   },
                   onVerticalDragEnd: (_) => _commitDrag(),
                   onVerticalDragCancel: () {

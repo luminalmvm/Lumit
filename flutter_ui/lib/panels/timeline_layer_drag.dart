@@ -206,8 +206,8 @@ class LayerDragState extends ValueNotifier<LayerDrag?> {
   final ValueNotifier<double> carried = ValueNotifier<double>(0);
 
   /// The block drawn over its neighbours: the one in hand, then the one that
-  /// has just landed. An index into the rows on screen, or null before the
-  /// first drag.
+  /// has just landed. An index into the rows on screen, or null when no
+  /// block is in hand or landing.
   final ValueNotifier<int?> raised = ValueNotifier<int?>(null);
 
   /// Where the block in hand is drawn, or null when nothing is lifted.
@@ -295,7 +295,9 @@ class LayerDragState extends ValueNotifier<LayerDrag?> {
   /// Take the band away, for a block that is leaving the tree while it holds
   /// it. Safe to call after the panel has gone.
   void clearBand() {
-    if (!_disposed) band.value = null;
+    if (_disposed) return;
+    band.value = null;
+    if (value == null) raised.value = null;
   }
 
   LayerDrop? get drop => _drop;
@@ -310,7 +312,7 @@ class LayerDragState extends ValueNotifier<LayerDrag?> {
     mark.value = null;
     seams.value = const {};
     carried.value = 0;
-    if (carries) raised.value = index;
+    raised.value = index;
     value = LayerDrag(index, index);
   }
 
@@ -332,10 +334,11 @@ class LayerDragState extends ValueNotifier<LayerDrag?> {
   /// or null when there was none. A [cancelled] drag goes back where it began.
   LayerDrag? release(List<double> heights, {bool cancelled = false}) {
     final drag = value;
-    if (drag == null) return null;
+    if (drag == null || _disposed) return null;
     final landed = cancelled ? LayerDrag(drag.from, drag.from) : drag;
     if (!_carries) {
       mark.value = null;
+      raised.value = null;
       value = null;
       return landed;
     }
@@ -610,7 +613,7 @@ class _LayerDragSlideState extends State<LayerDragSlide>
     if (lift <= 0) {
       if (_bandIsMine) {
         _bandIsMine = false;
-        widget.drag.band.value = null;
+        widget.drag.clearBand();
       }
       return;
     }
@@ -644,6 +647,9 @@ class _LayerDragSlideState extends State<LayerDragSlide>
     } else {
       _shift.jump(layerDragShift(widget.heights, drag, widget.index));
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _repaint();
+    });
   }
 
   @override

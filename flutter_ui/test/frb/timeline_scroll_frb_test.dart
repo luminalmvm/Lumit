@@ -187,6 +187,40 @@ void main() {
           reason: 'and dragging up takes it down the stack');
     });
 
+    testWidgets('a layer held at the edge scrolls the stack and lands there',
+        (tester) async {
+      final p = withManyLayers();
+      await mount(tester, p);
+      final first = p.uiState.selectedComp!.getLayers().first.internallayerId;
+      final view = verticalPositions(tester).first;
+      final from =
+          tester.getCenter(find.byKey(ValueKey<String>('tl-name-$first')));
+      final box = tester
+          .stateList<ScrollableState>(find.byType(Scrollable))
+          .firstWhere((s) => s.position == view)
+          .context
+          .findRenderObject()! as RenderBox;
+      final bottom = box.localToGlobal(Offset(0, box.size.height)).dy;
+      final pointer =
+          TestPointer(4, PointerDeviceKind.mouse, null, kPrimaryButton);
+      await tester.sendEventToBinding(pointer.down(from));
+      for (var y = from.dy; y < bottom; y += 10) {
+        await tester.sendEventToBinding(pointer.move(Offset(from.dx, y)));
+        await tester.pump();
+      }
+      for (var i = 0; i < 200 && view.pixels < view.maxScrollExtent; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(view.pixels, view.maxScrollExtent,
+          reason: 'the stack scrolled under the layer');
+      await tester.sendEventToBinding(pointer.up());
+      await tester.pumpAndSettle();
+      final order = [
+        for (final l in p.uiState.selectedComp!.getLayers()) l.internallayerId
+      ];
+      expect(order.indexOf(first), greaterThanOrEqualTo(order.length - 3));
+    });
+
     testWidgets('a reveal key scrolls to what it opens when it is out of view',
         (tester) async {
       final p = withManyLayers();
