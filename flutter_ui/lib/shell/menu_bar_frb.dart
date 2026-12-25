@@ -1166,7 +1166,12 @@ class LumitMenuBarFrb extends StatelessWidget {
         run: () {
           if (!ui.extensionShown(extension.id)) {
             ui.toggleExtension(extension.id);
+            return;
           }
+          final pane = ui.extensions.pane(extension.id);
+          activatePanelTab(ui.split, pane.panel, pane: pane);
+          ui.activePane.value = pane;
+          ui.panelsChanged();
         },
       ));
     }

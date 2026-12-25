@@ -59,6 +59,7 @@ section below, and when the release note is written the lines move into it.
 - Glow set to show only its halo has a see-through background that follows the halo's brightness, so it can blend differently over the layers below.
 - On a Lens flare with Squeeze, the starburst is stretched along the frame's width whichever way it's turned, so it can change shape.
 - Trimming or extending the start of a clip keeps its keys at the same moment in the footage, where they moved with the clip's start.
+- A layer parented to a Shape layer stays where it is while the shape's path or size is keyed, where it was dragged along with the top left corner of the art. If you keyed the layer's Position to make up for that, take those keys out.
 - A Precomp layer used as a matte, or picked in an effect's Layer row, is now cut to its own masks, so those pictures can change. As a matte it shows its own paint too.
 - In a group with Retime, counters, captions, text animators and expressions now follow the group's time, where they read the composition's. So do Clone to points' time offsets, Time loop, Particulate's sprites, parents and motion blur, so those layers can look different.
 - Warps such as Twirl, Ripple, Polar coordinates, Warp, Corner pin, Displacement map and Turbulent displace stay smooth where they shrink the picture, where fine detail broke up and shimmered. Transform does the same when it scales a picture down.
@@ -85,6 +86,7 @@ section below, and when the release note is written the lines move into it.
 - A layer or effect with a blend mode such as Multiply, Overlay or Soft light shows as itself where there is nothing below it, where it came out black or darker. This can change nested compositions with a see-through background. For the old look, put a black Solid layer at the bottom of the nested composition, which fills its see-through parts too.
 - Time offset, Posterize time and Accumulation motion blur now work in a node graph, and Echo, Motion blur and Datamosh see the frames before and after there. They did nothing or saw only the current frame, so graphs that hold them will look different.
 - An outline whose **Dash** is 0 with a **Gap** set draws a row of dots, or squares when its ends are square, where it drew nothing. Dotted outlines in imported SVG and Lottie files show too.
+- Normal maps are lit the right way up on 3D text, solid shapes and 3D models whose files carry no tangents, where bumps looked like dents. If you flipped a map to make up for that, flip it back.
 - Colorama keeps red and blue the right way round when it changes only the hue, lightness or saturation, where it swapped them.
 - A node graph on a layer or group holds and blurs its video with Posterize time and Accumulation motion blur above it, as the layer's own does.
 - Posterize time in a nested composition holds its video when Accumulation motion blur is above that composition, where the video smeared as if it played on. A node graph on a layer with its own Posterize time shows the right frame under those effects too.
@@ -104,3 +106,5 @@ section below, and when the release note is written the lines move into it.
 - Tracking and Stabilise see the dark parts of an EXR clip, where they came down to a few shades. Track the clip again to pick it up.
 - A camera solve reads a wide pan or tilt the same in every direction, where a large turn one way could come out wrong. On a long lens a few degrees was enough. Solve the shot again to pick it up.
 - Sound in a WebM with Opus, or an MKV with Opus or AC-3, starts exactly in step with the picture, where it played 5 to 7 milliseconds early.
+- 3D models made in centimetres, as Mixamo and Maya save them, are shaded smoothly, where they looked faceted. A grey bump picture on an OBJ or FBX model is read as height, where it shaded black. A Mixamo character starts on a take that moves.
+- The long tails and thick outlines of script letters are drawn whole, where they were cut off at the layer's edge. A pasted tab is a space, where it drew an empty box.

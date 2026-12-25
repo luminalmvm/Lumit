@@ -315,6 +315,15 @@ fn scaled(side: &SideInterp, k: f64) -> SideInterp {
             speed: speed * k,
             influence: *influence,
         },
+        SideInterp::Auto {
+            clamped,
+            speed,
+            influence,
+        } => SideInterp::Auto {
+            clamped: *clamped,
+            speed: speed * k,
+            influence: *influence,
+        },
         other => *other,
     }
 }

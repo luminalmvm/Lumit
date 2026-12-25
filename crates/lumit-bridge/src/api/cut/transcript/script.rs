@@ -62,29 +62,6 @@ fn final_draft_dialogue(xml: &str) -> Result<String, BridgeError> {
     Ok(out.join("\n"))
 }
 
-/// A file's bytes as text: UTF-16 when it opens with that byte order mark,
-/// UTF-8 otherwise.
-#[frb(ignore)]
-fn decoded(bytes: &[u8]) -> String {
-    let utf16 = |rest: &[u8], unit: fn([u8; 2]) -> u16| -> String {
-        let units = rest
-            .chunks_exact(2)
-            .filter_map(|pair| <[u8; 2]>::try_from(pair).ok())
-            .map(unit);
-        char::decode_utf16(units)
-            .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
-            .collect()
-    };
-    match bytes {
-        [0xff, 0xfe, rest @ ..] => utf16(rest, u16::from_le_bytes),
-        [0xfe, 0xff, rest @ ..] => utf16(rest, u16::from_be_bytes),
-        _ => {
-            let text = String::from_utf8_lossy(bytes);
-            text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned()
-        }
-    }
-}
-
 /// [`super::read_script_file`].
 #[frb(ignore)]
 pub(super) fn read(path: &str) -> Result<String, BridgeError> {
@@ -97,7 +74,8 @@ pub(super) fn read(path: &str) -> Result<String, BridgeError> {
     if size > SCRIPT_BYTES {
         return Err(BridgeError::InvalidParam);
     }
-    let text = decoded(&std::fs::read(path).map_err(|_| BridgeError::ReadFailed)?);
+    let bytes = std::fs::read(path).map_err(|_| BridgeError::ReadFailed)?;
+    let text = lumit_core::text_file::text_of(&bytes);
     let fdx = std::path::Path::new(path)
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("fdx"));

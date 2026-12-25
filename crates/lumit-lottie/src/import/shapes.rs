@@ -122,6 +122,7 @@ pub(super) struct Drawn {
     pub primitive: Option<ShapePrimitive>,
     pub mods: Vec<ModifierKind>,
     pub merge: Option<u32>,
+    pub joined: bool,
 }
 
 pub(super) struct Art {
@@ -237,8 +238,9 @@ fn walk<'v>(
                     Some(5) => Some(4),
                     _ => None,
                 };
-                for d in &mut level.drawn {
+                for d in level.drawn.iter_mut().skip(1).filter(|d| !d.joined) {
                     d.merge = code;
+                    d.joined = true;
                 }
             }
             "tr" | "no" => {}
@@ -409,6 +411,7 @@ fn shape(
         primitive,
         mods: Vec::new(),
         merge: None,
+        joined: false,
     };
     if ty == "sh" {
         let closed = node.get("closed").and_then(Value::as_bool);
@@ -568,12 +571,11 @@ fn modifier(
             if num(node.get("m")) == Some(2.0) && paths > 1 {
                 cx.approximated(here.clone(), "Trim paths");
             }
-            ModifierKind::Trim(Trim {
-                start: cx.one(here, "Start", node.get("s"), 0.0)?,
-                end: cx.one(here, "End", node.get("e"), 100.0)?,
-                offset: cx.one(here, "Offset", node.get("o"), 0.0)?,
-                extra: serde_json::Map::new(),
-            })
+            ModifierKind::Trim(Trim::either_way(
+                cx.one(here, "Start", node.get("s"), 0.0)?,
+                cx.one(here, "End", node.get("e"), 100.0)?,
+                cx.one(here, "Offset", node.get("o"), 0.0)?,
+            ))
         }
         "op" => {
             let mut amount = cx.one(here, "Amount", node.get("a"), 0.0)?;

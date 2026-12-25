@@ -132,6 +132,9 @@ int? paletteScore(String needle, String haystack) {
 }
 
 final RegExp _wordChar = RegExp(r'[\p{L}\p{N}]', unicode: true);
+final RegExp _unspaced = RegExp(
+    r'[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]',
+    unicode: true);
 
 (String, Set<int>) _words(String text) {
   final source = text.toLowerCase();
@@ -139,7 +142,11 @@ final RegExp _wordChar = RegExp(r'[\p{L}\p{N}]', unicode: true);
   final starts = <int>{};
   for (var i = 0; i < source.length; i++) {
     if (source[i] == '-') continue;
-    if (i == 0 || !_wordChar.hasMatch(source[i - 1])) starts.add(out.length);
+    if (i == 0 ||
+        !_wordChar.hasMatch(source[i - 1]) ||
+        _unspaced.hasMatch(source.substring(i - 1, i + 1))) {
+      starts.add(out.length);
+    }
     out.write(source[i]);
   }
   return (out.toString(), starts);
