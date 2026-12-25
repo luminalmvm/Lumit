@@ -802,7 +802,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   /// Open on a queued item's settings. Its footage was settled when it was
   /// queued, so that group goes.
   void _reopen(BridgeExportSpec spec, String path) {
-    _queuedRegion = spec.region;
+    _queuedRegion = spec.useRegionOfInterest ? spec.region : null;
     _lacking = const [];
     _takeSpec(spec, exact: true);
     _edit(() {
