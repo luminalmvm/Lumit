@@ -254,6 +254,12 @@ impl AudioProcessor for AudioDelayProcessor {
     fn tail(&self) -> u32 {
         self.tail
     }
+
+    fn tail_at(&self, values: &[(ParamId, f64)]) -> u32 {
+        let time = held(value_of(values, AudioDelay::TIME, 250.0), 1.0, MAX_TIME_MS);
+        let feedback = held(value_of(values, AudioDelay::FEEDBACK, 35.0), 0.0, 95.0) / 100.0;
+        tail_frames(frames_of_ms(time, self.rate), feedback, self.rate)
+    }
 }
 
 #[cfg(test)]
@@ -294,6 +300,18 @@ mod tests {
         play(carried.as_ref(), &input, &values, 0..5, &mut split);
         play(carried.as_ref(), &input, &values, 5..12, &mut split);
         assert_eq!(whole, split);
+    }
+
+    #[test]
+    fn feedback_keyed_up_is_given_its_longer_tail() {
+        use crate::fx::audio_chain::{run_chain, ChainLink};
+        let (low, high) = (rows(100.0, 0.0, 0.0, 100.0), rows(100.0, 90.0, 0.0, 100.0));
+        let link = ChainLink {
+            processor: open(&low),
+            values: vec![low, high.clone()],
+        };
+        let out = run_chain(&[link], &noise(AUDIO_BLOCK_FRAMES * 2));
+        assert_eq!(out.tail, open(&high).tail());
     }
 
     #[test]

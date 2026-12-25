@@ -117,6 +117,10 @@ pub trait AudioProcessor: Send + Sync {
         0
     }
 
+    fn tail_at(&self, _values: &[(ParamId, f64)]) -> u32 {
+        self.tail()
+    }
+
     /// Whether this effect has to hear its whole input before its first
     /// block: one that learns from all of the sound it is given, such as a
     /// noise floor found over the whole clip. A rack holding one is baked
@@ -202,6 +206,11 @@ pub fn run_chain(chain: &[ChainLink], input: &[f32]) -> ChainOutput {
     })
 }
 
+pub fn longest_tail(processor: &dyn AudioProcessor, values: &[Vec<(ParamId, f64)>]) -> u32 {
+    let tails = values.iter().map(|rows| processor.tail_at(rows));
+    tails.fold(processor.tail(), u32::max)
+}
+
 /// [`run_chain`], given up between blocks once `stop` is raised: `None` then,
 /// and nothing of the run is kept. A long bake a newer edit has made stale
 /// stops within a block of being asked.
@@ -219,7 +228,7 @@ pub fn run_chain_until(
     // Tails sum as latencies do: an echo into a reverb rings for both.
     let tail: u32 = chain
         .iter()
-        .map(|link| link.processor.tail())
+        .map(|link| longest_tail(link.processor.as_ref(), &link.values))
         .fold(0u32, u32::saturating_add);
     if chain.is_empty() || frames == 0 {
         return Some(ChainOutput {
