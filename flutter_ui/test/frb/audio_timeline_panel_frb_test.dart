@@ -23,7 +23,6 @@ import 'package:lumit_flutter/src/rust/api/cut.dart' show BridgeCutResult;
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/state/dock.dart' show Panel, PanelPane, WorkspacePreset;
 import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
-import 'package:lumit_flutter/panels/waveform_frb.dart' show WaveformPainter;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
@@ -856,17 +855,28 @@ void main() {
         clip: clip().id, startFrame: 5, endFrame: clip().endFrame - 5);
     p.ui.model.refresh();
     await settleFrb(tester, minRounds: 8);
-    BridgeAudioPeaks? drawn() => tester
-        .widgetList<CustomPaint>(find.descendant(
-          of: find.byKey(ValueKey<String>('atl-clip-${clip().id}')),
-          matching: find.byType(CustomPaint),
-        ))
-        .map((paint) => paint.painter)
-        .whereType<WaveformPainter>()
-        .firstOrNull
-        ?.peaks;
-    final before = drawn();
-    expect(before, isNotNull);
+    final id = clip().id.toString();
+    CutTrackPainter painter() => painterOf(tester, p.top);
+    Future<List<int>> drawn() async {
+      await settleFrb(tester, until: () => painter().sourceWaves.hasSound(id));
+      final current = painter();
+      final area = const Rect.fromLTWH(0, 0, 160, 48);
+      final recorder = PictureRecorder();
+      current.sourceWaves.paint(Canvas(recorder), id, area, 0, area.width,
+          (clip().endFrame - clip().startFrame) / current.fps / area.width,
+          0, 0, current.look.m.ink);
+      final picture = recorder.endRecording();
+      final pixels = await tester.runAsync(() async {
+        final image = await picture.toImage(160, 48);
+        final data = await image.toByteData(format: ImageByteFormat.rawRgba);
+        image.dispose();
+        return data!.buffer.asUint8List();
+      });
+      picture.dispose();
+      return pixels!;
+    }
+    final before = await drawn();
+    expect(before.any((b) => b != 0), isTrue);
     final at = clip().sourceIn;
 
     final result = p.ui.selectedComp!
@@ -874,7 +884,7 @@ void main() {
     p.ui.model.refresh();
     await settleFrb(tester, minRounds: 8);
     expect(clip().sourceIn, isNot(at), reason: '$result');
-    expect(identical(drawn(), before), isFalse);
+    expect(await drawn(), isNot(orderedEquals(before)));
   });
 
   testWidgets('an edge drag trims the clip', (tester) async {
@@ -910,8 +920,9 @@ void main() {
     await tester.tapAt(onBody(tester, p.top, clips.last),
         buttons: kSecondaryMouseButton);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(
-        ValueKey<String>('atl-clip-add-audio-effect-${clips.last.id}')));
+    final effects = find.byKey(const ValueKey('ctl-menu-add-audio-effect'));
+    await tester.ensureVisible(effects);
+    await tester.tap(effects);
     await tester.pumpAndSettle();
     await tester.tap(find
         .byWidgetPredicate((w) =>
@@ -924,13 +935,13 @@ void main() {
           hasLength(1));
     }
 
-    p.ui.playheadFrame.value = clips.first.endFrame ~/ 2;
+    p.ui.playheadFrame.value = (clips.last.startFrame + clips.last.endFrame) ~/ 2;
     await tester.pump();
     await tester.tapAt(onBody(tester, p.top, clips.last),
         buttons: kSecondaryMouseButton);
     await tester.pumpAndSettle();
     await tester
-        .tap(find.byKey(ValueKey<String>('atl-clip-split-${clips.last.id}')));
+        .tap(find.byKey(const ValueKey('ctl-menu-split')));
     await settleFrb(tester, minRounds: 4);
     expect(p.top.getClips(), hasLength(3));
   });
@@ -1099,22 +1110,19 @@ void main() {
       (tester) async {
     final p = await mountClips(tester);
     final clip = p.top.getClips().single;
-    p.ui.selectedComp!.addFootageLayer(footage: p.wav);
-    p.ui.model.refresh();
-    await settleFrb(tester, minRounds: 6);
-    final uncut = p.ui.model.layers
-        .firstWhere((e) => e.info.kind != BridgeLayerKind.sequence);
+    final other = p.bottom.getClips().single;
     final from = onBody(tester, p.top, clip);
-    final to = tester.getCenter(
-        find.byKey(ValueKey<String>('atl-wave-${uncut.layer.internallayerId}')));
+    final to = onBody(tester, p.bottom, other);
+    final width = clipBox(tester, p.bottom, other).width;
     final gesture = await tester.startGesture(from);
     await tester.pump();
-    await gesture.moveBy(Offset(0, to.dy - from.dy));
+    await gesture.moveBy(Offset(width, to.dy - from.dy));
     await tester.pump();
     await gesture.up();
     await settleFrb(tester, minRounds: 4);
 
-    expect(uncut.layer.getClips(), hasLength(2));
+    expect(p.top.getClips(), isEmpty);
+    expect(p.bottom.getClips().map((c) => c.id), unorderedEquals([clip.id, other.id]));
     expect(p.ui.model.layers, hasLength(2));
   });
 
@@ -1142,8 +1150,7 @@ void main() {
       'on its head, and nowhere on a locked one', (tester) async {
     final p = await mountClips(tester, duration: const BridgeRational(num: 9, den: 1));
     final clip = p.top.getClips().single;
-    final box =
-        tester.getRect(find.byKey(ValueKey<String>('atl-clip-${clip.id}')));
+    final box = clipBox(tester, p.top, clip);
     Future<void> drop(double x) async {
       tester
           .widget<DragTarget<Object>>(find.byType(DragTarget<Object>).first)
