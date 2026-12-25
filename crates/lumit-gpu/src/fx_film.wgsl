@@ -231,7 +231,7 @@ fn to_rec709(m0: vec4<f32>, m1: vec4<f32>, m2: vec4<f32>, v: vec3<f32>) -> vec3<
 
 fn shown(e: vec3<f32>, corr: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     let grain_on = (p.flags & 4u) != 0u;
-    let slope = max(p.slope.xyz, vec3<f32>(1e-3));
+    let slope = max(abs(p.slope.xyz), vec3<f32>(1e-3));
     if (p.shown == 3u) {
         var out = e * 0.184;
         if (grain_on) {
