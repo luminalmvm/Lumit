@@ -863,7 +863,7 @@ impl Compositor {
                 _ => None,
             };
             let marches = draws[k..end].iter().filter(|d| layers[d.0].three_d);
-            let tiles = self.gas_tiles((tw, th), gas, marches.count());
+            let tiles = self.gas_tiles(ctx, (tw, th), gas, marches.count());
             for (n, &[x, y, w, h]) in tiles.iter().enumerate() {
                 let mut depth = depth.clone();
                 if n > 0 {

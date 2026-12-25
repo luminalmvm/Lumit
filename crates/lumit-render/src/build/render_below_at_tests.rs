@@ -697,7 +697,9 @@ fn clip_colour(draws: &[CompLayerDraw]) -> [u8; 3] {
     match &draws.first().expect("the clip draws").source {
         DrawSource::Pixels { rgba, .. } => [rgba[0], rgba[1], rgba[2]],
         DrawSource::Graph(plan) => match plan.steps.first() {
-            Some(crate::draw::GraphStep::Read(read)) => clip_colour(std::slice::from_ref(&**read)),
+            Some(crate::graph_draw::GraphStep::Read(read)) => {
+                clip_colour(std::slice::from_ref(&**read))
+            }
             _ => panic!("the graph reads a clip"),
         },
         DrawSource::Nested { draws, .. } => clip_colour(draws),
@@ -754,9 +756,9 @@ fn a_shutter_sample_draws_a_shape_as_large_as_the_camera_above_shows_it() {
         comp.clone().into(),
     ));
     let doc = Arc::new(doc);
-    let size = |draws: &[CompLayerDraw]| {
+    let detail = |draws: &[CompLayerDraw]| {
         draws.iter().find_map(|d| match &d.source {
-            DrawSource::Pixels { tex_w, tex_h, .. } => Some((*tex_w, *tex_h)),
+            DrawSource::Pixels { tex_w, .. } => Some(*tex_w as f32 / d.natural_size.0),
             _ => None,
         })
     };
@@ -773,7 +775,8 @@ fn a_shutter_sample_draws_a_shape_as_large_as_the_camera_above_shows_it() {
         &none,
         &mut vec![comp.id],
     );
-    let drawn = size(&frame).unwrap();
-    assert!(drawn.0 > 1000, "drawn at the camera's zoom, {drawn:?}");
-    assert_eq!(size(&sample), Some(drawn));
+    let drawn = detail(&frame).unwrap();
+    assert!(drawn > 10.0, "drawn at the camera's zoom, {drawn}");
+    let sample = detail(&sample).unwrap();
+    assert!((sample - drawn).abs() < 0.01, "{sample} against {drawn}");
 }
