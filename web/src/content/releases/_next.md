@@ -84,3 +84,13 @@ section below, and when the release note is written the lines move into it.
 - Time offset, Posterize time and Accumulation motion blur now work in a node graph, and Echo, Motion blur and Datamosh see the frames before and after there. They did nothing or saw only the current frame, so graphs that hold them will look different.
 - Colorama keeps red and blue the right way round when it changes only the hue, lightness or saturation, where it swapped them.
 - A node graph on a layer or group holds and blurs its video with Posterize time and Accumulation motion blur above it, as the layer's own does.
+- Duplicating a folder that holds a composition from your template library makes an ordinary copy, where saving the copy could replace your template.
+- Scribble's lines waver evenly to both sides, where they leaned to one.
+- Water drop starts with its first drop, where rings from an earlier one could show.
+- Glass and other effects that use what's behind their layer follow lines drawn along its masks, such as Stroke's, where they left them out.
+- Particulate's electric arcs show in full with **In scene** on, where the part beyond their own layer was cut off.
+- Scene pass set to **Normal** gives a mirrored Model layer's surface detail the right way round, where it was flipped along one axis.
+- One line of text over 512 px with **Kerning** off is no longer cut off at the top and right.
+- A look that a colour config describes only in reverse is applied the right way round.
+- A Delay or Reverb keyed upwards rings out after its clip ends in a Sequence layer or a nested composition, where it stopped short.
+- A VST3 effect is found when a project moves between Windows and a Mac or Linux.
