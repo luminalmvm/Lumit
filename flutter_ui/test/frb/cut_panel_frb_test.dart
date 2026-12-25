@@ -9,6 +9,7 @@ import 'package:lumit_flutter/main.dart' show LumitState;
 import 'package:lumit_flutter/panels/cut_timeline_lane.dart';
 import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/cut_timeline_tracks.dart' show cutOpacityY;
+import 'package:lumit_flutter/panels/timeline_lane_bottom_bar_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -328,6 +329,9 @@ void main() {
       await mount(tester, p);
       await tester.tapAt(clipAt(tester, layer, 60));
       await tester.pump(const Duration(seconds: 1));
+      final bar = tester.widget<LaneBottomBar>(find.byType(LaneBottomBar));
+      bar.hScroll.jumpTo(bar.hScroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
       final lane = tester.getRect(laneOf(layer));
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
       await tester.tapAt(Offset(clipAt(tester, layer, 400).dx,

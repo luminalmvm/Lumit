@@ -2224,7 +2224,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         index != null &&
         track != null &&
         tool == CutTool.select &&
-        !keys.isAltPressed && hit.grab == BarGrab.move &&
+        !keys.isShiftPressed && !keys.isAltPressed && hit.grab == BarGrab.move &&
         _onGainLine(track, index, hit.clip, at)) {
       final id = hit.clip.id.toString();
       _lastPressed = id;
@@ -2271,13 +2271,13 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     if (pair == null && hit != null && tool != CutTool.razor) {
       final id = hit.clip.id.toString();
       // A press picks the clip and, while Linked is on, the clips linked to
-      // it. Shift extends the selection and Ctrl toggles it. A plain
+      // it. Shift selects a range with Vegas controls. A plain
       // press on a clip not yet picked makes it and its mates the
       // selection, and one on a picked clip keeps the set so the whole of
       // it can be dragged.
       _lastPressed = id;
       final these = isolated ? {id} : _withMates(id);
-      final range = keys.isShiftPressed && !keys.isControlPressed
+      final range = vegas && keys.isShiftPressed && !keys.isControlPressed
           ? _rangeTo(id)
           : null;
       if (!keys.isShiftPressed) _rangeAnchor = id;
