@@ -4484,6 +4484,11 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           l10n.settingsWaveformsAndStrips,
           [_row(t, l10n.settingsInUse, const TimelineCacheUsage())],
         ),
+      if (!kIsWeb)
+        (
+          l10n.assetsLibrary,
+          [_row(t, l10n.libraryUnused, const LibraryUsage())],
+        ),
       // What the governor says about all of it. Above the memory report
       // because it is the answer rather than the evidence: the report weighs
       // each store, and this is the one account they are all registered

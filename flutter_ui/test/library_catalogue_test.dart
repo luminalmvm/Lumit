@@ -1,0 +1,96 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/state/media_library.dart';
+import 'package:lumit_flutter/state/workspace.dart';
+
+void main() {
+  late Directory home;
+
+  setUp(() async {
+    home = await Directory.systemTemp.createTemp('lumit-catalogue-');
+    final prior = Workspace.libraryHome;
+    Workspace.libraryHome = home.path;
+    addTearDown(() async {
+      Workspace.libraryHome = prior;
+      await home.delete(recursive: true);
+    });
+  });
+
+  MediaLibrary another() {
+    Workspace.libraryHome = '${home.path}/elsewhere';
+    MediaLibrary.current;
+    Workspace.libraryHome = home.path;
+    return MediaLibrary.current;
+  }
+
+  LibraryAsset media(String id) =>
+      LibraryAsset(id, id, AssetKind.media, path: '/$id.png');
+
+  File catalogue() => File('${MediaLibrary.current.root}/catalog.json');
+
+  test('an entry this version cannot read is kept, and the rest still load',
+      () async {
+    await MediaLibrary.current.add([media('a')]);
+    const strange = {'id': 'z', 'name': 'Z', 'kind': 'hologram', 'depth': 3};
+    final list = jsonDecode(await catalogue().readAsString()) as List;
+    await catalogue().writeAsString(jsonEncode([...list, strange]));
+
+    final library = another();
+    await library.ready;
+    expect(library.failed, isFalse);
+    expect(library.entries.keys, ['a']);
+    await library.add([media('b')]);
+    expect(
+        jsonDecode(await catalogue().readAsString()), contains(equals(strange)));
+  });
+
+  test('a damaged catalogue falls back to the last good one', () async {
+    await MediaLibrary.current.add([media('a')]);
+    await MediaLibrary.current.add([media('b')]);
+    await catalogue().writeAsString('[{"id": "a", "na');
+
+    final library = another();
+    await library.ready;
+    expect(library.entries.keys, ['a']);
+    await library.add([media('c')]);
+    expect(library.entries.keys, ['a', 'c']);
+    expect(
+        Directory(library.root)
+            .listSync()
+            .where((f) => f.path.contains('catalog.damaged-')),
+        hasLength(1));
+    expect(await library.unused(), isEmpty);
+  });
+
+  test('two windows keep what the other added', () async {
+    final first = MediaLibrary.current;
+    await first.ready;
+    final second = another();
+    await second.ready;
+    await Future.wait([
+      for (var i = 0; i < 6; i++) (i.isEven ? first : second).add([media('$i')])
+    ]);
+    await first.refresh();
+    expect(first.entries, hasLength(6));
+  });
+
+  test('removing a saved item frees its package and nothing else', () async {
+    final library = MediaLibrary.current;
+    await library.add([
+      for (final id in ['a', 'b'])
+        LibraryAsset(id, id, AssetKind.composition, path: 'edits/$id.lumt'),
+      LibraryAsset('m', 'm', AssetKind.media, path: 'media/m.png'),
+    ]);
+    File at(String path) => File('${library.root}/$path');
+    for (final path in ['edits/a.lumt', 'edits/b.lumt', 'media/m.png']) {
+      await at(path).create(recursive: true);
+    }
+    await library.remove({'a', 'm'});
+    expect(await at('edits/a.lumt').exists(), isFalse);
+    expect(await at('edits/b.lumt').exists(), isTrue);
+    expect(await at('media/m.png').exists(), isTrue,
+        reason: 'a project may still use the copy');
+  });
+}

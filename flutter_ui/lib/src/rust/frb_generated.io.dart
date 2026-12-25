@@ -2888,6 +2888,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeUpAxis dco_decode_bridge_up_axis(dynamic raw);
 
   @protected
+  BridgeUsedRange dco_decode_bridge_used_range(dynamic raw);
+
+  @protected
   BridgeVectorIssue dco_decode_bridge_vector_issue(dynamic raw);
 
   @protected
@@ -3552,6 +3555,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeUnusedParam> dco_decode_list_bridge_unused_param(dynamic raw);
+
+  @protected
+  List<BridgeUsedRange> dco_decode_list_bridge_used_range(dynamic raw);
 
   @protected
   List<BridgeVectorIssue> dco_decode_list_bridge_vector_issue(dynamic raw);
@@ -7486,6 +7492,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeUpAxis sse_decode_bridge_up_axis(SseDeserializer deserializer);
 
   @protected
+  BridgeUsedRange sse_decode_bridge_used_range(SseDeserializer deserializer);
+
+  @protected
   BridgeVectorIssue sse_decode_bridge_vector_issue(
       SseDeserializer deserializer);
 
@@ -8303,6 +8312,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeUnusedParam> sse_decode_list_bridge_unused_param(
+      SseDeserializer deserializer);
+
+  @protected
+  List<BridgeUsedRange> sse_decode_list_bridge_used_range(
       SseDeserializer deserializer);
 
   @protected
@@ -12555,6 +12568,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   void sse_encode_bridge_up_axis(BridgeUpAxis self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_used_range(
+      BridgeUsedRange self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_vector_issue(
       BridgeVectorIssue self, SseSerializer serializer);
 
@@ -13392,6 +13409,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_list_bridge_unused_param(
       List<BridgeUnusedParam> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bridge_used_range(
+      List<BridgeUsedRange> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_bridge_vector_issue(

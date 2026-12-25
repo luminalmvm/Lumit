@@ -21,6 +21,7 @@ mod places;
 mod seed;
 mod speed;
 mod switches;
+mod used;
 
 /// Linear-light RGBA (docs/10-FILE-FORMAT.md §1.1).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

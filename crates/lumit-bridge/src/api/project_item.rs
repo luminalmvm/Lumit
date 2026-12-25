@@ -14,6 +14,13 @@ use crate::api::{
     BridgeError,
 };
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgeUsedRange {
+    pub item: Uuid,
+    pub start: f64,
+    pub end: f64,
+}
+
 impl ProjectReference {
     #[frb(ignore)]
     pub(crate) fn item_snapshot(&self) -> Result<Arc<lumit_core::model::Document>, BridgeError> {
@@ -25,6 +32,21 @@ impl ProjectReference {
     #[frb(sync)]
     pub fn used_item_ids(&self) -> Result<Vec<Uuid>, BridgeError> {
         Ok(self.item_snapshot()?.used_items().into_iter().collect())
+    }
+
+    /// The stretches of each item that compositions show, in seconds of the
+    /// item's own time.
+    pub fn used_ranges(&self) -> Result<Vec<BridgeUsedRange>, BridgeError> {
+        Ok(self
+            .item_snapshot()?
+            .used_ranges()
+            .into_iter()
+            .flat_map(|(item, ranges)| {
+                ranges
+                    .into_iter()
+                    .map(move |(start, end)| BridgeUsedRange { item, start, end })
+            })
+            .collect())
     }
 }
 

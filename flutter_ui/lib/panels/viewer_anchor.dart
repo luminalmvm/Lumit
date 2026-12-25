@@ -122,7 +122,7 @@ Offset wantedAnchorAt(LayerBox box, Offset screen, {Offset? lockFrom}) {
 (Offset, double?) anchorIn(LayerBox box, Offset at) {
   final c = box.cube;
   if (c == null || !box.map.projected) {
-    return (Offset(at.dx * box.bounds.width, at.dy * box.bounds.height), null);
+    return (box.framePoint(at.dx, at.dy), null);
   }
   double along(int axis, double part) {
     var (low, high) = (c[axis], c[axis]);
@@ -251,7 +251,6 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
   LayerBox? _acting;
 
   final _escape=DragEscape();
-  void _drop(){_throttle.cancel();}
   final PreviewThrottle _throttle = PreviewThrottle();
 
   @override
@@ -429,6 +428,10 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
     // would move the picture, which is the one thing pan-behind promises not to
     // do.
     if (box != null && at != null && at != _downAt) _place(box, at);
+    _drop();
+  }
+
+  void _drop() {
     _throttle.cancel();
     setState(() {
       _acting = null;

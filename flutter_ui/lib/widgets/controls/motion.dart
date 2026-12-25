@@ -803,7 +803,7 @@ class _SlideTrayState extends State<SlideTray>
   Rect? _shown;
 
   void _aim(RenderBox? box) {
-    if (identical(box, _target)) return;
+    if (!mounted || identical(box, _target)) return;
     _target = box;
     final shown = _shown;
     if (box != null && shown != null && !_spec.isStill) {
@@ -883,41 +883,52 @@ class SlideTarget extends SingleChildRenderObjectWidget {
 
   @override
   RenderObject createRenderObject(BuildContext context) => _RenderSlideTarget()
-    ..tray = context.getInheritedWidgetOfExactType<_SlideScope>()?.tray
+    ..tray = context.dependOnInheritedWidgetOfExactType<_SlideScope>()?.tray
     ..active = active;
 
   @override
   void updateRenderObject(BuildContext context, RenderObject renderObject) {
     (renderObject as _RenderSlideTarget)
-      ..tray = context.getInheritedWidgetOfExactType<_SlideScope>()?.tray
+      ..tray = context.dependOnInheritedWidgetOfExactType<_SlideScope>()?.tray
       ..active = active;
   }
 }
 
 class _RenderSlideTarget extends RenderProxyBox {
-  _SlideTrayState? tray;
+  _SlideTrayState? _tray;
   bool _active = false;
+
+  set tray(_SlideTrayState? to) {
+    if (identical(to, _tray)) return;
+    _leave();
+    _tray = to;
+    if (_active) to?._aim(this);
+  }
 
   set active(bool on) {
     if (on == _active) return;
     _active = on;
     if (on) {
-      tray?._aim(this);
-    } else if (identical(tray?._target, this)) {
-      tray?._aim(null);
+      _tray?._aim(this);
+    } else {
+      _leave();
     }
+  }
+
+  void _leave() {
+    if (identical(_tray?._target, this)) _tray?._aim(null);
   }
 
   @override
   void detach() {
-    if (identical(tray?._target, this)) tray?._aim(null);
+    _leave();
     super.detach();
   }
 
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    if (_active) tray?._aim(this);
+    if (_active) _tray?._aim(this);
   }
 }
 

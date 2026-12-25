@@ -16,7 +16,8 @@ import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/shell/command_palette_frb.dart';
 import 'package:lumit_flutter/shell/export_dialog_frb.dart';
-import 'package:lumit_flutter/state/dock.dart' show WorkspacePreset;
+import 'package:lumit_flutter/state/dock.dart';
+import 'package:lumit_flutter/state/export_session.dart' show openExportPage;
 import 'export_harness.dart';
 import 'package:lumit_flutter/shell/export_queue_frb.dart';
 import 'package:lumit_flutter/shell/menu_bar_frb.dart' show saveProjectFrb;
@@ -1371,6 +1372,53 @@ void main() {
       ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
       ui.exportSession.observeQueue([first]);
       expect(ui.selectedComp, b);
+    });
+
+    testWidgets('exporting opens beside the Timeline, or on the Export page from Cut',
+        (tester) async {
+      final p = freshProject();
+      final ui = p.uiState;
+      final comp = p.state.project!.newComposition(name: 'Scene');
+      ui.setSelectedComp(comp);
+      late BuildContext context;
+      await tester.pumpWidget(hostPanel(
+        state: p.state,
+        uiState: ui,
+        child: Builder(builder: (c) {
+          context = c;
+          return const SizedBox();
+        }),
+      ));
+      List<Panel> beside() => [
+            for (final pane in groupOf(
+                    ui.split, (panel: Panel.timeline, instance: 0))!
+                .children)
+              pane.panel,
+          ];
+      Panel front() =>
+          groupOf(ui.split, (panel: Panel.timeline, instance: 0))!
+              .activePane
+              .panel;
+
+      ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+      await openExportPage(context: context, comp: comp);
+      expect(ui.workspace.activePreset, WorkspacePreset.edit);
+      expect(beside(), [Panel.timeline, Panel.exportSettings]);
+      expect(front(), Panel.exportSettings);
+
+      await openExportPage(context: context);
+      expect(beside(),
+          [Panel.timeline, Panel.exportSettings, Panel.exportQueue]);
+      expect(front(), Panel.exportQueue);
+      await openExportPage(context: context, comp: comp);
+      expect(front(), Panel.exportSettings);
+      expect(beside(), hasLength(3));
+
+      for (final preset in [WorkspacePreset.cut, WorkspacePreset.audio]) {
+        ui.workspace.applyWorkspacePreset(preset);
+        await openExportPage(context: context, comp: comp);
+        expect(ui.workspace.activePreset, WorkspacePreset.export);
+      }
     });
 
     /// Drag one row by [dy], in steps rather than one jump: a lift needs a

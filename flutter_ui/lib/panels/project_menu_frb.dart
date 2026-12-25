@@ -41,6 +41,7 @@ enum _ProjectMenuAction {
   copyLibrary,
   revealLibrary,
   poster,
+  clearPart,
   favourite,
   open,
   export,
@@ -53,6 +54,7 @@ enum _ProjectMenuAction {
   multicam,
   openInSource,
   openFolder,
+  openTab,
   newFolder,
   copy,
   paste,
@@ -304,6 +306,8 @@ Future<void> showProjectMenuFrb({
   VoidCallback? onPaste,
 
   VoidCallback? onOpenFolder,
+  VoidCallback? onOpenTab,
+  VoidCallback? onClearPart,
 
   VoidCallback? onNewFolder,
 
@@ -432,6 +436,9 @@ Future<void> showProjectMenuFrb({
               row(_ProjectMenuAction.openFolder,
                   l10n.assetsOpen,
                   key: 'toggle-folder'),
+              if (onOpenTab != null)
+                row(_ProjectMenuAction.openTab, l10n.assetsOpenTab,
+                    key: 'open-tab'),
               row(_ProjectMenuAction.newFolder, l10n.newFolder,
                   key: 'new-folder'),
               row(_ProjectMenuAction.makeProxy, l10n.makeProxies,
@@ -651,6 +658,9 @@ Future<void> showProjectMenuFrb({
             if(onRevealLibrary!=null)row(_ProjectMenuAction.revealLibrary,l10n.assetsReveal,key:'reveal-library'),
             if(onFavourite!=null)row(_ProjectMenuAction.favourite,starred?l10n.assetsUnstar:l10n.assetsStar,key:'favourite'),
             if(onPoster!=null)row(_ProjectMenuAction.poster,l10n.assetsPoster,key:'poster'),
+            if (onClearPart != null)
+              row(_ProjectMenuAction.clearPart, l10n.assetsClearRange,
+                  key: 'clear-part'),
             row(_ProjectMenuAction.duplicate, l10n.menuDuplicate,
                 key: 'duplicate', chord: 'item.duplicate'),
             const MenuDivider(),
@@ -802,6 +812,10 @@ Future<void> showProjectMenuFrb({
       }
     case _ProjectMenuAction.openFolder:
       onOpenFolder?.call();
+    case _ProjectMenuAction.openTab:
+      onOpenTab?.call();
+    case _ProjectMenuAction.clearPart:
+      onClearPart?.call();
     case _ProjectMenuAction.newFolder:
       onNewFolder?.call();
     case _ProjectMenuAction.copy:
@@ -1022,6 +1036,8 @@ void showProjectGroundMenu({
   required VoidCallback? onFindMissing,
   required bool useProxies,
   required VoidCallback? onToggleProxies,
+  required bool info,
+  required VoidCallback onToggleInfo,
   required bool thumbnails,
   required VoidCallback onToggleThumbnails,
 }) {
@@ -1080,6 +1096,7 @@ void showProjectGroundMenu({
             const MenuDivider(),
             row('use-proxies', l10n.projectUseProxies, onToggleProxies,
                 ticked: useProxies),
+            row('info', l10n.assetsInfo, onToggleInfo, ticked: info),
             row('thumbnails', l10n.settingsThumbnailsOnFootageRows,
                 onToggleThumbnails,
                 ticked: thumbnails),

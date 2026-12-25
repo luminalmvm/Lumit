@@ -206,7 +206,7 @@ void main() {
     expect(back.iconSet, IconSet.engraved);
     // Every field is one of the above: a new one added without a line here is
     // a setting nothing checks survives the file.
-    expect(all.toJson().keys.length, 76);
+    expect(all.toJson().keys.length, 79);
   });
 
   // The whole first-run rule in two lines: no file means ask, a file means

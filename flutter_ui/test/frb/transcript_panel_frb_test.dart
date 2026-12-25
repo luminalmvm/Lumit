@@ -9,6 +9,7 @@ import 'package:lumit_flutter/panels/transcript_panel_frb.dart';
 import 'package:lumit_flutter/panels/transcript_text.dart';
 import 'package:lumit_flutter/src/rust/api/cut/transcript.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/transcript.dart';
 import 'package:lumit_flutter/state/dock.dart';
 
@@ -144,6 +145,74 @@ void main() {
         expect(span(), before);
         expect(paint().model.pauses(0), [3]);
       }
+    });
+
+    testWidgets('only the file being heard is locked', (tester) async {
+      final p = freshProject();
+      final project = p.state.project!;
+      final comp = project.newComposition(name: 'Talk');
+      final heard = project.importFootage(path: _toneWavFile());
+      final footage = project.importFootage(path: _toneWavFile());
+      comp.addFootageLayer(footage: footage);
+      BridgeRational ms(int n) => BridgeRational(num: n, den: 1000);
+      footage.setTranscript(
+        transcript: BridgeTranscript(
+          language: 'en',
+          stream: 0,
+          model: 'test',
+          speakers: const [],
+          words: [
+            for (final (i, text) in ['one', 'two', 'three'].indexed)
+              BridgeWord(
+                text: text,
+                start: ms(i * 150),
+                end: ms(i * 150 + 150),
+                confidence: 1,
+                paragraph: i == 0,
+              ),
+          ],
+        ),
+      );
+      p.uiState.setSelectedComp(comp);
+      await tester.pumpWidget(hostPanel(
+        child: const TranscriptPanelFrb(),
+        state: p.state,
+        uiState: p.uiState,
+      ));
+      await settleFrb(tester,
+          until: () =>
+              find.byKey(const ValueKey('transcript-page')).evaluate().isNotEmpty);
+      p.uiState.activePane.value = Panel.transcript.pane();
+      final job = p.state.transcription.progress;
+      addTearDown(() => job.value = null);
+
+      Future<int> clipsAfterDeleting(FootageReference item) async {
+        job.value = BridgeTranscribeEvent(
+          item: '${item.internalid}',
+          fraction: 0.5,
+          stage: BridgeTranscribeStage.listening,
+          speed: 1,
+          remaining: 1,
+        );
+        await settleFrb(tester);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.home);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+        await settleFrb(tester);
+        return comp.getLayers().single.getClips().length;
+      }
+
+      final whole = comp.getLayers().single.getClips().length;
+      expect(await clipsAfterDeleting(footage), whole);
+      expect(await clipsAfterDeleting(heard), 2,
+          reason: 'the word in the middle has gone');
+      job.value = null;
+      await settleFrb(tester);
     });
   }, skip: !engineAvailable);
 }

@@ -1774,6 +1774,13 @@ class ProjectReference {
         that: this,
       );
 
+  /// The stretches of each item that compositions show, in seconds of the
+  /// item's own time.
+  Future<List<BridgeUsedRange>> usedRanges() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceUsedRanges(
+        that: this,
+      );
+
   /// Every step of every transcription of this project, whoever started it,
   /// until the project closes.
   Stream<BridgeTranscribeEvent> watchTranscription() =>

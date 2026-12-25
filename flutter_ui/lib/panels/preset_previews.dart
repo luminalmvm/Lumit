@@ -178,7 +178,7 @@ class _PresetPreviewState extends State<_PresetPreview> {
 
   void _measure(double width, double density) {
     final pixels = width * density;
-    final oversample = widget.item.kind == PresetKind.text ? 5 : 2;
+    final oversample = widget.item.kind == PresetKind.text ? 3 : 2;
     final edge =
         widget.large ? 0 : (pixels * oversample / 64).ceil().clamp(2, 30) * 64;
     if (_pending == edge) return;

@@ -33,7 +33,7 @@ Future<void> openExportPage({
   final ui = context.read<LumitUiState>();
   final cut = ui.isCutEditing;
   if (ui.playing.value) ui.stopPlayback(restorePlayhead: false);
-  if (ui.workspace.activePreset != WorkspacePreset.export) {
+  if (cut && ui.workspace.activePreset != WorkspacePreset.export) {
     ui.workspace.applyWorkspacePreset(WorkspacePreset.export);
   }
   if (comp != null) {
@@ -46,8 +46,28 @@ Future<void> openExportPage({
       timeRange: timeRange,
     );
   }
-  ui.revealPanel(Panel.exportQueue);
-  if (comp != null) ui.revealPanel(Panel.exportSettings);
+  if (comp == null || ui.workspace.activePreset == WorkspacePreset.export) {
+    revealExportPanel(ui, Panel.exportQueue);
+  }
+  if (comp != null) revealExportPanel(ui, Panel.exportSettings);
+}
+
+/// Bring an export panel to the front. Outside the Export workspace one that
+/// isn't open yet joins the Timeline's tabs, so exporting from a compositing
+/// workspace leaves the rest of it where it was.
+void revealExportPanel(LumitUiState ui, Panel panel) {
+  final dock = ui.split;
+  if (!panelVisible(dock, panel)) {
+    final timeline = panesIn(dock)
+        .where((pane) => pane.panel == Panel.timeline)
+        .firstOrNull;
+    if (timeline != null) {
+      movePanel(dock, (panel: panel, instance: 0), timeline, DropPosition.stack,
+          added: true);
+      ui.workspace.touch();
+    }
+  }
+  ui.revealPanel(panel);
 }
 
 Future<pixels.Image> decodeExportFrame(BridgeRenderedFrame frame) {
@@ -193,7 +213,6 @@ class ExportSession extends ChangeNotifier {
     }
     delivery.read(items,
         available: canRevise && (!held || comp != null), changed: edited);
-    if (!_active) return;
     final editing = target.value?.queued;
     if (editing != null &&
         !items.any((item) =>
@@ -202,6 +221,7 @@ class ExportSession extends ChangeNotifier {
                 item.state is BridgeExportQueueState_Failed))) {
       target.value = null;
     }
+    if (!_active) return;
     if (delivery.rewindFrame case final frame?) {
       final current = _ui.selectedComp;
       if (current != null && current.internalid == job?.comp) {

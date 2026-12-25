@@ -112,7 +112,11 @@ Future<void> showCaptionStylePopover(
               title: l10n.captionsSaveStyleTitle,
               suggested: name,
               confirm: l10n.save);
-          if (chosen == null || chosen.trim().isEmpty) return;
+          if (chosen == null ||
+              chosen.trim().isEmpty ||
+              !await mayTake(chosen.trim())) {
+            return;
+          }
           try {
             await saveCaptionStyle(ui.workspace, chosen.trim(), layer);
           } catch (_) {

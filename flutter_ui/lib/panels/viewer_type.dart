@@ -1117,6 +1117,9 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     // Keyed words are typed at the playhead: the edit opens on the word shown
     // there, and the preview and the write treat it as the layer's own words.
     final keyed = document.keys != null;
+    if (keyed && widget.uiState.playing.value) {
+      widget.uiState.stopPlayback(restorePlayhead: false);
+    }
     final frame = widget.uiState.playheadFrame.value;
     final text = keyed
         ? layer.textAt(frame: artwork?.sourceFrame(frame) ?? frame)

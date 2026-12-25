@@ -17,6 +17,7 @@ import 'package:lumit_flutter/src/rust/api/captions.dart';
 
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
+import '../state/group_clock.dart';
 import '../state/timecode.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -34,11 +35,12 @@ class CaptionRow {
   /// Its words as typed: lines on lines of their own, no speaker label.
   final String text;
 
+  final List<bool> spaced;
 
-  CaptionRow._(
-      this.cue, this.shown, this.start, this.end, this.lines, this.text);
+  CaptionRow._(this.cue, this.shown, this.start, this.end, this.lines,
+      this.spaced, this.text);
 
-  factory CaptionRow.of(BridgeCue cue, (int, int) fps, [CaptionSpan? shown]) {
+  factory CaptionRow.of(BridgeCue cue, (int, int) fps, [GroupClock? clock]) {
     final lines = <List<(int, BridgeCueWord)>>[];
     if (cue.words.isEmpty) {
       for (final line in cue.text.split('\n')) {
@@ -52,6 +54,7 @@ class CaptionRow {
       }
       lines.removeWhere((line) => line.isEmpty);
     }
+    final spaced = <bool>[];
     final typed = StringBuffer();
     final label = cue.label ?? '';
     var at = label.isEmpty ? 0 : label.length + 1;
@@ -61,12 +64,19 @@ class CaptionRow {
         final from = cue.text.indexOf(word.text, at);
         final gap = w > 0 && (from < 0 || from > at);
         if (from >= 0) at = from + word.text.length;
+        spaced.add(gap);
         if (gap) typed.write(' ');
         typed.write(word.text);
       }
     }
-    return CaptionRow._(cue, shown ?? captionSpans(cue,fps,null).first, captionFrame(cue.start!, fps),
-        captionFrame(cue.end!, fps), lines, typed.toString());
+    return CaptionRow._(
+        cue,
+        captionSpans(cue, fps, clock).first,
+        captionFrame(cue.start!, fps),
+        captionFrame(cue.end!, fps),
+        lines,
+        spaced,
+        typed.toString());
   }
 
   int get index => cue.index;
@@ -149,8 +159,9 @@ TextSpan captionRowSpan(CaptionRow row, TextStyle style,
       TextSpan(text: '${row.cue.label} ', style: label),
   ];
   var offset = 0;
+  var place = 0;
   for (var i = 0; i < row.lines.length; i++) {
-    for (var w = 0; w < row.lines[i].length; w++) {
+    for (var w = 0; w < row.lines[i].length; w++, place++) {
       final (index, word) = row.lines[i][w];
       if (w > 0 || i > 0) {
         spans.add(WidgetSpan(
@@ -162,7 +173,7 @@ TextSpan captionRowSpan(CaptionRow row, TextStyle style,
           ),
         ));
         if (w == 0) spans.add(TextSpan(text: '\n', style: style));
-        offset++;
+        if (w == 0 || row.spaced[place]) offset++;
       }
       final base = word.emphasis ? accent : style;
       if (found.isEmpty) {

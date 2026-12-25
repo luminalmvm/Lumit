@@ -18,6 +18,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/state/app_state.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart' show BridgeScalar;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/solid.dart';
@@ -156,6 +157,13 @@ Future<LayerReference?> newSolidFrb({
     if (definition.name != layer.getName()) layer.rename(name: definition.name);
     if (layer.getSourceItem() case ItemReference_Solid(:final field0)) {
       field0.setDefinition(definition: definition);
+      layer.setTransforms(props: const [
+        BridgeTransformProp.anchorX,
+        BridgeTransformProp.anchorY,
+      ], values: [
+        BridgeScalar.static_(definition.width / 2),
+        BridgeScalar.static_(definition.height / 2),
+      ]);
     }
     place?.call(layer);
   });

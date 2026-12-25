@@ -289,21 +289,41 @@ class TranscriptModel {
     bool whole = false,
     bool matchCase = false,
   }) {
-    final term = query.trim();
+    final kept = query
+        .replaceAll(_punctuation, '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    final folded = kept.isNotEmpty;
+    final term = folded ? kept : query.trim();
     if (term.isEmpty) return const [];
     final page = StringBuffer();
-    final indices = <int>[], offsets = <int>[];
+    final indices = <int>[], offsets = <int>[], sources = <int>[];
     var gap = false;
     for (final (i, t) in tokens.indexed) {
       if (!t.isWord) {
         gap = true;
         continue;
       }
-      if (page.isNotEmpty && (gap || t.spaceBefore)) page.write(' ');
-      indices.add(i);
-      offsets.add(page.length);
-      page.write(t.text);
-      gap = false;
+      gap = gap || t.spaceBefore;
+      var at = 0;
+      void take(int until) {
+        if (until > at) {
+          if (page.isNotEmpty && gap) page.write(' ');
+          gap = false;
+          indices.add(i);
+          offsets.add(page.length);
+          sources.add(at);
+          page.write(t.text.substring(at, until));
+        }
+      }
+
+      if (folded) {
+        for (final mark in _punctuation.allMatches(t.text)) {
+          take(mark.start);
+          at = mark.end;
+        }
+      }
+      take(t.text.length);
     }
     final hits = <({int first, int until, int start, int end})>[];
     var j = 0;
@@ -317,7 +337,7 @@ class TranscriptModel {
         j++;
       }
       if (j >= indices.length) break;
-      final first = indices[j], start = pos - offsets[j];
+      final first = indices[j], start = sources[j] + pos - offsets[j];
       final end = pos + term.length;
       while (j + 1 < indices.length && offsets[j + 1] < end) {
         j++;
@@ -326,11 +346,13 @@ class TranscriptModel {
         first: first,
         until: indices[j] + 1,
         start: start,
-        end: end - offsets[j],
+        end: sources[j] + end - offsets[j],
       ));
     }
     return hits;
   }
+
+  static final _punctuation = RegExp(r'[^\p{L}\p{M}\p{N}\s]', unicode: true);
 }
 
 /// Which tokens are picked: whole tokens, in ranges, and where the caret
@@ -690,6 +712,12 @@ class TranscriptLayout {
       }
       blocks.add(paragraph);
       i = j;
+    }
+    for (final left in spare.values) {
+      for (final p in left) {
+        p.painter.dispose();
+        p.dispose();
+      }
     }
     return TranscriptLayout._(
         model, styles, width, blocks, blockOf, pauseLabels);

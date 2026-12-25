@@ -17,7 +17,7 @@ import '../state/viewer_view.dart'
 import '../state/workspace.dart' show ViewerLook;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
-import '../widgets/time_readout.dart';
+import '../widgets/playhead_clock.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'viewer_camera.dart' show activeCameraAt;
 import 'viewer_menus.dart';
@@ -580,35 +580,27 @@ List<Widget> viewerTransportMarks(
     // show, and clickable to type one (docs/07 §2.2 item 11). A time past
     // either end of the composition lands on that end.
     // The one part of the transport that moves while playing.
-    Builder(
-        builder: (context) => ViewerRightClick(
-          rows: (close) => viewerClockRows(
-              Provider.of<LumitUiState>(context, listen: false),
-              settings,
-              comp,
-              onSeek,
-              close),
-          child: ValueListenableBuilder<int>(
-            valueListenable: playhead,
-            builder: (context, frame, _) => TimeReadout(
+    Builder(builder: (context) {
+        final ui = Provider.of<LumitUiState>(context, listen: false);
+        return ViewerRightClick(
+          rows: (close) => viewerClockRows(ui, settings, comp, onSeek, close),
+          child: ListenableBuilder(
+            listenable: Listenable.merge([playhead, ui.workspace]),
+            builder: (context, _) => playheadClock(
               key: const ValueKey('viewer-timecode'),
-              frame: frame,
-              format: (f) => timecodeOf(f + startFrame, settings),
-              widthChars: timecodeChars(settings.fpsNum, settings.fpsDen),
+              frame: playhead.value,
+              startFrame: startFrame,
+              lastFrame: _lastFrameOf(settings),
+              fpsNum: settings.fpsNum,
+              fpsDen: settings.fpsDen,
+              inFrames: ui.workspace.interface.timeInFrames,
               style: t.mono.copyWith(fontSize: clockSize, color: t.textPrimary),
-              parse: (text) => switch (
-                  framesOfTimecode(text, settings.fpsNum, settings.fpsDen)) {
-                final f? => f - startFrame,
-                null => null,
-              },
               onCommit: onSeek,
-              minFrame: 0,
-              maxFrame: _lastFrameOf(settings),
               tooltip: l10n.tipFrameOnScreen,
             ),
           ),
-        ),
-      ),
+        );
+      }),
   ];
 }
 

@@ -67,6 +67,7 @@ import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/middle_ellipsis.dart';
 import 'dialog_frame.dart';
+import '../state/dock.dart' show Panel;
 import '../state/export_session.dart';
 import 'settings_window_frb.dart';
 import 'status_line_frb.dart';
@@ -802,7 +803,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
   /// Open on a queued item's settings. Its footage was settled when it was
   /// queued, so that group goes.
   void _reopen(BridgeExportSpec spec, String path) {
-    _queuedRegion = spec.region;
+    _queuedRegion = spec.useRegionOfInterest ? spec.region : null;
     _lacking = const [];
     _takeSpec(spec, exact: true);
     _edit(() {
@@ -2855,7 +2856,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
           _waitTimer?.cancel();
           if (start) statusLineExportStarted.value++;
           setState(() => _waiting = null);
-          return widget.onClose();
+          return _queued();
         case BridgeShareFetching_Failed():
           return failed(l10n.exportFootageFailed);
       }
@@ -3206,6 +3207,12 @@ class _ExportDialogState extends State<ExportSettingsBody> {
       return;
     }
     if (start) statusLineExportStarted.value++;
+    _queued();
+  }
+
+  /// Added to the queue, so show it.
+  void _queued() {
+    if (widget.host case final ui?) revealExportPanel(ui, Panel.exportQueue);
     widget.onClose();
   }
 
@@ -3268,7 +3275,7 @@ class _ExportDialogState extends State<ExportSettingsBody> {
     exportLastComputer = _on;
     // Wake the status line, which follows a sent export as it does one here.
     statusLineExportStarted.value++;
-    widget.onClose();
+    _queued();
   }
 
   /// The account's other computers, and how each stands for this export,
