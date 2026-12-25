@@ -328,7 +328,7 @@ Future<void> offerLumitUpdate(
         context,
         updates: updates,
         notice: app.postNotice,
-        projectIsDirty: () => app.project?.isDirty() ?? false,
+        projectIsDirty: () => app.holdsUnsaved,
         saveProject: () => saveProjectFrb(app, ui, leaving: true),
       );
   final found = updates.stage == UpdateStage.available ||
