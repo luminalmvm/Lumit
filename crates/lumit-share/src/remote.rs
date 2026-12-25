@@ -69,11 +69,7 @@ pub enum LinkEvent {
 /// The sender's first words on each connection. The worker answers with
 /// the same, holding nothing, which is how the sender knows it was let in.
 ///
-/// What the sender holds goes only here. When it changes, the link is cut
-/// and made again with a new hello: once bulk runs it has the connection to
-/// itself, and a frame of its own for this would change bulk for something
-/// said only when the project's footage changes. A cut costs a handshake,
-/// and what was crossing carries on from where it stopped.
+/// What the sender holds goes only here.
 #[derive(Serialize, Deserialize)]
 struct Hello {
     version: u32,
@@ -117,8 +113,8 @@ struct End {
     /// Held while a link starts or ends and says so, so that what is said
     /// comes in the order it happened.
     telling: Mutex<()>,
-    /// What the sender holds, said on each connection. `None` on the worker.
-    holds: Mutex<Option<Vec<Held>>>,
+    /// What the sender holds, said on each connection. Empty on the worker.
+    holds: Vec<Held>,
     /// Bounded by [`GREETING_ROOM`].
     greeters: Mutex<Vec<Greeter>>,
 }
@@ -142,7 +138,7 @@ impl Link {
         job: Uuid,
         key: [u8; 32],
         hub: Arc<Hub>,
-        holds: Option<Vec<Held>>,
+        holds: Vec<Held>,
         events: Box<dyn Fn(LinkEvent) + Send + Sync>,
     ) -> Link {
         let end = Arc::new(End {
@@ -154,7 +150,7 @@ impl Link {
             next: AtomicU64::new(1),
             current: Mutex::new(None),
             telling: Mutex::new(()),
-            holds: Mutex::new(holds),
+            holds,
             greeters: Mutex::new(Vec::new()),
         });
         Link {
@@ -209,15 +205,6 @@ impl Link {
         self.end.current.lock().is_some()
     }
 
-    /// Change what this end holds, on the sender. Told to the worker now if
-    /// it is here ([`Hello`] says how), and otherwise when it is next.
-    pub fn set_holds(&self, holds: Vec<Held>) {
-        let sender = self.end.holds.lock().as_mut().map(|held| *held = holds);
-        if sender.is_some() {
-            self.end.cut();
-        }
-    }
-
     /// Stop for good: every transfer, the link, and the threads that keep it.
     pub fn stop(&self) {
         let end = &self.end;
@@ -250,7 +237,7 @@ pub fn work(
     events: Box<dyn Fn(LinkEvent) + Send + Sync>,
 ) -> Result<Link, ShareError> {
     // Made first, so that a thread that cannot be started stops the rest.
-    let mut link = Link::new(job, key, Hub::patient(footage, limits), None, events);
+    let mut link = Link::new(job, key, Hub::patient(footage, limits), Vec::new(), events);
     if let Some(address) = listen {
         let (listeners, port) = host::listen(address, 0)?;
         link.listening = Some(SocketAddr::new(address, port));
@@ -280,7 +267,7 @@ pub fn send(
     events: Box<dyn Fn(LinkEvent) + Send + Sync>,
 ) -> Result<Link, ShareError> {
     let hub = Hub::new(footage, limits, false);
-    let link = Link::new(job, key, hub, Some(holds), events);
+    let link = Link::new(job, key, hub, holds, events);
     let (end, relay) = (link.end.clone(), relay.map(str::to_owned));
     spawn("lumit-share-remote-reach", move || {
         end.keep(&addresses, relay.as_deref());
@@ -543,7 +530,7 @@ impl End {
         let hello = Hello {
             version: VERSION,
             job: self.job,
-            holds: self.holds.lock().clone().unwrap_or_default(),
+            holds: self.holds.clone(),
         };
         sender.send(&serde_json::to_vec(&hello).ok()?).ok()?;
         let answer: Hello = serde_json::from_slice(&receiver.recv(HELLO_LIMIT).ok()?).ok()?;

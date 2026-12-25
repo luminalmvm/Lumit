@@ -528,9 +528,7 @@ pub fn remember_empty_bundles_in(file: PathBuf) {
 struct KnownEmpty {
     version: String,
     bundles: BTreeMap<String, (u64, u128)>,
-    #[serde(default)]
     slow: BTreeMap<String, (u64, u128)>,
-    #[serde(default)]
     slow_build: String,
 }
 

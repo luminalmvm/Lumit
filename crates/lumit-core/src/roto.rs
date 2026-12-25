@@ -179,21 +179,6 @@ impl RotoBlock {
         self.base_frame.is_some() && !(self.strokes.is_empty() && self.prompts.is_empty())
     }
 
-    /// The frames propagation could reach, as `(first, last)` over the strokes
-    /// and the base — what the panel calls the analysed span before a run has
-    /// happened. `None` with no base frame.
-    #[must_use]
-    pub fn stroked_range(&self) -> Option<(i64, i64)> {
-        let base = self.base_frame?;
-        let mut first = base;
-        let mut last = base;
-        for s in &self.strokes {
-            first = first.min(s.frame);
-            last = last.max(s.frame);
-        }
-        Some((first, last))
-    }
-
     /// The strokes that decide frame `frame`, in document order: those drawn
     /// between the base and `frame` **inclusive, on `frame`'s side of the
     /// base**.

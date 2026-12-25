@@ -710,13 +710,6 @@ impl EffectDef for StabiliseDef {
         }
     }
 
-    /// The map's rows are lengths in the layer's pixels for their last column
-    /// only, which [`warp_params`] converts itself from the raster factor, so
-    /// nothing is listed here.
-    fn derived_spatial(&self) -> &'static [ParamId] {
-        &[]
-    }
-
     fn frames_needed_at(&self, inst: &EffectInstance, frame: f64, fps: f64) -> Option<Vec<i32>> {
         Some(crate::stabilise::fill::reads(inst, frame, fps))
     }

@@ -248,15 +248,7 @@ impl Encoder {
         match self.0 {}
     }
 
-    pub fn encoder_name(&self) -> &'static str {
-        match self.0 {}
-    }
-
     pub fn encoder_label(&self) -> &'static str {
-        match self.0 {}
-    }
-
-    pub fn has_video(&self) -> bool {
         match self.0 {}
     }
 
